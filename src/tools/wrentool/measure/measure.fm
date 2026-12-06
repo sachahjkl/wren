@@ -61,9 +61,9 @@ differs :: #force_inline proc(a, b: []u8, i: int) -> bool {
 @(private)
 moving_cells :: proc(frames: []Frame, load_ms: f64, allocator: Allocator = context.temp_allocator) -> []bool {
 	cells := len(frames[0].pixels) / 4
-	moving := memory.allocator_make_slice(allocator, bool, int(cells))
+	moving := (memory.make_slice(bool, int(cells), allocator) or_else nil)
 	Cell :: struct { at: int, count: int, last_ms: f64 }
-	state := memory.allocator_make_slice(context.temp_allocator, Cell, int(cells))
+	state := (memory.make_slice(Cell, int(cells), context.temp_allocator) or_else nil)
 	for c in 0 ..< cells { state[c].last_ms = frames[0].ms - VISUAL_MOVING_GAP_MS }
 	for f, n in frames {
 		for c in 0 ..< cells {
@@ -100,7 +100,7 @@ Spread :: struct { median, least, most: f64 }
 
 spread :: proc(values: []f64) -> Spread {
 	if len(values) == 0 { return {} }
-	v := slice.clone_or_nil(context.temp_allocator, values)
+	v := (slice.clone(values, context.temp_allocator) or_else nil)
 	slice.sort(v)
 	n := len(v)
 	return {n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2, v[0], v[n - 1]}

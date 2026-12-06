@@ -282,10 +282,10 @@ User_Stylesheet_Job :: struct {
 user_stylesheet_work :: proc(data: rawptr) {
 	j := (^User_Stylesheet_Job)(data)
 	pa := base.process_allocator()
-	raw, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(pa, j.path)
+	raw, err := os.read_entire_file(j.path, pa)
 	if err != .None { return }
 	if len(raw) > j.max_bytes {
-		memory.allocator_free_slice(pa, raw)
+		memory.free(raw, pa)
 		return
 	}
 	j.css = string(raw)
@@ -295,9 +295,9 @@ user_stylesheet_work :: proc(data: rawptr) {
 user_stylesheet_discard :: proc(data: rawptr) {
 	j := (^User_Stylesheet_Job)(data)
 	pa := base.process_allocator()
-	memory.allocator_free_string(pa, j.path)
-	memory.allocator_free_string(pa, j.css)
-	memory.allocator_free_ptr(pa, j)
+	memory.free(j.path, pa)
+	memory.free(j.css, pa)
+	memory.free(j, pa)
 }
 
 @(private = "file")
@@ -306,10 +306,10 @@ user_stylesheet_done :: proc(data: rawptr) {
 	defer user_stylesheet_discard(j)
 	app := j.app
 	if j.serial != app.user_css.serial { return }
-	memory.allocator_free_string(context.allocator, app.user_css.css)
-	app.user_css.css = strings.clone_or_empty(context.allocator, j.css)
-	memory.allocator_free_string(context.allocator, app.page_settings.style.user_stylesheet_css)
-	app.page_settings.style.user_stylesheet_css = strings.clone_or_empty(context.allocator, app.user_css.css)
+	memory.free(app.user_css.css, context.allocator)
+	app.user_css.css = (strings.clone(j.css, context.allocator) or_else "")
+	memory.free(app.page_settings.style.user_stylesheet_css, context.allocator)
+	app.page_settings.style.user_stylesheet_css = (strings.clone(app.user_css.css, context.allocator) or_else "")
 	for tab in tabs_all(app) {
 		if tab.page != nil { page.configure_styles(tab.page) }
 	}
@@ -322,28 +322,28 @@ user_stylesheet_sync :: proc(app: ^App) {
 	want := app.page_settings.style.user_stylesheet
 	if want == "" {
 		if app.user_css.path != "" || app.user_css.css != "" {
-			memory.allocator_free_string(context.allocator, app.user_css.path); app.user_css.path = ""
-			memory.allocator_free_string(context.allocator, app.user_css.css); app.user_css.css = ""
+			memory.free(app.user_css.path, context.allocator); app.user_css.path = ""
+			memory.free(app.user_css.css, context.allocator); app.user_css.css = ""
 			app.user_css.serial += 1
 		}
 		return
 	}
 	if want == app.user_css.path {
-		memory.allocator_free_string(context.allocator, app.page_settings.style.user_stylesheet_css)
-		app.page_settings.style.user_stylesheet_css = strings.clone_or_empty(context.allocator, app.user_css.css)
+		memory.free(app.page_settings.style.user_stylesheet_css, context.allocator)
+		app.page_settings.style.user_stylesheet_css = (strings.clone(app.user_css.css, context.allocator) or_else "")
 		return
 	}
-	memory.allocator_free_string(context.allocator, app.user_css.path)
-	app.user_css.path = strings.clone_or_empty(context.allocator, want)
-	memory.allocator_free_string(context.allocator, app.user_css.css)
+	memory.free(app.user_css.path, context.allocator)
+	app.user_css.path = (strings.clone(want, context.allocator) or_else "")
+	memory.free(app.user_css.css, context.allocator)
 	app.user_css.css = ""
 	app.user_css.serial += 1
 
 	pa := base.process_allocator()
-	job := memory.allocator_new(pa, User_Stylesheet_Job)
+	job := (memory.new(User_Stylesheet_Job, pa) or_else nil)
 	job^ = {
 		app       = app,
-		path      = strings.clone_or_empty(pa, want),
+		path      = (strings.clone(want, pa) or_else ""),
 		max_bytes = app.page_settings.style.max_sheet_bytes,
 		serial    = app.user_css.serial,
 	}
@@ -359,7 +359,7 @@ user_stylesheet_destroy :: proc(app: ^App) {
 	if .Loop in app.made {
 		host.discard_posted(&app.loop, user_stylesheet_done, user_stylesheet_discard)
 	}
-	memory.allocator_free_string(context.allocator, app.user_css.path)
-	memory.allocator_free_string(context.allocator, app.user_css.css)
+	memory.free(app.user_css.path, context.allocator)
+	memory.free(app.user_css.css, context.allocator)
 	app.user_css = {}
 }

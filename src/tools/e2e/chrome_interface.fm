@@ -44,8 +44,8 @@ chrome_zoom_follows_the_keyboard_and_the_pointer :: proc(t: ^testing.T) {
 	session.key(w.s, .Equal, {.Ctrl}, repeat = 3)
 	chrome_still(w)
 	step := f64(ui.feel(w.wnd.ui).zoom_step)   // (what Ctrl+Plus multiplies the zoom by: chrome_zoom.odin)
-	testing.expectf(t, abs(zoom_of(w) - step * step * step) < ZOOM_WITHIN, "the keys zoom the interface while it has the keyboard: %v", fmt.value(zoom_of(w)))
-	testing.expectf(t, page_height(w) < h0, "and it leaves the page less height: %v, was %v", fmt.value(page_height(w)), fmt.value(h0))
+	testing.expectf(t, abs(zoom_of(w) - step * step * step) < ZOOM_WITHIN, "the keys zoom the interface while it has the keyboard: {}", zoom_of(w))
+	testing.expectf(t, page_height(w) < h0, "and it leaves the page less height: {}, was {}", page_height(w), h0)
 	session.key(w.s, .N0, {.Ctrl})
 	chrome_still(w)
 	testing.expect_value(t, zoom_of(w), 1)
@@ -53,7 +53,7 @@ chrome_zoom_follows_the_keyboard_and_the_pointer :: proc(t: ^testing.T) {
 
 	session.wheel(w.s, ON_THE_TOOLBAR, WHEEL_UP, {.Ctrl})
 	chrome_still(w)
-	testing.expectf(t, zoom_of(w) > 1, "Ctrl+wheel over the toolbar zooms it: %v", fmt.value(zoom_of(w)))
+	testing.expectf(t, zoom_of(w) > 1, "Ctrl+wheel over the toolbar zooms it: {}", zoom_of(w))
 	session.wheel(w.s, ON_THE_TOOLBAR, -WHEEL_UP, {.Ctrl})
 	chrome_still(w)
 	testing.expect_value(t, zoom_of(w), 1)
@@ -72,18 +72,18 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 	w := chrome_start(t, {size = {1280, 800}, scale = SCALE, prefs = {"browser.devtools.visible=true", "browser.devtools.tab=console"}}, loc)
 	// (where they sit is the view's memory, not a preference: placed as wren ctl places them)
 	why := browser.control_devtools(w.app, "console", dock)
-	testing.expectf(t, why == "", "docked at the %s: %s", fmt.value(dock), fmt.value(why), loc = loc)
+	testing.expectf(t, why == "", "docked at the {}: {}", dock, why, loc = loc)
 	session.frames(w.s, 2)
 	chrome_still(w, loc)
 	room :: proc(w: ^Chrome_World, along: int) -> f32 { return w.wnd.page_rect.max[along] - w.wnd.page_rect.min[along] }
 	panel :: proc(w: ^Chrome_World, along: int) -> f32 { r := w.wnd.own.devtools.rect; return r.max[along] - r.min[along] }
 	// (the toolkit names each zone's handle by its edge: views_panels.odin)
-	handle_name := fmt.printf_alloc(context.temp_allocator, "view_handle_%v", fmt.value((proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(dock == "right" ? ui.View_Edge.Right : ui.View_Edge.Bottom)))
-	testing.expectf(t, panel(w, along) > 0, "the panel is docked at the %s", fmt.value(dock), loc = loc)
+	handle_name := fmt.temp("view_handle_{}", (proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(dock == "right" ? ui.View_Edge.Right : ui.View_Edge.Bottom))
+	testing.expectf(t, panel(w, along) > 0, "the panel is docked at the {}", dock, loc = loc)
 	whole := room(w, along) + panel(w, along)
 	for size in sizes {
 		handle := session.find(w.s, handle_name)
-		testing.expectf(t, handle != nil, "the zone's handle %s", fmt.value(handle_name), loc = loc)
+		testing.expectf(t, handle != nil, "the zone's handle {}", handle_name, loc = loc)
 		if handle == nil { return }
 		from := (handle.rect.min + handle.rect.max) * 0.5
 		to := from
@@ -91,8 +91,8 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 		session.drag(w.s, from, to)
 		chrome_still(w, loc)
 		want := whole - f32(size) * SCALE
-		testing.expectf(t, abs(panel(w, along) - f32(size) * SCALE) <= SIZE_WITHIN, "a panel of %d: it has %v, not %v", fmt.value(size), fmt.value(panel(w, along)), fmt.value(f32(size) * SCALE), loc = loc)
-		testing.expectf(t, abs(room(w, along) - want) <= SIZE_WITHIN, "a panel of %d: the page has %v, not %v", fmt.value(size), fmt.value(room(w, along)), fmt.value(want), loc = loc)
+		testing.expectf(t, abs(panel(w, along) - f32(size) * SCALE) <= SIZE_WITHIN, "a panel of {}: it has {}, not {}", size, panel(w, along), f32(size) * SCALE, loc = loc)
+		testing.expectf(t, abs(room(w, along) - want) <= SIZE_WITHIN, "a panel of {}: the page has {}, not {}", size, room(w, along), want, loc = loc)
 	}
 }
 
@@ -148,7 +148,7 @@ chrome_main_menu_scrolls_in_a_short_window :: proc(t: ^testing.T) {
 	chrome_still(w)
 	menu, sel, ok := ui.menu_rect(0)
 	testing.expect(t, ok, "the menu is open")
-	testing.expectf(t, menu.min.y == 0 && menu.max.y == f32(_odin2fm_lc_1_SIZE.y), "as tall as the window: %v", fmt.value("<Rect>"))
+	testing.expectf(t, menu.min.y == 0 && menu.max.y == f32(_odin2fm_lc_1_SIZE.y), "as tall as the window: {}", "<Rect>")
 	row, _ := ui.menu_item_rect(0, sel)
 	testing.expect_value(t, row.max.y - row.min.y, math.round(w.app.cfg.look.font_size * ui.feel(w.wnd.ui).menu_item_em))
 	shown :: proc(menu: ui.Rect, idx: int) -> bool {
@@ -169,23 +169,23 @@ chrome_themes_paint_from_their_palettes :: proc(t: ^testing.T) {
 	THEMES := []Shown{{"Midnight", .Dark}, {"Midnight", .Light}, {"Graphite", .Dark}}
 	BRIGHT :: 128 * 3   // the sum of a pixel's channels: above it, a light theme's
 	w := chrome_start(t, {pixels = true})
-	seen := collections.map_alloc_make(context.temp_allocator, [3]u8, string, len(THEMES))
+	seen := collections.map_make([3]u8, string, len(THEMES), context.temp_allocator)
 	for th in THEMES {
 		_, _, known := ui.theme_find(ui.THEMES[:], th.name)
-		testing.expectf(t, known, "a theme of the interface: %s", fmt.value(th.name))
+		testing.expectf(t, known, "a theme of the interface: {}", th.name)
 		pal := ui.palette_of(th.name, th.mode == .Light)
-		name := fmt.printf_alloc(context.temp_allocator, "%s %v", fmt.value(th.name), fmt.value((proc "contextless" (_v: ui.Theme_Mode) -> string { #partial switch _v { case .System: return "System"; case .Dark: return "Dark"; case .Light: return "Light"; }; return "" })(th.mode)))
-		memory.allocator_free_string(context.allocator, w.app.cfg.look.theme)
-		w.app.cfg.look.theme = strings.clone_or_empty(context.allocator, th.name)   // (what a change of appearance.theme and appearance.mode does)
+		name := fmt.temp("{} {}", th.name, (proc "contextless" (_v: ui.Theme_Mode) -> string { #partial switch _v { case .System: return "System"; case .Dark: return "Dark"; case .Light: return "Light"; }; return "" })(th.mode))
+		memory.free(w.app.cfg.look.theme, context.allocator)
+		w.app.cfg.look.theme = (strings.clone(th.name, context.allocator) or_else "")   // (what a change of appearance.theme and appearance.mode does)
 		w.app.cfg.look.mode = th.mode
 		session.frames(w.s, THEME_SETTLES)
 		img := session.capture(w.s)
 		c := session.pixel(img, img.width / 2, img.height - STATUS_BAR_INSIDE)
 		colour := [3]u8{c[0], c[1], c[2]}
-		other, twice := collections.map_alloc_get(&seen, colour)
-		testing.expectf(t, !twice, "%s draws as %s does: %v", fmt.value(name), fmt.value(other), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
-		collections.map_alloc_set(&seen, colour, name)
-		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "%s, its window's colour: %v", fmt.value(name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(colour[0]), fmt.value(colour[1]), fmt.value(colour[2]))))
+		other, twice := collections.get(&seen, colour)
+		testing.expectf(t, !twice, "{} draws as {} does: {}", name, other, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
+		collections.set(&seen, colour, name)
+		testing.expectf(t, (int(c[0]) + int(c[1]) + int(c[2]) > BRIGHT) != pal.dark, "{}, its window's colour: {}", name, fmt.temp("[{}, {}, {}]", colour[0], colour[1], colour[2]))
 	}
 }
 @(private = "file") THEME_SETTLES :: 30      // frames: a palette's colours cross-fade
@@ -200,41 +200,41 @@ chrome_history_tree_text_follows_the_zoom :: proc(t: ^testing.T) {
 	w := chrome_start(t, {pixels = true, prefs = {"appearance.animations=on"}, tabs = {"history"}})
 	app := w.app
 	app.tcfg = browser.tree_settings_from_prefs(&app.prefs)
-	tab := collections.array_alloc_slice(&w.wnd.tabs)[0]
+	tab := collections.to_slice(&w.wnd.tabs)[0]
 	tab.kind = .History
-	for i in 0 ..< ENTRIES { page.session_push(&tab.session, fmt.printf_alloc(context.temp_allocator, "https://site%d.test/", fmt.value(i)), 0) }
+	for i in 0 ..< ENTRIES { page.session_push(&tab.session, fmt.temp("https://site{}.test/", i), 0) }
 	app.hview.mode, app.hview.tree_tab = 1, tab.id
 	defer browser.history_tree_destroy()
 	defer page.session_destroy(&tab.session)
 	chrome_still(w)
 	testing.expect(t, app.tview.cam_ok && !app.tview.going, "the tree has its camera")
-	marks := collections.array_alloc_make(context.allocator, draw.Text_Mark, 0)
-	defer collections.array_alloc_destroy(&marks)
+	marks := collections.array_make(draw.Text_Mark, 0, context.allocator)
+	defer collections.destroy(&marks)
 	app.dc.text_marks = &marks
 	defer app.dc.text_marks = nil
 	session.frame(w.s)
 	z0 := app.tview.cam.zoom
-	em := title_px(w, collections.array_alloc_slice(&marks)) / z0
+	em := title_px(w, collections.to_slice(&marks)) / z0
 	testing.expect(t, em > 0, "the titles are drawn")
 
 	session.event(w.s, {kind = .Key_Press, key = .Equal})
 	session.event(w.s, {kind = .Key_Release, key = .Equal})
-	collections.array_alloc_clear(&marks)
+	collections.clear(&marks)
 	session.frame(w.s)
 	testing.expect(t, app.tview.going, "+ zooms in, animated")
 	prev := em * z0
 	moving := 0
 	for app.tview.going {
-		collections.array_alloc_clear(&marks)
+		collections.clear(&marks)
 		session.frame(w.s)
 		want := em * app.tview.cam.zoom
-		got := title_px(w, collections.array_alloc_slice(&marks))
-		testing.expectf(t, abs(got - want) <= want * SIZE_WITHIN, "frame %d: the titles at %v px, the zoom gives %v", fmt.value(w.s.frames), fmt.value(got), fmt.value(want))
-		testing.expectf(t, got >= prev, "frame %d: the titles grow with the zoom: %v after %v", fmt.value(w.s.frames), fmt.value(got), fmt.value(prev))
+		got := title_px(w, collections.to_slice(&marks))
+		testing.expectf(t, abs(got - want) <= want * SIZE_WITHIN, "frame {}: the titles at {} px, the zoom gives {}", w.s.frames, got, want)
+		testing.expectf(t, got >= prev, "frame {}: the titles grow with the zoom: {} after {}", w.s.frames, got, prev)
 		if got > prev { moving += 1 }
 		prev = got
 	}
-	testing.expectf(t, app.tview.cam.zoom > z0 && moving > 1, "the zoom went from %v to %v, the titles grew in %d frames", fmt.value(z0), fmt.value(app.tview.cam.zoom), fmt.value(moving))
+	testing.expectf(t, app.tview.cam.zoom > z0 && moving > 1, "the zoom went from {} to {}, the titles grew in {} frames", z0, app.tview.cam.zoom, moving)
 }
 
 // The largest text the last frame drew in the history tree's canvas, out of its controls' bar: the nodes' titles.
@@ -261,9 +261,9 @@ title_px :: proc(w: ^Chrome_World, marks: []draw.Text_Mark) -> (px: f32) {
 chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	w := chrome_start(t)
 	// a download of this session that failed: the button shows, its row has a menu
-	d := memory.allocator_new(context.allocator, browser.Download)
-	d^ = {app = w.app, id = ROW_ID, url = strings.clone_or_empty(context.allocator, ROW_URL), name = strings.clone_or_empty(context.allocator, ROW_NAME), state = .Failed}
-	collections.array_alloc_append(&w.app.dls.list, d)
+	d := (memory.new(browser.Download, context.allocator) or_else nil)
+	d^ = {app = w.app, id = ROW_ID, url = (strings.clone(ROW_URL, context.allocator) or_else ""), name = (strings.clone(ROW_NAME, context.allocator) or_else ""), state = .Failed}
+	collections.append(&w.app.dls.list, d)
 	testing.cleanup(t, proc(p: rawptr) { browser.downloads_shutdown((^browser.App)(p)) }, w.app)   // (before chrome_end)
 	session.frames(w.s, 2)
 

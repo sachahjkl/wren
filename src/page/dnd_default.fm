@@ -51,7 +51,7 @@ editing_host_of :: proc(p: ^Page, h: base.Handle) -> base.Handle {
 @(private)
 drop_text_of :: proc(st: ^Drag_Store) -> (string, bool) {
 	if s, ok := store_get_string(st, "text/plain"); ok { return s, true }
-	for it in collections.array_alloc_slice(&st.items) { if !it.is_file && it.type == "text/uri-list" { return uri_list_first(it.data), true } }
+	for it in collections.array_to_slice(&st.items) { if !it.is_file && it.type == "text/uri-list" { return uri_list_first(it.data), true } }
 	return "", false
 }
 
@@ -124,7 +124,7 @@ drop_default_run :: proc(p: ^Page, s: ^Drag_Session, op: Drag_Op) -> Drag_Op {
 	}
 	text, has := drop_text_of(st)
 	if !has || text == "" { return .None }
-	text = strings.clone_or_empty(context.temp_allocator, text)
+	text = (strings.clone(text, context.temp_allocator) or_else "")
 	caret := s.caret
 	if !s.has_caret || caret.node != el {
 		// no caret from the shell (a drop without a move over the element): the end of the field / host
@@ -172,15 +172,15 @@ drop_files_into :: proc(p: ^Page, st: ^Drag_Store, input: base.Handle) -> bool {
 	if n == nil || forms.is_disabled(f, input) { return false }
 	accept, _ := dom.get_attribute(p.doc, input, "accept")
 	_, multiple := dom.get_attribute(p.doc, input, "multiple")
-	list := collections.array_alloc_make(context.allocator, forms.File, 0)
-	for it in collections.array_alloc_slice(&st.items) {
+	list := collections.array_make(forms.File, 0, context.allocator)
+	for it in collections.array_to_slice(&st.items) {
 		if !it.is_file || it.is_dir || !forms.accept_matches(accept, it.file.name, it.file.mime) { continue }
-		collections.array_alloc_append(&list, file_clone(it.file))
+		collections.array_append(&list, file_clone(it.file))
 		if !multiple { break }
 	}
-	if list.count == 0 { collections.array_alloc_destroy(&list); return false }
-	forms.set_files(f, input, collections.array_alloc_slice(&list))   // (takes the files)
-	collections.array_alloc_destroy(&list)
+	if list.count == 0 { collections.array_destroy(&list); return false }
+	forms.set_files(f, input, collections.array_to_slice(&list))   // (takes the files)
+	collections.array_destroy(&list)
 	return true
 }
 
@@ -223,7 +223,7 @@ insert_dropped_text :: proc(p: ^Page, host: base.Handle, pos: lay.Text_Pos, text
 	start, end: lay.Text_Pos
 	if n.kind == .Text {
 		off := clamp(pos.offset, 0, len(n.text))
-		dom.set_data(d, pos.node, (strings.concatenate(context.temp_allocator, []string{n.text[:off], text, n.text[off:]}) or_else ""))
+		dom.set_data(d, pos.node, (strings.concatenate([]string{n.text[:off], text, n.text[off:]}, context.temp_allocator) or_else ""))
 		start, end = {pos.node, off}, {pos.node, off + len(text)}
 	} else {
 		t := dom.create_text(d, text)

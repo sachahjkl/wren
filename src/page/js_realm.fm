@@ -15,6 +15,7 @@
 //     (a trap in the middle of the engine would leave its heap inconsistent).
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:os"
 #import "std:strings"
 time :: #import "std:temporal"
@@ -64,7 +65,7 @@ js_on_realm_started: proc(p: ^Page)
 js_engine_image :: proc() -> []byte { return js_image_override != nil ? js_image_override : js_image.IMAGE }
 
 // The image runs on the engine without epoch checks (wasm/poll.odin), but for a sampling profile of the engine (WREN_WASM_PROFILE): a sample falls at a check, and those are at function entries.
-js_polled :: proc() -> bool { return os.get_env(context.temp_allocator, "WREN_WASM_PROFILE") == "" }
+js_polled :: proc() -> bool { return os.get_env("WREN_WASM_PROFILE", context.temp_allocator) == "" }
 
 @(private)
 js_engine_once: sync.Once
@@ -111,24 +112,24 @@ js_read_ahead: Js_Read_Ahead
 @(private)
 js_first_realm_ns: i64
 
-js_first_realm_ms :: proc() -> f64 { return f64(sync.atomic_load(&js_first_realm_ns)) / f64(time.Millisecond) }
+js_first_realm_ms :: proc() -> f64 { return f64(intrinsics.atomic_load(&js_first_realm_ns)) / f64(time.Millisecond) }
 
 @(private)
 js_read_ahead_start :: proc() {
-	sync.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Running))
+	intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Running))
 	js_read_ahead.th = host.thread_start(proc(_: rawptr) {
 		_ = wasm.read_ahead(js_engine_image(), js_image_digest(), {polled = js_polled()})
-		sync.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Done))
+		intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Done))
 		sync.futex_broadcast(&js_read_ahead.state)
 	}, nil, name = "wren-js-read-ahead")
-	if js_read_ahead.th == nil { sync.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Off)) }
+	if js_read_ahead.th == nil { intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Off)) }
 }
 
 // Until the read-ahead is done, when it runs (a realm about to be made).
 @(private)
 js_read_ahead_wait :: proc() {
 	for {
-		v := sync.atomic_load(&js_read_ahead.state)
+		v := intrinsics.atomic_load(&js_read_ahead.state)
 		if Js_Read_Ahead_State(v) != .Running { return }
 		sync.futex_wait(&js_read_ahead.state, u32(v))
 	}
@@ -146,9 +147,9 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 	if p.closed || !js_enabled(p) { return nil }
 	at := base.span_now()
 	defer base.span_add(.Realm, at, p.env.location.href, copy_label = true, work = page_work(p, .Arrival))
-	r := memory.allocator_new(context.allocator, Js_Realm)
+	r := (memory.new(Js_Realm, context.allocator) or_else nil)
 	p.js = r
-	base.on_close(p.scope, proc(data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Js_Realm)(data)) }, r)
+	base.on_close(p.scope, proc(data: rawptr) { memory.free_ptr((^Js_Realm)(data), context.allocator) }, r)
 
 	opt := p.worker != nil ? p.settings.workers.wasm : p.settings.wasm
 	slow := p.settings.js.slow_script_ms
@@ -160,23 +161,23 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 		if opt.max_call_ms > 0 && opt.max_call_ms < slow * 4 { opt.max_call_ms = slow * 4 }
 	}
 	// (a worker terminated while it starts: nothing went wrong, a page may well do that at once)
-	stopping := proc(opt: ^wasm.Options) -> bool { return opt.stop != nil && bool(sync.atomic_load(opt.stop)) }
-	waited_at := os.tick_now()
+	stopping := proc(opt: ^wasm.Options) -> bool { return opt.stop != nil && bool(intrinsics.atomic_load(opt.stop)) }
+	waited_at := time.monotonic_now()
 	js_read_ahead_wait()
 	opt.polled = js_polled()
 	inst, err := wasm.instance_create(js_engine_image(), p, p.scope, opt, "javascript", nil, js_image_digest())
-	if p.worker == nil { sync.atomic_compare_exchange_strong(&js_first_realm_ns, 0, i64(os.tick_since(waited_at))) }
+	if p.worker == nil { intrinsics.atomic_compare_exchange_strong(&js_first_realm_ns, 0, i64(time.monotonic_since(waited_at))) }
 	if inst == nil {
 		r.failed = true
-		if !stopping(&opt) { log(p, .Error, fmt.printf_alloc(context.temp_allocator, "JavaScript could not start: %s", fmt.value(err))) }
-		memory.allocator_free_string(context.allocator, err)
+		if !stopping(&opt) { log(p, .Error, fmt.temp("JavaScript could not start: {}", err)) }
+		memory.free_string(err, context.allocator)
 		return nil
 	}
 	inst.lenient = true
 	js_profile_begin(p, inst)   // (WREN_WASM_PROFILE: js_profile.odin)
 	if js_on_realm != nil { js_on_realm(p, inst) }
 	inst.index = u32(p.instances.count)
-	collections.array_alloc_append(&p.instances, inst)
+	collections.array_append(&p.instances, inst)
 	r.inst = inst
 
 	seed: u64
@@ -194,7 +195,7 @@ js_realm :: proc(p: ^Page) -> ^Js_Realm {
 	}
 	if !js.realm_start(inst, start) {
 		r.failed = true
-		if !stopping(&opt) { log(p, .Error, fmt.printf_alloc(context.temp_allocator, "JavaScript could not start: %s", fmt.value(inst.last_error))) }
+		if !stopping(&opt) { log(p, .Error, fmt.temp("JavaScript could not start: {}", inst.last_error)) }
 		return nil
 	}
 	if p.settings.js.jit.enabled { js.jit_configure(inst, p.settings.js.jit) }
@@ -231,7 +232,7 @@ js_realm_lost :: proc(p: ^Page, why: string) {
 	r := p.js
 	if r == nil || r.failed { return }
 	r.failed = true
-	log(p, .Error, fmt.printf_alloc(context.temp_allocator, "the JavaScript engine of this page was stopped in the middle of its work: scripts no longer run on this page (reload it). %s", fmt.value(why)))
+	log(p, .Error, fmt.temp("the JavaScript engine of this page was stopped in the middle of its work: scripts no longer run on this page (reload it). {}", why))
 }
 
 // A call into the realm trapped. When the trap happened in a nested call (the engine called the browser, which called
@@ -249,7 +250,7 @@ js_trapped :: proc(p: ^Page, inst: ^wasm.Instance) {
 js_after_task :: proc(p: ^Page, r: ^Js_Realm, what: string) {
 	if r.inst.soft_fired > r.soft_fired {
 		r.soft_fired = r.inst.soft_fired
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "a script took longer than javascript.slow_script_ms (%d ms) and was stopped: %s", fmt.value(p.settings.js.slow_script_ms), fmt.value(what)))
+		log(p, .Warn, fmt.temp("a script took longer than javascript.slow_script_ms ({} ms) and was stopped: {}", p.settings.js.slow_script_ms, what))
 	}
 	// the nodes scripts dropped go back with their wrappers: their handle indices are reused, the document's arrays stay its size
 	if p.doc != nil && p.worker == nil && p.objects.depth == 0 && !r.failed && !r.inst.dead {
@@ -378,7 +379,7 @@ js_shutdown :: proc() {   // (every App's compile threads stopped first: they st
 	host.thread_join(js_read_ahead.th)
 	js_read_ahead = {}
 	js.cache_stop()
-	memory.allocator_free_string(base.process_allocator(), js_engine_version)
+	memory.free_string(js_engine_version, base.process_allocator())
 	js_engine_version = ""
 	js_engine_digest_known = false
 	js_engine_once = {}
@@ -391,7 +392,7 @@ js_console_eval :: proc(p: ^Page, source: string) -> bool {
 	if !p.settings.js.console_eval { log(p, .Warn, "javascript.console_eval is off"); return false }
 	if js_realm(p) == nil { log(p, .Warn, "JavaScript is off for this page"); return false }
 	if p.worker == nil {
-		call := (strings.concatenate(context.temp_allocator, []string{"console[Symbol.for(\"wren.devtools\")].eval(", base.json_quote(source), ")"}) or_else "")
+		call := (strings.concatenate([]string{"console[Symbol.for(\"wren.devtools\")].eval(", base.json_quote(source), ")"}, context.temp_allocator) or_else "")
 		return js_run(p, transmute([]byte)call, "console", 1, trusted = true) == .Ok
 	}
 	st := js_run(p, transmute([]byte)source, "console", 1, print_result = true, trusted = true)

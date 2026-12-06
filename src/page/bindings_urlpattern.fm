@@ -24,7 +24,7 @@ pattern_vt := Object_VTable{
 		o := (^Pattern_Object)(data)
 		urlpattern.pattern_destroy(&o.pat)
 		if o.has_result { urlpattern.pattern_result_destroy(&o.result) }
-		memory.allocator_free_ptr(context.allocator, o)
+		memory.free_ptr(o, context.allocator)
 	},
 }
 
@@ -64,7 +64,7 @@ URLPattern_createString :: proc(c: ^Call, input: string, base: string, has_base:
 	}
 	pat, pok := urlpattern.pattern_create(init, ignore_case)
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
-	o := memory.allocator_new(context.allocator, Pattern_Object)
+	o := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
 	return object_create(p, &pattern_vt, o, c.owner), .None
 }
@@ -87,7 +87,7 @@ URLPattern_createInit :: proc(c: ^Call,
 	if has_base     { init.base_url = base }
 	pat, pok := urlpattern.pattern_create(init, ignore_case)
 	if !pok { return 0, fail(c, .Type, "TypeError: invalid URLPattern") }
-	o := memory.allocator_new(context.allocator, Pattern_Object)
+	o := (memory.new(Pattern_Object, context.allocator) or_else nil)
 	o.pat = pat
 	return object_create(p, &pattern_vt, o, c.owner), .None
 }

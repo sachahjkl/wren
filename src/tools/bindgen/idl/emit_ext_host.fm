@@ -35,13 +35,13 @@ ext_odin_type :: proc(t: Ext_Type) -> string {
 	case .Struct, .Union:   base = t.item.odin_name
 	case .Unresolved, .Void, .Function: base = "rawptr"
 	}
-	return t.seq ? (strings.concatenate(context.temp_allocator, []string{"[]", base}) or_else "") : base
+	return t.seq ? (strings.concatenate([]string{"[]", base}, context.temp_allocator) or_else "") : base
 }
 
 // The type of a parameter or a field as declared: optional values are Maybe(T), but for those with a nil state.
 ext_odin_decl_type :: proc(p: Ext_Param) -> string {
 	t := ext_odin_type(p.type)
-	if p.optional && (p.type.seq || (p.type.kind != .Any && p.type.kind != .Union)) { return fmt.printf_alloc(context.temp_allocator, "Maybe(%s)", fmt.value(t)) }
+	if p.optional && (p.type.seq || (p.type.kind != .Any && p.type.kind != .Union)) { return fmt.temp("Maybe({})", t) }
 	return t
 }
 
@@ -58,7 +58,7 @@ ext_decoder :: proc(t: Ext_Type) -> string {
 	case .Any:     return "ext_dec_any"
 	case .Object:  return "ext_dec_object"
 	case .Enum, .Struct, .Union:
-		return (strings.concatenate(context.temp_allocator, []string{"ext_dec_", ext_snake(strings.trim_prefix(t.item.odin_name, "Ext_"), context.temp_allocator)}) or_else "")
+		return (strings.concatenate([]string{"ext_dec_", ext_snake(strings.trim_prefix(t.item.odin_name, "Ext_"), context.temp_allocator)}, context.temp_allocator) or_else "")
 	case .Unresolved, .Void, .Function:
 	}
 	return "ext_dec_any"
@@ -70,21 +70,21 @@ ext_decode_call :: proc(p: Ext_Param, value, out, err: string) -> string {
 	if t.seq {
 		elem := t
 		elem.seq = false
-		return fmt.printf_alloc(context.temp_allocator, "ext_dec_list(%s, %s, %s, %s)", fmt.value(value), fmt.value(out), fmt.value(ext_decoder(elem)), fmt.value(err))
+		return fmt.temp("ext_dec_list({}, {}, {}, {})", value, out, ext_decoder(elem), err)
 	}
 	lo, has_lo := p.min.?
 	hi, has_hi := p.max.?
 	if has_lo || has_hi {
 		if t.kind == .Integer {
-			los := has_lo ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(lo)) : "min(i64)"
-			his := has_hi ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(hi)) : "max(i64)"
-			return fmt.printf_alloc(context.temp_allocator, "ext_dec_int_in(%s, %s, %s, %s, %s)", fmt.value(value), fmt.value(los), fmt.value(his), fmt.value(out), fmt.value(err))
+			los := has_lo ? fmt.temp("{}", lo) : "min(i64)"
+			his := has_hi ? fmt.temp("{}", hi) : "max(i64)"
+			return fmt.temp("ext_dec_int_in({}, {}, {}, {}, {})", value, los, his, out, err)
 		}
-		los := has_lo ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(lo)) : "-1e308"
-		his := has_hi ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(hi)) : "1e308"
-		return fmt.printf_alloc(context.temp_allocator, "ext_dec_f64_in(%s, %s, %s, %s, %s)", fmt.value(value), fmt.value(los), fmt.value(his), fmt.value(out), fmt.value(err))
+		los := has_lo ? fmt.temp("{}", lo) : "-1e308"
+		his := has_hi ? fmt.temp("{}", hi) : "1e308"
+		return fmt.temp("ext_dec_f64_in({}, {}, {}, {}, {})", value, los, his, out, err)
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%s(%s, %s, %s)", fmt.value(ext_decoder(t)), fmt.value(value), fmt.value(out), fmt.value(err))
+	return fmt.temp("{}({}, {}, {})", ext_decoder(t), value, out, err)
 }
 
 // The name of a type as Chrome's messages write it.
@@ -99,12 +99,12 @@ ext_json_type_name :: proc(t: Ext_Type) -> string {
 	case .Object, .Struct:  return "object"
 	case .Function:         return "function"
 	case .Union:
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		for m, i in t.item.members {
-			if i > 0 { strings.allocator_builder_append_string(&b, " or ") }
-			strings.allocator_builder_append_string(&b, ext_json_type_name(m))
+			if i > 0 { strings.builder_write_string(&b, " or ") }
+			strings.builder_write_string(&b, ext_json_type_name(m))
 		}
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	case .Unresolved, .Void:
 	}
 	return "undefined"
@@ -112,120 +112,120 @@ ext_json_type_name :: proc(t: Ext_Type) -> string {
 
 // "tabs.update(optional integer tabId, object updateProperties)": the signature the messages show.
 ext_signature :: proc(it: ^Ext_Item) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, ext_qname(it))
-	strings.allocator_builder_append_byte(&b, '(')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, ext_qname(it))
+	strings.builder_write_byte(&b, '(')
 	for p, i in it.params {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-		if p.optional { strings.allocator_builder_append_string(&b, "optional ") }
-		strings.allocator_builder_append_string(&b, ext_json_type_name(p.type))
-		strings.allocator_builder_append_byte(&b, ' ')
-		strings.allocator_builder_append_string(&b, p.name)
+		if i > 0 { strings.builder_write_string(&b, ", ") }
+		if p.optional { strings.builder_write_string(&b, "optional ") }
+		strings.builder_write_string(&b, ext_json_type_name(p.type))
+		strings.builder_write_byte(&b, ' ')
+		strings.builder_write_string(&b, p.name)
 	}
-	strings.allocator_builder_append_byte(&b, ')')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ')')
+	return strings.to_string(&b)
 }
 
 ext_contexts_literal :: proc(c: Ext_Contexts) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '{')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '{')
 	first := true
 	for k in Ext_Context_Kind {
 		if k not_in c { continue }
-		if !first { strings.allocator_builder_append_string(&b, ", ") }
+		if !first { strings.builder_write_string(&b, ", ") }
 		first = false
-		strings.allocator_builder_append_byte(&b, '.')
-		strings.allocator_builder_append_string(&b, EXT_CONTEXT_NAMES[k])
+		strings.builder_write_byte(&b, '.')
+		strings.builder_write_string(&b, EXT_CONTEXT_NAMES[k])
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 ext_kinds_literal :: proc(k: Ext_Json_Kinds) -> string {
 	names := [Ext_Json_Kind]string{.Null = "Null", .Bool = "Bool", .Number = "Number", .String = "String", .Array = "Array", .Object = "Object"}
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '{')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '{')
 	first := true
 	for x in Ext_Json_Kind {
 		if x not_in k { continue }
-		if !first { strings.allocator_builder_append_string(&b, ", ") }
+		if !first { strings.builder_write_string(&b, ", ") }
 		first = false
-		strings.allocator_builder_append_byte(&b, '.')
-		strings.allocator_builder_append_string(&b, names[x])
+		strings.builder_write_byte(&b, '.')
+		strings.builder_write_string(&b, names[x])
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 // An enum value as the key of chrome.<namespace>.<Enum>: "locked-fullscreen" -> "LOCKED_FULLSCREEN".
 ext_enum_key :: proc(v: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for i in 0 ..< len(v) {
 		c := v[i]
 		switch {
-		case c >= 'a' && c <= 'z': strings.allocator_builder_append_byte(&b, c - 32)
-		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'): strings.allocator_builder_append_byte(&b, c)
-		case: strings.allocator_builder_append_byte(&b, '_')
+		case c >= 'a' && c <= 'z': strings.builder_write_byte(&b, c - 32)
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'): strings.builder_write_byte(&b, c)
+		case: strings.builder_write_byte(&b, '_')
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The constants and enums of a namespace as a JSON object ("" : none).
 ext_constants_json :: proc(ns: ^Ext_Namespace) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	n := 0
-	for it in collections.array_alloc_slice(&ns.items) {
+	for it in collections.to_slice(&ns.items) {
 		if it.kind != .Const && it.kind != .Enum { continue }
-		strings.allocator_builder_append_string(&b, n == 0 ? "{" : ",")
+		strings.builder_write_string(&b, n == 0 ? "{" : ",")
 		n += 1
-		fmt.printf_builder(&b, "%q:", fmt.value(it.name))
-		if it.kind == .Const { strings.allocator_builder_append_string(&b, it.literal); continue }
-		strings.allocator_builder_append_byte(&b, '{')
+		fmt.write(&b, "{:q}:", it.name)
+		if it.kind == .Const { strings.builder_write_string(&b, it.literal); continue }
+		strings.builder_write_byte(&b, '{')
 		for v, i in it.values {
-			if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-			fmt.printf_builder(&b, "%q:%q", fmt.value(ext_enum_key(v)), fmt.value(v))
+			if i > 0 { strings.builder_write_byte(&b, ',') }
+			fmt.write(&b, "{:q}:{:q}", ext_enum_key(v), v)
 		}
-		strings.allocator_builder_append_byte(&b, '}')
+		strings.builder_write_byte(&b, '}')
 	}
 	if n == 0 { return "" }
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 // The routed methods, events and local members, in declaration order.
 ext_members :: proc(api: ^Api, kind: Ext_Item_Kind, local: bool) -> []^Ext_Item {
-	out := collections.array_alloc_make(context.temp_allocator, ^Ext_Item, 0)
-	for ns in collections.array_alloc_slice(&api.namespaces) {
-		for it in collections.array_alloc_slice(&ns.items) {
+	out := collections.array_make(^Ext_Item, 0, context.temp_allocator)
+	for ns in collections.to_slice(&api.namespaces) {
+		for it in collections.to_slice(&ns.items) {
 			switch {
-			case kind == .Event && it.kind == .Event: collections.array_alloc_append(&out, it)
-			case kind == .Method && local && (it.kind == .Method || it.kind == .Property) && it.local: collections.array_alloc_append(&out, it)
-			case kind == .Method && !local && it.kind == .Method && !it.local: collections.array_alloc_append(&out, it)
+			case kind == .Event && it.kind == .Event: collections.append(&out, it)
+			case kind == .Method && local && (it.kind == .Method || it.kind == .Property) && it.local: collections.append(&out, it)
+			case kind == .Method && !local && it.kind == .Method && !it.local: collections.append(&out, it)
 			}
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
 ext_write_struct_decoder :: proc(o: ^Out, it: ^Ext_Item) {
-	wl(o, "%s :: proc(v: json.Value, out: ^%s, err: ^string) -> bool {{", fmt.value(ext_decoder(Ext_Type{kind = .Struct, item = it})), fmt.value(it.odin_name))
+	wl(o, "{} :: proc(v: json.Value, out: ^{}, err: ^string) -> bool {{", ext_decoder(Ext_Type{kind = .Struct, item = it}), it.odin_name)
 	wl(o, "\to, ok := v.(json.Object)")
 	wl(o, "\tif !ok {{ return ext_type_error(err, \"object\", v) }}")
 	for f in it.fields {
 		field := ext_odin_field(f.name)
 		if f.optional {
-			wl(o, "\tif f := (json.object_get(&o, %q) or_else nil); ext_json_kind(f) != .Null {{", fmt.value(f.name))
-			wl(o, "\t\tx: %s", fmt.value(ext_odin_type(f.type)))
-			wl(o, "\t\tif !%s {{ return ext_at_property(err, %q) }}", fmt.value(ext_decode_call(f, "f", "&x", "err")), fmt.value(f.name))
-			wl(o, "\t\tout.%s = x", fmt.value(field))
+			wl(o, "\tif f := (json.object_get(&o, {:q}) or_else nil); ext_json_kind(f) != .Null {{", f.name)
+			wl(o, "\t\tx: {}", ext_odin_type(f.type))
+			wl(o, "\t\tif !{} {{ return ext_at_property(err, {:q}) }}", ext_decode_call(f, "f", "&x", "err"), f.name)
+			wl(o, "\t\tout.{} = x", field)
 			wl(o, "\t}}")
 		} else {
-			wl(o, "\tif f := (json.object_get(&o, %q) or_else nil); ext_json_kind(f) == .Null {{", fmt.value(f.name))
-			wl(o, "\t\treturn ext_missing_property(err, %q)", fmt.value(f.name))
-			wl(o, "\t}} else if !%s {{", fmt.value(ext_decode_call(f, "f", fmt.printf_alloc(context.temp_allocator, "&out.%s", fmt.value(field)), "err")))
-			wl(o, "\t\treturn ext_at_property(err, %q)", fmt.value(f.name))
+			wl(o, "\tif f := (json.object_get(&o, {:q}) or_else nil); ext_json_kind(f) == .Null {{", f.name)
+			wl(o, "\t\treturn ext_missing_property(err, {:q})", f.name)
+			wl(o, "\t}} else if !{} {{", ext_decode_call(f, "f", fmt.temp("&out.{}", field), "err"))
+			wl(o, "\t\treturn ext_at_property(err, {:q})", f.name)
 			wl(o, "\t}}")
 		}
 	}
@@ -236,28 +236,28 @@ ext_write_struct_decoder :: proc(o: ^Out, it: ^Ext_Item) {
 
 @(private)
 ext_write_union_decoder :: proc(o: ^Out, it: ^Ext_Item) {
-	wl(o, "%s :: proc(v: json.Value, out: ^%s, err: ^string) -> bool {{", fmt.value(ext_decoder(Ext_Type{kind = .Union, item = it})), fmt.value(it.odin_name))
+	wl(o, "{} :: proc(v: json.Value, out: ^{}, err: ^string) -> bool {{", ext_decoder(Ext_Type{kind = .Union, item = it}), it.odin_name)
 	wl(o, "\t#partial switch ext_json_kind(v) {{")
 	kind_names := [Ext_Json_Kind]string{.Null = "Null", .Bool = "Bool", .Number = "Number", .String = "String", .Array = "Array", .Object = "Object"}
 	for m in it.members {
 		for k in Ext_Json_Kind {
 			if k not_in ext_json_kinds(m) { continue }
-			wl(o, "\tcase .%s:", fmt.value(kind_names[k]))
-			wl(o, "\t\tx: %s", fmt.value(ext_odin_type(m)))
-			wl(o, "\t\tif !%s {{ return false }}", fmt.value(ext_decode_call(Ext_Param{type = m}, "v", "&x", "err")))
+			wl(o, "\tcase .{}:", kind_names[k])
+			wl(o, "\t\tx: {}", ext_odin_type(m))
+			wl(o, "\t\tif !{} {{ return false }}", ext_decode_call(Ext_Param{type = m}, "v", "&x", "err"))
 			wl(o, "\t\tout^ = x")
 			wl(o, "\t\treturn true")
 		}
 	}
 	wl(o, "\t}}")
-	wl(o, "\treturn ext_type_error(err, %q, v)", fmt.value(ext_json_type_name(Ext_Type{kind = .Union, item = it})))
+	wl(o, "\treturn ext_type_error(err, {:q}, v)", ext_json_type_name(Ext_Type{kind = .Union, item = it}))
 	wl(o, "}}")
 	wl(o, "")
 }
 
 @(private)
 ext_method_proc :: proc(prefix: string, it: ^Ext_Item) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{prefix, ext_snake(ext_qname(it), context.temp_allocator)}) or_else "")
+	return (strings.concatenate([]string{prefix, ext_snake(ext_qname(it), context.temp_allocator)}, context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -266,103 +266,103 @@ ext_write_method :: proc(o: ^Out, it: ^Ext_Item, written_args: ^collections.Map(
 	invoke := ext_method_proc("ext_invoke_", it)
 	check := ext_method_proc("ext_check_", it)
 	if len(it.params) == 0 {
-		wl(o, "// %s :: proc(x: ^Ext_Call)", fmt.value(it.host_name))
+		wl(o, "// {} :: proc(x: ^Ext_Call)", it.host_name)
 		wl(o, "@(private = \"file\")")
-		wl(o, "%s :: proc(x: ^Ext_Call) {{", fmt.value(invoke))
-		wl(o, "\tif e := %s(x.args); e != \"\" {{ ext_fail(x, e); return }}", fmt.value(check))
-		wl(o, "\t%s(x)", fmt.value(it.host_name))
+		wl(o, "{} :: proc(x: ^Ext_Call) {{", invoke)
+		wl(o, "\tif e := {}(x.args); e != \"\" {{ ext_fail(x, e); return }}", check)
+		wl(o, "\t{}(x)", it.host_name)
 		wl(o, "}}")
 		wl(o, "")
-		wl(o, "%s :: proc(args: json.Array) -> string {{ return args.count > 0 ? ext_signature_error(%q) : \"\" }}", fmt.value(check), fmt.value(sig))
+		wl(o, "{} :: proc(args: json.Array) -> string {{ return args.count > 0 ? ext_signature_error({:q}) : \"\" }}", check, sig)
 		wl(o, "")
 		return
 	}
-	if !collections.map_alloc_get_or_zero(written_args, it.odin_name) {
-		collections.map_alloc_set(written_args, it.odin_name, true)
-		wl(o, "%s :: struct {{", fmt.value(it.odin_name))
-		for p in it.params { wl(o, "\t%s: %s,", fmt.value(ext_odin_field(p.name)), fmt.value(ext_odin_decl_type(p))) }
+	if !(collections.get(written_args, it.odin_name) or_else {}) {
+		collections.set(written_args, it.odin_name, true)
+		wl(o, "{} :: struct {{", it.odin_name)
+		for p in it.params { wl(o, "\t{}: {},", ext_odin_field(p.name), ext_odin_decl_type(p)) }
 		wl(o, "}}")
 		wl(o, "")
 	}
 	decode := ext_method_proc("ext_decode_", it)
-	spec := strings.to_upper_alloc(context.temp_allocator, ext_method_proc("ext_spec_", it))
+	spec := (strings.to_upper(ext_method_proc("ext_spec_", it), context.temp_allocator) or_else "")
 	wl(o, "@(private = \"file\")")
-	w(o, "%s := [%d]Ext_Param_Spec{{", fmt.value(spec), fmt.value(len(it.params)))
+	w(o, "{} := [{}]Ext_Param_Spec{{", spec, len(it.params))
 	for p, i in it.params {
 		if i > 0 { ws(o, ", ") }
-		w(o, "{{kinds = %s, optional = %v}}", fmt.value(ext_kinds_literal(ext_json_kinds(p.type))), fmt.value(p.optional))
+		w(o, "{{kinds = {}, optional = {}}}", ext_kinds_literal(ext_json_kinds(p.type)), p.optional)
 	}
 	wl(o, "}}")
 	wl(o, "")
-	wl(o, "%s :: proc(args: json.Array, a: ^%s) -> string {{", fmt.value(decode), fmt.value(it.odin_name))
-	wl(o, "\tslots: [%d]json.Value", fmt.value(len(it.params)))
-	wl(o, "\tif !ext_match(args, %s[:], slots[:]) {{ return ext_signature_error(%q) }}", fmt.value(spec), fmt.value(sig))
+	wl(o, "{} :: proc(args: json.Array, a: ^{}) -> string {{", decode, it.odin_name)
+	wl(o, "\tslots: [{}]json.Value", len(it.params))
+	wl(o, "\tif !ext_match(args, {}[:], slots[:]) {{ return ext_signature_error({:q}) }}", spec, sig)
 	wl(o, "\terr: string")
 	for p, i in it.params {
 		field := ext_odin_field(p.name)
-		slot := fmt.printf_alloc(context.temp_allocator, "slots[%d]", fmt.value(i))
+		slot := fmt.temp("slots[{}]", i)
 		if p.optional {
-			wl(o, "\tif ext_json_kind(%s) != .Null {{", fmt.value(slot))
-			wl(o, "\t\tx: %s", fmt.value(ext_odin_type(p.type)))
-			wl(o, "\t\tif !%s {{ return ext_param_error(%q, %q, err) }}", fmt.value(ext_decode_call(p, slot, "&x", "&err")), fmt.value(sig), fmt.value(p.name))
-			wl(o, "\t\ta.%s = x", fmt.value(field))
+			wl(o, "\tif ext_json_kind({}) != .Null {{", slot)
+			wl(o, "\t\tx: {}", ext_odin_type(p.type))
+			wl(o, "\t\tif !{} {{ return ext_param_error({:q}, {:q}, err) }}", ext_decode_call(p, slot, "&x", "&err"), sig, p.name)
+			wl(o, "\t\ta.{} = x", field)
 			wl(o, "\t}}")
 		} else {
-			wl(o, "\tif !%s {{ return ext_param_error(%q, %q, err) }}", fmt.value(ext_decode_call(p, slot, fmt.printf_alloc(context.temp_allocator, "&a.%s", fmt.value(field)), "&err")), fmt.value(sig), fmt.value(p.name))
+			wl(o, "\tif !{} {{ return ext_param_error({:q}, {:q}, err) }}", ext_decode_call(p, slot, fmt.temp("&a.{}", field), "&err"), sig, p.name)
 		}
 	}
 	wl(o, "\treturn \"\"")
 	wl(o, "}}")
 	wl(o, "")
-	wl(o, "// %s :: proc(x: ^Ext_Call, a: %s)", fmt.value(it.host_name), fmt.value(it.odin_name))
+	wl(o, "// {} :: proc(x: ^Ext_Call, a: {})", it.host_name, it.odin_name)
 	wl(o, "@(private = \"file\")")
-	wl(o, "%s :: proc(x: ^Ext_Call) {{", fmt.value(invoke))
-	wl(o, "\ta: %s", fmt.value(it.odin_name))
-	wl(o, "\tif e := %s(x.args, &a); e != \"\" {{ ext_fail(x, e); return }}", fmt.value(decode))
-	wl(o, "\t%s(x, a)", fmt.value(it.host_name))
+	wl(o, "{} :: proc(x: ^Ext_Call) {{", invoke)
+	wl(o, "\ta: {}", it.odin_name)
+	wl(o, "\tif e := {}(x.args, &a); e != \"\" {{ ext_fail(x, e); return }}", decode)
+	wl(o, "\t{}(x, a)", it.host_name)
 	wl(o, "}}")
 	wl(o, "")
-	wl(o, "%s :: proc(args: json.Array) -> string {{", fmt.value(check))
-	wl(o, "\ta: %s", fmt.value(it.odin_name))
-	wl(o, "\treturn %s(args, &a)", fmt.value(decode))
+	wl(o, "{} :: proc(args: json.Array) -> string {{", check)
+	wl(o, "\ta: {}", it.odin_name)
+	wl(o, "\treturn {}(args, &a)", decode)
 	wl(o, "}}")
 	wl(o, "")
 }
 
 @(private)
 ext_write_member :: proc(o: ^Out, it: ^Ext_Item, routed: bool) {
-	w(o, "\t{{name = %q", fmt.value(ext_qname(it)))
-	if it.permission != "" { w(o, ", permission = %q", fmt.value(it.permission)) }
-	w(o, ", contexts = %s", fmt.value(ext_contexts_literal(it.contexts)))
+	w(o, "\t{{name = {:q}", ext_qname(it))
+	if it.permission != "" { w(o, ", permission = {:q}", it.permission) }
+	w(o, ", contexts = {}", ext_contexts_literal(it.contexts))
 	if it.action { ws(o, ", action = true") }
-	if routed { w(o, ", invoke = %s, check = %s", fmt.value(ext_method_proc("ext_invoke_", it)), fmt.value(ext_method_proc("ext_check_", it))) }
+	if routed { w(o, ", invoke = {}, check = {}", ext_method_proc("ext_invoke_", it), ext_method_proc("ext_check_", it)) }
 	wl(o, "}},")
 }
 
 emit_ext_host :: proc(api: ^Api, package_name: string) -> string {
 	o := out_make()
-	wl(&o, "// %s", fmt.value(GENERATED_BY))
+	wl(&o, "// {}", GENERATED_BY)
 	wl(&o, "// The extension namespaces of api/ext_*.widl: their types, the decoders of their arguments, the trampolines to")
 	wl(&o, "// their implementations and the tables of the gate (src/tools/bindgen/idl/emit_ext_host.odin; the runtime is")
 	wl(&o, "// ext_decode.odin, the dispatch ext_api.odin).")
-	wl(&o, "#module %s", fmt.value(package_name))
+	wl(&o, "#module {}", package_name)
 	wl(&o, "")
 	wl(&o, "#import \"std:encoding/json\"")
 	wl(&o, "")
 	// types
-	for ns in collections.array_alloc_slice(&api.namespaces) {
-		for it in collections.array_alloc_slice(&ns.items) {
+	for ns in collections.to_slice(&api.namespaces) {
+		for it in collections.to_slice(&ns.items) {
 			#partial switch it.kind {
 			case .Struct:
 				write_doc(&o, it.doc, "")
-				wl(&o, "%s :: struct {{", fmt.value(it.odin_name))
-				for f in it.fields { wl(&o, "\t%s: %s,", fmt.value(ext_odin_field(f.name)), fmt.value(ext_odin_decl_type(f))) }
+				wl(&o, "{} :: struct {{", it.odin_name)
+				for f in it.fields { wl(&o, "\t{}: {},", ext_odin_field(f.name), ext_odin_decl_type(f)) }
 				wl(&o, "}}")
 				wl(&o, "")
 				ext_write_struct_decoder(&o, it)
 			case .Union:
 				write_doc(&o, it.doc, "")
-				w(&o, "%s :: union {{", fmt.value(it.odin_name))
+				w(&o, "{} :: union {{", it.odin_name)
 				for m, i in it.members {
 					if i > 0 { ws(&o, ", ") }
 					ws(&o, ext_odin_type(m))
@@ -371,48 +371,48 @@ emit_ext_host :: proc(api: ^Api, package_name: string) -> string {
 				wl(&o, "")
 				ext_write_union_decoder(&o, it)
 			case .Enum:
-				values := strings.to_upper_alloc(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "ext_values_%s", fmt.value(ext_snake(strings.trim_prefix(it.odin_name, "Ext_"), context.temp_allocator))))
+				values := (strings.to_upper(fmt.temp("ext_values_{}", ext_snake(strings.trim_prefix(it.odin_name, "Ext_"), context.temp_allocator)), context.temp_allocator) or_else "")
 				wl(&o, "@(private = \"file\")")
-				w(&o, "%s := [%d]string{{", fmt.value(values), fmt.value(len(it.values)))
+				w(&o, "{} := [{}]string{{", values, len(it.values))
 				for v, i in it.values {
 					if i > 0 { ws(&o, ", ") }
-					w(&o, "%q", fmt.value(v))
+					w(&o, "{:q}", v)
 				}
 				wl(&o, "}}")
 				wl(&o, "")
-				wl(&o, "%s :: proc(v: json.Value, out: ^string, err: ^string) -> bool {{ return ext_dec_enum(v, %s[:], out, err) }}", fmt.value(ext_decoder(Ext_Type{kind = .Enum, item = it})), fmt.value(values))
+				wl(&o, "{} :: proc(v: json.Value, out: ^string, err: ^string) -> bool {{ return ext_dec_enum(v, {}[:], out, err) }}", ext_decoder(Ext_Type{kind = .Enum, item = it}), values)
 				wl(&o, "")
 			}
 		}
 	}
 	// methods
-	written_args := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	written_args := collections.map_make(string, bool, 0, context.temp_allocator)
 	methods := ext_members(api, .Method, false)
 	for it in methods { ext_write_method(&o, it, &written_args) }
 	// tables
-	wl(&o, "EXT_METHODS := [%d]Ext_Method{{", fmt.value(len(methods)))
+	wl(&o, "EXT_METHODS := [{}]Ext_Method{{", len(methods))
 	for it in methods { ext_write_member(&o, it, true) }
 	wl(&o, "}}")
 	wl(&o, "")
 	events := ext_members(api, .Event, false)
-	wl(&o, "EXT_EVENTS := [%d]Ext_Member{{", fmt.value(len(events)))
+	wl(&o, "EXT_EVENTS := [{}]Ext_Member{{", len(events))
 	for it in events { ext_write_member(&o, it, false) }
 	wl(&o, "}}")
 	wl(&o, "")
 	locals := ext_members(api, .Method, true)
-	wl(&o, "EXT_LOCALS := [%d]Ext_Member{{", fmt.value(len(locals)))
+	wl(&o, "EXT_LOCALS := [{}]Ext_Member{{", len(locals))
 	for it in locals { ext_write_member(&o, it, false) }
 	wl(&o, "}}")
 	wl(&o, "")
 	ns_count := 0
-	for ns in collections.array_alloc_slice(&api.namespaces) {
+	for ns in collections.to_slice(&api.namespaces) {
 		if ext_constants_json(ns) != "" { ns_count += 1 }
 	}
-	wl(&o, "EXT_NAMESPACES := [%d]Ext_Namespace_Info{{", fmt.value(ns_count))
-	for ns in collections.array_alloc_slice(&api.namespaces) {
+	wl(&o, "EXT_NAMESPACES := [{}]Ext_Namespace_Info{{", ns_count)
+	for ns in collections.to_slice(&api.namespaces) {
 		c := ext_constants_json(ns)
 		if c == "" { continue }
-		wl(&o, "\t{{name = %q, constants = `%s`}},", fmt.value(ns.name), fmt.value(c))
+		wl(&o, "\t{{name = {:q}, constants = `{}`}},", ns.name, c)
 	}
 	wl(&o, "}}")
 	return out_text(&o)

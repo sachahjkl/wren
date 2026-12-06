@@ -19,7 +19,7 @@ File :: struct { fd: posix.FD, open: bool }
 file_valid :: proc(f: File) -> bool { return f.open }
 
 @(private)
-cpath :: proc(s: string) -> cstring { return strings.clone_to_cstring(context.temp_allocator, s) }
+cpath :: proc(s: string) -> cstring { return (strings.clone_to_cstring(s, context.temp_allocator) or_else nil) }
 
 // `create`: made when missing (read and write); else it must exist.
 file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool) {
@@ -104,11 +104,11 @@ file_exists :: proc(path: string) -> bool {
 
 // The names of the plain files of a directory that start with `prefix` (temporary memory).
 dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
-	infos, err := os.read_directory_entries_err(context.temp_allocator, dir)
-	if err != .None { return collections.array_alloc_slice(&out) }
+	out := collections.array_make(string, 0, context.temp_allocator)
+	infos, err := os.read_directory(dir, context.temp_allocator)
+	if err != .None { return collections.to_slice(&out) }
 	for fi in infos {
-		if fi.type == .Regular && strings.has_prefix(fi.name, prefix) { collections.array_alloc_append(&out, fi.name) }
+		if fi.type == .Regular && strings.has_prefix(fi.name, prefix) { collections.append(&out, fi.name) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

@@ -30,7 +30,7 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 	total := 0
 	for p in polys { total += len(p) }
 	if total == 0 || (max_edges > 0 && total > max_edges) { return }
-	edges := collections.array_alloc_make(context.temp_allocator, Shape_Edge, int(total))
+	edges := collections.array_make(Shape_Edge, int(total), context.temp_allocator)
 	lo, hi := [2]f32{math.F32_MAX, math.F32_MAX}, [2]f32{-math.F32_MAX, -math.F32_MAX}
 	for p in polys {
 		n := len(p)
@@ -46,7 +46,7 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 			lo = {min(lo.x, fb.x), min(lo.y, fb.y)}
 			hi = {max(hi.x, fb.x), max(hi.y, fb.y)}
 			if fa.y == fb.y { continue }
-			collections.array_alloc_append(&edges, Shape_Edge{a = fa, b = fb, xmax = max(fa.x, fb.x)})
+			collections.append(&edges, Shape_Edge{a = fa, b = fb, xmax = max(fa.x, fb.x)})
 		}
 	}
 	n := edges.count
@@ -58,9 +58,9 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 	band_h := height / f32(nb)
 	inv_h := 1 / band_h
 
-	counts := memory.allocator_make_slice(context.temp_allocator, int, nb)
-	ranges := memory.allocator_make_slice(context.temp_allocator, [2]i16, int(n))
-	for e, i in collections.array_alloc_slice(&edges) {
+	counts := (memory.make_slice(int, nb, context.temp_allocator) or_else nil)
+	ranges := (memory.make_slice([2]i16, int(n), context.temp_allocator) or_else nil)
+	for e, i in collections.to_slice(&edges) {
 		b0 := clamp(int((min(e.a.y, e.b.y) - margin - lo.y) * inv_h), 0, nb - 1)
 		b1 := clamp(int((max(e.a.y, e.b.y) + margin - lo.y) * inv_h), 0, nb - 1)
 		if (min(e.a.y, e.b.y) - margin - lo.y) < 0 { b0 = 0 }
@@ -71,22 +71,22 @@ shape_build :: proc(heap: ^collections.Array([4]u32), polys: [][][2]f64, origin:
 	for c in counts { entries += (c + 3) / 4 }
 	base = heap.count
 	need := base + nb + n + entries
-	if heap.capacity < need { collections.array_alloc_reserve(heap, max(need, heap.capacity * 2, 1024)) }
-	_ = collections.array_alloc_resize(heap, need)
-	h := collections.array_alloc_slice(heap)[base:]
-	for e, i in collections.array_alloc_slice(&edges) {
+	if heap.capacity < need { collections.reserve(heap, max(need, heap.capacity * 2, 1024)) }
+	_ = collections.resize(heap, need)
+	h := collections.to_slice(heap)[base:]
+	for e, i in collections.to_slice(&edges) {
 		h[nb + i] = {transmute(u32)e.a.x, transmute(u32)e.a.y, transmute(u32)e.b.x, transmute(u32)e.b.y}
 	}
 	// the lists: each band's edge numbers, in order, four to an entry
 	list := nb + n
-	starts := memory.allocator_make_slice(context.temp_allocator, int, nb)
+	starts := (memory.make_slice(int, nb, context.temp_allocator) or_else nil)
 	for b in 0 ..< nb {
 		h[b] = {u32(counts[b]), u32(list), u32(nb), 0}
 		starts[b] = list
 		for k in 0 ..< (counts[b] + 3) / 4 { h[list + k] = {} }
 		list += (counts[b] + 3) / 4
 	}
-	fill := memory.allocator_make_slice(context.temp_allocator, int, nb)
+	fill := (memory.make_slice(int, nb, context.temp_allocator) or_else nil)
 	for i in 0 ..< n {
 		for b in int(ranges[i][0]) ..= int(ranges[i][1]) {
 			k := fill[b]

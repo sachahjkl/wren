@@ -21,7 +21,7 @@ parse :: proc(p: ^Parsed, text: string, s: Settings = {}) {
 	if settings.manifest_max_bytes == 0 { settings = settings_default() }
 	_ = base.arena_init_growing(&p.arena)
 	a := base.arena_allocator(&p.arena)
-	p.problems = collections.array_alloc_make(a, Problem, 8)
+	p.problems = collections.array_make(Problem, 8, a)
 	p.m, p.ok = manifest_parse(text, nil, &settings, &p.problems, a)
 }
 
@@ -30,13 +30,13 @@ parsed_destroy :: proc(p: ^Parsed) { base.arena_destroy(&p.arena) }
 
 @(private = "file")
 has_problem :: proc(p: ^Parsed, error: bool, part: string) -> bool {
-	for x in collections.array_alloc_slice(&p.problems) { if x.error == error && strings.contains(x.text, part) { return true } }
+	for x in collections.to_slice(&p.problems) { if x.error == error && strings.contains(x.text, part) { return true } }
 	return false
 }
 
 @(private = "file")
 fixture :: proc(name: string) -> string {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{"examples/extensions/manifests/", name}) or_else ""))
+	data, err := os.read_entire_file((strings.concatenate([]string{"examples/extensions/manifests/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if err != .None { return "" }
 	return string(data)
 }
@@ -49,7 +49,7 @@ test_manifest_bitwarden_chrome :: proc(t: ^testing.T) {
 	p: Parsed
 	parse(&p, text)
 	defer parsed_destroy(&p)
-	testing.expectf(t, p.ok, "it must load: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(p.problems.count))))
+	testing.expectf(t, p.ok, "it must load: {}", fmt.temp("[len={}]", p.problems.count))
 	m := &p.m
 	testing.expect_value(t, m.flavour, Flavour.Chrome)
 	testing.expect_value(t, m.background_worker, "background.js")
@@ -110,8 +110,8 @@ test_manifest_wrong_types :: proc(t: ^testing.T) {
 	for c in cases {
 		p: Parsed
 		parse(&p, c.text)
-		testing.expectf(t, !p.ok, "%s must not load", fmt.value(c.text))
-		testing.expectf(t, has_problem(&p, true, c.part), "%s: expected an error with %q, got %v", fmt.value(c.text), fmt.value(c.part), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(p.problems.count))))
+		testing.expectf(t, !p.ok, "{} must not load", c.text)
+		testing.expectf(t, has_problem(&p, true, c.part), "{}: expected an error with {:q}, got {}", c.text, c.part, fmt.temp("[len={}]", p.problems.count))
 		parsed_destroy(&p)
 	}
 }
@@ -156,20 +156,20 @@ test_manifest_limits :: proc(t: ^testing.T) {
 @(test)
 test_manifest_files :: proc(t: ^testing.T) {
 	s := settings_default()
-	files := collections.map_alloc_make(context.temp_allocator, string, File_Entry, 4)
-	collections.map_alloc_set(&files, "background.js", {size = 10})
-	collections.map_alloc_set(&files, "popup.html", {size = 10})
+	files := collections.map_make(string, File_Entry, 4, context.temp_allocator)
+	collections.set(&files, "background.js", {size = 10})
+	collections.set(&files, "popup.html", {size = 10})
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
-	problems := collections.array_alloc_make(a, Problem, 4)
+	problems := collections.array_make(Problem, 4, a)
 	_, ok := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "background": {"service_worker": "/background.js"}, "action": {"default_popup": "./popup.html"}}`, &files, &s, &problems, a)
 	testing.expect(t, ok)
-	collections.array_alloc_clear(&problems)
+	collections.clear(&problems)
 	_, ok2 := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "background": {"service_worker": "../outside.js"}}`, &files, &s, &problems, a)
 	testing.expect(t, !ok2)
-	collections.array_alloc_clear(&problems)
+	collections.clear(&problems)
 	_, ok3 := manifest_parse(`{"manifest_version": 3, "name": "a", "version": "1", "action": {"default_popup": "missing.html"}}`, &files, &s, &problems, a)
 	testing.expect(t, !ok3)
 }

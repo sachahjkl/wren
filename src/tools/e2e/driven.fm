@@ -42,13 +42,13 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = {WINDOW_W, WINDOW_H}, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), FIXTURE)})
 
 	box := e2e.box_model(s, "#box")
-	testing.expectf(t, box.visible && box.box.w == BOX_W && box.box.h == BOX_H && box.window.w == BOX_W && box.window.x > box.box.x - 1, "the box of an element: visible=%v box=%vx%v win=%vx%v", fmt.value(box.visible), fmt.value(box.box.w), fmt.value(box.box.h), fmt.value(box.window.w), fmt.value(box.window.h))
+	testing.expectf(t, box.visible && box.box.w == BOX_W && box.box.h == BOX_H && box.window.w == BOX_W && box.window.x > box.box.x - 1, "the box of an element: visible={} box={}x{} win={}x{}", box.visible, box.box.w, box.box.h, box.window.w, box.window.h)
 	testing.expect(t, !e2e.box_model(s, "#far").visible, "an element below the fold is not visible")
 
 	found := e2e.query_all(s, "div", limit = 1)
-	testing.expectf(t, found.count > 1 && len(found.nodes) == 1, "all that match are counted, the limit says how many are described: count=%d nodes=%d", fmt.value(found.count), fmt.value(len(found.nodes)))
+	testing.expectf(t, found.count > 1 && len(found.nodes) == 1, "all that match are counted, the limit says how many are described: count={} nodes={}", found.count, len(found.nodes))
 	boxed := e2e.query_all(s, "#box").nodes[0]
-	testing.expectf(t, boxed.has_box && boxed.box.w == BOX_W && strings.has_prefix(boxed.outer_html, `<div id="box"`), "what a query says of one: has_box=%v w=%v html=%q", fmt.value(boxed.has_box), fmt.value(boxed.box.w), fmt.value(boxed.outer_html))
+	testing.expectf(t, boxed.has_box && boxed.box.w == BOX_W && strings.has_prefix(boxed.outer_html, `<div id="box"`), "what a query says of one: has_box={} w={} html={:q}", boxed.has_box, boxed.box.w, boxed.outer_html)
 
 	style := e2e.computed_style(s, "#box", {"width", "position"})
 	testing.expect_value(t, len(style), 2)
@@ -59,12 +59,12 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 	net := e2e.network(s)
 	document := false
 	for q in net.requests { if strings.contains(q.url, FIXTURE) { document = q.destination == "document" && q.has_ms && q.bytes > 0 } }
-	testing.expectf(t, document && net.bytes > 0, "the log has the document: requests=%d bytes=%d", fmt.value(len(net.requests)), fmt.value(net.bytes))
+	testing.expectf(t, document && net.bytes > 0, "the log has the document: requests={} bytes={}", len(net.requests), net.bytes)
 	testing.expect_value(t, len(e2e.network(s, clear = true).requests), len(net.requests))
 	testing.expect_value(t, len(e2e.network(s).requests), 0)
 
 	prefs := e2e.prefs(s, LINE_PX)
-	testing.expectf(t, len(prefs) == 1 && prefs[0].name == LINE_PX && prefs[0].default_text != "", "a preference: count=%d", fmt.value(len(prefs)))
+	testing.expectf(t, len(prefs) == 1 && prefs[0].name == LINE_PX && prefs[0].default_text != "", "a preference: count={}", len(prefs))
 	testing.expect(t, prefs[0].value != nil, "and its value in its own type")
 
 	new_tab := false
@@ -72,7 +72,7 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 	testing.expect(t, new_tab, "the commands of the interface")
 
 	all := e2e.stats_all(s)
-	testing.expectf(t, all.threads > 1 && all.cpu_time_ms > 0 && all.layout_items > 0 && all.frames_requested > 0, "the numbers that take a look at the process: threads=%d cpu=%v layout=%d frames=%d", fmt.value(all.threads), fmt.value(all.cpu_time_ms), fmt.value(all.layout_items), fmt.value(all.frames_requested))
+	testing.expectf(t, all.threads > 1 && all.cpu_time_ms > 0 && all.layout_items > 0 && all.frames_requested > 0, "the numbers that take a look at the process: threads={} cpu={} layout={} frames={}", all.threads, all.cpu_time_ms, all.layout_items, all.frames_requested)
 	e2e.stats_reset(s)
 	testing.expect_value(t, e2e.stats_all(s).frame_gaps, 0)
 }
@@ -81,11 +81,11 @@ what_a_program_reads_of_a_page_and_of_the_interface :: proc(t: ^testing.T) {
 script_input_and_the_logs :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = {WINDOW_W, WINDOW_H}, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), FIXTURE)})
 	b := e2e.window_bounds(s)
-	testing.expectf(t, b.width == WINDOW_W && b.height == WINDOW_H, "the client area is the size asked for: %dx%d", fmt.value(b.width), fmt.value(b.height))
+	testing.expectf(t, b.width == WINDOW_W && b.height == WINDOW_H, "the client area is the size asked for: {}x{}", b.width, b.height)
 	testing.expect_value(t, e2e.eval(s, "document.title"), "Remote fixture")
 	testing.expect_value(t, e2e.eval(s, "[1,2,{a:3}]"), `[1,2,{"a":3}]`)
 	thrown := e2e.eval_result(s, `throw new Error("boom")`).thrown
-	testing.expectf(t, strings.contains(thrown, "boom"), "a script's exception comes back: %q", fmt.value(thrown))
+	testing.expectf(t, strings.contains(thrown, "boom"), "a script's exception comes back: {:q}", thrown)
 	testing.expect_value(t, e2e.eval(s, "new Promise(r => setTimeout(() => r(42), 80))", await = true), "42")
 	testing.expect_value(t, e2e.eval(s, `document.getElementById("box").getBoundingClientRect().width + "x" + document.getElementById("box").getBoundingClientRect().height`), "200x100")
 
@@ -117,17 +117,17 @@ captures_are_the_renders_own_wherever_the_window_is :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = {WINDOW_W, WINDOW_H}, dpi = e2e.DPI_ONE, url = e2e.url(e2e.test_server(t), FIXTURE)})
 	cx, cy := middle_in_window(s, "#box")
 	window := e2e.capture(s)
-	testing.expectf(t, window.width == WINDOW_W && window.height == WINDOW_H, "a capture has the window's size: %dx%d", fmt.value(window.width), fmt.value(window.height))
+	testing.expectf(t, window.width == WINDOW_W && window.height == WINDOW_H, "a capture has the window's size: {}x{}", window.width, window.height)
 	p_in := e2e.pixel(window, cx, cy)
-	testing.expectf(t, near(p_in, RED), "inside the red box: (%d,%d,%d,%d)", fmt.value(p_in[0]), fmt.value(p_in[1]), fmt.value(p_in[2]), fmt.value(p_in[3]))
+	testing.expectf(t, near(p_in, RED), "inside the red box: ({},{},{},{})", p_in[0], p_in[1], p_in[2], p_in[3])
 	// (not at the bottom of the page area: at some scales the fixture is wider than the viewport, and the horizontal scroll bar is there)
 	p_out := e2e.pixel(window, cx + OUTSIDE_THE_BOX.x, cy + OUTSIDE_THE_BOX.y)
-	testing.expectf(t, near(p_out, WHITE), "outside the box: (%d,%d,%d,%d)", fmt.value(p_out[0]), fmt.value(p_out[1]), fmt.value(p_out[2]), fmt.value(p_out[3]))
+	testing.expectf(t, near(p_out, WHITE), "outside the box: ({},{},{},{})", p_out[0], p_out[1], p_out[2], p_out[3])
 
 	box := e2e.capture(s, {target = .Selector, selector = "#box"})
-	testing.expectf(t, box.width == BOX_W && box.height == BOX_H && near(e2e.pixel(box, INSIDE_THE_BOX, INSIDE_THE_BOX), RED), "a capture of an element is that element: %dx%d", fmt.value(box.width), fmt.value(box.height))
+	testing.expectf(t, box.width == BOX_W && box.height == BOX_H && near(e2e.pixel(box, INSIDE_THE_BOX, INSIDE_THE_BOX), RED), "a capture of an element is that element: {}x{}", box.width, box.height)
 	half := e2e.capture(s, {scale = HALF})
-	testing.expectf(t, half.width == WINDOW_W / 2 && half.height == WINDOW_H / 2, "a scaled capture: %dx%d", fmt.value(half.width), fmt.value(half.height))
+	testing.expectf(t, half.width == WINDOW_W / 2 && half.height == WINDOW_H / 2, "a scaled capture: {}x{}", half.width, half.height)
 	count, _, _ := e2e.diff_pictures(window.rgba, window.rgba, window.width, window.height, 0)
 	testing.expect_value(t, count, 0)
 
@@ -135,10 +135,10 @@ captures_are_the_renders_own_wherever_the_window_is :: proc(t: ^testing.T) {
 	e2e.set_window(s, {pos = [2]int{FAR_AWAY, FAR_AWAY}})
 	off := e2e.capture(s)
 	p_off := e2e.pixel(off, cx, cy)
-	testing.expectf(t, near(p_off, RED), "with the window off the screen: (%d,%d,%d,%d)", fmt.value(p_off[0]), fmt.value(p_off[1]), fmt.value(p_off[2]), fmt.value(p_off[3]))
+	testing.expectf(t, near(p_off, RED), "with the window off the screen: ({},{},{},{})", p_off[0], p_off[1], p_off[2], p_off[3])
 	e2e.set_window(s, {state = "minimized"})
 	minimized := e2e.capture(s)
-	testing.expectf(t, minimized.width > 0 && minimized.height > 0, "of a minimized window: %dx%d", fmt.value(minimized.width), fmt.value(minimized.height))
+	testing.expectf(t, minimized.width > 0 && minimized.height > 0, "of a minimized window: {}x{}", minimized.width, minimized.height)
 	e2e.set_window(s, {state = "normal"})
 }
 

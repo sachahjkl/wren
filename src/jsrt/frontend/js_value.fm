@@ -61,11 +61,11 @@ string_from_units :: proc(units: []u16, allocator: Allocator) -> String_Value {
 		if u >= 256 {wide = true; break}
 	}
 	if wide {
-		out := memory.allocator_make_slice(allocator, u16, len(units))
+		out := (memory.make_slice(u16, len(units), allocator) or_else nil)
 		copy(out, units)
 		return String_Value{units = out, is_wide = true}
 	}
-	out := memory.allocator_make_slice(allocator, u8, len(units))
+	out := (memory.make_slice(u8, len(units), allocator) or_else nil)
 	for u, i in units {out[i] = u8(u)}
 	return String_Value{latin1 = out}
 }
@@ -76,20 +76,20 @@ String_Buffer :: struct {
 }
 
 sb_init :: proc(b: ^String_Buffer, allocator: Allocator) {
-	b.units = collections.array_alloc_make(allocator, u16, 32)
+	b.units = collections.array_make(u16, 32, allocator)
 }
 
 sb_putc :: proc(b: ^String_Buffer, c: u32) {
 	if c >= 0x10000 {
 		c1 := c - 0x10000
-		collections.array_alloc_append_slice(&b.units, []u16{u16(0xD800 + (c1 >> 10)), u16(0xDC00 + (c1 & 0x3FF))})
+		collections.append_slice(&b.units, []u16{u16(0xD800 + (c1 >> 10)), u16(0xDC00 + (c1 & 0x3FF))})
 	} else {
-		collections.array_alloc_append(&b.units, u16(c))
+		collections.append(&b.units, u16(c))
 	}
 }
 
 sb_end :: proc(b: ^String_Buffer, allocator: Allocator) -> String_Value {
-	return string_from_units(collections.array_alloc_slice(&b.units), allocator)
+	return string_from_units(collections.to_slice(&b.units), allocator)
 }
 
 // utf8_decode is cutils.h utf8_decode over a NUL-padded buffer: returns the code point and the index after it;
@@ -136,11 +136,11 @@ string_from_utf8 :: proc(s: string, allocator: Allocator) -> String_Value {
 		if c >= 0x80 {ascii = false; break}
 	}
 	if ascii {
-		out := memory.allocator_make_slice(allocator, u8, len(s))
+		out := (memory.make_slice(u8, len(s), allocator) or_else nil)
 		copy(out, s)
 		return String_Value{latin1 = out}
 	}
-	padded := memory.allocator_make_slice(allocator, u8, len(s) + 4)
+	padded := (memory.make_slice(u8, len(s) + 4, allocator) or_else nil)
 	copy(padded, s)
 	b: String_Buffer
 	sb_init(&b, allocator)

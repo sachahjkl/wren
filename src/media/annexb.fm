@@ -9,8 +9,8 @@ START_CODE :: [4]u8{0, 0, 0, 1}
 
 // The parameter sets of an avcC record, each behind a start code.
 avcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocator) -> []u8 {
-	out := collections.array_alloc_make(allocator, u8, 64)
-	if len(config) < 7 { return collections.array_alloc_slice(&out) }
+	out := collections.array_make(u8, 64, allocator)
+	if len(config) < 7 { return collections.to_slice(&out) }
 	pos := 5
 	for round in 0 ..< 2 {
 		if pos >= len(config) { break }
@@ -18,23 +18,23 @@ avcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 		if round == 0 { n &= 31 }
 		pos += 1
 		for _ in 0 ..< n {
-			if pos + 2 > len(config) { return collections.array_alloc_slice(&out) }
+			if pos + 2 > len(config) { return collections.to_slice(&out) }
 			l := int(be16(config, pos))
 			pos += 2
-			if pos + l > len(config) { return collections.array_alloc_slice(&out) }
+			if pos + l > len(config) { return collections.to_slice(&out) }
 			sc := START_CODE
-			collections.array_alloc_append_slice(&out, sc[:])
-			collections.array_alloc_append_slice(&out, config[pos:pos + l])
+			collections.append_slice(&out, sc[:])
+			collections.append_slice(&out, config[pos:pos + l])
 			pos += l
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The parameter sets of an hvcC record (VPS, SPS, PPS and SEI arrays), each behind a start code.
 hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocator) -> []u8 {
-	out := collections.array_alloc_make(allocator, u8, 128)
-	if len(config) < 23 { return collections.array_alloc_slice(&out) }
+	out := collections.array_make(u8, 128, allocator)
+	if len(config) < 23 { return collections.to_slice(&out) }
 	arrays := int(config[22])
 	pos := 23
 	for _ in 0 ..< arrays {
@@ -42,24 +42,24 @@ hvcc_annexb_header :: proc(config: []u8, allocator: Allocator = context.allocato
 		count := int(be16(config, pos + 1))
 		pos += 3
 		for _ in 0 ..< count {
-			if pos + 2 > len(config) { return collections.array_alloc_slice(&out) }
+			if pos + 2 > len(config) { return collections.to_slice(&out) }
 			l := int(be16(config, pos))
 			pos += 2
-			if pos + l > len(config) { return collections.array_alloc_slice(&out) }
+			if pos + l > len(config) { return collections.to_slice(&out) }
 			sc := START_CODE
-			collections.array_alloc_append_slice(&out, sc[:])
-			collections.array_alloc_append_slice(&out, config[pos:pos + l])
+			collections.append_slice(&out, sc[:])
+			collections.append_slice(&out, config[pos:pos + l])
 			pos += l
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Appends `sample` (NAL units behind `nal_len`-byte lengths) to out with start codes; `prefix` (parameter sets) goes first
 // when given (keyframes). false: a length runs past the sample (corrupt).
 length_to_annexb :: proc(sample: []u8, nal_len: int, prefix: []u8, out: ^collections.Array(u8)) -> bool {
 	if nal_len < 1 || nal_len > 4 { return false }
-	if len(prefix) > 0 { collections.array_alloc_append_slice(out, prefix) }
+	if len(prefix) > 0 { collections.append_slice(out, prefix) }
 	pos := 0
 	for pos + nal_len <= len(sample) {
 		l := 0
@@ -67,8 +67,8 @@ length_to_annexb :: proc(sample: []u8, nal_len: int, prefix: []u8, out: ^collect
 		pos += nal_len
 		if l < 0 || pos + l > len(sample) { return false }
 		sc := START_CODE
-		collections.array_alloc_append_slice(out, sc[:])
-		collections.array_alloc_append_slice(out, sample[pos:pos + l])
+		collections.append_slice(out, sc[:])
+		collections.append_slice(out, sample[pos:pos + l])
 		pos += l
 	}
 	return true

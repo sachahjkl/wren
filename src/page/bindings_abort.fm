@@ -47,23 +47,23 @@ abort_signal_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		s := (^Abort_Signal)(data)
 		if s.timer != base.NIL_HANDLE && !p.closed { host.clear_timer(p.loop, s.timer) }
-		memory.allocator_free_string(context.allocator, s.reason)
-		collections.array_alloc_destroy(&s.algorithms)
-		collections.array_alloc_destroy(&s.dependents)
-		collections.array_alloc_destroy(&s.sources)
-		memory.allocator_free_ptr(context.allocator, s)
+		memory.free_string(s.reason, context.allocator)
+		collections.array_destroy(&s.algorithms)
+		collections.array_destroy(&s.dependents)
+		collections.array_destroy(&s.sources)
+		memory.free_ptr(s, context.allocator)
 	},
 }
 
 abort_controller_vt := Object_VTable{
 	name = "AbortController",
-	destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Abort_Controller)(data)) },
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Abort_Controller)(data), context.allocator) },
 }
 
 signal_get :: proc(p: ^Page, h: u64) -> ^Abort_Signal { return (^Abort_Signal)(object_data(p, h, &abort_signal_vt)) }
 
 signal_create :: proc(p: ^Page, owner: u32) -> u64 {
-	s := memory.allocator_new(context.allocator, Abort_Signal)
+	s := (memory.new(Abort_Signal, context.allocator) or_else nil)
 	s.page = p
 	s.self = object_create(p, &abort_signal_vt, s, owner)
 	return s.self
@@ -74,14 +74,14 @@ signal_add_algorithm :: proc(p: ^Page, h: u64, fn: proc(p: ^Page, data: u64, sig
 	s := signal_get(p, h)
 	if s == nil { return 0 }
 	s.next_algo += 1
-	collections.array_alloc_append(&s.algorithms, Abort_Algorithm{fn = fn, data = data, id = s.next_algo})
+	collections.array_append(&s.algorithms, Abort_Algorithm{fn = fn, data = data, id = s.next_algo})
 	return s.next_algo
 }
 
 signal_remove_algorithm :: proc(p: ^Page, h: u64, id: int) {
 	s := signal_get(p, h)
 	if s == nil { return }
-	for a, i in collections.array_alloc_slice(&s.algorithms) { if a.id == id { collections.array_alloc_ordered_remove(&s.algorithms, i); return } }
+	for a, i in collections.array_to_slice(&s.algorithms) { if a.id == id { collections.ordered_remove(&s.algorithms, i); return } }
 }
 
 signal_aborted :: proc(p: ^Page, h: u64) -> (aborted: bool, code: i64, reason: string) {
@@ -94,16 +94,16 @@ signal_aborted :: proc(p: ^Page, h: u64) -> (aborted: bool, code: i64, reason: s
 signal_abort :: proc(p: ^Page, h: u64, code: i64, reason: string) {
 	s := signal_get(p, h)
 	if s == nil || s.aborted { return }
-	s.aborted, s.reason_code, s.reason = true, code, strings.clone_or_empty(context.allocator, reason)
-	to_abort := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	for dh in collections.array_alloc_slice(&s.dependents) {
+	s.aborted, s.reason_code, s.reason = true, code, (strings.clone(reason, context.allocator) or_else "")
+	to_abort := collections.array_make(u64, 0, context.temp_allocator)
+	for dh in collections.array_to_slice(&s.dependents) {
 		d := signal_get(p, dh)
 		if d == nil || d.aborted { continue }
-		d.aborted, d.reason_code, d.reason = true, code, strings.clone_or_empty(context.allocator, reason)
-		collections.array_alloc_append(&to_abort, dh)
+		d.aborted, d.reason_code, d.reason = true, code, (strings.clone(reason, context.allocator) or_else "")
+		collections.array_append(&to_abort, dh)
 	}
 	run_abort_steps(p, h)
-	for dh in collections.array_alloc_slice(&to_abort) {
+	for dh in collections.array_to_slice(&to_abort) {
 		if p.closed { return }
 		run_abort_steps(p, dh)
 	}
@@ -114,9 +114,9 @@ run_abort_steps :: proc(p: ^Page, h: u64) {
 	s := signal_get(p, h)
 	if s == nil { return }
 	if s.timer != base.NIL_HANDLE { host.clear_timer(p.loop, s.timer); s.timer = base.NIL_HANDLE }
-	algos := memory.allocator_make_slice(context.temp_allocator, Abort_Algorithm, s.algorithms.count)
-	copy(algos, collections.array_alloc_slice(&s.algorithms))
-	collections.array_alloc_clear(&s.algorithms)
+	algos := (memory.make_slice(Abort_Algorithm, s.algorithms.count, context.temp_allocator) or_else nil)
+	copy(algos, collections.array_to_slice(&s.algorithms))
+	collections.array_clear(&s.algorithms)
 	for a in algos {
 		a.fn(p, a.data, h)
 		if p.closed { return }
@@ -137,7 +137,7 @@ signal_timeout_fired :: proc(data: rawptr) {
 // Imports
 
 AbortController_create :: proc(c: ^Call) -> u64 {
-	ac := memory.allocator_new(context.allocator, Abort_Controller)
+	ac := (memory.new(Abort_Controller, context.allocator) or_else nil)
 	ac.signal = signal_create(c.page, c.owner)
 	return object_create(c.page, &abort_controller_vt, ac, c.owner)
 }
@@ -168,7 +168,7 @@ AbortSignal_abort :: proc(c: ^Call, code: i64, reason: string) -> u64 {
 	s := signal_get(p, h)
 	cd, r := code, reason
 	if cd == 0 && r == "" { cd, r = WEB_ERR_ABORT, ABORT_REASON }
-	s.aborted, s.reason_code, s.reason = true, cd, strings.clone_or_empty(context.allocator, r)
+	s.aborted, s.reason_code, s.reason = true, cd, (strings.clone(r, context.allocator) or_else "")
 	return h
 }
 
@@ -193,23 +193,23 @@ AbortSignal_any :: proc(c: ^Call, signals: []u64) -> (u64, Api_Error) {
 	for sh in signals {
 		src := signal_get(p, sh)
 		if src.aborted {
-			res.aborted, res.reason_code, res.reason = true, src.reason_code, strings.clone_or_empty(context.allocator, src.reason)
+			res.aborted, res.reason_code, res.reason = true, src.reason_code, (strings.clone(src.reason, context.allocator) or_else "")
 			return h, .None
 		}
 	}
 	res.dependent = true
 	add_source :: proc(p: ^Page, res: ^Abort_Signal, h, src_h: u64) {
-		for s in collections.array_alloc_slice(&res.sources) { if s == src_h { return } }
-		collections.array_alloc_append(&res.sources, src_h)
+		for s in collections.array_to_slice(&res.sources) { if s == src_h { return } }
+		collections.array_append(&res.sources, src_h)
 		if src := signal_get(p, src_h); src != nil {
 			// dependents released since are dropped before the list grows: any() in a loop on one long-lived signal
 			// (a page's own controller) must not grow it forever
 			if src.dependents.count == src.dependents.capacity {
 				w := 0
-				for d in collections.array_alloc_slice(&src.dependents) { if signal_get(p, d) != nil { src.dependents.data[w] = d; w += 1 } }
-				_ = collections.array_alloc_resize(&src.dependents, w)
+				for d in collections.array_to_slice(&src.dependents) { if signal_get(p, d) != nil { src.dependents.data[w] = d; w += 1 } }
+				_ = collections.array_resize(&src.dependents, w)
 			}
-			collections.array_alloc_append(&src.dependents, h)
+			collections.array_append(&src.dependents, h)
 		}
 	}
 	for sh in signals {
@@ -218,7 +218,7 @@ AbortSignal_any :: proc(c: ^Call, signals: []u64) -> (u64, Api_Error) {
 			add_source(p, res, h, sh)
 		} else {
 			// a dependent source contributes its own sources
-			for ss in collections.array_alloc_slice(&src.sources) { if signal_get(p, ss) != nil { add_source(p, res, h, ss) } }
+			for ss in collections.array_to_slice(&src.sources) { if signal_get(p, ss) != nil { add_source(p, res, h, ss) } }
 		}
 	}
 	return h, .None

@@ -51,17 +51,17 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Data:
 	case .Done:
 		r.done = true
-		r.body = strings.clone_or_empty(context.allocator, string(ev.data))
+		r.body = (strings.clone(string(ev.data), context.allocator) or_else "")
 	case .Failed:
 		r.done, r.failed = true, true
 		r.error = ev.error
-		r.detail = strings.clone_or_empty(context.allocator, ev.detail)
+		r.detail = (strings.clone(ev.detail, context.allocator) or_else "")
 	}
 }
 
 @(private = "file")
 run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
-	r := memory.allocator_new(context.temp_allocator, Result)
+	r := (memory.new(Result, context.temp_allocator) or_else nil)
 	fetch.start(&world.loader, {request = d, on_event = on_event, user = r, collect = true})
 	if !wait_until(t, d.url, r, proc(r: ^Result) -> bool { return r.done }) { r.failed, r.detail = true, "timeout" }
 	return r^
@@ -70,9 +70,9 @@ run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
 @(private = "file")
 env :: proc(t: ^testing.T, doc_url: string) -> ^fetch.Environment {
 	u, _ := url.parse_absolute(doc_url, context.temp_allocator)
-	e := memory.allocator_new(context.allocator, fetch.Environment)
+	e := (memory.new(fetch.Environment, context.allocator) or_else nil)
 	e^ = fetch.environment_make(u)
-	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.allocator_free_ptr(context.allocator, e) }, e)
+	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.free(e, context.allocator) }, e)
 	return e
 }
 
@@ -99,22 +99,22 @@ get :: proc(w: World, target: string, cache: fetch.Cache_Mode = fetch.Cache_Mode
 // /cache/r/NAME?QUERY and its counter key
 @(private = "file")
 res :: proc(name, query: string) -> (full: string, key: string) {
-	key = fmt.printf_alloc(context.temp_allocator, "/cache/r/%s?%s", fmt.value(name), fmt.value(query))
-	return testenv.url((strings.concatenate(context.temp_allocator, []string{A, key}) or_else "")), key
+	key = fmt.temp("/cache/r/{}?{}", name, query)
+	return testenv.url((strings.concatenate([]string{A, key}, context.temp_allocator) or_else "")), key
 }
 
 // How many requests the server got for `key`, and how many it answered 304.
 @(private = "file")
 count :: proc(w: World, key: string) -> (n, nm: int) {
-	r := run_fetch(w.t, {url = testenv.url(fmt.printf_alloc(context.temp_allocator, "%s/cache/count?name=%s", fmt.value(A), fmt.value(url_escape(key)))), mode = .Navigate})
-	parts := strings.fields_alloc(context.temp_allocator, r.body)
+	r := run_fetch(w.t, {url = testenv.url(fmt.temp("{}/cache/count?name={}", A, url_escape(key))), mode = .Navigate})
+	parts := (strings.fields(r.body, context.temp_allocator) or_else nil)
 	if len(parts) == 2 { n, _ = strconv.parse_int(parts[0]); nm, _ = strconv.parse_int(parts[1]) }
 	return
 }
 
 @(private = "file")
 last_request :: proc(w: World, key: string) -> string {
-	return run_fetch(w.t, {url = testenv.url(fmt.printf_alloc(context.temp_allocator, "%s/cache/last?name=%s", fmt.value(A), fmt.value(url_escape(key)))), mode = .Navigate}).body
+	return run_fetch(w.t, {url = testenv.url(fmt.temp("{}/cache/last?name={}", A, url_escape(key))), mode = .Navigate}).body
 }
 
 @(private = "file")
@@ -123,13 +123,13 @@ url_escape :: proc(s: string) -> string { return url.percent_encoded(s, "-_./") 
 @(private = "file")
 wipe_dir :: proc(dir: string) {
 	fd: win.WIN32_FIND_DATAW
-	h := win.FindFirstFileW(win.utf8_to_wstring((strings.concatenate(context.temp_allocator, []string{dir, "\\*"}) or_else ""), context.temp_allocator), &fd)
+	h := win.FindFirstFileW(win.utf8_to_wstring((strings.concatenate([]string{dir, "\\*"}, context.temp_allocator) or_else ""), context.temp_allocator), &fd)
 	if h == win.INVALID_HANDLE_VALUE { return }
 	for {
 		n := 0
 		for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
 		name, _ := win.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator)
-		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 { _ = os.remove((strings.concatenate(context.temp_allocator, []string{dir, "\\", name}) or_else "")) }
+		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 { _ = os.remove((strings.concatenate([]string{dir, "\\", name}, context.temp_allocator) or_else "")) }
 		if !win.FindNextFileW(h, &fd) { break }
 	}
 	win.FindClose(h)
@@ -173,7 +173,7 @@ go_stale :: proc(w: World, address: string, loc := #caller_location) {
 	testing.expect(w.t, e != nil, "the response is stored", loc = loc)
 	if e == nil { return }
 	ahead := httpcache.clock_ahead_s + max(e.fresh_until - httpcache.now_s(), 0)
-	r := run_fetch(w.t, {url = testenv.url(fmt.printf_alloc(context.temp_allocator, "%s/cache/clock?ahead=%d", fmt.value(A), fmt.value(ahead))), mode = .Navigate})
+	r := run_fetch(w.t, {url = testenv.url(fmt.temp("{}/cache/clock?ahead={}", A, ahead)), mode = .Navigate})
 	testing.expect(w.t, r.body == "ok", "the server's clock moves", loc = loc)
 	httpcache.clock_ahead_s = ahead
 }
@@ -429,7 +429,7 @@ cache_stale_while_revalidate :: proc(t: ^testing.T) {
 	})
 	r3 := get(w, u)
 	n, _ := count(w, k)
-	testing.expectf(t, n == 2 && r3.cache == .Hit && r3.body != r1.body, "... refreshed in the background (requests %d, %d)", fmt.value(n), fmt.value(int(r3.cache)))
+	testing.expectf(t, n == 2 && r3.cache == .Hit && r3.body != r1.body, "... refreshed in the background (requests {}, {})", n, int(r3.cache))
 }
 
 @(test)
@@ -441,7 +441,7 @@ cache_redirects_are_followed_from_the_cache :: proc(t: ^testing.T) {
 	defer close_cache()
 
 	target, tk := res("redirect-target", "cc=max-age%3D60")
-	ru, rk := res("redirect", fmt.printf_alloc(context.temp_allocator, "cc=max-age%%3D60&status=301&location=%s", fmt.value(url_escape(target))))
+	ru, rk := res("redirect", fmt.temp("cc=max-age%3D60&status=301&location={}", url_escape(target)))
 	r1 := get(w, ru)
 	r2 := get(w, ru)
 	n1, _ := count(w, rk)
@@ -458,7 +458,7 @@ cache_on_disk_across_a_restart :: proc(t: ^testing.T) {
 	doc := env(t, testenv.url(A + "/page.html"))
 	w := World{t, doc}
 	wipe_dir(CACHE_DIR)
-	_ = os.make_directory_all_err(CACHE_DIR)
+	_ = os.make_directory_all(CACHE_DIR)
 	open_cache(t, true)
 	defer {
 		close_cache()
@@ -471,10 +471,10 @@ cache_on_disk_across_a_restart :: proc(t: ^testing.T) {
 	get(w, u2)
 	writes_settled(t)
 	damaged: string
-	if e := entry_of(u2); e != nil { damaged = fmt.printf_alloc(context.temp_allocator, "%s\\%016x.wce", fmt.value(CACHE_DIR), fmt.value(e.serial)) }
+	if e := entry_of(u2); e != nil { damaged = fmt.temp("{}\\{:016x}.wce", CACHE_DIR, e.serial) }
 	close_cache()
 	if damaged != "" {
-		if b, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, damaged); err == .None { b[len(b) - 1] ~= 0x55; _ = os.write_entire_file(damaged, b) }
+		if b, err := os.read_entire_file(damaged, context.temp_allocator); err == .None { b[len(b) - 1] ~= 0x55; _ = os.write_entire_file(damaged, b) }
 	}
 	open_cache(t, true)
 	r2 := get(w, u)

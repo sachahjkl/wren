@@ -160,13 +160,13 @@ parse_easing_text :: proc(e: ^Engine, text: string, a: Allocator) -> (Easing, bo
 
 // Compiles packed keyframes (see above) into `a`. ok false: a keyframe's easing does not parse.
 script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (set: ^Keyframes_Set, ok: bool) {
-	set = memory.allocator_new(a, Keyframes_Set)
-	blocks := collections.array_alloc_make(a, Keyframe_Block, 0)
+	set = (memory.new(Keyframes_Set, a) or_else nil)
+	blocks := collections.array_make(Keyframe_Block, 0, a)
 	opt := parse_options(&e.settings)
 	frames := packed
 	for frame in strings.split_iterator(&frames, "\x1e") {
 		if frame == "" { continue }
-		fields := strings.split_alloc(context.temp_allocator, frame, "\x1f")
+		fields := (strings.split(frame, "\x1f", context.temp_allocator) or_else nil)
 		if len(fields) < 2 { continue }
 		offset, _ := strconv.parse_f64(fields[0])
 		b := Keyframe_Block{offset = f32(clamp(offset, 0, 1))}
@@ -175,7 +175,7 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 			if !good { return nil, false }
 			b.easing, b.has_easing = easing, true
 		}
-		decls := collections.array_alloc_make(context.temp_allocator, css.Declaration, 0)
+		decls := collections.array_make(css.Declaration, 0, context.temp_allocator)
 		for i := 2; i + 1 < len(fields); i += 2 {
 			name, value := fields[i], fields[i + 1]
 			if name == "" || strings.trim_space(value) == "" { continue }
@@ -192,22 +192,22 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 				if !known || not_in_keyframes(p) || p == .Animation_Timing_Function { continue }
 			}
 			// one declaration of that property, nothing else
-			text := (strings.concatenate(context.temp_allocator, []string{name, ":", value}) or_else "")
+			text := (strings.concatenate([]string{name, ":", value}, context.temp_allocator) or_else "")
 			parsed := css.parse_declarations(text, opt, a)
 			if len(parsed) != 1 || parsed[0].important || !base.ascii_equal_fold(parsed[0].name, name) { continue }
-			collections.array_alloc_append(&decls, parsed[0])
+			collections.array_append(&decls, parsed[0])
 		}
-		compiled, customs := compile_declarations(e, collections.array_alloc_slice(&decls), a)
+		compiled, customs := compile_declarations(e, collections.array_to_slice(&decls), a)
 		b.decls = compiled
 		b.customs = customs
 		for d in compiled { ps_add(&b.props, d.prop); ps_add(&set.props, d.prop) }
-		collections.array_alloc_append(&blocks, b)
+		collections.array_append(&blocks, b)
 	}
 	// stable: keyframes at the same offset keep their order
 	for i in 1 ..< blocks.count {
 		for k := i; k > 0 && blocks.data[k - 1].offset > blocks.data[k].offset; k -= 1 { blocks.data[k - 1], blocks.data[k] = blocks.data[k], blocks.data[k - 1] }
 	}
-	set.frames = collections.array_alloc_slice(&blocks)
+	set.frames = collections.array_to_slice(&blocks)
 	return set, true
 }
 
@@ -215,18 +215,18 @@ script_keyframes_compile :: proc(e: ^Engine, packed: string, a: Allocator) -> (s
 script_run_free :: proc(sr: ^Script_Run) {
 	base.arena_destroy(&sr.set_arena)
 	base.arena_destroy(&sr.frames_arena)
-	memory.allocator_free_ptr(context.allocator, sr)
+	memory.free_ptr(sr, context.allocator)
 }
 
 @(private)
 script_element :: proc(tl: ^Timeline, h: base.Handle) -> ^Element_Anim {
-	ea := collections.map_alloc_get(&tl.elements, h) or_else nil
+	ea := collections.map_get(&tl.elements, h) or_else nil
 	if ea == nil {
-		ea = memory.allocator_new(context.allocator, Element_Anim)
+		ea = (memory.new(Element_Anim, context.allocator) or_else nil)
 		ea.node = h
-		ea.transitions = collections.array_alloc_make(context.allocator, ^Transition, 0)
-		ea.runs = collections.array_alloc_make(context.allocator, ^Anim_Run, 0)
-		collections.map_alloc_set(&tl.elements, h, ea)
+		ea.transitions = collections.array_make(^Transition, 0, context.allocator)
+		ea.runs = collections.array_make(^Anim_Run, 0, context.allocator)
+		collections.map_set(&tl.elements, h, ea)
 		tl.order_dirty = true
 	}
 	return ea
@@ -236,13 +236,13 @@ script_element :: proc(tl: ^Timeline, h: base.Handle) -> ^Element_Anim {
 script_detach :: proc(tl: ^Timeline, sr: ^Script_Run) {
 	if sr.node == base.NIL_HANDLE { return }
 	node := sr.node
-	ea := collections.map_alloc_get(&tl.elements, node) or_else nil
+	ea := collections.map_get(&tl.elements, node) or_else nil
 	sr.node = base.NIL_HANDLE
 	if ea == nil { return }
-	for x, i in collections.array_alloc_slice(&ea.scripts) { if x == sr { collections.array_alloc_ordered_remove(&ea.scripts, i); break } }
+	for x, i in collections.array_to_slice(&ea.scripts) { if x == sr { collections.ordered_remove(&ea.scripts, i); break } }
 	if ea.runs.count == 0 && ea.transitions.count == 0 && ea.scripts.count == 0 {
 		element_free(tl, ea)
-		collections.map_alloc_delete_key(&tl.elements, node)
+		collections.map_remove(&tl.elements, node)
 		tl.order_dirty = true
 	}
 }
@@ -254,8 +254,8 @@ script_attach :: proc(tl: ^Timeline, sr: ^Script_Run, h: base.Handle) {
 	ea := script_element(tl, h)
 	// composite order: by id
 	at := ea.scripts.count
-	for x, i in collections.array_alloc_slice(&ea.scripts) { if x.id > sr.id { at = i; break } }
-	collections.array_alloc_inject_at(&ea.scripts, at, sr)
+	for x, i in collections.array_to_slice(&ea.scripts) { if x.id > sr.id { at = i; break } }
+	collections.insert(&ea.scripts, at, sr)
 	sr.frames_ready = false
 }
 
@@ -274,16 +274,16 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 	}
 	set, ok := script_keyframes_compile(tl.engine, packed, a)
 	if !ok { base.arena_destroy(&arena); return false }
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil {
-		sr = memory.allocator_new(context.allocator, Script_Run)
+		sr = (memory.new(Script_Run, context.allocator) or_else nil)
 		sr.id = id
 		sr.name = ""
 		sr.key = {-1, -1, -1}
 		sr.skey = {-1, -1, -1}
 		sr.clock.rate = 1
 		_ = base.arena_init_growing(&sr.frames_arena, 16 * 1024)
-		collections.map_alloc_set(&tl.scripts, id, sr)
+		collections.map_set(&tl.scripts, id, sr)
 	} else {
 		base.arena_destroy(&sr.set_arena)
 	}
@@ -303,7 +303,7 @@ timeline_script_put :: proc(tl: ^Timeline, id: u64, node: base.Handle, packed: s
 
 // The clock of animation `id` changed (play, pause, seek, playback rate...).
 timeline_script_clock :: proc(tl: ^Timeline, id: u64, clock: Script_Clock) {
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil || sr.clock == clock { return }
 	sr.clock = clock
 	tl.dirty = true
@@ -312,10 +312,10 @@ timeline_script_clock :: proc(tl: ^Timeline, id: u64, clock: Script_Clock) {
 
 // The effect of animation `id` goes (its animation was cancelled, removed, freed, or lost its effect).
 timeline_script_remove :: proc(tl: ^Timeline, id: u64) {
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil { return }
 	script_detach(tl, sr)
-	collections.map_alloc_delete_key(&tl.scripts, id)
+	collections.map_remove(&tl.scripts, id)
 	script_run_free(sr)
 	tl.dirty = true
 	tl.next_ms = 0
@@ -323,23 +323,23 @@ timeline_script_remove :: proc(tl: ^Timeline, id: u64) {
 
 // The timing of the effect of animation `id` (nil: it has none).
 timeline_script_timing :: proc(tl: ^Timeline, id: u64) -> ^Effect_Timing {
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	return sr != nil ? &sr.timing : nil
 }
 
 timeline_script_target :: proc(tl: ^Timeline, id: u64) -> base.Handle {
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	return sr != nil ? sr.node : base.NIL_HANDLE
 }
 
 // Every property the effect of `id` animates is animated by one of the effects of `later` on the same target (Web
 // Animations 1 §5.5 "removing replaced animations").
 timeline_script_covered :: proc(tl: ^Timeline, id: u64, later: []u64) -> bool {
-	sr := collections.map_alloc_get(&tl.scripts, id) or_else nil
+	sr := collections.map_get(&tl.scripts, id) or_else nil
 	if sr == nil || sr.set == nil || sr.node == base.NIL_HANDLE { return false }
 	left := sr.set.props
 	for lid in later {
-		o := collections.map_alloc_get(&tl.scripts, lid) or_else nil
+		o := collections.map_get(&tl.scripts, lid) or_else nil
 		if o == nil || o == sr || o.node != sr.node || o.set == nil { continue }
 		for i in 0 ..< len(left.bits) { left.bits[i] &~= o.set.props.bits[i] }
 		if ps_empty(left) { return true }
@@ -404,37 +404,37 @@ Script_Timeline :: struct {
 
 // Makes or replaces timeline `id`. `source`: the scroller (NIL with `none` false: the viewport); `subject`: a view timeline's.
 timeline_progress_put :: proc(tl: ^Timeline, id: u64, view: bool, none: bool, source, subject: base.Handle, axis: Timeline_Axis, inset: View_Inset) {
-	st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil
+	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil {
-		st = memory.allocator_new(context.allocator, Script_Timeline)
-		collections.map_alloc_set(&tl.progress_timelines, id, st)
+		st = (memory.new(Script_Timeline, context.allocator) or_else nil)
+		collections.map_set(&tl.progress_timelines, id, st)
 	}
 	st^ = {src = {view = view, source = source, subject = subject, axis = axis, inset = inset}, none = none}
 }
 
 timeline_progress_remove :: proc(tl: ^Timeline, id: u64) {
-	if st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil; st != nil {
-		memory.allocator_free_ptr(context.allocator, st)
-		collections.map_alloc_delete_key(&tl.progress_timelines, id)
+	if st := collections.map_get(&tl.progress_timelines, id) or_else nil; st != nil {
+		memory.free_ptr(st, context.allocator)
+		collections.map_remove(&tl.progress_timelines, id)
 	}
 }
 
 // What timeline `id` scrolls with (NIL: the viewport), as last measured.
 timeline_progress_source :: proc(tl: ^Timeline, id: u64) -> base.Handle {
-	st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil
+	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	return st != nil ? st.src.source : base.NIL_HANDLE
 }
 
 // Timeline `id`'s current time, in percents; active false: it has none.
 timeline_progress_percent :: proc(tl: ^Timeline, id: u64) -> (percent: f64, active: bool) {
-	st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil
+	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil || !st.progress.active { return 0, false }
 	return timeline_percent(&st.progress, st.progress.offset), true
 }
 
 // The two ends of an attachment range on timeline `id`, in percents of it.
 timeline_progress_range :: proc(tl: ^Timeline, id: u64, r: [2]Anim_Range) -> (lo, hi: f64) {
-	st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil
+	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil || !st.progress.active { return 0, PROGRESS_SPAN }
 	t := &st.progress
 	return timeline_percent(t, range_offset(t, r[0], 0)), timeline_percent(t, range_offset(t, r[1], 1))
@@ -442,7 +442,7 @@ timeline_progress_range :: proc(tl: ^Timeline, id: u64, r: [2]Anim_Range) -> (lo
 
 // A view timeline's startOffset and endOffset: where its 0% and 100% lie in the scroller (CSS px).
 timeline_progress_offsets :: proc(tl: ^Timeline, id: u64) -> (start, end: f64, ok: bool) {
-	st := collections.map_alloc_get(&tl.progress_timelines, id) or_else nil
+	st := collections.map_get(&tl.progress_timelines, id) or_else nil
 	if st == nil || !st.progress.active { return 0, 0, false }
 	return st.progress.lo, st.progress.hi, true
 }

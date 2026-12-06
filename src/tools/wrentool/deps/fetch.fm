@@ -40,13 +40,13 @@ TOOLKIT_TRAME_EXE :: "build/trame.exe"
 // this step only copies its license file where src/browser/third_party.odin embeds it.
 fetch_wasmtime :: proc(o: Options) -> bool {
 	dest := "build/wasmtime/LICENSE"
-	if !o.force && os.path_exists(dest) {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wasmtime %s license already in %s\n", fmt.value(WASMTIME_VERSION), fmt.value(dest)))
+	if !o.force && os.exists(dest) {
+		tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
 		return true
 	}
-	_ = os.make_directory_all_err("build/wasmtime")
-	if os.copy_file(dest, "native/wasmtime_capi/LICENSE") != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wasmtime %s license copied to %s (runtime built into wren_native.lib)\n", fmt.value(WASMTIME_VERSION), fmt.value(dest)))
+	_ = os.make_directory_all("build/wasmtime")
+	if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
+	tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into wren_native.lib)\n", WASMTIME_VERSION, dest))
 	return true
 }
 
@@ -58,7 +58,7 @@ fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched
 // fetched by the toolkit's own tool into ext/gui_toolkit/build.
 fetch_d3d12 :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
-		_ = os.make_directory_all_err("ext/gui_toolkit/build")
+		_ = os.make_directory_all("ext/gui_toolkit/build")
 		log_path := o.log != "" ? full_path(o.log) : ""
 		trame_exe := full_path("ext/gui_toolkit/build/trame.exe")
 		if !tooling.formula_build_exe({
@@ -85,10 +85,10 @@ fetch_emoji :: proc(o: Options) -> bool {
 			collections = toolbox.toolkit_collections("ext/gui_toolkit"),
 			log         = o.log,
 		}) { return false }
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append_slice(&cmd, []string{trame_exe, "fetch_emoji", fmt.printf_alloc(context.temp_allocator, "-dest:%s", fmt.value(dest))})
-		if o.unicode { collections.array_alloc_append(&cmd, "-unicode") }
-		return tooling.run({command = collections.array_alloc_slice(&cmd), log = o.log}) == 0
+		cmd := collections.array_make(string, 0, context.temp_allocator)
+		collections.append_slice(&cmd, []string{trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
+		if o.unicode { collections.append(&cmd, "-unicode") }
+		return tooling.run({command = collections.to_slice(&cmd), log = o.log}) == 0
 	} else {
 		return fail(o, "the emoji font is fetched on Windows")
 	}

@@ -39,7 +39,7 @@ filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Ar
 
 	// a whole-line comment or an [Adblock ...] header
 	if t[0] == '!' || t[0] == '[' {
-		collections.array_alloc_append(out, ui.Text_Span{start = 0, end = len(line), color = comment})
+		collections.append(out, ui.Text_Span{start = 0, end = len(line), color = comment})
 		return
 	}
 
@@ -47,15 +47,15 @@ filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Ar
 	if sep, body_at, ok := cosmetic_separator_at(t); ok {
 		sep_start := off + sep
 		sep_end := off + body_at
-		collections.array_alloc_append(out, ui.Text_Span{start = sep_start, end = sep_end, color = t[sep + 1] == '@' ? exception : cosmetic})
+		collections.append(out, ui.Text_Span{start = sep_start, end = sep_end, color = t[sep + 1] == '@' ? exception : cosmetic})
 		// a `##^` HTML filter: mark the `^`
 		body := t[body_at:]
 		if len(body) > 0 && body[0] == '^' {
-			collections.array_alloc_append(out, ui.Text_Span{start = sep_end, end = sep_end + 1, color = cosmetic})
+			collections.append(out, ui.Text_Span{start = sep_end, end = sep_end + 1, color = cosmetic})
 		}
 		// a `+js(` scriptlet: colour the call
 		if js := strings.index_string(body, "+js("); js >= 0 {
-			collections.array_alloc_append(out, ui.Text_Span{start = off + body_at + js, end = off + len(t), color = scriptlet})
+			collections.append(out, ui.Text_Span{start = off + body_at + js, end = off + len(t), color = scriptlet})
 		}
 		return
 	}
@@ -63,7 +63,7 @@ filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Ar
 	// a network rule: an optional `@@` exception, a pattern with anchors, an optional `$options` section
 	i := 0
 	if strings.has_prefix(t, "@@") {
-		collections.array_alloc_append(out, ui.Text_Span{start = off, end = off + 2, color = exception})
+		collections.append(out, ui.Text_Span{start = off, end = off + 2, color = exception})
 		i = 2
 	}
 	// the `$options` section: the last unescaped `$` that is not part of a `$`-less regex `/.../$`
@@ -75,21 +75,21 @@ filter_spans :: proc(user: rawptr, line: string, para: int, out: ^collections.Ar
 		case t[j] == '|':
 			end := j + 1
 			if end < pat_end && t[end] == '|' { end += 1 }
-			collections.array_alloc_append(out, ui.Text_Span{start = off + j, end = off + end, color = anchor})
+			collections.append(out, ui.Text_Span{start = off + j, end = off + end, color = anchor})
 			j = end - 1
 		case t[j] == '^' || t[j] == '*':
-			collections.array_alloc_append(out, ui.Text_Span{start = off + j, end = off + j + 1, color = anchor})
+			collections.append(out, ui.Text_Span{start = off + j, end = off + j + 1, color = anchor})
 		}
 	}
 	if opt >= 0 {
-		collections.array_alloc_append(out, ui.Text_Span{start = off + opt, end = off + len(t), color = option})
+		collections.append(out, ui.Text_Span{start = off + opt, end = off + len(t), color = option})
 	}
 }
 
 // The editor asks whether a paragraph is invalid (dash.my_errors, filled by diagnose()).
 @(private = "file")
 filter_error_line :: proc(user: rawptr, para: int) -> bool {
-	_, bad := collections.map_alloc_get(&the_app.dash.my_errors, para)
+	_, bad := collections.get(&the_app.dash.my_errors, para)
 	return bad
 }
 

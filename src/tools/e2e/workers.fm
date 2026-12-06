@@ -64,7 +64,7 @@ module_and_blob_workers :: proc(t: ^testing.T) {
 // A message for a worker of nested.js (examples/site/workers/nested.js), its answer.
 @(private = "file")
 nested :: proc(message: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `new Promise((ok) => { const w = new Worker("nested.js", {name: "level3"}); w.onmessage = (e) => { ok(e.data); w.terminate(); }; w.onerror = (e) => ok("error " + e.message); w.postMessage(%s); setTimeout(() => ok("timeout"), 30000); })`, fmt.value(message))
+	return fmt.temp(`new Promise((ok) => {{ const w = new Worker("nested.js", {{name: "level3"}}); w.onmessage = (e) => {{ ok(e.data); w.terminate(); }}; w.onerror = (e) => ok("error " + e.message); w.postMessage({}); setTimeout(() => ok("timeout"), 30000); }})`, message)
 }
 
 @(test)
@@ -98,8 +98,8 @@ media_source_in_a_worker :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = WORKERS_SIZE, url = e2e.url(server, WORKERS_PAGE)})
 	said := e2e.eval(s, `new Promise((ok) => { const w = new Worker("mse_worker.js"); const v = document.createElement("video"); v.muted = true; document.body.appendChild(v); let first = ""; w.onmessage = (e) => { const d = e.data; if (d.handle) { first = [d.can, d.url, d.same, d.handle instanceof MediaSourceHandle].join(" "); v.srcObject = d.handle; let again; try { structuredClone(d.handle, {transfer: [d.handle]}); again = "cloned"; } catch (x) { again = x.name; } first += " " + (v.srcObject === d.handle) + " " + again; } else if (d.done) { const end = () => ok(first + " | " + d.done + " | " + v.readyState + " " + v.duration.toFixed(1)); v.readyState >= 1 ? end() : v.addEventListener("loadedmetadata", end); } }; w.onerror = (e) => ok("error " + e.message); setTimeout(() => ok("timeout " + first), 15000); })`, await = true)
 	// (the end of the appended media and the state the video has reached by then vary within these)
-	parts := strings.split_alloc(context.temp_allocator, said, " | ")
+	parts := (strings.split(said, " | ", context.temp_allocator) or_else nil)
 	ok := len(parts) == 8 && parts[0] == "true blob: true true true DataCloneError" && parts[1] == "sourceopen open" && parts[2] == "buffers 1" && parts[3] == "updating true" &&
 		strings.has_prefix(parts[4], "updated false 1 4.") && parts[5] == "ended ended" && parts[6] == "sourceended" && parts[7] >= "1 4." && parts[7] < "5"
-	testing.expectf(t, ok, "MediaSource in a dedicated worker: canConstructInDedicatedWorker, an object URL that names nothing, its handle transferred once and set as a video's srcObject, appends and endOfStream in the worker, the page's video gets the metadata: got %q", fmt.value(said))
+	testing.expectf(t, ok, "MediaSource in a dedicated worker: canConstructInDedicatedWorker, an object URL that names nothing, its handle transferred once and set as a video's srcObject, appends and endOfStream in the worker, the page's video gets the metadata: got {:q}", said)
 }

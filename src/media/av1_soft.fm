@@ -50,9 +50,9 @@ Av1_Picture :: struct {
 
 // Threads of one software decode (media.software.threads; 0: half the processors). Read when a decoder is made.
 @(private)
-software_threads: int
+software_threads: Atomic(int)
 
-set_software_threads :: proc(n: int) { sync.atomic_store(&software_threads, n) }
+set_software_threads :: proc(n: int) { software_threads.store(n, .Release) }
 
 // Whether the built-in software decoders stand in when the system has none for a codec (media.software.vp9_fallback /
 // media.software.av1_fallback). On Linux there is no system decoder, so the backend uses them regardless; these gate
@@ -63,20 +63,20 @@ software_vp9: b32 = true
 software_av1: b32 = true
 
 set_software_fallbacks :: proc(vp9, av1: bool) {
-	sync.atomic_store(&software_vp9, b32(vp9))
-	sync.atomic_store(&software_av1, b32(av1))
+	(^Atomic(b32))(rawptr(&software_vp9)).store(b32(vp9), .Release)
+	(^Atomic(b32))(rawptr(&software_av1)).store(b32(av1), .Release)
 }
 
 // media.software.prefer_builtin: the built-in decoders of a codec come before the system's. What a machine without the system's
 // decoder runs, on any machine.
 @(private)
-software_preferred: b32
+software_preferred: Atomic(bool)
 
-set_software_preferred :: proc(on: bool) { sync.atomic_store(&software_preferred, b32(on)) }
-software_is_preferred :: proc() -> bool { return bool(sync.atomic_load(&software_preferred)) }
+set_software_preferred :: proc(on: bool) { software_preferred.store(on, .Release) }
+software_is_preferred :: proc() -> bool { return software_preferred.load(.Acquire) }
 
-software_vp9_enabled :: proc() -> bool { return bool(sync.atomic_load(&software_vp9)) }
-software_av1_enabled :: proc() -> bool { return bool(sync.atomic_load(&software_av1)) }
+software_vp9_enabled :: proc() -> bool { return bool((^Atomic(b32))(rawptr(&software_vp9)).load(.Acquire)) }
+software_av1_enabled :: proc() -> bool { return bool((^Atomic(b32))(rawptr(&software_av1)).load(.Acquire)) }
 
 @(private)
 AV1_MAX_PIXELS :: u64(8192 * 8192)   // the largest picture of AV1's level 6.3; the container's limits come first
@@ -102,7 +102,7 @@ Av1_Output :: enum u8 {
 Av1_Soft :: struct {
 	ctx:      rawptr,
 	track:    Track,
-	refs:     int,      // atomic: the decoder itself and every picture handed out; the last one closes the context
+	refs:     Atomic(int),      // atomic: the decoder itself and every picture handed out; the last one closes the context
 	output:   Av1_Output,
 	questions: int,     // wm_av1_get so far (av1_software_asks_one_question_per_coded_frame counts them)
 }
@@ -110,15 +110,15 @@ Av1_Soft :: struct {
 av1_soft_supported :: proc() -> Decoder_Support { return {supported = true} }
 
 av1_soft_create :: proc(track: Track) -> ^Video_Decoder {
-	threads := sync.atomic_load(&software_threads)
+	threads := software_threads.load(.Acquire)
 	if threads <= 0 { threads = max(host.processor_count() / 2, 1) }
 	ctx: rawptr
 	if wm_av1_open(u32(threads), AV1_MAX_PIXELS, &ctx) != 0 || ctx == nil { return nil }
-	a := memory.allocator_new(base.process_allocator(), Av1_Soft)
+	a := (memory.new(Av1_Soft, base.process_allocator()) or_else nil)
 	a.ctx = ctx
-	a.refs = 1
+	a.refs.store(1, .Release)
 	a.track = track_clone(track)
-	d := memory.allocator_new(base.process_allocator(), Video_Decoder)
+	d := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
 	d.impl = a
 	d.name = "AV1 (software)"
 	d.push = av1_soft_push
@@ -166,9 +166,9 @@ av1_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 		wm_av1_release(pic.handle)
 		return .Error
 	}
-	o := memory.allocator_new(base.process_allocator(), Av1_Frame_Owner)
+	o := (memory.new(Av1_Frame_Owner, base.process_allocator()) or_else nil)
 	o.a, o.handle = a, pic.handle
-	sync.atomic_add(&a.refs, 1)
+	_ = a.refs.add(1, .Acq_Rel)
 	w, h := int(pic.width), int(pic.height)
 	out^ = Video_Frame{
 		pts = Time(pic.pts), format = pic.bits > 8 ? .I420_10 : .I420,
@@ -187,8 +187,8 @@ av1_frame_release :: proc(f: ^Video_Frame) {
 	if o == nil { return }
 	a := o.a
 	wm_av1_release(o.handle)
-	memory.allocator_free_ptr(base.process_allocator(), o)
-	if sync.atomic_sub(&a.refs, 1) == 1 { av1_soft_free(a) }
+	memory.free(o, base.process_allocator())
+	if a.refs.sub(1, .Acq_Rel) == 1 { av1_soft_free(a) }
 }
 
 // H.273 codes as the player's colour description.
@@ -226,12 +226,12 @@ av1_soft_drain :: proc(d: ^Video_Decoder) { (^Av1_Soft)(d.impl).output = .Drain_
 av1_soft_free :: proc(a: ^Av1_Soft) {
 	wm_av1_close(a.ctx)
 	track_destroy(&a.track)
-	memory.allocator_free_ptr(base.process_allocator(), a)
+	memory.free(a, base.process_allocator())
 }
 
 @(private)
 av1_soft_destroy :: proc(d: ^Video_Decoder) {
 	a := (^Av1_Soft)(d.impl)
-	memory.allocator_free_ptr(base.process_allocator(), d)
-	if sync.atomic_sub(&a.refs, 1) == 1 { av1_soft_free(a) }
+	memory.free(d, base.process_allocator())
+	if a.refs.sub(1, .Acq_Rel) == 1 { av1_soft_free(a) }
 }

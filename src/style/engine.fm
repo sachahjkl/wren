@@ -231,7 +231,7 @@ engine_make :: proc(settings: Settings) -> ^Engine {
 		_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0
 		tables_init()   // once per process (sync.Once inside)
 	}
-	e := memory.allocator_new(context.allocator, Engine)
+	e := (memory.new(Engine, context.allocator) or_else nil)
 	e.settings = clone_settings(settings)
 	_ = base.arena_init_growing(&e.arena)
 	e.alloc = base.arena_allocator(&e.arena)
@@ -246,72 +246,72 @@ engine_make :: proc(settings: Settings) -> ^Engine {
 @(private)
 clone_settings :: proc(s: Settings) -> Settings {
 	c := s
-	c.user_stylesheet = strings.clone_or_empty(context.allocator, s.user_stylesheet)
-	c.user_stylesheet_css = strings.clone_or_empty(context.allocator, s.user_stylesheet_css)
-	c.default_generic = strings.clone_or_empty(context.allocator, s.default_generic)
-	c.family_serif = strings.clone_or_empty(context.allocator, s.family_serif)
-	c.family_sans_serif = strings.clone_or_empty(context.allocator, s.family_sans_serif)
-	c.family_monospace = strings.clone_or_empty(context.allocator, s.family_monospace)
-	c.family_cursive = strings.clone_or_empty(context.allocator, s.family_cursive)
-	c.family_fantasy = strings.clone_or_empty(context.allocator, s.family_fantasy)
-	c.family_system_ui = strings.clone_or_empty(context.allocator, s.family_system_ui)
+	c.user_stylesheet = (strings.clone(s.user_stylesheet, context.allocator) or_else "")
+	c.user_stylesheet_css = (strings.clone(s.user_stylesheet_css, context.allocator) or_else "")
+	c.default_generic = (strings.clone(s.default_generic, context.allocator) or_else "")
+	c.family_serif = (strings.clone(s.family_serif, context.allocator) or_else "")
+	c.family_sans_serif = (strings.clone(s.family_sans_serif, context.allocator) or_else "")
+	c.family_monospace = (strings.clone(s.family_monospace, context.allocator) or_else "")
+	c.family_cursive = (strings.clone(s.family_cursive, context.allocator) or_else "")
+	c.family_fantasy = (strings.clone(s.family_fantasy, context.allocator) or_else "")
+	c.family_system_ui = (strings.clone(s.family_system_ui, context.allocator) or_else "")
 	return c
 }
 
 engine_destroy :: proc(e: ^Engine) {
-	for s in collections.array_alloc_slice(&e.ended) { s.engine = nil }
-	collections.array_alloc_destroy(&e.ended)
-	memory.allocator_free_ptr(base.process_allocator(), e.probe_base)
-	memory.allocator_free_ptr(base.process_allocator(), e.probe_inherited)
-	for s in collections.array_alloc_slice(&e.sheets) { sheet_free(s) }
-	collections.array_alloc_destroy(&e.sheets)
-	collections.array_alloc_destroy(&e.class_bits)
-	collections.map_alloc_destroy(&e.forced_hidden)
-	collections.array_alloc_destroy(&e.top_layer)
+	for s in collections.array_to_slice(&e.ended) { s.engine = nil }
+	collections.array_destroy(&e.ended)
+	memory.free_ptr(e.probe_base, base.process_allocator())
+	memory.free_ptr(e.probe_inherited, base.process_allocator())
+	for s in collections.array_to_slice(&e.sheets) { sheet_free(s) }
+	collections.array_destroy(&e.sheets)
+	collections.array_destroy(&e.class_bits)
+	collections.map_destroy(&e.forced_hidden)
+	collections.array_destroy(&e.top_layer)
 	rule_set_clear(&e.rules)
 	index_free(&e.fresh.index)
-	collections.array_alloc_destroy(&e.arrived)
-	collections.array_alloc_destroy(&e.arrived_rules)
-	collections.array_alloc_destroy(&e.arrived_imports)
-	collections.array_alloc_destroy(&e.hidden_changed)
-	collections.array_alloc_destroy(&e.controls_changed)
+	collections.array_destroy(&e.arrived)
+	collections.array_destroy(&e.arrived_rules)
+	collections.array_destroy(&e.arrived_imports)
+	collections.array_destroy(&e.hidden_changed)
+	collections.array_destroy(&e.controls_changed)
 	departed_free(e)
-	collections.array_alloc_destroy(&e.departed)
+	collections.array_destroy(&e.departed)
 	shadow_styles_destroy(e)
 	base.arena_destroy(&e.arena)
 	base.arena_destroy(&e.compile_scratch)
-	collections.array_alloc_destroy(&e.font_faces)
-	collections.array_alloc_destroy(&e.faces)
-	collections.array_alloc_destroy(&e.keyframes)
-	collections.map_alloc_destroy(&e.keyframe_sets)
-	collections.map_alloc_destroy(&e.registered)
-	collections.map_alloc_destroy(&e.container_sizes)
-	collections.array_alloc_destroy(&e.container_pending)
-	collections.array_alloc_destroy(&e.container_conds)
-	collections.array_alloc_destroy(&e.cq_containers)
-	collections.array_alloc_destroy(&e.media_seen)
-	collections.array_alloc_destroy(&e.gates); collections.array_alloc_destroy(&e.gate_on); collections.array_alloc_destroy(&e.gate_touched)
+	collections.array_destroy(&e.font_faces)
+	collections.array_destroy(&e.faces)
+	collections.array_destroy(&e.keyframes)
+	collections.map_destroy(&e.keyframe_sets)
+	collections.map_destroy(&e.registered)
+	collections.map_destroy(&e.container_sizes)
+	collections.array_destroy(&e.container_pending)
+	collections.array_destroy(&e.container_conds)
+	collections.array_destroy(&e.cq_containers)
+	collections.array_destroy(&e.media_seen)
+	collections.array_destroy(&e.gates); collections.array_destroy(&e.gate_on); collections.array_destroy(&e.gate_touched)
 	if e.has_spare { base.arena_destroy(&e.spare) }
-	collections.array_alloc_destroy(&e.spare_by_node)
-	collections.array_alloc_destroy(&e.spare_nodes)
-	for a in collections.array_alloc_slice(&e.spare_arenas) { thread_arena_free(a) }
-	collections.array_alloc_destroy(&e.spare_arenas)
+	collections.array_destroy(&e.spare_by_node)
+	collections.array_destroy(&e.spare_nodes)
+	for a in collections.array_to_slice(&e.spare_arenas) { thread_arena_free(a) }
+	collections.array_destroy(&e.spare_arenas)
 	key_sets_destroy(&e.key_sets)
 	matched_destroy(&e.matched)
 	settings_destroy(&e.settings)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free_ptr(e, context.allocator)
 }
 
 // Gives back what a next full pass would have reused (styled_recycle, thread_arena_give): for a page that stops drawing, nothing is kept for a pass to come.
 engine_release_spares :: proc(e: ^Engine) {
 	if e.has_spare { base.arena_destroy(&e.spare); e.has_spare = false }
-	collections.array_alloc_destroy(&e.spare_by_node)
-	collections.array_alloc_destroy(&e.spare_nodes)
+	collections.array_destroy(&e.spare_by_node)
+	collections.array_destroy(&e.spare_nodes)
 	e.spare_by_node, e.spare_nodes = nil, nil
-	for a in collections.array_alloc_slice(&e.spare_arenas) { thread_arena_free(a) }
-	collections.array_alloc_clear(&e.spare_arenas)
+	for a in collections.array_to_slice(&e.spare_arenas) { thread_arena_free(a) }
+	collections.array_clear(&e.spare_arenas)
 	e.spare_arena_bytes = 0
-	collections.array_alloc_destroy(&e.cq_containers)
+	collections.array_destroy(&e.cq_containers)
 	e.cq_containers = nil
 	e.cq_containers_styled, e.cq_containers_serial = nil, 0
 	e.cq_settled_layout = nil
@@ -320,24 +320,24 @@ engine_release_spares :: proc(e: ^Engine) {
 
 @(private)
 sheet_free :: proc(s: ^Sheet) {
-	for &slot in collections.array_alloc_slice(&s.imports) { if slot.child != nil { sheet_free(slot.child) } }
-	collections.array_alloc_destroy(&s.imports)
+	for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil { sheet_free(slot.child) } }
+	collections.array_destroy(&s.imports)
 	cssom_list_free(s)
-	if s.sheet != nil { css.stylesheet_destroy(s.sheet); memory.allocator_free_ptr(context.allocator, s.sheet) }
-	memory.allocator_free_string(context.allocator, s.base_url)
-	memory.allocator_free_string(context.allocator, s.layer)
-	memory.allocator_free_string(context.allocator, s.media_text)
-	memory.allocator_free_ptr(context.allocator, s)
+	if s.sheet != nil { css.stylesheet_destroy(s.sheet); memory.free_ptr(s.sheet, context.allocator) }
+	memory.free_string(s.base_url, context.allocator)
+	memory.free_string(s.layer, context.allocator)
+	memory.free_string(s.media_text, context.allocator)
+	memory.free_ptr(s, context.allocator)
 }
 
 @(private)
 index_free :: proc(ix: ^Index) {
-	for _me0 in ix.by_id.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.array_alloc_destroy(&v) }
-	for _me1 in ix.by_class.entries { if _me1.state != .Occupied do continue; v := _me1.value; collections.array_alloc_destroy(&v) }
-	for _me2 in ix.by_tag.entries { if _me2.state != .Occupied do continue; v := _me2.value; collections.array_alloc_destroy(&v) }
-	for _me3 in ix.by_attr.entries { if _me3.state != .Occupied do continue; k := _me3.key; v := _me3.value; memory.allocator_free_string(context.allocator, k); collections.array_alloc_destroy(&v) }
-	for _me4 in ix.by_attr_name.entries { if _me4.state != .Occupied do continue; v := _me4.value; collections.array_alloc_destroy(&v) }
-	collections.map_alloc_destroy(&ix.by_id); collections.map_alloc_destroy(&ix.by_class); collections.map_alloc_destroy(&ix.by_tag); collections.map_alloc_destroy(&ix.by_attr); collections.map_alloc_destroy(&ix.by_attr_name); collections.map_alloc_destroy(&ix.attr_names); collections.array_alloc_destroy(&ix.root); collections.array_alloc_destroy(&ix.universal); collections.array_alloc_destroy(&ix.backdrop)
+	for _me0 in ix.by_id.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.array_destroy(&v) }
+	for _me1 in ix.by_class.entries { if _me1.state != .Occupied do continue; v := _me1.value; collections.array_destroy(&v) }
+	for _me2 in ix.by_tag.entries { if _me2.state != .Occupied do continue; v := _me2.value; collections.array_destroy(&v) }
+	for _me3 in ix.by_attr.entries { if _me3.state != .Occupied do continue; k := _me3.key; v := _me3.value; memory.free_string(k, context.allocator); collections.array_destroy(&v) }
+	for _me4 in ix.by_attr_name.entries { if _me4.state != .Occupied do continue; v := _me4.value; collections.array_destroy(&v) }
+	collections.map_destroy(&ix.by_id); collections.map_destroy(&ix.by_class); collections.map_destroy(&ix.by_tag); collections.map_destroy(&ix.by_attr); collections.map_destroy(&ix.by_attr_name); collections.map_destroy(&ix.attr_names); collections.array_destroy(&ix.root); collections.array_destroy(&ix.universal); collections.array_destroy(&ix.backdrop)
 	ix^ = {}
 }
 
@@ -348,8 +348,8 @@ engine_configure :: proc(e: ^Engine, settings: Settings) -> (changed: bool) {
 	if settings == e.settings { return false }
 	settings_destroy(&e.settings)
 	e.settings = clone_settings(settings)
-	memory.allocator_free_ptr(base.process_allocator(), e.probe_base)
-	memory.allocator_free_ptr(base.process_allocator(), e.probe_inherited)
+	memory.free_ptr(e.probe_base, base.process_allocator())
+	memory.free_ptr(e.probe_inherited, base.process_allocator())
 	e.probe_base, e.probe_inherited = nil, nil
 	engine_reset_builtin_sheets(e)
 	rules_stale(e)
@@ -361,7 +361,7 @@ engine_reset_builtin_sheets :: proc(e: ^Engine) {
 	for i := e.sheets.count - 1; i >= 0; i -= 1 {
 		if e.sheets.data[i].origin != .Author && !e.sheets.data[i].injected {
 			sheet_free(e.sheets.data[i])
-			collections.array_alloc_ordered_remove(&e.sheets, i)
+			collections.ordered_remove(&e.sheets, i)
 		}
 	}
 	e.ua, e.user = nil, nil
@@ -374,7 +374,7 @@ engine_reset_builtin_sheets :: proc(e: ^Engine) {
 		e.user = add_sheet(e, e.settings.user_stylesheet_css, .User, base.NIL_HANDLE, "", false, "")
 	}
 	// browser and user sheets sort before document sheets
-	slice.stable_sort_by(collections.array_alloc_slice(&e.sheets), proc(a, b: ^Sheet) -> bool { return int(a.origin) < int(b.origin) })
+	slice.stable_sort_by(collections.array_to_slice(&e.sheets), proc(a, b: ^Sheet) -> bool { return int(a.origin) < int(b.origin) })
 }
 
 ////////////////////////////////
@@ -395,7 +395,7 @@ engine_add_sheet :: proc(e: ^Engine, text: string, owner: base.Handle, media: st
 // The engine takes ownership of `sheet`; nil, and `sheet` freed, when author sheets are disabled or it is too large.
 engine_add_parsed_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, owner: base.Handle, media: string = "", base_url: string = "", from_link: bool = false, scope := base.NIL_HANDLE) -> ^Sheet {
 	if !e.settings.author_stylesheets || len(sheet.source) > e.settings.max_sheet_bytes {
-		css.stylesheet_destroy(sheet); memory.allocator_free_ptr(context.allocator, sheet)
+		css.stylesheet_destroy(sheet); memory.free_ptr(sheet, context.allocator)
 		return nil
 	}
 	s := register_sheet(e, sheet, .Author, owner, media, false, "", base_url, scope = scope)
@@ -406,7 +406,7 @@ engine_add_parsed_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, owner: base.
 // `engine_resolve_import_by_id` for a sheet parsed elsewhere (see engine_add_parsed_sheet). Takes ownership of `sheet`.
 engine_resolve_import_parsed :: proc(e: ^Engine, sheet_id: u64, slot: int, sheet: ^css.Stylesheet, url: string) -> bool {
 	parent := engine_find_sheet(e, sheet_id)
-	if parent == nil || slot < 0 || slot >= parent.imports.count { css.stylesheet_destroy(sheet); memory.allocator_free_ptr(context.allocator, sheet); return false }
+	if parent == nil || slot < 0 || slot >= parent.imports.count { css.stylesheet_destroy(sheet); memory.free_ptr(sheet, context.allocator); return false }
 	return resolve_import(e, parent, &parent.imports.data[slot], sheet, url)
 }
 
@@ -418,26 +418,26 @@ add_sheet :: proc(e: ^Engine, text: string, origin: Origin, owner: base.Handle, 
 
 @(private)
 register_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, origin: Origin, owner: base.Handle, media: string, in_layer: bool, layer: string, base_url: string = "", depth: int = 0, scope := base.NIL_HANDLE, constructed: bool = false) -> ^Sheet {
-	s := memory.allocator_new(context.allocator, Sheet)
+	s := (memory.new(Sheet, context.allocator) or_else nil)
 	opt := parse_options(&e.settings)
 	s.sheet = sheet
 	e.next_sheet_id += 1
 	s.id = e.next_sheet_id
 	s.origin, s.owner, s.depth = origin, owner, depth
 	s.scope, s.constructed = scope, constructed
-	s.media_text = strings.clone_or_empty(context.allocator, media)
-	s.in_layer, s.layer = in_layer, strings.clone_or_empty(context.allocator, layer)
-	s.base_url = strings.clone_or_empty(context.allocator, base_url)
+	s.media_text = (strings.clone(media, context.allocator) or_else "")
+	s.in_layer, s.layer = in_layer, (strings.clone(layer, context.allocator) or_else "")
+	s.base_url = (strings.clone(base_url, context.allocator) or_else "")
 	if media != "" {
 		toks := css.parse_component_values(media, opt, context.temp_allocator)
 		s.media = css.parse_media_query_list(toks, e.alloc)
 	}
-	s.imports = collections.array_alloc_make(context.allocator, Import_Slot, 0)
-	for r in s.sheet.rules { if r.kind == .Import { collections.array_alloc_append(&s.imports, Import_Slot{rule = r}) } }
-	collections.array_alloc_append(&e.sheets, s)
+	s.imports = collections.array_make(Import_Slot, 0, context.allocator)
+	for r in s.sheet.rules { if r.kind == .Import { collections.array_append(&s.imports, Import_Slot{rule = r}) } }
+	collections.array_append(&e.sheets, s)
 	if origin != .UA && scope == base.NIL_HANDLE && !constructed && depth == 0 {
 		e.dirty = true
-		collections.array_alloc_append(&e.arrived, s)
+		collections.array_append(&e.arrived, s)
 	} else {
 		sheet_changed(e, s)
 	}
@@ -451,9 +451,9 @@ rules_stale :: proc(e: ^Engine) {
 }
 
 engine_remove_sheet :: proc(e: ^Engine, s: ^Sheet) {
-	for x, i in collections.array_alloc_slice(&e.sheets) {
+	for x, i in collections.array_to_slice(&e.sheets) {
 		if x == s {
-			collections.array_alloc_ordered_remove(&e.sheets, i)
+			collections.ordered_remove(&e.sheets, i)
 			sheet_departs(e, s)
 			return
 		}
@@ -469,7 +469,7 @@ sheet_changed :: proc(e: ^Engine, s: ^Sheet) {
 		e.shadow.dirty = true
 		return
 	}
-	if s.scope != base.NIL_HANDLE { e.shadow.dirty = true } else { rules_stale(e); collections.array_alloc_clear(&e.media_seen) }
+	if s.scope != base.NIL_HANDLE { e.shadow.dirty = true } else { rules_stale(e); collections.array_clear(&e.media_seen) }
 }
 
 // A sheet the embedder adds with user priority (the content blocker's display: none !important rules): it applies to the
@@ -486,14 +486,14 @@ engine_add_injected_sheet :: proc(e: ^Engine, text: string, author: bool = false
 // decides, not a selector). Takes effect at the next style computation.
 engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 	if hidden {
-		if (e.forced_hidden.entries == nil) { e.forced_hidden = collections.map_alloc_make(context.allocator, base.Handle, struct{}, 0) }
-		if collections.map_alloc_has(&e.forced_hidden, h) { return }
-		collections.map_alloc_set(&e.forced_hidden, h, {})
+		if (e.forced_hidden.entries == nil) { e.forced_hidden = collections.map_make(base.Handle, struct{}, 0, context.allocator) }
+		if collections.map_has(&e.forced_hidden, h) { return }
+		collections.map_set(&e.forced_hidden, h, {})
 	} else {
-		if !collections.map_alloc_has(&e.forced_hidden, h) { return }
-		collections.map_alloc_delete_key(&e.forced_hidden, h)
+		if !collections.map_has(&e.forced_hidden, h) { return }
+		collections.map_remove(&e.forced_hidden, h)
 	}
-	collections.array_alloc_append(&e.hidden_changed, h)
+	collections.array_append(&e.hidden_changed, h)
 }
 
 // The top layer besides the fullscreen element (HTML: the showing popovers, in the order shown): their ancestors lose
@@ -501,9 +501,9 @@ engine_set_hidden :: proc(e: ^Engine, h: base.Handle, hidden: bool) {
 // containment), so the UA sheet's fixed position and highest z-index put them above everything, at the viewport.
 // Takes effect at the next style computation.
 engine_set_top_layer :: proc(e: ^Engine, elements: []base.Handle) {
-	if slice.equal(collections.array_alloc_slice(&e.top_layer), elements) { return }
-	collections.array_alloc_clear(&e.top_layer)
-	collections.array_alloc_append_slice(&e.top_layer, elements)
+	if slice.equal(collections.array_to_slice(&e.top_layer), elements) { return }
+	collections.array_clear(&e.top_layer)
+	collections.append_slice(&e.top_layer, elements)
 	e.restyle_needed, e.restyle_why = true, "the top layer changed"
 }
 
@@ -514,18 +514,18 @@ engine_control_changed :: proc(e: ^Engine, h: base.Handle) {
 		e.restyle_needed, e.restyle_why = true, "a form control changed what its style reads"
 		return
 	}
-	if !slice.contains(collections.array_alloc_slice(&e.controls_changed), h) { collections.array_alloc_append(&e.controls_changed, h) }
+	if !slice.contains(collections.array_to_slice(&e.controls_changed), h) { collections.array_append(&e.controls_changed, h) }
 }
 
 engine_clear_hidden :: proc(e: ^Engine) {
-	for _me0 in e.forced_hidden.entries { if _me0.state != .Occupied do continue; h := _me0.key; collections.array_alloc_append(&e.hidden_changed, h) }
-	collections.map_alloc_clear(&e.forced_hidden)
+	for _me0 in e.forced_hidden.entries { if _me0.state != .Occupied do continue; h := _me0.key; collections.array_append(&e.hidden_changed, h) }
+	collections.map_clear(&e.forced_hidden)
 }
 
 // Removes every sheet that came from the document (used when the page changes or its <style> elements do).
 engine_clear_document_sheets :: proc(e: ^Engine) {
 	for i := e.sheets.count - 1; i >= 0; i -= 1 {
-		if e.sheets.data[i].origin == .Author && !e.sheets.data[i].injected { sheet_free(e.sheets.data[i]); collections.array_alloc_ordered_remove(&e.sheets, i) }
+		if e.sheets.data[i].origin == .Author && !e.sheets.data[i].injected { sheet_free(e.sheets.data[i]); collections.ordered_remove(&e.sheets, i) }
 	}
 	rules_stale(e)
 	e.shadow.dirty = true
@@ -535,16 +535,16 @@ engine_clear_document_sheets :: proc(e: ^Engine) {
 engine_find_sheet :: proc(e: ^Engine, id: u64) -> ^Sheet {
 	find :: proc(s: ^Sheet, id: u64) -> ^Sheet {
 		if s.id == id { return s }
-		for &slot in collections.array_alloc_slice(&s.imports) { if slot.child != nil { if r := find(slot.child, id); r != nil { return r } } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil { if r := find(slot.child, id); r != nil { return r } } }
 		return nil
 	}
-	for s in collections.array_alloc_slice(&e.sheets) { if r := find(s, id); r != nil { return r } }
+	for s in collections.array_to_slice(&e.sheets) { if r := find(s, id); r != nil { return r } }
 	return nil
 }
 
 // The sheet that came from this <link> or <style> element.
 engine_sheet_of_owner :: proc(e: ^Engine, owner: base.Handle) -> ^Sheet {
-	for s in collections.array_alloc_slice(&e.sheets) { if s.owner == owner && s.origin == .Author { return s } }
+	for s in collections.array_to_slice(&e.sheets) { if s.owner == owner && s.origin == .Author { return s } }
 	return nil
 }
 
@@ -559,27 +559,27 @@ Pending_Import :: struct {
 // Every @import not yet requested, in all sheets (imported ones too). Returning an import marks it requested: the caller
 // fetches it and answers with `engine_resolve_import_by_id` (or never, if the fetch fails).
 engine_take_pending_imports :: proc(e: ^Engine, allocator: Allocator = context.temp_allocator) -> []Pending_Import {
-	out := collections.array_alloc_make(allocator, Pending_Import, 0)
+	out := collections.array_make(Pending_Import, 0, allocator)
 	// every import requested or loaded counts against style.max_imports (ten @import of itself, eight levels deep,
 	// asked for 10^8 loads; a sheet importing an ancestor is refused when it arrives: resolve_import)
 	count :: proc(s: ^Sheet) -> int {
 		n := 0
-		for &slot in collections.array_alloc_slice(&s.imports) { if slot.requested || slot.child != nil { n += 1 }; if slot.child != nil { n += count(slot.child) } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.requested || slot.child != nil { n += 1 }; if slot.child != nil { n += count(slot.child) } }
 		return n
 	}
 	used := 0
-	for s in collections.array_alloc_slice(&e.sheets) { if s.origin == .Author { used += count(s) } }
+	for s in collections.array_to_slice(&e.sheets) { if s.origin == .Author { used += count(s) } }
 	walk :: proc(e: ^Engine, s: ^Sheet, out: ^collections.Array(Pending_Import), used: ^int) {
-		for &slot, i in collections.array_alloc_slice(&s.imports) {
+		for &slot, i in collections.array_to_slice(&s.imports) {
 			if slot.child != nil { walk(e, slot.child, out, used); continue }
 			if slot.requested || s.depth >= e.settings.max_import_depth || used^ >= e.settings.max_imports { continue }
 			slot.requested = true
 			used^ += 1
-			collections.array_alloc_append(out, Pending_Import{s.id, i, slot.rule.url, s.base_url})
+			collections.array_append(out, Pending_Import{s.id, i, slot.rule.url, s.base_url})
 		}
 	}
-	for s in collections.array_alloc_slice(&e.sheets) { if s.origin == .Author { walk(e, s, &out, &used) } }
-	return collections.array_alloc_slice(&out)
+	for s in collections.array_to_slice(&e.sheets) { if s.origin == .Author { walk(e, s, &out, &used) } }
+	return collections.array_to_slice(&out)
 }
 
 // Registers the text fetched for an import. False when the importing sheet was removed meanwhile.
@@ -602,7 +602,7 @@ engine_fail_import :: proc(e: ^Engine, sheet_id: u64, slot: int) {
 // style.max_import_depth are never fetched and count as failed.
 import_tree_state :: proc(e: ^Engine, s: ^Sheet) -> (pending, failed: bool) {
 	if s == nil { return }
-	for &slot in collections.array_alloc_slice(&s.imports) {
+	for &slot in collections.array_to_slice(&s.imports) {
 		switch {
 		case slot.failed: failed = true
 		case slot.child != nil:
@@ -617,10 +617,10 @@ import_tree_state :: proc(e: ^Engine, s: ^Sheet) -> (pending, failed: bool) {
 
 // @import rules of `s` not yet answered. The caller fetches `url`, then calls `engine_resolve_import`.
 pending_imports :: proc(e: ^Engine, s: ^Sheet, allocator: Allocator = context.temp_allocator) -> []^Import_Slot {
-	out := collections.array_alloc_make(allocator, ^Import_Slot, 0)
-	if s.depth >= e.settings.max_import_depth { return collections.array_alloc_slice(&out) }
-	for &slot in collections.array_alloc_slice(&s.imports) { if !slot.requested && slot.child == nil { collections.array_alloc_append(&out, &slot) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(^Import_Slot, 0, allocator)
+	if s.depth >= e.settings.max_import_depth { return collections.array_to_slice(&out) }
+	for &slot in collections.array_to_slice(&s.imports) { if !slot.requested && slot.child == nil { collections.array_append(&out, &slot) } }
+	return collections.array_to_slice(&out)
 }
 
 engine_resolve_import :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot, text: string, base_url: string) -> bool {
@@ -635,28 +635,28 @@ resolve_import :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot, sheet: ^c
 	slot.requested = true
 	if parent.depth + 1 > e.settings.max_import_depth || len(sheet.source) > e.settings.max_sheet_bytes {
 		slot.failed = true
-		css.stylesheet_destroy(sheet); memory.allocator_free_ptr(context.allocator, sheet)
+		css.stylesheet_destroy(sheet); memory.free_ptr(sheet, context.allocator)
 		return false
 	}
 	// a sheet that imports itself or one of the sheets importing it: a cycle (CSS Cascade: ignored)
 	for a := parent; a != nil; a = a.parent {
 		if base_url != "" && a.base_url == base_url {
 			slot.failed = true
-			css.stylesheet_destroy(sheet); memory.allocator_free_ptr(context.allocator, sheet)
+			css.stylesheet_destroy(sheet); memory.free_ptr(sheet, context.allocator)
 			return false
 		}
 	}
 	// imported sheets are owned by the slot, not by the engine's list
-	s := memory.allocator_new(context.allocator, Sheet)
+	s := (memory.new(Sheet, context.allocator) or_else nil)
 	s.sheet = sheet
 	e.next_sheet_id += 1
 	s.id = e.next_sheet_id
 	s.origin, s.depth = parent.origin, parent.depth + 1
 	s.scope = parent.scope
 	s.parent = parent
-	s.base_url = strings.clone_or_empty(context.allocator, base_url)
-	s.imports = collections.array_alloc_make(context.allocator, Import_Slot, 0)
-	for r in s.sheet.rules { if r.kind == .Import { collections.array_alloc_append(&s.imports, Import_Slot{rule = r}) } }
+	s.base_url = (strings.clone(base_url, context.allocator) or_else "")
+	s.imports = collections.array_make(Import_Slot, 0, context.allocator)
+	for r in s.sheet.rules { if r.kind == .Import { collections.array_append(&s.imports, Import_Slot{rule = r}) } }
 	slot.child = s
 	if import_arrives(e, parent, slot) { return true }
 	sheet_changed(e, s)
@@ -672,8 +672,8 @@ LayerCtx :: struct { path: string, rank: u32, cq: ^Cq_Cond, gate: u32 }   // cq:
 layer_rank :: proc(e: ^Engine, path: string) -> u32 {
 	if path == "" { return UNLAYERED }
 	rs := e.cur
-	for n, i in collections.array_alloc_slice(&rs.layers) { if n == path { return u32(i) } }
-	collections.array_alloc_append(&rs.layers, strings.clone_or_empty(e.alloc, path))
+	for n, i in collections.array_to_slice(&rs.layers) { if n == path { return u32(i) } }
+	collections.array_append(&rs.layers, (strings.clone(path, e.alloc) or_else ""))
 	return u32(rs.layers.count - 1)
 }
 
@@ -738,8 +738,8 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 	mark := base.arena_temp_begin(sc)
 	defer base.arena_temp_end(mark)
 	sa := base.arena_allocator(sc)
-	res := collections.array_alloc_make(sa, Pre_Decl, 0)
-	cus := collections.array_alloc_make(sa, Custom_Decl, 0)
+	res := collections.array_make(Pre_Decl, 0, sa)
+	cus := collections.array_make(Custom_Decl, 0, sa)
 	probe := probe_context(e, sa)
 	// valid for `p` (a CSS-wide keyword always is), and its value compiled once for every element it applies to
 	compiled :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> (wide: Wide_Keyword, spec: Specified, ok: bool) {
@@ -751,7 +751,7 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 	for d in decls {
 		if !(st.viewport_units || e.viewport_units) || !(st.container_units || e.container_units) { note_relative_units(d.value, st) }
 		if strings.has_prefix(d.name, "--") {
-			collections.array_alloc_append(&cus, Custom_Decl{name = d.name, value = d.value, important = d.important, wide = wide_keyword(d.value)})
+			collections.array_append(&cus, Custom_Decl{name = d.name, value = d.value, important = d.important, wide = wide_keyword(d.value)})
 			continue
 		}
 		p, sh, known := lookup_property(d.name)
@@ -760,20 +760,20 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 		hv := contains_var(d.value)
 		if sh == .None {
 			if hv {
-				collections.array_alloc_append(&res, Pre_Decl{prop = p, value = d.value, important = d.important, has_var = true, logical = logical})
+				collections.array_append(&res, Pre_Decl{prop = p, value = d.value, important = d.important, has_var = true, logical = logical})
 				continue
 			}
 			wide, spec, ok := compiled(&probe, p, d.value)
 			if !ok { continue }
-			collections.array_alloc_append(&res, Pre_Decl{prop = p, value = d.value, important = d.important, logical = logical, wide = wide, spec = spec})
+			collections.array_append(&res, Pre_Decl{prop = p, value = d.value, important = d.important, logical = logical, wide = wide, spec = spec})
 			continue
 		}
 		if wide := wide_keyword(d.value); wide != .None {
-			for lp in short_longhands(sh) { collections.array_alloc_append(&res, Pre_Decl{prop = lp, value = d.value, important = d.important, logical = logical, wide = wide}) }
+			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl{prop = lp, value = d.value, important = d.important, logical = logical, wide = wide}) }
 			continue
 		}
 		if hv {
-			for lp in short_longhands(sh) { collections.array_alloc_append(&res, Pre_Decl{prop = lp, short = sh, value = d.value, important = d.important, has_var = true, logical = logical}) }
+			for lp in short_longhands(sh) { collections.array_append(&res, Pre_Decl{prop = lp, short = sh, value = d.value, important = d.important, has_var = true, logical = logical}) }
 			continue
 		}
 		longs, ok := expand_shorthand(sh, d.value, a)
@@ -783,12 +783,12 @@ compile_declarations :: proc(e: ^Engine, decls: []css.Declaration, a: Allocator,
 		for l in longs {
 			wide, spec, good := compiled(&probe, l.prop, l.vals)
 			if !good { all_valid = false; break }
-			collections.array_alloc_append(&res, Pre_Decl{prop = l.prop, value = l.vals, important = d.important, logical = logical, wide = wide, spec = spec})
+			collections.array_append(&res, Pre_Decl{prop = l.prop, value = l.vals, important = d.important, logical = logical, wide = wide, spec = spec})
 		}
-		if !all_valid { _ = collections.array_alloc_resize(&res, first) }
+		if !all_valid { _ = collections.array_resize(&res, first) }
 	}
-	if res.count > 0 { out = memory.allocator_make_slice(a, Pre_Decl, res.count); copy(out, collections.array_alloc_slice(&res)) }
-	if cus.count > 0 { customs = memory.allocator_make_slice(a, Custom_Decl, cus.count); copy(customs, collections.array_alloc_slice(&cus)) }
+	if res.count > 0 { out = (memory.make_slice(Pre_Decl, res.count, a) or_else nil); copy(out, collections.array_to_slice(&res)) }
+	if cus.count > 0 { customs = (memory.make_slice(Custom_Decl, cus.count, a) or_else nil); copy(customs, collections.array_to_slice(&cus)) }
 	return
 }
 
@@ -807,7 +807,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 	ent.own, ent.above = selector_deps(ent.complex)
 	if ent.state != {} {
 		rs.state_deps += ent.state
-		collections.array_alloc_append(&rs.state_entries, ent)
+		collections.array_append(&rs.state_entries, ent)
 		if uses_has { rs.state_uses_has = true }
 	}
 	c := ent.complex
@@ -816,11 +816,11 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 	// shadow-tree rules apart (scope.odin): ::slotted() for slotted elements, ::part() for parts of hosts in this
 	// tree, :host in the subject for the host; they are matched where those elements are styled
 	#partial switch c.pseudo_element {
-	case .Slotted: collections.array_alloc_append(&rs.slotted_entries, ent); e.fresh_other ||= e.fresh_on; return
-	case .Part: collections.array_alloc_append(&rs.part_entries, ent); e.fresh_other ||= e.fresh_on; return
+	case .Slotted: collections.array_append(&rs.slotted_entries, ent); e.fresh_other ||= e.fresh_on; return
+	case .Part: collections.array_append(&rs.part_entries, ent); e.fresh_other ||= e.fresh_on; return
 	}
 	if host_only, has_host := compound_host(last); has_host {
-		collections.array_alloc_append(&rs.host_entries, ent)
+		collections.array_append(&rs.host_entries, ent)
 		e.fresh_other ||= e.fresh_on
 		if host_only { return }
 	}
@@ -831,7 +831,7 @@ bucket_add :: proc(e: ^Engine, ent_in: Entry) {
 @(private = "file")
 into :: proc(ix: ^Index, ent: Entry, comp: css.Compound) {
 	// (the UA's `::backdrop` and Tailwind's `*, ::before, ::after, ::backdrop` would be tried for every element)
-	if ent.complex.pseudo_element == .Backdrop { collections.array_alloc_append(&ix.backdrop, ent); return }
+	if ent.complex.pseudo_element == .Backdrop { collections.array_append(&ix.backdrop, ent); return }
 	if fill(ix, ent, comp) { return }
 	// a compound of an :is() of such goes to the list of each alternative: an element with two of them gets the entry twice, which changes
 	// nothing in what it matches
@@ -841,16 +841,16 @@ into :: proc(ix: ^Index, ent: Entry, comp: css.Compound) {
 		for &c in s.list^ { fill(ix, ent, c.compounds[len(c.compounds) - 1]) }
 		return
 	}
-	collections.array_alloc_append(&ix.universal, ent)
+	collections.array_append(&ix.universal, ent)
 }
 
 @(private = "file")
 add :: proc(m: ^collections.Map(string, collections.Array(Entry)), key: string, ent: Entry, own_key: bool = false) {
-	list, ok := collections.map_alloc_get(m, key)
-	if !ok && own_key { collections.map_alloc_set(m, strings.clone_or_empty(context.allocator, key), {}) }   // the key is a temporary: the map keeps its own copy
-	if !ok { list = collections.array_alloc_make(context.allocator, Entry, int(KEY_ENTRIES_RESERVE)) }
-	collections.array_alloc_append(&list, ent)
-	collections.map_alloc_set(m, key, list)
+	list, ok := collections.map_get(m, key)
+	if !ok && own_key { collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), {}) }   // the key is a temporary: the map keeps its own copy
+	if !ok { list = collections.array_make(Entry, int(KEY_ENTRIES_RESERVE), context.allocator) }
+	collections.array_append(&list, ent)
+	collections.map_set(m, key, list)
 }
 
 // Into the list of what the compound requires of an element, the rarest first. False: it requires nothing that has a list.
@@ -874,11 +874,11 @@ fill :: proc(ix: ^Index, ent: Entry, comp: css.Compound) -> bool {
 	case var_id != "": add(&ix.by_id, var_id, ent)
 	case var_class != "": add(&ix.by_class, var_class, ent)
 	case var_attr != nil:
-		add(&ix.by_attr, (strings.concatenate(context.temp_allocator, []string{var_attr.name, "\x00", var_attr.value}) or_else ""), ent, own_key = true)
-		collections.map_alloc_set(&ix.attr_names, var_attr.name, true)
+		add(&ix.by_attr, (strings.concatenate([]string{var_attr.name, "\x00", var_attr.value}, context.temp_allocator) or_else ""), ent, own_key = true)
+		collections.map_set(&ix.attr_names, var_attr.name, true)
 	case var_tag != "": add(&ix.by_tag, var_tag, ent)
 	case var_attr_name != nil: add(&ix.by_attr_name, var_attr_name.name, ent)
-	case root: collections.array_alloc_append(&ix.root, ent)
+	case root: collections.array_append(&ix.root, ent)
 	case: return false
 	}
 	return true
@@ -908,7 +908,7 @@ compile_style_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCt
 	if len(decls) > 0 || len(customs) > 0 {
 		rs.rule_count += 1
 		rs.order += 1
-		rule := memory.allocator_new(e.alloc, Rule)
+		rule := (memory.new(Rule, e.alloc) or_else nil)
 		rule.decls, rule.customs, rule.origin, rule.layer, rule.order, rule.cq = decls, customs, origin, lc.rank, rs.order, lc.cq
 		for i in 0 ..< len(r.selectors) {
 			c := &r.selectors[i]
@@ -937,32 +937,32 @@ flatten_rule :: proc(e: ^Engine, r: ^css.Rule, origin: Origin, lc: LayerCtx) {
 		if supports_condition(e, r.supports) { for n in r.rules { flatten_rule(e, n, origin, lc) } }
 	case .Layer_Block:
 		path := r.layer
-		if path == "" { e.anon_layers += 1; path = fmt.printf_alloc(context.temp_allocator, "\x00anon%d", fmt.value(e.anon_layers)) }
-		if lc.path != "" { path = (strings.concatenate(context.temp_allocator, []string{lc.path, ".", path}) or_else "") }
+		if path == "" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
+		if lc.path != "" { path = (strings.concatenate([]string{lc.path, ".", path}, context.temp_allocator) or_else "") }
 		sub := LayerCtx{path = path, rank = layer_rank(e, path), cq = lc.cq}
 		for n in r.rules { flatten_rule(e, n, origin, sub) }
 	case .Container:
 		if r.container == nil { return }
 		e.container_dependent = true
 		if r.container.cond != nil {
-			if e.cur == &e.rules { collections.array_alloc_append(&e.container_conds, r.container.cond) } else { e.container_conds_lost = true }
+			if e.cur == &e.rules { collections.array_append(&e.container_conds, r.container.cond) } else { e.container_conds_lost = true }
 		}
-		cond := memory.allocator_new(e.alloc, Cq_Cond)
+		cond := (memory.new(Cq_Cond, e.alloc) or_else nil)
 		cond^ = Cq_Cond{query = r.container, next = lc.cq}
 		sub := lc
 		sub.cq = cond
 		for n in r.rules { flatten_rule(e, n, origin, sub) }
 	case .Layer_Statement:
 		for name in r.layer_names {
-			path := lc.path != "" ? (strings.concatenate(context.temp_allocator, []string{lc.path, ".", name}) or_else "") : name
+			path := lc.path != "" ? (strings.concatenate([]string{lc.path, ".", name}, context.temp_allocator) or_else "") : name
 			layer_rank(e, path)
 		}
 	// @font-face and @property apply from the document only (as in Blink and CSS Properties and Values: a shadow
 	// tree's are ignored); @keyframes of a shadow tree go to its rule set
-	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; collections.array_alloc_append(&e.font_faces, Font_Face_Ref{rule = r, base_url = e.cur_base_url, origin = origin, order = e.cur.order}) }
+	case .Font_Face: if e.cur == &e.rules { e.cur.order += 1; collections.array_append(&e.font_faces, Font_Face_Ref{rule = r, base_url = e.cur_base_url, origin = origin, order = e.cur.order}) }
 	case .Keyframes:
 		e.cur.order += 1
-		collections.array_alloc_append(e.cur == &e.rules ? &e.keyframes : &e.cur.kf_refs, Keyframes_Ref{rule = r, layer = lc.rank, order = e.cur.order, origin = origin})
+		collections.array_append(e.cur == &e.rules ? &e.keyframes : &e.cur.kf_refs, Keyframes_Ref{rule = r, layer = lc.rank, order = e.cur.order, origin = origin})
 	case .Property: if e.cur == &e.rules { register_property(e, r) }
 	case .Position_Try: try_rule_add(e, r, lc.rank)
 	case .Import, .Namespace, .Page, .Margin, .Unknown:
@@ -981,7 +981,7 @@ Media_Seen :: struct {
 @(private)
 media_note :: proc(e: ^Engine, list: css.Media_Query_List) -> bool {
 	m := css.media_matches(list, e.env)
-	if e.cur == &e.rules { collections.array_alloc_append(&e.media_seen, Media_Seen{list = list, matched = m}) }
+	if e.cur == &e.rules { collections.array_append(&e.media_seen, Media_Seen{list = list, matched = m}) }
 	return m
 }
 
@@ -990,7 +990,7 @@ media_flipped :: proc(e: ^Engine) -> bool {
 	// the lists live in the sheets: a rebuild already due (a sheet removed or changed since the last one) has them
 	// evaluated again, and what was seen may point into a sheet that is gone
 	if e.dirty { return false }
-	for s in collections.array_alloc_slice(&e.media_seen) { if css.media_matches(s.list, e.env) != s.matched { return true } }
+	for s in collections.array_to_slice(&e.media_seen) { if css.media_matches(s.list, e.env) != s.matched { return true } }
 	return false
 }
 
@@ -1012,8 +1012,8 @@ flatten_sheet :: proc(e: ^Engine, s: ^Sheet, lc_in: LayerCtx) {
 	lc := lc_in
 	if s.in_layer {
 		path := s.layer
-		if path == "" { e.anon_layers += 1; path = fmt.printf_alloc(context.temp_allocator, "\x00anon%d", fmt.value(e.anon_layers)) }
-		if lc.path != "" { path = (strings.concatenate(context.temp_allocator, []string{lc.path, ".", path}) or_else "") }
+		if path == "" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
+		if lc.path != "" { path = (strings.concatenate([]string{lc.path, ".", path}, context.temp_allocator) or_else "") }
 		lc = LayerCtx{path = path, rank = layer_rank(e, path)}
 	}
 	import_idx := 0
@@ -1046,8 +1046,8 @@ flatten_import :: proc(e: ^Engine, slot: ^Import_Slot, lc: LayerCtx) {
 	child_lc := lc
 	if r.layer != "" || strings.has_prefix(r.layer, "\x00") {
 		path := r.layer
-		if path == "\x00anonymous" { e.anon_layers += 1; path = fmt.printf_alloc(context.temp_allocator, "\x00anon%d", fmt.value(e.anon_layers)) }
-		if lc.path != "" { path = (strings.concatenate(context.temp_allocator, []string{lc.path, ".", path}) or_else "") }
+		if path == "\x00anonymous" { e.anon_layers += 1; path = fmt.temp("\x00anon{}", e.anon_layers) }
+		if lc.path != "" { path = (strings.concatenate([]string{lc.path, ".", path}, context.temp_allocator) or_else "") }
 		child_lc = LayerCtx{path = path, rank = layer_rank(e, path)}
 	}
 	flatten_sheet(e, slot.child, child_lc)
@@ -1059,9 +1059,9 @@ flatten_import :: proc(e: ^Engine, slot: ^Import_Slot, lc: LayerCtx) {
 @(private)
 order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 	OWNER :: -1
-	place := memory.allocator_make_slice(context.temp_allocator, i32, int(doc.nodes.used))   // by handle index: 0 not asked, OWNER to find, else the place + 1
+	place := (memory.make_slice(i32, int(doc.nodes.used), context.temp_allocator) or_else nil)   // by handle index: 0 not asked, OWNER to find, else the place + 1
 	left := 0
-	for s in collections.array_alloc_slice(&e.sheets) {
+	for s in collections.array_to_slice(&e.sheets) {
 		if s.origin != .Author { continue }
 		s.order = 0
 		if dom.get(doc, s.owner) == nil { continue }
@@ -1072,7 +1072,7 @@ order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 		if i := base.handle_index(h); place[i] == OWNER { place[i] = n; left -= 1 }
 		n += 1
 	}
-	for s in collections.array_alloc_slice(&e.sheets) {
+	for s in collections.array_to_slice(&e.sheets) {
 		if s.origin != .Author || dom.get(doc, s.owner) == nil { continue }
 		at := place[base.handle_index(s.owner)]
 		s.order = at == OWNER ? int(n) + int(s.id) : max(int(at) - 1, 0)
@@ -1081,7 +1081,7 @@ order_sheets :: proc(e: ^Engine, doc: ^dom.Document) {
 
 @(private)
 sheets_sort :: proc(e: ^Engine) {
-	slice.stable_sort_by(collections.array_alloc_slice(&e.sheets), proc(a, b: ^Sheet) -> bool {
+	slice.stable_sort_by(collections.array_to_slice(&e.sheets), proc(a, b: ^Sheet) -> bool {
 		if a.origin != b.origin { return int(a.origin) < int(b.origin) }
 		return a.order < b.order
 	})
@@ -1094,42 +1094,42 @@ rebuild_total: Rebuild_Total
 
 // Rebuilds the rule index from every sheet. `doc` gives the order of sheets that come from the document.
 engine_rebuild :: proc(e: ^Engine, doc: ^dom.Document = nil) {
-	t0 := os.tick_now()
-	defer { rebuild_total.n += 1; rebuild_total.ns += i64(os.tick_since(t0)); rebuild_total.sheets += e.sheets.count }
+	t0 := time.monotonic_now()
+	defer { rebuild_total.n += 1; rebuild_total.ns += i64(time.monotonic_since(t0)); rebuild_total.sheets += e.sheets.count }
 	matched_reset(&e.matched)   // (what they point at goes now)
 	// the subject keys of the invalidation indexes are kept across rebuilds (the same rules find their sets again), up to a bound
 	if key_sets_bytes(&e.key_sets) > e.settings.key_sets_max_bytes { key_sets_reset(&e.key_sets) }
-	memory.allocator_free_all(e.alloc)
+	memory.free_all(e.alloc)
 	rule_set_clear(&e.rules)
 	departed_free(e)
 	e.cur = &e.rules
 	e.viewport_units = false
-	collections.array_alloc_clear(&e.font_faces)
-	collections.array_alloc_clear(&e.faces)
-	collections.array_alloc_clear(&e.keyframes)
-	collections.map_alloc_clear(&e.keyframe_sets)
-	collections.map_alloc_clear(&e.registered)
+	collections.array_clear(&e.font_faces)
+	collections.array_clear(&e.faces)
+	collections.array_clear(&e.keyframes)
+	collections.map_clear(&e.keyframe_sets)
+	collections.map_clear(&e.registered)
 	e.registered_noninherited = 0
 	e.container_dependent, e.container_units, e.container_conds_lost = false, false, false
-	collections.array_alloc_clear(&e.container_conds)
+	collections.array_clear(&e.container_conds)
 	e.media_dependent, e.anon_layers = false, 0
-	collections.array_alloc_clear(&e.arrived)
-	collections.array_alloc_clear(&e.arrived_rules)
-	collections.array_alloc_clear(&e.arrived_imports)
+	collections.array_clear(&e.arrived)
+	collections.array_clear(&e.arrived_rules)
+	collections.array_clear(&e.arrived_imports)
 	fresh_clear(e)
 	gates_reset(e)
-	collections.array_alloc_clear(&e.media_seen)
+	collections.array_clear(&e.media_seen)
 
 	if doc != nil { order_sheets(e, doc) }
 	sheets_sort(e)
 	// the media lists of the owners live in e.alloc, which was just reset: parsed again from their text
 	opt := parse_options(&e.settings)
-	for s in collections.array_alloc_slice(&e.sheets) {
+	for s in collections.array_to_slice(&e.sheets) {
 		s.media = nil
 		if s.media_text != "" { s.media = css.parse_media_query_list(css.parse_component_values(s.media_text, opt, context.temp_allocator), e.alloc) }
 	}
 	// the document's own sheets, then those it adopted (CSSOM: after the document's sheets, in their order)
-	for s in collections.array_alloc_slice(&e.sheets) {
+	for s in collections.array_to_slice(&e.sheets) {
 		s.indexed = false
 		if s.scope != base.NIL_HANDLE || s.constructed || s.disabled { continue }
 		s.order_first = e.rules.order
@@ -1138,7 +1138,7 @@ engine_rebuild :: proc(e: ^Engine, doc: ^dom.Document = nil) {
 		s.indexed = true
 		e.rules.order += SHEET_ORDER_GAP
 	}
-	for id in collections.array_alloc_slice(&e.shadow.doc_adopted) {
+	for id in collections.array_to_slice(&e.shadow.doc_adopted) {
 		if s := engine_find_sheet(e, id); s != nil && !s.disabled { flatten_sheet(e, s, LayerCtx{rank = UNLAYERED}) }
 	}
 	compile_keyframes(e)
@@ -1250,7 +1250,7 @@ supports_condition :: proc(e: ^Engine, vs_in: []css.Value) -> bool {
 // (so that "display: grid" works as "(display: grid)").
 supports_text :: proc(e: ^Engine, text: string, opt: css.Parse_Options) -> bool {
 	if supports_condition(e, css.parse_component_values(text, opt, context.temp_allocator)) { return true }
-	wrapped := (strings.concatenate(context.temp_allocator, []string{"(", text, ")"}) or_else "")
+	wrapped := (strings.concatenate([]string{"(", text, ")"}, context.temp_allocator) or_else "")
 	return supports_condition(e, css.parse_component_values(wrapped, opt, context.temp_allocator))
 }
 
@@ -1259,7 +1259,7 @@ supports_declaration :: proc(e: ^Engine, property, value: string, opt: css.Parse
 	if strings.has_prefix(property, "--") { return len(property) > 2 }
 	// the property is taken as it is written: "(property: value)" with an identifier that does not need escaping
 	for ch in property { if !(ch == '-' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') { return false } }
-	text := (strings.concatenate(context.temp_allocator, []string{"(", property, ": ", value, ")"}) or_else "")
+	text := (strings.concatenate([]string{"(", property, ": ", value, ")"}, context.temp_allocator) or_else "")
 	return supports_condition(e, css.parse_component_values(text, opt, context.temp_allocator))
 }
 
@@ -1307,14 +1307,14 @@ probe_context :: proc(e: ^Engine, a: Allocator) -> Cx {
 	if e.probe_base == nil {
 		// on the heap whoever calls (the caller's allocator may be a temporary one); kept until the next configuration
 		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-		e.probe_base = memory.allocator_new(context.allocator, Computed)
-		e.probe_inherited = memory.allocator_new(context.allocator, Inherited_Group)
+		e.probe_base = (memory.new(Computed, context.allocator) or_else nil)
+		e.probe_inherited = (memory.new(Inherited_Group, context.allocator) or_else nil)
 		e.probe_base^ = initial_computed(&e.settings, e.probe_inherited)
 	}
-	c := memory.allocator_new(a, Computed)
+	c := (memory.new(Computed, a) or_else nil)
 	c^ = e.probe_base^
 	// a root without a parent: what `initial`, `currentcolor` on the root and unset non-inherited values read
-	init := memory.allocator_new(a, Computed)
+	init := (memory.new(Computed, a) or_else nil)
 	init^ = c^
 	return Cx{settings = &e.settings, c = c, initial = init, alloc = a, lc = css.Length_Context{font_size = 16, root_font_size = 16, vw = DEFAULT_VIEWPORT_W, vh = DEFAULT_VIEWPORT_H},
 		cenv = css.Color_Env{system = system_color, user = &e.settings}}

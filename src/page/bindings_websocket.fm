@@ -41,7 +41,7 @@ WebSocket_send :: proc(c: ^Call, socket: Api_WebSocket, text: string) -> Api_Err
 }
 
 WebSocket_sendBuffer :: proc(c: ^Call, socket: Api_WebSocket, data: Api_Buffer) -> Api_Error {
-	return ws_error(c, websocket_send(socket.data, collections.array_alloc_slice(&data.data.bytes), true))
+	return ws_error(c, websocket_send(socket.data, collections.array_to_slice(&data.data.bytes), true))
 }
 
 WebSocket_close :: proc(c: ^Call, socket: Api_WebSocket, code: i32, reason: string) -> Api_Error {

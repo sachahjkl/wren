@@ -99,7 +99,7 @@ what_animates_and_what_flips :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	a, b := at(f, "a"), at(f, "b")
 	ctx := Interp_Ctx{alloc = context.temp_allocator}
-	out := (proc(_alloc: Allocator, _val: Computed) -> ^Computed { _p := memory.allocator_new(_alloc, Computed); if _p != nil do _p^ = _val; return _p })(context.temp_allocator, a^)
+	out := (proc(_alloc: Allocator, _val: Computed) -> ^Computed { _p := (memory.new(Computed, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.temp_allocator, a^)
 	for g in Group { group_take(out, g, context.temp_allocator) }
 	testing.expect(t, interpolate_prop(out, a, b, .Text_Stroke_Width, 0.5, &ctx) && math.absolute(out.text_stroke_width - 2) < 1e-4, "a width")
 	testing.expect(t, interpolate_prop(out, a, b, .Text_Underline_Offset, 0.5, &ctx) && math.absolute(out.text_underline_offset.v - 5) < 1e-4, "an offset")

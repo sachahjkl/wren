@@ -1,6 +1,7 @@
 #module remote
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:os"
 #import "std:strings"
 #import "std:sync"
@@ -26,24 +27,24 @@ Seen :: struct {
 @(private = "file")
 on_line :: proc(user: rawptr, conn: u64, line: []byte) {
 	s := (^Seen)(user)
-	collections.array_alloc_append(&s.lines, strings.clone_or_empty(context.allocator, string(line)))
+	collections.array_append(&s.lines, (strings.clone(string(line), context.allocator) or_else ""))
 	if s.reply { send(conn, `{"id":1,"result":{"ok":true}}`) }
 }
 
 @(private = "file")
-on_gone :: proc(user: rawptr, conn: u64) { collections.array_alloc_append(&(^Seen)(user).closed, conn) }
+on_gone :: proc(user: rawptr, conn: u64) { collections.array_append(&(^Seen)(user).closed, conn) }
 
 @(private = "file")
 seen_destroy :: proc(s: ^Seen) {
-	for l in collections.array_alloc_slice(&s.lines) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_destroy(&s.lines); collections.array_alloc_destroy(&s.closed)
+	for l in collections.array_to_slice(&s.lines) { memory.free_string(l, context.allocator) }
+	collections.array_destroy(&s.lines); collections.array_destroy(&s.closed)
 }
 
 // Runs the loop until `done` or PUMP_DEADLINE.
 @(private = "file")
 pump :: proc(loop: ^host.Loop, done: proc(s: ^Seen) -> bool, s: ^Seen) -> bool {
-	deadline := time.tick_add(os.tick_now(), PUMP_DEADLINE)
-	for os.tick_diff(os.tick_now(), deadline) > 0 {
+	deadline := time.monotonic_advance(time.monotonic_now(), PUMP_DEADLINE)
+	for time.monotonic_diff(time.monotonic_now(), deadline) > 0 {
 		host.loop_wait(loop, PUMP_WAIT_MS)
 		if done(s) { return true }
 	}
@@ -52,7 +53,7 @@ pump :: proc(loop: ^host.Loop, done: proc(s: ^Seen) -> bool, s: ^Seen) -> bool {
 
 @(private = "file")
 unique_name :: proc(what: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "unit-%s-%d-%d", fmt.value(what), fmt.value(os.get_pid()), fmt.value(time.now()._nsec % 100000))
+	return fmt.temp("unit-{}-{}-{}", what, os.pid(), time.instant_to_unix_nanoseconds(time.instant_now()) % 100000)
 }
 
 @(test)
@@ -87,7 +88,7 @@ a_line_over_the_limit_ends_the_connection :: proc(t: ^testing.T) {
 	name := unique_name("big")
 	testing.expect_value(t, start(&loop, name, 1024, 4, on_line, on_gone, rawptr(&seen)), "")
 	c := open_client(name)
-	big := strings.repeat_alloc(context.temp_allocator, "a", 3000)
+	big := (strings.repeat("a", 3000, context.temp_allocator) or_else "")
 	write_text(c, big)
 	reply := read_text(c)   // the error line, then the end
 	testing.expect(t, strings.contains(reply, "max_message_bytes"))
@@ -138,7 +139,7 @@ stopping_with_clients_connected_ends_their_threads :: proc(t: ^testing.T) {
 
 @(private = "file")
 hold_first_clients :: proc() {
-	if sync.atomic_add(&held_started, 1) < HELD_CLIENTS { sync.sema_wait(&held_release) }
+	if intrinsics.atomic_add(&held_started, 1) < HELD_CLIENTS { sync.sema_wait(&held_release) }
 }
 
 @(test)

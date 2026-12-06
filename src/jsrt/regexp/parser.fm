@@ -138,7 +138,7 @@ p_eat :: proc(p: ^Parser, b: u8) -> bool {
 
 @(private)
 new_node :: proc(p: ^Parser, kind: Node_Kind) -> ^Node {
-	n := memory.allocator_new(p.allocator, Node)
+	n := (memory.new(Node, p.allocator) or_else nil)
 	n.kind = kind
 	return n
 }
@@ -177,9 +177,9 @@ prescan_groups :: proc(p: ^Parser) {
 					j := i + 3
 					start := j
 					for j < len(src) && src[j] != '>' { j += 1 }
-					name := strings.clone_or_empty(p.allocator, src[start:j])
-					collections.array_alloc_append(&p.group_names, name)
-					collections.array_alloc_append(&p.group_indices, idx)
+					name := (strings.clone(src[start:j], p.allocator) or_else "")
+					collections.append(&p.group_names, name)
+					collections.append(&p.group_indices, idx)
 					i = j
 				} else {
 					i += 1

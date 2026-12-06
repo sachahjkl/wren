@@ -56,16 +56,16 @@ octane_benchmark :: proc(name: string) -> (b: Octane_Benchmark, found: bool) {
 // base.js and the files of the benchmarks named (all of them when none is), into `dir`: each kept when it has its digest. A name not in the suite fails.
 octane_fetch :: proc(dir: string, names: []string, log: string = "") -> bool {
 	for name in names {
-		if _, found := octane_benchmark(name); !found { say(log, fmt.printf_alloc(context.temp_allocator, "no Octane benchmark %s\n", fmt.value(name))); return false }
+		if _, found := octane_benchmark(name); !found { say(log, fmt.temp("no Octane benchmark {}\n", name)); return false }
 	}
-	wanted := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&wanted, OCTANE_HARNESS)
+	wanted := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&wanted, OCTANE_HARNESS)
 	for b in OCTANE_SUITE {
-		if len(names) == 0 || slice.contains(names, b.name) { collections.array_alloc_append_slice(&wanted, b.files) }
+		if len(names) == 0 || slice.contains(names, b.name) { collections.append_slice(&wanted, b.files) }
 	}
 	for f in OCTANE_FILES {
-		if !slice.contains(collections.array_alloc_slice(&wanted), f.name) { continue }
-		if !download_pinned((strings.concatenate(context.temp_allocator, []string{OCTANE_URL, f.name}) or_else ""), fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(f.name)), f.sha, log) { return false }
+		if !slice.contains(collections.to_slice(&wanted), f.name) { continue }
+		if !download_pinned((strings.concatenate([]string{OCTANE_URL, f.name}, context.temp_allocator) or_else ""), fmt.temp("{}/{}", dir, f.name), f.sha, log) { return false }
 	}
 	return true
 }

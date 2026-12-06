@@ -55,8 +55,8 @@ class_bits_fill :: proc(e: ^Engine, doc: ^dom.Document) {
 // Every word read again (0: not read).
 @(private = "file")
 class_bits_reset :: proc(e: ^Engine, doc: ^dom.Document) {
-	_ = collections.array_alloc_resize(&e.class_bits, int(doc.nodes.used))
-	slice.zero(collections.array_alloc_slice(&e.class_bits))
+	_ = collections.array_resize(&e.class_bits, int(doc.nodes.used))
+	slice.zero(collections.array_to_slice(&e.class_bits))
 	e.class_bits_doc, e.class_bits_at = doc, doc.mutations   // (the document does not change while a pass reads it)
 	e.class_bits_live = true
 }
@@ -73,22 +73,22 @@ class_bits_begin :: proc(e: ^Engine, doc: ^dom.Document, since: u64, entries: []
 		return
 	}
 	old := e.class_bits.count
-	_ = collections.array_alloc_resize(&e.class_bits, int(doc.nodes.used))
-	if e.class_bits.count > old { slice.zero(collections.array_alloc_slice(&e.class_bits)[old:]) }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
+	_ = collections.array_resize(&e.class_bits, int(doc.nodes.used))
+	if e.class_bits.count > old { slice.zero(collections.array_to_slice(&e.class_bits)[old:]) }
+	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
 	for &en in entries {
 		#partial switch en.kind {
 		case .Attribute:
 			if en.name == "class" { class_bits_drop(e, en.node) }
 		case .Insert:
-			collections.array_alloc_clear(&stack)
-			collections.array_alloc_append(&stack, en.node)
+			collections.array_clear(&stack)
+			collections.array_append(&stack, en.node)
 			for stack.count > 0 {
-				h := collections.array_alloc_pop_or_zero(&stack)
+				h := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, h)
 				if n == nil { continue }
 				class_bits_drop(e, h)
-				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		}
 	}

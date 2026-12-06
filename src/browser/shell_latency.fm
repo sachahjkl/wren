@@ -35,7 +35,7 @@ latency_probe_presented :: proc(app: ^App, kind: u8 = 0) {
 	lat_cur.presented = qpc()
 	lat_cur.w, lat_cur.h = i32(active_window(app).win.size.x), i32(active_window(app).win.size.y)
 	lat_cur.kind = kind
-	collections.array_alloc_append(&lat_frames, lat_cur)
+	collections.append(&lat_frames, lat_cur)
 	lat_cur = {}
 }
 
@@ -45,11 +45,11 @@ latency_probe_restore :: proc(v: Latency_Frame) { lat_cur = v }
 
 latency_probe_report :: proc() {
 	if !prof.on { return }
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "freq,%d\npolled,presented,events,w,h,kind\n", fmt.value(i64(prof.freq)))
-	for f in collections.array_alloc_slice(&lat_frames) { fmt.printf_builder(&sb, "%d,%d,%d,%d,%d,%d\n", fmt.value(f.polled), fmt.value(f.presented), fmt.value(f.events), fmt.value(f.w), fmt.value(f.h), fmt.value(f.kind)) }
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".latency.txt"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&sb))
-	collections.array_alloc_destroy(&lat_frames)
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "freq,{}\npolled,presented,events,w,h,kind\n", i64(prof.freq))
+	for f in collections.to_slice(&lat_frames) { fmt.write(&sb, "{},{},{},{},{},{}\n", f.polled, f.presented, f.events, f.w, f.h, f.kind) }
+	_ = os.write_entire_file((strings.concatenate([]string{prof.out, ".latency.txt"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&sb))
+	collections.destroy(&lat_frames)
 }
 
 } else {

@@ -46,9 +46,9 @@ box_effects :: proc(cs: ^style.Computed) -> Group_Effects {
 // blending box, unless that is the root stacking context.
 @(private)
 isolated_contexts :: proc(l: ^Layout) -> []bool {
-	out := memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
+	out := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 	root_el := l.boxes.count > 0 ? l.boxes.data[0].first : NONE
-	for &b in collections.array_alloc_slice(&l.boxes) {
+	for &b in collections.to_slice(&l.boxes) {
 		// dead boxes (left by partial rebuilds) keep a stale style pointer
 		if .Blends not_in b.flags || .Dead in b.flags || b.cs == nil || b.cs.mix_blend_mode == .Normal || .Root in b.flags { continue }
 		for p := b.parent; p != NONE; p = l.boxes.data[p].parent {
@@ -82,7 +82,7 @@ filter_outset :: proc(filters: []style.Filter_Op, scale: f32) -> [4]f32 {
 // The reach of every group: its own filter outset (largest side) plus that of the groups around it.
 @(private)
 groups_reach :: proc(l: ^Layout) {
-	for &g, i in collections.array_alloc_slice(&l.groups) {
+	for &g, i in collections.to_slice(&l.groups) {
 		own: f32
 		if .Filter in g.effects {
 			o := filter_outset(l.boxes.data[g.box].cs.filter, l.scale)
@@ -227,7 +227,7 @@ path_shape :: proc(l: ^Layout, b: ^Box, cp: ^style.Clip_Path, allocator: Allocat
 		}
 		return Clip_Shape{kind = .Ellipse, center = c, radius = {max(rad.x, 0), max(rad.y, 0)}}
 	case .Polygon:
-		pts := memory.allocator_make_slice(allocator, Vec2, len(cp.points))
+		pts := (memory.make_slice(Vec2, len(cp.points), allocator) or_else nil)
 		for p, i in cp.points { pts[i] = ref.min + {res(p[0], w, s), res(p[1], h, s)} }
 		return Clip_Shape{kind = .Polygon, points = pts, evenodd = cp.evenodd}
 	}

@@ -1,7 +1,7 @@
 #module extensions
 
 #import "trame:flate"
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 fmt :: #import "std:format"
 #import "std:hash"
 #import "std:os"
@@ -24,20 +24,20 @@ Test_Entry :: struct {
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
 	endian.put_u16(x[:], v, .Little)
-	collections.array_alloc_append_slice(b, x[:])
+	collections.append_slice(b, x[:])
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
 	endian.put_u32(x[:], v, .Little)
-	collections.array_alloc_append_slice(b, x[:])
+	collections.append_slice(b, x[:])
 }
 
 @(private = "file")
 zip_make :: proc(entries: []Test_Entry) -> []byte {
-	out := collections.array_alloc_make(context.temp_allocator, byte, 1024)
-	central := collections.array_alloc_make(context.temp_allocator, byte, 512)
+	out := collections.array_make(byte, 1024, context.temp_allocator)
+	central := collections.array_make(byte, 512, context.temp_allocator)
 	for e in entries {
 		raw := transmute([]byte)e.data
 		body := raw
@@ -49,50 +49,50 @@ zip_make :: proc(entries: []Test_Entry) -> []byte {
 		local := u32(out.count)
 		put32(&out, 0x04034b50); put16(&out, 20); put16(&out, 0); put16(&out, method); put16(&out, 0); put16(&out, 0)
 		put32(&out, crc); put32(&out, u32(len(body))); put32(&out, u32(len(raw))); put16(&out, u16(len(e.name))); put16(&out, 0)
-		collections.array_alloc_append_slice(&out, transmute([]byte)e.name)
-		collections.array_alloc_append_slice(&out, body)
+		collections.append_slice(&out, transmute([]byte)e.name)
+		collections.append_slice(&out, body)
 		put32(&central, 0x02014b50); put16(&central, 0x031E); put16(&central, 20); put16(&central, 0); put16(&central, method)
 		put16(&central, 0); put16(&central, 0); put32(&central, crc); put32(&central, u32(len(body))); put32(&central, u32(len(raw)))
 		put16(&central, u16(len(e.name))); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, e.mode << 16); put32(&central, local)
-		collections.array_alloc_append_slice(&central, transmute([]byte)e.name)
+		collections.append_slice(&central, transmute([]byte)e.name)
 	}
 	cd_at := u32(out.count)
-	collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&central))
+	collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(entries))); put16(&out, u16(len(entries)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
 pb_put_varint :: proc(b: ^collections.Array(byte), v: u64) {
 	x := v
-	for x >= 0x80 { collections.array_alloc_append(b, byte(x & 0x7F) | 0x80); x >>= 7 }
-	collections.array_alloc_append(b, byte(x))
+	for x >= 0x80 { collections.append(b, byte(x & 0x7F) | 0x80); x >>= 7 }
+	collections.append(b, byte(x))
 }
 
 @(private = "file")
 pb_put_bytes :: proc(b: ^collections.Array(byte), field: u64, data: []byte) {
 	pb_put_varint(b, field << 3 | 2)
 	pb_put_varint(b, u64(len(data)))
-	collections.array_alloc_append_slice(b, data)
+	collections.append_slice(b, data)
 }
 
 // A CRX3 file: its header names `key` as an RSA public key (and its crx_id), then the zip.
 @(private = "file")
 crx_make :: proc(key: []byte, zip: []byte) -> []byte {
-	proof := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	proof := collections.array_make(byte, 0, context.temp_allocator)
 	pb_put_bytes(&proof, 1, key)
 	pb_put_bytes(&proof, 2, transmute([]byte)string("signature"))
-	header := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	pb_put_bytes(&header, 2, collections.array_alloc_slice(&proof))
-	out := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	collections.array_alloc_append_slice(&out, transmute([]byte)string("Cr24"))
+	header := collections.array_make(byte, 0, context.temp_allocator)
+	pb_put_bytes(&header, 2, collections.to_slice(&proof))
+	out := collections.array_make(byte, 0, context.temp_allocator)
+	collections.append_slice(&out, transmute([]byte)string("Cr24"))
 	put32(&out, 3)
 	put32(&out, u32(header.count))
-	collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&header))
-	collections.array_alloc_append_slice(&out, zip)
-	return collections.array_alloc_slice(&out)
+	collections.append_slice(&out, collections.to_slice(&header))
+	collections.append_slice(&out, zip)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
@@ -104,7 +104,7 @@ test_archive_zip_read :: proc(t: ^testing.T) {
 	z := zip_make({
 		{name = "manifest.json", data = MANIFEST_MIN},
 		{name = "dir/", data = ""},
-		{name = "dir/big.js", data = strings.repeat_alloc(context.temp_allocator, "console.log(1);\n", 200), deflated = true},
+		{name = "dir/big.js", data = (strings.repeat("console.log(1);\n", 200, context.temp_allocator) or_else ""), deflated = true},
 		{name = "empty.txt", data = ""},
 	})
 	a, err := archive_open(z, &s)
@@ -139,7 +139,7 @@ test_archive_hostile_entries :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		_, err := archive_open(zip_make({{name = "manifest.json", data = MANIFEST_MIN}, c.entry}), &s)
-		testing.expectf(t, err == c.want, "%s: %v, expected %v", fmt.value(c.name), fmt.value((proc "contextless" (_v: Archive_Error) -> string { #partial switch _v { case .None: return "None"; case .Unreadable: return "Unreadable"; case .Not_Archive: return "Not_Archive"; case .Bad_Crx: return "Bad_Crx"; case .Unsupported: return "Unsupported"; case .Bad_Entry: return "Bad_Entry"; case .Too_Many_Files: return "Too_Many_Files"; case .Too_Large: return "Too_Large"; case .Corrupt: return "Corrupt"; case .Write_Failed: return "Write_Failed"; }; return "" })(err)), fmt.value((proc "contextless" (_v: Archive_Error) -> string { #partial switch _v { case .None: return "None"; case .Unreadable: return "Unreadable"; case .Not_Archive: return "Not_Archive"; case .Bad_Crx: return "Bad_Crx"; case .Unsupported: return "Unsupported"; case .Bad_Entry: return "Bad_Entry"; case .Too_Many_Files: return "Too_Many_Files"; case .Too_Large: return "Too_Large"; case .Corrupt: return "Corrupt"; case .Write_Failed: return "Write_Failed"; }; return "" })(c.want)))
+		testing.expectf(t, err == c.want, "{}: {}, expected {}", c.name, (proc "contextless" (_v: Archive_Error) -> string { #partial switch _v { case .None: return "None"; case .Unreadable: return "Unreadable"; case .Not_Archive: return "Not_Archive"; case .Bad_Crx: return "Bad_Crx"; case .Unsupported: return "Unsupported"; case .Bad_Entry: return "Bad_Entry"; case .Too_Many_Files: return "Too_Many_Files"; case .Too_Large: return "Too_Large"; case .Corrupt: return "Corrupt"; case .Write_Failed: return "Write_Failed"; }; return "" })(err), (proc "contextless" (_v: Archive_Error) -> string { #partial switch _v { case .None: return "None"; case .Unreadable: return "Unreadable"; case .Not_Archive: return "Not_Archive"; case .Bad_Crx: return "Bad_Crx"; case .Unsupported: return "Unsupported"; case .Bad_Entry: return "Bad_Entry"; case .Too_Many_Files: return "Too_Many_Files"; case .Too_Large: return "Too_Large"; case .Corrupt: return "Corrupt"; case .Write_Failed: return "Write_Failed"; }; return "" })(c.want))
 	}
 	// the same file twice (exact and case-insensitive duplicate for Windows)
 	_, dup := archive_open(zip_make({{name = "a.js", data = "1"}, {name = "./a.js", data = "2"}}), &s)
@@ -163,7 +163,7 @@ test_archive_hostile_entries :: proc(t: ^testing.T) {
 	z := zip_make({{name = "a.js", data = "abcdef"}})
 	_, cut := archive_open(z[:len(z) - 30], &s)
 	testing.expect(t, cut != .None)
-	bad := memory.allocator_make_slice(context.temp_allocator, byte, len(z))
+	bad := (memory.make_slice(byte, len(z), context.temp_allocator) or_else nil)
 	copy(bad, z)
 	bad[30 + 4] ~= 0xFF   // a byte of the stored data (after the 30-byte local header and the 4-byte name)
 	a, oerr := archive_open(bad, &s)
@@ -197,20 +197,20 @@ test_archive_crx3 :: proc(t: ^testing.T) {
 
 @(test)
 test_archive_install :: proc(t: ^testing.T) {
-	root := fmt.printf_alloc(context.temp_allocator, "%s/wren_ext_test_archive_%d", fmt.value(os.temp_directory(context.temp_allocator) or_else "."), fmt.value(os.get_pid()))
-	_ = os.remove_tree(root)
-	_ = os.make_directory_all_err(root)
-	defer { _ = os.remove_tree(root) }
+	root := fmt.temp("{}/wren_ext_test_archive_{}", os.temp_directory(context.temp_allocator) or_else ".", os.pid())
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer { _ = os.remove_all(root) }
 	key := transmute([]byte)string("another DER public key")
-	file := (strings.concatenate(context.temp_allocator, []string{root, "/ext.crx"}) or_else "")
+	file := (strings.concatenate([]string{root, "/ext.crx"}, context.temp_allocator) or_else "")
 	_ = os.write_entire_file(file, crx_make(key, zip_make({
 		{name = "manifest.json", data = MANIFEST_MIN},
 		{name = "js/bg.js", data = "self.x = 1;", deflated = true},
 	})))
-	profile := (strings.concatenate(context.temp_allocator, []string{root, "/profile"}) or_else "")
+	profile := (strings.concatenate([]string{root, "/profile"}, context.temp_allocator) or_else "")
 	r := archive_install(file, settings_default(), "en-US", profile)
 	defer load_result_destroy(&r)
-	testing.expectf(t, r.error == "", "the install failed: %s", fmt.value(r.error))
+	testing.expectf(t, r.error == "", "the install failed: {}", r.error)
 	testing.expect_value(t, r.source, Source_Kind.Crx)
 	id := id_from_bytes(key, context.temp_allocator)
 	testing.expect(t, r.image != nil && r.image.id == id)
@@ -226,8 +226,8 @@ test_archive_install :: proc(t: ^testing.T) {
 // A mid-archive unpack failure leaves no partial destination folder, preserves an existing folder, and cleans up temp dirs.
 @(test)
 test_archive_unpack_atomic_rollback :: proc(t: ^testing.T) {
-	root := fmt.printf_alloc(context.temp_allocator, "%s/wren_ext_test_atomic_%s", fmt.value(os.temp_directory(context.temp_allocator) or_else "."), fmt.value(base.unique_name(context.temp_allocator)))
-	_ = os.make_directory_all_err(root)
+	root := fmt.temp("{}/wren_ext_test_atomic_{}", os.temp_directory(context.temp_allocator) or_else ".", base.unique_name(context.temp_allocator))
+	_ = os.make_directory_all(root)
 	defer { _ = base.remove_tree(root) }
 
 	s := settings_default()
@@ -236,7 +236,7 @@ test_archive_unpack_atomic_rollback :: proc(t: ^testing.T) {
 		{name = "second.js", data = "console.log(2);"},
 	})
 	// Corrupt a byte in the second entry's stored data so entry 1 unpacks fine and entry 2 fails CRC verification.
-	bad_zip := memory.allocator_make_slice(context.temp_allocator, byte, len(good_zip))
+	bad_zip := (memory.make_slice(byte, len(good_zip), context.temp_allocator) or_else nil)
 	copy(bad_zip, good_zip)
 	a_bad, oerr := archive_open(bad_zip, &s)
 	testing.expect_value(t, oerr, Archive_Error.None)
@@ -244,32 +244,32 @@ test_archive_unpack_atomic_rollback :: proc(t: ^testing.T) {
 	testing.expect(t, ok2)
 	bad_zip[e2.local + 30 + len("second.js")] ~= 0xFF
 
-	dest := (strings.concatenate(context.temp_allocator, []string{root, "/package"}) or_else "")
+	dest := (strings.concatenate([]string{root, "/package"}, context.temp_allocator) or_else "")
 	// Case 1: fresh dest must not be created on mid-archive failure, and no sibling temp dir remains.
 	testing.expect_value(t, archive_unpack(&a_bad, dest), Archive_Error.Corrupt)
-	testing.expect(t, !os.path_exists(dest), "failed unpack must not leave a half-unpacked dest")
-	leftovers, _ := os.read_directory_entries_err(context.temp_allocator, root)
+	testing.expect(t, !os.exists(dest), "failed unpack must not leave a half-unpacked dest")
+	leftovers, _ := os.read_directory(root, context.temp_allocator)
 	testing.expect_value(t, len(leftovers), 0)
 
 	// Case 2: an existing dest must stay intact on mid-archive failure.
-	testing.expect(t, os.make_directory_all_err(dest) == .None)
-	keep_path := (strings.concatenate(context.temp_allocator, []string{dest, "/existing.txt"}) or_else "")
-	testing.expect(t, os.write_entire_file(keep_path, transmute([]byte)string("keep_me")))
+	testing.expect(t, os.make_directory_all(dest) == .None)
+	keep_path := (strings.concatenate([]string{dest, "/existing.txt"}, context.temp_allocator) or_else "")
+	testing.expect(t, os.write_entire_file(keep_path, transmute([]byte)string("keep_me")) == .None)
 	testing.expect_value(t, archive_unpack(&a_bad, dest), Archive_Error.Corrupt)
-	kept, kerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, keep_path)
+	kept, kerr := os.read_entire_file(keep_path, context.temp_allocator)
 	testing.expect(t, kerr == .None && string(kept) == "keep_me", "existing dest survives a failed unpack")
-	testing.expect(t, !os.path_exists((strings.concatenate(context.temp_allocator, []string{dest, "/manifest.json"}) or_else "")))
-	leftovers2, _ := os.read_directory_entries_err(context.temp_allocator, root)
+	testing.expect(t, !os.exists((strings.concatenate([]string{dest, "/manifest.json"}, context.temp_allocator) or_else "")))
+	leftovers2, _ := os.read_directory(root, context.temp_allocator)
 	testing.expect_value(t, len(leftovers2), 1)   // only "package"
 
 	// Case 3: a valid unpack atomically replaces existing dest and cleans up temporary siblings.
 	a_good, gerr := archive_open(good_zip, &s)
 	testing.expect_value(t, gerr, Archive_Error.None)
 	testing.expect_value(t, archive_unpack(&a_good, dest), Archive_Error.None)
-	testing.expect(t, !os.path_exists(keep_path), "old contents were replaced")
-	testing.expect(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{dest, "/manifest.json"}) or_else "")))
-	testing.expect(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{dest, "/second.js"}) or_else "")))
-	leftovers3, _ := os.read_directory_entries_err(context.temp_allocator, root)
+	testing.expect(t, !os.exists(keep_path), "old contents were replaced")
+	testing.expect(t, os.exists((strings.concatenate([]string{dest, "/manifest.json"}, context.temp_allocator) or_else "")))
+	testing.expect(t, os.exists((strings.concatenate([]string{dest, "/second.js"}, context.temp_allocator) or_else "")))
+	leftovers3, _ := os.read_directory(root, context.temp_allocator)
 	testing.expect_value(t, len(leftovers3), 1)   // only "package"
 }
 
@@ -292,11 +292,11 @@ test_state_listeners :: proc(t: ^testing.T) {
 // The stored listeners are the last run script's: a browser start keeps them, a reload (a new script) drops them.
 @(test)
 test_state_survives_a_start_not_a_reload :: proc(t: ^testing.T) {
-	root := fmt.printf_alloc(context.temp_allocator, "%s/wren_ext_test_state_%d", fmt.value(os.temp_directory(context.temp_allocator) or_else "."), fmt.value(os.get_pid()))
-	_ = os.remove_tree(root)
-	_ = os.make_directory_all_err(root)
-	defer { _ = os.remove_tree(root) }
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{root, "/manifest.json"}) or_else ""), transmute([]byte)string(MANIFEST_MIN))
+	root := fmt.temp("{}/wren_ext_test_state_{}", os.temp_directory(context.temp_allocator) or_else ".", os.pid())
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer { _ = os.remove_all(root) }
+	_ = os.write_entire_file((strings.concatenate([]string{root, "/manifest.json"}, context.temp_allocator) or_else ""), transmute([]byte)string(MANIFEST_MIN))
 	reg: Registry
 	registry_init(&reg, settings_default(), "", "en-US")
 	defer registry_destroy(&reg)
@@ -304,8 +304,8 @@ test_state_survives_a_start_not_a_reload :: proc(t: ^testing.T) {
 	r := image_load(root, settings_default(), "en-US", "")
 	defer load_result_destroy(&r)
 	if !testing.expect(t, r.image != nil && r.image.ok) { return }
-	id := strings.clone_or_empty(context.temp_allocator, r.image.id)
-	r.state_text = strings.clone_or_empty(base.process_allocator(), "1\tlisteners\truntime.onMessage alarms.onAlarm\n")
+	id := (strings.clone(r.image.id, context.temp_allocator) or_else "")
+	r.state_text = (strings.clone("1\tlisteners\truntime.onMessage alarms.onAlarm\n", base.process_allocator()) or_else "")
 	registry_add_listed(&reg, List_Entry{id = id, path = root, enabled = true})   // (the browser's start: the list first)
 	e := registry_adopt(&reg, &r, false)
 	if !testing.expect(t, e != nil) { return }
@@ -313,7 +313,7 @@ test_state_survives_a_start_not_a_reload :: proc(t: ^testing.T) {
 
 	r2 := image_load(root, settings_default(), "en-US", "")
 	defer load_result_destroy(&r2)
-	r2.state_text = strings.clone_or_empty(base.process_allocator(), "1\tlisteners\truntime.onMessage\n")
+	r2.state_text = (strings.clone("1\tlisteners\truntime.onMessage\n", base.process_allocator()) or_else "")
 	e2 := registry_adopt(&reg, &r2, false)   // a reload
 	testing.expect(t, e2 == e && !e.listeners_known && e.listeners.count == 0)
 }

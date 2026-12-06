@@ -69,7 +69,7 @@ hsts_is_bounded :: proc(t: ^testing.T) {
 	testing.expect(t, !hsts_should_upgrade(&h, "short.org", 1), "the entry expiring first went")
 	testing.expect(t, hsts_should_upgrade(&h, "long.org", 1) && hsts_should_upgrade(&h, "new.org", 1))
 	testing.expect(t, hsts_note(&h, "new.org", "max-age=99999999999999999", 0), "a huge max-age is cut, not overflowed")
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&h.hosts, "new.org").expires_ms, i64(1_000_000))
+	testing.expect_value(t, (collections.get(&h.hosts, "new.org") or_else {}).expires_ms, i64(1_000_000))
 	testing.expect_value(t, h.hosts.count, 2)   // an update takes no room
 }
 
@@ -81,7 +81,7 @@ hsts_persistence :: proc(t: ^testing.T) {
 	hsts_note(&h, "gone.org", "max-age=1", 0)
 	path := "build/hsts_test.txt"
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, transmute([]byte)hsts_serialize(&h, 5000, context.temp_allocator)))   // gone.org expired by 5000 ms
+	testing.expect(t, os.write_entire_file(path, transmute([]byte)hsts_serialize(&h, 5000, context.temp_allocator)) == .None)   // gone.org expired by 5000 ms
 	h2 := hsts_make()
 	defer hsts_destroy(&h2)
 	n, ok := hsts_load(&h2, path, 5000)
@@ -111,7 +111,7 @@ referrer_policies :: proc(t: ^testing.T) {
 	testing.expect_value(t, ref(same_src, "https://b.example/", .Origin_When_Cross_Origin), "https://a.example/")
 	testing.expect_value(t, ref("https://u:p@a.example:8443/p", "https://a.example:8443/q", .Strict_Origin_When_Cross_Origin), "https://a.example:8443/p")   // credentials stripped
 	testing.expect_value(t, ref("file:///x.html", "https://b.example/", .Unsafe_Url), "<none>")                    // nothing to send from file:
-	long := (strings.concatenate(context.temp_allocator, []string{"https://a.example/", strings.repeat_alloc(context.temp_allocator, "p", 5000)}) or_else "")
+	long := (strings.concatenate([]string{"https://a.example/", (strings.repeat("p", 5000, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 	testing.expect_value(t, ref(long, "https://a.example/z", .Strict_Origin_When_Cross_Origin), "https://a.example/")   // > 4096: origin only
 
 	testing.expect_value(t, parse_referrer_policy("origin, no-referrer"), Referrer_Policy.No_Referrer)
@@ -338,6 +338,6 @@ forgiving_base64_cases :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		got, ok := forgiving_base64_decode(transmute([]byte)c.in_, context.temp_allocator)
-		testing.expectf(t, ok == c.ok && (!ok || string(got) == c.out), "%q: %v %q", fmt.value(c.in_), fmt.value(ok), fmt.value(string(got)))
+		testing.expectf(t, ok == c.ok && (!ok || string(got) == c.out), "{:q}: {} {:q}", c.in_, ok, string(got))
 	}
 }

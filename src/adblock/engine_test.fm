@@ -58,11 +58,11 @@ test_long_urls_are_read_to_the_end :: proc(t: ^testing.T) {
 	e := engine_from_text("&trackme=\n")
 	defer engine_destroy(e)
 	src := "https://site.org/"
-	many := (strings.concatenate(context.temp_allocator, []string{"https://x.org/p?", strings.repeat_alloc(context.temp_allocator, "a=1&", 200), "trackme=1"}) or_else "")
+	many := (strings.concatenate([]string{"https://x.org/p?", (strings.repeat("a=1&", 200, context.temp_allocator) or_else ""), "trackme=1"}, context.temp_allocator) or_else "")
 	testing.expect(t, blocked(e, many, src, .Xhr), "past 96 tokens")
-	long := (strings.concatenate(context.temp_allocator, []string{"https://x.org/p?pad=", strings.repeat_alloc(context.temp_allocator, "z", 10_000), "&trackme=1"}) or_else "")
+	long := (strings.concatenate([]string{"https://x.org/p?pad=", (strings.repeat("z", 10_000, context.temp_allocator) or_else ""), "&trackme=1"}, context.temp_allocator) or_else "")
 	testing.expect(t, blocked(e, long, src, .Xhr), "past 8 KiB")
-	testing.expect(t, !blocked(e, (strings.concatenate(context.temp_allocator, []string{"https://x.org/p?", strings.repeat_alloc(context.temp_allocator, "a=1&", 200)}) or_else ""), src, .Xhr))
+	testing.expect(t, !blocked(e, (strings.concatenate([]string{"https://x.org/p?", (strings.repeat("a=1&", 200, context.temp_allocator) or_else "")}, context.temp_allocator) or_else ""), src, .Xhr))
 }
 
 @(test)
@@ -158,18 +158,18 @@ test_regex_engine :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		re, ok := regex_compile(c.re, false)
-		testing.expectf(t, ok, "compile %q", fmt.value(c.re))
+		testing.expectf(t, ok, "compile {:q}", c.re)
 		if !ok { continue }
 		s: Regex_Scratch
 		got := regex_match(&re, &s, c.text)
-		testing.expectf(t, got == c.want, "/%s/ on %q: got %v want %v", fmt.value(c.re), fmt.value(c.text), fmt.value(got), fmt.value(c.want))
+		testing.expectf(t, got == c.want, "/{}/ on {:q}: got {} want {}", c.re, c.text, got, c.want)
 		regex_scratch_destroy(&s)
 		regex_destroy(&re)
 	}
 	for bad in ([]string{"(", "a{3,2}", "[a", "*a", "\\1", "(?<=a)b", "a**", "a{1001}"}) {
 		re, ok := regex_compile(bad, false)
 		if ok { regex_destroy(&re) }
-		testing.expectf(t, !ok, "%q must not compile", fmt.value(bad))
+		testing.expectf(t, !ok, "{:q} must not compile", bad)
 	}
 	re, ok := regex_compile("HeLLo", true)
 	testing.expect(t, ok)
@@ -248,32 +248,32 @@ example.com##.x:style(display: none !important)
 	defer engine_destroy(e)
 	c := cosmetic_for_host(e, "example.com", {})
 	defer cosmetic_destroy(&c)
-	sels := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for id in collections.array_alloc_slice(&c.active) { collections.array_alloc_append(&sels, cosmetic_filter(e, id).selector) }
-	has :: proc(l: collections.Array(string), s: string) -> bool { for x in collections.array_alloc_slice(&l) { if x == s { return true } }; return false }
+	sels := collections.array_make(string, 0, context.temp_allocator)
+	for id in collections.to_slice(&c.active) { collections.append(&sels, cosmetic_filter(e, id).selector) }
+	has :: proc(l: collections.Array(string), s: string) -> bool { for x in collections.to_slice(&l) { if x == s { return true } }; return false }
 	testing.expect(t, has(sels, "#sidebar-ad"))
 	testing.expect(t, has(sels, "div.promo:has-text(Ad)"))
 	testing.expect(t, has(sels, "a[href*=\"/click?\"]"))
 	testing.expect(t, has(sels, ".x:style(display: none !important)"))
-	keyed := collections.array_alloc_make(context.temp_allocator, u32, 0)
+	keyed := collections.array_make(u32, 0, context.temp_allocator)
 	cosmetic_keyed(e, &c, class_key('.', "banner"), &keyed)
 	testing.expect_value(t, keyed.count, 0)   // excepted on example.com
 	cosmetic_keyed(e, &c, class_key('.', "sponsored"), &keyed)
 	testing.expect_value(t, keyed.count, 1)
 	c2 := cosmetic_for_host(e, "other.com", {})
 	defer cosmetic_destroy(&c2)
-	keyed2 := collections.array_alloc_make(context.temp_allocator, u32, 0)
+	keyed2 := collections.array_make(u32, 0, context.temp_allocator)
 	cosmetic_keyed(e, &c2, class_key('.', "banner"), &keyed2)
 	testing.expect_value(t, keyed2.count, 1)
 	c3 := cosmetic_for_host(e, "news.org", {})
 	defer cosmetic_destroy(&c3)
-	k3 := collections.array_alloc_make(context.temp_allocator, u32, 0)
+	k3 := collections.array_make(u32, 0, context.temp_allocator)
 	cosmetic_keyed(e, &c3, class_key('.', "sponsored"), &k3)
 	testing.expect_value(t, k3.count, 0)
 	c4 := cosmetic_for_host(e, "www.google.co.uk", {})
 	defer cosmetic_destroy(&c4)
 	found := false
-	for id in collections.array_alloc_slice(&c4.active) { if .Scriptlet in cosmetic_filter(e, id).flags { found = true } }
+	for id in collections.to_slice(&c4.active) { if .Scriptlet in cosmetic_filter(e, id).flags { found = true } }
 	testing.expect(t, found)
 }
 
@@ -340,27 +340,27 @@ test_blob_roundtrip :: proc(t: ^testing.T) {
 	srcs := engine_sources(e, context.temp_allocator)
 	testing.expect_value(t, len(srcs), 2)
 	// a corrupted blob is refused
-	bad := memory.allocator_make_slice(context.allocator, byte, len(blob) + 8)
-	words := memory.allocator_make_slice(context.allocator, u64, (len(blob) + 7) / 8)
+	bad := (memory.make_slice(byte, len(blob) + 8, context.allocator) or_else nil)
+	words := (memory.make_slice(u64, (len(blob) + 7) / 8, context.allocator) or_else nil)
 	copy(([^]byte)(raw_data(words))[:len(blob)], blob)
 	cb := ([^]byte)(raw_data(words))[:len(blob)]
 	cb[len(cb) - 3] ~= 0xff
 	_, err2 := engine_load(cb, false, true)
 	testing.expect_value(t, err2, Load_Error.Bad_Checksum)
-	memory.allocator_free_slice(context.allocator, bad); memory.allocator_free_slice(context.allocator, words)
+	memory.free(bad, context.allocator); memory.free(words, context.allocator)
 }
 
 @(test)
 test_pathological :: proc(t: ^testing.T) {
 	e := engine_from_text("||a.com^\n/(x+x+)+y/\n*$script,domain=zz.com\n")
 	defer engine_destroy(e)
-	long := strings.repeat_alloc(context.temp_allocator, "x", 5000)
-	_ = blocked(e, (strings.concatenate(context.temp_allocator, []string{"https://q.org/", long}) or_else ""), "https://s.org/", .Script)
+	long := (strings.repeat("x", 5000, context.temp_allocator) or_else "")
+	_ = blocked(e, (strings.concatenate([]string{"https://q.org/", long}, context.temp_allocator) or_else ""), "https://s.org/", .Script)
 	_ = blocked(e, "", "", .Script)
 	_ = blocked(e, "https://", "", .Script)
 	_ = blocked(e, "data:text/plain,hello", "", .Script)
-	many := strings.repeat_alloc(context.temp_allocator, "a/", 3000)
-	_ = blocked(e, (strings.concatenate(context.temp_allocator, []string{"https://q.org/", many}) or_else ""), "https://s.org/", .Script)
+	many := (strings.repeat("a/", 3000, context.temp_allocator) or_else "")
+	_ = blocked(e, (strings.concatenate([]string{"https://q.org/", many}, context.temp_allocator) or_else ""), "https://s.org/", .Script)
 }
 
 @(test)

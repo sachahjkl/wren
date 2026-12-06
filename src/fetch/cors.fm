@@ -32,12 +32,12 @@ cors_check :: proc(origin: url.Origin, credentials_include: bool, h: http.Header
 
 // A comma separated header list into trimmed, non-empty tokens.
 split_header_list :: proc(value: string, allocator: Allocator = context.temp_allocator) -> []string {
-	out := collections.array_alloc_make(allocator, string, 0)
-	for part in strings.split_alloc(allocator, value, ",") {
+	out := collections.array_make(string, 0, allocator)
+	for part in (strings.split(value, ",", allocator) or_else nil) {
 		t := http.trim_http_whitespace(part)
-		if t != "" { collections.array_alloc_append(&out, t) }
+		if t != "" { collections.append(&out, t) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 Preflight_Verdict :: struct {
@@ -56,11 +56,11 @@ check_preflight_response :: proc(origin: url.Origin, credentials_include: bool, 
 
 	methods: []string
 	if raw, found := http.get_header(h, "access-control-allow-methods"); found { methods = split_header_list(raw) }
-	hdrs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	hdrs := collections.array_make(string, 0, context.temp_allocator)
 	if raw, found := http.get_header(h, "access-control-allow-headers"); found {
-		for t in split_header_list(raw) { collections.array_alloc_append(&hdrs, base.ascii_lower(t)) }
+		for t in split_header_list(raw) { collections.append(&hdrs, base.ascii_lower(t)) }
 	}
-	v.methods, v.headers = methods, collections.array_alloc_slice(&hdrs)
+	v.methods, v.headers = methods, collections.to_slice(&hdrs)
 
 	method_ok := http.is_safelisted_method(method)
 	for m in methods {
@@ -71,7 +71,7 @@ check_preflight_response :: proc(origin: url.Origin, credentials_include: bool, 
 
 	for name in unsafe_headers {
 		found := false
-		for a in collections.array_alloc_slice(&hdrs) {
+		for a in collections.to_slice(&hdrs) {
 			if a == name { found = true; break }
 			// "*" covers everything except Authorization, and only without credentials
 			if a == "*" && !credentials_include && name != "authorization" { found = true; break }
@@ -90,17 +90,17 @@ check_preflight_response :: proc(origin: url.Origin, credentials_include: bool, 
 // The CORS-filtered header list a cross-origin response exposes to script.
 filter_cors_response_headers :: proc(h: http.Headers, credentials_include: bool, allocator: Allocator = context.allocator) -> http.Headers {
 	out := http.headers_make(allocator)
-	exposed := collections.array_alloc_make(context.temp_allocator, string, 0)
+	exposed := collections.array_make(string, 0, context.temp_allocator)
 	if raw, found := http.get_header(h, "access-control-expose-headers"); found {
-		for t in split_header_list(raw) { collections.array_alloc_append(&exposed, base.ascii_lower(t)) }
+		for t in split_header_list(raw) { collections.append(&exposed, base.ascii_lower(t)) }
 	}
 	star := false
-	for e in collections.array_alloc_slice(&exposed) { if e == "*" { star = true } }
-	for e in collections.array_alloc_slice(&h.list) {
+	for e in collections.to_slice(&exposed) { if e == "*" { star = true } }
+	for e in collections.to_slice(&h.list) {
 		if http.is_forbidden_response_header(e.name) { continue }
 		visible := http.is_cors_safelisted_response_header(e.name)
 		lname := base.ascii_lower(e.name)
-		for x in collections.array_alloc_slice(&exposed) { if x == lname { visible = true } }
+		for x in collections.to_slice(&exposed) { if x == lname { visible = true } }
 		if star && !credentials_include { visible = true }
 		if visible { http.append_header(&out, e.name, e.value) }
 	}
@@ -110,6 +110,6 @@ filter_cors_response_headers :: proc(h: http.Headers, credentials_include: bool,
 // The same-origin ("basic") filtered list: everything but Set-Cookie / Set-Cookie2.
 filter_basic_response_headers :: proc(h: http.Headers, allocator: Allocator = context.allocator) -> http.Headers {
 	out := http.headers_make(allocator)
-	for e in collections.array_alloc_slice(&h.list) { if !http.is_forbidden_response_header(e.name) { http.append_header(&out, e.name, e.value) } }
+	for e in collections.to_slice(&h.list) { if !http.is_forbidden_response_header(e.name) { http.append_header(&out, e.name, e.value) } }
 	return out
 }

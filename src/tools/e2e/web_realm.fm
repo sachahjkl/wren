@@ -65,26 +65,26 @@ live_nodes :: proc(pr: ^Probe) -> int { return pr.p.doc.nodes.count }
 // The console: only for what is about the console.
 @(private = "file")
 console_is :: proc(pr: ^Probe, text: string) -> bool {
-	for l in collections.array_alloc_slice(&pr.lines) { if l == text { return true } }
+	for l in collections.to_slice(&pr.lines) { if l == text { return true } }
 	return false
 }
 
 @(private = "file")
 console_says :: proc(pr: ^Probe, part: string) -> bool {
-	for l in collections.array_alloc_slice(&pr.lines) { if strings.contains(l, part) { return true } }
+	for l in collections.to_slice(&pr.lines) { if strings.contains(l, part) { return true } }
 	return false
 }
 
 @(private = "file")
 console_clear :: proc(pr: ^Probe) {
-	for l in collections.array_alloc_slice(&pr.lines) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_clear(&pr.lines)
+	for l in collections.to_slice(&pr.lines) { memory.free(l, context.allocator) }
+	collections.clear(&pr.lines)
 }
 
 // The realm of a page that has done its worst still runs a script.
 @(private = "file")
 usable :: proc(pr: ^Probe, what: string) {
-	run(pr, fmt.printf_alloc(context.temp_allocator, `wrenTest.check(true, %q)`, fmt.value(fmt.printf_alloc(context.temp_allocator, "%s: the realm is usable afterwards", fmt.value(what)))))
+	run(pr, fmt.temp(`wrenTest.check(true, {:q})`, fmt.temp("{}: the realm is usable afterwards", what)))
 }
 
 @(private = "file")
@@ -121,7 +121,7 @@ console.log("plain", {a: 1});
 	console_clear(pr)
 	page.js_console_eval(pr.p, `console.log("hi %s", "Ada", {k: [1, 2]}, new Map([[1, 2]]), document.getElementById("n"))`)
 	described := false
-	for l in collections.array_alloc_slice(&pr.lines) { if strings.has_prefix(l, "\x01dt:") && strings.contains(l, `"c":"Map"`) && strings.contains(l, `<div id=\"n\" class=\"c\">`) && strings.contains(l, `"k"`) { described = true } }
+	for l in collections.to_slice(&pr.lines) { if strings.has_prefix(l, "\x01dt:") && strings.contains(l, `"c":"Map"`) && strings.contains(l, `<div id=\"n\" class=\"c\">`) && strings.contains(l, `"k"`) { described = true } }
 	check(pr, described, "armed: the call is described (object, Map, DOM node) in a private line before its own")
 	console_clear(pr)
 	page.js_console_eval(pr.p, `1 + 1`)
@@ -252,11 +252,11 @@ js_new_nodes_wrapped_in_one_call :: proc(t: ^testing.T) {
 })();
 </script></body>`)
 	pins :: proc(pr: ^Probe, id: string) -> u32 { return dom.get(pr.p.doc, dom.find_by_id(pr.p.doc, id)).pins }
-	check(pr, pins(pr, "custom") == 1 && pins(pr, "div") == 1, fmt.printf_alloc(context.temp_allocator, "one pin for each wrapper (%d, %d)", fmt.value(pins(pr, "custom")), fmt.value(pins(pr, "div"))))
+	check(pr, pins(pr, "custom") == 1 && pins(pr, "div") == 1, fmt.temp("one pin for each wrapper ({}, {})", pins(pr, "custom"), pins(pr, "div")))
 	// the custom element's wrapper has a prototype of its own: it stays with the document; the plain one goes
 	run(pr, `window.made = null; window.kept = null`)
 	js.collect(pr.p.js.inst)
-	check(pr, pins(pr, "custom") == 1 && pins(pr, "div") == 0, fmt.printf_alloc(context.temp_allocator, "the collection unpins the plain one (%d, %d)", fmt.value(pins(pr, "custom")), fmt.value(pins(pr, "div"))))
+	check(pr, pins(pr, "custom") == 1 && pins(pr, "div") == 0, fmt.temp("the collection unpins the plain one ({}, {})", pins(pr, "custom"), pins(pr, "div")))
 	close_page(pr, min_checks = 3)
 }
 
@@ -288,7 +288,7 @@ js_plain_wrappers_go_the_others_stay_the_same :: proc(t: ^testing.T) {
 	check(pr, pins(pr, "plain") == 0, "the plain wrapper of a connected node is collected (its node unpinned)")
 	kept := 0
 	for id in ([6]string{"e0", "e1", "e2", "e3", "e4", "e5"}) { if pins(pr, id) > 0 { kept += 1 } }
-	check(pr, kept == 6, fmt.printf_alloc(context.temp_allocator, "the wrappers that carry something stay (%d of 6)", fmt.value(kept)))
+	check(pr, kept == 6, fmt.temp("the wrappers that carry something stay ({} of 6)", kept))
 	run(pr, `const li = document.getElementById("list").children;
 is("42 weak true mine true false 7 plain", "the same objects after the collection: property, WeakMap key, WeakRef target, prototype, [SameObject] value, extensibility, a detached tree's member",
   li[0].foo, wm.get(li[1]), ref.deref() === li[2], li[3].tag, cl === li[4].classList, Object.isExtensible(li[5]), root.firstChild.bar, li[6].id)`)
@@ -335,12 +335,12 @@ js_interruption_of_a_script_that_loops :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	world.settings.js.slow_script_ms = SLOW_SCRIPT_MS
-	start := os.tick_now()
+	start := time.monotonic_now()
 	pr := load(t, "interruption", `<!doctype html><body><script>wrenTest.note("before"); for (;;) {}</script><script>wrenTest.note("after")</script></body>`)
-	ms := time.duration_milliseconds(os.tick_since(start))
+	ms := time.duration_milliseconds(time.monotonic_since(start))
 	pr.expect_uncaught = true
 	check(pr, noted(pr, "before") && noted(pr, "after"), "the loop is stopped, the next script runs")
-	check(pr, ms >= NOT_STOPPED_BEFORE_MS, fmt.printf_alloc(context.temp_allocator, "not stopped before javascript.slow_script_ms (%.0f ms)", fmt.value(ms)))
+	check(pr, ms >= NOT_STOPPED_BEFORE_MS, fmt.temp("not stopped before javascript.slow_script_ms ({:.0f} ms)", ms))
 	check(pr, console_says(pr, "slow_script_ms"), "the console says a slow script was stopped")
 	run(pr, `wrenTest.check(true, "the realm is usable afterwards")`)
 	close_page(pr, min_checks = 4)
@@ -349,7 +349,7 @@ js_interruption_of_a_script_that_loops :: proc(t: ^testing.T) {
 	pr = load(t, "interruption of a reaction", `<!doctype html><body><script>Promise.resolve().then(() => { for (;;) {} });</script><script>wrenTest.note("reaction stopped")</script></body>`)
 	pr.expect_uncaught = true
 	said := false
-	for l in collections.array_alloc_slice(&pr.lines) { if strings.contains(l, "slow_script_ms") && strings.contains(l, "promise reaction") { said = true } }
+	for l in collections.to_slice(&pr.lines) { if strings.contains(l, "slow_script_ms") && strings.contains(l, "promise reaction") { said = true } }
 	check(pr, noted(pr, "reaction stopped") && said, "a reaction that loops is stopped too, and the console says so")
 	close_page(pr, min_checks = 1)
 }

@@ -10,23 +10,23 @@ rand :: #import "std:random"
 
 @(private)
 enc_number :: proc(v: f64) -> []byte {
-	b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	key_put_number(&b, v)
-	return collections.array_alloc_slice(&b.data)
+	return collections.to_slice(&b.data)
 }
 
 @(private)
 enc_units :: proc(units: []u16) -> []byte {
-	b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	key_put_units(&b, units)
-	return collections.array_alloc_slice(&b.data)
+	return collections.to_slice(&b.data)
 }
 
 @(private)
 enc_binary :: proc(data: []byte) -> []byte {
-	b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	key_put_binary(&b, data)
-	return collections.array_alloc_slice(&b.data)
+	return collections.to_slice(&b.data)
 }
 
 @(private)
@@ -41,7 +41,7 @@ key_numbers_sort :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, bytes_equal(enc_number(0), enc_number(math.copy_sign(f64(0), -1))), "-0 is 0")
-	b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	testing.expect(t, !key_put_number(&b, math.nan_f64()), "NaN is not a key")
 	v, ok := key_number(enc_number(-12.5))
 	testing.expect(t, ok && v == -12.5, "key_number")
@@ -67,22 +67,22 @@ key_binary_and_arrays :: proc(t: ^testing.T) {
 	testing.expect(t, bytes_compare(enc_binary({0, 1}), enc_binary({1})) < 0, "00 01 < 01")
 	testing.expect(t, bytes_compare(enc_binary({0xFF}), enc_binary({0xFF, 0})) < 0, "FF < FF 00")
 	// types: number < date < string < binary < array
-	b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	key_put_date(&b, -1e9)
-	date := collections.array_alloc_slice(&b.data)
+	date := collections.to_slice(&b.data)
 	testing.expect(t, bytes_compare(enc_number(1e300), date) < 0, "number < date")
 	testing.expect(t, bytes_compare(date, enc_units({})) < 0, "date < string")
 	testing.expect(t, bytes_compare(enc_units({0xFFFF}), enc_binary({})) < 0, "string < binary")
-	arr := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	arr := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 	key_begin_array(&arr); key_end_array(&arr)
-	testing.expect(t, bytes_compare(enc_binary({0xFF, 0xFF}), collections.array_alloc_slice(&arr.data)) < 0, "binary < array")
+	testing.expect(t, bytes_compare(enc_binary({0xFF, 0xFF}), collections.to_slice(&arr.data)) < 0, "binary < array")
 	// [] < [1] < [1, 1] < [2]; [[]] > [1]  (an array is above every other type)
 	mk :: proc(items: ..f64) -> []byte {
-		b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+		b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 		key_begin_array(&b)
 		for i in items { key_put_number(&b, i) }
 		key_end_array(&b)
-		return collections.array_alloc_slice(&b.data)
+		return collections.to_slice(&b.data)
 	}
 	testing.expect(t, bytes_compare(mk(), mk(1)) < 0, "[] < [1]")
 	testing.expect(t, bytes_compare(mk(1), mk(1, 1)) < 0, "[1] < [1,1]")
@@ -98,13 +98,13 @@ random_key :: proc(r: ^rand.Generator, b: ^Key_Builder, depth: int) {
 	case 1: key_put_date(b, f64(int(rand.next_bounded_u64(r, u64(7)))) * 1000)
 	case 2:
 		n := int(rand.next_bounded_u64(r, u64(4)))
-		units := memory.allocator_make_slice(context.temp_allocator, u16, int(n))
+		units := (memory.make_slice(u16, int(n), context.temp_allocator) or_else nil)
 		pool := [9]u16{0, 1, 'a', 'b', 0xD800, 0xDC00, 0xFFFD, 0xFFFE, 0xFFFF}
 		for i in 0 ..< n { units[i] = pool[int(rand.next_bounded_u64(r, u64(len(pool))))] }
 		key_put_units(b, units)
 	case 3:
 		n := int(rand.next_bounded_u64(r, u64(4)))
-		data := memory.allocator_make_slice(context.temp_allocator, byte, int(n))
+		data := (memory.make_slice(byte, int(n), context.temp_allocator) or_else nil)
 		pool := [4]byte{0, 1, 0xFE, 0xFF}
 		for i in 0 ..< n { data[i] = pool[int(rand.next_bounded_u64(r, u64(len(pool))))] }
 		key_put_binary(b, data)
@@ -119,12 +119,12 @@ random_key :: proc(r: ^rand.Generator, b: ^Key_Builder, depth: int) {
 key_encoding_matches_the_specification_order :: proc(t: ^testing.T) {
 	gen := rand.random_from_seed(42)
 	n := 600
-	keys := memory.allocator_make_slice(context.temp_allocator, []byte, int(n))
-	decoded := memory.allocator_make_slice(context.temp_allocator, Key, int(n))
+	keys := (memory.make_slice([]byte, int(n), context.temp_allocator) or_else nil)
+	decoded := (memory.make_slice(Key, int(n), context.temp_allocator) or_else nil)
 	for i in 0 ..< n {
-		b := Key_Builder{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+		b := Key_Builder{data = collections.array_make(byte, 0, context.temp_allocator)}
 		random_key(&gen, &b, 0)
-		keys[i] = collections.array_alloc_slice(&b.data)
+		keys[i] = collections.to_slice(&b.data)
 		k, ok := key_decode(keys[i], context.temp_allocator)
 		testing.expect(t, ok, "decodes")
 		decoded[i] = k
@@ -164,13 +164,13 @@ key_validation_rejects_garbage :: proc(t: ^testing.T) {
 	testing.expect(t, !key_valid({0x77}), "unknown tag")
 	good := enc_number(1)
 	testing.expect(t, key_valid(good), "number")
-	trailing := memory.allocator_make_slice(context.temp_allocator, byte, len(good) + 1)
+	trailing := (memory.make_slice(byte, len(good) + 1, context.temp_allocator) or_else nil)
 	copy(trailing, good)
 	testing.expect(t, !key_valid(trailing), "trailing byte")
-	deep := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	for _ in 0 ..< MAX_KEY_DEPTH + 5 { collections.array_alloc_append(&deep, KEY_ARRAY) }
-	for _ in 0 ..< MAX_KEY_DEPTH + 5 { collections.array_alloc_append(&deep, 0) }
-	testing.expect(t, !key_valid(collections.array_alloc_slice(&deep)), "nested too deep")
+	deep := collections.array_make(byte, 0, context.temp_allocator)
+	for _ in 0 ..< MAX_KEY_DEPTH + 5 { collections.append(&deep, KEY_ARRAY) }
+	for _ in 0 ..< MAX_KEY_DEPTH + 5 { collections.append(&deep, 0) }
+	testing.expect(t, !key_valid(collections.to_slice(&deep)), "nested too deep")
 	nan := [9]byte{KEY_NUMBER, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}   // a NaN pattern after the transform
 	testing.expect(t, !key_valid(nan[:]), "NaN")
 }

@@ -56,18 +56,18 @@ Bfcache :: struct {
 
 bfcache_shutdown :: proc(app: ^App) {
 	if app.bf.timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.bf.timer) }
-	for e in collections.array_alloc_slice(&app.bf.entries) { bf_entry_free(e, close = true) }
-	collections.array_alloc_destroy(&app.bf.entries)
-	memory.allocator_free_string(context.allocator, app.bf.last_refusal)
-	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&app.bf.reasons)
+	for e in collections.to_slice(&app.bf.entries) { bf_entry_free(e, close = true) }
+	collections.destroy(&app.bf.entries)
+	memory.free(app.bf.last_refusal, context.allocator)
+	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+	collections.destroy(&app.bf.reasons)
 	app.bf = {}
 }
 
 // One more page (or traversal) for why (app.bf.reasons).
 @(private = "file")
 bf_count :: proc(app: ^App, why: string) {
-	if collections.map_alloc_has(&app.bf.reasons, why) { _mk_0 := (why); _ = collections.map_alloc_set(&app.bf.reasons, _mk_0, collections.map_alloc_get_or_zero(&app.bf.reasons, _mk_0) + (1)) } else { collections.map_alloc_set(&app.bf.reasons, strings.clone_or_empty(context.allocator, why), 1) }
+	if collections.has(&app.bf.reasons, why) { _mk_0 := (why); _ = collections.set(&app.bf.reasons, _mk_0, (collections.get(&app.bf.reasons, _mk_0) or_else {}) + (1)) } else { collections.set(&app.bf.reasons, (strings.clone(why, context.allocator) or_else ""), 1) }
 }
 
 @(private = "file")
@@ -75,8 +75,8 @@ bf_entry_free :: proc(e: ^Bf_Entry, close: bool) {
 	if close { base.scope_close(e.nav) }
 	layout_destroy(&e.layout)
 	page_fonts_drop(&the_app.page_render.fonts, e)
-	memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.title)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free(e.url, context.allocator); memory.free(e.title, context.allocator)
+	memory.free(e, context.allocator)
 }
 
 // Why the tab's page cannot be kept ("" when it can).
@@ -91,18 +91,18 @@ bfcache_refusal :: proc(app: ^App, t: ^Tab) -> string {
 	if p.formctl != nil && p.formctl.picker != base.NIL_HANDLE { return "a picker is open" }
 	if p.formctl != nil && p.formctl.model != nil && p.formctl.model.vault_filled { return "a field filled by the Vault" }   // (docs/bitwarden.md 3.3)
 	if b := page.bfcache_blockers(p); b != {} {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&sb, '{')
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&sb, '{')
 		first := true
 		for x in page.Bfcache_Blocker {
 			if x in b {
-				if !first { strings.allocator_builder_append_string(&sb, ", ") }
+				if !first { strings.builder_write_string(&sb, ", ") }
 				first = false
-				strings.allocator_builder_append_string(&sb, enum_name(x))
+				strings.builder_write_string(&sb, enum_name(x))
 			}
 		}
-		strings.allocator_builder_append_byte(&sb, '}')
-		return strings.allocator_builder_to_string(&sb)
+		strings.builder_write_byte(&sb, '}')
+		return strings.to_string(&sb)
 	}
 	return ""
 }
@@ -123,8 +123,8 @@ leave_page :: proc(app: ^App, t: ^Tab, keep: bool = true, save: bool = true) {
 	if !keep { page.page_unload(p); return }
 	if why := bfcache_refusal(app, t); why != "" {
 		app.bf.refusals += 1
-		memory.allocator_free_string(context.allocator, app.bf.last_refusal)
-		app.bf.last_refusal = strings.clone_or_empty(context.allocator, why)
+		memory.free(app.bf.last_refusal, context.allocator)
+		app.bf.last_refusal = (strings.clone(why, context.allocator) or_else "")
 		if b := page.bfcache_blockers(p); b != {} {
 			for x in page.Bfcache_Blocker { if x in b { bf_count(app, enum_name(x)) } }
 		} else {
@@ -142,9 +142,9 @@ leave_page :: proc(app: ^App, t: ^Tab, keep: bool = true, save: bool = true) {
 bfcache_take :: proc(app: ^App, t: ^Tab) -> bool {
 	id := t.nav_state.bf_entry
 	if id == 0 || t.page == nil || t.nav_state.left != rawptr(t.page) || t.page.closed { return false }
-	e := memory.allocator_new(context.allocator, Bf_Entry)
+	e := (memory.new(Bf_Entry, context.allocator) or_else nil)
 	e^ = Bf_Entry{tab = t.id, entry = id, nav = t.nav, page = t.page, layout = t.layout, scroll = t.scroll, zoom = t.zoom,
-		url = strings.clone_or_empty(context.allocator, t.url), title = strings.clone_or_empty(context.allocator, t.title),
+		url = (strings.clone(t.url, context.allocator) or_else ""), title = (strings.clone(t.title, context.allocator) or_else ""),
 		image_sizes = t.image_sizes, web_fonts = t.web_fonts, no_store = t.nav_state.no_store, stored = host.now_ns(&app.loop)}
 	page_fonts_transfer(&app.page_render.fonts, t, e)   // its web faces stay with its layout
 	composite_forget(&t.layout)
@@ -167,9 +167,9 @@ bfcache_take_held :: proc(app: ^App, t: ^Tab) -> bool {
 	id := h.bf_entry
 	h.bf_entry = 0
 	if id == 0 || h.page == nil || h.page.closed { return false }
-	e := memory.allocator_new(context.allocator, Bf_Entry)
+	e := (memory.new(Bf_Entry, context.allocator) or_else nil)
 	e^ = Bf_Entry{tab = t.id, entry = id, nav = h.nav, page = h.page, layout = h.layout, scroll = h.scroll, zoom = h.zoom,
-		url = strings.clone_or_empty(context.allocator, h.page.env.location.href), title = default_tab_title(h.page.env.location.href, context.allocator),
+		url = (strings.clone(h.page.env.location.href, context.allocator) or_else ""), title = default_tab_title(h.page.env.location.href, context.allocator),
 		image_sizes = h.image_sizes, web_fonts = h.web_fonts, stored = host.now_ns(&app.loop)}
 	page_fonts_transfer(&app.page_render.fonts, h, e)
 	if t.web_font_page == rawptr(h.page) {   // the next page has not taken the tab's faces over yet: they are this one's
@@ -191,10 +191,10 @@ bf_store :: proc(app: ^App, e: ^Bf_Entry) {
 	// one page per entry: an older one for it goes
 	for i := app.bf.entries.count - 1; i >= 0; i -= 1 {
 		o := app.bf.entries.data[i]
-		if o.tab == e.tab && o.entry == e.entry { collections.array_alloc_ordered_remove(&app.bf.entries, i); bf_entry_free(o, close = true) }
+		if o.tab == e.tab && o.entry == e.entry { collections.ordered_remove(&app.bf.entries, i); bf_entry_free(o, close = true) }
 	}
 	e.bytes = bf_estimate(app, e)
-	collections.array_alloc_append(&app.bf.entries, e)
+	collections.append(&app.bf.entries, e)
 	app.bf.stores += 1
 	bfcache_evict(app)
 }
@@ -220,7 +220,7 @@ bfcache_evict :: proc(app: ^App) {
 		gone := t == nil || page.session_find(&t.session, e.entry) == nil || e.page.closed
 		expired := f64(now - e.stored) / NS_PER_MS_F >= app.hcfg.bf_timeout_ms
 		if gone || expired || !app.hcfg.bf_enabled {
-			collections.array_alloc_ordered_remove(&app.bf.entries, i)
+			collections.ordered_remove(&app.bf.entries, i)
 			bf_entry_free(e, close = t != nil)
 			app.bf.evictions += 1
 			continue
@@ -230,7 +230,7 @@ bfcache_evict :: proc(app: ^App) {
 	for app.bf.entries.count > 0 && (app.bf.entries.count > app.hcfg.bf_max_entries || total > app.hcfg.bf_max_bytes) {
 		e := app.bf.entries.data[0]
 		total -= e.bytes
-		collections.array_alloc_ordered_remove(&app.bf.entries, 0)
+		collections.ordered_remove(&app.bf.entries, 0)
 		bf_entry_free(e, close = true)
 		app.bf.evictions += 1
 		memory_trim_soon(app)
@@ -252,7 +252,7 @@ bfcache_drop_tab :: proc(app: ^App, t: ^Tab) {
 	for i := app.bf.entries.count - 1; i >= 0; i -= 1 {
 		e := app.bf.entries.data[i]
 		if e.tab != t.id { continue }
-		collections.array_alloc_ordered_remove(&app.bf.entries, i)
+		collections.ordered_remove(&app.bf.entries, i)
 		bf_entry_free(e, close = false)
 	}
 }
@@ -262,7 +262,7 @@ bfcache_forget :: proc(app: ^App, t: ^Tab, entry: u64) {
 	for i := app.bf.entries.count - 1; i >= 0; i -= 1 {
 		e := app.bf.entries.data[i]
 		if e.tab != t.id || e.entry != entry { continue }
-		collections.array_alloc_ordered_remove(&app.bf.entries, i)
+		collections.ordered_remove(&app.bf.entries, i)
 		bf_entry_free(e, close = true)
 		app.bf.evictions += 1
 	}
@@ -274,7 +274,7 @@ tab_by_id :: proc(app: ^App, id: u64) -> ^Tab {
 
 // Whether `entry` of `t` has a page in the cache.
 bfcache_has :: proc(app: ^App, t: ^Tab, entry: u64) -> bool {
-	for e in collections.array_alloc_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry && !e.page.closed { return true } }
+	for e in collections.to_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry && !e.page.closed { return true } }
 	return false
 }
 
@@ -282,11 +282,11 @@ bfcache_has :: proc(app: ^App, t: ^Tab, entry: u64) -> bool {
 // itself when it may). False: the caller loads the entry.
 bfcache_restore :: proc(app: ^App, t: ^Tab, entry: ^page.History_Entry) -> bool {
 	at := -1
-	for e, i in collections.array_alloc_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry.id && !e.page.closed { at = i; break } }
+	for e, i in collections.to_slice(&app.bf.entries) { if e.tab == t.id && e.entry == entry.id && !e.page.closed { at = i; break } }
 	app.bf.traversals += 1
 	if at < 0 { app.bf.misses += 1; bf_count(app, "evicted or never kept"); return false }
 	e := app.bf.entries.data[at]
-	collections.array_alloc_ordered_remove(&app.bf.entries, at)
+	collections.ordered_remove(&app.bf.entries, at)
 	// the tab's own page, frozen by leave_page when it may be kept, or closed
 	hold_step(app, t, .Over)
 	if bfcache_take(app, t) {
@@ -310,8 +310,8 @@ bfcache_restore :: proc(app: ^App, t: ^Tab, entry: ^page.History_Entry) -> bool 
 	nav_to(app, t, .Painted)
 	t.nav_state.left = nil
 	t.fragment_done = true   // (it is where it was)
-	memory.allocator_free_string(context.allocator, t.url); t.url = e.url
-	memory.allocator_free_string(context.allocator, t.title); t.title = e.title
+	memory.free(t.url, context.allocator); t.url = e.url
+	memory.free(t.title, context.allocator); t.title = e.title
 	e.url, e.title = "", ""
 	e.layout = {}
 	tab_icon_destroy(&t.icon)

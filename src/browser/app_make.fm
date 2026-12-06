@@ -37,7 +37,7 @@ App_Stages :: bit_set[App_Stage; u8]
 
 // The App alone: made, the thread's. What the code reaches without an App (the painting, the hooks of other packages) is this one.
 app_make :: proc() -> ^App {
-	app := memory.allocator_new(context.allocator, App)
+	app := (memory.new(App, context.allocator) or_else nil)
 	the_app = app
 	page.bind(&app.pages)   // (this thread runs the App's pages)
 	return app
@@ -153,7 +153,7 @@ app_windows_end :: proc(app: ^App) {
 app_ui_init :: proc(app: ^App) {
 	w := active_window(app)
 	ui.init(w.ui, &app.fonts, &app.theme)
-	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", THEMES_FILE}) or_else "") : ""
+	themes := app.cfg.persist_profile && app.profile_dir != "" ? (strings.concatenate([]string{app.profile_dir, "/", THEMES_FILE}, context.temp_allocator) or_else "") : ""
 	prefs_page.themes_file_init(&app.themes_file, themes, ui.THEMES[:])
 	w.ui.icon_font = app.lucide
 	w.ui.menu_icon_font = app.lucide   // (the menus' icons are Lucide's: command_icons.odin)
@@ -206,9 +206,9 @@ app_interface_end :: proc(app: ^App) {
 app_free :: proc(app: ^App) {
 	if app.tab_ids.count > 0 {
 		windows_forget_tabs(app)
-		left := collections.array_alloc_make(context.temp_allocator, ^Tab, app.tab_ids.count)
-		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; collections.array_alloc_append(&left, t) }   // (freeing one changes the map)
-		for t in collections.array_alloc_slice(&left) {
+		left := collections.array_make(^Tab, app.tab_ids.count, context.temp_allocator)
+		for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; collections.append(&left, t) }   // (freeing one changes the map)
+		for t in collections.to_slice(&left) {
 			if t.scope != nil { tab_free(app, t) } else { tab_bare_free(app, t) }   // (tab_new's, or tab_new_bare's)
 		}
 	}
@@ -227,11 +227,11 @@ app_free :: proc(app: ^App) {
 	licence_stop(app)   // license_shell.odin (after the windows' toolkit states: no answer of its tasks comes any more)
 	if .Loop in app.made { app_loop_end(app) }
 	if .Prefs in app.made { app_prefs_end(app) }
-	collections.map_alloc_destroy(&app.tab_ids)
-	collections.array_alloc_destroy(&app.bare.tabs)
+	collections.destroy(&app.tab_ids)
+	collections.destroy(&app.bare.tabs)
 	if the_app == app {
 		the_app = nil
 		page.bind(nil)
 	}
-	memory.allocator_free_ptr(context.allocator, app)
+	memory.free(app, context.allocator)
 }

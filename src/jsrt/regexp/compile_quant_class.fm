@@ -66,8 +66,8 @@ compile_star :: proc(c: ^Compiler, body: ^Node, greedy: bool) {
 @(private)
 compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bool) {
 	if count <= 0 { return }
-	ends := collections.array_alloc_make(c.allocator, int, 0)
-	defer collections.array_alloc_destroy(&ends)
+	ends := collections.array_make(int, 0, c.allocator)
+	defer collections.destroy(&ends)
 	for _ in 0 ..< count {
 		if greedy {
 			emit_op(c, .Split_Next)
@@ -78,9 +78,9 @@ compile_optional_chain :: proc(c: ^Compiler, body: ^Node, count: int, greedy: bo
 		emit_op(c, .Push_Char_Pos)
 		compile_node(c, body)
 		emit_op(c, .Check_Advance)
-		collections.array_alloc_append(&ends, split_at)
+		collections.append(&ends, split_at)
 	}
-	for at in collections.array_alloc_slice(&ends) {
+	for at in collections.to_slice(&ends) {
 		patch_jump_to_here(c, at)
 	}
 }
@@ -100,7 +100,7 @@ compile_class :: proc(c: ^Compiler, spec: ^Class_Spec) {
 	}
 
 	idx := c.ranges.count
-	collections.array_alloc_append(&c.ranges, cr)
+	collections.append(&c.ranges, cr)
 	emit_op(c, .Range) // negation already folded into the range contents
 	emit_u32(c, u32(idx))
 }
@@ -109,7 +109,7 @@ compile_class :: proc(c: ^Compiler, spec: ^Class_Spec) {
 // operation against `operands`. `negated` complements the final result.
 @(private)
 build_class_range :: proc(c: ^Compiler, spec: ^Class_Spec, cr: ^uni.Char_Range, negated: bool) {
-	add_items_to_range(c, collections.array_alloc_slice(&spec.items), cr)
+	add_items_to_range(c, collections.to_slice(&spec.items), cr)
 	if c.err != "" { return }
 	uni.cr_normalize(cr)
 
@@ -121,12 +121,12 @@ build_class_range :: proc(c: ^Compiler, spec: ^Class_Spec, cr: ^uni.Char_Range, 
 		build_class_range(c, sub, &rhs, sub.negated)
 		if c.err == "" { uni.cr_op_inplace(cr, &rhs, op) }
 	}
-	for sub in collections.array_alloc_slice(&spec.nested) {
+	for sub in collections.to_slice(&spec.nested) {
 		operand(c, cr, sub, .Union)
 		if c.err != "" { return }
 	}
 	if spec.op != .None {
-		for sub in collections.array_alloc_slice(&spec.operands) {
+		for sub in collections.to_slice(&spec.operands) {
 			operand(c, cr, sub, spec.op == .Intersection ? .Inter : .Sub)
 			if c.err != "" { return }
 		}

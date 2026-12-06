@@ -96,7 +96,7 @@ whats_new_after_update :: proc(app: ^App) {
 
 // The page's options, its pages in the temporary allocator: the build's, and show_settings' (a page chosen by the address).
 settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
-	pages := memory.allocator_make_slice(context.temp_allocator, prefs_page.Page_Info, len(SETTINGS_PAGES))
+	pages := (memory.make_slice(prefs_page.Page_Info, len(SETTINGS_PAGES), context.temp_allocator) or_else nil)
 	for pg, i in SETTINGS_PAGES { pages[i] = {category = pg.category, title = pg.title, icon = pg.icon, names = pg.names} }
 	_, _, prefs_file := profile_paths(app)
 	return {
@@ -106,10 +106,10 @@ settings_options :: proc(app: ^App) -> prefs_page.Page_Options {
 		file = app.cfg.persist_profile ? prefs_file : "",   // (a profile that is not kept has no file)
 		changed = proc(user: rawptr, name: string) { app := (^App)(user); profile_prefs_sync(app); request_frames(app, 2) },
 		choices = settings_choices,
-		themes = collections.array_alloc_slice(&app.themes_file.all), themes_light = app.theme_shown.light,
+		themes = collections.to_slice(&app.themes_file.all), themes_light = app.theme_shown.light,
 		themes_file = app.cfg.persist_profile ? &app.themes_file : nil,   // (a profile that is not kept has no file of themes)
 		licence = app.licence.store != nil ? &app.licence : nil,   // (license_shell.odin; nil before licence_start: no page to show)
-		version = fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(APP_NAME), fmt.value(APP_VERSION_SHOWN)),
+		version = fmt.temp("{} {}", APP_NAME, APP_VERSION_SHOWN),
 		changelog = app.changelog.english != "" ? &app.changelog : nil,
 		// (setup.odin; nil before setup_startup, and where the desktop has no install)
 		install = app.install.prefs != nil && desktop.supported() ? &app.install : nil,
@@ -134,8 +134,8 @@ settings_choices :: proc(user: rawptr, name: string) -> (labels, values: []strin
 	app := (^App)(user)
 	if name != "browser.search.engine" { return nil, nil }
 	n := len(app.sengines.list)
-	labels = memory.allocator_make_slice(context.temp_allocator, string, int(n))
-	values = memory.allocator_make_slice(context.temp_allocator, string, int(n))
-	for e, i in collections.array_alloc_slice(&app.sengines.list) { labels[i], values[i] = e.name, e.id }
+	labels = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
+	values = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
+	for e, i in collections.to_slice(&app.sengines.list) { labels[i], values[i] = e.name, e.id }
 	return
 }

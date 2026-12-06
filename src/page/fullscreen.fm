@@ -77,7 +77,7 @@ fullscreen_active :: proc(top: ^Page) -> bool {
 @(private)
 fs_ensure :: proc(p: ^Page) -> ^Page_Fullscreen {
 	if p.fullscreen == nil {
-		p.fullscreen = memory.allocator_new(context.allocator, Page_Fullscreen)
+		p.fullscreen = (memory.new(Page_Fullscreen, context.allocator) or_else nil)
 		base.on_close(p.scope, fullscreen_page_closing, p)
 	}
 	return p.fullscreen
@@ -92,12 +92,12 @@ fullscreen_page_closing :: proc(data: rawptr) {
 	if f == nil { return }
 	had := f.element != base.NIL_HANDLE
 	p.fullscreen = nil
-	for t in collections.array_alloc_slice(&f.waiting) {
-		memory.allocator_free_string(base.process_allocator(), t.message)
-		memory.allocator_free_ptr(base.process_allocator(), t)
+	for t in collections.array_to_slice(&f.waiting) {
+		memory.free_string(t.message, base.process_allocator())
+		memory.free_ptr(t, base.process_allocator())
 	}
-	collections.array_alloc_destroy(&f.waiting)
-	memory.allocator_free_ptr(context.allocator, f)
+	collections.array_destroy(&f.waiting)
+	memory.free_ptr(f, context.allocator)
 	if !had { return }
 	p.style_state.fullscreen = base.NIL_HANDLE
 	nav := p.frames != nil ? p.frames.nav : nil
@@ -112,19 +112,19 @@ fullscreen_page_closing :: proc(data: rawptr) {
 @(private)
 fs_collect :: proc(p: ^Page, out: ^collections.Array(^Page)) {
 	if p.closed || p.scope.closing { return }
-	if fullscreen_active(p) { collections.array_alloc_append(out, p) }
+	if fullscreen_active(p) { collections.array_append(out, p) }
 	if p.frames == nil { return }
-	for n in collections.array_alloc_slice(&p.frames.children) { if n.page != nil { fs_collect(n.page, out) } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { fs_collect(n.page, out) } }
 }
 
 // Leaves full screen for the whole tree of `top` (the shell's Escape, document.exitFullscreen(), a removed element).
 // `promise` of `promise_page` is settled with the events. True when there was something to leave.
 @(private)
 fullscreen_exit_tree :: proc(top: ^Page, promise_page: ^Page = nil, promise: u64 = 0, notify: bool = true) -> bool {
-	pages := collections.array_alloc_make(context.temp_allocator, ^Page, 0)
+	pages := collections.array_make(^Page, 0, context.temp_allocator)
 	fs_collect(top, &pages)
 	if pages.count == 0 { return false }
-	for pg in collections.array_alloc_slice(&pages) {
+	for pg in collections.array_to_slice(&pages) {
 		el := pg.fullscreen.element
 		pg.fullscreen.element = base.NIL_HANDLE
 		pg.style_state.fullscreen = base.NIL_HANDLE
@@ -163,10 +163,10 @@ Fs_Task :: struct {
 // calls fullscreen_settled; the events of a page that goes away are dropped with it.
 @(private)
 fs_queue :: proc(p: ^Page, node: base.Handle, kind: Fs_Kind, promise: u64 = 0, message: string = "") {
-	t := memory.allocator_new(base.process_allocator(), Fs_Task)
-	t^ = {node = node, kind = kind, promise = promise, message = strings.clone_or_empty(base.process_allocator(), message)}
+	t := (memory.new(Fs_Task, base.process_allocator()) or_else nil)
+	t^ = {node = node, kind = kind, promise = promise, message = (strings.clone(message, base.process_allocator()) or_else "")}
 	if kind == .Change && the_pages.fullscreen_embedder.deferred && !p.scope.closing {
-		collections.array_alloc_append(&fs_ensure(p).waiting, t)
+		collections.array_append(&fs_ensure(p).waiting, t)
 		return
 	}
 	fs_post(p, t)
@@ -177,13 +177,13 @@ fs_queue :: proc(p: ^Page, node: base.Handle, kind: Fs_Kind, promise: u64 = 0, m
 fullscreen_settled :: proc(p: ^Page) {
 	if p == nil || p.closed || p.scope.closing { return }
 	if f := p.fullscreen; f != nil && f.waiting.count > 0 {
-		list := memory.allocator_make_slice(context.temp_allocator, ^Fs_Task, f.waiting.count)
-		copy(list, collections.array_alloc_slice(&f.waiting))
-		collections.array_alloc_clear(&f.waiting)
+		list := (memory.make_slice(^Fs_Task, f.waiting.count, context.temp_allocator) or_else nil)
+		copy(list, collections.array_to_slice(&f.waiting))
+		collections.array_clear(&f.waiting)
 		for t in list { fs_run(p, t) }   // (a handler may ask again: that change waits in the cleared list)
 	}
 	if p.frames == nil { return }
-	for n in collections.array_alloc_slice(&p.frames.children) { if n.page != nil { fullscreen_settled(n.page) } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil { fullscreen_settled(n.page) } }
 }
 
 // Whether a change of the tree of `top` waits for the shell.
@@ -191,7 +191,7 @@ fullscreen_waiting :: proc(top: ^Page) -> bool {
 	if top == nil || top.closed || top.scope.closing { return false }
 	if top.fullscreen != nil && top.fullscreen.waiting.count > 0 { return true }
 	if top.frames == nil { return false }
-	for n in collections.array_alloc_slice(&top.frames.children) { if n.page != nil && fullscreen_waiting(n.page) { return true } }
+	for n in collections.array_to_slice(&top.frames.children) { if n.page != nil && fullscreen_waiting(n.page) { return true } }
 	return false
 }
 
@@ -203,7 +203,7 @@ fs_post :: proc(p: ^Page, t: ^Fs_Task) {
 // The events of a change, then its promise (the task is consumed).
 @(private = "file")
 fs_run :: proc(pg: ^Page, t: ^Fs_Task) {
-	defer { memory.allocator_free_string(base.process_allocator(), t.message); memory.allocator_free_ptr(base.process_allocator(), t) }
+	defer { memory.free_string(t.message, base.process_allocator()); memory.free_ptr(t, base.process_allocator()) }
 	if pg == nil || pg.closed { return }
 	// at the element while it is in the document, else at the document (events bubble and cross shadow trees)
 	target := pg.doc.root
@@ -248,7 +248,7 @@ Element_requestFullscreen :: proc(c: ^Call, element: Api_Element, navigation: Ap
 		return pr
 	}
 	if why := fullscreen_denied(p, el); why != "" {
-		fs_queue(p, el, .Error, pr, (strings.concatenate(context.temp_allocator, []string{"TypeError: Failed to execute 'requestFullscreen' on 'Element': ", why}) or_else ""))
+		fs_queue(p, el, .Error, pr, (strings.concatenate([]string{"TypeError: Failed to execute 'requestFullscreen' on 'Element': ", why}, context.temp_allocator) or_else ""))
 		return pr
 	}
 	top := page_top(p)

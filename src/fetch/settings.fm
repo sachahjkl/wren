@@ -91,7 +91,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s: Settings
 	s.max_redirects = int(config.int_of(p, "network.redirect.max"))
 	s.third_party_cookies = config.string_of(p, "privacy.third_party_cookies") == "allow" ? .Allow : .Block
-	s.accept_language = strings.clone_or_empty(context.allocator, config.string_of(p, "network.accept_language"))
+	s.accept_language = (strings.clone(config.string_of(p, "network.accept_language"), context.allocator) or_else "")
 	s.referrer_policy = parse_referrer_policy(config.string_of(p, "network.referrer.default_policy"))
 	s.referrer_max_length = int(config.int_of(p, "network.referrer.max_length"))
 	s.preflight_max_entries = int(config.int_of(p, "network.preflight.cache_entries"))
@@ -123,20 +123,20 @@ settings_default :: proc() -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.accept_language)
-	memory.allocator_free_slice(context.allocator, s.bad_ports_allowed)
-	memory.allocator_free_slice(context.allocator, s.bad_ports_blocked)
+	memory.free(s.accept_language, context.allocator)
+	memory.free(s.bad_ports_allowed, context.allocator)
+	memory.free(s.bad_ports_blocked, context.allocator)
 	file_settings_destroy(&s.files)
 	s^ = {}
 }
 
 @(private)
 parse_port_list :: proc(text: string) -> []int {
-	out := collections.array_alloc_make(context.allocator, int, 0)
-	for part in strings.split_alloc(context.temp_allocator, text, ",") {
+	out := collections.array_make(int, 0, context.allocator)
+	for part in (strings.split(text, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
 		if t == "" { continue }
-		if n, ok := strconv.parse_int(t, 10); ok && n >= 1 && n <= 65535 { collections.array_alloc_append(&out, n) }
+		if n, ok := strconv.parse_int(t, 10); ok && n >= 1 && n <= 65535 { collections.append(&out, n) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

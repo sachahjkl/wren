@@ -26,7 +26,7 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 	scale := max(page_scale(app), 0.01)
 	view := draw.rect_size(wnd.page_rect) / scale
 	page.image_document_frame(p, view)
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for ev in events {
 		at := (ev.pos - wnd.page_rect.min) / scale
 		over := draw.rect_contains(wnd.page_rect, ev.pos) && !hud_captures(app, ev.pos) && !ui.menu_any_open() && ui.hot_key() == 0
@@ -51,9 +51,9 @@ image_document_events :: proc(app: ^App, events: []platform.Event) -> []platform
 		case .Key_Press:
 			take = page_has_keyboard(app) && image_document_key(app, p, ev)
 		}
-		if take { request_frames(app, 2) } else { collections.array_alloc_append(&out, ev) }
+		if take { request_frames(app, 2) } else { collections.append(&out, ev) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The viewer's keys (no Ctrl or Alt: those are the browser's).

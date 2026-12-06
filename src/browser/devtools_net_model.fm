@@ -183,24 +183,24 @@ devtools_net_settings_from_prefs :: proc(p: ^config.Prefs) -> Net_Prefs {
 		preserve = config.bool_of(p, "browser.devtools.network.preserve"),
 		disable_cache = config.bool_of(p, "browser.devtools.network.disable_cache"),
 		waterfall = config.bool_of(p, "browser.devtools.network.waterfall"),
-		profile = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.devtools.network.throttle")),
-		profiles = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.devtools.network.profiles")),
-		columns = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.devtools.network.columns")),
-		sort = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.devtools.network.sort")),
+		profile = (strings.clone(config.string_of(p, "browser.devtools.network.throttle"), context.allocator) or_else ""),
+		profiles = (strings.clone(config.string_of(p, "browser.devtools.network.profiles"), context.allocator) or_else ""),
+		columns = (strings.clone(config.string_of(p, "browser.devtools.network.columns"), context.allocator) or_else ""),
+		sort = (strings.clone(config.string_of(p, "browser.devtools.network.sort"), context.allocator) or_else ""),
 		types = u32(config.int_of(p, "browser.devtools.network.types")),
 		split = f32(config.float_of(p, "browser.devtools.network.split")),
-		detail_fold = strings.clone_or_empty(context.allocator, config.string_of(p, NET_DETAIL_FOLD_PREF)),
-		detail_tab = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.devtools.network.detail_tab")),
+		detail_fold = (strings.clone(config.string_of(p, NET_DETAIL_FOLD_PREF), context.allocator) or_else ""),
+		detail_tab = (strings.clone(config.string_of(p, "browser.devtools.network.detail_tab"), context.allocator) or_else ""),
 	}
 }
 
 devtools_net_settings_destroy :: proc(s: ^Net_Prefs) {
-	memory.allocator_free_string(context.allocator, s.profile)
-	memory.allocator_free_string(context.allocator, s.profiles)
-	memory.allocator_free_string(context.allocator, s.columns)
-	memory.allocator_free_string(context.allocator, s.sort)
-	memory.allocator_free_string(context.allocator, s.detail_fold)
-	memory.allocator_free_string(context.allocator, s.detail_tab)
+	memory.free(s.profile, context.allocator)
+	memory.free(s.profiles, context.allocator)
+	memory.free(s.columns, context.allocator)
+	memory.free(s.sort, context.allocator)
+	memory.free(s.detail_fold, context.allocator)
+	memory.free(s.detail_tab, context.allocator)
 	s^ = {}
 }
 
@@ -215,29 +215,29 @@ network_sync_observer :: proc(app: ^App) {
 // Entries
 
 net_free_entry :: proc(e: ^Net_Entry) {
-	memory.allocator_free_string(context.allocator, e.method); memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.mime); memory.allocator_free_string(context.allocator, e.error); memory.allocator_free_string(context.allocator, e.status_text)
-	memory.allocator_free_string(context.allocator, e.req_headers); memory.allocator_free_string(context.allocator, e.res_headers); memory.allocator_free_slice(context.allocator, e.req_body); memory.allocator_free_string(context.allocator, e.protocol); memory.allocator_free_string(context.allocator, e.remote); memory.allocator_free_string(context.allocator, e.initiator)
-	for r in collections.array_alloc_slice(&e.redirects) { memory.allocator_free_string(context.allocator, r) }
-	collections.array_alloc_destroy(&e.redirects)
-	collections.array_alloc_destroy(&e.body)
-	for m in collections.array_alloc_slice(&e.msgs) { memory.allocator_free_string(context.allocator, m.text); memory.allocator_free_string(context.allocator, m.name); memory.allocator_free_string(context.allocator, m.id) }
-	collections.array_alloc_destroy(&e.msgs)
-	memory.allocator_free_string(context.allocator, e.ws_reason); memory.allocator_free_string(context.allocator, e.ws_sub)
-	if e.sse != nil { fetch.sse_parser_destroy(e.sse); memory.allocator_free_ptr(context.allocator, e.sse) }
+	memory.free(e.method, context.allocator); memory.free(e.url, context.allocator); memory.free(e.mime, context.allocator); memory.free(e.error, context.allocator); memory.free(e.status_text, context.allocator)
+	memory.free(e.req_headers, context.allocator); memory.free(e.res_headers, context.allocator); memory.free(e.req_body, context.allocator); memory.free(e.protocol, context.allocator); memory.free(e.remote, context.allocator); memory.free(e.initiator, context.allocator)
+	for r in collections.to_slice(&e.redirects) { memory.free(r, context.allocator) }
+	collections.destroy(&e.redirects)
+	collections.destroy(&e.body)
+	for m in collections.to_slice(&e.msgs) { memory.free(m.text, context.allocator); memory.free(m.name, context.allocator); memory.free(m.id, context.allocator) }
+	collections.destroy(&e.msgs)
+	memory.free(e.ws_reason, context.allocator); memory.free(e.ws_sub, context.allocator)
+	if e.sse != nil { fetch.sse_parser_destroy(e.sse); memory.free(e.sse, context.allocator) }
 	e^ = {}
 }
 
 net_clear :: proc(l: ^Net_Log) {
-	for &e in collections.array_alloc_slice(&l.entries) { net_free_entry(&e) }
-	collections.array_alloc_clear(&l.entries)
+	for &e in collections.to_slice(&l.entries) { net_free_entry(&e) }
+	collections.clear(&l.entries)
 	l.bytes, l.body_bytes, l.next_seq, l.t0_ms, l.pending = 0, 0, 0, 0, 0
 	l.version += 1
 }
 
 net_log_destroy :: proc(l: ^Net_Log) {
 	net_clear(l)
-	collections.array_alloc_destroy(&l.entries)
-	memory.allocator_free_string(context.allocator, l.profile); memory.allocator_free_string(context.allocator, l.link_id)
+	collections.destroy(&l.entries)
+	memory.free(l.profile, context.allocator); memory.free(l.link_id, context.allocator)
 	l^ = {}
 }
 
@@ -268,7 +268,7 @@ net_entry_at :: proc(l: ^Net_Log, ref: Net_Ref, id: u64) -> ^Net_Entry {
 }
 
 net_destroy_owner :: proc(app: ^App) {
-	collections.map_alloc_destroy(&app.net_owner)
+	collections.destroy(&app.net_owner)
 	app.net_owner = nil
 }
 
@@ -278,22 +278,22 @@ net_trim :: proc(app: ^App, l: ^Net_Log) {
 	limit := max(app.net_prefs.max_entries, NET_LOG_MIN_ENTRIES)
 	if l.entries.count <= limit + max(limit / 8, 16) { return }
 	drop := l.entries.count - limit
-	for &e in collections.array_alloc_slice(&l.entries)[:drop] {
+	for &e in collections.to_slice(&l.entries)[:drop] {
 		if e.ms < 0 { l.pending = max(l.pending - 1, 0) }
 		l.body_bytes -= i64(e.body.count)
 		net_free_entry(&e)
 	}
-	collections.array_alloc_remove_range(&l.entries, 0, drop)
+	collections.remove_range(&l.entries, 0, drop)
 }
 
 // The bodies of a tab stay within the total: the oldest are freed first.
 @(private = "file")
 net_enforce_total :: proc(app: ^App, l: ^Net_Log) {
 	if l.body_bytes <= app.net_prefs.max_total { return }
-	for &e in collections.array_alloc_slice(&l.entries) {
+	for &e in collections.to_slice(&l.entries) {
 		if e.body.count == 0 { continue }
 		l.body_bytes -= i64(e.body.count)
-		collections.array_alloc_destroy(&e.body)
+		collections.destroy(&e.body)
 		e.body = nil
 		e.body_cut = true
 		if l.body_bytes <= app.net_prefs.max_total * 3 / 4 { break }
@@ -323,26 +323,26 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		}
 		t.net.next_seq += 1
 		t.net.pending += 1
-		collections.array_alloc_append(&t.net.entries, Net_Entry{
-			id = ev.id, seq = t.net.next_seq, method = strings.clone_or_empty(context.allocator, ev.method), url = strings.clone_or_empty(context.allocator, ev.url), dest = ev.destination, mode = ev.mode,
-			start_ms = now_ms, ms = -1, navigate = ev.navigate, parser = ev.parser, initiator = strings.clone_or_empty(context.allocator, ev.initiator_url),
+		collections.append(&t.net.entries, Net_Entry{
+			id = ev.id, seq = t.net.next_seq, method = (strings.clone(ev.method, context.allocator) or_else ""), url = (strings.clone(ev.url, context.allocator) or_else ""), dest = ev.destination, mode = ev.mode,
+			start_ms = now_ms, ms = -1, navigate = ev.navigate, parser = ev.parser, initiator = (strings.clone(ev.initiator_url, context.allocator) or_else ""),
 		})
 		e := &t.net.entries.data[t.net.entries.count - 1]
-		if (app.net_owner.entries == nil) { app.net_owner = collections.map_alloc_make(context.allocator, u64, Net_Ref, 0) }
-		collections.map_alloc_set(&app.net_owner, ev.id, {t.id, e.seq})
+		if (app.net_owner.entries == nil) { app.net_owner = collections.map_make(u64, Net_Ref, 0, context.allocator) }
+		collections.set(&app.net_owner, ev.id, {t.id, e.seq})
 		if ev.kind == .Ws_Started {
 			e.is_ws, e.type = true, .WS
-			if t.net.detailed { e.req_headers = strings.clone_or_empty(context.allocator, ev.headers) }
+			if t.net.detailed { e.req_headers = (strings.clone(ev.headers, context.allocator) or_else "") }
 		} else {
 			e.type = net_type_of(e)
 		}
 	case:
-		ref, found := collections.map_alloc_get(&app.net_owner, ev.id)
+		ref, found := collections.get(&app.net_owner, ev.id)
 		if !found { return }
 		t := tab_find(app, ref.tab)
-		if t == nil { collections.map_alloc_delete_key(&app.net_owner, ev.id); return }
+		if t == nil { collections.remove(&app.net_owner, ev.id); return }
 		e := net_entry_at(&t.net, ref, ev.id)
-		if e == nil { collections.map_alloc_delete_key(&app.net_owner, ev.id); return }
+		if e == nil { collections.remove(&app.net_owner, ev.id); return }
 		touched = t
 		count_before, pending_before = t.net.entries.count, t.net.pending
 		was_pending := e.ms < 0
@@ -350,45 +350,45 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		#partial switch ev.kind {
 		case .Request:
 			if detailed {
-				memory.allocator_free_string(context.allocator, e.req_headers)
-				e.req_headers = strings.clone_or_empty(context.allocator, ev.headers)
+				memory.free(e.req_headers, context.allocator)
+				e.req_headers = (strings.clone(ev.headers, context.allocator) or_else "")
 				if len(ev.request_body) > 0 && e.req_body == nil {
-					e.req_body = memory.allocator_make_slice(context.allocator, byte, min(len(ev.request_body), 1 << 20))
+					e.req_body = (memory.make_slice(byte, min(len(ev.request_body), 1 << 20), context.allocator) or_else nil)
 					copy(e.req_body, ev.request_body)
 				}
 			}
-			if ev.method != "" && ev.method != e.method { memory.allocator_free_string(context.allocator, e.method); e.method = strings.clone_or_empty(context.allocator, ev.method) }
+			if ev.method != "" && ev.method != e.method { memory.free(e.method, context.allocator); e.method = (strings.clone(ev.method, context.allocator) or_else "") }
 		case .Redirect:
-			if detailed { collections.array_alloc_append(&e.redirects, fmt.printf_alloc(context.allocator, "%d %s -> %s", fmt.value(ev.status), fmt.value(ev.url), fmt.value(ev.detail))) }
+			if detailed { collections.append(&e.redirects, fmt.to_string("{} {} -> {}", ev.status, ev.url, ev.detail, allocator = context.allocator)) }
 		case .Response:
 			shown = true
 			e.status, e.cache = ev.status, ev.cache
-			if ev.url != "" && ev.url != e.url { memory.allocator_free_string(context.allocator, e.url); e.url = strings.clone_or_empty(context.allocator, ev.url) }
-			memory.allocator_free_string(context.allocator, e.mime); e.mime = strings.clone_or_empty(context.allocator, ev.mime)
-			if detailed { memory.allocator_free_string(context.allocator, e.res_headers); e.res_headers = strings.clone_or_empty(context.allocator, ev.headers) }
-			memory.allocator_free_string(context.allocator, e.status_text); e.status_text = strings.clone_or_empty(context.allocator, ev.status_text)
-			memory.allocator_free_string(context.allocator, e.protocol); e.protocol = strings.clone_or_empty(context.allocator, ev.protocol)
-			memory.allocator_free_string(context.allocator, e.remote); e.remote = strings.clone_or_empty(context.allocator, ev.remote)
+			if ev.url != "" && ev.url != e.url { memory.free(e.url, context.allocator); e.url = (strings.clone(ev.url, context.allocator) or_else "") }
+			memory.free(e.mime, context.allocator); e.mime = (strings.clone(ev.mime, context.allocator) or_else "")
+			if detailed { memory.free(e.res_headers, context.allocator); e.res_headers = (strings.clone(ev.headers, context.allocator) or_else "") }
+			memory.free(e.status_text, context.allocator); e.status_text = (strings.clone(ev.status_text, context.allocator) or_else "")
+			memory.free(e.protocol, context.allocator); e.protocol = (strings.clone(ev.protocol, context.allocator) or_else "")
+			memory.free(e.remote, context.allocator); e.remote = (strings.clone(ev.remote, context.allocator) or_else "")
 			if ev.has_timing { e.timing, e.has_timing = ev.timing, true }
 			e.transfer = content_length_of(ev.headers)
 			if net_mime_base(ev.mime) == "text/event-stream" && e.sse == nil {
 				e.is_sse = true
-				e.sse = memory.allocator_new(context.allocator, fetch.Sse_Parser)
+				e.sse = (memory.new(fetch.Sse_Parser, context.allocator) or_else nil)
 				fetch.sse_parser_init(e.sse, 1 << 20)
 			}
 			e.type = net_type_of(e)
 		case .Body:
 			if e.is_sse {
 				// an event stream keeps its events, not its bytes
-				events := collections.array_alloc_make(context.temp_allocator, fetch.Sse_Event, 0)
+				events := collections.array_make(fetch.Sse_Event, 0, context.temp_allocator)
 				fetch.sse_feed(e.sse, ev.data, &events)
-				for se in collections.array_alloc_slice(&events) { net_msg_push(e, now_ms, false, false, false, transmute([]byte)se.data, se.type, se.last_event_id) }
+				for se in collections.to_slice(&events) { net_msg_push(e, now_ms, false, false, false, transmute([]byte)se.data, se.type, se.last_event_id) }
 				e.body_total += len(ev.data)
 			} else if net_keep_body(app, e) {
 				room := app.net_prefs.max_body - e.body.count
 				take := min(room, len(ev.data))
 				if take > 0 {
-					collections.array_alloc_append_slice(&e.body, ev.data[:take])
+					collections.append_slice(&e.body, ev.data[:take])
 					t.net.body_bytes += i64(take)
 				}
 				if take < len(ev.data) { e.body_cut = true }
@@ -406,24 +406,24 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			if ev.has_timing { e.timing, e.has_timing = ev.timing, true }
 			t.net.bytes += i64(e.transfer)
 			if was_pending { t.net.pending = max(t.net.pending - 1, 0) }
-			collections.map_alloc_delete_key(&app.net_owner, ev.id)
+			collections.remove(&app.net_owner, ev.id)
 		case .Failed:
 			shown = true
 			e.failed, e.ms = true, f32(now_ms - e.start_ms)
 			if ev.bytes > e.bytes { e.bytes = ev.bytes }
-			memory.allocator_free_string(context.allocator, e.error)
-			e.error = strings.clone_or_empty(context.allocator, ev.detail != "" ? ev.detail : "failed")
+			memory.free(e.error, context.allocator)
+			e.error = (strings.clone(ev.detail != "" ? ev.detail : "failed", context.allocator) or_else "")
 			e.blocked = ev.error == .Blocked_Csp || ev.error == .Blocked_Cors || ev.error == .Blocked_Mixed_Content || ev.error == .Blocked_Same_Origin || ev.error == .Blocked_Preflight || ev.error == .Blocked_By_Client
 			if e.is_ws { e.ws_state = .Failed }
 			t.net.bytes += i64(ev.bytes)
 			if was_pending { t.net.pending = max(t.net.pending - 1, 0) }
-			collections.map_alloc_delete_key(&app.net_owner, ev.id)
+			collections.remove(&app.net_owner, ev.id)
 		case .Ws_Response:
 			shown = true
 			e.status = ev.status
-			if detailed { memory.allocator_free_string(context.allocator, e.res_headers); e.res_headers = strings.clone_or_empty(context.allocator, ev.headers) }
-			memory.allocator_free_string(context.allocator, e.status_text); e.status_text = strings.clone_or_empty(context.allocator, ev.status == 101 ? "Switching Protocols" : ev.status_text)
-			memory.allocator_free_string(context.allocator, e.ws_sub); e.ws_sub = strings.clone_or_empty(context.allocator, ev.protocol)
+			if detailed { memory.free(e.res_headers, context.allocator); e.res_headers = (strings.clone(ev.headers, context.allocator) or_else "") }
+			memory.free(e.status_text, context.allocator); e.status_text = (strings.clone(ev.status == 101 ? "Switching Protocols" : ev.status_text, context.allocator) or_else "")
+			memory.free(e.ws_sub, context.allocator); e.ws_sub = (strings.clone(ev.protocol, context.allocator) or_else "")
 			if ev.status == 101 { e.ws_state = .Open }
 		case .Ws_Frame:
 			data := ev.data
@@ -433,10 +433,10 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 			e.bytes += len(data)
 		case .Ws_Closed:
 			e.ws_state, e.ws_code, e.ws_clean = .Closed, ev.status, ev.clean
-			memory.allocator_free_string(context.allocator, e.ws_reason); e.ws_reason = strings.clone_or_empty(context.allocator, ev.detail)
+			memory.free(e.ws_reason, context.allocator); e.ws_reason = (strings.clone(ev.detail, context.allocator) or_else "")
 			e.ms = f32(now_ms - e.start_ms)
 			if was_pending { t.net.pending = max(t.net.pending - 1, 0) }
-			collections.map_alloc_delete_key(&app.net_owner, ev.id)
+			collections.remove(&app.net_owner, ev.id)
 		}
 	}
 	if touched == nil { return }
@@ -452,25 +452,25 @@ net_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 
 // A message of a socket, or an event of a stream, into the entry's list.
 net_msg_push :: proc(e: ^Net_Entry, now_ms: f64, out, binary, control: bool, data: []byte, name, id: string) {
-	m := Net_Msg{at = f32(now_ms - e.start_ms), clock = local_time_ms(), out = out, binary = binary, control = control, size = len(data), name = strings.clone_or_empty(context.allocator, name), id = strings.clone_or_empty(context.allocator, id)}
+	m := Net_Msg{at = f32(now_ms - e.start_ms), clock = local_time_ms(), out = out, binary = binary, control = control, size = len(data), name = (strings.clone(name, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else "")}
 	n := min(len(data), binary ? 512 : NET_MSG_TEXT)
 	if binary {
-		b := strings.allocator_builder_make(context.allocator)
-		for byte, i in data[:n] { fmt.printf_builder(&b, "%s%02x", fmt.value(i > 0 ? " " : ""), fmt.value(byte)) }
-		m.text = strings.allocator_builder_to_string(&b)
+		b := strings.builder_make(0, context.allocator)
+		for byte, i in data[:n] { fmt.write(&b, "{}{:02x}", i > 0 ? " " : "", byte) }
+		m.text = strings.to_string(&b)
 	} else {
 		end := n
 		for end > 0 && end < len(data) && (data[end] & 0xC0) == 0x80 { end -= 1 }   // not in the middle of a character
-		m.text = strings.clone_or_empty(context.allocator, string(data[:end]))
+		m.text = (strings.clone(string(data[:end]), context.allocator) or_else "")
 	}
 	e.msgs_bytes += i64(len(m.text))
 	e.msgs_total += 1
 	if e.msgs.count >= NET_MSG_KEEP {
 		drop := NET_MSG_KEEP / 8
-		for &d in collections.array_alloc_slice(&e.msgs)[:drop] { e.msgs_bytes -= i64(len(d.text)); memory.allocator_free_string(context.allocator, d.text); memory.allocator_free_string(context.allocator, d.name); memory.allocator_free_string(context.allocator, d.id) }
-		collections.array_alloc_remove_range(&e.msgs, 0, drop)
+		for &d in collections.to_slice(&e.msgs)[:drop] { e.msgs_bytes -= i64(len(d.text)); memory.free(d.text, context.allocator); memory.free(d.name, context.allocator); memory.free(d.id, context.allocator) }
+		collections.remove_range(&e.msgs, 0, drop)
 	}
-	collections.array_alloc_append(&e.msgs, m)
+	collections.append(&e.msgs, m)
 }
 @(private = "file")
 net_keep_body :: proc(app: ^App, e: ^Net_Entry) -> bool {
@@ -508,7 +508,7 @@ net_header :: proc(block: string, name: string) -> string {
 
 // The lines of a header block as (name, value) pairs (memory of the temporary allocator).
 net_header_pairs :: proc(block: string) -> [][2]string {
-	out := collections.array_alloc_make(context.temp_allocator, [2]string, 16)
+	out := collections.array_make([2]string, 16, context.temp_allocator)
 	rest := block
 	for len(rest) > 0 {
 		end := strings.index_byte(rest, '\n')
@@ -517,9 +517,9 @@ net_header_pairs :: proc(block: string) -> [][2]string {
 		ln = strings.trim_right(ln, "\r")
 		colon := strings.index_byte(ln, ':')
 		if colon <= 0 { continue }
-		collections.array_alloc_append(&out, [2]string{ln[:colon], strings.trim_space(ln[colon + 1:])})
+		collections.append(&out, [2]string{ln[:colon], strings.trim_space(ln[colon + 1:])})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 ////////////////////////////////
@@ -612,7 +612,7 @@ net_status_text :: proc(e: ^Net_Entry) -> string {
 	case e.failed: return "(failed)"
 	case e.status == 0: return e.ms >= 0 ? "(opaque)" : "(pending)"
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(e.status))
+	return fmt.temp("{}", e.status)
 }
 
 // The text of a size column cell: "(memory cache)" for what came from the cache, else the transfer.
@@ -636,7 +636,7 @@ NET_COL_TITLES := [Net_Col]string{.Name = "Name", .Method = "Method", .Status = 
 net_col_less :: proc(a, b: ^Net_Entry, col: Net_Col) -> int {
 	cmp :: proc(x, y: $T) -> int { return x < y ? -1 : (x > y ? 1 : 0) }
 	switch col {
-	case .Name:     return cmp(strings.to_lower_alloc(context.temp_allocator, net_name_of(a.url)), strings.to_lower_alloc(context.temp_allocator, net_name_of(b.url)))
+	case .Name:     return cmp((strings.to_lower(net_name_of(a.url), context.temp_allocator) or_else ""), (strings.to_lower(net_name_of(b.url), context.temp_allocator) or_else ""))
 	case .Method:   return cmp(a.method, b.method)
 	case .Status:   return cmp(a.status, b.status)
 	case .Type:     return cmp(int(a.type), int(b.type))
@@ -668,13 +668,13 @@ net_sort :: proc(rows: []int, entries: []Net_Entry, col: Net_Col, descending: bo
 // What a developer copies
 
 net_shell_quote :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '\'')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '\'')
 	for c in transmute([]u8)s {
-		if c == '\'' { strings.allocator_builder_append_string(&b, "'\\''") } else { strings.allocator_builder_append_byte(&b, c) }
+		if c == '\'' { strings.builder_write_string(&b, "'\\''") } else { strings.builder_write_byte(&b, c) }
 	}
-	strings.allocator_builder_append_byte(&b, '\'')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '\'')
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -688,129 +688,129 @@ net_skip_header :: proc(name: string) -> bool {
 
 // `curl 'url' -H 'Name: value' --data-raw '...'` (bash).
 net_curl :: proc(e: ^Net_Entry, windows: bool = false) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	q :: proc(s: string, windows: bool) -> string {
 		if !windows { return net_shell_quote(s) }
-		r, _ := strings.replace_all(context.temp_allocator, s, "\"", "\\\"")
-		r, _ = strings.replace_all(context.temp_allocator, r, "%", "%%")
-		return (strings.concatenate(context.temp_allocator, []string{"\"", r, "\""}) or_else "")
+		r, _ := strings.replace_all(s, "\"", "\\\"", context.temp_allocator)
+		r, _ = strings.replace_all(r, "%", "%%", context.temp_allocator)
+		return (strings.concatenate([]string{"\"", r, "\""}, context.temp_allocator) or_else "")
 	}
 	nl := windows ? " ^\n  " : " \\\n  "
-	fmt.printf_builder(&b, "curl %s", fmt.value(q(e.url, windows)))
-	if e.method != "GET" && e.method != "HEAD" && len(e.req_body) == 0 { fmt.printf_builder(&b, " -X %s", fmt.value(e.method)) }
-	if e.method == "HEAD" { strings.allocator_builder_append_string(&b, " -I") }
+	fmt.write(&b, "curl {}", q(e.url, windows))
+	if e.method != "GET" && e.method != "HEAD" && len(e.req_body) == 0 { fmt.write(&b, " -X {}", e.method) }
+	if e.method == "HEAD" { strings.builder_write_string(&b, " -I") }
 	for h in net_header_pairs(e.req_headers) {
 		if net_skip_header(h[0]) { continue }
-		fmt.printf_builder(&b, "%s-H %s", fmt.value(nl), fmt.value(q(fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(h[0]), fmt.value(h[1])), windows)))
+		fmt.write(&b, "{}-H {}", nl, q(fmt.temp("{}: {}", h[0], h[1]), windows))
 	}
-	if len(e.req_body) > 0 { fmt.printf_builder(&b, "%s--data-raw %s", fmt.value(nl), fmt.value(q(string(e.req_body), windows))) }
-	strings.allocator_builder_append_string(&b, nl)
-	strings.allocator_builder_append_string(&b, "--compressed")
-	return strings.allocator_builder_to_string(&b)
+	if len(e.req_body) > 0 { fmt.write(&b, "{}--data-raw {}", nl, q(string(e.req_body), windows)) }
+	strings.builder_write_string(&b, nl)
+	strings.builder_write_string(&b, "--compressed")
+	return strings.to_string(&b)
 }
 
 // `fetch("url", { ... })` as a developer pastes it into a console.
 net_fetch_code :: proc(e: ^Net_Entry) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	js :: proc(s: string) -> string {
-		r := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&r, '"')
+		r := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&r, '"')
 		for c in transmute([]u8)s {
 			switch c {
-			case '"': strings.allocator_builder_append_string(&r, "\\\"")
-			case '\\': strings.allocator_builder_append_string(&r, "\\\\")
-			case '\n': strings.allocator_builder_append_string(&r, "\\n")
-			case '\r': strings.allocator_builder_append_string(&r, "\\r")
-			case '\t': strings.allocator_builder_append_string(&r, "\\t")
-			case: strings.allocator_builder_append_byte(&r, c)
+			case '"': strings.builder_write_string(&r, "\\\"")
+			case '\\': strings.builder_write_string(&r, "\\\\")
+			case '\n': strings.builder_write_string(&r, "\\n")
+			case '\r': strings.builder_write_string(&r, "\\r")
+			case '\t': strings.builder_write_string(&r, "\\t")
+			case: strings.builder_write_byte(&r, c)
 			}
 		}
-		strings.allocator_builder_append_byte(&r, '"')
-		return strings.allocator_builder_to_string(&r)
+		strings.builder_write_byte(&r, '"')
+		return strings.to_string(&r)
 	}
-	fmt.printf_builder(&b, "fetch(%s, {\n  \"method\": %s", fmt.value(js(e.url)), fmt.value(js(e.method)))
+	fmt.write(&b, "fetch({}, {{\n  \"method\": {}", js(e.url), js(e.method))
 	hs := net_header_pairs(e.req_headers)
 	n := 0
 	for h in hs { if !net_skip_header(h[0]) { n += 1 } }
 	if n > 0 {
-		strings.allocator_builder_append_string(&b, ",\n  \"headers\": {")
+		strings.builder_write_string(&b, ",\n  \"headers\": {")
 		i := 0
 		for h in hs {
 			if net_skip_header(h[0]) { continue }
-			fmt.printf_builder(&b, "%s\n    %s: %s", fmt.value(i > 0 ? "," : ""), fmt.value(js(h[0])), fmt.value(js(h[1])))
+			fmt.write(&b, "{}\n    {}: {}", i > 0 ? "," : "", js(h[0]), js(h[1]))
 			i += 1
 		}
-		strings.allocator_builder_append_string(&b, "\n  }")
+		strings.builder_write_string(&b, "\n  }")
 	}
-	if len(e.req_body) > 0 { fmt.printf_builder(&b, ",\n  \"body\": %s", fmt.value(js(string(e.req_body)))) }
-	strings.allocator_builder_append_string(&b, "\n});")
-	return strings.allocator_builder_to_string(&b)
+	if len(e.req_body) > 0 { fmt.write(&b, ",\n  \"body\": {}", js(string(e.req_body))) }
+	strings.builder_write_string(&b, "\n});")
+	return strings.to_string(&b)
 }
 
 // `Invoke-WebRequest` for PowerShell.
 net_powershell :: proc(e: ^Net_Entry) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	ps :: proc(s: string) -> string {
-		r, _ := strings.replace_all(context.temp_allocator, s, "'", "''")
-		return (strings.concatenate(context.temp_allocator, []string{"'", r, "'"}) or_else "")
+		r, _ := strings.replace_all(s, "'", "''", context.temp_allocator)
+		return (strings.concatenate([]string{"'", r, "'"}, context.temp_allocator) or_else "")
 	}
-	fmt.printf_builder(&b, "Invoke-WebRequest -UseBasicParsing -Uri %s", fmt.value(ps(e.url)))
-	if e.method != "GET" { fmt.printf_builder(&b, " `\n  -Method %s", fmt.value(e.method)) }
+	fmt.write(&b, "Invoke-WebRequest -UseBasicParsing -Uri {}", ps(e.url))
+	if e.method != "GET" { fmt.write(&b, " `\n  -Method {}", e.method) }
 	hs := net_header_pairs(e.req_headers)
 	n := 0
 	for h in hs { if !net_skip_header(h[0]) { n += 1 } }
 	if n > 0 {
-		strings.allocator_builder_append_string(&b, " `\n  -Headers @{")
+		strings.builder_write_string(&b, " `\n  -Headers @{")
 		i := 0
 		for h in hs {
 			if net_skip_header(h[0]) { continue }
-			fmt.printf_builder(&b, "%s\n    %s = %s", fmt.value(i > 0 ? ";" : ""), fmt.value(ps(h[0])), fmt.value(ps(h[1])))
+			fmt.write(&b, "{}\n    {} = {}", i > 0 ? ";" : "", ps(h[0]), ps(h[1]))
 			i += 1
 		}
-		strings.allocator_builder_append_string(&b, "\n  }")
+		strings.builder_write_string(&b, "\n  }")
 	}
-	if len(e.req_body) > 0 { fmt.printf_builder(&b, " `\n  -Body %s", fmt.value(ps(string(e.req_body)))) }
-	return strings.allocator_builder_to_string(&b)
+	if len(e.req_body) > 0 { fmt.write(&b, " `\n  -Body {}", ps(string(e.req_body))) }
+	return strings.to_string(&b)
 }
 
 // The whole log as HAR 1.2 (what other tools import), for "Save all as HAR".
 net_har :: proc(t: ^Tab) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	headers :: proc(b: ^strings.Allocator_Builder, block: string) {
-		strings.allocator_builder_append_string(b, "[")
+	b := strings.builder_make(0, context.temp_allocator)
+	headers :: proc(b: ^strings.Builder, block: string) {
+		strings.builder_write_string(b, "[")
 		for h, i in net_header_pairs(block) {
-			fmt.printf_builder(b, "%s{\"name\":%s,\"value\":%s}", fmt.value(i > 0 ? "," : ""), fmt.value(base.json_quote(h[0])), fmt.value(base.json_quote(h[1])))
+			fmt.write(b, "{}{{\"name\":{},\"value\":{}}}", i > 0 ? "," : "", base.json_quote(h[0]), base.json_quote(h[1]))
 		}
-		strings.allocator_builder_append_string(b, "]")
+		strings.builder_write_string(b, "]")
 	}
-	fmt.printf_builder(&b, "{\"log\":{\"version\":\"1.2\",\"creator\":{\"name\":\"%s\",\"version\":\"%s\"},\"pages\":[],\"entries\":[", fmt.value(APP_NAME), fmt.value(APP_VERSION_SHOWN))
-	for &e, i in collections.array_alloc_slice(&t.net.entries) {
-		if i > 0 { strings.allocator_builder_append_string(&b, ",") }
-		fmt.printf_builder(&b, "{\"startedDateTime\":\"1970-01-01T00:00:00.000Z\",\"time\":%.2f,\"request\":{\"method\":%s,\"url\":%s,\"httpVersion\":%s,\"headers\":", fmt.value(max(e.ms, 0)), fmt.value(base.json_quote(e.method)), fmt.value(base.json_quote(e.url)), fmt.value(base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol)))
+	fmt.write(&b, "{{\"log\":{{\"version\":\"1.2\",\"creator\":{{\"name\":\"{}\",\"version\":\"{}\"}},\"pages\":[],\"entries\":[", APP_NAME, APP_VERSION_SHOWN)
+	for &e, i in collections.to_slice(&t.net.entries) {
+		if i > 0 { strings.builder_write_string(&b, ",") }
+		fmt.write(&b, "{{\"startedDateTime\":\"1970-01-01T00:00:00.000Z\",\"time\":{:.2f},\"request\":{{\"method\":{},\"url\":{},\"httpVersion\":{},\"headers\":", max(e.ms, 0), base.json_quote(e.method), base.json_quote(e.url), base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol))
 		headers(&b, e.req_headers)
-		fmt.printf_builder(&b, ",\"queryString\":[],\"cookies\":[],\"headersSize\":-1,\"bodySize\":%d}", fmt.value(len(e.req_body)))
-		fmt.printf_builder(&b, ",\"response\":{\"status\":%d,\"statusText\":%s,\"httpVersion\":%s,\"headers\":", fmt.value(e.status), fmt.value(base.json_quote(e.status_text)), fmt.value(base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol)))
+		fmt.write(&b, ",\"queryString\":[],\"cookies\":[],\"headersSize\":-1,\"bodySize\":{}}}", len(e.req_body))
+		fmt.write(&b, ",\"response\":{{\"status\":{},\"statusText\":{},\"httpVersion\":{},\"headers\":", e.status, base.json_quote(e.status_text), base.json_quote(e.protocol == "" ? "http/1.1" : e.protocol))
 		headers(&b, e.res_headers)
-		fmt.printf_builder(&b, ",\"cookies\":[],\"content\":{\"size\":%d,\"mimeType\":%s},\"redirectURL\":\"\",\"headersSize\":-1,\"bodySize\":%d}", fmt.value(e.bytes), fmt.value(base.json_quote(e.mime)), fmt.value(e.transfer))
-		strings.allocator_builder_append_string(&b, ",\"cache\":{},\"timings\":{\"send\":0,\"wait\":0,\"receive\":0}}")
+		fmt.write(&b, ",\"cookies\":[],\"content\":{{\"size\":{},\"mimeType\":{}}},\"redirectURL\":\"\",\"headersSize\":-1,\"bodySize\":{}}}", e.bytes, base.json_quote(e.mime), e.transfer)
+		strings.builder_write_string(&b, ",\"cache\":{},\"timings\":{\"send\":0,\"wait\":0,\"receive\":0}}")
 	}
-	strings.allocator_builder_append_string(&b, "]}}")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "]}}")
+	return strings.to_string(&b)
 }
 
 // "/path?a=1&b=2" -> the pairs of the query (decoded), for the Headers view.
 net_query_pairs :: proc(href: string) -> [][2]string {
-	out := collections.array_alloc_make(context.temp_allocator, [2]string, 8)
+	out := collections.array_make([2]string, 8, context.temp_allocator)
 	q := strings.index_byte(href, '?')
-	if q < 0 { return collections.array_alloc_slice(&out) }
+	if q < 0 { return collections.to_slice(&out) }
 	s := href[q + 1:]
 	if h := strings.index_byte(s, '#'); h >= 0 { s = s[:h] }
-	for part in strings.split_alloc(context.temp_allocator, s, "&") {
+	for part in (strings.split(s, "&", context.temp_allocator) or_else nil) {
 		if part == "" { continue }
 		eq := strings.index_byte(part, '=')
 		k, v := part, ""
 		if eq >= 0 { k, v = part[:eq], part[eq + 1:] }
-		collections.array_alloc_append(&out, [2]string{url.percent_decode(k, plus_as_space = true), url.percent_decode(v, plus_as_space = true)})
+		collections.append(&out, [2]string{url.percent_decode(k, plus_as_space = true), url.percent_decode(v, plus_as_space = true)})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

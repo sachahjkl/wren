@@ -75,7 +75,7 @@ Composite_Stats :: struct {
 // shows them where they were drawn while the rest of it scrolls under the wheel.
 @(thread_local) comp_stuck: collections.Array(draw.Rect)
 
-composite_stuck :: proc() -> []draw.Rect { return collections.array_alloc_slice(&comp_stuck) }
+composite_stuck :: proc() -> []draw.Rect { return collections.to_slice(&comp_stuck) }
 
 @(private)
 Slot_Bind :: struct {
@@ -134,37 +134,37 @@ Comp :: struct {
 
 @(private)
 comp_of :: proc(l: ^Layout) -> ^Comp {
-	if c, ok := collections.map_alloc_get(&comps, l); ok { return c }
-	c := memory.allocator_new(context.allocator, Comp)
+	if c, ok := collections.get(&comps, l); ok { return c }
+	c := (memory.new(Comp, context.allocator) or_else nil)
 	c.pass_ms = -1e18
-	collections.map_alloc_set(&comps, l, c)
+	collections.set(&comps, l, c)
 	return c
 }
 
 // Frees the pictures and state of a layout (layout_reset / layout_destroy).
 composite_forget :: proc(l: ^Layout) {
-	c, ok := collections.map_alloc_get(&comps, l)
+	c, ok := collections.get(&comps, l)
 	if !ok { return }
-	collections.map_alloc_delete_key(&comps, l)
-	for &ch in collections.array_alloc_slice(&c.chunks) { chunk_free(c, &ch) }
-	for p in collections.array_alloc_slice(&c.pool) { picture_free(c, p) }
-	collections.array_alloc_destroy(&c.chunks); collections.array_alloc_destroy(&c.item_hash); collections.array_alloc_destroy(&c.item_cs); collections.array_alloc_destroy(&c.item_chunk); collections.array_alloc_destroy(&c.clip_radii); collections.array_alloc_destroy(&c.deco_keys)
-	collections.map_alloc_destroy(&c.node_item_ranges); collections.array_alloc_destroy(&c.node_item_list)
-	collections.array_alloc_destroy(&c.floor_start); collections.array_alloc_destroy(&c.floor_clips); collections.array_alloc_destroy(&c.group_units); collections.array_alloc_destroy(&c.pool)
-	memory.allocator_free_ptr(context.allocator, c)
-	if comps.count == 0 { collections.map_alloc_destroy(&comps); comps = nil }
+	collections.remove(&comps, l)
+	for &ch in collections.to_slice(&c.chunks) { chunk_free(c, &ch) }
+	for p in collections.to_slice(&c.pool) { picture_free(c, p) }
+	collections.destroy(&c.chunks); collections.destroy(&c.item_hash); collections.destroy(&c.item_cs); collections.destroy(&c.item_chunk); collections.destroy(&c.clip_radii); collections.destroy(&c.deco_keys)
+	collections.destroy(&c.node_item_ranges); collections.destroy(&c.node_item_list)
+	collections.destroy(&c.floor_start); collections.destroy(&c.floor_clips); collections.destroy(&c.group_units); collections.destroy(&c.pool)
+	memory.free(c, context.allocator)
+	if comps.count == 0 { collections.destroy(&comps); comps = nil }
 }
 
 @(private)
 picture_free :: proc(c: ^Comp, p: ^draw.Picture) {
 	if c.dc != nil { draw.picture_destroy(p) }
-	memory.allocator_free_ptr(context.allocator, p)
+	memory.free(p, context.allocator)
 }
 
 @(private)
 chunk_free :: proc(c: ^Comp, ch: ^Comp_Chunk) {
 	if ch.pic != nil { picture_free(c, ch.pic) }
-	collections.array_alloc_destroy(&ch.slots); collections.array_alloc_destroy(&ch.bounds); collections.array_alloc_destroy(&ch.clips)
+	collections.destroy(&ch.slots); collections.destroy(&ch.bounds); collections.destroy(&ch.clips)
 	ch^ = {}
 }
 
@@ -256,7 +256,7 @@ hash_image :: proc(h: u64, im: style.Image) -> u64 {
 @(private)
 raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed, u64)) -> u64 {
 	if cs == nil { return 0 }
-	if cache != nil { if h, ok := collections.map_alloc_get(cache, cs); ok { return h } }
+	if cache != nil { if h, ok := collections.get(cache, cs); ok { return h } }
 	h: u64 = 0xcbf29ce484222325
 	h = hash_of(h, cs.color)
 	h = hash_of(h, cs.text_fill_color)
@@ -307,7 +307,7 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 	h = hash_of(h, cs.image_rendering)
 	h = hash_of(h, cs.list_style_type)
 	h = hash_string(mix(h, u64(cs.list_style.style)), cs.list_style.text)
-	if cache != nil { collections.map_alloc_set(cache, cs, h) }
+	if cache != nil { collections.set(cache, cs, h) }
 	return h
 }
 ////////////////////////////////
@@ -315,8 +315,8 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 
 @(private = "file")
 clip_chain :: proc(l: ^Layout, ci: i32, out: ^collections.Array(i32)) {
-	collections.array_alloc_clear(out)
-	for c := ci; c != lay.NONE; c = l.clips.data[c].parent { collections.array_alloc_append(out, c) }
+	collections.clear(out)
+	for c := ci; c != lay.NONE; c = l.clips.data[c].parent { collections.append(out, c) }
 	for i, j := 0, out.count - 1; i < j; i, j = i + 1, j - 1 { out.data[i], out.data[j] = out.data[j], out.data[i] }
 }
 
@@ -330,7 +330,7 @@ has_prefix :: proc(a, p: []i32) -> bool {
 @(private)
 comp_floor_clips :: #force_inline proc(c: ^Comp, g: i32) -> []i32 {
 	if g < 0 || int(g) + 1 >= c.floor_start.count { return nil }
-	return collections.array_alloc_slice(&c.floor_clips)[c.floor_start.data[g]:c.floor_start.data[g + 1]]
+	return collections.to_slice(&c.floor_clips)[c.floor_start.data[g]:c.floor_start.data[g + 1]]
 }
 
 // The clips pushed when group g opens, in the order effects push them: the group's box's clip chain on top of the
@@ -338,11 +338,11 @@ comp_floor_clips :: #force_inline proc(c: ^Comp, g: i32) -> []i32 {
 // Stored in flat CSR arrays (floor_start, floor_clips) to avoid per-group heap allocations on rebuild.
 @(private)
 compute_floors :: proc(c: ^Comp, l: ^Layout) {
-	collections.array_alloc_clear(&c.floor_start)
-	collections.array_alloc_clear(&c.floor_clips)
+	collections.clear(&c.floor_start)
+	collections.clear(&c.floor_clips)
 	ng := len(l.groups)
-	_ = collections.array_alloc_resize(&c.floor_start, ng + 1)
-	want := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	_ = collections.resize(&c.floor_start, ng + 1)
+	want := collections.array_make(i32, 8, context.temp_allocator)
 	for g in 0 ..< ng {
 		// groups are made in tree order: a parent before its children
 		c.floor_start.data[g] = i32(c.floor_clips.count)
@@ -350,15 +350,15 @@ compute_floors :: proc(c: ^Comp, l: ^Layout) {
 		clip_chain(l, l.boxes.data[l.groups.data[g].box].clip, &want)
 		if parent != lay.NONE {
 			ps, pe := c.floor_start.data[parent], c.floor_start.data[parent + 1]
-			if !has_prefix(collections.array_alloc_slice(&want), collections.array_alloc_slice(&c.floor_clips)[ps:pe]) {
+			if !has_prefix(collections.to_slice(&want), collections.to_slice(&c.floor_clips)[ps:pe]) {
 				// Resize before copying so reallocation never invalidates the parent slice.
 				base_len := c.floor_clips.count
 				pn := int(pe - ps)
-				_ = collections.array_alloc_resize(&c.floor_clips, base_len + pn)
-				copy(collections.array_alloc_slice(&c.floor_clips)[base_len:], collections.array_alloc_slice(&c.floor_clips)[ps:pe])
+				_ = collections.resize(&c.floor_clips, base_len + pn)
+				copy(collections.to_slice(&c.floor_clips)[base_len:], collections.to_slice(&c.floor_clips)[ps:pe])
 			}
 		}
-		collections.array_alloc_append_slice(&c.floor_clips, collections.array_alloc_slice(&want))
+		collections.append_slice(&c.floor_clips, collections.to_slice(&want))
 	}
 	c.floor_start.data[ng] = i32(c.floor_clips.count)
 }
@@ -367,9 +367,9 @@ compute_floors :: proc(c: ^Comp, l: ^Layout) {
 @(private)
 local_clips :: proc(c: ^Comp, l: ^Layout, it: ^lay.Display_Item, out: ^collections.Array(i32)) -> []i32 {
 	clip_chain(l, it.clip, out)
-	if it.group == lay.NONE { return collections.array_alloc_slice(out) }
+	if it.group == lay.NONE { return collections.to_slice(out) }
 	f := comp_floor_clips(c, it.group)
-	return has_prefix(collections.array_alloc_slice(out), f) ? collections.array_alloc_slice(out)[len(f):] : collections.array_alloc_slice(out)
+	return has_prefix(collections.to_slice(out), f) ? collections.to_slice(out)[len(f):] : collections.to_slice(out)
 }
 
 ////////////////////////////////
@@ -435,14 +435,14 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 	settings := the_app.compositor_settings
 	cap_items := max(settings.chunk_items, (n + settings.max_chunks - 1) / max(settings.max_chunks, 1))
 	c.chunk_items = cap_items
-	fresh := collections.array_alloc_make(context.temp_allocator, lay.Chunk, int(n / max(cap_items / 2, 1) + 8))
+	fresh := collections.array_make(lay.Chunk, int(n / max(cap_items / 2, 1) + 8), context.temp_allocator)
 	lay.build_chunks(l, &fresh, {min_items = max(cap_items / 8, 8), max_items = cap_items, boundary_mask = 63}, c, immediate_item)
 	c.direct = fresh.count > settings.max_chunks
 	// item hashes, then chunk signatures
-	_ = collections.array_alloc_resize(&c.item_hash, n)
-	_ = collections.array_alloc_resize(&c.item_cs, n)
-	_ = collections.array_alloc_resize(&c.item_chunk, n)
-	chain := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	_ = collections.resize(&c.item_hash, n)
+	_ = collections.resize(&c.item_cs, n)
+	_ = collections.resize(&c.item_chunk, n)
+	chain := collections.array_make(i32, 8, context.temp_allocator)
 	// (a large list on the layout threads: after a resize or an animation of layout this all comes in one frame)
 	pool := n >= max(l.settings.threads_min_boxes, 1) ? lay.helpers_acquire(l) : nil
 	if pool != nil {
@@ -450,10 +450,10 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 		job := Hash_Job{c = c, l = l, n = n, parts = host.thread_pool_size(pool) * 4}
 		host.parallel_for(pool, job.parts, proc(data: rawptr, k: int) {
 			j := (^Hash_Job)(data)
-			cache := collections.map_alloc_make(context.allocator, ^style.Computed, u64, 256)
-			defer collections.map_alloc_destroy(&cache)
-			ch := collections.array_alloc_make(context.allocator, i32, 8)
-			defer collections.array_alloc_destroy(&ch)
+			cache := collections.map_make(^style.Computed, u64, 256, context.allocator)
+			defer collections.destroy(&cache)
+			ch := collections.array_make(i32, 8, context.allocator)
+			defer collections.destroy(&ch)
 			for i in k * j.n / j.parts ..< (k + 1) * j.n / j.parts {
 				it := &j.l.items.data[i]
 				j.c.item_hash.data[i] = item_hash(j.c, j.l, it, &cache, &ch)
@@ -462,7 +462,7 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 		}, &job)
 		lay.helpers_release(pool)
 	} else {
-		cache := collections.map_alloc_make(context.temp_allocator, ^style.Computed, u64, 1024)
+		cache := collections.map_make(^style.Computed, u64, 1024, context.temp_allocator)
 		for i in 0 ..< n {
 			it := &l.items.data[i]
 			c.item_hash.data[i] = item_hash(c, l, it, &cache, &chain)
@@ -470,58 +470,58 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 		}
 	}
 	// old chunks by signature
-	old := collections.map_alloc_make(context.temp_allocator, u64, collections.Array(int), c.chunks.count)
-	for &ch, i in collections.array_alloc_slice(&c.chunks) {
+	old := collections.map_make(u64, collections.Array(int), c.chunks.count, context.temp_allocator)
+	for &ch, i in collections.to_slice(&c.chunks) {
 		if ch.immediate || !ch.recorded { continue }
-		list := collections.map_alloc_get(&old, ch.sig) or_else collections.array_alloc_make(context.temp_allocator, int, 0)
-		collections.array_alloc_append(&list, i)
-		collections.map_alloc_set(&old, ch.sig, list)
+		list := collections.get(&old, ch.sig) or_else collections.array_make(int, 0, context.temp_allocator)
+		collections.append(&list, i)
+		collections.set(&old, ch.sig, list)
 	}
-	keys := collections.map_alloc_make(context.temp_allocator, lay.Space_Key, i32, len(l.spaces))
-	for s in 0 ..< len(l.spaces) { collections.map_alloc_set(&keys, lay.space_key(l, i32(s)), i32(s)) }
-	used := memory.allocator_make_slice(context.temp_allocator, bool, c.chunks.count)
-	next := collections.array_alloc_make(context.allocator, Comp_Chunk, fresh.count)
-	for f, k in collections.array_alloc_slice(&fresh) {
+	keys := collections.map_make(lay.Space_Key, i32, len(l.spaces), context.temp_allocator)
+	for s in 0 ..< len(l.spaces) { collections.set(&keys, lay.space_key(l, i32(s)), i32(s)) }
+	used := (memory.make_slice(bool, c.chunks.count, context.temp_allocator) or_else nil)
+	next := collections.array_make(Comp_Chunk, fresh.count, context.allocator)
+	for f, k in collections.to_slice(&fresh) {
 		nc := Comp_Chunk{chunk = f}
 		for i in f.first ..< f.end { c.item_chunk.data[i] = i32(k) }
 		sig := chunk_sig(c, f.first, f.end, f.immediate)
 		nc.sig = sig
 		if !f.immediate {
-			if list, ok := collections.map_alloc_get(&old, sig); ok {
-				for oi in collections.array_alloc_slice(&list) {
+			if list, ok := collections.get(&old, sig); ok {
+				for oi in collections.to_slice(&list) {
 					if used[oi] { continue }
 					// the same content: its picture, with its slots pointed at the spaces of the new layout
 					oc := &c.chunks.data[oi]
 					reuse := true
-					for b in collections.array_alloc_slice(&oc.slots) { if _, found := collections.map_alloc_get(&keys, b.key); !found { reuse = false } }
+					for b in collections.to_slice(&oc.slots) { if _, found := collections.get(&keys, b.key); !found { reuse = false } }
 					if !reuse { continue }
 					used[oi] = true
 					nc.pic, nc.recorded, nc.slots = oc.pic, true, oc.slots
 					oc.pic, oc.slots = nil, nil
-					for &b in collections.array_alloc_slice(&nc.slots) { b.space = collections.map_alloc_get_or_zero(&keys, b.key) }
+					for &b in collections.to_slice(&nc.slots) { b.space = (collections.get(&keys, b.key) or_else {}) }
 					break
 				}
 			}
 		}
 		chunk_extent(c, l, &nc, &chain)
-		collections.array_alloc_append(&next, nc)
+		collections.append(&next, nc)
 	}
-	for &oc in collections.array_alloc_slice(&c.chunks) {
+	for &oc in collections.to_slice(&c.chunks) {
 		if oc.pic != nil {
 			draw.picture_release(oc.pic)
-			collections.array_alloc_append(&c.pool, oc.pic)
+			collections.append(&c.pool, oc.pic)
 			oc.pic = nil
 		}
-		collections.array_alloc_destroy(&oc.slots); collections.array_alloc_destroy(&oc.bounds); collections.array_alloc_destroy(&oc.clips)
+		collections.destroy(&oc.slots); collections.destroy(&oc.bounds); collections.destroy(&oc.clips)
 	}
-	for c.pool.count > 64 { picture_free(c, collections.array_alloc_pop_or_zero(&c.pool)) }
-	collections.array_alloc_destroy(&c.chunks)
+	for c.pool.count > 64 { picture_free(c, (collections.pop(&c.pool) or_else {})) }
+	collections.destroy(&c.chunks)
 	c.chunks = next
 	c.node_items_ok = false   // made when an animation needs it (node_items_make)
-	_ = collections.array_alloc_resize(&c.clip_radii, len(l.clips))
-	_ = collections.array_alloc_resize(&c.deco_keys, len(l.deco_items))
-	for i, k in collections.array_alloc_slice(&l.deco_items) { c.deco_keys.data[k] = lay.item_deco_key(l, &l.items.data[i]) }
-	for &cl, i in collections.array_alloc_slice(&l.clips) { c.clip_radii.data[i] = cl.radii }
+	_ = collections.resize(&c.clip_radii, len(l.clips))
+	_ = collections.resize(&c.deco_keys, len(l.deco_items))
+	for i, k in collections.to_slice(&l.deco_items) { c.deco_keys.data[k] = lay.item_deco_key(l, &l.items.data[i]) }
+	for &cl, i in collections.to_slice(&l.clips) { c.clip_radii.data[i] = cl.radii }
 	group_units(c, l)
 	c.items_len = n
 }
@@ -536,21 +536,21 @@ chunk_sig :: proc(c: ^Comp, first, end: i32, immediate: bool) -> u64 {
 // Per space, what the chunk's items may paint; the clips its picture holds.
 @(private = "file")
 chunk_extent :: proc(c: ^Comp, l: ^Layout, ch: ^Comp_Chunk, chain: ^collections.Array(i32)) {
-	collections.array_alloc_clear(&ch.bounds)
-	collections.array_alloc_clear(&ch.clips)
+	collections.clear(&ch.bounds)
+	collections.clear(&ch.clips)
 	for i in ch.first ..< ch.end {
 		it := &l.items.data[i]
 		r := item_ink_local(l, it)
 		found := false
-		for &b in collections.array_alloc_slice(&ch.bounds) {
+		for &b in collections.to_slice(&ch.bounds) {
 			if b.space == it.space { b.r = lay.rect_union(b.r, r); found = true; break }
 		}
-		if !found { collections.array_alloc_append(&ch.bounds, Space_Bounds{space = it.space, r = r}) }
+		if !found { collections.append(&ch.bounds, Space_Bounds{space = it.space, r = r}) }
 		if ch.immediate { continue }
 		for ci in local_clips(c, l, it, chain) {
 			seen := false
-			for x in collections.array_alloc_slice(&ch.clips) { if x == ci { seen = true; break } }
-			if !seen { collections.array_alloc_append(&ch.clips, ci) }
+			for x in collections.to_slice(&ch.clips) { if x == ci { seen = true; break } }
+			if !seen { collections.append(&ch.clips, ci) }
 		}
 	}
 }
@@ -558,14 +558,14 @@ chunk_extent :: proc(c: ^Comp, l: ^Layout, ch: ^Comp_Chunk, chain: ^collections.
 // Groups display items by DOM node in flat CSR storage (node_item_ranges + node_item_list) to avoid per-node heap allocations.
 @(private)
 node_items_make :: proc(c: ^Comp, l: ^Layout) {
-	collections.map_alloc_clear(&c.node_item_ranges)
-	collections.array_alloc_clear(&c.node_item_list)
-	for &it in collections.array_alloc_slice(&l.items) {
+	collections.clear(&c.node_item_ranges)
+	collections.clear(&c.node_item_list)
+	for &it in collections.to_slice(&l.items) {
 		if it.node == base.NIL_HANDLE { continue }
-		if r, ok := collections.map_alloc_get_ptr(&c.node_item_ranges, it.node); ok {
+		if r := collections.get_ptr(&c.node_item_ranges, it.node); r != nil {
 			r[1] += 1
 		} else {
-			collections.map_alloc_set(&c.node_item_ranges, it.node, {0, 1})
+			collections.set(&c.node_item_ranges, it.node, {0, 1})
 		}
 	}
 	off: i32 = 0
@@ -574,10 +574,10 @@ node_items_make :: proc(c: ^Comp, l: ^Layout) {
 		_me0.value = {off, off}
 		off += cnt
 	}
-	_ = collections.array_alloc_resize(&c.node_item_list, int(off))
-	for &it, i in collections.array_alloc_slice(&l.items) {
+	_ = collections.resize(&c.node_item_list, int(off))
+	for &it, i in collections.to_slice(&l.items) {
 		if it.node == base.NIL_HANDLE { continue }
-		r := (collections.map_alloc_get_ptr(&c.node_item_ranges, it.node) or_else nil)
+		r := collections.get_ptr(&c.node_item_ranges, it.node)
 		c.node_item_list.data[r[1]] = i32(i)
 		r[1] += 1
 	}
@@ -587,9 +587,9 @@ node_items_make :: proc(c: ^Comp, l: ^Layout) {
 // Primitives of each group that could overlap (with its child groups), for all its items: whether opacity needs a layer.
 @(private = "file")
 group_units :: proc(c: ^Comp, l: ^Layout) {
-	_ = collections.array_alloc_resize(&c.group_units, len(l.groups))
-	for &u in collections.array_alloc_slice(&c.group_units) { u = 0 }
-	for &it in collections.array_alloc_slice(&l.items) { if it.group >= 0 { c.group_units.data[it.group] += item_units(&it) } }
+	_ = collections.resize(&c.group_units, len(l.groups))
+	for &u in collections.to_slice(&c.group_units) { u = 0 }
+	for &it in collections.to_slice(&l.items) { if it.group >= 0 { c.group_units.data[it.group] += item_units(&it) } }
 	for g := len(l.groups) - 1; g >= 0; g -= 1 {
 		p := l.groups.data[g].parent
 		if p != lay.NONE && c.group_units.data[g] > 0 { c.group_units.data[p] += 1 }
@@ -600,8 +600,8 @@ group_units :: proc(c: ^Comp, l: ^Layout) {
 // background, clip radii) make their chunks record again.
 @(private = "file")
 check_paint_values :: proc(c: ^Comp, l: ^Layout) {
-	chain := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	cache := collections.map_alloc_make(context.temp_allocator, ^style.Computed, u64, 64)
+	chain := collections.array_make(i32, 8, context.temp_allocator)
+	cache := collections.map_make(^style.Computed, u64, 64, context.temp_allocator)
 	check :: proc(c: ^Comp, l: ^Layout, i: int, cache: ^collections.Map(^style.Computed, u64), chain: ^collections.Array(i32)) {
 		if i < 0 || i >= len(l.items) || i >= c.item_hash.count { return }
 		it := &l.items.data[i]
@@ -615,20 +615,20 @@ check_paint_values :: proc(c: ^Comp, l: ^Layout) {
 	}
 	if l.restyled != c.seen_restyled {
 		c.seen_restyled = l.restyled
-		for &it, i in collections.array_alloc_slice(&l.items) { if it.cs != c.item_cs.data[i] { check(c, l, i, &cache, &chain) } }
+		for &it, i in collections.to_slice(&l.items) { if it.cs != c.item_cs.data[i] { check(c, l, i, &cache, &chain) } }
 	}
 	// animation overlays are rewritten in place (same records): their items, when the timeline moved a recorded value
 	if st := (^style.Styled)(l.styled); st != nil && st.overlaid.count > 0 && !style.ps_empty(style.ps_intersect(st.animated, raster_props())) {
 		if !c.node_items_ok { node_items_make(c, l) }
 		for _me in st.overlaid.entries { if _me.state != .Occupied do continue; h := _me.key
-			if r, ok := collections.map_alloc_get(&c.node_item_ranges, h); ok {
-				for i in collections.array_alloc_slice(&c.node_item_list)[r[0]:r[1]] { check(c, l, int(i), &cache, &chain) }
+			if r, ok := collections.get(&c.node_item_ranges, h); ok {
+				for i in collections.to_slice(&c.node_item_list)[r[0]:r[1]] { check(c, l, int(i), &cache, &chain) }
 			}
 		}
 	}
 	// decorations follow their boxes, which may not be the item's
 	if c.deco_keys.count == len(l.deco_items) {
-		for i, k in collections.array_alloc_slice(&l.deco_items) {
+		for i, k in collections.to_slice(&l.deco_items) {
 			key := lay.item_deco_key(l, &l.items.data[i])
 			if key == c.deco_keys.data[k] { continue }
 			c.deco_keys.data[k] = key
@@ -638,14 +638,14 @@ check_paint_values :: proc(c: ^Comp, l: ^Layout) {
 	for i in l.canvas_items { check(c, l, int(i), &cache, &chain) }
 	// a clip radius moved (border-radius animation): the chunks that hold the clip
 	changed := false
-	for &cl, k in collections.array_alloc_slice(&l.clips) {
+	for &cl, k in collections.to_slice(&l.clips) {
 		if k < c.clip_radii.count && cl.radii != c.clip_radii.data[k] { changed = true; break }
 	}
 	if !changed { return }
-	for &ch in collections.array_alloc_slice(&c.chunks) {
-		for ci in collections.array_alloc_slice(&ch.clips) { if l.clips.data[ci].radii != c.clip_radii.data[ci] { ch.recorded = false; break } }
+	for &ch in collections.to_slice(&c.chunks) {
+		for ci in collections.to_slice(&ch.clips) { if l.clips.data[ci].radii != c.clip_radii.data[ci] { ch.recorded = false; break } }
 	}
-	for &cl, k in collections.array_alloc_slice(&l.clips) { if k < c.clip_radii.count { c.clip_radii.data[k] = cl.radii } }
+	for &cl, k in collections.to_slice(&l.clips) { if k < c.clip_radii.count { c.clip_radii.data[k] = cl.radii } }
 }
 
 ////////////////////////////////
@@ -676,13 +676,13 @@ Recorder :: struct {
 @(private = "file")
 slot_of :: proc(r: ^Recorder, s: i32) -> u32 {
 	if s == r.ch.root { return 0 }
-	for b in collections.array_alloc_slice(&r.ch.slots) { if b.space == s { return b.slot } }
+	for b in collections.to_slice(&r.ch.slots) { if b.space == s { return b.slot } }
 	// new slots are made at the picture's own level (all slots are relative to it)
 	if r.pushed != 0 { draw.pop_transform(r.dc); r.pushed = 0 }
 	draw.push_transform(r.dc, slot_matrix(r.v, r.ch.root, s))
 	k := draw.current_slot(r.dc)
 	draw.pop_transform(r.dc)
-	collections.array_alloc_append(&r.ch.slots, Slot_Bind{space = s, key = lay.space_key(r.l, s), slot = k})
+	collections.append(&r.ch.slots, Slot_Bind{space = s, key = lay.space_key(r.l, s), slot = k})
 	return k
 }
 
@@ -697,28 +697,28 @@ enter :: proc(r: ^Recorder, s: i32) {
 
 @(private = "file")
 record_chunk :: proc(c: ^Comp, l: ^Layout, dc: ^draw.Context, d: ^dom.Document, v: ^lay.View, ch: ^Comp_Chunk, raster_scale: f32) {
-	if ch.pic == nil { ch.pic = c.pool.count > 0 ? collections.array_alloc_pop_or_zero(&c.pool) : memory.allocator_new(context.allocator, draw.Picture) }
-	collections.array_alloc_clear(&ch.slots)
-	r := Recorder{c = c, l = l, dc = dc, v = v, ch = ch, chain = collections.array_alloc_make(context.temp_allocator, i32, 8)}
-	want := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	if ch.pic == nil { ch.pic = c.pool.count > 0 ? (collections.pop(&c.pool) or_else {}) : (memory.new(draw.Picture, context.allocator) or_else nil) }
+	collections.clear(&ch.slots)
+	r := Recorder{c = c, l = l, dc = dc, v = v, ch = ch, chain = collections.array_make(i32, 8, context.temp_allocator)}
+	want := collections.array_make(i32, 8, context.temp_allocator)
 	draw.picture_begin(dc, ch.pic, raster_scale)
 	for i in ch.first ..< ch.end {
 		it := &l.items.data[i]
 		local := local_clips(c, l, it, &want)
 		keep := 0
 		for keep < len(local) && keep < r.chain.count && local[keep] == r.chain.data[keep] { keep += 1 }
-		for r.chain.count > keep { draw.pop_clip(dc); collections.array_alloc_pop_or_zero(&r.chain) }
+		for r.chain.count > keep { draw.pop_clip(dc); (collections.pop(&r.chain) or_else {}) }
 		for ci in local[keep:] {
 			cl := &l.clips.data[ci]
 			enter(&r, cl.space)
 			rect := draw.Rect{cl.rect.min, cl.rect.max}
 			if cl.radii == {} { draw.push_clip(dc, rect) } else { draw.push_clip_rounded(dc, rect, cl.radii) }
-			collections.array_alloc_append(&r.chain, ci)
+			collections.append(&r.chain, ci)
 		}
 		enter(&r, it.space)
 		paint_item(l, dc, d, v, it, draw.Rect{it.rect.min, it.rect.max}, {}, {})
 	}
-	for r.chain.count > 0 { draw.pop_clip(dc); collections.array_alloc_pop_or_zero(&r.chain) }
+	for r.chain.count > 0 { draw.pop_clip(dc); (collections.pop(&r.chain) or_else {}) }
 	if r.pushed != 0 { draw.pop_transform(dc) }
 	draw.picture_end(dc)
 	ch.recorded = true
@@ -729,8 +729,8 @@ record_chunk :: proc(c: ^Comp, l: ^Layout, dc: ^draw.Context, d: ^dom.Document, 
 @(private = "file")
 plan :: proc(c: ^Comp, e: ^Effects) -> []Group_Paint {
 	l := e.l
-	gp := memory.allocator_make_slice(context.temp_allocator, Group_Paint, len(l.groups))
-	for &ch in collections.array_alloc_slice(&c.chunks) {
+	gp := (memory.make_slice(Group_Paint, len(l.groups), context.temp_allocator) or_else nil)
+	for &ch in collections.to_slice(&c.chunks) {
 		if ch.group < 0 || !ch.visible { continue }
 		p := &gp[ch.group]
 		p.bounds = p.seen ? lay.rect_union(p.bounds, ch.screen) : ch.screen
@@ -756,7 +756,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 	c.doc = d
 	c.dc = dc
 	composite_stats = {}
-	comp_stuck = collections.array_alloc_make(context.temp_allocator, draw.Rect, 8)   // (this frame's: render.paint forgets it first, a frame drawn directly has none)
+	comp_stuck = collections.array_make(draw.Rect, 8, context.temp_allocator)   // (this frame's: render.paint forgets it first, a frame drawn directly has none)
 	draw.set_retained_budget(dc, the_app.compositor_settings.memory)
 	c.frame += 1
 	passes := l.passes[.Full] + l.passes[.Incremental]
@@ -781,7 +781,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 	// the selection and find highlights are recorded with the text: a change records the chunks again (lazily, as they show)
 	if k := selection_paint_key(); k != c.sel_key {
 		c.sel_key = k
-		for &ch in collections.array_alloc_slice(&c.chunks) { if !ch.immediate { ch.recorded = false } }
+		for &ch in collections.to_slice(&c.chunks) { if !ch.immediate { ch.recorded = false } }
 	}
 	local_v: lay.View
 	v: ^lay.View
@@ -792,14 +792,14 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 	}
 	screen := lay.Rect{origin, origin + size}
 	e := Effects{l = l, v = v, dc = dc, origin = origin, page_origin = origin, screen = screen, xform = lay.NONE, clip = -2, group = -2,
-		chain = collections.array_alloc_make(context.temp_allocator, i32, 8), open = collections.array_alloc_make(context.temp_allocator, Open_Group, 4),
-		pending = collections.array_alloc_make(context.temp_allocator, Pending_Plane, 4)}
+		chain = collections.array_make(i32, 8, context.temp_allocator), open = collections.array_make(Open_Group, 4, context.temp_allocator),
+		pending = collections.array_make(Pending_Plane, 4, context.temp_allocator)}
 	composite_stats.chunks = c.chunks.count
 	in_planes := false
-	for &ch in collections.array_alloc_slice(&c.chunks) {
+	for &ch in collections.to_slice(&c.chunks) {
 		ch.visible = false
 		first := true
-		for b in collections.array_alloc_slice(&ch.bounds) {
+		for b in collections.to_slice(&ch.bounds) {
 			if v.singular[b.space] { continue }
 			o := fo(&e, b.space)
 			r := lay.mat_bounds(lay.mat_mul(lay.Matrix{1, 0, 0, 1, o.x, o.y}, lay.space_world(v, b.space)), b.r)
@@ -817,23 +817,23 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 	if in_planes {
 		// planes whose projection misses the page: their chunks are not drawn (and do not size the layers around them)
 		culled := false
-		show := memory.allocator_make_slice(context.temp_allocator, bool, len(l.groups))
+		show := (memory.make_slice(bool, len(l.groups), context.temp_allocator) or_else nil)
 		for g in 0 ..< len(l.groups) {
 			show[g] = true
 			if p := l.groups.data[g].parent; p != lay.NONE { show[g] = show[p] }
 			if show[g] && .Plane in l.groups.data[g].effects && e.groups[g].seen && !plane_group_on_screen(&e, i32(g), e.groups[g].bounds, screen) { show[g] = false }
 		}
-		for &ch in collections.array_alloc_slice(&c.chunks) {
+		for &ch in collections.to_slice(&c.chunks) {
 			if ch.visible && ch.group != lay.NONE && !show[ch.group] { ch.visible = false; culled = true }
 		}
 		if culled { e.groups = plan(c, &e) }
 	}
-	for &ch in collections.array_alloc_slice(&c.chunks) { if ch.visible { composite_stats.visible += 1 } }
+	for &ch in collections.to_slice(&c.chunks) { if ch.visible { composite_stats.visible += 1 } }
 	// kept effect results: what the groups' layers and the backdrops would receive (effects_cache.odin)
 	fxc: Fx_Cache
 	fx_cache_begin(&fxc, c, &e, screen)
 	e.fxc = &fxc
-	for &ch in collections.array_alloc_slice(&c.chunks) {
+	for &ch in collections.to_slice(&c.chunks) {
 		if !ch.visible { continue }
 		if ch.immediate {
 			for i in ch.first ..< ch.end {
@@ -845,7 +845,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 				off := v.offsets[it.space] + e.origin
 				paint_item(l, dc, d, v, it, draw.Rect{it.rect.min + off, it.rect.max + off}, off, e.origin)
 				composite_stats.immediate_items += 1
-				if lay.space_stuck(l, it.space) { ink := item_ink(&e, it); collections.array_alloc_append(&comp_stuck, draw.Rect{ink.min, ink.max}) }
+				if lay.space_stuck(l, it.space) { ink := item_ink(&e, it); collections.append(&comp_stuck, draw.Rect{ink.min, ink.max}) }
 			}
 			continue
 		}
@@ -855,7 +855,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 		ras := draw.affine_scale_factor(draw.current_transform(dc))   // (a plane layer is rasterized denser or sparser than 1)
 		if !ch.recorded { record_chunk(c, l, dc, d, v, &ch, ras) }
 		// the space matrices of this frame (scroll offsets, sticky shifts, transforms)
-		for b in collections.array_alloc_slice(&ch.slots) {
+		for b in collections.to_slice(&ch.slots) {
 			sm := slot_matrix(v, ch.root, b.space)
 			draw.picture_set_slot(ch.pic, b.slot, sm)
 			composite_stats.slots_set += 1
@@ -874,11 +874,11 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 		if res == .Drawn { composite_stats.replayed += 1 }
 		if res == .Drawn {
 			// what the chunk paints in a fixed or sticky space (a chunk holds items of several spaces: the header and what is around it)
-			for b in collections.array_alloc_slice(&ch.bounds) {
+			for b in collections.to_slice(&ch.bounds) {
 				if v.singular[b.space] || !lay.space_stuck(l, b.space) { continue }
 				o := fo(&e, b.space)
 				r := lay.mat_bounds(lay.mat_mul(lay.Matrix{1, 0, 0, 1, o.x, o.y}, lay.space_world(v, b.space)), b.r)
-				collections.array_alloc_append(&comp_stuck, draw.Rect{r.min, r.max})
+				collections.append(&comp_stuck, draw.Rect{r.min, r.max})
 			}
 		}
 	}

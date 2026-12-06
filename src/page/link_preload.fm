@@ -83,7 +83,7 @@ link_preload_note :: proc(p: ^Page, el: base.Handle) {
 	}
 	module := rel_has(rel, "modulepreload")
 	if !module && !rel_has(rel, "preload") { return }
-	if old, ok := collections.map_alloc_get(&p.link_preloads, el); ok && old.href == href { return }
+	if old, ok := collections.map_get(&p.link_preloads, el); ok && old.href == href { return }
 	as, _ := dom.get_attribute(p.doc, el, "as")
 	destination, known := preload_destination(as)
 	if module {
@@ -91,10 +91,10 @@ link_preload_note :: proc(p: ^Page, el: base.Handle) {
 	}
 	if !known { return }   // (HTML: no fetch and no event for an `as` it does not know)
 	u, ok := url.parse(href, &p.env.location, context.temp_allocator)
-	l := memory.allocator_new(context.allocator, Link_Preload)
-	l.page, l.owner, l.href = p, el, strings.clone_or_empty(context.allocator, href)
-	if old, had := collections.map_alloc_get(&p.link_preloads, el); had { link_preload_free(p, old) }
-	collections.map_alloc_set(&p.link_preloads, el, l)
+	l := (memory.new(Link_Preload, context.allocator) or_else nil)
+	l.page, l.owner, l.href = p, el, (strings.clone(href, context.allocator) or_else "")
+	if old, had := collections.map_get(&p.link_preloads, el); had { link_preload_free(p, old) }
+	collections.map_set(&p.link_preloads, el, l)
 	if !ok {
 		queue_element_event(p, el, "error")
 		return
@@ -109,14 +109,14 @@ link_preload_note :: proc(p: ^Page, el: base.Handle) {
 @(private = "file")
 link_preload_free :: proc(p: ^Page, l: ^Link_Preload) {
 	if l.task != base.NIL_HANDLE { fetch.cancel(p.loader, l.task) }
-	memory.allocator_free_string(context.allocator, l.href)
-	memory.allocator_free_ptr(context.allocator, l)
+	memory.free_string(l.href, context.allocator)
+	memory.free_ptr(l, context.allocator)
 }
 
 @(private)
 link_preloads_free :: proc(p: ^Page) {
 	for _me0 in p.link_preloads.entries { if _me0.state != .Occupied do continue; l := _me0.value; link_preload_free(p, l) }
-	collections.map_alloc_destroy(&p.link_preloads)
+	collections.map_destroy(&p.link_preloads)
 }
 
 @(private = "file")

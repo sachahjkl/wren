@@ -16,7 +16,7 @@ parsed :: proc(src: string) -> ^Stylesheet { return parse_stylesheet(src, OPT) }
 @(private = "file")
 dropped :: proc(s: ^Stylesheet) {
 	stylesheet_destroy(s)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free(s, context.allocator)
 }
 
 // A name's fast path stops at what it does not take: the rest is read as before, the start kept.
@@ -36,10 +36,10 @@ names_with_an_escape_or_beyond_ascii_keep_their_start :: proc(t: ^testing.T) {
 // Rules are read in a memory emptied after each: what they keep is the sheet's, whatever came after them.
 @(test)
 what_a_rule_keeps_outlives_the_memory_it_was_read_in :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, ".first > a.b { margin: calc(1px + 2px) 3px; background: url(x.png) } @media screen { .in { color: red } }\n")
-	for _ in 0 ..< 500 { strings.allocator_builder_append_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
-	s := parsed(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, ".first > a.b { margin: calc(1px + 2px) 3px; background: url(x.png) } @media screen { .in { color: red } }\n")
+	for _ in 0 ..< 500 { strings.builder_write_string(&sb, ".pad .pad2 { padding: 1px 2px 3px 4px; color: rgb(1 2 3) }\n") }
+	s := parsed(strings.to_string(&sb))
 	defer dropped(s)
 	testing.expect_value(t, len(s.rules), 502)
 	first := s.rules[0]
@@ -70,12 +70,12 @@ selector_lists_grow_past_their_reserve_and_a_plain_rule_stays_small :: proc(t: ^
 
 	RULES :: 1000
 	PLAIN_RULE_BYTES_MAX :: 2048
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	for _ in 0 ..< RULES { strings.allocator_builder_append_string(&sb, ".sec .x p { padding: 1px }\n") }
-	many := parsed(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	for _ in 0 ..< RULES { strings.builder_write_string(&sb, ".sec .x p { padding: 1px }\n") }
+	many := parsed(strings.to_string(&sb))
 	defer dropped(many)
 	used := base.arena_committed(&many.arena)
-	testing.expectf(t, used < RULES * PLAIN_RULE_BYTES_MAX, "%d bytes for %d rules", fmt.value(used), fmt.value(RULES))
+	testing.expectf(t, used < RULES * PLAIN_RULE_BYTES_MAX, "{} bytes for {} rules", used, RULES)
 }
 
 @(test)
@@ -83,7 +83,7 @@ nth_serializes_without_the_formatter :: proc(t: ^testing.T) {
 	cases := [6][2]string{{":nth-child(2n+1)", ":nth-child(2n+1)"}, {":nth-child(-n+3)", ":nth-child(-n+3)"}, {":nth-child(3)", ":nth-child(3)"},
 		{":nth-child(n-2)", ":nth-child(n-2)"}, {":nth-child(4n)", ":nth-child(4n)"}, {":nth-child(-2n-1)", ":nth-child(-2n-1)"}}
 	for c in cases {
-		s := parsed((strings.concatenate(context.temp_allocator, []string{c[0], " { color: red }"}) or_else ""))
+		s := parsed((strings.concatenate([]string{c[0], " { color: red }"}, context.temp_allocator) or_else ""))
 		defer dropped(s)
 		testing.expect_value(t, s.rules[0].selector_text, c[1])
 	}

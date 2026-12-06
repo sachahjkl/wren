@@ -70,9 +70,9 @@ Sib_Match :: struct {
 
 @(private)
 sib_match_destroy :: proc(m: ^Sib_Match) {
-	collections.array_alloc_destroy(&m.levels)
-	collections.array_alloc_destroy(&m.kinds)
-	collections.array_alloc_destroy(&m.hits)
+	collections.array_destroy(&m.levels)
+	collections.array_destroy(&m.kinds)
+	collections.array_destroy(&m.hits)
 	m^ = {}
 }
 
@@ -94,18 +94,18 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 	}
 	lv := sib_family(m, n, depth)
 	if lv != nil {
-		for &k in collections.array_alloc_slice(&m.kinds)[lv.kinds[0]:lv.kinds[1]] {
+		for &k in collections.array_to_slice(&m.kinds)[lv.kinds[0]:lv.kinds[1]] {
 			if !same_match_inputs(k.node, n) { continue }
 			// (the levels below stay: this element's children are cousins of those met there)
 			cousin := k.parent != n.parent
-			for &l in p.lists { collections.array_alloc_clear(&l) }
+			for &l in p.lists { collections.array_clear(&l) }
 			p.own_depth = ctx.depth
-			for hit in collections.array_alloc_slice(&m.hits)[k.hits[0]:k.hits[1]] {
+			for hit in collections.array_to_slice(&m.hits)[k.hits[0]:k.hits[1]] {
 				again := hit.ent.own || (cousin && hit.ent.above)
 				if again ? !matches_complex(&p.mc, h, hit.ent.complex) : !hit.matched { continue }
 				x := hit.ent^
 				x.ctx = p.own_depth
-				collections.array_alloc_append(&p.lists[hit.slot], x)
+				collections.array_append(&p.lists[hit.slot], x)
 			}
 			lv.class = k.class
 			return
@@ -117,7 +117,7 @@ match_element :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, ancestors: ^Bloom,
 	start := m.hits.count
 	collect_entries(p, h, n, ancestors, ctx, &m.hits)
 	m.classes += 1
-	collections.array_alloc_append(&m.kinds, Sib_Kind{node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
+	collections.array_append(&m.kinds, Sib_Kind{node = n, parent = n.parent, hits = {start, m.hits.count}, class = m.classes})
 	lv.kinds[1] += 1
 	lv.class = m.classes
 }
@@ -147,25 +147,25 @@ sib_family :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
 // A family at `depth` for `n`, empty, instead of what the walk had there and below.
 @(private = "file")
 sib_family_new :: proc(m: ^Sib_Match, n: ^dom.Node, depth: int) -> ^Sib_Level {
-	_ = collections.array_alloc_resize(&m.levels, depth)
+	_ = collections.array_resize(&m.levels, depth)
 	kinds, hits, parent_class := 0, 0, u32(0)
 	if depth > 0 {
 		up := &m.levels.data[depth - 1]
 		kinds, hits, parent_class = up.kinds[1], sib_hits_end(m, up), up.class
 	}
-	_ = collections.array_alloc_resize(&m.kinds, kinds)
-	_ = collections.array_alloc_resize(&m.hits, hits)
-	collections.array_alloc_append(&m.levels, Sib_Level{parent = n.parent, parent_class = parent_class, kinds = {kinds, kinds}, hits = hits})
+	_ = collections.array_resize(&m.kinds, kinds)
+	_ = collections.array_resize(&m.hits, hits)
+	collections.array_append(&m.levels, Sib_Level{parent = n.parent, parent_class = parent_class, kinds = {kinds, kinds}, hits = hits})
 	return &m.levels.data[depth]
 }
 
 // Drops the levels below `depth`, their kinds and hits.
 @(private = "file")
 sib_truncate :: proc(m: ^Sib_Match, depth: int) {
-	_ = collections.array_alloc_resize(&m.levels, depth + 1)
+	_ = collections.array_resize(&m.levels, depth + 1)
 	lv := &m.levels.data[depth]
-	_ = collections.array_alloc_resize(&m.kinds, lv.kinds[1])
-	_ = collections.array_alloc_resize(&m.hits, sib_hits_end(m, lv))
+	_ = collections.array_resize(&m.kinds, lv.kinds[1])
+	_ = collections.array_resize(&m.hits, sib_hits_end(m, lv))
 }
 
 @(private = "file")

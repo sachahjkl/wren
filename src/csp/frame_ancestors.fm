@@ -13,14 +13,14 @@
 // May a document of origin `self`, whose policies are `l` (from its response headers), be embedded by `ancestors`
 // (the parent first, the top level last)? An opaque ancestor matches no source.
 check_frame_ancestors :: proc(l: ^Policy_List, self: url.Origin, ancestors: []url.Origin) -> Verdict {
-	v := Verdict{allowed = true, violations = collections.array_alloc_make(context.temp_allocator, Violation, 0)}
-	for &p in collections.array_alloc_slice(&l.policies) {
+	v := Verdict{allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
+	for &p in collections.to_slice(&l.policies) {
 		d, name := effective(&p, .Frame_Ancestors)
 		if d == nil { continue }
 		for a in ancestors {
 			if ancestor_allowed(d, self, a) { continue }
 			ser := url.origin_serialize(a, context.temp_allocator)
-			collections.array_alloc_append(&v.violations, Violation{directive = name, original = p.raw, blocked = ser, enforced = p.disposition == .Enforce})
+			collections.append(&v.violations, Violation{directive = name, original = p.raw, blocked = ser, enforced = p.disposition == .Enforce})
 			if p.disposition == .Enforce { v.allowed = false }
 			break
 		}
@@ -31,9 +31,9 @@ check_frame_ancestors :: proc(l: ^Policy_List, self: url.Origin, ancestors: []ur
 @(private)
 ancestor_allowed :: proc(d: ^Directive, self: url.Origin, a: url.Origin) -> bool {
 	if a.opaque { return false }
-	u, ok := url.parse_absolute((strings.concatenate(context.temp_allocator, []string{url.origin_serialize(a, context.temp_allocator), "/"}) or_else ""), context.temp_allocator)
+	u, ok := url.parse_absolute((strings.concatenate([]string{url.origin_serialize(a, context.temp_allocator), "/"}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if !ok { return false }
-	for s in collections.array_alloc_slice(&d.sources) {
+	for s in collections.to_slice(&d.sources) {
 		if s.kind == .Keyword && s.keyword == .None { continue }
 		if s.kind == .Nonce || s.kind == .Hash { continue }
 		if source_matches_url(s, self, u, false) { return true }

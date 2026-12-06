@@ -148,15 +148,15 @@ vault_fill_item :: proc(app: ^App, x: Vault_Target, item: string, fields: vault.
 		return
 	}
 	if site.insecure || x.rule == .Confirm {
-		mem.allocator_free_string(context.allocator, s.ask_item)
-		s.ask_item = strings.clone_or_empty(context.allocator, item)
+		mem.free(s.ask_item, context.allocator)
+		s.ask_item = (strings.clone(item, context.allocator) or_else "")
 		s.ask_tab = x.tab.id
 		s.ask_fields = fields
 		s.ask_frame = x.frame
 		s.ask_forms = x.f.id
 		s.ask_insecure = site.insecure
-		mem.allocator_free_string(context.allocator, s.ask_origin)
-		s.ask_origin = strings.clone_or_empty(context.allocator, url_host(x.url))
+		mem.free(s.ask_origin, context.allocator)
+		s.ask_origin = (strings.clone(url_host(x.url), context.allocator) or_else "")
 		s.ask_open = true
 		s.ask_serial += 1
 		request_frames(app, 2)
@@ -171,10 +171,10 @@ vault_fill_send :: proc(app: ^App, x: Vault_Target, item: string, fields: vault.
 	if !vault.vault_fill(&s.v, item, ticket, fields) { announce(app, .Warn, i18n.tr("The Vault cannot fill now.")); return }
 	// (what the code's fill after this one needs: vault_save.odin, vault_fill_applied)
 	r := vault.vault_row_find(&s.v, item, x.slot)
-	mem.allocator_free_string(context.allocator, s.fill_item)
-	mem.allocator_free_string(context.allocator, s.fill_site)
-	s.fill_item = strings.clone_or_empty(context.allocator, item)
-	s.fill_site = strings.clone_or_empty(context.allocator, vault_site_key(x.url))
+	mem.free(s.fill_item, context.allocator)
+	mem.free(s.fill_site, context.allocator)
+	s.fill_item = (strings.clone(item, context.allocator) or_else "")
+	s.fill_site = (strings.clone(vault_site_key(x.url), context.allocator) or_else "")
 	s.fill_totp = r != nil && r.kind == .Login && r.has_totp && .Password in fields && .Totp not_in fields
 }
 
@@ -277,9 +277,9 @@ vault_apply_item :: proc(f: ^forms.Forms, p: ^page.Page, anchor: base.Handle, va
 		case .Phone:          text = v[.Phone]
 		case .Organization:   text = v[.Company]
 		case .Street:
-			parts := collections.array_alloc_make(context.temp_allocator, string, 3)
-			for a in ([]string{v[.Address1], v[.Address2], v[.Address3]}) { if a != "" { collections.array_alloc_append(&parts, a) } }
-			text = (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), ", ") or_else "")
+			parts := collections.array_make(string, 3, context.temp_allocator)
+			for a in ([]string{v[.Address1], v[.Address2], v[.Address3]}) { if a != "" { collections.append(&parts, a) } }
+			text = (strings.join(collections.to_slice(&parts), ", ", context.temp_allocator) or_else "")
 		case .Address1:       text = v[.Address1]
 		case .Address2:       text = v[.Address2]
 		case .Address3:       text = v[.Address3]
@@ -320,13 +320,13 @@ vault_copied :: proc(user: rawptr, what: vault.Copy_What, value: string, seconds
 	switch what {
 	case .Username: words = i18n.tr("User name copied.")
 	case .Password: words = i18n.tr("Password copied.")
-	case .Totp:     words = fmt.printf_alloc(context.temp_allocator, i18n.tr("Code copied (valid %d s more)."), fmt.value(seconds_left))
+	case .Totp:     words = fmt.temp(i18n.tr("Code copied (valid {} s more)."), seconds_left)
 	case .Number:   words = i18n.tr("Card number copied.")
 	case .Code:     words = i18n.tr("Security code copied.")
 	case .Email:    words = i18n.tr("Email copied.")
 	}
 	if secs > 0 && what != .Username && what != .Email {
-		announce(app, .Info, words, fmt.printf_alloc(context.temp_allocator, i18n.tr("The clipboard is cleared in %d s."), fmt.value(secs)))
+		announce(app, .Info, words, fmt.temp(i18n.tr("The clipboard is cleared in {} s."), secs))
 	} else {
 		announce(app, .Info, words)
 	}
@@ -505,9 +505,9 @@ dropdown_rows :: proc(app: ^App, x: Vault_Target) -> (rows: []vault.Row, locked,
 	if state != .Ready { return }
 	generate = s.role == .Password && (s.fill_signup || len(all) == 0)
 	if s.role != .One_Time_Code { return all, false, generate, len(all) > 0 || generate }
-	kept := collections.array_alloc_make(context.temp_allocator, vault.Row, len(all))
-	for r in all { if r.has_totp { collections.array_alloc_append(&kept, r) } }
-	return collections.array_alloc_slice(&kept), false, false, kept.count > 0
+	kept := collections.array_make(vault.Row, len(all), context.temp_allocator)
+	for r in all { if r.has_totp { collections.append(&kept, r) } }
+	return collections.to_slice(&kept), false, false, kept.count > 0
 }
 
 // The rows a dropdown lists: a login field's first VAULT_DROPDOWN_ROWS (the site's logins: few); a card or address
@@ -612,7 +612,7 @@ vault_dropdown_build :: proc(app: ^App) {
 	visible := scrolled ? VAULT_DROPDOWN_ROWS : n
 	note := ""
 	switch {
-	case x.rule == .Confirm: note = fmt.printf_alloc(context.temp_allocator, i18n.tr("In a frame of %s: each fill asks first."), fmt.value(url_host(x.url)))
+	case x.rule == .Confirm: note = fmt.temp(i18n.tr("In a frame of {}: each fill asks first."), url_host(x.url))
 	case strings.has_prefix(x.url, "http:"): note = i18n.tr("This page is not secure.")
 	}
 	h := f32(visible) * rh + em * 0.6 + (note != "" ? ui.dense(em * 1.6) : 0)
@@ -655,7 +655,7 @@ vault_dropdown_build :: proc(app: ^App) {
 					ui.spacer(ui.px(em * 0.7))
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1)})
-						ui.label((strings.concatenate(ui.frame_allocator(), []string{note, "###vdd_note_text"}) or_else ""))
+						ui.label((strings.concatenate([]string{note, "###vdd_note_text"}, ui.frame_allocator()) or_else ""))
 					}
 				}
 			}
@@ -672,7 +672,7 @@ vault_dropdown_build :: proc(app: ^App) {
 					if ui.column(.Start, {}, "###vdd_lazy") {
 						lz := ui.lazy_begin()
 						for i in 0 ..< n {
-							if ui.lazy_item(lz, fmt.printf_alloc(ui.frame_allocator(), "###vdd_it_%d", fmt.value(i))) {
+							if ui.lazy_item(lz, fmt.to_string("###vdd_it_{}", i, allocator = ui.frame_allocator())) {
 								last_built = i
 								title, detail := entry(app, rows, locked, listed, i)
 								glyph, tex := icon_of(app, rows, locked, listed, i)
@@ -701,7 +701,7 @@ vault_dropdown_build :: proc(app: ^App) {
 dropdown_row :: proc(app: ^App, i: int, title, detail, glyph: string, tex: render.Texture, selected: bool, w, rh: f32) -> bool {
 	em := ui.font_size()
 	ui.next({width = ui.px(w), height = ui.px(rh), axis = .X, cross = .Center})
-	outer := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###vdd_row_%d", fmt.value(i)))
+	outer := ui.build_box({}, fmt.temp("###vdd_row_{}", i))
 	clicked := false
 	if ui.parent(outer) {
 		ui.spacer(ui.px(em * 0.3))
@@ -711,7 +711,7 @@ dropdown_row :: proc(app: ^App, i: int, title, detail, glyph: string, tex: rende
 		// (.Chosen: the theme's ink for a selected row reaches its words, on a selection that may be dark)
 		item_flags := ui.Box_Flags{.Clickable, .Draw_Background, .Draw_Hot_Effects}
 		if selected { item_flags += {.Chosen} }
-		item := ui.build_box(item_flags, fmt.printf_alloc(context.temp_allocator, "###vdd_item_%d", fmt.value(i)))
+		item := ui.build_box(item_flags, fmt.temp("###vdd_item_{}", i))
 		if selected { ui.pop_tags() }
 		sig := ui.signal(item)
 		ui.a11y_set(item, {role = .List_Item, name = title, description = detail, selected = selected})
@@ -719,20 +719,20 @@ dropdown_row :: proc(app: ^App, i: int, title, detail, glyph: string, tex: rende
 		if ui.parent(item) {
 			ui.spacer(ui.px(em * 0.4))
 			if tex != 0 {
-				favicon_box(tex, fmt.printf_alloc(ui.frame_allocator(), "###vdd_ic_%d", fmt.value(i)), em * 1.6)
+				favicon_box(tex, fmt.to_string("###vdd_ic_{}", i, allocator = ui.frame_allocator()), em * 1.6)
 			} else {
-				vault_glyph(app, glyph, fmt.printf_alloc(ui.frame_allocator(), "vdd_ic_%d", fmt.value(i)), em * 1.6)
+				vault_glyph(app, glyph, fmt.to_string("vdd_ic_{}", i, allocator = ui.frame_allocator()), em * 1.6)
 			}
 			ui.space(ui.ICON_GAP)
 			// (each line its own height, the two centred in the row: a label's text_size is a row's, two did not fit)
 			ui.next({width = ui.fill(), height = ui.children_sum()})
-			if ui.column(.Start, {}, fmt.printf_alloc(ui.frame_allocator(), "###vdd_text_%d", fmt.value(i))) {
+			if ui.column(.Start, {}, fmt.to_string("###vdd_text_{}", i, allocator = ui.frame_allocator())) {
 				ui.next({width = ui.fill(), height = ui.px(em * 1.35)})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###vdd_t_%d", fmt.value(title), fmt.value(i)))
+				ui.label(fmt.to_string("{}###vdd_t_{}", title, i, allocator = ui.frame_allocator()))
 				if detail != "" {
 					ui.next({width = ui.fill(), height = ui.px(em * 1.35)})
 					ui.push_tags("weak")
-					ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###vdd_d_%d", fmt.value(detail), fmt.value(i)))
+					ui.label(fmt.to_string("{}###vdd_d_{}", detail, i, allocator = ui.frame_allocator()))
 					ui.pop_tags()
 				}
 			}
@@ -755,7 +755,7 @@ vault_palette_lines :: proc(app: ^App, job: ^Palette_Job, rows: []vault.Row) {
 	v := &app.vault.v
 	x, has_target := vault_target(app)
 	add :: proc(job: ^Palette_Job, title, name, detail, act, id, icon: string) {
-		palette_line_add(job, {id = fmt.printf_alloc(context.temp_allocator, "%s:%s", fmt.value(act), fmt.value(id)), title = fmt.printf_alloc(context.temp_allocator, title, fmt.value(name)), detail = detail, icon = icon})
+		palette_line_add(job, {id = fmt.temp("{}:{}", act, id), title = fmt.temp(title, name), detail = detail, icon = icon})
 	}
 	for r in rows {
 		name := r.name != "" ? r.name : r.uri
@@ -814,7 +814,7 @@ vault_palette_activate :: proc(app: ^App, key: string, new_tab: bool) {
 		if r == nil { return }
 		site, web := vault.site_of(r.uri)
 		if !web { return }
-		address := strings.clone_or_empty(context.temp_allocator, site.url)
+		address := (strings.clone(site.url, context.temp_allocator) or_else "")
 		t := current_tab(app)
 		if new_tab || t == nil { open_in_new_tab(app, address, origin = .User) } else { navigate(app, t, address, origin = .User) }
 	}

@@ -95,7 +95,7 @@ click :: proc(pr: ^Probe) {
 
 @(private = "file")
 said :: proc(pr: ^Probe, prefix: string) -> string {
-	#reverse for n in collections.array_alloc_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return n } }
+	#reverse for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return n } }
 	return ""
 }
 
@@ -115,7 +115,7 @@ ask :: proc(pr: ^Probe, prefix, src: string, loc := #caller_location) -> string 
 a_credential :: proc(pr: ^Probe, loc := #caller_location) {
 	click(pr)
 	s := ask(pr, "created ", CREATE, loc)
-	check(pr, s == CREATED, fmt.printf_alloc(context.temp_allocator, "create(): a PublicKeyCredential with its attestation response, clientDataJSON, getters and toJSON (%s)", fmt.value(s)), loc)
+	check(pr, s == CREATED, fmt.temp("create(): a PublicKeyCredential with its attestation response, clientDataJSON, getters and toJSON ({})", s), loc)
 }
 
 // The ceremony has started: the shell can see it.
@@ -136,7 +136,7 @@ webauthn_what_a_page_detects :: proc(t: ^testing.T) {
 	pr := open(t)
 	s := ask(pr, "detect ", `Promise.all([PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), PublicKeyCredential.isConditionalMediationAvailable(), PublicKeyCredential.getClientCapabilities()])
 		.then(([uv, cond, caps]) => wrenTest.note('detect ' + [typeof navigator.credentials.get, navigator.credentials === navigator.credentials, navigator.credentials instanceof CredentialsContainer, uv, cond, caps.userVerifyingPlatformAuthenticator, caps.conditionalGet, caps['extension:credProps'], Object.keys(caps)[0]].join(' ')))`)
-	check(pr, s == "detect function true true true false true false true conditionalCreate", fmt.printf_alloc(context.temp_allocator, "navigator.credentials, UVPAA, no conditional mediation, capabilities (%s)", fmt.value(s)))
+	check(pr, s == "detect function true true true false true false true conditionalCreate", fmt.temp("navigator.credentials, UVPAA, no conditional mediation, capabilities ({})", s))
 	shut(pr, min_checks = 2)
 }
 
@@ -148,7 +148,7 @@ webauthn_no_activation_refused :: proc(t: ^testing.T) {
 	authenticator()
 	pr := open(t)
 	s := ask(pr, "noact ", `navigator.credentials.create({ publicKey: createOptions() }).then(...show('noact'))`)
-	check(pr, strings.has_prefix(s, "noact err NotAllowedError"), fmt.printf_alloc(context.temp_allocator, "create() without a click: NotAllowedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "noact err NotAllowedError"), fmt.temp("create() without a click: NotAllowedError ({})", s))
 	shut(pr, min_checks = 2)
 }
 
@@ -161,11 +161,11 @@ webauthn_malformed_options :: proc(t: ^testing.T) {
 	authenticator()
 	pr := open(t)
 	s := ask(pr, "bad ", `navigator.credentials.create({ publicKey: { rp: { name: 'x' }, user: { id: new Uint8Array(65), name: 'u', displayName: 'U' }, challenge: new Uint8Array(4), pubKeyCredParams: [] } }).then(...show('bad'))`)
-	check(pr, strings.has_prefix(s, "bad err TypeError"), fmt.printf_alloc(context.temp_allocator, "user.id of 65 bytes: TypeError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "bad err TypeError"), fmt.temp("user.id of 65 bytes: TypeError ({})", s))
 	s = ask(pr, "bad2 ", `navigator.credentials.create({ publicKey: { rp: { name: 'x' }, user: { id: new Uint8Array(4), name: 'u', displayName: 'U' }, pubKeyCredParams: [] } }).then(...show('bad2'))`)
-	check(pr, strings.has_prefix(s, "bad2 err TypeError"), fmt.printf_alloc(context.temp_allocator, "no challenge: TypeError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "bad2 err TypeError"), fmt.temp("no challenge: TypeError ({})", s))
 	s = ask(pr, "none ", `navigator.credentials.create({}).then(...show('none'))`)
-	check(pr, strings.has_prefix(s, "none err NotSupportedError"), fmt.printf_alloc(context.temp_allocator, "no credential type: NotSupportedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "none err NotSupportedError"), fmt.temp("no credential type: NotSupportedError ({})", s))
 	shut(pr, min_checks = 4)
 }
 
@@ -178,10 +178,10 @@ webauthn_a_foreign_rp_id :: proc(t: ^testing.T) {
 	pr := open(t)
 	click(pr)
 	s := ask(pr, "rp ", `navigator.credentials.create({ publicKey: createOptions({ rp: { name: 'x', id: 'evil.com' } }) }).then(...show('rp'))`)
-	check(pr, strings.has_prefix(s, "rp err SecurityError"), fmt.printf_alloc(context.temp_allocator, "rp.id evil.com from login.example.com: SecurityError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "rp err SecurityError"), fmt.temp("rp.id evil.com from login.example.com: SecurityError ({})", s))
 	click(pr)
 	s = ask(pr, "rp2 ", `navigator.credentials.create({ publicKey: createOptions({ rp: { name: 'x', id: 'com' } }) }).then(...show('rp2'))`)
-	check(pr, strings.has_prefix(s, "rp2 err SecurityError"), fmt.printf_alloc(context.temp_allocator, "rp.id com (a public suffix): SecurityError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "rp2 err SecurityError"), fmt.temp("rp.id com (a public suffix): SecurityError ({})", s))
 	shut(pr, min_checks = 3)
 }
 
@@ -208,7 +208,7 @@ webauthn_exclude_credentials :: proc(t: ^testing.T) {
 	a_credential(pr)
 	click(pr)
 	s := ask(pr, "excl ", `navigator.credentials.create({ publicKey: createOptions({ excludeCredentials: [{ type: 'public-key', id: cred.rawId }] }) }).then(...show('excl'))`)
-	check(pr, strings.has_prefix(s, "excl err InvalidStateError"), fmt.printf_alloc(context.temp_allocator, "excludeCredentials with the credential: InvalidStateError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "excl err InvalidStateError"), fmt.temp("excludeCredentials with the credential: InvalidStateError ({})", s))
 	shut(pr, min_checks = 3)
 }
 
@@ -228,15 +228,15 @@ webauthn_get_and_its_signature :: proc(t: ^testing.T) {
 		wrenTest.note('assertdata ' + b64(r.authenticatorData) + ' ' + b64(r.clientDataJSON) + ' ' + b64(r.signature));
 		wrenTest.note('assert ' + [a.id === cred.id, r instanceof AuthenticatorAssertionResponse, cd.type, cd.origin, new TextDecoder().decode(r.userHandle), r.signature.byteLength > 60, a.toJSON().response.userHandle === b64(r.userHandle), a.authenticatorAttachment].join(' '));
 	}, (e) => wrenTest.note('assert err ' + e.name + ' ' + e.message))`)
-	check(pr, s == "assert true true webauthn.get https://login.example.com user-42 true true platform", fmt.printf_alloc(context.temp_allocator, "get(): an assertion with the user handle (%s)", fmt.value(s)))
-	parts := strings.split_alloc(context.temp_allocator, strings.trim_prefix(said(pr, "assertdata "), "assertdata "), " ")
+	check(pr, s == "assert true true webauthn.get https://login.example.com user-42 true true platform", fmt.temp("get(): an assertion with the user handle ({})", s))
+	parts := (strings.split(strings.trim_prefix(said(pr, "assertdata "), "assertdata "), " ", context.temp_allocator) or_else nil)
 	check(pr, len(parts) == 3 && len(spki) == SPKI_BYTES, "the assertion's data reached the test")
 	if len(parts) == 3 && len(spki) == SPKI_BYTES {
 		ad, _ := webauthn.base64url_decode(parts[0], context.temp_allocator)
 		cdj, _ := webauthn.base64url_decode(parts[1], context.temp_allocator)
 		sig, _ := webauthn.base64url_decode(parts[2], context.temp_allocator)
 		h := webauthn.sha256(cdj)
-		msg := (strings.concatenate(context.temp_allocator, []string{string(ad), string(h[:])}) or_else "")
+		msg := (strings.concatenate([]string{string(ad), string(h[:])}, context.temp_allocator) or_else "")
 		check(pr, webauthn.es256_verify(spki[SPKI_X:SPKI_Y], spki[SPKI_Y:SPKI_BYTES], transmute([]byte)msg, sig), "the assertion's signature verifies with getPublicKey()'s key")
 		rp := webauthn.sha256(transmute([]byte)string("example.com"))
 		check(pr, len(ad) == AUTH_DATA_BYTES && string(ad[:RP_HASH_BYTES]) == string(rp[:]) && ad[FLAGS_AT] & FLAGS_UP_UV == FLAGS_UP_UV, "authenticatorData: rpIdHash of example.com, UP and UV")
@@ -255,11 +255,11 @@ webauthn_discoverable_credentials :: proc(t: ^testing.T) {
 	a_credential(pr)
 	click(pr)
 	s := ask(pr, "disc ", `navigator.credentials.get({ publicKey: { challenge: bytes('x'), rpId: 'example.com' } }).then((a) => wrenTest.note('disc ' + (a.id === cred.id)), (e) => wrenTest.note('disc err ' + e.name))`)
-	check(pr, s == "disc true", fmt.printf_alloc(context.temp_allocator, "get() without allowCredentials finds the passkey (%s)", fmt.value(s)))
+	check(pr, s == "disc true", fmt.temp("get() without allowCredentials finds the passkey ({})", s))
 	// another site's RP ID has nothing
 	click(pr)
 	s = ask(pr, "other ", `navigator.credentials.get({ publicKey: { challenge: bytes('x') } }).then(...show('other'))`)
-	check(pr, strings.has_prefix(s, "other err NotAllowedError"), fmt.printf_alloc(context.temp_allocator, "no credential for login.example.com: NotAllowedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "other err NotAllowedError"), fmt.temp("no credential for login.example.com: NotAllowedError ({})", s))
 	shut(pr, min_checks = 4)
 }
 
@@ -271,9 +271,9 @@ webauthn_mediation :: proc(t: ^testing.T) {
 	authenticator()
 	pr := open(t)
 	s := ask(pr, "silent ", `navigator.credentials.get({ mediation: 'silent', publicKey: { challenge: bytes('x') } }).then(...show('silent'))`)
-	check(pr, s == "silent ok null", fmt.printf_alloc(context.temp_allocator, "silent mediation: null without asking (%s)", fmt.value(s)))
+	check(pr, s == "silent ok null", fmt.temp("silent mediation: null without asking ({})", s))
 	s = ask(pr, "cond ", `navigator.credentials.get({ mediation: 'conditional', publicKey: { challenge: bytes('x') } }).then(...show('cond'))`)
-	check(pr, strings.has_prefix(s, "cond err TypeError"), fmt.printf_alloc(context.temp_allocator, "conditional mediation: TypeError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "cond err TypeError"), fmt.temp("conditional mediation: TypeError ({})", s))
 	shut(pr, min_checks = 3)
 }
 
@@ -286,7 +286,7 @@ webauthn_aborts :: proc(t: ^testing.T) {
 	pr := open(t)
 	a_credential(pr)
 	s := ask(pr, "pre ", `navigator.credentials.get({ signal: AbortSignal.abort('stop'), publicKey: { challenge: bytes('x') } }).then(() => wrenTest.note('pre ok'), (e) => wrenTest.note('pre ' + e))`)
-	check(pr, s == "pre stop", fmt.printf_alloc(context.temp_allocator, "an aborted signal: the reason (%s)", fmt.value(s)))
+	check(pr, s == "pre stop", fmt.temp("an aborted signal: the reason ({})", s))
 	world.settings.authn.virtual_delay_ms = USER_NEVER_ANSWERS_MS
 	click(pr)
 	run(pr, `window.ac = new AbortController(); navigator.credentials.get({ signal: ac.signal, publicKey: { challenge: bytes('x'), rpId: 'example.com' } }).then(() => wrenTest.note('abort resolved'), (e) => wrenTest.note('abort ' + (e === 'gone')))`)
@@ -296,9 +296,9 @@ webauthn_aborts :: proc(t: ^testing.T) {
 	check(pr, .Request_In_Flight in page.bfcache_blockers(pr.p), "a page waiting for a passkey cannot go into the back/forward cache")
 	click(pr)
 	s = ask(pr, "second ", `navigator.credentials.get({ publicKey: { challenge: bytes('y'), rpId: 'example.com' } }).then(...show('second'))`)
-	check(pr, strings.has_prefix(s, "second err NotAllowedError"), fmt.printf_alloc(context.temp_allocator, "a second ceremony while one runs: NotAllowedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "second err NotAllowedError"), fmt.temp("a second ceremony while one runs: NotAllowedError ({})", s))
 	s = ask(pr, "abort ", `ac.abort('gone')`)
-	check(pr, s == "abort true", fmt.printf_alloc(context.temp_allocator, "abort() during the ceremony: the reason, the user never answering (%s)", fmt.value(s)))
+	check(pr, s == "abort true", fmt.temp("abort() during the ceremony: the reason, the user never answering ({})", s))
 	busy, _, _ = page.webauthn_pending(pr.p)
 	check(pr, !busy, "nothing pending afterwards")
 	shut(pr, min_checks = 8)
@@ -316,7 +316,7 @@ webauthn_the_lifetime_timer :: proc(t: ^testing.T) {
 	world.settings.authn.timeout_min_ms = LIFETIME_MIN_MS
 	click(pr)
 	s := ask(pr, "timer ", `navigator.credentials.get({ publicKey: { challenge: bytes('x'), rpId: 'example.com', timeout: 1 } }).then(() => wrenTest.note('timer ok'), (e) => wrenTest.note('timer err ' + e.name))`)
-	check(pr, s == "timer err NotAllowedError", fmt.printf_alloc(context.temp_allocator, "the lifetime timer (raised to security.webauthn.timeout.min_ms), the user never answering: NotAllowedError (%s)", fmt.value(s)))
+	check(pr, s == "timer err NotAllowedError", fmt.temp("the lifetime timer (raised to security.webauthn.timeout.min_ms), the user never answering: NotAllowedError ({})", s))
 	shut(pr, min_checks = 3)
 }
 
@@ -331,7 +331,7 @@ webauthn_the_user_declines :: proc(t: ^testing.T) {
 	world.settings.authn.virtual_mode = .Decline
 	click(pr)
 	s := ask(pr, "decline ", `navigator.credentials.get({ publicKey: { challenge: bytes('x'), rpId: 'example.com' } }).then(...show('decline'))`)
-	check(pr, strings.has_prefix(s, "decline err NotAllowedError"), fmt.printf_alloc(context.temp_allocator, "the user declines: NotAllowedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "decline err NotAllowedError"), fmt.temp("the user declines: NotAllowedError ({})", s))
 	shut(pr, min_checks = 3)
 }
 
@@ -348,10 +348,10 @@ webauthn_json_forms :: proc(t: ^testing.T) {
 		let enc = ''; try { PublicKeyCredential.parseRequestOptionsFromJSON({ challenge: 'A*' }) } catch (e) { enc = e.name }
 		wrenTest.note('json ' + [o.user.id instanceof ArrayBuffer, new TextDecoder().decode(o.user.id), o.challenge.byteLength, o.excludeCredentials[0].id.byteLength, o.extensions.prf.eval.first.byteLength, o.extensions.credProps,
 			o.attestation, o.hints.length, q.allowCredentials[0].transports[0], q.userVerification, enc].join(' '))`)
-	check(pr, s == "json true user 3 3 1 true none 0 usb preferred EncodingError", fmt.printf_alloc(context.temp_allocator, "parseCreationOptionsFromJSON / parseRequestOptionsFromJSON (%s)", fmt.value(s)))
+	check(pr, s == "json true user 3 3 1 true none 0 usb preferred EncodingError", fmt.temp("parseCreationOptionsFromJSON / parseRequestOptionsFromJSON ({})", s))
 	click(pr)
 	s = ask(pr, "roundtrip2 ", `navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON({ challenge: 'AQID', rpId: 'example.com' }) }).then((a) => { const j = a.toJSON(); wrenTest.note('roundtrip2 ' + [j.type, typeof j.response.signature, typeof j.response.clientDataJSON, JSON.stringify(j.clientExtensionResults)].join(' ')) }, (e) => wrenTest.note('roundtrip2 err ' + e.name))`)
-	check(pr, s == "roundtrip2 public-key string string {}", fmt.printf_alloc(context.temp_allocator, "options from JSON into get(), toJSON() of the answer (%s)", fmt.value(s)))
+	check(pr, s == "roundtrip2 public-key string string {}", fmt.temp("options from JSON into get(), toJSON() of the answer ({})", s))
 	shut(pr, min_checks = 4)
 }
 
@@ -364,15 +364,15 @@ webauthn_store_silent_access_and_signals :: proc(t: ^testing.T) {
 	pr := open(t)
 	a_credential(pr)
 	s := ask(pr, "store ", `navigator.credentials.store(cred).then(...show('store'))`)
-	check(pr, strings.has_prefix(s, "store err NotSupportedError"), fmt.printf_alloc(context.temp_allocator, "store(a PublicKeyCredential): NotSupportedError (%s)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "store err NotSupportedError"), fmt.temp("store(a PublicKeyCredential): NotSupportedError ({})", s))
 	s = ask(pr, "psa ", `navigator.credentials.preventSilentAccess().then((v) => wrenTest.note('psa ' + v))`)
 	check(pr, s == "psa undefined", "preventSilentAccess() resolves")
 	s = ask(pr, "sig ", `Promise.all([PublicKeyCredential.signalUnknownCredential({ rpId: 'example.com', credentialId: 'AQID' }).then(() => 'ok', (e) => e.name),
 		PublicKeyCredential.signalUnknownCredential({ rpId: 'evil.com', credentialId: 'AQID' }).then(() => 'ok', (e) => e.name),
 		PublicKeyCredential.signalCurrentUserDetails({ rpId: 'example.com', userId: '*', name: 'a', displayName: 'b' }).then(() => 'ok', (e) => e.name)]).then((r) => wrenTest.note('sig ' + r.join(' ')))`)
-	check(pr, s == "sig ok SecurityError TypeError", fmt.printf_alloc(context.temp_allocator, "signal methods: RP ID and base64url checked (%s)", fmt.value(s)))
+	check(pr, s == "sig ok SecurityError TypeError", fmt.temp("signal methods: RP ID and base64url checked ({})", s))
 	s = ask(pr, "illegal ", `let n = ''; try { new PublicKeyCredential() } catch (e) { n = e.name } wrenTest.note('illegal ' + n + ' ' + Object.getPrototypeOf(PublicKeyCredential.prototype).constructor.name)`)
-	check(pr, s == "illegal TypeError Credential", fmt.printf_alloc(context.temp_allocator, "PublicKeyCredential has no constructor and inherits from Credential (%s)", fmt.value(s)))
+	check(pr, s == "illegal TypeError Credential", fmt.temp("PublicKeyCredential has no constructor and inherits from Credential ({})", s))
 	shut(pr, min_checks = 6)
 }
 
@@ -392,7 +392,7 @@ webauthn_an_abort_the_platform_ignores :: proc(t: ^testing.T) {
 	// (the abort comes once the dialog is up: earlier, the ceremony's thread would stop before showing it)
 	wait_until(t, "the dialog", 0, proc(_: int) -> bool { return webauthn.virtual_stuck_waiting() > 0 })
 	s := ask(pr, "stuck ", `ac2.abort('late')`)
-	check(pr, s == "stuck late", fmt.printf_alloc(context.temp_allocator, "an abort the platform ignores: the reason after the grace period, not after the dialog (%s)", fmt.value(s)))
+	check(pr, s == "stuck late", fmt.temp("an abort the platform ignores: the reason after the grace period, not after the dialog ({})", s))
 	busy, _, _ := page.webauthn_pending(pr.p)
 	check(pr, !busy && page.webauthn_in_flight() == 1, "the page may start another request; the platform call is left to finish")
 	webauthn.virtual_release_stuck()
@@ -427,7 +427,7 @@ webauthn_not_a_secure_context :: proc(t: ^testing.T) {
 	authenticator()
 	pr := open(t, "http://example.com/")
 	s := ask(pr, "insecure ", `wrenTest.note('insecure ' + [typeof navigator.credentials, typeof PublicKeyCredential, isSecureContext].join(' '))`)
-	check(pr, s == "insecure undefined undefined false", fmt.printf_alloc(context.temp_allocator, "not a secure context: no navigator.credentials, no PublicKeyCredential (%s)", fmt.value(s)))
+	check(pr, s == "insecure undefined undefined false", fmt.temp("not a secure context: no navigator.credentials, no PublicKeyCredential ({})", s))
 	shut(pr, min_checks = 2)
 }
 
@@ -441,7 +441,7 @@ webauthn_localhost :: proc(t: ^testing.T) {
 	pr := open(t, "http://localhost:8765/webauthn/")
 	click(pr)
 	s := ask(pr, "local ", `navigator.credentials.create({ publicKey: createOptions({ rp: { name: 'Local' } }) }).then((c) => wrenTest.note('local ' + JSON.parse(new TextDecoder().decode(c.response.clientDataJSON)).origin), (e) => wrenTest.note('local err ' + e.name + ' ' + e.message))`)
-	check(pr, s == "local http://localhost:8765", fmt.printf_alloc(context.temp_allocator, "http://localhost: secure context, RP ID localhost (%s)", fmt.value(s)))
+	check(pr, s == "local http://localhost:8765", fmt.temp("http://localhost: secure context, RP ID localhost ({})", s))
 	shut(pr, min_checks = 2)
 }
 
@@ -454,6 +454,6 @@ webauthn_turned_off :: proc(t: ^testing.T) {
 	world.settings.authn.enabled = false
 	pr := open(t, "https://login.example.com/")
 	s := ask(pr, "off ", `wrenTest.note('off ' + [typeof PublicKeyCredential, typeof navigator.credentials].join(' '))`)
-	check(pr, s == "off undefined object", fmt.printf_alloc(context.temp_allocator, "security.webauthn.enabled off: no PublicKeyCredential (%s)", fmt.value(s)))
+	check(pr, s == "off undefined object", fmt.temp("security.webauthn.enabled off: no PublicKeyCredential ({})", s))
 	shut(pr, min_checks = 2)
 }

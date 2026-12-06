@@ -21,17 +21,17 @@ Engine_console :: proc(c: ^Call, level: Api_ConsoleLevel, text: string) {
 }
 
 Engine_reportException :: proc(c: ^Call, message: string, stack: string, source: string, line: i32, column: i32) {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "Uncaught ")
-	strings.allocator_builder_append_string(&b, message)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "Uncaught ")
+	strings.builder_write_string(&b, message)
 	if stack != "" {
-		strings.allocator_builder_append_byte(&b, '\n')
-		strings.allocator_builder_append_string(&b, strings.trim_right_space(stack))
+		strings.builder_write_byte(&b, '\n')
+		strings.builder_write_string(&b, strings.trim_right_space(stack))
 	} else if source != "" {
-		fmt.printf_builder(&b, "\n    at %s:%d:%d", fmt.value(source), fmt.value(line), fmt.value(column))
+		fmt.write(&b, "\n    at {}:{}:{}", source, line, column)
 	}
-	if c.page.worker != nil { worker_report_error(c.page, strings.allocator_builder_to_string(&b)); return }
-	log(c.page, .Error, strings.allocator_builder_to_string(&b))
+	if c.page.worker != nil { worker_report_error(c.page, strings.to_string(&b)); return }
+	log(c.page, .Error, strings.to_string(&b))
 }
 
 // The engine's own imports are open to every module of the page (module js): those that change state the engine relies on
@@ -131,8 +131,8 @@ Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 	n := min(len(nodes), len(roots) / 8)
 	out := ([^]u64le)(raw_data(roots))
 	// each walk stops at the first ancestor whose root is known already: linear in the size of the trees
-	known := collections.map_alloc_make(context.temp_allocator, base.Handle, u64, 64)
-	path := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	known := collections.map_make(base.Handle, u64, 64, context.temp_allocator)
+	path := collections.array_make(base.Handle, 0, context.temp_allocator)
 	for i in 0 ..< n {
 		root: u64
 		d := own
@@ -143,14 +143,14 @@ Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 			d = other != nil ? other.doc : nil
 		}
 		if d != nil {
-			collections.array_alloc_clear(&path)
+			collections.array_clear(&path)
 			cur := H(nodes[i])
 			found := false
 			for {
-				if r, ok := collections.map_alloc_get(&known, cur); ok { root = r; found = true; break }
+				if r, ok := collections.map_get(&known, cur); ok { root = r; found = true; break }
 				node := dom.get(d, cur)
 				if node == nil { break }
-				collections.array_alloc_append(&path, cur)
+				collections.array_append(&path, cur)
 				// a shadow tree belongs to its host's tree: its wrappers live and die with the host's (shadow-including root)
 				if node.parent == base.NIL_HANDLE && (.Is_Shadow in node.flags) && node.shadow != base.NIL_HANDLE { cur = node.shadow; continue }
 				if node.parent == base.NIL_HANDLE {
@@ -161,7 +161,7 @@ Node_treeRoots :: proc(c: ^Call, nodes: []u64, roots: []u8) {
 				cur = node.parent
 			}
 			if !found { root = 0 }
-			for h in collections.array_alloc_slice(&path) { collections.map_alloc_set(&known, h, root) }
+			for h in collections.array_to_slice(&path) { collections.map_set(&known, h, root) }
 		}
 		out[i] = u64le(root)
 	}

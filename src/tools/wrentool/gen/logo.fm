@@ -72,29 +72,29 @@ run_logo :: proc(args: []string) -> int {
 	variant: Logo_Variant
 	found := false
 	for v in LOGO_VARIANTS { if v.name == name { variant, found = v, true } }
-	if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: -Variant amber, dev, violet or amber-plain, not %s\n", fmt.value(name))); return 2 }
+	if !found { _ = os.write_standard_error(fmt.to_string("logo: -Variant amber, dev, violet or amber-plain, not {}\n", name)); return 2 }
 	out := tooling.flag(f, "-Out", variant.name == "dev" ? "assets/dev" : "assets")
-	if err := os.make_directory_all_err(out); err != .None && !os.is_dir(out) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be made\n", fmt.value(out))); return 1 }
+	if err := os.make_directory_all(out); err != .None && !os.is_dir(out) { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be made\n", out)); return 1 }
 
 	if tooling.flag_has(f, "-Single") {
 		big := logo_render(variant, 512, 2)
 		defer paint.canvas_destroy(&big)
 		sheet := logo_sheet(variant)
 		defer paint.canvas_destroy(&sheet)
-		single := fmt.printf_alloc(context.temp_allocator, "%s/logo_%s.png", fmt.value(out), fmt.value(variant.name))
-		sizes := fmt.printf_alloc(context.temp_allocator, "%s/logo_%s_sizes.png", fmt.value(out), fmt.value(variant.name))
-		if !paint.write_png(big, single) || !paint.write_png(sheet, sizes) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be written\n", fmt.value(out))); return 1 }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s and %s\n", fmt.value(single), fmt.value(sizes)))
+		single := fmt.temp("{}/logo_{}.png", out, variant.name)
+		sizes := fmt.temp("{}/logo_{}_sizes.png", out, variant.name)
+		if !paint.write_png(big, single) || !paint.write_png(sheet, sizes) { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", out)); return 1 }
+		_ = os.write_standard_output(fmt.to_string("wrote {} and {}\n", single, sizes))
 		return 0
 	}
-	icons := fmt.printf_alloc(context.temp_allocator, "%s/icons", fmt.value(out))
-	if err := os.make_directory_all_err(icons); err != .None && !os.is_dir(icons) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be made\n", fmt.value(icons))); return 1 }
+	icons := fmt.temp("{}/icons", out)
+	if err := os.make_directory_all(icons); err != .None && !os.is_dir(icons) { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be made\n", icons)); return 1 }
 	for s in LOGO_FILE_SIZES {
-		path := fmt.printf_alloc(context.temp_allocator, "%s/%d.png", fmt.value(icons), fmt.value(s))
+		path := fmt.temp("{}/{}.png", icons, s)
 		c := logo_render(variant, s, detail_for(s))
 		written := paint.write_png(c, path)
 		paint.canvas_destroy(&c)
-		if !written { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be written\n", fmt.value(path))); return 1 }
+		if !written { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", path)); return 1 }
 	}
 	sizes := LOGO_ICO_SIZES
 	entries: [7]paint.Ico_Entry
@@ -103,9 +103,9 @@ run_logo :: proc(args: []string) -> int {
 		entries[i] = {s, s >= LOGO_ICO_PNG_FROM ? paint.png_encode(c, context.temp_allocator) : paint.dib_encode(c, context.temp_allocator)}
 		paint.canvas_destroy(&c)
 	}
-	ico := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(out), fmt.value(variant.name == "dev" ? "wren_dev.ico" : "wren.ico"))
-	if !os.write_entire_file(ico, paint.ico_encode(entries[:], context.temp_allocator)) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "logo: %s cannot be written\n", fmt.value(ico))); return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s/<size>.png (%v), %s\n", fmt.value(icons), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(LOGO_FILE_SIZES)))), fmt.value(ico)))
+	ico := fmt.temp("{}/{}", out, variant.name == "dev" ? "wren_dev.ico" : "wren.ico")
+	if os.write_entire_file(ico, paint.ico_encode(entries[:], context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("logo: {} cannot be written\n", ico)); return 1 }
+	_ = os.write_standard_output(fmt.to_string("wrote {}/<size>.png ({}), {}\n", icons, fmt.temp("[len={}]", len(LOGO_FILE_SIZES)), ico))
 	return 0
 }
 
@@ -166,12 +166,12 @@ draw_layer :: proc(v: Logo_Variant, detail: int, what: Logo_Layer) -> paint.Canv
 	if what != .Bird {
 		// darker border just inside the edge (a gradient too, so it stays darker than the body everywhere)
 		edge := paint.linear({0, m}, {0, LOGO_UNITS - m}, paint.hex(v.edge_top), paint.hex(v.edge_bottom), .Repeat)
-		collections.array_alloc_clear(&path.verbs); collections.array_alloc_clear(&path.points)
+		collections.clear(&path.verbs); collections.clear(&path.points)
 		notch_rect(&path, m + bw / 2, m + bw / 2, w - bw, w - bw, r - bw / 2, nr > 0 ? nr + bw / 2 : 0)
 		paint.stroke(&c, path, {width = bw}, edge)
 		// a faint highlight along the top inner edge
 		if detail > 0 {
-			collections.array_alloc_clear(&path.verbs); collections.array_alloc_clear(&path.points)
+			collections.clear(&path.verbs); collections.clear(&path.points)
 			notch_rect(&path, m + bw + 1, m + bw + 1, w - 2 * bw - 2, w - 2 * bw - 2, r - bw, nr > 0 ? nr + bw + 1 : 0)
 			paint.stroke(&c, path, {width = 2}, paint.solid(paint.hex(0xFFFFFF, 40)))
 		}
@@ -281,21 +281,21 @@ draw_grid :: proc(c: ^paint.Canvas, v: Logo_Variant, size, detail: int) {
 	// one cell of 25 units, a major line every 4 cells, one through the middle (the grid is mirrored about the middle of pixel
 	// size/2: every line on whole pixels)
 	Line :: struct { offset, alpha: int }   // pixels from the middle, 0 to 255
-	lines := collections.array_alloc_make(context.temp_allocator, Line, 0)
+	lines := collections.array_make(Line, 0, context.temp_allocator)
 	minor := 25 * k
 	if 4 * minor >= 10 {
 		for i := 0; f32(i) * minor < f32(size) / 2; i += 1 {
 			major := i % 4 == 0
 			if !major && minor < 7 { continue }
-			collections.array_alloc_append(&lines, Line{round_even(f32(i) * minor), major ? 70 : 30})
+			collections.append(&lines, Line{round_even(f32(i) * minor), major ? 70 : 30})
 		}
 	} else {
 		// 48: a coarse grid of four cells across
 		step := (hi - lo) / 4
-		collections.array_alloc_append_slice(&lines, []Line{Line{0, 60}, Line{round_even(step), 60}})
+		collections.append_slice(&lines, []Line{Line{0, 60}, Line{round_even(step), 60}})
 	}
 	middle := size / 2
-	for l in collections.array_alloc_slice(&lines) {
+	for l in collections.to_slice(&lines) {
 		color := paint.hex(0xFFFFFF, l.alpha)
 		at := [2]int{middle - l.offset, middle + l.offset}
 		for p in at[:l.offset == 0 ? 1 : 2] {

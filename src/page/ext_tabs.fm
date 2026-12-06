@@ -47,18 +47,18 @@ ext_loop :: proc() -> ^host.Loop {
 
 @(private = "file")
 ext_task_new :: proc(op: Ext_Task_Op, ext: string) -> ^Ext_Task {
-	t := memory.allocator_new(context.allocator, Ext_Task)
-	t.op, t.ext = op, strings.clone_or_empty(context.allocator, ext)
+	t := (memory.new(Ext_Task, context.allocator) or_else nil)
+	t.op, t.ext = op, (strings.clone(ext, context.allocator) or_else "")
 	t.tab, t.window, t.index = -1, -1, -1
 	return t
 }
 
 @(private = "file")
 ext_task_free :: proc(t: ^Ext_Task) {
-	memory.allocator_free_string(context.allocator, t.ext); memory.allocator_free_string(context.allocator, t.url)
-	for u in collections.array_alloc_slice(&t.urls) { memory.allocator_free_string(context.allocator, u) }
-	collections.array_alloc_destroy(&t.urls); collections.array_alloc_destroy(&t.tabs)
-	memory.allocator_free_ptr(context.allocator, t)
+	memory.free_string(t.ext, context.allocator); memory.free_string(t.url, context.allocator)
+	for u in collections.array_to_slice(&t.urls) { memory.free_string(u, context.allocator) }
+	collections.array_destroy(&t.urls); collections.array_destroy(&t.tabs)
+	memory.free_ptr(t, context.allocator)
 }
 
 // Runs `t` from a task of the loop of its own (no loop: it is dropped, and a call waiting for it fails).
@@ -76,7 +76,7 @@ ext_task_start :: proc(t: ^Ext_Task) {
 // A task with no answer (offscreen pages, runtime.reload).
 ext_task_post :: proc(op: Ext_Task_Op, ext, u: string) {
 	t := ext_task_new(op, ext)
-	t.url = strings.clone_or_empty(context.allocator, u)
+	t.url = (strings.clone(u, context.allocator) or_else "")
 	ext_task_start(t)
 }
 
@@ -97,7 +97,7 @@ ext_task_run :: proc(data: rawptr) {
 	em := &r.embedder
 	reg := ext_registry()
 	e := extensions.registry_running(reg, extensions.SCHEME_CHROME, t.ext)
-	fail :: proc(task: ^Ext_Task, message: string) { if task.answers { ext_answer(task.to, (strings.concatenate(context.temp_allocator, []string{"!", message}) or_else "")) } }
+	fail :: proc(task: ^Ext_Task, message: string) { if task.answers { ext_answer(task.to, (strings.concatenate([]string{"!", message}, context.temp_allocator) or_else "")) } }
 	switch t.op {
 	case .Offscreen_Open:
 		if e == nil || em.offscreen_open == nil || !em.offscreen_open(em.user, t.ext, t.url) { ext_offscreen_close(t.ext) }
@@ -113,26 +113,26 @@ ext_task_run :: proc(data: rawptr) {
 		ext_answer_tab(t.to, reg, e, id)
 	case .Tab_Update:
 		if e == nil || em.tab_update == nil { fail(t, "tabs cannot be changed now"); return }
-		if !em.tab_update(em.user, t.tab, t.url, t.activate) { fail(t, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(t.tab))); return }
+		if !em.tab_update(em.user, t.tab, t.url, t.activate) { fail(t, fmt.temp("No tab with id: {}.", t.tab)); return }
 		ext_answer_tab(t.to, reg, e, t.tab)
 	case .Tab_Remove:
 		if em.tab_remove == nil { fail(t, "tabs cannot be closed now"); return }
-		for id in collections.array_alloc_slice(&t.tabs) {
-			if !em.tab_remove(em.user, id) { fail(t, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(id))); return }
+		for id in collections.array_to_slice(&t.tabs) {
+			if !em.tab_remove(em.user, id) { fail(t, fmt.temp("No tab with id: {}.", id)); return }
 		}
 		if t.answers { ext_answer(t.to, "") }
 	case .Window_Create:
 		if e == nil || em.window_create == nil { fail(t, "windows cannot be made now"); return }
-		spec := Ext_Window_Spec{urls = collections.array_alloc_slice(&t.urls), popup = t.popup, width = t.width, height = t.height, left = t.left, top = t.top, has_position = t.move, focused = t.focus}
+		spec := Ext_Window_Spec{urls = collections.array_to_slice(&t.urls), popup = t.popup, width = t.width, height = t.height, left = t.left, top = t.top, has_position = t.move, focused = t.focus}
 		id := em.window_create(em.user, t.ext, spec)
 		if id < 0 { fail(t, "the window could not be made"); return }
 		ext_answer_window(t.to, reg, e, id)
 	case .Window_Update:
 		if e == nil || em.window_update == nil { fail(t, "windows cannot be changed now"); return }
-		if !em.window_update(em.user, t.window, t.focus, t.left, t.top, t.move) { fail(t, fmt.printf_alloc(context.temp_allocator, "No window with id: %d.", fmt.value(t.window))); return }
+		if !em.window_update(em.user, t.window, t.focus, t.left, t.top, t.move) { fail(t, fmt.temp("No window with id: {}.", t.window)); return }
 		ext_answer_window(t.to, reg, e, t.window)
 	case .Window_Remove:
-		if em.window_remove == nil || !em.window_remove(em.user, t.window) { fail(t, fmt.printf_alloc(context.temp_allocator, "No window with id: %d.", fmt.value(t.window))); return }
+		if em.window_remove == nil || !em.window_remove(em.user, t.window) { fail(t, fmt.temp("No window with id: {}.", t.window)); return }
 		if t.answers { ext_answer(t.to, "") }
 	}
 }
@@ -141,9 +141,9 @@ ext_task_run :: proc(data: rawptr) {
 ext_answer_tab :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions.Extension, id: i64) {
 	for t in ext_tabs_list() {
 		if t.id != id { continue }
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		ext_tab_json_of(&b, reg, e, t)
-		ext_answer(to, strings.allocator_builder_to_string(&b))
+		ext_answer(to, strings.to_string(&b))
 		return
 	}
 	ext_answer(to, "")   // (it went at once: closed by a page in between)
@@ -153,9 +153,9 @@ ext_answer_tab :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions
 ext_answer_window :: proc(to: Ext_Target, reg: ^extensions.Registry, e: ^extensions.Extension, id: i64) {
 	for w in ext_windows_list() {
 		if w.id != id { continue }
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		ext_window_json_of(&b, reg, e, w, true)
-		ext_answer(to, strings.allocator_builder_to_string(&b))
+		ext_answer(to, strings.to_string(&b))
 		return
 	}
 	ext_answer(to, "")
@@ -184,9 +184,9 @@ ext_tabs_create :: proc(x: ^Ext_Call, a: Ext_Tabs_Create_Args) {
 	props := a.create_properties
 	u := props.url.? or_else ""
 	abs, uok := ext_open_url_ok(x.e, u)
-	if !uok { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Cannot navigate to %q: only web pages and the extension's own pages can be opened", fmt.value(u))); return }
+	if !uok { ext_fail(x, fmt.temp("Cannot navigate to {:q}: only web pages and the extension's own pages can be opened", u)); return }
 	t := ext_task_for(x, .Tab_Create)
-	t.url = strings.clone_or_empty(context.allocator, abs)
+	t.url = (strings.clone(abs, context.allocator) or_else "")
 	t.activate = true
 	if v, has := props.active.?; has { t.activate = v }
 	if v, has := props.selected.?; has { t.activate = v }
@@ -206,35 +206,35 @@ ext_tabs_update :: proc(x: ^Ext_Call, a: Ext_Tabs_Update_Args) {
 	}
 	found := false
 	for t in ext_tabs_list() { if t.id == tab { found = true; break } }
-	if !found { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(tab))); return }
+	if !found { ext_fail(x, fmt.temp("No tab with id: {}.", tab)); return }
 	abs := ""
 	if u, has := props.url.?; has {
 		ok: bool
 		abs, ok = ext_open_url_ok(x.e, u)
-		if !ok { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "Cannot navigate to %q: only web pages and the extension's own pages can be opened", fmt.value(u))); return }
+		if !ok { ext_fail(x, fmt.temp("Cannot navigate to {:q}: only web pages and the extension's own pages can be opened", u)); return }
 	}
 	t := ext_task_for(x, .Tab_Update)
-	t.tab, t.url = tab, strings.clone_or_empty(context.allocator, abs)
+	t.tab, t.url = tab, (strings.clone(abs, context.allocator) or_else "")
 	if v, has := props.active.?; has && v { t.activate = true }
 	if v, has := props.highlighted.?; has && v { t.activate = true }
 	ext_task_start(t)
 }
 
 ext_tabs_remove :: proc(x: ^Ext_Call, a: Ext_Tabs_Remove_Args) {
-	ids := collections.array_alloc_make(context.temp_allocator, i64, 4)
+	ids := collections.array_make(i64, 4, context.temp_allocator)
 	switch v in a.tab_ids {
 	case nil:
-	case i64:   collections.array_alloc_append(&ids, v)
-	case []i64: collections.array_alloc_append_slice(&ids, v)
+	case i64:   collections.array_append(&ids, v)
+	case []i64: collections.append_slice(&ids, v)
 	}
 	known := ext_tabs_list()
-	for id in collections.array_alloc_slice(&ids) {
+	for id in collections.array_to_slice(&ids) {
 		found := false
 		for t in known { if t.id == id { found = true; break } }
-		if !found { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(id))); return }
+		if !found { ext_fail(x, fmt.temp("No tab with id: {}.", id)); return }
 	}
 	t := ext_task_for(x, .Tab_Remove)
-	collections.array_alloc_append_slice(&t.tabs, collections.array_alloc_slice(&ids))
+	collections.append_slice(&t.tabs, collections.array_to_slice(&ids))
 	ext_task_start(t)
 }
 
@@ -252,25 +252,25 @@ ext_tabs_send_message :: proc(x: ^Ext_Call, a: Ext_Tabs_Send_Message_Args) {
 
 ext_windows_create :: proc(x: ^Ext_Call, a: Ext_Windows_Create_Args) {
 	data, _ := a.create_data.?
-	urls := collections.array_alloc_make(context.temp_allocator, string, 2)
+	urls := collections.array_make(string, 2, context.temp_allocator)
 	switch u in data.url {
 	case nil:
-	case string:   collections.array_alloc_append(&urls, u)
-	case []string: collections.array_alloc_append_slice(&urls, u)
+	case string:   collections.array_append(&urls, u)
+	case []string: collections.append_slice(&urls, u)
 	}
 	if _, has := data.tab_id.?; has { ext_fail(x, "windows.create: moving a tab into the new window (tabId) is not supported"); return }
 	if v, has := data.incognito.?; has && v { ext_fail(x, "Incognito mode is not available."); return }
 	kind := data.type.? or_else ""
 	t := ext_task_for(x, .Window_Create)
-	for u in collections.array_alloc_slice(&urls) {
+	for u in collections.array_to_slice(&urls) {
 		abs, ok := ext_open_url_ok(x.e, u)
 		if !ok {
 			// (the task was made for the answer: it answers the error now and goes)
-			ext_answer(t.to, fmt.printf_alloc(context.temp_allocator, "!Cannot navigate to %q: only web pages and the extension's own pages can be opened", fmt.value(u)))
+			ext_answer(t.to, fmt.temp("!Cannot navigate to {:q}: only web pages and the extension's own pages can be opened", u))
 			ext_task_free(t)
 			return
 		}
-		collections.array_alloc_append(&t.urls, strings.clone_or_empty(context.allocator, abs))
+		collections.array_append(&t.urls, (strings.clone(abs, context.allocator) or_else ""))
 	}
 	t.popup = kind == "popup" || kind == "panel"
 	t.focus = true
@@ -294,7 +294,7 @@ ext_window_id_of :: proc(x: ^Ext_Call, n: i64) -> (i64, bool) {
 
 ext_windows_update :: proc(x: ^Ext_Call, a: Ext_Windows_Update_Args) {
 	id, ok := ext_window_id_of(x, a.window_id)
-	if !ok { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No window with id: %d.", fmt.value(id))); return }
+	if !ok { ext_fail(x, fmt.temp("No window with id: {}.", id)); return }
 	info, _ := a.update_info.?
 	t := ext_task_for(x, .Window_Update)
 	t.window = id
@@ -308,7 +308,7 @@ ext_windows_update :: proc(x: ^Ext_Call, a: Ext_Windows_Update_Args) {
 
 ext_windows_remove :: proc(x: ^Ext_Call, a: Ext_Windows_Remove_Args) {
 	id, ok := ext_window_id_of(x, a.window_id)
-	if !ok { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No window with id: %d.", fmt.value(id))); return }
+	if !ok { ext_fail(x, fmt.temp("No window with id: {}.", id)); return }
 	t := ext_task_for(x, .Window_Remove)
 	t.window = id
 	ext_task_start(t)
@@ -326,7 +326,7 @@ ext_runtime_open_options_page :: proc(x: ^Ext_Call) {
 	m := &x.e.image.manifest
 	if m.options_page == "" { ext_fail(x, "Could not create an options page."); return }
 	t := ext_task_for(x, .Tab_Create)
-	t.url = strings.clone_or_empty(context.allocator, extensions.image_url(x.e.image, m.options_page))
+	t.url = (strings.clone(extensions.image_url(x.e.image, m.options_page), context.allocator) or_else "")
 	t.activate, t.undefined = true, true
 	ext_task_start(t)
 }
@@ -350,36 +350,36 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 	}
 	if v, has := f.incognito.?; has && v { ext_ok(x, "[]"); return }
 	tabs := ext_tabs_list()
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '[')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '[')
 	first := true
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != x.e.id || c.kind == .Content { continue }
 		tab_id, window_id, frame := i64(-1), i64(-1), i64(0)
 		if c.kind == .Background {
 			frame = -1
-			if bg := collections.map_alloc_get_or_zero(&ext_router().backgrounds, c.ext); bg == nil || bg.version.worker == nil { continue }
+			if bg := (collections.map_get(&ext_router().backgrounds, c.ext) or_else {}); bg == nil || bg.version.worker == nil { continue }
 		}
 		if c.kind == .Tab {
 			for t in tabs { if t.page == c.page { tab_id, window_id = t.id, t.window; break } }
 		}
 		type_name := EXT_CONTEXT_TYPES[c.kind]
-		context_id := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(c.id))
-		origin := fmt.printf_alloc(context.temp_allocator, "%s://%s", fmt.value(extensions.SCHEME_CHROME), fmt.value(c.ext))
+		context_id := fmt.temp("{}", c.id)
+		origin := fmt.temp("{}://{}", extensions.SCHEME_CHROME, c.ext)
 		if !texts(f.context_types, type_name) || !texts(f.context_ids, context_id) ||
 		   !numbers(f.tab_ids, tab_id) || !numbers(f.window_ids, window_id) ||
 		   !numbers(f.frame_ids, frame) || !texts(f.document_urls, c.url) ||
 		   !texts(f.document_origins, origin) { continue }
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.printf_builder(&b, `{"contextType":%s,"contextId":%s,"tabId":%d,"windowId":%d,"frameId":%d,"incognito":false`, fmt.value(extensions.json_quote(type_name)), fmt.value(extensions.json_quote(context_id)), fmt.value(tab_id), fmt.value(window_id), fmt.value(frame))
+		fmt.write(&b, `{{"contextType":{},"contextId":{},"tabId":{},"windowId":{},"frameId":{},"incognito":false`, extensions.json_quote(type_name), extensions.json_quote(context_id), tab_id, window_id, frame)
 		if c.kind != .Background {
-			fmt.printf_builder(&b, `,"documentId":%s,"documentUrl":%s,"documentOrigin":%s`, fmt.value(extensions.json_quote(context_id)), fmt.value(extensions.json_quote(c.url)), fmt.value(extensions.json_quote(origin)))
+			fmt.write(&b, `,"documentId":{},"documentUrl":{},"documentOrigin":{}`, extensions.json_quote(context_id), extensions.json_quote(c.url), extensions.json_quote(origin))
 		}
-		strings.allocator_builder_append_byte(&b, '}')
+		strings.builder_write_byte(&b, '}')
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	ext_ok(x, strings.allocator_builder_to_string(&b))
+	strings.builder_write_byte(&b, ']')
+	ext_ok(x, strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -388,37 +388,37 @@ ext_runtime_get_contexts :: proc(x: ^Ext_Call, a: Ext_Runtime_Get_Contexts_Args)
 // The extensions that run and have a context listening to `event` (temp).
 @(private = "file")
 ext_listening :: proc(event: string) -> []^extensions.Extension {
-	out := collections.array_alloc_make(context.temp_allocator, ^extensions.Extension, 4)
+	out := collections.array_make(^extensions.Extension, 4, context.temp_allocator)
 	reg := ext_registry()
-	for e in collections.array_alloc_slice(&reg.list) {
+	for e in collections.array_to_slice(&reg.list) {
 		if !e.enabled || e.image == nil || !e.image.ok { continue }
 		for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
-			if c.ext == e.id && c.kind != .Content && ext_listens(c, event) { collections.array_alloc_append(&out, e); break }
+			if c.ext == e.id && c.kind != .Content && ext_listens(c, event) { collections.array_append(&out, e); break }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 ext_tab_event_created :: proc(t: Ext_Tab_Info) {
 	for e in ext_listening("tabs.onCreated") {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&b, '[')
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&b, '[')
 		ext_tab_json_of(&b, ext_registry(), e, t)
-		strings.allocator_builder_append_byte(&b, ']')
-		ext_emit(e.id, "tabs.onCreated", strings.allocator_builder_to_string(&b))
+		strings.builder_write_byte(&b, ']')
+		ext_emit(e.id, "tabs.onCreated", strings.to_string(&b))
 	}
 }
 
 // A tab started loading (`loading`, with its new URL) or finished (`!loading`).
 ext_tab_event_updated :: proc(t: Ext_Tab_Info, loading: bool) {
 	for e in ext_listening("tabs.onUpdated") {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&b, `[%d,{"status":%s`, fmt.value(t.id), fmt.value(loading ? `"loading"` : `"complete"`))
-		if loading && ext_may_see_of(ext_registry(), e, t.url) { fmt.printf_builder(&b, `,"url":%s`, fmt.value(extensions.json_quote(t.url))) }
-		strings.allocator_builder_append_string(&b, "},")
+		b := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&b, `[{},{{"status":{}`, t.id, loading ? `"loading"` : `"complete"`)
+		if loading && ext_may_see_of(ext_registry(), e, t.url) { fmt.write(&b, `,"url":{}`, extensions.json_quote(t.url)) }
+		strings.builder_write_string(&b, "},")
 		ext_tab_json_of(&b, ext_registry(), e, t)
-		strings.allocator_builder_append_byte(&b, ']')
-		ext_emit(e.id, "tabs.onUpdated", strings.allocator_builder_to_string(&b))
+		strings.builder_write_byte(&b, ']')
+		ext_emit(e.id, "tabs.onUpdated", strings.to_string(&b))
 	}
 }
 
@@ -437,31 +437,31 @@ ext_tab_loaded :: proc(p: ^Page) {
 
 ext_tab_event_activated :: proc(tab, window: i64) {
 	for e in ext_listening("tabs.onActivated") {
-		ext_emit(e.id, "tabs.onActivated", fmt.printf_alloc(context.temp_allocator, `[{"tabId":%d,"windowId":%d}]`, fmt.value(tab), fmt.value(window)))
+		ext_emit(e.id, "tabs.onActivated", fmt.temp(`[{{"tabId":{},"windowId":{}}}]`, tab, window))
 	}
 }
 
 ext_tab_event_removed :: proc(tab, window: i64, window_closing: bool) {
 	for e in ext_listening("tabs.onRemoved") {
-		ext_emit(e.id, "tabs.onRemoved", fmt.printf_alloc(context.temp_allocator, `[%d,{"windowId":%d,"isWindowClosing":%s}]`, fmt.value(tab), fmt.value(window), fmt.value(jbool_text(window_closing))))
+		ext_emit(e.id, "tabs.onRemoved", fmt.temp(`[{},{{"windowId":{},"isWindowClosing":{}}}]`, tab, window, jbool_text(window_closing)))
 	}
 }
 
 ext_window_event_created :: proc(w: Ext_Window_Info) {
 	for e in ext_listening("windows.onCreated") {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&b, '[')
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&b, '[')
 		ext_window_json_of(&b, ext_registry(), e, w, false)
-		strings.allocator_builder_append_byte(&b, ']')
-		ext_emit(e.id, "windows.onCreated", strings.allocator_builder_to_string(&b))
+		strings.builder_write_byte(&b, ']')
+		ext_emit(e.id, "windows.onCreated", strings.to_string(&b))
 	}
 }
 
 ext_window_event_removed :: proc(window: i64) {
-	for e in ext_listening("windows.onRemoved") { ext_emit(e.id, "windows.onRemoved", fmt.printf_alloc(context.temp_allocator, "[%d]", fmt.value(window))) }
+	for e in ext_listening("windows.onRemoved") { ext_emit(e.id, "windows.onRemoved", fmt.temp("[{}]", window)) }
 }
 
 // The focused window changed (-1: none of the browser's).
 ext_window_event_focus :: proc(window: i64) {
-	for e in ext_listening("windows.onFocusChanged") { ext_emit(e.id, "windows.onFocusChanged", fmt.printf_alloc(context.temp_allocator, "[%d]", fmt.value(window))) }
+	for e in ext_listening("windows.onFocusChanged") { ext_emit(e.id, "windows.onFocusChanged", fmt.temp("[{}]", window)) }
 }

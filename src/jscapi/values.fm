@@ -14,7 +14,7 @@ JS_ALLOC_ALIGN :: 8
 
 js_malloc :: proc "c" (c: ^_Pkg_Context, size: uint) -> rawptr {
 	context = api_ctx()
-	p, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
+	p, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
 	return p
 }
 
@@ -28,19 +28,19 @@ js_calloc :: proc "c" (c: ^_Pkg_Context, count: uint, size: uint) -> rawptr {
 
 js_free :: proc "c" (c: ^_Pkg_Context, ptr: rawptr) {
 	context = api_ctx()
-	if ptr != nil {mem.allocator_free_ptr(host_allocator, (^u8)(ptr))}
+	if ptr != nil {mem.free((^u8)(ptr), host_allocator)}
 }
 
 js_free_rt :: proc "c" (r: ^Runtime, ptr: rawptr) {
 	context = api_ctx()
-	if ptr != nil {mem.allocator_free_ptr(host_allocator, (^u8)(ptr))}
+	if ptr != nil {mem.free((^u8)(ptr), host_allocator)}
 }
 
 js_realloc :: proc "c" (c: ^_Pkg_Context, ptr: rawptr, size: uint) -> rawptr {
 	context = api_ctx()
 	if ptr == nil {return js_malloc(c, size)}
 	if size == 0 {
-		mem.allocator_free_ptr(host_allocator, (^u8)(ptr))
+		mem.free((^u8)(ptr), host_allocator)
 		return nil
 	}
 	// (the old size is unknown here: a zeroing resize would wipe the block's contents from offset 0)
@@ -52,11 +52,11 @@ js_realloc :: proc "c" (c: ^_Pkg_Context, ptr: rawptr, size: uint) -> rawptr {
 js_realloc_rt :: proc "c" (r: ^Runtime, ptr: rawptr, size: uint) -> rawptr {
 	context = api_ctx()
 	if ptr == nil {
-		p, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
+		p, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(int(size), 1), JS_ALLOC_ALIGN)
 		return p
 	}
 	if size == 0 {
-		mem.allocator_free_ptr(host_allocator, (^u8)(ptr))
+		mem.free((^u8)(ptr), host_allocator)
 		return nil
 	}
 	cb := transmute(mem.Allocator_Proc)host_allocator.procedure
@@ -122,7 +122,7 @@ to_cstring :: proc(rt: ^js.Runtime, s: ^js.JS_String, cesu8: bool) -> (p: [^]u8,
 		head := js.ascii_prefix(b)
 		size := units + 1
 		for x in b[head:] {if x >= 0x80 {size += 1}}
-		raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, size, JS_ALLOC_ALIGN)
+		raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, size, JS_ALLOC_ALIGN)
 		p = cast([^]u8)raw
 		copy(p[:head], b[:head])
 		o := head
@@ -149,7 +149,7 @@ to_cstring :: proc(rt: ^js.Runtime, s: ^js.JS_String, cesu8: bool) -> (p: [^]u8,
 			i += 1
 		} else {size += 3}
 	}
-	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, size, JS_ALLOC_ALIGN)
+	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, size, JS_ALLOC_ALIGN)
 	p = cast([^]u8)raw
 	o := 0
 	put :: #force_inline proc(p: [^]u8, o: ^int, b: u32) {
@@ -218,7 +218,7 @@ JS_ToCString :: proc "c" (c: ^_Pkg_Context, v: JSValue) -> cstring {
 
 JS_FreeCString :: proc "c" (c: ^_Pkg_Context, ptr: cstring) {
 	context = api_ctx()
-	if ptr != nil {mem.allocator_free_ptr(host_allocator, (^u8)(rawptr(ptr)))}
+	if ptr != nil {mem.free((^u8)(rawptr(ptr)), host_allocator)}
 }
 
 // The UTF-16 view (QuickJS-ng JS_ToCStringLenUTF16): a NUL-terminated block of code units.
@@ -234,7 +234,7 @@ JS_ToCStringLenUTF16 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue) -
 	}
 	f := js.str_flat(ctx.rt, s)
 	n := int(f.len)
-	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, (n + 1) * 2, JS_ALLOC_ALIGN)
+	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, (n + 1) * 2, JS_ALLOC_ALIGN)
 	out := cast([^]u16)raw
 	for i in 0 ..< n {out[i] = js.str_at(f, i)}
 	out[n] = 0
@@ -244,7 +244,7 @@ JS_ToCStringLenUTF16 :: proc "c" (c: ^_Pkg_Context, plen: ^uint, val: JSValue) -
 
 JS_FreeCStringUTF16 :: proc "c" (c: ^_Pkg_Context, ptr: [^]u16) {
 	context = api_ctx()
-	if ptr != nil {mem.allocator_free_ptr(host_allocator, (^u8)(rawptr(ptr)))}
+	if ptr != nil {mem.free((^u8)(rawptr(ptr)), host_allocator)}
 }
 
 JS_NewStringLen :: proc "c" (c: ^_Pkg_Context, buf: [^]u8, len: uint) -> JSValue {
@@ -340,9 +340,9 @@ JS_NewSymbol :: proc "c" (c: ^_Pkg_Context, description: cstring, is_global: boo
 	text := string(description)
 	if is_global {
 		key := js.atom_from_utf8(rt, text)
-		if s, ok := collections.map_alloc_get(&rt.symbol_registry, key); ok {return own(rt, js.mk_sym(s))}
+		if s, ok := collections.get(&rt.symbol_registry, key); ok {return own(rt, js.mk_sym(s))}
 		sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)
-		collections.map_alloc_set(&rt.symbol_registry, key, sym)
+		collections.set(&rt.symbol_registry, key, sym)
 		return own(rt, js.mk_sym(sym))
 	}
 	sym := js.symbol_new_raw(rt, js.mk_str(js.str_from_utf8(rt, text)), false)
@@ -624,7 +624,7 @@ Error_Arg :: union {
 // values (a cstring, an integer, a string); %.*s takes a length then a pointer.
 @(private)
 format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> string {
-	out := collections.array_alloc_make(alloc, u8, 64)
+	out := collections.array_make(u8, 64, alloc)
 	fs := string(f)
 	ai := 0
 	i := 0
@@ -632,7 +632,7 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 		ch := fs[i]
 		i += 1
 		if ch != '%' {
-			collections.array_alloc_append(&out, ch)
+			collections.append(&out, ch)
 			continue
 		}
 		if i >= len(fs) {break}
@@ -648,19 +648,19 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 		spec := fs[i]
 		i += 1
 		switch spec {
-		case '%': collections.array_alloc_append(&out, '%')
+		case '%': collections.append(&out, '%')
 		case 's':
 			if ai < len(args) {
 				s := any_string(args[ai])
 				if prec >= 0 && prec < len(s) {s = s[:prec]}
-				collections.array_alloc_append_slice(&out, transmute([]u8)s)
+				collections.append_slice(&out, transmute([]u8)s)
 			}
 			ai += 1
 		case 'd', 'i', 'u':
 			if ai < len(args) {put_int(&out, any_int64(args[ai]), spec == 'u')}
 			ai += 1
 		case 'c':
-			if ai < len(args) {collections.array_alloc_append(&out, u8(any_int(args[ai])))}
+			if ai < len(args) {collections.append(&out, u8(any_int(args[ai])))}
 			ai += 1
 		case 'x', 'X':
 			if ai < len(args) {
@@ -675,14 +675,14 @@ format_message :: proc(f: cstring, args: []Error_Arg, alloc: Allocator) -> strin
 					v >>= 4
 					if v == 0 {break}
 				}
-				for k := n - 1; k >= 0; k -= 1 {collections.array_alloc_append(&out, tmp[k])}
+				for k := n - 1; k >= 0; k -= 1 {collections.append(&out, tmp[k])}
 			}
 			ai += 1
 		case:
-			collections.array_alloc_append_slice(&out, []u8{'%', spec})
+			collections.append_slice(&out, []u8{'%', spec})
 		}
 	}
-	return string(collections.array_alloc_slice(&out))
+	return string(collections.to_slice(&out))
 }
 
 @(private)
@@ -701,8 +701,8 @@ put_int :: proc(out: ^collections.Array(u8), v: i64, unsigned: bool) {
 		u /= 10
 		if u == 0 {break}
 	}
-	if neg {collections.array_alloc_append(out, '-')}
-	for k := n - 1; k >= 0; k -= 1 {collections.array_alloc_append(out, buf[k])}
+	if neg {collections.append(out, '-')}
+	for k := n - 1; k >= 0; k -= 1 {collections.append(out, buf[k])}
 }
 
 @(private)

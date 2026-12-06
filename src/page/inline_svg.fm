@@ -60,15 +60,15 @@ Inline_Svg :: struct {
 @(private)
 inline_svg_free :: proc(s: ^Inline_Svg, live: bool) {
 	if s.tex_id != 0 && the_pages.image_cache.ready {
-		collections.array_alloc_append(&the_pages.image_cache.evicted, s.tex_id)
+		collections.array_append(&the_pages.image_cache.evicted, s.tex_id)
 		s.tex_id = 0
 	}
 	if live {
 		inline_svg_release_request(s.request, s.transient)
 		inline_svg_release_request(s.shown, s.transient)
 	}
-	memory.allocator_free_string(context.allocator, s.error)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_string(s.error, context.allocator)
+	memory.free_ptr(s, context.allocator)
 }
 
 @(private = "file")
@@ -88,25 +88,25 @@ svg_has_overlay :: proc(p: ^Page, node: base.Handle) -> bool {
 	d := p.doc
 	// Check ancestors (for inherited properties like color, fill, stroke, font-*, visibility).
 	for anc := node; anc != base.NIL_HANDLE; {
-		if collections.map_alloc_has(&p.styled.overlaid, anc) { return true }
+		if collections.map_has(&p.styled.overlaid, anc) { return true }
 		n := dom.get(d, anc)
 		if n == nil { break }
 		anc = n.parent
 	}
 	// Check descendants inside the <svg> subtree.
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 32)
+	stack := collections.array_make(base.Handle, 32, context.temp_allocator)
 	if root := dom.get(d, node); root != nil {
 		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-			collections.array_alloc_append(&stack, ch)
+			collections.array_append(&stack, ch)
 		}
 	}
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
-		if collections.map_alloc_has(&p.styled.overlaid, h) { return true }
+		h := (collections.array_pop(&stack) or_else {})
+		if collections.map_has(&p.styled.overlaid, h) { return true }
 		n := dom.get(d, h)
 		if n == nil || n.kind != .Element || n.name == "foreignobject" { continue }
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-			collections.array_alloc_append(&stack, ch)
+			collections.array_append(&stack, ch)
 		}
 	}
 	return false
@@ -115,32 +115,32 @@ svg_has_overlay :: proc(p: ^Page, node: base.Handle) -> bool {
 @(private)
 inline_svgs_destroy :: proc(p: ^Page) {
 	for _me0 in p.images.svgs.entries { if _me0.state != .Occupied do continue; s := _me0.value; inline_svg_free(s, false) }   // the page's requests are freed with its table
-	collections.map_alloc_destroy(&p.images.svgs)
-	for _me1 in p.images.svg_ids.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&p.images.svg_ids)
+	collections.map_destroy(&p.images.svgs)
+	for _me1 in p.images.svg_ids.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free_string(k, context.allocator) }
+	collections.map_destroy(&p.images.svg_ids)
 }
 
 // A new document: handles of the old one mean nothing any more.
 @(private)
 inline_svgs_reset :: proc(p: ^Page) {
 	for _me0 in p.images.svgs.entries { if _me0.state != .Occupied do continue; s := _me0.value; inline_svg_free(s, true) }
-	collections.map_alloc_clear(&p.images.svgs)
-	for _me1 in p.images.svg_ids.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_clear(&p.images.svg_ids)
+	collections.map_clear(&p.images.svgs)
+	for _me1 in p.images.svg_ids.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free_string(k, context.allocator) }
+	collections.map_clear(&p.images.svg_ids)
 	p.images.svg_ids_at = 0
 }
 
 // After a mutation: records of elements that are gone (or are no longer <svg>) go.
 @(private)
 inline_svgs_prune :: proc(p: ^Page) {
-	gone := collections.array_alloc_make(context.temp_allocator, Svg_Key, 4)
+	gone := collections.array_make(Svg_Key, 4, context.temp_allocator)
 	for _me0 in p.images.svgs.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		n := dom.get(p.doc, k.node)
-		if n == nil || n.kind != .Element || n.name != "svg" { collections.array_alloc_append(&gone, k) }
+		if n == nil || n.kind != .Element || n.name != "svg" { collections.array_append(&gone, k) }
 	}
-	for k in collections.array_alloc_slice(&gone) {
-		s := collections.map_alloc_get_or_zero(&p.images.svgs, k)
-		collections.map_alloc_delete_key(&p.images.svgs, k)
+	for k in collections.array_to_slice(&gone) {
+		s := (collections.map_get(&p.images.svgs, k) or_else {})
+		collections.map_remove(&p.images.svgs, k)
 		inline_svg_free(s, true)
 	}
 }
@@ -232,13 +232,13 @@ inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts
 	images_init(p)
 	images_adopt_document(p)
 	pi := &p.images
-	if (pi.svgs.entries == nil) { pi.svgs = collections.map_alloc_make(context.allocator, Svg_Key, ^Inline_Svg, 0) }
+	if (pi.svgs.entries == nil) { pi.svgs = collections.map_make(Svg_Key, ^Inline_Svg, 0, context.allocator) }
 	key := Svg_Key{node, parts}
-	rec, found := collections.map_alloc_get(&pi.svgs, key)
+	rec, found := collections.map_get(&pi.svgs, key)
 	if !found {
-		rec = memory.allocator_new(context.allocator, Inline_Svg)
+		rec = (memory.new(Inline_Svg, context.allocator) or_else nil)
 		rec.node = node
-		collections.map_alloc_set(&pi.svgs, key, rec)
+		collections.map_set(&pi.svgs, key, rec)
 	}
 	style_serial := p.styled != nil ? p.styled.serial : 0
 	restyle_serial := p.styled != nil ? p.styled.restyle_serial : 0
@@ -292,7 +292,7 @@ inline_svg_resolve :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts
 inline_svg_pixels :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay.Svg_Parts, want_w, want_h: int, now_ms: f64, priority: i32) -> Frame_Pixels {
 	v := inline_svg_resolve(p, node, css_w, css_h, parts, keep_in_flight = true)
 	if v.state != .Ready && v.state != .Loading { return {} }
-	rec := collections.map_alloc_get_or_zero(&p.images.svgs, Svg_Key{node, parts})
+	rec := (collections.map_get(&p.images.svgs, Svg_Key{node, parts}) or_else {})
 	apply_tex :: proc(rec: ^Inline_Svg, fp: Frame_Pixels) -> Frame_Pixels {
 		if !rec.transient { return fp }
 		if rec.tex_id == 0 {
@@ -332,21 +332,21 @@ inline_svg_pixels :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts:
 // and with other pages of the site through the cache.
 @(private)
 inline_request :: proc(p: ^Page, hv: u64, markup: string) -> ^Img_Request {
-	key := fmt.printf_alloc(context.temp_allocator, "%s|svg|%x|%d", fmt.value(site_key(p)), fmt.value(hv), fmt.value(len(markup)))
-	if r, ok := collections.map_alloc_get(&p.images.requests, key); ok { r.refs += 1; return r }
-	r := memory.allocator_new(context.allocator, Img_Request)
-	r.page, r.key, r.url = p, strings.clone_or_empty(context.allocator, key), strings.clone_or_empty(context.allocator, "about:inline-svg")
-	r.mime = strings.clone_or_empty(context.allocator, "image/svg+xml")
+	key := fmt.temp("{}|svg|{:x}|{}", site_key(p), hv, len(markup))
+	if r, ok := collections.map_get(&p.images.requests, key); ok { r.refs += 1; return r }
+	r := (memory.new(Img_Request, context.allocator) or_else nil)
+	r.page, r.key, r.url = p, (strings.clone(key, context.allocator) or_else ""), (strings.clone("about:inline-svg", context.allocator) or_else "")
+	r.mime = (strings.clone("image/svg+xml", context.allocator) or_else "")
 	r.refs = 1
 	r.distance = 0
-	collections.map_alloc_set(&p.images.requests, r.key, r)
+	collections.map_set(&p.images.requests, r.key, r)
 	if !cache_init(p) {
-		r.state, r.error = .Broken, strings.clone_or_empty(context.allocator, "the image decoder is unavailable")
+		r.state, r.error = .Broken, (strings.clone("the image decoder is unavailable", context.allocator) or_else "")
 		return r
 	}
-	if e, ok := collections.map_alloc_get(&the_pages.image_cache.entries, key); ok && e.state != .Broken {
+	if e, ok := collections.map_get(&the_pages.image_cache.entries, key); ok && e.state != .Broken {
 		r.entry = e
-		collections.array_alloc_append(&e.requests, r)
+		collections.array_append(&e.requests, r)
 		r.state = e.state == .Ready ? .Ready : .Probing
 		return r
 	}
@@ -402,7 +402,7 @@ svg_case :: proc(table: [][2]string, name: string) -> string {
 @(private = "file")
 note_refs :: proc(name, value: string, refs: ^collections.Array(string)) {
 	if (name == "href" || name == "xlink:href") && strings.has_prefix(value, "#") {
-		collections.array_alloc_append(refs, value[1:])
+		collections.array_append(refs, value[1:])
 		return
 	}
 	v := value
@@ -412,8 +412,8 @@ note_refs :: proc(name, value: string, refs: ^collections.Array(string)) {
 		v = v[i + 4:]
 		j := strings.index_byte(v, ')')
 		if j < 0 { return }
-		inner := strings.trim_cutset(strings.trim_space(v[:j]), "\"'")
-		if strings.has_prefix(inner, "#") { collections.array_alloc_append(refs, inner[1:]) }
+		inner := strings.trim(strings.trim_space(v[:j]), "\"'")
+		if strings.has_prefix(inner, "#") { collections.array_append(refs, inner[1:]) }
 		v = v[j + 1:]
 	}
 }
@@ -421,7 +421,7 @@ note_refs :: proc(name, value: string, refs: ^collections.Array(string)) {
 @(private = "file")
 Serializer :: struct {
 	p:        ^Page,
-	b:        strings.Allocator_Builder,
+	b:        strings.Builder,
 	max_bytes: int,
 	max_depth: int,
 	ids:      collections.Map(string, bool),     // ids defined in what was written
@@ -451,24 +451,24 @@ inner_style :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 	if p.styled == nil || i >= len(p.styled.by_node) { return "" }
 	cs := p.styled.by_node.data[i]
 	if cs == nil { return "" }
-	st := strings.allocator_builder_make(context.temp_allocator)
-	if !style.ps_has(cs.inherits, .Color) { fmt.printf_builder(&st, "color:%s;", fmt.value(css_color(cs.color))) }
+	st := strings.builder_make(0, context.temp_allocator)
+	if !style.ps_has(cs.inherits, .Color) { fmt.write(&st, "color:{};", css_color(cs.color)) }
 	if !style.ps_has(cs.inherits, .Fill) { write_paint(&st, "fill", cs.svg_fill, cs.color) }
-	if !style.ps_has(cs.inherits, .Fill_Opacity) { fmt.printf_builder(&st, "fill-opacity:%.3f;", fmt.value(cs.fill_opacity)) }
+	if !style.ps_has(cs.inherits, .Fill_Opacity) { fmt.write(&st, "fill-opacity:{:.3f};", cs.fill_opacity) }
 	if !style.ps_has(cs.inherits, .Stroke) { write_paint(&st, "stroke", cs.svg_stroke, cs.color) }
-	if !style.ps_has(cs.inherits, .Stroke_Opacity) { fmt.printf_builder(&st, "stroke-opacity:%.3f;", fmt.value(cs.stroke_opacity)) }
-	if !style.ps_has(cs.inherits, .Stroke_Width) { fmt.printf_builder(&st, "stroke-width:%.3f;", fmt.value(cs.stroke_width)) }
-	if !style.ps_has(cs.inherits, .Stroke_Linecap) { strings.allocator_builder_append_string(&st, cs.stroke_linecap == .Round ? "stroke-linecap:round;" : cs.stroke_linecap == .Square ? "stroke-linecap:square;" : "stroke-linecap:butt;") }
-	if !style.ps_has(cs.inherits, .Stroke_Linejoin) { strings.allocator_builder_append_string(&st, cs.stroke_linejoin == .Round ? "stroke-linejoin:round;" : cs.stroke_linejoin == .Bevel ? "stroke-linejoin:bevel;" : "stroke-linejoin:miter;") }
+	if !style.ps_has(cs.inherits, .Stroke_Opacity) { fmt.write(&st, "stroke-opacity:{:.3f};", cs.stroke_opacity) }
+	if !style.ps_has(cs.inherits, .Stroke_Width) { fmt.write(&st, "stroke-width:{:.3f};", cs.stroke_width) }
+	if !style.ps_has(cs.inherits, .Stroke_Linecap) { strings.builder_write_string(&st, cs.stroke_linecap == .Round ? "stroke-linecap:round;" : cs.stroke_linecap == .Square ? "stroke-linecap:square;" : "stroke-linecap:butt;") }
+	if !style.ps_has(cs.inherits, .Stroke_Linejoin) { strings.builder_write_string(&st, cs.stroke_linejoin == .Round ? "stroke-linejoin:round;" : cs.stroke_linejoin == .Bevel ? "stroke-linejoin:bevel;" : "stroke-linejoin:miter;") }
 	if !style.ps_has(cs.inherits, .Stroke_Dasharray) { write_svg_dasharray(&st, cs.stroke_dasharray) }
-	if !style.ps_has(cs.inherits, .Stroke_Dashoffset) { strings.allocator_builder_append_string(&st, "stroke-dashoffset:"); write_svg_length(&st, cs.stroke_dashoffset); strings.allocator_builder_append_byte(&st, ';') }
-	if !style.ps_has(cs.inherits, .Visibility) && cs.visibility != .Visible { strings.allocator_builder_append_string(&st, "visibility:hidden;") }
-	if cs.opacity != 1 { fmt.printf_builder(&st, "opacity:%.3f;", fmt.value(cs.opacity)) }
+	if !style.ps_has(cs.inherits, .Stroke_Dashoffset) { strings.builder_write_string(&st, "stroke-dashoffset:"); write_svg_length(&st, cs.stroke_dashoffset); strings.builder_write_byte(&st, ';') }
+	if !style.ps_has(cs.inherits, .Visibility) && cs.visibility != .Visible { strings.builder_write_string(&st, "visibility:hidden;") }
+	if cs.opacity != 1 { fmt.write(&st, "opacity:{:.3f};", cs.opacity) }
 	switch name {
 	case "path", "g", "circle", "rect", "line", "polyline", "polygon", "ellipse", "text", "tspan", "use", "image":
-		if cs.display == .None { strings.allocator_builder_append_string(&st, "display:none;") }
+		if cs.display == .None { strings.builder_write_string(&st, "display:none;") }
 	}
-	return strings.allocator_builder_to_string(&st)
+	return strings.to_string(&st)
 }
 
 // One element and its subtree, without recursion. `root_extra` is written into the root's start tag. `split`: the
@@ -478,17 +478,17 @@ inner_style :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_size: bool, split: bool) {
 	d := s.p.doc
 	Item :: struct { h: base.Handle, close: bool, drawn: bool, depth: int }   // drawn: its parent draws its children
-	stack := collections.array_alloc_make(context.temp_allocator, Item, 32)
-	collections.array_alloc_append(&stack, Item{h = top})
+	stack := collections.array_make(Item, 32, context.temp_allocator)
+	collections.array_append(&stack, Item{h = top})
 	splits := split && s.parts != {}
 	part := 0   // foreign objects passed
 	for stack.count > 0 {
-		if strings.builder_len(s.b) > s.max_bytes { s.failed = true; return }
-		it := collections.array_alloc_pop_or_zero(&stack)
+		if strings.builder_len(&s.b) > s.max_bytes { s.failed = true; return }
+		it := (collections.array_pop(&stack) or_else {})
 		n := dom.get(d, it.h)
 		if n == nil { continue }
 		if it.close {
-			fmt.printf_builder(&s.b, "</%s>", fmt.value(svg_case(SVG_ELEMENTS[:], n.name)))
+			fmt.write(&s.b, "</{}>", svg_case(SVG_ELEMENTS[:], n.name))
 			continue
 		}
 		switch n.kind {
@@ -507,43 +507,43 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 		if n.name == "script" || n.name == "foreignobject" { continue }
 		if it.depth > s.max_depth { s.failed = true; return }
 		name := svg_case(SVG_ELEMENTS[:], n.name)
-		strings.allocator_builder_append_byte(&s.b, '<')
-		strings.allocator_builder_append_string(&s.b, name)
-		if it.h == top { strings.allocator_builder_append_string(&s.b, root_extra) }
+		strings.builder_write_byte(&s.b, '<')
+		strings.builder_write_string(&s.b, name)
+		if it.h == top { strings.builder_write_string(&s.b, root_extra) }
 		css := it.h == top ? "" : inner_style(s.p, it.h, n.name)
 		wrote_style := false
 		for a in n.attrs {
 			if strings.has_prefix(a.name, "on") || a.name == "xmlns" || strings.has_prefix(a.name, "xmlns:") { continue }
 			if css != "" && a.name == "style" {
-				strings.allocator_builder_append_string(&s.b, ` style="`)
+				strings.builder_write_string(&s.b, ` style="`)
 				base.write_escaped(&s.b, css, {.Quote})
 				base.write_escaped(&s.b, a.value, {.Quote})
-				strings.allocator_builder_append_byte(&s.b, '"')
+				strings.builder_write_byte(&s.b, '"')
 				wrote_style = true
 				continue
 			}
 			if it.h == top && root_extra != "" && (a.name == "style" || (skip_size && (a.name == "width" || a.name == "height"))) { continue }
-			if a.name == "id" { collections.map_alloc_set(&s.ids, a.value, true) }
+			if a.name == "id" { collections.map_set(&s.ids, a.value, true) }
 			note_refs(a.name, a.value, &s.refs)
-			strings.allocator_builder_append_byte(&s.b, ' ')
-			strings.allocator_builder_append_string(&s.b, svg_case(SVG_ATTRIBUTES[:], a.name))
-			strings.allocator_builder_append_string(&s.b, "=\"")
+			strings.builder_write_byte(&s.b, ' ')
+			strings.builder_write_string(&s.b, svg_case(SVG_ATTRIBUTES[:], a.name))
+			strings.builder_write_string(&s.b, "=\"")
 			base.write_escaped(&s.b, a.value, {.Quote})
-			strings.allocator_builder_append_byte(&s.b, '"')
+			strings.builder_write_byte(&s.b, '"')
 		}
 		if css != "" && !wrote_style {
-			strings.allocator_builder_append_string(&s.b, ` style="`)
+			strings.builder_write_string(&s.b, ` style="`)
 			base.write_escaped(&s.b, css, {.Quote})
-			strings.allocator_builder_append_byte(&s.b, '"')
+			strings.builder_write_byte(&s.b, '"')
 		}
 		if n.first_child == base.NIL_HANDLE {
-			strings.allocator_builder_append_string(&s.b, "/>")
+			strings.builder_write_string(&s.b, "/>")
 			continue
 		}
-		strings.allocator_builder_append_byte(&s.b, '>')
-		collections.array_alloc_append(&stack, Item{h = it.h, close = true})
+		strings.builder_write_byte(&s.b, '>')
+		collections.array_append(&stack, Item{h = it.h, close = true})
 		drawn := it.h == top || (it.drawn && lay.svg_drawn_container(n.name))
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_alloc_append(&stack, Item{h = c, drawn = drawn, depth = it.depth + 1}) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&stack, Item{h = c, drawn = drawn, depth = it.depth + 1}) }
 	}
 }
 
@@ -552,61 +552,61 @@ write_tree :: proc(s: ^Serializer, top: base.Handle, root_extra: string, skip_si
 element_by_id :: proc(p: ^Page, id: string) -> base.Handle {
 	pi := &p.images
 	if (pi.svg_ids.entries == nil) || pi.svg_ids_at != p.doc.mutations {
-		if (pi.svg_ids.entries == nil) { pi.svg_ids = collections.map_alloc_make(context.allocator, string, base.Handle, 0) }
-		for _me0 in pi.svg_ids.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-		collections.map_alloc_clear(&pi.svg_ids)
+		if (pi.svg_ids.entries == nil) { pi.svg_ids = collections.map_make(string, base.Handle, 0, context.allocator) }
+		for _me0 in pi.svg_ids.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+		collections.map_clear(&pi.svg_ids)
 		pi.svg_ids_at = p.doc.mutations
-		stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 64)
-		collections.array_alloc_append(&stack, p.doc.root)
+		stack := collections.array_make(base.Handle, 64, context.temp_allocator)
+		collections.array_append(&stack, p.doc.root)
 		for stack.count > 0 {
-			h := collections.array_alloc_pop_or_zero(&stack)
+			h := (collections.array_pop(&stack) or_else {})
 			n := dom.get(p.doc, h)
 			if n == nil { continue }
 			if n.kind == .Element {
-				if v, ok := dom.get_attribute(p.doc, h, "id"); ok && v != "" && !collections.map_alloc_has(&pi.svg_ids, v) { collections.map_alloc_set(&pi.svg_ids, strings.clone_or_empty(context.allocator, v), h) }
+				if v, ok := dom.get_attribute(p.doc, h, "id"); ok && v != "" && !collections.map_has(&pi.svg_ids, v) { collections.map_set(&pi.svg_ids, (strings.clone(v, context.allocator) or_else ""), h) }
 			}
-			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_alloc_append(&stack, c) }
+			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
 		}
 	}
-	return collections.map_alloc_get(&pi.svg_ids, id) or_else base.NIL_HANDLE
+	return collections.map_get(&pi.svg_ids, id) or_else base.NIL_HANDLE
 }
 
 @(private = "file")
 css_color :: proc(c: [4]f32) -> string {
 	to8 :: proc(v: f32) -> int { return int(clamp(v, 0, 1) * 255 + 0.5) }
-	return fmt.printf_alloc(context.temp_allocator, "rgba(%d,%d,%d,%.3f)", fmt.value(to8(c[0])), fmt.value(to8(c[1])), fmt.value(to8(c[2])), fmt.value(clamp(c[3], 0, 1)))
+	return fmt.temp("rgba({},{},{},{:.3f})", to8(c[0]), to8(c[1]), to8(c[2]), clamp(c[3], 0, 1))
 }
 
 // One SVG paint property as a declaration: none, the element's `color` (currentColor), or a colour.
 @(private = "file")
-write_paint :: proc(st: ^strings.Allocator_Builder, name: string, pv: style.Svg_Paint, color: [4]f32) {
+write_paint :: proc(st: ^strings.Builder, name: string, pv: style.Svg_Paint, color: [4]f32) {
 	switch pv.kind {
-	case .None: fmt.printf_builder(st, "%s:none;", fmt.value(name))
-	case .Current_Color: fmt.printf_builder(st, "%s:%s;", fmt.value(name), fmt.value(css_color(color)))
-	case .Color: fmt.printf_builder(st, "%s:%s;", fmt.value(name), fmt.value(css_color(pv.color)))
+	case .None: fmt.write(st, "{}:none;", name)
+	case .Current_Color: fmt.write(st, "{}:{};", name, css_color(color))
+	case .Color: fmt.write(st, "{}:{};", name, css_color(pv.color))
 	}
 }
 
 @(private = "file")
-write_svg_length :: proc(st: ^strings.Allocator_Builder, l: style.Length) {
+write_svg_length :: proc(st: ^strings.Builder, l: style.Length) {
 	#partial switch l.kind {
-	case .Percent: fmt.printf_builder(st, "%.3f%%", fmt.value(l.v))
-	case: fmt.printf_builder(st, "%.3f", fmt.value(l.v))
+	case .Percent: fmt.write(st, "{:.3f}%", l.v)
+	case: fmt.write(st, "{:.3f}", l.v)
 	}
 }
 
 @(private = "file")
-write_svg_dasharray :: proc(st: ^strings.Allocator_Builder, list: []style.Length) {
-	strings.allocator_builder_append_string(st, "stroke-dasharray:")
+write_svg_dasharray :: proc(st: ^strings.Builder, list: []style.Length) {
+	strings.builder_write_string(st, "stroke-dasharray:")
 	if len(list) == 0 {
-		strings.allocator_builder_append_string(st, "none;")
+		strings.builder_write_string(st, "none;")
 		return
 	}
 	for l, i in list {
-		if i > 0 { strings.allocator_builder_append_byte(st, ',') }
+		if i > 0 { strings.builder_write_byte(st, ',') }
 		write_svg_length(st, l)
 	}
-	strings.allocator_builder_append_byte(st, ';')
+	strings.builder_write_byte(st, ';')
 }
 
 // The SVG document an inline <svg> draws. false: over the limits.
@@ -628,34 +628,34 @@ svg_style_sets :: proc(style_attr, name: string) -> bool {
 svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay.Svg_Parts = lay.Svg_Parts{}) -> (string, bool) {
 	d := p.doc
 	s := Serializer{p = p, max_bytes = p.settings.images.svg_inline_max_bytes, max_depth = p.settings.images.limits.svg.max_depth, parts = parts}
-	s.b = strings.allocator_builder_make(context.temp_allocator)
-	s.ids = collections.map_alloc_make(context.temp_allocator, string, bool, 16)
-	s.refs = collections.array_alloc_make(context.temp_allocator, string, 0)
+	s.b = strings.builder_make(0, context.temp_allocator)
+	s.ids = collections.map_make(string, bool, 16, context.temp_allocator)
+	s.refs = collections.array_make(string, 0, context.temp_allocator)
 
 	// what the page around it contributes, as a style on the root (computed values: the cascade already ran)
-	extra := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&extra, ` xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
+	extra := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&extra, ` xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
 	_, has_vb := svg_view_box(d, node)
-	if !has_vb && css_w > 0 && css_h > 0 { fmt.printf_builder(&extra, ` width="%.3f" height="%.3f"`, fmt.value(css_w), fmt.value(css_h)) }
-	st := strings.allocator_builder_make(context.temp_allocator)
+	if !has_vb && css_w > 0 && css_h > 0 { fmt.write(&extra, ` width="{:.3f}" height="{:.3f}"`, css_w, css_h) }
+	st := strings.builder_make(0, context.temp_allocator)
 	cs: ^style.Computed
 	if i := int(base.handle_index(node)); p.styled != nil && i < len(p.styled.by_node) { cs = p.styled.by_node.data[i] }
 	own, has_own := dom.get_attribute(d, node, "style")
 	if cs != nil {
 		if len(cs.font_family) > 0 {
-			strings.allocator_builder_append_string(&st, "font-family:")
+			strings.builder_write_string(&st, "font-family:")
 			for f, i in cs.font_family {
-				if i > 0 { strings.allocator_builder_append_byte(&st, ',') }
+				if i > 0 { strings.builder_write_byte(&st, ',') }
 				generic := f == "serif" || f == "sans-serif" || f == "monospace" || f == "cursive" || f == "fantasy" || f == "system-ui"
-				if generic { strings.allocator_builder_append_string(&st, f) } else { fmt.printf_builder(&st, "'%s'", fmt.value(strings.trim_cutset(f, "'\""))) }
+				if generic { strings.builder_write_string(&st, f) } else { fmt.write(&st, "'{}'", strings.trim(f, "'\"")) }
 			}
-			strings.allocator_builder_append_byte(&st, ';')
+			strings.builder_write_byte(&st, ';')
 		}
-		if cs.font_size > 0 { fmt.printf_builder(&st, "font-size:%.3fpx;", fmt.value(cs.font_size)) }
-		if cs.font_weight > 0 { fmt.printf_builder(&st, "font-weight:%d;", fmt.value(cs.font_weight)) }
-		if cs.font_style != .Normal { strings.allocator_builder_append_string(&st, "font-style:italic;") }
+		if cs.font_size > 0 { fmt.write(&st, "font-size:{:.3f}px;", cs.font_size) }
+		if cs.font_weight > 0 { fmt.write(&st, "font-weight:{};", cs.font_weight) }
+		if cs.font_style != .Normal { strings.builder_write_string(&st, "font-style:italic;") }
 	}
-	if has_own { strings.allocator_builder_append_string(&st, own); strings.allocator_builder_append_byte(&st, ';') }
+	if has_own { strings.builder_write_string(&st, own); strings.builder_write_byte(&st, ';') }
 	// fill and stroke: what the page's CSS computes for the <svg> element (CSS Fill and Stroke 3 §7: `svg { fill: none;
 	// stroke: currentColor }` is how most icon sets are styled). The element's own fill / stroke attribute or style wins.
 	if cs != nil {
@@ -663,31 +663,31 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 			write_paint(&st, "fill", cs.svg_fill, cs.color)
 		}
 		if cs.fill_opacity != 1 && !svg_style_sets(own, "fill-opacity") {
-			if _, has := dom.get_attribute(d, node, "fill-opacity"); !has { fmt.printf_builder(&st, "fill-opacity:%.3f;", fmt.value(cs.fill_opacity)) }
+			if _, has := dom.get_attribute(d, node, "fill-opacity"); !has { fmt.write(&st, "fill-opacity:{:.3f};", cs.fill_opacity) }
 		}
 		if _, has := dom.get_attribute(d, node, "stroke"); !has && !svg_style_sets(own, "stroke") {
 			write_paint(&st, "stroke", cs.svg_stroke, cs.color)
 		}
 		if cs.stroke_opacity != 1 && !svg_style_sets(own, "stroke-opacity") {
-			if _, has := dom.get_attribute(d, node, "stroke-opacity"); !has { fmt.printf_builder(&st, "stroke-opacity:%.3f;", fmt.value(cs.stroke_opacity)) }
+			if _, has := dom.get_attribute(d, node, "stroke-opacity"); !has { fmt.write(&st, "stroke-opacity:{:.3f};", cs.stroke_opacity) }
 		}
 		if cs.stroke_width != 1 && !svg_style_sets(own, "stroke-width") {
-			fmt.printf_builder(&st, "stroke-width:%.3f;", fmt.value(cs.stroke_width))
+			fmt.write(&st, "stroke-width:{:.3f};", cs.stroke_width)
 		}
 		if cs.stroke_linecap != .Butt && !svg_style_sets(own, "stroke-linecap") {
-			fmt.printf_builder(&st, "stroke-linecap:%s;", fmt.value(cs.stroke_linecap == .Round ? "round" : "square"))
+			fmt.write(&st, "stroke-linecap:{};", cs.stroke_linecap == .Round ? "round" : "square")
 		}
 		if cs.stroke_linejoin != .Miter && !svg_style_sets(own, "stroke-linejoin") {
-			fmt.printf_builder(&st, "stroke-linejoin:%s;", fmt.value(cs.stroke_linejoin == .Round ? "round" : "bevel"))
+			fmt.write(&st, "stroke-linejoin:{};", cs.stroke_linejoin == .Round ? "round" : "bevel")
 		}
 		if len(cs.stroke_dasharray) > 0 && !svg_style_sets(own, "stroke-dasharray") {
 			if _, has := dom.get_attribute(d, node, "stroke-dasharray"); !has { write_svg_dasharray(&st, cs.stroke_dasharray) }
 		}
 		if (cs.stroke_dashoffset.kind != .Px || cs.stroke_dashoffset.v != 0) && !svg_style_sets(own, "stroke-dashoffset") {
 			if _, has := dom.get_attribute(d, node, "stroke-dashoffset"); !has {
-				strings.allocator_builder_append_string(&st, "stroke-dashoffset:")
+				strings.builder_write_string(&st, "stroke-dashoffset:")
 				write_svg_length(&st, cs.stroke_dashoffset)
-				strings.allocator_builder_append_byte(&st, ';')
+				strings.builder_write_byte(&st, ';')
 			}
 		}
 	}
@@ -698,43 +698,43 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 		attr, has_attr := dom.get_attribute(d, node, "color")
 		a := strings.trim_space(attr)
 		concrete_attr := has_attr && !base.ascii_equal_fold(a, "currentcolor") && !base.ascii_equal_fold(a, "inherit") && a != ""
-		if !concrete_attr || svg_style_sets_color(own) { fmt.printf_builder(&st, "color:%s;", fmt.value(css_color(cs.color))) }
+		if !concrete_attr || svg_style_sets_color(own) { fmt.write(&st, "color:{};", css_color(cs.color)) }
 	}
-	if strings.builder_len(st) > 0 {
-		strings.allocator_builder_append_string(&extra, ` style="`)
-		base.write_escaped(&extra, strings.allocator_builder_to_string(&st), {.Quote})
-		strings.allocator_builder_append_byte(&extra, '"')
+	if strings.builder_len(&st) > 0 {
+		strings.builder_write_string(&extra, ` style="`)
+		base.write_escaped(&extra, strings.to_string(&st), {.Quote})
+		strings.builder_write_byte(&extra, '"')
 	}
-	write_tree(&s, node, strings.allocator_builder_to_string(&extra), !has_vb && css_w > 0 && css_h > 0, true)
+	write_tree(&s, node, strings.to_string(&extra), !has_vb && css_w > 0 && css_h > 0, true)
 	if s.failed { return "", false }
 
 	// elements referenced from outside the subtree (sprite sheets, shared gradients): copied, transitively
-	body := strings.allocator_builder_to_string(&s.b)
+	body := strings.to_string(&s.b)
 	if s.refs.count > 0 {
 		end := strings.last_index_string(body, "</svg>")
 		self_closing := end < 0
 		head := self_closing ? strings.trim_suffix(body, "/>") : body[:end]
-		out := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&out, head)
-		if self_closing { strings.allocator_builder_append_byte(&out, '>') }
-		strings.allocator_builder_append_string(&out, "<defs>")
+		out := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&out, head)
+		if self_closing { strings.builder_write_byte(&out, '>') }
+		strings.builder_write_string(&out, "<defs>")
 		copied := 0
 		for i := 0; i < s.refs.count; i += 1 {
 			id := s.refs.data[i]
-			if collections.map_alloc_has(&s.ids, id) { continue }
-			collections.map_alloc_set(&s.ids, id, true)
+			if collections.map_has(&s.ids, id) { continue }
+			collections.map_set(&s.ids, id, true)
 			h := element_by_id(p, id)
 			if h == base.NIL_HANDLE { continue }
 			copied += 1
 			if copied > INLINE_SVG_MAX_COPIED_REFS { break }
-			s.b = strings.allocator_builder_make(context.temp_allocator)
+			s.b = strings.builder_make(0, context.temp_allocator)
 			write_tree(&s, h, "", false, false)
 			if s.failed { return "", false }
-			strings.allocator_builder_append_string(&out, strings.allocator_builder_to_string(&s.b))
-			if strings.builder_len(out) > s.max_bytes { return "", false }
+			strings.builder_write_string(&out, strings.to_string(&s.b))
+			if strings.builder_len(&out) > s.max_bytes { return "", false }
 		}
-		strings.allocator_builder_append_string(&out, "</defs></svg>")
-		body = strings.allocator_builder_to_string(&out)
+		strings.builder_write_string(&out, "</defs></svg>")
+		body = strings.to_string(&out)
 	}
 	return body, true
 }

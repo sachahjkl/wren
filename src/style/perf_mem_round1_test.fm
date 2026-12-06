@@ -35,8 +35,8 @@ container_query_settled_gate_and_cached_containers :: proc(t: ^testing.T) {
 	testing.expect(t, !engine_cq_settled(f.eng, fake_layout, 1, f.st.serial, 1.25), "scale change invalidates gate")
 
 	// Updating container sizes invalidates settled state
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 2)
-	for h in c1 { collections.map_alloc_set(&sizes, h, {400, 200}) }
+	sizes := collections.map_make(base.Handle, [2]f32, 2, context.temp_allocator)
+	for h in c1 { collections.map_set(&sizes, h, {400, 200}) }
 	testing.expect(t, engine_set_container_sizes(f.eng, sizes), "new container sizes trigger update")
 	testing.expect(t, !engine_cq_settled(f.eng, fake_layout, 1, f.st.serial, 1), "size change clears settled gate")
 
@@ -62,7 +62,7 @@ timeline_steady_state_zero_element_alloc_and_compact_transitions :: proc(t: ^tes
 	testing.expect_value(t, f.tl.elements.count, 0)
 
 	// Compact Transition struct check (replaces 3x full Computed + 16 KiB base.Arena)
-	testing.expectf(t, size_of(Transition) < 512, "Transition struct must be compact, got %d bytes", fmt.value(size_of(Transition)))
+	testing.expectf(t, size_of(Transition) < 512, "Transition struct must be compact, got {} bytes", size_of(Transition))
 
 	// Trigger hover on #a: starts opacity (scalar, 0 arena blocks) and transform (slice + linear easing) transitions
 	ha := dom.find_by_id(f.doc, "a")
@@ -73,10 +73,10 @@ timeline_steady_state_zero_element_alloc_and_compact_transitions :: proc(t: ^tes
 	timeline_tick(f.tl, f.doc, f.st, 100)
 
 	testing.expect_value(t, f.tl.elements.count, 1)
-	ea := collections.map_alloc_get_or_zero(&f.tl.elements, ha)
+	ea := (collections.map_get(&f.tl.elements, ha) or_else {})
 	testing.expect(t, ea != nil && ea.transitions.count == 2, "two transitions started on hovered element only")
 	if ea != nil {
-		for tr in collections.array_alloc_slice(&ea.transitions) {
+		for tr in collections.array_to_slice(&ea.transitions) {
 			if tr.prop == .Opacity {
 				testing.expect_value(t, tr.arena.blocks.count, 0)
 			}

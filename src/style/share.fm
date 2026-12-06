@@ -57,9 +57,9 @@ Share_Table :: struct {
 
 @(private)
 share_destroy :: proc(t: ^Share_Table) {
-	collections.array_alloc_destroy(&t.slots)
-	collections.array_alloc_destroy(&t.words)
-	collections.array_alloc_destroy(&t.key)
+	collections.array_destroy(&t.slots)
+	collections.array_destroy(&t.words)
+	collections.array_destroy(&t.key)
 	t^ = {}
 }
 
@@ -67,8 +67,8 @@ share_destroy :: proc(t: ^Share_Table) {
 @(private)
 share_eligible :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node, parent: ^Computed, hinted: bool) -> bool {
 	if hinted { return false }
-	if p.e.forced_hidden.count > 0 && collections.map_alloc_has(&p.e.forced_hidden, h) { return false }
-	if p.fs_chain.count > 0 && collections.map_alloc_has(&p.fs_chain, h) { return false }
+	if p.e.forced_hidden.count > 0 && collections.map_has(&p.e.forced_hidden, h) { return false }
+	if p.fs_chain.count > 0 && collections.map_has(&p.fs_chain, h) { return false }
 	if in_top_layer(p, h) { return false }   // (its ::backdrop is its own)
 	lv, has := attr(n, "lang")
 	if !has { lv, has = attr(n, "xml:lang") }
@@ -91,14 +91,14 @@ share_value_ok :: proc(c: ^Computed) -> bool {
 // The key of the element being styled: its parent's record, its encapsulation depth and what it matched (p.lists).
 @(private)
 share_key :: proc(t: ^Share_Table, parent: ^Computed, depth: u16, lists: ^[Entry_List]collections.Array(Entry), inline: string) {
-	collections.array_alloc_clear(&t.key)
-	collections.array_alloc_append_slice(&t.key, []uintptr{uintptr(rawptr(parent)), uintptr(depth)})
-	for &l in lists { collections.array_alloc_append(&t.key, uintptr(l.count)) }
+	collections.array_clear(&t.key)
+	collections.append_slice(&t.key, []uintptr{uintptr(rawptr(parent)), uintptr(depth)})
+	for &l in lists { collections.array_append(&t.key, uintptr(l.count)) }
 	for &l in lists {
-		for &ent in collections.array_alloc_slice(&l) { collections.array_alloc_append_slice(&t.key, []uintptr{uintptr(rawptr(ent.rule)), uintptr(rawptr(ent.complex)), uintptr(ent.ctx)}) }
+		for &ent in collections.array_to_slice(&l) { collections.append_slice(&t.key, []uintptr{uintptr(rawptr(ent.rule)), uintptr(rawptr(ent.complex)), uintptr(ent.ctx)}) }
 	}
 	h := SHARE_HASH_SEED
-	for w in collections.array_alloc_slice(&t.key) { h = (h ~ u64(w)) * SHARE_HASH_PRIME }
+	for w in collections.array_to_slice(&t.key) { h = (h ~ u64(w)) * SHARE_HASH_PRIME }
 	for i in 0 ..< len(inline) { h = (h ~ u64(inline[i])) * SHARE_HASH_PRIME }
 	t.hash = h
 }
@@ -112,7 +112,7 @@ share_find :: proc(t: ^Share_Table, inline: string) -> ^Computed {
 		sl := &t.slots.data[i]
 		if sl.style == nil { return nil }
 		if sl.hash != t.hash || sl.inline != inline || int(sl.words[1] - sl.words[0]) != t.key.count { continue }
-		if words_equal(collections.array_alloc_slice(&t.words)[sl.words[0]:sl.words[1]], collections.array_alloc_slice(&t.key)) { return sl.style }
+		if words_equal(collections.array_to_slice(&t.words)[sl.words[0]:sl.words[1]], collections.array_to_slice(&t.key)) { return sl.style }
 	}
 }
 
@@ -121,7 +121,7 @@ share_find :: proc(t: ^Share_Table, inline: string) -> ^Computed {
 share_put :: proc(t: ^Share_Table, inline: string, c: ^Computed) {
 	if (t.count + 1) * SHARE_LOAD_DEN > t.slots.count * SHARE_LOAD_NUM { share_grow(t) }
 	at := u32(t.words.count)
-	collections.array_alloc_append_slice(&t.words, collections.array_alloc_slice(&t.key))
+	collections.append_slice(&t.words, collections.array_to_slice(&t.key))
 	mask := t.slots.count - 1
 	i := int(t.hash) & mask
 	for t.slots.data[i].style != nil { i = (i + 1) & mask }
@@ -138,15 +138,15 @@ share_replace_last :: proc(t: ^Share_Table, c: ^Computed) { t.slots.data[t.last]
 @(private = "file")
 share_grow :: proc(t: ^Share_Table) {
 	old := t.slots
-	t.slots = (proc(_a: Allocator, _n: int) -> collections.Array(Share_Slot) { _arr := collections.array_alloc_make(_a, Share_Slot, _n); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(context.allocator, int(max(SHARE_MIN_SLOTS, 2 * old.count)))   // (the arrays are used on the thread of the pass)
+	t.slots = (proc(_a: Allocator, _n: int) -> collections.Array(Share_Slot) { _arr := collections.array_make(Share_Slot, _n, _a); _ = collections.array_resize(&_arr, _n); return _arr })(context.allocator, int(max(SHARE_MIN_SLOTS, 2 * old.count)))   // (the arrays are used on the thread of the pass)
 	mask := t.slots.count - 1
-	for sl in collections.array_alloc_slice(&old) {
+	for sl in collections.array_to_slice(&old) {
 		if sl.style == nil { continue }
 		i := int(sl.hash) & mask
 		for t.slots.data[i].style != nil { i = (i + 1) & mask }
 		t.slots.data[i] = sl
 	}
-	collections.array_alloc_destroy(&old)
+	collections.array_destroy(&old)
 }
 
 @(private = "file")

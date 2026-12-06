@@ -48,13 +48,13 @@ builder_init :: proc(b: ^Builder, env: Env = Env{}) {
 	b.alloc = base.arena_allocator(&b.arena)
 	b.env = env
 	if b.env.defs == nil { b.env.defs = DEFAULT_ENV_DEFS[:] }
-	b.net = collections.array_alloc_make(context.allocator, Net_Draft, 1024)
-	b.cos = collections.array_alloc_make(context.allocator, Cos_Draft, 1024)
-	b.sources = collections.array_alloc_make(context.allocator, Source_Stat, 0)
+	b.net = collections.array_make(Net_Draft, 1024, context.allocator)
+	b.cos = collections.array_make(Cos_Draft, 1024, context.allocator)
+	b.sources = collections.array_make(Source_Stat, 0, context.allocator)
 }
 
 builder_destroy :: proc(b: ^Builder) {
-	collections.array_alloc_destroy(&b.net); collections.array_alloc_destroy(&b.cos); collections.array_alloc_destroy(&b.sources); collections.array_alloc_destroy(&b.texts)
+	collections.destroy(&b.net); collections.destroy(&b.cos); collections.destroy(&b.sources); collections.destroy(&b.texts)
 	base.arena_destroy(&b.arena)
 	b^ = {}
 }
@@ -125,13 +125,13 @@ builder_add :: proc(b: ^Builder, id: u8, name, text: string) {
 @(private)
 builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 	si := -1
-	for s, i in collections.array_alloc_slice(&b.sources) { if s.id == id { si = i; break } }
+	for s, i in collections.to_slice(&b.sources) { if s.id == id { si = i; break } }
 	if si < 0 {
-		collections.array_alloc_append(&b.sources, Source_Stat{id = id, name = strings.clone_or_empty(b.alloc, name), text = text})
+		collections.append(&b.sources, Source_Stat{id = id, name = (strings.clone(name, b.alloc) or_else ""), text = text})
 		si = b.sources.count - 1
 	}
 	Frame :: struct { active, taken, parent_active: bool }
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 8)
+	stack := collections.array_make(Frame, 8, context.temp_allocator)
 	active := true
 	rest := text
 	base_ptr := uintptr(raw_data(text))
@@ -148,7 +148,7 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 				case strings.has_prefix(d, "if "):
 					parent := active
 					cond := parent && eval_condition(d[3:], b.env)
-					collections.array_alloc_append(&stack, Frame{active = cond, taken = cond, parent_active = parent})
+					collections.append(&stack, Frame{active = cond, taken = cond, parent_active = parent})
 					active = cond
 				case d == "else":
 					if stack.count > 0 {
@@ -159,14 +159,14 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 					}
 				case d == "endif":
 					if stack.count > 0 {
-						f := collections.array_alloc_pop_or_zero(&stack)
+						f := (collections.pop(&stack) or_else {})
 						active = f.parent_active
 					}
 				case strings.has_prefix(d, "include "):
 					if active && b.include != nil && depth < 8 {
 						path := strings.trim_space(d[len("include "):])
 						if iid, iname, itext, ok := b.include(b.include_user, name, path); ok {
-							collections.array_alloc_append(&b.texts, itext)
+							collections.append(&b.texts, itext)
 							builder_add_depth(b, iid, iname, itext, depth + 1)
 						}
 					}
@@ -181,10 +181,10 @@ builder_add_depth :: proc(b: ^Builder, id: u8, name, text: string, depth: int) {
 		case .None:
 			if !is_comment_line(line) { b.sources.data[si].invalid += 1 }
 		case .Net:
-			collections.array_alloc_append(&b.net, p.net)
+			collections.append(&b.net, p.net)
 			b.sources.data[si].net += 1
 		case .Cos:
-			collections.array_alloc_append(&b.cos, p.cos)
+			collections.append(&b.cos, p.cos)
 			b.sources.data[si].cosmetic += 1
 		}
 	}
@@ -208,13 +208,13 @@ Out :: struct {
 }
 
 @(private)
-out_align :: proc(o: ^Out) { for o.buf.count % 8 != 0 { collections.array_alloc_append(&o.buf, 0) } }
+out_align :: proc(o: ^Out) { for o.buf.count % 8 != 0 { collections.append(&o.buf, 0) } }
 
 @(private)
 out_put :: proc(o: ^Out, s: []$T) -> Sec {
 	out_align(o)
 	off := o.buf.count
-	if len(s) > 0 { collections.array_alloc_append_slice(&o.buf, slice.to_bytes(s)) }
+	if len(s) > 0 { collections.append_slice(&o.buf, slice.to_bytes(s)) }
 	return Sec{u32(off), u32(len(s))}
 }
 
@@ -227,7 +227,7 @@ build_multi :: proc(pairs: []Pair, items: ^collections.Array(Item)) -> []Slot {
 	for i in 0 ..< len(pairs) { if i == 0 || pairs[i].key != pairs[i - 1].key { groups += 1 } }
 	capn := 4
 	for capn < groups * 2 { capn *= 2 }
-	tab := mem.allocator_make_slice(context.allocator, Slot, int(capn))
+	tab := (mem.make_slice(Slot, int(capn), context.allocator) or_else nil)
 	mask := u32(capn - 1)
 	i := 0
 	for i < len(pairs) {
@@ -237,7 +237,7 @@ build_multi :: proc(pairs: []Pair, items: ^collections.Array(Item)) -> []Slot {
 			// (the same filter twice under one key would only cost time)
 			if j == i || pairs[j].id != pairs[j - 1].id {
 				id := pairs[j].id
-				collections.array_alloc_append(items, Item{id, pairs[j].meta})
+				collections.append(items, Item{id, pairs[j].meta})
 			}
 			j += 1
 		}
@@ -264,7 +264,7 @@ filter_meta :: proc(f: Filter) -> u32 {
 add_run_grams :: proc(run: string, out: ^collections.Array(u32)) {
 	for i in 0 ..< max(len(run) - 3, 0) {
 		w := u32(base.ascii_lower_byte(run[i])) | u32(base.ascii_lower_byte(run[i + 1])) << 8 | u32(base.ascii_lower_byte(run[i + 2])) << 16 | u32(base.ascii_lower_byte(run[i + 3])) << 24
-		collections.array_alloc_append(out, w)
+		collections.append(out, w)
 	}
 }
 
@@ -282,7 +282,7 @@ pattern_tokens :: proc(p: string, flags: Filter_Flags, out: ^collections.Array(T
 		for j < n && is_token_char(p[j]) { j += 1 }
 		left := i == 0 ? (flags & {.Left_Anchor, .Host_Anchor} != {}) : p[i - 1] != '*'
 		right := j == n ? (.Right_Anchor in flags) : p[j] != '*'
-		if left && right { collections.array_alloc_append(out, Tok_Cand{hash_str(p[i:j]), u8(min(j - i, 255))}) }
+		if left && right { collections.append(out, Tok_Cand{hash_str(p[i:j]), u8(min(j - i, 255))}) }
 		i = j
 	}
 }
@@ -313,7 +313,7 @@ regex_tokens :: proc(p: string, icase: bool, out: ^collections.Array(Tok_Cand)) 
 			buf: [64]u8
 			if j - i <= len(buf) {
 				for k in 0 ..< j - i { buf[k] = icase ? base.ascii_lower_byte(p[i + k]) : p[i + k] }
-				collections.array_alloc_append(out, Tok_Cand{hash_str(string(buf[:j - i])), u8(j - i)})
+				collections.append(out, Tok_Cand{hash_str(string(buf[:j - i])), u8(j - i)})
 			}
 		}
 		i = j
@@ -332,17 +332,17 @@ Pool :: struct {
 @(private)
 pool_add :: proc(p: ^Pool, s: string) -> u32 {
 	off := u32(p.data.count)
-	collections.array_alloc_append_slice(&p.data, transmute([]u8)(s))
+	collections.append_slice(&p.data, transmute([]u8)(s))
 	return off
 }
 
 @(private)
 pool_add_z :: proc(p: ^Pool, s: string) -> u32 {
-	if o, ok := collections.map_alloc_get(&p.interned, s); ok { return o }
+	if o, ok := collections.get(&p.interned, s); ok { return o }
 	off := u32(p.data.count)
-	collections.array_alloc_append_slice(&p.data, transmute([]u8)(s))
-	collections.array_alloc_append(&p.data, 0)
-	collections.map_alloc_set(&p.interned, strings.clone_or_empty(context.temp_allocator, s), off)
+	collections.append_slice(&p.data, transmute([]u8)(s))
+	collections.append(&p.data, 0)
+	collections.set(&p.interned, (strings.clone(s, context.temp_allocator) or_else ""), off)
 	return off
 }
 
@@ -357,15 +357,15 @@ Domains :: struct {
 domains_add :: proc(d: ^Domains, s: Domain_Spec) -> u32 {
 	if s.inc.count == 0 && s.exc.count == 0 { return 0 }
 	h := u64(14695981039346656037)
-	for v in collections.array_alloc_slice(&s.inc) { h = (h ~ u64(v)) * 1099511628211 }
+	for v in collections.to_slice(&s.inc) { h = (h ~ u64(v)) * 1099511628211 }
 	h = (h ~ 0xdeadbeef) * 1099511628211
-	for v in collections.array_alloc_slice(&s.exc) { h = (h ~ u64(v)) * 1099511628211 }
-	if o, ok := collections.map_alloc_get(&d.interned, h); ok { return o }
+	for v in collections.to_slice(&s.exc) { h = (h ~ u64(v)) * 1099511628211 }
+	if o, ok := collections.get(&d.interned, h); ok { return o }
 	off := u32(d.data.count)
-	collections.array_alloc_append(&d.data, u32(min(s.inc.count, 65535)) | u32(min(s.exc.count, 65535)) << 16)
-	collections.array_alloc_append_slice(&d.data, collections.array_alloc_slice(&s.inc)[:min(s.inc.count, 65535)])
-	collections.array_alloc_append_slice(&d.data, collections.array_alloc_slice(&s.exc)[:min(s.exc.count, 65535)])
-	collections.map_alloc_set(&d.interned, h, off)
+	collections.append(&d.data, u32(min(s.inc.count, 65535)) | u32(min(s.exc.count, 65535)) << 16)
+	collections.append_slice(&d.data, collections.to_slice(&s.inc)[:min(s.inc.count, 65535)])
+	collections.append_slice(&d.data, collections.to_slice(&s.exc)[:min(s.exc.count, 65535)])
+	collections.set(&d.interned, h, off)
 	return off
 }
 
@@ -375,27 +375,27 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	tmp := context.temp_allocator
 
 	////// 1. $badfilter and duplicates
-	bad := collections.map_alloc_make(tmp, u64, struct{}, 16)
-	for d in collections.array_alloc_slice(&b.net) { if d.bad { collections.map_alloc_set(&bad, d.key, {}) } }
-	seen := collections.map_alloc_make(tmp, u64, struct{}, b.net.count)
-	keep := collections.array_alloc_make(tmp, int, b.net.count)
-	for d, i in collections.array_alloc_slice(&b.net) {
+	bad := collections.map_make(u64, struct{}, 16, tmp)
+	for d in collections.to_slice(&b.net) { if d.bad { collections.set(&bad, d.key, {}) } }
+	seen := collections.map_make(u64, struct{}, b.net.count, tmp)
+	keep := collections.array_make(int, b.net.count, tmp)
+	for d, i in collections.to_slice(&b.net) {
 		if d.bad { continue }
-		if collections.map_alloc_has(&bad, d.key) { continue }
-		if collections.map_alloc_has(&seen, d.key) { continue }
-		collections.map_alloc_set(&seen, d.key, {})
-		collections.array_alloc_append(&keep, i)
+		if collections.has(&bad, d.key) { continue }
+		if collections.has(&seen, d.key) { continue }
+		collections.set(&seen, d.key, {})
+		collections.append(&keep, i)
 	}
 
 	////// 2. records
-	pool := Pool{data = collections.array_alloc_make(tmp, u8, 1 << 20), interned = collections.map_alloc_make(tmp, string, u32, 64)}
-	collections.array_alloc_append(&pool.data, 0)   // offset 0 = "no string"
-	doms := Domains{data = collections.array_alloc_make(tmp, u32, 1024), interned = collections.map_alloc_make(tmp, u64, u32, 64)}
-	collections.array_alloc_append(&doms.data, 0)   // offset 0 = "no list"
+	pool := Pool{data = collections.array_make(u8, 1 << 20, tmp), interned = collections.map_make(string, u32, 64, tmp)}
+	collections.append(&pool.data, 0)   // offset 0 = "no string"
+	doms := Domains{data = collections.array_make(u32, 1024, tmp), interned = collections.map_make(u64, u32, 64, tmp)}
+	collections.append(&doms.data, 0)   // offset 0 = "no list"
 
-	filters := collections.array_alloc_make(tmp, Filter, keep.count + 64)
-	fclass := collections.array_alloc_make(tmp, Class, keep.count + 64)
-	fdraft := collections.array_alloc_make(tmp, int, keep.count + 64)
+	filters := collections.array_make(Filter, keep.count + 64, tmp)
+	fclass := collections.array_make(Class, keep.count + 64, tmp)
+	fdraft := collections.array_make(int, keep.count + 64, tmp)
 
 	add_filter :: proc(filters: ^collections.Array(Filter), fclass: ^collections.Array(Class), fdraft: ^collections.Array(int), pool: ^Pool, doms: ^Domains, d: ^Net_Draft, di: int, class: Class, types: Resource_Set, flags: Filter_Flags) {
 		f := Filter{
@@ -403,12 +403,12 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 			methods = d.methods, list = d.list, src_off = domains_add(doms, d.src), to_off = domains_add(doms, d.to),
 			arg_off = d.arg == "" ? 0 : pool_add_z(pool, d.arg), text_off = d.text_off,
 		}
-		collections.array_alloc_append(filters, f)
-		collections.array_alloc_append(fclass, class)
-		collections.array_alloc_append(fdraft, di)
+		collections.append(filters, f)
+		collections.append(fclass, class)
+		collections.append(fdraft, di)
 	}
 
-	for di in collections.array_alloc_slice(&keep) {
+	for di in collections.to_slice(&keep) {
 		d := &b.net.data[di]
 		flags := d.flags
 		switch d.class {
@@ -428,18 +428,18 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	}
 
 	////// 3. tokens: frequency over all candidates, then the rarest per filter
-	cands := collections.array_alloc_make(tmp, Tok_Cand, 16)
-	freq := collections.map_alloc_make(tmp, u32, u32, filters.count)
-	for f, i in collections.array_alloc_slice(&filters) {
+	cands := collections.array_make(Tok_Cand, 16, tmp)
+	freq := collections.map_make(u32, u32, filters.count, tmp)
+	for f, i in collections.to_slice(&filters) {
 		if .Host_Only in f.flags || .Empty_Pattern in f.flags { continue }
-		collections.array_alloc_clear(&cands)
-		pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
+		collections.clear(&cands)
+		pat := string_at_n(collections.to_slice(&pool.data), f.pat_off, int(f.pat_len))
 		if .Regex in f.flags { regex_tokens(pat, .Match_Case not_in f.flags, &cands) } else { pattern_tokens(pat, f.flags, &cands) }
-		for c in collections.array_alloc_slice(&cands) { _mk_0 := (c.hash); _ = collections.map_alloc_set(&freq, _mk_0, collections.map_alloc_get_or_zero(&freq, _mk_0) + (1)) }
+		for c in collections.to_slice(&cands) { _mk_0 := (c.hash); _ = collections.set(&freq, _mk_0, (collections.get(&freq, _mk_0) or_else {}) + (1)) }
 		_ = i
 	}
-	bad_hash := collections.map_alloc_make(tmp, u32, struct{}, 32)
-	for t in BAD_TOKENS { collections.map_alloc_set(&bad_hash, hash_str(t), {}) }
+	bad_hash := collections.map_make(u32, struct{}, 32, tmp)
+	for t in BAD_TOKENS { collections.set(&bad_hash, hash_str(t), {}) }
 
 	idx_host: [CLASS_COUNT]collections.Array(Pair)
 	idx_tok:  [CLASS_COUNT]collections.Array(Pair)
@@ -447,50 +447,50 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 	idx_src:  [CLASS_COUNT]collections.Array(Pair)
 	idx_none: [CLASS_COUNT]collections.Array(Item)
 	for c in 0 ..< CLASS_COUNT {
-		idx_host[c] = collections.array_alloc_make(tmp, Pair, 64)
-		idx_tok[c] = collections.array_alloc_make(tmp, Pair, 64)
-		idx_gram[c] = collections.array_alloc_make(tmp, Pair, 16)
-		idx_src[c] = collections.array_alloc_make(tmp, Pair, 16)
-		idx_none[c] = collections.array_alloc_make(tmp, Item, 16)
+		idx_host[c] = collections.array_make(Pair, 64, tmp)
+		idx_tok[c] = collections.array_make(Pair, 64, tmp)
+		idx_gram[c] = collections.array_make(Pair, 16, tmp)
+		idx_src[c] = collections.array_make(Pair, 16, tmp)
+		idx_none[c] = collections.array_make(Item, 16, tmp)
 	}
-	tokenless := collections.array_alloc_make(tmp, u32, 1024)
-	for f, i in collections.array_alloc_slice(&filters) {
+	tokenless := collections.array_make(u32, 1024, tmp)
+	for f, i in collections.to_slice(&filters) {
 		c := int(fclass.data[i])
 		id := u32(i)
 		meta := filter_meta(f)
 		if .Host_Only in f.flags {
-			pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
-			collections.array_alloc_append(&idx_host[c], Pair{hash_str(pat), id, meta})
+			pat := string_at_n(collections.to_slice(&pool.data), f.pat_off, int(f.pat_len))
+			collections.append(&idx_host[c], Pair{hash_str(pat), id, meta})
 			continue
 		}
 		best := Tok_Cand{}
 		best_score := max(u64)
 		if .Empty_Pattern not_in f.flags {
-			collections.array_alloc_clear(&cands)
-			pat := string_at_n(collections.array_alloc_slice(&pool.data), f.pat_off, int(f.pat_len))
+			collections.clear(&cands)
+			pat := string_at_n(collections.to_slice(&pool.data), f.pat_off, int(f.pat_len))
 			if .Regex in f.flags { regex_tokens(pat, .Match_Case not_in f.flags, &cands) } else { pattern_tokens(pat, f.flags, &cands) }
-			for cd in collections.array_alloc_slice(&cands) {
-				score := u64(collections.map_alloc_get_or_zero(&freq, cd.hash)) * 8
+			for cd in collections.to_slice(&cands) {
+				score := u64((collections.get(&freq, cd.hash) or_else {})) * 8
 				if cd.len == 1 { score += 1 << 40 }
 				if cd.len == 2 { score += 1 << 20 }
-				if collections.map_alloc_has(&bad_hash, cd.hash) { score += 1 << 30 }
+				if collections.has(&bad_hash, cd.hash) { score += 1 << 30 }
 				score = score * 4 + u64(255 - cd.len) / 64
 				if score < best_score { best_score, best = score, cd }
 			}
 		}
 		if best.hash != 0 {
-			collections.array_alloc_append(&idx_tok[c], Pair{best.hash, id, meta})
+			collections.append(&idx_tok[c], Pair{best.hash, id, meta})
 			continue
 		}
-		collections.array_alloc_append(&tokenless, id)
+		collections.append(&tokenless, id)
 	}
 
 	// Filters without a token are filed under the rarest 4-byte window of a literal part of their pattern; those
 	// without one (short patterns, nothing literal), under their source domains; the rest are checked every time.
-	gram_freq := collections.map_alloc_make(tmp, u32, u32, tokenless.count * 8)
-	grams := collections.array_alloc_make(tmp, u32, 32)
+	gram_freq := collections.map_make(u32, u32, tokenless.count * 8, tmp)
+	grams := collections.array_make(u32, 32, tmp)
 	filter_grams :: proc(f: Filter, pool: []u8, out: ^collections.Array(u32)) {
-		collections.array_alloc_clear(out)
+		collections.clear(out)
 		if .Empty_Pattern in f.flags { return }
 		pat := string_at_n(pool, f.pat_off, int(f.pat_len))
 		if .Regex in f.flags {
@@ -508,118 +508,118 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 			}
 		}
 	}
-	for id in collections.array_alloc_slice(&tokenless) {
-		filter_grams(filters.data[id], collections.array_alloc_slice(&pool.data), &grams)
-		for g in collections.array_alloc_slice(&grams) { _mk_1 := (g); _ = collections.map_alloc_set(&gram_freq, _mk_1, collections.map_alloc_get_or_zero(&gram_freq, _mk_1) + (1)) }
+	for id in collections.to_slice(&tokenless) {
+		filter_grams(filters.data[id], collections.to_slice(&pool.data), &grams)
+		for g in collections.to_slice(&grams) { _mk_1 := (g); _ = collections.set(&gram_freq, _mk_1, (collections.get(&gram_freq, _mk_1) or_else {}) + (1)) }
 	}
-	for id in collections.array_alloc_slice(&tokenless) {
+	for id in collections.to_slice(&tokenless) {
 		f := filters.data[id]
 		c := int(fclass.data[id])
 		meta := filter_meta(f)
-		filter_grams(f, collections.array_alloc_slice(&pool.data), &grams)
+		filter_grams(f, collections.to_slice(&pool.data), &grams)
 		if grams.count > 0 {
 			best := grams.data[0]
-			for g in collections.array_alloc_slice(&grams) { if collections.map_alloc_get_or_zero(&gram_freq, g) < collections.map_alloc_get_or_zero(&gram_freq, best) { best = g } }
-			collections.array_alloc_append(&idx_gram[c], Pair{best, id, meta})
+			for g in collections.to_slice(&grams) { if (collections.get(&gram_freq, g) or_else {}) < (collections.get(&gram_freq, best) or_else {}) { best = g } }
+			collections.append(&idx_gram[c], Pair{best, id, meta})
 			continue
 		}
 		if f.src_off != 0 {
 			n_inc := int(doms.data.data[f.src_off] & 0xFFFF)
 			if n_inc > 0 {
-				for k in 0 ..< n_inc { collections.array_alloc_append(&idx_src[c], Pair{doms.data.data[int(f.src_off) + 1 + k], id, meta}) }
+				for k in 0 ..< n_inc { collections.append(&idx_src[c], Pair{doms.data.data[int(f.src_off) + 1 + k], id, meta}) }
 				continue
 			}
 		}
-		collections.array_alloc_append(&idx_none[c], Item{id, meta})
+		collections.append(&idx_none[c], Item{id, meta})
 	}
 
 	////// 4. cosmetic filters
-	cos_records := collections.array_alloc_make(tmp, Cos_Filter, b.cos.count)
-	cos_key_pairs := collections.array_alloc_make(tmp, Pair, 1024)
-	cos_host_pairs := collections.array_alloc_make(tmp, Pair, 1024)
-	cos_generic := collections.array_alloc_make(tmp, u32, 64)
-	cos_generic_exc := collections.array_alloc_make(tmp, u32, 64)
-	cos_seen := collections.map_alloc_make(tmp, u64, struct{}, b.cos.count)
-	for d in collections.array_alloc_slice(&b.cos) {
+	cos_records := collections.array_make(Cos_Filter, b.cos.count, tmp)
+	cos_key_pairs := collections.array_make(Pair, 1024, tmp)
+	cos_host_pairs := collections.array_make(Pair, 1024, tmp)
+	cos_generic := collections.array_make(u32, 64, tmp)
+	cos_generic_exc := collections.array_make(u32, 64, tmp)
+	cos_seen := collections.map_make(u64, struct{}, b.cos.count, tmp)
+	for d in collections.to_slice(&b.cos) {
 		// duplicates (the same selector, flags and domains from several lists)
 		h := u64(14695981039346656037)
 		for i in 0 ..< len(d.selector) { h = (h ~ u64(d.selector[i])) * 1099511628211 }
 		h = (h ~ u64(transmute(u16)d.flags)) * 1099511628211
-		for v in collections.array_alloc_slice(&d.src.inc) { h = (h ~ u64(v)) * 1099511628211 }
+		for v in collections.to_slice(&d.src.inc) { h = (h ~ u64(v)) * 1099511628211 }
 		h = (h ~ 0xabcd) * 1099511628211
-		for v in collections.array_alloc_slice(&d.src.exc) { h = (h ~ u64(v)) * 1099511628211 }
-		if collections.map_alloc_has(&cos_seen, h) { continue }
-		collections.map_alloc_set(&cos_seen, h, {})
+		for v in collections.to_slice(&d.src.exc) { h = (h ~ u64(v)) * 1099511628211 }
+		if collections.has(&cos_seen, h) { continue }
+		collections.set(&cos_seen, h, {})
 		cf := Cos_Filter{
 			sel_off = pool_add(&pool, d.selector), sel_len = u32(len(d.selector)), flags = d.flags, list = d.list,
 			src_off = domains_add(&doms, d.src), sel_hash = hash_str(d.selector), key = d.key, text_off = d.text_off,
 		}
-		collections.array_alloc_append(&cos_records, cf)
+		collections.append(&cos_records, cf)
 		id := u32(cos_records.count - 1)
 		if d.src.inc.count > 0 {
 			// specific: filed under each included domain; entity hashes (`google.*`) share the table, their key space
 			// cannot collide with a host name's (a host has no '*')
-			for v in collections.array_alloc_slice(&d.src.inc) { collections.array_alloc_append(&cos_host_pairs, Pair{v, id, 0}) }
+			for v in collections.to_slice(&d.src.inc) { collections.append(&cos_host_pairs, Pair{v, id, 0}) }
 		} else if .Exception in d.flags {
-			collections.array_alloc_append(&cos_generic_exc, id)
+			collections.append(&cos_generic_exc, id)
 		} else if .Keyed in d.flags {
-			collections.array_alloc_append(&cos_key_pairs, Pair{d.key, id, 0})
+			collections.append(&cos_key_pairs, Pair{d.key, id, 0})
 		} else {
-			collections.array_alloc_append(&cos_generic, id)
+			collections.append(&cos_generic, id)
 		}
 	}
 
 	////// 5. write
-	o := Out{buf = collections.array_alloc_make(context.allocator, u8, 1 << 20)}
-	defer collections.array_alloc_destroy(&o.buf)
+	o := Out{buf = collections.array_make(u8, 1 << 20, context.allocator)}
+	defer collections.destroy(&o.buf)
 	hdr := Header{magic = MAGIC, version = VERSION, n_filters = u32(filters.count), n_cos = u32(cos_records.count)}
-	collections.array_alloc_append_slice(&o.buf, ([^]u8)(&hdr)[:size_of(hdr)])
-	hdr.secs[SEC_STRINGS] = out_put(&o, collections.array_alloc_slice(&pool.data))
-	hdr.secs[SEC_FILTERS] = out_put(&o, collections.array_alloc_slice(&filters))
-	hdr.secs[SEC_DOMAINS] = out_put(&o, collections.array_alloc_slice(&doms.data))
-	hdr.secs[SEC_COS] = out_put(&o, collections.array_alloc_slice(&cos_records))
+	collections.append_slice(&o.buf, ([^]u8)(&hdr)[:size_of(hdr)])
+	hdr.secs[SEC_STRINGS] = out_put(&o, collections.to_slice(&pool.data))
+	hdr.secs[SEC_FILTERS] = out_put(&o, collections.to_slice(&filters))
+	hdr.secs[SEC_DOMAINS] = out_put(&o, collections.to_slice(&doms.data))
+	hdr.secs[SEC_COS] = out_put(&o, collections.to_slice(&cos_records))
 
-	cos_items := collections.array_alloc_make(tmp, Item, 1024)
-	ck := build_multi(collections.array_alloc_slice(&cos_key_pairs), &cos_items)
-	ch := build_multi(collections.array_alloc_slice(&cos_host_pairs), &cos_items)
+	cos_items := collections.array_make(Item, 1024, tmp)
+	ck := build_multi(collections.to_slice(&cos_key_pairs), &cos_items)
+	ch := build_multi(collections.to_slice(&cos_host_pairs), &cos_items)
 	hdr.cos_generic = NO_LIST
 	if cos_generic.count > 0 {
 		hdr.cos_generic = u32(cos_items.count)
-		for g in collections.array_alloc_slice(&cos_generic) { collections.array_alloc_append(&cos_items, Item{g, 0}) }
+		for g in collections.to_slice(&cos_generic) { collections.append(&cos_items, Item{g, 0}) }
 		cos_items.data[cos_items.count - 1].id |= LAST_BIT
 	}
 	hdr.cos_generic_exc = NO_LIST
 	if cos_generic_exc.count > 0 {
 		hdr.cos_generic_exc = u32(cos_items.count)
-		for g in collections.array_alloc_slice(&cos_generic_exc) { collections.array_alloc_append(&cos_items, Item{g, 0}) }
+		for g in collections.to_slice(&cos_generic_exc) { collections.append(&cos_items, Item{g, 0}) }
 		cos_items.data[cos_items.count - 1].id |= LAST_BIT
 	}
 	hdr.secs[SEC_COS_KEY] = out_put(&o, ck)
 	hdr.secs[SEC_COS_HOST] = out_put(&o, ch)
-	hdr.secs[SEC_COS_ITEMS] = out_put(&o, collections.array_alloc_slice(&cos_items))
+	hdr.secs[SEC_COS_ITEMS] = out_put(&o, collections.to_slice(&cos_items))
 
 	// sources
-	name_blob := collections.array_alloc_make(tmp, u8, 256)
-	ents := collections.array_alloc_make(tmp, Source_Entry, b.sources.count)
+	name_blob := collections.array_make(u8, 256, tmp)
+	ents := collections.array_make(Source_Entry, b.sources.count, tmp)
 	base: u32
-	for s in collections.array_alloc_slice(&b.sources) {
-		collections.array_alloc_append(&ents, Source_Entry{name_off = u32(name_blob.count), name_len = u32(len(s.name)), id = s.id, net = s.net, cosmetic = s.cosmetic, invalid = s.invalid, text_base = base, text_len = u32(len(s.text))})
+	for s in collections.to_slice(&b.sources) {
+		collections.append(&ents, Source_Entry{name_off = u32(name_blob.count), name_len = u32(len(s.name)), id = s.id, net = s.net, cosmetic = s.cosmetic, invalid = s.invalid, text_base = base, text_len = u32(len(s.text))})
 		base += u32(len(s.text))
-		collections.array_alloc_append_slice(&name_blob, transmute([]u8)(s.name))
+		collections.append_slice(&name_blob, transmute([]u8)(s.name))
 	}
-	hdr.secs[SEC_SOURCES] = out_put(&o, collections.array_alloc_slice(&ents))
-	hdr.secs[SEC_SOURCE_NAMES] = out_put(&o, collections.array_alloc_slice(&name_blob))
+	hdr.secs[SEC_SOURCES] = out_put(&o, collections.to_slice(&ents))
+	hdr.secs[SEC_SOURCE_NAMES] = out_put(&o, collections.to_slice(&name_blob))
 
 	for c in 0 ..< CLASS_COUNT {
-		items := collections.array_alloc_make(tmp, Item, 1024)
-		th := build_multi(collections.array_alloc_slice(&idx_host[c]), &items)
-		tt := build_multi(collections.array_alloc_slice(&idx_tok[c]), &items)
-		ts := build_multi(collections.array_alloc_slice(&idx_src[c]), &items)
-		tg := build_multi(collections.array_alloc_slice(&idx_gram[c]), &items)
+		items := collections.array_make(Item, 1024, tmp)
+		th := build_multi(collections.to_slice(&idx_host[c]), &items)
+		tt := build_multi(collections.to_slice(&idx_tok[c]), &items)
+		ts := build_multi(collections.to_slice(&idx_src[c]), &items)
+		tg := build_multi(collections.to_slice(&idx_gram[c]), &items)
 		hdr.notoken[c] = NO_LIST
 		if idx_none[c].count > 0 {
 			hdr.notoken[c] = u32(items.count)
-			collections.array_alloc_append_slice(&items, collections.array_alloc_slice(&idx_none[c]))
+			collections.append_slice(&items, collections.to_slice(&idx_none[c]))
 			items.data[items.count - 1].id |= LAST_BIT
 		}
 		base_s := SEC_CLASS_BASE + c * SEC_CLASS_SECS
@@ -627,19 +627,19 @@ builder_build :: proc(b: ^Builder, allocator: Allocator = context.allocator) -> 
 		hdr.secs[base_s + 1] = out_put(&o, tt)
 		hdr.secs[base_s + 2] = out_put(&o, ts)
 		hdr.secs[base_s + 3] = out_put(&o, tg)
-		hdr.secs[base_s + 4] = out_put(&o, collections.array_alloc_slice(&items))
-		mem.allocator_free_slice(context.allocator, th); mem.allocator_free_slice(context.allocator, tt); mem.allocator_free_slice(context.allocator, ts); mem.allocator_free_slice(context.allocator, tg)
+		hdr.secs[base_s + 4] = out_put(&o, collections.to_slice(&items))
+		mem.free(th, context.allocator); mem.free(tt, context.allocator); mem.free(ts, context.allocator); mem.free(tg, context.allocator)
 	}
-	mem.allocator_free_slice(context.allocator, ck); mem.allocator_free_slice(context.allocator, ch)
+	mem.free(ck, context.allocator); mem.free(ch, context.allocator)
 
 	out_align(&o)
 	hdr.total = u64(o.buf.count)
-	hdr.checksum = checksum_bytes(collections.array_alloc_slice(&o.buf)[size_of(Header):])
-	mem.copy_mem(o.buf.data, &hdr, size_of(Header))
+	hdr.checksum = checksum_bytes(collections.to_slice(&o.buf)[size_of(Header):])
+	_ = mem.bytes_copy(collections.to_slice(&o.buf)[:size_of(Header)], mem.ptr_to_bytes(&hdr))
 
 	// 8-byte aligned, so that the records can be read in place
-	words := mem.allocator_make_slice(context.allocator, u64, (o.buf.count + 7) / 8)
-	mem.copy_mem(raw_data(words), o.buf.data, o.buf.count)
+	words := (mem.make_slice(u64, (o.buf.count + 7) / 8, context.allocator) or_else nil)
+	_ = mem.bytes_copy(mem.slice_to_bytes(words)[:o.buf.count], collections.to_slice(&o.buf))
 	return ([^]byte)(raw_data(words))[:o.buf.count]
 }
 
@@ -683,4 +683,4 @@ line_at :: proc(text: string, offset: u32) -> string {
 }
 
 // The lists added so far, in order (their texts are what the .src file next to an index is made of).
-builder_sources :: proc(b: ^Builder) -> []Source_Stat { return collections.array_alloc_slice(&b.sources) }
+builder_sources :: proc(b: ^Builder) -> []Source_Stat { return collections.to_slice(&b.sources) }

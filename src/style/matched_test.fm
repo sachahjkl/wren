@@ -36,10 +36,10 @@ load :: proc(src: string) -> ^Fixture {
 VALUES :: 250
 @(private = "file")
 inherited_moved :: proc(t: ^testing.T, f: ^Fixture, what: string, loc := #caller_location) {
-	dom.set_attribute(f.doc, dom.find_by_id(f.doc, "r"), "style", fmt.printf_alloc(context.temp_allocator, "--c: rgb(%d, 0, 0)", fmt.value(f.st.serial % VALUES + 1)))   // (the serial moves with each pass that changes something)
+	dom.set_attribute(f.doc, dom.find_by_id(f.doc, "r"), "style", fmt.temp("--c: rgb({}, 0, 0)", f.st.serial % VALUES + 1))   // (the serial moves with each pass that changes something)
 	_, ok := restyle_dom(f.eng, f.doc, f.st)
-	testing.expectf(t, ok, "%s: not partial (%s)", fmt.value(what), fmt.value(f.eng.last_restyle.fallback), loc = loc)
-	testing.expectf(t, f.eng.last_restyle.marked > 1, "%s: restyled %d", fmt.value(what), fmt.value(f.eng.last_restyle.marked), loc = loc)
+	testing.expectf(t, ok, "{}: not partial ({})", what, f.eng.last_restyle.fallback, loc = loc)
+	testing.expectf(t, f.eng.last_restyle.marked > 1, "{}: restyled {}", what, f.eng.last_restyle.marked, loc = loc)
 	testing.expect_value(t, f.eng.last_restyle.taken, f.eng.last_restyle.marked - 1, loc = loc)   // (<html>, which the attribute marks, matches)
 	testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "", loc = loc)
 }
@@ -104,8 +104,8 @@ matched_every_kind_of_pass_keeps_the_list :: proc(t: ^testing.T) {
 	testing.expect(t, (padding_of(f, .Right) == 3) == (env.width >= 900), "the @media block as the width says")
 
 	box := dom.find_by_id(doc, "box")
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, box, {400, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, box, {400, 40})
 	testing.expect(t, engine_set_container_sizes(e, sizes), "a size")
 	_, ok = restyle_containers(e, doc, f.st)
 	testing.expect(t, ok, "container")
@@ -156,17 +156,17 @@ matched_go_with_the_rules :: proc(t: ^testing.T) {
 // A list is kept once, whatever the number of elements that have it.
 @(test)
 matched_lists_are_shared :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, `<!doctype html><html id=r><style>li { color: var(--c) } .x { margin: 1px } ul li { padding: 1px } li::before { content: "a" }</style><ul>`)
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, `<!doctype html><html id=r><style>li { color: var(--c) } .x { margin: 1px } ul li { padding: 1px } li::before { content: "a" }</style><ul>`)
 	ITEMS :: 1000
-	for i in 0 ..< ITEMS { strings.allocator_builder_append_string(&sb, i % 2 == 0 ? "<li>a</li>" : `<li class=x>b</li>`) }
-	strings.allocator_builder_append_string(&sb, "</ul></html>")
-	f := load(strings.allocator_builder_to_string(&sb))
+	for i in 0 ..< ITEMS { strings.builder_write_string(&sb, i % 2 == 0 ? "<li>a</li>" : `<li class=x>b</li>`) }
+	strings.builder_write_string(&sb, "</ul></html>")
+	f := load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	ul := dom.find_first_by_tag(f.doc, "ul")
 	first := dom.find_first_by_tag(f.doc, "li")
-	distinct_lists := collections.map_alloc_make(context.temp_allocator, ^Matched_List, bool, 0)
-	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.map_alloc_set(&distinct_lists, matched_of(f.st, ch), true) }
+	distinct_lists := collections.map_make(^Matched_List, bool, 0, context.temp_allocator)
+	for ch := dom.get(f.doc, ul).first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next { collections.map_set(&distinct_lists, matched_of(f.st, ch), true) }
 	testing.expect_value(t, distinct_lists.count, 2)
 	l := matched_of(f.st, first)
 	testing.expect_value(t, int(l.counts[.Element]), 3)   // (and the browser's li)
@@ -222,8 +222,8 @@ restyle_dom_nth_near_the_edge :: proc(t: ^testing.T) {
 	l := dom.find_by_id(f.doc, "l")
 	step :: proc(t: ^testing.T, f: ^Fixture, marked: int, what: string, loc := #caller_location) {
 		_, ok := restyle_dom(f.eng, f.doc, f.st)
-		testing.expectf(t, ok, "%s: not partial (%s)", fmt.value(what), fmt.value(f.eng.last_restyle.fallback), loc = loc)
-		testing.expectf(t, f.eng.last_restyle.marked == marked, "%s: %d restyled, %d expected", fmt.value(what), fmt.value(f.eng.last_restyle.marked), fmt.value(marked), loc = loc)
+		testing.expectf(t, ok, "{}: not partial ({})", what, f.eng.last_restyle.fallback, loc = loc)
+		testing.expectf(t, f.eng.last_restyle.marked == marked, "{}: {} restyled, {} expected", what, f.eng.last_restyle.marked, marked, loc = loc)
 		testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "", loc = loc)
 	}
 	mid := dom.create_element(f.doc, "li")
@@ -256,9 +256,9 @@ restyle_dom_nth_of_reads_what_matches :: proc(t: ^testing.T) {
 	LIST :: `<ul id=l><li id=a>a</li><li id=b class=k>b</li><li id=c>c</li><li id=d>d</li><li id=e class=k>e</li><li id=f>f</li><li id=g class=k>g</li><li id=h>h</li></ul>`
 	step :: proc(t: ^testing.T, f: ^Fixture, marked, asked: int, what: string, loc := #caller_location) {
 		_, ok := restyle_dom(f.eng, f.doc, f.st)
-		testing.expectf(t, ok, "%s: not partial (%s)", fmt.value(what), fmt.value(f.eng.last_restyle.fallback), loc = loc)
-		testing.expectf(t, f.eng.last_restyle.marked == marked, "%s: %d restyled, %d expected", fmt.value(what), fmt.value(f.eng.last_restyle.marked), fmt.value(marked), loc = loc)
-		testing.expectf(t, f.eng.last_restyle.nth_of_steps == asked, "%s: %d elements asked about S, %d expected", fmt.value(what), fmt.value(f.eng.last_restyle.nth_of_steps), fmt.value(asked), loc = loc)
+		testing.expectf(t, ok, "{}: not partial ({})", what, f.eng.last_restyle.fallback, loc = loc)
+		testing.expectf(t, f.eng.last_restyle.marked == marked, "{}: {} restyled, {} expected", what, f.eng.last_restyle.marked, marked, loc = loc)
+		testing.expectf(t, f.eng.last_restyle.nth_of_steps == asked, "{}: {} elements asked about S, {} expected", what, f.eng.last_restyle.nth_of_steps, asked, loc = loc)
 		testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "", loc = loc)
 	}
 	li :: proc(f: ^Fixture, k: bool) -> base.Handle {
@@ -332,8 +332,8 @@ restyle_dom_attribute_selectors_read_old_and_new :: proc(t: ^testing.T) {
 	d := dom.find_by_id(f.doc, "d")
 	step :: proc(t: ^testing.T, f: ^Fixture, marked: int, what: string, loc := #caller_location) {
 		_, ok := restyle_dom(f.eng, f.doc, f.st)
-		testing.expectf(t, ok, "%s: not partial (%s)", fmt.value(what), fmt.value(f.eng.last_restyle.fallback), loc = loc)
-		testing.expectf(t, marked < 0 || f.eng.last_restyle.marked == marked, "%s: %d restyled", fmt.value(what), fmt.value(f.eng.last_restyle.marked), loc = loc)
+		testing.expectf(t, ok, "{}: not partial ({})", what, f.eng.last_restyle.fallback, loc = loc)
+		testing.expectf(t, marked < 0 || f.eng.last_restyle.marked == marked, "{}: {} restyled", what, f.eng.last_restyle.marked, loc = loc)
 		testing.expect_value(t, verify_styles(f.eng, f.doc, f.st, context.temp_allocator), "", loc = loc)
 	}
 	dom.set_attribute(f.doc, d, "class", "ab c")

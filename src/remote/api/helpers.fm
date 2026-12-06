@@ -17,20 +17,20 @@ POLL_FRAME_LIMIT :: 10 * time.Second
 // Waits until `ready` holds, looking again after each frame of the browser; false when the deadline passed. The poll asks for
 // frames, which a headless Wren makes as fast as they are asked for. For what a script can see, wait_js costs less.
 wait_until_plain :: proc(s: ^Session, ready: proc(s: ^Session) -> bool, what: string = "a condition", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> bool {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for {
 		if ready(s) { return true }
-		if os.tick_diff(os.tick_now(), end) <= 0 { poll_timed_out(s, what, deadline, loc); return false }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { poll_timed_out(s, what, deadline, loc); return false }
 		if wait_frames(s, POLL_FRAMES, POLL_FRAME_LIMIT, loc) != .None { return false }
 	}
 }
 
 // The same with what the condition needs: `ready(s, data)`.
 wait_until_with :: proc(s: ^Session, data: $D, ready: proc(s: ^Session, data: D) -> bool, what: string = "a condition", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> bool {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for {
 		if ready(s, data) { return true }
-		if os.tick_diff(os.tick_now(), end) <= 0 { poll_timed_out(s, what, deadline, loc); return false }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { poll_timed_out(s, what, deadline, loc); return false }
 		if wait_frames(s, POLL_FRAMES, POLL_FRAME_LIMIT, loc) != .None { return false }
 	}
 }
@@ -39,7 +39,7 @@ wait_until :: proc { wait_until_plain, wait_until_with }
 
 @(private)
 poll_timed_out :: proc(s: ^Session, what: string, deadline: time.Duration, loc: Source_Place) {
-	set_failure(fmt.printf_alloc(context.temp_allocator, "%v passed waiting for %s", fmt.value(i64(deadline)), fmt.value(what)))
+	set_failure(fmt.temp("{} passed waiting for {}", i64(deadline), what))
 	call_failed(s, .Timeout, what, loc)
 }
 
@@ -62,7 +62,7 @@ capture :: proc(s: ^Session, o: Shot_Options = Shot_Options{}, loc := #caller_lo
 	p_tab(&p, s)
 	p_shot(&p, o)
 	a := request(s, "Page.captureScreenshot", &p) or_return
-	data, derr := (proc(allocator: Allocator, text: string) -> ([]u8, base64.Encoding_Error) { n, n_err := base64.base64_decoded_len(transmute([]u8)text); if n_err != .None do return nil, n_err; buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return nil, .Buffer_Too_Small; return base64.base64_decode(buf, text) })(context.temp_allocator, s_of(a, "data"))
+	data, derr := base64.base64_decode(s_of(a, "data"), true, context.temp_allocator)
 	decoded, ok := decode_png(data)
 	if derr != .None || !ok {
 		set_failure("the capture is not a PNG picture")

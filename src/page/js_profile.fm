@@ -42,21 +42,21 @@ Js_Profile :: struct {
 
 js_profile_begin :: proc(p: ^Page, inst: ^wasm.Instance) {
 	if p.worker != nil { return }
-	wasm_prefix := os.get_env(context.temp_allocator, "WREN_WASM_PROFILE")
-	js_prefix := os.get_env(context.temp_allocator, "WREN_JS_PROFILE")
+	wasm_prefix := os.get_env("WREN_WASM_PROFILE", context.temp_allocator)
+	js_prefix := os.get_env("WREN_JS_PROFILE", context.temp_allocator)
 	if wasm_prefix == "" && js_prefix == "" { return }
-	jp := memory.allocator_new(context.allocator, Js_Profile)
+	jp := (memory.new(Js_Profile, context.allocator) or_else nil)
 	jp.inst = inst
 	the_pages.profile_seq += 1
-	if wasm_prefix != "" && wasm.profile_start(inst, js_engine_image()) { jp.path = fmt.printf_alloc(context.allocator, "%s.%d.json", fmt.value(wasm_prefix), fmt.value(the_pages.profile_seq)) }
+	if wasm_prefix != "" && wasm.profile_start(inst, js_engine_image()) { jp.path = fmt.to_string("{}.{}.json", wasm_prefix, the_pages.profile_seq, allocator = context.allocator) }
 	if js_prefix != "" {
 		// WREN_JS_PROFILE_FROM=<ms>: the functions are counted from that long after the realm was made (a page that has settled: what
 		// it does when nothing moves), not from its first script
-		from_ms, _ := strconv.parse_f64(os.get_env(context.temp_allocator, "WREN_JS_PROFILE_FROM"))
-		by_time := os.get_env(context.temp_allocator, "WREN_JS_PROFILE_TIME") != ""
+		from_ms, _ := strconv.parse_f64(os.get_env("WREN_JS_PROFILE_FROM", context.temp_allocator))
+		by_time := os.get_env("WREN_JS_PROFILE_TIME", context.temp_allocator) != ""
 		argv := [1]u32{from_ms > 0 ? 0 : by_time ? 2 : 1}
 		if wasm.call_raw(inst, "wj_profile_set", argv[:]) == .Ok {
-			jp.js_path = fmt.printf_alloc(context.allocator, "%s.%d.js.txt", fmt.value(js_prefix), fmt.value(the_pages.profile_seq))
+			jp.js_path = fmt.to_string("{}.{}.js.txt", js_prefix, the_pages.profile_seq, allocator = context.allocator)
 			trace_on := [1]u32{1}
 			wasm.call_raw(inst, "wj_jit_trace", trace_on[:])
 			if from_ms > 0 {
@@ -68,16 +68,16 @@ js_profile_begin :: proc(p: ^Page, inst: ^wasm.Instance) {
 			}
 		}
 	}
-	if jp.path == "" && jp.js_path == "" { memory.allocator_free_ptr(context.allocator, jp); return }
+	if jp.path == "" && jp.js_path == "" { memory.free_ptr(jp, context.allocator); return }
 	base.on_close(p.scope, proc(data: rawptr) {
 		jp := (^Js_Profile)(data)
 		if jp.js_path != "" { js_profile_dump(jp.inst, jp.js_path) }
 		if jp.path != "" {
-			if err := wasm.profile_finish(jp.inst, jp.path); err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_WASM_PROFILE: %s: %s\n", fmt.value(jp.path), fmt.value(err))) }
+			if err := wasm.profile_finish(jp.inst, jp.path); err != "" { _ = os.write_standard_error(fmt.temp("WREN_WASM_PROFILE: {}: {}\n", jp.path, err)) }
 		}
-		memory.allocator_free_string(context.allocator, jp.path)
-		memory.allocator_free_string(context.allocator, jp.js_path)
-		memory.allocator_free_ptr(context.allocator, jp)
+		memory.free_string(jp.path, context.allocator)
+		memory.free_string(jp.js_path, context.allocator)
+		memory.free_ptr(jp, context.allocator)
 	}, jp)
 }
 
@@ -93,41 +93,41 @@ js_profile_dump :: proc(inst: ^wasm.Instance, path: string) {
 	b := wasm.guest_bytes(inst, u64(ptr), u64(n))
 	if b == nil || n == 0 { return }
 	Row :: struct { self, incl: int, frame: string }
-	rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
+	rows := collections.array_make(Row, 0, context.temp_allocator)
 	header := ""
-	for line in strings.split_lines_alloc(context.temp_allocator, string(b)) {
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+	for line in (strings.split_lines(string(b), context.temp_allocator) or_else nil) {
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) >= 3 && f[0] != "samples" {
 			s, _ := strconv.parse_int(f[0])
 			i, _ := strconv.parse_int(f[1])
-			collections.array_alloc_append(&rows, Row{s, i, (strings.join(context.temp_allocator, f[2:], "\t") or_else "")})
+			collections.array_append(&rows, Row{s, i, (strings.join(f[2:], "\t", context.temp_allocator) or_else "")})
 		} else if len(f) >= 3 { header = line }
 	}
 	// (what the JIT said is not a sample: wj_jit_trace)
-	notes := collections.array_alloc_make(context.temp_allocator, Row, 0)
+	notes := collections.array_make(Row, 0, context.temp_allocator)
 	kept := 0
-	for r in collections.array_alloc_slice(&rows) {
-		if strings.has_prefix(r.frame, JS_PROFILE_JIT_MARK) { collections.array_alloc_append(&notes, r) } else { rows.data[kept] = r; kept += 1 }
+	for r in collections.array_to_slice(&rows) {
+		if strings.has_prefix(r.frame, JS_PROFILE_JIT_MARK) { collections.array_append(&notes, r) } else { rows.data[kept] = r; kept += 1 }
 	}
-	_ = collections.array_alloc_resize(&rows, kept)
+	_ = collections.array_resize(&rows, kept)
 	total := 0
-	for r in collections.array_alloc_slice(&rows) { total += r.self }
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "the page's functions (samples every few interrupt checks of the interpreter: calls and loop iterations; %d samples)\n%s\n", fmt.value(total), fmt.value(header))
-	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.self > b.self })
-	fmt.printf_builder(&sb, "\n-- most samples of their own (%%, frame)\n")
-	for r, k in collections.array_alloc_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS || r.self == 0 { break }; fmt.printf_builder(&sb, "%6.2f %%  %6d  %s\n", fmt.value(f64(r.self) * 100 / f64(max(total, 1))), fmt.value(r.self), fmt.value(r.frame)) }
-	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.incl > b.incl })
-	fmt.printf_builder(&sb, "\n-- most samples with them on the stack (%%, frame)\n")
-	for r, k in collections.array_alloc_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS { break }; fmt.printf_builder(&sb, "%6.2f %%  %6d  %s\n", fmt.value(f64(r.incl) * 100 / f64(max(total, 1))), fmt.value(r.incl), fmt.value(r.frame)) }
-	slice.sort_by(collections.array_alloc_slice(&notes), proc(a, b: Row) -> bool { return a.self > b.self })
-	fmt.printf_builder(&sb, "\n-- what the JIT refused and left (count, what)\n")
+	for r in collections.array_to_slice(&rows) { total += r.self }
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "the page's functions (samples every few interrupt checks of the interpreter: calls and loop iterations; {} samples)\n{}\n", total, header)
+	slice.sort_by(collections.array_to_slice(&rows), proc(a, b: Row) -> bool { return a.self > b.self })
+	fmt.write(&sb, "\n-- most samples of their own (%, frame)\n")
+	for r, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS || r.self == 0 { break }; fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(r.self) * 100 / f64(max(total, 1)), r.self, r.frame) }
+	slice.sort_by(collections.array_to_slice(&rows), proc(a, b: Row) -> bool { return a.incl > b.incl })
+	fmt.write(&sb, "\n-- most samples with them on the stack (%, frame)\n")
+	for r, k in collections.array_to_slice(&rows) { if k >= JS_PROFILE_REPORT_ROWS { break }; fmt.write(&sb, "{:6.2f} %  {:6d}  {}\n", f64(r.incl) * 100 / f64(max(total, 1)), r.incl, r.frame) }
+	slice.sort_by(collections.array_to_slice(&notes), proc(a, b: Row) -> bool { return a.self > b.self })
+	fmt.write(&sb, "\n-- what the JIT refused and left (count, what)\n")
 	if st, ok := js.jit_stats(inst); ok {
 		a := wasm.attach_stats()
-		fmt.printf_builder(&sb, "%.0f translated, %.0f refused, %.0f KiB of modules for %.0f KiB of bytecode, %.0f entries, %.0f deopts; the process: Cranelift %.0f ms, link %.0f ms\n", fmt.value(st.compiled), fmt.value(st.refused), fmt.value(st.module_bytes / BYTES_PER_KIB), fmt.value(st.bytecode_bytes / BYTES_PER_KIB), fmt.value(st.entries), fmt.value(st.exits_deopt), fmt.value(f64(a.compile_ns) / NS_PER_MS), fmt.value(f64(a.link_ns) / NS_PER_MS))
+		fmt.write(&sb, "{:.0f} translated, {:.0f} refused, {:.0f} KiB of modules for {:.0f} KiB of bytecode, {:.0f} entries, {:.0f} deopts; the process: Cranelift {:.0f} ms, link {:.0f} ms\n", st.compiled, st.refused, st.module_bytes / BYTES_PER_KIB, st.bytecode_bytes / BYTES_PER_KIB, st.entries, st.exits_deopt, f64(a.compile_ns) / NS_PER_MS, f64(a.link_ns) / NS_PER_MS)
 	}
-	for r in collections.array_alloc_slice(&notes) { fmt.printf_builder(&sb, "%6d  %s\n", fmt.value(r.self), fmt.value(r.frame)) }
-	_ = os.write_entire_file(path, transmute([]byte)strings.allocator_builder_to_string(&sb))
+	for r in collections.array_to_slice(&notes) { fmt.write(&sb, "{:6d}  {}\n", r.self, r.frame) }
+	_ = os.write_entire_file(path, transmute([]byte)strings.to_string(&sb))
 }
 
 // WREN_JS_MEMPROF=1: the census of the heap of a window's realm at its load event, on the standard error (with WREN_JS_IMAGE, what the sweeps freed: -define:JSRT_GC_CENSUS=true).
@@ -137,10 +137,10 @@ js_census_at_load :: proc(p: ^Page) {
 
 // WREN_JS_IMAGE=<file>: another engine image (one that keeps its names: buildjs -names), for WREN_WASM_PROFILE in the browser itself.
 js_image_from_env :: proc() {
-	path := os.get_env(context.temp_allocator, "WREN_JS_IMAGE")
+	path := os.get_env("WREN_JS_IMAGE", context.temp_allocator)
 	if path == "" { return }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(base.process_allocator(), path)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_IMAGE: cannot read %s\n", fmt.value(path))); return }
+	data, err := os.read_entire_file(path, base.process_allocator())
+	if err != .None { _ = os.write_standard_error(fmt.temp("WREN_JS_IMAGE: cannot read {}\n", path)); return }
 	js_image_override = data
 }
 
@@ -152,10 +152,10 @@ js_code_env_once: sync.Once
 js_code_from_env :: proc() {
 	#if #config(WREN_CHANNEL, "dev") != "release" {
 		sync.once_do(&js_code_env_once, proc() {
-			path := os.get_env(context.temp_allocator, "WREN_JS_CODE")
+			path := os.get_env("WREN_JS_CODE", context.temp_allocator)
 			if path == "" { return }
-			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(base.process_allocator(), path)
-			if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_CODE: cannot read %s\n", fmt.value(path))); return }
+			data, err := os.read_entire_file(path, base.process_allocator())
+			if err != .None { _ = os.write_standard_error(fmt.temp("WREN_JS_CODE: cannot read {}\n", path)); return }
 			wasm.shipped_set(data)
 		})
 	}
@@ -163,7 +163,7 @@ js_code_from_env :: proc() {
 
 // WREN_JS_PROFILE_TIME, a realm that has started: its epoch ticks ask for samples.
 js_profile_ticks :: proc(inst: ^wasm.Instance) {
-	if os.get_env(context.temp_allocator, "WREN_JS_PROFILE_TIME") == "" { return }
+	if os.get_env("WREN_JS_PROFILE_TIME", context.temp_allocator) == "" { return }
 	tick, res := wasm.call_i32(inst, "wj_profile_tick_address")
 	counter, res2 := wasm.call_i32(inst, "wj_profile_counter_address")
 	if res != .Ok || res2 != .Ok { return }
@@ -172,9 +172,9 @@ js_profile_ticks :: proc(inst: ^wasm.Instance) {
 }
 
 js_prelude :: proc(p: ^Page) {
-	path := os.get_env(context.temp_allocator, "WREN_JS_PRELUDE")
+	path := os.get_env("WREN_JS_PRELUDE", context.temp_allocator)
 	if path == "" || p.worker != nil { return }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "WREN_JS_PRELUDE: cannot read %s\n", fmt.value(path))); return }
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != .None { _ = os.write_standard_error(fmt.temp("WREN_JS_PRELUDE: cannot read {}\n", path)); return }
 	js_run(p, data, "wren:prelude")
 }

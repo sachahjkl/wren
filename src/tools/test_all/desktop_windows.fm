@@ -19,8 +19,8 @@ on_own_desktop :: proc(code: ^int) -> bool { return tooling.on_own_desktop(code,
 // What the threads of a process are doing (the code of `wren ctl stacks`).
 process_stacks_text :: proc(pid: int) -> string {
 	text, ok := stacks.process_text(pid)
-	if !ok { return fmt.printf_alloc(context.temp_allocator, "process %d: its stacks cannot be read\n", fmt.value(pid)) }
-	return fmt.printf_alloc(context.temp_allocator, "what process %d is doing:\n%s\n", fmt.value(pid), fmt.value(text))
+	if !ok { return fmt.temp("process {}: its stacks cannot be read\n", pid) }
+	return fmt.temp("what process {} is doing:\n{}\n", pid, text)
 }
 
 // A Wren left by a run that was stopped holds build/wren.exe against every build: said at the start.
@@ -33,21 +33,21 @@ warn_programs_running :: proc() {
 	entry := win.PROCESSENTRY32W{dwSize = size_of(win.PROCESSENTRY32W)}
 	for ok := win.Process32FirstW(snapshot, &entry); ok; ok = win.Process32NextW(snapshot, &entry) {
 		name, _ := win.wstring_to_utf8(win.wstring(&entry.szExeFile[0]), -1, context.temp_allocator)
-		if !strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, name), "wren") { continue }
+		if !strings.has_prefix((strings.to_lower(name, context.temp_allocator) or_else ""), "wren") { continue }
 		process := win.OpenProcess(win.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.th32ProcessID)
 		if process == nil { continue }
 		defer win.CloseHandle(process)
 		text := tooling.process_image_path(process)
-		if strings.has_prefix(strings.to_lower_alloc(context.temp_allocator, text), strings.to_lower_alloc(context.temp_allocator, build_dir)) {
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "warning: %s (pid %d) runs from this worktree's build folder: a build of the browser cannot replace it\n", fmt.value(name), fmt.value(entry.th32ProcessID)))
+		if strings.has_prefix((strings.to_lower(text, context.temp_allocator) or_else ""), (strings.to_lower(build_dir, context.temp_allocator) or_else "")) {
+			_ = os.write_standard_output(fmt.to_string("warning: {} (pid {}) runs from this worktree's build folder: a build of the browser cannot replace it\n", name, entry.th32ProcessID))
 		}
 	}
 }
 
 // The emoji font and Unicode's emoji data (the toolkit's tests/colr skip without them), before the steps start. The toolkit's own tool, pinned by commit and SHA-256: once on a machine.
 fetch_emoji_when_missing :: proc() {
-	if os.path_exists("build/emoji/NotoColorEmoji-COLRv1.ttf") && os.path_exists("build/emoji/emoji-test.txt") && os.path_exists("build/emoji/emoji-data.txt") { return }
-	log := fmt.printf_alloc(context.temp_allocator, "%s/fetch_emoji.log", fmt.value(LOG_DIR))
+	if os.exists("build/emoji/NotoColorEmoji-COLRv1.ttf") && os.exists("build/emoji/emoji-test.txt") && os.exists("build/emoji/emoji-data.txt") { return }
+	log := fmt.temp("{}/fetch_emoji.log", LOG_DIR)
 	trame_exe := here("build/trame.exe")
 	if !tooling.formula_build_exe({
 		pkg         = "ext/gui_toolkit/tools/trame",
@@ -61,9 +61,9 @@ fetch_emoji_when_missing :: proc() {
 // The Direct3D 12 runtime (Agility SDK embedded in programs, WARP 1.0.22 and the debug layer beside test programs in build/),
 // before the steps start. The toolkit's own tool pins every file by SHA-256: once on a machine.
 fetch_d3d12_when_missing :: proc() {
-	if !os.path_exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") || !os.path_exists("ext/gui_toolkit/build/d3d10warp.dll") || !os.path_exists("ext/gui_toolkit/build/D3D12/d3d12SDKLayers.dll") {
-		_ = os.make_directory_all_err("ext/gui_toolkit/build")
-		log := fmt.printf_alloc(context.temp_allocator, "%s/fetch_d3d12.log", fmt.value(here(LOG_DIR)))
+	if !os.exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") || !os.exists("ext/gui_toolkit/build/d3d10warp.dll") || !os.exists("ext/gui_toolkit/build/D3D12/d3d12SDKLayers.dll") {
+		_ = os.make_directory_all("ext/gui_toolkit/build")
+		log := fmt.temp("{}/fetch_d3d12.log", here(LOG_DIR))
 		trame_exe := here("ext/gui_toolkit/build/trame.exe")
 		if tooling.formula_build_exe({
 			pkg         = "tools/trame",
@@ -76,7 +76,7 @@ fetch_d3d12_when_missing :: proc() {
 		}
 	}
 	copy_d3d12_test_dlls("build")
-	if os.path_exists("build/d3d10warp.dll") {
+	if os.exists("build/d3d10warp.dll") {
 		os.set_env("WREN_TEST_WARP_DLL", here("build/d3d10warp.dll"))
 	}
 }
@@ -85,11 +85,11 @@ fetch_d3d12_when_missing :: proc() {
 copy_d3d12_test_dlls :: proc(dest: string) {
 	files := [2][2]string{{"d3d10warp.dll", ""}, {"d3d12SDKLayers.dll", "D3D12"}}
 	for f in files {
-		src := f[1] == "" ? fmt.printf_alloc(context.temp_allocator, "ext/gui_toolkit/build/%s", fmt.value(f[0])) : fmt.printf_alloc(context.temp_allocator, "ext/gui_toolkit/build/%s/%s", fmt.value(f[1]), fmt.value(f[0]))
-		dir := f[1] == "" ? dest : fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dest), fmt.value(f[1]))
-		dst := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(f[0]))
-		if !os.path_exists(src) || os.path_exists(dst) { continue }
-		_ = os.make_directory_all_err(dir)
-		_ = os.copy_file(dst, src)
+		src := f[1] == "" ? fmt.temp("ext/gui_toolkit/build/{}", f[0]) : fmt.temp("ext/gui_toolkit/build/{}/{}", f[1], f[0])
+		dir := f[1] == "" ? dest : fmt.temp("{}/{}", dest, f[1])
+		dst := fmt.temp("{}/{}", dir, f[0])
+		if !os.exists(src) || os.exists(dst) { continue }
+		_ = os.make_directory_all(dir)
+		_ = os.copy_file(src, dst)
 	}
 }

@@ -33,7 +33,7 @@ Storage_Access_Embedder :: struct {
 
 
 @(private)
-sa_key :: proc(site, top: string) -> string { return (strings.concatenate(context.temp_allocator, []string{site, "\t", top}) or_else "") }
+sa_key :: proc(site, top: string) -> string { return (strings.concatenate([]string{site, "\t", top}, context.temp_allocator) or_else "") }
 
 // A frame of another site than its tab's (where storage access means anything).
 @(private)
@@ -45,7 +45,7 @@ sa_third_party :: proc(p: ^Page) -> bool {
 // The state a new document of a frame starts in: inactive when its pair was granted before.
 storage_access_initial :: proc(c: ^Page) -> fetch.Storage_Access {
 	if c.env.origin.opaque || url.same_site(c.env.site, c.env.top_level_site) { return .None }
-	if granted, known := collections.map_alloc_get(&the_pages.sa_decisions, sa_key(site_text(c.env.site), site_text(c.env.top_level_site))); known && granted { return .Inactive }
+	if granted, known := collections.map_get(&the_pages.sa_decisions, sa_key(site_text(c.env.site), site_text(c.env.top_level_site))); known && granted { return .Inactive }
 	return .None
 }
 
@@ -62,8 +62,8 @@ sa_activate :: proc(p: ^Page) {
 @(private)
 sa_decide :: proc(site, top: string, granted: bool) {
 	key := sa_key(site, top)
-	if _, known := collections.map_alloc_get(&the_pages.sa_decisions, key); known { collections.map_alloc_set(&the_pages.sa_decisions, key, granted); return }
-	collections.map_alloc_set(&the_pages.sa_decisions, strings.clone_or_empty(context.allocator, key), granted)
+	if _, known := collections.map_get(&the_pages.sa_decisions, key); known { collections.map_set(&the_pages.sa_decisions, key, granted); return }
+	collections.map_set(&the_pages.sa_decisions, (strings.clone(key, context.allocator) or_else ""), granted)
 }
 
 Document_hasStorageAccess :: proc(c: ^Call) -> u64 {
@@ -77,7 +77,7 @@ Document_hasStorageAccess :: proc(c: ^Call) -> u64 {
 Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
 	p := c.page
 	pr := promise_create(p, c.owner)
-	refuse :: proc(p: ^Page, pr: u64, why: string) { promise_reject(p, pr, i64(Api_Error.Not_Allowed), fmt.printf_alloc(context.temp_allocator, "NotAllowedError: %s", fmt.value(why))) }
+	refuse :: proc(p: ^Page, pr: u64, why: string) { promise_reject(p, pr, i64(Api_Error.Not_Allowed), fmt.temp("NotAllowedError: {}", why)) }
 	switch {
 	case p.env.origin.opaque: refuse(p, pr, "a document of an opaque origin has no storage of its own"); return pr
 	case !sa_third_party(p), p.env.storage_access == .Active: promise_resolve(p, pr, 0); return pr
@@ -88,7 +88,7 @@ Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
 	}
 	if !feature_enabled(p, .Storage_Access) { refuse(p, pr, "the storage-access permission policy of the page refuses it"); return pr }
 	site, top := site_text(p.env.site), site_text(p.env.top_level_site)
-	if granted, known := collections.map_alloc_get(&the_pages.sa_decisions, sa_key(site, top)); known {
+	if granted, known := collections.map_get(&the_pages.sa_decisions, sa_key(site, top)); known {
 		if granted { sa_activate(p); promise_resolve(p, pr, 0) } else { refuse(p, pr, "storage access was refused for this site here") }
 		return pr
 	}
@@ -106,8 +106,8 @@ Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
 		refuse(p, pr, "storage access is refused by the browser's settings (storage.access_requests)")
 	case .Ask:
 		if the_pages.storage_access_embedder.ask == nil { refuse(p, pr, "nobody can be asked"); return pr }
-		req := memory.allocator_new(context.allocator, Storage_Access_Ask)
-		req^ = {page = page_id(p), promise = pr, site = strings.clone_or_empty(context.allocator, site), top = strings.clone_or_empty(context.allocator, top)}
+		req := (memory.new(Storage_Access_Ask, context.allocator) or_else nil)
+		req^ = {page = page_id(p), promise = pr, site = (strings.clone(site, context.allocator) or_else ""), top = (strings.clone(top, context.allocator) or_else "")}
 		the_pages.storage_access_embedder.ask(the_pages.storage_access_embedder.user, p, req)
 	}
 	return pr
@@ -115,7 +115,7 @@ Document_requestStorageAccess :: proc(c: ^Call) -> u64 {
 
 // The person answered (or the prompt went away: refused).
 storage_access_done :: proc(req: ^Storage_Access_Ask, granted: bool) {
-	defer { memory.allocator_free_string(context.allocator, req.site); memory.allocator_free_string(context.allocator, req.top); memory.allocator_free_ptr(context.allocator, req) }
+	defer { memory.free_string(req.site, context.allocator); memory.free_string(req.top, context.allocator); memory.free_ptr(req, context.allocator) }
 	sa_decide(req.site, req.top, granted)
 	p := page_by_id(req.page)
 	if p == nil || p.closed { return }
@@ -129,17 +129,17 @@ storage_access_done :: proc(req: ^Storage_Access_Ask, granted: bool) {
 
 // Clearing a site's data: the decisions about it (as the frame's site or as the tab's) go.
 storage_access_forget :: proc(site: string) {
-	gone := collections.array_alloc_make(context.temp_allocator, string, 0)
+	gone := collections.array_make(string, 0, context.temp_allocator)
 	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key;
 		a, _, b := strings.partition(k, "\t")
-		if a == site || b == site { collections.array_alloc_append(&gone, k) }
+		if a == site || b == site { collections.array_append(&gone, k) }
 	}
-	for k in collections.array_alloc_slice(&gone) { key, _ := collections.map_alloc_delete_key_kv(&the_pages.sa_decisions, k); memory.allocator_free_string(context.allocator, key) }
+	for k in collections.array_to_slice(&gone) { key, _, _ := collections.remove_kv(&the_pages.sa_decisions, k); memory.free_string(key, context.allocator) }
 }
 
 // The session ends (storage_manager_destroy).
 storage_access_reset :: proc() {
-	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&the_pages.sa_decisions)
+	for _me0 in the_pages.sa_decisions.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+	collections.map_destroy(&the_pages.sa_decisions)
 	the_pages.sa_decisions = nil
 }

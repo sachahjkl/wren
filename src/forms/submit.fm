@@ -63,9 +63,9 @@ no_validate :: proc(f: ^Forms, form, submitter: base.Handle) -> bool {
 // The document's base URL: the first <base href>, resolved against the document URL.
 document_base_url :: proc(f: ^Forms) -> string {
 	doc_url := f.host.document_url != nil ? f.host.document_url(f.host.user) : "about:blank"
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	for h in collections.array_alloc_slice(&all) {
+	for h in collections.to_slice(&all) {
 		n := element(f, h)
 		if n.name != "base" { continue }
 		href, ok := attr(n, "href")
@@ -98,7 +98,7 @@ action_of :: proc(f: ^Forms, form, submitter: base.Handle) -> (string, bool) {
 pick_charset :: proc(f: ^Forms, form: base.Handle) -> string {
 	enc := "UTF-8"
 	if accept, has := attr(element(f, form), "accept-charset"); has {
-		for label in strings.fields_alloc(context.temp_allocator, accept) {
+		for label in (strings.fields(accept, context.temp_allocator) or_else nil) {
 			if e := html.canonical_encoding(label); e != "" { enc = e; break }
 		}
 	} else if f.host.document_encoding != nil {
@@ -143,7 +143,7 @@ direction_of :: proc(f: ^Forms, h: base.Handle) -> string {
 
 @(private)
 append_string_entry :: proc(list: ^collections.Array(Entry), name, value: string) {
-	collections.array_alloc_append(list, Entry{name = strings.clone_or_empty(context.allocator, name), value = strings.clone_or_empty(context.allocator, value)})
+	collections.append(list, Entry{name = (strings.clone(name, context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 }
 
 // Constructs the entry list of `form`. ok = false when the form is already constructing one (re-entrancy from a
@@ -173,10 +173,10 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 		name, has_name := attr(n, "name")
 		if k == .Input && t == .Image {
 			c := control_of(f, field)
-			prefix := has_name && name != "" ? (strings.concatenate(context.temp_allocator, []string{name, "."}) or_else "") : ""
+			prefix := has_name && name != "" ? (strings.concatenate([]string{name, "."}, context.temp_allocator) or_else "") : ""
 			buf: [16]u8
-			append_string_entry(&list, (strings.concatenate(context.temp_allocator, []string{prefix, "x"}) or_else ""), (strconv.format_int(buf[:], i64(c.image_coords.x), 10) or_else ""))
-			append_string_entry(&list, (strings.concatenate(context.temp_allocator, []string{prefix, "y"}) or_else ""), (strconv.format_int(buf[:], i64(c.image_coords.y), 10) or_else ""))
+			append_string_entry(&list, (strings.concatenate([]string{prefix, "x"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf[:], i64(c.image_coords.x), 10) or_else ""))
+			append_string_entry(&list, (strings.concatenate([]string{prefix, "y"}, context.temp_allocator) or_else ""), (strconv.format_i64(buf[:], i64(c.image_coords.y), 10) or_else ""))
 			continue
 		}
 		if !has_name || name == "" { continue }
@@ -191,9 +191,9 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 		case k == .Input && t == .File:
 			fl := files(f, field)
 			if len(fl) == 0 {
-				collections.array_alloc_append(&list, Entry{name = strings.clone_or_empty(context.allocator, name), is_file = true, file = File{name = strings.clone_or_empty(context.allocator, ""), mime = strings.clone_or_empty(context.allocator, "application/octet-stream")}})
+				collections.append(&list, Entry{name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = File{name = (strings.clone("", context.allocator) or_else ""), mime = (strings.clone("application/octet-stream", context.allocator) or_else "")}})
 			} else {
-				for x in fl { collections.array_alloc_append(&list, Entry{name = strings.clone_or_empty(context.allocator, name), is_file = true, file = file_clone(x)}) }
+				for x in fl { collections.append(&list, Entry{name = (strings.clone(name, context.allocator) or_else ""), is_file = true, file = file_clone(x)}) }
 			}
 		case k == .Input && t == .Hidden && base.ascii_equal_fold(name, "_charset_"):
 			append_string_entry(&list, name, charset)
@@ -218,19 +218,19 @@ construct_entry_list :: proc(f: ^Forms, form: base.Handle, submitter: base.Handl
 // CR, LF and CR LF become CR LF (names and string values of every encoding).
 crlf :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	if strings.index_any(s, "\r\n") < 0 { return s }
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	for i := 0; i < len(s); i += 1 {
 		c := s[i]
 		if c == '\r' {
-			strings.allocator_builder_append_string(&sb, "\r\n")
+			strings.builder_write_string(&sb, "\r\n")
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 		} else if c == '\n' {
-			strings.allocator_builder_append_string(&sb, "\r\n")
+			strings.builder_write_string(&sb, "\r\n")
 		} else {
-			strings.allocator_builder_append_byte(&sb, c)
+			strings.builder_write_byte(&sb, c)
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // The name/value pairs of the urlencoded and text/plain encodings: newlines normalized, files replaced by their name.
@@ -238,25 +238,25 @@ crlf :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string
 pair_value :: proc(e: Entry) -> string { return crlf(e.is_file ? e.file.name : e.value) }
 
 urlencode :: proc(list: []Entry, allocator: Allocator = context.allocator, charset: string = "UTF-8") -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	for e, i in list {
-		if i > 0 { strings.allocator_builder_append_byte(&sb, '&') }
+		if i > 0 { strings.builder_write_byte(&sb, '&') }
 		url.percent_encode(&sb, in_charset(crlf(e.name), charset), url.FORM_KEEP, space_plus = true)
-		strings.allocator_builder_append_byte(&sb, '=')
+		strings.builder_write_byte(&sb, '=')
 		url.percent_encode(&sb, in_charset(pair_value(e), charset), url.FORM_KEEP, space_plus = true)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 text_plain :: proc(list: []Entry, allocator: Allocator = context.allocator, charset: string = "UTF-8") -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	for e in list {
-		strings.allocator_builder_append_string(&sb, in_charset(crlf(e.name), charset))
-		strings.allocator_builder_append_byte(&sb, '=')
-		strings.allocator_builder_append_string(&sb, in_charset(pair_value(e), charset))
-		strings.allocator_builder_append_string(&sb, "\r\n")
+		strings.builder_write_string(&sb, in_charset(crlf(e.name), charset))
+		strings.builder_write_byte(&sb, '=')
+		strings.builder_write_string(&sb, in_charset(pair_value(e), charset))
+		strings.builder_write_string(&sb, "\r\n")
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // A boundary nobody can predict (the platform's random generator), like browsers': "----WrenFormBoundary" + 16 chars.
@@ -266,18 +266,18 @@ make_boundary :: proc(allocator: Allocator = context.allocator) -> string {
 	crypto.rand_bytes(raw[:])
 	out: [16]u8
 	for b, i in raw { out[i] = ALPHABET[int(b) % len(ALPHABET)] }
-	return (strings.concatenate(allocator, []string{"----WrenFormBoundary", string(out[:])}) or_else "")
+	return (strings.concatenate([]string{"----WrenFormBoundary", string(out[:])}, allocator) or_else "")
 }
 
 // Escaping of names and filenames in Content-Disposition (§4.10.21.8): LF, CR and '"' are percent-encoded.
 @(private)
-multipart_escape :: proc(sb: ^strings.Allocator_Builder, s: string) {
+multipart_escape :: proc(sb: ^strings.Builder, s: string) {
 	for i in 0 ..< len(s) {
 		switch s[i] {
-		case '\n': strings.allocator_builder_append_string(sb, "%0A")
-		case '\r': strings.allocator_builder_append_string(sb, "%0D")
-		case '"': strings.allocator_builder_append_string(sb, "%22")
-		case: strings.allocator_builder_append_byte(sb, s[i])
+		case '\n': strings.builder_write_string(sb, "%0A")
+		case '\r': strings.builder_write_string(sb, "%0D")
+		case '"': strings.builder_write_string(sb, "%22")
+		case: strings.builder_write_byte(sb, s[i])
 		}
 	}
 }
@@ -296,64 +296,64 @@ Read_File_Proc :: proc(path: string, max_bytes: int, user: rawptr) -> (data: []b
 // Reads a file with the OS (default reader of multipart bodies).
 read_file_default :: proc(path: string, max_bytes: int, user: rawptr) -> (data: []byte, ok: bool, message: string) {
 	info, serr := os.stat(path, context.temp_allocator)
-	if serr != .None { return nil, false, fmt.printf_alloc(context.allocator, "cannot read %s", fmt.value(path)) }
-	if int(info.size) > max_bytes { return nil, false, fmt.printf_alloc(context.allocator, "%s is larger than forms.upload.max_file_bytes", fmt.value(path)) }
-	b, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
-	if err != .None { return nil, false, fmt.printf_alloc(context.allocator, "cannot read %s", fmt.value(path)) }
+	if serr != .None { return nil, false, fmt.to_string("cannot read {}", path, allocator = context.allocator) }
+	if int(info.size) > max_bytes { return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", path, allocator = context.allocator) }
+	b, err := os.read_entire_file(path, context.allocator)
+	if err != .None { return nil, false, fmt.to_string("cannot read {}", path, allocator = context.allocator) }
 	// the file may have grown since it was measured
-	if len(b) > max_bytes { memory.allocator_free_slice(context.allocator, b); return nil, false, fmt.printf_alloc(context.allocator, "%s is larger than forms.upload.max_file_bytes", fmt.value(path)) }
+	if len(b) > max_bytes { memory.free(b, context.allocator); return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", path, allocator = context.allocator) }
 	return b, true, ""
 }
 
 // multipart/form-data (RFC 7578 with the HTML escaping rules). Files on disk are read with `read` (this may run on a
 // worker thread: it touches nothing but the entries). Limits from `s`.
 multipart :: proc(list: []Entry, boundary: string, s: Settings, read: Read_File_Proc = read_file_default, user: rawptr = nil, allocator: Allocator = context.allocator, charset: string = "UTF-8") -> (body: []byte, ok: bool, message: string) {
-	out := collections.array_alloc_make(allocator, byte, 0)
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	out := collections.array_make(byte, 0, allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	total := 0
 	for e in list {
-		strings.allocator_builder_clear(&sb)
-		strings.allocator_builder_append_string(&sb, "--")
-		strings.allocator_builder_append_string(&sb, boundary)
-		strings.allocator_builder_append_string(&sb, "\r\nContent-Disposition: form-data; name=\"")
+		strings.clear(&sb)
+		strings.builder_write_string(&sb, "--")
+		strings.builder_write_string(&sb, boundary)
+		strings.builder_write_string(&sb, "\r\nContent-Disposition: form-data; name=\"")
 		multipart_escape(&sb, in_charset(crlf(e.name), charset))
-		strings.allocator_builder_append_byte(&sb, '"')
+		strings.builder_write_byte(&sb, '"')
 		if e.is_file {
-			strings.allocator_builder_append_string(&sb, "; filename=\"")
+			strings.builder_write_string(&sb, "; filename=\"")
 			multipart_escape(&sb, in_charset(e.file.name, charset))
-			strings.allocator_builder_append_string(&sb, "\"\r\nContent-Type: ")
-			strings.allocator_builder_append_string(&sb, mime_header_value(e.file.mime))
+			strings.builder_write_string(&sb, "\"\r\nContent-Type: ")
+			strings.builder_write_string(&sb, mime_header_value(e.file.mime))
 		}
-		strings.allocator_builder_append_string(&sb, "\r\n\r\n")
-		collections.array_alloc_append_slice(&out, transmute([]byte)strings.allocator_builder_to_string(&sb))
+		strings.builder_write_string(&sb, "\r\n\r\n")
+		collections.append_slice(&out, transmute([]byte)strings.to_string(&sb))
 		if e.is_file {
 			if e.file.data != nil {
 				// in-memory files (FormData blobs) obey the per-file limit as files on disk do
-				if len(e.file.data) > s.upload_max_file { collections.array_alloc_destroy(&out); return nil, false, fmt.printf_alloc(context.allocator, "%s is larger than forms.upload.max_file_bytes", fmt.value(e.file.name)) }
-				collections.array_alloc_append_slice(&out, e.file.data)
+				if len(e.file.data) > s.upload_max_file { collections.destroy(&out); return nil, false, fmt.to_string("{} is larger than forms.upload.max_file_bytes", e.file.name, allocator = context.allocator) }
+				collections.append_slice(&out, e.file.data)
 				total += len(e.file.data)
 			} else if e.file.path != "" {
 				data, rok, msg := read(e.file.path, s.upload_max_file, user)
-				if !rok { collections.array_alloc_destroy(&out); return nil, false, msg }
+				if !rok { collections.destroy(&out); return nil, false, msg }
 				total += len(data)
-				collections.array_alloc_append_slice(&out, data)
-				memory.allocator_free_slice(context.allocator, data)
+				collections.append_slice(&out, data)
+				memory.free(data, context.allocator)
 			}
 			if total > s.upload_max_total {
-				collections.array_alloc_destroy(&out)
-				return nil, false, fmt.printf_alloc(context.allocator, "the files of this form exceed forms.upload.max_total_bytes")
+				collections.destroy(&out)
+				return nil, false, fmt.to_string("the files of this form exceed forms.upload.max_total_bytes", allocator = context.allocator)
 			}
 		} else {
-			collections.array_alloc_append_slice(&out, transmute([]byte)in_charset(crlf(e.value), charset))
+			collections.append_slice(&out, transmute([]byte)in_charset(crlf(e.value), charset))
 		}
-		collections.array_alloc_append_slice(&out, []byte{'\r', '\n'})
+		collections.append_slice(&out, []byte{'\r', '\n'})
 	}
-	strings.allocator_builder_clear(&sb)
-	strings.allocator_builder_append_string(&sb, "--")
-	strings.allocator_builder_append_string(&sb, boundary)
-	strings.allocator_builder_append_string(&sb, "--\r\n")
-	collections.array_alloc_append_slice(&out, transmute([]byte)strings.allocator_builder_to_string(&sb))
-	return collections.array_alloc_slice(&out), true, ""
+	strings.clear(&sb)
+	strings.builder_write_string(&sb, "--")
+	strings.builder_write_string(&sb, boundary)
+	strings.builder_write_string(&sb, "--\r\n")
+	collections.append_slice(&out, transmute([]byte)strings.to_string(&sb))
+	return collections.to_slice(&out), true, ""
 }
 
 // Does the list carry files whose bytes still have to be read from disk?
@@ -366,17 +366,17 @@ needs_file_reads :: proc(list: []Entry) -> bool {
 encode_submission :: proc(sub: ^Submission, s: Settings, read: Read_File_Proc = read_file_default, user: rawptr = nil) -> (ok: bool, message: string) {
 	switch sub.enctype {
 	case .Urlencoded:
-		sub.body = transmute([]byte)urlencode(collections.array_alloc_slice(&sub.entries), charset = sub.charset)
-		sub.content_type = strings.clone_or_empty(context.allocator, "application/x-www-form-urlencoded")
+		sub.body = transmute([]byte)urlencode(collections.to_slice(&sub.entries), charset = sub.charset)
+		sub.content_type = (strings.clone("application/x-www-form-urlencoded", context.allocator) or_else "")
 	case .Text_Plain:
-		sub.body = transmute([]byte)text_plain(collections.array_alloc_slice(&sub.entries), charset = sub.charset)
-		sub.content_type = strings.clone_or_empty(context.allocator, "text/plain")
+		sub.body = transmute([]byte)text_plain(collections.to_slice(&sub.entries), charset = sub.charset)
+		sub.content_type = (strings.clone("text/plain", context.allocator) or_else "")
 	case .Multipart:
 		if sub.boundary == "" { sub.boundary = make_boundary() }
-		body, bok, msg := multipart(collections.array_alloc_slice(&sub.entries), sub.boundary, s, read, user, charset = sub.charset)
+		body, bok, msg := multipart(collections.to_slice(&sub.entries), sub.boundary, s, read, user, charset = sub.charset)
 		if !bok { return false, msg }
 		sub.body = body
-		sub.content_type = (strings.concatenate(context.allocator, []string{"multipart/form-data; boundary=", sub.boundary}) or_else "")
+		sub.content_type = (strings.concatenate([]string{"multipart/form-data; boundary=", sub.boundary}, context.allocator) or_else "")
 	}
 	return true, ""
 }
@@ -392,19 +392,19 @@ replace_query :: proc(action: string, query: string) -> string {
 	if u.has_fragment { base_end -= len(u.fragment) + 1 }
 	head := u.href[:base_end]
 	if u.has_query { head = head[:len(head) - len(u.query) - 1] }
-	frag := u.has_fragment ? (strings.concatenate(context.temp_allocator, []string{"#", u.fragment}) or_else "") : ""
-	return (strings.concatenate(context.temp_allocator, []string{head, "?", query, frag}) or_else "")
+	frag := u.has_fragment ? (strings.concatenate([]string{"#", u.fragment}, context.temp_allocator) or_else "") : ""
+	return (strings.concatenate([]string{head, "?", query, frag}, context.temp_allocator) or_else "")
 }
 
 // Statically validates the form's controls; on failure reports the first unhandled problem. True when the form may go.
 interactively_validate :: proc(f: ^Forms, form: base.Handle) -> bool {
 	for e in form_submittables(f, form) { if c := control_of(f, e); c != nil { c.user_validity = true } }
-	invalid := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for e in form_submittables(f, form) { if is_invalid_candidate(f, e) { collections.array_alloc_append(&invalid, e) } }
+	invalid := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for e in form_submittables(f, form) { if is_invalid_candidate(f, e) { collections.append(&invalid, e) } }
 	changed_widely(f)
 	if invalid.count == 0 { return true }
 	first := base.NIL_HANDLE
-	for e in collections.array_alloc_slice(&invalid) {
+	for e in collections.to_slice(&invalid) {
 		if fire(f, e, "invalid", cancelable = true) && first == base.NIL_HANDLE { first = e }
 	}
 	if first != base.NIL_HANDLE { show_report(f, first) }
@@ -459,7 +459,7 @@ submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method
 		if submitter != base.NIL_HANDLE {
 			if input_type(f, submitter) == .Image && kind(f, submitter) == .Input {
 				c := control_of(f, submitter)
-				result = fmt.printf_alloc(context.temp_allocator, "%d,%d", fmt.value(c.image_coords.x), fmt.value(c.image_coords.y))
+				result = fmt.temp("{},{}", c.image_coords.x, c.image_coords.y)
 			} else {
 				result = value(f, submitter)
 			}
@@ -476,11 +476,11 @@ submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method
 	target, _ := form_attr(f, form, submitter, "formtarget", "target")
 	enctype := enctype_of(f, form, submitter)
 
-	sub := memory.allocator_new(context.allocator, Submission)
+	sub := (memory.new(Submission, context.allocator) or_else nil)
 	sub.form, sub.submitter, sub.method, sub.enctype = form, submitter, method, enctype
-	sub.target = strings.clone_or_empty(context.allocator, target)
-	sub.charset = strings.clone_or_empty(context.allocator, charset)
-	sub.scheme = strings.clone_or_empty(context.allocator, u.scheme)
+	sub.target = (strings.clone(target, context.allocator) or_else "")
+	sub.charset = (strings.clone(charset, context.allocator) or_else "")
+	sub.scheme = (strings.clone(u.scheme, context.allocator) or_else "")
 	sub.no_opener = has_attr(element(f, form), "rel") && base.ascii_contains_fold(attr_or(element(f, form), "rel"), "noopener")
 
 	switch u.scheme {
@@ -493,35 +493,35 @@ submit :: proc(f: ^Forms, form: base.Handle, submitter: base.Handle, from_method
 		sub.mailto = true
 		if method == .Get {
 			// mail with headers: the query is the entry list, spaces as %20
-			q := urlencode(collections.array_alloc_slice(&list), context.temp_allocator, charset)
-			q, _ = strings.replace_all(context.temp_allocator, q, "+", "%20")
-			sub.url = strings.clone_or_empty(context.allocator, replace_query(action, q))
+			q := urlencode(collections.to_slice(&list), context.temp_allocator, charset)
+			q, _ = strings.replace_all(q, "+", "%20", context.temp_allocator)
+			sub.url = (strings.clone(replace_query(action, q), context.allocator) or_else "")
 		} else {
 			// mail as body
 			body: string
 			if enctype == .Text_Plain {
-				sb := strings.allocator_builder_make(context.temp_allocator)
-				url.percent_encode(&sb, text_plain(collections.array_alloc_slice(&list), context.temp_allocator, charset), url.FORM_KEEP)
-				body = strings.allocator_builder_to_string(&sb)
+				sb := strings.builder_make(0, context.temp_allocator)
+				url.percent_encode(&sb, text_plain(collections.to_slice(&list), context.temp_allocator, charset), url.FORM_KEEP)
+				body = strings.to_string(&sb)
 			} else {
-				body = urlencode(collections.array_alloc_slice(&list), context.temp_allocator, charset)
+				body = urlencode(collections.to_slice(&list), context.temp_allocator, charset)
 			}
 			sep := u.has_query ? "&" : "?"
 			head := u.href
 			if u.has_fragment { head = head[:len(head) - len(u.fragment) - 1] }
-			sub.url = (strings.concatenate(context.allocator, []string{head, sep, "body=", body}) or_else "")
+			sub.url = (strings.concatenate([]string{head, sep, "body=", body}, context.allocator) or_else "")
 		}
 		sub.method = .Get
 		entries_destroy(&list)
 	case:
 		if method == .Get || u.scheme == "data" || (u.scheme != "http" && u.scheme != "https") {
 			// mutate action URL: the query becomes the entry list (data: and other schemes always navigate with GET)
-			sub.url = strings.clone_or_empty(context.allocator, replace_query(action, urlencode(collections.array_alloc_slice(&list), context.temp_allocator, charset)))
+			sub.url = (strings.clone(replace_query(action, urlencode(collections.to_slice(&list), context.temp_allocator, charset)), context.allocator) or_else "")
 			sub.method = .Get
 			entries_destroy(&list)
 		} else {
 			// submit as entity body: encoded by the receiver (encode_submission) so file reads can leave the UI thread
-			sub.url = strings.clone_or_empty(context.allocator, action)
+			sub.url = (strings.clone(action, context.allocator) or_else "")
 			sub.entries = list
 			if enctype == .Multipart { sub.boundary = make_boundary() }
 		}

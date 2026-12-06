@@ -25,14 +25,14 @@ Zip_Stream :: struct {
 zip_vt := Object_VTable{name = "Compressor", destroy = proc(p: ^Page, data: rawptr) {
 	zs := (^Zip_Stream)(data)
 	if zs.decompress { flate.inflater_destroy(&zs.inflater) } else { flate.deflater_destroy(&zs.deflater) }
-	collections.array_alloc_destroy(&zs.out)
-	memory.allocator_free_ptr(context.allocator, zs)
+	collections.array_destroy(&zs.out)
+	memory.free_ptr(zs, context.allocator)
 }}
 
 lookup_Compressor :: proc(c: ^Call, h: u64) -> ^Zip_Stream { return (^Zip_Stream)(object_data(c.page, h, &zip_vt)) }
 
 Compression_create :: proc(c: ^Call, format: Api_CompressionFormat, decompress: bool) -> (u64, Api_Error) {
-	zs := memory.allocator_new(context.allocator, Zip_Stream)
+	zs := (memory.new(Zip_Stream, context.allocator) or_else nil)
 	zs.decompress = decompress
 	f: flate.Format
 	switch format {
@@ -45,7 +45,7 @@ Compression_create :: proc(c: ^Call, format: Api_CompressionFormat, decompress: 
 	} else {
 		flate.deflater_init(&zs.deflater, f)
 	}
-	zs.out = collections.array_alloc_make(context.allocator, u8, 0)
+	zs.out = collections.array_make(u8, 0, context.allocator)
 	return object_create(c.page, &zip_vt, zs, c.owner), .None
 }
 
@@ -56,31 +56,31 @@ zip_error :: proc(c: ^Call, err: flate.Error) -> Api_Error {
 	case .Bad_Data: return fail(c, .Type, "The compressed data is not valid.")
 	case .Junk_After_End: return fail(c, .Type, "Junk found after the end of the compressed data.")
 	case .Truncated: return fail(c, .Type, "The compressed data ended before its end.")
-	case .Too_Large: return fail(c, .Quota, fmt.printf_alloc(context.temp_allocator, "the output of one chunk passes page.max_fetch_bytes (%d bytes)", fmt.value(c.page.settings.max_fetch_bytes)))
+	case .Too_Large: return fail(c, .Quota, fmt.temp("the output of one chunk passes page.max_fetch_bytes ({} bytes)", c.page.settings.max_fetch_bytes))
 	}
 	return .None
 }
 
 Compression_push :: proc(c: ^Call, compressor: Api_Compressor, input: []u8) -> ([]u8, Api_Error) {
 	zs := compressor.data
-	collections.array_alloc_clear(&zs.out)
+	collections.array_clear(&zs.out)
 	if zs.decompress {
 		if err := zip_error(c, flate.inflate_push(&zs.inflater, input, &zs.out)); err != .None { return nil, err }
 	} else {
 		flate.deflate_push(&zs.deflater, input, &zs.out)
 	}
-	return collections.array_alloc_slice(&zs.out), .None
+	return collections.array_to_slice(&zs.out), .None
 }
 
 Compression_finish :: proc(c: ^Call, compressor: Api_Compressor) -> ([]u8, Api_Error) {
 	zs := compressor.data
-	collections.array_alloc_clear(&zs.out)
+	collections.array_clear(&zs.out)
 	if zs.decompress {
 		if err := zip_error(c, flate.inflate_finish(&zs.inflater)); err != .None { return nil, err }
 	} else {
 		flate.deflate_finish(&zs.deflater, &zs.out)
 	}
-	return collections.array_alloc_slice(&zs.out), .None
+	return collections.array_to_slice(&zs.out), .None
 }
 
-Compression_output :: proc(c: ^Call, compressor: Api_Compressor) -> []u8 { return collections.array_alloc_slice(&compressor.data.out) }
+Compression_output :: proc(c: ^Call, compressor: Api_Compressor) -> []u8 { return collections.array_to_slice(&compressor.data.out) }

@@ -1,5 +1,6 @@
 #module style
 
+#import "base:intrinsics"
 #import "base:runtime"
 #import "std:math"
 mem :: #import "std:memory"
@@ -41,7 +42,7 @@ interpolate_prop :: proc(dst, a, b: ^Computed, p: Prop, t: f64, ctx: ^Interp_Ctx
 		va, vb := a.font_variation_settings, b.font_variation_settings
 		if len(va) != len(vb) { return false }
 		for x, i in va { if x.tag != vb[i].tag { return false } }
-		out := mem.allocator_make_slice(ctx.alloc, Font_Variation_Setting, len(va))
+		out := (mem.make_slice(Font_Variation_Setting, len(va), ctx.alloc) or_else nil)
 		for x, i in va { out[i] = {x.tag, x.value + (vb[i].value - x.value) * f32(t)} }
 		dst.font_variation_settings = out
 		return true
@@ -103,7 +104,7 @@ discrete_prop :: proc(dst, a, b: ^Computed, p: Prop, t: f64) {
 
 // Whether two values of `p` interpolate (they can be transitioned without allow-discrete).
 interpolable :: proc(a, b: ^Computed, p: Prop, ctx: ^Interp_Ctx) -> bool {
-	scratch := mem.allocator_new(context.temp_allocator, Computed)
+	scratch := (mem.new(Computed, context.temp_allocator) or_else nil)
 	scratch^ = a^
 	prop_take(scratch, p, context.temp_allocator)
 	tmp := Interp_Ctx{alloc = context.temp_allocator, space = ctx.space}
@@ -176,12 +177,12 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 	case ^Clip_Path:
 		x, y := (^^Clip_Path)(a)^, (^^Clip_Path)(b)^
 		if x == nil || y == nil { (^^Clip_Path)(dst)^ = x; return x == y }
-		r := mem.allocator_new(ctx.alloc, Clip_Path)
+		r := (mem.new(Clip_Path, ctx.alloc) or_else nil)
 		if !interp(r, x, y, reflect.type_info_of(typeid_of(Clip_Path)), t, ctx) { return false }
 		(^^Clip_Path)(dst)^ = r
 		return true
 	case Easing, Image, ^Gradient, Content, Transition_Prop:
-		if deep_equal(a, b, ti) { mem.copy_mem(dst, a, ti.size); return true }
+		if deep_equal(a, b, ti) { intrinsics.mem_copy(dst, a, ti.size); return true }
 		return false
 	}
 	base := reflect.type_info_base(ti)
@@ -226,7 +227,8 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 		sa, sb := (^_Raw_Slice)(a), (^_Raw_Slice)(b)
 		if sa.len != sb.len { return false }
 		if sa.len == 0 { (^_Raw_Slice)(dst)^ = sa^; return true }
-		data, err := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(ctx.alloc, sa.len * v.elem_size, v.elem.align)
+		raw_bytes, err := mem.allocate_bytes(sa.len * v.elem_size, v.elem.align, ctx.alloc)
+		data := raw_data(raw_bytes)
 		if err != .None { return false }
 		for i in 0 ..< sa.len {
 			off := uintptr(i * v.elem_size)
@@ -236,7 +238,7 @@ interp :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, t: f64, ctx: ^Interp_C
 		return true
 	}
 	// enums, booleans, strings, sets, pointers: only equal values "interpolate"
-	if deep_equal(a, b, ti) { mem.copy_mem(dst, a, ti.size); return true }
+	if deep_equal(a, b, ti) { intrinsics.mem_copy(dst, a, ti.size); return true }
 	return false
 }
 
@@ -250,15 +252,15 @@ interp_length :: proc(dst: ^Length, a, b: Length, t: f64, ctx: ^Interp_Ctx) -> b
 	if numeric(a) && numeric(b) {
 		if t == 0 { dst^ = a; return true }
 		if t == 1 { dst^ = b; return true }
-		wa := mem.allocator_new(ctx.alloc, css.Calc)
+		wa := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		wa^ = css.Calc{op = .Number, num = 1 - t}
-		wb := mem.allocator_new(ctx.alloc, css.Calc)
+		wb := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		wb^ = css.Calc{op = .Number, num = t}
-		ma := mem.allocator_new(ctx.alloc, css.Calc)
+		ma := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		ma^ = css.Calc{op = .Mul, a = length_to_calc(a, ctx.alloc), b = wa}
-		mb := mem.allocator_new(ctx.alloc, css.Calc)
+		mb := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		mb^ = css.Calc{op = .Mul, a = length_to_calc(b, ctx.alloc), b = wb}
-		sum := mem.allocator_new(ctx.alloc, css.Calc)
+		sum := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		sum^ = css.Calc{op = .Add, a = ma, b = mb}
 		dst^ = Length{kind = a.kind == .Anchor || b.kind == .Anchor ? .Anchor : .Calc, calc = sum}
 		return true
@@ -331,7 +333,7 @@ from_oklab :: proc(v: [3]f64) -> css.Color {
 interp_shadows :: proc(a, b: []Shadow, t: f64, ctx: ^Interp_Ctx) -> ([]Shadow, bool) {
 	n := max(len(a), len(b))
 	if n == 0 { return nil, true }
-	out := mem.allocator_make_slice(ctx.alloc, Shadow, int(n))
+	out := (mem.make_slice(Shadow, int(n), ctx.alloc) or_else nil)
 	for i in 0 ..< n {
 		x, y: Shadow
 		if i < len(a) { x = a[i] }
@@ -437,44 +439,44 @@ interp_transforms :: proc(a_in, b_in: []Transform_Op, t: f64, ctx: ^Interp_Ctx) 
 	a, b := a_in, b_in
 	if len(a) == 0 && len(b) == 0 { return nil, true }
 	if len(a) == 0 {
-		id := mem.allocator_make_slice(context.temp_allocator, Transform_Op, len(b))
+		id := (mem.make_slice(Transform_Op, len(b), context.temp_allocator) or_else nil)
 		for op, i in b { id[i] = identity_op(op.kind) }
 		a = id
 	}
 	if len(b) == 0 {
-		id := mem.allocator_make_slice(context.temp_allocator, Transform_Op, len(a))
+		id := (mem.make_slice(Transform_Op, len(a), context.temp_allocator) or_else nil)
 		for op, i in a { id[i] = identity_op(op.kind) }
 		b = id
 	}
 	prefix := 0
 	for prefix < min(len(a), len(b)) && ops_match(a[prefix], b[prefix]) { prefix += 1 }
 	rest := prefix < len(a) || prefix < len(b)
-	out := collections.array_alloc_make(ctx.alloc, Transform_Op, 0)
+	out := collections.array_make(Transform_Op, 0, ctx.alloc)
 	for i in 0 ..< prefix {
 		op, ok := interp_op(a[i], b[i], t, ctx)
 		if !ok { return nil, false }
-		collections.array_alloc_append(&out, op)
+		collections.array_append(&out, op)
 	}
 	if rest {
 		ra, rb := a[prefix:], b[prefix:]
 		if box_relative(ra) || box_relative(rb) {
-			mix := mem.allocator_new(ctx.alloc, Transform_Mix)
+			mix := (mem.new(Transform_Mix, ctx.alloc) or_else nil)
 			mix.from = clone_ops(ra, ctx.alloc)
 			mix.to = clone_ops(rb, ctx.alloc)
 			mix.t = f32(t)
-			collections.array_alloc_append(&out, Transform_Op{kind = .Mix, mix = mix})
+			collections.array_append(&out, Transform_Op{kind = .Mix, mix = mix})
 		} else if ops_are_3d(ra) || ops_are_3d(rb) {
 			da, oka := decompose4(ops_matrix4(ra, 0, 0))
 			db, okb := decompose4(ops_matrix4(rb, 0, 0))
 			if !oka || !okb { return nil, false }
 			m := recompose4(decomposed4_lerp(da, db, t))
-			if m4_is_2d(m, 0) { collections.array_alloc_append(&out, Transform_Op{kind = .Matrix, v = m4_flatten(m)}) } else { collections.array_alloc_append(&out, Transform_Op{kind = .Matrix3D, m3 = m}) }
+			if m4_is_2d(m, 0) { collections.array_append(&out, Transform_Op{kind = .Matrix, v = m4_flatten(m)}) } else { collections.array_append(&out, Transform_Op{kind = .Matrix3D, m3 = m}) }
 		} else {
 			m := recompose(decomposed_lerp(decompose(ops_matrix(ra, 0, 0)), decompose(ops_matrix(rb, 0, 0)), f32(t)))
-			collections.array_alloc_append(&out, Transform_Op{kind = .Matrix, v = m})
+			collections.array_append(&out, Transform_Op{kind = .Matrix, v = m})
 		}
 	}
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 @(private)
@@ -502,7 +504,7 @@ interp_filters :: proc(a, b: []Filter_Op, t: f64, ctx: ^Interp_Ctx) -> ([]Filter
 	n := max(len(a), len(b))
 	if n == 0 { return nil, true }
 	for i in 0 ..< min(len(a), len(b)) { if a[i].kind != b[i].kind || a[i].kind == .Url { return nil, false } }
-	out := mem.allocator_make_slice(ctx.alloc, Filter_Op, int(n))
+	out := (mem.make_slice(Filter_Op, int(n), ctx.alloc) or_else nil)
 	for i in 0 ..< n {
 		x := i < len(a) ? a[i] : identity_filter(b[i])
 		y := i < len(b) ? b[i] : identity_filter(a[i])
@@ -575,7 +577,7 @@ add_prop :: proc(dst, underlying, value: ^Computed, p: Prop, ctx: ^Interp_Ctx) -
 	if !animatable(p) { return false }
 	#partial switch p {
 	case .Transform:
-		ops := mem.allocator_make_slice(ctx.alloc, Transform_Op, len(underlying.transform) + len(value.transform))
+		ops := (mem.make_slice(Transform_Op, len(underlying.transform) + len(value.transform), ctx.alloc) or_else nil)
 		copy(ops, underlying.transform)
 		copy(ops[len(underlying.transform):], value.transform)
 		dst.transform = ops
@@ -612,7 +614,7 @@ add_values :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, ctx: ^Interp_Ctx) 
 		if x.kind == y.kind && (x.kind == .Px || x.kind == .Percent) { (^Length)(dst)^ = Length{kind = x.kind, v = x.v + y.v}; return true }
 		numeric :: proc(k: Length_Kind) -> bool { return k == .Px || k == .Percent || k == .Calc }
 		if !numeric(x.kind) || !numeric(y.kind) { return false }
-		sum := mem.allocator_new(ctx.alloc, css.Calc)
+		sum := (mem.new(css.Calc, ctx.alloc) or_else nil)
 		sum^ = css.Calc{op = .Add, a = length_to_calc(x, ctx.alloc), b = length_to_calc(y, ctx.alloc)}
 		(^Length)(dst)^ = Length{kind = .Calc, calc = sum}
 		return true
@@ -631,7 +633,7 @@ add_values :: proc(dst, a, b: rawptr, ti: ^reflect.Type_Info, ctx: ^Interp_Ctx) 
 			pa, pb, pd := rawptr(uintptr(a) + off), rawptr(uintptr(b) + off), rawptr(uintptr(dst) + off)
 			if add_values(pd, pa, pb, v.types[i], ctx) { continue }
 			if !deep_equal(pa, pb, v.types[i]) { return false }   // a field that does not add must agree (kinds, flags)
-			mem.copy_mem(pd, pa, v.types[i].size)
+			intrinsics.mem_copy(pd, pa, v.types[i].size)
 		}
 		return true
 	}

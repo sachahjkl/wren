@@ -55,15 +55,15 @@ text_decoder_vt := Object_VTable{
 		d := (^Text_Decoder)(data)
 		if !p.closed { p.held -= d.output.count }
 		wb_decoder_destroy(d.dec)
-		memory.allocator_free_string(context.allocator, d.name)
-		collections.array_alloc_destroy(&d.output)
-		memory.allocator_free_ptr(context.allocator, d)
+		memory.free_string(d.name, context.allocator)
+		collections.array_destroy(&d.output)
+		memory.free_ptr(d, context.allocator)
 	},
 }
 
 // A stand-alone streaming decoder (host code and tests). `label` is any WHATWG label.
 decoder_make :: proc(label: string, fatal: bool = false, ignore_bom: bool = false) -> (Lexbor_Decoder, bool) {
-	l := strings.trim_cutset(label, html.LABEL_WHITESPACE)
+	l := strings.trim(label, html.LABEL_WHITESPACE)
 	empty := u8(0)
 	ptr := raw_data(l)
 	if len(l) == 0 { ptr = &empty }
@@ -83,18 +83,18 @@ decoder_decode :: proc(d: Lexbor_Decoder, data: []byte, stream: bool, allocator:
 	rc := wb_decoder_decode(d, ptr, uint(len(data)), stream ? 0 : 1, &out, &n)
 	if rc != 0 { return "", false }
 	defer wb_free_enc(out)
-	return strings.clone_or_empty(allocator, string(out[:n])), true
+	return (strings.clone(string(out[:n]), allocator) or_else ""), true
 }
 
 decoder_name :: proc(d: Lexbor_Decoder, allocator: Allocator = context.allocator) -> string {
 	buf: [64]u8
 	n := wb_decoder_name(d, raw_data(buf[:]), uint(len(buf)))
-	return strings.clone_or_empty(allocator, string(buf[:min(int(n), len(buf))]))
+	return (strings.clone(string(buf[:min(int(n), len(buf))]), allocator) or_else "")
 }
 
 // UTF-8 with invalid sequences replaced by U+FFFD (what TextEncoder sees of a guest string).
 utf8_scrub :: proc(s: string, allocator: Allocator = context.allocator) -> string {
-	if utf8.is_valid_string(s) { return strings.clone_or_empty(allocator, s) }
+	if utf8.is_valid_string(s) { return (strings.clone(s, allocator) or_else "") }
 	d, _ := decoder_make("utf-8", false, true)
 	defer decoder_free(d)
 	text, _ := decoder_decode(d, transmute([]byte)s, false, allocator)
@@ -141,7 +141,7 @@ TextDecoder_create :: proc(c: ^Call, label: string, options: Api_TextDecoderOpti
 	fatal, ignore_bom := .Fatal in options, .Ignore_BOM in options
 	dec, ok := decoder_make(l, fatal, ignore_bom)
 	if !ok { return 0, fail(c, .Range, "RangeError: unknown encoding label") }
-	d := memory.allocator_new(context.allocator, Text_Decoder)
+	d := (memory.new(Text_Decoder, context.allocator) or_else nil)
 	d.dec, d.fatal, d.ignore_bom = dec, fatal, ignore_bom
 	d.name = decoder_name(dec)
 	return object_create(c.page, &text_decoder_vt, d, c.owner), .None
@@ -163,7 +163,7 @@ TextDecoder_flags :: proc(c: ^Call, decoder: Api_TextDecoder) -> Api_TextDecoder
 decode_into :: proc(c: ^Call, d: ^Text_Decoder, input: []byte, stream: bool) -> (string, Api_Error) {
 	p := c.page
 	p.held -= d.output.count
-	collections.array_alloc_clear(&d.output)
+	collections.array_clear(&d.output)
 	out: [^]u8
 	n: uint
 	empty := u8(0)
@@ -177,9 +177,9 @@ decode_into :: proc(c: ^Call, d: ^Text_Decoder, input: []byte, stream: bool) -> 
 	}
 	defer wb_free_enc(out)
 	if int(n) > int(max(i32)) || p.held + int(n) > p.settings.max_fetch_bytes { return "", fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	collections.array_alloc_append_slice(&d.output, out[:n])
+	collections.append_slice(&d.output, out[:n])
 	p.held += int(n)
-	return string(collections.array_alloc_slice(&d.output)), .None
+	return string(collections.array_to_slice(&d.output)), .None
 }
 
 // decode(bytes, {stream}): the UTF-8 result (TextDecoder_output gives all of it again).
@@ -189,9 +189,9 @@ TextDecoder_decode :: proc(c: ^Call, decoder: Api_TextDecoder, input: []u8, stre
 
 // Same, from a buffer object (a fetch body, a stream chunk).
 TextDecoder_decodeBuffer :: proc(c: ^Call, decoder: Api_TextDecoder, input: Api_Buffer, stream: bool) -> (string, Api_Error) {
-	copy_of := memory.allocator_make_slice(context.temp_allocator, byte, input.data.bytes.count)   // the decoder must not alias a buffer it may outlive
-	copy(copy_of, collections.array_alloc_slice(&input.data.bytes))
+	copy_of := (memory.make_slice(byte, input.data.bytes.count, context.temp_allocator) or_else nil)   // the decoder must not alias a buffer it may outlive
+	copy(copy_of, collections.array_to_slice(&input.data.bytes))
 	return decode_into(c, decoder.data, copy_of, stream)
 }
 
-TextDecoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -> string { return string(collections.array_alloc_slice(&decoder.data.output)) }
+TextDecoder_output :: proc(c: ^Call, decoder: Api_TextDecoder) -> string { return string(collections.array_to_slice(&decoder.data.output)) }

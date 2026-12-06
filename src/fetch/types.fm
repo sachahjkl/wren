@@ -161,7 +161,7 @@ environment_clone :: proc(e: Environment) -> Environment {
 	c.top_level_site = url.site_of(c.origin)
 	c.secure_context = e.secure_context
 	c.referrer_policy = e.referrer_policy
-	c.file_root = strings.clone_or_empty(context.allocator, e.file_root)
+	c.file_root = (strings.clone(e.file_root, context.allocator) or_else "")
 	c.tag = e.tag
 	c.storage_access = e.storage_access
 	c.embedder_policy = e.embedder_policy
@@ -173,7 +173,7 @@ environment_destroy :: proc(e: ^Environment) {
 	url.origin_destroy(&e.origin)
 	url.site_destroy(&e.site)
 	url.site_destroy(&e.top_level_site)
-	memory.allocator_free_string(context.allocator, e.file_root)
+	memory.free(e.file_root, context.allocator)
 	csp.list_destroy(&e.policies)
 	e^ = {}
 }

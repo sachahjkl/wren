@@ -26,7 +26,7 @@ mf_frame :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 	}
 	before := f.l.inc.verify_failures
 	fixture_run(f)
-	testing.expectf(t, f.l.inc.verify_failures == before, "an incremental pass differs from a full one: %s", fmt.value(f.l.inc.verify_report), loc = loc)
+	testing.expectf(t, f.l.inc.verify_failures == before, "an incremental pass differs from a full one: {}", f.l.inc.verify_report, loc = loc)
 }
 
 @(private = "file")
@@ -41,7 +41,7 @@ mf_expect :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32, l
 	r := mf_rect(f, id)
 	near :: proc(a, b: f32) -> bool { return math.absolute(a - b) <= 0.01 }
 	ok := near(r.min.x, x0) && near(r.min.y, y0) && near(r.max.x, x1) && near(r.max.y, y1)
-	testing.expectf(t, ok, "#%s at %v, expected (%v %v)-(%v %v)", fmt.value(id), fmt.value("<Rect>"), fmt.value(x0), fmt.value(y0), fmt.value(x1), fmt.value(y1), loc = loc)
+	testing.expectf(t, ok, "#{} at {}, expected ({} {})-({} {})", id, "<Rect>", x0, y0, x1, y1, loc = loc)
 }
 
 // Six lines, 20 px each, in `n` columns.
@@ -72,7 +72,7 @@ multicol_box_border :: proc(t: ^testing.T) {
 	v := view_make(&f.l, f.vp, 0, cull = false)
 	for id in ([]string{"a", "k", "m"}) {
 		border, transformed := box_border(&f.l, &v, box_index(&f.l, dom.find_by_id(f.doc, id)))
-		testing.expectf(t, !transformed && border == mf_rect(f, id), "#%s: %v, box_of %v", fmt.value(id), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, !transformed && border == mf_rect(f, id), "#{}: {}, box_of {}", id, "<Rect>", "<Rect>")
 	}
 	mf_expect(t, f, "a", 0, 0, 100, 20)
 	mf_expect(t, f, "k", 0, 0, 200, 40)
@@ -97,9 +97,9 @@ multicol_flow_bounds_near :: proc(t: ^testing.T) {
 		all^ += 1
 		want := flow_bounds(l, mc, r)
 		got := flow_bounds(l, mc, r, near)
-		testing.expectf(t, got == want, "%v: %v from the fragment before, %v from all", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, got == want, "{}: {} from the fragment before, {} from all", "<Rect>", "<Rect>", "<Rect>")
 	}
-	for &b, bi in collections.array_alloc_slice(&l.boxes) {
+	for &b, bi in collections.to_slice(&l.boxes) {
 		if .In_Flow not_in b.fx { continue }
 		mc := flow_container(l, i32(bi))
 		check(t, l, mc, border_rect(&b), &near, &took, &all)
@@ -111,7 +111,7 @@ multicol_flow_bounds_near :: proc(t: ^testing.T) {
 			}
 		}
 	}
-	testing.expectf(t, took * 3 > all, "%d of %d from the fragment before", fmt.value(took), fmt.value(all))
+	testing.expectf(t, took * 3 > all, "{} of {} from the fragment before", took, all)
 }
 
 @(test)
@@ -153,7 +153,7 @@ multicol_orphans_widows :: proc(t: ^testing.T) {
 	// 40 px are left beside #a, but two lines would have to stay with the third (widows: 2 leave no room): all three in the second column,
 	// since one line in the first would leave only two in the second
 	r := mf_rect(f, "p")
-	testing.expectf(t, r.max.x == 200, "%v", fmt.value("<Rect>"))
+	testing.expectf(t, r.max.x == 200, "{}", "<Rect>")
 }
 
 @(test)
@@ -180,7 +180,7 @@ multicol_fill_auto_overflow_columns :: proc(t: ^testing.T) {
 	testing.expect(t, f.l.doc_width >= 800)
 	g := mf_load(`<!doctype html><style>body{margin:0;font:20px/20px x} #m{column-count:2;column-gap:0;width:200px;height:20px;column-fill:auto}</style><div id=m>` + SIX + `</div>`, 300, 200)
 	defer fixture_unload(g)
-	testing.expectf(t, g.l.doc_width == 600, "overflow columns are scrollable overflow: %v", fmt.value(g.l.doc_width))
+	testing.expectf(t, g.l.doc_width == 600, "overflow columns are scrollable overflow: {}", g.l.doc_width)
 }
 
 @(test)
@@ -190,14 +190,14 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	bi := box_index(&f.l, dom.find_by_id(f.doc, "x"))
 	pieces := 0
-	for &it in collections.array_alloc_slice(&f.l.items) { if it.box == bi && it.kind == .Box { pieces += 1 } }
-	testing.expectf(t, pieces == 2, "one display item per column: %d", fmt.value(pieces))
+	for &it in collections.to_slice(&f.l.items) { if it.box == bi && it.kind == .Box { pieces += 1 } }
+	testing.expectf(t, pieces == 2, "one display item per column: {}", pieces)
 	mf_expect(t, f, "x", 0, 0, 220, 100)
 	rules := 0
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Column_Rule { continue }
 		rules += 1
-		testing.expectf(t, it.rect == Rect{{108, 0}, {112, 100}}, "the rule: %v", fmt.value("<Rect>"))
+		testing.expectf(t, it.rect == Rect{{108, 0}, {112, 100}}, "the rule: {}", "<Rect>")
 	}
 	testing.expect(t, rules == 1)
 	// hit testing: the second column shows the box's lower half
@@ -206,9 +206,9 @@ multicol_cuts_boxes_and_paints_rules :: proc(t: ^testing.T) {
 	h2 := hit_test(&f.l, {105, 50}, f.vp, 0)
 	testing.expect(t, h2.box != bi, "the gap is not the box")
 	// getClientRects: one rectangle per fragment
-	list := collections.array_alloc_make(context.temp_allocator, Rect, 4)
+	list := collections.array_make(Rect, 4, context.temp_allocator)
 	flow_rects(&f.l, box_index(&f.l, dom.find_by_id(f.doc, "m")), border_rect(&f.l.boxes.data[bi]), &list)
-	testing.expectf(t, list.count == 2 && list.data[1] == Rect{{120, 0}, {220, 100}}, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(list.count))))
+	testing.expectf(t, list.count == 2 && list.data[1] == Rect{{120, 0}, {220, 100}}, "{}", fmt.temp("[len={}]", list.count))
 }
 
 @(test)
@@ -217,14 +217,14 @@ multicol_inline_content :: proc(t: ^testing.T) {
 	f := mf_load(`<!doctype html><style>body{margin:0;font:20px/20px x} #m{column-count:2;column-gap:0;width:200px;orphans:1;widows:1}</style><div id=m>a<br>b<br>c<br>d</div>`)
 	defer fixture_unload(f)
 	mf_expect(t, f, "m", 0, 0, 200, 40)
-	xs := collections.array_alloc_make(context.temp_allocator, Rect, 4)
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	xs := collections.array_make(Rect, 4, context.temp_allocator)
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind == .Text {
 			sp := &f.l.spaces.data[it.space]
-			collections.array_alloc_append(&xs, rect_shift(it.rect, sp.kind == .Column ? sp.data.column.shift : {}))
+			collections.append(&xs, rect_shift(it.rect, sp.kind == .Column ? sp.data.column.shift : {}))
 		}
 	}
-	testing.expectf(t, xs.count == 4 && xs.data[2].min.x == 100 && xs.data[2].min.y == 0 && xs.data[3].min.y == 20, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(xs.count))))
+	testing.expectf(t, xs.count == 4 && xs.data[2].min.x == 100 && xs.data[2].min.y == 0 && xs.data[3].min.y == 20, "{}", fmt.temp("[len={}]", xs.count))
 }
 
 @(test)
@@ -373,14 +373,14 @@ vertical_text_items :: proc(t: ^testing.T) {
 	f := mf_load(`<!doctype html><style>body{margin:0;font:20px/30px x} #v{writing-mode:vertical-rl;width:100px;height:100px}</style><div id=v>xxx xxx</div>`)
 	defer fixture_unload(f)
 	found := 0
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Text { continue }
 		found += 1
 		testing.expect(t, .Vertical in it.flags)
 		// the first line on the right, 30 px thick, the glyphs an em wide around the central baseline
-		testing.expectf(t, it.rect.min.x >= 0 && it.rect.max.x <= 100 && it.rect.max.y - it.rect.min.y >= 30, "%v", fmt.value("<Rect>"))
-		testing.expectf(t, it.rect.max.x - it.rect.min.x == 20, "thick as the font: %v", fmt.value("<Rect>"))
-		testing.expectf(t, it.baseline == it.rect.min.x + 10, "the baseline in the middle: %v %v", fmt.value(it.baseline), fmt.value("<Rect>"))
+		testing.expectf(t, it.rect.min.x >= 0 && it.rect.max.x <= 100 && it.rect.max.y - it.rect.min.y >= 30, "{}", "<Rect>")
+		testing.expectf(t, it.rect.max.x - it.rect.min.x == 20, "thick as the font: {}", "<Rect>")
+		testing.expectf(t, it.baseline == it.rect.min.x + 10, "the baseline in the middle: {} {}", it.baseline, "<Rect>")
 	}
 	testing.expect(t, found == 1)
 	// text-combine-upright: one em along the line
@@ -474,20 +474,20 @@ multicol_flex_item_style_set_later :: proc(t: ^testing.T) {
 	dom.set_attribute(f.doc, dom.find_by_id(f.doc, "p"), "style", "column-count:2;column-gap:20px")
 	mf_frame(t, f)
 	xs: collections.Array(f32)
-	defer collections.array_alloc_destroy(&xs)
+	defer collections.destroy(&xs)
 	v := view_make(&f.l, f.vp, 0, cull = false)
 	seen_first, seen_second: bool
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Text { continue }
 		x := it.rect.min.x + v.offsets[it.space].x
 		testing.expect(t, it.clip == NONE || !rect_empty(v.clips[it.clip]), "the clip of a column leaves something")
 		if x < 100 { seen_first = true } else { seen_second = true }
 	}
-	testing.expectf(t, seen_first && seen_second, "lines in both columns: %v %v", fmt.value(seen_first), fmt.value(seen_second))
+	testing.expectf(t, seen_first && seen_second, "lines in both columns: {} {}", seen_first, seen_second)
 }
 
 _ :: base.NIL_HANDLE
-_ :: fmt.printf_alloc
+_ :: fmt.temp
 
 // Rows of a nested container with a height of its own: every row as high as an outer column, wherever the container starts; the
 // rules of the last row go on in that outer column; what must stay whole waits for a row it fits in.
@@ -502,7 +502,7 @@ multicol_nested_rows_height :: proc(t: ^testing.T) {
 	mf_expect(t, f, "x", 150, 50, 200, 70)   // the last of 17: ten in the first row; the rest shared out, cut at 70, in the second
 	bi := box_index(&f.l, dom.find_by_id(f.doc, "n"))
 	last: Rect
-	for &it in collections.array_alloc_slice(&f.l.items) { if it.kind == .Column_Rule && it.box == bi { last = it.rect } }
+	for &it in collections.to_slice(&f.l.items) { if it.kind == .Column_Rule && it.box == bi { last = it.rect } }
 	testing.expect_value(t, last.max.y - last.min.y, 100)
 
 	g := mf_load(`<!doctype html><style>body{margin:0}
@@ -530,7 +530,7 @@ multicol_nested_in_balanced :: proc(t: ^testing.T) {
 		#n div{height:50px}</style>
 		<div id=o><div style="height:100px"></div><div id=n><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div id=x></div></div></div>`)
 	defer fixture_unload(f)
-	testing.expectf(t, f.l.boxes.data[box_index(&f.l, dom.find_by_id(f.doc, "o"))].size.y == 150, "the outer columns stay balanced: %v", fmt.value("<Rect>"))
+	testing.expectf(t, f.l.boxes.data[box_index(&f.l, dom.find_by_id(f.doc, "o"))].size.y == 150, "the outer columns stay balanced: {}", "<Rect>")
 	mf_expect(t, f, "x", 150, 100, 200, 150)   // the row of the first outer column holds 100 of the 400; 150 per column in the next
 
 	g := mf_load(`<!doctype html><style>body{margin:0}
@@ -539,7 +539,7 @@ multicol_nested_in_balanced :: proc(t: ^testing.T) {
 	defer fixture_unload(g)
 	bi := box_index(&g.l, dom.find_by_id(g.doc, "m"))
 	found := false
-	for &it in collections.array_alloc_slice(&g.l.items) {
+	for &it in collections.to_slice(&g.l.items) {
 		if it.kind == .Column_Rule && it.box == bi { found = true; testing.expect_value(t, it.rect.max.y - it.rect.min.y, 100) }
 	}
 	testing.expect(t, found)

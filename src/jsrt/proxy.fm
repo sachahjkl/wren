@@ -346,7 +346,7 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 	}
 	n, ok3 := length_of_array_like(ctx, r)
 	if !ok3 {return false}
-	keys := collections.array_alloc_make(tmp(rt), Atom, int(n))
+	keys := collections.array_make(Atom, int(n), tmp(rt))
 	for i in 0 ..< n {
 		v := get_index(ctx, r, i)
 		if is_exception(v) {return false}
@@ -355,33 +355,33 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 			return false
 		}
 		k, _ := to_property_key(ctx, v)
-		for x in collections.array_alloc_slice(&keys) {
+		for x in collections.to_slice(&keys) {
 			if x == k {
 				throw_type_error(ctx, "proxy: ownKeys trap result contains duplicates")
 				return false
 			}
 		}
-		collections.array_alloc_append(&keys, k)
+		collections.append(&keys, k)
 	}
 	e := is_extensible(ctx, target_obj(pd))
 	if e < 0 {return false}
-	tkeys := collections.array_alloc_make(tmp(rt), Atom, 16)
+	tkeys := collections.array_make(Atom, 16, tmp(rt))
 	if !own_property_keys(ctx, target_obj(pd), &tkeys) {return false}
-	used := memory.allocator_make_slice(tmp(rt), bool, keys.count)
-	nonconfig := collections.array_alloc_make(tmp(rt), Atom, 8)
-	config := collections.array_alloc_make(tmp(rt), Atom, 8)
-	for k in collections.array_alloc_slice(&tkeys) {
+	used := (memory.make_slice(bool, keys.count, tmp(rt)) or_else nil)
+	nonconfig := collections.array_make(Atom, 8, tmp(rt))
+	config := collections.array_make(Atom, 8, tmp(rt))
+	for k in collections.to_slice(&tkeys) {
 		td: Prop_Desc
 		tr := get_own_property(ctx, target_obj(pd), k, &td)
 		if tr < 0 {return false}
-		if tr == 1 && .configurable not_in td.flags {collections.array_alloc_append(&nonconfig, k)} else {collections.array_alloc_append(&config, k)}
+		if tr == 1 && .configurable not_in td.flags {collections.append(&nonconfig, k)} else {collections.append(&config, k)}
 	}
 	find :: proc(keys: []Atom, k: Atom) -> int {
 		for x, i in keys {if x == k {return i}}
 		return -1
 	}
-	for k in collections.array_alloc_slice(&nonconfig) {
-		i := find(collections.array_alloc_slice(&keys), k)
+	for k in collections.to_slice(&nonconfig) {
+		i := find(collections.to_slice(&keys), k)
 		if i < 0 {
 			throw_type_error(ctx, "proxy: ownKeys trap result is missing a non-configurable key")
 			return false
@@ -389,8 +389,8 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 		used[i] = true
 	}
 	if e == 0 {
-		for k in collections.array_alloc_slice(&config) {
-			i := find(collections.array_alloc_slice(&keys), k)
+		for k in collections.to_slice(&config) {
+			i := find(collections.to_slice(&keys), k)
 			if i < 0 {
 				throw_type_error(ctx, "proxy: ownKeys trap result is missing a key of a non-extensible target")
 				return false
@@ -404,9 +404,9 @@ proxy_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(A
 			}
 		}
 	}
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		sym := atom_is_symbol(rt, k)
-		if (sym && .symbols in filter) || (!sym && .strings in filter) {collections.array_alloc_append(out, k)}
+		if (sym && .symbols in filter) || (!sym && .strings in filter) {collections.append(out, k)}
 	}
 	return true
 }
@@ -440,7 +440,7 @@ proxy_create :: proc(ctx: ^_Pkg_Context, target, handler: Value) -> Value {
 		return throw_type_error(ctx, "Proxy target and handler must be objects")
 	}
 	o := object_new_proto(ctx, nil, .proxy)
-	pd := memory.allocator_new(rt_allocator(ctx.rt), Proxy_Data)
+	pd := (memory.new(Proxy_Data, rt_allocator(ctx.rt)) or_else nil)
 	pd.target = target
 	pd.handler = handler
 	pd.is_func = is_callable(target)

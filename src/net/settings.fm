@@ -131,7 +131,7 @@ user_agent_default :: proc(allocator: Allocator = context.allocator) -> string {
 	} else {
 		platform :: "X11; Linux x86_64"
 	}
-	return (strings.concatenate(allocator, []string{"Mozilla/5.0 (", platform, ") ", CHROMIUM_TOKENS, " ", user_agent_product}) or_else "")
+	return (strings.concatenate([]string{"Mozilla/5.0 (", platform, ") ", CHROMIUM_TOKENS, " ", user_agent_product}, allocator) or_else "")
 }
 
 settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.allocator) -> Settings {
@@ -148,7 +148,7 @@ settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.all
 	s.preconnect = config.bool_of(p, "network.preconnect.enabled")
 	s.proxy = config.string_of(p, "network.proxy.mode") == "none" ? .None : .System
 	ua := config.string_of(p, "network.user_agent")
-	s.user_agent = ua != "" ? strings.clone_or_empty(allocator, ua) : user_agent_default(allocator)
+	s.user_agent = ua != "" ? (strings.clone(ua, allocator) or_else "") : user_agent_default(allocator)
 	s.max_body = int(config.int_of(p, "network.max_response_bytes"))
 	if s.max_body == 0 { s.max_body = max(int) }
 	s.read_chunk = int(config.int_of(p, "network.read_chunk_bytes"))
@@ -157,7 +157,7 @@ settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.all
 	s.backend = config.string_of(p, "network.backend") == "rust" ? .Rust : .Winhttp
 	s.h3_race_ms = int(config.int_of(p, "network.http3.race_ms"))
 	s.h3_broken_ms = int(config.int_of(p, "network.http3.broken_host_ms"))
-	s.extra_ca_file = strings.clone_or_empty(allocator, config.string_of(p, "network.tls.extra_ca_file"))
+	s.extra_ca_file = (strings.clone(config.string_of(p, "network.tls.extra_ca_file"), allocator) or_else "")
 	s.threads = int(config.int_of(p, "network.threads"))
 	s.idle_timeout_ms = int(config.int_of(p, "network.pool.idle_timeout_ms"))
 	s.max_idle_per_host = int(config.int_of(p, "network.pool.max_idle_per_host"))
@@ -173,19 +173,19 @@ settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.all
 
 // network.hosts as the built-in stack reads it: "name=address" pairs (spaces or commas between them) become "name address" lines.
 hosts_lines :: proc(pref: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	rest := pref
 	for pair in strings.fields_iterator(&rest) {
-		for item in strings.split_alloc(context.temp_allocator, pair, ",") {
+		for item in (strings.split(pair, ",", context.temp_allocator) or_else nil) {
 			eq := strings.index_byte(item, '=')
 			if eq <= 0 { continue }
-			strings.allocator_builder_append_string(&b, item[:eq])
-			strings.allocator_builder_append_byte(&b, ' ')
-			strings.allocator_builder_append_string(&b, item[eq + 1:])
-			strings.allocator_builder_append_byte(&b, '\n')
+			strings.builder_write_string(&b, item[:eq])
+			strings.builder_write_byte(&b, ' ')
+			strings.builder_write_string(&b, item[eq + 1:])
+			strings.builder_write_byte(&b, '\n')
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 settings_default :: proc(allocator: Allocator = context.allocator) -> Settings {
@@ -195,8 +195,8 @@ settings_default :: proc(allocator: Allocator = context.allocator) -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.user_agent)
-	memory.allocator_free_string(context.allocator, s.extra_ca_file)
-	memory.allocator_free_string(context.allocator, s.hosts)
+	memory.free(s.user_agent, context.allocator)
+	memory.free(s.extra_ca_file, context.allocator)
+	memory.free(s.hosts, context.allocator)
 	s^ = {}
 }

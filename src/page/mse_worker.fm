@@ -19,6 +19,7 @@
 // element's srcObject); the worker's link it sends on is kept by it.
 
 #import "std:math"
+#import "base:intrinsics"
 mem :: #import "std:memory"
 #import "std:strings"
 #import "std:sync"
@@ -43,7 +44,7 @@ mse_handle_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		h := (^Mse_Handle_Object)(data)
 		mse_channel_release(h.ch)
-		mem.allocator_free_ptr(context.allocator, h)
+		mem.free_ptr(h, context.allocator)
 	},
 }
 
@@ -55,12 +56,12 @@ Mse_Op :: enum u8 { Add, Remove_Buffer, Append, Abort, Remove_Range, Change_Type
 @(private) MSE_TARGET_ALL    :: i64(-2)
 @(private) MSE_TARGET_ACTIVE :: i64(-3)
 
-mse_channel_retain :: proc(ch: ^Mse_Channel) { sync.atomic_add(&ch.refs, 1) }
+mse_channel_retain :: proc(ch: ^Mse_Channel) { intrinsics.atomic_add(&ch.refs, 1) }
 
 mse_channel_release :: proc(ch: ^Mse_Channel) {
-	if ch == nil || sync.atomic_sub(&ch.refs, 1) != 1 { return }
+	if ch == nil || intrinsics.atomic_sub(&ch.refs, 1) != 1 { return }
 	link_release(ch.link)
-	mem.allocator_free_ptr(context.allocator, ch)
+	mem.free_ptr(ch, context.allocator)
 }
 
 // The worker's MediaSource (the worker's own object, not the page's side).
@@ -68,7 +69,7 @@ mse_proxy :: #force_inline proc(ms: ^Media_Source_Object) -> bool { return ms !=
 
 // new MediaSource() in a dedicated worker.
 mse_bind_worker :: proc(p: ^Page, ms: ^Media_Source_Object) {
-	ch := mem.allocator_new(context.allocator, Mse_Channel)
+	ch := (mem.new(Mse_Channel, context.allocator) or_else nil)
 	ch.refs = 1
 	ch.link = p.worker.link
 	link_retain(ch.link)
@@ -91,7 +92,7 @@ MediaSource_handle :: proc(c: ^Call, source: Api_MediaSource) -> (u64, Api_Error
 	ms := source.data
 	if c.page.worker == nil || !mse_proxy(ms) { return 0, fail(c, .Not_Supported, "MediaSource.handle is for a MediaSource of a dedicated worker.") }
 	if ms.handle_obj == 0 {
-		h := mem.allocator_new(context.allocator, Mse_Handle_Object)
+		h := (mem.new(Mse_Handle_Object, context.allocator) or_else nil)
 		h.ch = ms.remote
 		mse_channel_retain(h.ch)
 		ms.handle_obj = object_create(c.page, &mse_handle_vt, h, ms.owner)
@@ -104,14 +105,14 @@ mse_command :: proc(ms: ^Media_Source_Object, op: Mse_Op, rid: u32, a: f64 = 0, 
 	p := ms.page
 	if p.worker == nil { return }
 	ms.seq += 1
-	m := mem.allocator_new(context.allocator, Worker_Msg)
+	m := (mem.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id = .Mse_Command, u64(uintptr(ms.remote))
 	mse_channel_retain(ms.remote)   // (the message's: msg_free lets it go)
 	m.code = i64(op) | i64(rid) << 8 | i64(ms.seq) << 40
-	m.text = strings.clone_or_empty(context.allocator, text)
+	m.text = (strings.clone(text, context.allocator) or_else "")
 	f := [2]f64{a, b}
-	m.text2 = strings.clone_or_empty(context.allocator, string(([^]u8)(&f)[:size_of(f)]))
-	if len(data) > 0 { m.bytes = mem.allocator_make_slice(context.allocator, byte, len(data)); copy(m.bytes, data) }
+	m.text2 = (strings.clone(string(([^]u8)(&f)[:size_of(f)]), context.allocator) or_else "")
+	if len(data) > 0 { m.bytes = (mem.make_slice(byte, len(data), context.allocator) or_else nil); copy(m.bytes, data) }
 	m.size = len(data)
 	link_send(p.worker.link, false, m)
 }
@@ -130,18 +131,18 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	synced := seq == ms.seq   // the page's side has done every command: its state is the state
 	if synced { ms.state, ms.duration = state, duration }
 	n := int(r_u32(&r))
-	seen := collections.array_alloc_make(context.temp_allocator, u32, 0)
+	seen := collections.array_make(u32, 0, context.temp_allocator)
 	for _ in 0 ..< n {
 		rid := r_u32(&r)
 		updating, mode, init := r_u8(&r) != 0, Append_Mode(r_u8(&r)), r_u8(&r) != 0
 		ts := r_f64(&r)
 		nr := int(r_u32(&r))
-		collections.array_alloc_append(&seen, rid)
+		collections.array_append(&seen, rid)
 		sb: ^Source_Buffer_Object
-		for x in collections.array_alloc_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
+		for x in collections.array_to_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
 		if sb == nil { for _ in 0 ..< nr { r_f64(&r); r_f64(&r) }; continue }
-		collections.array_alloc_clear(&sb.ranges)
-		for _ in 0 ..< nr { s := r_f64(&r); e := r_f64(&r); collections.array_alloc_append(&sb.ranges, [2]f64{s, e}) }
+		collections.array_clear(&sb.ranges)
+		for _ in 0 ..< nr { s := r_f64(&r); e := r_f64(&r); collections.array_append(&sb.ranges, [2]f64{s, e}) }
 		sb.init_received = init
 		if synced { sb.updating, sb.mode, sb.ts_offset = updating, mode, ts }
 	}
@@ -149,7 +150,7 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 		// buffers the page's side no longer has (its element let go: sourceclose) leave the worker's too
 		for i := ms.buffers.count - 1; i >= 0; i -= 1 {
 			found := false
-			for rid in collections.array_alloc_slice(&seen) { if rid == ms.buffers.data[i].rid { found = true; break } }
+			for rid in collections.array_to_slice(&seen) { if rid == ms.buffers.data[i].rid { found = true; break } }
 			if !found { ms_remove_buffer(ms, i, false) }
 		}
 	}
@@ -160,8 +161,8 @@ mse_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	case MSE_TARGET_ALL: target = ms.list_all
 	case MSE_TARGET_ACTIVE: target = ms.list_active
 	case:
-		for x in collections.array_alloc_slice(&ms.buffers) { if i64(x.rid) == m.code { target = x.self } }
-		for x in collections.array_alloc_slice(&ms.dead) { if i64(x.rid) == m.code { target = x.self } }
+		for x in collections.array_to_slice(&ms.buffers) { if i64(x.rid) == m.code { target = x.self } }
+		for x in collections.array_to_slice(&ms.dead) { if i64(x.rid) == m.code { target = x.self } }
 	}
 	if target != 0 { object_dispatch(p, target, dom.Event{type = m.text}) }
 }
@@ -177,8 +178,8 @@ r_take :: proc(r: ^Mse_Reader, n: int) -> []byte {
 	return s
 }
 @(private) r_u8 :: proc(r: ^Mse_Reader) -> u8 { s := r_take(r, 1); return s == nil ? 0 : s[0] }
-@(private) r_u32 :: proc(r: ^Mse_Reader) -> u32 { v: u32; if s := r_take(r, 4); s != nil { mem.copy_mem(&v, raw_data(s), 4) }; return v }
-@(private) r_f64 :: proc(r: ^Mse_Reader) -> f64 { v: f64; if s := r_take(r, 8); s != nil { mem.copy_mem(&v, raw_data(s), 8) }; return v }
+@(private) r_u32 :: proc(r: ^Mse_Reader) -> u32 { v: u32; if s := r_take(r, 4); s != nil { intrinsics.mem_copy(&v, raw_data(s), 4) }; return v }
+@(private) r_f64 :: proc(r: ^Mse_Reader) -> f64 { v: f64; if s := r_take(r, 8); s != nil { intrinsics.mem_copy(&v, raw_data(s), 8) }; return v }
 
 ////////////////////////////////
 // Transfer (structured clone, native/js/odin/clone.odin)
@@ -192,7 +193,7 @@ MediaSourceHandle_take :: proc(c: ^Call, h: Api_MediaSourceHandle) -> (u64, Api_
 	o.detached = true
 	mse_channel_retain(o.ch)
 	sync.mutex_lock(&mse_tokens_mu)
-	collections.array_alloc_append(&mse_tokens, o.ch)
+	collections.array_append(&mse_tokens, o.ch)
 	sync.mutex_unlock(&mse_tokens_mu)
 	return u64(uintptr(o.ch)), .None
 }
@@ -201,10 +202,10 @@ MediaSourceHandle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
 	ch := (^Mse_Channel)(uintptr(token))
 	found := false
 	sync.mutex_lock(&mse_tokens_mu)
-	for x, i in collections.array_alloc_slice(&mse_tokens) { if x == ch { collections.array_alloc_unordered_remove(&mse_tokens, i); found = true; break } }
+	for x, i in collections.array_to_slice(&mse_tokens) { if x == ch { collections.unordered_remove(&mse_tokens, i); found = true; break } }
 	sync.mutex_unlock(&mse_tokens_mu)
 	if !found { return 0, fail(c, .Data_Clone, "DataCloneError: no such MediaSourceHandle in transfer.") }
-	h := mem.allocator_new(context.allocator, Mse_Handle_Object)
+	h := (mem.new(Mse_Handle_Object, context.allocator) or_else nil)
 	h.ch = ch   // (the token's reference)
 	return object_create(c.page, &mse_handle_vt, h, c.owner), .None
 }
@@ -212,8 +213,8 @@ MediaSourceHandle_adopt :: proc(c: ^Call, token: u64) -> (u64, Api_Error) {
 // Process end: the tokens of messages never received.
 mse_tokens_shutdown :: proc() {
 	sync.mutex_lock(&mse_tokens_mu)
-	for ch in collections.array_alloc_slice(&mse_tokens) { mse_channel_release(ch) }
-	collections.array_alloc_destroy(&mse_tokens)
+	for ch in collections.array_to_slice(&mse_tokens) { mse_channel_release(ch) }
+	collections.array_destroy(&mse_tokens)
 	mse_tokens = nil
 	sync.mutex_unlock(&mse_tokens_mu)
 }
@@ -248,15 +249,15 @@ mse_attach_channel :: proc(el: ^Media_Element) {
 		media_failed(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "the MediaSource is already attached")
 		return
 	}
-	ms := mem.allocator_new(context.allocator, Media_Source_Object)
+	ms := (mem.new(Media_Source_Object, context.allocator) or_else nil)
 	ms.page = p
 	ms.duration = math.nan_f64()
 	ms.remote, ms.remote_ui = ch, true
 	mse_channel_retain(ch)
 	ch.ui_ms = ms
 	ms.self = object_create(p, &media_source_vt, ms, 0)
-	ms.list_all = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := mem.allocator_new(_alloc, Source_Buffer_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms}), 0)
-	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := mem.allocator_new(_alloc, Source_Buffer_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms, active = true}), 0)
+	ms.list_all = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms}), 0)
+	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms, active = true}), 0)
 	ms_attach(el, ms)
 }
 
@@ -272,31 +273,31 @@ mse_forward :: proc(p: ^Page, handle: u64, type: string) -> bool {
 		ms, target = sb.ms, i64(sb.rid)
 	}
 	if ms == nil || !ms.remote_ui || ms.remote == nil { return false }
-	b := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	b := collections.array_make(byte, 0, context.temp_allocator)
 	w_u32(&b, ms.seq)
-	collections.array_alloc_append(&b, u8(ms.state))
+	collections.array_append(&b, u8(ms.state))
 	w_f64(&b, ms.duration)
 	w_u32(&b, u32(ms.buffers.count))
-	for sb in collections.array_alloc_slice(&ms.buffers) {
+	for sb in collections.array_to_slice(&ms.buffers) {
 		w_u32(&b, sb.rid)
-		collections.array_alloc_append_slice(&b, []byte{u8(sb.updating), u8(sb.mode), u8(sb.init_received)})
+		collections.append_slice(&b, []byte{u8(sb.updating), u8(sb.mode), u8(sb.init_received)})
 		w_f64(&b, sb.ts_offset)
 		rs := sb_ranges(sb)
 		w_u32(&b, u32(len(rs)))
 		for r in rs { w_f64(&b, r[0]); w_f64(&b, r[1]) }
 	}
-	m := mem.allocator_new(context.allocator, Worker_Msg)
+	m := (mem.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id, m.code = .Mse_Event, u64(uintptr(ms.remote)), target
 	mse_channel_retain(ms.remote)   // (the message's: msg_free lets it go)
-	m.text = strings.clone_or_empty(context.allocator, type)
-	m.bytes = mem.allocator_make_slice(context.allocator, byte, b.count)
-	copy(m.bytes, collections.array_alloc_slice(&b))
+	m.text = (strings.clone(type, context.allocator) or_else "")
+	m.bytes = (mem.make_slice(byte, b.count, context.allocator) or_else nil)
+	copy(m.bytes, collections.array_to_slice(&b))
 	link_send(ms.remote.link, true, m)
 	return true
 }
 
-@(private) w_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := v; collections.array_alloc_append_slice(b, ([^]u8)(&x)[:4]) }
-@(private) w_f64 :: proc(b: ^collections.Array(byte), v: f64) { x := v; collections.array_alloc_append_slice(b, ([^]u8)(&x)[:8]) }
+@(private) w_u32 :: proc(b: ^collections.Array(byte), v: u32) { x := v; collections.append_slice(b, ([^]u8)(&x)[:4]) }
+@(private) w_f64 :: proc(b: ^collections.Array(byte), v: f64) { x := v; collections.append_slice(b, ([^]u8)(&x)[:8]) }
 
 // A command of the worker (interface thread, from the worker's link).
 mse_ui_command :: proc(m: ^Worker_Msg) {
@@ -308,11 +309,11 @@ mse_ui_command :: proc(m: ^Worker_Msg) {
 	if ms == nil { return }   // no element plays it (the worker checked the state: it went meanwhile)
 	ms.seq = seq   // (done from here on: the snapshots of the events it causes say so)
 	f: [2]f64
-	if len(m.text2) == size_of(f) { mem.copy_mem(&f, raw_data(m.text2), size_of(f)) }
+	if len(m.text2) == size_of(f) { intrinsics.mem_copy(&f, raw_data(m.text2), size_of(f)) }
 	c := Call{page = ms.page}
 	src := Api_MediaSource{handle = ms.self, data = ms}
 	sb: ^Source_Buffer_Object
-	for x in collections.array_alloc_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
+	for x in collections.array_to_slice(&ms.buffers) { if x.rid == rid { sb = x; break } }
 	b := Api_SourceBuffer{handle = sb != nil ? sb.self : 0, data = sb}
 	if op != .Add && op != .Duration && op != .End && op != .Live && op != .Clear_Live && sb == nil { return }
 	switch op {

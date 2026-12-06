@@ -15,7 +15,7 @@ APP_FOLDER :: wren_desktop.VENDOR_KEY + platform.USER_DIR_SEPARATOR + APP_NAME
 // here: the remote channel's name comes from this path. "build/profile" when the system names no configuration folder.
 default_profile_dir :: proc(allocator: Allocator = context.allocator) -> string {
 	dir := platform.user_dir(.Config, APP_FOLDER, allocator)
-	return dir != "" ? dir : strings.clone_or_empty(allocator, "build/profile")
+	return dir != "" ? dir : (strings.clone("build/profile", allocator) or_else "")
 }
 
 // Moves <config>/Wren to <config>/FromentSoftware/Wren once, before anything reads the profile. If the move fails, the
@@ -24,7 +24,7 @@ profile_folder_move :: proc(allocator: Allocator = context.allocator) -> (dir: s
 	_, why = platform.user_dirs_move(OLD_APP_FOLDER, APP_FOLDER, {.Config})
 	if why != "" {
 		old := platform.user_dir(.Config, OLD_APP_FOLDER, context.temp_allocator)
-		if old != "" && os.is_dir(old) { return strings.clone_or_empty(allocator, old), fmt.printf_alloc(allocator, "%s; the profile stays in %s", fmt.value(why), fmt.value(old)) }
+		if old != "" && os.is_dir(old) { return (strings.clone(old, allocator) or_else ""), fmt.to_string("{}; the profile stays in {}", why, old, allocator = allocator) }
 	}
-	return default_profile_dir(allocator), strings.clone_or_empty(allocator, why)
+	return default_profile_dir(allocator), (strings.clone(why, allocator) or_else "")
 }

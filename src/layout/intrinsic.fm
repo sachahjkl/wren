@@ -277,14 +277,14 @@ natural_size_of :: proc(c: ^Ctx, bi: i32) -> (w, h: f32, has_w, has_h, placehold
 	case "select":
 		fi := font(c, bi)
 		widest: f32
-		stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.array_alloc_append(&stack, ch) }
+		stack := collections.array_make(base.Handle, 16, context.temp_allocator)
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&stack, ch) }
 		for stack.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&stack)
+			x := (collections.pop(&stack) or_else {})
 			xn := dom.get(c.d, x)
 			if xn == nil || xn.kind != .Element { continue }
 			if xn.name == "optgroup" {
-				for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.array_alloc_append(&stack, ch) }
+				for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(c.d, ch).prev { collections.append(&stack, ch) }
 				continue
 			}
 			if xn.name != "option" { continue }

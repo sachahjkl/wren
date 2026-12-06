@@ -68,9 +68,9 @@ JS_NewRuntime :: proc "c" () -> ^Runtime {
 	// keeps them below 4 GiB natively; the system would place the block anywhere. In Wasm no block is reserved anyway)
 	cfg.reserve_bytes = -1
 	rt := js.engine_new(host_allocator, cfg)
-	st := memory.allocator_new(host_allocator, State)
+	st := (memory.new(State, host_allocator) or_else nil)
 	st.rt = rt
-	st.classes = collections.array_alloc_make(host_allocator, ^Class_Entry, 0)
+	st.classes = collections.array_make(^Class_Entry, 0, host_allocator)
 	rt.host_data = st
 	rt.config.interrupt = interrupt_bridge
 	rt.config.gc_prologue = gc_prologue_bridge
@@ -93,9 +93,9 @@ JS_FreeRuntime :: proc "c" (r: ^Runtime) {
 	rt := jrt(r)
 	st := state_of(rt)
 	js.engine_free(rt)
-	for e in collections.array_alloc_slice(&st.classes) {memory.allocator_free_ptr(host_allocator, e)}
-	collections.array_alloc_destroy(&st.classes)
-	memory.allocator_free_ptr(host_allocator, st)
+	for e in collections.to_slice(&st.classes) {memory.free(e, host_allocator)}
+	collections.destroy(&st.classes)
+	memory.free(st, host_allocator)
 	if last_rt == rt {last_rt = nil}
 }
 
@@ -288,7 +288,7 @@ job_bridge :: proc(ctx: ^js._Pkg_Context, args: []js.Value) -> js.Value {
 	n := len(args) - 1
 	buf: [8]JSValue
 	argv := buf[:]
-	if n > len(buf) {argv = memory.allocator_make_slice(js.tmp(ctx.rt), JSValue, int(n))}
+	if n > len(buf) {argv = (memory.make_slice(JSValue, int(n), js.tmp(ctx.rt)) or_else nil)}
 	for i in 0 ..< n {argv[i] = enc(args[i + 1])}
 	r := dec(fn(wctx(ctx), i32(n), raw_data(argv)))
 	if js.is_heap(r) {js.ext_unref(js.as_cell(r))}
@@ -298,7 +298,7 @@ job_bridge :: proc(ctx: ^js._Pkg_Context, args: []js.Value) -> js.Value {
 JS_EnqueueJob :: proc "c" (c: ^_Pkg_Context, job_func: Job_Func, argc: i32, argv: [^]JSValue) -> i32 {
 	context = api_ctx()
 	ctx := jctx(c)
-	vals := memory.allocator_make_slice(js.tmp(ctx.rt), js.Value, int(argc) + 1)
+	vals := (memory.make_slice(js.Value, int(argc) + 1, js.tmp(ctx.rt)) or_else nil)
 	vals[0] = js.Value{tag = .int, u = {ptr = rawptr(job_func)}}
 	for i in 0 ..< int(argc) {vals[i + 1] = dec(argv[i])}
 	js.enqueue_job(ctx, job_bridge, vals)
@@ -327,8 +327,8 @@ JS_DropPendingJobs :: proc "c" (r: ^Runtime) -> i32 {
 	context = api_ctx()
 	rt := jrt(r)
 	n := rt.jobs.count
-	for &j in collections.array_alloc_slice(&rt.jobs) {collections.array_alloc_destroy(&j.args)}
-	collections.array_alloc_clear(&rt.jobs)
+	for &j in collections.to_slice(&rt.jobs) {collections.destroy(&j.args)}
+	collections.clear(&rt.jobs)
 	return i32(n)
 }
 
@@ -347,7 +347,7 @@ JS_NewClass :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def)
 	context = api_ctx()
 	rt := jrt(r)
 	st := state_of(rt)
-	e := memory.allocator_new(host_allocator, Class_Entry)
+	e := (memory.new(Class_Entry, host_allocator) or_else nil)
 	e.def = class_def^
 	h := js.Class_Hooks {
 		name = string(class_def.class_name),
@@ -368,7 +368,7 @@ JS_NewClass :: proc "c" (r: ^Runtime, class_id: Class_ID, class_def: ^Class_Def)
 		if e.exotic.set_property != nil {x.set_property = ex_set_property}
 		h.exotic = x
 	}
-	collections.array_alloc_append(&st.classes, e)
+	collections.append(&st.classes, e)
 	if !js.host_class_define(rt, class_id, h) {return -1}
 	return 0
 }
@@ -526,7 +526,7 @@ ex_own_keys :: proc(ctx: ^js._Pkg_Context, o: ^js.Object, out: ^collections.Arra
 		sym := js.atom_is_symbol(ctx.rt, a)
 		if sym && .symbols not_in filter {continue}
 		if !sym && .strings not_in filter {continue}
-		collections.array_alloc_append(out, a)
+		collections.append(out, a)
 		js.root_atom(ctx.rt, a) // (the host's reference goes with the table: the list keeps the atom until the caller is done)
 	}
 	// the table's atoms were the host's (JS_NewAtom), as QuickJS's js_free_prop_enum takes them
@@ -638,7 +638,7 @@ bridge_invoke :: proc(ctx: ^js._Pkg_Context, this: js.Value, args: []js.Value, m
 	rt := ctx.rt
 	buf: [12]JSValue
 	argv := buf[:]
-	if len(args) > len(buf) {argv = memory.allocator_make_slice(js.tmp(rt), JSValue, len(args))}
+	if len(args) > len(buf) {argv = (memory.make_slice(JSValue, len(args), js.tmp(rt)) or_else nil)}
 	// (every DOM call goes through here: the words made and read in place)
 	for a, i in args {argv[i] = #force_inline enc(a)}
 	c := wctx(ctx)
@@ -662,7 +662,7 @@ bridge_invoke :: proc(ctx: ^js._Pkg_Context, this: js.Value, args: []js.Value, m
 		fdata: [8]JSValue
 		fd := fdata[:]
 		n := len(data) - 2
-		if n > len(fdata) {fd = memory.allocator_make_slice(js.tmp(rt), JSValue, int(n))}
+		if n > len(fdata) {fd = (memory.make_slice(JSValue, int(n), js.tmp(rt)) or_else nil)}
 		for i in 0 ..< n {fd[i] = enc(data[i + 2])}
 		r = (cast(Native_Data)fn)(c, t, argc, raw_data(argv), magic, raw_data(fd))
 	case:
@@ -680,7 +680,7 @@ make_native :: proc(ctx: ^js._Pkg_Context, fn: rawptr, name: string, length: int
 		o = js.new_native_function(ctx, plain, name, length, magic)
 		js.native_data_set_raw(&o.data.(js.Native_Data), fn)
 	} else {
-		data := memory.allocator_make_slice(js.tmp(ctx.rt), js.Value, 2 + len(user))
+		data := (memory.make_slice(js.Value, 2 + len(user), js.tmp(ctx.rt)) or_else nil)
 		data[0] = raw_slot(fn)
 		data[1] = js.mk_int(i32(proto))
 		copy(data[2:], user)
@@ -719,7 +719,7 @@ JS_NewCFunctionData2 :: proc "c" (c: ^_Pkg_Context, fn: Native_Data, name: cstri
 	ctx := jctx(c)
 	m := js.host_enter(ctx.rt)
 	defer js.host_exit(ctx.rt, m, js.UNDEFINED)
-	user := memory.allocator_make_slice(js.tmp(ctx.rt), js.Value, int(data_len))
+	user := (memory.make_slice(js.Value, int(data_len), js.tmp(ctx.rt)) or_else nil)
 	for i in 0 ..< int(data_len) {user[i] = dec(data[i])}
 	return own(ctx.rt, make_native(ctx, rawptr(fn), string(name), int(length), PROTO_DATA, magic, user))
 }

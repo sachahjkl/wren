@@ -30,7 +30,7 @@ flat_sizes_of_the_flat_tree :: proc(t: ^testing.T) {
 	for h, nd in base.pool_next(&doc.nodes, &it) {
 		in_flat := nd.parent == doc.root || dom.flat_parent(doc, h) != base.NIL_HANDLE
 		if nd.kind != .Element || !in_flat || !dom.is_connected(doc, h) { continue }
-		testing.expectf(t, sizes[base.handle_index(h)] == count(doc, h), "<%s>: %d, the flat tree holds %d", fmt.value(nd.name), fmt.value(sizes[base.handle_index(h)]), fmt.value(count(doc, h)))
+		testing.expectf(t, sizes[base.handle_index(h)] == count(doc, h), "<{}>: {}, the flat tree holds {}", nd.name, sizes[base.handle_index(h)], count(doc, h))
 		checked += 1
 	}
 	testing.expect(t, checked > 10)
@@ -90,7 +90,7 @@ recycled_pass_slots :: proc(t: ^testing.T) {
 		if (a == nil) != (b == nil) || (a != nil && !computed_equal(a, b)) { differ += 1 }
 		if a != nil { styled += 1 }
 	}
-	testing.expectf(t, differ == 0, "%d elements differ from a pass of an engine that recycled none", fmt.value(differ))
+	testing.expectf(t, differ == 0, "{} elements differ from a pass of an engine that recycled none", differ)
 	testing.expect(t, styled >= 10)
 }
 

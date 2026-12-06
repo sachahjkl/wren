@@ -34,12 +34,12 @@ Job :: struct {
 }
 
 file_dialog :: proc(app: ^App, save: bool, suggested: string, kind: int) {
-	j := memory.allocator_new(context.allocator, Job)
+	j := (memory.new(Job, context.allocator) or_else nil)
 	j.app, j.save, j.kind, j.owner = app, save, kind, active_window(app).win
-	j.suggested = strings.clone_or_empty(context.allocator, suggested)
+	j.suggested = (strings.clone(suggested, context.allocator) or_else "")
 	if save {
 		b := &app.bl.b
-		j.text = kind == 0 ? blocker.conf_text(b, false) : strings.clone_or_empty(context.allocator, b.conf.my_filters)
+		j.text = kind == 0 ? blocker.conf_text(b, false) : (strings.clone(b.conf.my_filters, context.allocator) or_else "")
 	}
 	if !host.run_dialog(&app.dialogs, dialog_work, dialog_done, j, job_free) {
 		announce(app, .Bad, i18n.tr("The dialog could not open"))
@@ -50,7 +50,7 @@ file_dialog :: proc(app: ^App, save: bool, suggested: string, kind: int) {
 @(private = "file")
 job_free :: proc(data: rawptr) {
 	j := (^Job)(data)
-	memory.allocator_free_string(context.allocator, j.suggested); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_slice(context.allocator, j.data); memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.suggested, context.allocator); memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j.data, context.allocator); memory.free(j, context.allocator)
 }
 
 @(private = "file")
@@ -69,20 +69,20 @@ dialog_work :: proc(data: rawptr) {
 	}
 	res := j.save ? platform.save_file_dialog(d, context.allocator) : platform.open_file_dialog(d, context.allocator)
 	defer platform.dialog_result_destroy(&res, context.allocator)
-	if res.status == .Chosen && len(res.paths) > 0 { j.path = strings.clone_or_empty(context.allocator, res.paths[0]) }
+	if res.status == .Chosen && len(res.paths) > 0 { j.path = (strings.clone(res.paths[0], context.allocator) or_else "") }
 	if j.path != "" {
 		if j.save {
-			j.failed = !os.write_entire_file(j.path, transmute([]u8)(j.text))
+			j.failed = os.write_entire_file(j.path, transmute([]u8)(j.text)) != .None
 		} else {
-			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, j.path)
+			data, err := os.read_entire_file(j.path, context.allocator)
 			switch {
 			case err != .None: j.failed = true
-			case len(data) > BLOCKER_IMPORT_MAX_BYTES: j.too_large = true; memory.allocator_free_slice(context.allocator, data)
+			case len(data) > BLOCKER_IMPORT_MAX_BYTES: j.too_large = true; memory.free(data, context.allocator)
 			case: j.data = data
 			}
 		}
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -95,13 +95,13 @@ dialog_done :: proc(data: rawptr) {
 	name := filepath.base_name(j.path)
 	switch {
 	case j.save && j.failed:
-		announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, i18n.tr("Could not write %s"), fmt.value(j.path)))
+		announce(app, .Bad, fmt.temp(i18n.tr("Could not write {}"), j.path))
 	case j.save:
-		announce(app, .Good, j.kind == 0 ? fmt.printf_alloc(context.temp_allocator, i18n.tr("Configuration saved to %s"), fmt.value(name)) : fmt.printf_alloc(context.temp_allocator, i18n.tr("Filters saved to %s"), fmt.value(name)))
+		announce(app, .Good, j.kind == 0 ? fmt.temp(i18n.tr("Configuration saved to {}"), name) : fmt.temp(i18n.tr("Filters saved to {}"), name))
 	case j.failed:
-		announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, i18n.tr("Could not read %s"), fmt.value(j.path)))
+		announce(app, .Bad, fmt.temp(i18n.tr("Could not read {}"), j.path))
 	case j.too_large:
-		announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, i18n.tr("%s is too large"), fmt.value(name)))
+		announce(app, .Bad, fmt.temp(i18n.tr("{} is too large"), name))
 	case:
 		data := j.data
 		if j.kind == 0 {
@@ -110,9 +110,9 @@ dialog_done :: proc(data: rawptr) {
 			blocker.rebuild(b)
 			blocker.updater_round(b, false)
 			app.dash.my_loaded = false
-			memory.allocator_free_string(context.allocator, app.dash.status)
-			app.dash.status = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, i18n.tr("imported %s"), fmt.value(name)))
-			words := fmt.printf_alloc(context.temp_allocator, i18n.tr("settings count, file, ignored lines", "%d settings imported from %s (%d lines ignored)"), fmt.value(ok), fmt.value(name), fmt.value(bad))
+			memory.free(app.dash.status, context.allocator)
+			app.dash.status = (strings.clone(fmt.temp(i18n.tr("imported {}"), name), context.allocator) or_else "")
+			words := fmt.temp(i18n.tr("settings count, file, ignored lines", "{} settings imported from {} ({} lines ignored)"), ok, name, bad)
 			if ok > 0 { announce(app, .Good, words) } else { announce(app, .Bad, words) }
 		} else {
 			dash_add_filter(app, strings.trim_space(string(data)))

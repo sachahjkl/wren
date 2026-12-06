@@ -132,26 +132,26 @@ Hud_Settings :: struct {
 
 hud_settings_from_prefs :: proc(p: ^config.Prefs) -> (s: Hud_Settings) {
 	s.bar_visible = config.bool_of(p, "browser.status_bar.visible")
-	for name in strings.split_alloc(context.temp_allocator, config.string_of(p, "browser.status_bar.items"), ",") {
+	for name in (strings.split(config.string_of(p, "browser.status_bar.items"), ",", context.temp_allocator) or_else nil) {
 		switch strings.trim_space(name) {
-		case "state":    collections.array_alloc_append(&s.items, Status_Item.State)
-		case "size":     collections.array_alloc_append(&s.items, Status_Item.Size)
-		case "origin":   collections.array_alloc_append(&s.items, Status_Item.Origin)
-		case "requests": collections.array_alloc_append(&s.items, Status_Item.Requests)
-		case "cookies":  collections.array_alloc_append(&s.items, Status_Item.Cookies)
-		case "nodes":    collections.array_alloc_append(&s.items, Status_Item.Nodes)
-		case "modules":  collections.array_alloc_append(&s.items, Status_Item.Modules)
-		case "zoom":     collections.array_alloc_append(&s.items, Status_Item.Zoom)
+		case "state":    collections.append(&s.items, Status_Item.State)
+		case "size":     collections.append(&s.items, Status_Item.Size)
+		case "origin":   collections.append(&s.items, Status_Item.Origin)
+		case "requests": collections.append(&s.items, Status_Item.Requests)
+		case "cookies":  collections.append(&s.items, Status_Item.Cookies)
+		case "nodes":    collections.append(&s.items, Status_Item.Nodes)
+		case "modules":  collections.append(&s.items, Status_Item.Modules)
+		case "zoom":     collections.append(&s.items, Status_Item.Zoom)
 		}
 	}
-	for it in collections.array_alloc_slice(&s.items) { s.item_set += {it} }
-	for name in strings.split_alloc(context.temp_allocator, config.string_of(p, "browser.status_bar.metrics"), ",") {
+	for it in collections.to_slice(&s.items) { s.item_set += {it} }
+	for name in (strings.split(config.string_of(p, "browser.status_bar.metrics"), ",", context.temp_allocator) or_else nil) {
 		switch strings.trim_space(name) {
-		case "graph":  collections.array_alloc_append(&s.metrics, Status_Metric.Graph)
-		case "fps":    collections.array_alloc_append(&s.metrics, Status_Metric.Fps)
-		case "cpu":    collections.array_alloc_append(&s.metrics, Status_Metric.Cpu)
-		case "gpu":    collections.array_alloc_append(&s.metrics, Status_Metric.Gpu)
-		case "memory": collections.array_alloc_append(&s.metrics, Status_Metric.Memory)
+		case "graph":  collections.append(&s.metrics, Status_Metric.Graph)
+		case "fps":    collections.append(&s.metrics, Status_Metric.Fps)
+		case "cpu":    collections.append(&s.metrics, Status_Metric.Cpu)
+		case "gpu":    collections.append(&s.metrics, Status_Metric.Gpu)
+		case "memory": collections.append(&s.metrics, Status_Metric.Memory)
 		}
 	}
 	s.link_preview = config.bool_of(p, "browser.status_bar.link_preview")
@@ -167,17 +167,17 @@ hud_settings_from_prefs :: proc(p: ^config.Prefs) -> (s: Hud_Settings) {
 	s.budget_line = config.bool_of(p, "browser.status_bar.graph.budget_line")
 	s.warn_budgets = f32(config.float_of(p, "browser.status_bar.warn_budgets"))
 	s.bad_budgets = f32(config.float_of(p, "browser.status_bar.bad_budgets"))
-	for part, i in strings.split_alloc(context.temp_allocator, config.string_of(p, "browser.status_bar.graph.colors"), ",") {
+	for part, i in (strings.split(config.string_of(p, "browser.status_bar.graph.colors"), ",", context.temp_allocator) or_else nil) {
 		if i >= len(Hud_Series) { break }
 		if c, ok := parse_pref_color(part); ok { s.colors[Hud_Series(i)] = c }
 	}
 	s.gpu_timing = config.bool_of(p, "browser.status_bar.gpu_timing")
 	s.wasm_timing = config.bool_of(p, "browser.status_bar.wasm_timing")
 	s.comma = config.string_of(p, "browser.status_bar.decimal_separator") == ","
-	s.title_format = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.title.format"))
+	s.title_format = (strings.clone(config.string_of(p, "browser.title.format"), context.allocator) or_else "")
 	s.title_stats = config.bool_of(p, "browser.title.stats")
 	s.title_ms = f64(config.int_of(p, "browser.title.interval_ms"))
-	s.title_sep = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.title.separator"))
+	s.title_sep = (strings.clone(config.string_of(p, "browser.title.separator"), context.allocator) or_else "")
 	s.title_has_stats = title_has_stats(s.title_format)
 	s.title_has_gpu = strings.contains(s.title_format, "{gpu}")
 	return
@@ -199,10 +199,10 @@ hud_thresholds :: proc(s: Hud_Settings, period_ms: f32) -> (budget, warn, bad: f
 }
 
 hud_settings_destroy :: proc(s: ^Hud_Settings) {
-	collections.array_alloc_destroy(&s.items)
-	collections.array_alloc_destroy(&s.metrics)
-	fm_memory.allocator_free_string(context.allocator, s.title_format)
-	fm_memory.allocator_free_string(context.allocator, s.title_sep)
+	collections.destroy(&s.items)
+	collections.destroy(&s.metrics)
+	fm_memory.free(s.title_format, context.allocator)
+	fm_memory.free(s.title_sep, context.allocator)
 	s^ = {}
 }
 
@@ -281,13 +281,13 @@ Shown_Sample :: struct { t_ms: f64, latency_ms: f32, missed: u32 }
 // A frame the swap chain reports on screen (pacer_end_frame): kept for the numbers of the rate window.
 hud_displayed :: proc(d: render.Displayed_Frame) {
 	lat: f32 = -1
-	if d.input.nanoseconds != 0 && d.shown.nanoseconds > d.input.nanoseconds { lat = f32(f64(d.shown.nanoseconds - d.input.nanoseconds) / 1e6) }
+	if i64(d.input) != 0 && i64(d.shown) > i64(d.input) { lat = f32(f64(i64(d.shown) - i64(d.input)) / 1e6) }
 	now := ui.now_ms()
-	collections.array_alloc_append(&the_app.hud.shown, Shown_Sample{t_ms = now, latency_ms = lat, missed = d.missed})
+	collections.append(&the_app.hud.shown, Shown_Sample{t_ms = now, latency_ms = lat, missed = d.missed})
 	// keep the rate window (and a bound)
 	keep_from := 0
 	for keep_from < the_app.hud.shown.count && (the_app.hud.shown.data[keep_from].t_ms < now - the_app.hud.cfg.window_ms - HUD_SHOWN_EXTRA_MS || the_app.hud.shown.count - keep_from > HUD_SHOWN_MAX) { keep_from += 1 }
-	if keep_from > 0 { collections.array_alloc_remove_range(&the_app.hud.shown, 0, keep_from) }
+	if keep_from > 0 { collections.remove_range(&the_app.hud.shown, 0, keep_from) }
 	prof_displayed(d, lat)
 }
 
@@ -296,7 +296,7 @@ hud_init :: proc(app: ^App) {
 		app.hud.cfg_serial += 1
 		hud_resize(app)
 		app.hud.nums.at_ms = 0   // shows the change at the next frame
-		for w in collections.array_alloc_slice(&app.windows) { w.title_ms = 0 }   // (each window's title too)
+		for w in collections.to_slice(&app.windows) { w.title_ms = 0 }   // (each window's title too)
 		request_frames(app, 2)
 	}
 	config.bind(&app.prefs, "browser.status_bar.", &app.hud.cfg, hud_settings_from_prefs, destroy = hud_settings_destroy, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
@@ -317,13 +317,13 @@ hud_resize :: proc(app: ^App) {
 	n := max(app.hud.cfg.samples, HUD_HISTORY_MIN)
 	if len(app.hud.history.buf) == 0 {
 		ui.history_init(&app.hud.history, n, CPU_SERIES)
-		app.hud.details = fm_memory.allocator_make_slice(context.allocator, Frame_Detail, int(n))
+		app.hud.details = (fm_memory.make_slice(Frame_Detail, int(n), context.allocator) or_else nil)
 	} else if n != ui.history_capacity(&app.hud.history) {
 		ui.history_resize(&app.hud.history, n)
 		old := app.hud.details
-		app.hud.details = fm_memory.allocator_make_slice(context.allocator, Frame_Detail, int(n))
+		app.hud.details = (fm_memory.make_slice(Frame_Detail, int(n), context.allocator) or_else nil)
 		for d in old { if d.serial > 0 { app.hud.details[d.serial % u64(n)] = d } }
-		fm_memory.allocator_free_slice(context.allocator, old)
+		fm_memory.free(old, context.allocator)
 	}
 }
 
@@ -331,10 +331,10 @@ hud_destroy :: proc(app: ^App) {
 	if app.hud.settle != base.NIL_HANDLE { host.clear_timer(&app.loop, app.hud.settle); app.hud.settle = base.NIL_HANDLE }
 	hud_settings_destroy(&app.hud.cfg)
 	ui.history_destroy(&app.hud.history)
-	fm_memory.allocator_free_slice(context.allocator, app.hud.details)
-	collections.array_alloc_destroy(&app.hud.shown)
+	fm_memory.free(app.hud.details, context.allocator)
+	collections.destroy(&app.hud.shown)
 	// (an App with no window titles its stand-in: a real window's go with it, windows_destroy)
-	fm_memory.allocator_free_string(context.allocator, app.bare.title); fm_memory.allocator_free_string(context.allocator, app.bare.title_page); fm_memory.allocator_free_string(context.allocator, app.bare.title_url)
+	fm_memory.free(app.bare.title, context.allocator); fm_memory.free(app.bare.title_page, context.allocator); fm_memory.free(app.bare.title_url, context.allocator)
 	status_cache_destroy(&app.bare.own.status)
 	app.bare.title, app.bare.title_page, app.bare.title_url = "", "", ""
 	app.hud = {}
@@ -362,7 +362,7 @@ hud_styles :: proc(p: rawptr, s: ^style.Styled) {
 	case s.pass_id != h.style_pass:
 		h.cur.restyle = .Full
 		n: i32
-		for c in collections.array_alloc_slice(&s.by_node) { if c != nil { n += 1 } }
+		for c in collections.to_slice(&s.by_node) { if c != nil { n += 1 } }
 		h.cur.restyled = n
 	case s.serial != h.style_serial:
 		h.cur.restyle = .Partial
@@ -488,9 +488,9 @@ hud_shown :: proc(n: Hud_Numbers, comma: bool, warn, bad: f32, memory: bool = tr
 	if n.gpu_n > 0 { gpu = fmt_ms(n.gpu_mean, comma) }
 	if bad > 0 && n.cpu_mean > bad { tone = "bad" } else if warn > 0 && n.cpu_mean > warn { tone = "warn" }
 	if memory && n.mem_valid {
-		mem = fmt.printf_alloc(context.temp_allocator, "%s %s %d", fmt.value(fmt_bytes(n.working_set, comma)), fmt.value(fmt_bytes(n.private_bytes, comma)), fmt.value(n.working_set / BYTES_PER_MB_DECIMAL))
+		mem = fmt.temp("{} {} {}", fmt_bytes(n.working_set, comma), fmt_bytes(n.private_bytes, comma), n.working_set / BYTES_PER_MB_DECIMAL)
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%.0f fps, CPU %s %s, GPU %s, %s", fmt.value(n.fps), fmt.value(cpu), fmt.value(tone), fmt.value(gpu), fmt.value(mem))
+	return fmt.temp("{:.0f} fps, CPU {} {}, GPU {}, {}", n.fps, cpu, tone, gpu, mem)
 }
 
 // The numbers of the last `window_ms`, shown from now on.
@@ -507,21 +507,21 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 	since := now - h.cfg.window_ms
 	budget := hud_budget(app)
 	n.budget = budget
-	cpu := collections.array_alloc_make(context.temp_allocator, f32, 256)
-	gpu := collections.array_alloc_make(context.temp_allocator, f32, 256)
+	cpu := collections.array_make(f32, 256, context.temp_allocator)
+	gpu := collections.array_make(f32, 256, context.temp_allocator)
 	oldest := now
 	for i := ui.history_len(&h.history) - 1; i >= 0; i -= 1 {
 		s := ui.history_at(&h.history, i)
 		if s.t_ms < since { break }
 		oldest = s.t_ms
 		c := ui.sample_total(s, CPU_SERIES)
-		collections.array_alloc_append(&cpu, c)
+		collections.append(&cpu, c)
 		n.cpu_mean += c
 		n.cpu_max = max(n.cpu_max, c)
 		if budget > 0 && c > budget { n.over += 1 }
 		for k in Hud_Series { n.series[k] += s.v[k] }
 		if g := s.v[Hud_Series.GPU]; g > 0 {
-			collections.array_alloc_append(&gpu, g)
+			collections.append(&gpu, g)
 			n.gpu_mean += g; n.gpu_max = max(n.gpu_max, g); n.gpu_n += 1
 			if budget > 0 && g > budget { n.gpu_over += 1 }
 		}
@@ -541,23 +541,23 @@ hud_measure :: proc(app: ^App, now: f64) -> (numbers: Hud_Numbers) {
 		n.cpu_mean /= f
 		n.wasm_mean /= f
 		for k in Hud_Series { n.series[k] /= f }
-		n.cpu_p95, n.cpu_p99 = percentile(collections.array_alloc_slice(&cpu), 0.95), percentile(collections.array_alloc_slice(&cpu), 0.99)
+		n.cpu_p95, n.cpu_p99 = percentile(collections.to_slice(&cpu), 0.95), percentile(collections.to_slice(&cpu), 0.99)
 	}
 	if n.gpu_n > 0 {
 		n.gpu_mean /= f32(n.gpu_n)
-		n.gpu_p95, n.gpu_p99 = percentile(collections.array_alloc_slice(&gpu), 0.95), percentile(collections.array_alloc_slice(&gpu), 0.99)
+		n.gpu_p95, n.gpu_p99 = percentile(collections.to_slice(&gpu), 0.95), percentile(collections.to_slice(&gpu), 0.99)
 	}
 	// frames on screen in the window: missed refreshes, input latency
-	lat := collections.array_alloc_make(context.temp_allocator, f32, 256)
+	lat := collections.array_make(f32, 256, context.temp_allocator)
 	for i := h.shown.count - 1; i >= 0 && h.shown.data[i].t_ms >= since; i -= 1 {
 		sh := h.shown.data[i]
 		n.shown += 1
 		n.missed += int(sh.missed)
-		if sh.latency_ms >= 0 { collections.array_alloc_append(&lat, sh.latency_ms); n.lat_mean += sh.latency_ms; n.lat_max = max(n.lat_max, sh.latency_ms) }
+		if sh.latency_ms >= 0 { collections.append(&lat, sh.latency_ms); n.lat_mean += sh.latency_ms; n.lat_max = max(n.lat_max, sh.latency_ms) }
 	}
 	if n.lat_n = lat.count; n.lat_n > 0 {
 		n.lat_mean /= f32(n.lat_n)
-		n.lat_p95 = percentile(collections.array_alloc_slice(&lat), 0.95)
+		n.lat_p95 = percentile(collections.to_slice(&lat), 0.95)
 	}
 	// the window, or the frames the history still holds when they came faster than it keeps
 	span := h.cfg.window_ms
@@ -601,45 +601,45 @@ process_memory :: proc() -> (working_set, private_bytes: int, ok: bool) {
 fmt_ms :: proc(v: f32, comma: bool = false) -> string {
 	s: string
 	switch {
-	case v < 1:   s = fmt.printf_alloc(context.temp_allocator, "%.2f", fmt.value(v))
-	case v < 100: s = fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(v))
-	case:         s = fmt.printf_alloc(context.temp_allocator, "%.0f", fmt.value(v))
+	case v < 1:   s = fmt.temp("{:.2f}", v)
+	case v < 100: s = fmt.temp("{:.1f}", v)
+	case:         s = fmt.temp("{:.0f}", v)
 	}
 	return comma ? decimal_comma(s) : s
 }
 
 // A rate in hertz: whole when it is (180), else to the hundredth (59.94, 179.98).
 fmt_hz :: proc(v: f64, comma: bool = false) -> string {
-	s := abs(v - math.round(v)) < 0.005 ? fmt.printf_alloc(context.temp_allocator, "%.0f", fmt.value(v)) : fmt.printf_alloc(context.temp_allocator, "%.2f", fmt.value(v))
+	s := abs(v - math.round(v)) < 0.005 ? fmt.temp("{:.0f}", v) : fmt.temp("{:.2f}", v)
 	return comma ? decimal_comma(s) : s
 }
 
 fmt_bytes :: proc(n: int, comma: bool = false) -> string {
 	s: string
 	switch {
-	case n < 1000:          s = fmt.printf_alloc(context.temp_allocator, "%d B", fmt.value(n))
-	case n < 1000 * 1000:   s = fmt.printf_alloc(context.temp_allocator, "%.1f kB", fmt.value(f64(n) / 1e3))
-	case n < 1000_000_000:  s = fmt.printf_alloc(context.temp_allocator, "%.0f MB", fmt.value(f64(n) / 1e6))
-	case:                   s = fmt.printf_alloc(context.temp_allocator, "%.2f GB", fmt.value(f64(n) / 1e9))
+	case n < 1000:          s = fmt.temp("{} B", n)
+	case n < 1000 * 1000:   s = fmt.temp("{:.1f} kB", f64(n) / 1e3)
+	case n < 1000_000_000:  s = fmt.temp("{:.0f} MB", f64(n) / 1e6)
+	case:                   s = fmt.temp("{:.2f} GB", f64(n) / 1e9)
 	}
 	return comma ? decimal_comma(s) : s
 }
 
 // 12345 -> "12 345" (thin groups: counts of nodes, cookies...).
 fmt_count :: proc(n: int) -> string {
-	s := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(n))
+	s := fmt.temp("{}", n)
 	if len(s) <= 4 { return s }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	lead := len(s) % 3
 	for i in 0 ..< len(s) {
-		if i > 0 && (i - lead) % 3 == 0 && s[i - 1] != '-' { strings.allocator_builder_append_byte(&b, ' ') }
-		strings.allocator_builder_append_byte(&b, s[i])
+		if i > 0 && (i - lead) % 3 == 0 && s[i - 1] != '-' { strings.builder_write_byte(&b, ' ') }
+		strings.builder_write_byte(&b, s[i])
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 decimal_comma :: proc(s: string) -> string {
-	out, _ := strings.replace_all(context.temp_allocator, s, ".", ",")
+	out, _ := strings.replace_all(s, ".", ",", context.temp_allocator)
 	return out
 }
 
@@ -656,7 +656,7 @@ TITLE_FIELD_NAMES := [Title_Field]string{
 TITLE_STAT_FIELDS :: bit_set[Title_Field]{.Fps, .Cpu, .Gpu, .Mem}
 
 title_has_stats :: proc(format: string) -> bool {
-	for f in TITLE_STAT_FIELDS { if strings.contains(format, (strings.concatenate(context.temp_allocator, []string{"{", TITLE_FIELD_NAMES[f], "}"}) or_else "")) { return true } }
+	for f in TITLE_STAT_FIELDS { if strings.contains(format, (strings.concatenate([]string{"{", TITLE_FIELD_NAMES[f], "}"}, context.temp_allocator) or_else "")) { return true } }
 	return false
 }
 
@@ -665,13 +665,13 @@ title_has_stats :: proc(format: string) -> bool {
 title_compose :: proc(format, separator: string, values: [Title_Field]string, allocator: Allocator = context.temp_allocator) -> string {
 	seps := [3]string{separator, " — ", " | "}
 	Part :: struct { text: string, sep: string }   // sep: the separator before the part
-	parts := collections.array_alloc_make(context.temp_allocator, Part, 0)
+	parts := collections.array_make(Part, 0, context.temp_allocator)
 	start, sep_before := 0, ""
 	i := 0
 	scan: for i < len(format) {
 		for s in seps {
 			if s != "" && strings.has_prefix(format[i:], s) {
-				collections.array_alloc_append(&parts, Part{format[start:i], sep_before})
+				collections.append(&parts, Part{format[start:i], sep_before})
 				sep_before = s
 				i += len(s)
 				start = i
@@ -680,37 +680,37 @@ title_compose :: proc(format, separator: string, values: [Title_Field]string, al
 		}
 		i += 1
 	}
-	collections.array_alloc_append(&parts, Part{format[start:], sep_before})
+	collections.append(&parts, Part{format[start:], sep_before})
 
-	out := strings.allocator_builder_make(allocator)
+	out := strings.builder_make(0, allocator)
 	any := false
-	part: for p in collections.array_alloc_slice(&parts) {
-		b := strings.allocator_builder_make(context.temp_allocator)
+	part: for p in collections.to_slice(&parts) {
+		b := strings.builder_make(0, context.temp_allocator)
 		s := p.text
 		for len(s) > 0 {
 			open := strings.index_byte(s, '{')
-			if open < 0 { strings.allocator_builder_append_string(&b, s); break }
+			if open < 0 { strings.builder_write_string(&b, s); break }
 			close := strings.index_byte(s[open:], '}')
-			if close < 0 { strings.allocator_builder_append_string(&b, s); break }
-			strings.allocator_builder_append_string(&b, s[:open])
+			if close < 0 { strings.builder_write_string(&b, s); break }
+			strings.builder_write_string(&b, s[:open])
 			name := s[open + 1:open + close]
 			known := false
 			for f in Title_Field {
 				if TITLE_FIELD_NAMES[f] != name { continue }
 				known = true
 				if values[f] == "" { continue part }
-				strings.allocator_builder_append_string(&b, values[f])
+				strings.builder_write_string(&b, values[f])
 			}
-			if !known { strings.allocator_builder_append_string(&b, s[open:open + close + 1]) }
+			if !known { strings.builder_write_string(&b, s[open:open + close + 1]) }
 			s = s[open + close + 1:]
 		}
-		text := strings.allocator_builder_to_string(&b)
+		text := strings.to_string(&b)
 		if strings.trim_space(text) == "" { continue }
-		if any { strings.allocator_builder_append_string(&out, p.sep) }
-		strings.allocator_builder_append_string(&out, text)
+		if any { strings.builder_write_string(&out, p.sep) }
+		strings.builder_write_string(&out, text)
 		any = true
 	}
-	return strings.allocator_builder_to_string(&out)
+	return strings.to_string(&out)
 }
 
 // The values of the title's fields now (stats: "" when not shown or not measured).
@@ -722,15 +722,15 @@ title_values :: proc(app: ^App, t: ^Tab) -> (v: [Title_Field]string) {
 	v[.Commit] = app_commit()
 	v[.Date] = APP_COMMIT_DATE
 	v[.Build] = build_description()
-	v[.Engine] = fmt.printf_alloc(context.temp_allocator, "Wasmtime %s", fmt.value(wasm.WASMTIME_VERSION))
-	v[.Toolkit] = fmt.printf_alloc(context.temp_allocator, "gui_toolkit %s", fmt.value(ui.VERSION))
+	v[.Engine] = fmt.temp("Wasmtime {}", wasm.WASMTIME_VERSION)
+	v[.Toolkit] = fmt.temp("gui_toolkit {}", ui.VERSION)
 	if t != nil { v[.Page], v[.Url] = t.title, t.url }
 	if h.cfg.title_stats && app.phase_clock.on {
 		n := &h.nums
-		v[.Fps] = fmt.printf_alloc(context.temp_allocator, "%.0f", fmt.value(n.fps))
+		v[.Fps] = fmt.temp("{:.0f}", n.fps)
 		if n.frames > 0 { v[.Cpu] = fmt_ms(n.cpu_mean, c) }
 		if n.gpu_n > 0 { v[.Gpu] = fmt_ms(n.gpu_mean, c) }
-		if n.mem_valid { v[.Mem] = fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(n.working_set / BYTES_PER_MB_DECIMAL)) }
+		if n.mem_valid { v[.Mem] = fmt.temp("{}", n.working_set / BYTES_PER_MB_DECIMAL) }
 	}
 	return
 }
@@ -757,16 +757,16 @@ hud_title :: proc(app: ^App, now: f64) {
 	stats := h.cfg.title_stats && app.phase_clock.on && h.cfg.title_has_stats
 	if !title_due(w.title != "" && same_page, stats, now - w.title_ms, h.cfg.title_ms, h.settle_skip) { return }
 	if !same_page {
-		fm_memory.allocator_free_string(context.allocator, w.title_page); w.title_page = strings.clone_or_empty(context.allocator, page_title)
-		fm_memory.allocator_free_string(context.allocator, w.title_url); w.title_url = strings.clone_or_empty(context.allocator, page_url)
+		fm_memory.free(w.title_page, context.allocator); w.title_page = (strings.clone(page_title, context.allocator) or_else "")
+		fm_memory.free(w.title_url, context.allocator); w.title_url = (strings.clone(page_url, context.allocator) or_else "")
 	}
 	w.title_ms = now
 	text := title_compose(h.cfg.title_format, h.cfg.title_sep, title_values(app, t))
 	if text == "" { text = APP_NAME }
-	if app.private { text = fmt.printf_alloc(context.temp_allocator, "%s (Private)", fmt.value(text)) }   // private_browsing.odin
+	if app.private { text = fmt.temp("{} (Private)", text) }   // private_browsing.odin
 	if text == w.title { return }
-	fm_memory.allocator_free_string(context.allocator, w.title)
-	w.title = strings.clone_or_empty(context.allocator, text)
+	fm_memory.free(w.title, context.allocator)
+	w.title = (strings.clone(text, context.allocator) or_else "")
 	if w.win != nil { platform.set_title(w.win, text) }
 }
 

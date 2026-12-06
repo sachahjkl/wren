@@ -57,22 +57,22 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 	l := w.v.layout
 	if !w.text_indexed {
 		w.text_indexed = true
-		w.text_items = collections.map_alloc_make(context.temp_allocator, base.Handle, collections.Array(int), 256)
+		w.text_items = collections.map_make(base.Handle, collections.Array(int), 256, context.temp_allocator)
 		for i in 0 ..< len(l.items) {
 			n, _, _, iok := lay.item_source(l, w.v.doc, i)
 			if !iok { continue }
-			if lst, found := collections.map_alloc_get_ptr(&w.text_items, n); found {
-				collections.array_alloc_append(lst, i)
+			if lst := collections.get_ptr(&w.text_items, n); lst != nil {
+				collections.append(lst, i)
 			} else {
-				d := collections.array_alloc_make(context.temp_allocator, int, 2)
-				collections.array_alloc_append(&d, i)
-				collections.map_alloc_set(&w.text_items, n, d)
+				d := collections.array_make(int, 2, context.temp_allocator)
+				collections.append(&d, i)
+				collections.set(&w.text_items, n, d)
 			}
 		}
 	}
-	items, found := collections.map_alloc_get(&w.text_items, h)
+	items, found := collections.get(&w.text_items, h)
 	if !found { return }
-	for i in collections.array_alloc_slice(&items) {
+	for i in collections.to_slice(&items) {
 		b := lay.rect_shift(lay.item_rect(l, &w.lview, &l.items.data[i]), {w.lview.doc_scroll_x, 0})   // (lview: at no vertical scroll; document coordinates)
 		if b.max.x <= b.min.x && b.max.y <= b.min.y { continue }
 		if !ok { r = {b.min.x, b.min.y, b.max.x, b.max.y}; ok = true; continue }
@@ -97,16 +97,16 @@ char_to_byte :: proc(s: string, index: int) -> int {
 // The index of the character each word of `s` starts at (a word: what follows white space).
 @(private)
 word_starts :: proc(s: string) -> []u8 {
-	out := collections.array_alloc_make(context.temp_allocator, u8, 16)
+	out := collections.array_make(u8, 16, context.temp_allocator)
 	i := 0
 	space := true
 	for r in s {
 		is_space := r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == 0xA0
-		if !is_space && space && i < 256 { collections.array_alloc_append(&out, u8(i)) }
+		if !is_space && space && i < 256 { collections.append(&out, u8(i)) }
 		space = is_space
 		i += 1
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 byte_to_char :: proc(s: string, off: int) -> int {
@@ -121,7 +121,7 @@ byte_to_char :: proc(s: string, off: int) -> int {
 @(private)
 walk_make :: proc(v: ^View, u: ^platform.A11y_Update, live: ^Live = nil) -> Walk {
 	w := Walk{v = v, u = u, live = live}
-	w.kids = collections.array_alloc_make(context.temp_allocator, u64, 256)
+	w.kids = collections.array_make(u64, 256, context.temp_allocator)
 	if v.layout != nil && v.layout.valid {
 		w.lview = lay.view_make(v.layout, v.viewport, 0, cull = false)
 		w.has_lview = true
@@ -148,7 +148,7 @@ build_walk :: proc(w: ^Walk) -> int {
 		walk(w, c, cn, {}, base.NIL_HANDLE)
 		c = cn.next
 	}
-	emit_root(w, collections.array_alloc_slice(&w.kids))
+	emit_root(w, collections.to_slice(&w.kids))
 	u.root = u64(root)
 	u.focus = w.focus_node != 0 ? w.focus_node : u.root
 	return w.nodes + 1
@@ -207,26 +207,26 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 	deep := false
 	if w.reuse {
 		l := w.live
-		if collections.map_alloc_get_or_zero(&l.emitted, u64(h)) { collections.array_alloc_append(&w.kids, u64(h)); return }
-		if r, ok := collections.map_alloc_get(&l.recs, u64(h)); ok {
-			forced, is_forced := collections.map_alloc_get(&l.force, u64(h))
+		if (collections.get(&l.emitted, u64(h)) or_else {}) { collections.append(&w.kids, u64(h)); return }
+		if r, ok := collections.get(&l.recs, u64(h)); ok {
+			forced, is_forced := collections.get(&l.force, u64(h))
 			if !is_forced {
 				#partial switch r.kind {
 				case .Text:
-					if n.kind == .Text { collections.array_alloc_append(&w.kids, u64(h)); return }
+					if n.kind == .Text { collections.append(&w.kids, u64(h)); return }
 				case .Element:
-					if same_role(v, h, n, r) { collections.array_alloc_append(&w.kids, u64(h)); return }
+					if same_role(v, h, n, r) { collections.append(&w.kids, u64(h)); return }
 				}
 			}
 			deep = forced
 		} else {
-			deep = collections.map_alloc_get(&l.force, u64(h)) or_else false
+			deep = collections.get(&l.force, u64(h)) or_else false
 		}
 	}
 	#partial switch n.kind {
 	case .Text:
 		if emit_text(w, h, n, parent_bounds, pb_src) {
-			collections.array_alloc_append(&w.kids, u64(h))
+			collections.append(&w.kids, u64(h))
 			w.nodes += 1
 		}
 		return
@@ -253,16 +253,16 @@ walk :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, parent_bounds: [4]f32, pb_s
 	}
 	if role == .Unknown { return }   // (not a node: its nodes hang under the nearest node above)
 
-	kids := memory.allocator_make_slice(context.temp_allocator, u64, int(w.kids.count - mark))
-	copy(kids, collections.array_alloc_slice(&w.kids)[mark:])
-	_ = collections.array_alloc_resize(&w.kids, mark)
+	kids := (memory.make_slice(u64, int(w.kids.count - mark), context.temp_allocator) or_else nil)
+	copy(kids, collections.to_slice(&w.kids)[mark:])
+	_ = collections.resize(&w.kids, mark)
 
 	// the focus: this element, or the node nearest above the focused one (reached after the nodes below)
 	if v.focus != base.NIL_HANDLE && w.focus_node == 0 {
 		if h == v.focus || dom.contains(v.doc, h, v.focus) { w.focus_node = u64(h) }
 	}
 	emit_element(w, h, n, role, kids, bounds, has_bounds, pb_src)
-	collections.array_alloc_append(&w.kids, u64(h))
+	collections.append(&w.kids, u64(h))
 	w.nodes += 1
 }
 
@@ -302,16 +302,16 @@ emit_element :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, role: Role, kids: [
 	if text_field {
 		run := run_id(h)
 		shown := value
-		if password { shown = strings.repeat_alloc(context.temp_allocator, "\u2022", strings.rune_count(value)) }
-		lens := collections.array_alloc_make(context.temp_allocator, u8, len(shown))
-		for r in shown { collections.array_alloc_append(&lens, u8(utf8.rune_size(r))) }
+		if password { shown = (strings.repeat("\u2022", strings.rune_count(value), context.temp_allocator) or_else "") }
+		lens := collections.array_make(u8, len(shown), context.temp_allocator)
+		for r in shown { collections.append(&lens, u8(utf8.rune_size(r))) }
 		run_index = platform.a11y_node(w.u, run, .Text_Run)
 		if has_bounds { platform.a11y_bounds(w.u, f64(bounds[0]), f64(bounds[1]), f64(bounds[2]), f64(bounds[3])) }
 		platform.a11y_children(w.u, nil)
 		platform.a11y_str(w.u, .Value, shown, keep_empty = true)
-		platform.a11y_bytes(w.u, .Character_Lengths, collections.array_alloc_slice(&lens))
+		platform.a11y_bytes(w.u, .Character_Lengths, collections.to_slice(&lens))
 		platform.a11y_bytes(w.u, .Word_Starts, word_starts(shown))
-		run_kids = memory.allocator_make_slice(context.temp_allocator, u64, 1)
+		run_kids = (memory.make_slice(u64, 1, context.temp_allocator) or_else nil)
 		run_kids[0] = run
 	}
 
@@ -449,8 +449,8 @@ walk_children :: proc(w: ^Walk, h: base.Handle, n: ^dom.Node, bounds: [4]f32, pb
 		if sn := dom.get(d, n.shadow); sn != nil && (.Is_Shadow in sn.flags) { first = sn.first_child }
 	}
 	if n.name == "slot" {
-		if assigned, ok := collections.map_alloc_get(&d.assigned, h); ok && assigned.count > 0 {
-			for c in collections.array_alloc_slice(&assigned) {
+		if assigned, ok := collections.get(&d.assigned, h); ok && assigned.count > 0 {
+			for c in collections.to_slice(&assigned) {
 				if cn := dom.get(d, c); cn != nil { walk(w, c, cn, bounds, pb_src) }
 			}
 			return
@@ -714,11 +714,11 @@ popup_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (platform.A11y_Pop
 refs :: proc(w: ^Walk, h: base.Handle, name: string, kind: platform.A11y_Prop_Kind) {
 	v, ok := attr(&w.v.src, h, name)
 	if !ok { return }
-	ids := collections.array_alloc_make(context.temp_allocator, u64, 4)
-	for id in strings.fields_alloc(context.temp_allocator, v) {
-		if t := dom.find_by_id(w.v.doc, id); t != base.NIL_HANDLE { collections.array_alloc_append(&ids, u64(t)) }
+	ids := collections.array_make(u64, 4, context.temp_allocator)
+	for id in (strings.fields(v, context.temp_allocator) or_else nil) {
+		if t := dom.find_by_id(w.v.doc, id); t != base.NIL_HANDLE { collections.append(&ids, u64(t)) }
 	}
-	platform.a11y_ids(w.u, kind, collections.array_alloc_slice(&ids))
+	platform.a11y_ids(w.u, kind, collections.to_slice(&ids))
 }
 
 // Tables: rows and columns counted, each row's and cell's index (the rows of a table, its row groups apart).

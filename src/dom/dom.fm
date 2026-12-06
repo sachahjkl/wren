@@ -109,9 +109,9 @@ attr_append :: proc(n: ^Node, a: Attr) {
 	l := len(n.attrs)
 	if l == int(n.attrs_cap) {
 		nc := max(int(n.attrs_cap) * 2, 4)
-		buf := memory.allocator_make_slice(context.allocator, Attr, int(nc))
+		buf := (memory.make_slice(Attr, int(nc), context.allocator) or_else nil)
 		if l > 0 { copy(buf, n.attrs) }
-		if n.attrs_cap > 0 { memory.allocator_free_slice(context.allocator, raw_data(n.attrs)[:n.attrs_cap]) }
+		if n.attrs_cap > 0 { memory.free(raw_data(n.attrs)[:n.attrs_cap], context.allocator) }
 		n.attrs = buf[:l]
 		n.attrs_cap = u32(nc)
 	}
@@ -131,7 +131,7 @@ attr_ordered_remove :: proc(n: ^Node, i: int) {
 attrs_free :: proc(n: ^Node) {
 	for a in n.attrs { attr_free(a) }
 	if n.attrs_cap > 0 {
-		memory.allocator_free_slice(context.allocator, raw_data(n.attrs)[:n.attrs_cap])
+		memory.free(raw_data(n.attrs)[:n.attrs_cap], context.allocator)
 		n.attrs = nil
 		n.attrs_cap = 0
 	}
@@ -218,12 +218,12 @@ named_add :: proc(d: ^Document, h: base.Handle, name: string) {
 named_append :: proc(d: ^Document, list: ^collections.Array(base.Handle), h: base.Handle, a, b: string) {
 	if list.count == list.capacity {
 		kept := 0
-		for m in collections.array_alloc_slice(list) {
+		for m in collections.to_slice(list) {
 			if n := get(d, m); n != nil && (n.name == a || n.name == b) { list.data[kept] = m; kept += 1 }
 		}
-		_ = collections.array_alloc_resize(list, kept)
+		_ = collections.resize(list, kept)
 	}
-	collections.array_alloc_append(list, h)
+	collections.append(list, h)
 }
 
 // The attribute Element Timing looks for (page/timeline_lcp.odin).
@@ -234,12 +234,12 @@ TIMED_ATTRIBUTE :: "elementtiming"
 timed_add :: proc(d: ^Document, h: base.Handle) {
 	if d.timed.count == d.timed.capacity {
 		kept := 0
-		for t in collections.array_alloc_slice(&d.timed) {
+		for t in collections.to_slice(&d.timed) {
 			if _, has := get_attribute(d, t, TIMED_ATTRIBUTE); has { d.timed.data[kept] = t; kept += 1 }
 		}
-		_ = collections.array_alloc_resize(&d.timed, kept)
+		_ = collections.resize(&d.timed, kept)
 	}
-	collections.array_alloc_append(&d.timed, h)
+	collections.append(&d.timed, h)
 }
 
 Ns_Extra :: struct {
@@ -294,10 +294,10 @@ Error :: enum i32 {
 }
 
 @(private)
-heap_str :: proc(s: string) -> string { return strings.clone_or_empty(context.allocator, s) }
+heap_str :: proc(s: string) -> string { return (strings.clone(s, context.allocator) or_else "") }
 
 document_create :: proc(scope: ^base.Scope = nil, tag: u32 = 0) -> ^Document {
-	d := memory.allocator_new(context.allocator, Document)
+	d := (memory.new(Document, context.allocator) or_else nil)
 	d.tag = tag != 0 ? tag : base.tag_new()
 	d.scope = scope
 	d.next_listener = 1
@@ -347,36 +347,36 @@ free_document :: proc(d: ^Document) {
 	for h, n in base.pool_next(&d.nodes, &it) { free_node_data(d, h, n) }
 	base.pool_destroy(&d.nodes)
 	for _me0 in d.node_listeners.entries { if _me0.state != .Occupied do continue; v := _me0.value; listeners_free(&v, nil) }
-	collections.map_alloc_destroy(&d.node_listeners)
-	for _me1 in d.listened_others.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&d.listened_others)
+	collections.destroy(&d.node_listeners)
+	for _me1 in d.listened_others.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free(k, context.allocator) }
+	collections.destroy(&d.listened_others)
 	versions_free(d)
 	journal_free(d)
-	collections.map_alloc_destroy(&d.implicit_anchors)
+	collections.destroy(&d.implicit_anchors)
 	hooks_free(d)
 	ids_destroy(d)
-	for _me2 in d.ns_extra.entries { if _me2.state != .Occupied do continue; x := _me2.value; memory.allocator_free_string(context.allocator, x.uri); memory.allocator_free_string(context.allocator, x.prefix) }
-	collections.map_alloc_destroy(&d.ns_extra)
-	for uri in collections.array_alloc_slice(&d.attr_namespaces) { memory.allocator_free_string(context.allocator, uri) }
-	collections.array_alloc_destroy(&d.attr_namespaces)
-	collections.map_alloc_destroy(&d.templates)
-	collections.array_alloc_destroy(&d.timed)
-	collections.array_alloc_destroy(&d.metas)
-	collections.array_alloc_destroy(&d.images)
+	for _me2 in d.ns_extra.entries { if _me2.state != .Occupied do continue; x := _me2.value; memory.free(x.uri, context.allocator); memory.free(x.prefix, context.allocator) }
+	collections.destroy(&d.ns_extra)
+	for uri in collections.to_slice(&d.attr_namespaces) { memory.free(uri, context.allocator) }
+	collections.destroy(&d.attr_namespaces)
+	collections.destroy(&d.templates)
+	collections.destroy(&d.timed)
+	collections.destroy(&d.metas)
+	collections.destroy(&d.images)
 	shadow_free_all(d)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d, context.allocator)
 }
 
 @(private)
 free_node_data :: proc(d: ^Document, h: base.Handle, n: ^Node) {
 	bytes_add(d, -node_bytes(n))
-	if .Name_Static not_in n.flags { memory.allocator_free_string(context.allocator, n.name) }
-	memory.allocator_free_string(context.allocator, n.text)
+	if .Name_Static not_in n.flags { memory.free(n.name, context.allocator) }
+	memory.free(n.text, context.allocator)
 	attrs_free(n)
 	if .Has_Listeners in n.flags {
-		if list, ok := collections.map_alloc_get_ptr(&d.node_listeners, h); ok {
+		if list := collections.get_ptr(&d.node_listeners, h); list != nil {
 			listeners_free(list, d)
-			collections.map_alloc_delete_key(&d.node_listeners, h)
+			collections.remove(&d.node_listeners, h)
 		}
 		n.flags -= {.Has_Listeners}
 	}
@@ -401,7 +401,7 @@ create_element :: proc(d: ^Document, tag: string) -> base.Handle {
 			return h
 		}
 	}
-	name := memory.allocator_make_slice(context.allocator, u8, len(tag))
+	name := (memory.make_slice(u8, len(tag), context.allocator) or_else nil)
 	for i in 0 ..< len(tag) { name[i] = base.ascii_lower_byte(tag[i]) }
 	h, _ := base.pool_insert_tagged(&d.nodes, d.tag, Node{kind = .Element, name = string(name)})
 	bytes_add(d, len(name))
@@ -429,7 +429,7 @@ create_element_ns :: proc(d: ^Document, tag: string, ns: Namespace, uri: string 
 	n := get(d, h)
 	n.ns = ns
 	if (ns == .Other && uri != "") || prefix != "" {
-		collections.map_alloc_set(&d.ns_extra, h, Ns_Extra{uri = ns == .Other ? heap_str(uri) : "", prefix = heap_str(prefix)})
+		collections.set(&d.ns_extra, h, Ns_Extra{uri = ns == .Other ? heap_str(uri) : "", prefix = heap_str(prefix)})
 	}
 	return h
 }
@@ -449,10 +449,10 @@ create_fragment :: proc(d: ^Document) -> base.Handle {
 
 // The contents of a <template> element (HTML §4.12.3): a DocumentFragment, made empty on first need.
 template_content :: proc(d: ^Document, template: base.Handle) -> base.Handle {
-	if c, ok := collections.map_alloc_get(&d.templates, template); ok && get(d, c) != nil { return c }
+	if c, ok := collections.get(&d.templates, template); ok && get(d, c) != nil { return c }
 	c := create_fragment(d)
 	get(d, c).flags += {.Held}
-	collections.map_alloc_set(&d.templates, template, c)
+	collections.set(&d.templates, template, c)
 	return c
 }
 
@@ -496,12 +496,12 @@ detach :: proc(d: ^Document, h: base.Handle) {
 // DOM "adopt": `h` and its shadow-including descendants get `doc` as node document (a document of its own, NIL: the
 // page's).
 set_node_document :: proc(d: ^Document, h, doc: base.Handle) {
-	shadows := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)   // shadow trees still to walk (rare: nothing allocated without)
-	for top := h; top != base.NIL_HANDLE; top = shadows.count > 0 ? collections.array_alloc_pop_or_zero(&shadows) : base.NIL_HANDLE {
+	shadows := collections.array_make(base.Handle, 0, context.temp_allocator)   // shadow trees still to walk (rare: nothing allocated without)
+	for top := h; top != base.NIL_HANDLE; top = shadows.count > 0 ? (collections.pop(&shadows) or_else {}) : base.NIL_HANDLE {
 		for cur := top; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, top) {
 			n := get(d, cur)
 			n.doc = doc
-			if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.array_alloc_append(&shadows, n.shadow) }
+			if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.append(&shadows, n.shadow) }
 		}
 	}
 }
@@ -577,7 +577,7 @@ release :: proc(d: ^Document, h: base.Handle) -> Error {
 @(private)
 destroy_subtree :: proc(d: ^Document, h: base.Handle) {
 	more: collections.Array(base.Handle)   // (context.temp_allocator, made by the first one found)
-	for top := h; top != base.NIL_HANDLE; top = more.count > 0 ? collections.array_alloc_pop_or_zero(&more) : base.NIL_HANDLE {
+	for top := h; top != base.NIL_HANDLE; top = more.count > 0 ? (collections.pop(&more) or_else {}) : base.NIL_HANDLE {
 		cur := top
 		for {
 			n := get(d, cur)
@@ -601,12 +601,12 @@ destroy_node :: proc(d: ^Document, h: base.Handle, n: ^Node, more: ^collections.
 	if n.kind == .Element {
 		ids_forget_node(d, h, n)
 		if d.ns_extra.count > 0 {
-			if x, had := collections.map_alloc_get(&d.ns_extra, h); had { memory.allocator_free_string(context.allocator, x.uri); memory.allocator_free_string(context.allocator, x.prefix); collections.map_alloc_delete_key(&d.ns_extra, h) }
+			if x, had := collections.get(&d.ns_extra, h); had { memory.free(x.uri, context.allocator); memory.free(x.prefix, context.allocator); collections.remove(&d.ns_extra, h) }
 		}
 		// a template's contents go with it, unless a script holds some of them (they are then a tree of their own)
 		if d.templates.count > 0 {
-			if content, had := collections.map_alloc_get(&d.templates, h); had {
-				collections.map_alloc_delete_key(&d.templates, h)
+			if content, had := collections.get(&d.templates, h); had {
+				collections.remove(&d.templates, h)
 				if c := get(d, content); c != nil {
 					c.flags -= {.Held}
 					if c.pins_below == 0 { more_push(more, content) }
@@ -623,8 +623,8 @@ destroy_node :: proc(d: ^Document, h: base.Handle, n: ^Node, more: ^collections.
 
 @(private = "file")
 more_push :: proc(more: ^collections.Array(base.Handle), h: base.Handle) {
-	if more.allocator.procedure == nil { more^ = collections.array_alloc_make(context.temp_allocator, base.Handle, 0) }
-	collections.array_alloc_append(more, h)
+	if more.allocator.procedure == nil { more^ = collections.array_make(base.Handle, 0, context.temp_allocator) }
+	collections.append(more, h)
 }
 
 ////////////////////////////////
@@ -696,7 +696,7 @@ attribute_write :: proc(d: ^Document, h: base.Handle, i: int, name, value: strin
 	attr_name_changed(d, name)
 	if plain && name == "id" { ids_changed(d, h, old, true, value, true) }
 	journal_record(d, .Attribute, h, base.NIL_HANDLE, name, old, true, ns = a.ns)
-	memory.allocator_free_string(context.allocator, old)
+	memory.free(old, context.allocator)
 	if !plain { return }
 	if d.shadow_roots.count > 0 { shadow_attribute(d, h, name) }
 	notify_attribute(d, h, name, .Changed)
@@ -866,7 +866,7 @@ set_data :: proc(d: ^Document, h: base.Handle, data: string) -> Error {
 	bytes_add(d, len(data) - len(old))
 	touch(d)
 	journal_record(d, .Text, h, n.parent, old = old, had_old = true)
-	memory.allocator_free_string(context.allocator, old)
+	memory.free(old, context.allocator)
 	return .None
 }
 
@@ -888,13 +888,13 @@ batch_end :: proc(d: ^Document, token: u32) {
 text_content :: proc(d: ^Document, h: base.Handle, allocator: Allocator = context.temp_allocator) -> string {
 	n := get(d, h)
 	if n == nil || n.kind == .Doctype { return "" }
-	if n.kind == .Text || n.kind == .Comment { return strings.clone_or_empty(allocator, n.text) }
-	sb := strings.allocator_builder_make(allocator)
+	if n.kind == .Text || n.kind == .Comment { return (strings.clone(n.text, allocator) or_else "") }
+	sb := strings.builder_make(0, allocator)
 	// the tree's own links give the order: no stack to allocate, whatever the depth or width
 	for cur := h; cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, h) {
-		if c := get(d, cur); c != nil && c.kind == .Text { strings.allocator_builder_append_string(&sb, c.text) }
+		if c := get(d, cur); c != nil && c.kind == .Text { strings.builder_write_string(&sb, c.text) }
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // The first element of the document's tree (in tree order) whose id is `id` (the id index, ids.odin).

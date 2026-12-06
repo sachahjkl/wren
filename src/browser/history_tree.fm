@@ -253,12 +253,12 @@ drag_started :: proc(start, now: [2]f32, threshold: f32) -> bool {
 
 // The nodes whose rectangle meets the world rectangle [lo, hi], in model order.
 tree_cull :: proc(nodes: []Tree_Node, l: Tree_Layout, lo, hi: [2]f32, out: ^collections.Array(i32)) {
-	collections.array_alloc_clear(out)
+	collections.clear(out)
 	n := tree_metrics(l).node
 	for nd, i in nodes {
 		p := tree_node_pos(l, nd.col, nd.row)
 		if p.x > hi.x || p.y > hi.y || p.x + n.x < lo.x || p.y + n.y < lo.y { continue }
-		collections.array_alloc_append(out, i32(i))
+		collections.append(out, i32(i))
 	}
 }
 
@@ -298,18 +298,18 @@ Tree_Model :: struct {
 }
 
 tree_model_build :: proc(m: ^Tree_Model, sh: ^page.Session_History) {
-	collections.array_alloc_clear(&m.nodes)
+	collections.clear(&m.nodes)
 	places, rows, cols := tree_place(sh)
 	m.rows, m.cols, m.current = rows, cols, -1
-	path := collections.map_alloc_make(context.temp_allocator, ^page.History_Entry, bool, 64)
+	path := collections.map_make(^page.History_Entry, bool, 64, context.temp_allocator)
 	if cur := page.session_current(sh); cur != nil {
-		for a := cur; a != nil; a = a.parent { collections.map_alloc_set(&path, a, true) }
-		for d := page.session_active_child(cur); d != nil; d = page.session_active_child(d) { collections.map_alloc_set(&path, d, true) }
+		for a := cur; a != nil; a = a.parent { collections.set(&path, a, true) }
+		for d := page.session_active_child(cur); d != nil; d = page.session_active_child(d) { collections.set(&path, d, true) }
 	}
 	cur := page.session_current(sh)
-	collections.array_alloc_reserve(&m.nodes, len(places))
+	collections.reserve(&m.nodes, len(places))
 	for p, i in places {
-		collections.array_alloc_append(&m.nodes, Tree_Node{entry = p.entry, id = p.entry.id, col = i32(p.col), row = i32(p.row), parent = i32(p.parent), on_path = collections.map_alloc_has(&path, p.entry), current = p.entry == cur})
+		collections.append(&m.nodes, Tree_Node{entry = p.entry, id = p.entry.id, col = i32(p.col), row = i32(p.row), parent = i32(p.parent), on_path = collections.has(&path, p.entry), current = p.entry == cur})
 		if p.entry == cur { m.current = i32(i) }
 	}
 }
@@ -372,10 +372,10 @@ Tree_View_State :: struct {
 
 
 history_tree_destroy :: proc() {
-	collections.array_alloc_destroy(&the_app.tview.model.nodes)
-	collections.map_alloc_destroy(&the_app.tview.cams)
-	collections.array_alloc_destroy(&the_app.tview.pending)
-	collections.array_alloc_destroy(&the_app.tview.visible)
+	collections.destroy(&the_app.tview.model.nodes)
+	collections.destroy(&the_app.tview.cams)
+	collections.destroy(&the_app.tview.pending)
+	collections.destroy(&the_app.tview.visible)
 	the_app.tview = {}
 }
 
@@ -383,12 +383,12 @@ history_tree_destroy :: proc() {
 // the canvas takes them before the chrome (whose shortcuts would zoom a page) and the toolkit (which would scroll)
 // see them. Called by main.odin's frame with the events of the frame; returns the others.
 history_tree_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
-	collections.array_alloc_clear(&app.tview.pending)
+	collections.clear(&app.tview.pending)
 	t := current_tab(app)
 	if t == nil || t.kind != .History || app.hview.mode != 1 || app.tview.built != active_window(app).ui.build_index || ui.menu_any_open() { return events }
 	r := app.tview.view_rect
 	focus := ui.focus_key()
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for e in events {
 		take := false
 		#partial switch e.kind {
@@ -401,9 +401,9 @@ history_tree_events :: proc(app: ^App, events: []platform.Event) -> []platform.E
 				}
 			}
 		}
-		if take { collections.array_alloc_append(&app.tview.pending, e) } else { collections.array_alloc_append(&out, e) }
+		if take { collections.append(&app.tview.pending, e) } else { collections.append(&out, e) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 ////////////////////////////////
@@ -485,7 +485,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 	// edges (under the nodes): an elbow from the parent's exit side to the child's entry side
 	lw := max(1, math.round(d.scale * clamp(d.cam.zoom, 0.6, 1.6)))
-	for n in collections.array_alloc_slice(&m.nodes) {
+	for n in collections.to_slice(&m.nodes) {
 		if n.parent < 0 { continue }
 		pn := m.nodes.data[n.parent]
 		pa, pz := node_pos(d, pn), node_pos(d, n)
@@ -532,7 +532,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	m2.ascent, m2.line_height = m2.ascent * k2, m2.line_height * k2
 	radius := detail == .Block ? min(0.35 * s, 2 * d.scale) : 0.35 * s * d.rounding
 	bw := max(1, math.round(d.scale))
-	for n in collections.array_alloc_slice(&m.nodes) {
+	for n in collections.to_slice(&m.nodes) {
 		p := node_pos(d, n)
 		if !in_view(p, node, lo, hi) { continue }
 		r := snap({cam_to_screen(d.cam, vc, d.em, p), cam_to_screen(d.cam, vc, d.em, p + node)})
@@ -572,7 +572,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			top := r.min.y + (h - (m1.line_height + m2.line_height)) * 0.5
 			scaled_text(dc, d.face, fs, k1, {math.round(tx), math.round(top + m1.ascent)}, col.text, title)
 			lt := local_time(e.visited_ms != 0 ? e.visited_ms : e.created_ms)
-			sub := ui.elide(d.face, fs2, fmt.printf_alloc(context.temp_allocator, "%02d:%02d  \u00b7  %s", fmt.value(lt.hour), fmt.value(lt.minute), fmt.value(address_host(e.url))), avail / k2)
+			sub := ui.elide(d.face, fs2, fmt.temp("{:02d}:{:02d}  \u00b7  {}", lt.hour, lt.minute, address_host(e.url)), avail / k2)
 			scaled_text(dc, d.face, fs2, k2, {math.round(tx), math.round(top + m1.line_height + m2.ascent)}, col.sub, sub)
 		}
 		if fade { draw.pop_alpha(dc) }
@@ -580,7 +580,7 @@ tree_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 }
 
 @(private = "file")
-now_unix_ms_tree :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+now_unix_ms_tree :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 @(private = "file")
 Minimap_Draw :: struct {
@@ -613,7 +613,7 @@ minimap_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		c := m.nodes.data[from].on_path ? d.path : d.branch
 		draw.rect(dc, {a, z}, c)
 	}
-	for n, i in collections.array_alloc_slice(&m.nodes) {
+	for n, i in collections.to_slice(&m.nodes) {
 		if run_start >= 0 {
 			prev := m.nodes.data[i - 1]
 			if n.row == prev.row && n.col == prev.col + 1 && n.on_path == prev.on_path { continue }
@@ -669,7 +669,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 		old := app.tview.layout
 		if size.x > 0 && app.tview.cam_ok {
 			best, best_d := -1, max(f32)
-			for n, i in collections.array_alloc_slice(&m.nodes) {
+			for n, i in collections.to_slice(&m.nodes) {
 				c := tree_node_pos(old, n.col, n.row) + NODE_SIZE * 0.5 - app.tview.cam.center
 				dd := c.x * c.x + c.y * c.y
 				if dd < best_d { best, best_d = i, dd }
@@ -689,9 +689,9 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 
 	// the camera of this tab: kept from earlier in the session, else the current entry centered (the whole tree when it fits)
 	if size.x > 1 && size.y > 1 && (!app.tview.cam_ok || app.tview.cam_tab != t.id) {
-		if app.tview.cam_ok { collections.map_alloc_set(&app.tview.cams, app.tview.cam_tab, {app.tview.going ? app.tview.go_to : app.tview.cam, l}) }
+		if app.tview.cam_ok { collections.set(&app.tview.cams, app.tview.cam_tab, {app.tview.going ? app.tview.go_to : app.tview.cam, l}) }
 		app.tview.going, app.tview.gliding, app.tview.drag = false, false, {}
-		if sc, ok := collections.map_alloc_get(&app.tview.cams, t.id); ok && sc.layout == l {
+		if sc, ok := collections.get(&app.tview.cams, t.id); ok && sc.layout == l {
 			app.tview.cam = sc.cam
 		} else {
 			app.tview.cam = tree_initial_camera(m, l, size, em)
@@ -704,7 +704,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 	if app.tview.cam_ok {
 		zstep := app.tcfg.zoom_step
 		// wheel, touchpad, pinch, Ctrl+Plus / Minus / 0 (taken from the frame's events: history_tree_events)
-		for e in collections.array_alloc_slice(&app.tview.pending) {
+		for e in collections.to_slice(&app.tview.pending) {
 			#partial switch e.kind {
 			case .Scroll:
 				app.tview.going, app.tview.gliding = false, false
@@ -723,7 +723,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 				}
 			}
 		}
-		collections.array_alloc_clear(&app.tview.pending)
+		collections.clear(&app.tview.pending)
 
 		// keyboard (the canvas has the focus)
 		if sig.focused && !ui.menu_any_open() {
@@ -823,7 +823,7 @@ history_tree_view :: proc(app: ^App, t: ^Tab) {
 			app.tview.revealed = n.id
 		}
 		if app.tview.layout_t >= 1 && !app.tview.going { app.tview.cam = cam_clamp(app.tview.cam, extent, app.tcfg.zoom_min, app.tcfg.zoom_max) }
-		collections.map_alloc_set(&app.tview.cams, t.id, {tree_target(), l})
+		collections.set(&app.tview.cams, t.id, {tree_target(), l})
 	}
 
 	// hover: the node under the pointer, its tooltip after a rest
@@ -972,7 +972,7 @@ tree_glide_start :: proc(dr: ^Drag, now: f64) {
 @(private = "file")
 tree_hit :: proc(m: ^Tree_Model, l: Tree_Layout, cam: Tree_Camera, vc: [2]f32, em: f32, p: [2]f32) -> int {
 	w := cam_to_world(cam, vc, em, p)
-	for n, i in collections.array_alloc_slice(&m.nodes) {
+	for n, i in collections.to_slice(&m.nodes) {
 		a := tree_node_pos(l, n.col, n.row)
 		if w.x >= a.x && w.y >= a.y && w.x < a.x + NODE_SIZE.x && w.y < a.y + NODE_SIZE.y { return i }
 	}
@@ -997,7 +997,7 @@ tree_controls :: proc(m: ^Tree_Model, l: Tree_Layout, extent, size: [2]f32, em: 
 			tip(b, "Zoom out (Ctrl+Minus, Ctrl+wheel)")
 			if b.clicked { tree_zoom_by(1 / the_app.tcfg.zoom_step, vc, em, anims, now) }
 			ui.next({width = ui.px(em * 4), height = ui.px(bh), radius = em * CHROME_BUTTON_RADIUS})
-			b = ui.button("h_tree_zpct", fmt.printf_alloc(context.temp_allocator, "%d %%", fmt.value(int(tree_target().zoom * 100 + 0.5))))
+			b = ui.button("h_tree_zpct", fmt.temp("{} %", int(tree_target().zoom * 100 + 0.5)))
 			tip(b, "Actual size (Ctrl+0)")
 			if b.clicked { tree_zoom_by(1 / tree_target().zoom, vc, em, anims, now) }
 			ui.next({width = ui.px(em * 2), height = ui.px(bh), radius = em * CHROME_BUTTON_RADIUS})
@@ -1076,7 +1076,7 @@ tree_menu_items :: proc(app: ^App, t: ^Tab) {
 	if app.tview.menu_entry != 0 {
 		e := page.session_find(&t.session, app.tview.menu_entry)
 		if e == nil { ui.menu_close(); return }
-		address := strings.clone_or_empty(context.temp_allocator, e.url)
+		address := (strings.clone(e.url, context.temp_allocator) or_else "")
 		if ui.menu_item("Go to this page", disabled = e == page.session_current(&t.session), icon = lucide.EXTERNAL_LINK).clicked {
 			ui.menu_close()
 			tab_reveal(app, t)
@@ -1122,19 +1122,19 @@ tree_tooltip :: proc(app: ^App, t: ^Tab, m: ^Tree_Model, now: f64) {
 	em := ui.font_size()
 	if ui.tooltip() {
 		ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.8))})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###h_tt_title", fmt.value(safe_label(entry_label(e), 120))))
+		ui.label(fmt.temp("{}###h_tt_title", safe_label(entry_label(e), 120)))
 		if ui.tags("weak") {
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.5))})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###h_tt_url", fmt.value(safe_label(e.url, 140))))
+			ui.label(fmt.temp("{}###h_tt_url", safe_label(e.url, 140)))
 			at := e.visited_ms != 0 ? e.visited_ms : e.created_ms
 			nowl := now_unix_ms_tree()
 			tl := local_time(nowl)
 			yl := local_time(local_midnight(nowl) - 1000)
 			lt := local_time(at)
-			when_ := fmt.printf_alloc(context.temp_allocator, "Visited %s, %02d:%02d", fmt.value(day_heading(lt, tl.year * 10000 + tl.month * 100 + tl.day, yl.year * 10000 + yl.month * 100 + yl.day)), fmt.value(lt.hour), fmt.value(lt.minute))
-			if bfcache_has(app, t, e.id) { when_ = fmt.printf_alloc(context.temp_allocator, "%s  \u00b7  kept in the back/forward cache", fmt.value(when_)) }
+			when_ := fmt.temp("Visited {}, {:02d}:{:02d}", day_heading(lt, tl.year * 10000 + tl.month * 100 + tl.day, yl.year * 10000 + yl.month * 100 + yl.day), lt.hour, lt.minute)
+			if bfcache_has(app, t, e.id) { when_ = fmt.temp("{}  \u00b7  kept in the back/forward cache", when_) }
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.5))})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###h_tt_when", fmt.value(when_)))
+			ui.label(fmt.temp("{}###h_tt_when", when_))
 		}
 		ui.spacer(ui.px(em * 0.2))
 	}

@@ -49,7 +49,7 @@ Control_Outcome :: struct {
 }
 
 control_outcome_free :: proc(o: ^Control_Outcome) {
-	mem.allocator_free_string(context.allocator, o.message); mem.allocator_free_string(context.allocator, o.kind); mem.allocator_free_string(context.allocator, o.text); mem.allocator_free_slice(context.allocator, o.rgba)
+	mem.free(o.message, context.allocator); mem.free(o.kind, context.allocator); mem.free(o.text, context.allocator); mem.free(o.rgba, context.allocator)
 	o^ = {}
 }
 
@@ -81,7 +81,7 @@ control_enter :: proc(app: ^App, window: int) -> ^Browser_Window {
 }
 
 control_leave :: proc(app: ^App, prev: ^Browser_Window) {
-	if prev != nil && prev != app.active && slice.contains(collections.array_alloc_slice(&app.windows), prev) { window_activate(app, prev) }
+	if prev != nil && prev != app.active && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
 }
 
 // The tab of a call: by id, else the active window's current one (nil: no such tab).
@@ -121,20 +121,20 @@ control_wait :: proc(app: ^App, c: ^Call, t: ^Tab, what: api.Wait, l: Wait_Limit
 		op.t0 = host.now_ns(&app.loop)
 		op.cpu0, _, _ = process_cpu_ms()
 	}
-	op.result = strings.clone_or_empty(context.allocator, result)
+	op.result = (strings.clone(result, context.allocator) or_else "")
 	return Reply{deferred = true}
 }
 
 control_wait_selector :: proc(app: ^App, c: ^Call, t: ^Tab, selector: string, visible: bool, timeout_ms: int = 0) -> Reply {
-	op := op_new(app, c, .Wait, timeout_ms, fmt.printf_alloc(context.temp_allocator, "an element matching %s", fmt.value(selector)))
-	op.tab, op.wait, op.arg = t.id, .Selector, strings.clone_or_empty(context.allocator, selector)
+	op := op_new(app, c, .Wait, timeout_ms, fmt.temp("an element matching {}", selector))
+	op.tab, op.wait, op.arg = t.id, .Selector, (strings.clone(selector, context.allocator) or_else "")
 	op.visible = visible
 	return Reply{deferred = true}
 }
 
 control_wait_js :: proc(app: ^App, c: ^Call, t: ^Tab, expression: string, timeout_ms: int = 0) -> Reply {
 	op := op_new(app, c, .Wait, timeout_ms, "the script condition to hold")
-	op.tab, op.wait, op.arg = t.id, .Function, strings.clone_or_empty(context.allocator, expression)
+	op.tab, op.wait, op.arg = t.id, .Function, (strings.clone(expression, context.allocator) or_else "")
 	return Reply{deferred = true}
 }
 
@@ -153,21 +153,21 @@ eval_into_outcome :: proc(o: ^Control_Outcome, obj: json.Object) {
 		name, _ := remote.param_string(e, "name")
 		msg, _ := remote.param_string(e, "message")
 		stack, _ := remote.param_string(e, "stack")
-		text := name == "" ? msg : fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(msg))
+		text := name == "" ? msg : fmt.temp("{}: {}", name, msg)
 		o.code = remote.ERR_FAILED
-		o.message = strings.clone_or_empty(context.allocator, stack == "" ? text : fmt.printf_alloc(context.temp_allocator, "%s\n%s", fmt.value(text), fmt.value(stack)))
+		o.message = (strings.clone(stack == "" ? text : fmt.temp("{}\n{}", text, stack), context.allocator) or_else "")
 		return
 	}
 	t, _ := remote.param_string(obj, "t")
 	v, has := remote.param_string(obj, "v")
 	o.has_value = true
-	o.kind = strings.clone_or_empty(context.allocator, t)
+	o.kind = (strings.clone(t, context.allocator) or_else "")
 	if !has || t == "undefined" { return }
 	if t == "string" {
-		parsed, err := json.parse_value(context.temp_allocator, transmute([]byte)v)
-		if text, is_text := parsed.(json.String); err.kind == .None && is_text { o.text = strings.clone_or_empty(context.allocator, string(text)); return }
+		parsed, err := json.parse(v, {}, context.temp_allocator)
+		if text, is_text := parsed.(json.String); err.kind == .None && is_text { o.text = (strings.clone(string(text), context.allocator) or_else ""); return }
 	}
-	o.text = strings.clone_or_empty(context.allocator, v)
+	o.text = (strings.clone(v, context.allocator) or_else "")
 }
 
 // A script's answer that came for an op: to whom it asked.
@@ -184,14 +184,14 @@ op_finish_eval :: proc(op: ^Remote_Op, obj: json.Object) {
 // Runs `expression` in the tab's page; its answer comes at once or, for a promise it waits for, later.
 control_eval :: proc(app: ^App, c: ^Call, t: ^Tab, expression: string, await: bool, timeout_ms: int = 0) -> Reply {
 	r := &app.remote
-	mem.allocator_free_string(context.allocator, r.stash_text); r.stash_text, r.stash_id = "", 0
+	mem.free(r.stash_text, context.allocator); r.stash_text, r.stash_id = "", 0
 	id, ran := eval_start(t, expression, await)
 	if !ran { return fail(remote.ERR_FAILED, "the tab has no page, or JavaScript is off for it (javascript.* preferences)") }
 	if r.stash_id == id {
 		text := r.stash_text
-		defer { mem.allocator_free_string(context.allocator, text); r.stash_text, r.stash_id = "", 0 }
+		defer { mem.free(text, context.allocator); r.stash_text, r.stash_id = "", 0 }
 		if c.local != nil {
-			v, err := json.parse_value(context.temp_allocator, transmute([]byte)text)
+			v, err := json.parse(text, {}, context.temp_allocator)
 			obj, ok := v.(json.Object)
 			if err.kind != .None || !ok { return fail(remote.ERR_FAILED, "unreadable script answer") }
 			eval_into_outcome(c.local, obj)
@@ -228,13 +228,13 @@ control_button :: proc(b: api.Button) -> platform.Mouse_Button {
 // A click at a point (window pixels).
 control_click_at :: proc(app: ^App, c: ^Call, t: ^Tab, pos: [2]f32, button: platform.Mouse_Button, count: int, mods: platform.Modifiers = {}) -> Reply {
 	click_at(app, pos, button, max(count, 1), mods)
-	return frames_op(app, c, t, app.remote.cfg.settle_frames, fmt.printf_alloc(context.temp_allocator, `{"x":%.1f,"y":%.1f}`, fmt.value(pos.x), fmt.value(pos.y)))
+	return frames_op(app, c, t, app.remote.cfg.settle_frames, fmt.temp(`{{"x":{:.1f},"y":{:.1f}}}`, pos.x, pos.y))
 }
 
 // A click on an element: scrolled into view first, on the middle of its box.
 control_click :: proc(app: ^App, c: ^Call, t: ^Tab, selector: string, button: platform.Mouse_Button, count: int, timeout_ms: int = 0) -> Reply {
-	op := op_new(app, c, .Click, timeout_ms, fmt.printf_alloc(context.temp_allocator, "the element %s", fmt.value(selector)))
-	op.tab, op.arg, op.button, op.count = t.id, strings.clone_or_empty(context.allocator, selector), button, max(count, 1)
+	op := op_new(app, c, .Click, timeout_ms, fmt.temp("the element {}", selector))
+	op.tab, op.arg, op.button, op.count = t.id, (strings.clone(selector, context.allocator) or_else ""), button, max(count, 1)
 	op.until = app.remote.frame_no
 	app_invalidate(app, .Remote)
 	return Reply{deferred = true}
@@ -276,7 +276,7 @@ Drag_Request :: struct {
 control_drag :: proc(app: ^App, c: ^Call, d: Drag_Request) -> Reply {
 	op := op_new(app, c, .Drag, d.timeout_ms, "drag")
 	op.pos, op.to, op.count, op.button = d.from, d.to, clamp(d.steps, 1, DRAG_STEPS_MOST), d.button
-	for v in d.via { collections.array_alloc_append(&op.via, v) }
+	for v in d.via { collections.append(&op.via, v) }
 	op.hold = d.hold
 	if d.resume {
 		if op.button not_in app.inject_held { op_finish(op, fail(remote.ERR_FAILED, "no drag is held (drag --hold first)")); return Reply{deferred = true} }
@@ -313,10 +313,10 @@ control_type :: proc(app: ^App, c: ^Call, text: string) -> Reply {
 
 // Keys: "Ctrl+L", several separated by spaces.
 control_key :: proc(app: ^App, c: ^Call, combo: string, repeat: int = 1) -> Reply {
-	for part in strings.split_alloc(context.temp_allocator, combo, " ") {
+	for part in (strings.split(combo, " ", context.temp_allocator) or_else nil) {
 		if part == "" { continue }
 		key, mods, ok := parse_combo(part)
-		if !ok { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "unknown key %q (examples: Enter, Ctrl+L, Shift+Tab, F5, a)", fmt.value(part))) }
+		if !ok { return fail(remote.ERR_PARAMS, fmt.temp("unknown key {:q} (examples: Enter, Ctrl+L, Shift+Tab, F5, a)", part)) }
 		for _ in 0 ..< clamp(repeat, 1, KEY_REPEAT_MOST) { emit_key(app, key, mods, key_text(key, mods)) }
 	}
 	return frames_op(app, c, nil, app.remote.cfg.settle_frames)
@@ -327,36 +327,36 @@ control_key :: proc(app: ^App, c: ^Call, combo: string, repeat: int = 1) -> Repl
 // Tabs, windows
 
 control_tabs :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Targets {
-	s :: proc(v: string, a: Allocator) -> string { return strings.clone_or_empty(a, v) }
-	tabs := collections.array_alloc_make(allocator, api.Tab, 0)
-	groups := collections.array_alloc_make(allocator, api.Tab_Group, 0)
-	for w in collections.array_alloc_slice(&app.windows) {
-		for t, i in collections.array_alloc_slice(window_tabs(app, w)) {
+	s :: proc(v: string, a: Allocator) -> string { return (strings.clone(v, a) or_else "") }
+	tabs := collections.array_make(api.Tab, 0, allocator)
+	groups := collections.array_make(api.Tab_Group, 0, allocator)
+	for w in collections.to_slice(&app.windows) {
+		for t, i in collections.to_slice(window_tabs(app, w)) {
 			if t.view != nil { continue }
 			x := api.Tab{
 				id = int(t.id), window = w.id, group = int(t.group), title = s(t.title, allocator), url = s(t.url, allocator),
 				active = i == window_current(app, w)^, loading = !tab_loaded(app, t), pinned = t.pinned,
 				playing = t.sound.playing, audible = tab_speaker(app, t) == .Sound, muted = t.muted,
 			}
-			if gi := group_index(collections.array_alloc_slice(&w.groups), t.group); gi >= 0 {
+			if gi := group_index(collections.to_slice(&w.groups), t.group); gi >= 0 {
 				g := w.groups.data[gi]
 				x.group_name, x.group_color, x.group_collapsed = s(g.name, allocator), GROUP_COLOR_NAMES[g.color], g.collapsed
 			}
-			id := fmt.printf_alloc(context.temp_allocator, "###tab_%d", fmt.value(t.id))
+			id := fmt.temp("###tab_{}", t.id)
 			if r, ok := chrome_box_rect(w, t.pinned && app.favs.cfg.position != .Top ? w.own.sidebar.pins_key : w.own.strip.area_key, id); ok {
 				x.rect, x.has_rect = api_rect(r), true
 			}
-			collections.array_alloc_append(&tabs, x)
+			collections.append(&tabs, x)
 		}
-		for g in collections.array_alloc_slice(&w.groups) {
+		for g in collections.to_slice(&w.groups) {
 			x := api.Tab_Group{id = int(g.id), window = w.id, name = s(g.name, allocator), color = GROUP_COLOR_NAMES[g.color], collapsed = g.collapsed}
-			if r, ok := chrome_box_rect(w, w.own.strip.area_key, fmt.printf_alloc(context.temp_allocator, "###grp_%d", fmt.value(g.id))); ok {
+			if r, ok := chrome_box_rect(w, w.own.strip.area_key, fmt.temp("###grp_{}", g.id)); ok {
 				x.rect, x.has_rect = api_rect(r), true
 			}
-			collections.array_alloc_append(&groups, x)
+			collections.append(&groups, x)
 		}
 	}
-	return {collections.array_alloc_slice(&tabs), collections.array_alloc_slice(&groups)}
+	return {collections.to_slice(&tabs), collections.to_slice(&groups)}
 }
 
 // A new tab. `background`: the window's current tab stays.
@@ -390,13 +390,13 @@ control_close_tab :: proc(app: ^App, id: int) -> bool {
 // The tab goes to window `to` (-1: a new one of its own), with its page as it is. nil, and why.
 control_move_tab :: proc(app: ^App, id, to, index: int) -> (dest: ^Browser_Window, why: string) {
 	t := tab_by_id(app, u64(id))
-	if t == nil { return nil, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id)) }
+	if t == nil { return nil, fmt.temp("no tab {}", id) }
 	if to < 0 {
 		dest = tab_detach(app, t)
 		if dest == nil { return nil, "the tab is alone in its window (or the window could not be made)" }
 	} else {
 		dest = window_by_id(app, to)
-		if dest == nil { return nil, fmt.printf_alloc(context.temp_allocator, "no window %d", fmt.value(to)) }
+		if dest == nil { return nil, fmt.temp("no window {}", to) }
 		tab_move(app, t, dest, index)
 	}
 	windows_spill_causes(app, {.Remote})
@@ -404,8 +404,8 @@ control_move_tab :: proc(app: ^App, id, to, index: int) -> (dest: ^Browser_Windo
 }
 
 control_windows :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> []api.Window {
-	list := mem.allocator_make_slice(allocator, api.Window, app.windows.count)
-	for w, i in collections.array_alloc_slice(&app.windows) {
+	list := (mem.make_slice(api.Window, app.windows.count, allocator) or_else nil)
+	for w, i in collections.to_slice(&app.windows) {
 		outer := platform.outer_rect(w.win)   // emulated for a headless window (no HWND)
 		cur := window_current_tab(app, w)
 		co := platform.client_origin(w.win)
@@ -421,7 +421,7 @@ control_windows :: proc(app: ^App, allocator: Allocator = context.temp_allocator
 		if vw := devtools_view_window(app, w); vw != nil {   // (their view's window of its own: views_external.odin)
 			list[i].devtools.has_window = true
 			list[i].devtools.hwnd = int(window_native_handle(vw.win))
-			list[i].devtools.title = strings.clone_or_empty(allocator, window_label(app, w))
+			list[i].devtools.title = (strings.clone(window_label(app, w), allocator) or_else "")
 		}
 		// a tab carried over its tabs (tab_drag.odin): where it would go and where the mark is (client pixels, along the tabs)
 		if w.dropping {
@@ -466,7 +466,7 @@ control_close :: proc(app: ^App, exit_code: int) {
 control_ping :: proc() -> api.Ping { return {remote.PROTOCOL_VERSION, APP_VERSION, int(current_pid())} }
 
 control_version :: proc() -> api.Version {
-	return {fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION)), app_commit(), ui.VERSION, build_description(), remote.PROTOCOL_VERSION}
+	return {fmt.temp("Wren/{}", APP_VERSION), app_commit(), ui.VERSION, build_description(), remote.PROTOCOL_VERSION}
 }
 
 // Where the developer tools of `w` are in it, as its last frame laid them out (window pixels): the panel ({}: not in this
@@ -480,7 +480,7 @@ devtools_rects :: proc(w: ^Browser_Window) -> (panel, handle: api.Rect) {
 	if d.dock == .Floating || d.dock == .Window { return }
 	// (the toolkit names the handle of each zone by its edge: views_panels.odin, view_zone_handle)
 	edges := DEV_DOCK_EDGES
-	name := fmt.printf_alloc(context.temp_allocator, "view_handle_%v", fmt.value((proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(edges[d.dock])))
+	name := fmt.temp("view_handle_{}", (proc "contextless" (_v: ui.View_Edge) -> string { #partial switch _v { case .Right: return "Right"; case .Left: return "Left"; case .Bottom: return "Bottom"; case .Top: return "Top"; case .Center: return "Center"; }; return "" })(edges[d.dock]))
 	find :: proc(b: ^ui.Box, name: string) -> ^ui.Box {
 		for c := b.first; c != nil; c = c.next {
 			if c.name == name && c.rect.max.x > c.rect.min.x { return c }
@@ -526,18 +526,18 @@ control_urlbar :: proc(app: ^App, allocator: Allocator = context.temp_allocator)
 	w := app.active
 	uv := urlbar_view(app)
 	address_sync(app, active_window(app))   // (a call may come before the next build)
-	bar := api.Urlbar{open = uv.open, text = strings.clone_or_empty(allocator, ui.line_edit_string(&active_window(app).address))}
-	if b, ok := collections.map_alloc_get(&w.ui.boxes, window_own(app).address_key); ok { bar.field = api_rect(b.rect) }
+	bar := api.Urlbar{open = uv.open, text = (strings.clone(ui.line_edit_string(&active_window(app).address), allocator) or_else "")}
+	if b, ok := collections.get(&w.ui.boxes, window_own(app).address_key); ok { bar.field = api_rect(b.rect) }
 	if !uv.open { return bar }
-	rows := mem.allocator_make_slice(allocator, api.Urlbar_Row, uv.rows.count)
+	rows := (mem.make_slice(api.Urlbar_Row, uv.rows.count, allocator) or_else nil)
 	list := ui.key_from_string(w.ui.root.key, URLBAR_POPUP)
-	for r, i in collections.array_alloc_slice(&uv.rows) {
+	for r, i in collections.to_slice(&uv.rows) {
 		#partial switch r.kind {
-		case .History: rows[i].url = strings.clone_or_empty(allocator, app.ub.idx.entries.data[r.entry].url)
-		case .Tab:     if x := tab_by_id(app, r.tab_id); x != nil { rows[i].url = strings.clone_or_empty(allocator, x.url) }
+		case .History: rows[i].url = (strings.clone(app.ub.idx.entries.data[r.entry].url, allocator) or_else "")
+		case .Tab:     if x := tab_by_id(app, r.tab_id); x != nil { rows[i].url = (strings.clone(x.url, allocator) or_else "") }
 		}
-		outer := ui.key_from_string(list, fmt.printf_alloc(context.temp_allocator, "###ubo_%d", fmt.value(i)))
-		id := fmt.printf_alloc(context.temp_allocator, "###ubr_%d", fmt.value(i))
+		outer := ui.key_from_string(list, fmt.temp("###ubo_{}", i))
+		id := fmt.temp("###ubr_{}", i)
 		if b, ok := chrome_box_rect(w, outer, id); ok { rows[i].rect = api_rect(b) }
 		if b, ok := chrome_box_rect(w, ui.key_from_string(outer, id), "###ubx"); ok { rows[i].cross, rows[i].has_cross = api_rect(b), true }
 	}
@@ -551,8 +551,8 @@ api_rect :: proc(r: draw.Rect) -> api.Rect { return {f64(int(r.min.x)), f64(int(
 // A command of the interface by name. "": it ran, else why not.
 control_command :: proc(app: ^App, t: ^Tab, name: string) -> string {
 	cmd := command(app, name)
-	if cmd == nil { return fmt.printf_alloc(context.temp_allocator, "no command %q (Wren.listCommands lists them)", fmt.value(name)) }
-	if !command_enabled(app, t, cmd) { return fmt.printf_alloc(context.temp_allocator, "the command %s is not available now", fmt.value(name)) }
+	if cmd == nil { return fmt.temp("no command {:q} (Wren.listCommands lists them)", name) }
+	if !command_enabled(app, t, cmd) { return fmt.temp("the command {} is not available now", name) }
 	command_run(app, t, cmd)
 	return ""
 }
@@ -562,7 +562,7 @@ control_command :: proc(app: ^App, t: ^Tab, name: string) -> string {
 
 // A preference's value as text; false: there is none of this name.
 control_pref_get :: proc(app: ^App, name: string) -> (string, bool) {
-	i, ok := collections.map_alloc_get(&app.prefs.index, name)
+	i, ok := collections.get(&app.prefs.index, name)
 	if !ok { return "", false }
 	return config.value_string(&app.prefs, config.Ref(i)), true
 }
@@ -571,7 +571,7 @@ control_pref_get :: proc(app: ^App, name: string) -> (string, bool) {
 // "": set, else why not.
 control_pref_set :: proc(app: ^App, name, text: string, override: bool = false) -> string {
 	if err := config.set_from_string(&app.prefs, name, text, override ? .Command_Line : .User); err != .None {
-		return fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err)))
+		return fmt.temp("{}: {}", name, config.set_error_text(err))
 	}
 	remote_reload_settings(app)
 	app_invalidate(app, .Remote)
@@ -589,7 +589,7 @@ control_pref_reset :: proc(app: ^App, name: string) -> string {
 		app_invalidate(app, .Remote)
 		return ""
 	}
-	return fmt.printf_alloc(context.temp_allocator, "no preference %q", fmt.value(name))
+	return fmt.temp("no preference {:q}", name)
 }
 
 // All of them as they were; how many were not. "": done, else why not.
@@ -604,43 +604,43 @@ control_pref_reset_all :: proc(app: ^App) -> (restored: int, why: string) {
 
 // A preference, all that is known of it; false: there is none of this name.
 control_pref :: proc(app: ^App, name: string, allocator: Allocator = context.temp_allocator) -> (p: api.Pref, ok: bool) {
-	i, has := collections.map_alloc_get(&app.prefs.index, name)
+	i, has := collections.get(&app.prefs.index, name)
 	if !has { return }
 	e := &app.prefs.entries.data[i]
 	p = {
-		name = strings.clone_or_empty(allocator, e.def.name), text = strings.clone_or_empty(allocator, config.value_string(&app.prefs, config.Ref(i))),
-		default_text = strings.clone_or_empty(allocator, config.default_string(&app.prefs, config.Ref(i))),
-		source = base.ascii_lower_clone(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: config.Source) -> string { #partial switch _v { case .Default: return "Default"; case .User: return "User"; case .Command_Line: return "Command_Line"; case .Policy: return "Policy"; }; return "" })(e.source))), allocator), locked = e.source == .Policy, restart = e.def.restart,
+		name = (strings.clone(e.def.name, allocator) or_else ""), text = (strings.clone(config.value_string(&app.prefs, config.Ref(i)), allocator) or_else ""),
+		default_text = (strings.clone(config.default_string(&app.prefs, config.Ref(i)), allocator) or_else ""),
+		source = base.ascii_lower_clone(fmt.temp("{}", (proc "contextless" (_v: config.Source) -> string { #partial switch _v { case .Default: return "Default"; case .User: return "User"; case .Command_Line: return "Command_Line"; case .Policy: return "Policy"; }; return "" })(e.source)), allocator), locked = e.source == .Policy, restart = e.def.restart,
 	}
 	switch e.def.kind {
 	case .Bool:   p.value = e.value.b
 	case .Int:    p.value = e.value.i
 	case .Float:  p.value = e.value.f
-	case .String: p.value = strings.clone_or_empty(allocator, e.value.s)
+	case .String: p.value = (strings.clone(e.value.s, allocator) or_else "")
 	}
 	return p, true
 }
 
 // The preferences whose name begins so, by name.
 control_prefs :: proc(app: ^App, prefix: string = "", allocator: Allocator = context.temp_allocator) -> []api.Pref {
-	list := collections.array_alloc_make(allocator, api.Pref, 0)
+	list := collections.array_make(api.Pref, 0, allocator)
 	for name in config.sorted_names(&app.prefs) {
 		if !strings.has_prefix(name, prefix) { continue }
 		p, _ := control_pref(app, name, allocator)
-		collections.array_alloc_append(&list, p)
+		collections.append(&list, p)
 	}
-	return collections.array_alloc_slice(&list)
+	return collections.to_slice(&list)
 }
 
 // The commands of the interface, and which can run now.
 control_commands :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> []api.Command {
 	t := current_tab(app)
 	all := commands(app)
-	list := mem.allocator_make_slice(allocator, api.Command, len(all))
+	list := (mem.make_slice(api.Command, len(all), allocator) or_else nil)
 	for &cmd, i in all {
 		list[i] = {
-			name = strings.clone_or_empty(allocator, cmd.id), title = strings.clone_or_empty(allocator, i18n.tr(cmd.label)), category = strings.clone_or_empty(allocator, cmd.group),
-			shortcut = strings.clone_or_empty(allocator, ui.command_shortcut(cmd.spec)), enabled = command_enabled(app, t, &cmd),
+			name = (strings.clone(cmd.id, allocator) or_else ""), title = (strings.clone(i18n.tr(cmd.label), allocator) or_else ""), category = (strings.clone(cmd.group, allocator) or_else ""),
+			shortcut = (strings.clone(ui.command_shortcut(cmd.spec), allocator) or_else ""), enabled = command_enabled(app, t, &cmd),
 		}
 	}
 	return list
@@ -665,13 +665,13 @@ page_box :: proc(app: ^App, r: [4]f32) -> api.Rect {
 control_query_all :: proc(app: ^App, t: ^Tab, selector: string, limit := QUERY_ALL_DEFAULT_LIMIT, allocator: Allocator = context.temp_allocator) -> (r: api.Query_Result, code: int, why: string) {
 	if t.page == nil { return {}, remote.ERR_FAILED, "the tab has no document" }
 	first, valid := page.query_all(t.page, selector, limit)
-	if !valid { return {}, remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "invalid selector %q", fmt.value(selector)) }
+	if !valid { return {}, remote.ERR_PARAMS, fmt.temp("invalid selector {:q}", selector) }
 	all, _ := page.query_all(t.page, selector)
 	r.count = len(all)
-	r.nodes = mem.allocator_make_slice(allocator, api.Query_Node, len(first))
+	r.nodes = (mem.make_slice(api.Query_Node, len(first), allocator) or_else nil)
 	for h, i in first {
 		html := page.serialize_html(t.page.doc, h, true)
-		r.nodes[i].outer_html = strings.clone_or_empty(allocator, html[:min(len(html), QUERY_NODE_HTML_MOST)])
+		r.nodes[i].outer_html = (strings.clone(html[:min(len(html), QUERY_NODE_HTML_MOST)], allocator) or_else "")
 		if box, ok := element_window_rect(app, t, h); ok { r.nodes[i].box, r.nodes[i].has_box = page_box(app, box), true }
 	}
 	return r, 0, ""
@@ -688,22 +688,23 @@ control_box_model :: proc(app: ^App, t: ^Tab, selector: string) -> (r: api.Box_M
 control_computed_style :: proc(t: ^Tab, selector: string, properties: []string = nil, allocator: Allocator = context.temp_allocator) -> (list: []api.Style_Property, why: string) {
 	names := "null"
 	if properties != nil {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&b, '[')
-		for name, i in properties { if i > 0 { strings.allocator_builder_append_byte(&b, ',') }; base.write_json_string(&b, name) }
-		strings.allocator_builder_append_byte(&b, ']')
-		names = strings.allocator_builder_to_string(&b)
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&b, '[')
+		for name, i in properties { if i > 0 { strings.builder_write_byte(&b, ',') }; base.write_json_string(&b, name) }
+		strings.builder_write_byte(&b, ']')
+		names = strings.to_string(&b)
 	}
-	expr := fmt.printf_alloc(context.temp_allocator, `(function(S,P){var e=document.querySelector(S);if(!e)return null;var c=getComputedStyle(e),o=[];if(!P){P=[];for(var i=0;i<c.length;i++)P.push(c[i])}for(var i=0;i<P.length;i++)o.push([P[i],c.getPropertyValue(P[i])]);return o})(%s,%s)`, fmt.value(base.json_quote(selector)), fmt.value(names))
+	expr := fmt.temp(`(function(S,P){{var e=document.querySelector(S);if(!e)return null;var c=getComputedStyle(e),o=[];if(!P){{P=[];for(var i=0;i<c.length;i++)P.push(c[i])}}for(var i=0;i<P.length;i++)o.push([P[i],c.getPropertyValue(P[i])]);return o}})({},{})`, base.json_quote(selector), names)
 	text, _, err := eval_sync(t, expr)
 	if err != "" { return nil, err }
-	v, perr := json.parse_value(context.temp_allocator, transmute([]byte)text)
+	v, perr := json.parse(text, {}, context.temp_allocator)
 	pairs, is_list := v.(json.Array)
-	if perr.kind != .None || !is_list { return nil, fmt.printf_alloc(context.temp_allocator, "no element matches %q", fmt.value(selector)) }
-	list = mem.allocator_make_slice(allocator, api.Style_Property, pairs.count)
+	if perr.kind != .None || !is_list { return nil, fmt.temp("no element matches {:q}", selector) }
+	list = (mem.make_slice(api.Style_Property, json.array_len(&pairs), allocator) or_else nil)
 	for x, i in json.array_slice(&pairs) {
 		pair := x.(json.Array)
-		list[i] = {strings.clone_or_empty(allocator, string(pair.data[0].(json.String))), strings.clone_or_empty(allocator, string(pair.data[1].(json.String)))}
+		ps := json.array_slice(&pair)
+		list[i] = {(strings.clone(string(ps[0].(json.String)), allocator) or_else ""), (strings.clone(string(ps[1].(json.String)), allocator) or_else "")}
 	}
 	return list, ""
 }
@@ -713,21 +714,21 @@ control_computed_style :: proc(t: ^Tab, selector: string, properties: []string =
 
 control_console :: proc(t: ^Tab, since: int = 0, clear_after: bool = false, allocator: Allocator = context.temp_allocator) -> []api.Console_Line {
 	first := int(t.console_added) - t.console.count   // the number of console[0]
-	lines := collections.array_alloc_make(allocator, api.Console_Line, 0)
-	for l, i in collections.array_alloc_slice(&t.console) {
+	lines := collections.array_make(api.Console_Line, 0, allocator)
+	for l, i in collections.to_slice(&t.console) {
 		if first + i < since { continue }
 		level, text := "log", l
 		switch {
 		case strings.has_prefix(l, "error: "): level, text = "error", l[7:]
 		case strings.has_prefix(l, "warn: "):  level, text = "warn", l[6:]
 		}
-		collections.array_alloc_append(&lines, api.Console_Line{level, strings.clone_or_empty(allocator, text), first + i})
+		collections.append(&lines, api.Console_Line{level, (strings.clone(text, allocator) or_else ""), first + i})
 	}
 	if clear_after {
-		for l in collections.array_alloc_slice(&t.console) { mem.allocator_free_string(context.allocator, l) }
-		collections.array_alloc_clear(&t.console)
+		for l in collections.to_slice(&t.console) { mem.free(l, context.allocator) }
+		collections.clear(&t.console)
 	}
-	return collections.array_alloc_slice(&lines)
+	return collections.to_slice(&lines)
 }
 
 // How many lines the tab's page has said in all.
@@ -735,18 +736,18 @@ control_console_total :: proc(t: ^Tab) -> int { return int(t.console_added) }
 
 // What the tab's page fetched (the Network tab's log). `clear_after`: the log is empty after this.
 control_network :: proc(t: ^Tab, clear_after: bool = false, allocator: Allocator = context.temp_allocator) -> api.Network {
-	r := api.Network{bytes = int(t.net.bytes), requests = mem.allocator_make_slice(allocator, api.Net_Request, t.net.entries.count)}
+	r := api.Network{bytes = int(t.net.bytes), requests = (mem.make_slice(api.Net_Request, t.net.entries.count, allocator) or_else nil)}
 	if t.page != nil && t.page.scripts != nil {
 		tm := &t.page.scripts.timing
 		mark :: proc(ms, t0: f64) -> f64 { return ms > 0 ? ms - t0 : 0 }
 		r.doc = {mark(tm.parsed_ms, t.net.t0_ms), mark(tm.dcl_ms, t.net.t0_ms), mark(tm.load_ms, t.net.t0_ms), mark(tm.paint_ms, t.net.t0_ms), mark(tm.contentful_ms, t.net.t0_ms), 0, 0}
 		if tm.load_cycles > 0 { r.doc.load_cycles, r.doc.load_guest = f64(tm.load_cycles - t.net.t0_cycles), f64(tm.load_guest_ns - t.net.t0_guest_ns) / 1e6 }
 	}
-	for en, i in collections.array_alloc_slice(&t.net.entries) {
+	for en, i in collections.to_slice(&t.net.entries) {
 		r.requests[i] = {
-			id = int(en.id), url = strings.clone_or_empty(allocator, en.url), method = strings.clone_or_empty(allocator, en.method), mime = strings.clone_or_empty(allocator, en.mime), error = strings.clone_or_empty(allocator, en.error),
+			id = int(en.id), url = (strings.clone(en.url, allocator) or_else ""), method = (strings.clone(en.method, allocator) or_else ""), mime = (strings.clone(en.mime, allocator) or_else ""), error = (strings.clone(en.error, allocator) or_else ""),
 			destination = base.ascii_lower_clone(enum_name(en.dest), allocator), cache = base.ascii_lower_clone(enum_name(en.cache), allocator),
-			status = en.status, bytes = en.bytes, ms = f64(en.ms), has_ms = en.ms >= 0, failed = en.failed, protocol = strings.clone_or_empty(allocator, en.protocol), start_ms = en.start_ms - t.net.t0_ms, has_timing = en.has_timing,
+			status = en.status, bytes = en.bytes, ms = f64(en.ms), has_ms = en.ms >= 0, failed = en.failed, protocol = (strings.clone(en.protocol, allocator) or_else ""), start_ms = en.start_ms - t.net.t0_ms, has_timing = en.has_timing,
 			queued = f64(en.timing.started), dns_start = f64(en.timing.dns_start), dns_end = f64(en.timing.dns_end), connect_start = f64(en.timing.connect_start), connect_end = f64(en.timing.connect_end),
 			sending = f64(en.timing.sending), response = f64(en.timing.response), done = f64(en.timing.done),
 		}
@@ -757,11 +758,11 @@ control_network :: proc(t: ^Tab, clear_after: bool = false, allocator: Allocator
 
 // The back/forward cache's numbers (bfcache.odin).
 control_bfcache :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> api.Bfcache_Stats {
-	reasons := collections.array_alloc_make(allocator, api.Bfcache_Reason, app.bf.reasons.count)
-	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_append(&reasons, api.Bfcache_Reason{strings.clone_or_empty(allocator, k), v}) }
+	reasons := collections.array_make(api.Bfcache_Reason, app.bf.reasons.count, allocator)
+	for _me0 in app.bf.reasons.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&reasons, api.Bfcache_Reason{(strings.clone(k, allocator) or_else ""), v}) }
 	return {
 		cached = app.bf.entries.count, stores = app.bf.stores, restores = app.bf.restores, evictions = app.bf.evictions,
-		refusals = app.bf.refusals, traversals = app.bf.traversals, misses = app.bf.misses, reasons = collections.array_alloc_slice(&reasons),
+		refusals = app.bf.refusals, traversals = app.bf.traversals, misses = app.bf.misses, reasons = collections.to_slice(&reasons),
 	}
 }
 
@@ -796,17 +797,17 @@ control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 	}
 	st.hz, st.hz_reported, st.hz_max, st.hz_now, st.hz_swap_chain = f64(pacer.hz), pacer.display.hz, pacer.display.max_hz, pacer.live_hz, render.measured_refresh_hz(&app.r)
 	st.variable_refresh, st.frame_cap_strict = pacer.variable, pacer.cadence.slots.strict || pacer.cadence.slots.escalated
-	states := strings.allocator_builder_make(context.temp_allocator)
-	for count, state in pacer.cadence.counts { if count > 0 { fmt.printf_builder(&states, "%v=%d ", fmt.value(int(state)), fmt.value(count)) } }
-	st.frame_states, st.frame_state = strings.clone_or_empty(allocator, strings.trim_space(strings.allocator_builder_to_string(&states))), fmt.printf_alloc(allocator, "%v", fmt.value((proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(pacer.cadence.state)))
+	states := strings.builder_make(0, context.temp_allocator)
+	for count, state in pacer.cadence.counts { if count > 0 { fmt.write(&states, "{}={} ", int(state), count) } }
+	st.frame_states, st.frame_state = (strings.clone(strings.trim_space(strings.to_string(&states)), allocator) or_else ""), fmt.to_string("{}", (proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(pacer.cadence.state), allocator = allocator)
 	st.resize_echoes_skipped = int(pacer.echoes_skipped)
-	causes := strings.allocator_builder_make(context.temp_allocator)
-	for count, cause in pacer.resize_causes { if count > 0 { fmt.printf_builder(&causes, "%s=%d ", fmt.value(enum_name(cause)), fmt.value(count)) } }
-	for count, kind in pacer.resize_event_kinds { if count > 0 { fmt.printf_builder(&causes, "ev.%v=%d ", fmt.value(int(kind)), fmt.value(count)) } }
-	st.resize_frame_causes = strings.clone_or_empty(allocator, strings.trim_space(strings.allocator_builder_to_string(&causes)))
+	causes := strings.builder_make(0, context.temp_allocator)
+	for count, cause in pacer.resize_causes { if count > 0 { fmt.write(&causes, "{}={} ", enum_name(cause), count) } }
+	for count, kind in pacer.resize_event_kinds { if count > 0 { fmt.write(&causes, "ev.{}={} ", int(kind), count) } }
+	st.resize_frame_causes = (strings.clone(strings.trim_space(strings.to_string(&causes)), allocator) or_else "")
 	st.prefs_cache_applied, st.prefs_downloads_applied = int(app.prefs_apply_counts[.Http_Cache]), int(app.prefs_apply_counts[.Downloads])
 	ds := ui.damage_stats(active_window(app).ui)   // (the toolkit's automatic partial redraw, rendering.partial_redraw)
-	st.ui_px_drawn, st.ui_px_window, st.ui_whole = ds.px_drawn, ds.px_window, fmt.printf_alloc(allocator, "%v", fmt.value((proc "contextless" (_v: draw.Damage_Whole) -> string { #partial switch _v { case .No: return "No"; case .First: return "First"; case .Environment: return "Environment"; case .Asked: return "Asked"; case .Reads_Itself: return "Reads_Itself"; case .Plane: return "Plane"; case .Order: return "Order"; }; return "" })(ds.whole)))
+	st.ui_px_drawn, st.ui_px_window, st.ui_whole = ds.px_drawn, ds.px_window, fmt.to_string("{}", (proc "contextless" (_v: draw.Damage_Whole) -> string { #partial switch _v { case .No: return "No"; case .First: return "First"; case .Environment: return "Environment"; case .Asked: return "Asked"; case .Reads_Itself: return "Reads_Itself"; case .Plane: return "Plane"; case .Order: return "Order"; }; return "" })(ds.whole), allocator = allocator)
 	if t := current_tab(app); t != nil && t.page != nil { st.layout_items = len(t.layout.items) }
 	st.cpu_time_ms, st.cpu_user_ms, st.cpu_kernel_ms = process_cpu_ms()
 	st.window_thread = sync.current_thread_id()
@@ -833,7 +834,7 @@ control_memory :: proc(app: ^App) -> (m: api.Memory_Stats) {
 	tm := render.texture_memory(&app.r)
 	m.gpu_images, m.gpu_glyphs, m.gpu_targets, m.gpu_outlines = tm.images, tm.glyphs, tm.targets, tm.slug
 	for t in tabs_all(app) { if t.page != nil { m.pages_bytes += page.memory_held(t.page) } }
-	for e in collections.array_alloc_slice(&app.bf.entries) { m.bfcache_bytes += e.bytes }
+	for e in collections.to_slice(&app.bf.entries) { m.bfcache_bytes += e.bytes }
 	m.pictures_bytes, _ = draw.retained_bytes(&app.dc)
 	m.trims = memory_trim_count(app)
 	return
@@ -858,21 +859,21 @@ control_stats :: proc(app: ^App, allocator: Allocator = context.temp_allocator) 
 	st := api.Stats{
 		pid = int(current_pid()), frames_drawn = app.rates.frames, loop = loop_rates_stats(&app.rates, allocator), pending_ops = app.remote.ops.count, input_events = app.remote.inputs,
 		requests_in_flight = int(fetch.in_flight(&app.loader)), tabs = wnd.tabs.count, uptime_ms = process_uptime_ms(), frame_period_ms = wnd.pacer.period_ms,
-		frame_gate = {int(g.begun), int(g.nested), int(g.deferred), int(g.violations), strings.clone_or_empty(allocator, g.last_violation)},
+		frame_gate = {int(g.begun), int(g.nested), int(g.deferred), int(g.violations), (strings.clone(g.last_violation, allocator) or_else "")},
 		menu_open = ui.menu_any_open(), devtools = dev().visible, front_window = window_is_front(app),
 		caret_blinking = fv.blink_timer != base.NIL_HANDLE, caret_shown = fv.blink_on, drop_target = platform.drop_target_enabled(wnd.win),
-		chrome_animating = ui.needs_frame(wnd.ui), backend = strings.clone_or_empty(allocator, render.backend_name()),
+		chrome_animating = ui.needs_frame(wnd.ui), backend = (strings.clone(render.backend_name(), allocator) or_else ""),
 		prefs_net_applied = int(app.prefs_apply_counts[.Net]), bfcache = control_bfcache(app, allocator),
 		workers_running = page.workers_running(), shared_workers = page.shared_workers_live(), history_restoring = control_history_restoring(app),
 	}
 	if lp.size.x > 0 {
-		st.drag_picture = fmt.printf_alloc(allocator, "%dx%d@%d,%d rgba=%d,%d,%d,%d", fmt.value(lp.size.x), fmt.value(lp.size.y), fmt.value(lp.hot.x), fmt.value(lp.hot.y), fmt.value(lp.middle[0]), fmt.value(lp.middle[1]), fmt.value(lp.middle[2]), fmt.value(lp.middle[3]))
+		st.drag_picture = fmt.to_string("{}x{}@{},{} rgba={},{},{},{}", lp.size.x, lp.size.y, lp.hot.x, lp.hot.y, lp.middle[0], lp.middle[1], lp.middle[2], lp.middle[3], allocator = allocator)
 	}
-	if sz, hot, held := platform.drag_image_held(wnd.win); held { st.drag_image = fmt.printf_alloc(allocator, "%dx%d@%d,%d", fmt.value(sz.x), fmt.value(sz.y), fmt.value(hot.x), fmt.value(hot.y)) }
+	if sz, hot, held := platform.drag_image_held(wnd.win); held { st.drag_image = fmt.to_string("{}x{}@{},{}", sz.x, sz.y, hot.x, hot.y, allocator = allocator) }
 	st.group_name_focused = window_own(app).sidebar.rename_focused
 	st.devtools_room_checks, st.devtools_room_wrong = dev().room_checks, dev().room_wrong
 	if t := current_tab(app); t != nil && t.page != nil { st.nodes = int(t.page.doc.nodes.count) }
-	for w in collections.array_alloc_slice(&app.windows) { if devtools_view_window(app, w) != nil { st.devtools_windows += 1 } }
+	for w in collections.to_slice(&app.windows) { if devtools_view_window(app, w) != nil { st.devtools_windows += 1 } }
 	control_stats_window(app, &st, allocator)
 	return st
 }
@@ -886,9 +887,9 @@ control_forget_clicks :: proc(app: ^App) {
 
 // The browser's list of downloads.
 control_downloads :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> []api.Download {
-	list := mem.allocator_make_slice(allocator, api.Download, app.dls.list.count)
-	for d, i in collections.array_alloc_slice(&app.dls.list) {
-		list[i] = {name = strings.clone_or_empty(allocator, d.name), error = strings.clone_or_empty(allocator, d.error), finished = download_finished(d), saved = d.state == .Done}
+	list := (mem.make_slice(api.Download, app.dls.list.count, allocator) or_else nil)
+	for d, i in collections.to_slice(&app.dls.list) {
+		list[i] = {name = (strings.clone(d.name, allocator) or_else ""), error = (strings.clone(d.error, allocator) or_else ""), finished = download_finished(d), saved = d.state == .Done}
 	}
 	return list
 }
@@ -908,7 +909,7 @@ control_history :: proc(app: ^App, t: ^Tab, delta: int) { go_history(app, t, del
 // What another application's drag carries: the system's form (its `files` are the caller's to delete).
 control_drop_data :: proc(d: api.Drop_Data) -> platform.Drag_Data {
 	x: platform.Drag_Data
-	for f in d.files { collections.array_alloc_append(&x.files, f) }
+	for f in d.files { collections.append(&x.files, f) }
 	x.text, x.url, x.html = d.text, d.url, d.html
 	return x
 }
@@ -947,10 +948,10 @@ control_stop_loading :: proc(app: ^App, t: ^Tab) { stop_loading(app, t) }
 // The events of Page.loadEventFired and Runtime.consoleAPICalled go to this client from now on, or not.
 control_subscribe :: proc(app: ^App, conn: u64, on: bool) {
 	r := &app.remote
-	for i := r.subs.count - 1; i >= 0; i -= 1 { if r.subs.data[i] == conn { collections.array_alloc_unordered_remove(&r.subs, i) } }
+	for i := r.subs.count - 1; i >= 0; i -= 1 { if r.subs.data[i] == conn { collections.unordered_remove(&r.subs, i) } }
 	if on {
-		collections.array_alloc_append(&r.subs, conn)
-		for t in tabs_all(app) { collections.map_alloc_set(&r.loaded, t.id, tab_loaded(app, t)) }
+		collections.append(&r.subs, conn)
+		for t in tabs_all(app) { collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
 	}
 }
 
@@ -961,7 +962,7 @@ control_setup_state :: proc(app: ^App, allocator: Allocator = context.temp_alloc
 	return {
 		// busy: the dialog's work out, the start still reading the install, or the modal asked and not open yet
 		open = d.open && !d.in_page, known = d.known, confirm_uninstall = d.confirm,
-		busy = (app.install.reading ? 1 : 0) + (d.job != nil ? 1 : 0) + (app.stp.asked ? 1 : 0), note = strings.clone_or_empty(allocator, d.note),
+		busy = (app.install.reading ? 1 : 0) + (d.job != nil ? 1 : 0) + (app.stp.asked ? 1 : 0), note = (strings.clone(d.note, allocator) or_else ""),
 		primary = rect(app.stp.at_primary), uninstall = rect(app.stp.at_uninstall), secondary = rect(app.stp.at_secondary),
 	}
 }
@@ -975,14 +976,14 @@ control_update_checking :: proc(app: ^App) -> bool { return updates_checking(app
 // A recording begins: the events the window receives, from any source, with their times.
 control_record_start :: proc(app: ^App) {
 	r := &app.remote.rec
-	collections.array_alloc_clear(&r.events)
+	collections.clear(&r.events)
 	r.on, r.t0 = true, host.now_ns(&app.loop)
 }
 
 // It ends; what it has (the browser's until the next one).
 control_record_stop :: proc() -> []Rec_Event {
 	the_app.remote.rec.on = false
-	return collections.array_alloc_slice(&the_app.remote.rec.events)
+	return collections.to_slice(&the_app.remote.rec.events)
 }
 
 control_record_state :: proc() -> (recording: bool, events: int) { return the_app.remote.rec.on, the_app.remote.rec.events.count }
@@ -993,7 +994,7 @@ control_replay :: proc(app: ^App, c: ^Call, events: []Rec_Event, speed: f64 = 1.
 	op.speed = max(speed, REPLAY_SPEED_LEAST)
 	op.t0 = host.now_ns(&app.loop)
 	last := 0.0
-	for e in events { collections.array_alloc_append(&op.events, e); last = max(last, e.t_ms) }
+	for e in events { collections.append(&op.events, e); last = max(last, e.t_ms) }
 	// (the whole replay must fit in its time: the deadline is the last event's time, plus what the command allows)
 	op.deadline += i64(last / op.speed * NS_PER_MS)
 	app_invalidate(app, .Remote)

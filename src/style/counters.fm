@@ -34,7 +34,7 @@ Counter_State :: struct {
 }
 
 counter_state_make :: proc(max_listed: int) -> Counter_State {
-	return Counter_State{stack = collections.array_alloc_make(context.temp_allocator, Counter_Instance, 0), max_listed = max(max_listed, 1)}
+	return Counter_State{stack = collections.array_make(Counter_Instance, 0, context.temp_allocator), max_listed = max(max_listed, 1)}
 }
 
 @(private)
@@ -50,7 +50,7 @@ instantiate :: proc(st: ^Counter_State, name: string, value: i64, scope: base.Ha
 		st.stack.data[k].value, st.stack.data[k].reversed = value, reversed
 		return k
 	}
-	collections.array_alloc_append(&st.stack, Counter_Instance{name = name, value = value, scope = scope, reversed = reversed})
+	collections.array_append(&st.stack, Counter_Instance{name = name, value = value, scope = scope, reversed = reversed})
 	return st.stack.count - 1
 }
 
@@ -66,17 +66,17 @@ attr_int :: proc(n: ^dom.Node, name: string) -> (i64, bool) {
 @(private)
 owned_list_items :: proc(doc: ^dom.Document, ol: base.Handle) -> i64 {
 	n: i64
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for ch := dom.get(doc, ol).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for ch := dom.get(doc, ol).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		nd := dom.get(doc, h)
 		if nd == nil || nd.kind != .Element { continue }
 		switch nd.name {
 		case "li": n += 1; continue
 		case "ol", "ul", "menu", "dir": continue
 		}
-		for ch := nd.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+		for ch := nd.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
 	return n
 }
@@ -160,9 +160,9 @@ counters_exit :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, c:
 		apply_counter_ops(st, doc, h, dom.get(doc, h), c.after, h, true)
 		resolve_content(st, doc, h, &c.after.content, c.after, alloc)
 	}
-	for st.stack.count > 0 && st.stack.data[st.stack.count - 1].scope == h { collections.array_alloc_pop_or_zero(&st.stack) }
+	for st.stack.count > 0 && st.stack.data[st.stack.count - 1].scope == h { (collections.array_pop(&st.stack) or_else {}) }
 	// instances of this scope may sit under newer ones of an enclosing scope only when names interleave; drop them too
-	for i := st.stack.count - 1; i >= 0; i -= 1 { if st.stack.data[i].scope == h { collections.array_alloc_ordered_remove(&st.stack, i) } }
+	for i := st.stack.count - 1; i >= 0; i -= 1 { if st.stack.data[i].scope == h { collections.ordered_remove(&st.stack, i) } }
 }
 
 @(private)
@@ -196,42 +196,42 @@ resolve_static :: proc(doc: ^dom.Document, h: base.Handle, c: ^Computed, alloc: 
 resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, ct: ^Content, owner: ^Computed, alloc: Allocator) {
 	if ct.kind != .Items || len(ct.parts) == 0 { return }
 	tmp := context.temp_allocator   // (kept only when they differ from what the record has: set_items)
-	items := collections.array_alloc_make(tmp, Content_Item, 0)
-	sb := strings.allocator_builder_make(tmp)
-	flush :: proc(sb: ^strings.Allocator_Builder, items: ^collections.Array(Content_Item), alloc: Allocator) {
-		if strings.builder_len(sb^) == 0 { return }
-		collections.array_alloc_append(items, Content_Item{kind = .Text, text = strings.clone_or_empty(alloc, strings.allocator_builder_to_string(sb))})
-		strings.allocator_builder_clear(sb)
+	items := collections.array_make(Content_Item, 0, tmp)
+	sb := strings.builder_make(0, tmp)
+	flush :: proc(sb: ^strings.Builder, items: ^collections.Array(Content_Item), alloc: Allocator) {
+		if strings.builder_len(sb) == 0 { return }
+		collections.array_append(items, Content_Item{kind = .Text, text = (strings.clone(strings.to_string(sb), alloc) or_else "")})
+		strings.clear(sb)
 	}
 	for p in ct.parts {
 		switch p.kind {
-		case .Text: strings.allocator_builder_append_string(&sb, p.text)
+		case .Text: strings.builder_write_string(&sb, p.text)
 		case .Attr:
 			n := dom.get(doc, h)
-			if v, ok := attr(n, p.text); ok { strings.allocator_builder_append_string(&sb, v) } else { strings.allocator_builder_append_string(&sb, p.sep) }
+			if v, ok := attr(n, p.text); ok { strings.builder_write_string(&sb, v) } else { strings.builder_write_string(&sb, p.sep) }
 		case .Url:
 			flush(&sb, &items, tmp)
-			collections.array_alloc_append(&items, Content_Item{kind = .Url, text = p.text})
+			collections.array_append(&items, Content_Item{kind = .Url, text = p.text})
 		case .Counter, .Counters:
-			if st == nil { strings.allocator_builder_append_string(&sb, format_counter(0, p.style, context.temp_allocator)); continue }
+			if st == nil { strings.builder_write_string(&sb, format_counter(0, p.style, context.temp_allocator)); continue }
 			st.used = true
 			k := innermost(st, p.text)
 			if k < 0 { k = instantiate(st, p.text, 0, h, false) }
 			if p.kind == .Counter {
-				strings.allocator_builder_append_string(&sb, format_counter(st.stack.data[k].value, p.style, context.temp_allocator))
+				strings.builder_write_string(&sb, format_counter(st.stack.data[k].value, p.style, context.temp_allocator))
 				continue
 			}
 			// the innermost max_listed instances only: on a deep tree every level's counters() lists every level
 			// above (quadratic text)
 			skip := -st.max_listed
-			for inst in collections.array_alloc_slice(&st.stack) { if inst.name == p.text { skip += 1 } }
+			for inst in collections.array_to_slice(&st.stack) { if inst.name == p.text { skip += 1 } }
 			first := true
-			for inst in collections.array_alloc_slice(&st.stack) {
+			for inst in collections.array_to_slice(&st.stack) {
 				if inst.name != p.text { continue }
 				if skip > 0 { skip -= 1; continue }
-				if !first { strings.allocator_builder_append_string(&sb, p.sep) }
+				if !first { strings.builder_write_string(&sb, p.sep) }
 				first = false
-				strings.allocator_builder_append_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
+				strings.builder_write_string(&sb, format_counter(inst.value, p.style, context.temp_allocator))
 			}
 		case .Open_Quote, .Close_Quote, .No_Open_Quote, .No_Close_Quote:
 			depth := st != nil ? st.quote_depth : 0
@@ -239,13 +239,13 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 			pairs := quote_pairs(doc, h, owner.quotes)
 			switch p.kind {
 			case .Open_Quote:
-				if len(pairs) > 0 { strings.allocator_builder_append_string(&sb, pairs[min(depth, len(pairs) - 1)][0]) }
+				if len(pairs) > 0 { strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][0]) }
 				depth += 1
 			case .No_Open_Quote: depth += 1
 			case .Close_Quote:
 				if depth > 0 {
 					depth -= 1
-					if len(pairs) > 0 { strings.allocator_builder_append_string(&sb, pairs[min(depth, len(pairs) - 1)][1]) }
+					if len(pairs) > 0 { strings.builder_write_string(&sb, pairs[min(depth, len(pairs) - 1)][1]) }
 				}
 			case .No_Close_Quote: if depth > 0 { depth -= 1 }
 			case .Text, .Attr, .Url, .Counter, .Counters:
@@ -254,13 +254,13 @@ resolve_content :: proc(st: ^Counter_State, doc: ^dom.Document, h: base.Handle, 
 		}
 	}
 	flush(&sb, &items, tmp)
-	set_items(ct, collections.array_alloc_slice(&items), alloc)
+	set_items(ct, collections.array_to_slice(&items), alloc)
 }
 
 // What generated content and markers resolve to is written only when it differs, copied into `alloc` then: a record
 // several elements share (share.odin) was resolved when it was made, and is never written again.
 @(private)
-set_marker :: proc(c: ^Computed, m: string, alloc: Allocator) { if c.marker_text != m { c.marker_text = strings.clone_or_empty(alloc, m) } }
+set_marker :: proc(c: ^Computed, m: string, alloc: Allocator) { if c.marker_text != m { c.marker_text = (strings.clone(m, alloc) or_else "") } }
 
 @(private)
 set_items :: proc(ct: ^Content, items: []Content_Item, alloc: Allocator) {
@@ -270,8 +270,8 @@ set_items :: proc(ct: ^Content, items: []Content_Item, alloc: Allocator) {
 
 @(private)
 clone_items :: proc(x: []Content_Item, alloc: Allocator) -> []Content_Item {
-	out := memory.allocator_make_slice(alloc, Content_Item, len(x))
-	for it, i in x { out[i] = it; out[i].text = strings.clone_or_empty(alloc, it.text) }
+	out := (memory.make_slice(Content_Item, len(x), alloc) or_else nil)
+	for it, i in x { out[i] = it; out[i].text = (strings.clone(it.text, alloc) or_else "") }
 	return out
 }
 
@@ -388,48 +388,48 @@ Additive :: struct { weight: i64, sym: string }
 }
 
 @(private)
-numeric :: proc(sb: ^strings.Allocator_Builder, v: i64, digits: []string) {
-	if v < 0 { strings.allocator_builder_append_byte(sb, '-') }
+numeric :: proc(sb: ^strings.Builder, v: i64, digits: []string) {
+	if v < 0 { strings.builder_write_byte(sb, '-') }
 	x := v < 0 ? -v : v
 	buf: [24]int
 	n := 0
 	if x == 0 { buf[0] = 0; n = 1 }
 	for x > 0 { buf[n] = int(x % i64(len(digits))); x /= i64(len(digits)); n += 1 }
-	for i := n - 1; i >= 0; i -= 1 { strings.allocator_builder_append_string(sb, digits[buf[i]]) }
+	for i := n - 1; i >= 0; i -= 1 { strings.builder_write_string(sb, digits[buf[i]]) }
 }
 
 @(private)
-alphabetic :: proc(sb: ^strings.Allocator_Builder, v: i64, symbols: []string) -> bool {
+alphabetic :: proc(sb: ^strings.Builder, v: i64, symbols: []string) -> bool {
 	if v < 1 { return false }
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	x := v
 	n := i64(len(symbols))
 	for x > 0 {
 		x -= 1
-		collections.array_alloc_append(&parts, symbols[x % n])
+		collections.array_append(&parts, symbols[x % n])
 		x /= n
 	}
-	for i := parts.count - 1; i >= 0; i -= 1 { strings.allocator_builder_append_string(sb, parts.data[i]) }
+	for i := parts.count - 1; i >= 0; i -= 1 { strings.builder_write_string(sb, parts.data[i]) }
 	return true
 }
 
 @(private)
-additive :: proc(sb: ^strings.Allocator_Builder, v: i64, table: []Additive, hi: i64) -> bool {
+additive :: proc(sb: ^strings.Builder, v: i64, table: []Additive, hi: i64) -> bool {
 	if v < 1 || v > hi { return false }
 	x := v
 	for t in table {
-		for x >= t.weight { strings.allocator_builder_append_string(sb, t.sym); x -= t.weight }
+		for x >= t.weight { strings.builder_write_string(sb, t.sym); x -= t.weight }
 	}
 	return x == 0
 }
 
 // Chinese and Japanese informal numbering, 1..9999 (CSS Counter Styles 3 §7.1.2), else cjk-decimal.
 @(private)
-cjk_informal :: proc(sb: ^strings.Allocator_Builder, v: i64, style: Counter_Style) -> bool {
+cjk_informal :: proc(sb: ^strings.Builder, v: i64, style: Counter_Style) -> bool {
 	if v < 0 || v > 9999 { return false }
 	japanese := style == .Japanese_Informal
 	zero := japanese ? "〇" : "零"
-	if v == 0 { strings.allocator_builder_append_string(sb, zero); return true }
+	if v == 0 { strings.builder_write_string(sb, zero); return true }
 	units := [4]string{"", "十", "百", "千"}
 	d := [4]i64{v % 10, v / 10 % 10, v / 100 % 10, v / 1000 % 10}
 	top := 3
@@ -437,46 +437,46 @@ cjk_informal :: proc(sb: ^strings.Allocator_Builder, v: i64, style: Counter_Styl
 	pending_zero := false
 	for i := top; i >= 0; i -= 1 {
 		if d[i] == 0 { if !japanese && i > 0 { pending_zero = true }; continue }
-		if pending_zero { strings.allocator_builder_append_string(sb, zero); pending_zero = false }
+		if pending_zero { strings.builder_write_string(sb, zero); pending_zero = false }
 		// 10..19 are written 十X, not 一十X; Japanese drops the 一 before every unit
 		skip_one := d[i] == 1 && i > 0 && (japanese || (i == 1 && i == top))
-		if !skip_one { strings.allocator_builder_append_string(sb, DIGITS_CJK[d[i]]) }
-		strings.allocator_builder_append_string(sb, units[i])
+		if !skip_one { strings.builder_write_string(sb, DIGITS_CJK[d[i]]) }
+		strings.builder_write_string(sb, units[i])
 	}
 	return true
 }
 
 // The representation of `v` in counter style `s` (no suffix), with the fallbacks of CSS Counter Styles 3.
 format_counter :: proc(v: i64, s: List_Marker_Style, allocator: Allocator = context.allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	switch s.style {
 	case .None: return ""
-	case .String: strings.allocator_builder_append_string(&sb, s.text)
-	case .Disc: strings.allocator_builder_append_string(&sb, "\u2022")
-	case .Circle: strings.allocator_builder_append_string(&sb, "\u25e6")
-	case .Square: strings.allocator_builder_append_string(&sb, "\u25aa")
-	case .Disclosure_Open: strings.allocator_builder_append_string(&sb, "\u25be")
-	case .Disclosure_Closed: strings.allocator_builder_append_string(&sb, "\u25b8")
-	case .Decimal: strings.allocator_builder_append_int(&sb, i64(v))
+	case .String: strings.builder_write_string(&sb, s.text)
+	case .Disc: strings.builder_write_string(&sb, "\u2022")
+	case .Circle: strings.builder_write_string(&sb, "\u25e6")
+	case .Square: strings.builder_write_string(&sb, "\u25aa")
+	case .Disclosure_Open: strings.builder_write_string(&sb, "\u25be")
+	case .Disclosure_Closed: strings.builder_write_string(&sb, "\u25b8")
+	case .Decimal: strings.builder_write_i64(&sb, i64(i64(v)))
 	case .Decimal_Leading_Zero:
-		if v < 0 { strings.allocator_builder_append_byte(&sb, '-') }
+		if v < 0 { strings.builder_write_byte(&sb, '-') }
 		x := v < 0 ? -v : v
-		if x < 10 { strings.allocator_builder_append_byte(&sb, '0') }
-		strings.allocator_builder_append_int(&sb, i64(x))
-	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER[:], 3999) { strings.allocator_builder_append_int(&sb, i64(v)) }
-	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER[:], 3999) { strings.allocator_builder_append_int(&sb, i64(v)) }
-	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER[:], 9999) { strings.allocator_builder_append_int(&sb, i64(v)) }
-	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER[:], 9999) { strings.allocator_builder_append_int(&sb, i64(v)) }
-	case .Georgian: if !additive(&sb, v, GEORGIAN[:], 19999) { strings.allocator_builder_append_int(&sb, i64(v)) }
-	case .Hebrew: if !additive(&sb, v, HEBREW[:], 10999) { strings.allocator_builder_append_int(&sb, i64(v)) }
+		if x < 10 { strings.builder_write_byte(&sb, '0') }
+		strings.builder_write_i64(&sb, i64(i64(x)))
+	case .Lower_Roman: if !additive(&sb, v, ROMAN_LOWER[:], 3999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+	case .Upper_Roman: if !additive(&sb, v, ROMAN_UPPER[:], 3999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+	case .Lower_Armenian: if !additive(&sb, v, ARMENIAN_LOWER[:], 9999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+	case .Upper_Armenian: if !additive(&sb, v, ARMENIAN_UPPER[:], 9999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+	case .Georgian: if !additive(&sb, v, GEORGIAN[:], 19999) { strings.builder_write_i64(&sb, i64(i64(v))) }
+	case .Hebrew: if !additive(&sb, v, HEBREW[:], 10999) { strings.builder_write_i64(&sb, i64(i64(v))) }
 	case .Lower_Alpha, .Upper_Alpha:
-		if v < 1 { strings.allocator_builder_append_int(&sb, i64(v)); break }
-		letters := collections.array_alloc_make(context.temp_allocator, u8, 0)
+		if v < 1 { strings.builder_write_i64(&sb, i64(i64(v))); break }
+		letters := collections.array_make(u8, 0, context.temp_allocator)
 		x := v
 		base_ch := u8(s.style == .Lower_Alpha ? 'a' : 'A')
-		for x > 0 { x -= 1; collections.array_alloc_append(&letters, base_ch + u8(x % 26)); x /= 26 }
-		for i := letters.count - 1; i >= 0; i -= 1 { strings.allocator_builder_append_byte(&sb, letters.data[i]) }
-	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK[:]) { strings.allocator_builder_append_int(&sb, i64(v)) }
+		for x > 0 { x -= 1; collections.array_append(&letters, base_ch + u8(x % 26)); x /= 26 }
+		for i := letters.count - 1; i >= 0; i -= 1 { strings.builder_write_byte(&sb, letters.data[i]) }
+	case .Lower_Greek: if !alphabetic(&sb, v, ALPHA_GREEK[:]) { strings.builder_write_i64(&sb, i64(i64(v))) }
 	case .Hiragana: if !alphabetic(&sb, v, ALPHA_HIRAGANA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
 	case .Katakana: if !alphabetic(&sb, v, ALPHA_KATAKANA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
 	case .Hiragana_Iroha: if !alphabetic(&sb, v, ALPHA_HIRAGANA_IROHA[:]) { numeric(&sb, v, DIGITS_CJK[:]) }
@@ -504,21 +504,21 @@ format_counter :: proc(v: i64, s: List_Marker_Style, allocator: Allocator = cont
 	case .Tibetan: numeric(&sb, v, DIGITS_TIBETAN[:])
 	case .Mongolian: numeric(&sb, v, DIGITS_MONGOLIAN[:])
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // A list item's marker: the counter value in its style, then the style's suffix.
 marker_for :: proc(s: List_Marker_Style, v: i64, allocator: Allocator = context.allocator) -> string {
 	#partial switch s.style {
 	case .None: return ""
-	case .String: return strings.clone_or_empty(allocator, s.text)
+	case .String: return (strings.clone(s.text, allocator) or_else "")
 	case .Disc, .Circle, .Square, .Disclosure_Open, .Disclosure_Closed:
-		return (strings.concatenate(allocator, []string{format_counter(v, s, context.temp_allocator), " "}) or_else "")
+		return (strings.concatenate([]string{format_counter(v, s, context.temp_allocator), " "}, allocator) or_else "")
 	case .Cjk_Decimal, .Hiragana, .Katakana, .Hiragana_Iroha, .Katakana_Iroha, .Cjk_Earthly_Branch, .Cjk_Heavenly_Stem,
 	     .Japanese_Informal, .Simp_Chinese_Informal, .Trad_Chinese_Informal:
-		return (strings.concatenate(allocator, []string{format_counter(v, s, context.temp_allocator), "\u3001"}) or_else "")
+		return (strings.concatenate([]string{format_counter(v, s, context.temp_allocator), "\u3001"}, allocator) or_else "")
 	}
-	return (strings.concatenate(allocator, []string{format_counter(v, s, context.temp_allocator), ". "}) or_else "")
+	return (strings.concatenate([]string{format_counter(v, s, context.temp_allocator), ". "}, allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -600,15 +600,15 @@ box_feeds_counters :: proc(c: ^Computed) -> bool {
 // that stays partial (a drop-down menu).
 @(private)
 subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, old, c: ^Computed) -> bool {
-	contained := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-	for op in c.counter_reset { collections.map_alloc_set(&contained, op.name, true) }
-	for op in old.counter_reset { collections.map_alloc_set(&contained, op.name, true) }
+	contained := collections.map_make(string, bool, 0, context.temp_allocator)
+	for op in c.counter_reset { collections.map_set(&contained, op.name, true) }
+	for op in old.counter_reset { collections.map_set(&contained, op.name, true) }
 	escapes :: proc(x: ^Computed, contained: collections.Map(string, bool), root: bool) -> bool {
 		if displays_counters(x) { return true }
-		for op in x.counter_increment { if !collections.map_alloc_has(&contained, op.name) { return true } }
-		for op in x.counter_set { if !collections.map_alloc_has(&contained, op.name) { return true } }
-		if !root { for op in x.counter_reset { if !collections.map_alloc_has(&contained, op.name) { return true } } }
-		if x.display == .List_Item && !collections.map_alloc_has(&contained, "list-item") { return true }
+		for op in x.counter_increment { if !collections.map_has(&contained, op.name) { return true } }
+		for op in x.counter_set { if !collections.map_has(&contained, op.name) { return true } }
+		if !root { for op in x.counter_reset { if !collections.map_has(&contained, op.name) { return true } } }
+		if x.display == .List_Item && !collections.map_has(&contained, "list-item") { return true }
 		for pc in ([2]^Computed{x.before, x.after}) {
 			if pc == nil { continue }
 			if len(pc.counter_reset) + len(pc.counter_increment) + len(pc.counter_set) > 0 { return true }
@@ -616,14 +616,14 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 		return false
 	}
 	if escapes(old, contained, true) || escapes(c, contained, true) { return true }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for ch := dom.get(doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for ch := dom.get(doc, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, x)
 		if n == nil || n.kind != .Element { continue }
 		if cs := base_style_of(s, x); cs != nil && escapes(cs, contained, false) { return true }
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
 	// the root's resets are scoped to its parent: they reach its following siblings with their subtrees, and the
 	// parent's ::after (resolved when the walk leaves the parent)
@@ -633,13 +633,13 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 		// does `cs` change or show one of `names`?
 		uses :: proc(cs: ^Computed, names: collections.Map(string, bool)) -> bool {
 			shows :: proc(parts: []Content_Part, names: collections.Map(string, bool)) -> bool {
-				for p in parts { if (p.kind == .Counter || p.kind == .Counters) && collections.map_alloc_has(&names, p.text) { return true } }
+				for p in parts { if (p.kind == .Counter || p.kind == .Counters) && collections.map_has(&names, p.text) { return true } }
 				return false
 			}
 			for _me0 in names.entries { if _me0.state != .Occupied do continue; name := _me0.key;
 				if mentions(cs.counter_increment, name) || mentions(cs.counter_set, name) { return true }
 			}
-			if collections.map_alloc_has(&names, "list-item") && cs.display == .List_Item { return true }
+			if collections.map_has(&names, "list-item") && cs.display == .List_Item { return true }
 			if shows(cs.content.parts, names) { return true }
 			for pc in ([2]^Computed{cs.before, cs.after}) {
 				if pc == nil { continue }
@@ -648,27 +648,27 @@ subtree_feeds_counters :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, o
 			}
 			return false
 		}
-		names := collections.map_alloc_make(context.temp_allocator, string, bool, contained.count)
-		for _me0 in contained.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_alloc_set(&names, k, true) }
+		names := collections.map_make(string, bool, contained.count, context.temp_allocator)
+		for _me0 in contained.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_set(&names, k, true) }
 		for sib := root.next; sib != base.NIL_HANDLE && names.count > 0; sib = dom.get(doc, sib).next {
 			sn := dom.get(doc, sib)
 			if sn == nil || sn.kind != .Element { continue }
 			cs := base_style_of(s, sib)
 			if cs == nil || cs.display == .None { continue }
 			// a sibling's own reset replaces the instance (same scope): it and what follows see that one
-			for op in cs.counter_reset { collections.map_alloc_delete_key(&names, op.name) }
+			for op in cs.counter_reset { collections.map_remove(&names, op.name) }
 			if names.count == 0 { break }
 			if uses(cs, names) { return true }
-			collections.array_alloc_clear(&stack)
-			for ch := sn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+			collections.array_clear(&stack)
+			for ch := sn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			for stack.count > 0 {
-				x := collections.array_alloc_pop_or_zero(&stack)
+				x := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, x)
 				if n == nil || n.kind != .Element { continue }
 				xs := base_style_of(s, x)
 				if xs == nil || xs.display == .None { continue }
 				if uses(xs, names) { return true }
-				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		}
 	}

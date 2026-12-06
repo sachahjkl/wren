@@ -145,8 +145,8 @@ Open_Group :: struct {
 @(private)
 effects_make :: proc(l: ^Layout, v: ^lay.View, dc: ^draw.Context, origin, size: draw.Vec2) -> Effects {
 	e := Effects{l = l, v = v, dc = dc, origin = origin, page_origin = origin, screen = lay.Rect{origin, origin + size}, xform = lay.NONE, clip = -2, group = -2,
-		chain = collections.array_alloc_make(context.temp_allocator, i32, 8), open = collections.array_alloc_make(context.temp_allocator, Open_Group, 4),
-		pending = collections.array_alloc_make(context.temp_allocator, Pending_Plane, 4)}
+		chain = collections.array_make(i32, 8, context.temp_allocator), open = collections.array_make(Open_Group, 4, context.temp_allocator),
+		pending = collections.array_make(Pending_Plane, 4, context.temp_allocator)}
 	e.groups = plan_groups(&e)
 	return e
 }
@@ -171,15 +171,15 @@ clip_floor :: proc(e: ^Effects) -> int { return e.open.count > 0 ? e.open.data[e
 
 @(private)
 pop_chain_to :: proc(e: ^Effects, n: int) {
-	for e.chain.count > n { draw.pop_clip(e.dc); collections.array_alloc_pop_or_zero(&e.chain) }
+	for e.chain.count > n { draw.pop_clip(e.dc); (collections.pop(&e.chain) or_else {}) }
 	e.clip = e.chain.count > 0 ? e.chain.data[e.chain.count - 1] : lay.NONE
 }
 
 @(private)
 set_clip :: proc(e: ^Effects, ci: i32) {
 	if ci == e.clip { return }
-	want := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	for c := ci; c != lay.NONE; c = e.l.clips.data[c].parent { collections.array_alloc_append(&want, c) }
+	want := collections.array_make(i32, 8, context.temp_allocator)
+	for c := ci; c != lay.NONE; c = e.l.clips.data[c].parent { collections.append(&want, c) }
 	for i, j := 0, want.count - 1; i < j; i, j = i + 1, j - 1 { want.data[i], want.data[j] = want.data[j], want.data[i] }
 	floor := clip_floor(e)
 	keep := 0
@@ -193,12 +193,12 @@ set_clip :: proc(e: ^Effects, ci: i32) {
 		keep, from = floor + k, k
 	}
 	pop_chain_to(e, keep)
-	for c in collections.array_alloc_slice(&want)[from:] {
+	for c in collections.to_slice(&want)[from:] {
 		cl := &e.l.clips.data[c]
 		set_xform(e, e.l.spaces.data[cl.space].xform)
 		r := draw.rect_shift(to_rect(cl.rect), e.v.offsets[cl.space] + e.origin)
 		if cl.radii == {} { draw.push_clip(e.dc, r) } else { draw.push_clip_rounded(e.dc, r, cl.radii) }
-		collections.array_alloc_append(&e.chain, c)
+		collections.append(&e.chain, c)
 	}
 	e.clip = ci
 }
@@ -297,7 +297,7 @@ group_outset :: proc(e: ^Effects, g: i32) -> [4]f32 {
 
 @(private)
 plan_groups :: proc(e: ^Effects) -> []Group_Paint {
-	gp := memory.allocator_make_slice(context.temp_allocator, Group_Paint, len(e.l.groups))
+	gp := (memory.make_slice(Group_Paint, len(e.l.groups), context.temp_allocator) or_else nil)
 	if len(gp) == 0 { return gp }
 	for idx in e.v.visible {
 		it := &e.l.items.data[idx]
@@ -351,25 +351,25 @@ filter_scale :: proc(e: ^Effects, g: ^lay.Group) -> f32 {
 // CSS filter functions as draw filters (lengths in device px of the box's space). url() filters need SVG: skipped.
 @(private)
 css_filters :: proc(ops: []style.Filter_Op, scale: f32) -> []draw.Filter {
-	out := collections.array_alloc_make(context.temp_allocator, draw.Filter, len(ops))
+	out := collections.array_make(draw.Filter, len(ops), context.temp_allocator)
 	for f in ops {
 		switch f.kind {
-		case .Blur: collections.array_alloc_append(&out, draw.filter_blur(f.v * scale))
-		case .Brightness: collections.array_alloc_append(&out, draw.filter_brightness(f.v))
-		case .Contrast: collections.array_alloc_append(&out, draw.filter_contrast(f.v))
-		case .Grayscale: collections.array_alloc_append(&out, draw.filter_grayscale(f.v))
-		case .Hue_Rotate: collections.array_alloc_append(&out, draw.filter_hue_rotate(turn.from_radians(f.v)))
-		case .Invert: collections.array_alloc_append(&out, draw.filter_invert(f.v))
-		case .Opacity: collections.array_alloc_append(&out, draw.filter_opacity(f.v))
-		case .Saturate: collections.array_alloc_append(&out, draw.filter_saturate(f.v))
-		case .Sepia: collections.array_alloc_append(&out, draw.filter_sepia(f.v))
+		case .Blur: collections.append(&out, draw.filter_blur(f.v * scale))
+		case .Brightness: collections.append(&out, draw.filter_brightness(f.v))
+		case .Contrast: collections.append(&out, draw.filter_contrast(f.v))
+		case .Grayscale: collections.append(&out, draw.filter_grayscale(f.v))
+		case .Hue_Rotate: collections.append(&out, draw.filter_hue_rotate(turn.from_radians(f.v)))
+		case .Invert: collections.append(&out, draw.filter_invert(f.v))
+		case .Opacity: collections.append(&out, draw.filter_opacity(f.v))
+		case .Saturate: collections.append(&out, draw.filter_saturate(f.v))
+		case .Sepia: collections.append(&out, draw.filter_sepia(f.v))
 		case .Drop_Shadow:
 			sh := f.shadow
-			collections.array_alloc_append(&out, draw.filter_drop_shadow(draw.Vec2{sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
+			collections.append(&out, draw.filter_drop_shadow(draw.Vec2{sh.x, sh.y} * scale, sh.blur * 0.5 * scale, to_draw(sh.color)))
 		case .Url:
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -389,7 +389,7 @@ push_clip_path :: proc(e: ^Effects, g: ^lay.Group, box_xf: i32, off: draw.Vec2) 
 	case .Rect: draw.push_clip_rounded(e.dc, draw.rect_shift(to_rect(sh.rect), off), sh.radii)
 	case .Ellipse: draw.push_clip_ellipse(e.dc, sh.center + off, sh.radius)
 	case .Polygon:
-		pts := memory.allocator_make_slice(context.temp_allocator, draw.Vec2, len(sh.points))
+		pts := (memory.make_slice(draw.Vec2, len(sh.points), context.temp_allocator) or_else nil)
 		for p, i in sh.points { pts[i] = p + off }
 		draw.push_clip_polygon(e.dc, pts, sh.evenodd)
 	}
@@ -426,7 +426,7 @@ open_group :: proc(e: ^Effects, c: i32) {
 		if !open_plane(e, c, &og, gp.bounds) {
 			og.hidden = true
 			e.hide += 1
-			collections.array_alloc_append(&e.open, og)
+			collections.append(&e.open, og)
 			return
 		}
 	}
@@ -490,12 +490,12 @@ open_group :: proc(e: ^Effects, c: i32) {
 		set_xform(e, box_xf)
 		draw.backdrop_draw(e.dc, bd, bd_rect, bd_radii)
 	}
-	collections.array_alloc_append(&e.open, og)
+	collections.append(&e.open, og)
 }
 
 @(private)
 close_group :: proc(e: ^Effects) {
-	og := collections.array_alloc_pop_or_zero(&e.open)
+	og := (collections.pop(&e.open) or_else {})
 	if og.hidden {
 		e.hide -= 1
 		pop_chain_to(e, og.floor)
@@ -524,13 +524,13 @@ to_rect :: #force_inline proc(r: lay.Rect) -> draw.Rect { return draw.Rect{r.min
 set_group :: proc(e: ^Effects, g: i32) {
 	if g == e.group { return }
 	// the chain of groups `g` is in, outermost first
-	want := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	for c := g; c != lay.NONE; c = e.l.groups.data[c].parent { collections.array_alloc_append(&want, c) }
+	want := collections.array_make(i32, 8, context.temp_allocator)
+	for c := g; c != lay.NONE; c = e.l.groups.data[c].parent { collections.append(&want, c) }
 	for i, j := 0, want.count - 1; i < j; i, j = i + 1, j - 1 { want.data[i], want.data[j] = want.data[j], want.data[i] }
 	keep := 0
 	for keep < want.count && keep < e.open.count && want.data[keep] == e.open.data[keep].g { keep += 1 }
 	for e.open.count > keep { close_group(e) }
-	for c in collections.array_alloc_slice(&want)[keep:] { open_group(e, c) }
+	for c in collections.to_slice(&want)[keep:] { open_group(e, c) }
 	e.group = g
 }
 

@@ -36,22 +36,22 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	switch ev.kind {
 	case .Response:
 		r.status, r.redirected = ev.response.status, ev.response.redirected
-		r.final_url = strings.clone_or_empty(context.allocator, ev.response.url)
-		if ev.response.has_mime { r.mime = strings.clone_or_empty(context.allocator, http.mime_essence(ev.response.mime)) }
+		r.final_url = (strings.clone(ev.response.url, context.allocator) or_else "")
+		if ev.response.has_mime { r.mime = (strings.clone(http.mime_essence(ev.response.mime), context.allocator) or_else "") }
 	case .Data:
 	case .Done:
 		r.done = true
-		r.body = strings.clone_or_empty(context.allocator, string(ev.data))
+		r.body = (strings.clone(string(ev.data), context.allocator) or_else "")
 	case .Failed:
 		r.done, r.failed = true, true
 		r.error = ev.error
-		r.detail = strings.clone_or_empty(context.allocator, ev.detail)
+		r.detail = (strings.clone(ev.detail, context.allocator) or_else "")
 	}
 }
 
 @(private = "file")
 run_fetch :: proc(t: ^testing.T, d: fetch.Request_Desc) -> Result {
-	r := memory.allocator_new(context.temp_allocator, Result)
+	r := (memory.new(Result, context.temp_allocator) or_else nil)
 	fetch.start(&world.loader, {request = d, on_event = on_event, user = r, collect = true})
 	if !wait_until(t, d.url, r, proc(r: ^Result) -> bool { return r.done }) { r.failed, r.detail = true, "timeout" }
 	return r^
@@ -66,9 +66,9 @@ nav :: proc(t: ^testing.T, target: string, from: ^fetch.Environment = nil) -> Re
 @(private = "file")
 env :: proc(t: ^testing.T, doc_url: string) -> ^fetch.Environment {
 	u, _ := url.parse_absolute(doc_url, context.temp_allocator)
-	e := memory.allocator_new(context.allocator, fetch.Environment)
+	e := (memory.new(fetch.Environment, context.allocator) or_else nil)
 	e^ = fetch.environment_make(u)
-	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.allocator_free_ptr(context.allocator, e) }, e)
+	testing.cleanup(t, proc(ptr: rawptr) { _ctx := context; _ctx.allocator = base.process_allocator(); context = _ctx; e := (^fetch.Environment)(ptr); fetch.environment_destroy(e); memory.free(e, context.allocator) }, e)
 	return e
 }
 
@@ -78,8 +78,8 @@ write :: proc(path, text: string) { _ = os.write_entire_file(path, transmute([]b
 // The folder of the tests: index.html, page.html, sub\ (no index: a listing), sub2\ (index.htm). Its address, ending with '/'.
 @(private = "file")
 site :: proc() -> string {
-	_ = os.make_directory_all_err(SITE + "/sub/inner dir")
-	_ = os.make_directory_all_err(SITE + "/sub2")
+	_ = os.make_directory_all(SITE + "/sub/inner dir")
+	_ = os.make_directory_all(SITE + "/sub2")
 	write(SITE + "/index.html", "<h1>root index</h1>")
 	write(SITE + "/page.html", "<h1>page</h1>")
 	write(SITE + "/sub/a b#1%.txt", "x")
@@ -87,12 +87,12 @@ site :: proc() -> string {
 	write(SITE + "/sub/secret.txt", "hidden")
 	win.SetFileAttributesW(win.utf8_to_wstring(SITE + "/sub/secret.txt", context.temp_allocator), win.FILE_ATTRIBUTE_HIDDEN)
 	write(SITE + "/sub2/index.htm", "<h1>htm index</h1>")
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	return fetch.file_url_from_path((strings.concatenate(context.temp_allocator, []string{cwd, "\\build\\filetest_site"}) or_else ""), true, context.temp_allocator)
+	cwd, _ := os.working_directory(context.temp_allocator)
+	return fetch.file_url_from_path((strings.concatenate([]string{cwd, "\\build\\filetest_site"}, context.temp_allocator) or_else ""), true, context.temp_allocator)
 }
 
 @(private = "file")
-under :: proc(root, rel: string) -> string { return (strings.concatenate(context.temp_allocator, []string{root, rel}) or_else "") }
+under :: proc(root, rel: string) -> string { return (strings.concatenate([]string{root, rel}, context.temp_allocator) or_else "") }
 
 @(test)
 file_folders_open_their_index :: proc(t: ^testing.T) {

@@ -77,8 +77,8 @@ share_container_apart :: proc(t: ^testing.T) {
 	f := fixture_load(`<style>.q { container-type: inline-size } p { width: 50cqw } @container (min-width: 300px) { p { color: rgb(255, 0, 0) } }</style>
 		<div class=q id=wide><p id=a>1</p><p id=a2>2</p></div><div class=q id=narrow><p id=b>3</p></div>`)
 	defer fixture_unload(f)
-	collections.map_alloc_set(&f.eng.container_sizes, el(f, "wide"), {400, 0})
-	collections.map_alloc_set(&f.eng.container_sizes, el(f, "narrow"), {100, 0})
+	collections.map_set(&f.eng.container_sizes, el(f, "wide"), {400, 0})
+	collections.map_set(&f.eng.container_sizes, el(f, "narrow"), {100, 0})
 	restyle(f)
 	a, a2, b := at(f, "a"), at(f, "a2"), at(f, "b")
 	testing.expect(t, at(f, "wide") != at(f, "narrow"), "query containers: each its own record")

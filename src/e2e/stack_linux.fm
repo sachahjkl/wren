@@ -31,7 +31,8 @@ ensure_stack :: proc() {
 	if lim.rlim_max != RLIM_INFINITY && lim.rlim_max < u64(STACK_BYTES) { return }
 	lim.rlim_cur = u64(STACK_BYTES)
 	if setrlimit(RLIMIT_STACK, &lim) != 0 { return }
-	argv := memory.allocator_make_slice(context.temp_allocator, cstring, len(os.args) + 1)
-	for a, i in os.args { argv[i] = strings.clone_to_cstring(context.temp_allocator, a) }
+	args, _ := os.command_line_arguments(context.temp_allocator)
+	argv := (memory.make_slice(cstring, len(args) + 1, context.temp_allocator) or_else nil)
+	for a, i in args { argv[i] = (strings.clone_to_cstring(a, context.temp_allocator) or_else nil) }
 	execv("/proc/self/exe", raw_data(argv))
 }

@@ -37,14 +37,14 @@ Dev_Performance :: struct {
 
 performance_destroy :: proc() {
 	p := &dev().perf
-	collections.array_alloc_destroy(&p.snap)
+	collections.destroy(&p.snap)
 	dt_list_destroy(&p.list)
 	p^ = {}
 }
 
 @(private = "file")
 frames_now :: proc(p: ^Dev_Performance) -> []Perf_Frame {
-	if p.frozen { return collections.array_alloc_slice(&p.snap) }
+	if p.frozen { return collections.to_slice(&p.snap) }
 	return nil
 }
 
@@ -90,13 +90,13 @@ performance_panel :: proc(app: ^App, t: ^Tab) {
 		if rec.clicked { toggle_record(p) }
 		tl := &app.remote.tl
 		if dt_btn("###dt_perf_clear", .Clear, tooltip = "Clear the recorded frames", enabled = n > 0 || tl.frames.count > 0).clicked {
-			if p.frozen { collections.array_alloc_clear(&p.snap) } else { ui.history_clear(&app.hud.history) }
+			if p.frozen { collections.clear(&p.snap) } else { ui.history_clear(&app.hud.history) }
 			timeline_end(app)
 			timeline_free(tl)
 			p.sel = -1
 		}
 		// the pictures of the frames (what the eye sees: a header drawn twice, a blank page for a frame), kept for the export
-		pics_label := tl.frames.count > 0 ? fmt.printf_alloc(context.temp_allocator, "Pictures %d", fmt.value(tl.frames.count)) : "Pictures"
+		pics_label := tl.frames.count > 0 ? fmt.temp("Pictures {}", tl.frames.count) : "Pictures"
 		pics_tip := tl.on ? "Stop recording the pictures of the frames" : "Record the pictures of the frames (the window, at most 120): they go with the export"
 		if dt_btn("###dt_perf_pics", .Eye, pics_label, tooltip = pics_tip, on = tl.on).clicked {
 			if tl.on {
@@ -117,7 +117,7 @@ performance_panel :: proc(app: ^App, t: ^Tab) {
 			ui.custom("###dt_perf_sum", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				s := (^string)(user)^
 				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(4), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s, b.rect.max.x - b.rect.min.x - dt_px(8))
-			}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(summary)))
+			}, (memory.new_clone(dt_frame_str(summary), ui.frame_allocator()) or_else nil))
 		} else {
 			ui.spacer(ui.fill())
 		}
@@ -129,7 +129,7 @@ performance_panel :: proc(app: ^App, t: ^Tab) {
 		cols := hud_series_colors()
 		for k in Hud_Series {
 			ui.next({width = ui.px(math.round(dt_w(app.dtm.ui_font, app.dtm.fs, perf_names[k]) + dt_px(24))), height = ui.px(app.dtm.btn - dt_px(4)), cursor = .Arrow})
-			cb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###dt_pl%d", fmt.value(int(k))))
+			cb := ui.build_box({.Clickable}, fmt.temp("###dt_pl{}", int(k)))
 			sig := ui.signal(cb)
 			ld := ui.frame_new(Legend_Draw)
 			ld.name, ld.col, ld.off, ld.hot = perf_names[k], cols[k], p.hide[k], sig.hovering
@@ -156,7 +156,7 @@ performance_panel :: proc(app: ^App, t: ^Tab) {
 		chart := ui.build_box({.Clickable}, "###dt_perf_chart")
 		sig := ui.signal(chart)
 		cd := ui.frame_new(Chart_Draw)
-		frames := memory.allocator_make_slice(ui.frame_allocator(), Perf_Frame, n)
+		frames := (memory.make_slice(Perf_Frame, n, ui.frame_allocator()) or_else nil)
 		for i in 0 ..< n { frames[i] = frame_at(p, i) }
 		cd.frames, cd.colors, cd.hide = frames, hud_series_colors(), p.hide
 		cd.budget = hud_budget(app)
@@ -203,36 +203,34 @@ Perf_Export :: struct {
 @(private = "file")
 perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 	timeline_end(app)
-	now := time.now()
-	year, month, day := time.time_date(now)
-	hour, minute, second := time.time_clock(now)
-	j := memory.allocator_new(context.allocator, Perf_Export)
+	now := time.plain_date_time_from_instant_utc(time.instant_now())
+	j := (memory.new(Perf_Export, context.allocator) or_else nil)
 	j.app = app
-	j.dir = fmt.printf_alloc(context.allocator, "%s/wren-timeline-%04d%02d%02d-%02d%02d%02d", fmt.value(download_dir(app)), fmt.value(year), fmt.value(int(month)), fmt.value(day), fmt.value(hour), fmt.value(minute), fmt.value(second))
+	j.dir = fmt.to_string("{}/wren-timeline-{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}", download_dir(app), now.date.year, int(now.date.month), now.date.day, now.time.hour, now.time.minute, now.time.second, allocator = context.allocator)
 	// (the pictures go with the job: a new recording starts empty while they are written)
 	j.tl, app.remote.tl = app.remote.tl, {}
 	n := count_frames(p)
 	if n > 0 {
-		b := strings.allocator_builder_make(context.allocator)
-		strings.allocator_builder_append_string(&b, `{"displayTimeUnit":"ms","traceEvents":[{"name":"process_name","ph":"M","pid":1,"args":{"name":"Wren"}},{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"Frames (CPU)"}},{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`)
+		b := strings.builder_make(0, context.allocator)
+		strings.builder_write_string(&b, `{"displayTimeUnit":"ms","traceEvents":[{"name":"process_name","ph":"M","pid":1,"args":{"name":"Wren"}},{"name":"thread_name","ph":"M","pid":1,"tid":1,"args":{"name":"Frames (CPU)"}},{"name":"thread_name","ph":"M","pid":1,"tid":2,"args":{"name":"GPU"}}`)
 		for i in 0 ..< n {
 			f := frame_at(p, i)
 			ts := f.t_ms * 1000
-			fmt.printf_builder(&b, `,{"name":"Frame","ph":"X","pid":1,"tid":1,"ts":%.0f,"dur":%.0f,"args":{"frame":%d,"serial":%d}}`, fmt.value(ts), fmt.value(f64(cpu_total(f)) * 1000), fmt.value(i), fmt.value(f.tag))
+			fmt.write(&b, `,{{"name":"Frame","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f},"args":{{"frame":{},"serial":{}}}}}`, ts, f64(cpu_total(f)) * 1000, i, f.tag)
 			at := ts
 			for k in Hud_Series {
 				v := f64(f.v[k]) * 1000
 				if v <= 0 { continue }
 				if k == .GPU {
-					fmt.printf_builder(&b, `,{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":%.0f,"dur":%.0f}`, fmt.value(ts), fmt.value(v))
+					fmt.write(&b, `,{{"name":"GPU","ph":"X","pid":1,"tid":2,"ts":{:.0f},"dur":{:.0f}}}`, ts, v)
 				} else {
-					fmt.printf_builder(&b, `,{"name":"%s","ph":"X","pid":1,"tid":1,"ts":%.0f,"dur":%.0f}`, fmt.value(perf_names[k]), fmt.value(at), fmt.value(v))
+					fmt.write(&b, `,{{"name":"{}","ph":"X","pid":1,"tid":1,"ts":{:.0f},"dur":{:.0f}}}`, perf_names[k], at, v)
 					at += v
 				}
 			}
 		}
-		strings.allocator_builder_append_string(&b, "]}")
-		j.trace = strings.allocator_builder_to_string(&b)
+		strings.builder_write_string(&b, "]}")
+		j.trace = strings.to_string(&b)
 	}
 	// the folder, the pictures and trace.json are written by the blocking pool: a slow disk never holds the interface
 	host.run_blocking(&app.blocking, perf_export_work, perf_export_done, j, perf_export_free)
@@ -241,14 +239,14 @@ perf_export :: proc(app: ^App, p: ^Dev_Performance) {
 @(private = "file")
 perf_export_work :: proc(data: rawptr) {
 	j := (^Perf_Export)(data)
-	if err := os.make_directory_all_err(j.dir); err != .None && !os.path_exists(j.dir) { j.why = fmt.printf_alloc(base.process_allocator(), "Could not make %s", fmt.value(j.dir)); return }
+	if err := os.make_directory_all(j.dir); err != .None && !os.exists(j.dir) { j.why = fmt.to_string("Could not make {}", j.dir, allocator = base.process_allocator()); return }
 	if j.tl.frames.count > 0 {
-		if _, why := timeline_write(&j.tl, j.dir, 6, false); why != "" { j.why = fmt.printf_alloc(base.process_allocator(), "The pictures could not be written to %s", fmt.value(j.dir)); return }
+		if _, why := timeline_write(&j.tl, j.dir, 6, false); why != "" { j.why = fmt.to_string("The pictures could not be written to {}", j.dir, allocator = base.process_allocator()); return }
 	}
-	if j.trace != "" && !os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/trace.json", fmt.value(j.dir)), transmute([]byte)j.trace) {
-		j.why = fmt.printf_alloc(base.process_allocator(), "trace.json could not be written to %s", fmt.value(j.dir))
+	if j.trace != "" && os.write_entire_file(fmt.temp("{}/trace.json", j.dir), transmute([]byte)j.trace) != .None {
+		j.why = fmt.to_string("trace.json could not be written to {}", j.dir, allocator = base.process_allocator())
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -265,20 +263,20 @@ perf_export_done :: proc(data: rawptr) {
 perf_export_free :: proc(data: rawptr) {
 	j := (^Perf_Export)(data)
 	timeline_free(&j.tl)
-	memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_string(context.allocator, j.trace); memory.allocator_free_string(base.process_allocator(), j.why)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.dir, context.allocator); memory.free(j.trace, context.allocator); memory.free(j.why, base.process_allocator())
+	memory.free(j, context.allocator)
 }
 
 @(private = "file")
 toggle_record :: proc(p: ^Dev_Performance) {
 	if p.frozen {
 		p.frozen = false
-		collections.array_alloc_clear(&p.snap)
+		collections.clear(&p.snap)
 		return
 	}
 	n := ui.history_len(&the_app.hud.history)
-	collections.array_alloc_clear(&p.snap)
-	for i in 0 ..< n { collections.array_alloc_append(&p.snap, live_frame(i)) }
+	collections.clear(&p.snap)
+	for i in 0 ..< n { collections.append(&p.snap, live_frame(i)) }
 	p.frozen = true
 }
 
@@ -304,7 +302,7 @@ perf_summary :: proc(p: ^Dev_Performance, n: int) -> string {
 		if c >= PERF_LONG_TASK_MS { long += 1 }
 	}
 	fps := span > 0 ? f32(f64(n - 1) / (span / 1000)) : 0
-	return fmt.printf_alloc(context.temp_allocator, "%d frames in %s   \u2022   %.0f fps while drawing   \u2022   CPU %.1f ms mean, %.1f ms worst   \u2022   %d long tasks (> %d ms)", fmt.value(n), fmt.value(dt_ms_text(f32(span))), fmt.value(fps), fmt.value(total / f32(n)), fmt.value(worst), fmt.value(long), fmt.value(int(PERF_LONG_TASK_MS)))
+	return fmt.temp("{} frames in {}   \u2022   {:.0f} fps while drawing   \u2022   CPU {:.1f} ms mean, {:.1f} ms worst   \u2022   {} long tasks (> {} ms)", n, dt_ms_text(f32(span)), fps, total / f32(n), worst, long, int(PERF_LONG_TASK_MS))
 }
 
 @(private = "file")
@@ -321,7 +319,7 @@ chart_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		if v > d.scale { break }
 		y := bottom - v / d.scale * h
 		draw.rect(dc, {{left, y}, {r.max.x - dt_px(6), y + the_app.dtm.line}}, with_alpha(the_app.dtc.border, m == 1 ? 0.95 : 0.4))
-		dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.85, left - dt_px(5), y, the_app.dtc.faint, m == 0 ? "0" : fmt.printf_alloc(context.temp_allocator, "%.0f", fmt.value(v)))
+		dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.85, left - dt_px(5), y, the_app.dtc.faint, m == 0 ? "0" : fmt.temp("{:.0f}", v))
 	}
 	bw := dt_px(4)
 	gap := the_app.dtm.line
@@ -349,7 +347,7 @@ chart_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	// the axis
 	dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.85, left, r.max.y - dt_px(4), the_app.dtc.faint, "older")
 	dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.85, r.max.x - dt_px(6), r.max.y - dt_px(4), the_app.dtc.faint, "newer")
-	dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.85, r.max.x - dt_px(6), top + dt_px(6), with_alpha(the_app.dtc.accent, 0.8), fmt.printf_alloc(context.temp_allocator, "budget %.1f ms", fmt.value(d.budget)))
+	dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.85, r.max.x - dt_px(6), top + dt_px(6), with_alpha(the_app.dtc.accent, 0.8), fmt.temp("budget {:.1f} ms", d.budget))
 }
 
 @(private = "file")
@@ -361,13 +359,13 @@ frame_tip :: proc(f: Perf_Frame, colors: [Hud_Series]draw.Color) {
 			ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row)})
 			ui.custom("###dt_pt0", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				f := (^Perf_Frame)(user)
-				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, fmt.printf_alloc(context.temp_allocator, "Frame %d   %.2f ms", fmt.value(f.tag), fmt.value(cpu_total(f^))))
-			}, (proc(_alloc: Allocator, _val: Perf_Frame) -> ^Perf_Frame { _p := memory.allocator_new(_alloc, Perf_Frame); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), f))
+				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, fmt.temp("Frame {}   {:.2f} ms", f.tag, cpu_total(f^)))
+			}, (memory.new_clone(f, ui.frame_allocator()) or_else nil))
 			for k in Hud_Series {
 				ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row)})
 				row := ui.frame_new(Legend_Draw)
-				row.name, row.col = fmt.printf_alloc(ui.frame_allocator(), "%s   %.2f ms", fmt.value(perf_names[k]), fmt.value(f.v[k])), colors[k]
-				rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###dt_ptr%d", fmt.value(int(k))))
+				row.name, row.col = fmt.to_string("{}   {:.2f} ms", perf_names[k], f.v[k], allocator = ui.frame_allocator()), colors[k]
+				rb := ui.build_box({}, fmt.temp("###dt_ptr{}", int(k)))
 				rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 					d := (^Legend_Draw)(user)
 					cy := (b.rect.min.y + b.rect.max.y) * 0.5
@@ -394,8 +392,8 @@ perf_lower :: proc(app: ^App, t: ^Tab, p: ^Dev_Performance, n: int) {
 				dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(8), cy, the_app.dtc.weak, "Slowest frames")
 				dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), cy, the_app.dtc.weak, "CPU")
 			}
-			idx := collections.array_alloc_make(context.temp_allocator, int, 32)
-			for i := n - 1; i >= 0 && idx.count < 400; i -= 1 { if cpu_total(frame_at(p, i)) >= 8 { collections.array_alloc_append(&idx, i) } }
+			idx := collections.array_make(int, 32, context.temp_allocator)
+			for i := n - 1; i >= 0 && idx.count < 400; i -= 1 { if cpu_total(frame_at(p, i)) >= 8 { collections.append(&idx, i) } }
 			// the slowest first
 			for a in 1 ..< idx.count {
 				j := a
@@ -411,7 +409,7 @@ perf_lower :: proc(app: ^App, t: ^Tab, p: ^Dev_Performance, n: int) {
 					d.n, d.ms, d.sel, d.long = int(f.tag), cpu_total(f), p.sel == fi, cpu_total(f) >= PERF_LONG_TASK_MS
 					d.what = dt_frame_str(frame_what(f))
 					ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-					rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###dt_pk%d", fmt.value(k)))
+					rb := ui.build_box({.Clickable}, fmt.temp("###dt_pk{}", k))
 					sig := ui.signal(rb)
 					d.hot = sig.hovering
 					rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
@@ -420,9 +418,9 @@ perf_lower :: proc(app: ^App, t: ^Tab, p: ^Dev_Performance, n: int) {
 						cy := (r.min.y + r.max.y) * 0.5
 						dt_row_back(dc, r, false, d.sel, d.hot, true)
 						x := r.min.x + dt_px(8)
-						x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.weak, fmt.printf_alloc(context.temp_allocator, "#%d", fmt.value(d.n))) + dt_px(10)
+						x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.weak, fmt.temp("#{}", d.n)) + dt_px(10)
 						dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, x, cy, the_app.dtc.text, d.what, r.max.x - x - dt_px(80))
-						dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs, r.max.x - dt_px(8), cy, d.long ? the_app.dtc.bad : the_app.dtc.text, fmt.printf_alloc(context.temp_allocator, "%.1f ms", fmt.value(d.ms)))
+						dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs, r.max.x - dt_px(8), cy, d.long ? the_app.dtc.bad : the_app.dtc.text, fmt.temp("{:.1f} ms", d.ms))
 					}, d
 					if sig.pressed { p.sel = fi }
 				}
@@ -450,9 +448,9 @@ frame_what :: proc(f: Perf_Frame) -> string {
 	bv: f32
 	for k in Hud_Series { if k != .GPU && f.v[k] > bv { best, bv = k, f.v[k] } }
 	switch best {
-	case .Tasks: return f.d.wasm_ms > 0.5 ? fmt.printf_alloc(context.temp_allocator, "Scripts and tasks (%.1f ms in WebAssembly)", fmt.value(f.d.wasm_ms)) : "Tasks, timers and input"
-	case .Styles: return f.d.restyle == .Full ? fmt.printf_alloc(context.temp_allocator, "Style: full restyle of %d elements", fmt.value(f.d.restyled)) : "Style recalculation"
-	case .Layout: return fmt.printf_alloc(context.temp_allocator, "Layout (%s, %d boxes)", fmt.value(enum_name(f.d.lay_pass)), fmt.value(f.d.lay_boxes))
+	case .Tasks: return f.d.wasm_ms > 0.5 ? fmt.temp("Scripts and tasks ({:.1f} ms in WebAssembly)", f.d.wasm_ms) : "Tasks, timers and input"
+	case .Styles: return f.d.restyle == .Full ? fmt.temp("Style: full restyle of {} elements", f.d.restyled) : "Style recalculation"
+	case .Layout: return fmt.temp("Layout ({}, {} boxes)", enum_name(f.d.lay_pass), f.d.lay_boxes)
 	case .Paint: return "Painting the page"
 	case .UI: return "The browser's own interface"
 	case .Submit: return "Submitting the frame to the GPU"
@@ -468,22 +466,22 @@ frame_detail :: proc(p: ^Dev_Performance, n: int) {
 		return
 	}
 	f := frame_at(p, p.sel)
-	lines := collections.array_alloc_make(context.temp_allocator, [2]string, 24)
-	add :: proc(l: ^collections.Array([2]string), k, v: string) { collections.array_alloc_append(l, [2]string{dt_frame_str(k), dt_frame_str(v)}) }
-	add(&lines, "Frame", fmt.printf_alloc(context.temp_allocator, "#%d", fmt.value(f.tag)))
-	for k in Hud_Series { add(&lines, perf_names[k], fmt.printf_alloc(context.temp_allocator, "%.2f ms", fmt.value(f.v[k]))) }
-	add(&lines, "CPU total", fmt.printf_alloc(context.temp_allocator, "%.2f ms", fmt.value(cpu_total(f))))
-	add(&lines, "Waiting for the display", fmt.printf_alloc(context.temp_allocator, "%.2f ms", fmt.value(f.d.wait_ms)))
-	add(&lines, "Style", f.d.restyle == .None ? "no restyle" : fmt.printf_alloc(context.temp_allocator, "%v, %d elements", fmt.value((proc "contextless" (_v: Restyle_Kind) -> string { #partial switch _v { case .None: return "None"; case .Partial: return "Partial"; case .Full: return "Full"; }; return "" })(f.d.restyle)), fmt.value(f.d.restyled)))
-	add(&lines, "Layout", fmt.printf_alloc(context.temp_allocator, "%s: %d boxes, %d items", fmt.value(enum_name(f.d.lay_pass)), fmt.value(f.d.lay_boxes), fmt.value(f.d.lay_items)))
-	if f.d.comp_valid { add(&lines, "Compositor", fmt.printf_alloc(context.temp_allocator, "%d pictures, %d visible, %d replayed", fmt.value(f.d.comp.chunks), fmt.value(f.d.comp.visible), fmt.value(f.d.comp.replayed))) }
-	add(&lines, "WebAssembly", fmt.printf_alloc(context.temp_allocator, "%.2f ms in %d calls", fmt.value(f.d.wasm_ms), fmt.value(f.d.wasm_calls)))
+	lines := collections.array_make([2]string, 24, context.temp_allocator)
+	add :: proc(l: ^collections.Array([2]string), k, v: string) { collections.append(l, [2]string{dt_frame_str(k), dt_frame_str(v)}) }
+	add(&lines, "Frame", fmt.temp("#{}", f.tag))
+	for k in Hud_Series { add(&lines, perf_names[k], fmt.temp("{:.2f} ms", f.v[k])) }
+	add(&lines, "CPU total", fmt.temp("{:.2f} ms", cpu_total(f)))
+	add(&lines, "Waiting for the display", fmt.temp("{:.2f} ms", f.d.wait_ms))
+	add(&lines, "Style", f.d.restyle == .None ? "no restyle" : fmt.temp("{}, {} elements", (proc "contextless" (_v: Restyle_Kind) -> string { #partial switch _v { case .None: return "None"; case .Partial: return "Partial"; case .Full: return "Full"; }; return "" })(f.d.restyle), f.d.restyled))
+	add(&lines, "Layout", fmt.temp("{}: {} boxes, {} items", enum_name(f.d.lay_pass), f.d.lay_boxes, f.d.lay_items))
+	if f.d.comp_valid { add(&lines, "Compositor", fmt.temp("{} pictures, {} visible, {} replayed", f.d.comp.chunks, f.d.comp.visible, f.d.comp.replayed)) }
+	add(&lines, "WebAssembly", fmt.temp("{:.2f} ms in {} calls", f.d.wasm_ms, f.d.wasm_calls))
 	if lst, ok := dt_list("###dt_perf_dl", &dev().perf.list, lines.count, the_app.dtm.row, nil, ui.fill(), ui.fill()); ok {
 		for k in lst.first ..< lst.last {
 			d := ui.frame_new(Pair_Draw_Simple)
 			d.k, d.v = lines.data[k][0], lines.data[k][1]
 			ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row), cursor = .Arrow})
-			rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###dt_pdl%d", fmt.value(k)))
+			rb := ui.build_box({}, fmt.temp("###dt_pdl{}", k))
 			rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				d := (^Pair_Draw_Simple)(user)
 				cy := (b.rect.min.y + b.rect.max.y) * 0.5

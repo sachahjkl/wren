@@ -69,7 +69,7 @@ stop_before_the_answer_gives_the_old_page_back :: proc(t: ^testing.T) {
 stop_of_a_traversal_stays_on_the_entry :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
 	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "history.bfcache.enabled=false"}})
-	e2e.navigate(s, e2e.url(server, fmt.printf_alloc(context.temp_allocator, "/firstpaint/second-hangs?key=%s", fmt.value(e2e.unique()))))
+	e2e.navigate(s, e2e.url(server, fmt.temp("/firstpaint/second-hangs?key={}", e2e.unique())))
 	url := e2e.url(server, OLD_PAGE)
 	entries := marked_page(s, url)
 	e2e.eval(s, "history.back(); 1")
@@ -85,7 +85,7 @@ stop_of_a_traversal_stays_on_the_entry :: proc(t: ^testing.T) {
 a_document_unloads_once :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
 	dir := e2e.temp_folder(t, "downloads")
-	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "browser.download.button=never", "browser.download.ask=false", fmt.printf_alloc(context.temp_allocator, "browser.download.directory=%s", fmt.value(dir))}})
+	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "browser.download.button=never", "browser.download.ask=false", fmt.temp("browser.download.directory={}", dir)}})
 	url := e2e.url(server, OLD_PAGE)
 	entries := marked_page(s, url)
 	e2e.eval(s, `localStorage.unloads = 0; addEventListener("unload", () => localStorage.unloads = Number(localStorage.unloads) + 1); 1`)
@@ -202,7 +202,7 @@ a_hold_times_out_in_the_page_phase :: proc(t: ^testing.T) {
 a_window_s_first_paint_wake_stands_beside_the_other_s :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
 	s := e2e.start(t, {size = NAV_SIZE, prefs = {NO_BLOCKER, "style.render_blocking.timeout_ms=120000"}})
-	page := e2e.file_page(e2e.temp_folder(t), "blocked.html", fmt.printf_alloc(context.temp_allocator, `<!doctype html><link rel="stylesheet" href="%s"><p>Blocked.`, fmt.value(e2e.url(server, NO_ANSWER_SHEET))))
+	page := e2e.file_page(e2e.temp_folder(t), "blocked.html", fmt.temp(`<!doctype html><link rel="stylesheet" href="{}"><p>Blocked.`, e2e.url(server, NO_ANSWER_SHEET)))
 	e2e.navigate_begin(s, page)
 	a := e2e.windows(s)[0].id
 	e2e.run_command(s, "window.new")

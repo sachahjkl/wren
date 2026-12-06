@@ -1,11 +1,11 @@
 #module webauthn
 
+#import "base:intrinsics"
 #import "std:strings"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 #import "std:threads"
 
 // A software authenticator for automated tests (WebDriver's "virtual authenticator" does not exist here): a platform
@@ -60,27 +60,27 @@ virtual_platform :: proc(s: ^Settings) -> ^Platform {
 @(private="file") stuck_waiting: int
 
 // How many dialogs of the Stuck mode are up.
-virtual_stuck_waiting :: proc() -> int { return sync.atomic_load(&stuck_waiting) }
+virtual_stuck_waiting :: proc() -> int { return intrinsics.atomic_load(&stuck_waiting) }
 
 // The operations in the user's time to answer now (a test cancels one that is really waiting).
 @(private="file") delay_waiting: int
-virtual_delay_waiting :: proc() -> int { return sync.atomic_load(&delay_waiting) }
+virtual_delay_waiting :: proc() -> int { return intrinsics.atomic_load(&delay_waiting) }
 
 // The dialogs of the Stuck mode that wait now end at once: a test decides when, whatever the machine's speed.
-virtual_release_stuck :: proc() { sync.atomic_add(&stuck_released, 1) }
+virtual_release_stuck :: proc() { intrinsics.atomic_add(&stuck_released, 1) }
 
 // Forgets every credential (tests; the browser at exit).
 virtual_reset :: proc() {
 	sync.mutex_lock(&vstate.mu)
 	defer sync.mutex_unlock(&vstate.mu)
-	for c in collections.array_alloc_slice(&vstate.creds) {
+	for c in collections.to_slice(&vstate.creds) {
 		ec_destroy(&c.key)
-		memory.allocator_free_string(context.allocator, c.rp_id)
-		memory.allocator_free_slice(context.allocator, c.user_id)
-		memory.allocator_free_ptr(context.allocator, c)
+		memory.free(c.rp_id, context.allocator)
+		memory.free(c.user_id, context.allocator)
+		memory.free(c, context.allocator)
 	}
-	collections.array_alloc_destroy(&vstate.creds)
-	vstate.creds = nil
+	collections.destroy(&vstate.creds)
+	vstate.creds = {}
 }
 
 virtual_credential_count :: proc() -> int {
@@ -109,20 +109,20 @@ v_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
 v_wait :: proc(token: ^Cancel_Token, delay_ms: int, stuck: bool = false) -> bool {
 	if stuck {
 		// ignores the cancellation: until the delay is over, or a test lets it go
-		deadline := time.tick_add(os.tick_now(), time.Duration(delay_ms) * time.Millisecond)
-		released := sync.atomic_load(&stuck_released)
-		sync.atomic_add(&stuck_waiting, 1)
-		for sync.atomic_load(&stuck_released) == released && os.tick_diff(os.tick_now(), deadline) > 0 { threads.sleep_milliseconds(i64(STUCK_POLL) / 1_000_000) }
-		sync.atomic_sub(&stuck_waiting, 1)
+		deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(delay_ms) * time.Millisecond)
+		released := intrinsics.atomic_load(&stuck_released)
+		intrinsics.atomic_add(&stuck_waiting, 1)
+		for intrinsics.atomic_load(&stuck_released) == released && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { threads.sleep(STUCK_POLL) }
+		intrinsics.atomic_sub(&stuck_waiting, 1)
 	} else if delay_ms > 0 {
-		deadline := time.tick_add(os.tick_now(), time.Duration(delay_ms) * time.Millisecond)
+		deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(delay_ms) * time.Millisecond)
 		sync.mutex_lock(&token.mu)
-		sync.atomic_add(&delay_waiting, 1)
+		intrinsics.atomic_add(&delay_waiting, 1)
 		for !token.cancelled {
-			left := os.tick_diff(os.tick_now(), deadline)
+			left := time.monotonic_diff(time.monotonic_now(), deadline)
 			if left <= 0 || !sync.cond_wait_with_timeout(&token.wake, &token.mu, left) { break }
 		}
-		sync.atomic_sub(&delay_waiting, 1)
+		intrinsics.atomic_sub(&delay_waiting, 1)
 		sync.mutex_unlock(&token.mu)
 	}
 	sync.mutex_lock(&token.mu)
@@ -149,13 +149,13 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 	if mode == .Decline || mode == .Stuck || rq.attachment == .Cross_Platform { return NOT_ALLOWED }
 	o := rq.options
 	es256 := false
-	for a in collections.array_alloc_slice(&o.algorithms) { if a == COSE_ES256 { es256 = true } }
+	for a in collections.to_slice(&o.algorithms) { if a == COSE_ES256 { es256 = true } }
 	if !es256 { return fail(.Not_Supported, "NotSupportedError: the authenticator supports none of the requested algorithms") }
 
 	sync.mutex_lock(&vstate.mu)
-	for c in collections.array_alloc_slice(&vstate.creds) {
+	for c in collections.to_slice(&vstate.creds) {
 		if c.rp_id != rq.rp_id { continue }
-		for d in collections.array_alloc_slice(&o.exclude) {
+		for d in collections.to_slice(&o.exclude) {
 			if string(d.id) == string(c.id[:]) {
 				sync.mutex_unlock(&vstate.mu)
 				return fail(.Invalid_State, "InvalidStateError: the authenticator already contains one of the credentials of excludeCredentials")
@@ -164,45 +164,45 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 	}
 	sync.mutex_unlock(&vstate.mu)
 
-	cred := memory.allocator_new(context.allocator, Virtual_Credential)
+	cred, _ := memory.new(Virtual_Credential, context.allocator)
 	key, kok := ec_generate()
-	if !kok || !random_bytes(cred.id[:]) { memory.allocator_free_ptr(context.allocator, cred); return NOT_ALLOWED }
+	if !kok || !random_bytes(cred.id[:]) { memory.free(cred, context.allocator); return NOT_ALLOWED }
 	cred.key = key
-	cred.rp_id = strings.clone_or_empty(context.allocator, rq.rp_id)
-	cred.user_id = memory.allocator_make_slice(context.allocator, byte, len(o.user_id))
+	cred.rp_id = strings.clone(rq.rp_id, context.allocator) or_else ""
+	cred.user_id, _ = memory.make_slice(byte, len(o.user_id), context.allocator)
 	copy(cred.user_id, o.user_id)
 	cred.resident = o.resident_key != .Discouraged
 	x, y, pok := ec_public(key)
-	if !pok { ec_destroy(&cred.key); memory.allocator_free_string(context.allocator, cred.rp_id); memory.allocator_free_slice(context.allocator, cred.user_id); memory.allocator_free_ptr(context.allocator, cred); return NOT_ALLOWED }
+	if !pok { ec_destroy(&cred.key); memory.free(cred.rp_id, context.allocator); memory.free(cred.user_id, context.allocator); memory.free(cred, context.allocator); return NOT_ALLOWED }
 
 	// authenticator data: rpIdHash, flags (UP UV AT), counter 0, attested credential data with the COSE key
-	ad := strings.allocator_builder_make(allocator, 160)
+	ad := strings.builder_make(160, allocator)
 	h := sha256(transmute([]byte)rq.rp_id)
-	strings.allocator_builder_append_bytes(&ad, h[:])
-	strings.allocator_builder_append_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
-	strings.allocator_builder_append_bytes(&ad, []byte{0, 0, 0, 0})
-	strings.allocator_builder_append_bytes(&ad, VIRTUAL_AAGUID[:])
-	strings.allocator_builder_append_bytes(&ad, []byte{0, 16})
-	strings.allocator_builder_append_bytes(&ad, cred.id[:])
+	strings.builder_write_bytes(&ad, h[:])
+	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV | AUTH_FLAG_AT)
+	strings.builder_write_bytes(&ad, []byte{0, 0, 0, 0})
+	strings.builder_write_bytes(&ad, VIRTUAL_AAGUID[:])
+	strings.builder_write_bytes(&ad, []byte{0, 16})
+	strings.builder_write_bytes(&ad, cred.id[:])
 	cbor_write_head(&ad, .Map, 5)
 	cbor_write_int(&ad, 1); cbor_write_int(&ad, 2)              // kty: EC2
 	cbor_write_int(&ad, 3); cbor_write_int(&ad, COSE_ES256)     // alg
 	cbor_write_int(&ad, -1); cbor_write_int(&ad, 1)             // crv: P-256
 	cbor_write_int(&ad, -2); cbor_write_bytes(&ad, x[:])
 	cbor_write_int(&ad, -3); cbor_write_bytes(&ad, y[:])
-	auth_data := strings.allocator_builder_to_bytes(&ad)
+	auth_data := transmute([]byte)strings.to_string(&ad)
 
-	att := strings.allocator_builder_make(allocator, len(auth_data) + 128)
+	att := strings.builder_make(len(auth_data) + 128, allocator)
 	cbor_write_head(&att, .Map, 3)
 	if rq.conveyance == .None {
 		cbor_write_text(&att, "fmt"); cbor_write_text(&att, "none")
 		cbor_write_text(&att, "attStmt"); cbor_write_head(&att, .Map, 0)
 	} else {
 		cdh := sha256(rq.client_data_json)
-		msg := memory.allocator_make_slice(context.temp_allocator, byte, len(auth_data) + 32)
+		msg, _ := memory.make_slice(byte, len(auth_data) + 32, context.temp_allocator)
 		copy(msg, auth_data); copy(msg[len(auth_data):], cdh[:])
 		sig, sok := ec_sign(key, msg, context.temp_allocator)
-		if !sok { ec_destroy(&cred.key); memory.allocator_free_string(context.allocator, cred.rp_id); memory.allocator_free_slice(context.allocator, cred.user_id); memory.allocator_free_ptr(context.allocator, cred); return NOT_ALLOWED }
+		if !sok { ec_destroy(&cred.key); memory.free(cred.rp_id, context.allocator); memory.free(cred.user_id, context.allocator); memory.free(cred, context.allocator); return NOT_ALLOWED }
 		cbor_write_text(&att, "fmt"); cbor_write_text(&att, "packed")
 		cbor_write_text(&att, "attStmt")
 		cbor_write_head(&att, .Map, 2)
@@ -212,16 +212,16 @@ v_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, al
 	cbor_write_text(&att, "authData"); cbor_write_bytes(&att, auth_data)
 
 	out.kind = .Create
-	out.raw_id = memory.allocator_make_slice(allocator, byte, 16)
+	out.raw_id, _ = memory.make_slice(byte, 16, allocator)
 	copy(out.raw_id, cred.id[:])
 	out.authenticator_data = auth_data
-	out.attestation_object = strings.allocator_builder_to_bytes(&att)
+	out.attestation_object = transmute([]byte)strings.to_string(&att)
 	out.transports = {.Internal}
 	out.attachment = .Platform
 	if o.ext.cred_props { out.ext.has_cred_props, out.ext.has_cred_props_rk, out.ext.cred_props_rk = true, true, cred.resident }
 
 	sync.mutex_lock(&vstate.mu)
-	collections.array_alloc_append(&vstate.creds, cred)
+	collections.append(&vstate.creds, cred)
 	sync.mutex_unlock(&vstate.mu)
 	return OK
 }
@@ -238,38 +238,38 @@ v_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, alloc
 	sync.mutex_lock(&vstate.mu)
 	defer sync.mutex_unlock(&vstate.mu)
 	chosen: ^Virtual_Credential
-	#reverse for c in collections.array_alloc_slice(&vstate.creds) {   // the most recent first
+	#reverse for c in collections.to_slice(&vstate.creds) {   // the most recent first
 		if c.rp_id != rq.rp_id { continue }
 		if o.allow.count == 0 {
 			if c.resident { chosen = c; break }
 			continue
 		}
-		for d in collections.array_alloc_slice(&o.allow) { if string(d.id) == string(c.id[:]) { chosen = c; break } }
+		for d in collections.to_slice(&o.allow) { if string(d.id) == string(c.id[:]) { chosen = c; break } }
 		if chosen != nil { break }
 	}
 	if chosen == nil { return NOT_ALLOWED }
 	chosen.counter += 1
 
-	ad := strings.allocator_builder_make(allocator, 37)
+	ad := strings.builder_make(37, allocator)
 	h := sha256(transmute([]byte)rq.rp_id)
-	strings.allocator_builder_append_bytes(&ad, h[:])
-	strings.allocator_builder_append_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
+	strings.builder_write_bytes(&ad, h[:])
+	strings.builder_write_byte(&ad, AUTH_FLAG_UP | AUTH_FLAG_UV)
 	n := chosen.counter
-	strings.allocator_builder_append_bytes(&ad, []byte{u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
-	auth_data := strings.allocator_builder_to_bytes(&ad)
+	strings.builder_write_bytes(&ad, []byte{u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
+	auth_data := transmute([]byte)strings.to_string(&ad)
 	cdh := sha256(rq.client_data_json)
-	msg := memory.allocator_make_slice(context.temp_allocator, byte, len(auth_data) + 32)
+	msg, _ := memory.make_slice(byte, len(auth_data) + 32, context.temp_allocator)
 	copy(msg, auth_data); copy(msg[len(auth_data):], cdh[:])
 	sig, sok := ec_sign(chosen.key, msg, allocator)
 	if !sok { return NOT_ALLOWED }
 
 	out.kind = .Get
-	out.raw_id = memory.allocator_make_slice(allocator, byte, 16)
+	out.raw_id, _ = memory.make_slice(byte, 16, allocator)
 	copy(out.raw_id, chosen.id[:])
 	out.authenticator_data = auth_data
 	out.signature = sig
 	if chosen.resident {
-		out.user_handle = memory.allocator_make_slice(allocator, byte, len(chosen.user_id))
+		out.user_handle, _ = memory.make_slice(byte, len(chosen.user_id), allocator)
 		copy(out.user_handle, chosen.user_id)
 		out.has_user_handle = true
 	}

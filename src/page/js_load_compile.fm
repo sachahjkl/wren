@@ -14,6 +14,7 @@
 // compile_shutdown (js_shutdown). A job outlives its page if the page closes: the result is only cached.
 
 #import "std:slice"
+#import "base:intrinsics"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -93,20 +94,20 @@ compile_offthread :: proc(p: ^Page, f: ^Script_Fetch) {
 	if n == 0 || p.worker != nil || f.bytes.count < p.settings.js.offthread_min_bytes || !js.cacheable(f.bytes.count) { return }
 	if !js_enabled(p) { return }
 	u := f.final_url != "" ? f.final_url : f.url
-	key := js.key_of(js_version(), 0, u, collections.array_alloc_slice(&f.bytes))
+	key := js.key_of(js_version(), 0, u, collections.array_to_slice(&f.bytes))
 	if code := js.lookup(key, context.temp_allocator); code != nil { return }
 	if !compile_service_start(p, n) { return }
-	job := memory.allocator_new(context.allocator, Compile_Job)
+	job := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id = page_id(p)
 	job.download = f
-	job.source = memory.allocator_make_slice(context.allocator, byte, f.bytes.count)
-	copy(job.source, collections.array_alloc_slice(&f.bytes))
+	job.source = (memory.make_slice(byte, f.bytes.count, context.allocator) or_else nil)
+	copy(job.source, collections.array_to_slice(&f.bytes))
 	job.url = clone_heap(u)
 	job.key = key
 	job.ui_loop = p.loop
 	f.compiling = true
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_alloc_append(&the_pages.compiler.queue, job)
+	collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 }
@@ -126,18 +127,18 @@ compile_inline_ahead :: proc(p: ^Page, el: base.Handle) {
 	key := js.key_of(js_version(), 0, u, transmute([]byte)source)
 	if code := js.lookup(key, context.temp_allocator); code != nil { return }
 	if !compile_service_start(p, n) { return }
-	job := memory.allocator_new(context.allocator, Compile_Job)
+	job := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id = page_id(p)
 	job.inline = true
 	job.element = el
-	job.source = memory.allocator_make_slice(context.allocator, byte, len(source))
+	job.source = (memory.make_slice(byte, len(source), context.allocator) or_else nil)
 	copy(job.source, source)
 	job.url = clone_heap(u)
 	job.key = key
 	job.ui_loop = p.loop
-	collections.array_alloc_append(&p.scripts.ahead, job)
+	collections.array_append(&p.scripts.ahead, job)
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_alloc_append(&the_pages.compiler.queue, job)
+	collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 }
@@ -147,8 +148,8 @@ compile_inline_ahead :: proc(p: ^Page, el: base.Handle) {
 // A compile of this size takes longer than a turn of the loop does; a small one is awaited, or taken back.
 @(private)
 compile_ahead_holds :: proc(p: ^Page, el: base.Handle) -> bool {
-	for job in collections.array_alloc_slice(&p.scripts.ahead) {
-		if job.element == el { return len(job.source) >= COMPILE_AHEAD_HOLD_BYTES && sync.atomic_load(&job.finished) == 0 }
+	for job in collections.array_to_slice(&p.scripts.ahead) {
+		if job.element == el { return len(job.source) >= COMPILE_AHEAD_HOLD_BYTES && intrinsics.atomic_load(&job.finished) == 0 }
 	}
 	return false
 }
@@ -158,18 +159,18 @@ compile_ahead_holds :: proc(p: ^Page, el: base.Handle) -> bool {
 @(private)
 compile_ahead_wait :: proc(p: ^Page, key: js.Key) {
 	if p.scripts == nil { return }
-	for job, i in collections.array_alloc_slice(&p.scripts.ahead) {
+	for job, i in collections.array_to_slice(&p.scripts.ahead) {
 		if job.key != key { continue }
 		sync.mutex_lock(&the_pages.compiler.mu)
-		queued := slice.linear_search(collections.array_alloc_slice(&the_pages.compiler.queue), job) or_else -1
-		if queued >= 0 { collections.array_alloc_ordered_remove(&the_pages.compiler.queue, queued) }
+		queued := slice.linear_search(collections.array_to_slice(&the_pages.compiler.queue), job) or_else -1
+		if queued >= 0 { collections.ordered_remove(&the_pages.compiler.queue, queued) }
 		sync.mutex_unlock(&the_pages.compiler.mu)
 		if queued >= 0 {
-			collections.array_alloc_ordered_remove(&p.scripts.ahead, i)
+			collections.ordered_remove(&p.scripts.ahead, i)
 			compile_job_free(job)
 			return
 		}
-		for sync.atomic_load(&job.finished) == 0 { sync.futex_wait((^sync.Futex)(&job.finished), 0) }
+		for intrinsics.atomic_load(&job.finished) == 0 { sync.futex_wait((^sync.Futex)(&job.finished), 0) }
 		return
 	}
 }
@@ -181,20 +182,20 @@ compile_module_offthread :: proc(p: ^Page, e: ^Module_Entry) -> bool {
 	n := compile_thread_count(p)
 	if n == 0 || p.worker != nil || e.type != .JavaScript || e.source.count < p.settings.js.offthread_min_bytes || !js.cacheable(e.source.count) { return false }
 	if !js_enabled(p) { return false }
-	key := js.key_of(js_version(), transmute(i32)js.Eval_Flags{.Module}, e.key, collections.array_alloc_slice(&e.source))
+	key := js.key_of(js_version(), transmute(i32)js.Eval_Flags{.Module}, e.key, collections.array_to_slice(&e.source))
 	if code := js.lookup(key, context.temp_allocator); code != nil { return false }
 	if !compile_service_start(p, n) { return false }
-	job := memory.allocator_new(context.allocator, Compile_Job)
+	job := (memory.new(Compile_Job, context.allocator) or_else nil)
 	job.page_id = page_id(p)
 	job.module = clone_heap(e.key)
-	job.source = memory.allocator_make_slice(context.allocator, byte, e.source.count)
-	copy(job.source, collections.array_alloc_slice(&e.source))
+	job.source = (memory.make_slice(byte, e.source.count, context.allocator) or_else nil)
+	copy(job.source, collections.array_to_slice(&e.source))
 	job.url = clone_heap(e.key)
 	job.key = key
 	job.ui_loop = p.loop
 	e.compiling = true
 	sync.mutex_lock(&the_pages.compiler.mu)
-	collections.array_alloc_append(&the_pages.compiler.queue, job)
+	collections.array_append(&the_pages.compiler.queue, job)
 	sync.mutex_unlock(&the_pages.compiler.mu)
 	sync.sema_post(&the_pages.compiler.sema)
 	return true
@@ -211,7 +212,7 @@ compile_service_start :: proc(p: ^Page, n: int) -> bool {
 	for the_pages.compiler.threads.count < n {
 		t := host.thread_start(compile_main, the_pages, the_pages.compiler.stack, .Below_Normal, "wren-js-compile")
 		if t == nil { break }
-		collections.array_alloc_append(&the_pages.compiler.threads, t)
+		collections.array_append(&the_pages.compiler.threads, t)
 	}
 	return the_pages.compiler.threads.count > 0
 }
@@ -223,12 +224,12 @@ compile_shutdown :: proc() {
 	threads := the_pages.compiler.threads
 	the_pages.compiler.threads = nil
 	sync.mutex_unlock(&the_pages.compiler.mu)
-	for _ in collections.array_alloc_slice(&threads) { sync.sema_post(&the_pages.compiler.sema) }
-	for t in collections.array_alloc_slice(&threads) { host.thread_join(t) }
-	collections.array_alloc_destroy(&threads)
+	for _ in collections.array_to_slice(&threads) { sync.sema_post(&the_pages.compiler.sema) }
+	for t in collections.array_to_slice(&threads) { host.thread_join(t) }
+	collections.array_destroy(&threads)
 	sync.mutex_lock(&the_pages.compiler.mu)
-	for j in collections.array_alloc_slice(&the_pages.compiler.queue) { compile_job_free(j) }
-	collections.array_alloc_destroy(&the_pages.compiler.queue)
+	for j in collections.array_to_slice(&the_pages.compiler.queue) { compile_job_free(j) }
+	collections.array_destroy(&the_pages.compiler.queue)
 	the_pages.compiler.queue = nil
 	the_pages.compiler.stop = false
 	sync.mutex_unlock(&the_pages.compiler.mu)
@@ -236,10 +237,10 @@ compile_shutdown :: proc() {
 
 @(private)
 compile_job_free :: proc(j: ^Compile_Job) {
-	memory.allocator_free_slice(context.allocator, j.source)
-	memory.allocator_free_string(context.allocator, j.url)
-	memory.allocator_free_string(context.allocator, j.module)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free_slice(j.source, context.allocator)
+	memory.free_string(j.url, context.allocator)
+	memory.free_string(j.module, context.allocator)
+	memory.free_ptr(j, context.allocator)
 }
 
 // A compile thread: one engine instance, kept for the thread's life. Its "page" only carries the cache key of the
@@ -247,8 +248,8 @@ compile_job_free :: proc(j: ^Compile_Job) {
 @(private)
 compile_main :: proc(data: rawptr) {
 	bind((^Pages)(data))   // (the service of the App that started this thread)
-	ctx_page := memory.allocator_new(context.allocator, Page)
-	ctx_page.js = memory.allocator_new(context.allocator, Js_Realm)
+	ctx_page := (memory.new(Page, context.allocator) or_else nil)
+	ctx_page.js = (memory.new(Js_Realm, context.allocator) or_else nil)
 	sync.mutex_lock(&the_pages.compiler.mu)
 	opt := the_pages.compiler.opt
 	sync.mutex_unlock(&the_pages.compiler.mu)
@@ -262,7 +263,7 @@ compile_main :: proc(data: rawptr) {
 	opt.polled = js_polled()
 	js_read_ahead_wait()
 	inst, err := wasm.instance_create(js_engine_image(), ctx_page, nil, opt, "javascript compiler", nil, js_image_digest())
-	memory.allocator_free_string(context.allocator, err)
+	memory.free_string(err, context.allocator)
 	if inst != nil { inst.lenient = true }
 	ctx_page.js.inst = inst   // Engine_storeBytecode answers the realm's engine only
 	for {
@@ -271,19 +272,19 @@ compile_main :: proc(data: rawptr) {
 		if the_pages.compiler.stop { sync.mutex_unlock(&the_pages.compiler.mu); break }
 		if the_pages.compiler.queue.count == 0 || the_pages.compiler.held { sync.mutex_unlock(&the_pages.compiler.mu); continue }
 		job := the_pages.compiler.queue.data[0]
-		collections.array_alloc_ordered_remove(&the_pages.compiler.queue, 0)
+		collections.ordered_remove(&the_pages.compiler.queue, 0)
 		sync.mutex_unlock(&the_pages.compiler.mu)
 		if inst != nil && !inst.dead {
-			t0 := os.tick_now()
+			t0 := time.monotonic_now()
 			at := base.span_now()
 			ctx_page.js.pending_key = job.key
 			ctx_page.js.has_pending_key = true
 			job.ok = js.compile(inst, job.source, job.url, flags = job.module != "" ? {.Module} : {}) == .Ok
 			ctx_page.js.has_pending_key = false
-			job.ms = time.duration_milliseconds(os.tick_since(t0))
+			job.ms = time.duration_milliseconds(time.monotonic_since(t0))
 			base.span_add(.Off_Thread, at, job.url, copy_label = true)
 		}
-		sync.atomic_store(&job.finished, 1)
+		intrinsics.atomic_store(&job.finished, 1)
 		sync.futex_broadcast((^sync.Futex)(&job.finished))
 		sync.mutex_lock(&the_pages.compiler.mu)
 		the_pages.compiler.jobs += 1
@@ -292,11 +293,11 @@ compile_main :: proc(data: rawptr) {
 		// once stopping, the interface loop may be gone: the result stays in the cache only
 		if the_pages.compiler.stop { compile_job_free(job) } else { host.post(job.ui_loop, compile_done, job, .Arrival) }
 		sync.mutex_unlock(&the_pages.compiler.mu)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	if inst != nil { wasm.destroy(inst) }
-	memory.allocator_free_ptr(context.allocator, ctx_page.js)
-	memory.allocator_free_ptr(context.allocator, ctx_page)
+	memory.free_ptr(ctx_page.js, context.allocator)
+	memory.free_ptr(ctx_page, context.allocator)
 }
 
 // UI thread: the script may run now (its bytecode is cached, or it will be compiled there).
@@ -307,20 +308,20 @@ compile_done :: proc(data: rawptr) {
 	p := page_by_id(job.page_id)
 	if p == nil || p.closed || p.scripts == nil { return }
 	if job.inline {
-		if i, found := slice.linear_search(collections.array_alloc_slice(&p.scripts.ahead), job); found { collections.array_alloc_ordered_remove(&p.scripts.ahead, i) }
+		if i, found := slice.linear_search(collections.array_to_slice(&p.scripts.ahead), job); found { collections.ordered_remove(&p.scripts.ahead, i) }
 		scripts_pump(p)   // (the parser may be waiting for it: compile_ahead_holds)
 		return
 	}
 	if job.module != "" {
 		if p.scripts.modules == nil { return }
-		if e := collections.map_alloc_get_or_zero(&p.scripts.modules.entries, job.module); e != nil && e.compiling {
+		if e := (collections.map_get(&p.scripts.modules.entries, job.module) or_else {}); e != nil && e.compiling {
 			e.compiling = false
 			module_prepare(p, e)
 			modules_check(p)
 		}
 		return
 	}
-	for f in collections.array_alloc_slice(&p.scripts.fetches) {
+	for f in collections.array_to_slice(&p.scripts.fetches) {
 		if f == job.download { f.compiling = false; f.span_compiled = base.span_now(); scripts_pump(p); return }
 	}
 }

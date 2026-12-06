@@ -43,35 +43,35 @@ main :: proc() {
 		case: path = args[i]
 		}
 	}
-	if path == "" { _ = os.write_standard_error("usage: mediaplay [-cpu] [-frames n] [-v] file\n"); os.exit_process(2) }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cannot read"), fmt.value(path))); os.exit_process(2) }
+	if path == "" { _ = os.write_standard_error("usage: mediaplay [-cpu] [-frames n] [-v] file\n"); os.exit(2) }
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "cannot read", path)); os.exit(2) }
 
 	src: Source
 	sink := media.Demux_Sink{
 		user = &src,
 		tracks = proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 			s := (^Source)(user)
-			for t in tracks { collections.array_alloc_append(&s.tracks, media.track_clone(t)); collections.array_alloc_append(&s.samples, collections.array_alloc_make(context.allocator, media.Sample, 0)) }
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "tracks: %d, duration %.3f s\n", fmt.value(len(tracks)), fmt.value(media.time_seconds(duration))))
+			for t in tracks { collections.append(&s.tracks, media.track_clone(t)); collections.append(&s.samples, collections.array_make(media.Sample, 0, context.allocator)) }
+			_ = os.write_standard_output(fmt.to_string("tracks: {}, duration {:.3f} s\n", len(tracks), media.time_seconds(duration)))
 			for t in tracks {
-				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  #%d %d %d %s  %dx%d  %d ch %d Hz  config %d bytes\n", fmt.value(t.id), fmt.value(int(t.kind)), fmt.value(int(t.codec)), fmt.value(t.codec_string), fmt.value(t.width), fmt.value(t.height), fmt.value(t.channels), fmt.value(t.sample_rate), fmt.value(len(t.config))))
+				_ = os.write_standard_output(fmt.to_string("  #{} {} {} {}  {}x{}  {} ch {} Hz  config {} bytes\n", t.id, int(t.kind), int(t.codec), t.codec_string, t.width, t.height, t.channels, t.sample_rate, len(t.config)))
 			}
 		},
 		sample = proc(user: rawptr, track: int, s: media.Sample) {
-			collections.array_alloc_append(&(^Source)(user).samples.data[track], s)
+			collections.append(&(^Source)(user).samples.data[track], s)
 		},
 	}
 	if strings.has_suffix(path, ".webm") || strings.has_suffix(path, ".mkv") {
 		d: media.Webm_Demuxer
 		media.webm_init(&d, sink)
-		if e := media.webm_feed(&d, data); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %d\n", fmt.value("demux error"), fmt.value(int(e)))) }
+		if e := media.webm_feed(&d, data); e != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "demux error", int(e))) }
 	} else {
 		d: media.Mp4_Demuxer
 		media.mp4_init(&d, sink)
-		if e := media.mp4_feed(&d, data); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %d\n", fmt.value("demux error"), fmt.value(int(e)))) }
+		if e := media.mp4_feed(&d, data); e != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "demux error", int(e))) }
 	}
-	for l, i in collections.array_alloc_slice(&src.samples) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  track %d: %d samples\n", fmt.value(i), fmt.value(l.count))) }
+	for l, i in collections.to_slice(&src.samples) { _ = os.write_standard_output(fmt.to_string("  track {}: {} samples\n", i, l.count)) }
 
 	// a device like the renderer's
 	device: ^d3d11.IDevice
@@ -79,15 +79,15 @@ main :: proc() {
 	levels := [1]d3d11.FEATURE_LEVEL{._11_0}
 	if use_gpu {
 		hr := d3d11.CreateDevice(nil, .HARDWARE, nil, {.BGRA_SUPPORT, .VIDEO_SUPPORT}, &levels[0], 1, d3d11.SDK_VERSION, &device, nil, &ctx)
-		if win.FAILED(hr) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %d\n", fmt.value("no D3D11 device"), fmt.value(i32(hr)))); use_gpu = false }
+		if win.FAILED(hr) { _ = os.write_standard_error(fmt.to_string("{} {}\n", "no D3D11 device", i32(hr))); use_gpu = false }
 	}
 	if use_gpu { media.set_gpu_device(device) }
 
 	if play { play_stores(&src, mute, seek_to); return }
-	for t, ti in collections.array_alloc_slice(&src.tracks) {
+	for t, ti in collections.to_slice(&src.tracks) {
 		switch t.kind {
-		case .Video: decode_video(t, collections.array_alloc_slice(&src.samples.data[ti]), use_gpu, max_frames, verbose)
-		case .Audio: decode_audio(t, collections.array_alloc_slice(&src.samples.data[ti]), max_frames, verbose)
+		case .Video: decode_video(t, collections.to_slice(&src.samples.data[ti]), use_gpu, max_frames, verbose)
+		case .Audio: decode_audio(t, collections.to_slice(&src.samples.data[ti]), max_frames, verbose)
 		case .Other:
 		}
 	}
@@ -95,15 +95,15 @@ main :: proc() {
 
 decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_frames: int, verbose: bool) {
 	sup := media.mf_video_supported(t.codec)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "video %d: supported=%d\n", fmt.value(int(t.codec)), fmt.value(int(sup))))
+	_ = os.write_standard_output(fmt.to_string("video {}: supported={}\n", int(t.codec), int(sup)))
 	dec := media.mf_video_create(t, gpu)
 	if dec == nil { _ = os.write_standard_error("  no decoder\n"); return }
 	defer dec.destroy(dec)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  decoder: %s, hardware=%v\n", fmt.value(dec.name), fmt.value(dec.hardware)))
+	_ = os.write_standard_output(fmt.to_string("  decoder: {}, hardware={}\n", dec.name, dec.hardware))
 	frames, gpu_frames := 0, 0
 	last_pts := media.Time(-1)
 	reorder_bad := 0
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	feed := 0
 	pull_all :: proc(dec: ^media.Video_Decoder, frames, gpu_frames, reorder_bad: ^int, last_pts: ^media.Time, verbose: bool) {
 		for {
@@ -115,7 +115,7 @@ decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_fra
 				if f.pts < last_pts^ { reorder_bad^ += 1 }
 				last_pts^ = f.pts
 				if verbose || frames^ == 1 {
-					_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  frame %d pts %.4f  %dx%d (surface %dx%d crop %d,%d) %d gpu=%v color=%d/%d/%d\n", fmt.value(frames^), fmt.value(media.time_seconds(f.pts)), fmt.value(f.width), fmt.value(f.height), fmt.value(f.surface[0]), fmt.value(f.surface[1]), fmt.value(f.crop[0]), fmt.value(f.crop[1]), fmt.value(int(f.format)), fmt.value(f.gpu_texture != nil), fmt.value(int(f.color.primaries)), fmt.value(int(f.color.transfer)), fmt.value(int(f.color.coeffs))))
+					_ = os.write_standard_output(fmt.to_string("  frame {} pts {:.4f}  {}x{} (surface {}x{} crop {},{}) {} gpu={} color={}/{}/{}\n", frames^, media.time_seconds(f.pts), f.width, f.height, f.surface[0], f.surface[1], f.crop[0], f.crop[1], int(f.format), f.gpu_texture != nil, int(f.color.primaries), int(f.color.transfer), int(f.color.coeffs)))
 				}
 				media.frame_release(&f)
 			case .Need_Input: return
@@ -132,13 +132,13 @@ decode_video :: proc(t: media.Track, samples: []media.Sample, gpu: bool, max_fra
 	}
 	dec.drain(dec)
 	pull_all(dec, &frames, &gpu_frames, &reorder_bad, &last_pts, verbose)
-	ms := time.duration_milliseconds(os.tick_since(t0))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  fed %d samples, %d frames (%d on the GPU), %d out of order, %.1f ms (%.2f ms per frame)\n", fmt.value(feed), fmt.value(frames), fmt.value(gpu_frames), fmt.value(reorder_bad), fmt.value(ms), fmt.value(ms / f64(max(frames, 1)))))
+	ms := time.duration_milliseconds(time.monotonic_since(t0))
+	_ = os.write_standard_output(fmt.to_string("  fed {} samples, {} frames ({} on the GPU), {} out of order, {:.1f} ms ({:.2f} ms per frame)\n", feed, frames, gpu_frames, reorder_bad, ms, ms / f64(max(frames, 1))))
 }
 
 decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, verbose: bool) {
 	sup := media.mf_audio_supported(t.codec)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "audio %d: supported=%d\n", fmt.value(int(t.codec)), fmt.value(int(sup))))
+	_ = os.write_standard_output(fmt.to_string("audio {}: supported={}\n", int(t.codec), int(sup)))
 	dec := media.mf_audio_create(t)
 	if dec == nil { _ = os.write_standard_error("  no decoder\n"); return }
 	defer dec.destroy(dec)
@@ -149,10 +149,10 @@ decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, v
 			b: media.Audio_Block
 			switch dec.pull(dec, &b) {
 			case .Frame:
-				if blocks^ == 0 { first^ = b.pts; _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  first block pts %.4f, %d frames, %d ch, %d Hz\n", fmt.value(media.time_seconds(b.pts)), fmt.value(b.frames), fmt.value(b.channels), fmt.value(b.rate))) }
+				if blocks^ == 0 { first^ = b.pts; _ = os.write_standard_output(fmt.to_string("  first block pts {:.4f}, {} frames, {} ch, {} Hz\n", media.time_seconds(b.pts), b.frames, b.channels, b.rate)) }
 				blocks^ += 1
 				frames^ += b.frames
-				if verbose { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  block %d pts %.4f %d frames\n", fmt.value(blocks^), fmt.value(media.time_seconds(b.pts)), fmt.value(b.frames))) }
+				if verbose { _ = os.write_standard_output(fmt.to_string("  block {} pts {:.4f} {} frames\n", blocks^, media.time_seconds(b.pts), b.frames)) }
 				media.audio_block_destroy(&b)
 			case .Need_Input: return
 			case .Format_Changed: _ = os.write_standard_output("  format changed\n")
@@ -168,7 +168,7 @@ decode_audio :: proc(t: media.Track, samples: []media.Sample, max_frames: int, v
 	dec.drain(dec)
 	pull_all(dec, &blocks, &frames, &first_pts, verbose)
 	rate := max(t.sample_rate, 1)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %d blocks, %d frames = %.3f s\n", fmt.value(blocks), fmt.value(frames), fmt.value(f64(frames) / f64(rate))))
+	_ = os.write_standard_output(fmt.to_string("  {} blocks, {} frames = {:.3f} s\n", blocks, frames, f64(frames) / f64(rate)))
 }
 
 atoi :: proc(s: string) -> int {
@@ -180,7 +180,7 @@ atoi :: proc(s: string) -> int {
 // -play: the whole player, as the page uses it: stores, decode threads, clock; presents on a 5 ms loop and reports.
 play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 	vs, as: ^media.Track_Store
-	for t, i in collections.array_alloc_slice(&src.tracks) {
+	for t, i in collections.to_slice(&src.tracks) {
 		s: ^media.Track_Store
 		switch t.kind {
 		case .Video: if vs == nil { vs = media.store_create(); s = vs }
@@ -189,8 +189,8 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 		}
 		if s == nil { continue }
 		media.store_set_config(s, 1, t)
-		for smp in collections.array_alloc_slice(&src.samples.data[i]) { media.store_append(s, smp) }
-		collections.array_alloc_clear(&src.samples.data[i])
+		for smp in collections.to_slice(&src.samples.data[i]) { media.store_append(s, smp) }
+		collections.clear(&src.samples.data[i])
 	}
 	p := media.player_create(vs, as, media.PLAYER_SETTINGS_DEFAULT, nil, nil)
 	defer media.player_destroy(p)
@@ -198,32 +198,32 @@ play_stores :: proc(src: ^Source, mute: bool, seek_to: f64) {
 	media.player_set_volume(p, mute ? 0 : 0.15, mute)
 	if seek_to >= 0 { media.player_seek(p, media.seconds_time(seek_to)) }
 	media.player_play(p)
-	start := os.tick_now()
+	start := time.monotonic_now()
 	last_report := 0.0
 	shown := 0
 	last_pts := media.Time(-1)
 	max_err := 0.0
 	for {
-		wall := time.duration_seconds(os.tick_since(start))
+		wall := time.duration_seconds(time.monotonic_since(start))
 		media.player_tick(p)
 		f, changed := media.player_present(p)
 		if changed {
 			shown += 1
 			err := abs(media.time_seconds(f.pts) - media.time_seconds(media.player_time(p)))
 			max_err = max(max_err, err)
-			if err > 0.045 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  late/early picture: pts %.3f clock %.3f (wall %.3f)\n", fmt.value(media.time_seconds(f.pts)), fmt.value(media.time_seconds(media.player_time(p))), fmt.value(wall))) }
+			if err > 0.045 { _ = os.write_standard_output(fmt.to_string("  late/early picture: pts {:.3f} clock {:.3f} (wall {:.3f})\n", media.time_seconds(f.pts), media.time_seconds(media.player_time(p)), wall)) }
 			if f.pts < last_pts { _ = os.write_standard_output("  picture out of order\n") }
 			last_pts = f.pts
 		}
 		if wall - last_report >= 0.5 {
 			last_report = wall
 			playing, stalled, ended, err := media.player_state(p)
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  wall %.2f  clock %.3f  playing=%v stalled=%v ended=%v err=%d  shown %d\n", fmt.value(wall), fmt.value(media.time_seconds(media.player_time(p))), fmt.value(playing), fmt.value(stalled), fmt.value(ended), fmt.value(int(err)), fmt.value(shown)))
+			_ = os.write_standard_output(fmt.to_string("  wall {:.2f}  clock {:.3f}  playing={} stalled={} ended={} err={}  shown {}\n", wall, media.time_seconds(media.player_time(p)), playing, stalled, ended, int(err), shown))
 		}
 		_, _, ended, _ := media.player_state(p)
 		if ended || wall > 10 { break }
-		threads.sleep_milliseconds(i64(5 * time.Millisecond) / 1_000_000)
+		threads.sleep(time.Duration(i64(5 * time.Millisecond) / 1_000_000) * time.Millisecond)
 	}
 	st := media.player_stats(p)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "done: %d pictures shown, %d decoded, %d dropped, max |picture - clock| %.1f ms, decoder %s hardware=%v\n", fmt.value(shown), fmt.value(st.decoded), fmt.value(st.dropped), fmt.value(max_err * 1000), fmt.value(st.decoder), fmt.value(st.hardware)))
+	_ = os.write_standard_output(fmt.to_string("done: {} pictures shown, {} decoded, {} dropped, max |picture - clock| {:.1f} ms, decoder {} hardware={}\n", shown, st.decoded, st.dropped, max_err * 1000, st.decoder, st.hardware))
 }

@@ -24,37 +24,37 @@ Catalogue :: struct {
 // The locales to try for UI language `lang` ("en-US": en_US, en), then `default_locale`.
 @(private)
 locale_candidates :: proc(lang, default_locale: string) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 3)
-	l, _ := strings.replace_all(context.temp_allocator, lang, "-", "_")
-	if l != "" { collections.array_alloc_append(&out, l) }
-	if i := strings.index_byte(l, '_'); i > 0 { collections.array_alloc_append(&out, l[:i]) }
-	if default_locale != "" { collections.array_alloc_append(&out, default_locale) }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(string, 3, context.temp_allocator)
+	l, _ := strings.replace_all(lang, "-", "_", context.temp_allocator)
+	if l != "" { collections.append(&out, l) }
+	if i := strings.index_byte(l, '_'); i > 0 { collections.append(&out, l[:i]) }
+	if default_locale != "" { collections.append(&out, default_locale) }
+	return collections.to_slice(&out)
 }
 
 // Parses one messages.json into `into` (allocator: the image's). False when it is not a JSON object of messages.
 catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), allocator: Allocator = context.allocator) -> bool {
 	stripped := json_strip_comments(text, context.temp_allocator)
-	root, err := json.parse_value(context.temp_allocator, transmute([]u8)(stripped))
+	root, err := json.parse(transmute([]u8)(stripped), {}, context.temp_allocator)
 	if err.kind != .None { return false }
 	obj, ok := root.(json.Object)
 	if !ok { return false }
-	for _me0 in obj.entries { if _me0.state != .Occupied do continue; name := _me0.key; v := _me0.value;
+	for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; name := _me0.key; v := _me0.value;
 		m, mok := v.(json.Object)
 		if !mok { continue }
 		msg: Message
-		if t, tok := (json.object_get(&m, "message") or_else nil).(json.String); tok { msg.text = strings.clone_or_empty(allocator, t) } else { continue }
+		if t, tok := (json.object_get(&m, "message") or_else nil).(json.String); tok { msg.text = (strings.clone(t, allocator) or_else "") } else { continue }
 		if ph, pok := (json.object_get(&m, "placeholders") or_else nil).(json.Object); pok {
-			msg.placeholders = collections.map_alloc_make(allocator, string, string, ph.count)
-			for _me1 in ph.entries { if _me1.state != .Occupied do continue; pname := _me1.key; pv := _me1.value;
+			msg.placeholders = collections.map_make(string, string, json.object_len(&ph), allocator)
+			for _me1 in json.object_entries(&ph) { if _me1.state != .Occupied do continue; pname := _me1.key; pv := _me1.value;
 				po, ook := pv.(json.Object)
 				if !ook { continue }
 				if c, cok := (json.object_get(&po, "content") or_else nil).(json.String); cok {
-					collections.map_alloc_set(&msg.placeholders, base.ascii_lower_clone(pname, allocator), strings.clone_or_empty(allocator, c))
+					collections.set(&msg.placeholders, base.ascii_lower_clone(pname, allocator), (strings.clone(c, allocator) or_else ""))
 				}
 			}
 		}
-		collections.map_alloc_set(into, base.ascii_lower_clone(name, allocator), msg)
+		collections.set(into, base.ascii_lower_clone(name, allocator), msg)
 	}
 	return true
 }
@@ -63,34 +63,34 @@ catalogue_parse :: proc(text: string, into: ^collections.Map(string, Message), a
 catalogue_get :: proc(c: ^Catalogue, name: string, subs: []string, ext_id: string = "", allocator: Allocator = context.temp_allocator) -> (string, bool) {
 	key := base.ascii_lower(name, context.temp_allocator)
 	switch key {
-	case "@@extension_id":       return strings.clone_or_empty(allocator, ext_id), true
-	case "@@ui_locale":          return strings.clone_or_empty(allocator, c.locale != "" ? c.locale : "en"), true
-	case "@@bidi_dir":           return strings.clone_or_empty(allocator, "ltr"), true
-	case "@@bidi_reversed_dir":  return strings.clone_or_empty(allocator, "rtl"), true
-	case "@@bidi_start_edge":    return strings.clone_or_empty(allocator, "left"), true
-	case "@@bidi_end_edge":      return strings.clone_or_empty(allocator, "right"), true
+	case "@@extension_id":       return (strings.clone(ext_id, allocator) or_else ""), true
+	case "@@ui_locale":          return (strings.clone(c.locale != "" ? c.locale : "en", allocator) or_else ""), true
+	case "@@bidi_dir":           return (strings.clone("ltr", allocator) or_else ""), true
+	case "@@bidi_reversed_dir":  return (strings.clone("rtl", allocator) or_else ""), true
+	case "@@bidi_start_edge":    return (strings.clone("left", allocator) or_else ""), true
+	case "@@bidi_end_edge":      return (strings.clone("right", allocator) or_else ""), true
 	}
-	m, ok := collections.map_alloc_get(&c.messages, key)
-	if !ok { m, ok = collections.map_alloc_get(&c.fallback, key) }
+	m, ok := collections.get(&c.messages, key)
+	if !ok { m, ok = collections.get(&c.fallback, key) }
 	if !ok { return "", false }
 	return message_expand(m, subs, allocator), true
 }
 
 // `$name$` -> its placeholder (with $n inside replaced), `$n` -> subs[n-1] ("" past the end), `$$` -> '$'.
 message_expand :: proc(m: Message, subs: []string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	expand_subs :: proc(b: ^strings.Allocator_Builder, s: string, subs: []string) {
+	b := strings.builder_make(0, allocator)
+	expand_subs :: proc(b: ^strings.Builder, s: string, subs: []string) {
 		i := 0
 		for i < len(s) {
 			c := s[i]
 			if c == '$' && i + 1 < len(s) && s[i + 1] >= '1' && s[i + 1] <= '9' {
 				n := int(s[i + 1] - '1')
-				if n < len(subs) { strings.allocator_builder_append_string(b, subs[n]) }
+				if n < len(subs) { strings.builder_write_string(b, subs[n]) }
 				i += 2
 				continue
 			}
-			if c == '$' && i + 1 < len(s) && s[i + 1] == '$' { strings.allocator_builder_append_byte(b, '$'); i += 2; continue }
-			strings.allocator_builder_append_byte(b, c)
+			if c == '$' && i + 1 < len(s) && s[i + 1] == '$' { strings.builder_write_byte(b, '$'); i += 2; continue }
+			strings.builder_write_byte(b, c)
 			i += 1
 		}
 	}
@@ -98,11 +98,11 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 	i := 0
 	for i < len(s) {
 		if s[i] == '$' {
-			if i + 1 < len(s) && s[i + 1] == '$' { strings.allocator_builder_append_byte(&b, '$'); i += 2; continue }
+			if i + 1 < len(s) && s[i + 1] == '$' { strings.builder_write_byte(&b, '$'); i += 2; continue }
 			end := strings.index_byte(s[i + 1:], '$')
 			if end > 0 {
 				name := base.ascii_lower(s[i + 1:i + 1 + end], context.temp_allocator)
-				if content, ok := collections.map_alloc_get(&m.placeholders, name); ok {
+				if content, ok := collections.get(&m.placeholders, name); ok {
 					expand_subs(&b, content, subs)
 					i += end + 2
 					continue
@@ -110,56 +110,56 @@ message_expand :: proc(m: Message, subs: []string, allocator: Allocator = contex
 			}
 			if i + 1 < len(s) && s[i + 1] >= '1' && s[i + 1] <= '9' {
 				n := int(s[i + 1] - '1')
-				if n < len(subs) { strings.allocator_builder_append_string(&b, subs[n]) }
+				if n < len(subs) { strings.builder_write_string(&b, subs[n]) }
 				i += 2
 				continue
 			}
 		}
-		strings.allocator_builder_append_byte(&b, s[i])
+		strings.builder_write_byte(&b, s[i])
 		i += 1
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // Replaces every `__MSG_name__` of a manifest text by its message, escaped for a JSON string (the manifest's strings are
 // where these appear). An unknown name becomes "" as in Chrome.
 manifest_localize :: proc(text: string, c: ^Catalogue, ext_id: string, allocator: Allocator = context.temp_allocator) -> string {
 	if !strings.contains(text, "__MSG_") { return text }
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	rest := text
 	for {
 		i := strings.index_string(rest, "__MSG_")
 		if i < 0 { break }
 		end := strings.index_string(rest[i + 6:], "__")
 		if end < 0 { break }
-		strings.allocator_builder_append_string(&b, rest[:i])
+		strings.builder_write_string(&b, rest[:i])
 		name := rest[i + 6:i + 6 + end]
 		msg, _ := catalogue_get(c, name, nil, ext_id)
 		json_escape_into(&b, msg)
 		rest = rest[i + 6 + end + 2:]
 	}
-	strings.allocator_builder_append_string(&b, rest)
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, rest)
+	return strings.to_string(&b)
 }
 
 // Writes `s` escaped for the inside of a JSON string.
-json_escape_into :: proc(b: ^strings.Allocator_Builder, s: string) {
+json_escape_into :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
 	for i in 0 ..< len(s) {
 		c := s[i]
 		switch c {
-		case '"':  strings.allocator_builder_append_string(b, "\\\"")
-		case '\\': strings.allocator_builder_append_string(b, "\\\\")
-		case '\n': strings.allocator_builder_append_string(b, "\\n")
-		case '\r': strings.allocator_builder_append_string(b, "\\r")
-		case '\t': strings.allocator_builder_append_string(b, "\\t")
+		case '"':  strings.builder_write_string(b, "\\\"")
+		case '\\': strings.builder_write_string(b, "\\\\")
+		case '\n': strings.builder_write_string(b, "\\n")
+		case '\r': strings.builder_write_string(b, "\\r")
+		case '\t': strings.builder_write_string(b, "\\t")
 		case:
 			if c < 0x20 {
-				strings.allocator_builder_append_string(b, "\\u00")
-				strings.allocator_builder_append_byte(b, HEX[c >> 4])
-				strings.allocator_builder_append_byte(b, HEX[c & 15])
+				strings.builder_write_string(b, "\\u00")
+				strings.builder_write_byte(b, HEX[c >> 4])
+				strings.builder_write_byte(b, HEX[c & 15])
 			} else {
-				strings.allocator_builder_append_byte(b, c)
+				strings.builder_write_byte(b, c)
 			}
 		}
 	}
@@ -167,29 +167,29 @@ json_escape_into :: proc(b: ^strings.Allocator_Builder, s: string) {
 
 // A JSON string literal of `s` (quotes included).
 json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&b, '"')
+	b := strings.builder_make(0, allocator)
+	strings.builder_write_byte(&b, '"')
 	json_escape_into(&b, s)
-	strings.allocator_builder_append_byte(&b, '"')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '"')
+	return strings.to_string(&b)
 }
 
 // Removes `//` and `/* */` comments outside strings (Chrome reads manifests and catalogues with them).
 json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_allocator) -> string {
 	if !strings.contains(text, "/") { return text }
-	b := strings.allocator_builder_make(allocator, len(text))
+	b := strings.builder_make(len(text), allocator)
 	i := 0
 	in_string := false
 	for i < len(text) {
 		c := text[i]
 		if in_string {
-			strings.allocator_builder_append_byte(&b, c)
-			if c == '\\' && i + 1 < len(text) { strings.allocator_builder_append_byte(&b, text[i + 1]); i += 2; continue }
+			strings.builder_write_byte(&b, c)
+			if c == '\\' && i + 1 < len(text) { strings.builder_write_byte(&b, text[i + 1]); i += 2; continue }
 			if c == '"' { in_string = false }
 			i += 1
 			continue
 		}
-		if c == '"' { in_string = true; strings.allocator_builder_append_byte(&b, c); i += 1; continue }
+		if c == '"' { in_string = true; strings.builder_write_byte(&b, c); i += 1; continue }
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '/' {
 			for i < len(text) && text[i] != '\n' { i += 1 }
 			continue
@@ -197,12 +197,12 @@ json_strip_comments :: proc(text: string, allocator: Allocator = context.temp_al
 		if c == '/' && i + 1 < len(text) && text[i + 1] == '*' {
 			end := strings.index_string(text[i + 2:], "*/")
 			if end < 0 { break }
-			strings.allocator_builder_append_byte(&b, ' ')
+			strings.builder_write_byte(&b, ' ')
 			i += end + 4
 			continue
 		}
-		strings.allocator_builder_append_byte(&b, c)
+		strings.builder_write_byte(&b, c)
 		i += 1
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

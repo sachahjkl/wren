@@ -1,32 +1,55 @@
 #+build windows
 #module vault
 
+#import "std:memory"
 #import "std:os"
 #import "std:strings"
+#import "std:text/unicode"
 win :: #import "std:sys/windows"
 
-@(private = "file") NORMAL_PRIORITY_CLASS :: win.DWORD(0x00000020)
+@(private = "file") NORMAL_PRIORITY_CLASS :: u32(0x00000020)
 
 // Starts the helper with its stdin and stdout on our pipes, as os.process_start does, and CREATE_NO_WINDOW: wren-vault
 // is a console program, and started from wren.exe, which has no console, Windows made one for it with a window (a
 // terminal titled "wren-vault" opened beside the Vault's dialogs). Its stderr goes to NUL, as os.process_start's would.
 @(private)
-helper_start :: proc(path: string, stdin, stdout: ^os.File) -> (p: os.Process, err: os.Error) {
-	sa := win.SECURITY_ATTRIBUTES{nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
-	null := win.CreateFileW(win.L("NUL"), win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, &sa, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
-	defer if null != win.INVALID_HANDLE_VALUE { win.CloseHandle(null) }
-	program, _ := strings.replace_all(context.temp_allocator, path, "/", `\`)
-	line := (strings.concatenate(context.temp_allocator, []string{`"`, program, `"`}) or_else "")
-	si := win.STARTUPINFOW{
-		cb = size_of(win.STARTUPINFOW), dwFlags = win.STARTF_USESTDHANDLES,
-		hStdInput = win.HANDLE(os.fd(stdin)), hStdOutput = win.HANDLE(os.fd(stdout)),
-		hStdError = null != win.INVALID_HANDLE_VALUE ? null : nil,
+helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, err: os.Error) {
+	nul_wide := [4]u16{'N', 'U', 'L', 0}
+	null_h, null_ok := win.file_open(&nul_wide[0], win.GENERIC_WRITE, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL)
+	if null_ok { _ = win.handle_set_inheritable(null_h, true) }
+	defer if null_ok { _ = win.file_close(null_h) }
+
+	dup_inheritable :: proc(h: win.Handle) -> (win.Handle, bool) {
+		cur := win.GetCurrentProcess()
+		dup: win.Handle
+		if bool(win.DuplicateHandle(cur, h, cur, &dup, 0, true, win.DUPLICATE_SAME_ACCESS)) {
+			return dup, true
+		}
+		return h, false
 	}
-	pi: win.PROCESS_INFORMATION
-	if !win.CreateProcessW(nil, win.utf8_to_wstring(line, context.temp_allocator), nil, nil, true,
-		win.CREATE_NO_WINDOW | win.CREATE_UNICODE_ENVIRONMENT | NORMAL_PRIORITY_CLASS, nil, nil, &si, &pi) {
-		return {}, os.Platform_Error(win.GetLastError())
+	in_h, in_own := dup_inheritable(win.Handle(os.fd(stdin)))
+	defer if in_own { _ = win.file_close(in_h) }
+	out_h, out_own := dup_inheritable(win.Handle(os.fd(stdout)))
+	defer if out_own { _ = win.file_close(out_h) }
+
+	program := (strings.replace_all(path, "/", `\`, context.temp_allocator) or_else path)
+	line := (strings.concatenate([]string{`"`, program, `"`}, context.temp_allocator) or_else "")
+	wide_buf, _ := memory.make_slice(u16, len(line) + 2, context.temp_allocator)
+	n, _ := unicode.utf16_encode_string(wide_buf[:len(wide_buf) - 1], line)
+	wide_buf[n] = 0
+
+	si := win.Startup_Info_W{
+		cb         = u32(size_of(win.Startup_Info_W)),
+		flags      = win.STARTF_USESTDHANDLES,
+		std_input  = in_h,
+		std_output = out_h,
+		std_error  = null_ok ? null_h : nil,
 	}
-	win.CloseHandle(pi.hThread)
-	return {pid = i32(pi.dwProcessId), handle = rawptr(pi.hProcess), running = true}, .None
+	pi: win.Process_Information
+	if !win.process_create(nil, raw_data(wide_buf), true,
+		win.CREATE_NO_WINDOW | win.CREATE_UNICODE_ENVIRONMENT | NORMAL_PRIORITY_CLASS, &si, &pi, nil, nil) {
+		return {}, .IO_Error
+	}
+	_ = win.file_close(pi.thread_handle)
+	return {pid = i32(pi.process_id), handle = rawptr(pi.process_handle), running = true}, .None
 }

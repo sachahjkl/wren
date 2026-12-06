@@ -62,21 +62,21 @@ attach :: proc(s: ^Section, p: ^page.Page) {
 }
 
 @(private = "file")
-fail :: proc(s: ^Section, text: string) { collections.array_alloc_append(&s.failures, text) }
+fail :: proc(s: ^Section, text: string) { collections.append(&s.failures, text) }
 
 @(private = "file")
 test_begin :: proc(user: rawptr, name: string) {
 	s := (^Section)(user)
-	if s.test_open != "" { fail(s, fmt.printf_alloc(context.allocator, "test %q began inside %q", fmt.value(name), fmt.value(s.test_open))) ; memory.allocator_free_string(context.allocator, s.test_open) }
-	s.test_open, s.checks_open = strings.clone_or_empty(context.allocator, name), 0
+	if s.test_open != "" { fail(s, fmt.to_string("test {:q} began inside {:q}", name, s.test_open)) ; memory.free(s.test_open, context.allocator) }
+	s.test_open, s.checks_open = (strings.clone(name, context.allocator) or_else ""), 0
 	s.begun += 1
 }
 
 @(private = "file")
 test_end :: proc(user: rawptr, name: string) {
 	s := (^Section)(user)
-	if s.checks_open == 0 { fail(s, fmt.printf_alloc(context.allocator, "test %q checked nothing", fmt.value(name))) }
-	memory.allocator_free_string(context.allocator, s.test_open)
+	if s.checks_open == 0 { fail(s, fmt.to_string("test {:q} checked nothing", name)) }
+	memory.free(s.test_open, context.allocator)
 	s.test_open = ""
 	s.ended += 1
 }
@@ -85,28 +85,28 @@ test_end :: proc(user: rawptr, name: string) {
 check :: proc(user: rawptr, passed: bool, what: string) {
 	s := (^Section)(user)
 	s.checks_open += 1
-	if passed { s.checks += 1 } else { fail(s, strings.clone_or_empty(context.allocator, what)) }
+	if passed { s.checks += 1 } else { fail(s, (strings.clone(what, context.allocator) or_else "")) }
 }
 
 @(private = "file")
 measure :: proc(user: rawptr, name: string, value: f64) {
 	s := (^Section)(user)
 	s.checks_open += 1
-	collections.array_alloc_append(&s.measures, fmt.printf_alloc(context.allocator, "%s %v", fmt.value(name), fmt.value(value)))
+	collections.append(&s.measures, fmt.to_string("{} {}", name, value))
 }
 
 @(private = "file")
-note :: proc(user: rawptr, text: string) { collections.array_alloc_append(&(^Section)(user).notes, strings.clone_or_empty(context.allocator, text)) }
+note :: proc(user: rawptr, text: string) { collections.append(&(^Section)(user).notes, (strings.clone(text, context.allocator) or_else "")) }
 
 @(private = "file")
-signal :: proc(user: rawptr, name: string) { collections.array_alloc_append(&(^Section)(user).signals, strings.clone_or_empty(context.allocator, name)) }
+signal :: proc(user: rawptr, name: string) { collections.append(&(^Section)(user).signals, (strings.clone(name, context.allocator) or_else "")) }
 
 @(private = "file")
 skip :: proc(user: rawptr, reason: page.Test_Skip_Reason, why: string) {
 	s := (^Section)(user)
 	s.checks_open += 1
 	if s.test_open == "" { s.skipped = true }
-	collections.array_alloc_append(&s.skips, Skip{reason, strings.clone_or_empty(context.allocator, s.test_open), strings.clone_or_empty(context.allocator, why)})
+	collections.append(&s.skips, Skip{reason, (strings.clone(s.test_open, context.allocator) or_else ""), (strings.clone(why, context.allocator) or_else "")})
 }
 
 @(private = "file")
@@ -114,26 +114,26 @@ done :: proc(user: rawptr) { (^Section)(user).finished = true }
 
 // A note of the page.
 noted :: proc(s: ^Section, text: string) -> bool {
-	for n in collections.array_alloc_slice(&s.notes) { if n == text { return true } }
+	for n in collections.to_slice(&s.notes) { if n == text { return true } }
 	return false
 }
 
 // Passes on what the page's calls recorded so far (a failure as it happens: a section that then hangs has said what it knows).
 flush :: proc(s: ^Section, t: ^testing.T, loc := #caller_location) {
-	for f in collections.array_alloc_slice(&s.failures) {
-		testing.expectf(t, false, "[%s] %s", fmt.value(s.name), fmt.value(f), loc = loc)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL [%s] %s\n", fmt.value(s.name), fmt.value(f)))
+	for f in collections.to_slice(&s.failures) {
+		testing.expectf(t, false, "[{}] {}", s.name, f, loc = loc)
+		_ = os.write_standard_output(fmt.to_string("FAIL [{}] {}\n", s.name, f))
 		totals.failures += 1
-		memory.allocator_free_string(context.allocator, f)
+		memory.free(f, context.allocator)
 	}
-	collections.array_alloc_clear(&s.failures)
+	collections.clear(&s.failures)
 }
 
 // A failure the program found itself.
 expect :: proc(s: ^Section, t: ^testing.T, ok: bool, what: string, loc := #caller_location) {
 	if ok { s.checks += 1; return }
-	testing.expectf(t, false, "[%s] %s", fmt.value(s.name), fmt.value(what), loc = loc)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL [%s] %s\n", fmt.value(s.name), fmt.value(what)))
+	testing.expectf(t, false, "[{}] {}", s.name, what, loc = loc)
+	_ = os.write_standard_output(fmt.to_string("FAIL [{}] {}\n", s.name, what))
 	totals.failures += 1
 }
 
@@ -142,11 +142,11 @@ Verify_Skip :: proc(reason: page.Test_Skip_Reason) -> (Skip_Verdict, string)
 // What is wrong with a section that has ended, and the skips that are true (temporary memory), against what it declares: `tests`
 // tests (< 0: no tests, but `min_checks` checks at least). `verify_skip` nil: no skip is acceptable.
 judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify_Skip = nil) -> (problems, true_skips: collections.Array(string)) {
-	problems = collections.array_alloc_make(context.temp_allocator, string, 0)
-	true_skips = collections.array_alloc_make(context.temp_allocator, string, 0)
+	problems = collections.array_make(string, 0, context.temp_allocator)
+	true_skips = collections.array_make(string, 0, context.temp_allocator)
 	verdicts: [len(page.Test_Skip_Reason)]Maybe(Skip_Verdict)
 	details: [len(page.Test_Skip_Reason)]string
-	for x in collections.array_alloc_slice(&s.skips) {
+	for x in collections.to_slice(&s.skips) {
 		i := int(x.reason)
 		if verdicts[i] == nil {
 			v := Skip_Verdict.Unknown
@@ -155,57 +155,57 @@ judge :: proc(s: ^Section, tests := -1, min_checks: int = 0, verify_skip: Verify
 		}
 		place := x.test != "" ? x.test : "the whole section"
 		if verdicts[i].? == .Absent {
-			collections.array_alloc_append(&true_skips, fmt.printf_alloc(context.temp_allocator, "SKIP [%s] %s: %d (%s): %s", fmt.value(s.name), fmt.value(place), fmt.value(int(x.reason)), fmt.value(details[i]), fmt.value(x.why)))
+			collections.append(&true_skips, fmt.temp("SKIP [{}] {}: {} ({}): {}", s.name, place, int(x.reason), details[i], x.why))
 		} else {
-			collections.array_alloc_append(&problems, fmt.printf_alloc(context.temp_allocator, "%s said it cannot run: %d (%s), but that is not what this machine says: %s", fmt.value(place), fmt.value(int(x.reason)), fmt.value(x.why), fmt.value(details[i])))
+			collections.append(&problems, fmt.temp("{} said it cannot run: {} ({}), but that is not what this machine says: {}", place, int(x.reason), x.why, details[i]))
 		}
 	}
 	if !s.skipped {
 		if tests >= 0 {
-			if s.begun == 0 { collections.array_alloc_append(&problems, "it ran no test") }
+			if s.begun == 0 { collections.append(&problems, "it ran no test") }
 			if s.begun != tests || s.ended != tests {
-				open := s.test_open != "" ? fmt.printf_alloc(context.temp_allocator, "; still open: %q", fmt.value(s.test_open)) : ""
-				collections.array_alloc_append(&problems, fmt.printf_alloc(context.temp_allocator, "it declares %d tests: %d began, %d ended%s", fmt.value(tests), fmt.value(s.begun), fmt.value(s.ended), fmt.value(open)))
+				open := s.test_open != "" ? fmt.temp("; still open: {:q}", s.test_open) : ""
+				collections.append(&problems, fmt.temp("it declares {} tests: {} began, {} ended{}", tests, s.begun, s.ended, open))
 			}
 		}
-		if s.checks < min_checks { collections.array_alloc_append(&problems, fmt.printf_alloc(context.temp_allocator, "it declares %d checks at least: %d", fmt.value(min_checks), fmt.value(s.checks))) }
+		if s.checks < min_checks { collections.append(&problems, fmt.temp("it declares {} checks at least: {}", min_checks, s.checks)) }
 	}
-	if !s.finished { collections.array_alloc_append(&problems, "it ended early: the script never said it was done") }
+	if !s.finished { collections.append(&problems, "it ended early: the script never said it was done") }
 	return
 }
 
 // What a section recorded goes.
 forget :: proc(s: ^Section) {
-	for x in collections.array_alloc_slice(&s.skips) { memory.allocator_free_string(context.allocator, x.test); memory.allocator_free_string(context.allocator, x.why) }
-	collections.array_alloc_destroy(&s.skips)
+	for x in collections.to_slice(&s.skips) { memory.free(x.test, context.allocator); memory.free(x.why, context.allocator) }
+	collections.destroy(&s.skips)
 	s.skips = nil
-	for m in collections.array_alloc_slice(&s.measures) { memory.allocator_free_string(context.allocator, m) }
-	collections.array_alloc_destroy(&s.measures)
+	for m in collections.to_slice(&s.measures) { memory.free(m, context.allocator) }
+	collections.destroy(&s.measures)
 	s.measures = nil
-	for n in collections.array_alloc_slice(&s.notes) { memory.allocator_free_string(context.allocator, n) }
-	collections.array_alloc_destroy(&s.notes)
+	for n in collections.to_slice(&s.notes) { memory.free(n, context.allocator) }
+	collections.destroy(&s.notes)
 	s.notes = nil
-	for x in collections.array_alloc_slice(&s.signals) { memory.allocator_free_string(context.allocator, x) }
-	collections.array_alloc_destroy(&s.signals)
+	for x in collections.to_slice(&s.signals) { memory.free(x, context.allocator) }
+	collections.destroy(&s.signals)
 	s.signals = nil
-	for f in collections.array_alloc_slice(&s.failures) { memory.allocator_free_string(context.allocator, f) }
-	collections.array_alloc_destroy(&s.failures)
+	for f in collections.to_slice(&s.failures) { memory.free(f, context.allocator) }
+	collections.destroy(&s.failures)
 	s.failures = nil
-	if s.test_open != "" { memory.allocator_free_string(context.allocator, s.test_open); s.test_open = "" }
+	if s.test_open != "" { memory.free(s.test_open, context.allocator); s.test_open = "" }
 }
 
 // The end of a section: judged, reported, counted, forgotten.
 finish :: proc(s: ^Section, t: ^testing.T, tests := -1, min_checks: int = 0, verify_skip: Verify_Skip = nil, loc := #caller_location) {
 	flush(s, t, loc)
 	problems, true_skips := judge(s, tests, min_checks, verify_skip)
-	for line in collections.array_alloc_slice(&true_skips) {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(line)))
+	for line in collections.to_slice(&true_skips) {
+		_ = os.write_standard_output(fmt.to_string("{}\n", line))
 		log.info(line)
 		totals.skips += 1
 	}
-	for p in collections.array_alloc_slice(&problems) { expect(s, t, false, p, loc) }
+	for p in collections.to_slice(&problems) { expect(s, t, false, p, loc) }
 	totals.sections += 1
 	totals.passes += s.checks
-	for m in collections.array_alloc_slice(&s.measures) { log.info(fmt.printf_alloc(context.temp_allocator, "measure [%s] %s", fmt.value(s.name), fmt.value(m))) }
+	for m in collections.to_slice(&s.measures) { log.info(fmt.temp("measure [{}] {}", s.name, m)) }
 	forget(s)
 }

@@ -8,22 +8,22 @@ fmt :: #import "std:format"
 // The document as one line: <uri|prefix|local a=v ...> ... text "t", cdata [c], comment (c), pi ?t d?, doctype !n p s!
 @(private = "file")
 trace :: proc(src: string) -> (string, Result) {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(allocator = context.temp_allocator)
 	sink := Sink{user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []Attribute) {
-		b := (^strings.Allocator_Builder)(u)
-		fmt.printf_builder(b, "<%s|%s|%s", fmt.value(uri), fmt.value(prefix), fmt.value(local))
-		for a in attrs { fmt.printf_builder(b, " %s|%s|%s=%s", fmt.value(a.uri), fmt.value(a.prefix), fmt.value(a.local), fmt.value(a.value)) }
-		strings.allocator_builder_append_byte(b, '>')
+		b := (^strings.Builder)(u)
+		fmt.write(b, "<{}|{}|{}", uri, prefix, local)
+		for a in attrs { fmt.write(b, " {}|{}|{}={}", a.uri, a.prefix, a.local, a.value) }
+		strings.builder_write_byte(b, '>')
 	}
-	sink.end_element = proc(u: rawptr) { strings.allocator_builder_append_string((^strings.Allocator_Builder)(u), "</>") }
-	sink.text = proc(u: rawptr, s: string) { fmt.printf_builder((^strings.Allocator_Builder)(u), "%q", fmt.value(s)) }
-	sink.cdata = proc(u: rawptr, s: string) { fmt.printf_builder((^strings.Allocator_Builder)(u), "[%s]", fmt.value(s)) }
-	sink.comment = proc(u: rawptr, s: string) { fmt.printf_builder((^strings.Allocator_Builder)(u), "(%s)", fmt.value(s)) }
-	sink.pi = proc(u: rawptr, t, d: string) { fmt.printf_builder((^strings.Allocator_Builder)(u), "?%s %s?", fmt.value(t), fmt.value(d)) }
-	sink.doctype = proc(u: rawptr, n, pub, sys: string) { fmt.printf_builder((^strings.Allocator_Builder)(u), "!%s %s %s!", fmt.value(n), fmt.value(pub), fmt.value(sys)) }
+	sink.end_element = proc(u: rawptr) { strings.builder_write_string((^strings.Builder)(u), "</>") }
+	sink.text = proc(u: rawptr, s: string) { fmt.write((^strings.Builder)(u), "{:q}", s) }
+	sink.cdata = proc(u: rawptr, s: string) { fmt.write((^strings.Builder)(u), "[{}]", s) }
+	sink.comment = proc(u: rawptr, s: string) { fmt.write((^strings.Builder)(u), "({})", s) }
+	sink.pi = proc(u: rawptr, t, d: string) { fmt.write((^strings.Builder)(u), "?{} {}?", t, d) }
+	sink.doctype = proc(u: rawptr, n, pub, sys: string) { fmt.write((^strings.Builder)(u), "!{} {} {}!", n, pub, sys) }
 	r := parse(src, &sink)
-	return strings.allocator_builder_to_string(&b), r
+	return strings.to_string(&b), r
 }
 
 @(test)
@@ -64,7 +64,7 @@ xml_errors :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		_, r := trace(c[0])
-		testing.expectf(t, !r.ok && strings.contains(r.message, c[1]), "%q: %v %q", fmt.value(c[0]), fmt.value(r.ok), fmt.value(r.message))
+		testing.expectf(t, !r.ok && strings.contains(r.message, c[1]), "{:q}: {} {:q}", c[0], r.ok, r.message)
 	}
 	_, r := trace("<a>\n  <b></c>\n</a>")
 	testing.expect_value(t, r.line, 2)

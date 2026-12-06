@@ -25,9 +25,9 @@ a_cue_lives_on_in_its_track_when_its_script_forgets_it :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 	p := page_create(&loop, &loader, &settings, scope, "http://example.test/cues.html")
 
-	tt := memory.allocator_new(context.allocator, Text_Track_Object)
+	tt := (memory.new(Text_Track_Object, context.allocator) or_else nil)
 	tt.page = p
-	tt.cues = collections.array_alloc_make(context.allocator, ^Text_Cue_Object, 0)
+	tt.cues = collections.array_make(^Text_Cue_Object, 0, context.allocator)
 	tt.self = object_create(p, &text_track_vt, tt, 0)
 	c := Call{page = p, caller = p}
 	h, made := VTTCue_create(&c, 1, 2, "words")

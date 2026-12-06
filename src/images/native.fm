@@ -168,10 +168,10 @@ native_frame :: proc "c" (user: rawptr, index, w, h, delay_ms: u32) -> [^]u8 {
 	if int(w) != nf.w || int(h) != nf.h { nf.failed = true; return nil }
 	size := i64(w) * i64(h) * 4
 	if nf.bytes + size > nf.limit { nf.failed = true; return nil }
-	px, err := memory.allocator_make_slice_err(context.allocator, u8, int(size))
+	px, err := memory.make_slice(u8, int(size), context.allocator)
 	if err != .None { nf.failed = true; return nil }
 	nf.bytes += size
-	collections.array_alloc_append(&nf.frames, Frame{pixels = px, delay_ms = int(delay_ms)})
+	collections.append(&nf.frames, Frame{pixels = px, delay_ms = int(delay_ms)})
 	return raw_data(px)
 }
 
@@ -200,11 +200,11 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 		ow, oh, reduced = reduced_size(info.width, info.height, opts.target_w, opts.target_h, opts.downscale_below)
 	}
 	nf := Native_Frames{ctx = context, limit = opts.limits.max_image_bytes}
-	nf.frames = collections.array_alloc_make(context.allocator, Frame, 0)
+	nf.frames = collections.array_make(Frame, 0, context.allocator)
 	ok := false
 	defer if !ok {
-		for f in collections.array_alloc_slice(&nf.frames) { memory.allocator_free_slice(context.allocator, f.pixels) }
-		collections.array_alloc_destroy(&nf.frames)
+		for f in collections.to_slice(&nf.frames) { memory.free(f.pixels, context.allocator) }
+		collections.destroy(&nf.frames)
 	}
 	sink := Wm_Sink{user = &nf, frame = native_frame}
 	tw, th := u32(reduced ? ow : 0), u32(reduced ? oh : 0)
@@ -215,11 +215,11 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 	}
 	if code != 0 && nf.frames.count == 0 { return nil, info, nf.failed ? .Too_Much_Memory : error_of(code) }
 	if nf.frames.count == 0 { return nil, info, .Corrupt }
-	img = memory.allocator_new(context.allocator, Image)
+	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
 	img.info = info
 	img.width, img.height, img.stride = nf.w, nf.h, nf.w * 4
-	img.frames = collections.array_alloc_slice(&nf.frames)
+	img.frames = collections.to_slice(&nf.frames)
 	img.reduced = nf.w < info.width || nf.h < info.height
 	total := 0
 	for f in img.frames { total += f.delay_ms }
@@ -237,34 +237,34 @@ native_raster :: proc(data: []byte, info_in: Info, opts: Decode_Options, header_
 // race to make it: one wins, the others free theirs). Info comes back each time (it is cheap to keep).
 @(private)
 svg_doc_of :: proc(b: ^Blob, opts: Decode_Options) -> (doc: rawptr, info: Info, err: Error) {
-	if d := sync.atomic_load(&b.svg_doc); d != nil {
+	if d := b.svg_doc.load(.Acquire); d != nil {
 		return d, b.svg_info, .None
 	}
-	if e := Error(sync.atomic_load(&b.svg_err)); e != .None { return nil, {}, e }
+	if e := Error(b.svg_err.load(.Acquire)); e != .None { return nil, {}, e }
 	l := wm_limits(opts)
 	wi: Wm_Info
 	d: rawptr
 	code := wm_svg_parse(raw_data(b.bytes), uint(len(b.bytes)), &l, &wi, &d)
 	if code != 0 || d == nil {
 		e := code != 0 ? error_of(code) : Error.Internal
-		sync.atomic_store(&b.svg_err, u8(e))
+		b.svg_err.store(u8(e), .Release)
 		return nil, {}, e
 	}
 	info = info_of(.Svg, wi)
 	sync.mutex_lock(&b.svg_mu)
 	defer sync.mutex_unlock(&b.svg_mu)
-	if b.svg_doc != nil {
+	if prev := b.svg_doc.load(.Acquire); prev != nil {
 		wm_svg_free(d)
-		return b.svg_doc, b.svg_info, .None
+		return prev, b.svg_info, .None
 	}
 	b.svg_info = info
-	sync.atomic_store(&b.svg_doc, d)
+	b.svg_doc.store(d, .Release)
 	return d, info, .None
 }
 
 @(private)
 svg_doc_free :: proc(b: ^Blob) {
-	if b.svg_doc != nil { wm_svg_free(b.svg_doc); b.svg_doc = nil }
+	if prev := b.svg_doc.load(.Acquire); prev != nil { wm_svg_free(prev); b.svg_doc.store(nil, .Release) }
 }
 
 // An SVG document: its natural size (header_only), or its picture rendered at exactly (target_w, target_h) pixels (its
@@ -276,11 +276,11 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	own: ^Blob
 	blob := b
 	if blob == nil {
-		own = memory.allocator_new(context.allocator, Blob)
+		own = (memory.new(Blob, context.allocator) or_else nil)
 		own.bytes, own.refs, own.allocator = data, 1, context.allocator
 		blob = own
 	}
-	defer if own != nil { svg_doc_free(own); memory.allocator_free_ptr(context.allocator, own) }
+	defer if own != nil { svg_doc_free(own); memory.free(own, context.allocator) }
 	doc, info, err = svg_doc_of(blob, opts)
 	if err != .None { return nil, info, err }
 	if header_only { return nil, info, .None }
@@ -289,18 +289,18 @@ svg_run :: proc(b: ^Blob, data: []byte, opts: Decode_Options, header_only: bool)
 	// past the limits, the picture is drawn at the largest size they allow (the painter scales it up)
 	w, h = max(w, 1), max(h, 1)
 	for check_size(w, h, opts.limits) != .None && (w > 1 || h > 1) { w, h = max(w * 3 / 4, 1), max(h * 3 / 4, 1) }
-	pixels, aerr := memory.allocator_make_slice_err(context.allocator, u8, w * h * 4)
+	pixels, aerr := memory.make_slice(u8, w * h * 4, context.allocator)
 	if aerr != .None { return nil, info, .Too_Much_Memory }
 	l := wm_limits(opts)
 	if code := wm_svg_render(doc, &l, u32(w), u32(h), raw_data(pixels)); code != 0 {
-		memory.allocator_free_slice(context.allocator, pixels)
+		memory.free(pixels, context.allocator)
 		return nil, info, error_of(code)
 	}
-	img = memory.allocator_new(context.allocator, Image)
+	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
 	img.info = info
 	img.width, img.height, img.stride = w, h, w * 4
-	img.frames = memory.allocator_make_slice(context.allocator, Frame, 1)
+	img.frames = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
 	img.frames[0] = Frame{pixels = pixels}
 	img.bytes = len(pixels)
 	return img, info, .None
@@ -321,14 +321,14 @@ encode_rgba :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality: f32, 
 	sink := Wm_Byte_Sink{user = &o, alloc = proc "c" (user: rawptr, n: uint) -> [^]u8 {
 		o := (^Out)(user)
 		context = o.ctx
-		b, err := memory.allocator_make_slice_err(context.allocator, u8, int(n))
+		b, err := memory.make_slice(u8, int(n), context.allocator)
 		if err != .None { return nil }
 		o.bytes = b
 		return raw_data(b)
 	}}
 	code := u32(format == .Png ? 1 : 2)
 	if wm_raster_encode(code, raw_data(rgba), u32(w), u32(h), quality, u8(premultiplied), &sink) != 0 {
-		memory.allocator_free_slice(allocator, o.bytes)
+		memory.free(o.bytes, allocator)
 		return nil, false
 	}
 	return o.bytes, o.bytes != nil

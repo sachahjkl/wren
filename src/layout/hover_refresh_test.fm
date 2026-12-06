@@ -32,9 +32,9 @@ anonymous_boxes_follow_the_inherited_group_of_their_parent :: proc(t: ^testing.T
 		_, ok := style.restyle_state(f.eng, f.doc, f.st, state)
 		testing.expect(t, ok)
 		fixture_run(f)
-		testing.expectf(t, f.l.last_pass == .Refresh, "a paint-only hover refreshes: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+		testing.expectf(t, f.l.last_pass == .Refresh, "a paint-only hover refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 		anonymous = 0
-		for &b in collections.array_alloc_slice(&f.l.boxes) {
+		for &b in collections.to_slice(&f.l.boxes) {
 			if b.node != base.NIL_HANDLE || b.parent == NONE || b.cs == nil || .Root in b.flags || .Dead in b.flags { continue }
 			anonymous += 1
 			testing.expect(t, b.cs.inherited_group == f.l.boxes.data[b.parent].cs.inherited_group, "the group of the parent's record of this pass")
@@ -58,19 +58,19 @@ inline_transform_refreshes :: proc(t: ^testing.T) {
 		fixture_run(f)
 	}
 	for deg in ([]f32{5, 10, 15}) {
-		write(t, f, c, "style", fmt.printf_alloc(context.temp_allocator, "transform: rotateY(%.0fdeg); --rx: %.0f", fmt.value(deg), fmt.value(deg)))
-		testing.expectf(t, f.l.last_pass == .Refresh, "rotateY(%.0fdeg) written in the style attribute: a refresh (%v)", fmt.value(deg), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+		write(t, f, c, "style", fmt.temp("transform: rotateY({:.0f}deg); --rx: {:.0f}", deg, deg))
+		testing.expectf(t, f.l.last_pass == .Refresh, "rotateY({:.0f}deg) written in the style attribute: a refresh ({})", deg, (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 		testing.expect(t, f.l.mutations == f.doc.mutations, "the layout has caught up with the document")
 		turned := false
-		for &sp, si in collections.array_alloc_slice(&f.l.spaces) {
+		for &sp, si in collections.to_slice(&f.l.spaces) {
 			if space_is_plane(&sp) && f.l.boxes.data[sp.box].node == c { turned = abs(space_plane(&f.l, i32(si)).mat4[0] - math.cos(deg * 3.14159265358979323846 / 180)) < 1e-4 }
 		}
-		testing.expectf(t, turned, "the plane is turned by %.0fdeg", fmt.value(deg))
+		testing.expectf(t, turned, "the plane is turned by {:.0f}deg", deg)
 	}
 	write(t, f, c, "style", "transform: rotateY(15deg); width: 120px")
-	testing.expectf(t, f.l.last_pass != .Refresh, "a size in the style attribute is laid out (%v)", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass != .Refresh, "a size in the style attribute is laid out ({})", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	write(t, f, c, "title", "card")
-	testing.expectf(t, f.l.last_pass != .Refresh, "another attribute is not taken for a style (%v)", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass != .Refresh, "another attribute is not taken for a style ({})", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 }
 
 // An anonymous box holds what its parent passes on: a custom property that changes alone is paint-only, and the table it had goes with
@@ -84,9 +84,9 @@ refresh_gives_anonymous_boxes_their_custom_properties :: proc(t: ^testing.T) {
 	_, ok := style.restyle_dom(f.eng, f.doc, f.st)
 	testing.expect(t, ok, "restyled in place")
 	fixture_run(f)
-	testing.expectf(t, f.l.last_pass == .Refresh, "a custom property alone: a refresh (%v)", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass == .Refresh, "a custom property alone: a refresh ({})", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	anon := 0
-	for &b in collections.array_alloc_slice(&f.l.boxes) {
+	for &b in collections.to_slice(&f.l.boxes) {
 		if .Dead in b.flags || b.node != base.NIL_HANDLE || b.parent == NONE || f.l.boxes.data[b.parent].node != x { continue }
 		anon += 1
 		testing.expect(t, b.cs.custom == style.style_of(f.st, x).custom, "the table of its parent's record")
@@ -104,24 +104,24 @@ hover_refreshes_one_link_of_alike_ones :: proc(t: ^testing.T) {
 		_, ok := style.restyle_state(f.eng, f.doc, f.st, style.State{hover = dom.find_by_id(f.doc, hovered)})
 		testing.expect(t, ok)
 		fixture_run(f)
-		testing.expectf(t, f.l.last_pass == .Refresh, "a paint-only hover refreshes: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+		testing.expectf(t, f.l.last_pass == .Refresh, "a paint-only hover refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 		for id in ids {
 			h := dom.find_by_id(f.doc, id)
 			red := id == hovered
 			boxes, texts := 0, 0
-			for &it in collections.array_alloc_slice(&f.l.items) {
+			for &it in collections.to_slice(&f.l.items) {
 				if it.node != h { continue }
 				switch it.kind {
 				case .Box:
 					boxes += 1
-					testing.expectf(t, (it.cs.background_color.r < 0.5) == red, "hover on %s: the background of %s", fmt.value(hovered), fmt.value(id))
+					testing.expectf(t, (it.cs.background_color.r < 0.5) == red, "hover on {}: the background of {}", hovered, id)
 				case .Text:
 					texts += 1
-					testing.expectf(t, (it.cs.color.r > 0.5) == red, "hover on %s: the text of %s", fmt.value(hovered), fmt.value(id))
+					testing.expectf(t, (it.cs.color.r > 0.5) == red, "hover on {}: the text of {}", hovered, id)
 				case .Inline_Box, .Marker, .Replaced, .Control, .Outline, .Scrollbar, .Column_Rule:
 				}
 			}
-			testing.expectf(t, boxes == 1 && texts == 1, "%s: a box and a text item (%d, %d)", fmt.value(id), fmt.value(boxes), fmt.value(texts))
+			testing.expectf(t, boxes == 1 && texts == 1, "{}: a box and a text item ({}, {})", id, boxes, texts)
 		}
 	}
 }

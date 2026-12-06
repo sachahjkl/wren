@@ -14,7 +14,7 @@ png_roundtrip_keeps_straight_alpha :: proc(t: ^testing.T) {
 	bytes, ok := encode_rgba(px, 2, 2, .Png, 1, true)
 	testing.expect(t, ok, "encoded")
 	if !ok { return }
-	defer memory.allocator_free_slice(context.allocator, bytes)
+	defer memory.free(bytes, context.allocator)
 	testing.expect_value(t, string(bytes[1:4]), "PNG")
 	img, info, err := decode_now(bytes, roundtrip_opts())
 	testing.expect_value(t, err, Error.None)
@@ -32,15 +32,15 @@ png_roundtrip_keeps_straight_alpha :: proc(t: ^testing.T) {
 @(test)
 jpeg_is_close_and_transparent_becomes_black :: proc(t: ^testing.T) {
 	w, h := 16, 16
-	px := memory.allocator_make_slice(context.allocator, u8, int(w * h * 4))
-	defer memory.allocator_free_slice(context.allocator, px)
+	px := (memory.make_slice(u8, int(w * h * 4), context.allocator) or_else nil)
+	defer memory.free(px, context.allocator)
 	for i in 0 ..< w * h {
 		if i % w < 8 { px[i * 4], px[i * 4 + 3] = 200, 255 } else { px[i * 4 + 3] = 0 }   // left half red, right half transparent
 	}
 	bytes, ok := encode_rgba(px, w, h, .Jpeg, 0.95, true)
 	testing.expect(t, ok, "encoded")
 	if !ok { return }
-	defer memory.allocator_free_slice(context.allocator, bytes)
+	defer memory.free(bytes, context.allocator)
 	testing.expect(t, bytes[0] == 0xff && bytes[1] == 0xd8, "a JPEG")
 	img, _, err := decode_now(bytes, roundtrip_opts())
 	testing.expect_value(t, err, Error.None)
@@ -56,6 +56,6 @@ jpeg_is_close_and_transparent_becomes_black :: proc(t: ^testing.T) {
 encode_refuses_bad_input :: proc(t: ^testing.T) {
 	_, ok := encode_rgba(nil, 0, 0, .Png, 1, true)
 	testing.expect(t, !ok, "empty image")
-	_, ok = encode_rgba(memory.allocator_make_slice(context.temp_allocator, u8, 4), 2, 2, .Png, 1, true)
+	_, ok = encode_rgba((memory.make_slice(u8, 4, context.temp_allocator) or_else nil), 2, 2, .Png, 1, true)
 	testing.expect(t, !ok, "pixels too short")
 }

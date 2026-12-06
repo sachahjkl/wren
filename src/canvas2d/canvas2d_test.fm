@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 make_ctx :: proc(w, h: int) -> (c: Context, b: ^Bitmap) {
-	b = memory.allocator_new(context.allocator, Bitmap)
+	b = (memory.new(Bitmap, context.allocator) or_else nil)
 	b^, _ = bitmap_create(w, h)
 	context_init(&c, b, DEFAULT_OPTIONS)
 	return
@@ -19,7 +19,7 @@ make_ctx :: proc(w, h: int) -> (c: Context, b: ^Bitmap) {
 free_ctx :: proc(c: ^Context, b: ^Bitmap) {
 	context_destroy(c)
 	bitmap_destroy(b)
-	memory.allocator_free_ptr(context.allocator, b)
+	memory.free(b, context.allocator)
 }
 
 @(private = "file")
@@ -262,7 +262,7 @@ dashes :: proc(t: ^testing.T) {
 	defer free_ctx(&c, b)
 	style_set_color(&c.state.stroke, {0, 0, 0, 1})
 	c.state.line_width = 2
-	c.state.dash = memory.allocator_make_slice(context.allocator, f64, 2)
+	c.state.dash = (memory.make_slice(f64, 2, context.allocator) or_else nil)
 	c.state.dash[0], c.state.dash[1] = 5, 5
 	path_move_to(&c.path, IDENTITY, 0, 5)
 	path_line_to(&c.path, IDENTITY, 60, 5)
@@ -498,15 +498,15 @@ image_data_roundtrip :: proc(t: ^testing.T) {
 		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
 	}
 	ctx_put_image_data(&c, data, 4, 2, 0, 0, 0, 0, 4, 2)
-	out := memory.allocator_make_slice(context.allocator, u8, 32)
-	defer memory.allocator_free_slice(context.allocator, out)
+	out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
+	defer memory.free(out, context.allocator)
 	ctx_get_image_data(&c, 0, 0, 4, 2, out)
 	testing.expect_value(t, [4]u8{out[0], out[1], out[2], out[3]}, [4]u8{10, 20, 30, 255})
 	testing.expect(t, near(out[4], 200, 2) && near(out[5], 100, 2) && near(out[6], 50, 2) && out[7] == 128, "alpha 128 survives within rounding")
 	testing.expect_value(t, [4]u8{out[8], out[9], out[10], out[11]}, [4]u8{0, 0, 0, 0})
 	// a block partly off the canvas reads transparent there
-	big := memory.allocator_make_slice(context.allocator, u8, 6 * 6 * 4)
-	defer memory.allocator_free_slice(context.allocator, big)
+	big := (memory.make_slice(u8, 6 * 6 * 4, context.allocator) or_else nil)
+	defer memory.free(big, context.allocator)
 	ctx_get_image_data(&c, -1, -1, 6, 6, big)
 	testing.expect_value(t, big[3], 0)
 	testing.expect_value(t, [4]u8{big[(7) * 4], big[(7) * 4 + 1], big[(7) * 4 + 2], big[(7) * 4 + 3]}, [4]u8{10, 20, 30, 255})
@@ -542,7 +542,7 @@ font_parsing :: proc(t: ^testing.T) {
 
 	for bad in ([]string{"", "16px", "bold", "serif 16px", "-3px serif", "16px 'unterminated", "10px / serif"}) {
 		_, bok := font_parse(bad, 10)
-		testing.expectf(t, !bok, "%q is not a font", fmt.value(bad))
+		testing.expectf(t, !bok, "{:q} is not a font", bad)
 	}
 }
 
@@ -575,7 +575,7 @@ hostile_numbers_do_not_crash :: proc(t: ^testing.T) {
 	ctx_fill_rect(&c, 0, 0, 10, 10)
 	ctx_stroke_rect(&c, 0, 0, 10, 10)
 	// a zero-size bitmap
-	zb := memory.allocator_new(context.allocator, Bitmap)
+	zb := (memory.new(Bitmap, context.allocator) or_else nil)
 	zb^, _ = bitmap_create(0, 0)
 	zc: Context
 	context_init(&zc, zb, DEFAULT_OPTIONS)
@@ -625,7 +625,7 @@ fake_engine :: proc() -> Text_Engine {
 		shape = proc(user: rawptr, font: u64, size: f32, text: string, rtl: bool, ls, ws: f32, glyphs: ^collections.Array(Placed_Glyph)) -> f32 {
 			x := f32(0)
 			for r in text {
-				collections.array_alloc_append(glyphs, Placed_Glyph{face = 1, gid = u16(r), x = x, y = 0})
+				collections.append(glyphs, Placed_Glyph{face = 1, gid = u16(r), x = x, y = 0})
 				x += size * 0.6
 			}
 			return x
@@ -684,7 +684,7 @@ text_is_drawn_from_outlines :: proc(t: ^testing.T) {
 	// looked at), so the strongest pixel of the row left of the interior is what is read
 	edge := u8(0)
 	for x in 8 ..= 11 { edge = max(edge, px(b, x, 17)[3]) }
-	testing.expectf(t, edge > 100, "its edge (the strongest alpha of the row, left of the interior: %d)", fmt.value(edge))
+	testing.expectf(t, edge > 100, "its edge (the strongest alpha of the row, left of the interior: {})", edge)
 }
 
 @(test)
@@ -765,12 +765,12 @@ clear_rect_fast_path_and_sparse_tiles :: proc(t: ^testing.T) {
 	testing.expect_value(t, px(b, 15, 15), [4]u8{0, 0, 0, 0})
 	testing.expect_value(t, px(b, 485, 485), [4]u8{0, 0, 0, 0})
 
-	rects := collections.array_alloc_make(context.allocator, [4]int, 0)
-	defer collections.array_alloc_destroy(&rects)
+	rects := collections.array_make([4]int, 0, context.allocator)
+	defer collections.destroy(&rects)
 	bitmap_dirty_rects(b, &rects)
 	dirty_area := 0
-	for r in collections.array_alloc_slice(&rects) { dirty_area += (r[2] - r[0]) * (r[3] - r[1]) }
-	testing.expectf(t, rects.count == 2 && dirty_area <= 2 * TILE_SIZE * TILE_SIZE, "sparse clear dirties only touched tiles: rects=%v area=%d", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(rects.count))), fmt.value(dirty_area))
+	for r in collections.to_slice(&rects) { dirty_area += (r[2] - r[0]) * (r[3] - r[1]) }
+	testing.expectf(t, rects.count == 2 && dirty_area <= 2 * TILE_SIZE * TILE_SIZE, "sparse clear dirties only touched tiles: rects={} area={}", fmt.temp("[len={}]", rects.count), dirty_area)
 
 	// Fractional clearRect: interior is zeroed, fractional edges scale alpha accurately.
 	bitmap_clean(b)
@@ -822,8 +822,8 @@ image_row_bilinear_matches_sample :: proc(t: ^testing.T) {
 		}
 	}
 	is_ := Image_Source{bmp = &src, x0 = 0, y0 = 0, x1 = 32, y1 = 32, wrap_x = .Clamp, wrap_y = .Clamp, smooth = true}
-	buf := collections.array_alloc_make(context.allocator, u8, 0)
-	defer collections.array_alloc_destroy(&buf)
+	buf := collections.array_make(u8, 0, context.allocator)
+	defer collections.destroy(&buf)
 	for inv in ([2]Matrix{
 		{2.25, 0, 0, 2.25, -1.5, -1.5},     // axis-aligned (inv.b == 0)
 		{1.5, 0.4, -0.4, 1.5, 2.0, -3.0},   // rotated (inv.b != 0)
@@ -833,10 +833,10 @@ image_row_bilinear_matches_sample :: proc(t: ^testing.T) {
 			for x in 0 ..< 16 {
 				q := matrix_apply(inv, {f64(x) + 0.5, f64(y) + 0.5})
 				ref := sample(&is_, q.x, q.y)
-				got := collections.array_alloc_slice(&buf)[x * 4:][:4]
+				got := collections.to_slice(&buf)[x * 4:][:4]
 				for k in 0 ..< 4 {
 					want := u8(clamp(ref[k], 0, 1) * 255 + 0.5)
-					testing.expectf(t, near(got[k], want, 1), "inv=%v (%d,%d)[%d]: got %d want %d", fmt.value("<Matrix>"), fmt.value(x), fmt.value(y), fmt.value(k), fmt.value(got[k]), fmt.value(want))
+					testing.expectf(t, near(got[k], want, 1), "inv={} ({},{})[{}]: got {} want {}", "<Matrix>", x, y, k, got[k], want)
 				}
 			}
 		}

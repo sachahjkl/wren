@@ -16,7 +16,7 @@ fmt :: #import "std:format"
 @(private = "file")
 run :: proc(t: ^testing.T, o: Start_Options) -> (out, err: string) {
 	p, _, why := process_start({SHELL, "-c", SCRIPT}, o)
-	testing.expectf(t, why == "", "started: %s", fmt.value(why))
+	testing.expectf(t, why == "", "started: {}", why)
 	if why != "" { return }
 	ended := process_wait(&p, WAIT_MS)
 	testing.expect(t, ended, "it ends")
@@ -34,6 +34,6 @@ a_child_has_its_folder_and_its_outputs_in_pipes :: proc(t: ^testing.T) {
 	testing.expect_value(t, strings.trim_space(out), dir)
 	testing.expect_value(t, strings.trim_space(err), "said-on-stderr")
 	merged, none := run(t, {stdout = {pipe = true}, merged = true})
-	testing.expectf(t, strings.contains(merged, "said-on-stderr"), "merged: stderr goes where stdout goes: %q", fmt.value(merged))
+	testing.expectf(t, strings.contains(merged, "said-on-stderr"), "merged: stderr goes where stdout goes: {:q}", merged)
 	testing.expect_value(t, none, "")
 }

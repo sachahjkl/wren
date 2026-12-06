@@ -54,7 +54,7 @@ websocket_close_rules :: proc(t: ^testing.T) {
 	for code in ([]int{0, 999, 1001, 1005, 1006, 1015, 2999, 5000, 65536}) {
 		testing.expect_value(t, websocket_close_check(code, true, ""), Close_Check.Invalid_Access)
 	}
-	reason := memory.allocator_make_slice(context.temp_allocator, u8, 124)
+	reason := (memory.make_slice(u8, 124, context.temp_allocator) or_else nil)
 	for &c in reason { c = 'r' }
 	testing.expect_value(t, websocket_close_check(1000, true, string(reason[:123])), Close_Check.Ok)
 	testing.expect_value(t, websocket_close_check(1000, true, string(reason)), Close_Check.Syntax)
@@ -88,7 +88,7 @@ policy :: proc(l: ^Loader, env: ^Environment, target: string) -> (Error_Kind, st
 	u, _ := url.parse_absolute(target)
 	defer url.destroy(&u)
 	e, _ := websocket_policy_check(l, env, &u)
-	return e, strings.clone_or_empty(context.temp_allocator, u.href)
+	return e, (strings.clone(u.href, context.temp_allocator) or_else "")
 }
 
 @(test)

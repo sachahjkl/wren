@@ -309,7 +309,7 @@ stand_in_color :: proc(key: string) -> css_.Color {
 // Groups
 
 @(private = "file")
-surface_make :: proc(w, h: int) -> Surface { return Surface{w, h, memory.allocator_make_slice(context.allocator, Pixel, w * h)} }
+surface_make :: proc(w, h: int) -> Surface { return Surface{w, h, (memory.make_slice(Pixel, w * h, context.allocator) or_else nil)} }
 
 // Separable blend functions (CSS Compositing 1 §5.1); the others composite as normal.
 @(private = "file")
@@ -349,26 +349,26 @@ composite :: proc(src, dst: ^Surface, alpha: f32, mode: style.Blend_Mode) {
 
 @(private = "file")
 pop_group :: proc(rc: ^Raster) {
-	top := collections.array_alloc_pop_or_zero(&rc.open)
+	top := (collections.pop(&rc.open) or_else {})
 	rc.target = rc.open.count > 0 ? &rc.open.data[rc.open.count - 1].surface : &rc.root
 	g := &rc.l.groups.data[top.g]
 	mode := style.Blend_Mode.Normal
 	if .Blend in g.effects && g.box != lay.NONE { if cs := rc.l.boxes.data[g.box].cs; cs != nil { mode = cs.mix_blend_mode } }
 	composite(&top.surface, rc.target, g.alpha, mode)
-	memory.allocator_free_slice(context.allocator, top.surface.px)
+	memory.free(top.surface.px, context.allocator)
 }
 
 // Opens and closes the layers of groups so that `g` is the innermost one.
 @(private = "file")
 set_group :: proc(rc: ^Raster, g: i32) {
 	if rc.open.count > 0 ? rc.open.data[rc.open.count - 1].g == g : g == lay.NONE { return }
-	want := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	for x := g; x != lay.NONE; x = rc.l.groups.data[x].parent { collections.array_alloc_append(&want, x) }
+	want := collections.array_make(i32, 8, context.temp_allocator)
+	for x := g; x != lay.NONE; x = rc.l.groups.data[x].parent { collections.append(&want, x) }
 	keep := 0
 	for keep < rc.open.count && keep < want.count && rc.open.data[keep].g == want.data[want.count - 1 - keep] { keep += 1 }
 	for rc.open.count > keep { pop_group(rc) }
 	for i := want.count - 1 - keep; i >= 0; i -= 1 {
-		collections.array_alloc_append(&rc.open, Open_Group{want.data[i], surface_make(rc.w, rc.h)})
+		collections.append(&rc.open, Open_Group{want.data[i], surface_make(rc.w, rc.h)})
 	}
 	rc.target = rc.open.count > 0 ? &rc.open.data[rc.open.count - 1].surface : &rc.root
 }
@@ -506,7 +506,7 @@ paint_item :: proc(rc: ^Raster, it: ^lay.Display_Item) {
 render :: proc(l: ^lay.Layout, w, h: int, doc_scroll: f32, canvas: css_.Color, host: ^Host, allocator: Allocator = context.allocator) -> Result {
 	v := lay.view_make(l, {f32(w), f32(h)}, doc_scroll)
 	rc := Raster{l = l, v = &v, host = host, w = w, h = h, root = surface_make(w, h)}
-	rc.open = collections.array_alloc_make(context.temp_allocator, Open_Group, 8)
+	rc.open = collections.array_make(Open_Group, 8, context.temp_allocator)
 	rc.target = &rc.root
 	back := premultiply(canvas)
 	for &p in rc.root.px { p = back + ROOT_BACKGROUND * (1 - back.a) }
@@ -527,6 +527,6 @@ render :: proc(l: ^lay.Layout, w, h: int, doc_scroll: f32, canvas: css_.Color, h
 		o[2] = u8(clamp(p.b, 0, 1) * BYTE_MAX + BYTE_ROUND)
 		o[3] = BYTE_MAX
 	}
-	memory.allocator_free_slice(context.allocator, rc.root.px)
+	memory.free(rc.root.px, context.allocator)
 	return out
 }

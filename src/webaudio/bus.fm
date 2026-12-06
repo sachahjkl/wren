@@ -16,7 +16,7 @@ Bus :: struct {
 }
 
 bus_destroy :: proc(b: ^Bus) {
-	memory.allocator_free_slice(context.allocator, b.data)
+	memory.free(b.data, context.allocator)
 	b^ = {}
 }
 
@@ -26,8 +26,8 @@ bus_ch :: #force_inline proc "contextless" (b: ^Bus, c: int) -> []f32 { return b
 // Gives the block `channels` channels of zeros.
 bus_clear :: proc(b: ^Bus, channels: int) {
 	if channels * RENDER_QUANTUM > len(b.data) {
-		memory.allocator_free_slice(context.allocator, b.data)
-		b.data = memory.allocator_make_slice(context.allocator, f32, int(channels * RENDER_QUANTUM))
+		memory.free(b.data, context.allocator)
+		b.data, _ = memory.make_slice(f32, int(channels * RENDER_QUANTUM), context.allocator)
 	}
 	b.channels = channels
 	for &v in b.data[:channels * RENDER_QUANTUM] { v = 0 }
@@ -37,8 +37,8 @@ bus_clear :: proc(b: ^Bus, channels: int) {
 // Gives the block `channels` channels whose content the caller writes in full.
 bus_prepare :: proc(b: ^Bus, channels: int) {
 	if channels * RENDER_QUANTUM > len(b.data) {
-		memory.allocator_free_slice(context.allocator, b.data)
-		b.data = memory.allocator_make_slice(context.allocator, f32, int(channels * RENDER_QUANTUM))
+		memory.free(b.data, context.allocator)
+		b.data, _ = memory.make_slice(f32, int(channels * RENDER_QUANTUM), context.allocator)
 	}
 	b.channels = channels
 	b.silent = false

@@ -162,7 +162,7 @@ plane_space :: proc(l: ^Layout, sp: ^Space, si: i32, b: ^Box) {
 	}
 	sp.plane = si
 	sp.data.transform.plane_data = i32(l.planes.count)
-	collections.array_alloc_append(&l.planes, pl)
+	collections.append(&l.planes, pl)
 }
 
 // The group of plane box `g`'s box now knows its space: where its projection lands.

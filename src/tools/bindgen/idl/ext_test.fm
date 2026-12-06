@@ -5,7 +5,7 @@
 
 #import "std:strings"
 #import "std:testing"
-vmem :: #import "std:os"
+#import "std:memory"
 #import "std:collections"
 #import "std:os"
 fmt :: #import "std:format"
@@ -41,9 +41,9 @@ namespace storage.session {
 
 @(private = "file")
 ext_load :: proc(texts: ..string) -> ^Api {
-	files := collections.array_alloc_make(context.temp_allocator, File_Source, 0)
-	for t, i in texts { collections.array_alloc_append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
-	return load(collections.array_alloc_slice(&files))
+	files := collections.array_make(File_Source, 0, context.temp_allocator)
+	for t, i in texts { collections.append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
+	return load(collections.to_slice(&files))
 }
 
 @(private = "file")
@@ -51,19 +51,19 @@ ext_expect_error :: proc(t: ^testing.T, want: string, text: string, loc := #call
 	api := ext_load(text)
 	defer destroy(api)
 	found := false
-	for d in collections.array_alloc_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
+	for d in collections.to_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
 	if !found {
-		got := strings.allocator_builder_make(context.temp_allocator)
-		for d in collections.array_alloc_slice(&api.diags) { strings.allocator_builder_append_string(&got, d.msg); strings.allocator_builder_append_string(&got, "; ") }
-		testing.expectf(t, false, "expected an error containing %q, got: %s", fmt.value(want), fmt.value(strings.allocator_builder_to_string(&got)), loc = loc)
+		got := strings.builder_make(0, context.temp_allocator)
+		for d in collections.to_slice(&api.diags) { strings.builder_write_string(&got, d.msg); strings.builder_write_string(&got, "; ") }
+		testing.expectf(t, false, "expected an error containing {:q}, got: {}", want, strings.to_string(&got), loc = loc)
 	}
 }
 
 @(private = "file")
 ext_item :: proc(api: ^Api, ns, name: string) -> ^Ext_Item {
-	for n in collections.array_alloc_slice(&api.namespaces) {
+	for n in collections.to_slice(&api.namespaces) {
 		if n.name != ns { continue }
-		for it in collections.array_alloc_slice(&n.items) { if it.name == name { return it } }
+		for it in collections.to_slice(&n.items) { if it.name == name { return it } }
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ ext_item :: proc(api: ^Api, ns, name: string) -> ^Ext_Item {
 ext_accepts_and_resolves_a_namespace :: proc(t: ^testing.T) {
 	api := ext_load(EXT_SAMPLE)
 	defer destroy(api)
-	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(api.diags.count))))
+	testing.expectf(t, api.diags.count == 0, "no diagnostics: {}", fmt.temp("[len={}]", api.diags.count))
 	if api.diags.count > 0 { return }
 	testing.expect_value(t, api.namespaces.count, 3)
 	testing.expect_value(t, api.modules.count, 0)
@@ -89,11 +89,11 @@ ext_accepts_and_resolves_a_namespace :: proc(t: ^testing.T) {
 	sget := ext_item(api, "storage.session", "get")
 	testing.expect(t, lget.odin_name == "Ext_Storage_Get_Args" && sget.odin_name == lget.odin_name, "one implementation: one struct of arguments")
 	testing.expect(t, sget.contexts == {.Background, .Popup, .Tab}, "Page is Popup and Tab")
-	props := collections.map_alloc_get_or_zero(&api.ext_types, "CreateProperties")
+	props := (collections.get(&api.ext_types, "CreateProperties") or_else {})
 	index_min, _ := props.fields[1].min.?
 	index_max, _ := props.fields[1].max.?
 	testing.expect(t, index_min == 0 && index_max == 9, "bounds of a field")
-	testing.expect(t, ext_json_kinds(Ext_Type{kind = .Union, item = collections.map_alloc_get_or_zero(&api.ext_types, "TabIds")}) == {.Number, .Array}, "a union takes its members' kinds")
+	testing.expect(t, ext_json_kinds(Ext_Type{kind = .Union, item = (collections.get(&api.ext_types, "TabIds") or_else {})}) == {.Number, .Array}, "a union takes its members' kinds")
 	testing.expect_value(t, ext_snake("getBytesInUse", context.temp_allocator), "get_bytes_in_use")
 	testing.expect_value(t, ext_snake("setUninstallURL", context.temp_allocator), "set_uninstall_url")
 	testing.expect_value(t, ext_ada("storage.local", context.temp_allocator), "Storage_Local")
@@ -131,9 +131,9 @@ ext_generates_decoders_tables_cases_and_docs :: proc(t: ^testing.T) {
 	defer destroy(b)
 	testing.expect(t, a.diags.count == 0 && b.diags.count == 0, "valid")
 	if a.diags.count > 0 { return }
-	out: vmem.Growing_Arena
-	defer vmem.growing_arena_destroy(&out)
-	_ctx_0 := context; _ctx_0.allocator = vmem.growing_arena_allocator(&out); context = _ctx_0
+	out := memory.growing_arena_make(os.heap_allocator())
+	defer memory.destroy(&out)
+	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0
 	host := emit_ext_host(a, "page")
 	testing.expect(t, host == emit_ext_host(b, "page"), "the host output is stable")
 	cases := emit_ext_cases(a, "page")

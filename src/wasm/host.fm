@@ -79,18 +79,18 @@ register_compact :: proc(modules: []string, sigs: []string, names: string, impor
 		params, results:           []Val_Kind,
 		wide_params, wide_results: []Val_Kind,
 	}
-	decoded := memory.allocator_make_slice(alloc, Sig_Decoded, len(sigs))
+	decoded, _ := memory.make_slice(Sig_Decoded, len(sigs), alloc)
 	for s, i in sigs {
 		sep := strings.index_byte(s, '>')
 		ps := sep >= 0 ? s[:sep] : s
 		rs := sep >= 0 ? s[sep + 1:] : ""
 		has_p := strings.index_byte(s, 'p') >= 0
 		d := &decoded[i]
-		d.params = memory.allocator_make_slice(alloc, Val_Kind, len(ps))
-		d.results = memory.allocator_make_slice(alloc, Val_Kind, len(rs))
+		d.params, _ = memory.make_slice(Val_Kind, len(ps), alloc)
+		d.results, _ = memory.make_slice(Val_Kind, len(rs), alloc)
 		if has_p {
-			d.wide_params = memory.allocator_make_slice(alloc, Val_Kind, len(ps))
-			d.wide_results = memory.allocator_make_slice(alloc, Val_Kind, len(rs))
+			d.wide_params, _ = memory.make_slice(Val_Kind, len(ps), alloc)
+			d.wide_results, _ = memory.make_slice(Val_Kind, len(rs), alloc)
 		}
 		for c, k in transmute([]u8)ps {
 			d.params[k] = sig_kind(c, false)
@@ -102,7 +102,7 @@ register_compact :: proc(modules: []string, sigs: []string, names: string, impor
 		}
 	}
 
-	expanded := memory.allocator_make_slice(alloc, Import, len(imports))
+	expanded, _ := memory.make_slice(Import, len(imports), alloc)
 	for ci, i in imports {
 		start := int(ci.name_off)
 		end := start
@@ -133,7 +133,7 @@ registry_index: collections.Map(string, ^Import)   // "module\x00name"
 
 @(private)
 import_key :: proc(module, name: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate(allocator, []string{module, "\x00", name}) or_else "")
+	return (strings.concatenate([]string{module, "\x00", name}, allocator) or_else "")
 }
 
 // Registers host functions (copied). Duplicate names within the set or with what is registered already are refused,
@@ -151,40 +151,41 @@ register_unlocked :: proc(imports: []Import) -> bool {
 	sync.mutex_lock(&linker_lock)
 	defer sync.mutex_unlock(&linker_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	fresh := collections.array_alloc_make(context.temp_allocator, ^Import, len(imports))
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, len(imports))
+	fresh := collections.array_make(^Import, len(imports), context.temp_allocator)
+	seen := collections.map_make(string, bool, len(imports), context.temp_allocator)
 	ok := true
 	for &im in imports {
 		key := import_key(im.module, im.name)
-		if im.module == "" || im.name == "" || collections.map_alloc_get_or_zero(&seen, key) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s: empty or duplicate import name\n", fmt.value(im.module), fmt.value(im.name)))
+		seen_val, _ := collections.get(&seen, key)
+		if im.module == "" || im.name == "" || seen_val {
+			_ = os.write_standard_error(fmt.temp("wasm: {}.{}: empty or duplicate import name\n", im.module, im.name))
 			ok = false
 			continue
 		}
-		collections.map_alloc_set(&seen, key, true)
-		if prev, found := collections.map_alloc_get(&registry_index, key); found {
+		collections.set(&seen, key, true)
+		if prev, found := collections.get(&registry_index, key); found {
 			if prev.fn == im.fn { continue }
-			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s is registered twice with different functions\n", fmt.value(im.module), fmt.value(im.name)))
+			_ = os.write_standard_error(fmt.temp("wasm: {}.{} is registered twice with different functions\n", im.module, im.name))
 			ok = false
 			continue
 		}
 		if (im.wide_params != nil && len(im.wide_params) != len(im.params)) || (im.wide_results != nil && len(im.wide_results) != len(im.results)) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s: its memory64 shape does not match its 32-bit one\n", fmt.value(im.module), fmt.value(im.name)))
+			_ = os.write_standard_error(fmt.temp("wasm: {}.{}: its memory64 shape does not match its 32-bit one\n", im.module, im.name))
 			ok = false
 			continue
 		}
-		collections.array_alloc_append(&fresh, &im)
+		collections.append(&fresh, &im)
 	}
 	if !ok { return false }
-	for src in collections.array_alloc_slice(&fresh) {
-		im := memory.allocator_new(context.allocator, Import)
+	for src in collections.to_slice(&fresh) {
+		im, _ := memory.new(Import, context.allocator)
 		im^ = Import{
-			module = strings.clone_or_empty(context.allocator, src.module), name = strings.clone_or_empty(context.allocator, src.name), fn = src.fn, realms = src.realms,
+			module = strings.clone(src.module, context.allocator) or_else "", name = strings.clone(src.name, context.allocator) or_else "", fn = src.fn, realms = src.realms,
 			params = clone_kinds(src.params), results = clone_kinds(src.results),
 			wide_params = clone_kinds(src.wide_params), wide_results = clone_kinds(src.wide_results),
 		}
-		collections.array_alloc_append(&registry, im)
-		collections.map_alloc_set(&registry_index, import_key(im.module, im.name, base.process_allocator()), im)
+		collections.append(&registry, im)
+		collections.set(&registry_index, import_key(im.module, im.name, base.process_allocator()), im)
 		if wt.engine != nil { ok &&= define_import(wt.linker, im, false) }
 		if wt.polled_linker != nil { ok &&= define_import(wt.polled_linker, im, false) }
 	}
@@ -195,7 +196,7 @@ register_unlocked :: proc(imports: []Import) -> bool {
 @(private)
 clone_kinds :: proc(k: []Val_Kind) -> []Val_Kind {
 	if k == nil { return nil }
-	out := memory.allocator_make_slice(context.allocator, Val_Kind, len(k))
+	out, _ := memory.make_slice(Val_Kind, len(k), context.allocator)
 	copy(out, k)
 	return out
 }
@@ -218,7 +219,8 @@ import_count :: proc() -> int {
 
 @(private)
 registry_find :: proc(module, name: string) -> ^Import {
-	return collections.map_alloc_get_or_zero(&registry_index, import_key(module, name))
+	im, _ := collections.get(&registry_index, import_key(module, name))
+	return im
 }
 
 @(private)
@@ -226,16 +228,16 @@ registry_destroy :: proc() {
 	sync.mutex_lock(&linker_lock)
 	defer sync.mutex_unlock(&linker_lock)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	for im in collections.array_alloc_slice(&registry) {
-		memory.allocator_free_string(context.allocator, im.module); memory.allocator_free_string(context.allocator, im.name)
-		memory.allocator_free_slice(context.allocator, im.params); memory.allocator_free_slice(context.allocator, im.results); memory.allocator_free_slice(context.allocator, im.wide_params); memory.allocator_free_slice(context.allocator, im.wide_results)
-		memory.allocator_free_ptr(context.allocator, im)
+	for im in collections.to_slice(&registry) {
+		memory.free(im.module, context.allocator); memory.free(im.name, context.allocator)
+		memory.free(im.params, context.allocator); memory.free(im.results, context.allocator); memory.free(im.wide_params, context.allocator); memory.free(im.wide_results, context.allocator)
+		memory.free(im, context.allocator)
 	}
-	for _me0 in registry_index.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.array_alloc_destroy(&registry)
-	collections.map_alloc_destroy(&registry_index)
-	registry = nil
-	registry_index = nil
+	for _me0 in registry_index.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+	collections.destroy(&registry)
+	collections.destroy(&registry_index)
+	registry = {}
+	registry_index = {}
 }
 
 @(private)
@@ -264,7 +266,7 @@ functype_of :: proc(params, results: []Val_Kind) -> wt_functype {
 @(private)
 define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 	if len(im.params) > 64 || len(im.results) > 8 {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: %s.%s has too many parameters or results\n", fmt.value(im.module), fmt.value(im.name)))
+		_ = os.write_standard_error(fmt.temp("wasm: {}.{} has too many parameters or results\n", im.module, im.name))
 		return false
 	}
 	ty := wide ? functype_of(im.wide_params, im.wide_results) : functype_of(im.params, im.results)
@@ -273,7 +275,7 @@ define_import :: proc(l: wt_linker, im: ^Import, wide: bool) -> bool {
 	cb, env = host_trace_wrap(im, cb, env)   // (host_trace.odin: a Tracy zone)
 	err := wasmtime_linker_define_func_unchecked(l, raw_data(im.module), uint(len(im.module)), raw_data(im.name), uint(len(im.name)), ty, cb, env, nil)
 	if err != nil {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wasm: cannot define %s.%s: %s\n", fmt.value(im.module), fmt.value(im.name), fmt.value(wt_error_text(err, context.temp_allocator))))
+		_ = os.write_standard_error(fmt.temp("wasm: cannot define {}.{}: {}\n", im.module, im.name, wt_error_text(err, context.temp_allocator)))
 		wasmtime_error_delete(err)
 		return false
 	}
@@ -351,7 +353,7 @@ trap_new :: proc "contextless" (message: string) -> Trap {
 
 // The trap of an argument outside the memory.
 trap_bounds :: proc(f: ^Frame, function: string, argument: string) -> Trap {
-	msg := fmt.printf_alloc(context.temp_allocator, "out of bounds memory access: %s was given an address outside the module's memory (%d bytes) for %s", fmt.value(function), fmt.value(f.inst.mem_size), fmt.value(argument))
+	msg := fmt.temp("out of bounds memory access: {} was given an address outside the module's memory ({} bytes) for {}", function, f.inst.mem_size, argument)
 	return wasmtime_trap_new(raw_data(msg), uint(len(msg)))
 }
 
@@ -361,7 +363,7 @@ take_trap :: #force_inline proc(inst: ^Instance) -> Trap {
 	msg := inst.wt.pending_trap
 	inst.wt.pending_trap = ""
 	t := wasmtime_trap_new(raw_data(msg), uint(len(msg)))
-	memory.allocator_free_string(base.process_allocator(), msg)
+	memory.free(msg, base.process_allocator())
 	return t
 }
 
@@ -369,16 +371,16 @@ take_trap :: #force_inline proc(inst: ^Instance) -> Trap {
 // is discarded).
 trap :: proc(inst: ^Instance, message: string) {
 	if inst == nil { return }
-	memory.allocator_free_string(base.process_allocator(), inst.wt.pending_trap)
-	inst.wt.pending_trap = strings.clone_or_empty(base.process_allocator(), message)
+	memory.free(inst.wt.pending_trap, base.process_allocator())
+	inst.wt.pending_trap = strings.clone(message, base.process_allocator()) or_else ""
 }
 
 // The exception record of an instance: the last error a host function raised to it (DOMException-like).
 set_exception :: proc(inst: ^Instance, code: i32, message: string) {
 	inst.exception_code = code
 	if inst.exception_message == message { return }
-	memory.allocator_free_string(base.process_allocator(), inst.exception_message)
-	inst.exception_message = strings.clone_or_empty(base.process_allocator(), message)
+	memory.free(inst.exception_message, base.process_allocator())
+	inst.exception_message = strings.clone(message, base.process_allocator()) or_else ""
 }
 
 ////////////////////////////////
@@ -413,7 +415,7 @@ digest_bytes :: #force_inline proc "contextless" (d: u64, b: []u8) -> u64 {
 // Keeps a copy of `result` for the retry of call `fn` with arguments `digest`.
 oversized_keep :: proc(inst: ^Instance, fn: u32, digest: u64, result: []u8) {
 	oversized_drop(inst)
-	data, err := memory.allocator_make_slice_err(base.process_allocator(), u8, len(result))
+	data, err := memory.make_slice(u8, len(result), base.process_allocator())
 	if err != .None { return }
 	copy(data, result)
 	inst.oversized = Oversized{data = data, fn = fn, digest = digest}
@@ -421,7 +423,7 @@ oversized_keep :: proc(inst: ^Instance, fn: u32, digest: u64, result: []u8) {
 
 oversized_drop :: proc(inst: ^Instance) {
 	if inst.oversized.fn == 0 { return }
-	memory.allocator_free_slice(base.process_allocator(), inst.oversized.data)
+	memory.free(inst.oversized.data, base.process_allocator())
 	inst.oversized = {}
 }
 

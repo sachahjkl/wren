@@ -68,7 +68,7 @@ advapi32 :: #foreign "system:Advapi32.lib"
 @(private = "file")
 exchange :: proc(t: ^testing.T, c: ^api.Conn, line: string, loc := #caller_location) -> string {
 	testing.expect_value(t, api.write_line(c, line, api.CALL_WAIT_MS), api.Error.None, loc = loc)
-	answer, e := api.read_line(c, time.tick_add(os.tick_now(), api.CALL_WAIT_MS * time.Millisecond))
+	answer, e := api.read_line(c, time.monotonic_advance(time.monotonic_now(), api.CALL_WAIT_MS * time.Millisecond))
 	testing.expect_value(t, e, api.Error.None, loc = loc)
 	return answer
 }
@@ -81,33 +81,33 @@ without_the_flag_there_is_no_channel_and_no_cost :: proc(t: ^testing.T) {
 	// it has settled (nothing to ask it): its time on the processors moves by little in a second
 	last := api.process_cpu_ms(&plain.process)
 	for {
-		threads.sleep_milliseconds(i64(QUIET_WINDOW) / 1_000_000)
+		threads.sleep(time.Duration(i64(QUIET_WINDOW) / 1_000_000) * time.Millisecond)
 		now := api.process_cpu_ms(&plain.process)
 		if now - last < QUIET_CPU_MS { break }
 		last = now
 	}
-	testing.expect(t, !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/remote.json", fmt.value(profile))), "no remote.json without --remote")
+	testing.expect(t, !os.exists(fmt.temp("{}/remote.json", profile)), "no remote.json without --remote")
 	r := e2e.run(t, {e2e.wren_exe(), "ctl", "ping", "--profile", profile, "--timeout", "300"})
-	testing.expectf(t, r.code == EXIT_NO_SERVER, "ctl finds no server: %d, %s", fmt.value(r.code), fmt.value(r.err))
+	testing.expectf(t, r.code == EXIT_NO_SERVER, "ctl finds no server: {}, {}", r.code, r.err)
 
 	if base.perf_skip("idle Wren: CPU time and frames drawn") { return }
 	p := e2e.launch(t, {hidden = true})
 	api.wait_quiet(p.s)
 	// settled: no frame for a while, whatever a first second still had to do
 	before, _ := api.stats(p.s)
-	for settled := os.tick_now(); os.tick_since(settled) < IDLE_SETTLED; {
-		threads.sleep_milliseconds(i64(SHORT_WAIT) / 1_000_000)
+	for settled := time.monotonic_now(); time.monotonic_since(settled) < IDLE_SETTLED; {
+		threads.sleep(time.Duration(i64(SHORT_WAIT) / 1_000_000) * time.Millisecond)
 		st, _ := api.stats(p.s)
-		if st.frames_drawn != before.frames_drawn { before, settled = st, os.tick_now() }
+		if st.frames_drawn != before.frames_drawn { before, settled = st, time.monotonic_now() }
 	}
 	before, _ = api.stats(p.s)
 	plain0, driven0 := api.process_cpu_ms(&plain.process), api.process_cpu_ms(&p.wren.process)
-	threads.sleep_milliseconds(i64(IDLE_MEASURE) / 1_000_000)
+	threads.sleep(time.Duration(i64(IDLE_MEASURE) / 1_000_000) * time.Millisecond)
 	plain1, driven1 := api.process_cpu_ms(&plain.process), api.process_cpu_ms(&p.wren.process)
 	after, _ := api.stats(p.s)
-	testing.expectf(t, plain1 - plain0 < IDLE_CPU_MS, "idle without the channel: %.0f ms of CPU", fmt.value(plain1 - plain0))
-	testing.expectf(t, driven1 - driven0 < IDLE_CPU_MS, "idle with the channel: %.0f ms of CPU", fmt.value(driven1 - driven0))
-	testing.expectf(t, after.frames_drawn - before.frames_drawn <= IDLE_FRAMES, "idle with the channel: %d frames", fmt.value(after.frames_drawn - before.frames_drawn))
+	testing.expectf(t, plain1 - plain0 < IDLE_CPU_MS, "idle without the channel: {:.0f} ms of CPU", plain1 - plain0)
+	testing.expectf(t, driven1 - driven0 < IDLE_CPU_MS, "idle with the channel: {:.0f} ms of CPU", driven1 - driven0)
+	testing.expectf(t, after.frames_drawn - before.frames_drawn <= IDLE_FRAMES, "idle with the channel: {} frames", after.frames_drawn - before.frames_drawn)
 }
 
 // What a client reads: the protocol's answers, the errors of calls; the numbers of the process.
@@ -118,7 +118,7 @@ what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 	p := e2e.launch(t, {profile = profile})
 	s := p.s
 	// (the profile's writer writes it on its own thread: the channel answers before it is there)
-	e2e.wait_file(t, fmt.printf_alloc(context.temp_allocator, "%s/remote.json", fmt.value(profile)))
+	e2e.wait_file(t, fmt.temp("{}/remote.json", profile))
 	who, _ := api.ping(s)
 	testing.expect_value(t, who.pid, p.wren.pid)
 	api.navigate(s, e2e.url(server, FIXTURE))
@@ -133,15 +133,15 @@ what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 	stop := s.on_failure
 	s.on_failure = nil
 	_, thrown := api.eval(s, `throw new Error("boom")`)
-	testing.expectf(t, thrown == .Script && strings.contains(api.last_failure().message, "boom"), "a script's exception, with its message: %d, %q", fmt.value(int(thrown)), fmt.value(api.last_failure().message))
+	testing.expectf(t, thrown == .Script && strings.contains(api.last_failure().message, "boom"), "a script's exception, with its message: {}, {:q}", int(thrown), api.last_failure().message)
 	missing := api.wait_selector(s, "#nothing-here", deadline = SHORT_WAIT)
 	testing.expect_value(t, missing, api.Error.Timeout)
 	s.on_failure = stop
 
 	box, _ := api.box_model(s, "#box")
-	testing.expectf(t, box.box.w == BOX_W && box.box.h == BOX_H && box.visible, "the box of an element: w=%v h=%v visible=%v", fmt.value(box.box.w), fmt.value(box.box.h), fmt.value(box.visible))
+	testing.expectf(t, box.box.w == BOX_W && box.box.h == BOX_H && box.visible, "the box of an element: w={} h={} visible={}", box.box.w, box.box.h, box.visible)
 	found, _ := api.query_all(s, "#box", 1)
-	testing.expectf(t, found.count == 1 && len(found.nodes) == 1 && found.nodes[0].has_box && found.nodes[0].box.w == BOX_W && strings.has_prefix(found.nodes[0].outer_html, "<div"), "what a query finds: count=%d nodes=%d", fmt.value(found.count), fmt.value(len(found.nodes)))
+	testing.expectf(t, found.count == 1 && len(found.nodes) == 1 && found.nodes[0].has_box && found.nodes[0].box.w == BOX_W && strings.has_prefix(found.nodes[0].outer_html, "<div"), "what a query finds: count={} nodes={}", found.count, len(found.nodes))
 	style, _ := api.computed_style(s, "#box", {"width"})
 	testing.expect_value(t, api.style_of(style, "width"), "200px")
 	list, _ := api.commands(s)
@@ -153,19 +153,19 @@ what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 	for q in net.requests { if strings.contains(q.url, "fixture.htm") { has_page = q.status == HTTP_OK && q.has_ms && q.destination == "document" } }
 	testing.expect(t, has_page, "the network log has the document")
 	prefs, _ := api.pref_list(s, "browser.scroll.key_line_px")
-	testing.expectf(t, len(prefs) == 1 && prefs[0].source != "" && prefs[0].default_text != "", "a preference and all that is known of it: len=%d", fmt.value(len(prefs)))
+	testing.expectf(t, len(prefs) == 1 && prefs[0].source != "" && prefs[0].default_text != "", "a preference and all that is known of it: len={}", len(prefs))
 
 	st, _ := api.stats(s)
-	testing.expectf(t, st.pid == who.pid && st.cpu_time_ms > 0 && st.threads > 1 && st.handles > 0 && st.uptime_ms > 0 && st.working_set_bytes > 0, "the numbers of the process: pid=%d cpu=%v threads=%d handles=%d uptime=%v ws=%d", fmt.value(st.pid), fmt.value(st.cpu_time_ms), fmt.value(st.threads), fmt.value(st.handles), fmt.value(st.uptime_ms), fmt.value(st.working_set_bytes))
+	testing.expectf(t, st.pid == who.pid && st.cpu_time_ms > 0 && st.threads > 1 && st.handles > 0 && st.uptime_ms > 0 && st.working_set_bytes > 0, "the numbers of the process: pid={} cpu={} threads={} handles={} uptime={} ws={}", st.pid, st.cpu_time_ms, st.threads, st.handles, st.uptime_ms, st.working_set_bytes)
 	testing.expect_value(t, api.wait_quiet(s), api.Error.None)
 
 	// what a process is doing, read from outside and named with its PDB: what `quit` prints for a Wren that does not end
 	// (a release has no PDB: its frames are offsets in wren.exe, which wrentool crash-symbolize names from the map)
 	stacks, read := api.process_stacks(who.pid)
-	named := os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s.pdb", fmt.value(strings.trim_suffix(e2e.wren_exe(), ".exe"))))
-	testing.expectf(t, read && strings.contains(stacks, fmt.printf_alloc(context.temp_allocator, "process %d, running", fmt.value(who.pid))) && strings.contains(stacks, named ? "browser::" : "wren.exe+0x"), "the stacks name the frames of the browser (PDB beside it: %v): %q", fmt.value(named), fmt.value(stacks))
+	named := os.exists(fmt.temp("{}.pdb", strings.trim_suffix(e2e.wren_exe(), ".exe")))
+	testing.expectf(t, read && strings.contains(stacks, fmt.temp("process {}, running", who.pid)) && strings.contains(stacks, named ? "browser::" : "wren.exe+0x"), "the stacks name the frames of the browser (PDB beside it: {}): {:q}", named, stacks)
 	testing.expect_value(t, e2e.quit(p), 0)
-	testing.expect(t, !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/remote.json", fmt.value(profile))), "remote.json goes with the channel")
+	testing.expect(t, !os.exists(fmt.temp("{}/remote.json", profile)), "remote.json goes with the channel")
 }
 
 // A client that vanishes in the middle of a wait: its wait goes with it.
@@ -188,11 +188,11 @@ an_oversized_message_ends_its_connection_only :: proc(t: ^testing.T) {
 	c: api.Conn
 	testing.expect(t, api.connect(&c, p.wren.name, e2e.PROCESS_WAIT_MS))
 	defer api.disconnect(&c)
-	giant := strings.repeat_alloc(context.temp_allocator, "A", GIANT_REQUEST_BYTES)
+	giant := (strings.repeat("A", GIANT_REQUEST_BYTES, context.temp_allocator) or_else "")
 	wrote := api.write_line(&c, giant, api.CALL_WAIT_MS)
-	reply, read := api.read_line(&c, time.tick_add(os.tick_now(), api.CALL_WAIT_MS * time.Millisecond))
-	testing.expectf(t, strings.contains(reply, "max_message_bytes") || wrote == .Closed || read == .Closed, "it is refused: %d, %d, %q", fmt.value(int(wrote)), fmt.value(int(read)), fmt.value(reply))
-	if read == .None { _, read = api.read_line(&c, time.tick_add(os.tick_now(), api.CALL_WAIT_MS * time.Millisecond)) }
+	reply, read := api.read_line(&c, time.monotonic_advance(time.monotonic_now(), api.CALL_WAIT_MS * time.Millisecond))
+	testing.expectf(t, strings.contains(reply, "max_message_bytes") || wrote == .Closed || read == .Closed, "it is refused: {}, {}, {:q}", int(wrote), int(read), reply)
+	if read == .None { _, read = api.read_line(&c, time.monotonic_advance(time.monotonic_now(), api.CALL_WAIT_MS * time.Millisecond)) }
 	testing.expect_value(t, read, api.Error.Closed)
 	who, _ := api.ping(p.s)
 	testing.expect_value(t, who.pid, p.wren.pid)
@@ -209,13 +209,13 @@ the_pipe_survives_clients_that_go_at_once_and_is_this_users_only :: proc(t: ^tes
 		c: api.Conn
 		// (the first waits for the instance the server makes after the one the session holds: under load its accept thread may not have run within all the others)
 		if api.connect(&c, p.wren.name, i == 0 ? e2e.PROCESS_WAIT_MS : 0) { connected += 1; api.disconnect(&c) }
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	testing.expect(t, connected > 0, "they connected")
 	// (a new connection on the session's name: the one it holds was there before them)
 	fresh := api.Session{name = p.wren.name, connect_wait_ms = e2e.PROCESS_WAIT_MS}
 	who, e := api.ping(&fresh)
-	testing.expectf(t, e == .None && who.pid == p.wren.pid, "the server answers a new client after them: %d", fmt.value(int(e)))
+	testing.expectf(t, e == .None && who.pid == p.wren.pid, "the server answers a new client after them: {}", int(e))
 	api.close_session(&fresh)
 	testing.expect(t, only_this_user_is_let_in(t, p.wren.name), "the pipe lets in this user only")
 	testing.expect_value(t, e2e.quit(p), 0)
@@ -258,14 +258,14 @@ only_this_user_is_let_in :: proc(t: ^testing.T, name: string) -> bool {
 // A value given with --pref: set is refused, an override changes that layer, a reset puts the value of the start back.
 @(test)
 a_preference_of_the_command_line_decides_for_the_run :: proc(t: ^testing.T) {
-	p := e2e.launch(t, {prefs = {fmt.printf_alloc(context.temp_allocator, "%s=33", fmt.value(LINE_PX))}})
+	p := e2e.launch(t, {prefs = {fmt.temp("{}=33", LINE_PX)}})
 	s := p.s
 	got, _ := api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, "33")
 	stop := s.on_failure
 	s.on_failure = nil
 	_, refused := api.pref_set(s, LINE_PX, "44")
-	testing.expectf(t, refused != .None && strings.contains(api.last_failure().message, "command line"), "set is refused: %d, %q", fmt.value(int(refused)), fmt.value(api.last_failure().message))
+	testing.expectf(t, refused != .None && strings.contains(api.last_failure().message, "command line"), "set is refused: {}, {:q}", int(refused), api.last_failure().message)
 	s.on_failure = stop
 	got, _ = api.pref_set(s, LINE_PX, "44", override = true)
 	testing.expect_value(t, got, "44")
@@ -290,12 +290,12 @@ two_wrens_have_their_own_names_and_a_taken_name_is_an_error :: proc(t: ^testing.
 	e2e.quit(second)
 
 	third := e2e.launch_begin(t, {name = first.wren.name, start = {stderr = {pipe = true}, stdout = {pipe = true}}})
-	Look :: struct { p: ^api.Process, text: ^strings.Allocator_Builder }
-	said := strings.allocator_builder_make(context.temp_allocator)
+	Look :: struct { p: ^api.Process, text: ^strings.Builder }
+	said := strings.builder_make(0, context.temp_allocator)
 	e2e.wait_for(t, Look{&third.wren.process, &said}, proc(l: Look) -> bool {
 		_, err := api.process_output(l.p)
-		strings.allocator_builder_append_string(l.text, err)
-		return strings.contains(strings.allocator_builder_to_string(l.text), "taken")
+		strings.builder_write_string(l.text, err)
+		return strings.contains(strings.to_string(l.text), "taken")
 	}, "the error of a name taken")
 	again, _ := api.ping(first.s)
 	testing.expect_value(t, again.pid, a.pid)
@@ -308,13 +308,13 @@ two_wrens_have_their_own_names_and_a_taken_name_is_an_error :: proc(t: ^testing.
 quit_with_a_client_connected :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	p := e2e.launch(t, {profile = profile})
-	name := strings.clone_or_empty(context.temp_allocator, p.wren.name)
+	name := (strings.clone(p.wren.name, context.temp_allocator) or_else "")
 	c: api.Conn
 	testing.expect(t, api.connect(&c, name, e2e.PROCESS_WAIT_MS))
 	defer api.disconnect(&c)
 	EXIT_CODE :: 7   // (one nothing else ends with)
 	testing.expect_value(t, e2e.quit(p, EXIT_CODE), EXIT_CODE)
-	testing.expect(t, !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/remote.json", fmt.value(profile))), "remote.json is gone")
+	testing.expect(t, !os.exists(fmt.temp("{}/remote.json", profile)), "remote.json is gone")
 	gone: api.Conn
 	if api.connect(&gone, name, 0) { api.disconnect(&gone); testing.fail_now(t, "the pipe is gone after quit") }
 }
@@ -323,11 +323,11 @@ quit_with_a_client_connected :: proc(t: ^testing.T) {
 @(test)
 wren_ctl_run_does_it_all_in_one_call :: proc(t: ^testing.T) {
 	url := e2e.url(e2e.test_server(t), FIXTURE)
-	out := fmt.printf_alloc(context.temp_allocator, "%s/run.png", fmt.value(e2e.temp_folder(t)))
-	r := e2e.run(t, {e2e.wren_exe(), "ctl", "run", "--headless", "--pref", "blocker.update.enabled=false", fmt.printf_alloc(context.temp_allocator, "--size=%dx%d", fmt.value(RUN_W), fmt.value(RUN_H)), "--wait", "idle", "--shot", out, "--eval", "document.title", url})
-	testing.expectf(t, r.code == 0 && strings.contains(r.out, "Remote fixture"), "loads, evaluates: %d, %q, %q", fmt.value(r.code), fmt.value(r.out), fmt.value(r.err))
+	out := fmt.temp("{}/run.png", e2e.temp_folder(t))
+	r := e2e.run(t, {e2e.wren_exe(), "ctl", "run", "--headless", "--pref", "blocker.update.enabled=false", fmt.temp("--size={}x{}", RUN_W, RUN_H), "--wait", "idle", "--shot", out, "--eval", "document.title", url})
+	testing.expectf(t, r.code == 0 && strings.contains(r.out, "Remote fixture"), "loads, evaluates: {}, {:q}, {:q}", r.code, r.out, r.err)
 	picture, read := api.load_image(out)
-	testing.expectf(t, read && picture.width == RUN_W && picture.height == RUN_H, "captures, at the size asked for: %dx%d", fmt.value(picture.width), fmt.value(picture.height))
+	testing.expectf(t, read && picture.width == RUN_W && picture.height == RUN_H, "captures, at the size asked for: {}x{}", picture.width, picture.height)
 	red := 0
 	for y in 0 ..< picture.height { for x in 0 ..< picture.width { if near(e2e.pixel(picture, x, y), {255, 0, 0, 255}) { red += 1 } } }
 	testing.expectf(t, red > 0, "the page's red box is in the picture")

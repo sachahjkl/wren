@@ -51,14 +51,14 @@ track_vt := Object_VTable{
 	name = "MediaTrack",
 	destroy = proc(p: ^Page, data: rawptr) {
 		t := (^Track_Entry)(data)
-		memory.allocator_free_string(context.allocator, t.id); memory.allocator_free_string(context.allocator, t.kind); memory.allocator_free_string(context.allocator, t.label); memory.allocator_free_string(context.allocator, t.language)
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free_string(t.id, context.allocator); memory.free_string(t.kind, context.allocator); memory.free_string(t.label, context.allocator); memory.free_string(t.language, context.allocator)
+		memory.free_ptr(t, context.allocator)
 	},
 }
 
 track_list_vt := Object_VTable{
 	name = "MediaTrackList",
-	destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Track_List_Object)(data)) },
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Track_List_Object)(data), context.allocator) },
 }
 
 lookup_AudioTrack :: proc(c: ^Call, h: u64) -> ^Track_Entry { return (^Track_Entry)(object_data(c.page, h, &track_vt)) }
@@ -70,11 +70,11 @@ lookup_VideoTrackList :: proc(c: ^Call, h: u64) -> ^Track_List_Object { return (
 @(private)
 media_tracks :: proc(el: ^Media_Element) -> ^Media_Tracks {
 	if el.tracks == nil {
-		el.tracks = memory.allocator_new(context.allocator, Media_Tracks)
+		el.tracks = (memory.new(Media_Tracks, context.allocator) or_else nil)
 		el.tracks.el_node, el.tracks.el_serial = el.node, el.serial
-		el.tracks.audio = collections.array_alloc_make(context.allocator, ^Track_Entry, 0)
-		el.tracks.video = collections.array_alloc_make(context.allocator, ^Track_Entry, 0)
-		el.tracks.text = collections.array_alloc_make(context.allocator, ^Text_Track_Object, 0)
+		el.tracks.audio = collections.array_make(^Track_Entry, 0, context.allocator)
+		el.tracks.video = collections.array_make(^Track_Entry, 0, context.allocator)
+		el.tracks.text = collections.array_make(^Text_Track_Object, 0, context.allocator)
 	}
 	return el.tracks
 }
@@ -83,16 +83,16 @@ media_tracks :: proc(el: ^Media_Element) -> ^Media_Tracks {
 media_tracks_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	mt := el.tracks
 	if mt == nil { return }
-	for t in collections.array_alloc_slice(&mt.audio) { if !page_closing { object_release(p, t.self) } }
-	for t in collections.array_alloc_slice(&mt.video) { if !page_closing { object_release(p, t.self) } }
-	for tt in collections.array_alloc_slice(&mt.text) { text_track_destroy(p, tt, page_closing) }
+	for t in collections.array_to_slice(&mt.audio) { if !page_closing { object_release(p, t.self) } }
+	for t in collections.array_to_slice(&mt.video) { if !page_closing { object_release(p, t.self) } }
+	for tt in collections.array_to_slice(&mt.text) { text_track_destroy(p, tt, page_closing) }
 	if !page_closing {
 		if mt.audio_list != 0 { object_release(p, mt.audio_list) }
 		if mt.video_list != 0 { object_release(p, mt.video_list) }
 		if mt.text_list != 0 { object_release(p, mt.text_list) }
 	}
-	collections.array_alloc_destroy(&mt.audio); collections.array_alloc_destroy(&mt.video); collections.array_alloc_destroy(&mt.text)
-	memory.allocator_free_ptr(context.allocator, mt)
+	collections.array_destroy(&mt.audio); collections.array_destroy(&mt.video); collections.array_destroy(&mt.text)
+	memory.free_ptr(mt, context.allocator)
 	el.tracks = nil
 }
 
@@ -113,32 +113,32 @@ media_tracks_from_container :: proc(el: ^Media_Element, tracks: []media.Track, v
 	p := el.page
 	mt := media_tracks(el)
 	// a load replaces the tracks of a previous resource
-	for t in collections.array_alloc_slice(&mt.audio) { object_release(p, t.self) }
-	for t in collections.array_alloc_slice(&mt.video) { object_release(p, t.self) }
-	collections.array_alloc_clear(&mt.audio); collections.array_alloc_clear(&mt.video)
+	for t in collections.array_to_slice(&mt.audio) { object_release(p, t.self) }
+	for t in collections.array_to_slice(&mt.video) { object_release(p, t.self) }
+	collections.array_clear(&mt.audio); collections.array_clear(&mt.video)
 	for t, i in tracks {
 		#partial switch t.kind {
 		case .Audio:
-			e := memory.allocator_new(context.allocator, Track_Entry)
+			e := (memory.new(Track_Entry, context.allocator) or_else nil)
 			e.id = track_id_string(t, i)
-			e.kind = strings.clone_or_empty(context.allocator, track_kind_label(t, i == atrack))
-			e.label = strings.clone_or_empty(context.allocator, "")
-			e.language = strings.clone_or_empty(context.allocator, t.language)
+			e.kind = (strings.clone(track_kind_label(t, i == atrack), context.allocator) or_else "")
+			e.label = (strings.clone("", context.allocator) or_else "")
+			e.language = (strings.clone(t.language, context.allocator) or_else "")
 			e.enabled = i == atrack
 			e.index = i
 			e.self = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_alloc_append(&mt.audio, e)
+			collections.array_append(&mt.audio, e)
 			if mt.audio_list != 0 { track_fire(p, mt.audio_list, "addtrack") }
 		case .Video:
-			e := memory.allocator_new(context.allocator, Track_Entry)
+			e := (memory.new(Track_Entry, context.allocator) or_else nil)
 			e.id = track_id_string(t, i)
-			e.kind = strings.clone_or_empty(context.allocator, track_kind_label(t, i == vtrack))
-			e.label = strings.clone_or_empty(context.allocator, "")
-			e.language = strings.clone_or_empty(context.allocator, t.language)
+			e.kind = (strings.clone(track_kind_label(t, i == vtrack), context.allocator) or_else "")
+			e.label = (strings.clone("", context.allocator) or_else "")
+			e.language = (strings.clone(t.language, context.allocator) or_else "")
 			e.enabled = i == vtrack
 			e.index = i
 			e.self = object_create(p, &track_vt, e, media_tracks_owner(p))
-			collections.array_alloc_append(&mt.video, e)
+			collections.array_append(&mt.video, e)
 			if mt.video_list != 0 { track_fire(p, mt.video_list, "addtrack") }
 		}
 	}
@@ -156,10 +156,10 @@ media_tracks_owner :: proc(p: ^Page) -> u32 {
 track_id_string :: proc(t: media.Track, index: int) -> string {
 	if t.id != 0 {
 		buf: [24]u8
-		return strings.clone_or_empty(context.allocator, (strconv.format_uint(buf[:], u64(t.id), 10) or_else ""))
+		return (strings.clone((strconv.format_u64(buf[:], u64(t.id), 10) or_else ""), context.allocator) or_else "")
 	}
 	buf: [24]u8
-	return strings.clone_or_empty(context.allocator, (strconv.format_uint(buf[:], u64(index + 1), 10) or_else ""))
+	return (strings.clone((strconv.format_u64(buf[:], u64(index + 1), 10) or_else ""), context.allocator) or_else "")
 }
 
 // Fires an event at a track list from a task of its own.
@@ -176,7 +176,7 @@ HTMLMediaElement_audioTracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
 	if el == nil || !c.page.settings.media.tracks { return 0 }
 	mt := media_tracks(el)
-	if mt.audio_list == 0 { mt.audio_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := memory.allocator_new(_alloc, Track_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object{page = c.page, tracks = mt, kind = .Audio}), c.owner) }
+	if mt.audio_list == 0 { mt.audio_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := (memory.new(Track_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object{page = c.page, tracks = mt, kind = .Audio}), c.owner) }
 	return mt.audio_list
 }
 
@@ -184,7 +184,7 @@ HTMLMediaElement_videoTracks :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 	el := e.data
 	if el == nil || !c.page.settings.media.tracks { return 0 }
 	mt := media_tracks(el)
-	if mt.video_list == 0 { mt.video_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := memory.allocator_new(_alloc, Track_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object{page = c.page, tracks = mt, kind = .Video}), c.owner) }
+	if mt.video_list == 0 { mt.video_list = object_create(c.page, &track_list_vt, (proc(_alloc: Allocator, _val: Track_List_Object) -> ^Track_List_Object { _p := (memory.new(Track_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Track_List_Object{page = c.page, tracks = mt, kind = .Video}), c.owner) }
 	return mt.video_list
 }
 
@@ -203,20 +203,20 @@ VideoTrackList_item :: proc(c: ^Call, list: Api_VideoTrackList, index: u32) -> (
 
 AudioTrackList_getTrackById :: proc(c: ^Call, list: Api_AudioTrackList, id: string) -> u64 {
 	if list.data == nil { return 0 }
-	for t in collections.array_alloc_slice(&list.data.tracks.audio) { if t.id == id { return t.self } }
+	for t in collections.array_to_slice(&list.data.tracks.audio) { if t.id == id { return t.self } }
 	return 0
 }
 
 VideoTrackList_getTrackById :: proc(c: ^Call, list: Api_VideoTrackList, id: string) -> u64 {
 	if list.data == nil { return 0 }
-	for t in collections.array_alloc_slice(&list.data.tracks.video) { if t.id == id { return t.self } }
+	for t in collections.array_to_slice(&list.data.tracks.video) { if t.id == id { return t.self } }
 	return 0
 }
 
 // videoTrackList.selectedIndex: the index of the selected video track, -1 when none.
 VideoTrackList_selectedIndex :: proc(c: ^Call, list: Api_VideoTrackList) -> i32 {
 	if list.data == nil { return -1 }
-	for t, i in collections.array_alloc_slice(&list.data.tracks.video) { if t.enabled { return i32(i) } }
+	for t, i in collections.array_to_slice(&list.data.tracks.video) { if t.enabled { return i32(i) } }
 	return -1
 }
 
@@ -253,7 +253,7 @@ VideoTrack_set_selected :: proc(c: ^Call, t: Api_VideoTrack, value: bool) {
 	el := media_tracks_element(c.page, e)
 	if el == nil || el.tracks == nil { e.enabled = value; return }
 	if value {
-		for v in collections.array_alloc_slice(&el.tracks.video) { v.enabled = v == e }
+		for v in collections.array_to_slice(&el.tracks.video) { v.enabled = v == e }
 	} else {
 		e.enabled = false
 	}
@@ -267,8 +267,8 @@ media_tracks_element :: proc(p: ^Page, t: ^Track_Entry) -> ^Media_Element {
 	if p.media == nil { return nil }
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
 		if el.tracks == nil { continue }
-		for a in collections.array_alloc_slice(&el.tracks.audio) { if a == t { return el } }
-		for v in collections.array_alloc_slice(&el.tracks.video) { if v == t { return el } }
+		for a in collections.array_to_slice(&el.tracks.audio) { if a == t { return el } }
+		for v in collections.array_to_slice(&el.tracks.video) { if v == t { return el } }
 	}
 	return nil
 }

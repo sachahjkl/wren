@@ -24,19 +24,19 @@ Unicode_Case_Entry :: struct { path, code: string, used: bool }
 
 // The lines of the .fm files under root/dirs (but those under root/skip) that call one of UNICODE_CASE_CALLS, outside comments and string literals.
 find_unicode_case :: proc(root: string, dirs, skip: []string, allocator: Allocator = context.allocator) -> []Unicode_Case_Use {
-	found := collections.array_alloc_make(allocator, Unicode_Case_Use, 0)
+	found := collections.array_make(Unicode_Case_Use, 0, allocator)
 	for dir in dirs { scan_unicode_case(root, dir, skip, &found, allocator) }
-	return collections.array_alloc_slice(&found)
+	return collections.to_slice(&found)
 }
 
 @(private = "file")
 scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections.Array(Unicode_Case_Use), allocator: Allocator = context.allocator) {
 	if slice.contains(skip, rel) { return }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(rel)))
+	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
 	if err != .None { return }
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 	for e in entries {
-		path := (strings.concatenate(context.temp_allocator, []string{rel, "/", e.name}) or_else "")
+		path := (strings.concatenate([]string{rel, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_unicode_case(root, path, skip, found, allocator) }
 			continue
@@ -46,10 +46,10 @@ scan_unicode_case :: proc(root, rel: string, skip: []string, found: ^collections
 		if rerr != .None { continue }
 		text := string(data)
 		n := 0
-		for line in strings.split_lines_iterator(&text) {
+		for line in strings.lines_iterator(&text) {
 			n += 1
 			if calls_unicode_case(line) {
-				collections.array_alloc_append(found, Unicode_Case_Use{strings.clone_or_empty(allocator, path), n, strings.clone_or_empty(allocator, strings.trim_space(line))})
+				collections.append(found, Unicode_Case_Use{(strings.clone(path, allocator) or_else ""), n, (strings.clone(strings.trim_space(line), allocator) or_else "")})
 			}
 		}
 	}
@@ -81,30 +81,30 @@ calls_unicode_case :: proc(line: string) -> bool {
 
 // The entries of the list: "<path> <code>  # why", '#' lines comments.
 parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.allocator) -> (entries: []Unicode_Case_Entry, bad: []string) {
-	out := collections.array_alloc_make(allocator, Unicode_Case_Entry, 0)
-	wrong := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(Unicode_Case_Entry, 0, allocator)
+	wrong := collections.array_make(string, 0, allocator)
 	rest := text
-	for raw in strings.split_lines_iterator(&rest) {
+	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_space(raw)
 		if line == "" || line[0] == '#' { continue }
 		sp := strings.index_byte(line, ' ')
 		why := strings.last_index_string(line, UNICODE_CASE_WHY)
 		if sp < 0 || why <= sp || strings.trim_space(line[why + len(UNICODE_CASE_WHY):]) == "" || !calls_unicode_case(line[sp:why]) {
-			collections.array_alloc_append(&wrong, line)
+			collections.append(&wrong, line)
 			continue
 		}
-		collections.array_alloc_append(&out, Unicode_Case_Entry{path = normalize_source_ext(line[:sp], allocator), code = strings.trim_space(line[sp:why])})
+		collections.append(&out, Unicode_Case_Entry{path = normalize_source_ext(line[:sp], allocator), code = strings.trim_space(line[sp:why])})
 	}
-	return collections.array_alloc_slice(&out), collections.array_alloc_slice(&wrong)
+	return collections.to_slice(&out), collections.to_slice(&wrong)
 }
 
 lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 	eff_root := root != "" ? root : repo_root_dir()
 	dirs, skip := UNICODE_CASE_DIRS, UNICODE_CASE_SKIP
-	list, _ := read_file_bytes(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(eff_root), fmt.value(UNICODE_CASE_LIST)))
+	list, _ := read_file_bytes(context.allocator, fmt.temp("{}/{}", eff_root, UNICODE_CASE_LIST))
 	entries, bad := parse_unicode_case_list(string(list))
-	out := strings.allocator_builder_make(context.allocator)
-	for b in bad { fmt.printf_builder(&out, "error: %s: '%s' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", fmt.value(UNICODE_CASE_LIST), fmt.value(b)) }
+	out := strings.builder_make(0, context.allocator)
+	for b in bad { fmt.write(&out, "error: {}: '{}' is no \"<path> <code>  # why\" whose code calls a Unicode case procedure\n", UNICODE_CASE_LIST, b) }
 	uses := find_unicode_case(eff_root, dirs[:], skip[:])
 	unlisted, stale := 0, 0
 	for u in uses {
@@ -114,14 +114,14 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 		}
 		if allowed { continue }
 		unlisted += 1
-		fmt.printf_builder(&out, "error: %s(%d): '%s' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in %s with why\n", fmt.value(u.path), fmt.value(u.line), fmt.value(u.code), fmt.value(UNICODE_CASE_LIST))
+		fmt.write(&out, "error: {}({}): '{}' folds by Unicode, where the web platform asks for ASCII (base.ascii_lower, ascii_equal_fold...); if it is user text, list it in {} with why\n", u.path, u.line, u.code, UNICODE_CASE_LIST)
 	}
 	for e in entries {
 		if e.used { continue }
 		stale += 1
-		fmt.printf_builder(&out, "error: %s: '%s %s' matches no line of the code: drop it\n", fmt.value(UNICODE_CASE_LIST), fmt.value(e.path), fmt.value(e.code))
+		fmt.write(&out, "error: {}: '{} {}' matches no line of the code: drop it\n", UNICODE_CASE_LIST, e.path, e.code)
 	}
-	fmt.printf_builder(&out, "Unicode case calls: %d (%d not in the list); entries of the list that match nothing: %d\n", fmt.value(len(uses)), fmt.value(unlisted), fmt.value(stale))
-	tooling.say(log, strings.allocator_builder_to_string(&out))
+	fmt.write(&out, "Unicode case calls: {} ({} not in the list); entries of the list that match nothing: {}\n", len(uses), unlisted, stale)
+	tooling.say(log, strings.to_string(&out))
 	return unlisted == 0 && stale == 0 && len(bad) == 0
 }

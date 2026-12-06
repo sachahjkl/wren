@@ -50,7 +50,7 @@ Permission_Answer :: enum u8 { Block, Allow }
 views_start :: proc(app: ^App) {
 	path := ""
 	if app.cfg.persist_profile && !app.private && app.profile_dir != "" {
-		path = (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", VIEWS_FILE}) or_else "")
+		path = (strings.concatenate([]string{app.profile_dir, "/", VIEWS_FILE}, context.temp_allocator) or_else "")
 	}
 	ui.views_init(&app.views, {path = path})
 	ui.views_set_windows(&app.views, view_windows_backend(app))   // views_external.odin
@@ -60,7 +60,7 @@ views_start :: proc(app: ^App) {
 // After the last build: which views were open is written, the memory flushed, the views' windows closed.
 views_end :: proc(app: ^App) {
 	ui.views_destroy(&app.views)
-	collections.array_alloc_destroy(&app.view_windows)
+	collections.destroy(&app.view_windows)
 	app.view_windows = nil
 }
 
@@ -113,7 +113,7 @@ Window_View :: struct {
 }
 
 // The instance of a view of window `id`.
-window_view_instance :: proc(id: int) -> string { return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(id)) }
+window_view_instance :: proc(id: int) -> string { return fmt.temp("{}", id) }
 
 // In each window's build, before the program acts on what the view shows: its answer, taken in the window it is open
 // in, with the key it was open for. Once.

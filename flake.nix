@@ -12,7 +12,7 @@
     # (gui_toolkit docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
     # `native` derivations from https://cache.froment.software.
     gui_toolkit = {
-      url = "github:sachahjkl/trame/b0b74191b53e671ec841045214adae4324d912d7";
+      url = "github:sachahjkl/trame/7e015d13ec38b4b402ef8a7a60d50c25f6a52d08";
     };
     lexbor = {
       url = "github:lexbor/lexbor/7e278c0188489bfce6b71ced0cc900cbb31e6244";
@@ -432,6 +432,7 @@
         preCommit.shellHook
         + ''
           export TRAME_NATIVE_PREBUILT=${trameNative}
+          export XDG_DATA_DIRS="${pkgs.mesa}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
           export TRAME_TEST_LAVAPIPE=${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
           export LD_LIBRARY_PATH="${lib.makeLibraryPath (runtimeLibs ++ [pkgs.mesa])}"
         '';

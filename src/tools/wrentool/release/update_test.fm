@@ -9,13 +9,13 @@ time :: #import "std:temporal"
 // it is refused. (The absolute path of the missing file failed, and every new key was refused.)
 @(test)
 a_new_key_is_refused_only_inside_a_work_tree :: proc(t: ^testing.T) {
-	root := fmt.printf_alloc(context.temp_allocator, "%s/wren-keygen-%d", fmt.value(os.temp_directory(context.temp_allocator) or_else "/tmp"), fmt.value((time.now())._nsec))
-	outside := fmt.printf_alloc(context.temp_allocator, "%s/outside", fmt.value(root))
-	inside := fmt.printf_alloc(context.temp_allocator, "%s/repo/keys", fmt.value(root))
-	testing.expect(t, os.make_directory_all_err(outside) == .None && os.make_directory_all_err(inside) == .None, "the folders")
-	defer os.remove_tree(root)
-	testing.expect(t, os.make_directory_err(fmt.printf_alloc(context.temp_allocator, "%s/repo/.git", fmt.value(root))) == .None, "a work tree's .git")
+	root := fmt.temp("{}/wren-keygen-{}", os.temp_directory(context.temp_allocator) or_else "/tmp", i64(time.instant_to_unix_nanoseconds(time.instant_now())))
+	outside := fmt.temp("{}/outside", root)
+	inside := fmt.temp("{}/repo/keys", root)
+	testing.expect(t, os.make_directory_all(outside) == .None && os.make_directory_all(inside) == .None, "the folders")
+	defer os.remove_all(root)
+	testing.expect(t, os.make_directory(fmt.temp("{}/repo/.git", root)) == .None, "a work tree's .git")
 
-	testing.expect(t, !update_inside_git_tree(fmt.printf_alloc(context.temp_allocator, "%s/release.key", fmt.value(outside))), "a new key outside a work tree")
-	testing.expect(t, update_inside_git_tree(fmt.printf_alloc(context.temp_allocator, "%s/release.key", fmt.value(inside))), "a new key inside a work tree")
+	testing.expect(t, !update_inside_git_tree(fmt.temp("{}/release.key", outside)), "a new key outside a work tree")
+	testing.expect(t, update_inside_git_tree(fmt.temp("{}/release.key", inside)), "a new key inside a work tree")
 }

@@ -29,7 +29,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 write_page :: proc(s: ^e2e.Session, html: string) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "document.open(); document.write(%q); document.close(); 1", fmt.value(html)))
+	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", html))
 	e2e.wait_frames(s)
 }
 
@@ -100,7 +100,7 @@ a_frame_has_no_keyboard_after_it_went_through_the_address_bar :: proc(t: ^testin
 @(test)
 letters_after_a_press_on_a_busy_page_wait_for_the_page :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	s := e2e.start(t, {size = SIZE, software = true, url = fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(server.origin), fmt.value(BUSY_PAGE))})
+	s := e2e.start(t, {size = SIZE, software = true, url = fmt.temp("{}{}", server.origin, BUSY_PAGE)})
 	e2e.eval(s, FIXED_FIELD)
 	e2e.wait_frames(s)
 	e2e.key(s, "Ctrl+L")
@@ -128,7 +128,7 @@ typing_while_a_tab_loads_and_enter_on_the_same_address :: proc(t: ^testing.T) {
 	e2e.wait_chrome_still(s)
 	e2e.type_text(s, TYPED)
 	e2e.wait_chrome_still(s)
-	address := fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(server.origin), fmt.value(SITE_PAGE))
+	address := fmt.temp("{}{}", server.origin, SITE_PAGE)
 	e2e.navigate_begin(s, address)
 	e2e.wait_load(s)
 	e2e.wait_chrome_still(s)
@@ -138,7 +138,7 @@ typing_while_a_tab_loads_and_enter_on_the_same_address :: proc(t: ^testing.T) {
 	testing.expect_value(t, e2e.urlbar(s).text, TYPED + LETTER)
 
 	e2e.key(s, "Ctrl+A")
-	e2e.type_text(s, fmt.printf_alloc(context.temp_allocator, "%s ", fmt.value(address)))
+	e2e.type_text(s, fmt.temp("{} ", address))
 	e2e.wait_chrome_still(s)
 	e2e.key(s, "Enter")
 	e2e.wait_load(s)

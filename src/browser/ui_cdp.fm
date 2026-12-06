@@ -9,7 +9,6 @@
 // remote control of `wren ctl` (remote_shell.odin, a pipe): each has its own port or channel. Given the same port as
 // --remote-debugging-port, it starts second and finds the port taken: it says so on stderr and stays off.
 
-#import "std:sync"
 ui_devtools :: #import "trame:devtools"
 
 // Once the first window, its State and the renderer exist (app_start), after the shells its demo states touch.
@@ -26,7 +25,7 @@ ui_cdp_frame :: proc(app: ^App, w: ^Browser_Window) {
 	ui_devtools.service(srv, w.ui, &app.r)
 	// (Wren makes no frame for a wake that brings no cause, windows_pass: a wait, a picture or a click's release asked of the
 	// endpoint needs builds, and the endpoint only wakes the window for them. Its own count of what it waits for.)
-	if sync.atomic_load(&srv.waiting) > 0 { window_request(app, w, 2) }
+	if srv.waiting.load(.Acquire) > 0 { window_request(app, w, 2) }
 }
 
 // The window it serves closes (window_close): it ends with it, before the window's State goes. Another window is not

@@ -66,7 +66,7 @@ Ref_Run :: struct {
 	cache:    collections.Array(^Cached),
 	clock:    u64,
 	infos:    collections.Map(string, ^reftest.Page_Info),
-	deadline: time.Tick,
+	deadline: time.Monotonic_Instant,
 	limit_ms: f64,
 	viewport: [2]int,
 	compared: collections.Array(string),   // the pairs of pages compared for this test
@@ -81,15 +81,15 @@ Ref_Run :: struct {
 @(private = "file")
 ref_run: Ref_Run
 
-dump_dir_from_env :: proc() -> string { return os.get_env(context.temp_allocator, DUMP_ENV) }
+dump_dir_from_env :: proc() -> string { return os.get_env(DUMP_ENV, context.temp_allocator) }
 
 // A directory for pictures outside the repository: no folder from it up has a ".git".
 dump_dir_allowed :: proc(dir: string) -> bool {
-	abs, err := os.get_absolute_path(dir, context.temp_allocator)
+	abs, err := os.absolute_path(dir, context.temp_allocator)
 	if err != .None { return false }
 	p := abs
 	for {
-		if os.path_exists(strings.join(context.temp_allocator, []string{p, ".git"}, "/") or_else "") { return false }
+		if os.exists(strings.join([]string{p, ".git"}, "/", context.temp_allocator) or_else "") { return false }
 		up := filepath.parent(p)
 		if up == p || up == "" || up == "." { return true }
 		p = up
@@ -101,18 +101,18 @@ dump_dir_allowed :: proc(dir: string) -> bool {
 file_of :: proc(path: string) -> string {
 	p := path
 	if k := strings.index_byte(p, '?'); k >= 0 { p = p[:k] }
-	return strings.join(context.temp_allocator, []string{opts.root, p}, "/") or_else ""
+	return strings.join([]string{opts.root, p}, "/", context.temp_allocator) or_else ""
 }
 
 // What a page says of its references, from its file (as WPT's manifest reads it). nil: no such file.
 @(private = "file")
 page_info :: proc(path: string) -> ^reftest.Page_Info {
-	if info, found := collections.map_alloc_get(&ref_run.infos, path); found { return info }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file_of(path))
+	if info, found := collections.get(&ref_run.infos, path); found { return info }
+	data, err := os.read_entire_file(file_of(path), context.temp_allocator)
 	if err != .None { return nil }
-	info := memory.allocator_new(context.allocator, reftest.Page_Info)
+	info := (memory.new(reftest.Page_Info, context.allocator) or_else nil)
 	info^ = reftest.scan_page(string(data), path)
-	collections.map_alloc_set(&ref_run.infos, strings.clone_or_empty(context.allocator, path), info)
+	collections.set(&ref_run.infos, (strings.clone(path, context.allocator) or_else ""), info)
 	return info
 }
 
@@ -127,7 +127,7 @@ has_wait_class :: proc(d: ^headless.Doc) -> bool {
 		if cn.kind != .Element { continue }
 		v, ok := dom.get_attribute(doc, c, "class")
 		if !ok { return false }
-		for token in strings.fields_alloc(context.temp_allocator, v) { if token == REFTEST_WAIT_CLASS { return true } }
+		for token in (strings.fields(v, context.temp_allocator) or_else nil) { if token == REFTEST_WAIT_CLASS { return true } }
 		return false
 	}
 	return false
@@ -157,7 +157,7 @@ raster_replaced :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, 
 	}
 	if it.kind == .Control {
 		_, checked := dom.get_attribute(p.doc, it.node, "checked")
-		return reftest.Content{kind = .Stand_In, key = fmt.printf_alloc(context.temp_allocator, "%s|%s|%s|%v|%s", fmt.value(n.name), fmt.value(attr(p, it.node, "type")), fmt.value(attr(p, it.node, "value")), fmt.value(checked), fmt.value(n.name == "textarea" ? dom.text_content(p.doc, it.node) : ""))}
+		return reftest.Content{kind = .Stand_In, key = fmt.temp("{}|{}|{}|{}|{}", n.name, attr(p, it.node, "type"), attr(p, it.node, "value"), checked, n.name == "textarea" ? dom.text_content(p.doc, it.node) : "")}
 	}
 	picture :: proc(v: page.Image_View, w, h: int) -> reftest.Content {
 		switch v.state {
@@ -185,11 +185,11 @@ raster_replaced :: proc(user: rawptr, l: ^lay.Layout, it: ^lay.Display_Item, w, 
 		return reftest.Content{kind = .Pixels, pixels = v.bmp.pix, width = v.bmp.w, height = v.bmp.h, stride = v.bmp.w * reftest.CHANNELS, natural = {f32(v.bmp.w), f32(v.bmp.h)}, premultiplied = true}
 	case "img", "input":
 		c := picture(page.image_view(p, it.node), w, h)
-		if c.kind == .Stand_In { c.key = fmt.printf_alloc(context.temp_allocator, "broken %s", fmt.value(attr(p, it.node, "src"))) }
+		if c.kind == .Stand_In { c.key = fmt.temp("broken {}", attr(p, it.node, "src")) }
 		return c
 	}
 	// (video, a frame's document...: not rendered headless)
-	return reftest.Content{kind = .Stand_In, key = fmt.printf_alloc(context.temp_allocator, "%s %s%s", fmt.value(n.name), fmt.value(attr(p, it.node, "src")), fmt.value(attr(p, it.node, "data")))}
+	return reftest.Content{kind = .Stand_In, key = fmt.temp("{} {}{}", n.name, attr(p, it.node, "src"), attr(p, it.node, "data"))}
 }
 
 @(private = "file")
@@ -214,13 +214,13 @@ raster_css_image :: proc(user: rawptr, url: string, w, h: int) -> reftest.Conten
 // What -dump writes beside the pictures, to tell a layout's fault from a rasteriser's: the display list, one item a line.
 @(private = "file")
 display_list_text :: proc(l: ^lay.Layout) -> string {
-	b := strings.allocator_builder_make(context.allocator)
-	fmt.printf_builder(&b, "canvas (%.1f,%.1f)\n", fmt.value(l.canvas[0]), fmt.value(l.canvas[1]))
-	for &it, i in collections.array_alloc_slice(&l.items) {
+	b := strings.builder_make(0, context.allocator)
+	fmt.write(&b, "canvas ({:.1f},{:.1f})\n", l.canvas[0], l.canvas[1])
+	for &it, i in collections.to_slice(&l.items) {
 		fi := lay.item_font(l, &it)
-		fmt.printf_builder(&b, "%d %d rect (%.1f,%.1f %.1f,%.1f) baseline %.1f space %d clip %d group %d box %d font %v text %q\n", fmt.value(i), fmt.value(int(it.kind)), fmt.value(it.rect.min.x), fmt.value(it.rect.min.y), fmt.value(it.rect.max.x), fmt.value(it.rect.max.y), fmt.value(it.baseline), fmt.value(it.space), fmt.value(it.clip), fmt.value(it.group), fmt.value(it.box), fmt.value(fi != nil ? fi.size : 0), fmt.value(it.text))
+		fmt.write(&b, "{} {} rect ({:.1f},{:.1f} {:.1f},{:.1f}) baseline {:.1f} space {} clip {} group {} box {} font {} text {:q}\n", i, int(it.kind), it.rect.min.x, it.rect.min.y, it.rect.max.x, it.rect.max.y, it.baseline, it.space, it.clip, it.group, it.box, fi != nil ? fi.size : 0, it.text)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // Loads a page, waits as the harness waits and draws it. A status != "" when there is no picture.
@@ -233,24 +233,24 @@ render_page :: proc(path: string) -> (img: reftest.Image, items, status, message
 	defer headless.close(d)
 	d.on_parsed = host_attach
 	d.by_type = true   // (most reference tests of CSS are .xht: some of their sheets are in CDATA sections)
-	defer memory.allocator_free_string(context.allocator, cs.first_error)
+	defer memory.free(cs.first_error, context.allocator)
 	host := reftest.Host{user = cs.layout, replaced = raster_replaced, css_image = raster_css_image}
 	rendered_event := false
 	settle := 0
 	undecoded := 0
-	idle_since: time.Tick
+	idle_since: time.Monotonic_Instant
 	idle := false
 	for {
 		headless.pump(d, RENDER_TURN_MS)
-		if d.failed != "" { return {}, "", STATUS_ERROR, fmt.printf_alloc(context.allocator, "%s did not load: %s", fmt.value(path), fmt.value(d.failed)) }
-		if os.tick_since(ref_run.deadline) >= 0 {
+		if d.failed != "" { return {}, "", STATUS_ERROR, fmt.to_string("{} did not load: {}", path, d.failed) }
+		if time.monotonic_since(ref_run.deadline) >= 0 {
 			why := "the page did not finish loading"
 			switch {
 			case has_wait_class(d): why = "the class reftest-wait stays"
 			case d.page != nil && headless.loaded(d) && loads_pending(d.page): why = "images or fonts are still loading"
 			case undecoded > 0: why = "pictures are still decoding"
 			}
-			return {}, "", STATUS_TIMEOUT, fmt.printf_alloc(context.allocator, "%s: %s", fmt.value(path), fmt.value(why))
+			return {}, "", STATUS_TIMEOUT, fmt.to_string("{}: {}", path, why)
 		}
 		if !headless.loaded(d) || d.page == nil || d.page.closed { continue }
 		p := d.page
@@ -267,9 +267,9 @@ render_page :: proc(path: string) -> (img: reftest.Image, items, status, message
 			}
 			// a page that can no longer do anything will not remove the class
 			if opts.idle_ms > 0 && !page_busy(p) {
-				if !idle { idle = true; idle_since = os.tick_now() }
-				if time.duration_milliseconds(os.tick_since(idle_since)) >= f64(opts.idle_ms) {
-					return {}, "", STATUS_TIMEOUT, fmt.printf_alloc(context.allocator, "%s: the class reftest-wait stays and the page has nothing left to do", fmt.value(path))
+				if !idle { idle = true; idle_since = time.monotonic_now() }
+				if time.duration_milliseconds(time.monotonic_since(idle_since)) >= f64(opts.idle_ms) {
+					return {}, "", STATUS_TIMEOUT, fmt.to_string("{}: the class reftest-wait stays and the page has nothing left to do", path)
 				}
 			} else {
 				idle = false
@@ -299,25 +299,25 @@ render_page :: proc(path: string) -> (img: reftest.Image, items, status, message
 picture_of :: proc(path: string) -> (pic: ^Cached, status, message: string) {
 	r := &ref_run
 	r.clock += 1
-	key := fmt.printf_alloc(context.temp_allocator, "%s@%dx%d", fmt.value(path), fmt.value(r.viewport[0]), fmt.value(r.viewport[1]))
-	for c in collections.array_alloc_slice(&r.cache) {
+	key := fmt.temp("{}@{}x{}", path, r.viewport[0], r.viewport[1])
+	for c in collections.to_slice(&r.cache) {
 		if c.key == key { c.used = r.clock; return c, "", "" }
 	}
 	img, items, st, msg := render_page(path)
 	if st != "" { return nil, st, msg }
 	if r.cache.count >= REF_CACHE_MAX {
 		oldest := 0
-		for c, i in collections.array_alloc_slice(&r.cache) { if c.used < r.cache.data[oldest].used { oldest = i } }
+		for c, i in collections.to_slice(&r.cache) { if c.used < r.cache.data[oldest].used { oldest = i } }
 		c := r.cache.data[oldest]
-		collections.array_alloc_unordered_remove(&r.cache, oldest)
-		memory.allocator_free_string(context.allocator, c.key)
-		memory.allocator_free_string(context.allocator, c.items)
+		collections.unordered_remove(&r.cache, oldest)
+		memory.free(c.key, context.allocator)
+		memory.free(c.items, context.allocator)
 		reftest.image_destroy(&c.image)
-		memory.allocator_free_ptr(context.allocator, c)
+		memory.free(c, context.allocator)
 	}
-	c := memory.allocator_new(context.allocator, Cached)
-	c.key, c.image, c.items, c.used = strings.clone_or_empty(context.allocator, key), img, items, r.clock
-	collections.array_alloc_append(&r.cache, c)
+	c := (memory.new(Cached, context.allocator) or_else nil)
+	c.key, c.image, c.items, c.used = (strings.clone(key, context.allocator) or_else ""), img, items, r.clock
+	collections.append(&r.cache, c)
 	return c, "", ""
 }
 
@@ -337,31 +337,31 @@ keep_pair :: proc(k: ^Kept_Pair, a, b: ^Cached) {
 	}
 	clone(&a.image, &k.a)
 	clone(&b.image, &k.b)
-	memory.allocator_free_string(context.allocator, k.a_items)
-	memory.allocator_free_string(context.allocator, k.b_items)
-	k.a_items, k.b_items = strings.clone_or_empty(context.allocator, a.items), strings.clone_or_empty(context.allocator, b.items)
+	memory.free(k.a_items, context.allocator)
+	memory.free(k.b_items, context.allocator)
+	k.a_items, k.b_items = (strings.clone(a.items, context.allocator) or_else ""), (strings.clone(b.items, context.allocator) or_else "")
 }
 
 // Whether `path` holds against its references. A status != "" ends the test.
 @(private = "file")
 check_page :: proc(path: string, depth: int) -> (ok: bool, status, message: string) {
-	if depth > REF_CHAIN_MAX { return false, STATUS_ERROR, fmt.printf_alloc(context.allocator, "the chain of references from %s goes on and on", fmt.value(path)) }
+	if depth > REF_CHAIN_MAX { return false, STATUS_ERROR, fmt.to_string("the chain of references from {} goes on and on", path) }
 	info := page_info(path)
-	if info == nil { return false, STATUS_ERROR, fmt.printf_alloc(context.allocator, "no file for %s", fmt.value(path)) }
+	if info == nil { return false, STATUS_ERROR, fmt.to_string("no file for {}", path) }
 	has_match, matched := false, false
 	all_mismatch := true
 	for link in info.refs {
 		// wptrunner's comparison key: a pair is compared once in a test, so that two pages may link to each other
-		pair := link.url < path ? fmt.printf_alloc(context.allocator, "%d %s %s", fmt.value(int(link.relation)), fmt.value(link.url), fmt.value(path)) : fmt.printf_alloc(context.allocator, "%d %s %s", fmt.value(int(link.relation)), fmt.value(path), fmt.value(link.url))
+		pair := link.url < path ? fmt.to_string("{} {} {}", int(link.relation), link.url, path) : fmt.to_string("{} {} {}", int(link.relation), path, link.url)
 		seen := false
-		for p in collections.array_alloc_slice(&ref_run.compared) { if p == pair { seen = true; break } }
-		if seen { memory.allocator_free_string(context.allocator, pair); continue }
-		collections.array_alloc_append(&ref_run.compared, pair)
+		for p in collections.to_slice(&ref_run.compared) { if p == pair { seen = true; break } }
+		if seen { memory.free(pair, context.allocator); continue }
+		collections.append(&ref_run.compared, pair)
 		if link.relation == .Match {
 			has_match = true
 			if matched { continue }   // (one is enough)
 		}
-		if page_info(link.url) == nil { return false, STATUS_ERROR, fmt.printf_alloc(context.allocator, "%s links to %s, which does not exist", fmt.value(path), fmt.value(link.url)) }
+		if page_info(link.url) == nil { return false, STATUS_ERROR, fmt.to_string("{} links to {}, which does not exist", path, link.url) }
 		a, sta, msga := picture_of(path)
 		if sta != "" { return false, sta, msga }
 		b, stb, msgb := picture_of(link.url)
@@ -379,9 +379,9 @@ check_page :: proc(path: string, depth: int) -> (ok: bool, status, message: stri
 		} else if !ref_run.failed {
 			ref_run.failed = true
 			if link.relation == .Match {
-				ref_run.message = fmt.printf_alloc(context.allocator, "%s differs from %s: %d pixels, by at most %d", fmt.value(path), fmt.value(link.url), fmt.value(diff.pixels), fmt.value(diff.max_channel))
+				ref_run.message = fmt.to_string("{} differs from {}: {} pixels, by at most {}", path, link.url, diff.pixels, diff.max_channel)
 			} else {
-				ref_run.message = fmt.printf_alloc(context.allocator, "%s is the same as %s, which it should not be", fmt.value(path), fmt.value(link.url))
+				ref_run.message = fmt.to_string("{} is the same as {}, which it should not be", path, link.url)
 			}
 			if opts.dump != "" { keep_pair(&ref_run.first, a, b) }
 		}
@@ -392,35 +392,35 @@ check_page :: proc(path: string, depth: int) -> (ok: bool, status, message: stri
 
 @(private = "file")
 dump_pair :: proc(test_path: string, k: ^Kept_Pair) {
-	name := strings.allocator_builder_make(context.temp_allocator)
+	name := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]byte)strings.trim_left(test_path, "/") {
 		switch c {
-		case '/', '\\', ':', '?', '*', '"', '<', '>', '|': strings.allocator_builder_append_byte(&name, '_')
-		case: strings.allocator_builder_append_byte(&name, c)
+		case '/', '\\', ':', '?', '*', '"', '<', '>', '|': strings.builder_write_byte(&name, '_')
+		case: strings.builder_write_byte(&name, c)
 		}
 	}
-	base_path := strings.join(context.temp_allocator, []string{opts.dump, strings.allocator_builder_to_string(&name)}, "/") or_else ""
-	_ = os.make_directory_all_err(opts.dump)
+	base_path := strings.join([]string{opts.dump, strings.to_string(&name)}, "/", context.temp_allocator) or_else ""
+	_ = os.make_directory_all(opts.dump)
 	write :: proc(base_path, suffix: string, img: ^reftest.Image) {
 		data := png.encode(img.rgba, img.width, img.height, .Fast, context.temp_allocator)
-		_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{base_path, suffix}) or_else ""), data)
+		_ = os.write_entire_file((strings.concatenate([]string{base_path, suffix}, context.temp_allocator) or_else ""), data)
 	}
 	write(base_path, ".test.png", &k.a)
 	write(base_path, ".ref.png", &k.b)
 	d := reftest.difference_image(&k.a, &k.b, context.temp_allocator)
 	write(base_path, ".diff.png", &d)
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{base_path, ".test.items.txt"}) or_else ""), transmute([]u8)(k.a_items))
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{base_path, ".ref.items.txt"}) or_else ""), transmute([]u8)(k.b_items))
+	_ = os.write_entire_file((strings.concatenate([]string{base_path, ".test.items.txt"}, context.temp_allocator) or_else ""), transmute([]u8)(k.a_items))
+	_ = os.write_entire_file((strings.concatenate([]string{base_path, ".ref.items.txt"}, context.temp_allocator) or_else ""), transmute([]u8)(k.b_items))
 }
 
 // One reference test: PASS, FAIL, TIMEOUT or ERROR.
 @(private = "file")
 run_reftest :: proc(path: string, limit_ms: f64) -> (status, message: string) {
 	r := &ref_run
-	r.deadline = time.tick_add(os.tick_now(), time.Duration(limit_ms) * time.Millisecond)
+	r.deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(limit_ms) * time.Millisecond)
 	r.failed = false
-	for p in collections.array_alloc_slice(&r.compared) { memory.allocator_free_string(context.allocator, p) }
-	collections.array_alloc_clear(&r.compared)
+	for p in collections.to_slice(&r.compared) { memory.free(p, context.allocator) }
+	collections.clear(&r.compared)
 	r.viewport = {}
 	if info := page_info(path); info != nil { r.viewport = info.viewport }
 	if r.viewport == {} { r.viewport = {LAYOUT_VIEW_W, LAYOUT_VIEW_H} }
@@ -439,19 +439,19 @@ run_reftest :: proc(path: string, limit_ms: f64) -> (status, message: string) {
 
 reftests_child_begin :: proc(env: ^headless.Env) {
 	ref_run.env = (^headless.Env)(rawptr(env))   // (the child's, for as long as it reads tests)
-	ref_run.infos = collections.map_alloc_make(context.allocator, string, ^reftest.Page_Info, 0)
-	ref_run.cache = collections.array_alloc_make(context.allocator, ^Cached, 0)
+	ref_run.infos = collections.map_make(string, ^reftest.Page_Info, 0, context.allocator)
+	ref_run.cache = collections.array_make(^Cached, 0, context.allocator)
 }
 
 // Writes the result of one reference test as the child writes results.
-reftest_one :: proc(out: ^os.File, path: string, limit_ms: f64) {
-	t0 := os.tick_now()
+reftest_one :: proc(out: os.File, path: string, limit_ms: f64) {
+	t0 := time.monotonic_now()
 	status, message := run_reftest(path, limit_ms)
-	ms := int(time.duration_milliseconds(os.tick_since(t0)))
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "T\t%s\t%s\t%d\t%s\n", fmt.value(escape(path)), fmt.value(status), fmt.value(ms), fmt.value(escape(message)))
-	fmt.printf_builder(&b, "%v\n", fmt.value("E"))
-	os.write_string(out, strings.allocator_builder_to_string(&b))
+	ms := int(time.duration_milliseconds(time.monotonic_since(t0)))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "T\t{}\t{}\t{}\t{}\n", escape(path), status, ms, escape(message))
+	fmt.write(&b, "{}\n", "E")
+	os.write_string(out, strings.to_string(&b))
 	os.flush(out)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }

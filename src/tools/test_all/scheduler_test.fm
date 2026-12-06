@@ -21,15 +21,15 @@ fmt :: #import "std:format"
 @(private = "file")
 fake_task :: proc(t: ^Task_Run) -> bool {
 	sync.mutex_lock(&order_lock); defer sync.mutex_unlock(&order_lock)
-	collections.array_alloc_append(&order, t.arg)
+	collections.append(&order, t.arg)
 	return !strings.has_prefix(t.arg, "fail")
 }
 
 // A task that stays until it is let go, to see what runs beside it.
-@(private = "file") let_go: bool
+@(private = "file") let_go: Atomic(bool)
 @(private = "file")
 held_task :: proc(t: ^Task_Run) -> bool {
-	for !sync.atomic_load(&let_go) { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
+	for !let_go.load(.Acquire) { threads.sleep(time.Duration(i64(time.Millisecond) / 1_000_000) * time.Millisecond) }
 	return true
 }
 @(private = "file")
@@ -39,14 +39,14 @@ fake :: proc(name: string, needs: Products = Products{}, makes: Products = Produ
 
 @(private = "file")
 table_scheduler :: proc(table: []Step, jobs: int, light: int) -> ^Scheduler {
-	collections.array_alloc_clear(&order)
-	let_go = false
-	cfg := memory.allocator_new(context.allocator, Config)
+	collections.clear(&order)
+	let_go.store(false, .Release)
+	cfg := (memory.new(Config, context.allocator) or_else nil)
 	cfg.jobs, cfg.light_jobs, cfg.step_timeout = jobs, light, STEP_TIMEOUT_SECONDS
-	steps := collections.array_alloc_make(context.allocator, ^Step, len(table))
-	for &s in table { collections.array_alloc_append(&steps, &s) }
+	steps := collections.array_make(^Step, len(table), context.allocator)
+	for &s in table { collections.append(&steps, &s) }
 	durations: collections.Map(string, int)
-	s := scheduler_make(cfg, collections.array_alloc_slice(&steps), &durations, memory.allocator_new(context.allocator, Cache))
+	s := scheduler_make(cfg, collections.to_slice(&steps), &durations, (memory.new(Cache, context.allocator) or_else nil))
 	s.quiet = true
 	return s
 }
@@ -69,7 +69,7 @@ what_a_step_needs_runs_before_it :: proc(t: ^testing.T) {
 	table := []Step{fake("uses", needs = {.E2E}), fake("makes", makes = {.E2E}), fake("makes first", makes = {.JS_Engine}), fake("needs both", needs = {.E2E, .JS_Engine})}
 	s := run_table(table, jobs = 1)
 	index :: proc(name: string) -> int {
-		for n, i in collections.array_alloc_slice(&order) { if n == name { return i } }
+		for n, i in collections.to_slice(&order) { if n == name { return i } }
 		return -1
 	}
 	testing.expect(t, index("makes") < index("uses"), "the maker first")
@@ -87,7 +87,7 @@ what_a_failed_maker_blocks_does_not_run :: proc(t: ^testing.T) {
 	testing.expect_value(t, status_of(s, "makes other"), Status.Not_Run)
 	testing.expect_value(t, status_of(s, "uses that"), Status.Not_Run)
 	testing.expect_value(t, status_of(s, "alone"), Status.Pass)
-	for name in collections.array_alloc_slice(&order) { testing.expect(t, name != "uses" && name != "uses that", "what depends on a failure does not start") }
+	for name in collections.to_slice(&order) { testing.expect(t, name != "uses" && name != "uses that", "what depends on a failure does not start") }
 }
 
 @(test)
@@ -111,12 +111,12 @@ what_makes_something_starts_before_a_longer_step_when_its_chain_is_longer :: pro
 @(test)
 a_slot_limits_what_runs_at_a_time :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
-	table := memory.allocator_make_slice(context.allocator, Step, 6)
+	table := (memory.make_slice(Step, 6, context.allocator) or_else nil)
 	for &step in table { step = fake("step", task = held_task) }
 	s := table_scheduler(table, 2, 2)
 	schedule_turn(s)
 	testing.expect_value(t, s.running[.Heavy], 2)
-	sync.atomic_store(&let_go, true)
+	let_go.store(true, .Release)
 	schedule(s)
 	testing.expect_value(t, s.running[.Heavy], 0)
 }
@@ -132,20 +132,20 @@ the_progress_line_names_the_running_steps :: proc(t: ^testing.T) {
 	testing.expect_value(t, strings.count(text, " held "), 2)   // the two running, not the one waiting for a slot
 	testing.expect_value(t, strings.count(text, " s)"), 2)
 	testing.expect(t, !strings.contains(text, "a detail"), text)
-	sync.atomic_store(&let_go, true)
+	let_go.store(true, .Release)
 	schedule(s)
 }
 
 @(test)
 a_light_step_takes_no_slot_of_the_others :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
-	table := memory.allocator_make_slice(context.allocator, Step, 6)
+	table := (memory.make_slice(Step, 6, context.allocator) or_else nil)
 	for &step, i in table { step = fake("step", marks = i < 3 ? Marks{.Light} : Marks{}, task = held_task) }
 	s := table_scheduler(table, 2, 2)
 	schedule_turn(s)
 	testing.expect_value(t, s.running[.Heavy], 2)
 	testing.expect_value(t, s.running[.Light], 2)
-	sync.atomic_store(&let_go, true)
+	let_go.store(true, .Release)
 	schedule(s)
 }
 
@@ -156,7 +156,7 @@ two_build_bat_never_run_at_once :: proc(t: ^testing.T) {
 	s := table_scheduler(table, 4, 2)
 	schedule_turn(s)
 	testing.expect_value(t, s.running[.Browser_Build], 1)
-	sync.atomic_store(&let_go, true)
+	let_go.store(true, .Release)
 	schedule(s)
 }
 
@@ -186,7 +186,7 @@ every_action_runs_with_run_all :: proc(t: ^testing.T) {
 	table := []Step{both, stops, flaky}
 	s := run_table(table)
 	seen_second, seen_never := false, false
-	for n in collections.array_alloc_slice(&order) {
+	for n in collections.to_slice(&order) {
 		if n == "second" { seen_second = true }
 		if n == "never" { seen_never = true }
 	}
@@ -199,7 +199,7 @@ every_action_runs_with_run_all :: proc(t: ^testing.T) {
 // A task that stays until its scheduler tells it to stop.
 @(private = "file")
 stuck_task :: proc(task: ^Task_Run) -> bool {
-	for !sync.atomic_load(&task.kill) { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
+	for !task.kill.load(.Acquire) { threads.sleep(time.Duration(i64(time.Millisecond) / 1_000_000) * time.Millisecond) }
 	return true
 }
 
@@ -209,11 +209,11 @@ a_stuck_task_is_told_to_stop_and_named :: proc(t: ^testing.T) {
 	step := fake("stuck", task = stuck_task)
 	step.limit = 1
 	table := []Step{step}
-	began := os.tick_now()
+	began := time.monotonic_now()
 	s := run_table(table)
 	testing.expect_value(t, s.runs[0].status, Status.Fail)
 	testing.expect(t, strings.contains(s.runs[0].why, "stuck"), "it says it was stuck")
-	testing.expect(t, os.tick_since(began) < STUCK_TEST_LIMIT, "it was stopped")
+	testing.expect(t, time.monotonic_since(began) < STUCK_TEST_LIMIT, "it was stopped")
 }
 @(private = "file") STUCK_TEST_LIMIT :: 30 * time.Second
 
@@ -222,7 +222,7 @@ a_stuck_task_is_told_to_stop_and_named :: proc(t: ^testing.T) {
 after_five_stuck_steps_no_step_starts :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
 	// (the two others are light steps with no light slot: they could start only once the stuck ones have ended, never beside them)
-	table := memory.allocator_make_slice(context.allocator, Step, int(TIMEOUTS_MOST + 2))
+	table := (memory.make_slice(Step, int(TIMEOUTS_MOST + 2), context.allocator) or_else nil)
 	for &step, i in table {
 		if i < TIMEOUTS_MOST {
 			step = fake("stuck", task = stuck_task)
@@ -247,11 +247,11 @@ the_run_budget_stops_what_runs_and_what_waits :: proc(t: ^testing.T) {
 	table := []Step{fake("long", task = stuck_task), fake("after", marks = {.Light})}
 	s := table_scheduler(table, 1, 0)
 	s.cfg.run_timeout = 1
-	began := os.tick_now()
+	began := time.monotonic_now()
 	schedule(s)
 	testing.expect_value(t, status_of(s, "long"), Status.Fail)
 	testing.expect_value(t, status_of(s, "after"), Status.Not_Run)
-	testing.expect(t, os.tick_since(began) < STUCK_TEST_LIMIT, "the run was stopped")
+	testing.expect(t, time.monotonic_since(began) < STUCK_TEST_LIMIT, "the run was stopped")
 }
 
 // A limit from the last duration: a hang costs minutes; never under the floor, never over -StepTimeoutSec; what says by itself whether it has
@@ -282,11 +282,11 @@ checks_are_counted_from_what_a_step_says :: proc(t: ^testing.T) {
 two_steps_never_share_a_log :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
 	cfg := Config{fuzz = true}   // (the step of -Fuzz too)
-	seen := collections.map_alloc_make(context.allocator, string, string, 0)
+	seen := collections.map_make(string, string, 0, context.allocator)
 	for s in build_table(&cfg) {
 		log := log_path_of(s.name)
-		testing.expectf(t, !collections.map_alloc_has(&seen, log), "%s and %s write the same log, %s", fmt.value(s.name), fmt.value(collections.map_alloc_get_or_zero(&seen, log)), fmt.value(log))
-		collections.map_alloc_set(&seen, log, s.name)
+		testing.expectf(t, !collections.has(&seen, log), "{} and {} write the same log, {}", s.name, (collections.get(&seen, log) or_else {}), log)
+		collections.set(&seen, log, s.name)
 	}
 }
 
@@ -298,20 +298,20 @@ every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
 	if target.OS != .Windows { return }   // (Linux's table runs a part of them)
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (what a run keeps until it ends)
 	cfg := Config{perf = true}   // (the steps of -Perf too)
-	seen := collections.map_alloc_make(context.allocator, string, bool, 0)
-	collections.map_alloc_set(&seen, E2E_HARNESS, true)     // (its one test ends every process of web tests: Command.also)
+	seen := collections.map_make(string, bool, 0, context.allocator)
+	collections.set(&seen, E2E_HARNESS, true)     // (its one test ends every process of web tests: Command.also)
 	for s in build_table(&cfg) {
 		for a in s.actions {
-			if c, ok := a.(Command); ok && c.tests_of != "" { collections.map_alloc_set(&seen, filepath.base_name(c.tests_of), true) }
+			if c, ok := a.(Command); ok && c.tests_of != "" { collections.set(&seen, filepath.base_name(c.tests_of), true) }
 		}
 	}
-	folder := fmt.printf_alloc(context.temp_allocator, "%s/src/tools/e2e", fmt.value(repo_root_dir()))
-	files, err := os.read_directory_entries_err(context.allocator, folder)
+	folder := fmt.temp("{}/src/tools/e2e", repo_root_dir())
+	files, err := os.read_directory(folder, context.allocator)
 	testing.expect_value(t, err, .None)
 	for f in files {
 		if !strings.has_suffix(f.name, ".fm") { continue }
 		names, _ := declared_tests(f.fullpath)   // (none in the helpers of a test: it says so as `why`)
-		testing.expectf(t, names.count == 0 || collections.map_alloc_has(&seen, f.name), "%s has tests and no step", fmt.value(f.name))
+		testing.expectf(t, names.count == 0 || collections.has(&seen, f.name), "{} has tests and no step", f.name)
 	}
 }
 

@@ -24,22 +24,22 @@ Script_Index :: struct {
 
 // Builds the index of `list` with `allocator` (the image's arena, or the registered scripts' arena).
 script_index_build :: proc(ix: ^Script_Index, list: []Content_Script, allocator: Allocator) {
-	ix.by_host = collections.map_alloc_make(allocator, string, collections.Array(int), 16)
-	ix.any = collections.array_alloc_make(allocator, int, 4)
+	ix.by_host = collections.map_make(string, collections.Array(int), 16, allocator)
+	ix.any = collections.array_make(int, 4, allocator)
 	for cs, i in list {
 		in_any := false
 		for p in cs.matches {
 			if p.all_urls || p.any_host {
-				if !in_any { collections.array_alloc_append(&ix.any, i); in_any = true }
+				if !in_any { collections.append(&ix.any, i); in_any = true }
 				continue
 			}
 			key := base.ascii_lower_clone(p.host, allocator)
-			bucket, found := collections.map_alloc_get_ptr(&ix.by_host, key)
+			bucket := collections.get_ptr(&ix.by_host, key); found := bucket != nil
 			if !found {
-				collections.map_alloc_set(&ix.by_host, key, collections.array_alloc_make(allocator, int, 2))
-				bucket = (collections.map_alloc_get_ptr(&ix.by_host, key) or_else nil)
+				collections.set(&ix.by_host, key, collections.array_make(int, 2, allocator))
+				bucket = collections.get_ptr(&ix.by_host, key)
 			}
-			if bucket.count == 0 || bucket^.data[bucket.count - 1] != i { collections.array_alloc_append(bucket, i) }
+			if bucket.count == 0 || bucket^.data[bucket.count - 1] != i { collections.append(bucket, i) }
 		}
 	}
 }
@@ -56,12 +56,12 @@ Script_Target :: struct {
 scripts_matching :: proc(ix: ^Script_Index, list: []Content_Script, target: Script_Target, out: ^collections.Array(int)) {
 	u, ok := url.parse(target.href, nil, context.temp_allocator)
 	if !ok { return }
-	candidates := collections.array_alloc_make(context.temp_allocator, int, 8)
-	collections.array_alloc_append_slice(&candidates, collections.array_alloc_slice(&ix.any))
+	candidates := collections.array_make(int, 8, context.temp_allocator)
+	collections.append_slice(&candidates, collections.to_slice(&ix.any))
 	// the host, then each parent domain: "a.b.example.com", "b.example.com", "example.com", "com"
 	host := base.ascii_lower(u.host, context.temp_allocator)
 	for host != "" {
-		if bucket, found := collections.map_alloc_get(&ix.by_host, host); found { collections.array_alloc_append_slice(&candidates, collections.array_alloc_slice(&bucket)) }
+		if bucket, found := collections.get(&ix.by_host, host); found { collections.append_slice(&candidates, collections.to_slice(&bucket)) }
 		dot := strings.index_byte(host, '.')
 		if dot < 0 { break }
 		host = host[dot + 1:]
@@ -72,10 +72,10 @@ scripts_matching :: proc(ix: ^Script_Index, list: []Content_Script, target: Scri
 		for k := i; k > 0 && candidates.data[k - 1] > candidates.data[k]; k -= 1 { candidates.data[k - 1], candidates.data[k] = candidates.data[k], candidates.data[k - 1] }
 	}
 	last := -1
-	for i in collections.array_alloc_slice(&candidates) {
+	for i in collections.to_slice(&candidates) {
 		if i == last { continue }
 		last = i
-		if script_runs_in(list[i], u, target) { collections.array_alloc_append(out, i) }
+		if script_runs_in(list[i], u, target) { collections.append(out, i) }
 	}
 }
 
@@ -131,7 +131,7 @@ Registered_Scripts :: struct {
 registered_arena_free :: proc(arena: ^base.Arena) {
 	if arena == nil { return }
 	base.arena_destroy(arena)
-	memory.allocator_free_ptr(base.process_allocator(), arena)
+	memory.free(arena, base.process_allocator())
 }
 
 registered_destroy :: proc(r: ^Registered_Scripts) {
@@ -143,14 +143,14 @@ registered_destroy :: proc(r: ^Registered_Scripts) {
 // memory (the scripts stay as they were).
 registered_set :: proc(r: ^Registered_Scripts, specs: []Registered_Spec) -> bool {
 	old := r.arena
-	arena := memory.allocator_new(base.process_allocator(), base.Arena)
-	if !base.arena_init_growing(arena) { memory.allocator_free_ptr(base.process_allocator(), arena); return false }
+	arena := (memory.new(base.Arena, base.process_allocator()) or_else nil)
+	if !base.arena_init_growing(arena) { memory.free(arena, base.process_allocator()); return false }
 	a := base.arena_allocator(arena)
-	ids := memory.allocator_make_slice(a, string, len(specs))
-	persist := memory.allocator_make_slice(a, bool, len(specs))
-	list := memory.allocator_make_slice(a, Content_Script, len(specs))
+	ids := (memory.make_slice(string, len(specs), a) or_else nil)
+	persist := (memory.make_slice(bool, len(specs), a) or_else nil)
+	list := (memory.make_slice(Content_Script, len(specs), a) or_else nil)
 	for s, i in specs {
-		ids[i] = strings.clone_or_empty(a, s.id)
+		ids[i] = (strings.clone(s.id, a) or_else "")
 		persist[i] = s.persist
 		cs := Content_Script{run_at = s.run_at, all_frames = s.all_frames, match_origin_as_fallback = s.match_origin_as_fallback, world = s.world}
 		cs.matches = registered_patterns(s.matches, a)
@@ -173,17 +173,17 @@ registered_find :: proc(r: ^Registered_Scripts, id: string) -> int {
 
 @(private = "file")
 registered_strings :: proc(list: []string, a: Allocator) -> []string {
-	out := memory.allocator_make_slice(a, string, len(list))
-	for s, i in list { out[i] = strings.clone_or_empty(a, s) }
+	out := (memory.make_slice(string, len(list), a) or_else nil)
+	for s, i in list { out[i] = (strings.clone(s, a) or_else "") }
 	return out
 }
 
 @(private = "file")
 registered_patterns :: proc(list: []string, a: Allocator) -> []Pattern {
-	out := collections.array_alloc_make(a, Pattern, len(list))
+	out := collections.array_make(Pattern, len(list), a)
 	for s in list {
 		// (the pattern's strings are slices of its source: the source lives in the arena with it)
-		if p, ok := pattern_parse(strings.clone_or_empty(a, s)); ok { collections.array_alloc_append(&out, p) }
+		if p, ok := pattern_parse((strings.clone(s, a) or_else "")); ok { collections.append(&out, p) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

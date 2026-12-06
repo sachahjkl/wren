@@ -22,7 +22,7 @@
 // examples/site/extensions/login.html from content scripts in an isolated world, in a page with a frame of another
 // origin; then scripting, tabs.sendMessage, tabs.connect and webNavigation from the extension's page.
 
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 fmt :: #import "std:format"
 #import "std:hash"
 #import "std:os"
@@ -47,33 +47,33 @@ ext_id_on_page :: proc(s: ^e2e.Session) -> string {
 extensions_load_popup_background :: proc(t: ^testing.T) {
 	// a short idle: the background stops between the steps that need it stopped (what ends it is waited for)
 	s := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=1000", "extensions.background.port_keepalive_ms=0"}})
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/examples/extensions/hello", fmt.value(e2e.repo_root()))
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?path=%s", fmt.value(url.percent_encoded(dir, url.UNRESERVED + "/:"))))
+	dir := fmt.temp("{}/examples/extensions/hello", e2e.repo_root())
+	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Hello extension?")`)
-	id := strings.clone_or_empty(context.temp_allocator, ext_id_on_page(s))
-	if !testing.expectf(t, extensions.id_valid(id), "the install prompt names the extension's id (got %q)", fmt.value(id)) { return }
+	id := (strings.clone(ext_id_on_page(s), context.temp_allocator) or_else "")
+	if !testing.expectf(t, extensions.id_valid(id), "the install prompt names the extension's id (got {:q})", id) { return }
 	e2e.expect_eval(s, `document.body.textContent.includes("Read and change your data on https://example.com/*")`, "true", "the prompt says which sites it asks for, in plain words")
 
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?accept=%s", fmt.value(id)))
+	e2e.navigate(s, fmt.temp("about:extensions?accept={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Hello extension is installed.")`)
 	; {
 		context = s.ctx
 		reg := &s.app.pages.extensions
 		e := extensions.registry_find(reg, id)
 		testing.expect(t, e != nil && e.enabled && e.image != nil && e.image.manifest.has_action)   // (its toolbar button: ext_toolbar_buttons)
-		testing.expect(t, e != nil && len(e.granted) == 1 && collections.array_alloc_slice(&e.granted)[0] == "https://example.com/*")
+		testing.expect(t, e != nil && len(e.granted) == 1 && collections.to_slice(&e.granted)[0] == "https://example.com/*")
 	}
 
 	// the popup's page (what a click on the button opens): its text comes from the catalogue, its answer from the background
-	popup := fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/popup.html", fmt.value(id))
+	popup := fmt.temp("chrome-extension://{}/popup.html", id)
 	e2e.navigate(s, popup)
 	e2e.wait_js(s, `document.getElementById("answer").textContent === "background: ready"`)
 	e2e.expect_eval(s, `document.getElementById("title").textContent`, "The popup of the Hello extension", "i18n.getMessage")
 	e2e.expect_eval(s, `chrome.i18n.getMessage("greeting", ["test"])`, "Hello test!", "a placeholder with a substitution")
 	e2e.expect_eval(s, `chrome.runtime.getManifest().name`, "Hello extension", "getManifest: the messages put in")
 	e2e.expect_eval(s, `chrome.runtime.id`, id, "runtime.id")
-	e2e.expect_eval(s, `chrome.runtime.getURL("/a/b.png")`, fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/a/b.png", fmt.value(id)), "runtime.getURL")
-	e2e.expect_eval(s, `String(isSecureContext) + " " + location.origin`, fmt.printf_alloc(context.temp_allocator, "true chrome-extension://%s", fmt.value(id)), "the extension origin: a secure context, a tuple origin")
+	e2e.expect_eval(s, `chrome.runtime.getURL("/a/b.png")`, fmt.temp("chrome-extension://{}/a/b.png", id), "runtime.getURL")
+	e2e.expect_eval(s, `String(isSecureContext) + " " + location.origin`, fmt.temp("true chrome-extension://{}", id), "the extension origin: a secure context, a tuple origin")
 
 	// messages
 	e2e.expect_eval(s, `new Promise((ok) => chrome.runtime.sendMessage({type: "echo", value: "cb"}, (r) => ok(r.echo + " " + (r.from === location.href) + " " + (chrome.runtime.lastError === undefined))))`, "cb true true", "sendMessage with a callback; the sender's URL")
@@ -119,13 +119,13 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 	; {
 		context = s.ctx
 		_, running, starts := page.ext_bg_state(id)
-		testing.expectf(t, running && starts >= 2, "the background started again for the message (started %d times)", fmt.value(starts))
+		testing.expectf(t, running && starts >= 2, "the background started again for the message (started {} times)", starts)
 	}
 
 	// reload and remove
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?reload=%s", fmt.value(id)))
+	e2e.navigate(s, fmt.temp("about:extensions?reload={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Reloaded.")`)
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?remove=%s", fmt.value(id)))
+	e2e.navigate(s, fmt.temp("about:extensions?remove={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Hello extension was removed.")`)
 	; {
 		context = s.ctx
@@ -146,16 +146,16 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 @(test)
 extensions_popup_panel :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = EXT_SIZE})
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/examples/extensions/hello", fmt.value(e2e.repo_root()))
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?path=%s", fmt.value(url.percent_encoded(dir, url.UNRESERVED + "/:"))))
+	dir := fmt.temp("{}/examples/extensions/hello", e2e.repo_root())
+	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Hello extension?")`)
-	id := strings.clone_or_empty(context.temp_allocator, ext_id_on_page(s))
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?accept=%s", fmt.value(id)))
+	id := (strings.clone(ext_id_on_page(s), context.temp_allocator) or_else "")
+	e2e.navigate(s, fmt.temp("about:extensions?accept={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Hello extension is installed.")`)
 	tabs_before := 0
 	; {
 		context = s.ctx
-		tabs_before = len(collections.array_alloc_slice(&s.app.windows)[0].tabs)
+		tabs_before = len(collections.to_slice(&s.app.windows)[0].tabs)
 	}
 
 	popup_open(s, id, "popup.html")
@@ -172,9 +172,9 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	; {
 		context = s.ctx
 		ep := s.app.ext.popup
-		testing.expectf(t, ep.fit.css.x == 312, "the panel is as wide as the popup's body (got [%v, %v])", fmt.value(ep.fit.css.x), fmt.value(ep.fit.css.y))
-		testing.expectf(t, ep.fit.css.y >= 25 && ep.fit.css.y < 600, "the panel is as tall as its content (got [%v, %v])", fmt.value(ep.fit.css.x), fmt.value(ep.fit.css.y))
-		testing.expect_value(t, len(collections.array_alloc_slice(&s.app.windows)[0].tabs), tabs_before)   // (the popup is no tab of the window)
+		testing.expectf(t, ep.fit.css.x == 312, "the panel is as wide as the popup's body (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
+		testing.expectf(t, ep.fit.css.y >= 25 && ep.fit.css.y < 600, "the panel is as tall as its content (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
+		testing.expect_value(t, len(collections.to_slice(&s.app.windows)[0].tabs), tabs_before)   // (the popup is no tab of the window)
 		testing.expect(t, ep.view.tab.view == &ep.view, "its tab is a view's")
 		r := ep.view.rect
 		rect = {f64((r.min.x + r.max.x) / 2), f64((r.min.y + r.max.y) / 2)}
@@ -201,7 +201,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { context = s.ctx; return s.app.ext.popup == nil }, "a press outside to close the popup")
 	; {
 		context = s.ctx
-		testing.expect_value(t, len(collections.array_alloc_slice(&s.app.windows)[0].tabs), tabs_before)
+		testing.expect_value(t, len(collections.to_slice(&s.app.windows)[0].tabs), tabs_before)
 	}
 }
 
@@ -232,64 +232,64 @@ VAULT_FILES := [7]string{"manifest.json", "background.js", "offscreen.html", "of
 put16 :: proc(b: ^collections.Array(byte), v: u16) {
 	x: [2]byte
 	endian.put_u16(x[:], v, .Little)
-	collections.array_alloc_append_slice(b, x[:])
+	collections.append_slice(b, x[:])
 }
 
 @(private = "file")
 put32 :: proc(b: ^collections.Array(byte), v: u32) {
 	x: [4]byte
 	endian.put_u32(x[:], v, .Little)
-	collections.array_alloc_append_slice(b, x[:])
+	collections.append_slice(b, x[:])
 }
 
 // The fixture's files as a zip (stored entries), or as a CRX3 whose header names `crx_key` as its public key.
 @(private = "file")
 pack_vault :: proc(crx_key: string = "") -> []byte {
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/examples/extensions/vault", fmt.value(e2e.repo_root()))
-	out := collections.array_alloc_make(context.temp_allocator, byte, 16 * 1024)
-	central := collections.array_alloc_make(context.temp_allocator, byte, 1024)
+	dir := fmt.temp("{}/examples/extensions/vault", e2e.repo_root())
+	out := collections.array_make(byte, 16 * 1024, context.temp_allocator)
+	central := collections.array_make(byte, 1024, context.temp_allocator)
 	for name in VAULT_FILES {
-		data := transmute([]byte)e2e.read_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(name)))
+		data := transmute([]byte)e2e.read_text(fmt.temp("{}/{}", dir, name))
 		crc := hash.crc32(data)
 		local := u32(out.count)
 		put32(&out, 0x04034b50); put16(&out, 20); put16(&out, 0); put16(&out, 0); put16(&out, 0); put16(&out, 0)
 		put32(&out, crc); put32(&out, u32(len(data))); put32(&out, u32(len(data))); put16(&out, u16(len(name))); put16(&out, 0)
-		collections.array_alloc_append_slice(&out, transmute([]byte)name)
-		collections.array_alloc_append_slice(&out, data)
+		collections.append_slice(&out, transmute([]byte)name)
+		collections.append_slice(&out, data)
 		put32(&central, 0x02014b50); put16(&central, 20); put16(&central, 20); put16(&central, 0); put16(&central, 0)
 		put16(&central, 0); put16(&central, 0); put32(&central, crc); put32(&central, u32(len(data))); put32(&central, u32(len(data)))
 		put16(&central, u16(len(name))); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, 0); put32(&central, local)
-		collections.array_alloc_append_slice(&central, transmute([]byte)name)
+		collections.append_slice(&central, transmute([]byte)name)
 	}
 	cd_at := u32(out.count)
-	collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&central))
+	collections.append_slice(&out, collections.to_slice(&central))
 	put32(&out, 0x06054b50); put16(&out, 0); put16(&out, 0); put16(&out, u16(len(VAULT_FILES))); put16(&out, u16(len(VAULT_FILES)))
 	put32(&out, u32(central.count)); put32(&out, cd_at); put16(&out, 0)
-	if crx_key == "" { return collections.array_alloc_slice(&out) }
+	if crx_key == "" { return collections.to_slice(&out) }
 	// CrxFileHeader { 2: AsymmetricKeyProof { 1: public_key } } (protobuf; lengths below 128: one byte each)
-	proof := collections.array_alloc_make(context.temp_allocator, byte, 64)
-	collections.array_alloc_append_slice(&proof, []byte{0x0A, byte(len(crx_key))})
-	collections.array_alloc_append_slice(&proof, transmute([]byte)crx_key)
-	header := collections.array_alloc_make(context.temp_allocator, byte, 64)
-	collections.array_alloc_append_slice(&header, []byte{0x12, byte(proof.count)})
-	collections.array_alloc_append_slice(&header, collections.array_alloc_slice(&proof))
-	crx := collections.array_alloc_make(context.temp_allocator, byte, out.count + 64)
-	collections.array_alloc_append_slice(&crx, transmute([]byte)string("Cr24"))
+	proof := collections.array_make(byte, 64, context.temp_allocator)
+	collections.append_slice(&proof, []byte{0x0A, byte(len(crx_key))})
+	collections.append_slice(&proof, transmute([]byte)crx_key)
+	header := collections.array_make(byte, 64, context.temp_allocator)
+	collections.append_slice(&header, []byte{0x12, byte(proof.count)})
+	collections.append_slice(&header, collections.to_slice(&proof))
+	crx := collections.array_make(byte, out.count + 64, context.temp_allocator)
+	collections.append_slice(&crx, transmute([]byte)string("Cr24"))
 	put32(&crx, 3)
 	put32(&crx, u32(header.count))
-	collections.array_alloc_append_slice(&crx, collections.array_alloc_slice(&header))
-	collections.array_alloc_append_slice(&crx, collections.array_alloc_slice(&out))
-	return collections.array_alloc_slice(&crx)
+	collections.append_slice(&crx, collections.to_slice(&header))
+	collections.append_slice(&crx, collections.to_slice(&out))
+	return collections.to_slice(&crx)
 }
 
 // Installs a package file from about:extensions (its path typed in) and accepts the prompt: its id.
 @(private = "file")
 install_file :: proc(s: ^e2e.Session, path: string) -> string {
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?path=%s", fmt.value(url.percent_encoded(path, url.UNRESERVED + "/:"))))
+	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(path, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Vault fixture?")`)
-	id := strings.clone_or_empty(context.temp_allocator, ext_id_on_page(s))
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?accept=%s", fmt.value(id)))
+	id := (strings.clone(ext_id_on_page(s), context.temp_allocator) or_else "")
+	e2e.navigate(s, fmt.temp("about:extensions?accept={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Vault fixture is installed.")`)
 	return id
 }
@@ -297,7 +297,7 @@ install_file :: proc(s: ^e2e.Session, path: string) -> string {
 // The script that waits until the background's log has `text` (the log: background.js `events`).
 @(private = "file")
 seen_js :: proc(text: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `new Promise((ok) => { const go = () => chrome.runtime.sendMessage({type: "events"}).then((list) => list.includes(%q) ? ok("seen") : setTimeout(go, 20)); go(); })`, fmt.value(text))
+	return fmt.temp(`new Promise((ok) => {{ const go = () => chrome.runtime.sendMessage({{type: "events"}}).then((list) => list.includes({:q}) ? ok("seen") : setTimeout(go, 20)); go(); }})`, text)
 }
 
 @(private = "file")
@@ -309,7 +309,7 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 	files := e2e.temp_folder(t, "packages")
 
 	// a .crx: its key gives the id; it installs, runs, and goes
-	crx_path := fmt.printf_alloc(context.temp_allocator, "%s/vault.crx", fmt.value(files))
+	crx_path := fmt.temp("{}/vault.crx", files)
 	_ = os.write_entire_file(crx_path, pack_vault("a DER public key of the test"))
 	crx_id := install_file(s, crx_path)
 	testing.expect_value(t, crx_id, extensions.id_from_bytes(transmute([]byte)string("a DER public key of the test"), context.temp_allocator))
@@ -318,13 +318,13 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 		e := extensions.registry_find(&s.app.pages.extensions, crx_id)
 		testing.expect(t, e != nil && e.source == .Crx && e.image != nil && e.image.ok && strings.has_suffix(e.path, "/package"), "installed from the .crx, unpacked into the profile")
 	}
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/popup.html", fmt.value(crx_id)))
+	e2e.navigate(s, fmt.temp("chrome-extension://{}/popup.html", crx_id))
 	e2e.expect_eval(s, `chrome.runtime.id`, crx_id, "the .crx extension's page runs")
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?remove=%s", fmt.value(crx_id)))
+	e2e.navigate(s, fmt.temp("about:extensions?remove={}", crx_id))
 	e2e.wait_js(s, `document.body.textContent.includes("Vault fixture was removed.")`)
 
 	// a .zip
-	zip_path := fmt.printf_alloc(context.temp_allocator, "%s/vault.zip", fmt.value(files))
+	zip_path := fmt.temp("{}/vault.zip", files)
 	_ = os.write_entire_file(zip_path, pack_vault())
 	id := install_file(s, zip_path)
 	; {
@@ -332,7 +332,7 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 		e := extensions.registry_find(&s.app.pages.extensions, id)
 		testing.expect(t, e != nil && e.source == .Zip && e.image != nil && e.image.ok, "installed from the .zip")
 	}
-	popup := fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/popup.html", fmt.value(id))
+	popup := fmt.temp("chrome-extension://{}/popup.html", id)
 	e2e.navigate(s, popup)
 	e2e.wait_js(s, `document.getElementById("where").textContent === "in the popup"`)
 
@@ -352,28 +352,28 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 
 	// tabs.create opens a tab that loads; its events reach the background; tabs.remove closes it
 	tab_text := e2e.eval(s, `chrome.tabs.create({url: "page.html", active: false}).then((t) => String(t.id))`, await = true)
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `new Promise((ok) => { const go = () => chrome.tabs.get(%s).then((t) => t.status === "complete" ? ok(t.title + " " + t.url.endsWith("/page.html")) : setTimeout(go, 20)); go(); })`, fmt.value(tab_text)),
+	e2e.expect_eval(s, fmt.temp(`new Promise((ok) => {{ const go = () => chrome.tabs.get({}).then((t) => t.status === "complete" ? ok(t.title + " " + t.url.endsWith("/page.html")) : setTimeout(go, 20)); go(); }})`, tab_text),
 		"Vault fixture page true", "the tab tabs.create opened loads the extension's page")
-	e2e.expect_eval(s, seen_js(fmt.printf_alloc(context.temp_allocator, "tabs.onCreated:%s", fmt.value(tab_text))), "seen", "tabs.onCreated")
-	e2e.expect_eval(s, seen_js(fmt.printf_alloc(context.temp_allocator, "tabs.onUpdated:%s:complete", fmt.value(tab_text))), "seen", "tabs.onUpdated, complete")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.tabs.remove(%s).then(() => "removed")`, fmt.value(tab_text)), "removed", "tabs.remove")
-	e2e.expect_eval(s, seen_js(fmt.printf_alloc(context.temp_allocator, "tabs.onRemoved:%s", fmt.value(tab_text))), "seen", "tabs.onRemoved")
+	e2e.expect_eval(s, seen_js(fmt.temp("tabs.onCreated:{}", tab_text)), "seen", "tabs.onCreated")
+	e2e.expect_eval(s, seen_js(fmt.temp("tabs.onUpdated:{}:complete", tab_text)), "seen", "tabs.onUpdated, complete")
+	e2e.expect_eval(s, fmt.temp(`chrome.tabs.remove({}).then(() => "removed")`, tab_text), "removed", "tabs.remove")
+	e2e.expect_eval(s, seen_js(fmt.temp("tabs.onRemoved:{}", tab_text)), "seen", "tabs.onRemoved")
 	e2e.expect_eval(s, `chrome.tabs.create({url: "file:///etc/passwd"}).then(() => "opened", (e) => "refused")`, "refused", "a file of the disk is not opened")
 
 	// the popout window: one tab, no tab strip, no toolbar; windows.remove ends it
 	win_text := e2e.eval(s, `chrome.windows.create({url: "popup.html?popout", type: "popup", width: 400, height: 520}).then((w) => w.type + " " + w.tabs.length + " " + w.id)`, await = true)
-	parts := strings.split_alloc(context.temp_allocator, win_text, " ")
-	if !testing.expectf(t, len(parts) == 3 && parts[0] == "popup" && parts[1] == "1", "windows.create popup: %q", fmt.value(win_text)) { return }
+	parts := (strings.split(win_text, " ", context.temp_allocator) or_else nil)
+	if !testing.expectf(t, len(parts) == 3 && parts[0] == "popup" && parts[1] == "1", "windows.create popup: {:q}", win_text) { return }
 	; {
 		context = s.ctx
 		popout_found := false
-		for w in collections.array_alloc_slice(&s.app.windows) { if fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(w.id)) == parts[2] { popout_found = browser_is_popout(s, w.id) } }
+		for w in collections.to_slice(&s.app.windows) { if fmt.temp("{}", w.id) == parts[2] { popout_found = browser_is_popout(s, w.id) } }
 		testing.expect(t, popout_found, "the window is a popout window (no tab strip, no toolbar)")
 	}
-	e2e.expect_eval(s, seen_js(fmt.printf_alloc(context.temp_allocator, "windows.onCreated:%s", fmt.value(parts[2]))), "seen", "windows.onCreated")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.windows.getAll().then((all) => String(all.some((w) => w.id === %s && w.type === "popup")))`, fmt.value(parts[2])), "true", "windows.getAll lists it as a popup")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.windows.remove(%s).then(() => "removed")`, fmt.value(parts[2])), "removed", "windows.remove")
-	e2e.expect_eval(s, seen_js(fmt.printf_alloc(context.temp_allocator, "windows.onRemoved:%s", fmt.value(parts[2]))), "seen", "windows.onRemoved")
+	e2e.expect_eval(s, seen_js(fmt.temp("windows.onCreated:{}", parts[2])), "seen", "windows.onCreated")
+	e2e.expect_eval(s, fmt.temp(`chrome.windows.getAll().then((all) => String(all.some((w) => w.id === {} && w.type === "popup")))`, parts[2]), "true", "windows.getAll lists it as a popup")
+	e2e.expect_eval(s, fmt.temp(`chrome.windows.remove({}).then(() => "removed")`, parts[2]), "removed", "windows.remove")
+	e2e.expect_eval(s, seen_js(fmt.temp("windows.onRemoved:{}", parts[2])), "seen", "windows.onRemoved")
 
 	// idle: the time since the last input (set here: a test has none); the event when it changes
 	; {
@@ -403,7 +403,7 @@ extensions_vault_packed_offscreen_tabs :: proc(t: ^testing.T) {
 // The script that waits until the autofill fixture's background log has `text` (examples/extensions/autofill).
 @(private = "file")
 autofill_seen_js :: proc(text: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `new Promise((ok) => { const go = () => chrome.runtime.sendMessage({type: "log"}).then((l) => l.includes(%q) ? ok("seen") : setTimeout(go, 20)); go(); })`, fmt.value(text))
+	return fmt.temp(`new Promise((ok) => {{ const go = () => chrome.runtime.sendMessage({{type: "log"}}).then((l) => l.includes({:q}) ? ok("seen") : setTimeout(go, 20)); go(); }})`, text)
 }
 
 // The id of the window's current tab.
@@ -424,12 +424,12 @@ current_tab :: proc(s: ^e2e.Session) -> int {
 extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
 	s := e2e.start(t, {size = EXT_SIZE, prefs = {"extensions.background.idle_ms=3600000"}})   // (its log is in its memory)
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/examples/extensions/autofill", fmt.value(e2e.repo_root()))
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?path=%s", fmt.value(url.percent_encoded(dir, url.UNRESERVED + "/:"))))
+	dir := fmt.temp("{}/examples/extensions/autofill", e2e.repo_root())
+	e2e.navigate(s, fmt.temp("about:extensions?path={}", url.percent_encoded(dir, url.UNRESERVED + "/:")))
 	e2e.wait_js(s, `document.body.textContent.includes("Add Autofill fixture?")`)
-	id := strings.clone_or_empty(context.temp_allocator, ext_id_on_page(s))
-	if !testing.expectf(t, extensions.id_valid(id), "the install prompt names the extension's id (got %q)", fmt.value(id)) { return }
-	e2e.navigate(s, fmt.printf_alloc(context.temp_allocator, "about:extensions?accept=%s", fmt.value(id)))
+	id := (strings.clone(ext_id_on_page(s), context.temp_allocator) or_else "")
+	if !testing.expectf(t, extensions.id_valid(id), "the install prompt names the extension's id (got {:q})", id) { return }
+	e2e.navigate(s, fmt.temp("about:extensions?accept={}", id))
 	e2e.wait_js(s, `document.body.textContent.includes("Autofill fixture is installed.")`)
 
 	// the page: its form filled by the document_idle script, in the extension's isolated world
@@ -450,12 +450,12 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `(() => { const d = document.getElementById("nomatch").contentDocument; return !!d && d.readyState === "complete"; })()`)
 	e2e.expect_eval(s, `String(document.getElementById("nomatch").contentDocument.documentElement.dataset.extStart)`, "undefined", "exclude_matches: no script in that frame")
 	// web_accessible_resources: one file the page may load, the others not (the same error as an absent extension)
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `fetch("chrome-extension://%s/menu.html").then((r) => r.text()).then((t) => String(t.includes("web-accessible menu")), () => "refused")`, fmt.value(id)),
+	e2e.expect_eval(s, fmt.temp(`fetch("chrome-extension://{}/menu.html").then((r) => r.text()).then((t) => String(t.includes("web-accessible menu")), () => "refused")`, id),
 		"true", "a web-accessible file loads in the page")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `fetch("chrome-extension://%s/background.js").then(() => "loaded", () => "refused")`, fmt.value(id)), "refused", "another file of the extension does not")
+	e2e.expect_eval(s, fmt.temp(`fetch("chrome-extension://{}/background.js").then(() => "loaded", () => "refused")`, id), "refused", "another file of the extension does not")
 
 	// the extension's side, from its page in a tab of its own
-	page_tab := e2e.new_tab(s, fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/page.html", fmt.value(id)))
+	page_tab := e2e.new_tab(s, fmt.temp("chrome-extension://{}/page.html", id))
 	e2e.activate_tab(s, page_tab)
 	s.tab = page_tab
 	e2e.wait_load(s)
@@ -470,20 +470,20 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 	e2e.expect_eval(s, `chrome.runtime.sendMessage({type: "log"}).then((l) => String(l.some((x) => x.startsWith("filled:localhost"))))`, "false",
 		"the frame did not get the script that is not all_frames")
 
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.tabs.sendMessage(%s, {type: "fill", user: "bob", pass: "pw2"}, {frameId: 0}).then((r) => r.filled + " " + r.from)`, fmt.value(tab)), "true true",
+	e2e.expect_eval(s, fmt.temp(`chrome.tabs.sendMessage({}, {{type: "fill", user: "bob", pass: "pw2"}}, {{frameId: 0}}).then((r) => r.filled + " " + r.from)`, tab), "true true",
 		"tabs.sendMessage reaches the content script, which answers")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `new Promise((ok) => { const p = chrome.tabs.connect(%s, {frameId: 0}); p.onMessage.addListener((m) => ok(m.seen + " " + m.host)); p.postMessage("knock"); })`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`new Promise((ok) => {{ const p = chrome.tabs.connect({}, {{frameId: 0}}); p.onMessage.addListener((m) => ok(m.seen + " " + m.host)); p.postMessage("knock"); }})`, tab),
 		"knock 127.0.0.1", "tabs.connect: a port to the content script and back")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.scripting.executeScript({target: {tabId: %s}, func: (s) => typeof contentScriptMarker + s, args: ["!"]}).then((r) => r.length + " " + r[0].frameId + " " + r[0].result)`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`chrome.scripting.executeScript({{target: {{tabId: {}}}, func: (s) => typeof contentScriptMarker + s, args: ["!"]}}).then((r) => r.length + " " + r[0].frameId + " " + r[0].result)`, tab),
 		"1 0 string!", "executeScript: a function in the isolated world, beside the content scripts, with its arguments")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.scripting.executeScript({target: {tabId: %s}, func: () => new Promise((ok) => setTimeout(() => ok(document.title), 10))}).then((r) => r[0].result)`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`chrome.scripting.executeScript({{target: {{tabId: {}}}, func: () => new Promise((ok) => setTimeout(() => ok(document.title), 10))}}).then((r) => r[0].result)`, tab),
 		"Login fixture", "executeScript: a promise's value")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.scripting.executeScript({target: {tabId: %s, allFrames: true}, func: () => location.hostname}).then((r) => r.map((x) => x.result).sort().join(","))`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`chrome.scripting.executeScript({{target: {{tabId: {}, allFrames: true}}, func: () => location.hostname}}).then((r) => r.map((x) => x.result).sort().join(","))`, tab),
 		"127.0.0.1,127.0.0.1,localhost", "executeScript in every frame")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.scripting.executeScript({target: {tabId: %s}, world: "MAIN", func: (v) => { window.fromMain = v; }, args: ["main"]}).then((r) => String(r[0].result))`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`chrome.scripting.executeScript({{target: {{tabId: {}}}, world: "MAIN", func: (v) => {{ window.fromMain = v; }}, args: ["main"]}}).then((r) => String(r[0].result))`, tab),
 		"null", "executeScript in the page's world")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.scripting.insertCSS({target: {tabId: %s}, css: "#login { color: rgb(4, 5, 6); }"}).then(() => "inserted")`, fmt.value(tab)), "inserted", "insertCSS")
-	e2e.expect_eval(s, fmt.printf_alloc(context.temp_allocator, `chrome.webNavigation.getAllFrames({tabId: %s}).then((f) => f.length + " " + f[0].frameId + " " + f[0].parentFrameId + " " + (f[1].parentFrameId === 0))`, fmt.value(tab)),
+	e2e.expect_eval(s, fmt.temp(`chrome.scripting.insertCSS({{target: {{tabId: {}}}, css: "#login {{ color: rgb(4, 5, 6); }}"}}).then(() => "inserted")`, tab), "inserted", "insertCSS")
+	e2e.expect_eval(s, fmt.temp(`chrome.webNavigation.getAllFrames({{tabId: {}}}).then((f) => f.length + " " + f[0].frameId + " " + f[0].parentFrameId + " " + (f[1].parentFrameId === 0))`, tab),
 		"3 0 -1 true", "webNavigation.getAllFrames: the top document and its two frames")
 	e2e.expect_eval(s, `chrome.scripting.registerContentScripts([{id: "late", matches: ["http://127.0.0.1/*"], js: ["content/late.js"], runAt: "document_end"}]).then(() => chrome.scripting.getRegisteredContentScripts()).then((l) => l.map((x) => x.id + " " + x.runAt).join())`,
 		"late document_end", "registerContentScripts")
@@ -516,7 +516,7 @@ extensions_content_scripts_autofill :: proc(t: ^testing.T) {
 // (a window's popout mark, read the way build_ui reads it)
 @(private = "file")
 browser_is_popout :: proc(s: ^e2e.Session, id: int) -> bool {
-	_, ok := collections.map_alloc_get(&s.app.ext.popouts, id)
+	_, ok := collections.get(&s.app.ext.popouts, id)
 	return ok
 }
 
@@ -528,13 +528,13 @@ extensions_vault_restart :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	s := e2e.start(t, {size = EXT_SIZE, profile = profile, prefs = VAULT_PREFS[:]})
 	files := e2e.temp_folder(t, "packages")
-	zip_path := fmt.printf_alloc(context.temp_allocator, "%s/vault.zip", fmt.value(files))
+	zip_path := fmt.temp("{}/vault.zip", files)
 	_ = os.write_entire_file(zip_path, pack_vault())
 	id := install_file(s, zip_path)
-	popup := fmt.printf_alloc(context.temp_allocator, "chrome-extension://%s/popup.html", fmt.value(id))
+	popup := fmt.temp("chrome-extension://{}/popup.html", id)
 	e2e.navigate(s, popup)
 	e2e.expect_eval(s, `chrome.storage.local.set({kept: "yes"}).then(() => chrome.runtime.sendMessage({type: "events"})).then((l) => String(Array.isArray(l)))`, "true", "the background ran")
-	state := fmt.printf_alloc(context.temp_allocator, "%s/extensions/%s/state.txt", fmt.value(profile), fmt.value(id))
+	state := fmt.temp("{}/extensions/{}/state.txt", profile, id)
 	; {
 		Wait :: struct { path: string }
 		w := Wait{state}
@@ -559,10 +559,10 @@ extensions_vault_restart :: proc(t: ^testing.T) {
 		e := extensions.registry_find(&s.app.pages.extensions, id)
 		testing.expect(t, e != nil && e.source == .Zip && e.listeners_known, "the same id, from the unpacked package, with its listeners known")
 		exists, running, starts := page.ext_bg_state(id)
-		testing.expectf(t, exists && !running && starts == 0, "the browser's start does not run it (running %v, started %d times)", fmt.value(running), fmt.value(starts))
+		testing.expectf(t, exists && !running && starts == 0, "the browser's start does not run it (running {}, started {} times)", running, starts)
 		page.ext_emit(id, "tabs.onHighlighted", "[]")   // (it does not listen to it)
 		_, running, starts = page.ext_bg_state(id)
-		testing.expectf(t, !running && starts == 0, "an event it does not listen to does not start it (started %d times)", fmt.value(starts))
+		testing.expectf(t, !running && starts == 0, "an event it does not listen to does not start it (started {} times)", starts)
 	}
 	e2e.navigate(s, popup)
 	e2e.expect_eval(s, `chrome.storage.local.get("kept").then((r) => r.kept)`, "yes", "its storage came back")
@@ -570,6 +570,6 @@ extensions_vault_restart :: proc(t: ^testing.T) {
 	; {
 		context = s.ctx
 		_, running, starts := page.ext_bg_state(id)
-		testing.expectf(t, running && starts == 1, "it started once, for the message (started %d times)", fmt.value(starts))
+		testing.expectf(t, running && starts == 1, "it started once, for the message (started {} times)", starts)
 	}
 }

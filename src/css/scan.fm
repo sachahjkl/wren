@@ -159,7 +159,7 @@ control_index_scalar :: proc "contextless" (s: string) -> int {
 // The byte offsets of the line feeds of `s` (Stylesheet.newlines: line_of).
 @(private)
 newline_offsets :: proc(s: string, a: Allocator) -> []u32 {
-	out := collections.array_alloc_make(a, u32, 64)
+	out := collections.array_make(u32, 64, a)
 	p := raw_data(s)
 	n := len(s)
 	i := 0
@@ -169,14 +169,14 @@ newline_offsets :: proc(s: string, a: Allocator) -> []u32 {
 			continue
 		}
 		stop := min(i + 16, n)
-		for ; i < stop; i += 1 { if p[i] == '\n' { collections.array_alloc_append(&out, u32(i)) } }
+		for ; i < stop; i += 1 { if p[i] == '\n' { collections.append(&out, u32(i)) } }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
 newline_offsets_scalar :: proc(s: string, a: Allocator) -> []u32 {
-	out := collections.array_alloc_make(a, u32, 64)
-	for i in 0 ..< len(s) { if s[i] == '\n' { collections.array_alloc_append(&out, u32(i)) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(u32, 64, a)
+	for i in 0 ..< len(s) { if s[i] == '\n' { collections.append(&out, u32(i)) } }
+	return collections.to_slice(&out)
 }

@@ -110,7 +110,7 @@ attr_make :: proc(name, value: string, ns: Attr_Ns) -> Attr {
 // Gives attribute `a` the name `name` (setAttributeNode's prefix), freeing the one it had.
 @(private)
 attr_rename :: proc(a: ^Attr, name: string) {
-	if !a.name_static { memory.allocator_free_string(context.allocator, a.name) }
+	if !a.name_static { memory.free(a.name, context.allocator) }
 	if s := static_attr_name(name); s != "" {
 		a.name, a.name_static = s, true
 	} else {
@@ -121,8 +121,8 @@ attr_rename :: proc(a: ^Attr, name: string) {
 // Frees what attribute `a` owns.
 @(private)
 attr_free :: proc(a: Attr) {
-	if !a.name_static { memory.allocator_free_string(context.allocator, a.name) }
-	memory.allocator_free_string(context.allocator, a.value)
+	if !a.name_static { memory.free(a.name, context.allocator) }
+	memory.free(a.value, context.allocator)
 }
 
 // The heap bytes of attribute `a`'s strings (the document's account, Document.bytes).
@@ -131,7 +131,7 @@ attr_bytes :: proc(a: Attr) -> int { return (a.name_static ? 0 : len(a.name)) + 
 
 // Gives an element the name `name` (copied unless it is one of the program's), freeing the one it had.
 set_name :: proc(n: ^Node, name: string) {
-	if .Name_Static not_in n.flags { memory.allocator_free_string(context.allocator, n.name) }
+	if .Name_Static not_in n.flags { memory.free(n.name, context.allocator) }
 	if s := static_name(name); s != "" {
 		n.name = s
 		n.flags += {.Name_Static}

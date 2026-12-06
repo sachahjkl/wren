@@ -13,22 +13,22 @@ ua_stylesheet_text :: proc(s: ^Settings, allocator: Allocator = context.allocato
 	// Colors are system colors (color_scheme.odin): each element shows those of its used color scheme, and their values
 	// are preferences. Canvas is the canvas color (Styled.canvas), not a background of the root element: a root
 	// background would stop the body's from propagating to the canvas (CSS Backgrounds 3 §2.11.2).
-	values := [1]string{fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(s.body_margin))}
-	sb := strings.allocator_builder_make(allocator)
+	values := [1]string{fmt.temp("{:g}", s.body_margin)}
+	sb := strings.builder_make(0, allocator)
 	rest := UA_TEMPLATE
 	n := 0
 	for {
 		i := strings.index_string(rest, "%v")
 		if i < 0 { break }
-		strings.allocator_builder_append_string(&sb, rest[:i])
-		strings.allocator_builder_append_string(&sb, values[n])
+		strings.builder_write_string(&sb, rest[:i])
+		strings.builder_write_string(&sb, values[n])
 		n += 1
 		rest = rest[i + 2:]
 	}
-	strings.allocator_builder_append_string(&sb, rest)
+	strings.builder_write_string(&sb, rest)
 	// HTML 15.3.1: noscript is not rendered when scripting is enabled for the document
-	if s.scripting { strings.allocator_builder_append_string(&sb, "\nnoscript { display: none !important; }\n") }
-	return strings.allocator_builder_to_string(&sb)
+	if s.scripting { strings.builder_write_string(&sb, "\nnoscript { display: none !important; }\n") }
+	return strings.to_string(&sb)
 }
 
 UA_TEMPLATE :: `html { display: block; color: CanvasText; }

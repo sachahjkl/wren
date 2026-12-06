@@ -75,7 +75,7 @@ Pre_Pass :: struct {
 	chunks:  int,
 	// the shares are taken in order by whoever comes (the threads, the UI thread when the block layout needs one that
 	// nobody started), and marked done
-	next:    int,              // atomic
+	next:    Atomic(int),              // atomic
 	done:    []bool,           // atomic
 	streaming: bool,           // shares may still be in the making: the UI thread grows nothing the threads read
 	ui:      int,              // thread id of the caller (the block layout runs there)
@@ -194,7 +194,7 @@ pre_predict :: proc(c: ^Ctx, pred: []f32, pool: ^host.Thread_Pool) -> []Pre_Box 
 	l := c.l
 	keep := &l.pre_keep
 	if keep.key == dl_walks_key(l) && keep.boxes.count == l.boxes.count {
-		c.plain = collections.array_alloc_slice(&keep.plain)
+		c.plain = collections.to_slice(&keep.plain)
 		if c.inc != nil {
 			Stale :: struct { l: ^Layout, chunks: int }
 			st := Stale{l, clamp(keep.ifcs.count / 512, 1, host.thread_pool_size(pool) * 4)}
@@ -202,19 +202,19 @@ pre_predict :: proc(c: ^Ctx, pred: []f32, pool: ^host.Thread_Pool) -> []Pre_Box 
 				st := (^Stale)(data)
 				l := st.l
 				n := l.pre_keep.ifcs.count
-				for i in collections.array_alloc_slice(&l.pre_keep.ifcs)[k * n / st.chunks:(k + 1) * n / st.chunks] {
+				for i in collections.to_slice(&l.pre_keep.ifcs)[k * n / st.chunks:(k + 1) * n / st.chunks] {
 					b := &l.boxes.data[i]
 					l.pre_keep.boxes.data[i].old_cw = pre_stale(b) ? -1 : l.cache.data[i].cache_in[0] - pb_w(b)
 				}
 			}, &st)
 		}
-		pre_widths(c, pred, collections.array_alloc_slice(&keep.boxes), nil)
-		return collections.array_alloc_slice(&keep.boxes)
+		pre_widths(c, pred, collections.to_slice(&keep.boxes), nil)
+		return collections.to_slice(&keep.boxes)
 	}
 	// found in place, for this pass and the next ones (each entry written whole on the threads)
-	_ = collections.array_alloc_resize(&keep.boxes, l.boxes.count)
-	_ = collections.array_alloc_resize(&keep.plain, l.boxes.count)
-	pp := Pre_Predict{c = c, boxes = collections.array_alloc_slice(&keep.boxes), plain = collections.array_alloc_slice(&keep.plain)}
+	_ = collections.resize(&keep.boxes, l.boxes.count)
+	_ = collections.resize(&keep.plain, l.boxes.count)
+	pp := Pre_Predict{c = c, boxes = collections.to_slice(&keep.boxes), plain = collections.to_slice(&keep.plain)}
 	c.plain = pp.plain
 	pp.chunks = clamp(l.boxes.count / 1024, 1, host.thread_pool_size(pool) * 4)
 	host.parallel_for(pool, pp.chunks, proc(data: rawptr, k: int) {
@@ -269,7 +269,7 @@ pre_predict :: proc(c: ^Ctx, pred: []f32, pool: ^host.Thread_Pool) -> []Pre_Box 
 		}
 	}, &pp)
 
-	collections.array_alloc_clear(&keep.ifcs)
+	collections.clear(&keep.ifcs)
 	pre_widths(c, pred, pp.boxes, &keep.ifcs)
 	keep.key = dl_walks_key(l)
 	return pp.boxes
@@ -283,7 +283,7 @@ pre_widths :: proc(c: ^Ctx, pred: []f32, boxes: []Pre_Box, ifcs: ^collections.Ar
 	for i in 1 ..< l.boxes.count {
 		pred[i] = -1
 		x := &boxes[i]
-		if ifcs != nil && x.simple { collections.array_alloc_append(ifcs, i32(i)) }
+		if ifcs != nil && x.simple { collections.append(ifcs, i32(i)) }
 		if !x.follows { continue }
 		// parents come first, except after partial rebuilds (new boxes go at the end): not known then
 		p := x.parent
@@ -361,16 +361,16 @@ pre_walk :: proc(c: ^Ctx, walk: proc(c: ^Ctx)) {
 	defer par_release()
 	pre.walk = walk
 	pre.ui = sync.current_thread_id()
-	pre.done = memory.allocator_make_slice(context.temp_allocator, bool, pre.chunks)
-	pre.pending_segs = collections.array_alloc_make(context.temp_allocator, Pending_Segs, 16)
+	pre.done = (memory.make_slice(bool, pre.chunks, context.temp_allocator) or_else nil)
+	pre.pending_segs = collections.array_make(Pending_Segs, 16, context.temp_allocator)
 	pre.streaming = true
 	c.pre = pre
 	// one item per thread: each takes shares until none is left; the caller's first item is the block layout
 	host.parallel_for(pool, host.thread_pool_size(pool), pre_stream, pre)
 	pre.streaming = false
 	if !pre.walked { walk(c) }   // the threads took every item first: the shares are all done
-	for &p in collections.array_alloc_slice(&pre.pending_segs) { keep_segs(c, p.box, p.segs) }
-	collections.array_alloc_clear(&pre.pending_segs)
+	for &p in collections.to_slice(&pre.pending_segs) { keep_segs(c, p.box, p.segs) }
+	collections.clear(&pre.pending_segs)
 }
 
 @(private)
@@ -382,10 +382,10 @@ pre_stream :: proc(data: rawptr, _: int) {
 		return
 	}
 	for {
-		k := sync.atomic_add(&pre.next, 1)
+		k := pre.next.add(1, .Acq_Rel)
 		if k >= pre.chunks { return }
 		pre_chunk(pre, k)
-		sync.atomic_store(&pre.done[k], true)
+		(^Atomic(bool))(rawptr(&pre.done[k])).store(true, .Release)
 	}
 }
 
@@ -399,11 +399,11 @@ pre_wait_box :: #force_inline proc(c: ^Ctx, bi: i32) {
 
 @(private)
 pre_wait :: proc(pre: ^Pre_Pass, k: int) {
-	for spins := 0; !sync.atomic_load(&pre.done[k]); spins += 1 {
+	for spins := 0; !(^Atomic(bool))(rawptr(&pre.done[k])).load(.Acquire); spins += 1 {
 		// nobody started it (or a later one): build the next one here rather than wait
-		if j := sync.atomic_add(&pre.next, 1); j < pre.chunks {
+		if j := pre.next.add(1, .Acq_Rel); j < pre.chunks {
 			pre_chunk(pre, j)
-			sync.atomic_store(&pre.done[j], true)
+			(^Atomic(bool))(rawptr(&pre.done[j])).store(true, .Release)
 			continue
 		}
 		if spins < WORKER_SPINS_BEFORE_YIELD { intrinsics.cpu_relax() } else { thread.yield() }
@@ -429,7 +429,7 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 	if c.inc != nil && (!l.settings.threads_incremental || !c.inc.wide) { return nil, nil }
 	n_ifc := 0
 	if c.inc == nil {
-		for &b in collections.array_alloc_slice(&l.boxes) { if .Ifc in b.flags { n_ifc += 1 } }
+		for &b in collections.to_slice(&l.boxes) { if .Ifc in b.flags { n_ifc += 1 } }
 	} else {
 		n_ifc = l.boxes.count   // at most (the boxes are read on the threads; the contexts are counted below)
 	}
@@ -439,12 +439,12 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 	ok := false
 	defer if !ok { par_release() }
 
-	pred := memory.allocator_make_slice(context.temp_allocator, f32, l.boxes.count)
+	pred := (memory.make_slice(f32, l.boxes.count, context.temp_allocator) or_else nil)
 	info := pre_predict(c, pred, pool)
 	c.pre_boxes = info
-	roots := collections.array_alloc_make(context.temp_allocator, i32, int(n_ifc))
-	results := collections.array_alloc_make(context.temp_allocator, Pre_Result, int(n_ifc))
-	slot := memory.allocator_make_slice(context.temp_allocator, i32, l.boxes.count)
+	roots := collections.array_make(i32, int(n_ifc), context.temp_allocator)
+	results := collections.array_make(Pre_Result, int(n_ifc), context.temp_allocator)
+	slot := (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil)
 	for i in 0 ..< l.boxes.count {
 		slot[i] = NONE
 		x := &info[i]
@@ -452,20 +452,20 @@ pre_layout :: proc(c: ^Ctx) -> (^host.Thread_Pool, ^Pre_Pass) {
 		// an incremental pass: only what its block layout will lay out again
 		if c.inc != nil && x.old_cw == pred[i] { continue }
 		slot[i] = i32(roots.count)
-		collections.array_alloc_append(&roots, i32(i))
-		collections.array_alloc_append(&results, Pre_Result{pcw = pred[x.parent], cw = pred[i], chunk = NONE})
+		collections.append(&roots, i32(i))
+		collections.append(&results, Pre_Result{pcw = pred[x.parent], cw = pred[i], chunk = NONE})
 	}
 	if roots.count == 0 || roots.count < l.settings.threads_min_contexts { return nil, nil }
 
-	pre := memory.allocator_new(context.temp_allocator, Pre_Pass)
-	pre^ = Pre_Pass{c = c, roots = collections.array_alloc_slice(&roots), results = collections.array_alloc_slice(&results), slot = slot}
+	pre := (memory.new(Pre_Pass, context.temp_allocator) or_else nil)
+	pre^ = Pre_Pass{c = c, roots = collections.to_slice(&roots), results = collections.to_slice(&results), slot = slot}
 	// small shares: the block layout waits for the first one only
 	pre.chunks = clamp(roots.count / 16, 1, host.thread_pool_size(pool) * 16)
 	n := roots.count
 	for k in 0 ..< pre.chunks {
 		for ri in k * n / pre.chunks ..< (k + 1) * n / pre.chunks { results.data[ri].part = i32(k) }
 	}
-	for l.pre_chunks.count < pre.chunks { collections.array_alloc_append(&l.pre_chunks, Pre_Chunk{}) }
+	for l.pre_chunks.count < pre.chunks { collections.append(&l.pre_chunks, Pre_Chunk{}) }
 	l.pre_counts[0] = roots.count
 	ok = true
 	return pool, pre
@@ -482,16 +482,16 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 	marker: u8
 	wc := pre.c^
 	wc.stack_base = uintptr(&marker)
-	wc.lb_bufs = collections.array_alloc_make(context.temp_allocator, ^LB_Buffers, 2)
+	wc.lb_bufs = collections.array_make(^LB_Buffers, 2, context.temp_allocator)
 	wc.lb_depth = 0
 	wc.pre = nil
 	wc.seg_cache = nil   // (the UI thread's: a layout thread measures what it lays out, and keeps nothing for the pass)
 	l := wc.l
 	ch := &l.pre_chunks.data[k]
-	collections.array_alloc_clear(&ch.frags)
-	collections.array_alloc_clear(&ch.lines)
-	collections.array_alloc_clear(&ch.segs)
-	collections.array_alloc_clear(&ch.models)
+	collections.clear(&ch.frags)
+	collections.clear(&ch.lines)
+	collections.clear(&ch.segs)
+	collections.clear(&ch.models)
 	if wc.inc != nil { wc.segs_out = &ch.segs }
 	n := len(pre.roots)
 	fc: Flow_Ctx   // no formatting context: no float reaches the lines
@@ -501,8 +501,8 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		b := &l.boxes.data[pre.roots[ri]]
 		want += int(b.items[1] - b.items[0])
 	}
-	collections.array_alloc_reserve(&ch.frags, want + want / 4 + 16)
-	collections.array_alloc_reserve(&ch.lines, want / 2 + 16)
+	collections.reserve(&ch.frags, want + want / 4 + 16)
+	collections.reserve(&ch.lines, want / 2 + 16)
 	for ri in k * n / pre.chunks ..< (k + 1) * n / pre.chunks {
 		bi := pre.roots[ri]
 		r := &pre.results[ri]
@@ -513,14 +513,14 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		model_save(&saved, b)
 		resolve_box_model(&wc, b, r.pcw)
 		r.cx, r.cy = content_x(b), content_y(b)
-		inl := collections.array_alloc_make(context.temp_allocator, Box_Model_Save, 8)
+		inl := collections.array_make(Box_Model_Save, 8, context.temp_allocator)
 		r.inline_abs = false
 		for i in b.items[0] ..< b.items[1] {
 			if it := &l.inline_items.data[i]; it.kind == .Open {
 				s: Box_Model_Save
 				ib := &l.boxes.data[it.box]
 				model_save(&s, ib, it.box)
-				collections.array_alloc_append(&inl, s)
+				collections.append(&inl, s)
 				if ib.abs_first != NONE { r.inline_abs = true }
 			}
 		}
@@ -529,8 +529,8 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		r.frags = {i32(ch.frags.count), i32(ch.frags.count + len(out))}
 		r.lines = {i32(ch.lines.count), i32(ch.lines.count + len(lines))}
 		r.segs = {i32(s0), i32(ch.segs.count)}
-		collections.array_alloc_append_slice(&ch.frags, out)
-		collections.array_alloc_append_slice(&ch.lines, lines)
+		collections.append_slice(&ch.frags, out)
+		collections.append_slice(&ch.lines, lines)
 		r.h, r.empty, r.chunk = h, empty, i32(k)
 		model_restore(&l.boxes.data[bi], saved)
 		if len(lines) > 0 {
@@ -540,11 +540,11 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 		// the edges the inline boxes were laid out with go to the result (pre_adopt), what they had goes back; and what
 		// ifc_settle would do on the UI thread: the union of each inline box's fragments
 		r.models[0] = i32(ch.models.count)
-		for &s, j in collections.array_alloc_slice(&inl) {
+		for &s, j in collections.to_slice(&inl) {
 			ib := &l.boxes.data[s.box]
 			used: Box_Model_Save
 			model_save(&used, ib, s.box)
-			collections.array_alloc_append(&ch.models, used)
+			collections.append(&ch.models, used)
 			model_restore(ib, s)
 			ib.tmp_al = -3 - i32(j)   // scratch: its entry
 		}
@@ -561,9 +561,9 @@ pre_chunk :: proc(pre: ^Pre_Pass, k: int) {
 				m.rect = rect_union(m.rect, fr)
 			}
 		}
-		for &s in collections.array_alloc_slice(&inl) { l.boxes.data[s.box].tmp_al = -1 }
+		for &s in collections.to_slice(&inl) { l.boxes.data[s.box].tmp_al = -1 }
 		r.models[1] = i32(ch.models.count)
-		collections.array_alloc_clear(&inl)
+		collections.clear(&inl)
 	}
 }
 
@@ -608,29 +608,29 @@ pre_adopt :: proc(c: ^Ctx, bi: i32, cw: f32, fc: ^Flow_Ctx) -> (h: f32, empty: b
 	b := &c.l.boxes.data[bi]
 	if content_x(b) != r.cx || content_y(b) != r.cy { return }
 	ch := &c.l.pre_chunks.data[r.chunk]
-	if r.segs[1] > r.segs[0] { keep_segs(c, bi, collections.array_alloc_slice(&ch.segs)[r.segs[0]:r.segs[1]]) }
+	if r.segs[1] > r.segs[0] { keep_segs(c, bi, collections.to_slice(&ch.segs)[r.segs[0]:r.segs[1]]) }
 	// its lines and fragments join the layout's (the threads never read those)
 	l := c.l
 	fb := i32(l.frags.count)   // the lines' fragments count from the context's first
-	collections.array_alloc_append_slice(&l.frags, collections.array_alloc_slice(&ch.frags)[r.frags[0]:r.frags[1]])
+	collections.append_slice(&l.frags, collections.to_slice(&ch.frags)[r.frags[0]:r.frags[1]])
 	l0 := i32(l.lines.count)
-	for ln in collections.array_alloc_slice(&ch.lines)[r.lines[0]:r.lines[1]] {
+	for ln in collections.to_slice(&ch.lines)[r.lines[0]:r.lines[1]] {
 		ln2 := ln
 		ln2.frags += fb
-		collections.array_alloc_append(&l.lines, ln2)
+		collections.append(&l.lines, ln2)
 	}
 	glines := [2]i32{l0, i32(l.lines.count)}
 	if r.settled {
 		// ifc_settle, from what the thread found
 		b.lines = glines
 		if glines[1] > glines[0] { b.baseline, b.last_baseline = r.baseline, r.last_baseline }
-		for &s in collections.array_alloc_slice(&ch.models)[r.models[0]:r.models[1]] {
+		for &s in collections.to_slice(&ch.models)[r.models[0]:r.models[1]] {
 			ib := &c.l.boxes.data[s.box]
 			model_restore(ib, s)
 			if s.has_rect { ib.pos, ib.size = s.rect.min, s.rect.max - s.rect.min }
 		}
 	} else {
-		for &s in collections.array_alloc_slice(&ch.models)[r.models[0]:r.models[1]] { model_restore(&c.l.boxes.data[s.box], s) }
+		for &s in collections.to_slice(&ch.models)[r.models[0]:r.models[1]] { model_restore(&c.l.boxes.data[s.box], s) }
 		ifc_settle(c, bi, glines)
 	}
 	if !r.taken { c.l.pre_counts[1] += 1 }
@@ -652,14 +652,14 @@ pre_no_inline_abs :: #force_inline proc(c: ^Ctx, bi: i32) -> bool {
 
 @(private)
 pre_destroy :: proc(l: ^Layout) {
-	for &ch in collections.array_alloc_slice(&l.pre_chunks) {
-		collections.array_alloc_destroy(&ch.frags); collections.array_alloc_destroy(&ch.lines); collections.array_alloc_destroy(&ch.segs); collections.array_alloc_destroy(&ch.models)
-		collections.array_alloc_destroy(&ch.items3); collections.array_alloc_destroy(&ch.items5)
-		collections.array_alloc_destroy(&ch.outlines3); collections.array_alloc_destroy(&ch.outlines5); collections.array_alloc_destroy(&ch.scrollers3); collections.array_alloc_destroy(&ch.scrollers5); collections.array_alloc_destroy(&ch.fix5)
+	for &ch in collections.to_slice(&l.pre_chunks) {
+		collections.destroy(&ch.frags); collections.destroy(&ch.lines); collections.destroy(&ch.segs); collections.destroy(&ch.models)
+		collections.destroy(&ch.items3); collections.destroy(&ch.items5)
+		collections.destroy(&ch.outlines3); collections.destroy(&ch.outlines5); collections.destroy(&ch.scrollers3); collections.destroy(&ch.scrollers5); collections.destroy(&ch.fix5)
 	}
-	collections.array_alloc_destroy(&l.pre_chunks)
+	collections.destroy(&l.pre_chunks)
 	l.pre_chunks = nil
-	collections.array_alloc_destroy(&l.pre_keep.boxes); collections.array_alloc_destroy(&l.pre_keep.plain); collections.array_alloc_destroy(&l.pre_keep.ifcs)
+	collections.destroy(&l.pre_keep.boxes); collections.destroy(&l.pre_keep.plain); collections.destroy(&l.pre_keep.ifcs)
 	l.pre_keep = {}
 }
 
@@ -686,29 +686,29 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 	walk, floats: []i32
 	kept := root == 0 && l.dl_walks.key == dl_walks_key(l) ? &l.dl_walks : nil
 	if kept != nil && kept.walk_ok {
-		walk, floats = collections.array_alloc_slice(&kept.walk), collections.array_alloc_slice(&kept.floats)
+		walk, floats = collections.to_slice(&kept.walk), collections.to_slice(&kept.floats)
 	} else {
-		dwalk := collections.array_alloc_make(context.temp_allocator, i32, int(end - root))
-		dfloats := collections.array_alloc_make(context.temp_allocator, i32, 16)
-		stack := collections.array_alloc_make(context.temp_allocator, i32, 64)
+		dwalk := collections.array_make(i32, int(end - root), context.temp_allocator)
+		dfloats := collections.array_make(i32, 16, context.temp_allocator)
+		stack := collections.array_make(i32, 64, context.temp_allocator)
 		push :: proc(l: ^Layout, stack: ^collections.Array(i32), x: i32) {
 			n := stack.count
-			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(stack, ch) }
+			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(stack, ch) }
 			for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 		}
 		push(l, &stack, root)
 		for stack.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&stack)
+			x := (collections.pop(&stack) or_else {})
 			b := &l.boxes.data[x]
 			if hoisted(b) || .Atomic in b.flags { continue }
-			if .Float in b.flags { collections.array_alloc_append(&dfloats, x); continue }
-			collections.array_alloc_append(&dwalk, x)
+			if .Float in b.flags { collections.append(&dfloats, x); continue }
+			collections.append(&dwalk, x)
 			push(l, &stack, x)
 		}
-		walk, floats = collections.array_alloc_slice(&dwalk), collections.array_alloc_slice(&dfloats)
+		walk, floats = collections.to_slice(&dwalk), collections.to_slice(&dfloats)
 		if kept != nil {
-			collections.array_alloc_clear(&kept.walk); collections.array_alloc_clear(&kept.floats)
-			collections.array_alloc_append_slice(&kept.walk, walk); collections.array_alloc_append_slice(&kept.floats, floats)
+			collections.clear(&kept.walk); collections.clear(&kept.floats)
+			collections.append_slice(&kept.walk, walk); collections.append_slice(&kept.floats, floats)
 			kept.walk_ok = true
 		}
 	}
@@ -720,15 +720,15 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 
 	sh := Dl_Share{c = c, walk = walk[:]}
 	sh.chunks = clamp(len(walk) / 512, 1, host.thread_pool_size(pool) * 8)
-	for l.pre_chunks.count < sh.chunks { collections.array_alloc_append(&l.pre_chunks, Pre_Chunk{}) }
+	for l.pre_chunks.count < sh.chunks { collections.append(&l.pre_chunks, Pre_Chunk{}) }
 	host.parallel_for(pool, sh.chunks, dl_chunk, &sh)
 	l.dl_shares += sh.chunks
 
 	// 4 (floats) and the stacking context's own lines, between the shares' steps 3 and 5, made here aside
-	mid := collections.array_alloc_make(context.temp_allocator, Display_Item, 16)
-	mid_fix := collections.array_alloc_make(context.temp_allocator, i32, 4)
-	mid_outlines := collections.array_alloc_make(context.temp_allocator, i32, 0)
-	mid_scrollers := collections.array_alloc_make(context.temp_allocator, i32, 0)
+	mid := collections.array_make(Display_Item, 16, context.temp_allocator)
+	mid_fix := collections.array_make(i32, 4, context.temp_allocator)
+	mid_outlines := collections.array_make(i32, 0, context.temp_allocator)
+	mid_scrollers := collections.array_make(i32, 0, context.temp_allocator)
 	; {
 		c.dl_out, c.dl_fix = &mid, &mid_fix
 		defer c.dl_out, c.dl_fix = nil, nil
@@ -740,21 +740,21 @@ paint_content_shared :: proc(p: ^Paint_Ctx, root: i32) -> bool {
 
 	// where everything goes: the shares' step 3 in order, the middle, the shares' step 5 in order
 	at := l.items.count
-	sh.off3 = memory.allocator_make_slice(context.temp_allocator, int, sh.chunks)
-	sh.off5 = memory.allocator_make_slice(context.temp_allocator, int, sh.chunks)
+	sh.off3 = (memory.make_slice(int, sh.chunks, context.temp_allocator) or_else nil)
+	sh.off5 = (memory.make_slice(int, sh.chunks, context.temp_allocator) or_else nil)
 	for k in 0 ..< sh.chunks { sh.off3[k] = at; at += l.pre_chunks.data[k].items3.count }
 	mid_at := at
 	at += mid.count
 	for k in 0 ..< sh.chunks { sh.off5[k] = at; at += l.pre_chunks.data[k].items5.count }
-	_ = collections.array_alloc_resize(&l.items, at)
+	_ = collections.resize(&l.items, at)
 	host.parallel_for(pool, sh.chunks, dl_copy, &sh)
-	copy(collections.array_alloc_slice(&l.items)[mid_at:], collections.array_alloc_slice(&mid))
-	for x in collections.array_alloc_slice(&mid_fix) { l.inc.info.data[x].items += i32(mid_at) }
+	copy(collections.to_slice(&l.items)[mid_at:], collections.to_slice(&mid))
+	for x in collections.to_slice(&mid_fix) { l.inc.info.data[x].items += i32(mid_at) }
 
-	for k in 0 ..< sh.chunks { collections.array_alloc_append_slice(p.outlines, collections.array_alloc_slice(&l.pre_chunks.data[k].outlines3)); collections.array_alloc_append_slice(p.scrollers, collections.array_alloc_slice(&l.pre_chunks.data[k].scrollers3)) }
-	collections.array_alloc_append_slice(p.outlines, collections.array_alloc_slice(&mid_outlines))
-	collections.array_alloc_append_slice(p.scrollers, collections.array_alloc_slice(&mid_scrollers))
-	for k in 0 ..< sh.chunks { collections.array_alloc_append_slice(p.outlines, collections.array_alloc_slice(&l.pre_chunks.data[k].outlines5)); collections.array_alloc_append_slice(p.scrollers, collections.array_alloc_slice(&l.pre_chunks.data[k].scrollers5)) }
+	for k in 0 ..< sh.chunks { collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines3)); collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers3)) }
+	collections.append_slice(p.outlines, collections.to_slice(&mid_outlines))
+	collections.append_slice(p.scrollers, collections.to_slice(&mid_scrollers))
+	for k in 0 ..< sh.chunks { collections.append_slice(p.outlines, collections.to_slice(&l.pre_chunks.data[k].outlines5)); collections.append_slice(p.scrollers, collections.to_slice(&l.pre_chunks.data[k].scrollers5)) }
 	return true
 }
 
@@ -775,13 +775,13 @@ dl_chunk :: proc(data: rawptr, k: int) {
 	wc.stack_base = uintptr(&marker)
 	l := wc.l
 	ch := &l.pre_chunks.data[k]
-	collections.array_alloc_clear(&ch.items3); collections.array_alloc_clear(&ch.items5)
-	collections.array_alloc_clear(&ch.outlines3); collections.array_alloc_clear(&ch.outlines5); collections.array_alloc_clear(&ch.scrollers3); collections.array_alloc_clear(&ch.scrollers5); collections.array_alloc_clear(&ch.fix5)
+	collections.clear(&ch.items3); collections.clear(&ch.items5)
+	collections.clear(&ch.outlines3); collections.clear(&ch.outlines5); collections.clear(&ch.scrollers3); collections.clear(&ch.scrollers5); collections.clear(&ch.fix5)
 	n := len(sh.walk)
 	part := sh.walk[k * n / sh.chunks:(k + 1) * n / sh.chunks]
 	// about one background and two lines' worth of items per box
-	collections.array_alloc_reserve(&ch.items3, len(part) + 16)
-	collections.array_alloc_reserve(&ch.items5, 2 * len(part) + 16)
+	collections.reserve(&ch.items3, len(part) + 16)
+	collections.reserve(&ch.items5, 2 * len(part) + 16)
 	wc.dl_out = &ch.items3
 	sub := Paint_Ctx{c = &wc, outlines = &ch.outlines3, scrollers = &ch.scrollers3}
 	for x, i in part {
@@ -798,7 +798,7 @@ dl_copy :: proc(data: rawptr, k: int) {
 	sh := (^Dl_Share)(data)
 	l := sh.c.l
 	ch := &l.pre_chunks.data[k]
-	copy(collections.array_alloc_slice(&l.items)[sh.off3[k]:], collections.array_alloc_slice(&ch.items3))
-	copy(collections.array_alloc_slice(&l.items)[sh.off5[k]:], collections.array_alloc_slice(&ch.items5))
-	for x in collections.array_alloc_slice(&ch.fix5) { l.inc.info.data[x].items += i32(sh.off5[k]) }
+	copy(collections.to_slice(&l.items)[sh.off3[k]:], collections.to_slice(&ch.items3))
+	copy(collections.to_slice(&l.items)[sh.off5[k]:], collections.to_slice(&ch.items5))
+	for x in collections.to_slice(&ch.fix5) { l.inc.info.data[x].items += i32(sh.off5[k]) }
 }

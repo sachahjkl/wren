@@ -56,37 +56,37 @@ ext_json_kinds :: proc(t: Ext_Type) -> Ext_Json_Kinds {
 
 @(private)
 ext_check :: proc(api: ^Api) {
-	api.ext_types = collections.map_alloc_make(context.allocator, string, ^Ext_Item, 0)
-	seen := collections.map_alloc_make(context.temp_allocator, string, ^Ext_Namespace, 0)
-	for ns in collections.array_alloc_slice(&api.namespaces) {
-		if prev, dup := collections.map_alloc_get(&seen, ns.name); dup {
-			diag(api, ns.pos, "namespace %s is declared twice (first at %s:%d)", fmt.value(ns.name), fmt.value(prev.file), fmt.value(prev.pos.line))
+	api.ext_types = collections.map_make(string, ^Ext_Item, 0, context.allocator)
+	seen := collections.map_make(string, ^Ext_Namespace, 0, context.temp_allocator)
+	for ns in collections.to_slice(&api.namespaces) {
+		if prev, dup := collections.get(&seen, ns.name); dup {
+			diag(api, ns.pos, "namespace {} is declared twice (first at {}:{})", ns.name, prev.file, prev.pos.line)
 			continue
 		}
-		collections.map_alloc_set(&seen, ns.name, ns)
+		collections.set(&seen, ns.name, ns)
 		ns.contexts = EXT_DEFAULT_CONTEXTS
-		for a in ns.attrs { if !slice.contains(EXT_NAMESPACE_ATTRS, a.name) { diag(api, a.pos, "unknown namespace attribute [%s]", fmt.value(a.name)) } }
+		for a in ns.attrs { if !slice.contains(EXT_NAMESPACE_ATTRS, a.name) { diag(api, a.pos, "unknown namespace attribute [{}]", a.name) } }
 		ext_gate_attrs(api, ns.attrs, &ns.permission, &ns.contexts, &ns.action)
-		for it in collections.array_alloc_slice(&ns.items) {
+		for it in collections.to_slice(&ns.items) {
 			#partial switch it.kind {
 			case .Enum, .Struct, .Union:
-				if _, b := ext_builtin(it.name); b { diag(api, it.pos, "%s is a built-in type", fmt.value(it.name)); continue }
-				if prev, dup := collections.map_alloc_get(&api.ext_types, it.name); dup {
-					diag(api, it.pos, "duplicate type %s (first declared at %s:%d)", fmt.value(it.name), fmt.value(prev.pos.file), fmt.value(prev.pos.line))
+				if _, b := ext_builtin(it.name); b { diag(api, it.pos, "{} is a built-in type", it.name); continue }
+				if prev, dup := collections.get(&api.ext_types, it.name); dup {
+					diag(api, it.pos, "duplicate type {} (first declared at {}:{})", it.name, prev.pos.file, prev.pos.line)
 					continue
 				}
-				collections.map_alloc_set(&api.ext_types, it.name, it)
-				it.odin_name = (strings.concatenate(context.allocator, []string{"Ext_", ext_ada(ns.name), "_", ext_ada(it.name)}) or_else "")
+				collections.set(&api.ext_types, it.name, it)
+				it.odin_name = (strings.concatenate([]string{"Ext_", ext_ada(ns.name), "_", ext_ada(it.name)}, context.allocator) or_else "")
 			}
 		}
 	}
-	hosts := collections.map_alloc_make(context.temp_allocator, string, ^Ext_Item, 0)
-	odin_names := collections.map_alloc_make(context.temp_allocator, string, ^Ext_Item, 0)
-	for ns in collections.array_alloc_slice(&api.namespaces) {
-		names := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-		for it in collections.array_alloc_slice(&ns.items) {
-			if collections.map_alloc_get_or_zero(&names, it.name) { diag(api, it.pos, "duplicate member %s.%s", fmt.value(ns.name), fmt.value(it.name)) }
-			collections.map_alloc_set(&names, it.name, true)
+	hosts := collections.map_make(string, ^Ext_Item, 0, context.temp_allocator)
+	odin_names := collections.map_make(string, ^Ext_Item, 0, context.temp_allocator)
+	for ns in collections.to_slice(&api.namespaces) {
+		names := collections.map_make(string, bool, 0, context.temp_allocator)
+		for it in collections.to_slice(&ns.items) {
+			if (collections.get(&names, it.name) or_else {}) { diag(api, it.pos, "duplicate member {}.{}", ns.name, it.name) }
+			collections.set(&names, it.name, true)
 			switch it.kind {
 			case .Enum:   ext_check_enum(api, it)
 			case .Struct: ext_check_struct(api, it)
@@ -96,11 +96,11 @@ ext_check :: proc(api: ^Api) {
 			}
 			if it.odin_name == "" { continue }
 			// two methods of one implementation share one struct of arguments
-			if prev, dup := collections.map_alloc_get(&odin_names, it.odin_name); dup && !(prev.kind == .Method && it.kind == .Method && prev.host_name == it.host_name) {
-				diag(api, it.pos, "%s and %s would both be generated as %s: rename one", fmt.value(ext_qname(it)), fmt.value(ext_qname(prev)), fmt.value(it.odin_name))
+			if prev, dup := collections.get(&odin_names, it.odin_name); dup && !(prev.kind == .Method && it.kind == .Method && prev.host_name == it.host_name) {
+				diag(api, it.pos, "{} and {} would both be generated as {}: rename one", ext_qname(it), ext_qname(prev), it.odin_name)
 				continue
 			}
-			collections.map_alloc_set(&odin_names, it.odin_name, it)
+			collections.set(&odin_names, it.odin_name, it)
 		}
 	}
 }
@@ -125,7 +125,7 @@ ext_gate_attrs :: proc(api: ^Api, attrs: []Attr, permission: ^string, contexts: 
 			case "Page":       set += {.Popup, .Tab}
 			case "Offscreen":  set += {.Offscreen}
 			case "Content":    set += {.Content}
-			case: diag(api, a.pos, "unknown kind of context %s in [Contexts] (Background, Popup, Tab, Page, Offscreen, Content)", fmt.value(v))
+			case: diag(api, a.pos, "unknown kind of context {} in [Contexts] (Background, Popup, Tab, Page, Offscreen, Content)", v)
 			}
 		}
 		contexts^ = set
@@ -143,7 +143,7 @@ ext_gate_attrs :: proc(api: ^Api, attrs: []Attr, permission: ^string, contexts: 
 ext_resolve :: proc(api: ^Api, t: ^Ext_Type) -> bool {
 	if k, ok := ext_builtin(t.name); ok {
 		t.kind = k
-	} else if it, found := collections.map_alloc_get(&api.ext_types, t.name); found {
+	} else if it, found := collections.get(&api.ext_types, t.name); found {
 		t.item = it
 		#partial switch it.kind {
 		case .Enum:   t.kind = .Enum
@@ -151,11 +151,11 @@ ext_resolve :: proc(api: ^Api, t: ^Ext_Type) -> bool {
 		case .Union:  t.kind = .Union
 		}
 	} else {
-		diag(api, t.pos, "unknown type %s", fmt.value(t.name))
+		diag(api, t.pos, "unknown type {}", t.name)
 		return false
 	}
 	if t.seq && (t.kind == .Void || t.kind == .Function) {
-		diag(api, t.pos, "a list holds values, not %s", fmt.value(t.name))
+		diag(api, t.pos, "a list holds values, not {}", t.name)
 		return false
 	}
 	return true
@@ -163,12 +163,12 @@ ext_resolve :: proc(api: ^Api, t: ^Ext_Type) -> bool {
 
 @(private)
 ext_check_enum :: proc(api: ^Api, it: ^Ext_Item) {
-	if len(it.values) == 0 { diag(api, it.pos, "enum %s has no values", fmt.value(it.name)) }
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	if len(it.values) == 0 { diag(api, it.pos, "enum {} has no values", it.name) }
+	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 	for v in it.values {
-		if v == "" { diag(api, it.pos, "enum %s: a value is empty", fmt.value(it.name)) }
-		if collections.map_alloc_get_or_zero(&seen, v) { diag(api, it.pos, "enum %s: duplicate value %q", fmt.value(it.name), fmt.value(v)) }
-		collections.map_alloc_set(&seen, v, true)
+		if v == "" { diag(api, it.pos, "enum {}: a value is empty", it.name) }
+		if (collections.get(&seen, v) or_else {}) { diag(api, it.pos, "enum {}: duplicate value {:q}", it.name, v) }
+		collections.set(&seen, v, true)
 	}
 }
 
@@ -176,49 +176,49 @@ ext_check_enum :: proc(api: ^Api, it: ^Ext_Item) {
 @(private)
 ext_check_param :: proc(api: ^Api, owner: string, p: ^Ext_Param, function_ok: bool) -> bool {
 	if !ext_resolve(api, &p.type) { return false }
-	if p.type.kind == .Void { diag(api, p.pos, "%s: %s cannot be void", fmt.value(owner), fmt.value(p.name)); return false }
-	if p.type.kind == .Function && !function_ok { diag(api, p.pos, "%s: %s: only an event's parameter is a function (a callback is the method's form, not a parameter)", fmt.value(owner), fmt.value(p.name)); return false }
+	if p.type.kind == .Void { diag(api, p.pos, "{}: {} cannot be void", owner, p.name); return false }
+	if p.type.kind == .Function && !function_ok { diag(api, p.pos, "{}: {}: only an event's parameter is a function (a callback is the method's form, not a parameter)", owner, p.name); return false }
 	ok := true
 	for a in p.attrs {
-		if !slice.contains(EXT_PARAM_ATTRS, a.name) { diag(api, a.pos, "unknown attribute [%s] on %s", fmt.value(a.name), fmt.value(p.name)); ok = false; continue }
+		if !slice.contains(EXT_PARAM_ATTRS, a.name) { diag(api, a.pos, "unknown attribute [{}] on {}", a.name, p.name); ok = false; continue }
 		n, nok := strconv.parse_i64(len(a.values) == 1 ? a.values[0] : "")
-		if !nok { diag(api, a.pos, "[%s] takes one integer", fmt.value(a.name)); ok = false; continue }
+		if !nok { diag(api, a.pos, "[{}] takes one integer", a.name); ok = false; continue }
 		if p.type.seq || (p.type.kind != .Integer && p.type.kind != .Number) {
-			diag(api, a.pos, "%s: [%s] bounds a number, and %s is %s", fmt.value(owner), fmt.value(a.name), fmt.value(p.name), fmt.value(p.type.name))
+			diag(api, a.pos, "{}: [{}] bounds a number, and {} is {}", owner, a.name, p.name, p.type.name)
 			ok = false
 			continue
 		}
 		if a.name == "Min" { p.min = n } else { p.max = n }
 	}
 	if lo, has_lo := p.min.?; has_lo {
-		if hi, has_hi := p.max.?; has_hi && hi < lo { diag(api, p.pos, "%s: %s: [Max] is below [Min]", fmt.value(owner), fmt.value(p.name)); ok = false }
+		if hi, has_hi := p.max.?; has_hi && hi < lo { diag(api, p.pos, "{}: {}: [Max] is below [Min]", owner, p.name); ok = false }
 	}
 	return ok
 }
 
 @(private)
 ext_check_struct :: proc(api: ^Api, it: ^Ext_Item) {
-	if len(it.fields) == 0 { diag(api, it.pos, "struct %s has no fields", fmt.value(it.name)) }
-	names := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	if len(it.fields) == 0 { diag(api, it.pos, "struct {} has no fields", it.name) }
+	names := collections.map_make(string, bool, 0, context.temp_allocator)
 	for &f in it.fields {
-		if collections.map_alloc_get_or_zero(&names, f.name) { diag(api, f.pos, "duplicate field %s.%s", fmt.value(it.name), fmt.value(f.name)) }
-		collections.map_alloc_set(&names, f.name, true)
+		if (collections.get(&names, f.name) or_else {}) { diag(api, f.pos, "duplicate field {}.{}", it.name, f.name) }
+		collections.set(&names, f.name, true)
 		ext_check_param(api, it.name, &f, false)
 	}
 }
 
 @(private)
 ext_check_union :: proc(api: ^Api, it: ^Ext_Item) {
-	if len(it.members) < 2 { diag(api, it.pos, "typedef %s: a union has two members or more", fmt.value(it.name)) }
+	if len(it.members) < 2 { diag(api, it.pos, "typedef {}: a union has two members or more", it.name) }
 	kinds: Ext_Json_Kinds
 	for &m in it.members {
 		if !ext_resolve(api, &m) { continue }
 		#partial switch m.kind {
 		case .Void, .Function, .Any, .Union:
-			if !m.seq { diag(api, m.pos, "typedef %s: a union member is not %s", fmt.value(it.name), fmt.value(m.name)); continue }
+			if !m.seq { diag(api, m.pos, "typedef {}: a union member is not {}", it.name, m.name); continue }
 		}
 		k := ext_json_kinds(m)
-		if kinds & k != {} { diag(api, m.pos, "typedef %s: %s has the JSON kind of another member (a value must name its member)", fmt.value(it.name), fmt.value(m.name)) }
+		if kinds & k != {} { diag(api, m.pos, "typedef {}: {} has the JSON kind of another member (a value must name its member)", it.name, m.name) }
 		kinds += k
 	}
 }
@@ -236,7 +236,7 @@ ext_check_const :: proc(api: ^Api, it: ^Ext_Item) {
 		case .Bool:    ok = v == "true" || v == "false"
 		}
 	}
-	if !ok { diag(api, it.pos, "const %s: %s is not a %s (a constant is a bool, an i64, an f64 or a string)", fmt.value(it.name), fmt.value(v), fmt.value(it.result.name)) }
+	if !ok { diag(api, it.pos, "const {}: {} is not a {} (a constant is a bool, an i64, an f64 or a string)", it.name, v, it.result.name) }
 }
 
 @(private)
@@ -260,40 +260,40 @@ ext_same_bound :: proc(a, b: Maybe(i64)) -> bool {
 ext_check_member :: proc(api: ^Api, it: ^Ext_Item, hosts: ^collections.Map(string, ^Ext_Item)) {
 	ns := it.ns
 	known := it.kind == .Method ? EXT_METHOD_ATTRS : (it.kind == .Event ? EXT_EVENT_ATTRS : EXT_PROPERTY_ATTRS)
-	for a in it.attrs { if !slice.contains(known, a.name) { diag(api, a.pos, "unknown attribute [%s] on %s", fmt.value(a.name), fmt.value(ext_qname(it))) } }
+	for a in it.attrs { if !slice.contains(known, a.name) { diag(api, a.pos, "unknown attribute [{}] on {}", a.name, ext_qname(it)) } }
 	it.permission, it.contexts, it.action = ns.permission, ns.contexts, ns.action
 	ext_gate_attrs(api, it.attrs, &it.permission, &it.contexts, &it.action)
-	if it.contexts == {} { diag(api, it.pos, "%s: no kind of context may use it", fmt.value(ext_qname(it))) }
+	if it.contexts == {} { diag(api, it.pos, "{}: no kind of context may use it", ext_qname(it)) }
 	_, it.local = attr_find(it.attrs, "Local")
-	if it.kind == .Property && !it.local { diag(api, it.pos, "attribute %s: a property is answered in the realm: mark it [Local]", fmt.value(ext_qname(it))) }
+	if it.kind == .Property && !it.local { diag(api, it.pos, "attribute {}: a property is answered in the realm: mark it [Local]", ext_qname(it)) }
 	if it.kind != .Event {
-		if ext_resolve(api, &it.result) && it.result.kind == .Function { diag(api, it.result.pos, "%s: a function is not a result", fmt.value(ext_qname(it))) }
+		if ext_resolve(api, &it.result) && it.result.kind == .Function { diag(api, it.result.pos, "{}: a function is not a result", ext_qname(it)) }
 	}
-	names := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	names := collections.map_make(string, bool, 0, context.temp_allocator)
 	ok := true
 	for &p in it.params {
-		if collections.map_alloc_get_or_zero(&names, p.name) { diag(api, p.pos, "%s: duplicate parameter %s", fmt.value(ext_qname(it)), fmt.value(p.name)); ok = false }
-		collections.map_alloc_set(&names, p.name, true)
+		if (collections.get(&names, p.name) or_else {}) { diag(api, p.pos, "{}: duplicate parameter {}", ext_qname(it), p.name); ok = false }
+		collections.set(&names, p.name, true)
 		if !ext_check_param(api, ext_qname(it), &p, it.kind == .Event) { ok = false }
 	}
 	if it.kind != .Method { return }
 	if a, has := attr_find(it.attrs, "Host"); has {
-		if it.local { diag(api, a.pos, "%s: a [Local] method has no implementation in the host", fmt.value(ext_qname(it))) }
+		if it.local { diag(api, a.pos, "{}: a [Local] method has no implementation in the host", ext_qname(it)) }
 		if len(a.values) != 1 { diag(api, a.pos, "[Host] names one procedure"); return }
 		it.host_name = a.values[0]
 	} else if !it.local {
-		it.host_name = (strings.concatenate(context.allocator, []string{"ext_", ext_snake(ns.name), "_", ext_snake(it.name)}) or_else "")
+		it.host_name = (strings.concatenate([]string{"ext_", ext_snake(ns.name), "_", ext_snake(it.name)}, context.allocator) or_else "")
 	}
 	if it.local || !ok { return }
-	if prev, dup := collections.map_alloc_get(hosts, it.host_name); dup {
+	if prev, dup := collections.get(hosts, it.host_name); dup {
 		if !ext_same_params(prev.params, it.params) {
-			diag(api, it.pos, "%s and %s share the implementation %s with different parameters", fmt.value(ext_qname(it)), fmt.value(ext_qname(prev)), fmt.value(it.host_name))
+			diag(api, it.pos, "{} and {} share the implementation {} with different parameters", ext_qname(it), ext_qname(prev), it.host_name)
 		}
 		it.odin_name = prev.odin_name
 		return
 	}
-	collections.map_alloc_set(hosts, it.host_name, it)
+	collections.set(hosts, it.host_name, it)
 	if len(it.params) > 0 {
-		it.odin_name = (strings.concatenate(context.allocator, []string{"Ext_", ext_ada(strings.trim_prefix(it.host_name, "ext_")), "_Args"}) or_else "")
+		it.odin_name = (strings.concatenate([]string{"Ext_", ext_ada(strings.trim_prefix(it.host_name, "ext_")), "_Args"}, context.allocator) or_else "")
 	}
 }

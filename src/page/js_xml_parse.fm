@@ -59,22 +59,22 @@ xml_create_element :: proc(d: ^dom.Document, uri, prefix, local: string) -> base
 @(private = "file")
 xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> (xml.Result, bool) {
 	b := Xml_Build{d = d, limit = limit}
-	b.stack = collections.array_alloc_make(context.temp_allocator, base.Handle, 64)
-	collections.array_alloc_append(&b.stack, f)
+	b.stack = collections.array_make(base.Handle, 64, context.temp_allocator)
+	collections.array_append(&b.stack, f)
 	sink := xml.Sink{user = &b}
 	sink.start_element = proc(u: rawptr, uri, prefix, local: string, attrs: []xml.Attribute) {
 		b := (^Xml_Build)(u)
 		if b.over { return }
 		h := xml_create_element(b.d, uri, prefix, local)
 		for a in attrs {
-			name := a.prefix != "" ? (strings.concatenate(context.temp_allocator, []string{a.prefix, ":", a.local}) or_else "") : a.local
+			name := a.prefix != "" ? (strings.concatenate([]string{a.prefix, ":", a.local}, context.temp_allocator) or_else "") : a.local
 			dom.set_attribute_ns(b.d, h, dom.attr_ns_of(b.d, a.uri), name, a.value)
 		}
-		if build_add(b, h) { collections.array_alloc_append(&b.stack, h) } else { collections.array_alloc_append(&b.stack, base.NIL_HANDLE) }
+		if build_add(b, h) { collections.array_append(&b.stack, h) } else { collections.array_append(&b.stack, base.NIL_HANDLE) }
 	}
 	sink.end_element = proc(u: rawptr) {
 		b := (^Xml_Build)(u)
-		if b.stack.count > 1 { collections.array_alloc_pop_or_zero(&b.stack) }
+		if b.stack.count > 1 { (collections.array_pop(&b.stack) or_else {}) }
 	}
 	sink.text = proc(u: rawptr, s: string) {
 		b := (^Xml_Build)(u)
@@ -83,7 +83,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 		parent := dom.get(b.d, b.stack.data[b.stack.count - 1])
 		if parent != nil && parent.last_child != base.NIL_HANDLE {
 			if last := dom.get(b.d, parent.last_child); last != nil && last.kind == .Text && last.xml == .None {
-				dom.set_data(b.d, parent.last_child, (strings.concatenate(context.temp_allocator, []string{last.text, s}) or_else ""))
+				dom.set_data(b.d, parent.last_child, (strings.concatenate([]string{last.text, s}, context.temp_allocator) or_else ""))
 				return
 			}
 		}
@@ -106,7 +106,7 @@ xml_build :: proc(d: ^dom.Document, f: base.Handle, src: string, limit: int) -> 
 		h := dom.create_comment(b.d, data)
 		n := dom.get(b.d, h)
 		n.xml = .Processing_Instruction
-		n.name = strings.clone_or_empty(context.allocator, target)
+		n.name = (strings.clone(target, context.allocator) or_else "")
 		build_add(b, h)
 	}
 	sink.doctype = proc(u: rawptr, name, pub, sys: string) {
@@ -168,7 +168,7 @@ Document_parseResponse :: proc(c: ^Call, text: string, type: string) -> (u64, Ap
 // element saying what and where (`location`: the document's URL), as browsers show. fits = false past `limit` nodes
 // (what was built stays for the caller to drop). Any thread: touches nothing but `d`.
 xml_fill :: proc(d: ^dom.Document, parent: base.Handle, text: string, limit: int, location: string) -> (well_formed, fits: bool) {
-	src := strings.clone_or_empty(context.temp_allocator, text)
+	src := (strings.clone(text, context.temp_allocator) or_else "")
 	r: xml.Result
 	r, fits = xml_build(d, parent, src, limit)
 	if !fits || r.ok { return r.ok, fits }
@@ -179,9 +179,9 @@ xml_fill :: proc(d: ^dom.Document, parent: base.Handle, text: string, limit: int
 	}
 	pe := xml_create_element(d, NS_PARSERERROR, "", "parsererror")
 	dom.append_child(d, parent, pe)
-	msg := fmt.printf_alloc(context.temp_allocator, "XML Parsing Error: %s\nLocation: %s\nLine Number %d, Column %d:", fmt.value(r.message), fmt.value(location), fmt.value(r.line), fmt.value(r.column))
+	msg := fmt.temp("XML Parsing Error: {}\nLocation: {}\nLine Number {}, Column {}:", r.message, location, r.line, r.column)
 	dom.append_child(d, pe, dom.create_text(d, msg))
-	lines := strings.split_lines_alloc(context.temp_allocator, src)
+	lines := (strings.split_lines(src, context.temp_allocator) or_else nil)
 	if r.line >= 1 && r.line <= len(lines) {
 		st := xml_create_element(d, NS_PARSERERROR, "", "sourcetext")
 		dom.append_child(d, pe, st)
@@ -199,7 +199,7 @@ Document_createProcessingInstruction :: proc(c: ^Call, target: string, data: str
 	h := dom.create_comment(d, data)
 	n := dom.get(d, h)
 	n.xml = .Processing_Instruction
-	n.name = strings.clone_or_empty(context.allocator, target)
+	n.name = (strings.clone(target, context.allocator) or_else "")
 	return u64(h), .None
 }
 

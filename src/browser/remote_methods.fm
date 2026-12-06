@@ -47,7 +47,7 @@ remote_dispatch :: proc(app: ^App, c: ^Call) -> Reply {
 	target := app.active
 	if id, ok := remote.param_int(c.params, "windowId"); ok {
 		target = window_by_id(app, id)
-		if target == nil { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no window %d", fmt.value(id))) }
+		if target == nil { return fail(remote.ERR_PARAMS, fmt.temp("no window {}", id)) }
 	} else if tid, has := remote.param_int(c.params, "tabId"); has {
 		if t := tab_by_id(app, u64(tid)); t != nil { target, _ = window_of_tab(app, t) }
 	}
@@ -112,13 +112,13 @@ remote_dispatch_in_window :: proc(app: ^App, c: ^Call) -> Reply {
 	case "Wren.openDevTools":    return m_devtools(app, c)
 	case "Wren.openSetup":       setup_open(app); return done()
 	case "Wren.setupState":      return m_setup_state(app)
-	case "Wren.updateState":     return done(fmt.printf_alloc(context.temp_allocator, `{"checking":%v}`, fmt.value(control_update_checking(app))))
+	case "Wren.updateState":     return done(fmt.temp(`{{"checking":{}}}`, control_update_checking(app)))
 	case "Wren.recordInput":     return m_record(app, c)
 	case "Wren.timeline":        return m_timeline(app, c)
 	case "Wren.replayInput":     return m_replay(app, c)
 	case "Wren.snapshot":        return m_snapshot(app, c)
 	}
-	return fail(remote.ERR_METHOD, fmt.printf_alloc(context.temp_allocator, "unknown method %s", fmt.value(c.method)))
+	return fail(remote.ERR_METHOD, fmt.temp("unknown method {}", c.method))
 }
 
 ////////////////////////////////
@@ -128,7 +128,7 @@ remote_dispatch_in_window :: proc(app: ^App, c: ^Call) -> Reply {
 tab_of :: proc(app: ^App, c: ^Call) -> (^Tab, Reply) {
 	if id, ok := remote.param_int(c.params, "tabId"); ok {
 		if t := tab_by_id(app, u64(id)); t != nil { return t, {} }
-		return nil, fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id)))
+		return nil, fail(remote.ERR_PARAMS, fmt.temp("no tab {}", id))
 	}
 	t := current_tab(app)
 	if t == nil { return nil, fail(remote.ERR_FAILED, "no tab") }
@@ -137,34 +137,34 @@ tab_of :: proc(app: ^App, c: ^Call) -> (^Tab, Reply) {
 
 need_string :: proc(c: ^Call, key: string) -> (string, Reply) {
 	s, ok := remote.param_string(c.params, key)
-	if !ok { return "", fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "parameter %q (a string) is missing", fmt.value(key))) }
+	if !ok { return "", fail(remote.ERR_PARAMS, fmt.temp("parameter {:q} (a string) is missing", key)) }
 	return s, {}
 }
 
 // Builds a JSON object: j_begin, then j_str / j_int / j_num / j_bool / j_raw (key "" inside an array), then j_end.
-j_begin :: proc(b: ^strings.Allocator_Builder, open: byte = '{') { strings.allocator_builder_append_byte(b, open) }
-j_end :: proc(b: ^strings.Allocator_Builder, close: byte = '}') { strings.allocator_builder_append_byte(b, close) }
-j_key :: proc(b: ^strings.Allocator_Builder, key: string) {
-	s := strings.allocator_builder_to_string(b)
-	if len(s) > 0 && s[len(s) - 1] != '{' && s[len(s) - 1] != '[' { strings.allocator_builder_append_byte(b, ',') }
-	if key != "" { base.write_json_string(b, key); strings.allocator_builder_append_byte(b, ':') }
+j_begin :: proc(b: ^strings.Builder, open: byte = '{') { strings.builder_write_byte(b, open) }
+j_end :: proc(b: ^strings.Builder, close: byte = '}') { strings.builder_write_byte(b, close) }
+j_key :: proc(b: ^strings.Builder, key: string) {
+	s := strings.to_string(b)
+	if len(s) > 0 && s[len(s) - 1] != '{' && s[len(s) - 1] != '[' { strings.builder_write_byte(b, ',') }
+	if key != "" { base.write_json_string(b, key); strings.builder_write_byte(b, ':') }
 }
-j_str :: proc(b: ^strings.Allocator_Builder, key, v: string) { j_key(b, key); base.write_json_string(b, v) }
-j_int :: proc(b: ^strings.Allocator_Builder, key: string, v: i64) { j_key(b, key); fmt.printf_builder(b, "%d", fmt.value(v)) }
-j_num :: proc(b: ^strings.Allocator_Builder, key: string, v: f64) { j_key(b, key); fmt.printf_builder(b, "%.3f", fmt.value(v)) }
-j_bool :: proc(b: ^strings.Allocator_Builder, key: string, v: bool) { j_key(b, key); strings.allocator_builder_append_string(b, v ? "true" : "false") }
-j_raw :: proc(b: ^strings.Allocator_Builder, key, v: string) { j_key(b, key); strings.allocator_builder_append_string(b, v) }
-j_rect :: proc(b: ^strings.Allocator_Builder, key: string, r: api.Rect) { j_raw(b, key, fmt.printf_alloc(context.temp_allocator, "[%d,%d,%d,%d]", fmt.value(int(r.x)), fmt.value(int(r.y)), fmt.value(int(r.w)), fmt.value(int(r.h)))) }
+j_str :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); base.write_json_string(b, v) }
+j_int :: proc(b: ^strings.Builder, key: string, v: i64) { j_key(b, key); fmt.write(b, "{}", v) }
+j_num :: proc(b: ^strings.Builder, key: string, v: f64) { j_key(b, key); fmt.write(b, "{:.3f}", v) }
+j_bool :: proc(b: ^strings.Builder, key: string, v: bool) { j_key(b, key); strings.builder_write_string(b, v ? "true" : "false") }
+j_raw :: proc(b: ^strings.Builder, key, v: string) { j_key(b, key); strings.builder_write_string(b, v) }
+j_rect :: proc(b: ^strings.Builder, key: string, r: api.Rect) { j_raw(b, key, fmt.temp("[{},{},{},{}]", int(r.x), int(r.y), int(r.w), int(r.h))) }
 
 // Where window `w`'s last frame drew the box `id` built under the box `parent` (window pixels); false: not drawn then.
 chrome_box_rect :: proc(w: ^Browser_Window, parent: ui.Key, id: string) -> (r: draw.Rect, ok: bool) {
 	if w.ui == nil || parent == 0 { return }
-	b, found := collections.map_alloc_get(&w.ui.boxes, ui.key_from_string(parent, id))
+	b, found := collections.get(&w.ui.boxes, ui.key_from_string(parent, id))
 	if !found || b.last_build + 1 < w.ui.build_index { return }
 	return b.rect, true
 }
 
-builder :: proc() -> strings.Allocator_Builder { return strings.allocator_builder_make(context.temp_allocator) }
+builder :: proc() -> strings.Builder { return strings.builder_make(0, context.temp_allocator) }
 
 // The window rectangle (x, y, w, h) of a laid out element, whether or not it is in view.
 element_window_rect :: proc(app: ^App, t: ^Tab, h: base.Handle) -> (rect: [4]f32, ok: bool) {
@@ -200,7 +200,7 @@ frames_op :: proc(app: ^App, c: ^Call, t: ^Tab, n: int, result: string = "") -> 
 	op := op_new(app, c, .Frames, 10_000, "frames")
 	op.tab = t != nil ? t.id : 0
 	op.until = app.remote.frame_no + u64(max(n, 1))
-	op.result = strings.clone_or_empty(context.allocator, result)
+	op.result = (strings.clone(result, context.allocator) or_else "")
 	window_invalidate(active_window(app), .Remote)
 	return Reply{deferred = true}
 }
@@ -216,20 +216,20 @@ timeout_of :: proc(c: ^Call) -> int {
 @(private = "file")
 m_ping :: proc() -> Reply {
 	x := control_ping()
-	return done(fmt.printf_alloc(context.temp_allocator, `{"protocol":%d,"version":%s,"pid":%d}`, fmt.value(x.protocol), fmt.value(base.json_quote(x.version)), fmt.value(x.pid)))
+	return done(fmt.temp(`{{"protocol":{},"version":{},"pid":{}}}`, x.protocol, base.json_quote(x.version), x.pid))
 }
 
 @(private = "file")
 m_version :: proc() -> Reply {
 	x := control_version()
-	return done(fmt.printf_alloc(context.temp_allocator, `{"product":%s,"revision":%s,"toolkit":%s,"protocol":%d,"build":%s}`, fmt.value(base.json_quote(x.product)), fmt.value(base.json_quote(x.revision)), fmt.value(base.json_quote(x.toolkit)), fmt.value(x.protocol), fmt.value(base.json_quote(x.build))))
+	return done(fmt.temp(`{{"product":{},"revision":{},"toolkit":{},"protocol":{},"build":{}}}`, base.json_quote(x.product), base.json_quote(x.revision), base.json_quote(x.toolkit), x.protocol, base.json_quote(x.build)))
 }
 
 @(private = "file")
 m_setup_state :: proc(app: ^App) -> Reply {
 	x := control_setup_state(app)
-	box :: proc(r: api.Rect) -> string { return fmt.printf_alloc(context.temp_allocator, "[%v,%v,%v,%v]", fmt.value(r.x), fmt.value(r.y), fmt.value(r.w), fmt.value(r.h)) }
-	return done(fmt.printf_alloc(context.temp_allocator, `{"open":%v,"known":%v,"confirmUninstall":%v,"busy":%d,"note":%s,"primary":%s,"uninstall":%s,"secondary":%s}`, fmt.value(x.open), fmt.value(x.known), fmt.value(x.confirm_uninstall), fmt.value(x.busy), fmt.value(base.json_quote(x.note)), fmt.value(box(x.primary)), fmt.value(box(x.uninstall)), fmt.value(box(x.secondary))))
+	box :: proc(r: api.Rect) -> string { return fmt.temp("[{},{},{},{}]", r.x, r.y, r.w, r.h) }
+	return done(fmt.temp(`{{"open":{},"known":{},"confirmUninstall":{},"busy":{},"note":{},"primary":{},"uninstall":{},"secondary":{}}}`, x.open, x.known, x.confirm_uninstall, x.busy, base.json_quote(x.note), box(x.primary), box(x.uninstall), box(x.secondary)))
 }
 
 @(private = "file")
@@ -274,7 +274,7 @@ m_window_get :: proc(app: ^App) -> Reply {
 	j_rect(&b, "pageRect", x.page_rect)
 	j_str(&b, "pagePrep", x.page_prep)
 	j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 // width / height: the client area in pixels (what a capture of the window measures); left / top: the window's corner. What is left out stays.
@@ -379,7 +379,7 @@ m_targets :: proc(app: ^App) -> Reply {
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 @(private = "file")
@@ -387,8 +387,8 @@ m_target_create :: proc(app: ^App, c: ^Call) -> Reply {
 	address, _ := remote.param_string(c.params, "url")
 	background, _ := remote.param_bool(c.params, "background")
 	t := control_new_tab(app, address, background)
-	if wait, ok := remote.param_string(c.params, "wait"); ok && wait != "none" && wait != "" { return start_wait(app, c, t, wait, fmt.printf_alloc(context.temp_allocator, `{"targetId":%d}`, fmt.value(t.id))) }
-	return done(fmt.printf_alloc(context.temp_allocator, `{"targetId":%d}`, fmt.value(t.id)))
+	if wait, ok := remote.param_string(c.params, "wait"); ok && wait != "none" && wait != "" { return start_wait(app, c, t, wait, fmt.temp(`{{"targetId":{}}}`, t.id)) }
+	return done(fmt.temp(`{{"targetId":{}}}`, t.id))
 }
 
 // The windows: id, whether it is the front one, its tabs and the current one, its size and state.
@@ -429,7 +429,7 @@ m_windows :: proc(app: ^App) -> Reply {
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 // The window becomes the front one: what the calls without a window act on.
@@ -463,14 +463,14 @@ m_target_move :: proc(app: ^App, c: ^Call) -> Reply {
 	}
 	dest, why := control_move_tab(app, id, to, at)
 	if dest == nil { return fail(to < 0 ? remote.ERR_FAILED : remote.ERR_PARAMS, why) }
-	return done(fmt.printf_alloc(context.temp_allocator, `{"targetId":%d,"windowId":%d}`, fmt.value(id), fmt.value(dest.id)))
+	return done(fmt.temp(`{{"targetId":{},"windowId":{}}}`, id, dest.id))
 }
 
 @(private = "file")
 m_target_activate :: proc(app: ^App, c: ^Call) -> Reply {
 	id, ok := remote.param_int(c.params, "targetId")
 	if !ok { return fail(remote.ERR_PARAMS, "parameter \"targetId\" is missing") }
-	if !control_activate_tab(app, id) { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id))) }
+	if !control_activate_tab(app, id) { return fail(remote.ERR_PARAMS, fmt.temp("no tab {}", id)) }
 	return done()
 }
 
@@ -479,7 +479,7 @@ m_target_close :: proc(app: ^App, c: ^Call) -> Reply {
 	id, ok := remote.param_int(c.params, "targetId")
 	if !ok { return fail(remote.ERR_PARAMS, "parameter \"targetId\" is missing") }
 	if control_close_tab(app, id) { return done(`{"success":true}`) }
-	return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id)))
+	return fail(remote.ERR_PARAMS, fmt.temp("no tab {}", id))
 }
 
 ////////////////////////////////
@@ -504,7 +504,7 @@ m_navigate :: proc(app: ^App, c: ^Call) -> Reply {
 	if t == nil { return e }
 	control_navigate(app, t, address)
 	what, _ := remote.param_string(c.params, "wait")
-	return start_wait(app, c, t, what, fmt.printf_alloc(context.temp_allocator, `{"tabId":%d,"url":%s}`, fmt.value(t.id), fmt.value(base.json_quote(t.url))))
+	return start_wait(app, c, t, what, fmt.temp(`{{"tabId":{},"url":{}}}`, t.id, base.json_quote(t.url)))
 }
 
 @(private = "file")
@@ -514,7 +514,7 @@ m_reload :: proc(app: ^App, c: ^Call) -> Reply {
 	ignore, _ := remote.param_bool(c.params, "ignoreCache")
 	control_reload(app, t, ignore)
 	what, _ := remote.param_string(c.params, "wait")
-	return start_wait(app, c, t, what, fmt.printf_alloc(context.temp_allocator, `{"tabId":%d}`, fmt.value(t.id)))
+	return start_wait(app, c, t, what, fmt.temp(`{{"tabId":{}}}`, t.id))
 }
 
 @(private = "file")
@@ -523,7 +523,7 @@ m_history :: proc(app: ^App, c: ^Call, delta: int) -> Reply {
 	if t == nil { return e }
 	control_history(app, t, delta)
 	what, _ := remote.param_string(c.params, "wait")
-	return start_wait(app, c, t, what, fmt.printf_alloc(context.temp_allocator, `{"tabId":%d}`, fmt.value(t.id)))
+	return start_wait(app, c, t, what, fmt.temp(`{{"tabId":{}}}`, t.id))
 }
 
 @(private = "file")
@@ -577,7 +577,7 @@ m_outer_html :: proc(app: ^App, c: ^Call) -> Reply {
 	sel, _ := remote.param_string(c.params, "selector")
 	html, code, why := control_outer_html(t, sel)
 	if code != 0 { return fail(code, why) }
-	return done(fmt.printf_alloc(context.temp_allocator, `{"outerHTML":%s}`, fmt.value(base.json_quote(html))))
+	return done(fmt.temp(`{{"outerHTML":{}}}`, base.json_quote(html)))
 }
 
 @(private = "file")
@@ -596,11 +596,11 @@ m_query_all :: proc(app: ^App, c: ^Call) -> Reply {
 	for n in x.nodes {
 		j_key(&b, ""); j_begin(&b)
 		j_str(&b, "outerHTML", n.outer_html)
-		if n.has_box { j_raw(&b, "box", fmt.printf_alloc(context.temp_allocator, "[%.2f,%.2f,%.2f,%.2f]", fmt.value(n.box.x), fmt.value(n.box.y), fmt.value(n.box.w), fmt.value(n.box.h))) }
+		if n.has_box { j_raw(&b, "box", fmt.temp("[{:.2f},{:.2f},{:.2f},{:.2f}]", n.box.x, n.box.y, n.box.w, n.box.h)) }
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 // The element's box: in CSS pixels from the page's top-left corner (what getBoundingClientRect says), and in window pixels.
@@ -612,7 +612,7 @@ m_box_model :: proc(app: ^App, c: ^Call) -> Reply {
 	if t == nil { return e }
 	x, code, why := control_box_model(app, t, sel)
 	if code != 0 { return fail(code, why) }
-	return done(fmt.printf_alloc(context.temp_allocator, `{"found":true,"visible":%v,"x":%.2f,"y":%.2f,"width":%.2f,"height":%.2f,"window":{"x":%.1f,"y":%.1f,"width":%.1f,"height":%.1f}}`, fmt.value(x.visible), fmt.value(x.box.x), fmt.value(x.box.y), fmt.value(x.box.w), fmt.value(x.box.h), fmt.value(x.window.x), fmt.value(x.window.y), fmt.value(x.window.w), fmt.value(x.window.h)))
+	return done(fmt.temp(`{{"found":true,"visible":{},"x":{:.2f},"y":{:.2f},"width":{:.2f},"height":{:.2f},"window":{{"x":{:.1f},"y":{:.1f},"width":{:.1f},"height":{:.1f}}}}}`, x.visible, x.box.x, x.box.y, x.box.w, x.box.h, x.window.x, x.window.y, x.window.w, x.window.h))
 }
 
 @(private = "file")
@@ -623,9 +623,9 @@ m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 	if t == nil { return e }
 	names: []string
 	if arr, ok := remote.param_array(c.params, "properties"); ok {
-		list := collections.array_alloc_make(context.temp_allocator, string, len(arr))
-		for v in json.array_slice(&arr) { if s, is_s := v.(json.String); is_s { collections.array_alloc_append(&list, string(s)) } }
-		names = collections.array_alloc_slice(&list)
+		list := collections.array_make(string, len(arr), context.temp_allocator)
+		for v in json.array_slice(&arr) { if s, is_s := v.(json.String); is_s { collections.append(&list, string(s)) } }
+		names = collections.to_slice(&list)
 	}
 	x, why := control_computed_style(t, sel, names)
 	if why != "" { return fail(remote.ERR_FAILED, why) }
@@ -634,7 +634,7 @@ m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 	j_key(&b, "computedStyle"); j_begin(&b)
 	for p in x { j_str(&b, p.name, p.value) }
 	j_end(&b); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -689,7 +689,7 @@ m_snapshot :: proc(app: ^App, c: ^Call) -> Reply {
 	if t == nil { return e }
 	q, bad := capture_request_of(c)
 	if bad.code != 0 { return bad }
-	q.path = (strings.concatenate(context.temp_allocator, []string{prefix, ".png"}) or_else "")
+	q.path = (strings.concatenate([]string{prefix, ".png"}, context.temp_allocator) or_else "")
 	q.snapshot = prefix
 	return control_capture(app, c, t, q)
 }
@@ -711,9 +711,9 @@ control_capture :: proc(app: ^App, c: ^Call, t: ^Tab, q: Capture_Request) -> Rep
 	op := op_new(app, c, .Capture, q.timeout_ms, "the capture")
 	op.tab, op.target, op.rect = t.id, q.target, q.rect
 	op.scale = q.scale > 0 ? clamp(q.scale, CAPTURE_SCALE_LEAST, CAPTURE_SCALE_MOST) : 1
-	if q.path != "" { op.path = strings.clone_or_empty(context.allocator, q.path) }
-	if q.selector != "" { op.arg = strings.clone_or_empty(context.allocator, q.selector) }
-	if q.snapshot != "" { op.snapshot = strings.clone_or_empty(context.allocator, q.snapshot) }
+	if q.path != "" { op.path = (strings.clone(q.path, context.allocator) or_else "") }
+	if q.selector != "" { op.arg = (strings.clone(q.selector, context.allocator) or_else "") }
+	if q.snapshot != "" { op.snapshot = (strings.clone(q.snapshot, context.allocator) or_else "") }
 	op.bytes = q.bytes || (q.path == "" && c.local == nil)
 	op.until = app.remote.frame_no + u64(max(q.settle, 0)) + 1
 	// a real window on the taskbar draws nothing: it comes back without taking the focus, and goes back after. A headless
@@ -751,8 +751,8 @@ capture_step :: proc(app: ^App, op: ^Remote_Op, t: ^Tab, timed_out: bool) {
 		case .Rect: rect = {int(op.rect[0]), int(op.rect[1]), int(op.rect[2]), int(op.rect[3])}
 		case .Selector:
 			h, valid := page.query_first(t.page, op.arg)
-			if !valid { finish(app, op, fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "invalid selector %q", fmt.value(op.arg)))); return }
-			if h == base.NIL_HANDLE { finish(app, op, fail(remote.ERR_FAILED, fmt.printf_alloc(context.temp_allocator, "no element matches %q", fmt.value(op.arg)))); return }
+			if !valid { finish(app, op, fail(remote.ERR_PARAMS, fmt.temp("invalid selector {:q}", op.arg))); return }
+			if h == base.NIL_HANDLE { finish(app, op, fail(remote.ERR_FAILED, fmt.temp("no element matches {:q}", op.arg))); return }
 			er, ok := element_window_rect(app, t, h)
 			if !ok { finish(app, op, fail(remote.ERR_FAILED, "the element has no box")); return }
 			if !op.scrolled && (er[1] < pr.min.y || er[1] + er[3] > pr.max.y || er[0] < pr.min.x || er[0] + er[2] > pr.max.x) {
@@ -786,23 +786,23 @@ capture_step :: proc(app: ^App, op: ^Remote_Op, t: ^Tab, timed_out: bool) {
 			// which wait it was: the window drew no frame to copy, the renderer refused the copy, or the GPU did not give the pixels back
 			why := "the GPU did not give the frame's pixels back"
 			if app.remote.capture_window != 0 {
-				why = app.remote.capture_refused > 0 ? fmt.printf_alloc(context.temp_allocator, "the renderer refused the copy at %d frames (another copy under way)", fmt.value(app.remote.capture_refused)) : "the window ended no frame to copy"
+				why = app.remote.capture_refused > 0 ? fmt.temp("the renderer refused the copy at {} frames (another copy under way)", app.remote.capture_refused) : "the window ended no frame to copy"
 			} else if st == .None {
 				why = "no copy was under way"
 			}
-			finish(app, op, fail(remote.ERR_TIMEOUT, fmt.printf_alloc(context.temp_allocator, "timed out waiting for the frame's pixels: %s", fmt.value(why))))
+			finish(app, op, fail(remote.ERR_TIMEOUT, fmt.temp("timed out waiting for the frame's pixels: {}", why)))
 			return
 		}
 		if op.stage == -2 && (st == .Pending || r.capture_window != 0) { op.stage = 3 }   // (asked, its frame not drawn yet: remote_capture_arm)
 	case .Failed: finish(app, op, fail(remote.ERR_FAILED, "the frame could not be read back (device lost, or an empty area)"))
 	case .Ready:
-		defer memory.allocator_free_slice(context.allocator, pixels)
+		defer memory.free(pixels, context.allocator)
 		if op.local != nil && op.path == "" {
 			op.local.done, op.local.size = true, size
 			if op.scale != 1 {
 				op.local.rgba, op.local.size.x, op.local.size.y = scale_rgba(pixels, size.x, size.y, op.scale)
 			} else {
-				op.local.rgba = slice.clone_or_nil(context.allocator, pixels)
+				op.local.rgba = (slice.clone(pixels, context.allocator) or_else nil)
 			}
 			op.local = nil
 			if op.asked { app.remote.capture_window = 0 }
@@ -821,30 +821,30 @@ capture_reply :: proc(op: ^Remote_Op, pixels: []u8, size: [2]int) -> Reply {
 	if op.scale != 1 {
 		rgba, w, h = scale_rgba(pixels, size.x, size.y, op.scale)
 	}
-	defer if op.scale != 1 { memory.allocator_free_slice(context.allocator, rgba) }   // (not in the block above: a defer runs where its block ends, before the picture is encoded)
+	defer if op.scale != 1 { memory.free(rgba, context.allocator) }   // (not in the block above: a defer runs where its block ends, before the picture is encoded)
 	png, ok := images.encode_rgba(rgba, w, h, .Png, 0, false)
 	if !ok { return fail(remote.ERR_FAILED, "the PNG could not be written") }
-	defer memory.allocator_free_slice(context.allocator, png)
+	defer memory.free(png, context.allocator)
 	b := builder()
 	j_begin(&b)
 	if op.path != "" {
-		if i := strings.last_index_any(op.path, "\\/"); i > 0 { _ = os.make_directory_all_err(op.path[:i]) }
-		if err := os.write_entire_file(op.path, png); !err { return fail(remote.ERR_FAILED, fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(op.path))) }
+		if i := strings.last_index_any(op.path, "\\/"); i > 0 { _ = os.make_directory_all(op.path[:i]) }
+		if err := os.write_entire_file(op.path, png); err != .None { return fail(remote.ERR_FAILED, fmt.temp("cannot write {}", op.path)) }
 		j_str(&b, "path", op.path)
 	}
 	j_int(&b, "width", i64(w)); j_int(&b, "height", i64(h)); j_int(&b, "size", i64(len(png)))
 	if op.bytes {
-		enc, _ := (proc(allocator: Allocator, src: []u8) -> (string, base64.Encoding_Error) { n := base64.base64_encoded_len(len(src), true); buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return "", .Buffer_Too_Small; written, err := base64.base64_encode(buf, src); if err != .None do return "", err; return transmute(string)written, .None })(context.temp_allocator, png)
+		enc, _ := base64.base64_encode(png, true, context.temp_allocator)
 		j_str(&b, "data", enc)
 	}
 	j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 // `scale` of the picture, by averaging the source pixels each new one covers (nearest when it grows).
 scale_rgba :: proc(src: []u8, w, h: int, scale: f32) -> (out: []u8, nw, nh: int) {
 	nw, nh = max(int(f32(w) * scale + 0.5), 1), max(int(f32(h) * scale + 0.5), 1)
-	out = memory.allocator_make_slice(context.allocator, u8, nw * nh * 4)
+	out = (memory.make_slice(u8, nw * nh * 4, context.allocator) or_else nil)
 	for y in 0 ..< nh {
 		sy0 := min(int(f32(y) / scale), h - 1)
 		sy1 := clamp(int(math.ceiling(f32(y + 1) / scale)), sy0 + 1, h)
@@ -968,14 +968,14 @@ click_step :: proc(app: ^App, op: ^Remote_Op, t: ^Tab, timed_out: bool) {
 	window_invalidate(wnd, .Remote)
 	if r.frame_no < op.until { return }
 	// (the click is done and its frames are made: what it did to the element, which may have gone with it, is the page's)
-	if op.stage == CLICK_DONE { op_finish(op, done(fmt.printf_alloc(context.temp_allocator, `{"x":%.1f,"y":%.1f}`, fmt.value(op.pos.x), fmt.value(op.pos.y)))); return }
+	if op.stage == CLICK_DONE { op_finish(op, done(fmt.temp(`{{"x":{:.1f},"y":{:.1f}}}`, op.pos.x, op.pos.y))); return }
 	h, valid := page.query_first(t.page, op.arg)
-	if !valid { op_finish(op, fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "invalid selector %q", fmt.value(op.arg)))); return }
+	if !valid { op_finish(op, fail(remote.ERR_PARAMS, fmt.temp("invalid selector {:q}", op.arg))); return }
 	er: [4]f32
 	ok := false
 	if h != base.NIL_HANDLE { er, ok = element_window_rect(app, t, h) }
 	if !ok {
-		if timed_out { op_finish(op, fail(remote.ERR_TIMEOUT, fmt.printf_alloc(context.temp_allocator, "timed out: no element with a box matches %q", fmt.value(op.arg)))) }
+		if timed_out { op_finish(op, fail(remote.ERR_TIMEOUT, fmt.temp("timed out: no element with a box matches {:q}", op.arg))) }
 		return
 	}
 	switch op.stage {
@@ -1012,9 +1012,9 @@ m_drop :: proc(app: ^App, c: ^Call) -> Reply {
 	pos, ok := point_of(app, c, "x", "y")
 	if !ok { return fail(remote.ERR_PARAMS, "x and y are missing") }
 	d: platform.Drag_Data
-	defer collections.array_alloc_destroy(&d.files)
+	defer collections.destroy(&d.files)
 	if arr, has := remote.param_array(c.params, "files"); has {
-		for v in json.array_slice(&arr) { if s, is_ := v.(json.String); is_ { collections.array_alloc_append(&d.files, string(s)) } }
+		for v in json.array_slice(&arr) { if s, is_ := v.(json.String); is_ { collections.append(&d.files, string(s)) } }
 	}
 	d.text, _ = remote.param_string(c.params, "text")
 	d.url, _ = remote.param_string(c.params, "url")
@@ -1036,11 +1036,11 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 	r.steps, _ = remote.param_int(c.params, "steps", api.DRAG_STEPS)
 	// "via": points passed through on the way (window points may be outside the window: the drag leaves it and comes
 	// back, through the window's own drop target, never the real mouse)
-	via := collections.array_alloc_make(context.temp_allocator, [2]f32, 0)
+	via := collections.array_make([2]f32, 0, context.temp_allocator)
 	if arr, has := remote.param_array(c.params, "via"); has {
 		for v in json.array_slice(&arr) {
 			pt, is_ := v.(json.Array)
-			if !is_ || pt.count != 2 { continue }
+			if !is_ || json.array_len(&pt) != 2 { continue }
 			num :: proc(v: json.Value) -> (f64, bool) {
 				#partial switch x in v {
 				case json.Float: return f64(x), true
@@ -1048,13 +1048,14 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 				}
 				return 0, false
 			}
-			x, xok := num(pt.data[0])
-			y, yok := num(pt.data[1])
+			pts_slice := json.array_slice(&pt)
+			x, xok := num(pts_slice[0])
+			y, yok := num(pts_slice[1])
 			if !xok || !yok { continue }
-			collections.array_alloc_append(&via, control_point(app, {x, y}, space_of(c)))
+			collections.append(&via, control_point(app, {x, y}, space_of(c)))
 		}
 	}
-	r.via = collections.array_alloc_slice(&via)
+	r.via = collections.to_slice(&via)
 	// "hold": the button stays down at the end (a picture of the drag on its way: a tab carried over another window's bar);
 	// "resume": a drag held before goes on from here (no press), and ends as asked
 	r.hold, _ = remote.param_bool(c.params, "hold")
@@ -1065,11 +1066,11 @@ m_drag :: proc(app: ^App, c: ^Call) -> Reply {
 // The drag's path: its start, the points it passes through, its end (temporary).
 @(private = "file")
 drag_path :: proc(op: ^Remote_Op) -> [][2]f32 {
-	pts := collections.array_alloc_make(context.temp_allocator, [2]f32, 0)
-	collections.array_alloc_append(&pts, op.pos)
-	collections.array_alloc_append_slice(&pts, collections.array_alloc_slice(&op.via))
-	collections.array_alloc_append(&pts, op.to)
-	return collections.array_alloc_slice(&pts)
+	pts := collections.array_make([2]f32, 0, context.temp_allocator)
+	collections.append(&pts, op.pos)
+	collections.append_slice(&pts, collections.to_slice(&op.via))
+	collections.append(&pts, op.to)
+	return collections.to_slice(&pts)
 }
 
 // Where step `k` (1-based, op.count steps per segment) of the drag's path is.
@@ -1084,17 +1085,17 @@ drag_point :: proc(op: ^Remote_Op, pts: [][2]f32, k: int) -> [2]f32 {
 // The drag left the window and the shell runs the system's drag (dnd_shell.odin hand_off): the rest of the path, as the
 // steps of a scripted drag through the window's own drop target, the release included. The remote drag is then done.
 remote_drag_steps :: proc(app: ^App) -> ([]platform.Drag_Step, bool) {
-	for op in collections.array_alloc_slice(&app.remote.ops) {
+	for op in collections.to_slice(&app.remote.ops) {
 		if op.kind != .Drag || (op.stage != 1 && op.stage != 2) { continue }
 		pts := drag_path(op)
 		total := op.count * (len(pts) - 1)
-		steps := collections.array_alloc_make(context.temp_allocator, platform.Drag_Step, 0)
-		for k in op.idx + 1 ..= total { collections.array_alloc_append(&steps, platform.Drag_Step{pos = drag_point(op, pts, k)}) }
-		if steps.count == 0 { collections.array_alloc_append(&steps, platform.Drag_Step{pos = op.to}) }
+		steps := collections.array_make(platform.Drag_Step, 0, context.temp_allocator)
+		for k in op.idx + 1 ..= total { collections.append(&steps, platform.Drag_Step{pos = drag_point(op, pts, k)}) }
+		if steps.count == 0 { collections.append(&steps, platform.Drag_Step{pos = op.to}) }
 		app.inject_held -= {op.button}   // (released in the system's drag: no release event follows)
 		op.stage = 3
 		op.until = app.remote.frame_no + u64(max(app.remote.cfg.settle_frames, 1))
-		return collections.array_alloc_slice(&steps), true
+		return collections.to_slice(&steps), true
 	}
 	return nil, false
 }
@@ -1128,7 +1129,7 @@ drag_step :: proc(app: ^App, op: ^Remote_Op, timed_out: bool) {
 		op.stage = 3
 		op.until = r.frame_no + u64(max(r.cfg.settle_frames, 1))
 	case:
-		op_finish(op, done(fmt.printf_alloc(context.temp_allocator, `{"x":%.1f,"y":%.1f,"toX":%.1f,"toY":%.1f}`, fmt.value(op.pos.x), fmt.value(op.pos.y), fmt.value(op.to.x), fmt.value(op.to.y))))
+		op_finish(op, done(fmt.temp(`{{"x":{:.1f},"y":{:.1f},"toX":{:.1f},"toY":{:.1f}}}`, op.pos.x, op.pos.y, op.to.x, op.to.y)))
 	}
 }
 
@@ -1202,7 +1203,7 @@ key_text :: proc(key: platform.Key, mods: platform.Modifiers) -> rune {
 
 // "Ctrl+Shift+T", "Enter", "F5", "a", "ArrowLeft"...
 parse_combo :: proc(s: string) -> (key: platform.Key, mods: platform.Modifiers, ok: bool) {
-	parts := strings.split_alloc(context.temp_allocator, s, "+")
+	parts := (strings.split(s, "+", context.temp_allocator) or_else nil)
 	// (a lone "+" or "Ctrl++": the plus key)
 	if len(parts) > 1 && parts[len(parts) - 1] == "" && len(parts) >= 2 {
 		parts = parts[:len(parts) - 1]
@@ -1292,8 +1293,8 @@ m_memory_report :: proc(c: ^Call) -> Reply {
 	file, _ := remote.param_string(c.params, "file")
 	if file == "" { return fail(remote.ERR_PARAMS, "file: where the report goes") }
 	memory_map_report(file, MEMORY_REPORT_LINES)
-	memory_heap_report((strings.concatenate(context.temp_allocator, []string{file, ".heap"}) or_else ""), MEMORY_REPORT_LINES)
-	base.mem_snapshot((strings.concatenate(context.temp_allocator, []string{file, ".live"}) or_else ""))
+	memory_heap_report((strings.concatenate([]string{file, ".heap"}, context.temp_allocator) or_else ""), MEMORY_REPORT_LINES)
+	base.mem_snapshot((strings.concatenate([]string{file, ".live"}, context.temp_allocator) or_else ""))
 	return done("{}")
 }
 
@@ -1307,14 +1308,14 @@ m_stats :: proc(app: ^App, c: ^Call) -> Reply {
 	j_begin(&b)
 	stats_json(&b, s)
 	j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 // control_stats_all as the channel gives it.
 @(private = "file")
-stats_json :: proc(b: ^strings.Allocator_Builder, s: api.Stats) {
-	size :: proc(b: ^strings.Allocator_Builder, key: string, v: [2]int) { j_raw(b, key, fmt.printf_alloc(context.temp_allocator, "[%d,%d]", fmt.value(v.x), fmt.value(v.y))) }
-	surface :: proc(b: ^strings.Allocator_Builder, key: string, x: api.Surface) {
+stats_json :: proc(b: ^strings.Builder, s: api.Stats) {
+	size :: proc(b: ^strings.Builder, key: string, v: [2]int) { j_raw(b, key, fmt.temp("[{},{}]", v.x, v.y)) }
+	surface :: proc(b: ^strings.Builder, key: string, x: api.Surface) {
 		j_key(b, key); j_begin(b)
 		j_bool(b, "fixed", x.fixed); size(b, "size", x.size); size(b, "buffers", x.buffers); size(b, "source", x.source)
 		j_end(b)
@@ -1404,7 +1405,7 @@ stats_json :: proc(b: ^strings.Allocator_Builder, s: api.Stats) {
 		// [read, shown, mouse_x, finger_x, dt, moves, done, waited ms, page_w, area_w] (ticks in microseconds)
 		j_key(b, "dragSamples"); j_begin(b, '[')
 		for x in s.drag_samples {
-			j_raw(b, "", fmt.printf_alloc(context.temp_allocator, "[%d,%d,%.2f,%.2f,%.5f,%d,%d,%.3f,%.1f,%.1f]", fmt.value(x.read_us), fmt.value(x.shown_us), fmt.value(x.pointer), fmt.value(x.edge), fmt.value(x.dt), fmt.value(x.moves), fmt.value(x.done_us), fmt.value(x.waited_ms), fmt.value(x.page_width), fmt.value(x.area_width)))
+			j_raw(b, "", fmt.temp("[{},{},{:.2f},{:.2f},{:.5f},{},{},{:.3f},{:.1f},{:.1f}]", x.read_us, x.shown_us, x.pointer, x.edge, x.dt, x.moves, x.done_us, x.waited_ms, x.page_width, x.area_width))
 		}
 		j_end(b, ']')
 	}
@@ -1442,7 +1443,7 @@ m_console :: proc(app: ^App, c: ^Call) -> Reply {
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 @(private = "file")
@@ -1473,7 +1474,7 @@ m_network :: proc(app: ^App, c: ^Call) -> Reply {
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -1494,7 +1495,7 @@ pref_json :: proc(p: api.Pref) -> string {
 	j_str(&b, "source", p.source)
 	j_bool(&b, "locked", p.locked); j_bool(&b, "restart", p.restart)
 	j_end(&b)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -1502,7 +1503,7 @@ m_pref_get :: proc(app: ^App, c: ^Call) -> Reply {
 	name, bad := need_string(c, "name")
 	if bad.code != 0 { return bad }
 	p, ok := control_pref(app, name)
-	if !ok { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no preference %q", fmt.value(name))) }
+	if !ok { return fail(remote.ERR_PARAMS, fmt.temp("no preference {:q}", name)) }
 	return done(pref_json(p))
 }
 
@@ -1513,8 +1514,8 @@ m_pref_set :: proc(app: ^App, c: ^Call) -> Reply {
 	text := ""
 	switch v in (json.object_get(&c.params, "value") or_else nil) {
 	case json.String:  text = string(v)
-	case json.Integer: text = fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i64(v)))
-	case json.Float:   text = fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(f64(v)))
+	case json.Integer: text = fmt.temp("{}", i64(v))
+	case json.Float:   text = fmt.temp("{}", f64(v))
 	case json.Boolean: text = v ? "true" : "false"
 	case json.Null, json.Array, json.Object: return fail(remote.ERR_PARAMS, "\"value\": a string, number or boolean")
 	case: return fail(remote.ERR_PARAMS, "parameter \"value\" is missing")
@@ -1534,7 +1535,7 @@ m_pref_list :: proc(app: ^App, c: ^Call) -> Reply {
 	j_key(&b, "prefs"); j_begin(&b, '[')
 	for p in control_prefs(app, prefix) { j_raw(&b, "", pref_json(p)) }
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 @(private = "file")
@@ -1549,7 +1550,7 @@ m_commands :: proc(app: ^App) -> Reply {
 		j_end(&b)
 	}
 	j_end(&b, ']'); j_end(&b)
-	return done(strings.allocator_builder_to_string(&b))
+	return done(strings.to_string(&b))
 }
 
 @(private = "file")

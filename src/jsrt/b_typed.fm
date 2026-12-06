@@ -41,14 +41,14 @@ array_buffer_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID, n:
 		return nil
 	}
 	o := object_new_proto(ctx, proto, class)
-	ab := memory.allocator_new(rt_allocator(rt), Array_Buffer)
+	ab := (memory.new(Array_Buffer, rt_allocator(rt)) or_else nil)
 	ab.byte_length = int(n)
 	ab.max_byte_length = int(max_len)
 	ab.shared = class == .shared_array_buffer
 	cap := int(max(n, max_len, 1))
 	ab.data = cast([^]u8)mem_alloc(rt, cap)
 	ab.alloc_len = cap
-	ab.views = collections.array_alloc_make(rt_allocator(rt), ^Object, 0)
+	ab.views = collections.array_make(^Object, 0, rt_allocator(rt))
 	o.data = ab
 	return o
 }
@@ -59,12 +59,12 @@ array_buffer_new_host :: proc(ctx: ^_Pkg_Context, n: i64, host: Buffer_Host, sha
 	rt := ctx.rt
 	cls: Class_ID = shared ? .shared_array_buffer : .array_buffer
 	o := object_new_proto(ctx, proto != nil ? proto : ctx.class_proto[cls], cls)
-	ab := memory.allocator_new(rt_allocator(rt), Array_Buffer)
+	ab := (memory.new(Array_Buffer, rt_allocator(rt)) or_else nil)
 	ab.byte_length = int(n)
 	ab.max_byte_length = int(max_byte_length)
 	ab.shared = shared
-	ab.views = collections.array_alloc_make(rt_allocator(rt), ^Object, 0)
-	ab.host = (proc(_alloc: Allocator, _val: Buffer_Host) -> ^Buffer_Host { _p := memory.allocator_new(_alloc, Buffer_Host); if _p != nil do _p^ = _val; return _p })(rt_allocator(rt), host)
+	ab.views = collections.array_make(^Object, 0, rt_allocator(rt))
+	ab.host = (proc(_alloc: Allocator, _val: Buffer_Host) -> ^Buffer_Host { _p := (memory.new(Buffer_Host, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(rt_allocator(rt), host)
 	ab.host.rt = rt
 	o.data = ab
 	return o
@@ -79,7 +79,7 @@ host_line :: proc(ab: ^Array_Buffer, offset: int, write: bool) -> rawptr {
 	rt := h.rt
 	c := rt.host_cache
 	if c == nil {
-		c = memory.allocator_new(rt_allocator(rt), Host_Cache)
+		c = (memory.new(Host_Cache, rt_allocator(rt)) or_else nil)
 		rt.host_cache = c
 		c.gen = 1
 	}
@@ -211,7 +211,7 @@ buffer_host_release :: proc(rt: ^Runtime, ab: ^Array_Buffer) {
 		if s.host == ab.host {s.host = nil}   // (the copy stays until its slot is used again: a caller may be reading it)
 	}
 	if h := ab.host; h.owned {h.shared.release(h.user)}
-	memory.allocator_free_ptr(rt_allocator(rt), ab.host)
+	memory.free(ab.host, rt_allocator(rt))
 	ab.host = nil
 }
 
@@ -737,7 +737,7 @@ validate_ta_mut :: proc(ctx: ^_Pkg_Context, v: Value) -> (^Object, int, bool) {
 @(private = "file")
 typed_array_alloc :: proc(ctx: ^_Pkg_Context, proto: ^Object, e: Elem, buffer: ^Object, offset: int, length: int, track: bool) -> ^Object {
 	o := object_new_proto(ctx, proto, elem_class(e))
-	ta := memory.allocator_new(rt_allocator(ctx.rt), Typed_Array)
+	ta := (memory.new(Typed_Array, rt_allocator(ctx.rt)) or_else nil)
 	ta.buffer = buffer
 	ta.offset = offset
 	ta.length = length
@@ -861,11 +861,11 @@ typed_array_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i3
 	// iterable or array-like object
 	using_it := get_method(ctx, a0, well_known_atom(.iterator))
 	if is_exception(using_it) {return EXCEPTION}
-	values := collections.array_alloc_make(tmp(rt), Value, 16)
+	values := collections.array_make(Value, 16, tmp(rt))
 	if !is_undefined(using_it) {
 		if src.class == .array && (((src.bits >> 2) & 1) != 0) && is_fast_array_iteration(ctx, src) {
 			ad := array_data(src)
-			for i in 0 ..< int(ad.count) {collections.array_alloc_append(&values, ad.values[i])}
+			for i in 0 ..< int(ad.count) {collections.append(&values, ad.values[i])}
 		} else {
 			it := call(ctx, using_it, a0, {})
 			if is_exception(it) {return EXCEPTION}
@@ -876,12 +876,12 @@ typed_array_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i3
 				v, done, ok2 := iterator_step_value(ctx, it, next)
 				if !ok2 {return EXCEPTION}
 				if done {break}
-				collections.array_alloc_append(&values, v)
+				collections.append(&values, v)
 			}
 		}
 		o := typed_array_new_len(ctx, proto, e, i64(values.count))
 		if o == nil {return EXCEPTION}
-		for v, i in collections.array_alloc_slice(&values) {
+		for v, i in collections.to_slice(&values) {
 			if !typed_array_set_index(ctx, o, f64(i), v) {return EXCEPTION}
 		}
 		return mk_obj(o)
@@ -923,7 +923,7 @@ ta_from :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 	src := arg(args, 0)
 	using_it := get_method(ctx, src, well_known_atom(.iterator))
 	if is_exception(using_it) {return EXCEPTION}
-	values := collections.array_alloc_make(tmp(rt), Value, 16)
+	values := collections.array_make(Value, 16, tmp(rt))
 	al := UNDEFINED
 	n: i64
 	if !is_undefined(using_it) {
@@ -936,7 +936,7 @@ ta_from :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 			v, done, ok := iterator_step_value(ctx, it, next)
 			if !ok {return EXCEPTION}
 			if done {break}
-			collections.array_alloc_append(&values, v)
+			collections.append(&values, v)
 		}
 		n = i64(values.count)
 	} else {
@@ -1015,7 +1015,7 @@ ta_iterate :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 	cb := arg(args, 0)
 	if !is_callable(cb) {return throw_type_error(ctx, "callback is not a function")}
 	this_arg := arg(args, 1)
-	kept := collections.array_alloc_make(tmp(rt), Value, 8)
+	kept := collections.array_make(Value, 8, tmp(rt))
 	mapped: ^Object
 	if magic == 3 {
 		mapped = typed_array_species_create(ctx, o, {mk_int(i32(n))}, i64(n))
@@ -1031,7 +1031,7 @@ ta_iterate :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		case 0: if !to_boolean(r) {return FALSE}
 		case 1: if to_boolean(r) {return TRUE}
 		case 3: if set_index(ctx, mk_obj(mapped), i64(k), r) < 0 {return EXCEPTION}
-		case 4: if to_boolean(r) {collections.array_alloc_append(&kept, v)}
+		case 4: if to_boolean(r) {collections.append(&kept, v)}
 		case 5, 7: if to_boolean(r) {return v}
 		case 6, 8: if to_boolean(r) {return mk_int(i32(k))}
 		}
@@ -1043,7 +1043,7 @@ ta_iterate :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 	case 4:
 		a := typed_array_species_create(ctx, o, {mk_int(i32(kept.count))}, i64(kept.count))
 		if a == nil {return EXCEPTION}
-		for v, i in collections.array_alloc_slice(&kept) {
+		for v, i in collections.to_slice(&kept) {
 			if set_index(ctx, mk_obj(a), i64(i), v) < 0 {return EXCEPTION}
 		}
 		return mk_obj(a)
@@ -1271,7 +1271,7 @@ ta_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Va
 		defer host_unpin_view(ctx, o, true)
 		// the same elements: their bytes, overlapping or not (a large array's values would not fit in the scratch memory)
 		if se == e {
-			if slen > 0 {memory.copy_mem(elem_ptr(o, int(off)), elem_ptr(so, 0), slen * es)}
+			if slen > 0 {memory.bytes_copy(([^]u8)(elem_ptr(o, int(off)))[:slen * es], ([^]u8)(elem_ptr(so, 0))[:slen * es])}
 			return UNDEFINED
 		}
 		if sab != dab {
@@ -1281,7 +1281,7 @@ ta_set :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Va
 			}
 			return UNDEFINED
 		}
-		vals := memory.allocator_make_slice(tmp(rt), Value, slen)
+		vals := (memory.make_slice(Value, slen, tmp(rt)) or_else nil)
 		if len(vals) < slen {return throw_range_error(ctx, "Array buffer allocation failed")}
 		for i in 0 ..< slen {vals[i] = read_elem(ctx, se, elem_ptr(so, i))}
 		for v, i in vals {
@@ -1341,7 +1341,7 @@ ta_slice :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 @(private = "file")
 ta_sort_impl :: proc(ctx: ^_Pkg_Context, o: ^Object, n: int, cmp: Value) -> ([]Value, bool) {
 	rt := ctx.rt
-	vals := memory.allocator_make_slice(tmp(rt), Value, n)
+	vals := (memory.make_slice(Value, n, tmp(rt)) or_else nil)
 	for i in 0 ..< n {vals[i] = ta_get(ctx, o, i)}
 	TS :: struct {
 		ctx:   ^_Pkg_Context,
@@ -1360,7 +1360,7 @@ ta_sort_impl :: proc(ctx: ^_Pkg_Context, o: ^Object, n: int, cmp: Value) -> ([]V
 			return x < y
 		}
 		// stable insertion/merge via indices
-		tbuf := memory.allocator_make_slice(tmp(rt), Value, n)
+		tbuf := (memory.make_slice(Value, n, tmp(rt)) or_else nil)
 		ms :: proc(a, t: []Value, less: proc(a, b: Value) -> bool) {
 			if len(a) < 2 {return}
 			mid := len(a) / 2
@@ -1378,7 +1378,7 @@ ta_sort_impl :: proc(ctx: ^_Pkg_Context, o: ^Object, n: int, cmp: Value) -> ([]V
 		ms(vals, tbuf, less)
 		return vals, true
 	}
-	tb := memory.allocator_make_slice(tmp(rt), Value, n)
+	tb := (memory.make_slice(Value, n, tmp(rt)) or_else nil)
 	merge_sort(&sc, vals, tb)
 	if sc.error {return nil, false}
 	return vals, true
@@ -1530,7 +1530,7 @@ dataview_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) 
 	if off > buf_len {return throw_range_error(ctx, "DataView offset is out of bounds")}
 	if !is_undefined(arg(args, 2)) && off + view_len > buf_len {return throw_range_error(ctx, "DataView length is out of bounds")}
 	o := object_new_proto(ctx, proto, .dataview)
-	ta := memory.allocator_new(rt_allocator(ctx.rt), Typed_Array)
+	ta := (memory.new(Typed_Array, rt_allocator(ctx.rt)) or_else nil)
 	ta.buffer = as_obj(b)
 	ta.offset = int(off)
 	ta.length = int(view_len)
@@ -2077,8 +2077,8 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 				// loose: decode partial
 				if out.count + cl - 1 > max_len {return read, out.count, true}
 				x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ? chunk[2] << 6 : 0)
-				collections.array_alloc_append(out, u8(x >> 16))
-				if cl > 2 {collections.array_alloc_append(out, u8(x >> 8))}
+				collections.append(out, u8(x >> 16))
+				if cl > 2 {collections.append(out, u8(x >> 8))}
 				read = n
 			}
 			return n, out.count, true
@@ -2105,8 +2105,8 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 			}
 			if out.count + cl - 1 > max_len {return read, out.count, true}
 			x := chunk[0] << 18 | chunk[1] << 12 | (cl > 2 ? chunk[2] << 6 : 0)
-			collections.array_alloc_append(out, u8(x >> 16))
-			if cl > 2 {collections.array_alloc_append(out, u8(x >> 8))}
+			collections.append(out, u8(x >> 16))
+			if cl > 2 {collections.append(out, u8(x >> 8))}
 			return n, out.count, true
 		}
 		v := value(c, url)
@@ -2119,7 +2119,7 @@ decode_base64 :: proc(s: ^JS_String, url: bool, last_chunk: string, max_len: int
 		if cl == 4 {
 			if out.count + 3 > max_len {return read, out.count, true}
 			x := chunk[0] << 18 | chunk[1] << 12 | chunk[2] << 6 | chunk[3]
-			collections.array_alloc_append_slice(out, []u8{u8(x >> 16), u8(x >> 8), u8(x)})
+			collections.append_slice(out, []u8{u8(x >> 16), u8(x >> 8), u8(x)})
 			cl = 0
 			read = i
 			if out.count == max_len {return read, out.count, true}
@@ -2151,7 +2151,7 @@ u8_from_base64 :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 		if typed_array_is_out_of_bounds(target) {return throw_type_error(ctx, "TypedArray is detached")}
 		max_len = typed_array_length(ctx, target)
 	}
-	out := collections.array_alloc_make(tmp(rt), u8, 0)
+	out := collections.array_make(u8, 0, tmp(rt))
 	s := str_flat(rt, as_str(sarg))
 	read, written, good := decode_base64(s, alpha == "base64url", last, max_len, &out)
 	if magic == 1 {
@@ -2170,7 +2170,7 @@ u8_from_base64 :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i3
 	if o == nil {return EXCEPTION}
 	if out.count > 0 {
 		b := cast([^]u8)elem_ptr(o, 0)
-		for x, i in collections.array_alloc_slice(&out) {b[i] = x}
+		for x, i in collections.to_slice(&out) {b[i] = x}
 	}
 	return mk_obj(o)
 }
@@ -2203,21 +2203,21 @@ u8_from_hex :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 		}
 		return -1
 	}
-	out := collections.array_alloc_make(tmp(rt), u8, 0)
+	out := collections.array_make(u8, 0, tmp(rt))
 	good := n % 2 == 0
 	read := 0
 	if good {
 		for i := 0; i + 1 < n && out.count < max_len; i += 2 {
 			a, b := hx(str_at(s, i)), hx(str_at(s, i + 1))
 			if a < 0 || b < 0 {good = false; break}
-			collections.array_alloc_append(&out, u8(a << 4 | b))
+			collections.append(&out, u8(a << 4 | b))
 			read = i + 2
 		}
 	}
 	if magic == 1 {
 		host_pin_view(ctx, target)
 		bp := cast([^]u8)elem_ptr(target, 0)
-		for x, i in collections.array_alloc_slice(&out) {bp[i] = x}
+		for x, i in collections.to_slice(&out) {bp[i] = x}
 		host_unpin_view(ctx, target, true)
 		if !good {return throw_syntax_error(ctx, "invalid hex string")}
 		r := new_plain_object(ctx)
@@ -2230,7 +2230,7 @@ u8_from_hex :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 	if o == nil {return EXCEPTION}
 	if out.count > 0 {
 		bp := cast([^]u8)elem_ptr(o, 0)
-		for x, i in collections.array_alloc_slice(&out) {bp[i] = x}
+		for x, i in collections.to_slice(&out) {bp[i] = x}
 	}
 	return mk_obj(o)
 }

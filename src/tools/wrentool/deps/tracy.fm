@@ -32,54 +32,54 @@ TRACY_PROGRAMS :: [3]string{"tracy-profiler.exe", "tracy-capture.exe", "tracy-cs
 #if target.OS == .Windows {
 
 build_tracy :: proc(o: Options) -> bool {
-	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(TRACY_OUT))
+	stamp_file := fmt.temp("{}/STAMP", TRACY_OUT)
 	defines := TRACY_DEFINES
-	stamp := stamp_of(fmt.printf_alloc(context.temp_allocator, "tracy %s %v", fmt.value(TRACY_VERSION), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(defines[0]), fmt.value(defines[1]), fmt.value(defines[2]), fmt.value(defines[3])))), {TRACY_THIS})
-	if !o.force && os.path_exists(TRACY_LIB) && read_stamp(stamp_file) == stamp {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "tracy %s up to date in %s\n", fmt.value(TRACY_VERSION), fmt.value(TRACY_OUT)))
+	stamp := stamp_of(fmt.temp("tracy {} {}", TRACY_VERSION, fmt.temp("[{}, {}, {}, {}]", defines[0], defines[1], defines[2], defines[3])), {TRACY_THIS})
+	if !o.force && os.exists(TRACY_LIB) && read_stamp(stamp_file) == stamp {
+		tooling.say(o.log, fmt.temp("tracy {} up to date in {}\n", TRACY_VERSION, TRACY_OUT))
 		return true
 	}
-	archive := fmt.printf_alloc(context.temp_allocator, "%s/tracy-%s.tar.gz", fmt.value(TEMP_DIR), fmt.value(TRACY_VERSION))
-	if !tooling.download_pinned(fmt.printf_alloc(context.temp_allocator, "%s/v%s.tar.gz", fmt.value(TRACY_ARCHIVES), fmt.value(TRACY_VERSION)), archive, TRACY_SOURCE_SHA256, o.log) { return false }
+	archive := fmt.temp("{}/tracy-{}.tar.gz", TEMP_DIR, TRACY_VERSION)
+	if !tooling.download_pinned(fmt.temp("{}/v{}.tar.gz", TRACY_ARCHIVES, TRACY_VERSION), archive, TRACY_SOURCE_SHA256, o.log) { return false }
 	x := work_folder("tracy")
 	defer base.remove_tree(x)
 	if !unpack(o, archive, x) { return fail(o, "the Tracy archive cannot be unpacked") }
-	source := fmt.printf_alloc(context.temp_allocator, "%s/tracy-%s", fmt.value(x), fmt.value(TRACY_VERSION))
-	objects := fmt.printf_alloc(context.temp_allocator, "%s/obj", fmt.value(x))
-	_ = os.make_directory_all_err(objects)
-	_ = os.make_directory_all_err(TRACY_OUT)
+	source := fmt.temp("{}/tracy-{}", x, TRACY_VERSION)
+	objects := fmt.temp("{}/obj", x)
+	_ = os.make_directory_all(objects)
+	_ = os.make_directory_all(TRACY_OUT)
 	env := msvc_environment()
 	// /Z7: its debug information goes into the program's PDB (the profilers and crash reports name its functions)
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
-	for d in defines { collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "/D%s", fmt.value(d))) }
-	collections.array_alloc_append_slice(&cmd, []string{fmt.printf_alloc(context.temp_allocator, "/Fo%s/", fmt.value(objects)), fmt.printf_alloc(context.temp_allocator, "%s/public/TracyClient.cpp", fmt.value(source))})
-	if tooling.run({command = collections.array_alloc_slice(&cmd), env = env, log = o.log}) != 0 { return fail(o, "the Tracy client does not compile") }
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{msvc_tool(env, "cl.exe"), "/nologo", "/c", "/O2", "/MT", "/EHsc", "/std:c++17", "/Z7", "/W0", "/DNDEBUG"})
+	for d in defines { collections.append(&cmd, fmt.temp("/D{}", d)) }
+	collections.append_slice(&cmd, []string{fmt.temp("/Fo{}/", objects), fmt.temp("{}/public/TracyClient.cpp", source)})
+	if tooling.run({command = collections.to_slice(&cmd), env = env, log = o.log}) != 0 { return fail(o, "the Tracy client does not compile") }
 	_ = os.remove(stamp_file)
-	if tooling.run({command = {msvc_tool(env, "lib.exe"), "/nologo", fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(TRACY_LIB)), fmt.printf_alloc(context.temp_allocator, "%s/TracyClient.obj", fmt.value(objects))}, env = env, log = o.log}) != 0 { return fail(o, "lib failed") }
-	if os.copy_file(fmt.printf_alloc(context.temp_allocator, "%s/LICENSE", fmt.value(TRACY_OUT)), fmt.printf_alloc(context.temp_allocator, "%s/LICENSE", fmt.value(source))) != .None { return fail(o, "the Tracy licence cannot be copied") }
+	if tooling.run({command = {msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", TRACY_LIB), fmt.temp("{}/TracyClient.obj", objects)}, env = env, log = o.log}) != 0 { return fail(o, "lib failed") }
+	if os.copy_file(fmt.temp("{}/LICENSE", source), fmt.temp("{}/LICENSE", TRACY_OUT)) != .None { return fail(o, "the Tracy licence cannot be copied") }
 	if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s (Tracy %s)\n", fmt.value(TRACY_LIB), fmt.value(TRACY_VERSION)))
+	tooling.say(o.log, fmt.temp("built {} (Tracy {})\n", TRACY_LIB, TRACY_VERSION))
 	return true
 }
 
 fetch_tracy :: proc(o: Options) -> bool {
-	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/VIEWER", fmt.value(TRACY_OUT))
+	stamp_file := fmt.temp("{}/VIEWER", TRACY_OUT)
 	programs := TRACY_PROGRAMS
-	if !o.force && os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TRACY_OUT), fmt.value(programs[0]))) && read_stamp(stamp_file) == TRACY_VERSION {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "the Tracy %s viewer is already in %s\n", fmt.value(TRACY_VERSION), fmt.value(TRACY_OUT)))
+	if !o.force && os.exists(fmt.temp("{}/{}", TRACY_OUT, programs[0])) && read_stamp(stamp_file) == TRACY_VERSION {
+		tooling.say(o.log, fmt.temp("the Tracy {} viewer is already in {}\n", TRACY_VERSION, TRACY_OUT))
 		return true
 	}
-	zip := fmt.printf_alloc(context.temp_allocator, "%s/tracy-windows-%s.zip", fmt.value(TEMP_DIR), fmt.value(TRACY_VERSION))
-	if !tooling.download_pinned(fmt.printf_alloc(context.temp_allocator, "%s/v%s/windows-%s.zip", fmt.value(TRACY_RELEASES), fmt.value(TRACY_VERSION), fmt.value(TRACY_VERSION)), zip, TRACY_VIEWER_SHA256, o.log) { return false }
+	zip := fmt.temp("{}/tracy-windows-{}.zip", TEMP_DIR, TRACY_VERSION)
+	if !tooling.download_pinned(fmt.temp("{}/v{}/windows-{}.zip", TRACY_RELEASES, TRACY_VERSION, TRACY_VERSION), zip, TRACY_VIEWER_SHA256, o.log) { return false }
 	x := work_folder("tracy-viewer")
 	defer base.remove_tree(x)
 	if !unpack(o, zip, x) { return fail(o, "the Tracy viewer cannot be unpacked") }
-	_ = os.make_directory_all_err(TRACY_OUT)
+	_ = os.make_directory_all(TRACY_OUT)
 	for p in programs {
-		if os.copy_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TRACY_OUT), fmt.value(p)), fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(x), fmt.value(p))) != .None { return fail(o, fmt.printf_alloc(context.temp_allocator, "%s is not in the release", fmt.value(p))) }
+		if os.copy_file(fmt.temp("{}/{}", x, p), fmt.temp("{}/{}", TRACY_OUT, p)) != .None { return fail(o, fmt.temp("{} is not in the release", p)) }
 	}
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "the Tracy %s viewer is in %s (docs/performance.md, Profilers)\n", fmt.value(TRACY_VERSION), fmt.value(TRACY_OUT)))
+	tooling.say(o.log, fmt.temp("the Tracy {} viewer is in {} (docs/performance.md, Profilers)\n", TRACY_VERSION, TRACY_OUT))
 	return write_stamp(stamp_file, TRACY_VERSION)
 }
 

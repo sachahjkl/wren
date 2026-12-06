@@ -88,13 +88,13 @@ in_document :: proc(d: ^dom.Document, h: base.Handle) -> bool {
 node_compare :: proc(d: ^dom.Document, a, b: base.Handle) -> int {
 	if a == b { return 0 }
 	chain :: proc(d: ^dom.Document, h: base.Handle) -> collections.Array(base.Handle) {
-		out := collections.array_alloc_make(context.temp_allocator, base.Handle, 32)
+		out := collections.array_make(base.Handle, 32, context.temp_allocator)
 		for cur := h; cur != base.NIL_HANDLE; {
-			collections.array_alloc_append(&out, cur)
+			collections.append(&out, cur)
 			if dom.get(d, cur) == nil { break }
 			cur = fparent(d, cur)
 		}
-		slice.reverse(collections.array_alloc_slice(&out))
+		slice.reverse(collections.to_slice(&out))
 		return out
 	}
 	ca, cb := chain(d, a), chain(d, b)
@@ -176,7 +176,7 @@ Select_Mode :: enum u8 { Text, None, All }
 
 @(private)
 select_mode :: proc(d: ^dom.Document, st: ^style.Styled, el: base.Handle, cache: ^collections.Map(base.Handle, Select_Mode)) -> Select_Mode {
-	if cache != nil { if m, ok := collections.map_alloc_get(cache, el); ok { return m } }
+	if cache != nil { if m, ok := collections.get(cache, el); ok { return m } }
 	mode := Select_Mode.Text
 	for cur := el; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
@@ -194,7 +194,7 @@ select_mode :: proc(d: ^dom.Document, st: ^style.Styled, el: base.Handle, cache:
 		}
 		cur = fparent(d, cur)
 	}
-	if cache != nil { collections.map_alloc_set(cache, el, mode) }
+	if cache != nil { collections.set(cache, el, mode) }
 	return mode
 }
 
@@ -318,9 +318,9 @@ item_offset_at :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_Api) -> 
 item_offset_from_start :: proc(l: ^Layout, it: ^Display_Item, x: f32, api: Text_Api) -> int {
 	if x <= 0 || it.text == "" { return 0 }
 	// boundaries, then a binary search on their (monotonic) widths
-	bounds := collections.array_alloc_make(context.temp_allocator, int, len(it.text) + 1)
-	for _, i in it.text { collections.array_alloc_append(&bounds, i) }
-	collections.array_alloc_append(&bounds, len(it.text))
+	bounds := collections.array_make(int, len(it.text) + 1, context.temp_allocator)
+	for _, i in it.text { collections.append(&bounds, i) }
+	collections.append(&bounds, len(it.text))
 	lo, hi := 0, bounds.count - 1
 	if x >= item_prefix_width(l, it, len(it.text), api) { return len(it.text) }
 	for hi - lo > 1 {
@@ -351,7 +351,7 @@ position_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p: Vec2, vi
 		for x := b; x != NONE; x = l.boxes.data[x].parent { if x == scope { return true } }
 		return false
 	}
-	modes := collections.map_alloc_make(context.temp_allocator, base.Handle, Select_Mode, 64)
+	modes := collections.map_make(base.Handle, Select_Mode, 64, context.temp_allocator)
 	best, best_score := -1, max(f32)
 	best_q: Vec2
 	for i in 0 ..< l.items.count {
@@ -403,12 +403,12 @@ item_range :: proc(l: ^Layout, d: ^dom.Document, idx: int, start, end: Text_Pos)
 
 // Display items of text node `node` that show [lo, hi) of it (indices into l.items), for scrolling a match into view.
 items_of_text :: proc(l: ^Layout, d: ^dom.Document, node: base.Handle, lo, hi: int, allocator: Allocator = context.temp_allocator) -> []int {
-	out := collections.array_alloc_make(allocator, int, 0)
+	out := collections.array_make(int, 0, allocator)
 	for i in 0 ..< l.items.count {
 		n, a, b, ok := item_source(l, d, i)
-		if ok && n == node && a < max(hi, lo + 1) && b > lo { collections.array_alloc_append(&out, i) }
+		if ok && n == node && a < max(hi, lo + 1) && b > lo { collections.append(&out, i) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 ////////////////////////////////
@@ -427,7 +427,7 @@ Flat_Text :: struct {
 
 @(private = "file")
 Flat_Builder :: struct {
-	sb:       strings.Allocator_Builder,
+	sb:       strings.Builder,
 	runs:     collections.Array(Flat_Run),
 	breaks:   int,          // required line breaks pending (HTML innerText "required line break count")
 	space:    bool,         // a collapsible space is pending
@@ -439,7 +439,7 @@ Flat_Builder :: struct {
 @(private = "file")
 flush_breaks :: proc(fb: ^Flat_Builder) {
 	if fb.breaks > 0 {
-		if fb.started { for _ in 0 ..< fb.breaks { strings.allocator_builder_append_byte(&fb.sb, '\n') } }
+		if fb.started { for _ in 0 ..< fb.breaks { strings.builder_write_byte(&fb.sb, '\n') } }
 		fb.breaks = 0
 		fb.space = false
 		fb.at_line_start = true
@@ -453,15 +453,15 @@ emit :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, src, src_len: i
 	if fb.space {
 		if !fb.at_line_start {
 			r := fb.space_at
-			r.out, r.out_len = strings.builder_len(fb.sb), 1
-			strings.allocator_builder_append_byte(&fb.sb, ' ')
-			if r.node != base.NIL_HANDLE { collections.array_alloc_append(&fb.runs, r) }
+			r.out, r.out_len = strings.builder_len(&fb.sb), 1
+			strings.builder_write_byte(&fb.sb, ' ')
+			if r.node != base.NIL_HANDLE { collections.append(&fb.runs, r) }
 		}
 		fb.space = false
 	}
-	out := strings.builder_len(fb.sb)
-	strings.allocator_builder_append_string(&fb.sb, text)
-	if node != base.NIL_HANDLE { collections.array_alloc_append(&fb.runs, Flat_Run{out = out, out_len = len(text), node = node, src = src, src_len = src_len}) }
+	out := strings.builder_len(&fb.sb)
+	strings.builder_write_string(&fb.sb, text)
+	if node != base.NIL_HANDLE { collections.append(&fb.runs, Flat_Run{out = out, out_len = len(text), node = node, src = src, src_len = src_len}) }
 	fb.started = true
 	fb.at_line_start = text[len(text) - 1] == '\n'
 }
@@ -557,7 +557,7 @@ not_rendered_child :: proc(d: ^dom.Document, st: ^style.Styled, parent: base.Han
 		return true
 	case .None, .MathML, .Other:
 	}
-	if child.kind == .Text && strings.trim_cutset(child.text, " \t\n\r\f") == "" {
+	if child.kind == .Text && strings.trim(child.text, " \t\n\r\f") == "" {
 		if pcs := style.style_of(st, parent); pcs != nil {
 			#partial switch pcs.display {
 			case .Table, .Inline_Table, .Table_Row_Group, .Table_Header_Group, .Table_Footer_Group, .Table_Row: return true
@@ -596,9 +596,9 @@ emit_atomic :: proc(fb: ^Flat_Builder) {
 	if fb.space && !fb.at_line_start {
 		flush_breaks(fb)
 		r := fb.space_at
-		r.out, r.out_len = strings.builder_len(fb.sb), 1
-		strings.allocator_builder_append_byte(&fb.sb, ' ')
-		if r.node != base.NIL_HANDLE { collections.array_alloc_append(&fb.runs, r) }
+		r.out, r.out_len = strings.builder_len(&fb.sb), 1
+		strings.builder_write_byte(&fb.sb, ' ')
+		if r.node != base.NIL_HANDLE { collections.append(&fb.runs, r) }
 		fb.started = true
 	}
 	fb.space = false
@@ -671,7 +671,7 @@ emit_text :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, lo, hi: in
 					continue
 				}
 				buf, bn := utf8.encode_rune(transform_rune(rr, cs.text_transform, &prev_letter))
-				emit(fb, strings.clone_or_empty(context.temp_allocator, string(buf[:bn])), node, k, m)
+				emit(fb, (strings.clone(string(buf[:bn]), context.temp_allocator) or_else ""), node, k, m)
 				k += m
 			}
 		}
@@ -686,16 +686,16 @@ emit_text :: proc(fb: ^Flat_Builder, text: string, node: base.Handle, lo, hi: in
 // not the host's text). Allocated in `allocator` (temp by default).
 range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, root := base.NIL_HANDLE, allocator: Allocator = context.temp_allocator, selectable_only: bool = false, light: bool = false) -> Flat_Text {
 	modes: collections.Map(base.Handle, Select_Mode)
-	if selectable_only { modes = collections.map_alloc_make(context.temp_allocator, base.Handle, Select_Mode, 64) }
-	fb := Flat_Builder{sb = strings.allocator_builder_make(allocator), runs = collections.array_alloc_make(allocator, Flat_Run, 0), at_line_start = true}
+	if selectable_only { modes = collections.map_make(base.Handle, Select_Mode, 64, context.temp_allocator) }
+	fb := Flat_Builder{sb = strings.builder_make(0, allocator), runs = collections.array_make(Flat_Run, 0, allocator), at_line_start = true}
 	if pos_compare(d, start, end) >= 0 { return {} }
 	top := root
 	if top == base.NIL_HANDLE { top = d.root }
 	Step :: struct { h: base.Handle, exit: bool }
-	stack := collections.array_alloc_make(context.temp_allocator, Step, 64)
-	collections.array_alloc_append(&stack, Step{h = top})
+	stack := collections.array_make(Step, 64, context.temp_allocator)
+	collections.append(&stack, Step{h = top})
 	for stack.count > 0 {
-		s := collections.array_alloc_pop_or_zero(&stack)
+		s := (collections.pop(&stack) or_else {})
 		n := dom.get(d, s.h)
 		if n == nil { continue }
 		if s.exit {
@@ -734,7 +734,7 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 		case .Comment, .Doctype, .Fragment: continue
 		case .Text:
 			if pos_compare(d, {s.h, len(n.text)}, start) <= 0 { continue }
-			if pos_compare(d, {s.h, 0}, end) >= 0 { collections.array_alloc_clear(&stack); continue }   // past the end of the range
+			if pos_compare(d, {s.h, 0}, end) >= 0 { collections.clear(&stack); continue }   // past the end of the range
 			tp := light ? n.parent : fparent(d, s.h)
 			pcs := style.style_of(st, tp)
 			if pcs == nil || pcs.visibility != .Visible || not_rendered_child(d, st, tp, n) { continue }
@@ -750,7 +750,7 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 			if s.h != top && not_rendered_child(d, st, n.parent, n) { continue }
 			// entirely before the range: skip it (its end is before start)
 			if pos_compare(d, pos_after(d, s.h), start) <= 0 && s.h != top { continue }
-			if pos_compare(d, pos_before(d, s.h), end) >= 0 && s.h != top { collections.array_alloc_clear(&stack); continue }
+			if pos_compare(d, pos_before(d, s.h), end) >= 0 && s.h != top { collections.clear(&stack); continue }
 			if n.name == "br" {
 				if pos_compare(d, pos_before(d, s.h), start) >= 0 {
 					fb.space = false   // (a space before a forced line break is not rendered)
@@ -772,16 +772,16 @@ range_text :: proc(d: ^dom.Document, st: ^style.Styled, start, end: Text_Pos, ro
 					emit_atomic(&fb)
 					fb.at_line_start = true   // (its contents start a line of their own: their leading spaces go)
 				}
-				collections.array_alloc_append(&stack, Step{h = s.h, exit = true})
+				collections.append(&stack, Step{h = s.h, exit = true})
 			}
 		}
 		if light {
-			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_alloc_append(&stack, Step{h = c}) }
+			for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.append(&stack, Step{h = c}) }
 		} else {
-			for c := flast(d, s.h); c != base.NIL_HANDLE; c = fprev(d, c) { collections.array_alloc_append(&stack, Step{h = c}) }
+			for c := flast(d, s.h); c != base.NIL_HANDLE; c = fprev(d, c) { collections.append(&stack, Step{h = c}) }
 		}
 	}
-	return Flat_Text{text = strings.allocator_builder_to_string(&fb.sb), runs = collections.array_alloc_slice(&fb.runs)}
+	return Flat_Text{text = strings.to_string(&fb.sb), runs = collections.to_slice(&fb.runs)}
 }
 
 // Where an offset of the flat text is in the DOM (`end`: an offset that ends something maps to the end of the text
@@ -922,15 +922,15 @@ paragraph_range :: proc(d: ^dom.Document, st: ^style.Styled, p: Text_Pos) -> (st
 // HTML of a range (for the clipboard's HTML format)
 
 @(private = "file")
-escape_into :: proc(sb: ^strings.Allocator_Builder, s: string, attr: bool) {
+escape_into :: proc(sb: ^strings.Builder, s: string, attr: bool) {
 	for i in 0 ..< len(s) {
 		c := s[i]
 		switch {
-		case c == '&': strings.allocator_builder_append_string(sb, "&amp;")
-		case c == '<': strings.allocator_builder_append_string(sb, "&lt;")
-		case c == '>': strings.allocator_builder_append_string(sb, "&gt;")
-		case c == '"' && attr: strings.allocator_builder_append_string(sb, "&quot;")
-		case: strings.allocator_builder_append_byte(sb, c)
+		case c == '&': strings.builder_write_string(sb, "&amp;")
+		case c == '<': strings.builder_write_string(sb, "&lt;")
+		case c == '>': strings.builder_write_string(sb, "&gt;")
+		case c == '"' && attr: strings.builder_write_string(sb, "&quot;")
+		case: strings.builder_write_byte(sb, c)
 		}
 	}
 }
@@ -941,7 +941,7 @@ VOID_ELEMENTS := [13]string{"area", "base", "br", "col", "embed", "hr", "img", "
 // The markup of [start, end]: the nodes inside, with the elements that are only partly inside (from the common
 // ancestor down) around them, as browsers put on the clipboard. Scripts and styles are left out.
 range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	if pos_compare(d, start, end) >= 0 { return "" }
 	// common ancestor container
 	common := start.node
@@ -949,15 +949,15 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 	if common == base.NIL_HANDLE { return "" }
 	if n := dom.get(d, common); n != nil && n.kind == .Text { common = fparent(d, common) }
 	Step :: struct { h: base.Handle, exit: bool }
-	stack := collections.array_alloc_make(context.temp_allocator, Step, 64)
+	stack := collections.array_make(Step, 64, context.temp_allocator)
 	cn := dom.get(d, common)
 	_ = cn
-	for c := flast(d, common); c != base.NIL_HANDLE; c = fprev(d, c) { collections.array_alloc_append(&stack, Step{h = c}) }
+	for c := flast(d, common); c != base.NIL_HANDLE; c = fprev(d, c) { collections.append(&stack, Step{h = c}) }
 	for stack.count > 0 {
-		s := collections.array_alloc_pop_or_zero(&stack)
+		s := (collections.pop(&stack) or_else {})
 		n := dom.get(d, s.h)
 		if n == nil { continue }
-		if s.exit { strings.allocator_builder_append_string(&sb, "</"); strings.allocator_builder_append_string(&sb, n.name); strings.allocator_builder_append_byte(&sb, '>'); continue }
+		if s.exit { strings.builder_write_string(&sb, "</"); strings.builder_write_string(&sb, n.name); strings.builder_write_byte(&sb, '>'); continue }
 		if pos_compare(d, pos_after(d, s.h), start) <= 0 { continue }
 		if pos_compare(d, pos_before(d, s.h), end) >= 0 { continue }
 		switch n.kind {
@@ -968,25 +968,25 @@ range_html :: proc(d: ^dom.Document, start, end: Text_Pos, allocator: Allocator 
 			escape_into(&sb, n.text[clamp(lo, 0, len(n.text)):clamp(hi, 0, len(n.text))], false)
 		case .Element:
 			if n.name == "script" || n.name == "style" || n.name == "template" { continue }
-			strings.allocator_builder_append_byte(&sb, '<')
-			strings.allocator_builder_append_string(&sb, n.name)
+			strings.builder_write_byte(&sb, '<')
+			strings.builder_write_string(&sb, n.name)
 			for a in n.attrs {
 				if strings.has_prefix(a.name, "on") { continue }
-				strings.allocator_builder_append_byte(&sb, ' ')
-				strings.allocator_builder_append_string(&sb, a.name)
-				strings.allocator_builder_append_string(&sb, "=\"")
+				strings.builder_write_byte(&sb, ' ')
+				strings.builder_write_string(&sb, a.name)
+				strings.builder_write_string(&sb, "=\"")
 				escape_into(&sb, a.value, true)
-				strings.allocator_builder_append_byte(&sb, '"')
+				strings.builder_write_byte(&sb, '"')
 			}
-			strings.allocator_builder_append_byte(&sb, '>')
+			strings.builder_write_byte(&sb, '>')
 			void := false
 			for v in VOID_ELEMENTS { if v == n.name { void = true } }
 			if void { continue }
-			collections.array_alloc_append(&stack, Step{h = s.h, exit = true})
-			for c := flast(d, s.h); c != base.NIL_HANDLE; c = fprev(d, c) { collections.array_alloc_append(&stack, Step{h = c}) }
+			collections.append(&stack, Step{h = s.h, exit = true})
+			for c := flast(d, s.h); c != base.NIL_HANDLE; c = fprev(d, c) { collections.append(&stack, Step{h = c}) }
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private = "file")

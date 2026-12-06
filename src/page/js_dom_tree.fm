@@ -163,7 +163,7 @@ Node_baseURI :: proc(c: ^Call, node: Api_Node) -> string {
 // The document's base URL: the first <base href> resolved against the document's URL, else the document's URL. A copy
 // in the temporary allocator: the kept one (Base_Url_Cache) changes with the document.
 document_base_url :: proc(p: ^Page) -> string {
-	if bc := base_url_current(p); bc != nil { return strings.clone_or_empty(context.temp_allocator, bc.href) }
+	if bc := base_url_current(p); bc != nil { return (strings.clone(bc.href, context.temp_allocator) or_else "") }
 	return document_base_url_uncached(p)
 }
 
@@ -219,7 +219,7 @@ base_url_current :: proc(p: ^Page) -> ^Base_Url_Cache {
 	a := base.process_allocator()
 	bc^ = Base_Url_Cache{
 		valid = true, cleanup_set = true, doc = d, tree_version = d.tree_version, attr_version = d.attr_version,
-		location = strings.clone_or_empty(a, location), fallback = strings.clone_or_empty(a, fallback), href = strings.clone_or_empty(a, href),
+		location = (strings.clone(location, a) or_else ""), fallback = (strings.clone(fallback, a) or_else ""), href = (strings.clone(href, a) or_else ""),
 	}
 	return bc
 }
@@ -227,10 +227,10 @@ base_url_current :: proc(p: ^Page) -> ^Base_Url_Cache {
 @(private)
 base_url_cache_clear :: proc(bc: ^Base_Url_Cache) {
 	a := base.process_allocator()
-	memory.allocator_free_string(a, bc.location)
-	memory.allocator_free_string(a, bc.fallback)
-	memory.allocator_free_string(a, bc.href)
-	if bc.parse == .Parsed { memory.allocator_free_string(a, bc.parsed.href) }   // (url.destroy frees with the context's allocator)
+	memory.free_string(bc.location, a)
+	memory.free_string(bc.fallback, a)
+	memory.free_string(bc.href, a)
+	if bc.parse == .Parsed { memory.free_string(bc.parsed.href, a) }   // (url.destroy frees with the context's allocator)
 	set := bc.cleanup_set
 	bc^ = {}
 	bc.cleanup_set = set
@@ -254,8 +254,8 @@ document_base_url_uncached :: proc(p: ^Page) -> string {
 			if n.kind != .Element || n.name != "base" { continue }
 			if href, ok := dom.get_attribute(d, ch, "href"); ok {
 				if r, rok := resolve_against(href, p.env.location.href); rok {
-					out := strings.clone_or_empty(context.temp_allocator, r)
-					memory.allocator_free_string(context.allocator, r)
+					out := (strings.clone(r, context.temp_allocator) or_else "")
+					memory.free_string(r, context.allocator)
 					return out
 				}
 			}
@@ -669,7 +669,7 @@ ChildNode_remove :: proc(c: ^Call, node: Api_Node) {
 // become new Text nodes.
 @(private)
 unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(base.Handle), ok: bool) {
-	out = collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	out = collections.array_make(base.Handle, 4, context.temp_allocator)
 	i := 0
 	for i < len(items) {
 		kind := items[i]
@@ -681,13 +681,13 @@ unpack_items :: proc(d: ^dom.Document, items: []u8) -> (out: collections.Array(b
 			for k in 0 ..< 8 { h |= u64(items[i + k]) << (8 * uint(k)) }
 			i += 8
 			if dom.get(d, H(h)) == nil { return out, false }
-			collections.array_alloc_append(&out, H(h))
+			collections.array_append(&out, H(h))
 		case 1:
 			if i + 4 > len(items) { return out, false }
 			n := int(u32(items[i]) | u32(items[i + 1]) << 8 | u32(items[i + 2]) << 16 | u32(items[i + 3]) << 24)
 			i += 4
 			if n > len(items) - i || !base.utf8_valid(string(items[i:i + n])) { return out, false }
-			collections.array_alloc_append(&out, dom.create_text(d, string(items[i:i + n])))
+			collections.array_append(&out, dom.create_text(d, string(items[i:i + n])))
 			i += n
 		case:
 			return out, false
@@ -731,7 +731,7 @@ Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Ap
 	switch mode {
 	case 0, 1, 2:   // prepend, append, replaceChildren
 		if !is_parent_kind(node.data) && nodes.count > 0 { return fail(c, .Hierarchy, "This node cannot have children.") }
-		one, err := convert_nodes(c, collections.array_alloc_slice(&nodes))
+		one, err := convert_nodes(c, collections.array_to_slice(&nodes))
 		if err != .None { return err }
 		if one == base.NIL_HANDLE {
 			if mode == 2 { replace_all(d, this, base.NIL_HANDLE) }
@@ -749,20 +749,20 @@ Node_insertItems :: proc(c: ^Call, node: Api_Node, mode: i32, items: []u8) -> Ap
 	case 3, 4, 5:   // before, after, replaceWith
 		parent := node.data.parent
 		if parent == base.NIL_HANDLE {
-			for n in collections.array_alloc_slice(&nodes) { discard_unused(d, n) }
+			for n in collections.array_to_slice(&nodes) { discard_unused(d, n) }
 			return .None
 		}
 		viable := base.NIL_HANDLE
 		if mode == 3 {
 			prev := node.data.prev
-			for prev != base.NIL_HANDLE && in_nodes(collections.array_alloc_slice(&nodes), prev) { prev = dom.get(d, prev).prev }
+			for prev != base.NIL_HANDLE && in_nodes(collections.array_to_slice(&nodes), prev) { prev = dom.get(d, prev).prev }
 			viable = prev
 		} else {
 			next := node.data.next
-			for next != base.NIL_HANDLE && in_nodes(collections.array_alloc_slice(&nodes), next) { next = dom.get(d, next).next }
+			for next != base.NIL_HANDLE && in_nodes(collections.array_to_slice(&nodes), next) { next = dom.get(d, next).next }
 			viable = next
 		}
-		one, err := convert_nodes(c, collections.array_alloc_slice(&nodes))
+		one, err := convert_nodes(c, collections.array_to_slice(&nodes))
 		if err != .None { return err }
 		if mode == 3 {
 			viable = viable != base.NIL_HANDLE ? dom.get(d, viable).next : dom.get(d, parent).first_child
@@ -852,7 +852,7 @@ replace_data :: proc(c: ^Call, h: base.Handle, offset, count: u32, data: string)
 	if n == nil || !jd_is_char_data(n) { return .None }
 	a, b, ok := base.utf16_range(n.text, int(offset), int(count))
 	if !ok { return fail(c, .Index_Size, "The offset is greater than the node's length.") }
-	out := (strings.concatenate(context.temp_allocator, []string{n.text[:a], data, n.text[b:]}) or_else "")
+	out := (strings.concatenate([]string{n.text[:a], data, n.text[b:]}, context.temp_allocator) or_else "")
 	dom.set_data(d, h, out)
 	return .None
 }
@@ -867,7 +867,7 @@ CharacterData_substringData :: proc(c: ^Call, node: Api_Node, offset: u32, count
 
 CharacterData_appendData :: proc(c: ^Call, node: Api_Node, data: string) {
 	if !jd_is_char_data(node.data) { return }
-	dom.set_data(c.page.doc, H(node.handle), (strings.concatenate(context.temp_allocator, []string{node.data.text, data}) or_else ""))
+	dom.set_data(c.page.doc, H(node.handle), (strings.concatenate([]string{node.data.text, data}, context.temp_allocator) or_else ""))
 }
 
 CharacterData_insertData :: proc(c: ^Call, node: Api_Node, offset: u32, data: string) -> Api_Error {
@@ -889,8 +889,8 @@ Text_splitText :: proc(c: ^Call, node: Api_Node, offset: u32) -> (u64, Api_Error
 	t := node.data.text
 	at, _, ok := base.utf16_range(t, int(offset), 0)
 	if !ok { return 0, fail(c, .Index_Size, "The offset is greater than the Text node's length.") }
-	tail := strings.clone_or_empty(context.temp_allocator, t[at:])
-	head := strings.clone_or_empty(context.temp_allocator, t[:at])
+	tail := (strings.clone(t[at:], context.temp_allocator) or_else "")
+	head := (strings.clone(t[:at], context.temp_allocator) or_else "")
 	nt := dom.create_text(d, tail)
 	if parent := node.data.parent; parent != base.NIL_HANDLE {
 		dom.insert_before(d, parent, nt, dom.get(d, h).next)
@@ -904,9 +904,9 @@ Text_wholeText :: proc(c: ^Call, node: Api_Node) -> string {
 	h := H(node.handle)
 	first := h
 	for p := dom.get(d, first).prev; p != base.NIL_HANDLE && dom.get(d, p).kind == .Text; p = dom.get(d, p).prev { first = p }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { strings.allocator_builder_append_string(&b, dom.get(d, s).text) }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	for s := first; s != base.NIL_HANDLE && dom.get(d, s).kind == .Text; s = dom.get(d, s).next { strings.builder_write_string(&b, dom.get(d, s).text) }
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -1074,14 +1074,14 @@ title_element :: proc(d: ^dom.Document) -> base.Handle {
 // ASCII whitespace stripped and collapsed (HTML "strip and collapse ASCII whitespace").
 @(private)
 collapse_ws :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	pending := false
 	for i in 0 ..< len(s) {
-		if is_ascii_ws(s[i]) { pending = strings.builder_len(b) > 0; continue }
-		if pending { strings.allocator_builder_append_byte(&b, ' '); pending = false }
-		strings.allocator_builder_append_byte(&b, s[i])
+		if is_ascii_ws(s[i]) { pending = strings.builder_len(&b) > 0; continue }
+		if pending { strings.builder_write_byte(&b, ' '); pending = false }
+		strings.builder_write_byte(&b, s[i])
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 Document_title :: proc(c: ^Call) -> string {
@@ -1089,11 +1089,11 @@ Document_title :: proc(c: ^Call) -> string {
 	if d == nil { return "" }
 	t := title_element(d)
 	if t == base.NIL_HANDLE { return "" }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for ch := dom.get(d, t).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if n := dom.get(d, ch); n.kind == .Text { strings.allocator_builder_append_string(&b, n.text) }
+		if n := dom.get(d, ch); n.kind == .Text { strings.builder_write_string(&b, n.text) }
 	}
-	return collapse_ws(strings.allocator_builder_to_string(&b))
+	return collapse_ws(strings.to_string(&b))
 }
 
 Document_set_title :: proc(c: ^Call, value: string) {

@@ -313,7 +313,7 @@ bigint_to_string :: proc(ctx: ^_Pkg_Context, b: ^JS_BigInt, radix: int) -> ^JS_S
 	rt := ctx.rt
 	_ctx_0 := context; _ctx_0.allocator = rt_allocator(rt); context = _ctx_0
 	s := bigint.to_string(b.val, radix)
-	defer memory.allocator_free_string(context.allocator, s)
+	defer memory.free(s, context.allocator)
 	return str_from_latin1(rt, transmute([]u8)s)
 }
 

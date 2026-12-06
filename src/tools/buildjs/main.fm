@@ -25,11 +25,11 @@ main :: proc() {
 			i += 1
 			if i < len(args) { o.out = args[i] }
 		case:
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "buildjs: unknown argument %s\n", fmt.value(args[i])))
-			os.exit_process(2)
+			_ = os.write_standard_error(fmt.to_string("buildjs: unknown argument {}\n", args[i]))
+			os.exit(2)
 		}
 	}
-	if os.set_working_directory(tooling.repo_root()) != .None { _ = os.write_standard_error("buildjs: no repository\n"); os.exit_process(2) }
-	if extra, ok := os.lookup_env(context.allocator, "WREN_ODIN_FLAGS"); ok && extra != "" { o.odin_flags = strings.split_alloc(context.allocator, extra, ";") }
-	os.exit_process(tooling.build_js_engine(o) ? 0 : 1)
+	if os.change_directory(tooling.repo_root()) != .None { _ = os.write_standard_error("buildjs: no repository\n"); os.exit(2) }
+	if extra, ok := os.lookup_env("WREN_ODIN_FLAGS", context.allocator); ok && extra != "" { o.odin_flags = (strings.split(extra, ";", context.allocator) or_else nil) }
+	os.exit(tooling.build_js_engine(o) ? 0 : 1)
 }

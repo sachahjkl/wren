@@ -14,7 +14,7 @@ HTMLInputElement_set_type :: proc(c: ^Call, element: Api_Element, value: string)
 @(private)
 set_length_attr :: proc(c: ^Call, element: Api_Element, attr: string, value: i32) -> Api_Error {
 	if value < 0 { return fail(c, .Index_Size, "The value provided is negative.") }
-	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), attr, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(value))))
+	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), attr, fmt.temp("{}", value)))
 }
 
 HTMLInputElement_set_maxLength :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error { return set_length_attr(c, element, "maxlength", value) }

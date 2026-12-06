@@ -56,14 +56,14 @@ mag_divmod :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 // Single-limb divisor.
 @(private)
 mag_divmod_1 :: proc(a: []Limb, d: Limb) -> (q: []Limb, r: []Limb) {
-	qq := memory.allocator_make_slice(context.allocator, Limb, len(a))
+	qq := (memory.make_slice(Limb, len(a), context.allocator) or_else nil)
 	rem: Dlimb = 0
 	for i := len(a) - 1; i >= 0; i -= 1 {
 		cur := (rem << LIMB_BITS) | Dlimb(a[i])
 		qq[i] = Limb(cur / Dlimb(d))
 		rem = cur % Dlimb(d)
 	}
-	rr := memory.allocator_make_slice(context.allocator, Limb, 1)
+	rr := (memory.make_slice(Limb, 1, context.allocator) or_else nil)
 	rr[0] = Limb(rem)
 	return qq, rr
 }
@@ -77,7 +77,7 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 	// Normalize: shift so the top limb of b has its high bit set.
 	shift := uint(intrinsics.count_leading_zeros(b[n - 1]))
 
-	bn := memory.allocator_make_slice(context.allocator, Limb, int(n))
+	bn := (memory.make_slice(Limb, int(n), context.allocator) or_else nil)
 	if shift == 0 {
 		copy(bn, b)
 	} else {
@@ -90,7 +90,7 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 	}
 
 	// un = a << shift, with one extra high limb.
-	un := memory.allocator_make_slice(context.allocator, Limb, len(a) + 1)
+	un := (memory.make_slice(Limb, len(a) + 1, context.allocator) or_else nil)
 	if shift == 0 {
 		copy(un, a)
 		un[len(a)] = 0
@@ -104,7 +104,7 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 		un[len(a)] = carry
 	}
 
-	qq := memory.allocator_make_slice(context.allocator, Limb, int(m + 1))
+	qq := (memory.make_slice(Limb, int(m + 1), context.allocator) or_else nil)
 	b1 := Dlimb(bn[n - 1])
 	b2 := Dlimb(bn[n - 2])
 
@@ -162,7 +162,7 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 	}
 
 	// Remainder = un[0..n] >> shift.
-	rr := memory.allocator_make_slice(context.allocator, Limb, int(n))
+	rr := (memory.make_slice(Limb, int(n), context.allocator) or_else nil)
 	if shift == 0 {
 		copy(rr, un[:n])
 	} else {
@@ -177,8 +177,8 @@ knuth_d :: proc(a, b: []Limb) -> (q: []Limb, r: []Limb) {
 			rr[i] = Limb(lo | hi)
 		}
 	}
-	memory.allocator_free_slice(context.allocator, bn)
-	memory.allocator_free_slice(context.allocator, un)
+	memory.free(bn, context.allocator)
+	memory.free(un, context.allocator)
 	return qq, rr
 }
 

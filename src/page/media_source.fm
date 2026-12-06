@@ -21,6 +21,7 @@
 // gets InvalidStateError.
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:math"
 mem :: #import "std:memory"
 #import "std:strings"
@@ -112,7 +113,7 @@ media_source_vt := Object_VTable{
 	name = "MediaSource",
 	destroy = proc(p: ^Page, data: rawptr) {
 		ms := (^Media_Source_Object)(data)
-		if p.media != nil && ms.url != "" { collections.map_alloc_delete_key(&p.media.urls, ms.url) }
+		if p.media != nil && ms.url != "" { collections.map_remove(&p.media.urls, ms.url) }
 		// attached and playing: it stays until the element lets go
 		if !p.closed && ms_element(ms) != nil {
 			ms.orphan = true
@@ -128,17 +129,17 @@ source_buffer_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		sb := (^Source_Buffer_Object)(data)
 		sb_free_resources(sb)
-		mem.allocator_free_slice(context.allocator, sb.op_data)
-		mem.allocator_free_string(context.allocator, sb.mime)
-		collections.array_alloc_destroy(&sb.ranges)
-		collections.array_alloc_destroy(&sb.last_ranges)
-		mem.allocator_free_ptr(context.allocator, sb)
+		mem.free_slice(sb.op_data, context.allocator)
+		mem.free_string(sb.mime, context.allocator)
+		collections.array_destroy(&sb.ranges)
+		collections.array_destroy(&sb.last_ranges)
+		mem.free_ptr(sb, context.allocator)
 	},
 }
 
 source_buffer_list_vt := Object_VTable{
 	name = "SourceBufferList",
-	destroy = proc(p: ^Page, data: rawptr) { mem.allocator_free_ptr(context.allocator, (^Source_Buffer_List_Object)(data)) },
+	destroy = proc(p: ^Page, data: rawptr) { mem.free_ptr((^Source_Buffer_List_Object)(data), context.allocator) },
 }
 
 lookup_MediaSource :: proc(c: ^Call, h: u64) -> ^Media_Source_Object { return (^Media_Source_Object)(object_data(c.page, h, &media_source_vt)) }
@@ -151,22 +152,22 @@ lookup_SourceBufferList :: proc(c: ^Call, h: u64) -> ^Source_Buffer_List_Object 
 ms_free :: proc(ms: ^Media_Source_Object, release_children: bool) {
 	p := ms.page
 	if release_children {
-		for sb in collections.array_alloc_slice(&ms.buffers) { sb.ms = nil; object_release(p, sb.self) }
-		for sb in collections.array_alloc_slice(&ms.dead) { object_release(p, sb.self) }
+		for sb in collections.array_to_slice(&ms.buffers) { sb.ms = nil; object_release(p, sb.self) }
+		for sb in collections.array_to_slice(&ms.dead) { object_release(p, sb.self) }
 		if ms.list_all != 0 { object_release(p, ms.list_all) }
 		if ms.list_active != 0 { object_release(p, ms.list_active) }
 	}
-	collections.array_alloc_destroy(&ms.buffers)
-	collections.array_alloc_destroy(&ms.dead)
-	mem.allocator_free_string(context.allocator, ms.url)
+	collections.array_destroy(&ms.buffers)
+	collections.array_destroy(&ms.dead)
+	mem.free_string(ms.url, context.allocator)
 	if ms.remote != nil { mse_unbind(ms) }   // mse_worker.odin
-	mem.allocator_free_ptr(context.allocator, ms)
+	mem.free_ptr(ms, context.allocator)
 }
 
 @(private)
 sb_free_resources :: proc(sb: ^Source_Buffer_Object) {
-	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.allocator_free_ptr(context.allocator, sb.mp4); sb.mp4 = nil }
-	if sb.webm != nil { media.webm_destroy(sb.webm); mem.allocator_free_ptr(context.allocator, sb.webm); sb.webm = nil }
+	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.free_ptr(sb.mp4, context.allocator); sb.mp4 = nil }
+	if sb.webm != nil { media.webm_destroy(sb.webm); mem.free_ptr(sb.webm, context.allocator); sb.webm = nil }
 	media.store_release(sb.vstore); media.store_release(sb.astore)
 	sb.vstore, sb.astore = nil, nil
 	if sb.has_vinfo { media.track_destroy(&sb.vinfo); sb.has_vinfo = false }
@@ -177,7 +178,7 @@ sb_free_resources :: proc(sb: ^Source_Buffer_Object) {
 ms_element :: proc(ms: ^Media_Source_Object) -> ^Media_Element {
 	p := ms.page
 	if ms.el_node == base.NIL_HANDLE || p.media == nil { return nil }
-	el, ok := collections.map_alloc_get(&p.media.elements, ms.el_node)
+	el, ok := collections.map_get(&p.media.elements, ms.el_node)
 	if !ok || el.serial != ms.el_serial || el.ms == nil || el.ms.ms != ms { return nil }
 	return el
 }
@@ -201,10 +202,10 @@ mse_fire :: proc(p: ^Page, handle: u64, type: string) {
 post_object_event :: proc(p: ^Page, handle: u64, type: string) {
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		ev := (^Mse_Event)(data)
-		defer { mem.allocator_free_string(context.allocator, ev.type); mem.allocator_free_ptr(context.allocator, ev) }
+		defer { mem.free_string(ev.type, context.allocator); mem.free_ptr(ev, context.allocator) }
 		if pg == nil || pg.closed { return }
 		object_dispatch(pg, ev.handle, dom.Event{type = ev.type})
-	}, (proc(_alloc: Allocator, _val: Mse_Event) -> ^Mse_Event { _p := mem.allocator_new(_alloc, Mse_Event); if _p != nil do _p^ = _val; return _p })(context.allocator, Mse_Event{handle, strings.clone_or_empty(context.allocator, type)}))
+	}, (proc(_alloc: Allocator, _val: Mse_Event) -> ^Mse_Event { _p := (mem.new(Mse_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Mse_Event{handle, (strings.clone(type, context.allocator) or_else "")}))
 }
 
 ////////////////////////////////
@@ -220,15 +221,15 @@ media_source_make :: proc(c: ^Call, managed: bool) -> (u64, Api_Error) {
 	p := c.page
 	if !p.settings.media.enabled || !p.settings.media.mse_enabled { return 0, fail(c, .Not_Supported, "Media Source Extensions are disabled (media.mse.enabled)") }
 	if p.worker != nil && (p.worker.shared || p.worker.sw.version != 0) { return 0, fail(c, .Not_Supported, "MediaSource is available in windows and dedicated workers only") }
-	ms := mem.allocator_new(context.allocator, Media_Source_Object)
+	ms := (mem.new(Media_Source_Object, context.allocator) or_else nil)
 	ms.page, ms.owner = p, c.owner
 	ms.duration = math.nan_f64()
 	ms.managed = managed
 	if p.worker != nil { mse_bind_worker(p, ms) }   // mse_worker.odin: its element will be in the page
 	h := object_create(p, &media_source_vt, ms, c.owner)
 	ms.self = h
-	ms.list_all = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := mem.allocator_new(_alloc, Source_Buffer_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms}), c.owner)
-	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := mem.allocator_new(_alloc, Source_Buffer_List_Object); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms, active = true}), c.owner)
+	ms.list_all = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms}), c.owner)
+	ms.list_active = object_create(p, &source_buffer_list_vt, (proc(_alloc: Allocator, _val: Source_Buffer_List_Object) -> ^Source_Buffer_List_Object { _p := (mem.new(Source_Buffer_List_Object, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Source_Buffer_List_Object{ms = ms, active = true}), c.owner)
 	return h, .None
 }
 
@@ -238,9 +239,9 @@ MediaSource_registerObjectURL :: proc(c: ^Call, source: Api_MediaSource, url: st
 	// takes the transferred handle as srcObject instead)
 	if c.page.worker != nil || ms.remote != nil { return .None }
 	pm := media_pm(c.page)
-	if ms.url != "" { collections.map_alloc_delete_key(&pm.urls, ms.url); mem.allocator_free_string(context.allocator, ms.url) }
-	ms.url = strings.clone_or_empty(context.allocator, url)
-	collections.map_alloc_set(&pm.urls, ms.url, ms.self)
+	if ms.url != "" { collections.map_remove(&pm.urls, ms.url); mem.free_string(ms.url, context.allocator) }
+	ms.url = (strings.clone(url, context.allocator) or_else "")
+	collections.map_set(&pm.urls, ms.url, ms.self)
 	ms_keep_sync(ms)
 	return .None
 }
@@ -284,11 +285,11 @@ MediaSource_revokeObjectURL :: proc(c: ^Call, url: string) {
 	if c.page.worker != nil { return }
 	pm := c.page.media
 	if pm == nil { return }
-	h, ok := collections.map_alloc_get(&pm.urls, url)
+	h, ok := collections.map_get(&pm.urls, url)
 	if !ok { return }
 	if ms := (^Media_Source_Object)(object_data(c.page, h, &media_source_vt)); ms != nil && ms.url == url {
-		collections.map_alloc_delete_key(&pm.urls, ms.url)
-		mem.allocator_free_string(context.allocator, ms.url)
+		collections.map_remove(&pm.urls, ms.url)
+		mem.free_string(ms.url, context.allocator)
 		ms.url = ""
 		ms_keep_sync(ms)
 	}
@@ -330,7 +331,7 @@ MediaSource_duration :: proc(c: ^Call, source: Api_MediaSource) -> f64 { return 
 
 @(private)
 ms_updating :: proc(ms: ^Media_Source_Object) -> bool {
-	for sb in collections.array_alloc_slice(&ms.buffers) { if sb.updating { return true } }
+	for sb in collections.array_to_slice(&ms.buffers) { if sb.updating { return true } }
 	return false
 }
 
@@ -360,7 +361,7 @@ MediaSource_set_duration :: proc(c: ^Call, source: Api_MediaSource, value: f64) 
 @(private)
 ms_highest_pts :: proc(ms: ^Media_Source_Object) -> f64 {
 	hi: f64
-	for sb in collections.array_alloc_slice(&ms.buffers) {
+	for sb in collections.array_to_slice(&ms.buffers) {
 		for s in ([2]^media.Track_Store{sb.vstore, sb.astore}) {
 			if s == nil { continue }
 			if v, ok := media.store_highest_pts(s); ok { hi = max(hi, media.time_seconds(v)) }
@@ -374,7 +375,7 @@ ms_highest_pts :: proc(ms: ^Media_Source_Object) -> f64 {
 ms_set_duration :: proc(ms: ^Media_Source_Object, value: f64) {
 	if value == ms.duration || (math.is_nan(value) && math.is_nan(ms.duration)) { return }
 	if !math.is_nan(value) && (math.is_nan(ms.duration) || value < ms.duration) {
-		for sb in collections.array_alloc_slice(&ms.buffers) {
+		for sb in collections.array_to_slice(&ms.buffers) {
 			if sb.vstore != nil { media.store_remove(sb.vstore, media.seconds_time(value), media.Time(max(i64))) }
 			if sb.astore != nil { media.store_remove(sb.astore, media.seconds_time(value), media.Time(max(i64))) }
 		}
@@ -393,13 +394,13 @@ MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: str
 	st := &p.settings.media
 	if type == "" { return 0, fail(c, .Type, "The type provided is empty.") }
 	if ms.state != .Open { return 0, fail(c, .Invalid_State, "The MediaSource's readyState is not 'open'.") }
-	if !mse_type_ok(type, st^) { return 0, fail(c, .Not_Supported, fmt.printf_alloc(context.temp_allocator, "The type provided ('%s') is unsupported.", fmt.value(type))) }
+	if !mse_type_ok(type, st^) { return 0, fail(c, .Not_Supported, fmt.temp("The type provided ('{}') is unsupported.", type)) }
 	if ms.buffers.count >= st.mse_max_buffers { return 0, fail(c, .Quota, "This MediaSource has reached the limit of SourceBuffer objects it can handle.") }
 	pt, _ := media.parse_type(type)
 	defer media.parsed_type_destroy(&pt)
-	sb := mem.allocator_new(context.allocator, Source_Buffer_Object)
+	sb := (mem.new(Source_Buffer_Object, context.allocator) or_else nil)
 	sb.page, sb.ms = p, ms
-	sb.mime = strings.clone_or_empty(context.allocator, type)
+	sb.mime = (strings.clone(type, context.allocator) or_else "")
 	sb.managed = ms.managed
 	sb.win_end = math.inf_f64(1)
 	sb.vtrack, sb.atrack = -1, -1
@@ -407,7 +408,7 @@ MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: str
 	sb.want_video, sb.want_audio = media.type_tracks(pt)
 	h := object_create(p, &source_buffer_vt, sb, c.owner)
 	sb.self = h
-	collections.array_alloc_append(&ms.buffers, sb)
+	collections.array_append(&ms.buffers, sb)
 	if mse_proxy(ms) {
 		// a worker's: the page's side makes the real one (its addsourcebuffer comes back from there)
 		ms.next_rid += 1
@@ -423,14 +424,14 @@ MediaSource_addSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, type: str
 
 @(private)
 sb_new_parser :: proc(sb: ^Source_Buffer_Object) {
-	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.allocator_free_ptr(context.allocator, sb.mp4); sb.mp4 = nil }
-	if sb.webm != nil { media.webm_destroy(sb.webm); mem.allocator_free_ptr(context.allocator, sb.webm); sb.webm = nil }
+	if sb.mp4 != nil { media.mp4_destroy(sb.mp4); mem.free_ptr(sb.mp4, context.allocator); sb.mp4 = nil }
+	if sb.webm != nil { media.webm_destroy(sb.webm); mem.free_ptr(sb.webm, context.allocator); sb.webm = nil }
 	sink := media.Demux_Sink{user = sb, tracks = sb_sink_tracks, sample = sb_sink_sample}
 	if sb.is_webm {
-		sb.webm = mem.allocator_new(context.allocator, media.Webm_Demuxer)
+		sb.webm = (mem.new(media.Webm_Demuxer, context.allocator) or_else nil)
 		media.webm_init(sb.webm, sink)
 	} else {
-		sb.mp4 = mem.allocator_new(context.allocator, media.Mp4_Demuxer)
+		sb.mp4 = (mem.new(media.Mp4_Demuxer, context.allocator) or_else nil)
 		media.mp4_init(sb.mp4, sink)
 	}
 	// the frames of the old parser keep their configurations: the new one counts on from where it ended
@@ -451,14 +452,14 @@ ms_remove_buffer :: proc(ms: ^Media_Source_Object, idx: int, events: bool) {
 		sb.op_gen += 1
 		sb.updating = false
 		sb.op = .None
-		mem.allocator_free_slice(context.allocator, sb.op_data)
+		mem.free_slice(sb.op_data, context.allocator)
 		sb.op_data = nil
 		if !proxy {
 			mse_fire(p, sb.self, "abort")
 			mse_fire(p, sb.self, "updateend")
 		}
 	}
-	collections.array_alloc_ordered_remove(&ms.buffers, idx)
+	collections.ordered_remove(&ms.buffers, idx)
 	sb.ms = nil
 	if el := ms_element(ms); el != nil {
 		uses := (el.vstore != nil && el.vstore == sb.vstore) || (el.astore != nil && el.astore == sb.astore)
@@ -471,7 +472,7 @@ ms_remove_buffer :: proc(ms: ^Media_Source_Object, idx: int, events: bool) {
 	sb_free_resources(sb)
 	was_active := sb.init_received
 	sb.init_received = false
-	collections.array_alloc_append(&ms.dead, sb)
+	collections.array_append(&ms.dead, sb)
 	if fire {
 		mse_fire(p, ms.list_all, "removesourcebuffer")
 		if was_active { mse_fire(p, ms.list_active, "removesourcebuffer") }
@@ -481,7 +482,7 @@ ms_remove_buffer :: proc(ms: ^Media_Source_Object, idx: int, events: bool) {
 MediaSource_removeSourceBuffer :: proc(c: ^Call, source: Api_MediaSource, buffer: Api_SourceBuffer) -> Api_Error {
 	ms, sb := source.data, buffer.data
 	idx := -1
-	for b, i in collections.array_alloc_slice(&ms.buffers) { if b == sb { idx = i; break } }
+	for b, i in collections.array_to_slice(&ms.buffers) { if b == sb { idx = i; break } }
 	if idx < 0 { return fail(c, .Not_Found, "The SourceBuffer provided is not contained in this MediaSource.") }
 	if mse_proxy(ms) { mse_command(ms, .Remove_Buffer, sb.rid) }
 	ms_remove_buffer(ms, idx, true)
@@ -508,7 +509,7 @@ ms_end_of_stream :: proc(ms: ^Media_Source_Object, error: string) {
 	} else {
 		// the duration becomes the highest end of what is buffered
 		hi: f64
-		for sb in collections.array_alloc_slice(&ms.buffers) {
+		for sb in collections.array_to_slice(&ms.buffers) {
 			if sb.vstore != nil { if _, e, ok := media.store_extent(sb.vstore); ok { hi = max(hi, media.time_seconds(e)) } }
 			if sb.astore != nil { if _, e, ok := media.store_extent(sb.astore); ok { hi = max(hi, media.time_seconds(e)) } }
 		}
@@ -542,7 +543,7 @@ MediaSource_clearLiveSeekableRange :: proc(c: ^Call, source: Api_MediaSource) ->
 @(private)
 sbl_nth :: proc(l: ^Source_Buffer_List_Object, index: int) -> (sb: ^Source_Buffer_Object, count: int) {
 	if l.ms == nil { return nil, 0 }
-	for b in collections.array_alloc_slice(&l.ms.buffers) {
+	for b in collections.array_to_slice(&l.ms.buffers) {
 		if l.active && !b.init_received { continue }
 		if count == index { sb = b }
 		count += 1
@@ -569,7 +570,7 @@ SourceBufferList_item :: proc(c: ^Call, list: Api_SourceBufferList, index: u32) 
 media_source_attach_url :: proc(el: ^Media_Element, href: string) -> bool {
 	p := el.page
 	if p.media == nil { return false }
-	h, ok := collections.map_alloc_get(&p.media.urls, href)
+	h, ok := collections.map_get(&p.media.urls, href)
 	if !ok && el.blob_href == href && el.blob_ms != 0 { h, ok = el.blob_ms, true }   // (revoked since the src was set)
 	if !ok { return false }
 	ms := (^Media_Source_Object)(object_data(p, h, &media_source_vt))
@@ -586,7 +587,7 @@ ms_attach :: proc(el: ^Media_Element, ms: ^Media_Source_Object) {
 		media_failed(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "the MediaSource is already attached")
 		return
 	}
-	link := mem.allocator_new(context.allocator, Media_Source_Link)
+	link := (mem.new(Media_Source_Link, context.allocator) or_else nil)
 	link.ms = ms
 	el.ms = link
 	el.kind = .Media_Source
@@ -605,7 +606,7 @@ media_source_detach :: proc(el: ^Media_Element) {
 	el.vstore, el.astore = nil, nil   // (the source buffers own them)
 	if link == nil { return }
 	ms := link.ms
-	mem.allocator_free_ptr(context.allocator, link)
+	mem.free_ptr(link, context.allocator)
 	if ms == nil { return }
 	ms.el_node = base.NIL_HANDLE
 	if ms.managed { ms_managed_closed(ms) }
@@ -634,7 +635,7 @@ media_source_buffered :: proc(el: ^Media_Element) -> [][2]f64 {
 	r := media_buffered_ranges(el)
 	if el.ms.ms.state == .Ended && len(r) > 0 {
 		hi: f64
-		for sb in collections.array_alloc_slice(&el.ms.ms.buffers) { hi = max(hi, sb_highest_end(sb)) }
+		for sb in collections.array_to_slice(&el.ms.ms.buffers) { hi = max(hi, sb_highest_end(sb)) }
 		r[len(r) - 1][1] = max(r[len(r) - 1][1], hi)
 	}
 	return r
@@ -643,18 +644,18 @@ media_source_buffered :: proc(el: ^Media_Element) -> [][2]f64 {
 @(private)
 media_source_seekable :: proc(el: ^Media_Element) -> [][2]f64 {
 	ms := el.ms.ms
-	out := collections.array_alloc_make(context.temp_allocator, [2]f64, 0)
+	out := collections.array_make([2]f64, 0, context.temp_allocator)
 	if ms.has_live {
-		collections.array_alloc_append(&out, ms.live)
+		collections.array_append(&out, ms.live)
 	} else if !math.is_nan(ms.duration) {
 		end := ms.duration
 		if math.is_inf(end) {
 			end = 0
 			for r in media_buffered_ranges(el) { end = max(end, r[1]) }
 		}
-		collections.array_alloc_append(&out, [2]f64{0, end})
+		collections.array_append(&out, [2]f64{0, end})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // Every source buffer has had an initialization segment: the element has its metadata.
@@ -662,9 +663,9 @@ media_source_seekable :: proc(el: ^Media_Element) -> [][2]f64 {
 ms_check_ready :: proc(ms: ^Media_Source_Object) {
 	el := ms_element(ms)
 	if el == nil || el.got_tracks || ms.buffers.count == 0 { return }
-	for sb in collections.array_alloc_slice(&ms.buffers) { if !sb.init_received { return } }
+	for sb in collections.array_to_slice(&ms.buffers) { if !sb.init_received { return } }
 	p := ms.page
-	for sb in collections.array_alloc_slice(&ms.buffers) {
+	for sb in collections.array_to_slice(&ms.buffers) {
 		if sb.vstore != nil && el.vstore == nil && el.is_video {
 			el.vstore = sb.vstore
 			el.vinfo, el.has_vinfo = media.track_clone(sb.vinfo), true
@@ -682,7 +683,7 @@ ms_check_ready :: proc(ms: ^Media_Source_Object) {
 	el.got_tracks = true
 	if math.is_nan(ms.duration) {
 		d := 0.0
-		for sb in collections.array_alloc_slice(&ms.buffers) { d = max(d, sb.init_duration) }
+		for sb in collections.array_to_slice(&ms.buffers) { d = max(d, sb.init_duration) }
 		ms.duration = d > 0 ? d : math.inf_f64(1)
 	}
 	el.duration = ms.duration
@@ -752,7 +753,7 @@ sb_highest_end :: proc(sb: ^Source_Buffer_Object) -> f64 {
 @(private)
 sb_ranges :: proc(sb: ^Source_Buffer_Object) -> [][2]f64 {
 	gap := sb.page.settings.media.gap_tolerance
-	out := collections.array_alloc_make(context.temp_allocator, [2]f64, 0)
+	out := collections.array_make([2]f64, 0, context.temp_allocator)
 	a, v: []media.Range
 	if sb.vstore != nil { v = media.store_ranges(sb.vstore, gap, context.temp_allocator) }
 	if sb.astore != nil { a = media.store_ranges(sb.astore, gap, context.temp_allocator) }
@@ -760,22 +761,22 @@ sb_ranges :: proc(sb: ^Source_Buffer_Object) -> [][2]f64 {
 	case sb.vstore != nil && sb.astore != nil:
 		for x in v { for y in a {
 			s, e := max(x.start, y.start), min(x.end, y.end)
-			if e > s { collections.array_alloc_append(&out, [2]f64{media.time_seconds(s), media.time_seconds(e)}) }
+			if e > s { collections.array_append(&out, [2]f64{media.time_seconds(s), media.time_seconds(e)}) }
 		} }
-	case sb.vstore != nil: for x in v { collections.array_alloc_append(&out, [2]f64{media.time_seconds(x.start), media.time_seconds(x.end)}) }
-	case sb.astore != nil: for x in a { collections.array_alloc_append(&out, [2]f64{media.time_seconds(x.start), media.time_seconds(x.end)}) }
+	case sb.vstore != nil: for x in v { collections.array_append(&out, [2]f64{media.time_seconds(x.start), media.time_seconds(x.end)}) }
+	case sb.astore != nil: for x in a { collections.array_append(&out, [2]f64{media.time_seconds(x.start), media.time_seconds(x.end)}) }
 	}
 	// once the stream has ended its last range reaches the end of the longest track
 	if sb.ms != nil && sb.ms.state == .Ended && out.count > 0 {
 		out.data[out.count - 1][1] = max(out.data[out.count - 1][1], sb_highest_end(sb))
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 SourceBuffer_ranges :: proc(c: ^Call, b: Api_SourceBuffer) -> ([]u8, Api_Error) {
 	sb := b.data
 	if e := sb_check(c, sb); e != .None { return nil, e }
-	if mse_proxy(sb.ms) { return ranges_bytes(collections.array_alloc_slice(&sb.ranges)), .None }   // the mirror of the page's buffer
+	if mse_proxy(sb.ms) { return ranges_bytes(collections.array_to_slice(&sb.ranges)), .None }   // the mirror of the page's buffer
 	return ranges_bytes(sb_ranges(sb)), .None
 }
 
@@ -864,8 +865,8 @@ SourceBuffer_appendBuffer :: proc(c: ^Call, b: Api_SourceBuffer, data: []u8) -> 
 	if !sb_make_room(sb, len(data)) { return fail(c, .Quota, "The SourceBuffer is full, and cannot free space to append additional buffers.") }
 	sb.updating = true
 	sb.op = .Append
-	mem.allocator_free_slice(context.allocator, sb.op_data)
-	sb.op_data = mem.allocator_make_slice(context.allocator, byte, len(data))
+	mem.free_slice(sb.op_data, context.allocator)
+	sb.op_data = (mem.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(sb.op_data, data)
 	sb_schedule(sb)
 	return .None
@@ -900,7 +901,7 @@ SourceBuffer_abort :: proc(c: ^Call, b: Api_SourceBuffer) -> Api_Error {
 		sb.op_gen += 1
 		sb.updating = false
 		sb.op = .None
-		mem.allocator_free_slice(context.allocator, sb.op_data)
+		mem.free_slice(sb.op_data, context.allocator)
 		sb.op_data = nil
 		mse_fire(sb.page, sb.self, "abort")
 		mse_fire(sb.page, sb.self, "updateend")
@@ -918,7 +919,7 @@ SourceBuffer_changeType :: proc(c: ^Call, b: Api_SourceBuffer, type: string) -> 
 	st := &c.page.settings.media
 	if type == "" { return fail(c, .Type, "The type provided is empty.") }
 	if e := sb_check_idle(c, sb); e != .None { return e }
-	if !mse_type_ok(type, st^) { return fail(c, .Not_Supported, fmt.printf_alloc(context.temp_allocator, "The type provided ('%s') is unsupported.", fmt.value(type))) }
+	if !mse_type_ok(type, st^) { return fail(c, .Not_Supported, fmt.temp("The type provided ('{}') is unsupported.", type)) }
 	pt, _ := media.parse_type(type)
 	defer media.parsed_type_destroy(&pt)
 	ms_reopen(sb.ms)
@@ -944,12 +945,12 @@ sb_schedule :: proc(sb: ^Source_Buffer_Object) {
 	mse_fire(p, sb.self, "updatestart")
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Sb_Task)(data)
-		defer mem.allocator_free_ptr(context.allocator, t)
+		defer mem.free_ptr(t, context.allocator)
 		if pg == nil || pg.closed { return }
 		sb := (^Source_Buffer_Object)(object_data(pg, t.handle, &source_buffer_vt))
 		if sb == nil || sb.op_gen != t.gen || !sb.updating { return }
 		sb_run(sb)
-	}, (proc(_alloc: Allocator, _val: Sb_Task) -> ^Sb_Task { _p := mem.allocator_new(_alloc, Sb_Task); if _p != nil do _p^ = _val; return _p })(context.allocator, Sb_Task{sb.self, sb.op_gen}))
+	}, (proc(_alloc: Allocator, _val: Sb_Task) -> ^Sb_Task { _p := (mem.new(Sb_Task, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Sb_Task{sb.self, sb.op_gen}))
 }
 
 @(private)
@@ -966,7 +967,7 @@ sb_run :: proc(sb: ^Source_Buffer_Object) {
 			if sb.mp4 != nil { media.mp4_reset_parser(sb.mp4) }
 			if sb.webm != nil { media.webm_reset_parser(sb.webm) }
 		}
-		mem.allocator_free_slice(context.allocator, sb.op_data)
+		mem.free_slice(sb.op_data, context.allocator)
 		sb.op_data = nil
 	case .Remove:
 		a := media.seconds_time(sb.op_range[0])
@@ -1085,11 +1086,11 @@ sb_sink_sample :: proc(user: rawptr, track: int, s: media.Sample) {
 // element.buffered, played, seekable as (start, end) pairs of f64 (little endian).
 @(private)
 ranges_bytes :: proc(r: [][2]f64) -> []u8 {
-	out := mem.allocator_make_slice(context.temp_allocator, u8, len(r) * 16)
+	out := (mem.make_slice(u8, len(r) * 16, context.temp_allocator) or_else nil)
 	for x, i in r {
 		a, b := x[0], x[1]
-		mem.copy_mem(&out[i * 16], &a, 8)
-		mem.copy_mem(&out[i * 16 + 8], &b, 8)
+		intrinsics.mem_copy(&out[i * 16], &a, 8)
+		intrinsics.mem_copy(&out[i * 16 + 8], &b, 8)
 	}
 	return out
 }

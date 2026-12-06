@@ -25,6 +25,7 @@ config :: #import "trame:config"
 fmt :: #import "std:format"
 lay :: #import "wb:layout"
 rand :: #import "std:random"
+time :: #import "std:temporal"
 
 // ======== newtab_art_page_test.fm ========
 // Until the first painting is there, the page says that one is on its way (a spinner and a sentence), not only a bare gradient.
@@ -64,7 +65,7 @@ a_painting_is_encoded_again_only_for_a_gain :: proc(t: ^testing.T) {
 	H :: 600
 	SHORT :: 300
 	QUALITY :: f32(0.8)
-	rgba := memory.allocator_make_slice(context.temp_allocator, u8, int(W * H * 4))
+	rgba := (memory.make_slice(u8, int(W * H * 4), context.temp_allocator) or_else nil)
 	for i in 0 ..< W * H { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = u8(i * 7), u8(i / W), u8(i * 13), 255 }
 	source, ok := images.encode_rgba(rgba, W, H, .Jpeg, 1, false, context.temp_allocator)
 	testing.expect(t, ok, "the source is encoded")
@@ -95,9 +96,9 @@ pacing_budget_follows_the_rate :: proc(t: ^testing.T) {
 	test_app(t)
 	for hz in ([5]f64{60, 120, 144, 180, 240}) {
 		period := 1000 / platform.cadence_target_rate(hz, 0, 0)
-		testing.expectf(t, abs(period - 1000 / hz) < 1e-9, "%v Hz: budget %v", fmt.value(hz), fmt.value(period))
+		testing.expectf(t, abs(period - 1000 / hz) < 1e-9, "{} Hz: budget {}", hz, period)
 		// simulated on a 180 Hz monitor: the budget is the simulated rate's
-		testing.expectf(t, abs(1000 / platform.cadence_target_rate(180, hz, 0) - 1000 / hz) < 1e-9, "%v Hz simulated", fmt.value(hz))
+		testing.expectf(t, abs(1000 / platform.cadence_target_rate(180, hz, 0) - 1000 / hz) < 1e-9, "{} Hz simulated", hz)
 	}
 	period := f32(1000 / platform.cadence_target_rate(180, 0, 0))
 	testing.expect(t, abs(period - 5.5556) < 1e-3, "180 Hz: 5.56 ms")
@@ -135,7 +136,7 @@ the_frame_rate_is_the_standard_setting :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.set_from_string(&p, FRAME_RATE_PREF, FRAME_RATE_UNCAPPED, .User), config.Set_Error.None)
 	testing.expect(t, pacer_settings_from_prefs(&p).uncapped)
 	for gone in ([]string{"browser.frame.target_hz", "browser.frame.max_hz", "browser.frame.cap", "browser.frame.cap_custom_hz"}) {
-		testing.expectf(t, config.ref_of(&p, gone) == config.NO_REF, "%s is gone", fmt.value(gone))
+		testing.expectf(t, config.ref_of(&p, gone) == config.NO_REF, "{} is gone", gone)
 	}
 }
 
@@ -149,7 +150,7 @@ retired_frame_preferences_are_ignored :: proc(t: ^testing.T) {
 	register_frame_prefs(&p)
 	before := pacer_settings_from_prefs(&p)
 	for name in RETIRED_FRAME_PREFS {
-		for d in FRAME_PREFS { testing.expectf(t, d.name != name, "%s is retired and registered", fmt.value(name)) }
+		for d in FRAME_PREFS { testing.expectf(t, d.name != name, "{} is retired and registered", name) }
 		testing.expect_value(t, config.set_from_string(&p, name, "0", .User), config.Set_Error.Unknown)   // kept, applied to nothing
 	}
 	testing.expect(t, pacer_settings_from_prefs(&p) == before, "nothing changes")
@@ -210,7 +211,7 @@ the_cadence_model_decides_as_the_browser_did :: proc(t: ^testing.T) {
 			d := platform.frame_decision(&c, in_)
 			seen[d.state] = true
 			if d.present_at_once != at_once || d.wait_swap_chain != swap || d.latency != latency || d.wait_ns != wait {
-				testing.expectf(t, false, "frame %d %v: model %v, browser at_once %v swap %v latency %d wait %d", fmt.value(i), fmt.value("<Cadence_Inputs>"), fmt.value("<Frame_Decision>"), fmt.value(at_once), fmt.value(swap), fmt.value(latency), fmt.value(wait))
+				testing.expectf(t, false, "frame {} {}: model {}, browser at_once {} swap {} latency {} wait {}", i, "<Cadence_Inputs>", "<Frame_Decision>", at_once, swap, latency, wait)
 				return
 			}
 			testing.expect_value(t, platform.cadence_at_once(&c), at_once)
@@ -222,7 +223,7 @@ the_cadence_model_decides_as_the_browser_did :: proc(t: ^testing.T) {
 				l.present_ns = now
 			}
 		}
-		for s in platform.Cadence_State { testing.expectf(t, seen[s], "%v never decided", fmt.value((proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(s))) }
+		for s in platform.Cadence_State { testing.expectf(t, seen[s], "{} never decided", (proc "contextless" (_v: platform.Cadence_State) -> string { #partial switch _v { case .Rest: return "Rest"; case .Continuous: return "Continuous"; case .Drag: return "Drag"; case .Input_Answer: return "Input_Answer"; case .Resize_Step: return "Resize_Step"; case .Resize_Burst: return "Resize_Burst"; }; return "" })(s)) }
 	}
 }
 
@@ -238,8 +239,8 @@ a_displayed_frame_gives_its_drag_sample_the_refresh_it_was_shown_at :: proc(t: ^
 		pacer_of(app).read_tick = read
 		drag_probe_note(app, 10, 12)
 	}
-	drag_probe_displayed(app, {read = {nanoseconds = 2000}, shown = {nanoseconds = 9000}})
-	drag_probe_displayed(app, {read = {nanoseconds = 7777}, shown = {nanoseconds = 1}})   // a chrome frame of no drag: nothing matches
+	drag_probe_displayed(app, {read = time.Monotonic_Instant(2000), shown = time.Monotonic_Instant(9000)})
+	drag_probe_displayed(app, {read = time.Monotonic_Instant(7777), shown = time.Monotonic_Instant(1)})   // a chrome frame of no drag: nothing matches
 	testing.expect_value(t, app.drag_probe.ring[0].shown, 0)
 	testing.expect_value(t, app.drag_probe.ring[1].shown, 9000)
 	testing.expect_value(t, app.drag_probe.ring[2].shown, 0)
@@ -260,10 +261,10 @@ autoscroll_goes_faster_only_far_from_the_anchor :: proc(t: ^testing.T) {
 	now.max_speed, now.full_dist = AUTOSCROLL_TOP_SPEED, AUTOSCROLL_FULL_DISTANCE
 	for off in ([]f32{30, 72, 160, 280}) {
 		a, b := ui.autoscroll_axis_speed(off, before), ui.autoscroll_axis_speed(off, now)
-		testing.expectf(t, abs(b - a) <= a * NEAR_WITHIN, "at %v px: %v, it was %v", fmt.value(off), fmt.value(b), fmt.value(a))
+		testing.expectf(t, abs(b - a) <= a * NEAR_WITHIN, "at {} px: {}, it was {}", off, b, a)
 	}
 	top, was := ui.autoscroll_axis_speed(FAR_AWAY, now), ui.autoscroll_axis_speed(FAR_AWAY, before)
-	testing.expectf(t, abs(top / was - TOP_RATIO) < 0.001, "the top: %v, it was %v", fmt.value(top), fmt.value(was))
+	testing.expectf(t, abs(top / was - TOP_RATIO) < 0.001, "the top: {}, it was {}", top, was)
 }
 
 // A second of scrolling goes as far whatever the frames: 180 of them, 60, or uneven ones.
@@ -277,13 +278,13 @@ autoscroll_goes_as_far_at_any_frame_rate :: proc(t: ^testing.T) {
 		for s in frames { y += autoscroll_frame_delta({0, SPEED}, s, SCALE).y }
 		return y
 	}
-	fast := memory.allocator_make_slice(context.temp_allocator, f32, 180)
+	fast := (memory.make_slice(f32, 180, context.temp_allocator) or_else nil)
 	for &s in fast { s = 1.0 / 180 }
-	slow := memory.allocator_make_slice(context.temp_allocator, f32, 60)
+	slow := (memory.make_slice(f32, 60, context.temp_allocator) or_else nil)
 	for &s in slow { s = 1.0 / 60 }
 	want := f32(SPEED * SCALE)
-	testing.expectf(t, abs(far(fast) - want) < WITHIN, "180 frames: %v", fmt.value(far(fast)))
-	testing.expectf(t, abs(far(slow) - want) < WITHIN, "60 frames: %v", fmt.value(far(slow)))
+	testing.expectf(t, abs(far(fast) - want) < WITHIN, "180 frames: {}", far(fast))
+	testing.expectf(t, abs(far(slow) - want) < WITHIN, "60 frames: {}", far(slow))
 	testing.expectf(t, abs(far({0.5, 0.25, 0.25}) - want) < WITHIN, "three uneven frames")
 }
 
@@ -336,10 +337,10 @@ fx_close :: proc(f: ^Cursor_Fx) {
 @(private = "file")
 center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 	h := dom.find_by_id(f.doc, id)
-	for it in collections.array_alloc_slice(&f.l.items) {
+	for it in collections.to_slice(&f.l.items) {
 		if it.node == h && (it.kind == .Box || it.kind == .Control || it.kind == .Replaced) { return (it.rect.min + it.rect.max) * 0.5 }
 	}
-	for it in collections.array_alloc_slice(&f.l.items) { if it.node == h { return (it.rect.min + it.rect.max) * 0.5 } }
+	for it in collections.to_slice(&f.l.items) { if it.node == h { return (it.rect.min + it.rect.max) * 0.5 } }
 	return {-1, -1}
 }
 
@@ -347,7 +348,7 @@ center_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 @(private = "file")
 text_of :: proc(f: ^Cursor_Fx, id: string) -> [2]f32 {
 	h := dom.find_by_id(f.doc, id)
-	for it in collections.array_alloc_slice(&f.l.items) { if it.node == h && it.kind == .Text { return (it.rect.min + it.rect.max) * 0.5 } }
+	for it in collections.to_slice(&f.l.items) { if it.node == h && it.kind == .Text { return (it.rect.min + it.rect.max) * 0.5 } }
 	return {-1, -1}
 }
 
@@ -396,7 +397,7 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	defer fx_close(&f)
 	expect_at :: proc(t: ^testing.T, f: ^Cursor_Fx, p: [2]f32, want: platform.Cursor, what: string, loc := #caller_location) {
 		pc := at(f, p)
-		testing.expectf(t, pc.keyword == want, "%s at %v: %v, want %v", fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value((proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(pc.keyword)), fmt.value((proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(want)), loc = loc)
+		testing.expectf(t, pc.keyword == want, "{} at {}: {}, want {}", what, fmt.temp("[{}, {}]", p[0], p[1]), (proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(pc.keyword), (proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(want), loc = loc)
 	}
 	expect_at(t, &f, text_of(&f, "kid"), .Hand, "pointer inherited by a span's text")
 	expect_at(t, &f, center_of(&f, "none"), .None, "cursor: none")
@@ -421,14 +422,14 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	; {
 		g := dom.find_by_id(f.doc, "gap")
 		first, second := -1, -1
-		for it, i in collections.array_alloc_slice(&f.l.items) {
+		for it, i in collections.to_slice(&f.l.items) {
 			if it.node != g || it.kind != .Text { continue }
 			if first < 0 { first = i } else if second < 0 && it.rect.min.y > f.l.items.data[first].rect.max.y { second = i }
 		}
 		if first >= 0 && second >= 0 {
 			a, b := f.l.items.data[first].rect, f.l.items.data[second].rect
 			mid := [2]f32{a.min.x + 4, (a.max.y + b.min.y) * 0.5}
-			testing.expectf(t, b.min.y - a.max.y > 4, "a real gap between the lines (%.1f -> %.1f)", fmt.value(a.max.y), fmt.value(b.min.y))
+			testing.expectf(t, b.min.y - a.max.y > 4, "a real gap between the lines ({:.1f} -> {:.1f})", a.max.y, b.min.y)
 			expect_at(t, &f, mid, .Text, "between two lines")
 		} else {
 			testing.expect(t, false, "the paragraph wraps")
@@ -436,7 +437,7 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	}
 	// css off: every cursor is auto's
 	pc := at(&f, text_of(&f, "kid"), false)
-	testing.expectf(t, pc.keyword == .Text && pc.images == nil, "page cursors off: auto's I-beam over text (%v)", fmt.value((proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(pc.keyword)))
+	testing.expectf(t, pc.keyword == .Text && pc.images == nil, "page cursors off: auto's I-beam over text ({})", (proc "contextless" (_v: platform.Cursor) -> string { #partial switch _v { case .Arrow: return "Arrow"; case .Hand: return "Hand"; case .Text: return "Text"; case .Resize_H: return "Resize_H"; case .Resize_V: return "Resize_V"; case .Move: return "Move"; case .Not_Allowed: return "Not_Allowed"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .No_Drop: return "No_Drop"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .Resize_N: return "Resize_N"; case .Resize_E: return "Resize_E"; case .Resize_S: return "Resize_S"; case .Resize_W: return "Resize_W"; case .Resize_NE: return "Resize_NE"; case .Resize_NW: return "Resize_NW"; case .Resize_SE: return "Resize_SE"; case .Resize_SW: return "Resize_SW"; case .Resize_NESW: return "Resize_NESW"; case .Resize_NWSE: return "Resize_NWSE"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(pc.keyword))
 	// images and their fallback
 	pc = at(&f, center_of(&f, "img"))
 	testing.expect(t, pc.keyword == .Grab && len(pc.images) == 2, "url() and image-set() before the keyword")
@@ -450,7 +451,7 @@ page_cursor_resolution :: proc(t: ^testing.T) {
 	// the scroll container's bar: the arrow, whatever the CSS says
 	sc := dom.find_by_id(f.doc, "scroller")
 	found := false
-	for it in collections.array_alloc_slice(&f.l.items) {
+	for it in collections.to_slice(&f.l.items) {
 		if it.kind == .Scrollbar && it.node == sc {
 			found = true
 			expect_at(t, &f, (it.rect.min + it.rect.max) * 0.5, .Arrow, "over a scroll bar")
@@ -467,7 +468,7 @@ page_cursor_keywords :: proc(t: ^testing.T) {
 	for k in style.Cursor {
 		c := cursor_of_keyword(k)
 		if k == .Auto { testing.expect(t, c == .Arrow); continue }
-		testing.expectf(t, platform.cursor_css_name(c) == style.cursor_keyword_name(k), "%s -> %s", fmt.value(enum_name(k)), fmt.value(enum_name(c)))
+		testing.expectf(t, platform.cursor_css_name(c) == style.cursor_keyword_name(k), "{} -> {}", enum_name(k), enum_name(c))
 	}
 }
 
@@ -480,13 +481,13 @@ pointer_events_order :: proc(t: ^testing.T) {
 	html.parse_into(doc, doc.root, transmute([]byte)string(`<!doctype html><body><div id=p><span id=a>a</span><span id=b>b</span></div><div id=q>q</div></body>`), 100_000)
 	a, b, p, q := dom.find_by_id(doc, "a"), dom.find_by_id(doc, "b"), dom.find_by_id(doc, "p"), dom.find_by_id(doc, "q")
 	names :: proc(doc: ^dom.Document, plan: []Pointer_Event) -> string {
-		sb := strings.allocator_builder_make(context.temp_allocator)
+		sb := strings.builder_make(0, context.temp_allocator)
 		for e in plan {
 			id, _ := dom.get_attribute(doc, e.target, "id")
 			if id == "" { id = dom.get(doc, e.target).name }
-			strings.allocator_builder_append_string(&sb, e.type); strings.allocator_builder_append_byte(&sb, '@'); strings.allocator_builder_append_string(&sb, id); strings.allocator_builder_append_byte(&sb, ' ')
+			strings.builder_write_string(&sb, e.type); strings.builder_write_byte(&sb, '@'); strings.builder_write_string(&sb, id); strings.builder_write_byte(&sb, ' ')
 		}
-		return strings.trim_space(strings.allocator_builder_to_string(&sb))
+		return strings.trim_space(strings.to_string(&sb))
 	}
 	// still over the same element: a move
 	testing.expect_value(t, names(doc, pointer_plan(doc, a, a)), "pointermove@a mousemove@a")
@@ -505,7 +506,7 @@ pointer_events_order :: proc(t: ^testing.T) {
 	// over and out bubble and may be cancelled; enter and leave do neither
 	for e in pointer_plan(doc, a, b) {
 		bubbling := strings.has_suffix(e.type, "over") || strings.has_suffix(e.type, "out") || strings.has_suffix(e.type, "move")
-		testing.expectf(t, e.bubbles == bubbling && e.cancelable == bubbling, "%s: bubbles %v cancelable %v", fmt.value(e.type), fmt.value(e.bubbles), fmt.value(e.cancelable))
+		testing.expectf(t, e.bubbles == bubbling && e.cancelable == bubbling, "{}: bubbles {} cancelable {}", e.type, e.bubbles, e.cancelable)
 	}
 	_ = p
 }
@@ -617,8 +618,8 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	test_app(t)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Paint_Fx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Paint_Fx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !pf_open(f, PAINT_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer pf_close(f)
 	testing.expect(t, render.blend_space(&f.r) == .Srgb, "appearance.text.blend_space is srgb by Wren's default")
@@ -632,17 +633,17 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	img := pf_paint(f, proc(f: ^Paint_Fx) { draw.image(&f.dc, png_tex, {{230, 0}, {256, 40}}) })
 
 	// rgba(0, 0, 0, .5) over white: 128 in every browser
-	testing.expectf(t, pnear(ppx(img, 20, 20), 128, 128, 128, 1), "rgba(0,0,0,.5) on white: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(img, 20, 20)[0]), fmt.value(ppx(img, 20, 20)[1]), fmt.value(ppx(img, 20, 20)[2]), fmt.value(ppx(img, 20, 20)[3]))))
+	testing.expectf(t, pnear(ppx(img, 20, 20), 128, 128, 128, 1), "rgba(0,0,0,.5) on white: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 20, 20)[0], ppx(img, 20, 20)[1], ppx(img, 20, 20)[2], ppx(img, 20, 20)[3]))
 	// linear-gradient(red, blue): (128, 0, 128) in the middle (pixels 99 and 100 straddle it)
 	l, r := ppx(img, 99, 20), ppx(img, 100, 20)
 	mid := [4]int{(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2, 255}
-	testing.expectf(t, pnear(mid, 128, 0, 128, 2), "linear-gradient(red, blue) middle: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]), fmt.value(l[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
+	testing.expectf(t, pnear(mid, 128, 0, 128, 2), "linear-gradient(red, blue) middle: {} {}", fmt.temp("[{}, {}, {}, {}]", l[0], l[1], l[2], l[3]), fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 	// red to transparent: premultiplied interpolation, half red over white in the middle (no grey band)
 	fm := ppx(img, 190, 20)
-	testing.expectf(t, fm[0] >= 254 && abs(fm[1] - 128) <= 3 && fm[1] == fm[2], "linear-gradient(red, transparent) middle: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(fm[0]), fmt.value(fm[1]), fmt.value(fm[2]), fmt.value(fm[3]))))
+	testing.expectf(t, fm[0] >= 254 && abs(fm[1] - 128) <= 3 && fm[1] == fm[2], "linear-gradient(red, transparent) middle: {}", fmt.temp("[{}, {}, {}, {}]", fm[0], fm[1], fm[2], fm[3]))
 	// opacity: .5 of white over black: 128; a group of two overlapping boxes too (one layer, no double blending)
-	testing.expectf(t, pnear(ppx(img, 20, 70), 128, 128, 128, 1), "opacity .5 white over black: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(img, 20, 70)[0]), fmt.value(ppx(img, 20, 70)[1]), fmt.value(ppx(img, 20, 70)[2]), fmt.value(ppx(img, 20, 70)[3]))))
-	testing.expectf(t, pnear(ppx(img, 70, 70), 128, 128, 128, 1) && pnear(ppx(img, 55, 70), 128, 128, 128, 1), "opacity group: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(img, 55, 70)[0]), fmt.value(ppx(img, 55, 70)[1]), fmt.value(ppx(img, 55, 70)[2]), fmt.value(ppx(img, 55, 70)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(img, 70, 70)[0]), fmt.value(ppx(img, 70, 70)[1]), fmt.value(ppx(img, 70, 70)[2]), fmt.value(ppx(img, 70, 70)[3]))))
+	testing.expectf(t, pnear(ppx(img, 20, 70), 128, 128, 128, 1), "opacity .5 white over black: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 20, 70)[0], ppx(img, 20, 70)[1], ppx(img, 20, 70)[2], ppx(img, 20, 70)[3]))
+	testing.expectf(t, pnear(ppx(img, 70, 70), 128, 128, 128, 1) && pnear(ppx(img, 55, 70), 128, 128, 128, 1), "opacity group: {} {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 55, 70)[0], ppx(img, 55, 70)[1], ppx(img, 55, 70)[2], ppx(img, 55, 70)[3]), fmt.temp("[{}, {}, {}, {}]", ppx(img, 70, 70)[0], ppx(img, 70, 70)[1], ppx(img, 70, 70)[2], ppx(img, 70, 70)[3]))
 	// antialiased circle: the ring of partly covered pixels takes the sRGB value of its coverage (128 at 50 %)
 	ring := 0
 	worst := 0
@@ -655,9 +656,9 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 			worst = max(worst, abs(ppx(img, x, y)[0] - int(math.round(255 * (1 - cov)))))
 		}
 	}
-	testing.expectf(t, ring > 50 && worst <= 16, "circle edge: %d ring pixels, worst %d levels from the sRGB coverage", fmt.value(ring), fmt.value(worst))
+	testing.expectf(t, ring > 50 && worst <= 16, "circle edge: {} ring pixels, worst {} levels from the sRGB coverage", ring, worst)
 	// the translucent PNG over white: (255, 127, 127) as in Chromium
-	testing.expectf(t, pnear(ppx(img, 243, 20), 255, 127, 127, 1), "PNG rgba(255,0,0,128) on white: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(img, 243, 20)[0]), fmt.value(ppx(img, 243, 20)[1]), fmt.value(ppx(img, 243, 20)[2]), fmt.value(ppx(img, 243, 20)[3]))))
+	testing.expectf(t, pnear(ppx(img, 243, 20), 255, 127, 127, 1), "PNG rgba(255,0,0,128) on white: {}", fmt.temp("[{}, {}, {}, {}]", ppx(img, 243, 20)[0], ppx(img, 243, 20)[1], ppx(img, 243, 20)[2], ppx(img, 243, 20)[3]))
 
 	// appearance.text.blend_space = linear: the physically linear result (188)
 	testing.expect(t, config.set_from_string(&f.prefs, "appearance.text.blend_space", "linear", .User) == nil)
@@ -665,10 +666,10 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	testing.expect(t, s.space == .Linear)
 	render.set_blend_space(&f.r, s.space)
 	lin := pf_paint(f)
-	testing.expectf(t, pnear(ppx(lin, 20, 20), 188, 188, 188, 1), "linear blending: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ppx(lin, 20, 20)[0]), fmt.value(ppx(lin, 20, 20)[1]), fmt.value(ppx(lin, 20, 20)[2]), fmt.value(ppx(lin, 20, 20)[3]))))
+	testing.expectf(t, pnear(ppx(lin, 20, 20), 188, 188, 188, 1), "linear blending: {}", fmt.temp("[{}, {}, {}, {}]", ppx(lin, 20, 20)[0], ppx(lin, 20, 20)[1], ppx(lin, 20, 20)[2], ppx(lin, 20, 20)[3]))
 	// gradients still interpolate on sRGB values
 	l, r = ppx(lin, 99, 20), ppx(lin, 100, 20)
-	testing.expectf(t, abs((l[0] + r[0]) / 2 - 128) <= 2, "linear blending, gradient middle: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]), fmt.value(l[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
+	testing.expectf(t, abs((l[0] + r[0]) / 2 - 128) <= 2, "linear blending, gradient middle: {} {}", fmt.temp("[{}, {}, {}, {}]", l[0], l[1], l[2], l[3]), fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 }
 
 // ======== palette_test.fm ========
@@ -679,18 +680,18 @@ registry_well_formed :: proc(t: ^testing.T) {
 	commands_build(&r)
 	defer commands_destroy(&r)
 	testing.expect_value(t, r.index.count, r.list.count)   // no name twice (commands_build also asserts it)
-	seen := collections.map_alloc_make(context.temp_allocator, ui.Chord, string, 0)
-	for s in RESERVED_SHORTCUTS { collections.map_alloc_set(&seen, s, "(reserved)") }
+	seen := collections.map_make(ui.Chord, string, 0, context.temp_allocator)
+	for s in RESERVED_SHORTCUTS { collections.set(&seen, s, "(reserved)") }
 	// (Ctrl+K and Ctrl+Shift+P are the toolkit's palette's, in every program: the registry has no line for them)
-	for s in ui.palette_command().keys { collections.map_alloc_set(&seen, s, "the command palette") }
-	for c in collections.array_alloc_slice(&r.list) {
-		testing.expectf(t, c.id != "" && c.label != "" && c.group != "" && c.run != nil, "command %q incomplete", fmt.value(c.id))
-		testing.expectf(t, c.id == base.ascii_lower(c.id) && !strings.contains(c.id, " "), "command name %q: dotted, lower case", fmt.value(c.id))
+	for s in ui.palette_command().keys { collections.set(&seen, s, "the command palette") }
+	for c in collections.to_slice(&r.list) {
+		testing.expectf(t, c.id != "" && c.label != "" && c.group != "" && c.run != nil, "command {:q} incomplete", c.id)
+		testing.expectf(t, c.id == base.ascii_lower(c.id) && !strings.contains(c.id, " "), "command name {:q}: dotted, lower case", c.id)
 		for s in c.keys {
 			if s.key == .None { continue }
-			other, dup := collections.map_alloc_get(&seen, s)
-			testing.expectf(t, !dup, "%s of %s is also %s", fmt.value(ui.chord_text(s)), fmt.value(c.id), fmt.value(other))
-			collections.map_alloc_set(&seen, s, c.id)
+			other, dup := collections.get(&seen, s)
+			testing.expectf(t, !dup, "{} of {} is also {}", ui.chord_text(s), c.id, other)
+			collections.set(&seen, s, c.id)
 		}
 	}
 	// what the chrome's menu and the palette name
@@ -698,13 +699,13 @@ registry_well_formed :: proc(t: ^testing.T) {
 		"page.zoom_out", "page.zoom_reset", "page.find", "page.save", "page.view_source", "page.print", "view.status_bar",
 		"view.frame_statistics", "view.title_statistics", "view.console", "view.full_screen", "view.tabs_in_title_bar",
 		"browser.settings", "view.theme.graphite", "view.theme.everforest"}) {
-		testing.expectf(t, collections.map_alloc_has(&r.index, name), "no command %q", fmt.value(name))
+		testing.expectf(t, collections.has(&r.index, name), "no command {:q}", name)
 	}
-	testing.expect_value(t, ui.command_shortcut(r.list.data[collections.map_alloc_get_or_zero(&r.index, "tab.reopen_closed")].spec), "Ctrl+Shift+T")
-	testing.expect_value(t, ui.command_shortcut(r.list.data[collections.map_alloc_get_or_zero(&r.index, "page.zoom_in")].spec), "Ctrl+=")
-	testing.expect_value(t, ui.command_shortcut(r.list.data[collections.map_alloc_get_or_zero(&r.index, "nav.back")].spec), "Alt+Left")
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "tab.reopen_closed") or_else {})].spec), "Ctrl+Shift+T")
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].spec), "Ctrl+=")
+	testing.expect_value(t, ui.command_shortcut(r.list.data[(collections.get(&r.index, "nav.back") or_else {})].spec), "Alt+Left")
 	// Zoom in has three keys: the + of a US keyboard is Shift+=
-	testing.expect_value(t, len(r.list.data[collections.map_alloc_get_or_zero(&r.index, "page.zoom_in")].keys), 3)
+	testing.expect_value(t, len(r.list.data[(collections.get(&r.index, "page.zoom_in") or_else {})].keys), 3)
 }
 
 // No command takes a key that types text: a page's field or the address bar has the keyboard most of the time, and such
@@ -715,9 +716,9 @@ no_command_key_types_text :: proc(t: ^testing.T) {
 	r: Command_Registry
 	commands_build(&r)
 	defer commands_destroy(&r)
-	specs := memory.allocator_make_slice(context.temp_allocator, ui.Command, r.list.count)
-	for c, i in collections.array_alloc_slice(&r.list) { specs[i] = c.spec }
-	for line in ui.command_typing_keys(specs) { testing.expectf(t, false, "a command's key types text: %s", fmt.value(line)) }
+	specs := (memory.make_slice(ui.Command, r.list.count, context.temp_allocator) or_else nil)
+	for c, i in collections.to_slice(&r.list) { specs[i] = c.spec }
+	for line in ui.command_typing_keys(specs) { testing.expectf(t, false, "a command's key types text: {}", line) }
 }
 
 // The palette's table is the registry's: every command but the hidden ones, by name, a switch where the command has a
@@ -730,9 +731,9 @@ palette_table_follows_the_registry :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(pt.table), len(pt.rows))
 	for c, k in pt.table {
 		cmd := &list[pt.rows[k]]
-		testing.expectf(t, !cmd.hidden, "%s is hidden, and listed", fmt.value(cmd.id))
+		testing.expectf(t, !cmd.hidden, "{} is hidden, and listed", cmd.id)
 		testing.expect_value(t, c.id, cmd.id)
-		testing.expectf(t, c.toggle == (cmd.checked != nil), "%s: a switch is a command with a state", fmt.value(cmd.id))
+		testing.expectf(t, c.toggle == (cmd.checked != nil), "{}: a switch is a command with a state", cmd.id)
 	}
 	main_menu := command(app, "browser.main_menu")
 	testing.expect(t, main_menu != nil && main_menu.hidden)
@@ -783,7 +784,7 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	defer app_free(app)
 	app_prefs_init(app)
 	job := palette_job_new({}, app.prefs.entries.count)
-	defer memory.allocator_free_ptr(base.process_allocator(), job)
+	defer memory.free(job, base.process_allocator())
 	defer ui.palette_answer_free(&job.answer)
 	settings_lines(app, job)
 	palette_job_work(job)
@@ -798,14 +799,14 @@ palette_settings_titles :: proc(t: ^testing.T) {
 	for query in ([]string{"vault.enabled", "vault enabled"}) {
 		found := false
 		for h in ui.rank(query, items, entry) { if h.index == at { found = true } }
-		testing.expectf(t, found, "%q does not find vault.enabled", fmt.value(query))
+		testing.expectf(t, found, "{:q} does not find vault.enabled", query)
 	}
 	// (each group in one run: a group split would show its heading twice)
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 	for it, i in items {
 		if i > 0 && items[i - 1].group == it.group { continue }
-		testing.expectf(t, !collections.map_alloc_get_or_zero(&seen, it.group), "the group %q is split", fmt.value(it.group))
-		collections.map_alloc_set(&seen, it.group, true)
+		testing.expectf(t, !(collections.get(&seen, it.group) or_else {}), "the group {:q} is split", it.group)
+		collections.set(&seen, it.group, true)
 	}
 }
 
@@ -828,7 +829,7 @@ palette_job_items :: proc(t: ^testing.T) {
 		testing.expect_value(t, items[1].title, "b.example/doc")
 	}
 	ui.palette_answer_free(&pages.answer)
-	memory.allocator_free_ptr(base.process_allocator(), pages)
+	memory.free(pages, base.process_allocator())
 
 	settings := palette_job_new({}, 3)
 	for name in ([]string{"view.zoom", "appearance.theme", "browser.tabs.max"}) { palette_line_add(settings, {id = name, title = name}) }
@@ -840,7 +841,7 @@ palette_job_items :: proc(t: ^testing.T) {
 		testing.expect_value(t, settings.answer.items[2].id, "view.zoom")
 	}
 	ui.palette_answer_free(&settings.answer)
-	memory.allocator_free_ptr(base.process_allocator(), settings)
+	memory.free(settings, base.process_allocator())
 
 	testing.expect_value(t, address_words("https://example.com/"), "example.com")
 	testing.expect_value(t, address_words("http://example.com/a/b"), "example.com/a/b")
@@ -863,8 +864,8 @@ javascript_site_lists :: proc(t: ^testing.T) {
 @(test)
 font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testing.T) {
 	test_app(t)
-	fs := memory.allocator_new(context.allocator, font.State)
-	defer memory.allocator_free_ptr(context.allocator, fs)
+	fs := (memory.new(font.State, context.allocator) or_else nil)
+	defer memory.free(fs, context.allocator)
 	font.init(fs)
 	defer font.destroy(fs)
 	ui_id, _ := font.load_embedded(fs, font.FALLBACK_UI_DATA)
@@ -904,7 +905,7 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 	pf.resolved_max = 8
 	first_id: font.Font_Id
 	for i in 0 ..< 20 {
-		lang := fmt.printf_alloc(context.temp_allocator, "x-t%d", fmt.value(i))
+		lang := fmt.temp("x-t{}", i)
 		req := lay.Font_Request{families = fams, weight = 400, style = .Normal, stretch = 100, language = lang}
 		cid := resolve_request(&pf, &req, nil)
 		if i == 0 { first_id = cid }
@@ -913,11 +914,11 @@ font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testi
 	testing.expect(t, first_id != 0 && font.valid(fs, first_id), "evicted cascade stays valid while live")
 
 	// All tracked non-web cascades (including evicted ones) are unloaded on page_fonts_destroy
-	kept := collections.array_alloc_make(context.temp_allocator, font.Font_Id, pf.shared_cascades.count)
-	for _me1 in pf.shared_cascades.entries { if _me1.state != .Occupied do continue; cid := _me1.key; collections.array_alloc_append(&kept, cid) }
+	kept := collections.array_make(font.Font_Id, pf.shared_cascades.count, context.temp_allocator)
+	for _me1 in pf.shared_cascades.entries { if _me1.state != .Occupied do continue; cid := _me1.key; collections.append(&kept, cid) }
 	page_fonts_destroy(&pf)
 	testing.expect(t, !font.valid(fs, first_id), "first_id unloaded on page_fonts_destroy")
-	for cid in collections.array_alloc_slice(&kept) {
+	for cid in collections.to_slice(&kept) {
 		testing.expect(t, !font.valid(fs, cid), "non-web cascade unloaded on page_fonts_destroy")
 	}
 }
@@ -993,14 +994,14 @@ every_definition_is_valid :: proc(t: ^testing.T) {
 	defer config.prefs_destroy(&p)
 	register_all_prefs(&p)
 	testing.expect(t, p.entries.count > 40, "the registry lists the whole browser")
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-	for e in collections.array_alloc_slice(&p.entries) {
+	seen := collections.map_make(string, bool, 0, context.temp_allocator)
+	for e in collections.to_slice(&p.entries) {
 		d := e.def
 		testing.expect(t, d.name != "" && base.ascii_lower(d.name) == d.name, d.name)
 		testing.expect(t, strings.contains(d.name, "."), d.name)
 		testing.expect(t, d.description != "", d.name)
-		testing.expect(t, !collections.map_alloc_get_or_zero(&seen, d.name), d.name)
-		collections.map_alloc_set(&seen, d.name, true)
+		testing.expect(t, !(collections.get(&seen, d.name) or_else {}), d.name)
+		collections.set(&seen, d.name, true)
 
 		// the default must be accepted by the preference's own validation
 		text := config.default_string(&p, config.ref_of(&p, d.name))
@@ -1087,24 +1088,24 @@ prefs_are_written_when_the_user_layer_changed :: proc(t: ^testing.T) {
 	app.prefs = config.prefs_make()
 	defer config.prefs_destroy(&app.prefs)
 	register_all_prefs(&app.prefs)
-	_ = os.make_directory_all_err("build/tmp")
-	path := fmt.printf_alloc(context.temp_allocator, "build/tmp/prefs_written_%d.txt", fmt.value(os.get_pid()))
+	_ = os.make_directory_all("build/tmp")
+	path := fmt.temp("build/tmp/prefs_written_{}.txt", os.pid())
 	os.remove(path)
 	defer os.remove(path)
 	defer profile_writes_destroy(&app.recovery.writes)
 
 	profile_prefs_save(app, path)   // (no blocking pool: written on this thread)
-	testing.expect(t, !os.path_exists(path), "nothing the user set: no file")
+	testing.expect(t, !os.exists(path), "nothing the user set: no file")
 
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.profile.autosave_interval_ms", "5000", .User), config.Set_Error.None)
 	profile_prefs_save(app, path)
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err == .None, "the change is written")
 	testing.expect(t, strings.contains(string(data), "browser.profile.autosave_interval_ms\t5000\n"), "with the user's value")
 
 	os.remove(path)
 	profile_prefs_save(app, path)
-	testing.expect(t, !os.path_exists(path), "no change since: not written again")
+	testing.expect(t, !os.exists(path), "no change since: not written again")
 }
 
 // Changing any user preference schedules an immediate background write of prefs.txt (not delayed until the 30 s autosave
@@ -1121,9 +1122,9 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	defer fetch.profile_destroy(&app.profile)
 	defer profile_writes_destroy(&app.recovery.writes)
 
-	_ = os.make_directory_all_err("build/tmp")
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/prefs_immediate_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all("build/tmp")
+	dir := (strings.concatenate([]string{"build/tmp/prefs_immediate_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 	app.profile_dir = dir
 	defer { app.profile_dir = "" }
@@ -1143,7 +1144,7 @@ prefs_changes_persist_immediately_and_reload :: proc(t: ^testing.T) {
 	}
 
 	_, _, prefs_path := profile_paths(app)
-	testing.expect(t, os.path_exists(prefs_path), "prefs.txt must be written promptly after pref changes")
+	testing.expect(t, os.exists(prefs_path), "prefs.txt must be written promptly after pref changes")
 
 	reloaded := config.prefs_make()
 	defer config.prefs_destroy(&reloaded)

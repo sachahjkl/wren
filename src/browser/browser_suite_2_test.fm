@@ -33,17 +33,17 @@ lay :: #import "wb:layout"
 downloads_survive_a_restart :: proc(t: ^testing.T) {
 	app := app_make()   // (its downloads start empty)
 	defer app_free(app)
-	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_downloads_test"}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{os.get_env("TEMP", context.temp_allocator), "/wren_downloads_test"}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	app.profile_dir = dir
-	path := (strings.concatenate(context.temp_allocator, []string{dir, "/", DOWNLOADS_FILE}) or_else "")
+	path := (strings.concatenate([]string{dir, "/", DOWNLOADS_FILE}, context.temp_allocator) or_else "")
 	defer os.remove(path)
 
 	add :: proc(app: ^App, state: Download_State, name, url: string) {
-		d := memory.allocator_new(context.allocator, Download)
+		d := (memory.new(Download, context.allocator) or_else nil)
 		d.app, d.state, d.started_ms, d.done_ms, d.size = app, state, 1000, 2000, 4096
-		d.url, d.path, d.name, d.error = strings.clone_or_empty(context.allocator, url), strings.clone_or_empty(context.allocator, "C:\\Users\\x\\Downloads\\a b.zip"), strings.clone_or_empty(context.allocator, name), strings.clone_or_empty(context.allocator, state == .Failed ? "connection reset" : "")
-		collections.array_alloc_append(&app.dls.list, d)
+		d.url, d.path, d.name, d.error = (strings.clone(url, context.allocator) or_else ""), (strings.clone("C:\\Users\\x\\Downloads\\a b.zip", context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else ""), (strings.clone(state == .Failed ? "connection reset" : "", context.allocator) or_else "")
+		collections.append(&app.dls.list, d)
 	}
 	add(app, .Done, "a\tb.zip", "https://example.org/a\nb.zip")
 	add(app, .Failed, "broken.bin", "https://example.org/broken.bin")
@@ -59,7 +59,7 @@ downloads_survive_a_restart :: proc(t: ^testing.T) {
 		testing.expect_value(t, a.url, "https://example.org/a b.zip")
 		testing.expect(t, a.state == .Done && a.restored && a.size == 4096 && a.done_ms == 2000 && a.started_ms == 1000)
 		testing.expect(t, b.state == .Failed && b.error == "connection reset")
-		testing.expect(t, a.id != b.id && a.scope == nil && a.handle == nil)
+		testing.expect(t, a.id != b.id && a.scope == nil && a.handle.kind == .Closed)
 	}
 	downloads_shutdown(app)
 }
@@ -114,8 +114,8 @@ download_names :: proc(t: ^testing.T) {
 	testing.expect_value(t, download_file_name("tab\tand\x01ctl.txt", "", ""), "tabandctl.txt")
 	testing.expect_value(t, download_file_name("innocent\u202Etxt.exe", "", ""), "innocenttxt.exe")   // no right-to-left override
 	testing.expect_value(t, download_file_name("...", "", ""), "download")
-	long := strings.repeat_alloc(context.temp_allocator, "é", 150)   // 300 bytes
-	n := download_file_name((strings.concatenate(context.temp_allocator, []string{long, ".txt"}) or_else ""), "", "", max_bytes = 100)
+	long := (strings.repeat("é", 150, context.temp_allocator) or_else "")   // 300 bytes
+	n := download_file_name((strings.concatenate([]string{long, ".txt"}, context.temp_allocator) or_else ""), "", "", max_bytes = 100)
 	testing.expect(t, len(n) <= 100 && strings.has_suffix(n, ".txt"))
 	testing.expect(t, strings.has_prefix(n, "é"))
 	testing.expect_value(t, strings.rune_count(n[:len(n) - 4]) * 2, len(n) - 4)   // whole characters only
@@ -158,17 +158,17 @@ document_actions :: proc(t: ^testing.T) {
 // character or ending Windows refuses, and not a device (CON, NUL.txt, com1.tar.gz...).
 @(private = "file")
 file_name_ok :: proc(t: ^testing.T, n: string, max_bytes: int, label: string) {
-	testing.expectf(t, n != "", "%s: empty name", fmt.value(label))
-	testing.expectf(t, len(n) <= max(max_bytes, 1), "%s: %d bytes, limit %d", fmt.value(label), fmt.value(len(n)), fmt.value(max_bytes))
-	testing.expectf(t, utf8.is_valid_string(n), "%s: not UTF-8: %q", fmt.value(label), fmt.value(n))
-	testing.expectf(t, !strings.contains_any(n, "<>:\"|?*/\\"), "%s: reserved character in %q", fmt.value(label), fmt.value(n))
-	for r in n { testing.expectf(t, r >= 32 && r != 0x7f, "%s: control character in %q", fmt.value(label), fmt.value(n)) }
-	testing.expectf(t, n[len(n) - 1] != '.' && n[len(n) - 1] != ' ', "%s: ends with a dot or a space: %q", fmt.value(label), fmt.value(n))
+	testing.expectf(t, n != "", "{}: empty name", label)
+	testing.expectf(t, len(n) <= max(max_bytes, 1), "{}: {} bytes, limit {}", label, len(n), max_bytes)
+	testing.expectf(t, utf8.is_valid_string(n), "{}: not UTF-8: {:q}", label, n)
+	testing.expectf(t, !strings.contains_any(n, "<>:\"|?*/\\"), "{}: reserved character in {:q}", label, n)
+	for r in n { testing.expectf(t, r >= 32 && r != 0x7f, "{}: control character in {:q}", label, n) }
+	testing.expectf(t, n[len(n) - 1] != '.' && n[len(n) - 1] != ' ', "{}: ends with a dot or a space: {:q}", label, n)
 	stem := n
 	if i := strings.index_byte(n, '.'); i >= 0 { stem = n[:i] }
 	stem = base.ascii_upper(strings.trim_right(stem, " "))
-	testing.expectf(t, !(stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$"), "%s: device name %q", fmt.value(label), fmt.value(n))
-	if len(stem) == 4 && (stem[:3] == "COM" || stem[:3] == "LPT") { testing.expectf(t, !(stem[3] >= '0' && stem[3] <= '9'), "%s: device name %q", fmt.value(label), fmt.value(n)) }
+	testing.expectf(t, !(stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$"), "{}: device name {:q}", label, n)
+	if len(stem) == 4 && (stem[:3] == "COM" || stem[:3] == "LPT") { testing.expectf(t, !(stem[3] >= '0' && stem[3] <= '9'), "{}: device name {:q}", label, n) }
 }
 
 // An extension longer than the name may be (the whole Content-Disposition filename of a server is its to choose): used to
@@ -176,19 +176,19 @@ file_name_ok :: proc(t: ^testing.T, n: string, max_bytes: int, label: string) {
 @(test)
 download_names_long_extension :: proc(t: ^testing.T) {
 	test_app(t)
-	x := strings.repeat_alloc(context.temp_allocator, "x", 250)
-	_, header_name := parse_content_disposition((strings.concatenate(context.temp_allocator, []string{`attachment; filename="a.`, x, `"`}) or_else ""))
+	x := (strings.repeat("x", 250, context.temp_allocator) or_else "")
+	_, header_name := parse_content_disposition((strings.concatenate([]string{`attachment; filename="a.`, x, `"`}, context.temp_allocator) or_else ""))
 	n := download_file_name(header_name, "https://x.org/d", "application/octet-stream")
 	file_name_ok(t, n, 200, "a.x*250")
 	testing.expect(t, strings.has_prefix(n, "a.x"), n)
 	for max_bytes in ([]int{1, 2, 5, 12, 13, 14, 100, 200, 255}) {
-		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{"a.", x}) or_else ""), "", "application/octet-stream", max_bytes), max_bytes, "a.x*250")
-		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{".", x}) or_else ""), "", "", max_bytes), max_bytes, ".x*250")
-		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{x, ".", x}) or_else ""), "", "", max_bytes), max_bytes, "x*250.x*250")
-		file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{"é", ".", strings.repeat_alloc(context.temp_allocator, "é", 150)}) or_else ""), "", "", max_bytes), max_bytes, "é.é*150")
+		file_name_ok(t, download_file_name((strings.concatenate([]string{"a.", x}, context.temp_allocator) or_else ""), "", "application/octet-stream", max_bytes), max_bytes, "a.x*250")
+		file_name_ok(t, download_file_name((strings.concatenate([]string{".", x}, context.temp_allocator) or_else ""), "", "", max_bytes), max_bytes, ".x*250")
+		file_name_ok(t, download_file_name((strings.concatenate([]string{x, ".", x}, context.temp_allocator) or_else ""), "", "", max_bytes), max_bytes, "x*250.x*250")
+		file_name_ok(t, download_file_name((strings.concatenate([]string{"é", ".", (strings.repeat("é", 150, context.temp_allocator) or_else "")}, context.temp_allocator) or_else ""), "", "", max_bytes), max_bytes, "é.é*150")
 	}
 	// a long extension of a typed answer still gets the type's
-	n = download_file_name((strings.concatenate(context.temp_allocator, []string{"a.", x}) or_else ""), "", "application/pdf")
+	n = download_file_name((strings.concatenate([]string{"a.", x}, context.temp_allocator) or_else ""), "", "application/pdf")
 	file_name_ok(t, n, 200, "a.x*250 pdf")
 	testing.expect(t, strings.has_suffix(n, ".pdf") || strings.has_prefix(n, "a.x"), n)
 }
@@ -217,15 +217,15 @@ download_names_hostile :: proc(t: ^testing.T) {
 	// names of 255, 256, 300 and 1000 bytes, with and without an extension, in one-, two-, three- and four-byte characters
 	for ch in ([]string{"a", "é", "€", "😀"}) {
 		for count in ([]int{1, 50, 63, 64, 85, 100, 199, 200, 201, 255, 256, 300, 1000}) {
-			stem := strings.repeat_alloc(context.temp_allocator, ch, count)
+			stem := (strings.repeat(ch, count, context.temp_allocator) or_else "")
 			file_name_ok(t, download_file_name(stem, "", ""), 200, stem)
-			file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{stem, ".txt"}) or_else ""), "", ""), 200, stem)
-			file_name_ok(t, download_file_name((strings.concatenate(context.temp_allocator, []string{stem, ".", stem}) or_else ""), "", ""), 200, stem)
+			file_name_ok(t, download_file_name((strings.concatenate([]string{stem, ".txt"}, context.temp_allocator) or_else ""), "", ""), 200, stem)
+			file_name_ok(t, download_file_name((strings.concatenate([]string{stem, ".", stem}, context.temp_allocator) or_else ""), "", ""), 200, stem)
 		}
 	}
 	// the extension is kept when it fits, and only whole characters are cut
-	long := strings.repeat_alloc(context.temp_allocator, "€", 100)
-	n := download_file_name((strings.concatenate(context.temp_allocator, []string{long, ".tar.gz"}) or_else ""), "", "")
+	long := (strings.repeat("€", 100, context.temp_allocator) or_else "")
+	n := download_file_name((strings.concatenate([]string{long, ".tar.gz"}, context.temp_allocator) or_else ""), "", "")
 	testing.expect(t, strings.has_suffix(n, ".gz") && len(n) <= 200, n)
 	testing.expect_value(t, download_file_name("Con.tar.gz", "", ""), "_Con.tar.gz")
 	testing.expect_value(t, download_file_name("NUL .txt", "", ""), "_NUL .txt")
@@ -251,14 +251,14 @@ download_names_random :: proc(t: ^testing.T) {
 	maxes := []int{1, 2, 4, 9, 14, 40, 200, 255}
 	mimes := []string{"", "application/octet-stream", "application/pdf", "text/html"}
 	for _ in 0 ..< 30000 {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		for _ in 0 ..< int(next(&seed) % 40) { strings.allocator_builder_append_string(&sb, pieces[next(&seed) % u64(len(pieces))]) }
-		name := strings.allocator_builder_to_string(&sb)
+		sb := strings.builder_make(0, context.temp_allocator)
+		for _ in 0 ..< int(next(&seed) % 40) { strings.builder_write_string(&sb, pieces[next(&seed) % u64(len(pieces))]) }
+		name := strings.to_string(&sb)
 		max_bytes := maxes[next(&seed) % u64(len(maxes))]
 		mime := mimes[next(&seed) % u64(len(mimes))]
 		file_name_ok(t, download_file_name(name, "", mime, max_bytes), max_bytes, name)
 		file_name_ok(t, download_file_name("", name, mime, max_bytes), max_bytes, name)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 // The state machine of a download: the ways forward, the ends that stay ends, and a move that cannot be cancelled.
@@ -297,23 +297,23 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	downloads_init(app)
 	defer downloads_shutdown(app)
 
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/dl_async_test_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{"build/tmp/dl_async_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 
 	// 1. Network finishes and transitions to .Flushing while .Open is still in flight on the blocking pool.
-	d := memory.allocator_new(context.allocator, Download)
+	d := (memory.new(Download, context.allocator) or_else nil)
 	app.dls.ids += 1
 	d.app, d.id, d.total = app, app.dls.ids, 11
-	d.name = strings.clone_or_empty(context.allocator, "hello.bin")
-	d.dir = strings.clone_or_empty(context.allocator, dir)
-	collections.array_alloc_append(&app.dls.list, d)
+	d.name = (strings.clone("hello.bin", context.allocator) or_else "")
+	d.dir = (strings.clone(dir, context.allocator) or_else "")
+	collections.append(&app.dls.list, d)
 
 	download_open_start(app, d)
 	testing.expect(t, .Open in d.out, "temp open must run on the blocking pool, not synchronously on the UI thread")
-	testing.expect(t, d.handle == nil, "handle must not be opened synchronously on the UI thread")
+	testing.expect(t, d.handle.kind == .Closed, "handle must not be opened synchronously on the UI thread")
 	payload := transmute([]byte)string("hello world")
-	collections.array_alloc_append_slice(&d.pending, payload)
+	collections.append_slice(&d.pending, payload)
 	d.received = i64(len(payload))
 	download_to(d, .Flushing)
 	download_advance(d)
@@ -321,42 +321,42 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 
 	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, d.state, Download_State.Done)
-	testing.expect(t, d.handle == nil, "handle must be closed on the worker")
+	testing.expect(t, d.handle.kind == .Closed, "handle must be closed on the worker")
 	testing.expect_value(t, d.temp, "")
 	testing.expect(t, d.out == {}, "no work left out after settle")
-	if got, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, d.path); testing.expect(t, err == .None, "final file readable") {
+	if got, err := os.read_entire_file(d.path, context.temp_allocator); testing.expect(t, err == .None, "final file readable") {
 		testing.expect_value(t, string(got), "hello world")
 	}
 
 	// 2. Download is cancelled while .Open is in flight: temp file is closed and removed off-thread.
-	d2 := memory.allocator_new(context.allocator, Download)
+	d2 := (memory.new(Download, context.allocator) or_else nil)
 	app.dls.ids += 1
 	d2.app, d2.id, d2.total = app, app.dls.ids, -1
-	d2.name = strings.clone_or_empty(context.allocator, "cancelled.bin")
-	d2.dir = strings.clone_or_empty(context.allocator, dir)
-	collections.array_alloc_append(&app.dls.list, d2)
+	d2.name = (strings.clone("cancelled.bin", context.allocator) or_else "")
+	d2.dir = (strings.clone(dir, context.allocator) or_else "")
+	collections.append(&app.dls.list, d2)
 
 	download_open_start(app, d2)
 	download_cancel(d2)
 	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, d2.state, Download_State.Cancelled)
-	testing.expect(t, d2.handle == nil)
+	testing.expect(t, d2.handle.kind == .Closed)
 	testing.expect_value(t, d2.temp, "")
 	testing.expect(t, d2.out == {})
-	testing.expect(t, !os.path_exists((strings.concatenate(context.temp_allocator, []string{dir, "/cancelled.bin.wrenpart"}) or_else "")), "cancelled temp file removed")
+	testing.expect(t, !os.exists((strings.concatenate([]string{dir, "/cancelled.bin.wrenpart"}, context.temp_allocator) or_else "")), "cancelled temp file removed")
 
 	// 3. Unwritable/missing destination folder fails cleanly once open_work returns.
-	d3 := memory.allocator_new(context.allocator, Download)
+	d3 := (memory.new(Download, context.allocator) or_else nil)
 	app.dls.ids += 1
 	d3.app, d3.id, d3.total = app, app.dls.ids, -1
-	d3.name = strings.clone_or_empty(context.allocator, "fail.bin")
-	d3.dir = strings.clone_or_empty(context.allocator, (strings.concatenate(context.temp_allocator, []string{dir, "/no_such_subdir/nested"}) or_else ""))
-	collections.array_alloc_append(&app.dls.list, d3)
+	d3.name = (strings.clone("fail.bin", context.allocator) or_else "")
+	d3.dir = (strings.clone((strings.concatenate([]string{dir, "/no_such_subdir/nested"}, context.temp_allocator) or_else ""), context.allocator) or_else "")
+	collections.append(&app.dls.list, d3)
 
 	download_open_start(app, d3)
 	host.blocking_settle(&app.blocking)
 	testing.expect_value(t, d3.state, Download_State.Failed)
-	testing.expect(t, d3.handle == nil)
+	testing.expect(t, d3.handle.kind == .Closed)
 	testing.expect(t, d3.out == {})
 }
 
@@ -457,8 +457,8 @@ fx_same :: proc(t: ^testing.T, f: ^Fx_Cx, what: string, scroll: f32 = 0, frames:
 		worst = max(worst, d)
 		if d > 0 { count += 1 }
 	}
-	log.info(fmt.printf_alloc(context.temp_allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Layer_Cache_Stats>")))
-	testing.expectf(t, worst <= 2, "%s: composited with kept effects differs from direct drawing (%d bytes, worst %d; %v)", fmt.value(what), fmt.value(count), fmt.value(worst), fmt.value("<Layer_Cache_Stats>"), loc = loc)
+	log.info(fmt.temp("{}: {} of {} bytes differ, worst {}; {}", what, count, len(a), worst, "<Layer_Cache_Stats>"))
+	testing.expectf(t, worst <= 2, "{}: composited with kept effects differs from direct drawing ({} bytes, worst {}; {})", what, count, worst, "<Layer_Cache_Stats>", loc = loc)
 	return s
 }
 
@@ -485,23 +485,23 @@ kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&compositor_test_lock)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Fx_Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Fx_Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !fx_open(f, FX_CACHE_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer fx_close(f)
 	fx_paint(f, false)   // the glyph atlas fills in the same order for both
 	s := fx_same(t, f, "kept effects")
-	testing.expectf(t, s.hits >= 4 && s.misses == 0, "every effect reused on the third frame: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.hits >= 4 && s.misses == 0, "every effect reused on the third frame: {}", "<Layer_Cache_Stats>")
 
 	// the document scrolls by whole pixels: the kept results move with it
 	s = fx_same(t, f, "scrolled", 31, 1)
-	testing.expectf(t, s.hits >= 4 && s.misses == 0, "scrolling reuses them: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.hits >= 4 && s.misses == 0, "scrolling reuses them: {}", "<Layer_Cache_Stats>")
 
 	// a color inside a filtered group: that group is filtered again, the others are reused
 	card := dom.find_by_id(f.doc, "card")
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.node != card || it.kind != .Box { continue }
-		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.background_color = {0.9, 0.2, 0.1, 1}
 		it.cs = nc
@@ -509,12 +509,12 @@ kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	f.l.restyled += 1
 	f.l.passes[.Refresh] += 1
 	s = fx_same(t, f, "a color in a filtered group", 31, 1)
-	testing.expectf(t, s.misses >= 1 && s.hits >= 3, "the changed group is drawn again, the others reused: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.misses >= 1 && s.hits >= 3, "the changed group is drawn again, the others reused: {}", "<Layer_Cache_Stats>")
 
 	// the stripe under the glass changes color: its backdrop is captured again
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Box || it.cs == nil || it.cs.background_color.a != 0.4 { continue }
-		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.background_color = {0, 0.3, 0, 0.6}
 		it.cs = nc
@@ -522,14 +522,14 @@ kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	f.l.restyled += 1
 	f.l.passes[.Refresh] += 1
 	s = fx_same(t, f, "under the glass changed", 31, 1)
-	testing.expectf(t, s.misses >= 1, "the backdrop is captured again: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.misses >= 1, "the backdrop is captured again: {}", "<Layer_Cache_Stats>")
 	fx_same(t, f, "settled again", 0)
 
 	// caching off: the same pixels
 	the_app.fx_settings.enabled = false
 	defer the_app.fx_settings.enabled = true
 	s = fx_same(t, f, "cache off", 0, 1)
-	testing.expectf(t, s.hits == 0, "nothing reused with the cache off: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.hits == 0, "nothing reused with the cache off: {}", "<Layer_Cache_Stats>")
 }
 
 @(private = "file")
@@ -557,29 +557,29 @@ kept_masked_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&compositor_test_lock)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Fx_Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Fx_Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !fx_open(f, FX_MASK_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer fx_close(f)
 	fx_paint(f, false)
 	s := fx_same(t, f, "kept masks")
-	testing.expectf(t, s.hits >= 3 && s.misses == 0, "every masked group and the clipped text's group reused: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.hits >= 3 && s.misses == 0, "every masked group and the clipped text's group reused: {}", "<Layer_Cache_Stats>")
 	s = fx_same(t, f, "masks scrolled", 17, 1)
-	testing.expectf(t, s.hits >= 3 && s.misses == 0, "scrolling reuses them: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.hits >= 3 && s.misses == 0, "scrolling reuses them: {}", "<Layer_Cache_Stats>")
 
 	// the mask of #m becomes a luminance mask (black: nothing shows): drawn again, as drawing it directly
 	m := dom.find_by_id(f.doc, "m")
 	modes := []style.Mask_Mode{.Luminance}
-	for &b in collections.array_alloc_slice(&f.l.boxes) {
+	for &b in collections.to_slice(&f.l.boxes) {
 		if b.node != m || b.cs == nil { continue }
-		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = b.cs^
 		nc.mask_modes = modes
 		b.cs = nc
 	}
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.node != m || it.cs == nil { continue }
-		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.mask_modes = modes
 		it.cs = nc
@@ -587,7 +587,7 @@ kept_masked_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	f.l.restyled += 1
 	f.l.passes[.Refresh] += 1
 	s = fx_same(t, f, "a mask changed", 17, 1)
-	testing.expectf(t, s.misses >= 1 && s.hits >= 2, "the changed mask is drawn again, the others reused: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s.misses >= 1 && s.hits >= 2, "the changed mask is drawn again, the others reused: {}", "<Layer_Cache_Stats>")
 	fx_same(t, f, "masks settled again", 0)
 }
 
@@ -600,19 +600,19 @@ filter_lengths_follow_the_transform :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&compositor_test_lock)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Fx_Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Fx_Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !fx_open(f, `<body style="margin:0"><div id=a style="width:20px;height:20px;transform:scale(4);filter:blur(2px)"></div><div id=b style="width:20px;height:20px;filter:blur(2px)"></div></body>`) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer fx_close(f)
 	v := lay.view_make(&f.l, {f32(FX_SIZE.x), f32(FX_SIZE.y)}, 0, cull = false)
 	e := Effects{l = &f.l, v = &v}
 	scales: [2]f32
-	for &g in collections.array_alloc_slice(&f.l.groups) {
+	for &g in collections.to_slice(&f.l.groups) {
 		id, _ := dom.get_attribute(f.doc, f.l.boxes.data[g.box].node, "id")
 		if id == "a" { scales[0] = filter_scale(&e, &g) }
 		if id == "b" { scales[1] = filter_scale(&e, &g) }
 	}
-	testing.expectf(t, abs(scales[0] - 4) < 0.001 && scales[1] == 1, "scaled 4 times, untransformed: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(scales[0]), fmt.value(scales[1]))))
+	testing.expectf(t, abs(scales[0] - 4) < 0.001 && scales[1] == 1, "scaled 4 times, untransformed: {}", fmt.temp("[{}, {}]", scales[0], scales[1]))
 }
 
 // Static filtered groups keep their cached effect key when an unrelated <canvas> updates on the same page.
@@ -623,15 +623,15 @@ kept_effects_survive_unrelated_canvas_updates :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&compositor_test_lock)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Fx_Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Fx_Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !fx_open(f, `<!doctype html><html><body style="margin:0"><div id="card" style="width:80px;height:40px;background:#40c057;filter:drop-shadow(0 3px 3px rgba(0,0,0,0.4))">hi</div><canvas id="c" width="64" height="64"></canvas></body></html>`) {
 		testing.fail_now(t, "no renderer or font")
 	}
 	defer fx_close(f)
 	fx_paint(f, false)
 	s0 := fx_same(t, f, "static filter with sibling canvas")
-	testing.expectf(t, s0.hits >= 1 && s0.misses == 0, "static filtered group hits cache: %v", fmt.value("<Layer_Cache_Stats>"))
+	testing.expectf(t, s0.hits >= 1 && s0.misses == 0, "static filtered group hits cache: {}", "<Layer_Cache_Stats>")
 	// Confirm fx_cache_begin does not mix global canvas generation into the salt.
 	size := draw.Vec2{f32(FX_SIZE.x), f32(FX_SIZE.y)}
 	v := lay.view_make(&f.l, size, 0, cull = false)
@@ -837,17 +837,17 @@ cache_app :: proc(t: ^testing.T) -> ^App {
 	app.favs.cfg = tab_settings_from_prefs(&prefs)
 	app.favs.disk.offline, app.favs.disk.hold_decode = true, true
 	app.cfg.persist_profile = true
-	app.profile_dir = fmt.printf_alloc(context.allocator, "%s/wren-favicon-test-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(base.unique_name(context.temp_allocator)))
-	_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", FAVICON_DIR}) or_else ""))
+	app.profile_dir = fmt.to_string("{}/wren-favicon-test-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator), allocator = context.allocator)
+	_ = os.make_directory_all((strings.concatenate([]string{app.profile_dir, "/", FAVICON_DIR}, context.temp_allocator) or_else ""))
 	// (before app_free: the cleanups run newest first)
 	testing.cleanup(t, proc(p: rawptr) {
 		app := (^App)(p)
 		favicon_cache_destroy(app)
 		for _me0 in app.favs.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; favicon_free(app, e) }
-		collections.map_alloc_destroy(&app.favs.entries)
+		collections.destroy(&app.favs.entries)
 		app.favs = {}
 		base.remove_tree(app.profile_dir)
-		memory.allocator_free_string(context.allocator, app.profile_dir)
+		memory.free(app.profile_dir, context.allocator)
 		app.profile_dir = ""
 	}, app)
 	return app
@@ -855,7 +855,7 @@ cache_app :: proc(t: ^testing.T) -> ^App {
 
 @(private = "file")
 icon_file :: proc(app: ^App, origin: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", FAVICON_DIR, "/", favicon_disk_name(origin)}) or_else "")
+	return (strings.concatenate([]string{app.profile_dir, "/", FAVICON_DIR, "/", favicon_disk_name(origin)}, context.temp_allocator) or_else "")
 }
 
 // A site's file is read the first time the site is asked for, and only then: later asks find its entry.
@@ -874,10 +874,10 @@ favicon_cache_read_once :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, app.favs.disk.reads, 1)
 	testing.expect_value(t, app.favs.disk.fetches, 0)
-	e := collections.map_alloc_get_or_zero(&app.favs.entries, icon)
+	e := (collections.get(&app.favs.entries, icon) or_else {})
 	testing.expect(t, e != nil)
 	if e != nil { testing.expect_value(t, e.state, Favicon_State.Decoding) }
-	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	s := (collections.get(&app.favs.sites, origin) or_else {})
 	testing.expect(t, s != nil)
 	if s != nil { testing.expect_value(t, s.icon, icon) }
 
@@ -888,19 +888,19 @@ favicon_cache_read_once :: proc(t: ^testing.T) {
 	_, _ = favicon_of_origin(app, old)
 	testing.expect_value(t, app.favs.disk.reads, 2)
 	testing.expect_value(t, app.favs.disk.fetches, 1)
-	testing.expect(t, !os.path_exists(old_path))
+	testing.expect(t, !os.exists(old_path))
 
 	// a file of another site under this name (a hash collision) is not taken
 	other := "https://other.example"
 	_ = os.write_entire_file(icon_file(app, other), favicon_disk_encode("https://not-it.example", "https://not-it.example/i.png", now_ms(), []byte{1}, context.temp_allocator))
 	_, _ = favicon_of_origin(app, other)
-	testing.expect(t, collections.map_alloc_get_or_zero(&app.favs.entries, "https://not-it.example/i.png") == nil)
+	testing.expect(t, (collections.get(&app.favs.entries, "https://not-it.example/i.png") or_else {}) == nil)
 	testing.expect_value(t, app.favs.disk.fetches, 2)
 
 	// an icon that decoded is stored, and read back by a new ask after it left the memory
 	stored := "https://stored.example"
 	favicon_disk_store(app, stored, "https://stored.example/s.png", []byte{9, 9})
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, icon_file(app, stored))
+	data, err := os.read_entire_file(icon_file(app, stored), context.temp_allocator)
 	testing.expect(t, err == .None)
 	_, got_icon, _, got_bytes, ok := favicon_disk_decode(data)
 	testing.expect(t, ok)
@@ -918,13 +918,13 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	for _ in 0 ..< 10 { _, _ = favicon_of_origin(app, origin) }
 	testing.expect_value(t, app.favs.disk.reads, 1)
 	testing.expect_value(t, app.favs.disk.fetches, 1)
-	e := collections.map_alloc_get_or_zero(&app.favs.entries, ico)
+	e := (collections.get(&app.favs.entries, ico) or_else {})
 	testing.expect(t, e != nil)
 	if e == nil { return }
 
 	e.state = .Failed   // (what the request's failure does)
 	for _ in 0 ..< 10 { _, _ = favicon_of_origin(app, origin) }
-	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	s := (collections.get(&app.favs.sites, origin) or_else {})
 	testing.expect(t, s != nil)
 	if s == nil { return }
 	testing.expect_value(t, s.state, Favicon_Site_State.Failed)
@@ -942,13 +942,13 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	declared := "https://cdn.two.example/icon.png"
 	_, _ = favicon_of_origin(app, site2, declared)
 	testing.expect_value(t, app.favs.disk.fetches, 3)
-	d := collections.map_alloc_get_or_zero(&app.favs.entries, declared)
+	d := (collections.get(&app.favs.entries, declared) or_else {})
 	testing.expect(t, d != nil)
 	if d == nil { return }
 	d.state = .Failed
 	_, _ = favicon_of_origin(app, site2, declared)
 	testing.expect_value(t, app.favs.disk.fetches, 4)
-	testing.expect(t, collections.map_alloc_get_or_zero(&app.favs.entries, "https://two.example/favicon.ico") != nil)
+	testing.expect(t, (collections.get(&app.favs.entries, "https://two.example/favicon.ico") or_else {}) != nil)
 }
 
 // ======== favicon_test.fm ========
@@ -1033,12 +1033,12 @@ fit_text_ends_with_an_ellipsis :: proc(t: ^testing.T) {
 
 	avail := full * ROOM
 	got := fit_text(&fs, id, SIZE, TEXT, avail)
-	testing.expectf(t, strings.has_suffix(got, "…") && len(got) > len("…"), "an ellipsis after a start: %q", fmt.value(got))
-	testing.expectf(t, strings.has_prefix(TEXT, got[:len(got) - len("…")]), "the start of the text: %q", fmt.value(got))
-	testing.expectf(t, font.text_width(&fs, id, SIZE, got) <= avail, "it fits: %q", fmt.value(got))
+	testing.expectf(t, strings.has_suffix(got, "…") && len(got) > len("…"), "an ellipsis after a start: {:q}", got)
+	testing.expectf(t, strings.has_prefix(TEXT, got[:len(got) - len("…")]), "the start of the text: {:q}", got)
+	testing.expectf(t, font.text_width(&fs, id, SIZE, got) <= avail, "it fits: {:q}", got)
 	text := TEXT
-	longer := (strings.concatenate(context.temp_allocator, []string{text[:len(got) - len("…") + 1], "…"}) or_else "")
-	testing.expectf(t, font.text_width(&fs, id, SIZE, longer) > avail, "one more letter does not fit: %q", fmt.value(longer))
+	longer := (strings.concatenate([]string{text[:len(got) - len("…") + 1], "…"}, context.temp_allocator) or_else "")
+	testing.expectf(t, font.text_width(&fs, id, SIZE, longer) > avail, "one more letter does not fit: {:q}", longer)
 }
 
 // ======== font_synthesis_test.fm ========
@@ -1048,8 +1048,8 @@ fit_text_ends_with_an_ellipsis :: proc(t: ^testing.T) {
 @(test)
 web_font_italic_is_synthesized :: proc(t: ^testing.T) {
 	test_app(t)
-	fs := memory.allocator_new(context.allocator, font.State)
-	defer memory.allocator_free_ptr(context.allocator, fs)
+	fs := (memory.new(font.State, context.allocator) or_else nil)
+	defer memory.free(fs, context.allocator)
 	font.init(fs)
 	defer font.destroy(fs)
 	pf: Page_Fonts
@@ -1060,14 +1060,14 @@ web_font_italic_is_synthesized :: proc(t: ^testing.T) {
 	data := #load("../../examples/site/fonts/roboto.ttf")
 	wf := page.Web_Font{family = "Upright Only", weight = {400, 400}, font_style = .Normal, data = data}
 	testing.expect(t, register_web_face(&pf, owner, &wf), "the face loads")
-	for w in collections.array_alloc_slice(&pf.web) { testing.expect(t, !w.ital && !w.slnt, "a static face has no ital / slnt axis") }
+	for w in collections.to_slice(&pf.web) { testing.expect(t, !w.ital && !w.slnt, "a static face has no ital / slnt axis") }
 	families := []string{"Upright Only"}
 	upright := resolve_font(&pf, families, 400, false, nil)
 	italic := resolve_font(&pf, families, 400, true, nil)
 	testing.expect(t, upright != 0 && italic != 0 && upright != italic, "italic is another face")
 	g0 := font.glyph(fs, upright, 32, 'l')
 	g1 := font.glyph(fs, italic, 32, 'l')
-	testing.expectf(t, g1.size.x > g0.size.x + 2, "the italic l leans: ink %v wide, upright %v", fmt.value(g1.size.x), fmt.value(g0.size.x))
+	testing.expectf(t, g1.size.x > g0.size.x + 2, "the italic l leans: ink {} wide, upright {}", g1.size.x, g0.size.x)
 }
 
 // ======== forms_color_test.fm ========
@@ -1107,14 +1107,14 @@ forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
 	}
 	rec := Rec{p = p, el = el}
 	defer {
-		for s in collections.array_alloc_slice(&rec.log) { memory.allocator_free_string(context.allocator, s) }
-		collections.array_alloc_destroy(&rec.log)
+		for s in collections.to_slice(&rec.log) { memory.free(s, context.allocator) }
+		collections.destroy(&rec.log)
 	}
 	p.dp.invoke = proc(user: rawptr, l: dom.Listener, event: base.Handle) -> bool {
 		r := (^Rec)(user)
 		ty := dom.event_type(&r.p.dp, event)
 		val := forms.value(page.page_forms(r.p), r.el)
-		collections.array_alloc_append(&r.log, fmt.printf_alloc(context.allocator, "%s:%s", fmt.value(ty), fmt.value(val)))
+		collections.append(&r.log, fmt.to_string("{}:{}", ty, val, allocator = context.allocator))
 		return true
 	}
 	p.dp.user = rawptr(&rec)
@@ -1143,7 +1143,7 @@ forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
 	testing.expect(t, !fv.color_pop.open, "popover closed after revert")
 	testing.expect_value(t, forms.value(f, el), "#ff8800")
 
-	testing.expect_value(t, (strings.join(context.temp_allocator, collections.array_alloc_slice(&rec.log), ",") or_else ""), "input:#ff8800,change:#ff8800,input:#112233,input:#ff8800")
+	testing.expect_value(t, (strings.join(collections.to_slice(&rec.log), ",", context.temp_allocator) or_else ""), "input:#ff8800,change:#ff8800,input:#112233,input:#ff8800")
 
 	// Closing the page while the popover is open clears it via scope cleanup so later apply/close never touch freed memory.
 	p2 := page.page_create(&loop, &loader, &settings, scope, "https://example.test/color2.html")
@@ -1201,9 +1201,9 @@ frame_stats_sections_keep_their_lines :: proc(t: ^testing.T) {
 		a := panel_lines(&idle, s)
 		for other in ([]^Panel_Source{&busy, &half}) {
 			b := panel_lines(other, s)
-			if !testing.expectf(t, len(a) == len(b), "%v: %d lines idle, %d busy", fmt.value((proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s)), fmt.value(len(a)), fmt.value(len(b))) { continue }
+			if !testing.expectf(t, len(a) == len(b), "{}: {} lines idle, {} busy", (proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s), len(a), len(b)) { continue }
 			for l, i in a {
-				testing.expectf(t, l.id == b[i].id && l.heading == b[i].heading, "%v line %d: %s / %s", fmt.value((proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s)), fmt.value(i), fmt.value(l.id), fmt.value(b[i].id))
+				testing.expectf(t, l.id == b[i].id && l.heading == b[i].heading, "{} line {}: {} / {}", (proc "contextless" (_v: Panel_Section) -> string { #partial switch _v { case .Frames: return "Frames"; case .Display: return "Display"; case .Phases: return "Phases"; case .Style: return "Style"; case .Layout: return "Layout"; case .Compositor: return "Compositor"; case .Gpu_Steps: return "Gpu_Steps"; case .Wasm: return "Wasm"; case .Memory: return "Memory"; case .Build: return "Build"; }; return "" })(s), i, l.id, b[i].id)
 			}
 		}
 	}
@@ -1225,8 +1225,8 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	ui.init(s, &fonts, &theme)
 	defer ui.destroy(s)
 
@@ -1240,7 +1240,7 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 			box := frame_stats_columns(src, frame_stats_layout(ncols), 13 * 17, 13 * 0.6)
 			ui.end_build()
 			size = box.size
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 		return size
 	}
@@ -1248,6 +1248,6 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 		idle, busy := idle_source(), busy_source()
 		a := size_of_body(s, ui_font, &idle, ncols)
 		b := size_of_body(s, ui_font, &busy, ncols)
-		testing.expectf(t, a == b && a.y > 0, "%d columns: idle %v, busy %v", fmt.value(ncols), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(a[0]), fmt.value(a[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(b[0]), fmt.value(b[1]))))
+		testing.expectf(t, a == b && a.y > 0, "{} columns: idle {}, busy {}", ncols, fmt.temp("[{}, {}]", a[0], a[1]), fmt.temp("[{}, {}]", b[0], b[1]))
 	}
 }

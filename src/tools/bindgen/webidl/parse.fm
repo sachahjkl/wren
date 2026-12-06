@@ -155,7 +155,7 @@ Parser :: struct {
 
 @(private)
 lex :: proc(file, src: string, diags: ^collections.Array(Diag)) -> collections.Array(Tok) {
-	toks := collections.array_alloc_make(context.allocator, Tok, 0)
+	toks := collections.array_make(Tok, 0, context.allocator)
 	line := 1
 	i := 0
 	n := len(src)
@@ -173,30 +173,30 @@ lex :: proc(file, src: string, diags: ^collections.Array(Diag)) -> collections.A
 		case c == '"':
 			j := i + 1
 			for j < n && src[j] != '"' { j += 1 }
-			collections.array_alloc_append(&toks, Tok{.String, src[i + 1:j], line})
+			collections.append(&toks, Tok{.String, src[i + 1:j], line})
 			i = j + 1
 		case c == '.' && i + 2 < n && src[i + 1] == '.' && src[i + 2] == '.':
-			collections.array_alloc_append(&toks, Tok{.Ellipsis, "...", line})
+			collections.append(&toks, Tok{.Ellipsis, "...", line})
 			i += 3
 		case (c >= '0' && c <= '9') || (c == '-' && i + 1 < n && ((src[i + 1] >= '0' && src[i + 1] <= '9') || src[i + 1] == 'I' || src[i + 1] == '.')) || (c == '.' && i + 1 < n && src[i + 1] >= '0' && src[i + 1] <= '9'):
 			j := i + 1
 			if c == '-' && strings.has_prefix(src[j:], "Infinity") { j += 8 } else {
 				for j < n && (is_ident_char(src[j]) || src[j] == '.' || ((src[j] == '-' || src[j] == '+') && (src[j - 1] == 'e' || src[j - 1] == 'E'))) { j += 1 }
 			}
-			collections.array_alloc_append(&toks, Tok{.Number, src[i:j], line})
+			collections.append(&toks, Tok{.Number, src[i:j], line})
 			i = j
 		case is_ident_start(c):
 			j := i + 1
 			// CSSOM's dashed property attributes (margin-top) are identifiers too
 			for j < n && (is_ident_char(src[j]) || (src[j] == '-' && j + 1 < n && is_ident_start(src[j + 1]))) { j += 1 }
-			collections.array_alloc_append(&toks, Tok{.Ident, src[i:j], line})
+			collections.append(&toks, Tok{.Ident, src[i:j], line})
 			i = j
 		case:
-			collections.array_alloc_append(&toks, Tok{.Punct, src[i:i + 1], line})
+			collections.append(&toks, Tok{.Punct, src[i:i + 1], line})
 			i += 1
 		}
 	}
-	collections.array_alloc_append(&toks, Tok{.EOF, "", line})
+	collections.append(&toks, Tok{.EOF, "", line})
 	return toks
 }
 
@@ -221,14 +221,14 @@ accept :: proc(p: ^Parser, text: string) -> bool {
 @(private)
 fail :: proc(p: ^Parser, msg: string) {
 	if !p.failed {
-		collections.array_alloc_append(p.diags, Diag{Pos{p.file, peek(p).line}, fmt.printf_alloc(context.allocator, "%s (at %q)", fmt.value(msg), fmt.value(peek(p).text))})
+		collections.append(p.diags, Diag{Pos{p.file, peek(p).line}, fmt.to_string("{} (at {:q})", msg, peek(p).text)})
 	}
 	p.failed = true
 }
 
 @(private)
 expect :: proc(p: ^Parser, text: string) {
-	if !accept(p, text) { fail(p, fmt.printf_alloc(context.temp_allocator, "expected %q", fmt.value(text))) }
+	if !accept(p, text) { fail(p, fmt.temp("expected {:q}", text)) }
 }
 
 // Identifiers: a leading underscore escapes a keyword (`_any`) and is dropped.
@@ -256,22 +256,22 @@ parse_file :: proc(file, src: string, defs: ^collections.Array(^Definition), dic
 @(private)
 parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 	if !accept(p, "[") { return nil }
-	out := collections.array_alloc_make(context.allocator, Ext_Attr, 0)
+	out := collections.array_make(Ext_Attr, 0, context.allocator)
 	for !p.failed {
 		a: Ext_Attr
 		a.name = ident(p)
 		if accept(p, "=") {
 			if accept(p, "(") {
-				l := collections.array_alloc_make(context.allocator, string, 0)
+				l := collections.array_make(string, 0, context.allocator)
 				for !is_(p, ")") && !p.failed {
 					t := next(p)
-					collections.array_alloc_append(&l, t.text)
+					collections.append(&l, t.text)
 					accept(p, ",")
 				}
 				expect(p, ")")
-				a.list = collections.array_alloc_slice(&l)
+				a.list = collections.to_slice(&l)
 			} else if accept(p, "*") {
-				a.list = slice.clone_or_nil(context.allocator, []string{"*"})
+				a.list = (slice.clone([]string{"*"}, context.allocator) or_else nil)
 			} else {
 				t := next(p)
 				a.ident = t.text
@@ -284,11 +284,11 @@ parse_ext_attrs :: proc(p: ^Parser) -> []Ext_Attr {
 			a.args = parse_args(p)
 			a.has_args = true
 		}
-		collections.array_alloc_append(&out, a)
+		collections.append(&out, a)
 		if accept(p, "]") { break }
 		expect(p, ",")
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 PRIMITIVE_PREFIXES := [2]string{"unsigned", "unrestricted"}
@@ -296,31 +296,31 @@ PRIMITIVE_PREFIXES := [2]string{"unsigned", "unrestricted"}
 @(private)
 parse_single_type :: proc(p: ^Parser) -> ^Type {
 	attrs := parse_ext_attrs(p)
-	t := memory.allocator_new(context.allocator, Type)
+	t := (memory.new(Type, context.allocator) or_else nil)
 	t.attrs = attrs
 	if accept(p, "(") {
 		t.kind = .Union
-		members := collections.array_alloc_make(context.allocator, ^Type, 0)
+		members := collections.array_make(^Type, 0, context.allocator)
 		for !p.failed {
-			collections.array_alloc_append(&members, parse_type(p))
+			collections.append(&members, parse_type(p))
 			if accept(p, ")") { break }
 			expect(p, "or")
 		}
-		t.args = collections.array_alloc_slice(&members)
+		t.args = collections.to_slice(&members)
 	} else {
 		w := ident(p)
 		switch w {
 		case "unsigned", "unrestricted":
 			w2 := ident(p)
 			if w2 == "long" && is_(p, "long") { next(p); w2 = "long long" }
-			t.name = (strings.concatenate(context.allocator, []string{w, " ", w2}) or_else "")
+			t.name = (strings.concatenate([]string{w, " ", w2}, context.allocator) or_else "")
 		case "long":
 			if accept(p, "long") { t.name = "long long" } else { t.name = "long" }
 		case "sequence", "async_sequence", "FrozenArray", "ObservableArray", "Promise":
 			expect(p, "<")
 			arg := parse_type(p)
 			expect(p, ">")
-			t.args = slice.clone_or_nil(context.allocator, []^Type{arg})
+			t.args = (slice.clone([]^Type{arg}, context.allocator) or_else nil)
 			switch w {
 			case "sequence", "async_sequence": t.kind = .Sequence
 			case "FrozenArray": t.kind = .Frozen_Array
@@ -335,7 +335,7 @@ parse_single_type :: proc(p: ^Parser) -> ^Type {
 			v := parse_type(p)
 			expect(p, ">")
 			t.kind = .Record
-			t.args = slice.clone_or_nil(context.allocator, []^Type{k, v})
+			t.args = (slice.clone([]^Type{k, v}, context.allocator) or_else nil)
 			t.name = w
 		case:
 			t.name = w
@@ -373,20 +373,20 @@ parse_default :: proc(p: ^Parser) -> Default {
 @(private)
 parse_args :: proc(p: ^Parser) -> []^Argument {
 	expect(p, "(")
-	out := collections.array_alloc_make(context.allocator, ^Argument, 0)
+	out := collections.array_make(^Argument, 0, context.allocator)
 	for !is_(p, ")") && !p.failed {
-		a := memory.allocator_new(context.allocator, Argument)
+		a := (memory.new(Argument, context.allocator) or_else nil)
 		a.attrs = parse_ext_attrs(p)
 		if accept(p, "optional") { a.optional = true }
 		a.type = parse_type(p)
 		if accept(p, "...") { a.variadic = true }
 		a.name = name_of(p)
 		if accept(p, "=") { a.default = parse_default(p) }
-		collections.array_alloc_append(&out, a)
+		collections.append(&out, a)
 		if !accept(p, ",") { break }
 	}
 	expect(p, ")")
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -394,12 +394,12 @@ parse_definition :: proc(p: ^Parser) {
 	attrs := parse_ext_attrs(p)
 	line := peek(p).line
 	partial := accept(p, "partial")
-	d := memory.allocator_new(context.allocator, Definition)
+	d := (memory.new(Definition, context.allocator) or_else nil)
 	d.attrs = attrs
 	d.partial = partial
 	d.pos = Pos{p.file, line}
-	d.members = collections.array_alloc_make(context.allocator, ^Member, 0)
-	d.required = collections.array_alloc_make(context.allocator, string, 0)
+	d.members = collections.array_make(^Member, 0, context.allocator)
+	d.required = collections.array_make(string, 0, context.allocator)
 	switch {
 	case accept(p, "callback"):
 		if accept(p, "interface") {
@@ -437,15 +437,15 @@ parse_definition :: proc(p: ^Parser) {
 		d.kind = .Enum
 		d.name = ident(p)
 		expect(p, "{")
-		vals := collections.array_alloc_make(context.allocator, string, 0)
+		vals := collections.array_make(string, 0, context.allocator)
 		for !is_(p, "}") && !p.failed {
 			t := next(p)
-			collections.array_alloc_append(&vals, t.text)
+			collections.append(&vals, t.text)
 			if !accept(p, ",") { break }
 		}
 		expect(p, "}")
 		expect(p, ";")
-		d.values = collections.array_alloc_slice(&vals)
+		d.values = collections.to_slice(&vals)
 	case accept(p, "typedef"):
 		d.kind = .Typedef
 		d.type = parse_type(p)
@@ -459,13 +459,13 @@ parse_definition :: proc(p: ^Parser) {
 		d.parent = ident(p)
 		expect(p, ";")
 	}
-	if !p.failed { collections.array_alloc_append(p.defs, d) }
+	if !p.failed { collections.append(p.defs, d) }
 }
 
 @(private)
 parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 	expect(p, "{")
-	list := collections.array_alloc_make(context.allocator, Dict_Member, 0)
+	list := collections.array_make(Dict_Member, 0, context.allocator)
 	for !is_(p, "}") && !p.failed {
 		m: Dict_Member
 		m.attrs = parse_ext_attrs(p)
@@ -474,11 +474,11 @@ parse_dictionary :: proc(p: ^Parser, d: ^Definition) {
 		m.name = name_of(p)
 		if accept(p, "=") { m.default = parse_default(p) }
 		expect(p, ";")
-		collections.array_alloc_append(&list, m)
+		collections.append(&list, m)
 	}
 	expect(p, "}")
 	expect(p, ";")
-	collections.map_alloc_set(p.dict_members, d, list)
+	collections.set(p.dict_members, d, list)
 }
 
 @(private)
@@ -486,7 +486,7 @@ parse_body :: proc(p: ^Parser, d: ^Definition) {
 	expect(p, "{")
 	for !is_(p, "}") && !p.failed {
 		m := parse_member(p)
-		if m != nil { collections.array_alloc_append(&d.members, m) }
+		if m != nil { collections.append(&d.members, m) }
 	}
 	expect(p, "}")
 	expect(p, ";")
@@ -494,7 +494,7 @@ parse_body :: proc(p: ^Parser, d: ^Definition) {
 
 @(private)
 parse_member :: proc(p: ^Parser) -> ^Member {
-	m := memory.allocator_new(context.allocator, Member)
+	m := (memory.new(Member, context.allocator) or_else nil)
 	m.attrs = parse_ext_attrs(p)
 	m.pos = Pos{p.file, peek(p).line}
 	switch {

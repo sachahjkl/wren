@@ -19,7 +19,7 @@ Thread :: struct {
 	fn:     Task_Proc,
 	data:   rawptr,
 	ctx:    Context,
-	done:   b32,   // atomic: the procedure has returned
+	done:   Atomic(bool),   // atomic: the procedure has returned
 	priority: Thread_Priority,
 	name:   [48]u8,
 	name_len: int,
@@ -35,14 +35,14 @@ thread_name :: proc(t: ^Thread) -> string { return string(t.name[:t.name_len]) }
 
 // The names of the threads whose procedure has not returned.
 threads_running :: proc(allocator: Allocator = context.allocator) -> []string {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	sync.mutex_lock(&live_mu)
-	for t in collections.array_alloc_slice(&live) {
+	for t in collections.to_slice(&live) {
 		n := thread_name(t)
-		if !sync.atomic_load(&t.done) && !strings.has_prefix(n, "wren-shutdown") { collections.array_alloc_append(&out, strings.clone_or_empty(allocator, n == "" ? "(unnamed)" : n)) }
+		if !t.done.load(.Acquire) && !strings.has_prefix(n, "wren-shutdown") { collections.append(&out, (strings.clone(n == "" ? "(unnamed)" : n, allocator) or_else "")) }
 	}
 	sync.mutex_unlock(&live_mu)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Scheduling priority. Below_Normal: below the interface thread, which keeps the window responsive when the browser's own work keeps every
@@ -54,7 +54,7 @@ Thread_Priority :: enum i32 { Lowest = -2, Below_Normal = -1, Normal = 0 }
 
 // Starts `fn(data)` on a new thread with `stack_bytes` of reserved stack (0 = the executable's default). Nil on failure.
 thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority: Thread_Priority = Thread_Priority.Normal, name: string = "") -> ^Thread {
-	t := memory.allocator_new(context.allocator, Thread)
+	t := (memory.new(Thread, context.allocator) or_else nil)
 	t.fn, t.data = fn, data
 	t.ctx = context
 	t.priority = priority
@@ -62,12 +62,12 @@ thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority
 	copy(t.name[:t.name_len], name[:t.name_len])
 	// listed before it runs: the system may run it to its end before the creating call returns
 	sync.mutex_lock(&live_mu)
-	if (live.data == nil) { live = collections.array_alloc_make(base.process_allocator(), ^Thread, 0) }
-	collections.array_alloc_append(&live, t)
+	if (live.data == nil) { live = collections.array_make(^Thread, 0, base.process_allocator()) }
+	collections.append(&live, t)
 	sync.mutex_unlock(&live_mu)
 	if !native_thread_start(t, max(stack_bytes, 0)) {
 		forget_thread(t)
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free(t, context.allocator)
 		return nil
 	}
 	return t
@@ -77,20 +77,20 @@ thread_start :: proc(fn: Task_Proc, data: rawptr, stack_bytes: int = 0, priority
 @(private)
 thread_run :: proc(t: ^Thread) {
 	// the creator's temporary allocator is thread-local state of the creator: never share it
-	temp_arena: os.Growing_Arena
-	defer os.growing_arena_destroy(&temp_arena)
+	temp_arena := memory.growing_arena_make(os.page_allocator())
+	defer memory.destroy(&temp_arena)
 	_ctx_0 := context
-	_ctx_0.temp_allocator = os.growing_arena_allocator(&temp_arena)
+	_ctx_0.temp_allocator = memory.allocator(&temp_arena)
 	context = _ctx_0
 	t.fn(t.data)
-	sync.atomic_store(&t.done, true)
+	t.done.store(true, .Release)
 }
 
 @(private)
 forget_thread :: proc(t: ^Thread) {
 	sync.mutex_lock(&live_mu)
-	for l, i in collections.array_alloc_slice(&live) { if l == t { collections.array_alloc_unordered_remove(&live, i); break } }
-	if live.count == 0 { collections.array_alloc_destroy(&live); live = nil }   // (nothing kept while no thread lives: the leak check of the tools)
+	for l, i in collections.to_slice(&live) { if l == t { collections.unordered_remove(&live, i); break } }
+	if live.count == 0 { collections.destroy(&live); live = nil }   // (nothing kept while no thread lives: the leak check of the tools)
 	sync.mutex_unlock(&live_mu)
 }
 
@@ -108,7 +108,7 @@ thread_temp_hot :: proc() {
 processor_count :: proc() -> int { return max(native_processor_count(), 1) }
 
 // True once the thread's procedure has returned (joining it will not block for long).
-thread_finished :: proc(t: ^Thread) -> bool { return t == nil || bool(sync.atomic_load(&t.done)) }
+thread_finished :: proc(t: ^Thread) -> bool { return t == nil || t.done.load(.Acquire) }
 
 // Waits for the thread to end and frees it.
 thread_join :: proc(t: ^Thread) {
@@ -122,5 +122,5 @@ thread_join :: proc(t: ^Thread) {
 	shutdown_joining("")
 	forget_thread(t)
 	native_thread_close(t)
-	memory.allocator_free_ptr(context.allocator, t)
+	memory.free(t, context.allocator)
 }

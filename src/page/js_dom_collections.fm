@@ -47,23 +47,23 @@ Selector_Entry :: struct {
 
 js_dom_state :: proc(p: ^Page) -> ^Js_Dom_State {
 	if p.jsdom != nil { return p.jsdom }
-	s := memory.allocator_new(context.allocator, Js_Dom_State)
+	s := (memory.new(Js_Dom_State, context.allocator) or_else nil)
 	p.jsdom = s
 	base.on_close(p.scope, proc(data: rawptr) {
 		p := (^Page)(data)
 		s := p.jsdom
 		if s == nil { return }
-		for &e in collections.array_alloc_slice(&s.selectors) { memory.allocator_free_string(context.allocator, e.text); base.arena_destroy(&e.arena) }
-		collections.array_alloc_destroy(&s.selectors)
+		for &e in collections.array_to_slice(&s.selectors) { memory.free_string(e.text, context.allocator); base.arena_destroy(&e.arena) }
+		collections.array_destroy(&s.selectors)
 		observers_destroy(p, &s.observers)
-		memory.allocator_free_slice(context.allocator, s.style_names)
+		memory.free_slice(s.style_names, context.allocator)
 		decl_cache_destroy(&s.style_blocks)
 		decl_cache_destroy(&s.style_probes)
 		ce_destroy(p, &s.ce)
 		js_shadow_destroy(p, &s.shadow)
 		js_cssom_destroy(p, &s.cssom)
 		lay.view_cache_destroy(&s.layout.view_cache)
-		memory.allocator_free_ptr(context.allocator, s)
+		memory.free_ptr(s, context.allocator)
 		p.jsdom = nil
 	}, p)
 	return s
@@ -78,7 +78,7 @@ js_dom_state :: proc(p: ^Page) -> ^Js_Dom_State {
 selector_list :: proc(p: ^Page, text: string) -> (list: css.Selector_List, ok: bool) {
 	s := js_dom_state(p)
 	s.sel_clock += 1
-	for &e in collections.array_alloc_slice(&s.selectors) {
+	for &e in collections.array_to_slice(&s.selectors) {
 		if e.text == text { e.used = s.sel_clock; return e.list, true }   // only valid lists are kept
 	}
 	cap := p.settings.dom.selector_cache_entries
@@ -88,25 +88,25 @@ selector_list :: proc(p: ^Page, text: string) -> (list: css.Selector_List, ok: b
 		if len(vs) == 0 { return nil, false }
 		l, good := css.parse_selector_list(vs, a, nil)
 		if !good { return nil, false }
-		out := collections.array_alloc_make(a, css.Complex, len(l))
-		for cx in l { if cx.pseudo_element == .None { collections.array_alloc_append(&out, cx) } }
-		return collections.array_alloc_slice(&out), true
+		out := collections.array_make(css.Complex, len(l), a)
+		for cx in l { if cx.pseudo_element == .None { collections.array_append(&out, cx) } }
+		return collections.array_to_slice(&out), true
 	}
 	if cap <= 0 { return parse(p, text, context.temp_allocator) }
-	e := Selector_Entry{text = strings.clone_or_empty(context.allocator, text), used = s.sel_clock}
+	e := Selector_Entry{text = (strings.clone(text, context.allocator) or_else ""), used = s.sel_clock}
 	_ = base.arena_init_growing(&e.arena, 4096)
 	l, good := parse(p, text, base.arena_allocator(&e.arena))
-	if !good { memory.allocator_free_string(context.allocator, e.text); base.arena_destroy(&e.arena); return nil, false }
+	if !good { memory.free_string(e.text, context.allocator); base.arena_destroy(&e.arena); return nil, false }
 	e.list = l
 	if s.selectors.count >= cap {
 		// the least recently used goes
 		oldest := 0
-		for x, i in collections.array_alloc_slice(&s.selectors) { if x.used < s.selectors.data[oldest].used { oldest = i } }
-		memory.allocator_free_string(context.allocator, s.selectors.data[oldest].text)
+		for x, i in collections.array_to_slice(&s.selectors) { if x.used < s.selectors.data[oldest].used { oldest = i } }
+		memory.free_string(s.selectors.data[oldest].text, context.allocator)
 		base.arena_destroy(&s.selectors.data[oldest].arena)
 		s.selectors.data[oldest] = e
 	} else {
-		collections.array_alloc_append(&s.selectors, e)
+		collections.array_append(&s.selectors, e)
 	}
 	return l, true
 }
@@ -131,7 +131,7 @@ script_match_ctx :: proc(p: ^Page, scope: base.Handle, in_tree: base.Handle) -> 
 @(private)
 select_in :: proc(p: ^Page, root: base.Handle, list: css.Selector_List, first: bool) -> collections.Array(base.Handle) {
 	d := p.doc
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, first ? 1 : 16)
+	out := collections.array_make(base.Handle, first ? 1 : 16, context.temp_allocator)
 	if len(list) == 0 { return out }
 	scope := root
 	if rn := dom.get(d, root); rn == nil || rn.kind != .Element { scope = base.NIL_HANDLE }
@@ -141,7 +141,7 @@ select_in :: proc(p: ^Page, root: base.Handle, list: css.Selector_List, first: b
 		for cur in dom.ids_all(d, id) {
 			if cur == root || !dom.is_ancestor_or_self(d, root, cur) { continue }
 			if style.matches_list(&m, cur, list) {
-				collections.array_alloc_append(&out, cur)
+				collections.array_append(&out, cur)
 				if first { break }
 			}
 		}
@@ -151,7 +151,7 @@ select_in :: proc(p: ^Page, root: base.Handle, list: css.Selector_List, first: b
 		n := dom.get(d, cur)
 		if n.kind != .Element { continue }
 		if style.matches_list(&m, cur, list) {
-			collections.array_alloc_append(&out, cur)
+			collections.array_append(&out, cur)
 			if first { break }
 		}
 	}
@@ -180,13 +180,13 @@ ParentNode_querySelectorAllPacked :: proc(c: ^Call, node: Api_Node, selectors: s
 	list, ok := selector_list(c.page, selectors)
 	if !ok { return nil, fail(c, .Syntax, SYNTAX_SELECTOR) }
 	r := select_in(c.page, H(node.handle), list, false)
-	return pack_handles(collections.array_alloc_slice(&r)), .None
+	return pack_handles(collections.array_to_slice(&r)), .None
 }
 
 // Handles as 8 little-endian bytes each (temp memory).
 @(private)
 pack_handles :: proc(hs: []base.Handle) -> []u8 {
-	out := memory.allocator_make_slice(context.temp_allocator, u8, len(hs) * 8)
+	out := (memory.make_slice(u8, len(hs) * 8, context.temp_allocator) or_else nil)
 	for h, i in hs {
 		v := u64(h)
 		for k in 0 ..< 8 { out[i * 8 + k] = u8(v >> (8 * uint(k))) }
@@ -255,11 +255,11 @@ collection_vt := Object_VTable{name = "DOMCollection", destroy = proc(p: ^Page, 
 		if col.watch_children { dom.child_unwatch(p.doc, col.root) }
 		if col.watch_name != "" { dom.attr_unwatch(p.doc, col.watch_name) }
 	}
-	memory.allocator_free_string(context.allocator, col.arg); memory.allocator_free_string(context.allocator, col.ns); memory.allocator_free_string(context.allocator, col.arg_lower)
-	for k in col.classes { memory.allocator_free_string(context.allocator, k) }
-	memory.allocator_free_slice(context.allocator, col.classes)
-	collections.array_alloc_destroy(&col.items)
-	memory.allocator_free_ptr(context.allocator, col)
+	memory.free_string(col.arg, context.allocator); memory.free_string(col.ns, context.allocator); memory.free_string(col.arg_lower, context.allocator)
+	for k in col.classes { memory.free_string(k, context.allocator) }
+	memory.free_slice(col.classes, context.allocator)
+	collections.array_destroy(&col.items)
+	memory.free_ptr(col, context.allocator)
 }}
 
 // What a window's named properties ask (window.x of a name the page's script does not define, typeof x...) and getElementsByName: which
@@ -302,7 +302,7 @@ name_filter_holds :: proc(p: ^Page, name: string) -> bool {
 name_walk :: proc(p: ^Page, col: ^Dom_Collection) {
 	d := p.doc
 	for cur := dom.next_in_tree(d, col.root, col.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, col.root) {
-		if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_alloc_append(&col.items, cur) }
+		if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_append(&col.items, cur) }
 	}
 }
 
@@ -317,7 +317,7 @@ uses_attributes :: proc(k: Collection_Kind) -> bool {
 
 @(private)
 split_tokens :: proc(s: string, allocator: Allocator = context.temp_allocator) -> collections.Array(string) {
-	out := collections.array_alloc_make(allocator, string, 4)
+	out := collections.array_make(string, 4, allocator)
 	i := 0
 	for i < len(s) {
 		for i < len(s) && is_ascii_ws(s[i]) { i += 1 }
@@ -326,8 +326,8 @@ split_tokens :: proc(s: string, allocator: Allocator = context.temp_allocator) -
 		if j > i {
 			t := s[i:j]
 			dup := false
-			for x in collections.array_alloc_slice(&out) { if x == t { dup = true; break } }
-			if !dup { collections.array_alloc_append(&out, t) }
+			for x in collections.array_to_slice(&out) { if x == t { dup = true; break } }
+			if !dup { collections.array_append(&out, t) }
 		}
 		i = j
 	}
@@ -336,23 +336,23 @@ split_tokens :: proc(s: string, allocator: Allocator = context.temp_allocator) -
 
 Collection_create :: proc(c: ^Call, root: Api_Node, kind: i32, arg: string) -> (u64, Api_Error) {
 	if kind < 0 || kind > i32(max(Collection_Kind)) { return 0, fail(c, .Invalid_Argument, "unknown collection") }
-	col := memory.allocator_new(context.allocator, Dom_Collection)
+	col := (memory.new(Dom_Collection, context.allocator) or_else nil)
 	col.root = H(root.handle)
 	col.kind = Collection_Kind(kind)
 	#partial switch col.kind {
 	case .Class_Names:
 		toks := split_tokens(arg)
-		col.classes = memory.allocator_make_slice(context.allocator, string, toks.count)
+		col.classes = (memory.make_slice(string, toks.count, context.allocator) or_else nil)
 		quirks := c.page.doc.mode == .Quirks
-		for t, i in collections.array_alloc_slice(&toks) { col.classes[i] = quirks ? base.ascii_lower_clone(t) : strings.clone_or_empty(context.allocator, t) }
+		for t, i in collections.array_to_slice(&toks) { col.classes[i] = quirks ? base.ascii_lower_clone(t) : (strings.clone(t, context.allocator) or_else "") }
 	case .Tag_Name_NS:
 		if sep := strings.index_byte(arg, 0); sep >= 0 {
-			col.ns, col.arg = strings.clone_or_empty(context.allocator, arg[:sep]), strings.clone_or_empty(context.allocator, arg[sep + 1:])
+			col.ns, col.arg = (strings.clone(arg[:sep], context.allocator) or_else ""), (strings.clone(arg[sep + 1:], context.allocator) or_else "")
 		} else {
-			col.ns, col.arg = strings.clone_or_empty(context.allocator, "*"), strings.clone_or_empty(context.allocator, arg)
+			col.ns, col.arg = (strings.clone("*", context.allocator) or_else ""), (strings.clone(arg, context.allocator) or_else "")
 		}
 	case:
-		col.arg = strings.clone_or_empty(context.allocator, arg)
+		col.arg = (strings.clone(arg, context.allocator) or_else "")
 	}
 	if col.kind == .Tag_Name { col.arg_lower = base.ascii_lower_clone(arg) }
 	// what it watches: a list of one parent's children changes only with them, a list that reads one attribute only
@@ -476,7 +476,7 @@ collection_accepts :: proc(p: ^Page, col: ^Dom_Collection, h: base.Handle, n: ^d
 collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 	d := p.doc
 	if collection_current(p, col) { return }
-	collections.array_alloc_clear(&col.items)
+	collections.array_clear(&col.items)
 	col.valid, col.tree_v, col.attr_v = true, d.tree_version, d.attr_version
 	if col.watch_tag == d.tag {
 		if col.watch_children { col.child_v = dom.child_version(d, col.root) }
@@ -486,10 +486,10 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 	if root == nil { return }
 	switch col.kind {
 	case .Child_Nodes:
-		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { collections.array_alloc_append(&col.items, ch) }
+		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { collections.array_append(&col.items, ch) }
 	case .Children, .Row_Cells, .Table_Bodies:
 		for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-			if collection_accepts(p, col, ch, dom.get(d, ch)) { collections.array_alloc_append(&col.items, ch) }
+			if collection_accepts(p, col, ch, dom.get(d, ch)) { collections.array_append(&col.items, ch) }
 		}
 	case .Table_Rows:
 		// the table's rows: in thead, then direct and in tbody children, then in tfoot (HTML §4.9.1)
@@ -499,36 +499,36 @@ collection_refresh :: proc(p: ^Page, col: ^Dom_Collection) {
 				if cn.kind != .Element { continue }
 				sect := cn.name
 				want := pass == 0 ? sect == "thead" : pass == 2 ? sect == "tfoot" : sect == "tbody"
-				if pass == 1 && sect == "tr" { collections.array_alloc_append(&col.items, ch); continue }
+				if pass == 1 && sect == "tr" { collections.array_append(&col.items, ch); continue }
 				if !want { continue }
 				for r := cn.first_child; r != base.NIL_HANDLE; r = dom.get(d, r).next {
-					if rn := dom.get(d, r); rn.kind == .Element && rn.name == "tr" { collections.array_alloc_append(&col.items, r) }
+					if rn := dom.get(d, r); rn.kind == .Element && rn.name == "tr" { collections.array_append(&col.items, r) }
 				}
 			}
 		}
 		if root.name != "table" {   // a section's rows
-			collections.array_alloc_clear(&col.items)
+			collections.array_clear(&col.items)
 			for ch := root.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-				if rn := dom.get(d, ch); rn.kind == .Element && rn.name == "tr" { collections.array_alloc_append(&col.items, ch) }
+				if rn := dom.get(d, ch); rn.kind == .Element && rn.name == "tr" { collections.array_append(&col.items, ch) }
 			}
 		}
 	case .Selected_Options:
 		f := page_forms(p)
-		for o in forms.select_options_synced(f, col.root) { if forms.option_selected(f, o) { collections.array_alloc_append(&col.items, o) } }
+		for o in forms.select_options_synced(f, col.root) { if forms.option_selected(f, o) { collections.array_append(&col.items, o) } }
 	case .Labels:
 		// the label elements of the control's tree whose labeled control it is
 		f := page_forms(p)
 		top := dom.tree_root(d, col.root)
 		for cur := dom.next_in_tree(d, top, top); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, top) {
 			n := dom.get(d, cur)
-			if n.kind == .Element && n.ns == .HTML && n.name == "label" && forms.labeled_control(f, cur) == col.root { collections.array_alloc_append(&col.items, cur) }
+			if n.kind == .Element && n.ns == .HTML && n.name == "label" && forms.labeled_control(f, cur) == col.root { collections.array_append(&col.items, cur) }
 		}
 	case .Name:
 		if col.root == d.root && !name_filter_holds(p, col.arg) { return }
 		name_walk(p, col)
 	case .Tag_Name, .Tag_Name_NS, .Class_Names, .Forms, .Images, .Links, .Scripts, .Embeds, .Anchors, .All, .Options, .Form_Elements, .Fieldset_Elements, .Map_Areas:
 		for cur := dom.next_in_tree(d, col.root, col.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, col.root) {
-			if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_alloc_append(&col.items, cur) }
+			if collection_accepts(p, col, cur, dom.get(d, cur)) { collections.array_append(&col.items, cur) }
 		}
 	}
 }
@@ -562,7 +562,7 @@ Collection_namedItem :: proc(c: ^Call, collection: u64, name: string) -> u64 {
 	if col == nil || name == "" { return 0 }
 	collection_refresh(c.page, col)
 	d := c.page.doc
-	for h in collections.array_alloc_slice(&col.items) {
+	for h in collections.array_to_slice(&col.items) {
 		n := dom.get(d, h)
 		if n == nil || n.kind != .Element { continue }
 		if v, ok := attr_of(n, "id"); ok && v == name { return u64(h) }
@@ -590,21 +590,21 @@ Collection_names :: proc(c: ^Call, collection: u64) -> string {
 	if col == nil { return "" }
 	collection_refresh(c.page, col)
 	d := c.page.doc
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 16)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	add :: proc(b: ^strings.Allocator_Builder, seen: ^collections.Map(string, bool), s: string) {
-		if s == "" || collections.map_alloc_has(seen, s) { return }
-		collections.map_alloc_set(seen, s, true)
-		strings.allocator_builder_append_string(b, s)
-		strings.allocator_builder_append_byte(b, 0)
+	seen := collections.map_make(string, bool, 16, context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
+	add :: proc(b: ^strings.Builder, seen: ^collections.Map(string, bool), s: string) {
+		if s == "" || collections.map_has(seen, s) { return }
+		collections.map_set(seen, s, true)
+		strings.builder_write_string(b, s)
+		strings.builder_write_byte(b, 0)
 	}
-	for h in collections.array_alloc_slice(&col.items) {
+	for h in collections.array_to_slice(&col.items) {
 		n := dom.get(d, h)
 		if n == nil || n.kind != .Element { continue }
 		if v, ok := attr_of(n, "id"); ok { add(&b, &seen, v) }
 		if named_by_name(n) { if v, ok := attr_of(n, "name"); ok { add(&b, &seen, v) } }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 ////////////////////////////////
@@ -623,7 +623,7 @@ token_update :: proc(c: ^Call, element: Api_Element, attr: string, set: []string
 	h := H(element.handle)
 	_, had := dom.get_attribute(d, h, attr)
 	if !had && len(set) == 0 { return .None }
-	return dom_error(dom.set_attribute(d, h, attr, (strings.join(context.temp_allocator, set, " ") or_else "")))
+	return dom_error(dom.set_attribute(d, h, attr, (strings.join(set, " ", context.temp_allocator) or_else "")))
 }
 
 @(private)
@@ -651,7 +651,7 @@ TokenList_contains :: proc(c: ^Call, element: Api_Element, attr: string, token: 
 @(private)
 token_args :: proc(tokens: string) -> []string {
 	if tokens == "" { return nil }
-	list := strings.split_alloc(context.temp_allocator, tokens, "\x00")
+	list := (strings.split(tokens, "\x00", context.temp_allocator) or_else nil)
 	return strings.has_suffix(tokens, "\x00") ? list[:len(list) - 1] : list
 }
 
@@ -661,10 +661,10 @@ TokenList_add :: proc(c: ^Call, element: Api_Element, attr: string, tokens: stri
 	set := token_set(c, element, attr)
 	for t in list {
 		found := false
-		for x in collections.array_alloc_slice(&set) { if x == t { found = true; break } }
-		if !found { collections.array_alloc_append(&set, t) }
+		for x in collections.array_to_slice(&set) { if x == t { found = true; break } }
+		if !found { collections.array_append(&set, t) }
 	}
-	return token_update(c, element, attr, collections.array_alloc_slice(&set))
+	return token_update(c, element, attr, collections.array_to_slice(&set))
 }
 
 TokenList_remove :: proc(c: ^Call, element: Api_Element, attr: string, tokens: string) -> Api_Error {
@@ -672,23 +672,23 @@ TokenList_remove :: proc(c: ^Call, element: Api_Element, attr: string, tokens: s
 	for t in list { if err := check_token(c, t); err != .None { return err } }
 	set := token_set(c, element, attr)
 	for t in list {
-		for x, i in collections.array_alloc_slice(&set) { if x == t { collections.array_alloc_ordered_remove(&set, i); break } }
+		for x, i in collections.array_to_slice(&set) { if x == t { collections.ordered_remove(&set, i); break } }
 	}
-	return token_update(c, element, attr, collections.array_alloc_slice(&set))
+	return token_update(c, element, attr, collections.array_to_slice(&set))
 }
 
 TokenList_toggle :: proc(c: ^Call, element: Api_Element, attr: string, token: string, force: i32) -> (bool, Api_Error) {
 	if err := check_token(c, token); err != .None { return false, err }
 	set := token_set(c, element, attr)
-	for x, i in collections.array_alloc_slice(&set) {
+	for x, i in collections.array_to_slice(&set) {
 		if x != token { continue }
 		if force == 1 { return true, .None }
-		collections.array_alloc_ordered_remove(&set, i)
-		return false, token_update(c, element, attr, collections.array_alloc_slice(&set))
+		collections.ordered_remove(&set, i)
+		return false, token_update(c, element, attr, collections.array_to_slice(&set))
 	}
 	if force == 0 { return false, .None }
-	collections.array_alloc_append(&set, token)
-	return true, token_update(c, element, attr, collections.array_alloc_slice(&set))
+	collections.array_append(&set, token)
+	return true, token_update(c, element, attr, collections.array_to_slice(&set))
 }
 
 TokenList_replace :: proc(c: ^Call, element: Api_Element, attr: string, token: string, new_token: string) -> (bool, Api_Error) {
@@ -698,19 +698,19 @@ TokenList_replace :: proc(c: ^Call, element: Api_Element, attr: string, token: s
 	if err := check_token(c, new_token); err != .None { return false, err }
 	set := token_set(c, element, attr)
 	at := -1
-	for x, i in collections.array_alloc_slice(&set) { if x == token { at = i; break } }
+	for x, i in collections.array_to_slice(&set) { if x == token { at = i; break } }
 	if at < 0 { return false, .None }
 	// the new token takes the place of the first of the two; the other occurrence goes
-	out := collections.array_alloc_make(context.temp_allocator, string, set.count)
+	out := collections.array_make(string, set.count, context.temp_allocator)
 	placed := false
-	for x in collections.array_alloc_slice(&set) {
+	for x in collections.array_to_slice(&set) {
 		if x == token || x == new_token {
-			if !placed { collections.array_alloc_append(&out, new_token); placed = true }
+			if !placed { collections.array_append(&out, new_token); placed = true }
 			continue
 		}
-		collections.array_alloc_append(&out, x)
+		collections.array_append(&out, x)
 	}
-	return true, token_update(c, element, attr, collections.array_alloc_slice(&out))
+	return true, token_update(c, element, attr, collections.array_to_slice(&out))
 }
 
 // Link types the browser knows (for relList.supports).
@@ -731,13 +731,13 @@ TokenList_supports :: proc(c: ^Call, element: Api_Element, attr: string, token: 
 // data-* name of a camel-cased dataset name: "fooBar" -> "data-foo-bar".
 @(private)
 dataset_attr :: proc(name: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "data-")
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "data-")
 	for i in 0 ..< len(name) {
 		ch := name[i]
-		if ch >= 'A' && ch <= 'Z' { strings.allocator_builder_append_byte(&b, '-'); strings.allocator_builder_append_byte(&b, ch + 32) } else { strings.allocator_builder_append_byte(&b, ch) }
+		if ch >= 'A' && ch <= 'Z' { strings.builder_write_byte(&b, '-'); strings.builder_write_byte(&b, ch + 32) } else { strings.builder_write_byte(&b, ch) }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 Dataset_get :: proc(c: ^Call, element: Api_Element, name: string) -> (string, Api_Error) {
@@ -765,20 +765,20 @@ Dataset_delete :: proc(c: ^Call, element: Api_Element, name: string) -> bool {
 }
 
 Dataset_names :: proc(c: ^Call, element: Api_Element) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	outer: for a in element.data.attrs {
 		if !strings.has_prefix(a.name, "data-") || a.ns != dom.ATTR_NS_NONE { continue }
 		rest := a.name[5:]
 		for i in 0 ..< len(rest) { if rest[i] >= 'A' && rest[i] <= 'Z' { continue outer } }
 		for i := 0; i < len(rest); i += 1 {
 			if rest[i] == '-' && i + 1 < len(rest) && rest[i + 1] >= 'a' && rest[i + 1] <= 'z' {
-				strings.allocator_builder_append_byte(&b, rest[i + 1] - 32)
+				strings.builder_write_byte(&b, rest[i + 1] - 32)
 				i += 1
 				continue
 			}
-			strings.allocator_builder_append_byte(&b, rest[i])
+			strings.builder_write_byte(&b, rest[i])
 		}
-		strings.allocator_builder_append_byte(&b, 0)
+		strings.builder_write_byte(&b, 0)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

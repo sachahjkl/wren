@@ -47,27 +47,27 @@ sib_walk :: proc(e: ^Engine, doc: ^dom.Document, state: State) -> (elements, dif
 	p := pass_make(e, s, doc, state)
 	defer pass_destroy(p)
 	Frame :: struct { h: base.Handle, bloom: Bloom, depth: int }
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	root := dom.get(doc, doc.root)
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_alloc_append(&stack, Frame{h = c}) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame{h = c}) }
 	for stack.count > 0 {
-		f := collections.array_alloc_pop_or_zero(&stack)
+		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
 		if n == nil || n.kind != .Element { continue }
 		elements += 1
 		match_element(p, f.h, n, &f.bloom, {}, f.depth)
 		shared: [Entry_List]collections.Array(Entry)
-		for i in Entry_List { shared[i] = collections.array_alloc_make(context.temp_allocator, Entry, 0); collections.array_alloc_append_slice(&shared[i], collections.array_alloc_slice(&p.lists[i])) }
+		for i in Entry_List { shared[i] = collections.array_make(Entry, 0, context.temp_allocator); collections.append_slice(&shared[i], collections.array_to_slice(&p.lists[i])) }
 		collect_entries(p, f.h, n, &f.bloom, {}, nil)
 		same := true
 		for i in Entry_List {
 			if shared[i].count != p.lists[i].count { same = false; break }
-			for x, k in collections.array_alloc_slice(&shared[i]) { if x.rule != p.lists[i].data[k].rule || x.complex != p.lists[i].data[k].complex { same = false } }
+			for x, k in collections.array_to_slice(&shared[i]) { if x.rule != p.lists[i].data[k].rule || x.complex != p.lists[i].data[k].complex { same = false } }
 		}
 		if !same { differ += 1 }
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Frame{h = ch, bloom = child_bloom, depth = f.depth + 1}) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame{h = ch, bloom = child_bloom, depth = f.depth + 1}) }
 	}
 	return elements, differ, p.sib.classes
 }
@@ -84,18 +84,18 @@ sibling_match_gives_the_full_match :: proc(t: ^testing.T) {
 	sync_document_sheets(e, doc, "about:test")
 	engine_rebuild(e, doc)
 	elements, differ, classes := sib_walk(e, doc, {})
-	testing.expectf(t, differ == 0, "%d of %d elements matched otherwise than in full", fmt.value(differ), fmt.value(elements))
+	testing.expectf(t, differ == 0, "{} of {} elements matched otherwise than in full", differ, elements)
 	// taken from an element of their family: the second, fourth and fifth list items (like the first, the third, the
 	// first), the span and b of the second and fourth (cousins of those of the first and third; the fifth's family is the
 	// third's: its parent's class is another), the first div's second and third p, the second div and its two p (cousins),
 	// the section's second p and its span
-	testing.expectf(t, int(classes) == elements - 14, "%d of %d elements matched in full", fmt.value(classes), fmt.value(elements))
+	testing.expectf(t, int(classes) == elements - 14, "{} of {} elements matched in full", classes, elements)
 
 	// a state on one element: it is told apart from those it is alike to
-	spans := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	spans := collections.array_make(base.Handle, 0, context.temp_allocator)
 	it: u32
-	for h, n in base.pool_next(&doc.nodes, &it) { if n.kind == .Element && n.name == "span" { collections.array_alloc_append(&spans, h) } }
-	for target in collections.array_alloc_slice(&spans) {
+	for h, n in base.pool_next(&doc.nodes, &it) { if n.kind == .Element && n.name == "span" { collections.array_append(&spans, h) } }
+	for target in collections.array_to_slice(&spans) {
 		lis := dom.get(doc, target).parent
 		_, d1, _ := sib_walk(e, doc, State{hover = target})
 		_, d2, _ := sib_walk(e, doc, State{hover = lis})
@@ -105,10 +105,10 @@ sibling_match_gives_the_full_match :: proc(t: ^testing.T) {
 	// and the styles made of it: what each rule gives
 	st := compute_styles(e, doc, {})
 	defer styled_destroy(st)
-	color_of := collections.array_alloc_make(context.temp_allocator, u8, 0)
-	for h in collections.array_alloc_slice(&spans)[:6] {
+	color_of := collections.array_make(u8, 0, context.temp_allocator)
+	for h in collections.array_to_slice(&spans)[:6] {
 		c := style_of(st, h)
-		collections.array_alloc_append(&color_of, c.color.b == 1 ? 'b' : c.color.r == 1 ? 'r' : '-')
+		collections.array_append(&color_of, c.color.b == 1 ? 'b' : c.color.r == 1 ? 'r' : '-')
 	}
-	testing.expect_value(t, string(collections.array_alloc_slice(&color_of)), "br----")
+	testing.expect_value(t, string(collections.array_to_slice(&color_of)), "br----")
 }

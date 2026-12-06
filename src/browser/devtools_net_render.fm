@@ -45,8 +45,8 @@ preview_render_free :: proc(pr: ^Preview_Render) {
 	if pr.engine != nil { style.engine_destroy(pr.engine); pr.engine = nil }
 	if pr.doc != nil { dom.document_destroy(pr.doc); pr.doc = nil }
 	layout_destroy(&pr.layout)
-	memory.allocator_free_string(context.allocator, pr.title); pr.title = ""
-	memory.allocator_free_string(context.allocator, pr.err); pr.err = ""
+	memory.free(pr.title, context.allocator); pr.title = ""
+	memory.free(pr.err, context.allocator); pr.err = ""
 	pr^ = {}
 }
 
@@ -58,13 +58,13 @@ preview_render_make :: proc(app: ^App, pr: ^Preview_Render, body: []byte, base_u
 	pr.doc = dom.document_create()
 	res := html.parse_into(pr.doc, pr.doc.root, body, 50_000)
 	pr.nodes = res.nodes
-	pr.title = strings.clone_or_empty(context.allocator, strings.trim_space(html.title(pr.doc)))
+	pr.title = (strings.clone(strings.trim_space(html.title(pr.doc)), context.allocator) or_else "")
 	// a fresh engine with the page's style settings, so the preview reads like the browser: the user-agent sheet is loaded
 	// by engine_make; the document's own <style> sheets are added below (a <link> would need the network, which the preview
 	// does without: sync_document_sheets returns them and we drop them). scripting is off: the document is inert.
 	pr.engine = style.engine_make(app.page_settings.style)
 	_ = style.sync_document_sheets(pr.engine, pr.doc, base_url)
-	if pr.nodes <= 0 { pr.err = strings.clone_or_empty(context.allocator, "This response has no markup to render.") }
+	if pr.nodes <= 0 { pr.err = (strings.clone("This response has no markup to render.", context.allocator) or_else "") }
 }
 
 // Lays out the document for the pane at `size` (physical px) and `scale`, styling first with scripting off. Runs on the
@@ -118,7 +118,7 @@ preview_render_ensure :: proc(app: ^App, pr: ^Preview_Render, e: ^Net_Entry) {
 	preview_render_free(pr)
 	pr.bytes = e.body.count
 	if e.body.count == 0 { return }
-	preview_render_make(app, pr, collections.array_alloc_slice(&e.body), e.url)
+	preview_render_make(app, pr, collections.to_slice(&e.body), e.url)
 }
 
 // The Rendered view of an HTML response: the isolated document laid out at the pane's width and painted like a page,

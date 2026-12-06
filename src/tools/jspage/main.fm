@@ -52,16 +52,16 @@ init_code: string   // -init: a script run in each realm before the page's own (
 viewport: [2]f64    // -viewport WxH: the size scripts see (innerWidth...); nothing is laid out
 first_message_ms: f64 = -1
 quiet: bool
-started: time.Tick
+started: time.Monotonic_Instant
 
 on_console :: proc(d: ^headless.Doc, level: page.Log_Level, text: string) {
-	if first_message_ms < 0 { first_message_ms = time.duration_milliseconds(os.tick_since(started)) }
+	if first_message_ms < 0 { first_message_ms = time.duration_milliseconds(time.monotonic_since(started)) }
 	if until_text != "" && strings.has_prefix(text, until_text) { seen_until = true }
 	if quiet { return }
 	switch level {
-	case .Log: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text)))
-	case .Warn: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "warn: %s\n", fmt.value(text)))
-	case .Error: _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "error: %s\n", fmt.value(text)))
+	case .Log: _ = os.write_standard_output(fmt.to_string("{}\n", text))
+	case .Warn: _ = os.write_standard_output(fmt.to_string("warn: {}\n", text))
+	case .Error: _ = os.write_standard_output(fmt.to_string("error: {}\n", text))
 	}
 }
 
@@ -72,7 +72,7 @@ done :: proc(d: ^headless.Doc) -> bool {
 
 usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: jspage [-wait ms] [-until text] [-stats [-allocs]] [-pages n] [-init code] [-eval code] [-viewport WxH] [-image engine.wasm] [-profile out.json] [-wasm-cache dir] [-cookie 'name=value; ...']... [--pref name=value]... <url>\n")
-	os.exit_process(2)
+	os.exit(2)
 }
 
 main :: proc() {
@@ -80,8 +80,8 @@ main :: proc() {
 	stats := false
 	pages := 20
 	url := ""
-	pref_args := collections.array_alloc_make(context.allocator, string, 0)
-	cookie_args := collections.array_alloc_make(context.allocator, string, 0)
+	pref_args := collections.array_make(string, 0, context.allocator)
+	cookie_args := collections.array_make(string, 0, context.allocator)
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
@@ -90,13 +90,13 @@ main :: proc() {
 		case "-until": until_text = need(args, &i)
 		case "-stats": stats = true
 		case "-pages": pages = max(1, tooling.parse_digits(need(args, &i)))
-		case "--pref": collections.array_alloc_append_slice(&pref_args, []string{"--pref", need(args, &i)})
+		case "--pref": collections.append_slice(&pref_args, []string{"--pref", need(args, &i)})
 		case "-image":
-			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, need(args, &i))
-			if err != .None { _ = os.write_standard_error("jspage: cannot read the image\n"); os.exit_process(2) }
+			data, err := os.read_entire_file(need(args, &i), context.allocator)
+			if err != .None { _ = os.write_standard_error("jspage: cannot read the image\n"); os.exit(2) }
 			page.js_image_override = data
 		case "-profile": profile_path = need(args, &i)
-		case "-cookie": collections.array_alloc_append(&cookie_args, need(args, &i))
+		case "-cookie": collections.append(&cookie_args, need(args, &i))
 		case "-wasm-cache": wasm_cache_dir = need(args, &i)
 		case "-allocs": allocs = true
 		case "-eval": eval_code = need(args, &i)
@@ -120,21 +120,21 @@ main :: proc() {
 	}
 	prefs := config.prefs_make()
 	headless.register_prefs(&prefs)
-	_, errs := config.apply_args(&prefs, collections.array_alloc_slice(&pref_args))
-	for e in collections.array_alloc_slice(&errs) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jspage:"), fmt.value(e))) }
+	_, errs := config.apply_args(&prefs, collections.to_slice(&pref_args))
+	for e in collections.to_slice(&errs) { _ = os.write_standard_error(fmt.to_string("{} {}\n", "jspage:", e)) }
 	// -wasm-cache dir: the authenticated disk cache of compiled modules (the engine, the JIT's functions) in dir, as a
 	// browser profile has it: a second run compiles nothing it compiled before
-	wasm.configure_from_args(collections.array_alloc_slice(&pref_args), wasm_cache_dir)
+	wasm.configure_from_args(collections.to_slice(&pref_args), wasm_cache_dir)
 	env: headless.Env
-	if !headless.init(&env, &prefs, "build/jspage_profile") { _ = os.write_standard_error("jspage: the page stack could not start\n"); os.exit_process(2) }
+	if !headless.init(&env, &prefs, "build/jspage_profile") { _ = os.write_standard_error("jspage: the page stack could not start\n"); os.exit(2) }
 	js.cache_start({memory_bytes = 16 << 20, min_source_bytes = 0})
 	// -cookie "name=value; Domain=.example.com; Path=/; Secure": a Set-Cookie of the page's site, stored before the load
 	// (a consent cookie that keeps a site from redirecting to its consent page)
 	if cookie_args.count > 0 {
 		if u, ok := url_parse(url); ok {
-			for c in collections.array_alloc_slice(&cookie_args) {
+			for c in collections.to_slice(&cookie_args) {
 				res := cookies.store(&env.profile.jar, c, cookies.Context{url = u, http_api = true, now_ms = cookies.now_ms()})
-				if res != .Stored && res != .Replaced { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jspage: cookie %q: %d\n", fmt.value(c), fmt.value(int(res)))) }
+				if res != .Stored && res != .Replaced { _ = os.write_standard_error(fmt.to_string("jspage: cookie {:q}: {}\n", c, int(res))) }
 			}
 		}
 	}
@@ -157,7 +157,7 @@ main :: proc() {
 	}
 	// WREN_HANG_DUMP_MS=n: the interface thread's stack after n ms, and every n ms after (finding where a page hangs)
 	#if target.OS == .Windows {
-		if v := os.get_env(context.temp_allocator, "WREN_HANG_DUMP_MS"); v != "" {
+		if v := os.get_env("WREN_HANG_DUMP_MS", context.temp_allocator); v != "" {
 			hang_ms = tooling.parse_digits(v)
 			hang_thread = win.OpenThread(win.THREAD_SUSPEND_RESUME | win.THREAD_GET_CONTEXT, false, win.GetCurrentThreadId())
 			win.CreateThread(nil, 0, proc "system" (data: rawptr) -> win.DWORD {
@@ -166,68 +166,68 @@ main :: proc() {
 			}, nil, 0, nil)
 		}
 	}
-	started = os.tick_now()
+	started = time.monotonic_now()
 	d := headless.open(&env, url, on_console)
 	headless.pump(d, f64(wait_ms), done)
 	if eval_code != "" && d.page != nil && d.failed == "" {
 		page.js_run(d.page, transmute([]byte)eval_code, "jspage:eval")
 		headless.pump(d, 2000, nil)   // what it starts (timers, animation frames) has two seconds
-		for n in collections.array_alloc_slice(&d.navigations) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "NAVIGATE\t%s\n", fmt.value(n))) }   // what the page asked for (not followed)
+		for n in collections.to_slice(&d.navigations) { _ = os.write_standard_output(fmt.to_string("NAVIGATE\t{}\n", n)) }   // what the page asked for (not followed)
 	}
 	if profiled != nil {
-		if err := wasm.profile_finish(profiled, profile_path); err != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("jspage: profile:"), fmt.value(err))) }
+		if err := wasm.profile_finish(profiled, profile_path); err != "" { _ = os.write_standard_error(fmt.to_string("{} {}\n", "jspage: profile:", err)) }
 	}
 	status := 0
-	if d.failed != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jspage: %s: %s\n", fmt.value(url), fmt.value(d.failed))); status = 1 }
-	if until_text != "" && !seen_until { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "jspage: %q not seen in %d ms\n", fmt.value(until_text), fmt.value(wait_ms))); status = 1 }
+	if d.failed != "" { _ = os.write_standard_error(fmt.to_string("jspage: {}: {}\n", url, d.failed)); status = 1 }
+	if until_text != "" && !seen_until { _ = os.write_standard_error(fmt.to_string("jspage: {:q} not seen in {} ms\n", until_text, wait_ms)); status = 1 }
 	if stats {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tfirst_script_ms\t%.2f\n", fmt.value(first_message_ms)))
+		_ = os.write_standard_output(fmt.to_string("STAT\tfirst_script_ms\t{:.2f}\n", first_message_ms))
 		if d.page != nil && d.page.js != nil && d.page.js.inst != nil {
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tjs_heap_kib\t%.0f\n", fmt.value(js.heap_bytes(d.page.js.inst) / 1024)))
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tjs_memory_kib\t%d\n", fmt.value(wasm.memory_bytes(d.page.js.inst) / 1024)))
+			_ = os.write_standard_output(fmt.to_string("STAT\tjs_heap_kib\t{:.0f}\n", js.heap_bytes(d.page.js.inst) / 1024))
+			_ = os.write_standard_output(fmt.to_string("STAT\tjs_memory_kib\t{}\n", wasm.memory_bytes(d.page.js.inst) / 1024))
 		}
 		if d.page != nil {
 			// what a window's first paint would still wait for (render_blocking.odin)
 			st, why := page.first_paint_state(d.page)
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tfirst_paint\t%d %s\n", fmt.value(int(st)), fmt.value(why)))
+			_ = os.write_standard_output(fmt.to_string("STAT\tfirst_paint\t{} {}\n", int(st), why))
 		}
 		if d.page != nil && d.page.engine != nil {
 			// the style system's memory: parsed sheets, compiled rules, computed styles
 			e := d.page.engine
 			parsed, n := uint(0), 0
-			for s in collections.array_alloc_slice(&e.sheets) { if s.sheet != nil { parsed += uint(s.sheet.arena.total_reserved); n += 1 } }
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tstyle_sheets\t%d\n", fmt.value(n)))
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tstyle_parsed_kib\t%d\n", fmt.value(parsed / 1024)))
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tstyle_rules_kib\t%d\n", fmt.value(uint(e.arena.total_reserved) / 1024)))
+			for s in collections.to_slice(&e.sheets) { if s.sheet != nil { parsed += uint(base.arena_committed(&s.sheet.arena)); n += 1 } }
+			_ = os.write_standard_output(fmt.to_string("STAT\tstyle_sheets\t{}\n", n))
+			_ = os.write_standard_output(fmt.to_string("STAT\tstyle_parsed_kib\t{}\n", parsed / 1024))
+			_ = os.write_standard_output(fmt.to_string("STAT\tstyle_rules_kib\t{}\n", uint(base.arena_committed(&e.arena)) / 1024))
 			if st := d.page.styled; st != nil {
-				used := uint(st.arena.total_reserved)
-				for ta in collections.array_alloc_slice(&st.thread_arenas) { used += uint(ta.total_reserved) }
-				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tstyle_computed_kib\t%d\n", fmt.value(used / 1024)))
+				used := uint(base.arena_committed(&st.arena))
+				for ta in collections.to_slice(&st.thread_arenas) { used += uint(base.arena_committed(ta)) }
+				_ = os.write_standard_output(fmt.to_string("STAT\tstyle_computed_kib\t{}\n", used / 1024))
 			}
 		}
 		// many pages at once: what one more page with a realm costs; the first of them is a page of a process whose
 		// engine code is compiled already (the usual case)
 		quiet = true
 		before := int(base.process_memory().private)
-		more := collections.array_alloc_make(context.allocator, ^headless.Doc, 0)
+		more := collections.array_make(^headless.Doc, 0, context.allocator)
 		for i in 0 ..< pages {
 			seen_until = false
 			first_message_ms = -1
-			started = os.tick_now()
+			started = time.monotonic_now()
 			m := headless.open(&env, url, on_console)
 			headless.pump(m, f64(wait_ms), done)
-			if i == 0 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tnext_page_first_script_ms\t%.2f\n", fmt.value(first_message_ms))) }
-			collections.array_alloc_append(&more, m)
+			if i == 0 { _ = os.write_standard_output(fmt.to_string("STAT\tnext_page_first_script_ms\t{:.2f}\n", first_message_ms)) }
+			collections.append(&more, m)
 		}
 		after := int(base.process_memory().private)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "STAT\tprivate_per_page_kib\t%.0f\n", fmt.value(f64(after - before) / f64(pages) / 1024)))
+		_ = os.write_standard_output(fmt.to_string("STAT\tprivate_per_page_kib\t{:.0f}\n", f64(after - before) / f64(pages) / 1024))
 		if allocs { alloc_report(&tracker) }
-		for m in collections.array_alloc_slice(&more) { headless.close(m) }
+		for m in collections.to_slice(&more) { headless.close(m) }
 	}
 	headless.close(d)
 	headless.destroy(&env)
 	js.cache_stop()
-	os.exit_process(status)
+	os.exit(status)
 }
 
 url_parse :: proc(s: string) -> (url.URL, bool) {
@@ -252,16 +252,16 @@ _Odin2fm_Tracking_Allocator :: struct {
 _odin2fm_tracking_allocator_init :: proc(t: ^_Odin2fm_Tracking_Allocator, backing: Allocator) {
 	internals := context.allocator.procedure != nil ? context.allocator : backing
 	t.backing_allocator = backing
-	t.allocation_map = collections.map_alloc_make(internals, rawptr, int, 0)
-	t.bad_free_array = collections.array_alloc_make(internals, rawptr, 0)
+	t.allocation_map = collections.map_make(rawptr, int, 0, internals)
+	t.bad_free_array = collections.array_make(rawptr, 0, internals)
 	t.total_allocation_count = 0
 	t.clear_on_free_all = true
 }
 
 @(private = "file")
 _odin2fm_tracking_allocator_destroy :: proc(t: ^_Odin2fm_Tracking_Allocator) {
-	collections.map_alloc_destroy(&t.allocation_map)
-	collections.array_alloc_destroy(&t.bad_free_array)
+	collections.destroy(&t.allocation_map)
+	collections.destroy(&t.bad_free_array)
 }
 
 @(private = "file")
@@ -272,47 +272,47 @@ _odin2fm_tracking_allocator_proc :: proc(
 	alignment:      int,
 	old_memory:     rawptr,
 	old_size:       int,
-) -> (data: []u8, ok: bool) {
+) -> (data: []u8, err: mem.Allocator_Error) {
 	t := (^_Odin2fm_Tracking_Allocator)(allocator_data)
-	if t == nil || t.backing_allocator.procedure == nil do return nil, false
+	if t == nil || t.backing_allocator.procedure == nil do return nil, .Invalid_Argument
 	cb := transmute(mem.Allocator_Proc)t.backing_allocator.procedure
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		data, ok = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
-		if ok && raw_data(data) != nil {
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		if err == .None && raw_data(data) != nil {
 			t.total_allocation_count += 1
-			_ = collections.map_alloc_set(&t.allocation_map, rawptr(raw_data(data)), size)
+			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
 		}
-		return data, ok
+		return data, err
 	case .Free:
 		if old_memory != nil {
-			if _, found := collections.map_alloc_get(&t.allocation_map, old_memory); found {
-				_ = collections.map_alloc_delete_key(&t.allocation_map, old_memory)
+			if _, found := collections.get(&t.allocation_map, old_memory); found {
+				_ = collections.remove(&t.allocation_map, old_memory)
 			} else {
-				_ = collections.array_alloc_append(&t.bad_free_array, old_memory)
+				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	case .Free_All:
-		if t.clear_on_free_all { collections.map_alloc_clear(&t.allocation_map) }
+		if t.clear_on_free_all { collections.clear(&t.allocation_map) }
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory != nil {
-			if _, found := collections.map_alloc_get(&t.allocation_map, old_memory); found {
-				_ = collections.map_alloc_delete_key(&t.allocation_map, old_memory)
+			if _, found := collections.get(&t.allocation_map, old_memory); found {
+				_ = collections.remove(&t.allocation_map, old_memory)
 			} else {
-				_ = collections.array_alloc_append(&t.bad_free_array, old_memory)
+				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
-		data, ok = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
-		if ok && raw_data(data) != nil {
-			_ = collections.map_alloc_set(&t.allocation_map, rawptr(raw_data(data)), size)
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		if err == .None && raw_data(data) != nil {
+			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
 		}
-		return data, ok
+		return data, err
 	case .Query_Features, .Query_Info:
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	}
-	return nil, false
+	return nil, .Mode_Not_Implemented
 }
 
 @(private = "file")

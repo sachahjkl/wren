@@ -55,10 +55,10 @@ Ext_Realm :: struct {
 
 ext_realm_free :: proc(x: ^Ext_Realm) {
 	extensions.image_release(x.image)
-	for e in collections.array_alloc_slice(&x.events) { memory.allocator_free_string(context.allocator, e) }
-	collections.array_alloc_destroy(&x.events)
-	collections.map_alloc_destroy(&x.calls)
-	memory.allocator_free_ptr(context.allocator, x)
+	for e in collections.array_to_slice(&x.events) { memory.free_string(e, context.allocator) }
+	collections.array_destroy(&x.events)
+	collections.map_destroy(&x.calls)
+	memory.free_ptr(x, context.allocator)
 }
 
 // Right after a realm started (js_realm.odin): an extension context gets its record and chrome.* (wj_ext_install).
@@ -66,7 +66,7 @@ ext_realm_started :: proc(p: ^Page, r: ^Js_Realm) {
 	x: ^Ext_Realm
 	if g := p.worker; g != nil {
 		if g.sw.ext == nil { return }
-		x = memory.allocator_new(context.allocator, Ext_Realm)
+		x = (memory.new(Ext_Realm, context.allocator) or_else nil)
 		x.image = extensions.image_retain(g.sw.ext)
 		x.kind = .Background
 		x.limits = g.sw.ext_limits
@@ -125,7 +125,7 @@ ext_realm_pump :: proc(p: ^Page, x: ^Ext_Realm) {
 ext_realm_push :: proc(p: ^Page, x: ^Ext_Realm, text: string) -> bool {
 	if x == nil { return false }
 	if x.limits.events_max > 0 && x.events.count >= x.limits.events_max { return false }
-	collections.array_alloc_append(&x.events, strings.clone_or_empty(context.allocator, text))
+	collections.array_append(&x.events, (strings.clone(text, context.allocator) or_else ""))
 	ext_realm_wake(p, x)
 	return true
 }
@@ -140,13 +140,13 @@ ext_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	if x == nil { return }
 	switch m.code2 {
 	case EXT_TO_ANSWER:
-		pr, ok := collections.map_alloc_get(&x.calls, m.id)
+		pr, ok := collections.map_get(&x.calls, m.id)
 		if !ok { return }
-		collections.map_alloc_delete_key(&x.calls, m.id)
+		collections.map_remove(&x.calls, m.id)
 		promise_resolve(p, pr, 0, m.text)
 	case:
 		if x.limits.events_max > 0 && x.events.count >= x.limits.events_max { return }
-		collections.array_alloc_append(&x.events, m.text)
+		collections.array_append(&x.events, m.text)
 		m.text = ""
 		ext_realm_pump(p, x)
 	}
@@ -154,9 +154,9 @@ ext_worker_event :: proc(p: ^Page, m: ^Worker_Msg) {
 
 @(private = "file")
 ext_worker_send :: proc(p: ^Page, op: i64, id: u64, text: string = "", text2: string = "") {
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.code, m.code2, m.id = .Sw_Reply, i64(Sw_Reply_Kind.Ext), op, id
-	m.text, m.text2 = strings.clone_or_empty(context.allocator, text), strings.clone_or_empty(context.allocator, text2)
+	m.text, m.text2 = (strings.clone(text, context.allocator) or_else ""), (strings.clone(text2, context.allocator) or_else "")
 	link_send(p.worker.link, false, m)
 }
 
@@ -210,7 +210,7 @@ Ext_call :: proc(c: ^Call, method: string, args: string) -> u64 {
 			return pr
 		}
 		x.next_call += 1
-		collections.map_alloc_set(&x.calls, x.next_call, pr)
+		collections.map_set(&x.calls, x.next_call, pr)
 		ext_worker_send(p, EXT_OP_CALL, x.next_call, method, args)
 		return pr
 	}
@@ -229,9 +229,9 @@ Ext_take :: proc(c: ^Call) -> string {
 	x := ext_of(c)
 	if x == nil || x.events.count == 0 { return "" }
 	t := x.events.data[0]
-	collections.array_alloc_ordered_remove(&x.events, 0)
-	out := strings.clone_or_empty(context.temp_allocator, t)
-	memory.allocator_free_string(context.allocator, t)
+	collections.ordered_remove(&x.events, 0)
+	out := (strings.clone(t, context.temp_allocator) or_else "")
+	memory.free_string(t, context.allocator)
 	return out
 }
 
@@ -252,13 +252,13 @@ Ext_connect :: proc(c: ^Call, port: u64, name: string) {
 Ext_connectTab :: proc(c: ^Call, port: u64, name: string, tab: i64, frame: i64) {
 	x := ext_of(c)
 	if x == nil || port == 0 { return }
-	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_CONNECT_TAB, port, name, fmt.printf_alloc(context.temp_allocator, "%d %d", fmt.value(tab), fmt.value(frame))); return }
+	if c.page.worker != nil { ext_worker_send(c.page, EXT_OP_CONNECT_TAB, port, name, fmt.temp("{} {}", tab, frame)); return }
 	ext_connect_tab(x.ctx_id, port, name, tab, frame)
 }
 
 // "<tab> <frame>" of EXT_OP_CONNECT_TAB (junk: -1, -1: no tab).
 ext_parse_tab_frame :: proc(s: string) -> (tab, frame: i64) {
-	parts := strings.fields_alloc(context.temp_allocator, s)
+	parts := (strings.fields(s, context.temp_allocator) or_else nil)
 	if len(parts) != 2 { return -1, -1 }
 	t, tok := strconv.parse_i64(parts[0])
 	f, fok := strconv.parse_i64(parts[1])
@@ -287,13 +287,13 @@ Ext_portClose :: proc(c: ^Call, port: u64) {
 // A JSON list of strings (i18n substitutions) as strings (temp); anything else: none.
 ext_string_list :: proc(text: string) -> []string {
 	if text == "" || text == "[]" { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, string, 4)
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(text))
+	out := collections.array_make(string, 4, context.temp_allocator)
+	v, err := json.parse(transmute([]u8)(text), {}, context.temp_allocator)
 	if err.kind != .None { return nil }
 	if arr, ok := v.(json.Array); ok {
-		for e in json.array_slice(&arr) { if s, sok := e.(json.String); sok { collections.array_alloc_append(&out, s) } else { collections.array_alloc_append(&out, extensions.json_text(e)) } }
+		for e in json.array_slice(&arr) { if s, sok := e.(json.String); sok { collections.array_append(&out, s) } else { collections.array_append(&out, extensions.json_text(e)) } }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // A decimal id ("" or junk: 0).

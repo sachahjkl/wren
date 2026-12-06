@@ -28,7 +28,7 @@ serve :: proc(t: ^testing.T, loc := #caller_location) {
 	sync.mutex_lock(&PORTS.lock); defer sync.mutex_unlock(&PORTS.lock)
 	if PORTS.cached != base {
 		PORTS.cached = base
-		collections.map_alloc_clear(&PORTS.interned)
+		collections.map_clear(&PORTS.interned)
 	}
 }
 

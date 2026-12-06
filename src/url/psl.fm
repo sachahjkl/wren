@@ -22,9 +22,9 @@ psl_once: sync.Once
 @(private)
 psl_init :: proc() {
 	_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0   // built once, kept until the process ends
-	psl_rules = collections.map_alloc_make(context.allocator, string, Rule, 16384)
+	psl_rules = collections.map_make(string, Rule, 16384, context.allocator)
 	data := PSL_DATA
-	for line in strings.split_lines_iterator(&data) {
+	for line in strings.lines_iterator(&data) {
 		l := strings.trim_space(line)
 		if l == "" || strings.has_prefix(l, "//") { continue }
 		// a rule ends at the first whitespace
@@ -36,7 +36,7 @@ psl_init :: proc() {
 		}
 		key := to_ascii_host(l)
 		if key == "" { continue }
-		collections.map_alloc_set(&psl_rules, key, kind)
+		collections.set(&psl_rules, key, kind)
 	}
 }
 
@@ -50,28 +50,28 @@ to_ascii_host :: proc(s: string) -> string {
 		if c >= 'A' && c <= 'Z' { lower = false }
 	}
 	if ascii { return lower ? s : base.ascii_lower_clone(s) }
-	u, ok := parse((strings.concatenate(context.temp_allocator, []string{"https://", s, "/"}) or_else ""), nil, context.temp_allocator)
+	u, ok := parse((strings.concatenate([]string{"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
 	if !ok { return "" }
-	return strings.clone_or_empty(context.allocator, u.host)
+	return (strings.clone(u.host, context.allocator) or_else "")
 }
 
 // Number of labels of the public suffix of `host` (an ASCII, lower-case domain), per the PSL algorithm.
 public_suffix_labels :: proc(host: string) -> int {
 	sync.once_do(&psl_once, psl_init)
-	labels := strings.split_alloc(context.temp_allocator, host, ".")
+	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
 	n := len(labels)
 	best := 1   // the implicit "*" rule
 	for i in 0 ..< n {
 		suffix := host_from(host, labels, i)
 		count := n - i
-		if r, ok := collections.map_alloc_get(&psl_rules, suffix); ok {
+		if r, ok := collections.get(&psl_rules, suffix); ok {
 			if r == .Exception { return count - 1 }
 			if r == .Normal && count > best { best = count }
 		}
 		// "*.example" matches any name with one more label below `example`
 		if i + 1 < n {
 			parent := host_from(host, labels, i + 1)
-			if r, ok := collections.map_alloc_get(&psl_rules, parent); ok && r == .Wildcard && count > best { best = count }
+			if r, ok := collections.get(&psl_rules, parent); ok && r == .Wildcard && count > best { best = count }
 		}
 	}
 	return min(best, n)
@@ -86,7 +86,7 @@ host_from :: proc(host: string, labels: []string, i: int) -> string {
 
 // The public suffix itself ("co.uk" for "www.example.co.uk").
 public_suffix :: proc(host: string) -> string {
-	labels := strings.split_alloc(context.temp_allocator, host, ".")
+	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
 	return host_from(host, labels, len(labels) - public_suffix_labels(host))
 }
 
@@ -95,7 +95,7 @@ public_suffix :: proc(host: string) -> string {
 registrable_domain :: proc(host: string) -> (domain: string, ok: bool) {
 	if host == "" || strings.has_prefix(host, "[") { return "", false }
 	if looks_ipv4(host) { return "", false }
-	labels := strings.split_alloc(context.temp_allocator, host, ".")
+	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
 	n := len(labels)
 	k := public_suffix_labels(host)
 	if n <= k { return "", false }
@@ -104,7 +104,7 @@ registrable_domain :: proc(host: string) -> (domain: string, ok: bool) {
 
 // Is `host` itself a public suffix (cookies may not be set for it)?
 is_public_suffix :: proc(host: string) -> bool {
-	labels := strings.split_alloc(context.temp_allocator, host, ".")
+	labels := (strings.split(host, ".", context.temp_allocator) or_else nil)
 	return len(labels) == public_suffix_labels(host)
 }
 
@@ -120,12 +120,12 @@ public_suffix_labels_fast :: proc(host: string) -> int {
 		for j >= 0 && host[j] != '.' { j -= 1 }
 		suffix := host[j + 1:]
 		count += 1
-		if r, ok := collections.map_alloc_get(&psl_rules, suffix); ok {
+		if r, ok := collections.get(&psl_rules, suffix); ok {
 			if r == .Exception { return count - 1 }
 			if r == .Normal && count > best { best = count }
 		}
 		if prev != "" {
-			if r, ok := collections.map_alloc_get(&psl_rules, prev); ok && r == .Wildcard && count > best { best = count }
+			if r, ok := collections.get(&psl_rules, prev); ok && r == .Wildcard && count > best { best = count }
 		}
 		prev = suffix
 		i = j

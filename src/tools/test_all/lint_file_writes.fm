@@ -35,28 +35,28 @@ is_product_source :: proc(path: string) -> bool {
 
 // The code of a line: what is in a string ("...", '...', `...` on the line) and what follows a // of the code left out.
 code_of_line :: proc(line: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	i := 0
 	for i < len(line) {
 		c := line[i]
 		i += 1
 		switch c {
 		case '/':
-			if i < len(line) && line[i] == '/' { return strings.allocator_builder_to_string(&b) }
-			strings.allocator_builder_append_byte(&b, c)
+			if i < len(line) && line[i] == '/' { return strings.to_string(&b) }
+			strings.builder_write_byte(&b, c)
 		case '"', '\'', '`':
 			for i < len(line) && line[i] != c {
 				if line[i] == '\\' && c != '`' { i += 1 }
 				i += 1
 			}
 			i += 1
-			strings.allocator_builder_append_byte(&b, c)
-			strings.allocator_builder_append_byte(&b, c)
+			strings.builder_write_byte(&b, c)
+			strings.builder_write_byte(&b, c)
 		case:
-			strings.allocator_builder_append_byte(&b, c)
+			strings.builder_write_byte(&b, c)
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // How many direct file writes a source has.
@@ -64,7 +64,7 @@ count_file_writes :: proc(text: string) -> int {
 	n := 0
 	rest := text
 	calls, flags := FILE_WRITE_CALLS, FILE_WRITE_OPEN_FLAGS
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		code := code_of_line(line)
 		for call in calls { n += strings.count(code, call) }
 		if opens := strings.count(code, "os.open("); opens > 0 {
@@ -76,10 +76,10 @@ count_file_writes :: proc(text: string) -> int {
 
 @(private = "file")
 scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int)) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
-		path := (strings.concatenate(context.allocator, []string{dir, "/", e.name}) or_else "")
+		path := (strings.concatenate([]string{dir, "/", e.name}, context.allocator) or_else "")
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_file_writes(path, found) }
 			continue
@@ -87,32 +87,32 @@ scan_file_writes :: proc(dir: string, found: ^collections.Map(string, int)) {
 		if !is_product_source(path) { continue }
 		data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
 		if rerr != .None { continue }
-		if n := count_file_writes(string(data)); n > 0 { collections.map_alloc_set(found, path, n) }
+		if n := count_file_writes(string(data)); n > 0 { collections.set(found, path, n) }
 	}
 }
 
 lint_file_writes :: proc(log: string = "") -> bool {
-	out := strings.allocator_builder_make(context.allocator)
+	out := strings.builder_make(0, context.allocator)
 	errors := 0
 	data, err := read_file_bytes(context.allocator, FILE_WRITES_ALLOWED)
-	if err != .None { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "error: %s cannot be read\n", fmt.value(FILE_WRITES_ALLOWED))); return false }
+	if err != .None { tooling.say(log, fmt.temp("error: {} cannot be read\n", FILE_WRITES_ALLOWED)); return false }
 	allowed, bad := parse_test_sleeps_allowed(string(data))   // (the same "<path> <count>  # why" lines)
-	for l in bad { fmt.printf_builder(&out, "error: %s: not `<path> <count>  # why`: %s\n", fmt.value(FILE_WRITES_ALLOWED), fmt.value(l)); errors += 1 }
+	for l in bad { fmt.write(&out, "error: {}: not `<path> <count>  # why`: {}\n", FILE_WRITES_ALLOWED, l); errors += 1 }
 	found: collections.Map(string, int)
 	scan_file_writes("src", &found)
-	names := collections.array_alloc_make(context.allocator, string, 0)
-	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; collections.array_alloc_append(&names, path) }
-	for _me1 in allowed.entries { if _me1.state != .Occupied do continue; path := _me1.key; if !collections.map_alloc_has(&found, path) { collections.array_alloc_append(&names, path) } }
-	slice.sort(collections.array_alloc_slice(&names))
+	names := collections.array_make(string, 0, context.allocator)
+	for _me0 in found.entries { if _me0.state != .Occupied do continue; path := _me0.key; collections.append(&names, path) }
+	for _me1 in allowed.entries { if _me1.state != .Occupied do continue; path := _me1.key; if !collections.has(&found, path) { collections.append(&names, path) } }
+	slice.sort(collections.to_slice(&names))
 	total := 0
-	for path in collections.array_alloc_slice(&names) {
-		n, listed := collections.map_alloc_get(&found, path) or_else 0, collections.map_alloc_get(&allowed, path) or_else 0
+	for path in collections.to_slice(&names) {
+		n, listed := collections.get(&found, path) or_else 0, collections.get(&allowed, path) or_else 0
 		total += n
-		if n > listed { fmt.printf_builder(&out, "error: %s: %d direct file write(s), %d allowed: write through the profile's writer (%s), or say in %s why not\n", fmt.value(path), fmt.value(n), fmt.value(listed), fmt.value(FILE_WRITER_SOURCE), fmt.value(FILE_WRITES_ALLOWED)); errors += 1 }
-		if n < listed { fmt.printf_builder(&out, "error: %s: %d direct file write(s), %s says %d: lower it\n", fmt.value(path), fmt.value(n), fmt.value(FILE_WRITES_ALLOWED), fmt.value(listed)); errors += 1 }
+		if n > listed { fmt.write(&out, "error: {}: {} direct file write(s), {} allowed: write through the profile's writer ({}), or say in {} why not\n", path, n, listed, FILE_WRITER_SOURCE, FILE_WRITES_ALLOWED); errors += 1 }
+		if n < listed { fmt.write(&out, "error: {}: {} direct file write(s), {} says {}: lower it\n", path, n, FILE_WRITES_ALLOWED, listed); errors += 1 }
 	}
-	fmt.printf_builder(&out, "direct file writes in the product: %d in %d files, %d error(s)\n", fmt.value(total), fmt.value(found.count), fmt.value(errors))
-	tooling.say(log, strings.allocator_builder_to_string(&out))
+	fmt.write(&out, "direct file writes in the product: {} in {} files, {} error(s)\n", total, found.count, errors)
+	tooling.say(log, strings.to_string(&out))
 	return errors == 0
 }
 

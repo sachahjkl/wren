@@ -57,9 +57,9 @@ clipboard_check :: proc(p: ^Page, write: bool) -> Clipboard_Verdict {
 clipboard_denied :: proc(op: string, v: Clipboard_Verdict) -> string {
 	switch v {
 	case .Allowed:     return ""
-	case .Not_Focused: return (strings.concatenate(context.temp_allocator, []string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Document is not focused."}) or_else "")
-	case .No_Gesture:  return (strings.concatenate(context.temp_allocator, []string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Read permission denied (reading needs a click or key press in the page)."}) or_else "")
-	case .Disabled:    return (strings.concatenate(context.temp_allocator, []string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': ", op == "readText" ? "reading" : "writing", " the clipboard is turned off (navigator.clipboard_", op == "readText" ? "read" : "write", ")."}) or_else "")
+	case .Not_Focused: return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Document is not focused."}, context.temp_allocator) or_else "")
+	case .No_Gesture:  return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': Read permission denied (reading needs a click or key press in the page)."}, context.temp_allocator) or_else "")
+	case .Disabled:    return (strings.concatenate([]string{"NotAllowedError: Failed to execute '", op, "' on 'Clipboard': ", op == "readText" ? "reading" : "writing", " the clipboard is turned off (navigator.clipboard_", op == "readText" ? "read" : "write", ")."}, context.temp_allocator) or_else "")
 	}
 	return ""
 }
@@ -67,8 +67,8 @@ clipboard_denied :: proc(op: string, v: Clipboard_Verdict) -> string {
 @(private = "file")
 clipboard_put :: proc(text: string) -> bool {
 	if the_pages.clipboard_embedder.write != nil { return the_pages.clipboard_embedder.write(text) }
-	memory.allocator_free_string(base.process_allocator(), fake_clipboard)
-	fake_clipboard = strings.clone_or_empty(base.process_allocator(), text)
+	memory.free_string(fake_clipboard, base.process_allocator())
+	fake_clipboard = (strings.clone(text, base.process_allocator()) or_else "")
 	return true
 }
 
@@ -80,7 +80,7 @@ clipboard_get :: proc() -> (string, bool) {
 
 // Process end (process_shutdown): the headless tools' clipboard text goes.
 clipboard_shutdown :: proc() {
-	memory.allocator_free_string(base.process_allocator(), fake_clipboard)
+	memory.free_string(fake_clipboard, base.process_allocator())
 	fake_clipboard = ""
 }
 

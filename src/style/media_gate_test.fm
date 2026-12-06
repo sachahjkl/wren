@@ -12,8 +12,8 @@ fmt :: #import "std:format"
 // (a font size, em lengths below it) and an element that shows and hides: the styles must be those of a full pass.
 @(test)
 media_flip_on_several_threads_gives_the_full_result :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, `<style>
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, `<style>
 		body { counter-reset: sec; margin: 0 }
 		section { counter-increment: sec; padding: 1em }
 		section::before { content: "S" counter(sec) " " }
@@ -27,10 +27,10 @@ media_flip_on_several_threads_gives_the_full_result :: proc(t: ^testing.T) {
 		@media (max-width: 899px) { .s { font-size: 11px } }
 	</style><body>`)
 	for i in 0 ..< 60 {
-		fmt.printf_builder(&sb, `<section class="%s"><p class=w>a <em>b</em></p><ul><li>x<li class=n>y<li class=h>z</ul><span class=s>c</span></section>`, fmt.value(i % 3 == 0 ? "w" : ""))
+		fmt.write(&sb, `<section class="{}"><p class=w>a <em>b</em></p><ul><li>x<li class=n>y<li class=h>z</ul><span class=s>c</span></section>`, i % 3 == 0 ? "w" : "")
 	}
-	strings.allocator_builder_append_string(&sb, `</body>`)
-	src := strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, `</body>`)
+	src := strings.to_string(&sb)
 
 	doc := dom.document_create(nil)
 	defer dom.document_destroy(doc)
@@ -53,8 +53,8 @@ media_flip_on_several_threads_gives_the_full_result :: proc(t: ^testing.T) {
 		engine_set_environment(e, env)
 		testing.expect(t, e.gates_pending && !e.dirty && !e.restyle_needed, "the gates flipped")
 		_, ok := restyle_media(e, doc, s, pool)
-		testing.expectf(t, ok, "step %d: restyle_media: %s", fmt.value(i), fmt.value(e.last_restyle.fallback))
-		testing.expectf(t, e.last_restyle.marked > 100, "step %d: marked %d", fmt.value(i), fmt.value(e.last_restyle.marked))
+		testing.expectf(t, ok, "step {}: restyle_media: {}", i, e.last_restyle.fallback)
+		testing.expectf(t, e.last_restyle.marked > 100, "step {}: marked {}", i, e.last_restyle.marked)
 		testing.expect_value(t, verify_styles(e, doc, s, context.temp_allocator), "")
 	}
 }

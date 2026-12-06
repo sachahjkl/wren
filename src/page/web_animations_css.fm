@@ -48,17 +48,17 @@ css_info :: proc(a: ^Web_Animation) -> (style.Css_Anim_Info, bool) {
 @(private)
 css_anim_object :: proc(p: ^Page, info: style.Css_Anim_Info) -> u64 {
 	w := anims_of(p)
-	if h, ok := collections.map_alloc_get(&w.css, info.serial); ok && object_data(p, h, &web_animation_vt) != nil { return h }
-	a := memory.allocator_new(context.allocator, Web_Animation)
+	if h, ok := collections.map_get(&w.css, info.serial); ok && object_data(p, h, &web_animation_vt) != nil { return h }
+	a := (memory.new(Web_Animation, context.allocator) or_else nil)
 	w.next_id += 1
 	a.page, a.id, a.css, a.css_transition = p, w.next_id, info.serial, info.transition
-	a.css_name = strings.clone_or_empty(context.allocator, info.name)
+	a.css_name = (strings.clone(info.name, context.allocator) or_else "")
 	a.target = info.node
 	a.timeline = true
 	a.rate = 1
 	a.ready, a.finished = .Resolved, .Pending
 	a.self = object_create(p, &web_animation_vt, a, 0)
-	collections.map_alloc_set(&w.css, info.serial, a.self)
+	collections.map_set(&w.css, info.serial, a.self)
 	return a.self
 }
 
@@ -70,16 +70,16 @@ css_relevant :: proc(p: ^Page, d: ^dom.Document, r: base.Handle, subtree: bool, 
 	tl := p.anim.timeline
 	nodes := style.timeline_css_nodes(tl)
 	if len(nodes) == 0 { return }
-	scoped := collections.array_alloc_make(context.temp_allocator, base.Handle, len(nodes))
-	for n in nodes { if dom.get(d, n) != nil && in_scope(d, n, r, subtree) { collections.array_alloc_append(&scoped, n) } }
+	scoped := collections.array_make(base.Handle, len(nodes), context.temp_allocator)
+	for n in nodes { if dom.get(d, n) != nil && in_scope(d, n, r, subtree) { collections.array_append(&scoped, n) } }
 	_ctx_0 := context; _ctx_0.user_ptr = d; context = _ctx_0
-	slice.sort_by(collections.array_alloc_slice(&scoped), proc(a, b: base.Handle) -> bool { return dom.tree_order_compare((^dom.Document)(context.user_ptr), a, b) < 0 })
+	slice.sort_by(collections.array_to_slice(&scoped), proc(a, b: base.Handle) -> bool { return dom.tree_order_compare((^dom.Document)(context.user_ptr), a, b) < 0 })
 	for pass in 0 ..< 2 {
-		for n in collections.array_alloc_slice(&scoped) {
+		for n in collections.array_to_slice(&scoped) {
 			for info in style.timeline_css_animations(tl, n) {
 				if info.transition != (pass == 0) || info.canceled || (info.finished && !info.filling) { continue }
 				v := css_anim_object(p, info)
-				for k in 0 ..< 8 { collections.array_alloc_append(out, u8(v >> (8 * uint(k)))) }
+				for k in 0 ..< 8 { collections.array_append(out, u8(v >> (8 * uint(k)))) }
 			}
 		}
 	}

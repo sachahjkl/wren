@@ -40,8 +40,8 @@ fmt :: #import "std:format"
 
 @(private = "file")
 read :: proc(t: ^testing.T, path: string) -> []byte {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
-	testing.expectf(t, err == .None, "cannot read %s", fmt.value(path))
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	testing.expectf(t, err == .None, "cannot read {}", path)
 	return data
 }
 
@@ -52,7 +52,7 @@ open :: proc(t: ^testing.T, name, address: string) -> (pr: ^Probe, inst: ^wasm.I
 	loaded: bool
 	e: string
 	inst, loaded, e = page.load_module(pr.p, read(t, E2E_WASM), name)
-	check(pr, loaded, fmt.printf_alloc(context.temp_allocator, "module loads and wb_main runs %s", fmt.value(e)))
+	check(pr, loaded, fmt.temp("module loads and wb_main runs {}", e))
 	if !loaded { close_page(pr); return nil, nil, false }
 	return pr, inst, true
 }
@@ -69,7 +69,7 @@ Wait_Attrs :: struct { p: ^page.Page, names: []string }
 // Until #app has all these attributes.
 @(private = "file")
 wait_attrs :: proc(pr: ^Probe, names: ..string) -> bool {
-	return wait_until(pr.t, strings.join(context.temp_allocator, names, ", ") or_else "", Wait_Attrs{pr.p, names}, proc(w: Wait_Attrs) -> bool {
+	return wait_until(pr.t, strings.join(names, ", ", context.temp_allocator) or_else "", Wait_Attrs{pr.p, names}, proc(w: Wait_Attrs) -> bool {
 		a := dom.find_by_id(w.p.doc, "app")
 		for n in w.names { if attr(w.p, a, n) == "" { return false } }
 		return true
@@ -134,10 +134,10 @@ page_microtasks_promises_buffers :: proc(t: ^testing.T) {
 	wait_attrs(pr, "data-fetched", "data-error")   // what wb_main started holds page memory until it ends
 	page.call_export(p, inst, "async_probe")
 	wait_attrs(pr, "data-async")
-	check(pr, attr(p, app, "data-async") == "sync m1 m2 ok42 ko-7 m3 all-ok ", fmt.printf_alloc(context.temp_allocator, "microtask and promise ordering (got %q)", fmt.value(attr(p, app, "data-async"))))
+	check(pr, attr(p, app, "data-async") == "sync m1 m2 ok42 ko-7 m3 all-ok ", fmt.temp("microtask and promise ordering (got {:q})", attr(p, app, "data-async")))
 	check(pr, len(p.objects.microtasks) == 0, "microtask queue drained")
 	b, bres := wasm.call_i32(inst, "buffer_probe")
-	check(pr, bres == .Ok && b == 1, fmt.printf_alloc(context.temp_allocator, "buffers: create, slice, read, write, release (%d)", fmt.value(b)))
+	check(pr, bres == .Ok && b == 1, fmt.temp("buffers: create, slice, read, write, release ({})", b))
 	check(pr, p.held == 0, "buffer memory returned to the page budget")
 	close_page(pr, min_checks = 5)
 }
@@ -162,7 +162,7 @@ page_origin_cookies_cors_from_the_guest :: proc(t: ^testing.T) {
 
 	wasm.call_raw(inst, "start_cors_probe", {0})
 	wait_attrs(pr, "data-cors")
-	check(pr, attr(p, app, "data-cors") == fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(int(fetch.Error_Kind.Blocked_Cors))), "a cross-origin fetch without CORS is refused with Blocked_Cors")
+	check(pr, attr(p, app, "data-cors") == fmt.temp("{}", int(fetch.Error_Kind.Blocked_Cors)), "a cross-origin fetch without CORS is refused with Blocked_Cors")
 	dom.remove_attribute(p.doc, app, "data-cors")
 	wasm.call_raw(inst, "start_cors_probe", {1})
 	wait_attrs(pr, "data-cors")
@@ -211,7 +211,7 @@ page_the_sites_fetch_example :: proc(t: ^testing.T) {
 	rr := page.load_html(p, read(t, FETCH_EXAMPLE_HTML))
 	check(pr, rr.ok, "the example's page parsed")
 	_, ok, e := page.load_module(p, read(t, FETCH_EXAMPLE_WASM), "fetchpage")
-	check(pr, ok, fmt.printf_alloc(context.temp_allocator, "the example's module runs %s", fmt.value(e)))
+	check(pr, ok, fmt.temp("the example's module runs {}", e))
 	if !ok { close_page(pr); return }
 	shown := wait_until(t, "the fetched text", p, proc(p: ^page.Page) -> bool { return dom.text_content(p.doc, dom.find_by_id(p.doc, "out")) != "…" })
 	want := string(read(t, FETCH_EXAMPLE_TEXT))
@@ -231,7 +231,7 @@ page_an_html_document_with_two_modules :: proc(t: ^testing.T) {
 	pr := page_make(t, "two modules", testenv.url(COUNTER_ADDRESS))
 	p := pr.p
 	decoded, _ := html.decode_document(read(t, COUNTER_HTML), "utf-8", world.settings.html.default_encoding)
-	defer memory.allocator_free_slice(context.allocator, decoded.text)
+	defer memory.free(decoded.text, context.allocator)
 	rr := page.load_html(p, decoded.text)
 	check(pr, rr.ok && rr.nodes > MIN_COUNTER_NODES, "HTML document parsed by Lexbor into the DOM")
 	check(pr, html.title(p.doc) == "Wasm-first demo", "document title extracted")
@@ -240,7 +240,7 @@ page_an_html_document_with_two_modules :: proc(t: ^testing.T) {
 	check(pr, len(scripts) == 1 && src == "counter.wasm", "the document names its Wasm module")
 
 	ci, cok, ce := page.load_module(p, read(t, COUNTER_WASM), "counter")
-	check(pr, cok, fmt.printf_alloc(context.temp_allocator, "counter module runs %s", fmt.value(ce)))
+	check(pr, cok, fmt.temp("counter module runs {}", ce))
 	ei, eok, _ := page.load_module(p, read(t, E2E_WASM), "e2e-second")
 	check(pr, eok && ci != ei && ci.index == 0 && ei.index == 1, "two instances live in one page")
 	if !cok || !eok { close_page(pr); return }

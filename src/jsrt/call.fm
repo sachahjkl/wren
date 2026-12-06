@@ -112,7 +112,7 @@ vstack_alloc_slow :: proc(rt: ^Runtime, n: int) -> (mem: [^]Value, seg: int, top
 	for {
 		if rt.vstack_cur >= rt.vstack.count {
 			size := max(vsegment_size(rt.vstack.count), n)
-			collections.array_alloc_append(&rt.vstack, Value_Segment{data = memory.allocator_make_slice(rt.allocator, Value, int(size))})
+			collections.append(&rt.vstack, Value_Segment{data = (memory.make_slice(Value, int(size), rt.allocator) or_else nil)})
 		}
 		s := &rt.vstack.data[rt.vstack_cur]
 		if s.top + n <= len(s.data) {
@@ -124,8 +124,8 @@ vstack_alloc_slow :: proc(rt: ^Runtime, n: int) -> (mem: [^]Value, seg: int, top
 		}
 		if s.top == 0 {
 			// a segment too small for this frame: replace it
-			memory.allocator_free_slice(rt.allocator, s.data)
-			s.data = memory.allocator_make_slice(rt.allocator, Value, max(vsegment_size(rt.vstack_cur), n))
+			memory.free(s.data, rt.allocator)
+			s.data = (memory.make_slice(Value, max(vsegment_size(rt.vstack_cur), n), rt.allocator) or_else nil)
 			continue
 		}
 		rt.vstack_cur += 1
@@ -260,7 +260,7 @@ function_prototype_settle :: proc(rt: ^Runtime, o: ^Object, i: int) {
 		return
 	}
 	to := shape_root_for(rt, sh.proto)
-	for p, k in collections.array_alloc_slice(&sh.props) {to = shape_transition(rt, to, p.atom, p.flags, k == i ? .data : p.kind)}
+	for p, k in collections.to_slice(&sh.props) {to = shape_transition(rt, to, p.atom, p.flags, k == i ? .data : p.kind)}
 	o.shape = to
 }
 
@@ -440,7 +440,7 @@ call_internal :: proc(ctx: ^_Pkg_Context, f: Value, this: Value, new_target: Val
 		return call_native(ctx, o, nd, t, args)
 	case .bound_function:
 		bd := o.data.(^Bound_Data)
-		full := memory.allocator_make_slice(tmp(rt), Value, len(bd.args) + len(args))
+		full := (memory.make_slice(Value, len(bd.args) + len(args), tmp(rt)) or_else nil)
 		copy(full, bd.args)
 		copy(full[len(bd.args):], args)
 		if is_construct {

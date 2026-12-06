@@ -45,7 +45,7 @@ scroll_events_mark :: proc(p: ^Page) { p.web.scroll_pending = true }
 @(private)
 scroll_events_moved :: proc(p: ^Page, node: base.Handle) {
 	se := scroll_events_state(p)
-	if !slice.contains(collections.array_alloc_slice(&se.moved), node) { collections.array_alloc_append(&se.moved, node) }
+	if !slice.contains(collections.array_to_slice(&se.moved), node) { collections.array_append(&se.moved, node) }
 	scroll_events_mark(p)
 }
 
@@ -53,16 +53,16 @@ scroll_events_moved :: proc(p: ^Page, node: base.Handle) {
 scroll_events_state :: proc(p: ^Page) -> ^Scroll_Events {
 	se := p.scroll_events
 	if se == nil {
-		se = memory.allocator_new(context.allocator, Scroll_Events)
-		se.elements = collections.map_alloc_make(context.allocator, base.Handle, [2]f32, 0)
+		se = (memory.new(Scroll_Events, context.allocator) or_else nil)
+		se.elements = collections.map_make(base.Handle, [2]f32, 0, context.allocator)
 		p.scroll_events = se
 		base.on_close(p.scope, scroll_events_free, p)
 	}
 	if se.doc_handle != p.doc {
 		// a new document: what it shows first is no scroll
-		collections.map_alloc_clear(&se.elements)
-		collections.array_alloc_clear(&se.moving)
-		collections.array_alloc_clear(&se.moved)
+		collections.map_clear(&se.elements)
+		collections.array_clear(&se.moving)
+		collections.array_clear(&se.moved)
 		se.doc_known, se.size_known, se.doc_moving = false, false, false
 		se.doc_handle = p.doc
 	}
@@ -73,10 +73,10 @@ scroll_events_state :: proc(p: ^Page) -> ^Scroll_Events {
 scroll_events_free :: proc(data: rawptr) {
 	p := (^Page)(data)
 	if p.scroll_events == nil { return }
-	collections.map_alloc_destroy(&p.scroll_events.elements)
-	collections.array_alloc_destroy(&p.scroll_events.moving)
-	collections.array_alloc_destroy(&p.scroll_events.moved)
-	memory.allocator_free_ptr(context.allocator, p.scroll_events)
+	collections.map_destroy(&p.scroll_events.elements)
+	collections.array_destroy(&p.scroll_events.moving)
+	collections.array_destroy(&p.scroll_events.moved)
+	memory.free_ptr(p.scroll_events, context.allocator)
 	p.scroll_events = nil
 }
 
@@ -88,26 +88,26 @@ run_scroll_steps :: proc(p: ^Page) {
 	l, vp := js_layout_now(p)
 	if l == nil || !l.valid { return }
 	se := scroll_events_state(p)
-	targets := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	targets := collections.array_make(base.Handle, 4, context.temp_allocator)
 	moved_doc := false
-	for node in collections.array_alloc_slice(&se.moved) {
-		if node == base.NIL_HANDLE { moved_doc = true } else { collections.array_alloc_append(&targets, node) }
+	for node in collections.array_to_slice(&se.moved) {
+		if node == base.NIL_HANDLE { moved_doc = true } else { collections.array_append(&targets, node) }
 	}
-	collections.array_alloc_clear(&se.moved)
+	collections.array_clear(&se.moved)
 	for _me in l.scroll.entries { if _me.state != .Occupied do continue; node := _me.key; off := _me.value
-		before := collections.map_alloc_get(&se.elements, node) or_else [2]f32{}
-		if before != off && !slice.contains(collections.array_alloc_slice(&targets), node) { collections.array_alloc_append(&targets, node) }
+		before := collections.map_get(&se.elements, node) or_else [2]f32{}
+		if before != off && !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&targets, node) }
 	}
 	// containers scrolled back to 0 that the layout no longer lists
-	gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	gone := collections.array_make(base.Handle, 4, context.temp_allocator)
 	for _me0 in se.elements.entries { if _me0.state != .Occupied do continue; node := _me0.key; before := _me0.value;
-		if !collections.map_alloc_has(&l.scroll, node) {
-			collections.array_alloc_append(&gone, node)
-			if before != {} && !slice.contains(collections.array_alloc_slice(&targets), node) { collections.array_alloc_append(&targets, node) }
+		if !collections.map_has(&l.scroll, node) {
+			collections.array_append(&gone, node)
+			if before != {} && !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&targets, node) }
 		}
 	}
-	for node in collections.array_alloc_slice(&gone) { collections.map_alloc_delete_key(&se.elements, node) }
-	for _me in l.scroll.entries { if _me.state != .Occupied do continue; collections.map_alloc_set(&se.elements, _me.key, _me.value) }
+	for node in collections.array_to_slice(&gone) { collections.map_remove(&se.elements, node) }
+	for _me in l.scroll.entries { if _me.state != .Occupied do continue; collections.map_set(&se.elements, _me.key, _me.value) }
 
 	doc_scrolled := moved_doc || (se.doc_known && (se.doc[0] != vp.scroll_x || se.doc[1] != vp.scroll_y))
 	se.doc, se.doc_known = {vp.scroll_x, vp.scroll_y}, true
@@ -121,13 +121,13 @@ run_scroll_steps :: proc(p: ^Page) {
 	se.size, se.size_known = size, true
 
 	// what moved at the last frame and not at this one has stopped
-	ended := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
-	for node in collections.array_alloc_slice(&se.moving) {
-		if !slice.contains(collections.array_alloc_slice(&targets), node) { collections.array_alloc_append(&ended, node) }
+	ended := collections.array_make(base.Handle, 4, context.temp_allocator)
+	for node in collections.array_to_slice(&se.moving) {
+		if !slice.contains(collections.array_to_slice(&targets), node) { collections.array_append(&ended, node) }
 	}
 	doc_ended := se.doc_moving && !doc_scrolled
-	collections.array_alloc_clear(&se.moving)
-	collections.array_alloc_append_slice(&se.moving, collections.array_alloc_slice(&targets))
+	collections.array_clear(&se.moving)
+	collections.append_slice(&se.moving, collections.array_to_slice(&targets))
 	se.doc_moving = doc_scrolled
 	if targets.count > 0 || doc_scrolled { scroll_events_mark(p) }   // the frame that tells whether they stopped
 
@@ -140,11 +140,11 @@ run_scroll_steps :: proc(p: ^Page) {
 			dispatch_event(p, node, dom.Event{type = type})
 		}
 	}
-	fire(p, collections.array_alloc_slice(&targets), "scroll")
+	fire(p, collections.array_to_slice(&targets), "scroll")
 	if doc_scrolled && !p.closed {
 		dispatch_event(p, p.doc.root, dom.Event{type = "scroll", bubbles = true})
 	}
-	fire(p, collections.array_alloc_slice(&ended), "scrollend")
+	fire(p, collections.array_to_slice(&ended), "scrollend")
 	if doc_ended && !p.closed {
 		dispatch_event(p, p.doc.root, dom.Event{type = "scrollend", bubbles = true})
 	}

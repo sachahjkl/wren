@@ -99,7 +99,7 @@ Tab_Sidebar :: struct {
 
 sidebar_destroy :: proc(s: ^Tab_Sidebar) {
 	ui.line_edit_destroy(&s.rename_field)
-	collections.array_alloc_destroy(&s.items)
+	collections.destroy(&s.items)
 	s.items = nil
 	s.renaming, s.rename_focused = 0, false
 }
@@ -525,7 +525,7 @@ sidebar_handle :: proc(app: ^App, pos: Tabs_Position, bar: ^ui.Box, extent, dpi:
 	if !sig.dragging && own.sidebar.resizing {
 		own.sidebar.resizing = false
 		if own.sidebar.live_w > 0 {
-			set_pref_string(app, "browser.tabs.sidebar_width", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(int(own.sidebar.live_w))))
+			set_pref_string(app, "browser.tabs.sidebar_width", fmt.temp("{}", int(own.sidebar.live_w)))
 			own.sidebar.live_w = 0
 		}
 	}

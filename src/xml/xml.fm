@@ -109,16 +109,16 @@ check_chars :: proc(p: ^Parser, s: string, base: int) -> bool {
 decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bool) {
 	if !check_chars(p, s, base) { return "", false }
 	if strings.index_any(s, "&\r") < 0 && (!attribute || strings.index_any(s, "\t\n") < 0) { return s, true }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(allocator = context.temp_allocator)
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
 		case c == '\r':
-			strings.allocator_builder_append_byte(&b, attribute ? ' ' : '\n')
+			strings.builder_write_byte(&b, attribute ? ' ' : '\n')
 			i += 1
 			if i < len(s) && s[i] == '\n' { i += 1 }
 		case attribute && (c == '\t' || c == '\n'):
-			strings.allocator_builder_append_byte(&b, ' ')
+			strings.builder_write_byte(&b, ' ')
 			i += 1
 		case c == '&':
 			end := strings.index_byte(s[i:], ';')
@@ -133,35 +133,35 @@ decode :: proc(p: ^Parser, s: string, base: int, attribute: bool) -> (string, bo
 				if !ok || v > 0x10FFFF || (v < 0x20 && v != 0x9 && v != 0xA && v != 0xD) || (v >= 0xD800 && v <= 0xDFFF) || v == 0xFFFE || v == 0xFFFF {
 					return "", fail(p, "a character reference to a character that XML does not allow")
 				}
-				strings.allocator_builder_append_rune(&b, u32(r))
+				strings.builder_write_rune(&b, r)
 			} else {
 				switch ref {
-				case "lt": strings.allocator_builder_append_byte(&b, '<')
-				case "gt": strings.allocator_builder_append_byte(&b, '>')
-				case "amp": strings.allocator_builder_append_byte(&b, '&')
-				case "quot": strings.allocator_builder_append_byte(&b, '"')
-				case "apos": strings.allocator_builder_append_byte(&b, '\'')
+				case "lt": strings.builder_write_byte(&b, '<')
+				case "gt": strings.builder_write_byte(&b, '>')
+				case "amp": strings.builder_write_byte(&b, '&')
+				case "quot": strings.builder_write_byte(&b, '"')
+				case "apos": strings.builder_write_byte(&b, '\'')
 				case:
-					v, ok := collections.map_alloc_get(&p.entities, ref)
+					v, ok := collections.get(&p.entities, ref)
 					if !ok && p.xhtml_dtd {
 						if r, known := xhtml_entity(ref); known {
-							strings.allocator_builder_append_rune(&b, u32(r))
+							strings.builder_write_rune(&b, r)
 							i += end + 1
 							continue
 						}
 					}
-					if !ok { return "", fail(p, (strings.concatenate(context.temp_allocator, []string{"the entity '", ref, "' is not defined"}) or_else "")) }
+					if !ok { return "", fail(p, (strings.concatenate([]string{"the entity '", ref, "' is not defined"}, context.temp_allocator) or_else "")) }
 					if attribute && strings.index_byte(v, '<') >= 0 { return "", fail(p, "an entity holding '<' in an attribute value") }
-					strings.allocator_builder_append_string(&b, v)
+					strings.builder_write_string(&b, v)
 				}
 			}
 			i += end + 1
 		case:
-			strings.allocator_builder_append_byte(&b, c)
+			strings.builder_write_byte(&b, c)
 			i += 1
 		}
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }
 
 @(private)
@@ -188,7 +188,7 @@ start_tag :: proc(p: ^Parser) -> bool {
 	tag_at := p.pos
 	p.pos += 1
 	qname := read_name(p) or_return
-	raw := collections.array_alloc_make(context.temp_allocator, Raw_Attr, 8)
+	raw := collections.array_make(Raw_Attr, 8, context.temp_allocator)
 	empty := false
 	for {
 		had_space := skip_space(p)
@@ -211,28 +211,28 @@ start_tag :: proc(p: ^Parser) -> bool {
 		if strings.index_byte(rawv, '<') >= 0 { p.pos = vstart + strings.index_byte(rawv, '<'); return fail(p, "'<' in an attribute value") }
 		v := decode(p, rawv, vstart, true) or_return
 		p.pos = vstart + end + 1
-		for a in collections.array_alloc_slice(&raw) { if a.name == an { return fail(p, (strings.concatenate(context.temp_allocator, []string{"the attribute '", an, "' appears twice"}) or_else "")) } }
-		collections.array_alloc_append(&raw, Raw_Attr{an, v})
+		for a in collections.to_slice(&raw) { if a.name == an { return fail(p, (strings.concatenate([]string{"the attribute '", an, "' appears twice"}, context.temp_allocator) or_else "")) } }
+		collections.append(&raw, Raw_Attr{an, v})
 	}
 	// the namespace declarations of this element come into scope first
-	collections.array_alloc_append(&p.marks, p.scopes.count)
-	for a in collections.array_alloc_slice(&raw) {
+	collections.append(&p.marks, p.scopes.count)
+	for a in collections.to_slice(&raw) {
 		if a.name == "xmlns" {
 			if a.value == NS_XML || a.value == NS_XMLNS { return fail(p, "a reserved namespace cannot be the default one") }
-			collections.array_alloc_append(&p.scopes, [2]string{"", a.value})
+			collections.append(&p.scopes, [2]string{"", a.value})
 		} else if strings.has_prefix(a.name, "xmlns:") {
 			pre := a.name[6:]
 			if a.value == "" { return fail(p, "a prefix cannot be bound to no namespace") }
 			if pre == "xmlns" || (pre == "xml") != (a.value == NS_XML) || a.value == NS_XMLNS { return fail(p, "a reserved prefix or namespace was redeclared") }
-			collections.array_alloc_append(&p.scopes, [2]string{pre, a.value})
+			collections.append(&p.scopes, [2]string{pre, a.value})
 		}
 	}
 	prefix, local, nok := split(qname)
 	if !nok { p.pos = tag_at; return fail(p, "an element name that is not a qualified name") }
 	uri, bound := lookup(p, prefix)
-	if !bound { p.pos = tag_at; return fail(p, (strings.concatenate(context.temp_allocator, []string{"the prefix '", prefix, "' is not bound"}) or_else "")) }
-	attrs := memory.allocator_make_slice(context.temp_allocator, Attribute, raw.count)
-	for a, i in collections.array_alloc_slice(&raw) {
+	if !bound { p.pos = tag_at; return fail(p, (strings.concatenate([]string{"the prefix '", prefix, "' is not bound"}, context.temp_allocator) or_else "")) }
+	attrs, _ := memory.make_slice(Attribute, raw.count, context.temp_allocator)
+	for a, i in collections.to_slice(&raw) {
 		ap, al, aok := split(a.name)
 		if !aok { return fail(p, "an attribute name that is not a qualified name") }
 		au := ""
@@ -240,7 +240,7 @@ start_tag :: proc(p: ^Parser) -> bool {
 		else if ap != "" {
 			ok: bool
 			au, ok = lookup(p, ap)
-			if !ok { return fail(p, (strings.concatenate(context.temp_allocator, []string{"the prefix '", ap, "' is not bound"}) or_else "")) }
+			if !ok { return fail(p, (strings.concatenate([]string{"the prefix '", ap, "' is not bound"}, context.temp_allocator) or_else "")) }
 		}
 		for b in attrs[:i] { if b.local == al && b.uri == au && au != "" { return fail(p, "an attribute appears twice in the same namespace") } }
 		attrs[i] = Attribute{uri = au, prefix = ap, local = al, value = a.value}
@@ -249,9 +249,10 @@ start_tag :: proc(p: ^Parser) -> bool {
 	if p.sink.start_element != nil { p.sink.start_element(p.sink.user, uri, prefix, local, attrs) }
 	if empty {
 		if p.sink.end_element != nil { p.sink.end_element(p.sink.user) }
-		_ = collections.array_alloc_resize(&p.scopes, collections.array_alloc_pop_or_zero(&p.marks))
+		mark, _ := collections.pop(&p.marks)
+		_ = collections.resize(&p.scopes, mark)
 	} else {
-		collections.array_alloc_append(&p.open, qname)
+		collections.append(&p.open, qname)
 	}
 	return true
 }
@@ -263,11 +264,12 @@ end_tag :: proc(p: ^Parser) -> bool {
 	skip_space(p)
 	if p.pos >= len(p.src) || p.src[p.pos] != '>' { return fail(p, "'>' was expected to end a closing tag") }
 	if p.open.count == 0 || p.open.data[p.open.count - 1] != qname {
-		return fail(p, (strings.concatenate(context.temp_allocator, []string{"the closing tag '", qname, "' does not match the open element"}) or_else ""))
+		return fail(p, (strings.concatenate([]string{"the closing tag '", qname, "' does not match the open element"}, context.temp_allocator) or_else ""))
 	}
 	p.pos += 1
-	collections.array_alloc_pop_or_zero(&p.open)
-	_ = collections.array_alloc_resize(&p.scopes, collections.array_alloc_pop_or_zero(&p.marks))
+	_, _ = collections.pop(&p.open)
+	mark, _ := collections.pop(&p.marks)
+	_ = collections.resize(&p.scopes, mark)
 	if p.sink.end_element != nil { p.sink.end_element(p.sink.user) }
 	return true
 }
@@ -315,7 +317,7 @@ doctype :: proc(p: ^Parser) -> bool {
 				skip_space(p)
 				if p.pos < len(p.src) && (p.src[p.pos] == '"' || p.src[p.pos] == '\'') {
 					v := literal(p) or_return
-					if !param && !(collections.map_alloc_has(&p.entities, en)) { collections.map_alloc_set(&p.entities, en, v) }
+					if !param && !(collections.has(&p.entities, en)) { collections.set(&p.entities, en, v) }
 				}
 			}
 			// to the end of the declaration (quoted parts may hold '>')
@@ -343,10 +345,10 @@ doctype :: proc(p: ^Parser) -> bool {
 // Parses `src`. `max_depth` bounds the nesting of elements.
 parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 	p := Parser{src = src, sink = sink, max_depth = max_depth}
-	p.entities = collections.map_alloc_make(context.temp_allocator, string, string, 8)
-	p.scopes = collections.array_alloc_make(context.temp_allocator, [2]string, 16)
-	p.marks = collections.array_alloc_make(context.temp_allocator, int, 64)
-	p.open = collections.array_alloc_make(context.temp_allocator, string, 64)
+	p.entities = collections.map_make(string, string, 8, context.temp_allocator)
+	p.scopes = collections.array_make([2]string, 16, context.temp_allocator)
+	p.marks = collections.array_make(int, 64, context.temp_allocator)
+	p.open = collections.array_make(string, 64, context.temp_allocator)
 	if strings.has_prefix(p.src, "\uFEFF") { p.pos = 3 }
 	if at(&p, "<?xml") && len(p.src) > p.pos + 5 && is_space(p.src[p.pos + 5]) {
 		end := strings.index_string(p.src[p.pos:], "?>")
@@ -415,7 +417,7 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 			if sink.text != nil && t != "" { sink.text(sink.user, t) }
 		}
 	}
-	if ok && p.open.count > 0 { ok = fail(&p, (strings.concatenate(context.temp_allocator, []string{"the element '", p.open.data[p.open.count - 1], "' is not closed"}) or_else "")) }
+	if ok && p.open.count > 0 { ok = fail(&p, (strings.concatenate([]string{"the element '", p.open.data[p.open.count - 1], "' is not closed"}, context.temp_allocator) or_else "")) }
 	if ok && !seen_root { ok = fail(&p, "the document has no root element") }
 	if ok { return Result{ok = true} }
 	line, col := 1, 1
@@ -429,14 +431,14 @@ parse :: proc(src: string, sink: ^Sink, max_depth: int = 4096) -> Result {
 decode_cdata :: proc(p: ^Parser, s: string, base: int) -> (string, bool) {
 	if !check_chars(p, s, base) { return "", false }
 	if strings.index_byte(s, '\r') < 0 { return s, true }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(allocator = context.temp_allocator)
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
-			strings.allocator_builder_append_byte(&b, '\n')
+			strings.builder_write_byte(&b, '\n')
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 		} else {
-			strings.allocator_builder_append_byte(&b, s[i])
+			strings.builder_write_byte(&b, s[i])
 		}
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }

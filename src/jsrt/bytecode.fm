@@ -103,7 +103,7 @@ function_bc_new :: proc(rt: ^Runtime) -> ^Function_Bytecode {
 function_bc_finalize :: proc(rt: ^Runtime, b: ^Function_Bytecode) {
 	a := rt_allocator(rt)
 	function_bc_free_body(rt, b)
-	if b.closure_vars != nil {memory.allocator_free_slice(a, b.closure_vars)}
+	if b.closure_vars != nil {memory.free(b.closure_vars, a)}
 	if b.jit != nil {jit_free(b.jit, a)}
 	store_release(rt, b.store)
 }
@@ -111,10 +111,10 @@ function_bc_finalize :: proc(rt: ^Runtime, b: ^Function_Bytecode) {
 // What reading its body made.
 function_bc_free_body :: proc(rt: ^Runtime, b: ^Function_Bytecode) {
 	a := rt_allocator(rt)
-	if b.vardefs != nil {memory.allocator_free_slice(a, b.vardefs)}
-	if b.cpool != nil {memory.allocator_free_slice(a, b.cpool)}
-	if raw_data(b.code) != raw_data(LAZY_CODE[:]) {memory.allocator_free_slice(a, b.code)}
-	if b.catch_levels != nil {memory.allocator_free_slice(a, b.catch_levels)}
+	if b.vardefs != nil {memory.free(b.vardefs, a)}
+	if b.cpool != nil {memory.free(b.cpool, a)}
+	if raw_data(b.code) != raw_data(LAZY_CODE[:]) {memory.free(b.code, a)}
+	if b.catch_levels != nil {memory.free(b.catch_levels, a)}
 	b.vardefs, b.cpool, b.catch_levels, b.pc2line, b.source = nil, nil, nil, nil, nil
 }
 

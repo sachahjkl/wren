@@ -64,12 +64,12 @@ notification_shell_init :: proc(app: ^App) {
 notification_shell_destroy :: proc(app: ^App) {
 	s := &app.notes
 	app.pages.notification_embedder = {}
-	for r in collections.array_alloc_slice(&s.asks) { page.notification_ask_done(r, false) }
-	collections.array_alloc_destroy(&s.asks)
-	for _me0 in s.decided.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&s.decided)
-	for _me1 in s.shown.entries { if _me1.state != .Occupied do continue; n := _me1.value; memory.allocator_free_string(context.allocator, n.key) }
-	collections.map_alloc_destroy(&s.shown)
+	for r in collections.to_slice(&s.asks) { page.notification_ask_done(r, false) }
+	collections.destroy(&s.asks)
+	for _me0 in s.decided.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+	collections.destroy(&s.decided)
+	for _me1 in s.shown.entries { if _me1.state != .Occupied do continue; n := _me1.value; memory.free(n.key, context.allocator) }
+	collections.destroy(&s.shown)
 	s^ = {}
 }
 
@@ -77,7 +77,7 @@ notification_shell_destroy :: proc(app: ^App) {
 note_permission :: proc(user: rawptr, origin: string) -> i32 {
 	app := (^App)(user)
 	if !app.cfg.notifications_enabled || !platform.notify_supported() { return 2 }
-	granted, known := collections.map_alloc_get(&app.notes.decided, origin)
+	granted, known := collections.get(&app.notes.decided, origin)
 	if !known { return 0 }
 	return granted ? 1 : 2
 }
@@ -86,7 +86,7 @@ note_permission :: proc(user: rawptr, origin: string) -> i32 {
 note_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Notification_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
-	case "": collections.array_alloc_append(&app.notes.asks, req)
+	case "": collections.append(&app.notes.asks, req)
 	case "cancel": note_decide(app, req, false)
 	case: note_decide(app, req, true)
 	}
@@ -96,7 +96,7 @@ note_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Notification_Ask) {
 // Keeps the answer for the origin and tells the page.
 @(private = "file")
 note_decide :: proc(app: ^App, req: ^page.Notification_Ask, granted: bool) {
-	if _, known := collections.map_alloc_get(&app.notes.decided, req.origin); !known { collections.map_alloc_set(&app.notes.decided, strings.clone_or_empty(context.allocator, req.origin), granted) } else { collections.map_alloc_set(&app.notes.decided, req.origin, granted) }
+	if _, known := collections.get(&app.notes.decided, req.origin); !known { collections.set(&app.notes.decided, (strings.clone(req.origin, context.allocator) or_else ""), granted) } else { collections.set(&app.notes.decided, req.origin, granted) }
 	notifications_save(app)
 	page.notification_ask_done(req, granted)
 }
@@ -110,25 +110,25 @@ note_show :: proc(user: rawptr, p: ^page.Page, title, body, tag: string, silent:
 	w, _ := window_of_tab(app, t)
 	if w == nil || w.win == nil { return 0 }
 	origin := page.page_origin(p)
-	key := (strings.concatenate(context.allocator, []string{origin, "\t", tag}) or_else "")
+	key := (strings.concatenate([]string{origin, "\t", tag}, context.allocator) or_else "")
 	replace: platform.Notification_Id
 	if tag != "" {
 		for _me0 in app.notes.shown.entries { if _me0.state != .Occupied do continue; k := _me0.key; n := _me0.value;
-			if n.key == key && n.window == w.id { replace = n.id; memory.allocator_free_string(context.allocator, n.key); collections.map_alloc_delete_key(&app.notes.shown, k); break }
+			if n.key == key && n.window == w.id { replace = n.id; memory.free(n.key, context.allocator); collections.remove(&app.notes.shown, k); break }
 		}
 	}
-	text := body == "" ? origin : fmt.printf_alloc(context.temp_allocator, "%s\n%s", fmt.value(origin), fmt.value(body))
+	text := body == "" ? origin : fmt.temp("{}\n{}", origin, body)
 	id, ok := platform.notify(w.win, {title = title, body = text, silent = silent, replace = replace})
-	if !ok || id == 0 { memory.allocator_free_string(context.allocator, key); return 0 }
+	if !ok || id == 0 { memory.free(key, context.allocator); return 0 }
 	handle := u64(w.id) << 32 | u64(id)
-	collections.map_alloc_set(&app.notes.shown, handle, {window = w.id, id = id, key = key})
+	collections.set(&app.notes.shown, handle, {window = w.id, id = id, key = key})
 	return handle
 }
 
 @(private = "file")
 note_close :: proc(user: rawptr, handle: u64) {
 	app := (^App)(user)
-	n, ok := collections.map_alloc_get(&app.notes.shown, handle)
+	n, ok := collections.get(&app.notes.shown, handle)
 	if !ok { return }
 	if w := window_by_id(app, n.window); w != nil && w.win != nil { platform.notify_close(w.win, n.id) }
 }
@@ -140,16 +140,16 @@ notification_events :: proc(app: ^App, events: []platform.Event) {
 		#partial switch e.kind {
 		case .Notification_Click, .Notification_Action, .Notification_Closed:
 			handle := u64(wnd.id) << 32 | u64(e.notification.id)
-			n, ok := collections.map_alloc_get(&app.notes.shown, handle)
+			n, ok := collections.get(&app.notes.shown, handle)
 			if !ok { continue }
 			if e.kind == .Notification_Closed {
-				memory.allocator_free_string(context.allocator, n.key)
-				collections.map_alloc_delete_key(&app.notes.shown, handle)
+				memory.free(n.key, context.allocator)
+				collections.remove(&app.notes.shown, handle)
 				if n.download == 0 { page.notification_event(handle, page.NOTIFICATION_GONE) }
 				continue
 			}
 			if n.download != 0 {
-				for d in collections.array_alloc_slice(&app.dls.list) { if d.id == n.download { download_reveal(d) } }
+				for d in collections.to_slice(&app.dls.list) { if d.id == n.download { download_reveal(d) } }
 				continue
 			}
 			note_bring_up(app, page.notification_page(handle))
@@ -162,12 +162,12 @@ notification_events :: proc(app: ^App, events: []platform.Event) {
 // the front window, whose click shows the file in its folder.
 notification_download :: proc(app: ^App, d: ^Download) {
 	if app.headless { return }   // (nothing on the user's desktop for a Wren with no window)
-	for w in collections.array_alloc_slice(&app.windows) { if w.win != nil && w.win.active { return } }
+	for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.active { return } }
 	w := window_front(app)
 	if w == nil || w.win == nil || !platform.notify_supported() { return }
 	id, ok := platform.notify(w.win, {title = i18n.tr("Download complete"), body = filepath.base_name(d.path)})
 	if !ok || id == 0 { return }
-	collections.map_alloc_set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, id = id, download = d.id})
+	collections.set(&app.notes.shown, u64(w.id) << 32 | u64(id), {window = w.id, id = id, download = d.id})
 }
 
 // The tab of page `id` becomes the current one of its window, which comes up with the keyboard.
@@ -189,7 +189,7 @@ notification_shell_build :: proc(app: ^App) {
 	s := &app.notes
 	if code, key, ok := window_view_ended(app, &s.ask_view, NOTIFICATION_VIEW); ok && s.asks.count > 0 && key == u64(uintptr(s.asks.data[0])) {
 		req := s.asks.data[0]
-		collections.array_alloc_ordered_remove(&s.asks, 0)
+		collections.ordered_remove(&s.asks, 0)
 		// (Escape, the close cross, a click outside: blocked)
 		note_decide(app, req, code == int(Permission_Answer.Allow))
 		request_frames(app, 2)
@@ -202,7 +202,7 @@ notification_shell_build :: proc(app: ^App) {
 notification_view :: proc(v: ^ui.View, req: ^page.Notification_Ask) {
 	em := ui.font_size()
 	if ui.dialog_body("note_body") {
-		ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s wants to show notifications"), fmt.value(req.origin)), "###note_what"}) or_else ""))
+		ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} wants to show notifications"), req.origin), "###note_what"}, ui.frame_allocator()) or_else ""))
 	}
 	if ui.dialog_buttons("note_buttons") {
 		if ui.button("note_block", i18n.tr("Block"), lucide.SHIELD, {intent = .Danger, width = ui.px(em * 8)}).clicked { ui.view_end(v, int(Permission_Answer.Block)) }
@@ -216,22 +216,22 @@ notification_view :: proc(v: ^ui.View, req: ^page.Notification_Ask) {
 @(private = "file")
 notifications_path :: proc(app: ^App) -> string {
 	if app.profile_dir == "" { return "" }
-	return (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/", NOTIFICATIONS_FILE}) or_else "")
+	return (strings.concatenate([]string{app.profile_dir, "/", NOTIFICATIONS_FILE}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
 notifications_load :: proc(app: ^App) {
 	path := notifications_path(app)
 	if path == "" { return }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return }
-	lines := strings.split_lines_alloc(context.temp_allocator, string(data))
+	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	if len(lines) == 0 || strings.trim_space(lines[0]) != NOTIFICATIONS_HEADER { return }
 	for line in lines[1:] {
 		origin, _, state := strings.partition(line, "\t")
 		if origin == "" || (state != "granted" && state != "denied") { continue }
-		if _, known := collections.map_alloc_get(&app.notes.decided, origin); known { continue }
-		collections.map_alloc_set(&app.notes.decided, strings.clone_or_empty(context.allocator, origin), state == "granted")
+		if _, known := collections.get(&app.notes.decided, origin); known { continue }
+		collections.set(&app.notes.decided, (strings.clone(origin, context.allocator) or_else ""), state == "granted")
 	}
 }
 
@@ -239,9 +239,9 @@ notifications_load :: proc(app: ^App) {
 notifications_save :: proc(app: ^App) {
 	path := notifications_path(app)
 	if path == "" || !app.cfg.persist_profile { return }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, NOTIFICATIONS_HEADER)
-	strings.allocator_builder_append_byte(&b, '\n')
-	for _me0 in app.notes.decided.entries { if _me0.state != .Occupied do continue; origin := _me0.key; granted := _me0.value; fmt.printf_builder(&b, "%s\t%s\n", fmt.value(origin), fmt.value(granted ? "granted" : "denied")) }
-	host.profile_write(&app.writer, path, strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, NOTIFICATIONS_HEADER)
+	strings.builder_write_byte(&b, '\n')
+	for _me0 in app.notes.decided.entries { if _me0.state != .Occupied do continue; origin := _me0.key; granted := _me0.value; fmt.write(&b, "{}\t{}\n", origin, granted ? "granted" : "denied") }
+	host.profile_write(&app.writer, path, strings.to_string(&b))
 }

@@ -47,13 +47,13 @@ Popover_Toggle :: struct { el: base.Handle, old_open, new_open: bool, source: ba
 @(private)
 popover_state_destroy :: proc(p: ^Page, s: ^Popover_State) {
 	if s.timer != base.NIL_HANDLE { host.clear_timer(p.loop, s.timer) }
-	collections.array_alloc_destroy(&s.showing)
-	collections.map_alloc_destroy(&s.invokers)
-	collections.map_alloc_destroy(&s.focus_back)
-	collections.array_alloc_destroy(&s.element_toggles)
-	collections.array_alloc_destroy(&s.toggles)
-	collections.array_alloc_destroy(&s.modals)
-	collections.array_alloc_destroy(&s.open_dialogs)
+	collections.array_destroy(&s.showing)
+	collections.map_destroy(&s.invokers)
+	collections.map_destroy(&s.focus_back)
+	collections.array_destroy(&s.element_toggles)
+	collections.array_destroy(&s.toggles)
+	collections.array_destroy(&s.modals)
+	collections.array_destroy(&s.open_dialogs)
 }
 
 @(private)
@@ -80,7 +80,7 @@ popover_kind :: proc(n: ^dom.Node) -> Popover_Kind {
 popover_showing :: proc(p: ^Page, el: base.Handle) -> bool {
 	s := popover_state(p)
 	if s == nil { return false }
-	for h, i in collections.array_alloc_slice(&s.showing) {
+	for h, i in collections.array_to_slice(&s.showing) {
 		if h != el { continue }
 		if !dom.is_connected(p.doc, el) { popover_forget(p, s, i); return false }
 		return true
@@ -91,10 +91,10 @@ popover_showing :: proc(p: ^Page, el: base.Handle) -> bool {
 @(private)
 popover_forget :: proc(p: ^Page, s: ^Popover_State, i: int) {
 	h := s.showing.data[i]
-	collections.array_alloc_ordered_remove(&s.showing, i)
-	collections.map_alloc_delete_key(&s.invokers, h)
-	collections.map_alloc_delete_key(&p.doc.implicit_anchors, h)
-	collections.map_alloc_delete_key(&s.focus_back, h)
+	collections.ordered_remove(&s.showing, i)
+	collections.map_remove(&s.invokers, h)
+	collections.map_remove(&p.doc.implicit_anchors, h)
+	collections.map_remove(&s.focus_back, h)
 	popover_restyle(p)
 }
 
@@ -108,22 +108,22 @@ popover_restyle :: proc(p: ^Page) {
 		style.engine_set_top_layer(p.engine, nil)
 		return
 	}
-	top := collections.array_alloc_make(context.temp_allocator, base.Handle, s.showing.count + s.modals.count)
-	collections.array_alloc_append_slice(&top, collections.array_alloc_slice(&s.showing))
-	collections.array_alloc_append_slice(&top, collections.array_alloc_slice(&s.modals))
-	style.engine_set_top_layer(p.engine, collections.array_alloc_slice(&top))
+	top := collections.array_make(base.Handle, s.showing.count + s.modals.count, context.temp_allocator)
+	collections.append_slice(&top, collections.array_to_slice(&s.showing))
+	collections.append_slice(&top, collections.array_to_slice(&s.modals))
+	style.engine_set_top_layer(p.engine, collections.array_to_slice(&top))
 }
 
 // The auto (and hint) popovers showing, bottom to top.
 @(private)
 popover_stack :: proc(p: ^Page, s: ^Popover_State) -> collections.Array(base.Handle) {
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, s.showing.count)
+	out := collections.array_make(base.Handle, s.showing.count, context.temp_allocator)
 	for i := s.showing.count - 1; i >= 0; i -= 1 {
 		if !dom.is_connected(p.doc, s.showing.data[i]) { popover_forget(p, s, i) }
 	}
-	for h in collections.array_alloc_slice(&s.showing) {
+	for h in collections.array_to_slice(&s.showing) {
 		k := popover_kind(dom.get(p.doc, h))
-		if k == .Auto || k == .Hint { collections.array_alloc_append(&out, h) }
+		if k == .Auto || k == .Hint { collections.array_append(&out, h) }
 	}
 	return out
 }
@@ -165,7 +165,7 @@ popover_hide_until :: proc(p: ^Page, endpoint: base.Handle, focus_back, fire_eve
 		if top == endpoint { return }
 		if endpoint != base.NIL_HANDLE {
 			found := false
-			for h in collections.array_alloc_slice(&stack) { if h == endpoint { found = true } }
+			for h in collections.array_to_slice(&stack) { if h == endpoint { found = true } }
 			if !found { return }
 		}
 		popover_hide(p, top, focus_back, fire_events)
@@ -176,10 +176,10 @@ popover_hide_until :: proc(p: ^Page, endpoint: base.Handle, focus_back, fire_eve
 @(private)
 popover_queue_toggle :: proc(p: ^Page, el: base.Handle, old_open, new_open: bool, source: base.Handle) {
 	s := popover_state(p)
-	for &t in collections.array_alloc_slice(&s.toggles) {
+	for &t in collections.array_to_slice(&s.toggles) {
 		if t.el == el { t.new_open = new_open; t.source = source; return }   // coalesced: the first oldState stays
 	}
-	collections.array_alloc_append(&s.toggles, Popover_Toggle{el = el, old_open = old_open, new_open = new_open, source = source})
+	collections.array_append(&s.toggles, Popover_Toggle{el = el, old_open = old_open, new_open = new_open, source = source})
 	if s.timer != base.NIL_HANDLE { return }
 	s.timer = host.set_timer(p.loop, 0, 0, proc(data: rawptr) {
 		p := (^Page)(data)
@@ -187,9 +187,9 @@ popover_queue_toggle :: proc(p: ^Page, el: base.Handle, old_open, new_open: bool
 		if p.closed || s == nil { return }
 		s.timer = base.NIL_HANDLE
 		batch := s.toggles
-		s.toggles = collections.array_alloc_make(context.allocator, Popover_Toggle, 0)
-		defer collections.array_alloc_destroy(&batch)
-		for t in collections.array_alloc_slice(&batch) {
+		s.toggles = collections.array_make(Popover_Toggle, 0, context.allocator)
+		defer collections.array_destroy(&batch)
+		for t in collections.array_to_slice(&batch) {
 			if p.closed { return }
 			if dom.get(p.doc, t.el) == nil { continue }
 			dispatch_event(p, t.el, dom.Event{type = "toggle", data = t.new_open ? "open" : "closed", text = t.old_open ? "open" : "closed", object = u64(t.source)})
@@ -211,14 +211,14 @@ popover_show :: proc(p: ^Page, el, invoker: base.Handle) -> (Api_Error, string) 
 	kind := popover_kind(dom.get(p.doc, el))
 	if kind == .Auto || kind == .Hint {
 		stack := popover_stack(p, s)
-		ancestor := popover_ancestor(p, collections.array_alloc_slice(&stack), el, invoker)
+		ancestor := popover_ancestor(p, collections.array_to_slice(&stack), el, invoker)
 		popover_hide_until(p, ancestor, false, true)
 		if popover_kind(dom.get(p.doc, el)) != kind { return .Invalid_State, "The popover attribute changed while the popover was shown." }
 		if ok, err, msg = popover_check(p, el, false); !ok { return err, msg }
 	}
-	collections.array_alloc_append(&s.showing, el)
-	if invoker != base.NIL_HANDLE { collections.map_alloc_set(&s.invokers, el, invoker); collections.map_alloc_set(&p.doc.implicit_anchors, el, invoker) }
-	if f := p.formctl; f != nil && f.model.focus != base.NIL_HANDLE { collections.map_alloc_set(&s.focus_back, el, f.model.focus) }
+	collections.array_append(&s.showing, el)
+	if invoker != base.NIL_HANDLE { collections.map_set(&s.invokers, el, invoker); collections.map_set(&p.doc.implicit_anchors, el, invoker) }
+	if f := p.formctl; f != nil && f.model.focus != base.NIL_HANDLE { collections.map_set(&s.focus_back, el, f.model.focus) }
 	popover_restyle(p)
 	popover_focus_first(p, el)
 	popover_queue_toggle(p, el, false, true, invoker)
@@ -230,16 +230,16 @@ popover_show :: proc(p: ^Page, el, invoker: base.Handle) -> (Api_Error, string) 
 popover_focus_first :: proc(p: ^Page, el: base.Handle) {
 	f := p.formctl
 	if f == nil { return }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
-	collections.array_alloc_append(&stack, el)
+	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
+	collections.array_append(&stack, el)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(p.doc, h)
 		if n == nil || n.kind != .Element { continue }
 		if _, ok := node_attr(n, "autofocus"); ok {
 			if forms.focus(f.model, h) { return }
 		}
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { collections.array_alloc_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(p.doc, ch).prev { collections.array_append(&stack, ch) }
 	}
 }
 
@@ -257,13 +257,13 @@ popover_hide :: proc(p: ^Page, el: base.Handle, focus_back: bool = true, fire_ev
 		popover_hide_until(p, el, focus_back, fire_events)
 		if ok, err, msg = popover_check(p, el, true); !ok { return err, msg }
 	}
-	invoker := collections.map_alloc_get(&s.invokers, el) or_else base.NIL_HANDLE
+	invoker := collections.map_get(&s.invokers, el) or_else base.NIL_HANDLE
 	if fire_events {
 		dispatch_event(p, el, dom.Event{type = "beforetoggle", data = "closed", text = "open", object = u64(invoker)})
 		if ok, err, msg = popover_check(p, el, true); !ok { return err, msg }
 	}
-	back := collections.map_alloc_get(&s.focus_back, el) or_else base.NIL_HANDLE
-	for h, i in collections.array_alloc_slice(&s.showing) { if h == el { popover_forget(p, s, i); break } }
+	back := collections.map_get(&s.focus_back, el) or_else base.NIL_HANDLE
+	for h, i in collections.array_to_slice(&s.showing) { if h == el { popover_forget(p, s, i); break } }
 	if fire_events { popover_queue_toggle(p, el, true, false, invoker) }
 	// the focus goes back where it was when it is inside the popover
 	if focus_back && back != base.NIL_HANDLE && dom.is_connected(p.doc, back) {
@@ -321,7 +321,7 @@ popover_light_dismiss :: proc(p: ^Page, target: base.Handle) {
 	if stack.count == 0 { return }
 	best := -1
 	for cur := target; cur != base.NIL_HANDLE; cur = dom.parent_or_host(p.doc, cur) {
-		for h, i in collections.array_alloc_slice(&stack) {
+		for h, i in collections.array_to_slice(&stack) {
 			if (h == cur || popover_target_of(p, cur) == h) && i > best { best = i }
 		}
 	}

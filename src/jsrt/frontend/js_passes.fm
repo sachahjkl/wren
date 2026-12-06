@@ -147,7 +147,7 @@ instantiate_hoisted_definitions :: proc(s: ^Func_Def, bc: ^Bc_Out) {
 		out_u32(bc, u32(label_next))
 		update_label(s, label_next, 1)
 	}
-	for &hf in collections.array_alloc_slice(&s.global_vars) {
+	for &hf in collections.to_slice(&s.global_vars) {
 		has_closure := 0
 		force_init := hf.force_init
 		idx, end := closure_search_range(s, hf.var_name)
@@ -216,7 +216,7 @@ instantiate_hoisted_definitions :: proc(s: ^Func_Def, bc: ^Bc_Out) {
 		out_u32(bc, u32(label_next))
 		s.label_slots.data[label_next].pos2 = bc.count
 	}
-	collections.array_alloc_clear(&s.global_vars)
+	collections.clear(&s.global_vars)
 }
 
 skip_dead_code :: proc(s: ^Func_Def, bc_buf: []u8, bc_len: int, pos0: int, linep, colp: ^int) -> int {
@@ -260,7 +260,7 @@ get_label_pos :: proc(s: ^Func_Def, label0: int) -> int {
 				pos += 5
 				continue inner
 			case O(.goto):
-				label = int(get_u32(collections.array_alloc_slice(&s.byte_code), pos + 1))
+				label = int(get_u32(collections.to_slice(&s.byte_code), pos + 1))
 				break inner
 			case:
 				return pos
@@ -285,15 +285,15 @@ emit_src_loc :: proc(bc: ^Bc_Out, line, col: int) {
 }
 
 resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
-	bc_buf := collections.array_alloc_slice(&s.byte_code)
+	bc_buf := collections.to_slice(&s.byte_code)
 	bc_len := len(bc_buf)
 	cc := Code_Context{bc_buf = bc_buf, bc_len = bc_len}
-	bc_out := collections.array_alloc_make(ps.allocator, u8, int(bc_len + 64))
+	bc_out := collections.array_make(u8, int(bc_len + 64), ps.allocator)
 	source_loc_size := 0
 
-	for &hf in collections.array_alloc_slice(&s.global_vars) {
+	for &hf in collections.to_slice(&s.global_vars) {
 		skip := false
-		for &cv in collections.array_alloc_slice(&s.closure_var) {
+		for &cv in collections.to_slice(&s.closure_var) {
 			if cv.var_name == hf.var_name {
 				if s.eval_type == .direct && cv.is_lexical {
 					out_u8(&bc_out, O(.throw_error))
@@ -394,7 +394,7 @@ resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 		case O(.goto), O(.ret_), O(.return_undef), O(.throw_), O(.throw_error), O(.ret):
 			line := -1
 			col := -1
-			collections.array_alloc_append_slice(&bc_out, bc_buf[pos:pos + l])
+			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 			p := skip_dead_code(s, bc_buf, bc_len, pos + l, &line, &col)
 			pos_next = p
 			if line >= 0 && p < bc_len {
@@ -526,11 +526,11 @@ resolve_variables :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			no_change = true
 		}
 		if no_change {
-			collections.array_alloc_append_slice(&bc_out, bc_buf[pos:pos + l])
+			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 		}
 	}
 	s.source_loc_size = source_loc_size
-	collections.array_alloc_destroy(&s.byte_code)
+	collections.destroy(&s.byte_code)
 	s.byte_code = bc_out
 	return false
 }
@@ -552,7 +552,7 @@ add_pc2line_info :: proc(s: ^Func_Def, size_limit: int, pc: int, line_num, col_n
 	if s.source_loc_slots.count >= size_limit {return}
 	if pc < s.line_number_last_pc {return}
 	if line_num == s.line_number_last && col_num == s.col_number_last {return}
-	collections.array_alloc_append(&s.source_loc_slots, Source_Loc_Slot{pc = pc, line_num = line_num, col_num = col_num})
+	collections.append(&s.source_loc_slots, Source_Loc_Slot{pc = pc, line_num = line_num, col_num = col_num})
 	s.line_number_last_pc = pc
 	s.line_number_last = line_num
 	s.col_number_last = col_num
@@ -565,9 +565,9 @@ put_leb128 :: proc(b: ^collections.Array(u8), v0: u32) {
 		a := v & 0x7f
 		v >>= 7
 		if v != 0 {
-			collections.array_alloc_append(b, u8(a | 0x80))
+			collections.append(b, u8(a | 0x80))
 		} else {
-			collections.array_alloc_append(b, u8(a))
+			collections.append(b, u8(a))
 			break
 		}
 	}
@@ -584,7 +584,7 @@ compute_pc2line_info :: proc(s: ^Func_Def, has_slots: bool) {
 	last_line_num := s.line_num
 	last_col_num := s.col_num
 	last_pc := 0
-	for sl in collections.array_alloc_slice(&s.source_loc_slots) {
+	for sl in collections.to_slice(&s.source_loc_slots) {
 		pc := sl.pc
 		line_num := sl.line_num
 		col_num := sl.col_num
@@ -595,9 +595,9 @@ compute_pc2line_info :: proc(s: ^Func_Def, has_slots: bool) {
 		diff_col := col_num - last_col_num
 		if diff_line == 0 && diff_col == 0 {continue}
 		if diff_line >= PC2LINE_BASE && diff_line < PC2LINE_BASE + PC2LINE_RANGE && diff_pc <= PC2LINE_DIFF_PC_MAX {
-			collections.array_alloc_append(&s.pc2line, u8((diff_line - PC2LINE_BASE) + diff_pc * PC2LINE_RANGE + PC2LINE_OP_FIRST))
+			collections.append(&s.pc2line, u8((diff_line - PC2LINE_BASE) + diff_pc * PC2LINE_RANGE + PC2LINE_OP_FIRST))
 		} else {
-			collections.array_alloc_append(&s.pc2line, 0)
+			collections.append(&s.pc2line, 0)
 			put_leb128(&s.pc2line, u32(diff_pc))
 			put_sleb128(&s.pc2line, diff_line)
 		}
@@ -609,7 +609,7 @@ compute_pc2line_info :: proc(s: ^Func_Def, has_slots: bool) {
 }
 
 add_reloc :: proc(ls: ^Label_Slot, addr: int, size: int, allocator: Allocator) {
-	re := memory.allocator_new(allocator, Reloc_Entry)
+	re := (memory.new(Reloc_Entry, allocator) or_else nil)
 	re.addr = addr
 	re.size = size
 	re.next = ls.first_reloc
@@ -652,7 +652,7 @@ find_jump_target :: proc(s: ^Func_Def, label0: int, pop: ^int) -> int {
 				pos += int(opcode_info_of(op).size)
 				continue
 			case O(.goto):
-				label = int(get_u32(collections.array_alloc_slice(&s.byte_code), pos + 1))
+				label = int(get_u32(collections.to_slice(&s.byte_code), pos + 1))
 				continue outer
 			case O(.drop):
 				pos += 1
@@ -720,17 +720,17 @@ put_short_code :: proc(bc: ^Bc_Out, op: int, idx: int) {
 }
 
 resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
-	label_slots := collections.array_alloc_slice(&s.label_slots)
+	label_slots := collections.to_slice(&s.label_slots)
 	line_num := s.line_num
 	col_num := s.col_num
-	bc_buf := collections.array_alloc_slice(&s.byte_code)
+	bc_buf := collections.to_slice(&s.byte_code)
 	bc_len := len(bc_buf)
 	cc := Code_Context{bc_buf = bc_buf, bc_len = bc_len}
-	bc_out := collections.array_alloc_make(ps.allocator, u8, int(bc_len + 16))
+	bc_out := collections.array_make(u8, int(bc_len + 16), ps.allocator)
 	sl_size := s.source_loc_size
 	has_slots := sl_size > 0
-	collections.array_alloc_clear(&s.jump_slots)
-	collections.array_alloc_clear(&s.source_loc_slots)
+	collections.clear(&s.jump_slots)
+	collections.clear(&s.source_loc_slots)
 	if has_slots {
 		s.line_number_last = s.line_num
 		s.col_number_last = s.col_num
@@ -817,8 +817,8 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			for re := ls.first_reloc; re != nil; re = re.next {
 				diff := ls.addr - re.addr
 				switch re.size {
-				case 4: put_u32(collections.array_alloc_slice(&bc_out), re.addr, u32(i32(diff)))
-				case 2: put_u16(collections.array_alloc_slice(&bc_out), re.addr, u16(i16(diff)))
+				case 4: put_u32(collections.to_slice(&bc_out), re.addr, u32(i32(diff)))
+				case 2: put_u16(collections.to_slice(&bc_out), re.addr, u16(i16(diff)))
 				case 1: bc_out.data[re.addr] = u8(i8(diff))
 				}
 			}
@@ -865,7 +865,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			label = find_jump_target(s, label, &op1)
 			ls := &label_slots[label]
 			pc2(s, sl_size, &bc_out, line_num, col_num)
-			collections.array_alloc_append(&s.jump_slots, Jump_Slot{op = op, size = 4, pos = bc_out.count + 5, label = label})
+			collections.append(&s.jump_slots, Jump_Slot{op = op, size = 4, pos = bc_out.count + 5, label = label})
 			out_u8(&bc_out, op)
 			out_u32(&bc_out, atom)
 			out_u32(&bc_out, u32(i32(ls.addr - bc_out.count)))
@@ -1272,7 +1272,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 				pos_next = skip_dead_code(s, bc_buf, bc_len, pos_next, &line_num, &col_num)
 			}
 			ls := &label_slots[label]
-			collections.array_alloc_append(&s.jump_slots, Jump_Slot{op = op, size = 4, pos = bc_out.count + 1, label = label})
+			collections.append(&s.jump_slots, Jump_Slot{op = op, size = 4, pos = bc_out.count + 1, label = label})
 			jp := &s.jump_slots.data[s.jump_slots.count - 1]
 			emitted := false
 			if ls.addr == -1 {
@@ -1317,7 +1317,7 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 			}
 		} else if next == .no_change {
 			pc2(s, sl_size, &bc_out, line_num, col_num)
-			collections.array_alloc_append_slice(&bc_out, bc_buf[pos:pos + l])
+			collections.append_slice(&bc_out, bc_buf[pos:pos + l])
 		}
 	}
 
@@ -1353,8 +1353,8 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 				src := pos + jp.size + delta
 				dst := pos + jp.size
 				n := bc_out.count - pos - jp.size - delta
-				copy(collections.array_alloc_slice(&bc_out)[dst:dst + n], collections.array_alloc_slice(&bc_out)[src:src + n])
-				_ = collections.array_alloc_resize(&bc_out, bc_out.count - delta)
+				copy(collections.to_slice(&bc_out)[dst:dst + n], collections.to_slice(&bc_out)[src:src + n])
+				_ = collections.resize(&bc_out, bc_out.count - delta)
 				patch_offsets += 1
 				for &ls in label_slots {
 					if ls.addr > pos {ls.addr -= delta}
@@ -1363,24 +1363,24 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 					jp1 := &s.jump_slots.data[j]
 					if jp1.pos > pos {jp1.pos -= delta}
 				}
-				for &sl in collections.array_alloc_slice(&s.source_loc_slots) {
+				for &sl in collections.to_slice(&s.source_loc_slots) {
 					if sl.pc > pos {sl.pc -= delta}
 				}
 			}
 		}
 	}
 	if patch_offsets > 0 {
-		for jp1 in collections.array_alloc_slice(&s.jump_slots) {
+		for jp1 in collections.to_slice(&s.jump_slots) {
 			diff1 := label_slots[jp1.label].addr - jp1.pos
 			switch jp1.size {
 			case 1: bc_out.data[jp1.pos] = u8(i8(diff1))
-			case 2: put_u16(collections.array_alloc_slice(&bc_out), jp1.pos, u16(i16(diff1)))
-			case 4: put_u32(collections.array_alloc_slice(&bc_out), jp1.pos, u32(i32(diff1)))
+			case 2: put_u16(collections.to_slice(&bc_out), jp1.pos, u16(i16(diff1)))
+			case 4: put_u32(collections.to_slice(&bc_out), jp1.pos, u32(i32(diff1)))
 			}
 		}
 	}
 	compute_pc2line_info(s, has_slots)
-	collections.array_alloc_destroy(&s.byte_code)
+	collections.destroy(&s.byte_code)
 	s.byte_code = bc_out
 	s.use_short_opcodes = true
 	return false
@@ -1389,16 +1389,16 @@ resolve_labels :: proc(ps: ^Pass_State, s: ^Func_Def) -> bool {
 // --- compute_stack_size -------------------------------------------------------------------------------------
 
 compute_stack_size :: proc(fd: ^Func_Def, allocator: Allocator) -> (int, bool) {
-	bc_buf := collections.array_alloc_slice(&fd.byte_code)
+	bc_buf := collections.to_slice(&fd.byte_code)
 	bc_len := len(bc_buf)
 	if bc_len == 0 {return 0, true}
-	stack_level_tab := memory.allocator_make_slice(allocator, u16, int(bc_len))
-	catch_pos_tab := memory.allocator_make_slice(allocator, i32, int(bc_len))
-	defer memory.allocator_free_slice(allocator, stack_level_tab)
-	defer memory.allocator_free_slice(allocator, catch_pos_tab)
+	stack_level_tab := (memory.make_slice(u16, int(bc_len), allocator) or_else nil)
+	catch_pos_tab := (memory.make_slice(i32, int(bc_len), allocator) or_else nil)
+	defer memory.free(stack_level_tab, allocator)
+	defer memory.free(catch_pos_tab, allocator)
 	for i in 0 ..< bc_len {stack_level_tab[i] = 0xffff}
-	pc_stack := collections.array_alloc_make(allocator, int, 32)
-	defer collections.array_alloc_destroy(&pc_stack)
+	pc_stack := collections.array_make(int, 32, allocator)
+	defer collections.destroy(&pc_stack)
 	stack_len_max := 0
 
 	ss_check :: proc(stack_level_tab: []u16, catch_pos_tab: []i32, pc_stack: ^collections.Array(int), stack_len_max: ^int, pos, stack_len, catch_pos: int) -> bool {
@@ -1412,13 +1412,13 @@ compute_stack_size :: proc(fd: ^Func_Def, allocator: Allocator) -> (int, bool) {
 		}
 		stack_level_tab[pos] = u16(stack_len)
 		catch_pos_tab[pos] = i32(catch_pos)
-		collections.array_alloc_append(pc_stack, pos)
+		collections.append(pc_stack, pos)
 		return true
 	}
 
 	if !ss_check(stack_level_tab, catch_pos_tab, &pc_stack, &stack_len_max, 0, 0, -1) {return 0, false}
 	for pc_stack.count > 0 {
-		pos := collections.array_alloc_pop_or_zero(&pc_stack)
+		pos := (collections.pop(&pc_stack) or_else {})
 		stack_len := int(stack_level_tab[pos])
 		catch_pos := int(catch_pos_tab[pos])
 		op := int(bc_buf[pos])
@@ -1501,10 +1501,10 @@ compute_stack_size :: proc(fd: ^Func_Def, allocator: Allocator) -> (int, bool) {
 
 add_module_variables :: proc(ps: ^Pass_State, fd: ^Func_Def) -> bool {
 	m := fd.module
-	for hf, i in collections.array_alloc_slice(&fd.global_vars) {
+	for hf, i in collections.to_slice(&fd.global_vars) {
 		if add_closure_var(fd, .module_decl, i, hf.var_name, hf.is_const, hf.is_lexical, .normal) < 0 {return true}
 	}
-	for &me in collections.array_alloc_slice(&m.export_entries) {
+	for &me in collections.to_slice(&m.export_entries) {
 		if me.export_type == .local {
 			idx := find_closure_var(fd, me.local_name)
 			if idx < 0 {
@@ -1547,7 +1547,7 @@ js_create_function :: proc(ps: ^Pass_State, fd: ^Func_Def) -> ^Function_Bytecode
 		}
 	}
 
-	if fd.closure_var.capacity == 0 {collections.array_alloc_reserve(&fd.closure_var, 2)}
+	if fd.closure_var.capacity == 0 {collections.reserve(&fd.closure_var, 2)}
 
 	if fd.has_eval_call {
 		add_eval_variables(fd)
@@ -1556,7 +1556,7 @@ js_create_function :: proc(ps: ^Pass_State, fd: ^Func_Def) -> ^Function_Bytecode
 		if add_module_variables(ps, fd) {return nil}
 	}
 
-	for fd1 in collections.array_alloc_slice(&fd.child_list) {
+	for fd1 in collections.to_slice(&fd.child_list) {
 		cpool_idx := fd1.parent_cpool_idx
 		b := js_create_function(ps, fd1)
 		if b == nil {return nil}
@@ -1571,27 +1571,27 @@ js_create_function :: proc(ps: ^Pass_State, fd: ^Func_Def) -> ^Function_Bytecode
 		return nil
 	}
 
-	b := memory.allocator_new(ps.allocator, Function_Bytecode)
-	b.byte_code = collections.array_alloc_slice(&fd.byte_code)
+	b := (memory.new(Function_Bytecode, ps.allocator) or_else nil)
+	b.byte_code = collections.to_slice(&fd.byte_code)
 	b.func_name = fd.func_name
 	if fd.args.count + fd.vars.count > 0 {
-		vardefs := memory.allocator_make_slice(ps.allocator, Var_Def, fd.args.count + fd.vars.count)
-		copy(vardefs, collections.array_alloc_slice(&fd.args))
-		copy(vardefs[fd.args.count:], collections.array_alloc_slice(&fd.vars))
+		vardefs := (memory.make_slice(Var_Def, fd.args.count + fd.vars.count, ps.allocator) or_else nil)
+		copy(vardefs, collections.to_slice(&fd.args))
+		copy(vardefs[fd.args.count:], collections.to_slice(&fd.vars))
 		b.vardefs = vardefs
 		b.var_count = fd.vars.count
 		b.arg_count = fd.args.count
 		b.defined_arg_count = fd.defined_arg_count
 		b.var_ref_count = fd.var_ref_count
 	}
-	b.cpool = collections.array_alloc_slice(&fd.cpool)
+	b.cpool = collections.to_slice(&fd.cpool)
 	b.stack_size = stack_size
 	b.filename = fd.filename
 	b.line_num = fd.line_num
 	b.col_num = fd.col_num
-	b.pc2line = collections.array_alloc_slice(&fd.pc2line)
+	b.pc2line = collections.to_slice(&fd.pc2line)
 	b.source = fd.source
-	b.closure_var = collections.array_alloc_slice(&fd.closure_var)
+	b.closure_var = collections.to_slice(&fd.closure_var)
 	b.has_prototype = fd.has_prototype
 	b.has_simple_parameter_list = fd.has_simple_parameter_list
 	b.is_strict_mode = fd.is_strict_mode
@@ -1610,13 +1610,13 @@ js_create_function :: proc(ps: ^Pass_State, fd: ^Func_Def) -> ^Function_Bytecode
 // What the function definition held for the passes and no longer needs once its bytecode exists (the byte code,
 // constant pool, closure variables and line table now belong to the Function_Bytecode).
 free_func_def :: proc(ps: ^Pass_State, fd: ^Func_Def) {
-	collections.array_alloc_destroy(&fd.child_list)
-	collections.array_alloc_destroy(&fd.vars)
-	collections.array_alloc_destroy(&fd.args)
-	collections.array_alloc_destroy(&fd.scopes)
-	collections.array_alloc_destroy(&fd.global_vars)
-	collections.array_alloc_destroy(&fd.label_slots)
-	collections.array_alloc_destroy(&fd.jump_slots)
-	collections.array_alloc_destroy(&fd.source_loc_slots)
-	memory.allocator_free_ptr(ps.allocator, fd)
+	collections.destroy(&fd.child_list)
+	collections.destroy(&fd.vars)
+	collections.destroy(&fd.args)
+	collections.destroy(&fd.scopes)
+	collections.destroy(&fd.global_vars)
+	collections.destroy(&fd.label_slots)
+	collections.destroy(&fd.jump_slots)
+	collections.destroy(&fd.source_loc_slots)
+	memory.free(fd, ps.allocator)
 }

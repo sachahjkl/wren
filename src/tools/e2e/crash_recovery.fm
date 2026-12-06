@@ -23,23 +23,23 @@ fmt :: #import "std:format"
 
 @(private = "file")
 start_on :: proc(t: ^testing.T, profile: string, prefs: ..string) -> ^e2e.Wren_Process {
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&all, SNAPSHOT_PREF)
-	collections.array_alloc_append_slice(&all, prefs)
-	return e2e.launch(t, {profile = profile, prefs = collections.array_alloc_slice(&all)})
+	all := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&all, SNAPSHOT_PREF)
+	collections.append_slice(&all, prefs)
+	return e2e.launch(t, {profile = profile, prefs = collections.to_slice(&all)})
 }
 
 // The addresses of its tabs, in their order.
 @(private = "file")
 tabs_of :: proc(p: ^e2e.Wren_Process) -> string {
 	targets, _ := api.targets(p.s)
-	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for tab in targets.tabs { collections.array_alloc_append(&urls, tab.url) }
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&urls), " ") or_else "")
+	urls := collections.array_make(string, 0, context.temp_allocator)
+	for tab in targets.tabs { collections.append(&urls, tab.url) }
+	return (strings.join(collections.to_slice(&urls), " ", context.temp_allocator) or_else "")
 }
 
 @(private = "file")
-file_of :: proc(profile, name: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(profile), fmt.value(name)) }
+file_of :: proc(profile, name: string) -> string { return fmt.temp("{}/{}", profile, name) }
 
 @(private = "file")
 open_two_tabs :: proc(t: ^testing.T, p: ^e2e.Wren_Process, profile: string) {
@@ -52,14 +52,14 @@ open_two_tabs :: proc(t: ^testing.T, p: ^e2e.Wren_Process, profile: string) {
 a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	marker := file_of(profile, MARKER_FILE)
-	restored := fmt.printf_alloc(context.temp_allocator, "about:blank %s %s about:blank", fmt.value(TAB_A), fmt.value(TAB_B))
+	restored := fmt.temp("about:blank {} {} about:blank", TAB_A, TAB_B)
 
 	first := start_on(t, profile)
 	text := e2e.read_text(marker)
-	testing.expectf(t, strings.contains(text, "wren-running 1") && strings.contains(text, "restoring 0"), "a start writes its marker: %q", fmt.value(text))
+	testing.expectf(t, strings.contains(text, "wren-running 1") && strings.contains(text, "restoring 0"), "a start writes its marker: {:q}", text)
 	open_two_tabs(t, first, profile)
 	e2e.kill(first)
-	testing.expect(t, os.path_exists(marker) && os.path_exists(file_of(profile, SNAPSHOT_FILE)), "a crash leaves the marker and the snapshot")
+	testing.expect(t, os.exists(marker) && os.exists(file_of(profile, SNAPSHOT_FILE)), "a crash leaves the marker and the snapshot")
 
 	// (the address a start is given opens after the restored tabs)
 	second := start_on(t, profile)
@@ -74,7 +74,7 @@ a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T)
 	testing.expect_value(t, len(backups), 1)
 	if len(backups) == 1 {
 		saved := e2e.read_text(backups[0])
-		testing.expectf(t, strings.contains(saved, TAB_A) && strings.contains(saved, TAB_B), "the tabs are kept in a file of the profile: %q", fmt.value(saved))
+		testing.expectf(t, strings.contains(saved, TAB_A) && strings.contains(saved, TAB_B), "the tabs are kept in a file of the profile: {:q}", saved)
 	}
 	testing.expect(t, strings.contains(e2e.read_text(marker), "restoring 0"), "its marker does not say restoring")
 	api.run_command(third.s, "tab.restore_crashed")
@@ -84,11 +84,11 @@ a_crash_brings_the_tabs_back_and_two_in_a_row_do_not_loop :: proc(t: ^testing.T)
 		return len(targets.tabs) >= 3
 	}, "the command to bring the tabs back")
 	back := tabs_of(third)
-	testing.expectf(t, strings.contains(back, TAB_A) && strings.contains(back, TAB_B), "the tabs came back: %q", fmt.value(back))
+	testing.expectf(t, strings.contains(back, TAB_A) && strings.contains(back, TAB_B), "the tabs came back: {:q}", back)
 
 	// a normal end removes both files, and the next start restores nothing
 	testing.expect_value(t, e2e.quit(third), 0)
-	testing.expect(t, !os.path_exists(marker) && !os.path_exists(file_of(profile, SNAPSHOT_FILE)), "a normal end removes the marker and the snapshot")
+	testing.expect(t, !os.exists(marker) && !os.exists(file_of(profile, SNAPSHOT_FILE)), "a normal end removes the marker and the snapshot")
 	fourth := start_on(t, profile)
 	testing.expect_value(t, tabs_of(fourth), "about:blank")
 	e2e.quit(fourth)
@@ -102,11 +102,11 @@ a_crash_after_a_stable_restore_restores_again :: proc(t: ^testing.T) {
 	open_two_tabs(t, first, profile)
 	e2e.kill(first)
 	second := start_on(t, profile, STABLE_SOON_PREF)
-	testing.expect_value(t, tabs_of(second), fmt.printf_alloc(context.temp_allocator, "about:blank %s %s about:blank", fmt.value(TAB_A), fmt.value(TAB_B)))
+	testing.expect_value(t, tabs_of(second), fmt.temp("about:blank {} {} about:blank", TAB_A, TAB_B))
 	e2e.wait_for(t, file_of(profile, MARKER_FILE), proc(path: string) -> bool { return strings.contains(e2e.read_text(path), "restoring 0") }, "the marker to stop saying restoring")
 	e2e.kill(second)
 	third := start_on(t, profile)
-	testing.expect(t, strings.has_prefix(tabs_of(third), fmt.printf_alloc(context.temp_allocator, "about:blank %s %s", fmt.value(TAB_A), fmt.value(TAB_B))), "not the second in a row")
+	testing.expect(t, strings.has_prefix(tabs_of(third), fmt.temp("about:blank {} {}", TAB_A, TAB_B)), "not the second in a row")
 	e2e.kill(third)
 }
 

@@ -10,17 +10,17 @@ fmt :: #import "std:format"
 // in UTF-16 units follows.
 @(test)
 storage_area_remove_keeps_the_index :: proc(t: ^testing.T) {
-	a := memory.allocator_new(context.allocator, Storage_Area)
+	a := (memory.new(Storage_Area, context.allocator) or_else nil)
 	defer area_free(a)
 	N :: 1000
-	for i in 0 ..< N { area_put(a, fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(i)), "vé𝄞") }
-	for i := 0; i < N; i += 2 { testing.expect(t, area_remove(a, fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(i)))) }
+	for i in 0 ..< N { area_put(a, fmt.temp("k{}", i), "vé𝄞") }
+	for i := 0; i < N; i += 2 { testing.expect(t, area_remove(a, fmt.temp("k{}", i))) }
 	testing.expect(t, !area_remove(a, "k0"))
 	testing.expect_value(t, a.items.count, N / 2)
 	testing.expect_value(t, a.index.count, N / 2)
 	used := 0
-	for it, i in collections.array_alloc_slice(&a.items) {
-		testing.expect_value(t, collections.map_alloc_get_or_zero(&a.index, it.key), i)
+	for it, i in collections.array_to_slice(&a.items) {
+		testing.expect_value(t, (collections.map_get(&a.index, it.key) or_else {}), i)
 		used += utf16_length(it.key) + utf16_length(it.value)
 	}
 	testing.expect_value(t, a.used, used)

@@ -68,8 +68,8 @@ ext_param :: proc(query, name: string) -> string {
 EXT_KEEP :: url.UNRESERVED
 
 @(private = "file")
-ext_link :: proc(sb: ^strings.Allocator_Builder, query, label, class: string) {
-	fmt.printf_builder(sb, `<a class="btn %s" href="%s?%s">%s</a>`, fmt.value(class), fmt.value(EXTENSIONS_URL), fmt.value(query), fmt.value(escape_html(label)))
+ext_link :: proc(sb: ^strings.Builder, query, label, class: string) {
+	fmt.write(sb, `<a class="btn {}" href="{}?{}">{}</a>`, class, EXTENSIONS_URL, query, escape_html(label))
 }
 
 // What a permission lets an extension do, in plain words (the install prompt).
@@ -98,89 +98,89 @@ ext_permission_words :: proc(p: string) -> string {
 @(private = "file")
 ext_hosts_words :: proc(p: extensions.Pattern) -> string {
 	if p.all_urls || (p.any_host && p.scheme == "*") { return "Read and change your data on all sites" }
-	if p.any_host && (p.scheme == "https" || p.scheme == "http") { return fmt.printf_alloc(context.temp_allocator, "Read and change your data on all %s sites", fmt.value(p.scheme)) }
-	return fmt.printf_alloc(context.temp_allocator, "Read and change your data on %s", fmt.value(p.source))
+	if p.any_host && (p.scheme == "https" || p.scheme == "http") { return fmt.temp("Read and change your data on all {} sites", p.scheme) }
+	return fmt.temp("Read and change your data on {}", p.source)
 }
 
 ext_page_html :: proc(app: ^App) -> string {
 	reg := ext_reg(app)
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Extensions</title>\n<style>%s</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>Extensions</h1>\n", fmt.value(EXT_PAGE_STYLE))
-	strings.allocator_builder_append_string(&sb, "<p class=\"intro\">Browser extensions (Manifest V3, Chrome builds). Load an unpacked extension from its folder (the one that holds its <code>manifest.json</code>), or install a <code>.zip</code> or <code>.crx</code> package.</p>\n")
-	if !reg.settings.enabled { strings.allocator_builder_append_string(&sb, "<p class=\"notice\">Extensions are off (<code>extensions.enabled</code> in about:config).</p>\n") }
-	if app.ext.notice != "" { fmt.printf_builder(&sb, "<p class=\"notice\">%s</p>\n", fmt.value(escape_html(app.ext.notice))) }
-	if app.ext.loading > 0 { strings.allocator_builder_append_string(&sb, "<p class=\"notice\">Loading…</p>\n") }
-	fmt.printf_builder(&sb, "<form action=\"%s\" method=\"get\"><input type=\"text\" name=\"path\" placeholder=\"Folder of an unpacked extension, or a .zip or .crx file\"><button type=\"submit\">Load</button>", fmt.value(EXTENSIONS_URL))
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Extensions</title>\n<style>{}</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>Extensions</h1>\n", EXT_PAGE_STYLE)
+	strings.builder_write_string(&sb, "<p class=\"intro\">Browser extensions (Manifest V3, Chrome builds). Load an unpacked extension from its folder (the one that holds its <code>manifest.json</code>), or install a <code>.zip</code> or <code>.crx</code> package.</p>\n")
+	if !reg.settings.enabled { strings.builder_write_string(&sb, "<p class=\"notice\">Extensions are off (<code>extensions.enabled</code> in about:config).</p>\n") }
+	if app.ext.notice != "" { fmt.write(&sb, "<p class=\"notice\">{}</p>\n", escape_html(app.ext.notice)) }
+	if app.ext.loading > 0 { strings.builder_write_string(&sb, "<p class=\"notice\">Loading…</p>\n") }
+	fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"text\" name=\"path\" placeholder=\"Folder of an unpacked extension, or a .zip or .crx file\"><button type=\"submit\">Load</button>", EXTENSIONS_URL)
 	ext_link(&sb, "load=pick", "Load unpacked…", "")
 	ext_link(&sb, "load=file", "Install from file…", "")
-	strings.allocator_builder_append_string(&sb, "</form>\n")
+	strings.builder_write_string(&sb, "</form>\n")
 
 	// the install prompts: what the extension may do, in plain words
-	for p in collections.array_alloc_slice(&app.ext.pending) {
+	for p in collections.to_slice(&app.ext.pending) {
 		im := p.image
 		m := &im.manifest
-		fmt.printf_builder(&sb, "<div class=\"card prompt\"><h3>Add %s?<span class=\"v\">%s</span></h3>", fmt.value(escape_html(m.name)), fmt.value(escape_html(m.version)))
-		strings.allocator_builder_append_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
-		for h in m.host_permissions { fmt.printf_builder(&sb, "<li>%s</li>", fmt.value(escape_html(ext_hosts_words(h)))) }
-		seen := collections.map_alloc_make(context.temp_allocator, string, bool, 8)
+		fmt.write(&sb, "<div class=\"card prompt\"><h3>Add {}?<span class=\"v\">{}</span></h3>", escape_html(m.name), escape_html(m.version))
+		strings.builder_write_string(&sb, "<p class=\"meta\">It will be able to:</p><ul>")
+		for h in m.host_permissions { fmt.write(&sb, "<li>{}</li>", escape_html(ext_hosts_words(h))) }
+		seen := collections.map_make(string, bool, 8, context.temp_allocator)
 		for perm in m.permissions {
 			w := ext_permission_words(perm)
-			if collections.map_alloc_get_or_zero(&seen, w) { continue }
-			collections.map_alloc_set(&seen, w, true)
-			fmt.printf_builder(&sb, "<li>%s</li>", fmt.value(escape_html(w)))
+			if (collections.get(&seen, w) or_else {}) { continue }
+			collections.set(&seen, w, true)
+			fmt.write(&sb, "<li>{}</li>", escape_html(w))
 		}
-		strings.allocator_builder_append_string(&sb, "</ul>")
-		fmt.printf_builder(&sb, "<p class=\"meta\">From %s</p>", fmt.value(escape_html(p.path)))
-		for pr in collections.array_alloc_slice(&im.problems) { if !pr.error { fmt.printf_builder(&sb, "<p class=\"warn\">%s</p>", fmt.value(escape_html(pr.text))) } }
-		strings.allocator_builder_append_string(&sb, "<div class=\"acts\">")
-		ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "accept=%s", fmt.value(im.id)), "Add extension", "good")
-		ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "cancel=%s", fmt.value(im.id)), "Cancel", "")
-		strings.allocator_builder_append_string(&sb, "</div></div>\n")
+		strings.builder_write_string(&sb, "</ul>")
+		fmt.write(&sb, "<p class=\"meta\">From {}</p>", escape_html(p.path))
+		for pr in collections.to_slice(&im.problems) { if !pr.error { fmt.write(&sb, "<p class=\"warn\">{}</p>", escape_html(pr.text)) } }
+		strings.builder_write_string(&sb, "<div class=\"acts\">")
+		ext_link(&sb, fmt.temp("accept={}", im.id), "Add extension", "good")
+		ext_link(&sb, fmt.temp("cancel={}", im.id), "Cancel", "")
+		strings.builder_write_string(&sb, "</div></div>\n")
 	}
 
-	if len(reg.list) == 0 && app.ext.pending.count == 0 { strings.allocator_builder_append_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
-	for e in collections.array_alloc_slice(&reg.list) {
+	if len(reg.list) == 0 && app.ext.pending.count == 0 { strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
+	for e in collections.to_slice(&reg.list) {
 		im := e.image
 		name := im != nil ? im.manifest.name : e.id
 		version := im != nil ? im.manifest.version : ""
-		fmt.printf_builder(&sb, "<div class=\"card%s\"><h3>%s<span class=\"v\">%s</span></h3>", fmt.value(e.enabled ? "" : " off"), fmt.value(escape_html(name)), fmt.value(escape_html(version)))
-		if im != nil && im.manifest.description != "" { fmt.printf_builder(&sb, "<p class=\"meta\">%s</p>", fmt.value(escape_html(im.manifest.description))) }
-		fmt.printf_builder(&sb, "<p class=\"meta\">ID <code>%s</code> · %s · %s · <code>%s</code></p>", fmt.value(e.id), fmt.value(im != nil ? extensions.FLAVOUR_NAMES[im.manifest.flavour] : "chrome"), fmt.value(extensions.SOURCE_NAMES[e.source]), fmt.value(escape_html(e.path)))
+		fmt.write(&sb, "<div class=\"card{}\"><h3>{}<span class=\"v\">{}</span></h3>", e.enabled ? "" : " off", escape_html(name), escape_html(version))
+		if im != nil && im.manifest.description != "" { fmt.write(&sb, "<p class=\"meta\">{}</p>", escape_html(im.manifest.description)) }
+		fmt.write(&sb, "<p class=\"meta\">ID <code>{}</code> · {} · {} · <code>{}</code></p>", e.id, im != nil ? extensions.FLAVOUR_NAMES[im.manifest.flavour] : "chrome", extensions.SOURCE_NAMES[e.source], escape_html(e.path))
 		state := !e.enabled ? "Disabled" : (e.loading ? "Loading" : "Enabled")
 		bg_text := ""
 		if exists, running, starts := page.ext_bg_state(e.id); exists {
-			bg_text = fmt.printf_alloc(context.temp_allocator, " · background: %s, started %d time(s)", fmt.value(running ? "running" : "stopped"), fmt.value(starts))
+			bg_text = fmt.temp(" · background: {}, started {} time(s)", running ? "running" : "stopped", starts)
 		}
-		fmt.printf_builder(&sb, "<p class=\"meta\">%s%s</p>", fmt.value(state), fmt.value(bg_text))
-		if e.error != "" { fmt.printf_builder(&sb, "<p class=\"err\">%s</p>", fmt.value(escape_html(e.error))) }
-		if im != nil { for pr in collections.array_alloc_slice(&im.problems) { fmt.printf_builder(&sb, "<p class=\"%s\">%s</p>", fmt.value(pr.error ? "err" : "warn"), fmt.value(escape_html(pr.text))) } }
+		fmt.write(&sb, "<p class=\"meta\">{}{}</p>", state, bg_text)
+		if e.error != "" { fmt.write(&sb, "<p class=\"err\">{}</p>", escape_html(e.error)) }
+		if im != nil { for pr in collections.to_slice(&im.problems) { fmt.write(&sb, "<p class=\"{}\">{}</p>", pr.error ? "err" : "warn", escape_html(pr.text)) } }
 		if e.unknown_calls.count > 0 {
-			names := collections.array_alloc_make(context.temp_allocator, string, e.unknown_calls.count)
-			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; collections.array_alloc_append(&names, _me.key) }
-			fmt.printf_builder(&sb, "<p class=\"warn\">It called methods Wren does not have yet: %s</p>", fmt.value(escape_html((strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ", ") or_else ""))))
+			names := collections.array_make(string, e.unknown_calls.count, context.temp_allocator)
+			for _me in e.unknown_calls.entries { if _me.state != .Occupied do continue; collections.append(&names, _me.key) }
+			fmt.write(&sb, "<p class=\"warn\">It called methods Wren does not have yet: {}</p>", escape_html((strings.join(collections.to_slice(&names), ", ", context.temp_allocator) or_else "")))
 		}
 		// host permissions: granted ones can be withdrawn, the manifest's others granted again
 		if im != nil && (len(e.granted) > 0 || len(im.manifest.host_permissions) > 0) {
-			strings.allocator_builder_append_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
-			for g in collections.array_alloc_slice(&e.granted) {
-				fmt.printf_builder(&sb, "<li><code>%s</code><a href=\"%s?revoke=%s&amp;host=%s\">withdraw</a></li>", fmt.value(escape_html(g)), fmt.value(EXTENSIONS_URL), fmt.value(e.id), fmt.value(url.percent_encoded(g, EXT_KEEP)))
+			strings.builder_write_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
+			for g in collections.to_slice(&e.granted) {
+				fmt.write(&sb, "<li><code>{}</code><a href=\"{}?revoke={}&amp;host={}\">withdraw</a></li>", escape_html(g), EXTENSIONS_URL, e.id, url.percent_encoded(g, EXT_KEEP))
 			}
 			for h in im.manifest.host_permissions {
 				granted := false
-				for g in collections.array_alloc_slice(&e.granted) { if g == h.source { granted = true } }
+				for g in collections.to_slice(&e.granted) { if g == h.source { granted = true } }
 				if granted { continue }
-				fmt.printf_builder(&sb, "<li class=\"off\"><code>%s</code><a href=\"%s?grant=%s&amp;host=%s\">grant</a></li>", fmt.value(escape_html(h.source)), fmt.value(EXTENSIONS_URL), fmt.value(e.id), fmt.value(url.percent_encoded(h.source, EXT_KEEP)))
+				fmt.write(&sb, "<li class=\"off\"><code>{}</code><a href=\"{}?grant={}&amp;host={}\">grant</a></li>", escape_html(h.source), EXTENSIONS_URL, e.id, url.percent_encoded(h.source, EXT_KEEP))
 			}
-			strings.allocator_builder_append_string(&sb, "</ul>")
+			strings.builder_write_string(&sb, "</ul>")
 		}
-		strings.allocator_builder_append_string(&sb, "<div class=\"acts\">")
-		if e.enabled { ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "disable=%s", fmt.value(e.id)), "Disable", "") } else { ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "enable=%s", fmt.value(e.id)), "Enable", "good") }
-		ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "reload=%s", fmt.value(e.id)), "Reload", "")
-		ext_link(&sb, fmt.printf_alloc(context.temp_allocator, "remove=%s", fmt.value(e.id)), "Remove", "bad")
-		strings.allocator_builder_append_string(&sb, "</div></div>\n")
+		strings.builder_write_string(&sb, "<div class=\"acts\">")
+		if e.enabled { ext_link(&sb, fmt.temp("disable={}", e.id), "Disable", "") } else { ext_link(&sb, fmt.temp("enable={}", e.id), "Enable", "good") }
+		ext_link(&sb, fmt.temp("reload={}", e.id), "Reload", "")
+		ext_link(&sb, fmt.temp("remove={}", e.id), "Remove", "bad")
+		strings.builder_write_string(&sb, "</div></div>\n")
 	}
-	strings.allocator_builder_append_string(&sb, "<p class=\"meta\">Limits are preferences in about:config: <code>extensions.*</code>.</p>\n</div>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "<p class=\"meta\">Limits are preferences in about:config: <code>extensions.*</code>.</p>\n</div>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 // about:extensions and its actions (`acts`: from nav_judge, the person or the page's own links).
@@ -214,20 +214,20 @@ ext_page_show :: proc(app: ^App, t: ^Tab) {
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
 	t.scroll = 0
-	for l in collections.array_alloc_slice(&t.console) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_clear(&t.console)
+	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+	collections.clear(&t.console)
 	page.load_html(t.page, transmute([]byte)ext_page_html(app))
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, EXTENSIONS_URL)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "Extensions")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(EXTENSIONS_URL, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("Extensions", context.allocator) or_else "")
 	set_status(t, EXTENSIONS_URL)
 }
 
 // The tabs that show about:extensions show it again (a load or the folder dialog ended): a navigation of their own,
 // never inside another one (it is called from tasks of the loop only).
 ext_page_refresh :: proc(app: ^App) {
-	ids := collections.array_alloc_make(context.temp_allocator, u64, 2)
-	for t in tabs_all(app) { if is_extensions_address(t.url) { collections.array_alloc_append(&ids, t.id) } }
-	for id in collections.array_alloc_slice(&ids) { if t := tab_find(app, id); t != nil { navigate(app, t, EXTENSIONS_URL, record = false, origin = .User) } }
+	ids := collections.array_make(u64, 2, context.temp_allocator)
+	for t in tabs_all(app) { if is_extensions_address(t.url) { collections.append(&ids, t.id) } }
+	for id in collections.to_slice(&ids) { if t := tab_find(app, id); t != nil { navigate(app, t, EXTENSIONS_URL, record = false, origin = .User) } }
 }
 
 // "Load unpacked" (`archive`: "Install from file"): the system's folder (file) dialog on a thread of its own; what is
@@ -240,7 +240,7 @@ EXT_PACKAGE_PATTERNS := [2]string{"*.zip", "*.crx"}
 
 ext_pick_folder :: proc(app: ^App, archive: bool = false) {
 	if app.ext.picking { return }
-	job := memory.allocator_new(context.allocator, Ext_Pick_Job)
+	job := (memory.new(Ext_Pick_Job, context.allocator) or_else nil)
 	job.app = app
 	job.owner = active_window(app).win
 	job.archive = archive
@@ -256,19 +256,19 @@ ext_pick_folder :: proc(app: ^App, archive: bool = false) {
 			res = platform.pick_folder_dialog(dlg, context.allocator)
 		}
 		defer platform.dialog_result_destroy(&res, context.allocator)
-		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = strings.clone_or_empty(context.allocator, res.paths[0]) }
+		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
 	}, proc(data: rawptr) {
 		j := (^Ext_Pick_Job)(data)
 		j.app.ext.picking = false
 		if j.chosen != "" && j.app.ext.started { ext_load(j.app, j.chosen, .Install); ext_page_refresh(j.app) }   // ("Loading…" until the load ends)
-		memory.allocator_free_string(context.allocator, j.chosen); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
 	}, job, proc(data: rawptr) {
 		j := (^Ext_Pick_Job)(data)
-		memory.allocator_free_string(context.allocator, j.chosen); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
 	})
 	if !started {
 		announce(app, .Bad, "The folder dialog could not be opened")
-		memory.allocator_free_ptr(context.allocator, job)
+		memory.free(job, context.allocator)
 		return
 	}
 	app.ext.picking = true

@@ -17,10 +17,10 @@ has_lld :: proc() -> bool {
 @(private)
 finalize_release_symbols :: proc(program, log: string) -> bool {
 	if id, ok := deps.build_id_of(program); ok {
-		_ = os.make_directory_all_err(deps.SYMBOL_STORE)
-		debug_file := fmt.printf_alloc(context.temp_allocator, "%s/%s-%s.debug", fmt.value(deps.SYMBOL_STORE), fmt.value(filepath.base_name(program)), fmt.value(id))
+		_ = os.make_directory_all(deps.SYMBOL_STORE)
+		debug_file := fmt.temp("{}/{}-{}.debug", deps.SYMBOL_STORE, filepath.base_name(program), id)
 		if tooling.run({command = {"objcopy", "--only-keep-debug", program, debug_file}, log = log}) == 0 {
-			tooling.say(log, fmt.printf_alloc(context.temp_allocator, "symbols: %s\n", fmt.value(debug_file)))
+			tooling.say(log, fmt.temp("symbols: {}\n", debug_file))
 		}
 	}
 	// .note.gnu.build-id is SHF_ALLOC and stays intact after stripping

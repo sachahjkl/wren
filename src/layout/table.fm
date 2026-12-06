@@ -35,38 +35,38 @@ Table_Grid :: struct {
 @(private)
 table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 	g := Table_Grid{
-		rows = collections.array_alloc_make(context.temp_allocator, i32, 0), groups = collections.array_alloc_make(context.temp_allocator, i32, 0),
-		group_end = collections.array_alloc_make(context.temp_allocator, i32, 0), cells = collections.array_alloc_make(context.temp_allocator, Grid_Cell, 0),
-		captions = collections.array_alloc_make(context.temp_allocator, i32, 0),
+		rows = collections.array_make(i32, 0, context.temp_allocator), groups = collections.array_make(i32, 0, context.temp_allocator),
+		group_end = collections.array_make(i32, 0, context.temp_allocator), cells = collections.array_make(Grid_Cell, 0, context.temp_allocator),
+		captions = collections.array_make(i32, 0, context.temp_allocator),
 	}
 	b := &c.l.boxes.data[bi]
-	heads := collections.array_alloc_make(context.temp_allocator, i32, 0)
-	bodies := collections.array_alloc_make(context.temp_allocator, i32, 0)
-	foots := collections.array_alloc_make(context.temp_allocator, i32, 0)
+	heads := collections.array_make(i32, 0, context.temp_allocator)
+	bodies := collections.array_make(i32, 0, context.temp_allocator)
+	foots := collections.array_make(i32, 0, context.temp_allocator)
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 		k := &c.l.boxes.data[ch]
 		if .Abs in k.flags { c.l.cold.data[ch].static_ref = bi; c.l.cold.data[ch].static_pos = {content_x(b), content_y(b)}; continue }
 		#partial switch k.kind {
-		case .Caption: collections.array_alloc_append(&g.captions, ch)
+		case .Caption: collections.append(&g.captions, ch)
 		case .Row_Group:
 			#partial switch k.cs.display {
-			case .Table_Header_Group: if heads.count == 0 { collections.array_alloc_append(&heads, ch) } else { collections.array_alloc_append(&bodies, ch) }
-			case .Table_Footer_Group: if foots.count == 0 { collections.array_alloc_append(&foots, ch) } else { collections.array_alloc_append(&bodies, ch) }
-			case: collections.array_alloc_append(&bodies, ch)
+			case .Table_Header_Group: if heads.count == 0 { collections.append(&heads, ch) } else { collections.append(&bodies, ch) }
+			case .Table_Footer_Group: if foots.count == 0 { collections.append(&foots, ch) } else { collections.append(&bodies, ch) }
+			case: collections.append(&bodies, ch)
 			}
 		}
 	}
-	collections.array_alloc_append_slice(&g.groups, collections.array_alloc_slice(&heads))
-	collections.array_alloc_append_slice(&g.groups, collections.array_alloc_slice(&bodies))
-	collections.array_alloc_append_slice(&g.groups, collections.array_alloc_slice(&foots))
-	busy := collections.array_alloc_make(context.temp_allocator, i32, 0)   // per column: first row index that is free again
-	for grp in collections.array_alloc_slice(&g.groups) {
+	collections.append_slice(&g.groups, collections.to_slice(&heads))
+	collections.append_slice(&g.groups, collections.to_slice(&bodies))
+	collections.append_slice(&g.groups, collections.to_slice(&foots))
+	busy := collections.array_make(i32, 0, context.temp_allocator)   // per column: first row index that is free again
+	for grp in collections.to_slice(&g.groups) {
 		first_row := i32(g.rows.count)
 		for r := c.l.boxes.data[grp].first; r != NONE; r = c.l.boxes.data[r].next {
-			if c.l.boxes.data[r].kind == .Row { collections.array_alloc_append(&g.rows, r) }
+			if c.l.boxes.data[r].kind == .Row { collections.append(&g.rows, r) }
 		}
 		end := i32(g.rows.count)
-		collections.array_alloc_append(&g.group_end, end)
+		collections.append(&g.group_end, end)
 		for ri in first_row ..< end {
 			col: i32 = 0
 			for cell := c.l.boxes.data[g.rows.data[ri]].first; cell != NONE; cell = c.l.boxes.data[cell].next {
@@ -80,9 +80,9 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 				maxc := i32(max(c.set.table_max_columns, 1))
 				if col >= maxc { col, cs = maxc - 1, 1 } else { cs = min(cs, maxc - col) }
 				k.row, k.col = ri, col
-				collections.array_alloc_append(&g.cells, Grid_Cell{cell, ri, col, max(rs, 1), cs})
+				collections.append(&g.cells, Grid_Cell{cell, ri, col, max(rs, 1), cs})
 				for j in col ..< col + cs {
-					for int(j) >= busy.count { collections.array_alloc_append(&busy, 0) }
+					for int(j) >= busy.count { collections.append(&busy, 0) }
 					busy.data[j] = ri + max(rs, 1)
 				}
 				col += cs
@@ -90,7 +90,7 @@ table_grid :: proc(c: ^Ctx, bi: i32) -> Table_Grid {
 			}
 		}
 		// spans never reach into the next group
-		for &x in collections.array_alloc_slice(&busy) { x = min(x, end) }
+		for &x in collections.to_slice(&busy) { x = min(x, end) }
 	}
 	return g
 }
@@ -133,17 +133,17 @@ column_extents :: proc(c: ^Ctx, bi: i32, g: ^Table_Grid, base: f32) -> (mins, ma
 @(private)
 column_info :: proc(c: ^Ctx, bi: i32, g: ^Table_Grid, base: f32) -> Column_Extents {
 	n := int(g.ncols)
-	mins := memory.allocator_make_slice(context.temp_allocator, f32, int(n))
-	maxs := memory.allocator_make_slice(context.temp_allocator, f32, int(n))
-	fixed := memory.allocator_make_slice(context.temp_allocator, bool, int(n))
-	pct := memory.allocator_make_slice(context.temp_allocator, f32, int(n))
-	spec := memory.allocator_make_slice(context.temp_allocator, f32, int(n))   // the widest length given to a fixed column (border-box)
+	mins := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+	maxs := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+	fixed := (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	pct := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+	spec := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)   // the widest length given to a fixed column (border-box)
 	sh, _ := spacing_of(c, c.l.boxes.data[bi].cs)
 	collapse := c.l.boxes.data[bi].cs.border_collapse
 	// <col> / <colgroup> widths (they make no boxes: read from their elements' styles)
 	column_widths(c, bi, n, fixed, pct, spec)
 	for pass in 0 ..< 2 {
-		for &gc in collections.array_alloc_slice(&g.cells) {
+		for &gc in collections.to_slice(&g.cells) {
 			if (pass == 0) != (gc.cs == 1) { continue }
 			resolve_cell(c, gc.box, base, collapse)
 			in2 := intrinsic(c, gc.box)
@@ -321,15 +321,15 @@ table_is_fixed :: proc(b: ^Box) -> bool {
 @(private)
 fixed_column_specs :: proc(c: ^Ctx, bi: i32, g: ^Table_Grid, base: f32) -> (spec, pct: []f32) {
 	n := int(g.ncols)
-	fixed := memory.allocator_make_slice(context.temp_allocator, bool, int(n))
-	pct = memory.allocator_make_slice(context.temp_allocator, f32, int(n))
-	spec = memory.allocator_make_slice(context.temp_allocator, f32, int(n))
+	fixed := (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	pct = (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
+	spec = (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
 	sh, _ := spacing_of(c, c.l.boxes.data[bi].cs)
 	collapse := c.l.boxes.data[bi].cs.border_collapse
 	column_widths(c, bi, n, fixed, pct, spec)
-	given := memory.allocator_make_slice(context.temp_allocator, bool, int(n))
+	given := (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
 	for j in 0 ..< n { given[j] = fixed[j] || pct[j] > 0 }
-	for &gc in collections.array_alloc_slice(&g.cells) {
+	for &gc in collections.to_slice(&g.cells) {
 		if gc.row != 0 { continue }
 		resolve_cell(c, gc.box, base, collapse)
 		k := &c.l.boxes.data[gc.box]
@@ -401,7 +401,7 @@ table_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 		if b.cs.border_collapse { pb -= px_of(c, b.cs.padding[.Left], 0) + px_of(c, b.cs.padding[.Right], 0) }
 		total := pb + sh * f32(g.ncols + 1)
 		for v in spec { total += max(v, 0) }
-		for cap in collections.array_alloc_slice(&g.captions) { total = max(total, intrinsic(c, cap)[0]) }
+		for cap in collections.to_slice(&g.captions) { total = max(total, intrinsic(c, cap)[0]) }
 		return {total, total}
 	}
 	e := column_info(c, bi, &g, 0)
@@ -425,7 +425,7 @@ table_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 	}
 	if non_pct > 0 { need = max(need, room > TABLE_ROOM_EPSILON_PCT ? non_pct * 100 / room : TABLE_MAX_CONTENT_CAP) }
 	mx += min(max(sum_max, need), TABLE_MAX_CONTENT_CAP * c.scale)
-	for cap in collections.array_alloc_slice(&g.captions) {
+	for cap in collections.to_slice(&g.captions) {
 		in2 := intrinsic(c, cap)
 		mn = max(mn, in2[0])
 	}
@@ -461,13 +461,13 @@ table_width :: proc(c: ^Ctx, bi: i32, cb_w, avail: f32) -> f32 {
 shift_contents :: proc(c: ^Ctx, cell: i32, dy: f32) {
 	if dy == 0 { return }
 	k := &c.l.boxes.data[cell]
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	for ch := k.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+	stack := collections.array_make(i32, 8, context.temp_allocator)
+	for ch := k.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		xb := &c.l.boxes.data[x]
 		if xb.pos_ref == cell { xb.pos.y += dy }
-		if xb.kind == .Inline { for ch := xb.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) } }
+		if xb.kind == .Inline { for ch := xb.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) } }
 	}
 	for a := k.abs_first; a != NONE; a = c.l.cold.data[a].abs_next {
 		if c.l.boxes.data[a].pos_ref == cell { c.l.boxes.data[a].pos.y += dy }
@@ -499,7 +499,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 	n := int(g.ncols)
 
 	// column widths
-	widths := memory.allocator_make_slice(context.temp_allocator, f32, int(n))
+	widths := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
 	if table_is_fixed(b) {
 		spec, pct := fixed_column_specs(c, bi, &g, cw)
 		fixed_column_widths(spec, pct, cw - sh * f32(n + 1), widths)
@@ -507,7 +507,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 		e := column_info(c, bi, &g, cw)
 		distribute_columns(e, cw - sh * f32(n + 1), widths)
 	}
-	col_x := memory.allocator_make_slice(context.temp_allocator, f32, int(n + 1))
+	col_x := (memory.make_slice(f32, int(n + 1), context.temp_allocator) or_else nil)
 	; {
 		x := cx + sh
 		for i in 0 ..< n { col_x[i] = x; x += widths[i] + sh }
@@ -516,15 +516,15 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 
 	// cells at their widths, then row heights
 	nr := g.rows.count
-	heights := memory.allocator_make_slice(context.temp_allocator, f32, int(nr))
-	for r, i in collections.array_alloc_slice(&g.rows) {
+	heights := (memory.make_slice(f32, int(nr), context.temp_allocator) or_else nil)
+	for r, i in collections.to_slice(&g.rows) {
 		rb := &c.l.boxes.data[r]
 		resolve_box_model(c, rb, cw)
 		if h, ok := definite(c, rb.cs.height, -1); ok { heights[i] = h }
 	}
-	cell_h := memory.allocator_make_slice(context.temp_allocator, f32, g.cells.count)
-	cell_content := memory.allocator_make_slice(context.temp_allocator, f32, g.cells.count)   // what vertical-align moves: without the specified height
-	for &gc, i in collections.array_alloc_slice(&g.cells) {
+	cell_h := (memory.make_slice(f32, g.cells.count, context.temp_allocator) or_else nil)
+	cell_content := (memory.make_slice(f32, g.cells.count, context.temp_allocator) or_else nil)   // what vertical-align moves: without the specified height
+	for &gc, i in collections.to_slice(&g.cells) {
 		end := min(int(gc.col + gc.cs), n)
 		cwid := col_x[end] - sh - col_x[gc.col]
 		resolve_cell(c, gc.box, cw, collapse)
@@ -535,7 +535,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 		cell_h[i] = max(r.h, cell_content[i])
 		if gc.rs == 1 { heights[gc.row] = max(heights[gc.row], cell_h[i]) }
 	}
-	for &gc, i in collections.array_alloc_slice(&g.cells) {
+	for &gc, i in collections.to_slice(&g.cells) {
 		if gc.rs == 1 { continue }
 		have := sv * f32(gc.rs - 1)
 		for r in gc.row ..< gc.row + gc.rs { have += heights[r] }
@@ -553,7 +553,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 		for &h in heights { h += extra }
 		content_h = target - pb_h(b)
 	}
-	row_y := memory.allocator_make_slice(context.temp_allocator, f32, int(nr + 1))
+	row_y := (memory.make_slice(f32, int(nr + 1), context.temp_allocator) or_else nil)
 	; {
 		y := cy + sv
 		for i in 0 ..< nr { row_y[i] = y; y += heights[i] + sv }
@@ -561,7 +561,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 	}
 
 	// groups, rows, cells
-	for grp, k in collections.array_alloc_slice(&g.groups) {
+	for grp, k in collections.to_slice(&g.groups) {
 		first := k == 0 ? 0 : int(g.group_end.data[k - 1])
 		end := int(g.group_end.data[k])
 		top := first < nr ? row_y[first] : cy
@@ -576,13 +576,13 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 		}
 	}
 	// baselines per row, then each cell takes its rows' height and aligns its content
-	row_base := memory.allocator_make_slice(context.temp_allocator, f32, int(nr))
+	row_base := (memory.make_slice(f32, int(nr), context.temp_allocator) or_else nil)
 	for &x in row_base { x = -1 }
-	for &gc in collections.array_alloc_slice(&g.cells) {
+	for &gc in collections.to_slice(&g.cells) {
 		k := &c.l.boxes.data[gc.box]
 		if k.cs.vertical_align.kind == .Baseline && k.baseline >= 0 { row_base[gc.row] = max(row_base[gc.row], k.baseline) }
 	}
-	for &gc, i in collections.array_alloc_slice(&g.cells) {
+	for &gc, i in collections.to_slice(&g.cells) {
 		k := &c.l.boxes.data[gc.box]
 		span_h := row_y[gc.row + gc.rs - 1] + heights[gc.row + gc.rs - 1] - row_y[gc.row]
 		k.pos = {col_x[gc.col] - cx, 0}
@@ -602,7 +602,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 	// captions
 	b = &c.l.boxes.data[bi]
 	pre: f32
-	for cap in collections.array_alloc_slice(&g.captions) {
+	for cap in collections.to_slice(&g.captions) {
 		resolve_box_model(c, &c.l.boxes.data[cap], w)
 		kb := &c.l.boxes.data[cap]
 		if .Auto_L in kb.state { kb.margin[3] = 0 }
@@ -614,7 +614,7 @@ layout_table :: proc(c: ^Ctx, bi: i32, w, cb_h, forced_h: f32) -> f32 {
 		kb.pos = {kb.margin[3], pre}
 		pre += r.h + kb.margin[2]
 	}
-	for cap in collections.array_alloc_slice(&g.captions) { c.l.boxes.data[cap].pos.y -= pre }
+	for cap in collections.to_slice(&g.captions) { c.l.boxes.data[cap].pos.y -= pre }
 	b = &c.l.boxes.data[bi]
 	b.pre_h = pre
 	b.baseline = -1

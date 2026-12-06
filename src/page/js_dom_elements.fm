@@ -25,7 +25,7 @@ jd_qualified_name :: proc(d: ^dom.Document, h: base.Handle, upper: bool) -> stri
 	n := dom.get(d, h)
 	if n == nil { return "" }
 	qualified := jd_local_name(n)
-	if prefix := dom.ns_prefix(d, h); prefix != "" { qualified = (strings.concatenate(context.temp_allocator, []string{prefix, ":", qualified}) or_else "") }
+	if prefix := dom.ns_prefix(d, h); prefix != "" { qualified = (strings.concatenate([]string{prefix, ":", qualified}, context.temp_allocator) or_else "") }
 	if n.ns == .HTML && upper && n.xml != .Element { qualified = base.ascii_upper(qualified) }
 	return qualified
 }
@@ -72,12 +72,12 @@ jd_attr_name :: proc(n: ^dom.Node, name: string) -> string {
 }
 
 Element_attributeNames :: proc(c: ^Call, element: Api_Element) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for a in element.data.attrs {
-		strings.allocator_builder_append_string(&b, jd_attr_name(element.data, a.name))
-		strings.allocator_builder_append_byte(&b, 0)
+		strings.builder_write_string(&b, jd_attr_name(element.data, a.name))
+		strings.builder_write_byte(&b, 0)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 Element_attributeCount :: proc(c: ^Call, element: Api_Element) -> u32 { return u32(len(element.data.attrs)) }
@@ -155,7 +155,7 @@ Element_removeAttributeNS :: proc(c: ^Call, element: Api_Element, namespace: May
 	d := c.page.doc
 	if i := find_attr_ns(d, element.data, namespace, local_name); i >= 0 {
 		a := element.data.attrs[i]
-		dom.remove_attribute_ns(d, H(element.handle), a.ns, strings.clone_or_empty(context.temp_allocator, dom.attr_local(a)))
+		dom.remove_attribute_ns(d, H(element.handle), a.ns, (strings.clone(dom.attr_local(a), context.temp_allocator) or_else ""))
 	}
 }
 
@@ -308,7 +308,7 @@ HTMLOrSVGOrMathMLElement_tabIndex :: proc(c: ^Call, element: Api_Element) -> i32
 }
 
 HTMLOrSVGOrMathMLElement_set_tabIndex :: proc(c: ^Call, element: Api_Element, value: i32) -> Api_Error {
-	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "tabindex", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(value))))
+	return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "tabindex", fmt.temp("{}", value)))
 }
 
 HTMLOrSVGOrMathMLElement_nonce :: proc(c: ^Call, element: Api_Element) -> string {
@@ -434,14 +434,13 @@ HTMLAnchorElement_set_text :: proc(c: ^Call, element: Api_Element, value: string
 // date and time, "MM/DD/YYYY hh:mm:ss".
 @(private)
 document_last_modified :: proc(p: ^Page) -> string {
-	now := time.now()
+	now := time.instant_now()
 	off := f64(js_timezone_minutes(now)) * 60
-	t := time.time_add(now, time.Duration(-off * f64(time.Second)))
-	y, mon, day := time.time_date(t)
-	h, m, s := time.time_clock(t)
-	return fmt.printf_alloc(context.temp_allocator, "%02d/%02d/%04d %02d:%02d:%02d", fmt.value(int(mon)), fmt.value(day), fmt.value(y), fmt.value(h), fmt.value(m), fmt.value(s))
+	t := time.instant_add(now, time.Duration(-off * f64(time.Second)))
+	dt := time.plain_date_time_from_instant_utc(t)
+	return fmt.temp("{:02d}/{:02d}/{:04d} {:02d}:{:02d}:{:02d}", int(dt.date.month), int(dt.date.day), int(dt.date.year), int(dt.time.hour), int(dt.time.minute), int(dt.time.second))
 }
 
 // Minutes to add to local time to get UTC at `t`.
 @(private)
-js_timezone_minutes :: proc(t: time.Time) -> i32 { return js.timezone_offset(f64((t)._nsec) / 1e6) }
+js_timezone_minutes :: proc(t: time.Instant) -> i32 { return js.timezone_offset(f64(i64(time.instant_to_unix_nanoseconds(t))) / 1e6) }

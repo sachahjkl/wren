@@ -38,7 +38,7 @@ ws_parse_handshake :: proc(buf: []byte) -> (h: Ws_Handshake) {
 	// request line: METHOD SP target SP HTTP/1.1
 	nl := strings.index_string(head, "\r\n")
 	line := nl < 0 ? head : head[:nl]
-	parts := strings.fields_alloc(context.temp_allocator, line)
+	parts := (strings.fields(line, context.temp_allocator) or_else nil)
 	if len(parts) < 2 || parts[0] != "GET" { return }
 	h.path = parts[1]
 	upgrade_ws, has_upgrade := false, false
@@ -71,13 +71,13 @@ ws_accept_response :: proc(key: string, allocator: Allocator = context.temp_allo
 	sha1.sha1_update(&ctx, transmute([]byte)string(WS_GUID))
 	digest: [sha1.SHA1_DIGEST_SIZE]byte
 	_digest_0 := sha1.sha1_final(&ctx); _ = memory.bytes_copy(digest[:], _digest_0[:])
-	accept, _ := (proc(allocator: Allocator, src: []u8) -> (string, base64.Encoding_Error) { n := base64.base64_encoded_len(len(src), true); buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return "", .Buffer_Too_Small; written, err := base64.base64_encode(buf, src); if err != .None do return "", err; return transmute(string)written, .None })(context.temp_allocator, digest[:])
-	return (strings.concatenate(allocator, []string{
+	accept, _ := base64.base64_encode(digest[:], true, context.temp_allocator)
+	return (strings.concatenate([]string{
 		"HTTP/1.1 101 Switching Protocols\r\n",
 		"Upgrade: websocket\r\n",
 		"Connection: Upgrade\r\n",
 		"Sec-WebSocket-Accept: ", accept, "\r\n\r\n",
-	}) or_else "")
+	}, allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -133,7 +133,7 @@ ws_encode_frame :: proc(opcode: Ws_Opcode, payload: []byte, allocator: Allocator
 	case n > 0xFFFF: head += 8
 	case n > 125:    head += 2
 	}
-	out := memory.allocator_make_slice(allocator, byte, int(head + n))
+	out := (memory.make_slice(byte, int(head + n), allocator) or_else nil)
 	out[0] = 0x80 | u8(opcode)   // FIN
 	switch {
 	case n > 0xFFFF:

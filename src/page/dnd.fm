@@ -36,7 +36,7 @@ local_file_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		lf := (^Local_File)(data)
 		forms.file_destroy(&lf.file)
-		memory.allocator_free_ptr(context.allocator, lf)
+		memory.free_ptr(lf, context.allocator)
 	},
 }
 
@@ -44,15 +44,15 @@ lookup_LocalFile :: proc(c: ^Call, h: u64) -> ^Local_File { return (^Local_File)
 
 @(private)
 file_clone :: proc(f: forms.File) -> forms.File {
-	out := forms.File{path = strings.clone_or_empty(context.allocator, f.path), name = strings.clone_or_empty(context.allocator, f.name), mime = strings.clone_or_empty(context.allocator, f.mime), size = f.size, modified_ms = f.modified_ms}
-	if f.data != nil { out.data = memory.allocator_make_slice(context.allocator, byte, len(f.data)); copy(out.data, f.data) }
+	out := forms.File{path = (strings.clone(f.path, context.allocator) or_else ""), name = (strings.clone(f.name, context.allocator) or_else ""), mime = (strings.clone(f.mime, context.allocator) or_else ""), size = f.size, modified_ms = f.modified_ms}
+	if f.data != nil { out.data = (memory.make_slice(byte, len(f.data), context.allocator) or_else nil); copy(out.data, f.data) }
 	return out
 }
 
 // A new browser object for a copy of `f`, owned by `owner` (the realm releases it with its File).
 @(private)
 local_file_object :: proc(p: ^Page, f: forms.File, owner: u32) -> u64 {
-	lf := memory.allocator_new(context.allocator, Local_File)
+	lf := (memory.new(Local_File, context.allocator) or_else nil)
 	lf.file = file_clone(f)
 	return object_create(p, &local_file_vt, lf, owner)
 }
@@ -64,9 +64,9 @@ local_file_from_path :: proc(path: string, allocator: Allocator = context.alloca
 	if err != .None || info.type == .Directory { return }
 	slash := strings.last_index_any(path, "\\/")
 	f = forms.File{
-		path = strings.clone_or_empty(allocator, path), name = strings.clone_or_empty(allocator, path[slash + 1:]),
-		mime = strings.clone_or_empty(allocator, mime_type_for_name(path)), size = info.size,
-		modified_ms = f64((info.modification_time)._nsec) / 1e6,
+		path = (strings.clone(path, allocator) or_else ""), name = (strings.clone(path[slash + 1:], allocator) or_else ""),
+		mime = (strings.clone(mime_type_for_name(path), allocator) or_else ""), size = info.size,
+		modified_ms = f64(i64(time.instant_to_unix_nanoseconds(info.modification_time))) / 1e6,
 	}
 	return f, true
 }
@@ -175,8 +175,8 @@ drag_store_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		st := (^Drag_Store)(data)
 		store_clear(st)
-		collections.array_alloc_destroy(&st.items)
-		memory.allocator_free_ptr(context.allocator, st)
+		collections.array_destroy(&st.items)
+		memory.free_ptr(st, context.allocator)
 	},
 }
 
@@ -187,7 +187,7 @@ store_get :: proc(p: ^Page, h: u64) -> ^Drag_Store { return (^Drag_Store)(object
 
 @(private)
 store_new :: proc(p: ^Page, owner: u32, mode: Drag_Mode) -> u64 {
-	st := memory.allocator_new(context.allocator, Drag_Store)
+	st := (memory.new(Drag_Store, context.allocator) or_else nil)
 	st.mode = mode
 	st.effect_allowed = "uninitialized"
 	return object_create(p, &drag_store_vt, st, owner)
@@ -195,15 +195,15 @@ store_new :: proc(p: ^Page, owner: u32, mode: Drag_Mode) -> u64 {
 
 @(private)
 item_destroy :: proc(it: ^Drag_Item) {
-	memory.allocator_free_string(context.allocator, it.type)
-	memory.allocator_free_string(context.allocator, it.data)
+	memory.free_string(it.type, context.allocator)
+	memory.free_string(it.data, context.allocator)
 	forms.file_destroy(&it.file)
 }
 
 @(private)
 store_clear :: proc(st: ^Drag_Store) {
-	for &it in collections.array_alloc_slice(&st.items) { item_destroy(&it) }
-	collections.array_alloc_clear(&st.items)
+	for &it in collections.array_to_slice(&st.items) { item_destroy(&it) }
+	collections.array_clear(&st.items)
 }
 
 // HTML: "text" means text/plain and "url" text/uri-list; other formats are lower cased.
@@ -220,21 +220,21 @@ normal_format :: proc(format: string) -> string {
 @(private)
 store_set_string :: proc(st: ^Drag_Store, format, data: string) {
 	f := normal_format(format)
-	for &it in collections.array_alloc_slice(&st.items) {
+	for &it in collections.array_to_slice(&st.items) {
 		if !it.is_file && it.type == f {
-			memory.allocator_free_string(context.allocator, it.data)
-			it.data = strings.clone_or_empty(context.allocator, data)
+			memory.free_string(it.data, context.allocator)
+			it.data = (strings.clone(data, context.allocator) or_else "")
 			return
 		}
 	}
-	collections.array_alloc_append(&st.items, Drag_Item{type = strings.clone_or_empty(context.allocator, f), data = strings.clone_or_empty(context.allocator, data)})
+	collections.array_append(&st.items, Drag_Item{type = (strings.clone(f, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
 }
 
 @(private)
 store_get_string :: proc(st: ^Drag_Store, format: string) -> (string, bool) {
 	f := normal_format(format)
 	want_url := base.ascii_equal_fold(format, "url")
-	for it in collections.array_alloc_slice(&st.items) {
+	for it in collections.array_to_slice(&st.items) {
 		if it.is_file || it.type != f { continue }
 		if want_url { return uri_list_first(it.data), true }
 		return it.data, true
@@ -244,7 +244,7 @@ store_get_string :: proc(st: ^Drag_Store, format: string) -> (string, bool) {
 
 @(private)
 store_add_file :: proc(st: ^Drag_Store, f: forms.File) {
-	collections.array_alloc_append(&st.items, Drag_Item{is_file = true, type = strings.clone_or_empty(context.allocator, f.mime), file = file_clone(f)})
+	collections.array_append(&st.items, Drag_Item{is_file = true, type = (strings.clone(f.mime, context.allocator) or_else ""), file = file_clone(f)})
 }
 
 // A dropped folder: a file item with no type and no bytes, its path kept for the Entries API.
@@ -252,14 +252,14 @@ store_add_file :: proc(st: ^Drag_Store, f: forms.File) {
 store_add_dir :: proc(st: ^Drag_Store, path: string) {
 	slash := strings.last_index_any(strings.trim_right(path, "\\/"), "\\/")
 	name := strings.trim_right(path, "\\/")[slash + 1:]
-	f := forms.File{path = strings.clone_or_empty(context.allocator, path), name = strings.clone_or_empty(context.allocator, name), mime = strings.clone_or_empty(context.allocator, "")}
-	collections.array_alloc_append(&st.items, Drag_Item{is_file = true, is_dir = true, type = strings.clone_or_empty(context.allocator, ""), file = f})
+	f := forms.File{path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else ""), mime = (strings.clone("", context.allocator) or_else "")}
+	collections.array_append(&st.items, Drag_Item{is_file = true, is_dir = true, type = (strings.clone("", context.allocator) or_else ""), file = f})
 }
 
 // The first URL of a text/uri-list ("" when none).
 uri_list_first :: proc(list: string) -> string {
 	rest := list
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
 		if l == "" || l[0] == '#' { continue }
 		return l
@@ -270,14 +270,14 @@ uri_list_first :: proc(list: string) -> string {
 @(private)
 file_count :: proc(st: ^Drag_Store) -> int {
 	n := 0
-	for it in collections.array_alloc_slice(&st.items) { if it.is_file { n += 1 } }
+	for it in collections.array_to_slice(&st.items) { if it.is_file { n += 1 } }
 	return n
 }
 
 @(private)
 nth_file :: proc(st: ^Drag_Store, index: i32) -> ^forms.File {
 	k: i32 = 0
-	for &it in collections.array_alloc_slice(&st.items) {
+	for &it in collections.array_to_slice(&st.items) {
 		if !it.is_file { continue }
 		if k == index { return &it.file }
 		k += 1
@@ -317,12 +317,12 @@ DataTransfer_clearData :: proc(c: ^Call, dt: Api_DataTransfer, format: Maybe(str
 	f, has := format.?
 	nf := has ? normal_format(f) : ""
 	k := 0
-	for &it in collections.array_alloc_slice(&st.items) {
+	for &it in collections.array_to_slice(&st.items) {
 		if !it.is_file && (!has || it.type == nf) { item_destroy(&it); continue }
 		st.items.data[k] = it
 		k += 1
 	}
-	_ = collections.array_alloc_resize(&st.items, k)
+	_ = collections.array_resize(&st.items, k)
 }
 
 DataTransfer_setDragImage :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Element, x, y: i32) {
@@ -332,18 +332,18 @@ DataTransfer_setDragImage :: proc(c: ^Call, dt: Api_DataTransfer, image: Api_Ele
 }
 
 DataTransfer_typeList :: proc(c: ^Call, dt: Api_DataTransfer) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	files := false
-	for it in collections.array_alloc_slice(&dt.data.items) {
+	for it in collections.array_to_slice(&dt.data.items) {
 		if it.is_file { files = true; continue }
-		if strings.builder_len(sb) > 0 { strings.allocator_builder_append_byte(&sb, '\n') }
-		strings.allocator_builder_append_string(&sb, it.type)
+		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, '\n') }
+		strings.builder_write_string(&sb, it.type)
 	}
 	if files {
-		if strings.builder_len(sb) > 0 { strings.allocator_builder_append_byte(&sb, '\n') }
-		strings.allocator_builder_append_string(&sb, "Files")
+		if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, '\n') }
+		strings.builder_write_string(&sb, "Files")
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 DataTransfer_itemCount :: proc(c: ^Call, dt: Api_DataTransfer) -> i32 { return i32(dt.data.items.count) }
@@ -387,17 +387,17 @@ DataTransfer_itemFsHandle :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) ->
 	if dt.data.mode == .Protected || !it.is_file || it.file.path == "" { return "", .None }
 	info, e := os.stat(it.file.path, context.temp_allocator)
 	if e != .None { return "", .None }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	fs_given_handle(c.page, it.file.path, info.type == .Directory, false, &b)
-	return strings.trim_right(strings.allocator_builder_to_string(&b), "\n"), .None
+	return strings.trim_right(strings.to_string(&b), "\n"), .None
 }
 
 DataTransfer_addString :: proc(c: ^Call, dt: Api_DataTransfer, data, type: string) -> Api_Error {
 	st := dt.data
 	if st.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	t := base.ascii_lower(type)
-	for it in collections.array_alloc_slice(&st.items) { if !it.is_file && it.type == t { return fail(c, .Not_Supported, "an item of this type exists already") } }
-	collections.array_alloc_append(&st.items, Drag_Item{type = strings.clone_or_empty(context.allocator, t), data = strings.clone_or_empty(context.allocator, data)})
+	for it in collections.array_to_slice(&st.items) { if !it.is_file && it.type == t { return fail(c, .Not_Supported, "an item of this type exists already") } }
+	collections.array_append(&st.items, Drag_Item{type = (strings.clone(t, context.allocator) or_else ""), data = (strings.clone(data, context.allocator) or_else "")})
 	return .None
 }
 
@@ -421,7 +421,7 @@ DataTransfer_removeItem :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> A
 	if st.mode != .Read_Write { return fail(c, .Invalid_State, "the DataTransfer is not in read/write mode") }
 	if index < 0 || int(index) >= st.items.count { return .None }
 	item_destroy(&st.items.data[index])
-	collections.array_alloc_ordered_remove(&st.items, int(index))
+	collections.ordered_remove(&st.items, int(index))
 	return .None
 }
 
@@ -485,9 +485,9 @@ InputFiles_item :: proc(c: ^Call, input: Api_Element, index: i32) -> (u64, Api_E
 InputFiles_assign :: proc(c: ^Call, input: Api_Element, from: Api_DataTransfer) -> Api_Error {
 	f, ok := file_input(c, input.handle)
 	if !ok { return fail(c, .Invalid_State, "not a file input") }
-	list := collections.array_alloc_make(context.allocator, forms.File, file_count(from.data))
-	for it in collections.array_alloc_slice(&from.data.items) { if it.is_file { collections.array_alloc_append(&list, file_clone(it.file)) } }
-	forms.set_files_quiet(f, H(input.handle), collections.array_alloc_slice(&list))
-	collections.array_alloc_destroy(&list)
+	list := collections.array_make(forms.File, file_count(from.data), context.allocator)
+	for it in collections.array_to_slice(&from.data.items) { if it.is_file { collections.array_append(&list, file_clone(it.file)) } }
+	forms.set_files_quiet(f, H(input.handle), collections.array_to_slice(&list))
+	collections.array_destroy(&list)
 	return .None
 }

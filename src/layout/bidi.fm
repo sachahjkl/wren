@@ -120,30 +120,30 @@ bidi_paragraph :: proc(c: ^Ctx, bi: i32) -> ^Bidi_Para {
 	}
 	if !needed { return nil }
 	n := int(b.items[1] - b.items[0])
-	p := memory.allocator_new(context.temp_allocator, Bidi_Para)
+	p := (memory.new(Bidi_Para, context.temp_allocator) or_else nil)
 	p.item0 = b.items[0]
-	p.item_off = memory.allocator_make_slice(context.temp_allocator, i32, int(n))
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	p.item_off = (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for i in b.items[0] ..< b.items[1] {
 		it := &c.l.inline_items.data[i]
 		#partial switch it.kind {
 		case .Open:
-			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.allocator_builder_append_string(&sb, open_controls(ib.cs)) }
+			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.builder_write_string(&sb, open_controls(ib.cs)) }
 		case .Close:
-			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.allocator_builder_append_string(&sb, close_controls(ib.cs)) }
+			if ib := &c.l.boxes.data[it.box]; ib.cs != nil { strings.builder_write_string(&sb, close_controls(ib.cs)) }
 		}
-		p.item_off[i - p.item0] = i32(strings.builder_len(sb))
+		p.item_off[i - p.item0] = i32(strings.builder_len(&sb))
 		#partial switch it.kind {
-		case .Text: strings.allocator_builder_append_string(&sb, it.text)
-		case .Atomic: strings.allocator_builder_append_string(&sb, "\uFFFC")
-		case .Break: strings.allocator_builder_append_string(&sb, "\u2028")
+		case .Text: strings.builder_write_string(&sb, it.text)
+		case .Atomic: strings.builder_write_string(&sb, "\uFFFC")
+		case .Break: strings.builder_write_string(&sb, "\u2028")
 		}
 	}
-	text := strings.allocator_builder_to_string(&sb)
+	text := strings.to_string(&sb)
 	rtl := root_rtl
 	if b.cs.unicode_bidi == .Plaintext { rtl = first_strong_is_rtl(text) }
 	p.base_rtl = rtl
-	p.levels = memory.allocator_make_slice(context.temp_allocator, u8, len(text))
+	p.levels = (memory.make_slice(u8, len(text), context.temp_allocator) or_else nil)
 	c.text.bidi(c.text.user, text, rtl, p.levels)
 	return p
 }
@@ -166,14 +166,14 @@ first_strong_is_rtl :: proc(text: string) -> bool {
 @(private)
 bidi_reorder_line :: proc(lb: ^Line_Builder) {
 	c := lb.c
-	idx := collections.array_alloc_make(context.temp_allocator, int, lb.frags.count)
-	for f, i in collections.array_alloc_slice(&lb.frags) {
-		if f.kind == .Text || f.kind == .Atomic { collections.array_alloc_append(&idx, i) }
+	idx := collections.array_make(int, lb.frags.count, context.temp_allocator)
+	for f, i in collections.to_slice(&lb.frags) {
+		if f.kind == .Text || f.kind == .Atomic { collections.append(&idx, i) }
 	}
 	n := idx.count
 	if n < 2 { return }
-	levels := memory.allocator_make_slice(context.temp_allocator, u8, int(n))
-	slot := memory.allocator_make_slice(context.temp_allocator, f32, int(n))
+	levels := (memory.make_slice(u8, int(n), context.temp_allocator) or_else nil)
+	slot := (memory.make_slice(f32, int(n), context.temp_allocator) or_else nil)
 	for k in 0 ..< n {
 		f := &lb.frags.data[idx.data[k]]
 		switch f.kind {
@@ -192,7 +192,7 @@ bidi_reorder_line :: proc(lb: ^Line_Builder) {
 		slot[k] = end - lx
 	}
 	// L2: reverse every maximal run at or above each level, from the highest down to the lowest odd one
-	order := memory.allocator_make_slice(context.temp_allocator, int, int(n))
+	order := (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)
 	for k in 0 ..< n { order[k] = k }
 	hi, lo := u8(0), u8(255)
 	for l in levels {

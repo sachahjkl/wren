@@ -26,14 +26,14 @@ Polys :: struct {
 }
 
 polys_destroy :: proc(p: ^Polys) {
-	collections.array_alloc_destroy(&p.pts)
-	collections.array_alloc_destroy(&p.ends)
+	collections.destroy(&p.pts)
+	collections.destroy(&p.ends)
 	p^ = {}
 }
 
 polys_clear :: proc(p: ^Polys) {
-	collections.array_alloc_clear(&p.pts)
-	collections.array_alloc_clear(&p.ends)
+	collections.clear(&p.pts)
+	collections.clear(&p.ends)
 }
 
 @(private)
@@ -55,23 +55,23 @@ polys_stroke :: proc(flat: ^Flat, ctm: Matrix, style: ^Stroke_Style, tol: f64, o
 	big, _ := matrix_scales(ctm)
 	if big <= 0 || !is_finite(big) { return }
 	s := Stroker{out = out, ctm = ctm, hw = style.width * 0.5, style = style}
-	defer collections.array_alloc_destroy(&s.scratch)
+	defer collections.destroy(&s.scratch)
 	r_dev := s.hw * big
 	s.step = clamp(2 * math.acos(clamp(1 - max(tol, 1e-3) / max(r_dev, 1e-3), -1, 1)), 3.14159265358979323846 / 64, 3.14159265358979323846 / 4)
-	user := collections.array_alloc_make(context.temp_allocator, [2]f64, 64)
-	pieces := collections.array_alloc_make(context.temp_allocator, [2]f64, 64)
-	piece_ends := collections.array_alloc_make(context.temp_allocator, int, 16)
-	for sp in collections.array_alloc_slice(&flat.subs) {
+	user := collections.array_make([2]f64, 64, context.temp_allocator)
+	pieces := collections.array_make([2]f64, 64, context.temp_allocator)
+	piece_ends := collections.array_make(int, 16, context.temp_allocator)
+	for sp in collections.to_slice(&flat.subs) {
 		n := sp.end - sp.start
 		if n <= 0 { continue }
-		collections.array_alloc_clear(&user)
+		collections.clear(&user)
 		for i in sp.start ..< sp.end {
 			q := matrix_apply(inv, flat.pts.data[i])
 			if user.count > 0 && dist2(user.data[user.count - 1], q) <= 1e-18 { continue }   // zero-length segments carry no direction
-			collections.array_alloc_append(&user, q)
+			collections.append(&user, q)
 		}
 		closed := sp.closed
-		if closed && user.count > 1 && dist2(user.data[0], user.data[user.count - 1]) <= 1e-18 { collections.array_alloc_pop_or_zero(&user) }
+		if closed && user.count > 1 && dist2(user.data[0], user.data[user.count - 1]) <= 1e-18 { (collections.pop(&user) or_else {}) }
 		if user.count == 1 {
 			// a point: drawn (as its cap) only if it is a zero-length segment or a closed point, not a lone moveTo
 			if n >= 2 || closed { stroke_dot(&s, user.data[0]) }
@@ -79,18 +79,18 @@ polys_stroke :: proc(flat: ^Flat, ctm: Matrix, style: ^Stroke_Style, tol: f64, o
 		}
 		if user.count == 0 { continue }
 		if len(style.dash) > 0 {
-			collections.array_alloc_clear(&pieces)
-			collections.array_alloc_clear(&piece_ends)
-			if dash_polyline(collections.array_alloc_slice(&user), closed, style.dash, style.dash_offset, style.max_dashes, &pieces, &piece_ends) {
+			collections.clear(&pieces)
+			collections.clear(&piece_ends)
+			if dash_polyline(collections.to_slice(&user), closed, style.dash, style.dash_offset, style.max_dashes, &pieces, &piece_ends) {
 				start := 0
-				for e in collections.array_alloc_slice(&piece_ends) {
-					stroke_polyline(&s, collections.array_alloc_slice(&pieces)[start:e], false)
+				for e in collections.to_slice(&piece_ends) {
+					stroke_polyline(&s, collections.to_slice(&pieces)[start:e], false)
 					start = e
 				}
 				continue
 			}
 		}
-		stroke_polyline(&s, collections.array_alloc_slice(&user), closed)
+		stroke_polyline(&s, collections.to_slice(&user), closed)
 	}
 }
 
@@ -115,11 +115,11 @@ emit_poly :: proc(s: ^Stroker, pts: [][2]f64) {
 	if area == 0 { return }
 	n := len(pts)
 	if area > 0 {
-		for i in 0 ..< n { collections.array_alloc_append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
+		for i in 0 ..< n { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	} else {
-		for i := n - 1; i >= 0; i -= 1 { collections.array_alloc_append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
+		for i := n - 1; i >= 0; i -= 1 { collections.append(&s.out.pts, clamp_pt(matrix_apply(s.ctm, pts[i]))) }
 	}
-	collections.array_alloc_append(&s.out.ends, s.out.pts.count)
+	collections.append(&s.out.ends, s.out.pts.count)
 }
 
 @(private)
@@ -127,13 +127,13 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 	switch s.style.cap {
 	case .Butt:
 	case .Round:
-		collections.array_alloc_clear(&s.scratch)
+		collections.clear(&s.scratch)
 		n := max(int(math.ceiling(2 * 3.14159265358979323846 / s.step)), 8)
 		for i in 0 ..< n {
 			a := 2 * 3.14159265358979323846 * f64(i) / f64(n)
-			collections.array_alloc_append(&s.scratch, c + [2]f64{math.cos(a), math.sin(a)} * s.hw)
+			collections.append(&s.scratch, c + [2]f64{math.cos(a), math.sin(a)} * s.hw)
 		}
-		emit_poly(s, collections.array_alloc_slice(&s.scratch))
+		emit_poly(s, collections.to_slice(&s.scratch))
 	case .Square:
 		h := s.hw
 		q := [4][2]f64{c + {-h, -h}, c + {h, -h}, c + {h, h}, c + {-h, h}}
@@ -144,13 +144,13 @@ stroke_dot :: proc(s: ^Stroker, c: [2]f64) {
 @(private)
 stroke_polyline :: proc(s: ^Stroker, input: [][2]f64, closed: bool) {
 	// (a dash that ends on a vertex repeats it: a zero-length segment has no direction)
-	pts := collections.array_alloc_make(context.temp_allocator, [2]f64, len(input))
-	for q in input { if pts.count == 0 || dist2(pts.data[pts.count - 1], q) > 1e-18 { collections.array_alloc_append(&pts, q) } }
+	pts := collections.array_make([2]f64, len(input), context.temp_allocator)
+	for q in input { if pts.count == 0 || dist2(pts.data[pts.count - 1], q) > 1e-18 { collections.append(&pts, q) } }
 	n := pts.count
 	if n < 2 { return }
 	hw := s.hw
 	segs := closed ? n : n - 1
-	dirs := memory.allocator_make_slice(context.temp_allocator, [2]f64, int(segs))
+	dirs := (memory.make_slice([2]f64, int(segs), context.temp_allocator) or_else nil)
 	for i in 0 ..< segs {
 		a, b := pts.data[i], pts.data[(i + 1) % n]
 		d := b - a
@@ -211,14 +211,14 @@ stroke_join :: proc(s: ^Stroker, v: [2]f64, d0, d1: [2]f64) {
 		sweep := a1 - a0
 		for sweep > 3.14159265358979323846 { sweep -= 2 * 3.14159265358979323846 }
 		for sweep < -3.14159265358979323846 { sweep += 2 * 3.14159265358979323846 }
-		collections.array_alloc_clear(&s.scratch)
-		collections.array_alloc_append(&s.scratch, v)
+		collections.clear(&s.scratch)
+		collections.append(&s.scratch, v)
 		k := max(int(math.ceiling(abs(sweep) / s.step)), 1)
 		for i in 0 ..= k {
 			ang := a0 + sweep * f64(i) / f64(k)
-			collections.array_alloc_append(&s.scratch, v + [2]f64{math.cos(ang), math.sin(ang)} * hw)
+			collections.append(&s.scratch, v + [2]f64{math.cos(ang), math.sin(ang)} * hw)
 		}
-		emit_poly(s, collections.array_alloc_slice(&s.scratch))
+		emit_poly(s, collections.to_slice(&s.scratch))
 	}
 }
 
@@ -233,13 +233,13 @@ stroke_cap :: proc(s: ^Stroker, e: [2]f64, out: [2]f64) {
 		q := [4][2]f64{e + perp * hw, e + perp * hw + out * hw, e - perp * hw + out * hw, e - perp * hw}
 		emit_poly(s, q[:])
 	case .Round:
-		collections.array_alloc_clear(&s.scratch)
+		collections.clear(&s.scratch)
 		k := max(int(math.ceiling(3.14159265358979323846 / s.step)), 4)
 		for i in 0 ..= k {
 			t := 3.14159265358979323846 * f64(i) / f64(k)
-			collections.array_alloc_append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
+			collections.append(&s.scratch, e + (perp * math.cos(t) + out * math.sin(t)) * hw)
 		}
-		emit_poly(s, collections.array_alloc_slice(&s.scratch))
+		emit_poly(s, collections.to_slice(&s.scratch))
 	}
 }
 
@@ -265,7 +265,7 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 	}
 	left := pattern[idx] - phase   // what remains of the current dash or gap
 	on := idx % 2 == 0
-	if on { collections.array_alloc_append(pieces, pts[0]) }
+	if on { collections.append(pieces, pts[0]) }
 	toggles := 0
 	for i in 0 ..< segs {
 		a, b := pts[i], pts[(i + 1) % n]
@@ -276,8 +276,8 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 		for seg - pos > left {
 			pos += left
 			// a dash ends here, or a gap does and the next dash starts: the point belongs to a piece either way
-			collections.array_alloc_append(pieces, a + dir * pos)
-			if on { collections.array_alloc_append(ends, pieces.count) }
+			collections.append(pieces, a + dir * pos)
+			if on { collections.append(ends, pieces.count) }
 			on = !on
 			idx = (idx + 1) % len(pattern)
 			left = pattern[idx]
@@ -285,11 +285,11 @@ dash_polyline :: proc(pts: [][2]f64, closed: bool, pattern: []f64, offset: f64, 
 			if toggles > 2 * limit { return false }
 		}
 		left -= seg - pos
-		if on { collections.array_alloc_append(pieces, b) }
+		if on { collections.append(pieces, b) }
 	}
 	if on {
 		last := ends.count > 0 ? ends.data[ends.count - 1] : 0
-		if pieces.count > last { collections.array_alloc_append(ends, pieces.count) }
+		if pieces.count > last { collections.append(ends, pieces.count) }
 	}
 	return true
 }

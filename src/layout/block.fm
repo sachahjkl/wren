@@ -57,7 +57,7 @@ content_top :: proc(fc: ^Flow_Ctx) -> f32 { return fc.y + (fc.open != nil ? stru
 @(private)
 bfc_make :: proc() -> Bfc {
 	return Bfc{
-		floats = collections.array_alloc_make(context.temp_allocator, Float_Box, 0), live = collections.array_alloc_make(context.temp_allocator, i32, 0),
+		floats = collections.array_make(Float_Box, 0, context.temp_allocator), live = collections.array_make(i32, 0, context.temp_allocator),
 		last_top = -math.F32_MAX, bottom = -math.F32_MAX, bottom_l = -math.F32_MAX, bottom_r = -math.F32_MAX,
 	}
 }
@@ -65,16 +65,16 @@ bfc_make :: proc() -> Bfc {
 // Adds a float placed at `y`, its top (never above last_top).
 @(private)
 bfc_add :: proc(bfc: ^Bfc, f: Float_Box) {
-	collections.array_alloc_append(&bfc.floats, f)
+	collections.append(&bfc.floats, f)
 	if f.r.min.y > bfc.last_top {
 		bfc.last_top = f.r.min.y
 		n := 0
-		for i in collections.array_alloc_slice(&bfc.live) {
+		for i in collections.to_slice(&bfc.live) {
 			if bfc.floats.data[i].r.max.y > bfc.last_top { bfc.live.data[n] = i; n += 1 }
 		}
-		_ = collections.array_alloc_resize(&bfc.live, n)
+		_ = collections.resize(&bfc.live, n)
 	}
-	if f.r.max.y > bfc.last_top { collections.array_alloc_append(&bfc.live, i32(bfc.floats.count - 1)) }
+	if f.r.max.y > bfc.last_top { collections.append(&bfc.live, i32(bfc.floats.count - 1)) }
 	bfc.bottom = max(bfc.bottom, f.r.max.y)
 	if f.left { bfc.bottom_l = max(bfc.bottom_l, f.r.max.y) } else { bfc.bottom_r = max(bfc.bottom_r, f.r.max.y) }
 }
@@ -98,14 +98,14 @@ bfc_band :: proc(bfc: ^Bfc, y0, y1, left, right: f32) -> (l, r: f32) {
 	if bfc == nil { return }
 	// (the floats left out of `live` end at or above last_top <= y0: the test below skips them all the same)
 	if y0 >= bfc.last_top {
-		for i in collections.array_alloc_slice(&bfc.live) {
+		for i in collections.to_slice(&bfc.live) {
 			f := &bfc.floats.data[i]
 			if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) { continue }
 			if f.left { l = max(l, f.r.max.x) } else { r = min(r, f.r.min.x) }
 		}
 		return
 	}
-	for &f in collections.array_alloc_slice(&bfc.floats) {
+	for &f in collections.to_slice(&bfc.floats) {
 		if f.r.max.y <= y0 || f.r.min.y >= max(y1, y0 + FLOAT_PROBE_MIN_H) { continue }
 		if f.left { l = max(l, f.r.max.x) } else { r = min(r, f.r.min.x) }
 	}
@@ -119,17 +119,17 @@ bfc_next_bottom :: proc(bfc: ^Bfc, y: f32) -> f32 {
 	if bfc == nil { return best }
 	if y >= bfc.last_top {
 		// the floats left out of `live` end at or above y; and no float starts below last_top
-		for i in collections.array_alloc_slice(&bfc.live) {
+		for i in collections.to_slice(&bfc.live) {
 			f := &bfc.floats.data[i]
 			if f.r.max.y > y + 0.01 && f.r.min.y <= y + 0.01 { best = min(best, f.r.max.y) }
 		}
 		return best
 	}
-	for &f in collections.array_alloc_slice(&bfc.floats) {
+	for &f in collections.to_slice(&bfc.floats) {
 		if f.r.max.y > y + 0.01 && f.r.min.y <= y + 0.01 { best = min(best, f.r.max.y) }
 	}
 	if best == math.F32_MAX {
-		for &f in collections.array_alloc_slice(&bfc.floats) { if f.r.min.y > y { best = min(best, f.r.min.y) } }
+		for &f in collections.to_slice(&bfc.floats) { if f.r.min.y > y { best = min(best, f.r.min.y) } }
 	}
 	return best
 }
@@ -415,7 +415,7 @@ measure_height :: proc(c: ^Ctx, bi: i32, w, cb_h: f32) -> f32 {
 	if c.pre != nil { pre_wait_box(c, bi) }
 	b := &c.l.boxes.data[bi]
 	if (.Alt_Ok in b.state) && (.Cache_Ok in b.state) && b.inc == {} && .Frame_Root not_in b.fx {
-		if alt, ok := collections.map_alloc_get(&c.l.alt_cache, bi); ok {
+		if alt, ok := collections.get(&c.l.alt_cache, bi); ok {
 			if key, _ := cache_key(c, bi, w, cb_h, -1); alt.alt_in == key { return alt.alt_h }
 		}
 	}
@@ -468,7 +468,7 @@ layout_contents :: proc(c: ^Ctx, bi: i32, w, cb_h_in, forced_h: f32, fc_in: ^Flo
 	}
 	// the second entry, when its content is laid out as for the first (only its height differs: impose_height)
 	if valid && independent && (.Cache_Flow not_in b.state) && (.Alt_Ok in b.state) && (.Alt_Same in b.state) {
-		if alt, ok := collections.map_alloc_get(&c.l.alt_cache, bi); ok && alt.alt_in == key {
+		if alt, ok := collections.get(&c.l.alt_cache, bi); ok && alt.alt_in == key {
 			b.size.y = alt.alt_h
 			return Result{h = alt.alt_h}
 		}
@@ -477,7 +477,7 @@ layout_contents :: proc(c: ^Ctx, bi: i32, w, cb_h_in, forced_h: f32, fc_in: ^Flo
 	// (its content moves to this layout's: no longer laid out as for the second entry)
 	if valid && independent && (.Cache_Flow not_in b.state) && bc.cache_in != key && .Frame_Root not_in b.fx {
 		b.state += {.Alt_Ok}
-		collections.map_alloc_set(&c.l.alt_cache, bi, Alt_Cache{alt_in = bc.cache_in, alt_h = bc.cache_h})
+		collections.set(&c.l.alt_cache, bi, Alt_Cache{alt_in = bc.cache_in, alt_h = bc.cache_h})
 	} else if !valid || !independent || .Frame_Root in b.fx {
 		b.state -= {.Alt_Ok}
 	}

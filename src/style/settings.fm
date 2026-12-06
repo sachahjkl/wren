@@ -311,7 +311,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s.author_stylesheets = config.bool_of(p, "style.author_stylesheets.enabled")
 	s.author_colors = config.bool_of(p, "style.author_colors.enabled")
 	s.author_fonts = config.bool_of(p, "style.author_fonts.enabled")
-	s.user_stylesheet = strings.clone_or_empty(context.allocator, config.string_of(p, "style.user_stylesheet"))
+	s.user_stylesheet = (strings.clone(config.string_of(p, "style.user_stylesheet"), context.allocator) or_else "")
 	switch config.string_of(p, "style.color_scheme") {
 	case "light": s.color_scheme = .Light
 	case "dark":  s.color_scheme = .Dark
@@ -322,13 +322,13 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s.default_font_size = f32(config.float_of(p, "font.size.default"))
 	s.monospace_font_size = f32(config.float_of(p, "font.size.monospace"))
 	s.minimum_font_size = f32(config.float_of(p, "font.size.minimum"))
-	s.default_generic = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.default_generic"))
-	s.family_serif = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.serif"))
-	s.family_sans_serif = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.sans_serif"))
-	s.family_monospace = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.monospace"))
-	s.family_cursive = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.cursive"))
-	s.family_fantasy = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.fantasy"))
-	s.family_system_ui = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.system_ui"))
+	s.default_generic = (strings.clone(config.string_of(p, "font.family.default_generic"), context.allocator) or_else "")
+	s.family_serif = (strings.clone(config.string_of(p, "font.family.serif"), context.allocator) or_else "")
+	s.family_sans_serif = (strings.clone(config.string_of(p, "font.family.sans_serif"), context.allocator) or_else "")
+	s.family_monospace = (strings.clone(config.string_of(p, "font.family.monospace"), context.allocator) or_else "")
+	s.family_cursive = (strings.clone(config.string_of(p, "font.family.cursive"), context.allocator) or_else "")
+	s.family_fantasy = (strings.clone(config.string_of(p, "font.family.fantasy"), context.allocator) or_else "")
+	s.family_system_ui = (strings.clone(config.string_of(p, "font.family.system_ui"), context.allocator) or_else "")
 	s.line_height_normal = f32(config.float_of(p, "font.line_height.normal"))
 	colors_from_prefs(p, &s)
 	s.body_margin = f32(config.float_of(p, "page.body_margin"))
@@ -379,11 +379,11 @@ settings_default :: proc() -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.user_stylesheet)
-	memory.allocator_free_string(context.allocator, s.user_stylesheet_css)
-	memory.allocator_free_string(context.allocator, s.default_generic)
-	memory.allocator_free_string(context.allocator, s.family_serif); memory.allocator_free_string(context.allocator, s.family_sans_serif); memory.allocator_free_string(context.allocator, s.family_monospace)
-	memory.allocator_free_string(context.allocator, s.family_cursive); memory.allocator_free_string(context.allocator, s.family_fantasy); memory.allocator_free_string(context.allocator, s.family_system_ui)
+	memory.free_string(s.user_stylesheet, context.allocator)
+	memory.free_string(s.user_stylesheet_css, context.allocator)
+	memory.free_string(s.default_generic, context.allocator)
+	memory.free_string(s.family_serif, context.allocator); memory.free_string(s.family_sans_serif, context.allocator); memory.free_string(s.family_monospace, context.allocator)
+	memory.free_string(s.family_cursive, context.allocator); memory.free_string(s.family_fantasy, context.allocator); memory.free_string(s.family_system_ui, context.allocator)
 	s^ = {}
 }
 

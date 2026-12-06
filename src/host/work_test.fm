@@ -14,7 +14,7 @@ Work_Seen :: struct {
 @(private = "file")
 see_work :: proc(data: rawptr) {
 	s := (^Work_Seen)(data)
-	collections.array_alloc_append(&s.seen, s.l.work)
+	collections.append(&s.seen, s.l.work)
 }
 
 @(test)
@@ -25,7 +25,7 @@ work_passes_from_a_task_to_what_it_makes :: proc(t: ^testing.T) {
 	clock: Virtual_Clock
 	clock_virtual(&l, &clock)
 	s := Work_Seen{l = &l}
-	defer collections.array_alloc_destroy(&s.seen)
+	defer collections.destroy(&s.seen)
 	ads := origin_number(&l, "https://ads.test")
 	testing.expect_value(t, origin_number(&l, "https://other.test"), ads + 1)
 	testing.expect_value(t, origin_number(&l, "https://ads.test"), ads)
@@ -59,7 +59,7 @@ a_post_from_another_thread_inherits_nothing :: proc(t: ^testing.T) {
 	loop_init(&l)
 	defer loop_destroy(&l)
 	s := Work_Seen{l = &l}
-	defer collections.array_alloc_destroy(&s.seen)
+	defer collections.destroy(&s.seen)
 	// the loop's thread is known and at work for a page while another thread posts
 	post_work(&l, proc(data: rawptr) {
 		th := thread.create_and_start_with_data(data, proc(d: rawptr) {

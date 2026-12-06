@@ -71,11 +71,11 @@ module_new :: proc(ctx: ^_Pkg_Context, name: Atom) -> ^Module {
 	m.name = name
 	m.ctx = ctx
 	a := rt_allocator(rt)
-	m.req = collections.array_alloc_make(a, Req_Entry, 0)
-	m.exports = collections.array_alloc_make(a, Export_Entry, 0)
-	m.star_exports = collections.array_alloc_make(a, int, 0)
-	m.imports = collections.array_alloc_make(a, Import_Entry, 0)
-	m.async_parents = collections.array_alloc_make(a, ^Module, 0)
+	m.req = collections.array_make(Req_Entry, 0, a)
+	m.exports = collections.array_make(Export_Entry, 0, a)
+	m.star_exports = collections.array_make(int, 0, a)
+	m.imports = collections.array_make(Import_Entry, 0, a)
+	m.async_parents = collections.array_make(^Module, 0, a)
 	m.meta = UNDEFINED
 	m.eval_exception = UNDEFINED
 	m.promise = UNDEFINED
@@ -86,34 +86,34 @@ module_new :: proc(ctx: ^_Pkg_Context, name: Atom) -> ^Module {
 }
 
 module_finalize :: proc(rt: ^Runtime, m: ^Module) {
-	collections.array_alloc_destroy(&m.req)
-	collections.array_alloc_destroy(&m.exports)
-	collections.array_alloc_destroy(&m.star_exports)
-	collections.array_alloc_destroy(&m.imports)
-	collections.array_alloc_destroy(&m.async_parents)
+	collections.destroy(&m.req)
+	collections.destroy(&m.exports)
+	collections.destroy(&m.star_exports)
+	collections.destroy(&m.imports)
+	collections.destroy(&m.async_parents)
 }
 
 module_trace :: proc(rt: ^Runtime, m: ^Module) {
 	// (the names: a module made by the host has no stream whose atom table holds them, and the atoms are weak)
 	mark_atom(rt, m.name)
-	for &r in collections.array_alloc_slice(&m.req) {
+	for &r in collections.to_slice(&m.req) {
 		mark_atom(rt, r.name)
 		mark_cell(rt, r.module)
 		mark_value(rt, r.attributes)
 	}
-	for &e in collections.array_alloc_slice(&m.exports) {
+	for &e in collections.to_slice(&m.exports) {
 		mark_atom(rt, e.local_name)
 		mark_atom(rt, e.export_name)
 		mark_cell(rt, e.var_ref)
 	}
-	for &im in collections.array_alloc_slice(&m.imports) {mark_atom(rt, im.import_name)}
+	for &im in collections.to_slice(&m.imports) {mark_atom(rt, im.import_name)}
 	mark_cell(rt, m.func_bc)
 	mark_cell(rt, m.func_obj)
 	mark_cell(rt, m.namespace)
 	mark_value(rt, m.meta)
 	mark_cell(rt, m.stack_prev)
 	mark_cell(rt, m.cycle_root)
-	for p in collections.array_alloc_slice(&m.async_parents) {mark_cell(rt, p)}
+	for p in collections.to_slice(&m.async_parents) {mark_cell(rt, p)}
 	mark_value(rt, m.eval_exception)
 	mark_value(rt, m.private)
 	mark_value(rt, m.promise)
@@ -122,12 +122,12 @@ module_trace :: proc(rt: ^Runtime, m: ^Module) {
 }
 
 module_register :: proc(rt: ^Runtime, m: ^Module) {
-	for x in collections.array_alloc_slice(&rt.modules) {if x == m {return}}
-	collections.array_alloc_append(&rt.modules, m)
+	for x in collections.to_slice(&rt.modules) {if x == m {return}}
+	collections.append(&rt.modules, m)
 }
 
 find_module_by_name :: proc(rt: ^Runtime, name: Atom) -> ^Module {
-	for m in collections.array_alloc_slice(&rt.modules) {if m.name == name {return m}}
+	for m in collections.to_slice(&rt.modules) {if m.name == name {return m}}
 	return nil
 }
 
@@ -165,7 +165,7 @@ attr_type_of :: proc(ctx: ^_Pkg_Context, attrs: Value) -> string {
 module_resolve :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
 	if m.resolved {return true}
 	m.resolved = true
-	for &r in collections.array_alloc_slice(&m.req) {
+	for &r in collections.to_slice(&m.req) {
 		m1 := host_load(ctx, m.name, r.name, attr_type_of(ctx, r.attributes))
 		if m1 == nil {
 			m.resolved = false
@@ -179,7 +179,7 @@ module_resolve :: proc(ctx: ^_Pkg_Context, m: ^Module) -> bool {
 
 @(private = "file")
 find_export :: proc(m: ^Module, name: Atom) -> ^Export_Entry {
-	for &e in collections.array_alloc_slice(&m.exports) {if e.export_name == name {return &e}}
+	for &e in collections.to_slice(&m.exports) {if e.export_name == name {return &e}}
 	return nil
 }
 
@@ -193,8 +193,8 @@ Resolve_Set :: collections.Array(struct {
 
 @(private = "file")
 resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Result, ^Module, ^Export_Entry) {
-	for e in collections.array_alloc_slice(s) {if e.m == m && e.name == name {return .circular, nil, nil}}
-	collections.array_alloc_append(s, struct {m: ^Module, name: Atom}{m, name})
+	for e in collections.to_slice(s) {if e.m == m && e.name == name {return .circular, nil, nil}}
+	collections.append(s, struct {m: ^Module, name: Atom}{m, name})
 	if me := find_export(m, name); me != nil {
 		if me.kind == 0 {return .found, m, me}
 		if me.local_name == pa(.A__star_) {return .found, m, me}
@@ -203,7 +203,7 @@ resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Res
 	if name == pa(.A_default) {return .not_found, nil, nil}
 	res_m: ^Module
 	res_e: ^Export_Entry
-	for k in collections.array_alloc_slice(&m.star_exports) {
+	for k in collections.to_slice(&m.star_exports) {
 		r, rm, re := resolve_export1(m.req.data[k].module, name, s)
 		if r == .ambiguous {return .ambiguous, nil, nil}
 		if r == .found {
@@ -221,10 +221,10 @@ resolve_export1 :: proc(m: ^Module, name: Atom, s: ^Resolve_Set) -> (Resolve_Res
 }
 
 resolve_export :: proc(ctx: ^_Pkg_Context, m: ^Module, name: Atom) -> (Resolve_Result, ^Module, ^Export_Entry) {
-	s := collections.array_alloc_make(tmp(ctx.rt), struct {
+	s := collections.array_make(struct {
 	m:    ^Module,
 	name: Atom,
-}, 8)
+}, 8, tmp(ctx.rt))
 	return resolve_export1(m, name, &s)
 }
 
@@ -252,7 +252,7 @@ local_export_ref :: proc(ctx: ^_Pkg_Context, m: ^Module, me: ^Export_Entry, dept
 		if fd.var_refs != nil && fd.var_refs[me.var_idx] != nil {return fd.var_refs[me.var_idx]}
 	}
 	if depth > MODULE_IMPORT_CHAIN_MAX {return nil}
-	for &mi in collections.array_alloc_slice(&m.imports) {
+	for &mi in collections.to_slice(&m.imports) {
 		if mi.var_idx != me.var_idx {continue}
 		m1 := m.req.data[mi.req_idx].module
 		r, rm, re := resolve_export(ctx, m1, mi.import_name)
@@ -279,7 +279,7 @@ create_module_function :: proc(ctx: ^_Pkg_Context, m: ^Module) {
 	}
 	fo.data = fd
 	m.func_obj = fo
-	for &r in collections.array_alloc_slice(&m.req) {create_module_function(ctx, r.module)}
+	for &r in collections.to_slice(&m.req) {create_module_function(ctx, r.module)}
 }
 
 @(private = "file")
@@ -297,13 +297,13 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 	idx += 1
 	m.stack_prev = stack_top^
 	stack_top^ = m
-	for &r in collections.array_alloc_slice(&m.req) {
+	for &r in collections.to_slice(&m.req) {
 		m1 := r.module
 		idx = inner_link(ctx, m1, stack_top, idx)
 		if idx < 0 {return -1}
 		if m1.status == .linking {m.dfs_ancestor = min(m.dfs_ancestor, m1.dfs_ancestor)}
 	}
-	for &me in collections.array_alloc_slice(&m.exports) {
+	for &me in collections.to_slice(&m.exports) {
 		if me.kind == 1 && me.local_name != pa(.A__star_) {
 			m1 := m.req.data[me.req_idx].module
 			r, _, _ := resolve_export(ctx, m1, me.local_name)
@@ -314,7 +314,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 		}
 	}
 	fd := &m.func_obj.data.(Func_Data)
-	for &mi in collections.array_alloc_slice(&m.imports) {
+	for &mi in collections.to_slice(&m.imports) {
 		m1 := m.req.data[mi.req_idx].module
 		if mi.import_name == pa(.A__star_) {
 			ns := module_namespace(ctx, m1)
@@ -340,7 +340,7 @@ inner_link :: proc(ctx: ^_Pkg_Context, m: ^Module, stack_top: ^^Module, index: i
 			fd.var_refs[mi.var_idx] = vr
 		}
 	}
-	for &me in collections.array_alloc_slice(&m.exports) {
+	for &me in collections.to_slice(&m.exports) {
 		if me.kind == 0 {me.var_ref = fd.var_refs[me.var_idx]}
 	}
 	// instantiate the hoisted function declarations
@@ -381,18 +381,18 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 	ns.data = m
 	m.namespace = ns
 	// exported names (star exports skip "default"; duplicates resolved later)
-	names := collections.array_alloc_make(tmp(rt), Atom, 16)
-	visited := collections.array_alloc_make(tmp(rt), ^Module, 8)
+	names := collections.array_make(Atom, 16, tmp(rt))
+	visited := collections.array_make(^Module, 8, tmp(rt))
 	collect :: proc(m: ^Module, from_star: bool, names: ^collections.Array(Atom), visited: ^collections.Array(^Module)) {
-		for v in collections.array_alloc_slice(visited) {if v == m {return}}
-		collections.array_alloc_append(visited, m)
-		for &e in collections.array_alloc_slice(&m.exports) {
+		for v in collections.to_slice(visited) {if v == m {return}}
+		collections.append(visited, m)
+		for &e in collections.to_slice(&m.exports) {
 			if from_star && e.export_name == pa(.A_default) {continue}
 			found := false
-			for n in collections.array_alloc_slice(names) {if n == e.export_name {found = true; break}}
-			if !found {collections.array_alloc_append(names, e.export_name)}
+			for n in collections.to_slice(names) {if n == e.export_name {found = true; break}}
+			if !found {collections.append(names, e.export_name)}
 		}
-		for k in collections.array_alloc_slice(&m.star_exports) {collect(m.req.data[k].module, true, names, visited)}
+		for k in collections.to_slice(&m.star_exports) {collect(m.req.data[k].module, true, names, visited)}
 	}
 	collect(m, false, &names, &visited)
 	Entry :: struct {
@@ -400,8 +400,8 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 		ref:  ^Var_Ref,
 		ns:   ^Module,
 	}
-	entries := collections.array_alloc_make(tmp(rt), Entry, names.count)
-	for n in collections.array_alloc_slice(&names) {
+	entries := collections.array_make(Entry, names.count, tmp(rt))
+	for n in collections.to_slice(&names) {
 		r, rm, re := resolve_export(ctx, m, n)
 		if r == .ambiguous {continue}
 		if r != .found {
@@ -415,7 +415,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 			return EXCEPTION
 		}
 		if re.local_name == pa(.A__star_) {
-			collections.array_alloc_append(&entries, Entry{name = n, ns = rm.req.data[re.req_idx].module})
+			collections.append(&entries, Entry{name = n, ns = rm.req.data[re.req_idx].module})
 		} else {
 			vr := local_export_ref(ctx, rm, re)
 			if vr == nil {
@@ -423,7 +423,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 				m.namespace = nil
 				return EXCEPTION
 			}
-			collections.array_alloc_append(&entries, Entry{name = n, ref = vr})
+			collections.append(&entries, Entry{name = n, ref = vr})
 		}
 	}
 	// sort by code units
@@ -436,7 +436,7 @@ module_namespace :: proc(ctx: ^_Pkg_Context, m: ^Module) -> Value {
 		}
 		entries.data[j] = x
 	}
-	for e in collections.array_alloc_slice(&entries) {
+	for e in collections.to_slice(&entries) {
 		vr := e.ref
 		if e.ns != nil {
 			nsv := module_namespace(ctx, e.ns)
@@ -501,9 +501,9 @@ module_ns_delete :: proc(ctx: ^_Pkg_Context, o: ^Object, a: Atom) -> int {
 
 module_ns_own_keys :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collections.Array(Atom), filter: Keys_Filters) -> bool {
 	rt := ctx.rt
-	for p in collections.array_alloc_slice(&o.shape.props) {
+	for p in collections.to_slice(&o.shape.props) {
 		sym := atom_is_symbol(rt, p.atom)
-		if (sym && .symbols in filter) || (!sym && .strings in filter) {collections.array_alloc_append(out, p.atom)}
+		if (sym && .symbols in filter) || (!sym && .strings in filter) {collections.append(out, p.atom)}
 	}
 	return true
 }
@@ -550,7 +550,7 @@ module_rejected :: proc(ctx: ^_Pkg_Context, m: ^Module, err: Value) {
 	m.has_eval_exception = true
 	m.eval_exception = err
 	m.status = .evaluated
-	for p in collections.array_alloc_slice(&m.async_parents) {module_rejected(ctx, p, err)}
+	for p in collections.to_slice(&m.async_parents) {module_rejected(ctx, p, err)}
 	if !is_undefined(m.promise) {call(ctx, m.reject, UNDEFINED, {err})}
 }
 
@@ -560,7 +560,7 @@ async_module_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 	if m.status == .evaluated {return UNDEFINED}
 	m.async_evaluation = false
 	set_module_evaluated(ctx, m)
-	list := collections.array_alloc_make(tmp(ctx.rt), ^Module, 8)
+	list := collections.array_make(^Module, 8, tmp(ctx.rt))
 	gather_ancestors(m, &list)
 	// by increasing async evaluation order
 	for i in 1 ..< list.count {
@@ -569,7 +569,7 @@ async_module_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 		for j > 0 && list.data[j - 1].async_ts > x.async_ts {list.data[j] = list.data[j - 1]; j -= 1}
 		list.data[j] = x
 	}
-	for m1 in collections.array_alloc_slice(&list) {
+	for m1 in collections.to_slice(&list) {
 		if m1.status == .evaluated {continue}
 		if m1.has_tla {
 			execute_async_module(ctx, m1)
@@ -587,13 +587,13 @@ async_module_fulfilled :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 
 @(private = "file")
 gather_ancestors :: proc(m: ^Module, list: ^collections.Array(^Module)) {
-	for p in collections.array_alloc_slice(&m.async_parents) {
+	for p in collections.to_slice(&m.async_parents) {
 		in_list := false
-		for x in collections.array_alloc_slice(list) {if x == p {in_list = true; break}}
+		for x in collections.to_slice(list) {if x == p {in_list = true; break}}
 		if in_list || p.cycle_root.has_eval_exception {continue}
 		p.pending_async -= 1
 		if p.pending_async == 0 {
-			collections.array_alloc_append(list, p)
+			collections.append(list, p)
 			if !p.has_tla {gather_ancestors(p, list)}
 		}
 	}
@@ -628,7 +628,7 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 	idx += 1
 	m.stack_prev = stack_top^
 	stack_top^ = m
-	for &r in collections.array_alloc_slice(&m.req) {
+	for &r in collections.to_slice(&m.req) {
 		m1 := r.module
 		err: Value
 		idx, err = inner_evaluate(ctx, m1, idx, stack_top)
@@ -641,7 +641,7 @@ inner_evaluate :: proc(ctx: ^_Pkg_Context, m: ^Module, index: int, stack_top: ^^
 		}
 		if m1.async_evaluation {
 			m.pending_async += 1
-			collections.array_alloc_append(&m1.async_parents, m)
+			collections.append(&m1.async_parents, m)
 		}
 	}
 	if m.pending_async > 0 {
@@ -801,11 +801,11 @@ dynamic_import :: proc(ctx: ^_Pkg_Context, f: ^Frame, specifier: Value, options:
 				throw_type_error(ctx, "options.with must be an object")
 				return fail(ctx, cap)
 			}
-			keys := collections.array_alloc_make(tmp(rt), Atom, 4)
+			keys := collections.array_make(Atom, 4, tmp(rt))
 			if !own_property_keys(ctx, as_obj(w), &keys, {.strings}) {return fail(ctx, cap)}
 			ao := new_plain_object(ctx)
 			attrs = mk_obj(ao)
-			for k in collections.array_alloc_slice(&keys) {
+			for k in collections.to_slice(&keys) {
 				e := own_enumerable(ctx, as_obj(w), k)
 				if e < 0 {return fail(ctx, cap)}
 				if e == 0 {continue}

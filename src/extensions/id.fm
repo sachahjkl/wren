@@ -19,7 +19,7 @@ id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) ->
 	sha2.sha256_update(&c, data)
 	digest: [sha2.SHA256_DIGEST_SIZE]byte
 	_digest_0 := sha2.sha256_final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
-	out := memory.allocator_make_slice(allocator, byte, int(ID_LEN))
+	out := (memory.make_slice(byte, int(ID_LEN), allocator) or_else nil)
 	for i in 0 ..< ID_LEN / 2 {
 		out[2 * i] = 'a' + (digest[i] >> 4)
 		out[2 * i + 1] = 'a' + (digest[i] & 0x0F)
@@ -30,7 +30,7 @@ id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) ->
 // The id of a manifest "key" (base64 of the DER key). False when it is not base64.
 id_from_key :: proc(key: string, allocator: Allocator = context.allocator) -> (string, bool) {
 	trimmed := strings.trim_space(key)
-	der, err := (proc(allocator: Allocator, text: string) -> ([]u8, base64.Encoding_Error) { n, n_err := base64.base64_decoded_len(transmute([]u8)text); if n_err != .None do return nil, n_err; buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return nil, .Buffer_Too_Small; return base64.base64_decode(buf, text) })(context.temp_allocator, trimmed)
+	der, err := base64.base64_decode(trimmed, true, context.temp_allocator)
 	if err != .None || len(der) == 0 { return "", false }
 	return id_from_bytes(der, allocator), true
 }

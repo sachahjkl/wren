@@ -31,7 +31,7 @@ Ext_Background :: struct {
 	ever_ran: bool,                // its script ran once: the events it listens to are known
 	calls:    int,                 // its API calls in flight
 	idle:     base.Handle,
-	port_at:  time.Tick,           // when a port of its extension carried a message last
+	port_at:  time.Monotonic_Instant,           // when a port of its extension carried a message last
 	starts:   int,                 // how many times it started (about:extensions: one start a minute is a bug to look at)
 	unran:    int,                 // starts in a row whose script has not run yet (extensions.background.failed_starts_max)
 	saved:    bool,                // state.txt has its listeners (ext_bg_save_listeners)
@@ -66,41 +66,41 @@ ext_extension_start :: proc(e: ^extensions.Extension, startup: bool) {
 	if e.image == nil || !e.image.ok || !e.enabled { return }
 	im := e.image
 	m := &im.manifest
-	if m.background_worker == "" || collections.map_alloc_get_or_zero(&ext_router().backgrounds, e.id) != nil { return }
-	r := memory.allocator_new(context.allocator, Sw_Registration)
+	if m.background_worker == "" || (collections.map_get(&ext_router().backgrounds, e.id) or_else {}) != nil { return }
+	r := (memory.new(Sw_Registration, context.allocator) or_else nil)
 	r.extension = true
 	the_pages.sw_registry.next += 1
 	r.id = the_pages.sw_registry.next
-	r.origin = fmt.printf_alloc(context.allocator, "%s://%s", fmt.value(extensions.SCHEME_CHROME), fmt.value(e.id))
-	r.scope = strings.clone_or_empty(context.allocator, im.base_url)
-	r.script = strings.clone_or_empty(context.allocator, extensions.image_url(im, m.background_worker))
-	r.via_cache = strings.clone_or_empty(context.allocator, "imports")
-	r.preload_header = strings.clone_or_empty(context.allocator, "true")
+	r.origin = fmt.to_string("{}://{}", extensions.SCHEME_CHROME, e.id, allocator = context.allocator)
+	r.scope = (strings.clone(im.base_url, context.allocator) or_else "")
+	r.script = (strings.clone(extensions.image_url(im, m.background_worker), context.allocator) or_else "")
+	r.via_cache = (strings.clone("imports", context.allocator) or_else "")
+	r.preload_header = (strings.clone("true", context.allocator) or_else "")
 	v := sw_version_new(r, r.script, m.background_module)
-	v.image = memory.allocator_make_slice(context.allocator, byte, len(im.background_source))
+	v.image = (memory.make_slice(byte, len(im.background_source), context.allocator) or_else nil)
 	copy(v.image, im.background_source)
-	collections.array_alloc_append(&v.csp, strings.clone_or_empty(context.allocator, im.page_csp))
+	collections.array_append(&v.csp, (strings.clone(im.page_csp, context.allocator) or_else ""))
 	v.ext = extensions.image_retain(im)
 	v.ext_limits = ext_limits(ext_registry())
 	v.state = .Activated
 	r.active = v
-	b := memory.allocator_new(context.allocator, Ext_Background)
-	b.ext = strings.clone_or_empty(context.allocator, e.id)
+	b := (memory.new(Ext_Background, context.allocator) or_else nil)
+	b.ext = (strings.clone(e.id, context.allocator) or_else "")
 	b.reg, b.version = r, v
 	c := ext_context_new(e.id, .Background, 0, r.script)
 	b.ctx_id = c.id
-	collections.map_alloc_set(&ext_router().backgrounds, b.ext, b)
+	collections.map_set(&ext_router().backgrounds, b.ext, b)
 	// the listeners its script added when it last ran (state.txt): at the browser's start the background is known
 	// without running; an event starts it only when it listens to it (runtime.onStartup among them)
 	known := startup && e.listeners_known
 	if known {
-		for l in collections.array_alloc_slice(&e.listeners) { if !collections.map_alloc_has(&c.listening, l) { collections.map_alloc_set(&c.listening, strings.clone_or_empty(context.allocator, l), true) } }
+		for l in collections.array_to_slice(&e.listeners) { if !collections.map_has(&c.listening, l) { collections.map_set(&c.listening, (strings.clone(l, context.allocator) or_else ""), true) } }
 		b.ever_ran = true
 		b.saved = true
 	}
 	if startup { ext_emit(e.id, "runtime.onStartup", "[]") }   // (queued until its script ran, when it starts)
 	if !known { ext_bg_start(b) }
-	if known && collections.map_alloc_get_or_zero(&c.listening, EXT_IDLE_EVENT) { ext_idle_schedule() }
+	if known && (collections.map_get(&c.listening, EXT_IDLE_EVENT) or_else {}) { ext_idle_schedule() }
 }
 
 // The events its background listens to are kept in state.txt, when they changed since the last write.
@@ -110,11 +110,11 @@ ext_bg_save_listeners :: proc(b: ^Ext_Background) {
 	reg := ext_registry()
 	e := extensions.registry_find(reg, b.ext)
 	if c == nil || e == nil { return }
-	names := collections.array_alloc_make(context.temp_allocator, string, c.listening.count)
-	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&names, k) }
-	if b.saved && e.listeners_known && extensions.state_serialize(collections.array_alloc_slice(&names)) == extensions.state_serialize(collections.array_alloc_slice(&e.listeners)) { return }
+	names := collections.array_make(string, c.listening.count, context.temp_allocator)
+	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_append(&names, k) }
+	if b.saved && e.listeners_known && extensions.state_serialize(collections.array_to_slice(&names)) == extensions.state_serialize(collections.array_to_slice(&e.listeners)) { return }
 	b.saved = true
-	extensions.listeners_set(e, collections.array_alloc_slice(&names))
+	extensions.listeners_set(e, collections.array_to_slice(&names))
 	extensions.registry_save_state(reg, e)
 }
 
@@ -123,9 +123,9 @@ ext_extension_stop :: proc(id: string) {
 	r := ext_router()
 	ext_offscreen_close(id)   // ext_offscreen.odin: its offscreen document goes with it
 	worlds_stop_extension(id)   // ext_worlds.odin: its content scripts stop in every document
-	b, ok := collections.map_alloc_get(&r.backgrounds, id)
+	b, ok := collections.map_get(&r.backgrounds, id)
 	if !ok { return }
-	collections.map_alloc_delete_key(&r.backgrounds, id)
+	collections.map_remove(&r.backgrounds, id)
 	ext_bg_free(b)
 }
 
@@ -134,8 +134,8 @@ ext_bg_free :: proc(b: ^Ext_Background) {
 	if b.idle != base.NIL_HANDLE && r.loop != nil { host.clear_timer(r.loop, b.idle); b.idle = base.NIL_HANDLE }
 	ext_page_context_close(b.ctx_id)
 	sw_reg_free(b.reg)   // (stops its worker, frees its version)
-	memory.allocator_free_string(context.allocator, b.ext)
-	memory.allocator_free_ptr(context.allocator, b)
+	memory.free_string(b.ext, context.allocator)
+	memory.free_ptr(b, context.allocator)
 }
 
 // Starts its worker (its events wait in the version's queue until its script ran). False when it cannot start (no
@@ -171,7 +171,7 @@ ext_bg_send :: proc(b: ^Ext_Background, m: ^Worker_Msg) -> bool {
 	if !v.running {
 		limit := ext_registry().settings.events_max_queued
 		if limit > 0 && v.queue.count >= limit { msg_free(m); return false }
-		collections.array_alloc_append(&v.queue, m)
+		collections.array_append(&v.queue, m)
 		return true
 	}
 	link_send(v.worker.link, true, m)
@@ -182,7 +182,7 @@ ext_bg_send :: proc(b: ^Ext_Background, m: ^Worker_Msg) -> bool {
 ext_bg_event :: proc(b: ^Ext_Background, text: string) -> bool {
 	m := sw_event(.Ext)
 	m.code2 = EXT_TO_EVENT
-	m.text = strings.clone_or_empty(context.allocator, text)
+	m.text = (strings.clone(text, context.allocator) or_else "")
 	return ext_bg_send(b, m)
 }
 
@@ -193,14 +193,14 @@ ext_bg_answer :: proc(b: ^Ext_Background, call: u64, text: string) {
 	if v.worker == nil { return }
 	m := sw_event(.Ext, call)
 	m.code2 = EXT_TO_ANSWER
-	m.text = strings.clone_or_empty(context.allocator, text)
+	m.text = (strings.clone(text, context.allocator) or_else "")
 	link_send(v.worker.link, true, m)
 	ext_bg_touch(b)
 }
 
 // A port of the extension carried a message: its background stays up a while longer.
 ext_bg_port_touch :: proc(ext: string) {
-	if b := collections.map_alloc_get_or_zero(&ext_router().backgrounds, ext); b != nil { b.port_at = os.tick_now() }
+	if b := (collections.map_get(&ext_router().backgrounds, ext) or_else {}); b != nil { b.port_at = time.monotonic_now() }
 }
 
 @(private = "file")
@@ -229,10 +229,10 @@ ext_bg_idle_fire :: proc(data: rawptr) {
 @(private = "file")
 ext_bg_busy :: proc(b: ^Ext_Background) -> bool {
 	if b.calls > 0 || !b.version.running { return true }
-	for _me0 in ext_router().replies.entries { if _me0.state != .Occupied do continue; rep := _me0.value; for t in collections.array_alloc_slice(&rep.targets) { if t == b.ctx_id { return true } } }
+	for _me0 in ext_router().replies.entries { if _me0.state != .Occupied do continue; rep := _me0.value; for t in collections.array_to_slice(&rep.targets) { if t == b.ctx_id { return true } } }
 	if ext_has_open_port(b.ext) {
 		keep := ext_registry().settings.port_keepalive_ms
-		if time.duration_milliseconds(os.tick_since(b.port_at)) < f64(keep) { return true }
+		if time.duration_milliseconds(time.monotonic_since(b.port_at)) < f64(keep) { return true }
 	}
 	return false
 }
@@ -246,10 +246,10 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 		v.running = true
 		b.ever_ran = true
 		b.unran = 0
-		for q in collections.array_alloc_slice(&v.queue) { link_send(h.link, true, q) }
-		collections.array_alloc_clear(&v.queue)
+		for q in collections.array_to_slice(&v.queue) { link_send(h.link, true, q) }
+		collections.array_clear(&v.queue)
 		info := sw_event(.Registration)
-		info.text = strings.clone_or_empty(context.allocator, sw_reg_info(v.reg))
+		info.text = (strings.clone(sw_reg_info(v.reg), context.allocator) or_else "")
 		link_send(h.link, true, info)
 		// its listeners are known: they are kept for the browser's next start
 		ext_bg_save_listeners(b)
@@ -257,7 +257,7 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 		if e := extensions.registry_find(ext_registry(), b.ext); e != nil && e.installed != "" {
 			reason := e.installed
 			e.installed = ""
-			ext_emit(b.ext, "runtime.onInstalled", fmt.printf_alloc(context.temp_allocator, `[{"reason":%s}]`, fmt.value(extensions.json_quote(reason))))
+			ext_emit(b.ext, "runtime.onInstalled", fmt.temp(`[{{"reason":{}}}]`, extensions.json_quote(reason)))
 		}
 	case .Ext:
 		c := ext_context_by_id(b.ctx_id)
@@ -281,7 +281,7 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 		// clients.*, registration.update(): not an extension background's (its pages are not its clients)
 		a := sw_event(.Answer, m.id)
 		a.code2 = 1
-		a.text = strings.clone_or_empty(context.allocator, "NotSupportedError: not in an extension's background")
+		a.text = (strings.clone("NotSupportedError: not in an extension's background", context.allocator) or_else "")
 		link_send(h.link, true, a)
 	}
 	ext_bg_touch(b)
@@ -289,7 +289,7 @@ ext_bg_reply :: proc(h: ^Worker_Host, v: ^Sw_Version, m: ^Worker_Msg) {
 
 // The state of the background as about:extensions shows it.
 ext_bg_state :: proc(id: string) -> (exists, running: bool, starts: int) {
-	b := collections.map_alloc_get_or_zero(&ext_router().backgrounds, id)
+	b := (collections.map_get(&ext_router().backgrounds, id) or_else {})
 	if b == nil { return false, false, 0 }
 	return true, b.version.worker != nil, b.starts
 }

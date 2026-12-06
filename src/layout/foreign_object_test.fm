@@ -38,9 +38,9 @@ foreign_object_g_logo :: proc(t: ^testing.T) {
 	testing.expect(t, near(b.size, {28, 28}) && near(f.l.boxes.data[gr].size, {28, 28}), "its size in user units, its content laid out in it")
 	k: f32 = 26.0 / 24
 	m := box_matrix(&f.l, b)
-	testing.expectf(t, near(mat_apply(m, b.abs), {-2 * k, -2 * k}) && near(mat_apply(m, b.abs + {28, 28}), {26 * k, 26 * k}), "viewBox and translate(-2,-2): %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(m)))))
+	testing.expectf(t, near(mat_apply(m, b.abs), {-2 * k, -2 * k}) && near(mat_apply(m, b.abs + {28, 28}), {26 * k, 26 * k}), "viewBox and translate(-2,-2): {}", fmt.temp("[len={}]", len(m)))
 	g: ^Group
-	for &x in collections.array_alloc_slice(&f.l.groups) { if x.box == fo { g = &x } }
+	for &x in collections.to_slice(&f.l.groups) { if x.box == fo { g = &x } }
 	testing.expect(t, g != nil && g.effects == {.Filter, .Clip_Path}, "a group: the blur, then the clip")
 	testing.expect(t, len(b.cs.filter) == 1 && b.cs.filter[0].kind == .Blur && b.cs.filter[0].v == 1, "feGaussianBlur as blur(1px)")
 	sh := clip_path_shape(&f.l, fo)
@@ -66,7 +66,7 @@ foreign_object_viewport :: proc(t: ^testing.T) {
 	b := &f.l.boxes.data[fa]
 	testing.expect(t, f.l.boxes.data[bx(f, "pa")].size.x == 130, "the HTML laid out at its own size")
 	m := box_matrix(&f.l, b)
-	testing.expectf(t, near(mat_apply(m, b.abs), {20, 10}) && near(mat_apply(m, b.abs + {130, 40}), {280, 90}), "scaled by 2, the <g>'s translate and x / y: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(m)))))
+	testing.expectf(t, near(mat_apply(m, b.abs), {20, 10}) && near(mat_apply(m, b.abs + {130, 40}), {280, 90}), "scaled by 2, the <g>'s translate and x / y: {}", fmt.temp("[len={}]", len(m)))
 	testing.expect(t, hit(f, 22, 12) == el(f, "pa"), "hit through the transform")
 	// meet, centred: 2x, 50 px on each side
 	fb := &f.l.boxes.data[bx(f, "fb")]
@@ -88,16 +88,16 @@ foreign_object_paint_order :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	sv, fo, fo2 := bx(f, "svg"), bx(f, "fo"), bx(f, "fo2")
 	if !testing.expect(t, sv != NONE && fo != NONE && fo2 != NONE) { return }
-	parts := collections.array_alloc_make(context.temp_allocator, Svg_Parts, 4)
+	parts := collections.array_make(Svg_Parts, 4, context.temp_allocator)
 	inner_at, rest_at := -1, -1
-	for it, i in collections.array_alloc_slice(&f.l.items) {
-		if it.kind == .Replaced && it.box == sv { collections.array_alloc_append(&parts, it.parts) }
+	for it, i in collections.to_slice(&f.l.items) {
+		if it.kind == .Replaced && it.box == sv { collections.append(&parts, it.parts) }
 		if it.kind == .Replaced && it.box == sv && it.parts.from == 1 { rest_at = i }
 		if it.box == bx(f, "in") && inner_at < 0 { inner_at = i }
 		if it.kind == .Replaced && it.box == bx(f, "plain") { testing.expect(t, it.parts == {}, "no foreign object: the whole picture") }
 	}
 	// (the foreign object without a size makes no box: its part goes with the one before)
-	testing.expectf(t, parts.count == 3 && parts.data[0] == {0, 1} && parts.data[1] == {1, 3} && parts.data[2] == {3, 0}, "the parts: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(parts.count))))
+	testing.expectf(t, parts.count == 3 && parts.data[0] == {0, 1} && parts.data[1] == {1, 3} && parts.data[2] == {3, 0}, "the parts: {}", fmt.temp("[len={}]", parts.count))
 	testing.expect(t, inner_at >= 0 && rest_at > inner_at, "the part after the foreign object comes after its content")
 	testing.expect(t, .Clips in f.l.boxes.data[sv].flags, "an inline <svg> clips what it holds (overflow: hidden)")
 }
@@ -124,7 +124,7 @@ foreign_object_clips_nested :: proc(t: ^testing.T) {
 	cb := &f.l.boxes.data[c]
 	m := box_matrix(&f.l, cb)
 	top := content_rect(&f.l.boxes.data[bx(f, "svg")]).min
-	testing.expectf(t, near(mat_apply(m, cb.abs), top + {50, 50}) && near(mat_apply(m, cb.abs + {10, 10}), top + {70, 70}), "the nested viewport: x / y and its viewBox: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(m)))))
+	testing.expectf(t, near(mat_apply(m, cb.abs), top + {50, 50}) && near(mat_apply(m, cb.abs + {10, 10}), top + {70, 70}), "the nested viewport: x / y and its viewBox: {}", fmt.temp("[len={}]", len(m)))
 }
 
 // A nested <svg> clips a foreign object to its viewport (in the foreign object's coordinates), unless its overflow is
@@ -160,7 +160,7 @@ foreign_object_filter_chains :: proc(t: ^testing.T) {
 	a, b, c := bx(f, "a"), bx(f, "b"), bx(f, "c")
 	if !testing.expect(t, a != NONE && b != NONE && c != NONE) { return }
 	fa := f.l.boxes.data[a].cs.filter
-	testing.expectf(t, len(fa) == 4 && fa[0].kind == .Saturate && fa[0].v == 0.5 && fa[1].kind == .Blur && fa[1].v == 2 && fa[2].kind == .Brightness && fa[2].v == 2 && fa[3].kind == .Grayscale, "the chain, then the <g>'s: %d filters", fmt.value(len(fa)))
+	testing.expectf(t, len(fa) == 4 && fa[0].kind == .Saturate && fa[0].v == 0.5 && fa[1].kind == .Blur && fa[1].v == 2 && fa[2].kind == .Brightness && fa[2].v == 2 && fa[3].kind == .Grayscale, "the chain, then the <g>'s: {} filters", len(fa))
 	testing.expect(t, len(f.l.boxes.data[b].cs.filter) == 0, "feOffset: left out")
 	testing.expect(t, len(f.l.boxes.data[c].cs.filter) == 0, "not a chain: left out")
 }

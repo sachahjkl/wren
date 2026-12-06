@@ -32,9 +32,9 @@ field_text :: proc(w: ^Chrome_World) -> string { return ui.line_edit_string(&w.w
 
 @(private = "file")
 make_home :: proc(w: ^Chrome_World, i: int) {
-	tab := collections.array_alloc_slice(&w.wnd.tabs)[i]
-	memory.allocator_free_string(context.allocator, tab.url)
-	tab.url = strings.clone_or_empty(context.allocator, browser.HOME_URL)
+	tab := collections.to_slice(&w.wnd.tabs)[i]
+	memory.free(tab.url, context.allocator)
+	tab.url = (strings.clone(browser.HOME_URL, context.allocator) or_else "")
 }
 
 @(private = "file")
@@ -95,7 +95,7 @@ what_is_typed_stays_selected_as_a_whole_when_the_page_changes_its_address :: pro
 	w := chrome_start(t, {tabs = {FIRST}})
 	type_in_field(w)
 	ui.line_edit_select_all(&w.wnd.address)
-	browser.same_document_url(w.app, collections.array_alloc_slice(&w.wnd.tabs)[0], PUSHED_URL)
+	browser.same_document_url(w.app, collections.to_slice(&w.wnd.tabs)[0], PUSHED_URL)
 	session.frames(w.s, 2)
 	testing.expect_value(t, field_text(w), TYPED)
 }
@@ -114,12 +114,12 @@ what_is_typed_goes_when_the_keyboard_left_and_the_tab_changes :: proc(t: ^testin
 @(test)
 an_address_that_changes_replaces_a_field_nobody_typed_in :: proc(t: ^testing.T) {
 	w := chrome_start(t, {tabs = {FIRST}})
-	browser.same_document_url(w.app, collections.array_alloc_slice(&w.wnd.tabs)[0], PUSHED_URL)
+	browser.same_document_url(w.app, collections.to_slice(&w.wnd.tabs)[0], PUSHED_URL)
 	session.frames(w.s, 2)
 	testing.expect_value(t, field_text(w), PUSHED_URL)
 	// with the keyboard there and all of it selected too: the next letter replaces what came
 	chrome_command(w, "nav.focus_address")
-	browser.same_document_url(w.app, collections.array_alloc_slice(&w.wnd.tabs)[0], FIRST_URL)
+	browser.same_document_url(w.app, collections.to_slice(&w.wnd.tabs)[0], FIRST_URL)
 	session.frames(w.s, 2)
 	testing.expect_value(t, field_text(w), FIRST_URL)
 	testing.expect(t, ui.line_edit_has_selection(&w.wnd.address), "what came is selected")

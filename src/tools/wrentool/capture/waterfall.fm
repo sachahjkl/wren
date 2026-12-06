@@ -38,33 +38,33 @@ Waterfall_Sums :: struct {
 run_waterfall :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, WATERFALL_FLAGS)
 	if !ok { return EXIT_USAGE }
-	urls := collections.array_alloc_make(context.allocator, string, 0)
-	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.array_alloc_append(&urls, strings.clone_or_empty(context.allocator, u)) } }
+	urls := collections.array_make(string, 0, context.allocator)
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
 	if list := tooling.flag(f, "-List"); list != "" {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, list)
-		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(list))); return EXIT_USAGE }
-		for raw in strings.split_lines_alloc(context.allocator, string(data)) {
+		data, err := os.read_entire_file(list, context.allocator)
+		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", list)); return EXIT_USAGE }
+		for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 			line := strings.trim_space(raw)
-			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&urls, line) }
+			if line != "" && !strings.has_prefix(line, "#") { collections.append(&urls, line) }
 		}
 	}
 	if urls.count == 0 { _ = os.write_standard_error("wrentool waterfall -Urls a,b | -List file [-OutDir dir] [-Exe path] [-Runs n] [-Pref a=b] [-LimitMs n] [-Cold] [-Warm]\n"); return EXIT_USAGE }
 	exe := tooling.flag(f, "-Exe", bench.WREN_EXE)
-	if !os.path_exists(exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat)\n", fmt.value(exe))); return 1 }
+	if !os.exists(exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat)\n", exe)); return 1 }
 	dir := tooling.flag(f, "-OutDir", WATERFALL_OUT)
-	_ = os.make_directory_all_err(dir)
-	out, _ := os.path_abs(context.allocator, dir)
+	_ = os.make_directory_all(dir)
+	out, _ := os.absolute_path(dir, context.allocator)
 	limit := time.Duration(tooling.flag_int(f, "-LimitMs", WATERFALL_LIMIT_MS)) * time.Millisecond
 	linger := time.Duration(tooling.flag_int(f, "-AfterMs", WATERFALL_AFTER_MS)) * time.Millisecond
-	prefs := collections.array_alloc_make(context.allocator, string, 0)
-	collections.array_alloc_append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
-	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.array_alloc_append(&prefs, strings.clone_or_empty(context.allocator, p)) } }
+	prefs := collections.array_make(string, 0, context.allocator)
+	collections.append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
 
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(WATERFALL_HEADER)))
-	for url in collections.array_alloc_slice(&urls) {
+	_ = os.write_standard_output(fmt.to_string("{}\n", WATERFALL_HEADER))
+	for url in collections.to_slice(&urls) {
 		for run in 0 ..< tooling.flag_int(f, "-Runs", WATERFALL_RUNS) {
-			waterfall_load(exe, out, url, run, collections.array_alloc_slice(&prefs), limit, linger, tooling.flag_has(f, "-Idle"), tooling.flag(f, "-Stderr"), tooling.flag_has(f, "-Cold"), tooling.flag_has(f, "-Warm"))
-			memory.allocator_free_all(context.temp_allocator)
+			waterfall_load(exe, out, url, run, collections.to_slice(&prefs), limit, linger, tooling.flag_has(f, "-Idle"), tooling.flag(f, "-Stderr"), tooling.flag_has(f, "-Cold"), tooling.flag_has(f, "-Warm"))
+			memory.free_all(context.temp_allocator)
 		}
 	}
 	return 0
@@ -73,46 +73,46 @@ run_waterfall :: proc(args: []string) -> int {
 @(private = "file")
 waterfall_load :: proc(exe, out, url: string, run: int, prefs: []string, limit, linger: time.Duration, idle: bool, stderr: string, cold, warm: bool) {
 	slug := compare_slug(url)
-	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile_%s", fmt.value(out), fmt.value(slug))
+	profile := fmt.temp("{}/profile_{}", out, slug)
 	base.remove_tree(profile)
 	defer base.remove_tree(profile)
 	if warm {
 		first: bench.Wren
 		if !bench.start(&first, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold}) { return }
 		_ = api.navigate(&first.session, url, .Load, limit)
-		threads.sleep_milliseconds(i64(linger) / 1_000_000)
+		threads.sleep(time.Duration(i64(linger) / 1_000_000) * time.Millisecond)
 		bench.stop(&first)
 	}
 	w: bench.Wren
-	started := os.tick_now()
+	started := time.monotonic_now()
 	if !bench.start(&w, {exe = exe, profile = profile, window = .Headless, size = SWEEP_SIZE, prefs = prefs, stderr = stderr, cold = cold}) { return }
-	start_ms := time.duration_milliseconds(os.tick_since(started))
+	start_ms := time.duration_milliseconds(time.monotonic_since(started))
 	defer bench.stop(&w)
 	s := &w.session
 	before, _ := api.stats(s)
-	at := os.tick_now()
+	at := time.monotonic_now()
 	e := api.navigate(s, url, .Load, limit)
-	took := time.duration_milliseconds(os.tick_since(at))
+	took := time.duration_milliseconds(time.monotonic_since(at))
 	after, _ := api.stats(s)
 	idle_ms := 0.0
 	if idle {
 		_ = api.wait_idle(s, WATERFALL_IDLE_LIMIT)
-		idle_ms = time.duration_milliseconds(os.tick_since(at))
+		idle_ms = time.duration_milliseconds(time.monotonic_since(at))
 	} else {
-		threads.sleep_milliseconds(i64(linger) / 1_000_000)
+		threads.sleep(time.Duration(i64(linger) / 1_000_000) * time.Millisecond)
 	}
 	end, _ := api.stats(s)
 	n, ne := api.network(s)
-	if ne != .None { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "0\t%d\tno answer: %d\t%s\n", fmt.value(run), fmt.value(int(ne)), fmt.value(url))); return }
+	if ne != .None { _ = os.write_standard_output(fmt.to_string("0\t{}\tno answer: {}\t{}\n", run, int(ne), url)); return }
 	m := waterfall_sums(&n)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%.0f\t%d\t%.0f%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%d\t%d\t%d\t%d\t%.0f\t%d\t%s\t%.0f\n", fmt.value(idle_ms), fmt.value(run), fmt.value(took), fmt.value(e == .Timeout ? "!" : ""), fmt.value(n.doc.paint), fmt.value(n.doc.contentful), fmt.value(n.doc.interactive), fmt.value(n.doc.dcl), fmt.value(n.doc.load), fmt.value(m.count), fmt.value(m.h1), fmt.value(m.h2), fmt.value(m.h3), fmt.value(m.cached), fmt.value(m.failed), fmt.value(m.hosts), fmt.value(m.bytes >> 10), fmt.value(m.queued), fmt.value(m.max_queued), fmt.value(m.dns), fmt.value(m.connect), fmt.value(m.tls), fmt.value(m.wait), fmt.value(m.body), fmt.value(m.last_end), fmt.value(m.gaps), fmt.value(after.cpu_time_ms - before.cpu_time_ms), fmt.value(start_ms), fmt.value(after.cpu_time_ms), fmt.value(after.private_bytes >> 20), fmt.value(after.working_set_bytes >> 20), fmt.value(after.memory.wasm_compiles), fmt.value(after.memory.wasm_shipped_hits), fmt.value(after.memory.wasm_shipped_refused), fmt.value(after.js_first_realm_ms), fmt.value(after.memory.pages_bytes >> 20), fmt.value(url), fmt.value(end.cpu_time_ms - before.cpu_time_ms)))
-	waterfall_write(fmt.printf_alloc(context.temp_allocator, "%s/%s_%d.tsv", fmt.value(out), fmt.value(slug), fmt.value(run)), &n)
+	_ = os.write_standard_output(fmt.to_string("{:.0f}\t{}\t{:.0f}{}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{:.0f}\t{}\t{}\t{:.0f}\n", idle_ms, run, took, e == .Timeout ? "!" : "", n.doc.paint, n.doc.contentful, n.doc.interactive, n.doc.dcl, n.doc.load, m.count, m.h1, m.h2, m.h3, m.cached, m.failed, m.hosts, m.bytes >> 10, m.queued, m.max_queued, m.dns, m.connect, m.tls, m.wait, m.body, m.last_end, m.gaps, after.cpu_time_ms - before.cpu_time_ms, start_ms, after.cpu_time_ms, after.private_bytes >> 20, after.working_set_bytes >> 20, after.memory.wasm_compiles, after.memory.wasm_shipped_hits, after.memory.wasm_shipped_refused, after.js_first_realm_ms, after.memory.pages_bytes >> 20, url, end.cpu_time_ms - before.cpu_time_ms))
+	waterfall_write(fmt.temp("{}/{}_{}.tsv", out, slug, run), &n)
 }
 
 @(private = "file")
 waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
-	spans := memory.allocator_make_slice(context.temp_allocator, [2]f64, len(n.requests))
-	hosts := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	spans := (memory.make_slice([2]f64, len(n.requests), context.temp_allocator) or_else nil)
+	hosts := collections.map_make(string, bool, 0, context.temp_allocator)
 	for q, i in n.requests {
 		end := q.start_ms + (q.has_ms ? q.ms : 0)
 		spans[i] = {q.start_ms, end}
@@ -127,7 +127,7 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 		}
 		if scheme := strings.index_string(q.url, "://"); scheme >= 0 {
 			path := strings.index_byte(q.url[scheme + 3:], '/')
-			collections.map_alloc_set(&hosts, path < 0 ? q.url : q.url[:scheme + 3 + path], true)
+			collections.set(&hosts, path < 0 ? q.url : q.url[:scheme + 3 + path], true)
 		}
 		r.queued += q.queued
 		r.max_queued = max(r.max_queued, q.queued)
@@ -153,11 +153,11 @@ waterfall_sums :: proc(n: ^api.Network) -> (r: Waterfall_Sums) {
 
 @(private = "file")
 waterfall_write :: proc(path: string, n: ^api.Network) {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "%v\n", fmt.value("start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl"))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "{}\n", "start\tqueued\tdns\tconnect\ttls\tsending\tresponse\tdone\tms\tstatus\tprotocol\tcache\tdestination\tbytes\turl")
 	for q in n.requests {
 		tls := q.connect_end >= 0 && q.sending > q.connect_end ? q.sending - q.connect_end : 0
-		fmt.printf_builder(&b, "%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%d\t%s\t%s\t%s\t%d\t%s\n", fmt.value(q.start_ms), fmt.value(q.queued), fmt.value(q.dns_start >= 0 ? q.dns_end - q.dns_start : 0), fmt.value(q.connect_start >= 0 ? q.connect_end - q.connect_start : 0), fmt.value(tls), fmt.value(q.sending), fmt.value(q.response), fmt.value(q.done), fmt.value(q.ms), fmt.value(q.status), fmt.value(q.protocol), fmt.value(q.cache), fmt.value(q.destination), fmt.value(q.bytes), fmt.value(q.url))
+		fmt.write(&b, "{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{}\t{}\n", q.start_ms, q.queued, q.dns_start >= 0 ? q.dns_end - q.dns_start : 0, q.connect_start >= 0 ? q.connect_end - q.connect_start : 0, tls, q.sending, q.response, q.done, q.ms, q.status, q.protocol, q.cache, q.destination, q.bytes, q.url)
 	}
-	_ = os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&b)))
+	_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
 }

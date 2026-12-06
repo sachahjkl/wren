@@ -30,7 +30,7 @@ Nav_Verdict :: struct {
 
 // Says why a navigation did not happen: in the console of the document that asked (the tab's when none is left).
 nav_refused :: proc(t: ^Tab, from: ^page.Page, target, why: string) {
-	message := fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(why), fmt.value(target))
+	message := fmt.temp("{} {}", why, target)
 	if from != nil { page.log(from, .Error, message) } else { tab_log(t, .Error, message) }
 }
 
@@ -82,14 +82,14 @@ nav_neutral_address :: proc(target: string) -> string {
 	if i := strings.index_byte(rest, '#'); i >= 0 { rest, fragment = rest[:i], rest[i:] }
 	query := ""
 	if i := strings.index_byte(rest, '?'); i >= 0 { rest, query = rest[:i], rest[i + 1:] }
-	kept := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for part in strings.split_alloc(context.temp_allocator, query, "&") {
+	kept := collections.array_make(string, 0, context.temp_allocator)
+	for part in (strings.split(query, "&", context.temp_allocator) or_else nil) {
 		name := part
 		if i := strings.index_byte(part, '='); i >= 0 { name = part[:i] }
-		for n in names { if name == n { collections.array_alloc_append(&kept, part); break } }
+		for n in names { if name == n { collections.append(&kept, part); break } }
 	}
-	if kept.count == 0 { return (strings.concatenate(context.temp_allocator, []string{rest, fragment}) or_else "") }
-	return (strings.concatenate(context.temp_allocator, []string{rest, "?", (strings.join(context.temp_allocator, collections.array_alloc_slice(&kept), "&") or_else ""), fragment}) or_else "")
+	if kept.count == 0 { return (strings.concatenate([]string{rest, fragment}, context.temp_allocator) or_else "") }
+	return (strings.concatenate([]string{rest, "?", (strings.join(collections.to_slice(&kept), "&", context.temp_allocator) or_else ""), fragment}, context.temp_allocator) or_else "")
 }
 
 // The document a developer tools panel inspects (the current tab's): the addresses it offers to open come from that

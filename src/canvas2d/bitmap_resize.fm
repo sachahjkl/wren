@@ -111,7 +111,7 @@ resize_medium :: proc(src, out: ^Bitmap) {
 @(private = "file")
 resize_triangle :: proc(src, out: ^Bitmap) {
 	// horizontal pass: src.w -> out.w, height stays src.h
-	mid := memory.allocator_make_slice(context.temp_allocator, f32, out.w * src.h * 4)
+	mid := (memory.make_slice(f32, out.w * src.h * 4, context.temp_allocator) or_else nil)
 	if mid == nil { resize_bilinear(src, out); return }
 	resize_axis_h(src, mid, out.w)
 	resize_axis_v(mid, out.w, src.h, out)

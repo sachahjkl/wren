@@ -54,8 +54,8 @@ show_downloads :: proc(app: ^App, t: ^Tab, address: string) {
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
 	console_reset(t)
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, address)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, i18n.tr("Downloads"))
+	memory.free(t.url, context.allocator); t.url = (strings.clone(address, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("Downloads"), context.allocator) or_else "")
 	set_status(t, DOWNLOADS_URL)
 	app.dview.focus_search = true
 	downloads_mark_seen(app)
@@ -74,7 +74,7 @@ open_downloads :: proc(app: ^App) {
 
 @(private = "file")
 dl_by_id :: proc(app: ^App, id: u64) -> ^Download {
-	for d in collections.array_alloc_slice(&app.dls.list) { if d.id == id { return d } }
+	for d in collections.to_slice(&app.dls.list) { if d.id == id { return d } }
 	return nil
 }
 
@@ -103,21 +103,21 @@ dl_status :: proc(d: ^Download) -> string {
 		if .Dialog in d.out { return "Choose where to save it\u2026" }
 		sp := dl_speed_of(d)
 		if d.total > 0 {
-			s := fmt.printf_alloc(context.temp_allocator, "%s of %s", fmt.value(timefmt.size(d.received)), fmt.value(timefmt.size(d.total)))
-			if sp > 0 { s = fmt.printf_alloc(context.temp_allocator, "%s \u00b7 %s \u00b7 %s left", fmt.value(s), fmt.value(timefmt.rate(sp)), fmt.value(timefmt.duration(f64(d.total - d.received) / sp * 1000))) }
+			s := fmt.temp("{} of {}", timefmt.size(d.received), timefmt.size(d.total))
+			if sp > 0 { s = fmt.temp("{} \u00b7 {} \u00b7 {} left", s, timefmt.rate(sp), timefmt.duration(f64(d.total - d.received) / sp * 1000)) }
 			return s
 		}
-		return sp > 0 ? fmt.printf_alloc(context.temp_allocator, "%s \u00b7 %s", fmt.value(timefmt.size(d.received)), fmt.value(timefmt.rate(sp))) : timefmt.size(d.received)
+		return sp > 0 ? fmt.temp("{} \u00b7 {}", timefmt.size(d.received), timefmt.rate(sp)) : timefmt.size(d.received)
 	case .Awaiting_Path: return "Choose where to save it\u2026"
 	case .Flushing, .Moving: return "Finishing\u2026"
 	case .Done:
 		if !download_file_present(d) { return "Deleted or moved" }
-		parts := collections.array_alloc_make(context.temp_allocator, string, 0)
-		if h := dl_host(d.url); h != "" { collections.array_alloc_append(&parts, h) }
-		collections.array_alloc_append(&parts, timefmt.size(d.size))
+		parts := collections.array_make(string, 0, context.temp_allocator)
+		if h := dl_host(d.url); h != "" { collections.append(&parts, h) }
+		collections.append(&parts, timefmt.size(d.size))
 		lt := local_time(d.done_ms)
-		collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "%02d:%02d", fmt.value(lt.hour), fmt.value(lt.minute)))
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " \u00b7 ") or_else "")
+		collections.append(&parts, fmt.temp("{:02d}:{:02d}", lt.hour, lt.minute))
+		return (strings.join(collections.to_slice(&parts), " \u00b7 ", context.temp_allocator) or_else "")
 	case .Failed:    return d.error != "" ? safe_label(d.error, 90) : "Failed"
 	case .Cancelled: return "Cancelled"
 	}
@@ -201,14 +201,14 @@ dl_tile_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 @(private = "file")
 dl_tile :: proc(app: ^App, d: ^Download, size: f32) {
 	t := ui.frame_new(Dl_Tile)
-	ext := strings.to_upper_alloc(context.temp_allocator, strings.trim_left(filepath.extension(d.name), "."))
+	ext := (strings.to_upper(strings.trim_left(filepath.extension(d.name), "."), context.temp_allocator) or_else "")
 	if len(ext) > 4 { ext = ext[:4] }
 	t^ = {app = app, ext = ext != "" ? ext : "FILE", color = dl_kind_color(dl_kind_of(d.name)),
 		dim = d.state == .Done && d.missing, bad = d.state == .Failed || d.state == .Cancelled}
 	// the system's icon of its type, as the file manager shows it (by the file once it is there, else by its name)
 	t.icon = system_file_icon(app, d.state == .Done && d.path != "" && !d.missing ? d.path : d.name, false, int(math.round(size)))
 	ui.next({width = ui.px(size), height = ui.px(size)})
-	ui.custom(fmt.printf_alloc(context.temp_allocator, "###dlt_%d", fmt.value(d.id)), dl_tile_draw, t)
+	ui.custom(fmt.temp("###dlt_{}", d.id), dl_tile_draw, t)
 }
 
 ////////////////////////////////
@@ -283,7 +283,7 @@ dl_bar :: proc(app: ^App, d: ^Download, height: f32) {
 	b^ = {unknown = d.state == .Receiving && d.total <= 0,
 		now_ms = f64(host.now_ns(&app.loop)) / 1e6, accent = acc, light = draw.mix(acc, draw.Color{1, 1, 1, 1}, 0.4), track = trk}
 	ui.next({width = ui.fill(), height = ui.px(height)})
-	box := ui.custom(fmt.printf_alloc(context.temp_allocator, "###dlb_%d", fmt.value(d.id)), dl_bar_draw, b)
+	box := ui.custom(fmt.temp("###dlb_{}", d.id), dl_bar_draw, b)
 	b.shown = ui.anim(ui.key_from_string(box.key, "shown"), frac, 9, 0)
 	request_frames(app, 1)   // the band keeps moving
 }
@@ -301,7 +301,7 @@ dl_row :: proc(app: ^App, d: ^Download, w: f32, compact: bool) -> (act: Dl_Row_A
 	h := em * (compact ? (running ? 4.1 : 3.3) : (running ? 5.1 : 4.2))
 	ui.next({width = w < 0 ? ui.fill() : ui.px(w), height = ui.px(ui.dense(h)), axis = .X, cross = .Center, radius = em * 0.5, cursor = .Hand})
 	ui.push_tags("list_row")
-	row := ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects, .Hot_Within}, fmt.printf_alloc(context.temp_allocator, "###dlr_%d", fmt.value(d.id)))
+	row := ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects, .Hot_Within}, fmt.temp("###dlr_{}", d.id))
 	ui.pop_tags()
 	sig := ui.signal(row)
 	hot := ui.hot_within(row.key)
@@ -315,15 +315,15 @@ dl_row :: proc(app: ^App, d: ^Download, w: f32, compact: bool) -> (act: Dl_Row_A
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.5))})
 			if ui.row(.Center) {
 				ui.next({width = ui.fill(), height = ui.pct(1)})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###dln_%d", fmt.value(safe_label(d.state == .Done && d.path != "" ? filepath.base_name(d.path) : d.name, 120)), fmt.value(d.id)))
+				ui.label(fmt.temp("{}###dln_{}", safe_label(d.state == .Done && d.path != "" ? filepath.base_name(d.path) : d.name, 120), d.id))
 				if !compact && d.state == .Receiving && d.total > 0 && .Dialog not_in d.out {
 					// the figure the bar stands for
 					ui.next({width = ui.text_size(em * 0.5), height = ui.pct(1), font_size = em * 0.92})
-					if ui.tags("weak") { ui.label(fmt.printf_alloc(context.temp_allocator, "%d %%###dlp_%d", fmt.value(int(d.received * 100 / max(d.total, 1))), fmt.value(d.id))) }
+					if ui.tags("weak") { ui.label(fmt.temp("{} %###dlp_{}", int(d.received * 100 / max(d.total, 1)), d.id)) }
 				}
 			}
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.35)), font_size = em * 0.86})
-			if ui.tags("weak") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###dls_%d", fmt.value(dl_status(d)), fmt.value(d.id))) }
+			if ui.tags("weak") { ui.label(fmt.temp("{}###dls_{}", dl_status(d), d.id)) }
 			if running {
 				ui.space(ui.LINE_GAP)
 				dl_bar(app, d, em * (compact ? 0.45 : 0.6))
@@ -334,24 +334,24 @@ dl_row :: proc(app: ^App, d: ^Download, w: f32, compact: bool) -> (act: Dl_Row_A
 		switch {
 		case running && d.state == .Receiving:
 			if compact {
-				if remove_cross(fmt.printf_alloc(context.temp_allocator, "###dlx_%d", fmt.value(d.id)), true, em, "Cancel the download").clicked { act = .Cancel }
-			} else if ui.button((strings.concatenate(ui.frame_allocator(), []string{"###", fmt.printf_alloc(context.temp_allocator, "dlc_%d", fmt.value(d.id))}) or_else ""), "Cancel", lucide.X, {width = ui.px(em * 6)}).clicked { act = .Cancel }
+				if remove_cross(fmt.temp("###dlx_{}", d.id), true, em, "Cancel the download").clicked { act = .Cancel }
+			} else if ui.button((strings.concatenate([]string{"###", fmt.temp("dlc_{}", d.id)}, ui.frame_allocator()) or_else ""), "Cancel", lucide.X, {width = ui.px(em * 6)}).clicked { act = .Cancel }
 		case d.state == .Done && download_file_present(d):
 			if compact {
-				if dl_folder_button(fmt.printf_alloc(context.temp_allocator, "###dlf_%d", fmt.value(d.id)), hot, em).clicked { act = .Reveal }
+				if dl_folder_button(fmt.temp("###dlf_{}", d.id), hot, em).clicked { act = .Reveal }
 			} else {
-				if ui.button((strings.concatenate(ui.frame_allocator(), []string{"###", fmt.printf_alloc(context.temp_allocator, "dlo_%d", fmt.value(d.id))}) or_else ""), "Open", lucide.FILE, {intent = .Success, width = ui.px(em * 5.5)}).clicked { act = .Open }
+				if ui.button((strings.concatenate([]string{"###", fmt.temp("dlo_{}", d.id)}, ui.frame_allocator()) or_else ""), "Open", lucide.FILE, {intent = .Success, width = ui.px(em * 5.5)}).clicked { act = .Open }
 				ui.space(ui.CONTROL_GAP)
-				if ui.button((strings.concatenate(ui.frame_allocator(), []string{"###", fmt.printf_alloc(context.temp_allocator, "dlf_%d", fmt.value(d.id))}) or_else ""), "Show in folder", lucide.FOLDER_OPEN, {intent = .Info, width = ui.px(em * 8)}).clicked { act = .Reveal }
+				if ui.button((strings.concatenate([]string{"###", fmt.temp("dlf_{}", d.id)}, ui.frame_allocator()) or_else ""), "Show in folder", lucide.FOLDER_OPEN, {intent = .Info, width = ui.px(em * 8)}).clicked { act = .Reveal }
 			}
 		case download_finished(d):
-			if ui.button((strings.concatenate(ui.frame_allocator(), []string{"###", fmt.printf_alloc(context.temp_allocator, "dlr_%d", fmt.value(d.id))}) or_else ""), d.state == .Done ? "Download again" : "Try again", d.state == .Done ? lucide.DOWNLOAD : lucide.REFRESH_CW, {intent = .Primary, width = ui.px(em * (compact ? 9 : 9.5))}).clicked { act = .Retry }
+			if ui.button((strings.concatenate([]string{"###", fmt.temp("dlr_{}", d.id)}, ui.frame_allocator()) or_else ""), d.state == .Done ? "Download again" : "Try again", d.state == .Done ? lucide.DOWNLOAD : lucide.REFRESH_CW, {intent = .Primary, width = ui.px(em * (compact ? 9 : 9.5))}).clicked { act = .Retry }
 		}
 		if !compact && download_finished(d) {
 			ui.space(ui.CONTROL_GAP)
 			ui.next({width = ui.px(em * 2.2), height = ui.px(ui.dense(em * 2)), radius = em * CHROME_BUTTON_RADIUS})
 			if ui.tags("ghost_button") {
-				mb := ui.button(fmt.printf_alloc(context.temp_allocator, "dlm_%d", fmt.value(d.id)), "\u22ef")
+				mb := ui.button(fmt.temp("dlm_{}", d.id), "\u22ef")
 				at = mb.box.rect
 				tip(mb, "More")
 				if mb.clicked { act = .Menu }
@@ -438,9 +438,9 @@ dl_menu_items :: proc(app: ^App, d: ^Download) {
 			app.dls.handlers_for = d.id
 		}
 		if len(app.dls.handlers) > 0 {
-			if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "Open with###dlw_%d", fmt.value(d.id)), icon = lucide.EXTERNAL_LINK) {
+			if ui.menu_submenu(fmt.temp("Open with###dlw_{}", d.id), icon = lucide.EXTERNAL_LINK) {
 				for h, i in app.dls.handlers {
-					label := h.default ? fmt.printf_alloc(context.temp_allocator, "%s (default)###dlh_%d", fmt.value(h.name), fmt.value(i)) : fmt.printf_alloc(context.temp_allocator, "%s###dlh_%d", fmt.value(h.name), fmt.value(i))
+					label := h.default ? fmt.temp("{} (default)###dlh_{}", h.name, i) : fmt.temp("{}###dlh_{}", h.name, i)
 					if ui.menu_item(label, icon = lucide.EXTERNAL_LINK).clicked {
 						downloads_open_with(app, d.path, h.id, h.name)
 						ui.menu_close()
@@ -488,9 +488,9 @@ downloads_page :: proc(app: ^App, t: ^Tab) {
 				active, _, _, speed := downloads_progress(app)
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
-					summary := fmt.printf_alloc(context.temp_allocator, app.dls.list.count == 1 ? "%d download" : "%d downloads", fmt.value(app.dls.list.count))
-					if active > 0 { summary = fmt.printf_alloc(context.temp_allocator, "%d in progress%s", fmt.value(active), fmt.value(speed > 0 ? fmt.printf_alloc(context.temp_allocator, " \u00b7 %s/s", fmt.value(timefmt.size(i64(speed)))) : "")) }
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###dl_count", fmt.value(summary)))
+					summary := fmt.temp(app.dls.list.count == 1 ? "{} download" : "{} downloads", app.dls.list.count)
+					if active > 0 { summary = fmt.temp("{} in progress{}", active, speed > 0 ? fmt.temp(" \u00b7 {}/s", timefmt.size(i64(speed))) : "") }
+					ui.label(fmt.temp("{}###dl_count", summary))
 				}
 				ui.space(ui.PAGE_MARGIN)
 			}
@@ -506,7 +506,7 @@ downloads_page :: proc(app: ^App, t: ^Tab) {
 				ui.space(ui.CONTROL_GAP)
 				if ui.tags("weak") {
 					ui.next({width = ui.fill(), height = ui.pct(1)})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "Saved in %s###dl_dir", fmt.value(safe_label(download_dir(app), 120))))
+					ui.label(fmt.temp("Saved in {}###dl_dir", safe_label(download_dir(app), 120)))
 				}
 				if ui.button("###dl_pick", "Change\u2026", lucide.FOLDER_SEARCH, {intent = .Primary, tip = "Choose the folder the downloads go to (browser.download.directory)", width = ui.px(em * 7.5)}).clicked { download_pick_folder(app) }
 				if app.dls.cfg.dir != "" {
@@ -533,26 +533,26 @@ platform_open_dir :: proc(dir: string) {
 @(private = "file")
 downloads_open_with :: proc(app: ^App, path, handler, name: string) {
 	Open_With_Job :: struct { app: ^App, path, handler, name: string, failed: bool }
-	j := memory.allocator_new(context.allocator, Open_With_Job)
-	j^ = {app = app, path = strings.clone_or_empty(context.allocator, path), handler = strings.clone_or_empty(context.allocator, handler), name = strings.clone_or_empty(context.allocator, name)}
-	drop :: proc(data: rawptr) { j := (^Open_With_Job)(data); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.handler); memory.allocator_free_string(context.allocator, j.name); memory.allocator_free_ptr(context.allocator, j) }
+	j := (memory.new(Open_With_Job, context.allocator) or_else nil)
+	j^ = {app = app, path = (strings.clone(path, context.allocator) or_else ""), handler = (strings.clone(handler, context.allocator) or_else ""), name = (strings.clone(name, context.allocator) or_else "")}
+	drop :: proc(data: rawptr) { j := (^Open_With_Job)(data); memory.free(j.path, context.allocator); memory.free(j.handler, context.allocator); memory.free(j.name, context.allocator); memory.free(j, context.allocator) }
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Open_With_Job)(data)
 		j.failed = !desktop.open_with(j.path, j.handler)
 	}, proc(data: rawptr) {
 		j := (^Open_With_Job)(data)
 		defer drop(j)
-		if j.failed { announce(j.app, .Bad, fmt.printf_alloc(context.temp_allocator, "%s could not open %s", fmt.value(j.name), fmt.value(filepath.base_name(j.path)))); request_frames(j.app, 2) }
+		if j.failed { announce(j.app, .Bad, fmt.temp("{} could not open {}", j.name, filepath.base_name(j.path))); request_frames(j.app, 2) }
 	}, j, drop)
 }
 
 @(private = "file")
 downloads_list :: proc(app: ^App, menu_key: string) {
 	em := ui.font_size()
-	query := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(ui.line_edit_string(&app.dview.search)))
+	query := (strings.to_lower(strings.trim_space(ui.line_edit_string(&app.dview.search)), context.temp_allocator) or_else "")
 	matches :: proc(x: ^Download, q: string) -> bool {
 		if q == "" { return true }
-		return strings.contains(strings.to_lower_alloc(context.temp_allocator, x.name), q) || strings.contains(strings.to_lower_alloc(context.temp_allocator, x.url), q)
+		return strings.contains((strings.to_lower(x.name, context.temp_allocator) or_else ""), q) || strings.contains((strings.to_lower(x.url, context.temp_allocator) or_else ""), q)
 	}
 	shown := 0
 	// the running ones first, newest first
@@ -588,7 +588,7 @@ downloads_list :: proc(app: ^App, menu_key: string) {
 				ui.space(ui.PAGE_MARGIN)
 				if ui.tags("weak") {
 					ui.next({width = ui.fill(), height = ui.pct(1)})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###dld_%d", fmt.value(day_heading(lt, today, yesterday)), fmt.value(key)))
+					ui.label(fmt.temp("{}###dld_{}", day_heading(lt, today, yesterday), key))
 				}
 			}
 		}
@@ -710,7 +710,7 @@ downloads_button :: proc(app: ^App, t: ^Tab) {
 	em := ui.font_size()
 	active, frac, known, speed := downloads_progress(app)
 	unseen := false
-	for x in collections.array_alloc_slice(&app.dls.list) { if x.unseen { unseen = true; break } }
+	for x in collections.to_slice(&app.dls.list) { if x.unseen { unseen = true; break } }
 	d := ui.frame_new(Dl_Button)
 	acc := ui.color("accent")
 	txt := ui.color("text")
@@ -723,7 +723,7 @@ downloads_button :: proc(app: ^App, t: ^Tab) {
 	ui.pop_tags()
 	d.frac = ui.anim(ui.key_from_string(b.key, "frac"), frac, 9, 0)
 	sig := ui.signal(b)
-	key := fmt.printf_alloc(context.temp_allocator, "downloads_panel_%x", fmt.value(u64(b.parent.key)))
+	key := fmt.temp("downloads_panel_{:x}", u64(b.parent.key))
 	// a download began: the drop-down opens under the button, once the button has a place (the frame it first shows, it has none)
 	if window_asked(app, .Downloads_Panel, b) && !ui.menu_is_open(key) { ui.menu_open(key, b.rect, b.key, align = .End) }
 	if sig.clicked {
@@ -735,7 +735,7 @@ downloads_button :: proc(app: ^App, t: ^Tab) {
 	if !open {
 		text := "Downloads (Ctrl+J)"
 		if active > 0 {
-			text = known ? fmt.printf_alloc(context.temp_allocator, "%d downloading, %d %%%s", fmt.value(active), fmt.value(int(frac * 100)), fmt.value(speed > 0 ? fmt.printf_alloc(context.temp_allocator, " \u00b7 %s/s", fmt.value(timefmt.size(i64(speed)))) : "")) : fmt.printf_alloc(context.temp_allocator, "%d downloading", fmt.value(active))
+			text = known ? fmt.temp("{} downloading, {} %{}", active, int(frac * 100), speed > 0 ? fmt.temp(" \u00b7 {}/s", timefmt.size(i64(speed))) : "") : fmt.temp("{} downloading", active)
 		}
 		tip(sig, text)
 	}

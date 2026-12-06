@@ -119,7 +119,7 @@ parse_cookie_date :: proc(s: string) -> (ms: i64, ok: bool) {
 
 @(private)
 parse_time_token :: proc(tok: string) -> (h, m, s: int, ok: bool) {
-	parts := strings.split_alloc(context.temp_allocator, tok, ":")
+	parts := (strings.split(tok, ":", context.temp_allocator) or_else nil)
 	if len(parts) != 3 { return }
 	vals: [3]int
 	for p, i in parts {

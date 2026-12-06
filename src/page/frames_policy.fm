@@ -84,20 +84,20 @@ sandbox_allows :: #force_inline proc(s: Sandbox, t: Sandbox_Token) -> bool { ret
 // Whether a response with these X-Frame-Options values may be shown in a frame whose ancestors' origins are
 // `ancestors` (parent first). `self` is the response's origin. Values are the header's fields, comma separated.
 xfo_allows :: proc(values: []string, self: url.Origin, ancestors: []url.Origin) -> bool {
-	opts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	opts := collections.array_make(string, 0, context.temp_allocator)
 	for v in values {
-		for part in strings.split_alloc(context.temp_allocator, v, ",") {
+		for part in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 			t := base.ascii_lower(strings.trim_space(part))
 			if t == "" { continue }
 			dup := false
-			for o in collections.array_alloc_slice(&opts) { if o == t { dup = true } }
-			if !dup { collections.array_alloc_append(&opts, t) }
+			for o in collections.array_to_slice(&opts) { if o == t { dup = true } }
+			if !dup { collections.array_append(&opts, t) }
 		}
 	}
 	if opts.count == 0 { return true }
 	if opts.count > 1 {
 		// conflicting values block; several invalid ones do not
-		for o in collections.array_alloc_slice(&opts) { if o == "deny" || o == "sameorigin" || o == "allowall" { return false } }
+		for o in collections.array_to_slice(&opts) { if o == "deny" || o == "sameorigin" || o == "allowall" { return false } }
 		return true
 	}
 	switch opts.data[0] {
@@ -168,17 +168,17 @@ Permissions_Policy :: struct {
 }
 
 permissions_policy_destroy :: proc(pp: ^Permissions_Policy) {
-	for &e in collections.array_alloc_slice(&pp.entries) {
-		for &o in collections.array_alloc_slice(&e.list.origins) { url.origin_destroy(&o) }
-		collections.array_alloc_destroy(&e.list.origins)
+	for &e in collections.array_to_slice(&pp.entries) {
+		for &o in collections.array_to_slice(&e.list.origins) { url.origin_destroy(&o) }
+		collections.array_destroy(&e.list.origins)
 	}
-	collections.array_alloc_destroy(&pp.entries)
+	collections.array_destroy(&pp.entries)
 	pp^ = {}
 }
 
 @(private)
 policy_has :: proc(pp: ^Permissions_Policy, f: Feature) -> ^Policy_Entry {
-	for &e in collections.array_alloc_slice(&pp.entries) { if e.feature == f { return &e } }
+	for &e in collections.array_to_slice(&pp.entries) { if e.feature == f { return &e } }
 	return nil
 }
 
@@ -186,29 +186,29 @@ policy_has :: proc(pp: ^Permissions_Policy, f: Feature) -> ^Policy_Entry {
 // 'self', 'src', 'none' or origins; an empty one means 'src'. `allowfullscreen` adds fullscreen *, as HTML says.
 parse_allow_attribute :: proc(value: string, allowfullscreen: bool = false) -> Permissions_Policy {
 	pp: Permissions_Policy
-	for directive in strings.split_alloc(context.temp_allocator, value, ";") {
-		toks := collections.array_alloc_make(context.temp_allocator, string, 0)
+	for directive in (strings.split(value, ";", context.temp_allocator) or_else nil) {
+		toks := collections.array_make(string, 0, context.temp_allocator)
 		rest := directive
-		for t in strings.fields_iterator(&rest) { collections.array_alloc_append(&toks, t) }
+		for t in strings.fields_iterator(&rest) { collections.array_append(&toks, t) }
 		if toks.count == 0 { continue }
 		f, known := feature_by_name(base.ascii_lower(toks.data[0]))
 		if !known || policy_has(&pp, f) != nil { continue }
 		e := Policy_Entry{feature = f}
 		if toks.count == 1 { e.list.src = true }
-		for t in collections.array_alloc_slice(&toks)[1:] {
+		for t in collections.array_to_slice(&toks)[1:] {
 			switch base.ascii_lower(t) {
 			case "*": e.list.all = true
 			case "'self'": e.list.self = true
 			case "'src'": e.list.src = true
 			case "'none'":
 			case:
-				if o, ok := url.origin_parse(strings.trim_right(t, "/")); ok && !o.opaque { collections.array_alloc_append(&e.list.origins, o) }
+				if o, ok := url.origin_parse(strings.trim_right(t, "/")); ok && !o.opaque { collections.array_append(&e.list.origins, o) }
 			}
 		}
-		collections.array_alloc_append(&pp.entries, e)
+		collections.array_append(&pp.entries, e)
 	}
 	if allowfullscreen && policy_has(&pp, .Fullscreen) == nil {
-		collections.array_alloc_append(&pp.entries, Policy_Entry{feature = .Fullscreen, list = {all = true}})
+		collections.array_append(&pp.entries, Policy_Entry{feature = .Fullscreen, list = {all = true}})
 	}
 	return pp
 }
@@ -230,10 +230,10 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 			items: []string
 			if strings.has_prefix(val, "(") && strings.has_suffix(val, ")") {
 				inner := val[1:len(val) - 1]
-				list := collections.array_alloc_make(context.temp_allocator, string, 0)
+				list := collections.array_make(string, 0, context.temp_allocator)
 				rest := inner
-				for t in strings.fields_iterator(&rest) { collections.array_alloc_append(&list, t) }
-				items = collections.array_alloc_slice(&list)
+				for t in strings.fields_iterator(&rest) { collections.array_append(&list, t) }
+				items = collections.array_to_slice(&list)
 			} else {
 				items = {val}
 			}
@@ -243,10 +243,10 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 				case it == "self": e.list.self = true
 				case it == "src": e.list.src = true
 				case len(it) >= 2 && it[0] == '"' && it[len(it) - 1] == '"':
-					if o, ok := url.origin_parse(strings.trim_right(it[1:len(it) - 1], "/")); ok && !o.opaque { collections.array_alloc_append(&e.list.origins, o) }
+					if o, ok := url.origin_parse(strings.trim_right(it[1:len(it) - 1], "/")); ok && !o.opaque { collections.array_append(&e.list.origins, o) }
 				}
 			}
-			collections.array_alloc_append(&pp.entries, e)
+			collections.array_append(&pp.entries, e)
 		}
 	}
 	return pp
@@ -254,7 +254,7 @@ parse_permissions_policy_header :: proc(values: []string) -> Permissions_Policy 
 
 @(private)
 split_top_level :: proc(s: string, sep: u8) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	depth, start := 0, 0
 	quoted := false
 	for i in 0 ..< len(s) {
@@ -265,12 +265,12 @@ split_top_level :: proc(s: string, sep: u8) -> []string {
 		case c == '(': depth += 1
 		case c == ')': depth = max(depth - 1, 0)
 		case c == sep && depth == 0:
-			collections.array_alloc_append(&out, s[start:i])
+			collections.array_append(&out, s[start:i])
 			start = i + 1
 		}
 	}
-	collections.array_alloc_append(&out, s[start:])
-	return collections.array_alloc_slice(&out)
+	collections.array_append(&out, s[start:])
+	return collections.array_to_slice(&out)
 }
 
 // Does `list` match `origin`? `self` is the document's (or the container document's) origin, `src` the origin the
@@ -279,7 +279,7 @@ allowlist_matches :: proc(list: ^Allowlist, origin, self, src: url.Origin) -> bo
 	if list.all { return true }
 	if list.self && url.same_origin(origin, self) { return true }
 	if list.src && url.same_origin(origin, src) { return true }
-	for o in collections.array_alloc_slice(&list.origins) { if url.same_origin(origin, o) { return true } }
+	for o in collections.array_to_slice(&list.origins) { if url.same_origin(origin, o) { return true } }
 	return false
 }
 

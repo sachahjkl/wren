@@ -60,7 +60,7 @@ Spec_Entry :: struct {
 // What makes two requests one (HTML "preload key"); temporary.
 @(private = "file")
 spec_key :: proc(r: Request_Desc) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "%d %d %d %d %s", fmt.value(int(r.destination)), fmt.value(int(r.mode)), fmt.value(int(r.credentials)), fmt.value(int(r.script)), fmt.value(r.url))
+	return fmt.temp("{} {} {} {} {}", int(r.destination), int(r.mode), int(r.credentials), int(r.script), r.url)
 }
 
 // A plain GET a document's element makes: what can have been asked ahead.
@@ -72,7 +72,7 @@ spec_eligible :: proc(r: Request_Desc) -> bool {
 // Makes the table of a document's requests ahead and gives it to `env`: its fetches find it there. `env` and `scope` are the
 // page's; speculation_destroy ends it.
 speculation_make :: proc(l: ^Loader, env: ^Environment, scope: ^base.Scope) -> ^Speculation {
-	s := memory.allocator_new(context.allocator, Speculation)
+	s := (memory.new(Speculation, context.allocator) or_else nil)
 	s.loader, s.env, s.scope = l, env, scope
 	env.speculation = s
 	return s
@@ -98,17 +98,17 @@ spec_csp_allows :: proc(l: ^Loader, env: ^Environment, r: Request_Desc) -> bool 
 speculate :: proc(s: ^Speculation, r: Request_Desc, link: bool = false) -> bool {
 	if s == nil || s.ended || !spec_eligible(r) { return false }
 	key := spec_key(r)
-	if e, ok := collections.map_alloc_get(&s.entries, key); ok {
+	if e, ok := collections.get(&s.entries, key); ok {
 		e.await_link ||= link
 		return false
 	}
 	if !spec_csp_allows(s.loader, s.env, r) { return false }
-	e := memory.allocator_new(context.allocator, Spec_Entry)
+	e := (memory.new(Spec_Entry, context.allocator) or_else nil)
 	e.spec = s
-	e.key = strings.clone_or_empty(context.allocator, key)
+	e.key = (strings.clone(key, context.allocator) or_else "")
 	e.listed = true
 	e.await_link = link
-	collections.map_alloc_set(&s.entries, e.key, e)
+	collections.set(&s.entries, e.key, e)
 	s.made += 1
 	req := r
 	req.initiator = s.env
@@ -136,7 +136,7 @@ spec_claim :: proc(l: ^Loader, d: Start_Desc) -> ^Spec_Entry {
 	if r.speculative || r.initiator == nil { return nil }
 	s := r.initiator.speculation
 	if s == nil || s.loader != l || s.entries.count == 0 || !spec_eligible(r) { return nil }
-	e, ok := collections.map_alloc_get(&s.entries, spec_key(r))
+	e, ok := collections.get(&s.entries, spec_key(r))
 	if !ok || (e.taken && !d.preload) { return nil }
 	s.reused += 1
 	if d.preload { e.await_link = false } else { e.taken = true }
@@ -148,7 +148,7 @@ spec_claim :: proc(l: ^Loader, d: Start_Desc) -> ^Spec_Entry {
 spec_unlist :: proc(e: ^Spec_Entry) {
 	if !e.listed { return }
 	e.listed = false
-	collections.map_alloc_delete_key(&e.spec.entries, e.key)
+	collections.remove(&e.spec.entries, e.key)
 }
 
 // An entry out of the table with nobody following has no use left: its request stops.
@@ -161,19 +161,19 @@ spec_settle :: proc(e: ^Spec_Entry) {
 	}
 	if e.has_response {
 		r := &e.response
-		memory.allocator_free_string(context.allocator, r.status_text); memory.allocator_free_string(context.allocator, r.url)
+		memory.free(r.status_text, context.allocator); memory.free(r.url, context.allocator)
 		http.headers_destroy(&r.headers)
 		http.mime_destroy(&r.mime)
 	}
-	memory.allocator_free_string(context.allocator, e.key); collections.array_alloc_destroy(&e.body); collections.array_alloc_destroy(&e.followers); memory.allocator_free_string(context.allocator, e.detail)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free(e.key, context.allocator); collections.destroy(&e.body); collections.destroy(&e.followers); memory.free(e.detail, context.allocator)
+	memory.free(e, context.allocator)
 }
 
 // A follower went (cancelled or served).
 @(private)
 spec_forget :: proc(e: ^Spec_Entry, h: base.Handle) {
-	for f, i in collections.array_alloc_slice(&e.followers) {
-		if f == h { collections.array_alloc_unordered_remove(&e.followers, i); break }
+	for f, i in collections.to_slice(&e.followers) {
+		if f == h { collections.unordered_remove(&e.followers, i); break }
 	}
 	spec_settle(e)
 }
@@ -190,7 +190,7 @@ spec_finish :: proc(t: ^Task, e: ^Spec_Entry) {
 	}
 	l, h := t.loader, t.self
 	out := Event{kind = .Done}
-	if t.collect { out.data = collections.array_alloc_slice(&e.body) }
+	if t.collect { out.data = collections.to_slice(&e.body) }
 	deliver(t, &out)
 	release(l, h)
 }
@@ -213,7 +213,7 @@ spec_follow :: proc(task: ^Task) {
 			return
 		}
 		if !t.collect && e.body.count > 0 {
-			data := Event{kind = .Data, data = collections.array_alloc_slice(&e.body)}
+			data := Event{kind = .Data, data = collections.to_slice(&e.body)}
 			deliver(t, &data)
 			if t = base.pool_get(&l.tasks, h); t == nil { return }
 		}
@@ -230,12 +230,12 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 	case .Response:
 		r := ev.response
 		e.response = r^
-		e.response.status_text = strings.clone_or_empty(context.allocator, r.status_text)
-		e.response.url = strings.clone_or_empty(context.allocator, r.url)
+		e.response.status_text = (strings.clone(r.status_text, context.allocator) or_else "")
+		e.response.url = (strings.clone(r.url, context.allocator) or_else "")
 		e.response.headers = http.headers_clone(r.headers)
 		e.response.mime = http.mime_clone(r.mime)
 		e.has_response = true
-	case .Data: collections.array_alloc_append_slice(&e.body, ev.data)
+	case .Data: collections.append_slice(&e.body, ev.data)
 	case .Done:
 		e.ended = true
 		e.task = base.NIL_HANDLE
@@ -243,12 +243,12 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 		e.ended, e.failed = true, true
 		e.task = base.NIL_HANDLE
 		e.error, e.net_code, e.net_flags = ev.error, ev.net_code, ev.net_flags
-		e.detail = strings.clone_or_empty(context.allocator, ev.detail)
+		e.detail = (strings.clone(ev.detail, context.allocator) or_else "")
 		if ev.error == .Blocked_Csp { spec_unlist(e) }   // (found on a redirect: the element's own request is to report it)
 	}
 	e.passing = true
-	list := memory.allocator_make_slice(context.temp_allocator, base.Handle, e.followers.count)
-	copy(list, collections.array_alloc_slice(&e.followers))
+	list := (memory.make_slice(base.Handle, e.followers.count, context.temp_allocator) or_else nil)
+	copy(list, collections.to_slice(&e.followers))
 	for h in list {
 		t := base.pool_get(&l.tasks, h)   // (a follower's callback may have cancelled others)
 		if t == nil || !t.follow_live { continue }
@@ -268,9 +268,9 @@ spec_event :: proc(user: rawptr, task: base.Handle, ev: ^Event) {
 speculation_end :: proc(s: ^Speculation) {
 	if s == nil || s.ended { return }
 	s.ended = true
-	list := collections.array_alloc_make(context.temp_allocator, ^Spec_Entry, s.entries.count)
-	for _me0 in s.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; collections.array_alloc_append(&list, e) }
-	for e in collections.array_alloc_slice(&list) {
+	list := collections.array_make(^Spec_Entry, s.entries.count, context.temp_allocator)
+	for _me0 in s.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; collections.append(&list, e) }
+	for e in collections.to_slice(&list) {
 		spec_unlist(e)
 		spec_settle(e)
 	}
@@ -287,7 +287,7 @@ speculation_destroy :: proc(s: ^Speculation) {
 	if s == nil { return }
 	speculation_end(s)
 	s.env.speculation = nil
-	collections.map_alloc_destroy(&s.entries)
-	memory.allocator_free_ptr(context.allocator, s)
+	collections.destroy(&s.entries)
+	memory.free(s, context.allocator)
 }
 

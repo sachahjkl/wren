@@ -19,14 +19,14 @@ is_line_names :: #force_inline proc(v: css.Value) -> bool { return v.kind == .Bl
 
 @(private)
 parse_line_names :: proc(cx: ^Cx, v: css.Value) -> ([]string, bool) {
-	out := collections.array_alloc_make(cx.alloc, string, 0)
+	out := collections.array_make(string, 0, cx.alloc)
 	for it in v.children {
 		if css.is_ws_value(it) { continue }
 		if !tok_is(it, .Ident) { return nil, false }
 		switch ident_lower(it) { case "span", "auto": return nil, false }
-		collections.array_alloc_append(&out, strings.clone_or_empty(cx.alloc, it.tok.text))
+		collections.array_append(&out, (strings.clone(it.tok.text, cx.alloc) or_else ""))
 	}
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 @(private)
@@ -78,7 +78,7 @@ parse_track_size :: proc(cx: ^Cx, v: css.Value) -> (Grid_Track, bool) {
 // A track list: [names]? track [names]? track ... [names]?. Returns the tracks and the names after the last one.
 @(private)
 parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tracks: []Grid_Track, end_names: []string, ok: bool) {
-	out := collections.array_alloc_make(cx.alloc, Grid_Track, 0)
+	out := collections.array_make(Grid_Track, 0, cx.alloc)
 	pending: []string
 	auto_repeats := 0
 	for it in items {
@@ -86,7 +86,7 @@ parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tr
 			names, good := parse_line_names(cx, it)
 			if !good { return nil, nil, false }
 			if pending != nil {   // two name lists in a row merge
-				merged := memory.allocator_make_slice(cx.alloc, string, len(pending) + len(names))
+				merged := (memory.make_slice(string, len(pending) + len(names), cx.alloc) or_else nil)
 				copy(merged, pending)
 				copy(merged[len(pending):], names)
 				names = merged
@@ -120,10 +120,10 @@ parse_track_list :: proc(cx: ^Cx, items: []css.Value, allow_repeat: bool) -> (tr
 		}
 		t.names_before = pending
 		pending = nil
-		collections.array_alloc_append(&out, t)
+		collections.array_append(&out, t)
 	}
 	if auto_repeats > 1 || out.count == 0 { return nil, nil, false }
-	return collections.array_alloc_slice(&out), pending, true
+	return collections.array_to_slice(&out), pending, true
 }
 
 parse_grid_template :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Template, bool) {
@@ -138,14 +138,14 @@ parse_grid_template :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Template, bool) {
 		return Grid_Template{kind = .Masonry}, true
 	case "subgrid":
 		g := Grid_Template{kind = .Subgrid}
-		names := collections.array_alloc_make(cx.alloc, Grid_Track, 0)
+		names := collections.array_make(Grid_Track, 0, cx.alloc)
 		for it in items[1:] {
 			if !is_line_names(it) { return {}, false }
 			n, ok := parse_line_names(cx, it)
 			if !ok { return {}, false }
-			collections.array_alloc_append(&names, Grid_Track{names_before = n})
+			collections.array_append(&names, Grid_Track{names_before = n})
 		}
-		g.tracks = collections.array_alloc_slice(&names)
+		g.tracks = collections.array_to_slice(&names)
 		return g, true
 	}
 	tracks, end, ok := parse_track_list(cx, items, true)
@@ -156,7 +156,7 @@ parse_grid_template :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Template, bool) {
 parse_grid_auto_tracks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Grid_Track, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 0 { return nil, false }
-	out := memory.allocator_make_slice(cx.alloc, Grid_Track, len(items))
+	out := (memory.make_slice(Grid_Track, len(items), cx.alloc) or_else nil)
 	for it, i in items {
 		t, ok := parse_track_size(cx, it)
 		if !ok { return nil, false }
@@ -169,7 +169,7 @@ parse_grid_auto_tracks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Grid_Track, bool)
 parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
-	rows := collections.array_alloc_make(context.temp_allocator, []string, 0)
+	rows := collections.array_make([]string, 0, context.temp_allocator)
 	cols := -1
 	for it in items {
 		if !tok_is(it, .String) { return {}, false }
@@ -177,36 +177,36 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 		if len(row) == 0 { return {}, false }
 		if cols >= 0 && len(row) != cols { return {}, false }
 		cols = len(row)
-		collections.array_alloc_append(&rows, row)
+		collections.array_append(&rows, row)
 	}
 	if rows.count == 0 { return {}, false }
 	ga := Grid_Areas{rows = i32(rows.count), cols = i32(cols)}
-	ga.cells = memory.allocator_make_slice(cx.alloc, string, int(rows.count * cols))
-	for r, i in collections.array_alloc_slice(&rows) { for name, j in r { ga.cells[i * cols + j] = strings.clone_or_empty(cx.alloc, name) } }
-	seen := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-	areas := collections.array_alloc_make(cx.alloc, Grid_Area, 0)
+	ga.cells = (memory.make_slice(string, int(rows.count * cols), cx.alloc) or_else nil)
+	for r, i in collections.array_to_slice(&rows) { for name, j in r { ga.cells[i * cols + j] = (strings.clone(name, cx.alloc) or_else "") } }
+	seen := collections.map_make(string, int, 0, context.temp_allocator)
+	areas := collections.array_make(Grid_Area, 0, cx.alloc)
 	for i in 0 ..< rows.count {
 		for j in 0 ..< cols {
 			name := ga.cells[i * cols + j]
 			if name == "" { continue }
-			if collections.map_alloc_has(&seen, name) { continue }   // checked below: the area's cells are exactly its rectangle
+			if collections.map_has(&seen, name) { continue }   // checked below: the area's cells are exactly its rectangle
 			// a new area: its extent is the run to the right and down from its top-left cell
 			w := 1
 			for j + w < cols && ga.cells[i * cols + j + w] == name { w += 1 }
 			h := 1
 			for i + h < rows.count && ga.cells[(i + h) * cols + j] == name { h += 1 }
 			for y in i ..< i + h { for x in j ..< j + w { if ga.cells[y * cols + x] != name { return {}, false } } }
-			collections.map_alloc_set(&seen, name, areas.count)
-			collections.array_alloc_append(&areas, Grid_Area{name = name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
+			collections.map_set(&seen, name, areas.count)
+			collections.array_append(&areas, Grid_Area{name = name, row_start = i32(i + 1), row_end = i32(i + h + 1), col_start = i32(j + 1), col_end = i32(j + w + 1)})
 		}
 	}
 	// every cell of an area's rectangle carries its name, and no cell outside it does
-	for a in collections.array_alloc_slice(&areas) {
+	for a in collections.array_to_slice(&areas) {
 		count := 0
 		for cell in ga.cells { if cell == a.name { count += 1 } }
 		if count != int((a.row_end - a.row_start) * (a.col_end - a.col_start)) { return {}, false }
 	}
-	ga.areas = collections.array_alloc_slice(&areas)
+	ga.areas = collections.array_to_slice(&areas)
 	return ga, true
 }
 
@@ -214,14 +214,14 @@ parse_grid_areas :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Areas, bool) {
 // makes the declaration invalid (returned as an empty row).
 @(private)
 areas_row :: proc(s: string) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	i := 0
 	for i < len(s) {
 		ch := s[i]
 		if ch == ' ' || ch == '\t' || ch == '\n' { i += 1; continue }
 		if ch == '.' {
 			for i < len(s) && s[i] == '.' { i += 1 }
-			collections.array_alloc_append(&out, "")
+			collections.array_append(&out, "")
 			continue
 		}
 		start := i
@@ -231,9 +231,9 @@ areas_row :: proc(s: string) -> []string {
 			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c >= 0x80) { return nil }
 			i += 1
 		}
-		collections.array_alloc_append(&out, s[start:i])
+		collections.array_append(&out, s[start:i])
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 parse_grid_line :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Line, bool) {
@@ -257,7 +257,7 @@ parse_grid_line :: proc(cx: ^Cx, vs: []css.Value) -> (Grid_Line, bool) {
 		if tok_is(it, .Ident) {
 			switch ident_lower(it) { case "auto", "span", "initial", "inherit", "unset", "default": return {}, false }
 			if gl.name != "" { return {}, false }
-			gl.name = strings.clone_or_empty(cx.alloc, it.tok.text)
+			gl.name = (strings.clone(it.tok.text, cx.alloc) or_else "")
 			continue
 		}
 		return {}, false

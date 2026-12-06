@@ -40,7 +40,7 @@ sx_step :: proc(t: ^testing.T, f: ^Fixture, what: string, loc := #caller_locatio
 		styled_destroy(old)
 	}
 	diff := verify_styles(f.eng, f.doc, f.st, context.temp_allocator)
-	testing.expectf(t, diff == "", "%s: %s", fmt.value(what), fmt.value(diff), loc = loc)
+	testing.expectf(t, diff == "", "{}: {}", what, diff, loc = loc)
 	return ok
 }
 
@@ -66,12 +66,12 @@ color_scheme_values :: proc(t: ^testing.T) {
 	for c in ok_cases {
 		vs := css.parse_component_values(c.src, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 		v, ok := parse_color_scheme(vs)
-		testing.expectf(t, ok && v == c.v, "%q: %v %v", fmt.value(c.src), fmt.value(u64(v)), fmt.value(ok))
+		testing.expectf(t, ok && v == c.v, "{:q}: {} {}", c.src, u64(v), ok)
 	}
 	for bad in ([9]string{"", "only", "only only dark", "normal light", "light normal", "default", "inherit dark", "light 3px", "light, dark"}) {
 		vs := css.parse_component_values(bad, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 		_, ok := parse_color_scheme(vs)
-		testing.expectf(t, !ok, "%q must be invalid", fmt.value(bad))
+		testing.expectf(t, !ok, "{:q} must be invalid", bad)
 	}
 	testing.expect_value(t, used_scheme({}, true), Scheme.Light)
 	testing.expect_value(t, used_scheme({.Listed}, true), Scheme.Light)
@@ -214,7 +214,7 @@ page_color_scheme_metas_in_tree_order :: proc(t: ^testing.T) {
 	_ = mk(d, "light dark")   // never inserted
 	nested := mk(d, "light dark")
 	_ = dom.append_child(d, first, nested)
-	metas := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	metas := collections.array_make(base.Handle, 0, context.temp_allocator)
 	v, found = page_color_scheme(d, &metas)
 	testing.expect(t, found && .Dark in v && .Light not_in v)
 	testing.expect_value(t, metas.count, 2)

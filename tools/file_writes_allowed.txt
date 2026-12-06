@@ -12,6 +12,7 @@ src/browser/desktop_shell.odin 1  # --purge, without a window: the whole profile
 src/browser/devtools_net_media.odin 3  # a temporary file outside the profile for the system's media player (devtools)
 src/browser/devtools_performance.odin 1  # diagnostic: trace.json to the folder the developer chose
 src/browser/download.odin 4  # the user's files, not the profile's: a download's temporary file and "Delete file" (the removals run on the loop thread: to move into the downloads' own jobs)
+src/browser/ext_shell.odin 1  # an uninstalled extension's folder removed on a blocking-pool job
 src/browser/first_paint.odin 1  # diagnostic: the first-paint log a developer asks for
 src/browser/http_cache_ui.odin 1  # diagnostic: the cache report a developer asks for
 src/browser/main.odin 1  # a private Wren's throwaway profile removed after the last write of the exit
@@ -24,19 +25,21 @@ src/browser/remote_extras.odin 2  # wren ctl: captures to the path its client ga
 src/browser/remote_methods.odin 1  # wren ctl: a screenshot to the path its client gave
 src/browser/remote_timeline.odin 5  # wren ctl: a timeline to the folder its client gave
 src/browser/shell_latency.odin 1  # diagnostic: the --prof latency output, written at exit
-src/extensions/archive.odin 2  # the extensions' folders (the extensions' own change): an archive unpacked atomically by its install job
+src/extensions/archive.odin 3  # the extensions' folders (the extensions' own change): an archive unpacked atomically by its install job
 src/host/shutdown.odin 1  # the log of the exit's steps, when one is asked for: the exit is the only work left
 src/httpcache/disk.odin 3  # the HTTP cache's own store: entries and index written by its own jobs, with its own recovery
 src/net/record.odin 1  # diagnostic: a recording of the network a developer asks for
 src/page/cache_store.odin 3  # Cache API store: asynchronous write-behind worker writes/removes bodies and atomically replaces index.wcs off the UI thread
 src/page/fs_api.odin 1  # a site's own files (the File System API): the operation the site asked for, with the site's errors
-src/page/fs_store.odin 7  # a site's own files (the File System API): the operation the site asked for, with the site's errors
+src/page/fs_store.odin 8  # a site's own files (the File System API): the operation the site asked for, with the site's errors
 src/page/js_profile.odin 1  # diagnostic: the script profiler's output
+src/profile/bookmarks.odin 1  # moves an unreadable bookmarks file aside once at load so a bad file does not block startup
+src/profile/global_history.odin 1  # moves an unreadable history file aside once at load so a bad file does not block startup
 src/remote/api/session.odin 1  # wren ctl: the throwaway profile folder of a driven Wren, removed by the client process
 src/remote/client/commands.odin 2  # wren ctl (another process, no interface): files the user named on its command line
 src/remote/client/diff.odin 1  # wren ctl (another process, no interface): the picture the user named on its command line
 src/remote/client/spawn.odin 3  # wren ctl (another process, no interface): its own state file
-src/vault/delivery.odin 4  # the program's folder, not the profile's: the pinned helper beside the executable, written, read back and renamed (removed on a failure), on the blocking pool
-src/wasm/disk_cache.odin 8  # the compiled-module cache's own store: a temporary file renamed on its job's thread, the stale ones swept
+src/vault/delivery.odin 5  # the program's folder, not the profile's: the pinned helper beside the executable, written, read back and renamed (removed on a failure), on the blocking pool
+src/wasm/disk_cache.odin 10  # the compiled-module cache's own store: a temporary file renamed on its job's thread, the stale ones swept
 src/wasm/host_profile.odin 1  # diagnostic: the host profile a developer asks for
 src/wasm/profiler.odin 1  # diagnostic: the Wasm profiler's output

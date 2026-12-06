@@ -23,19 +23,21 @@ Wave :: struct {
 // A wave from its coefficients (copied). `normalize`: the peak of the full table is 1.
 wave_new :: proc(real, imag: []f32, normalize: bool) -> ^Wave {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	w := memory.allocator_new(context.allocator, Wave)
+	w, _ := memory.new(Wave, context.allocator)
 	w.refs = 1
 	n := max(len(real), len(imag))
 	n = min(n, WAVE_TABLE_SIZE / 2)
-	w.real, w.imag = memory.allocator_make_slice(context.allocator, f64, int(n)), memory.allocator_make_slice(context.allocator, f64, int(n))
+	w.real, _ = memory.make_slice(f64, int(n), context.allocator)
+	w.imag, _ = memory.make_slice(f64, int(n), context.allocator)
 	for i in 0 ..< n {
 		if i < len(real) { w.real[i] = f64(real[i]) }
 		if i < len(imag) { w.imag[i] = f64(imag[i]) }
 	}
 	w.scale = 1
 	if normalize {
-		re, im := memory.allocator_make_slice(context.allocator, f64, int(WAVE_TABLE_SIZE)), memory.allocator_make_slice(context.allocator, f64, int(WAVE_TABLE_SIZE))
-		defer { memory.allocator_free_slice(context.allocator, re); memory.allocator_free_slice(context.allocator, im) }
+		re, _ := memory.make_slice(f64, int(WAVE_TABLE_SIZE), context.allocator)
+		im, _ := memory.make_slice(f64, int(WAVE_TABLE_SIZE), context.allocator)
+		defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
 		wave_synth(w, n, re, im)
 		peak := 0.0
 		for v in re { peak = max(peak, abs(v)) }
@@ -47,8 +49,8 @@ wave_new :: proc(real, imag: []f32, normalize: bool) -> ^Wave {
 // The wave of a basic type (the series of the specification), all partials the tables can hold.
 wave_basic :: proc(type: Oscillator_Type) -> ^Wave {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	imag := memory.allocator_make_slice(context.allocator, f32, int(WAVE_TABLE_SIZE / 2))
-	defer memory.allocator_free_slice(context.allocator, imag)
+	imag, _ := memory.make_slice(f32, int(WAVE_TABLE_SIZE / 2), context.allocator)
+	defer memory.free(imag, context.allocator)
 	for k in 1 ..< len(imag) {
 		n := f64(k)
 		odd := k % 2 == 1
@@ -72,10 +74,10 @@ wave_release :: proc(w: ^Wave) {
 	if w == nil { return }
 	w.refs -= 1
 	if w.refs > 0 { return }
-	for t in w.tables { memory.allocator_free_slice(context.allocator, t) }
-	memory.allocator_free_slice(context.allocator, w.real)
-	memory.allocator_free_slice(context.allocator, w.imag)
-	memory.allocator_free_ptr(context.allocator, w)
+	for t in w.tables { memory.free(t, context.allocator) }
+	memory.free(w.real, context.allocator)
+	memory.free(w.imag, context.allocator)
+	memory.free(w, context.allocator)
 }
 
 // One period in `re` from the first `partials` partials: x[t] = sum(a[k] cos(k t) + b[k] sin(k t)).
@@ -103,10 +105,11 @@ wave_table :: proc(w: ^Wave, frequency, rate: f64) -> []f32 {
 	tier := 0
 	for tier < WAVE_MAX_TIERS - 1 && f64(tier_partials(tier)) > allowed { tier += 1 }
 	if w.tables[tier] == nil {
-		re, im := memory.allocator_make_slice(context.allocator, f64, int(WAVE_TABLE_SIZE)), memory.allocator_make_slice(context.allocator, f64, int(WAVE_TABLE_SIZE))
-		defer { memory.allocator_free_slice(context.allocator, re); memory.allocator_free_slice(context.allocator, im) }
+		re, _ := memory.make_slice(f64, int(WAVE_TABLE_SIZE), context.allocator)
+		im, _ := memory.make_slice(f64, int(WAVE_TABLE_SIZE), context.allocator)
+		defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
 		wave_synth(w, tier_partials(tier), re, im)
-		t := memory.allocator_make_slice(context.allocator, f32, int(WAVE_TABLE_SIZE))
+		t, _ := memory.make_slice(f32, int(WAVE_TABLE_SIZE), context.allocator)
 		for i in 0 ..< WAVE_TABLE_SIZE { t[i] = f32(re[i] * w.scale) }
 		w.tables[tier] = t
 	}

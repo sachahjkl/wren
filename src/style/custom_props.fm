@@ -17,7 +17,7 @@ CUSTOM_DIGEST_PRIME :: 0x100000001b3
 // The value of custom property `name`, if the set has it.
 custom_get :: proc(p: ^Custom_Props, name: string) -> (string, bool) {
 	for l := p; l != nil; l = l.parent {
-		if v, ok := collections.map_alloc_get(&l.values, name); ok { return v, true }
+		if v, ok := collections.map_get(&l.values, name); ok { return v, true }
 		for r in l.removed { if r == name { return "", false } }
 	}
 	return "", false
@@ -31,7 +31,7 @@ custom_has :: proc(p: ^Custom_Props, name: string) -> bool {
 
 // Every name of the set with its value, in a new map.
 custom_flatten :: proc(p: ^Custom_Props, allocator: Allocator) -> collections.Map(string, string) {
-	out := collections.map_alloc_make(allocator, string, string, max(p != nil ? p.total : 0, 1))
+	out := collections.map_make(string, string, max(p != nil ? p.total : 0, 1), allocator)
 	custom_flatten_into(p, &out)
 	return out
 }
@@ -40,21 +40,21 @@ custom_flatten :: proc(p: ^Custom_Props, allocator: Allocator) -> collections.Ma
 custom_flatten_into :: proc(p: ^Custom_Props, out: ^collections.Map(string, string)) {
 	if p == nil { return }
 	custom_flatten_into(p.parent, out)
-	for r in p.removed { collections.map_alloc_delete_key(out, r) }
-	for _me0 in p.values.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_alloc_set(out, k, v) }
+	for r in p.removed { collections.map_remove(out, r) }
+	for _me0 in p.values.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_set(out, k, v) }
 }
 
 // A new layer over `parent` (nil: an empty set) in `a`, filled by custom_set / custom_remove and closed by
 // custom_close. `max_layers`: past that many layers below, the new set is a flat copy instead.
 custom_begin :: proc(parent: ^Custom_Props, max_layers: int, a: Allocator) -> ^Custom_Props {
-	p := memory.allocator_new(a, Custom_Props)
+	p := (memory.new(Custom_Props, a) or_else nil)
 	if parent != nil { p.digest = parent.digest }
 	if parent != nil && parent.depth + 1 > max_layers {
 		p.values = custom_flatten(parent, a)
 		p.total = p.values.count
 		return p
 	}
-	p.values = collections.map_alloc_make(a, string, string, 0)
+	p.values = collections.map_make(string, string, 0, a)
 	p.parent = parent
 	p.total = parent != nil ? parent.total : 0
 	p.depth = parent != nil ? parent.depth + 1 : 0
@@ -77,7 +77,7 @@ custom_pair_digest :: proc(name, value: string) -> u64 {
 custom_set :: proc(p: ^Custom_Props, name, value: string) {
 	a := p.values.allocator
 	p.digest += custom_pair_digest(name, value)
-	if old, own := collections.map_alloc_get(&p.values, name); !own {
+	if old, own := collections.map_get(&p.values, name); !own {
 		if i := removed_index(p, name); i >= 0 {
 			unordered_remove_string(&p.removed, i)
 			p.total += 1
@@ -86,20 +86,20 @@ custom_set :: proc(p: ^Custom_Props, name, value: string) {
 		} else {
 			p.total += 1
 		}
-		collections.map_alloc_set(&p.values, strings.clone_or_empty(a, name), strings.clone_or_empty(a, value))
+		collections.map_set(&p.values, (strings.clone(name, a) or_else ""), (strings.clone(value, a) or_else ""))
 		return
 	} else {
 		p.digest -= custom_pair_digest(name, old)
 	}
-	collections.map_alloc_set(&p.values, name, strings.clone_or_empty(a, value))
+	collections.map_set(&p.values, name, (strings.clone(value, a) or_else ""))
 }
 
 // Drops `name` from the layer being built (and from what it inherits).
 custom_remove :: proc(p: ^Custom_Props, name: string, a: Allocator) {
 	had_own := false
-	if old, own := collections.map_alloc_get(&p.values, name); own {
+	if old, own := collections.map_get(&p.values, name); own {
 		p.digest -= custom_pair_digest(name, old)
-		collections.map_alloc_delete_key(&p.values, name)
+		collections.map_remove(&p.values, name)
 		p.total -= 1
 		if p.parent != nil && custom_has(p.parent, name) { p.total += 1 } else { return }
 		had_own = true
@@ -108,9 +108,9 @@ custom_remove :: proc(p: ^Custom_Props, name: string, a: Allocator) {
 	below, has := custom_get(p.parent, name)
 	if !has { return }
 	if !had_own { p.digest -= custom_pair_digest(name, below) }
-	grown := memory.allocator_make_slice(a, string, len(p.removed) + 1)
+	grown := (memory.make_slice(string, len(p.removed) + 1, a) or_else nil)
 	copy(grown, p.removed)
-	grown[len(p.removed)] = strings.clone_or_empty(a, name)
+	grown[len(p.removed)] = (strings.clone(name, a) or_else "")
 	p.removed = grown
 	p.total -= 1
 }

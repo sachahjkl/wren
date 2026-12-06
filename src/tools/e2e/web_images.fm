@@ -125,19 +125,19 @@ no_cache_left :: proc(t: ^testing.T, loc := #caller_location) {
 @(private = "file")
 open :: proc(t: ^testing.T, s: ^Site) {
 	no_cache_yet()
-	module, merr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, GUEST)
+	module, merr := os.read_entire_file(GUEST, context.allocator)
 	testing.expect(t, merr == .None, "the guest is built: " + GUEST)
-	html, herr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, FIXTURE)
+	html, herr := os.read_entire_file(FIXTURE, context.allocator)
 	testing.expect(t, herr == .None, "the page is there: " + FIXTURE)
 	s.module, s.html = module, html
 	s.pr = page_make(t, "images", testenv.url(ORIGIN + "/site/images.html"))
 	page_load(s.pr, testenv.url(string(s.html)))
 	inst, ok, why := page.load_module(s.pr.p, s.module, "imagestest")
-	check(s.pr, ok, fmt.printf_alloc(context.temp_allocator, "guest runs %s", fmt.value(why)))
+	check(s.pr, ok, fmt.temp("guest runs {}", why))
 	s.inst = inst
 	wait(s.pr, "load and error events", proc(pr: ^Probe) -> bool {
 		ev := attr(pr, "data-events")
-		for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.printf_alloc(context.temp_allocator, "%s:", fmt.value(id))) { return false } }
+		for id in IDS[:EVENTS_OF_IDS] { if !strings.contains(ev, fmt.temp("{}:", id)) { return false } }
 		return true
 	})
 	wait(s.pr, "the end of the page's requests", proc(pr: ^Probe) -> bool { return fetch.in_flight(&world.loader) == 0 })
@@ -148,8 +148,8 @@ open :: proc(t: ^testing.T, s: ^Site) {
 shut :: proc(s: ^Site, min_checks: int, loc := #caller_location) {
 	t := s.pr.t
 	close_page(s.pr, min_checks = min_checks, loc = loc)
-	memory.allocator_free_slice(context.allocator, s.module)
-	memory.allocator_free_slice(context.allocator, s.html)
+	memory.free(s.module, context.allocator)
+	memory.free(s.html, context.allocator)
 	no_cache_left(t, loc)
 }
 
@@ -169,15 +169,15 @@ current_src :: proc(s: ^Site, id: string) -> string {
 
 @(private = "file")
 count :: proc(t: ^testing.T, path: string) -> int {
-	n, _ := strconv.parse_int(http_get(t, fmt.printf_alloc(context.temp_allocator, "%s/images/count?path=%s", fmt.value(testenv.url(ORIGIN)), fmt.value(path))))
+	n, _ := strconv.parse_int(http_get(t, fmt.temp("{}/images/count?path={}", testenv.url(ORIGIN), path)))
 	return n
 }
 
 @(private = "file")
 event_count :: proc(events, id: string) -> (loads, errors: int) {
-	all := fmt.printf_alloc(context.temp_allocator, " %s", fmt.value(events))   // " nocors:load" must not count for "cors"
-	loads = strings.count(all, fmt.printf_alloc(context.temp_allocator, " %s:load ", fmt.value(id)))
-	errors = strings.count(all, fmt.printf_alloc(context.temp_allocator, " %s:error ", fmt.value(id)))
+	all := fmt.temp(" {}", events)   // " nocors:load" must not count for "cors"
+	loads = strings.count(all, fmt.temp(" {}:load ", id))
+	errors = strings.count(all, fmt.temp(" {}:error ", id))
 	return
 }
 
@@ -195,11 +195,11 @@ images_load_and_error_events :: proc(t: ^testing.T) {
 	events := attr(s.pr, "data-events")
 	for id in ([]string{"simple", "sized", "dup1", "dup2", "jpeg", "ico", "tiff", "anim", "fit", "srcset", "wdesc", "pic", "nocors", "cors", "svg"}) {
 		l, e := event_count(events, id)
-		check(s.pr, l == 1 && e == 0, fmt.printf_alloc(context.temp_allocator, "#%s: one load event (%d load, %d error)", fmt.value(id), fmt.value(l), fmt.value(e)))
+		check(s.pr, l == 1 && e == 0, fmt.temp("#{}: one load event ({} load, {} error)", id, l, e))
 	}
 	for id in ([]string{"broken", "missing", "empty", "bomb", "trunc", "corsfail"}) {
 		l, e := event_count(events, id)
-		check(s.pr, l == 0 && e == 1, fmt.printf_alloc(context.temp_allocator, "#%s: one error event (%d load, %d error)", fmt.value(id), fmt.value(l), fmt.value(e)))
+		check(s.pr, l == 0 && e == 1, fmt.temp("#{}: one error event ({} load, {} error)", id, l, e))
 	}
 	check(s.pr, !strings.contains(events, "lazy:"), "the lazy image far below did not load")
 	shut(&s, min_checks = 23)
@@ -220,12 +220,12 @@ images_sizes_and_sources :: proc(t: ^testing.T) {
 	for x in sizes {
 		i := id_index(x.id)
 		w, h := call(&s, "natural_width", i), call(&s, "natural_height", i)
-		check(s.pr, w == x.w && h == x.h, fmt.printf_alloc(context.temp_allocator, "#%s natural size %dx%d (want %dx%d)", fmt.value(x.id), fmt.value(w), fmt.value(h), fmt.value(x.w), fmt.value(x.h)))
+		check(s.pr, w == x.w && h == x.h, fmt.temp("#{} natural size {}x{} (want {}x{})", x.id, w, h, x.w, x.h))
 	}
 	check(s.pr, current_src(&s, "simple") == testenv.url(ORIGIN + "/images/f/red.png"), "currentSrc is the absolute URL")
-	check(s.pr, current_src(&s, "srcset") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.printf_alloc(context.temp_allocator, "srcset: the 2x candidate at 2 dppx (%s)", fmt.value(current_src(&s, "srcset"))))
-	check(s.pr, current_src(&s, "wdesc") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.printf_alloc(context.temp_allocator, "srcset with w descriptors and sizes (%s)", fmt.value(current_src(&s, "wdesc"))))
-	check(s.pr, current_src(&s, "pic") == testenv.url(ORIGIN + "/images/f/icon.ico"), fmt.printf_alloc(context.temp_allocator, "<picture>: unknown type and unmatched media skipped (%s)", fmt.value(current_src(&s, "pic"))))
+	check(s.pr, current_src(&s, "srcset") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.temp("srcset: the 2x candidate at 2 dppx ({})", current_src(&s, "srcset")))
+	check(s.pr, current_src(&s, "wdesc") == testenv.url(ORIGIN + "/images/f/blue-2x.png"), fmt.temp("srcset with w descriptors and sizes ({})", current_src(&s, "wdesc")))
+	check(s.pr, current_src(&s, "pic") == testenv.url(ORIGIN + "/images/f/icon.ico"), fmt.temp("<picture>: unknown type and unmatched media skipped ({})", current_src(&s, "pic")))
 	check(s.pr, current_src(&s, "empty") == "", "no currentSrc for src=\"\"")
 	check(s.pr, call(&s, "complete", id_index("simple")) == 1 && call(&s, "complete", id_index("broken")) == 1, "complete: loaded and broken images")
 	check(s.pr, call(&s, "complete", id_index("lazy")) == 0, "complete: a lazy image that has not loaded")
@@ -248,15 +248,15 @@ images_deduplication_and_css_images :: proc(t: ^testing.T) {
 		return page.css_image_view(pr.p, "/images/f/still.gif").state == .Ready && page.css_image_view(pr.p, "anim.gif").state == .Ready
 	})
 	red := count(t, "/images/f/red.png")
-	check(s.pr, red == 1, fmt.printf_alloc(context.temp_allocator, "two <img> with one URL: one request (%d)", fmt.value(red)))
+	check(s.pr, red == 1, fmt.temp("two <img> with one URL: one request ({})", red))
 	check(s.pr, count(t, "/images/f/blue.bmp") == 1, "#dup1 and #dup2: one request")
 	check(s.pr, count(t, "/images/f/icon.ico") == 1, "#ico and the <source> of #pic: one request")
 	check(s.pr, count(t, "/images/f/anim.gif") == 1, "#anim and the background of #bg2: one request")
 	check(s.pr, count(t, "/images/f/noise.png") == 0, "nothing requested for the lazy image")
 	bg := page.css_image_view(s.pr.p, "/images/f/still.gif")
-	check(s.pr, bg.state == .Ready && bg.natural == {4, 4}, fmt.printf_alloc(context.temp_allocator, "background-image: url() of an inline style sheet (%d)", fmt.value(int(bg.state))))
+	check(s.pr, bg.state == .Ready && bg.natural == {4, 4}, fmt.temp("background-image: url() of an inline style sheet ({})", int(bg.state)))
 	bg2 := page.css_image_view(s.pr.p, "anim.gif")
-	check(s.pr, bg2.state == .Ready && bg2.natural == {10, 10}, fmt.printf_alloc(context.temp_allocator, "url(anim.gif) resolved against its sheet /images/f/sheet.css (%d)", fmt.value(int(bg2.state))))
+	check(s.pr, bg2.state == .Ready && bg2.natural == {10, 10}, fmt.temp("url(anim.gif) resolved against its sheet /images/f/sheet.css ({})", int(bg2.state)))
 	shut(&s, min_checks = 8)
 }
 
@@ -350,12 +350,12 @@ images_pixels_for_the_painter :: proc(t: ^testing.T) {
 	f1 := page.frame_pixels(av.id, now + ANIM_FRAME_1_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
 	f2 := page.frame_pixels(av.id, now + ANIM_FRAME_2_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
 	fend := page.frame_pixels(av.id, now + ANIM_OVER_MS, ANIM_SHOWN_PX, ANIM_SHOWN_PX)
-	check(s.pr, fa.ok && fa.frame == 0 && fa.next_ms == now + ANIM_FRAME_0_NEXT_MS, fmt.printf_alloc(context.temp_allocator, "frame 0, next change 100 ms later (%v)", fmt.value(fa.next_ms - now)))
+	check(s.pr, fa.ok && fa.frame == 0 && fa.next_ms == now + ANIM_FRAME_0_NEXT_MS, fmt.temp("frame 0, next change 100 ms later ({})", fa.next_ms - now))
 	check(s.pr, f1.frame == 1 && f2.frame == 2 && f2.next_ms == now + ANIM_FRAME_2_NEXT_MS, "frames 1 and 2 at their times")
 	check(s.pr, fend.frame == 2 && fend.next_ms < 0, "after its three plays the animation rests on its last frame: nothing more to wake for")
 	noise := state(s.pr, "lazy").id
 	fr := frame_at(s.pr, noise, now, NOISE_SHOWN, NOISE_SHOWN)
-	check(s.pr, fr.ok && fr.reduced && fr.width == NOISE_SHOWN, fmt.printf_alloc(context.temp_allocator, "a 64 px image shown at 16 px is decoded at 16 px (%d)", fmt.value(fr.width)))
+	check(s.pr, fr.ok && fr.reduced && fr.width == NOISE_SHOWN, fmt.temp("a 64 px image shown at 16 px is decoded at 16 px ({})", fr.width))
 	ff := frame_at(s.pr, noise, now, NOISE_NATURAL, NOISE_NATURAL, full = true)
 	check(s.pr, ff.ok && !ff.reduced && ff.width == NOISE_NATURAL && ff.generation != fr.generation, "shown larger: decoded again at the natural size")
 	shut(&s, min_checks = 9)
@@ -375,7 +375,7 @@ images_decode :: proc(t: ^testing.T) {
 	check(s.pr, attr(s.pr, "data-decode-broken") == "rejected", "decode() of a broken image is rejected")
 	call(&s, "image_decode_probe")
 	wait(s.pr, "Image_decode", proc(pr: ^Probe) -> bool { return attr(pr, "data-idecode") != "" && attr(pr, "data-idecode-bad") != "" })
-	check(s.pr, attr(s.pr, "data-idecode") == "8x6 192 255,0,0,255", fmt.printf_alloc(context.temp_allocator, "Image_decode: RGBA pixels in a buffer (%q)", fmt.value(attr(s.pr, "data-idecode"))))
+	check(s.pr, attr(s.pr, "data-idecode") == "8x6 192 255,0,0,255", fmt.temp("Image_decode: RGBA pixels in a buffer ({:q})", attr(s.pr, "data-idecode")))
 	check(s.pr, attr(s.pr, "data-idecode-bad") == "rejected", "Image_decode of junk is rejected")
 	shut(&s, min_checks = 5)
 }
@@ -473,19 +473,19 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	no_cache_yet()
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "<!doctype html><body>")
-	for i in 0 ..< MANY { fmt.printf_builder(&b, `<img id=g%d src="/images/gen?w=%d&h=%d&seed=%d">`, fmt.value(i), fmt.value(MANY_PX), fmt.value(MANY_PX), fmt.value(i)) }
-	pr := open_page(t, "images: many", strings.allocator_builder_to_string(&b), testenv.url(ORIGIN + "/site/many.html"))
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "<!doctype html><body>")
+	for i in 0 ..< MANY { fmt.write(&b, `<img id=g{} src="/images/gen?w={}&h={}&seed={}">`, i, MANY_PX, MANY_PX, i) }
+	pr := open_page(t, "images: many", strings.to_string(&b), testenv.url(ORIGIN + "/site/many.html"))
 	before := images.decoder_stats()
-	started := os.tick_now()
+	started := time.monotonic_now()
 	wait(pr, "200 sizes", proc(pr: ^Probe) -> bool {
-		for i in 0 ..< MANY { if state(pr, fmt.printf_alloc(context.temp_allocator, "g%d", fmt.value(i))).state != .Ready { return false } }
+		for i in 0 ..< MANY { if state(pr, fmt.temp("g{}", i)).state != .Ready { return false } }
 		return true
 	})
-	sizes_known := os.tick_since(started)
+	sizes_known := time.monotonic_since(started)
 	ids: [MANY]u64
-	for i in 0 ..< MANY { ids[i] = state(pr, fmt.printf_alloc(context.temp_allocator, "g%d", fmt.value(i))).id }
+	for i in 0 ..< MANY { ids[i] = state(pr, fmt.temp("g{}", i)).id }
 
 	// the painter scrolling down the page: each frame shows a few images at their natural size
 	scroll := Scrolling{pr = pr, ids = ids[:], now = f64(host.now_ns(&world.loop)) / 1e6}
@@ -495,18 +495,18 @@ images_200_of_a_megapixel :: proc(t: ^testing.T) {
 		all := true
 		for id in next { if !page.frame_pixels(id, s.now, MANY_PX, MANY_PX).ok { all = false } }
 		if all { s.shown += len(next) }
-		turn_started := os.tick_now()
+		turn_started := time.monotonic_now()
 		host.run_ready(&world.loop)
 		turn(s.pr)
-		s.longest = max(s.longest, os.tick_since(turn_started))
+		s.longest = max(s.longest, time.monotonic_since(turn_started))
 		return s.shown >= MANY
 	})
 	check(pr, shown, "every image was shown")
-	decoded := os.tick_since(started)
+	decoded := time.monotonic_since(started)
 	after := images.decoder_stats()
 	st := page.images_stats(pr.p)
-	log.info(fmt.printf_alloc(context.temp_allocator, "sizes known after %v, every image decoded once after %v (%d jobs, %.0f ms of decoding on %d threads, longest %.1f ms)", fmt.value(i64(sizes_known)), fmt.value(i64(decoded)), fmt.value(after.jobs - before.jobs), fmt.value(after.busy_ms - before.busy_ms), fmt.value(images.decoder_threads()), fmt.value(after.longest_ms)))
-	log.info(fmt.printf_alloc(context.temp_allocator, "cache: %d entries, %d MiB of %d MiB; longest UI turn %v", fmt.value(st.entries), fmt.value(st.bytes >> 20), fmt.value(st.limit >> 20), fmt.value(i64(scroll.longest))))
+	log.info(fmt.temp("sizes known after {}, every image decoded once after {} ({} jobs, {:.0f} ms of decoding on {} threads, longest {:.1f} ms)", i64(sizes_known), i64(decoded), after.jobs - before.jobs, after.busy_ms - before.busy_ms, images.decoder_threads(), after.longest_ms))
+	log.info(fmt.temp("cache: {} entries, {} MiB of {} MiB; longest UI turn {}", st.entries, st.bytes >> 20, st.limit >> 20, i64(scroll.longest)))
 	check(pr, after.decoded - before.decoded >= MANY_JOBS, "200 probes and 200 decodes, on the decoding threads")
 	check(pr, st.bytes <= st.limit + CACHE_SLACK_BYTES, "the cache stays near its limit: pixels of images no longer shown are dropped")
 	close_page(pr, min_checks = 3)

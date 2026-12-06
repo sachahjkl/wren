@@ -96,24 +96,24 @@ Ext_Namespace :: struct {
 }
 
 // The dotted name of a member: "storage.local.get".
-ext_qname :: proc(it: ^Ext_Item) -> string { return (strings.concatenate(context.temp_allocator, []string{it.ns.name, ".", it.name}) or_else "") }
+ext_qname :: proc(it: ^Ext_Item) -> string { return (strings.concatenate([]string{it.ns.name, ".", it.name}, context.temp_allocator) or_else "") }
 
 @(private)
 parse_namespace :: proc(p: ^Parser, doc: string, attrs: []Attr) {
 	advance(p)   // 'namespace'
 	pos := p.tok.pos
-	b := strings.allocator_builder_make(context.allocator)
+	b := strings.builder_make(0, context.allocator)
 	for {
 		part, _, ok := expect_ident(p, "a namespace name")
 		if !ok { return }
-		strings.allocator_builder_append_string(&b, part)
+		strings.builder_write_string(&b, part)
 		if !is_punct(p, ".") { break }
-		strings.allocator_builder_append_byte(&b, '.')
+		strings.builder_write_byte(&b, '.')
 		advance(p)
 	}
-	ns := memory.allocator_new(context.allocator, Ext_Namespace)
-	ns^ = Ext_Namespace{name = strings.allocator_builder_to_string(&b), doc = doc, pos = pos, attrs = attrs, file = p.file, items = collections.array_alloc_make(context.allocator, ^Ext_Item, 0)}
-	collections.array_alloc_append(&p.api.namespaces, ns)
+	ns := (memory.new(Ext_Namespace, context.allocator) or_else nil)
+	ns^ = Ext_Namespace{name = strings.to_string(&b), doc = doc, pos = pos, attrs = attrs, file = p.file, items = collections.array_make(^Ext_Item, 0, context.allocator)}
+	collections.append(&p.api.namespaces, ns)
 	if !expect_punct(p, "{") { return }
 	for !is_punct(p, "}") && p.tok.kind != .EOF && !p.failed { parse_ext_item(p, ns) }
 	expect_punct(p, "}")
@@ -146,17 +146,17 @@ parse_ext_param :: proc(p: ^Parser) -> (par: Ext_Param, ok: bool) {
 
 @(private)
 parse_ext_params :: proc(p: ^Parser) -> []Ext_Param {
-	out := collections.array_alloc_make(context.allocator, Ext_Param, 0)
+	out := collections.array_make(Ext_Param, 0, context.allocator)
 	if !expect_punct(p, "(") { return nil }
 	for !is_punct(p, ")") && !p.failed {
 		par, ok := parse_ext_param(p)
 		if !ok { break }
-		collections.array_alloc_append(&out, par)
+		collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
-		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '%s'", fmt.value(p.tok.text)); break }
+		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
 	expect_punct(p, ")")
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -164,7 +164,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 	doc := p.tok.doc
 	attrs := parse_attrs(p)
 	if doc == "" { doc = p.tok.doc }
-	it := memory.allocator_new(context.allocator, Ext_Item)
+	it := (memory.new(Ext_Item, context.allocator) or_else nil)
 	it.doc, it.attrs, it.ns, it.pos = doc, attrs, ns, p.tok.pos
 	ok: bool
 	switch {
@@ -173,51 +173,51 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.kind = .Enum
 		if it.name, it.pos, ok = expect_ident(p, "an enum name"); !ok { return }
 		if !expect_punct(p, "{") { return }
-		values := collections.array_alloc_make(context.allocator, string, 0)
+		values := collections.array_make(string, 0, context.allocator)
 		for !is_punct(p, "}") && !p.failed {
 			switch p.tok.kind {
-			case .Ident:  collections.array_alloc_append(&values, p.tok.text)
-			case .String: collections.array_alloc_append(&values, p.tok.text[1:len(p.tok.text) - 1])
+			case .Ident:  collections.append(&values, p.tok.text)
+			case .String: collections.append(&values, p.tok.text[1:len(p.tok.text) - 1])
 			case .EOF, .Int, .Float, .Punct:
-				p_error(p, "expected an enum value (a name or a string), found '%s'", fmt.value(p.tok.text))
+				p_error(p, "expected an enum value (a name or a string), found '{}'", p.tok.text)
 				return
 			}
 			advance(p)
 			if is_punct(p, ",") { advance(p); continue }
-			if !is_punct(p, "}") { p_error(p, "expected ',' or '}', found '%s'", fmt.value(p.tok.text)); return }
+			if !is_punct(p, "}") { p_error(p, "expected ',' or '}}', found '{}'", p.tok.text); return }
 		}
 		expect_punct(p, "}")
-		it.values = collections.array_alloc_slice(&values)
+		it.values = collections.to_slice(&values)
 	case is_word(p, "struct"):
 		advance(p)
 		it.kind = .Struct
 		if it.name, it.pos, ok = expect_ident(p, "a struct name"); !ok { return }
 		if !expect_punct(p, "{") { return }
-		fields := collections.array_alloc_make(context.allocator, Ext_Param, 0)
+		fields := collections.array_make(Ext_Param, 0, context.allocator)
 		for !is_punct(p, "}") && !p.failed {
 			f, fok := parse_ext_param(p)
 			if !fok { break }
 			if !expect_punct(p, ";") { break }
-			collections.array_alloc_append(&fields, f)
+			collections.append(&fields, f)
 		}
 		expect_punct(p, "}")
-		it.fields = collections.array_alloc_slice(&fields)
+		it.fields = collections.to_slice(&fields)
 	case is_word(p, "typedef"):
 		advance(p)
 		it.kind = .Union
 		if !expect_punct(p, "(") { return }
-		members := collections.array_alloc_make(context.allocator, Ext_Type, 0)
+		members := collections.array_make(Ext_Type, 0, context.allocator)
 		for !p.failed {
 			t, tok := parse_ext_type(p)
 			if !tok { return }
-			collections.array_alloc_append(&members, t)
+			collections.append(&members, t)
 			if !is_word(p, "or") { break }
 			advance(p)
 		}
 		if !expect_punct(p, ")") { return }
 		if it.name, it.pos, ok = expect_ident(p, "a type name"); !ok { return }
 		expect_punct(p, ";")
-		it.members = collections.array_alloc_slice(&members)
+		it.members = collections.to_slice(&members)
 	case is_word(p, "const"):
 		advance(p)
 		it.kind = .Const
@@ -227,7 +227,7 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		#partial switch p.tok.kind {
 		case .Int, .Float, .String, .Ident:
 		case:
-			p_error(p, "expected a value, found '%s'", fmt.value(p.tok.text))
+			p_error(p, "expected a value, found '{}'", p.tok.text)
 			return
 		}
 		it.literal = p.tok.text
@@ -253,38 +253,38 @@ parse_ext_item :: proc(p: ^Parser, ns: ^Ext_Namespace) {
 		it.params = parse_ext_params(p)
 		expect_punct(p, ";")
 	}
-	if !p.failed { collections.array_alloc_append(&ns.items, it) }
+	if !p.failed { collections.append(&ns.items, it) }
 }
 
 // "getBytesInUse" -> "get_bytes_in_use", "getURL" -> "get_url", "storage.local" -> "storage_local".
 ext_snake :: proc(s: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	for i in 0 ..< len(s) {
 		c := s[i]
-		if c == '.' || c == '-' { strings.allocator_builder_append_byte(&b, '_'); continue }
+		if c == '.' || c == '-' { strings.builder_write_byte(&b, '_'); continue }
 		upper := c >= 'A' && c <= 'Z'
 		if upper && i > 0 {
 			prev := s[i - 1]
 			prev_lower := (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9')
 			prev_upper := prev >= 'A' && prev <= 'Z'
 			next_lower := i + 1 < len(s) && s[i + 1] >= 'a' && s[i + 1] <= 'z'
-			if prev_lower || (prev_upper && next_lower) { strings.allocator_builder_append_byte(&b, '_') }
+			if prev_lower || (prev_upper && next_lower) { strings.builder_write_byte(&b, '_') }
 		}
-		strings.allocator_builder_append_byte(&b, upper ? c + 32 : c)
+		strings.builder_write_byte(&b, upper ? c + 32 : c)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The same words in Ada_Case: "storage.local" -> "Storage_Local", "CreateProperties" -> "Create_Properties".
 ext_ada :: proc(s: string, allocator: Allocator = context.allocator) -> string {
 	snake := ext_snake(s, context.temp_allocator)
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	up := true
 	for i in 0 ..< len(snake) {
 		c := snake[i]
-		if c == '_' { strings.allocator_builder_append_byte(&b, '_'); up = true; continue }
-		strings.allocator_builder_append_byte(&b, up && c >= 'a' && c <= 'z' ? c - 32 : c)
+		if c == '_' { strings.builder_write_byte(&b, '_'); up = true; continue }
+		strings.builder_write_byte(&b, up && c >= 'a' && c <= 'z' ? c - 32 : c)
 		up = false
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

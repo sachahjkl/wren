@@ -24,7 +24,7 @@ Test_World :: struct {
 	on:       bool,
 	seed:     u64,
 	start_ms: f64,        // what the clock says at the first read: a recording's own date
-	started:  time.Tick,
+	started:  time.Monotonic_Instant,
 }
 
 // (written before the first page exists, then only read)
@@ -35,7 +35,7 @@ test_world: Test_World
 @(private = "file", thread_local) world_draws: u64
 
 test_world_set :: proc(seed: u64, start_ms: f64) {
-	test_world = {on = true, seed = seed, start_ms = start_ms, started = os.tick_now()}
+	test_world = {on = true, seed = seed, start_ms = start_ms, started = time.monotonic_now()}
 	world_reads, world_draws = 0, 0
 }
 
@@ -44,7 +44,7 @@ test_world_clear :: proc() { test_world = {} }
 // From main, before anything of a page.
 test_world_from_env :: proc() {
 	#if #config(WREN_CHANNEL, "dev") != "release" {
-		text := os.get_env(context.temp_allocator, TEST_WORLD_ENV)
+		text := os.get_env(TEST_WORLD_ENV, context.temp_allocator)
 		if seed, start, ok := test_world_parse(text); ok { test_world_set(seed, start) }
 	}
 }
@@ -77,9 +77,9 @@ test_world_random :: proc "contextless" (out: []byte) {
 
 // The date for what compares with dates a site sent (a cookie's expiry, an answer's freshness): a recording's date plus the real time since the start, so
 // that what was fresh when it was recorded stays so however long ago that was. The system's clock without a test world.
-wall_now :: proc() -> time.Time {
-	if !test_world.on { return time.now() }
-	return time.time_from_unix_nanoseconds(i64(0) * 1_000_000_000 + i64(i64(test_world.start_ms) * NS_PER_MS + i64(os.tick_since(test_world.started))))
+wall_now :: proc() -> time.Instant {
+	if !test_world.on { return time.instant_now() }
+	return time.Instant(i128(i64(test_world.start_ms)) * i128(NS_PER_MS) + i128(time.monotonic_since(test_world.started)))
 }
 
 _ :: os   // (read only outside a release: test_world_from_env)

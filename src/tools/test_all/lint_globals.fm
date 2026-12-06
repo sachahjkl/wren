@@ -38,10 +38,10 @@ Listed :: struct { class, why: string }
 
 // What the compiler's own parser reads: the top level, its `#if` blocks and procedures' `@(static)` variables; not inside a struct or foreign block.
 find_globals :: proc(dir: string, allocator: Allocator = context.allocator) -> []Global {
-	found := collections.array_alloc_make(allocator, Global, 0)
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	found := collections.array_make(Global, 0, allocator)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return nil }
-	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return strings.to_lower_alloc(context.temp_allocator, a.name) < strings.to_lower_alloc(context.temp_allocator, b.name) })
+	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return (strings.to_lower(a.name, context.temp_allocator) or_else "") < (strings.to_lower(b.name, context.temp_allocator) or_else "") })
 	parse_buf: []u8
 	for e in entries {
 		if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
@@ -51,12 +51,12 @@ find_globals :: proc(dir: string, allocator: Allocator = context.allocator) -> [
 		if rerr != .None { continue }
 		a, parsed := parse_formula_source(&parse_buf, string(data))
 		if !parsed {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s does not parse (%s)\n", fmt.value(e.fullpath), fmt.value(a.error_text)))
+			_ = os.write_standard_error(fmt.to_string("{} does not parse ({})\n", e.fullpath, a.error_text))
 			continue
 		}
 		top_level(&found, &a, a.nodes[a.root].a, e.name, allocator)
 	}
-	return collections.array_alloc_slice(&found)
+	return collections.to_slice(&found)
 }
 
 @(private = "file")
@@ -77,7 +77,7 @@ top_level :: proc(found: ^collections.Array(Global), a: ^parser.Ast, head: u32, 
 			name := ast_tok_text(a, n.token)
 			if name == "" { continue }
 			local := (n.flags & parser.NODE_FLAG_THREAD_LOCAL) != 0
-			collections.array_alloc_append(found, Global{strings.clone_or_empty(allocator, file), strings.clone_or_empty(allocator, name), is_test_file(file), local})
+			collections.append(found, Global{(strings.clone(file, allocator) or_else ""), (strings.clone(name, allocator) or_else ""), is_test_file(file), local})
 		case .Decl_Proc:
 			if n.c == parser.NO_NODE { continue }
 			owner := ast_tok_text(a, n.token)
@@ -117,9 +117,9 @@ walk_statics :: proc(a: ^parser.Ast, id: u32, found: ^collections.Array(Global),
 			for f := n.a; f != parser.NO_NODE; f = a.nodes[f].next {
 				name := ast_tok_text(a, a.nodes[f].token)
 				if name != "" {
-					collections.array_alloc_append(found, Global{
-						strings.clone_or_empty(allocator, file),
-						strings.concatenate(allocator, []string{owner, ".", name}) or_else "",
+					collections.append(found, Global{
+						(strings.clone(file, allocator) or_else ""),
+						strings.concatenate([]string{owner, ".", name}, allocator) or_else "",
 						is_test_file(file),
 						local,
 					})
@@ -193,7 +193,7 @@ walk_statics :: proc(a: ^parser.Ast, id: u32, found: ^collections.Array(Global),
 }
 
 @(private = "file")
-global_key :: proc(dir, file, name: string) -> string { return (strings.concatenate(context.allocator, []string{dir, "/", file, " ", name}) or_else "") }
+global_key :: proc(dir, file, name: string) -> string { return (strings.concatenate([]string{dir, "/", file, " ", name}, context.allocator) or_else "") }
 
 @(private = "file")
 class_known :: proc(c: string) -> bool {
@@ -204,99 +204,99 @@ class_known :: proc(c: string) -> bool {
 // False when the code and the list disagree (or, with `write`, when the list cannot be written).
 lint_globals :: proc(list: bool = false, write: bool = false, log: string = "") -> bool {
 	Found :: struct { dir: string, g: Global }
-	found := collections.array_alloc_make(context.allocator, Found, 0)
-	once := collections.map_alloc_make(context.allocator, string, bool, 0)   // (a global of both branches of a `#if` is one)
+	found := collections.array_make(Found, 0, context.allocator)
+	once := collections.map_make(string, bool, 0, context.allocator)   // (a global of both branches of a `#if` is one)
 	for dir in GLOBALS_DIRS {
-		for g in find_globals(fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(dir))) {
+		for g in find_globals(fmt.temp("src/{}", dir)) {
 			k := global_key(dir, g.file, g.name)
-			if collections.map_alloc_has(&once, k) { continue }
-			collections.map_alloc_set(&once, k, true)
-			collections.array_alloc_append(&found, Found{dir, g})
+			if collections.has(&once, k) { continue }
+			collections.set(&once, k, true)
+			collections.append(&found, Found{dir, g})
 		}
 	}
-	known := collections.map_alloc_make(context.allocator, string, Listed, 0)
-	header := collections.array_alloc_make(context.allocator, string, 0)
+	known := collections.map_make(string, Listed, 0, context.allocator)
+	header := collections.array_make(string, 0, context.allocator)
 	data, err := read_file_bytes(context.allocator, GLOBALS_LIST)
 	if err == .None {
 		in_header := true
 		text := string(data)
-		for raw in strings.split_lines_iterator(&text) {
+		for raw in strings.lines_iterator(&text) {
 			line := strings.trim_right(raw, "\r")
-			if strings.has_prefix(line, "#") && in_header { collections.array_alloc_append(&header, line) }
+			if strings.has_prefix(line, "#") && in_header { collections.append(&header, line) }
 			trimmed := strings.trim_space(line)
 			if trimmed == "" || trimmed[0] == '#' { continue }
 			in_header = false
-			fields := strings.fields_alloc(context.allocator, trimmed)
+			fields := (strings.fields(trimmed, context.allocator) or_else nil)
 			if len(fields) < 3 { continue }
 			why := ""
 			if at := strings.index_string(trimmed, "#"); at >= 0 { why = strings.trim_space(trimmed[at + 1:]) }
 			file_path := normalize_source_ext(fields[0], context.allocator)
-			collections.map_alloc_set(&known, (strings.concatenate(context.allocator, []string{file_path, " ", fields[1]}) or_else ""), {fields[2], why})
+			collections.set(&known, (strings.concatenate([]string{file_path, " ", fields[1]}, context.allocator) or_else ""), {fields[2], why})
 		}
 	}
 	if write {
-		b := strings.allocator_builder_make(context.allocator)
-		for h in collections.array_alloc_slice(&header) { fmt.printf_builder(&b, "%v\n", fmt.value(h)) }
-		for f in collections.array_alloc_slice(&found) {
-			c, has := collections.map_alloc_get(&known, global_key(f.dir, f.g.file, f.g.name))
+		b := strings.builder_make(0, context.allocator)
+		for h in collections.to_slice(&header) { fmt.write(&b, "{}\n", h) }
+		for f in collections.to_slice(&found) {
+			c, has := collections.get(&known, global_key(f.dir, f.g.file, f.g.name))
 			if !has { c = {f.g.thread_local ? "thread" : (f.g.test ? "test" : "?"), ""} }
-			fmt.printf_builder(&b, "%s/%s %s %s", fmt.value(f.dir), fmt.value(f.g.file), fmt.value(f.g.name), fmt.value(c.class))
-			if c.why != "" { fmt.printf_builder(&b, "  # %s", fmt.value(c.why)) }
-			fmt.printf_builder(&b, "\n")
+			fmt.write(&b, "{}/{} {} {}", f.dir, f.g.file, f.g.name, c.class)
+			if c.why != "" { fmt.write(&b, "  # {}", c.why) }
+			fmt.write(&b, "\n")
 		}
-		if !os.write_entire_file(GLOBALS_LIST, transmute([]u8)(strings.allocator_builder_to_string(&b))) { return false }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d globals written to %s\n", fmt.value(found.count), fmt.value(GLOBALS_LIST)))
+		if os.write_entire_file(GLOBALS_LIST, transmute([]u8)(strings.to_string(&b))) != .None { return false }
+		_ = os.write_standard_output(fmt.to_string("{} globals written to {}\n", found.count, GLOBALS_LIST))
 		return true
 	}
 	fail := 0
-	seen := collections.map_alloc_make(context.allocator, string, bool, 0)
+	seen := collections.map_make(string, bool, 0, context.allocator)
 	// per package, the count of each class (the last column: the package's own total)
-	counts := collections.map_alloc_make(context.allocator, string, collections.Map(string, int), 0)
-	out := strings.allocator_builder_make(context.allocator)
-	for f in collections.array_alloc_slice(&found) {
+	counts := collections.map_make(string, collections.Map(string, int), 0, context.allocator)
+	out := strings.builder_make(0, context.allocator)
+	for f in collections.to_slice(&found) {
 		g := f.g
 		k := global_key(f.dir, g.file, g.name)
-		collections.map_alloc_set(&seen, k, true)
-		c, has := collections.map_alloc_get(&known, k)
+		collections.set(&seen, k, true)
+		c, has := collections.get(&known, k)
 		class := has ? c.class : "NEW"
-		if !collections.map_alloc_has(&counts, f.dir) { collections.map_alloc_set(&counts, f.dir, collections.map_alloc_make(context.allocator, string, int, 0)) }
-		per := (collections.map_alloc_get_ptr(&counts, f.dir) or_else nil)
-		_ = collections.map_alloc_set(per, class, collections.map_alloc_get_or_zero(per, class) + 1)
-		if list { fmt.printf_builder(&out, "%-44s %-34s %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(f.dir), fmt.value(g.file))), fmt.value(g.name), fmt.value(class)) }
+		if !collections.has(&counts, f.dir) { collections.set(&counts, f.dir, collections.map_make(string, int, 0, context.allocator)) }
+		per := collections.get_ptr(&counts, f.dir)
+		_ = collections.set(per, class, (collections.get(per, class) or_else {}) + 1)
+		if list { fmt.write(&out, "{:<44} {:<34} {}\n", fmt.temp("{}/{}", f.dir, g.file), g.name, class) }
 		switch {
 		case !has:
-			fmt.printf_builder(&out, "error: src\\%s\\%s: a new global '%s'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", fmt.value(f.dir), fmt.value(g.file), fmt.value(g.name))
+			fmt.write(&out, "error: src\\{}\\{}: a new global '{}'. One App's state goes into App (or its window, tab or page; page.Pages); a table, a resource of the process or a thread's is added to tools\\globals_allowed.txt with its class and why (docs\\architecture.md, Where state lives)\n", f.dir, g.file, g.name)
 			fail += 1
 		case !class_known(c.class):
-			fmt.printf_builder(&out, "error: tools\\globals_allowed.txt gives '%s' the class '%s': it is one of const, process, thread, test\n", fmt.value(k), fmt.value(c.class))
+			fmt.write(&out, "error: tools\\globals_allowed.txt gives '{}' the class '{}': it is one of const, process, thread, test\n", k, c.class)
 			fail += 1
 		case g.thread_local && c.class != "thread":
-			fmt.printf_builder(&out, "error: src\\%s\\%s: '%s' is @(thread_local): its class is thread, not %s\n", fmt.value(f.dir), fmt.value(g.file), fmt.value(g.name), fmt.value(c.class))
+			fmt.write(&out, "error: src\\{}\\{}: '{}' is @(thread_local): its class is thread, not {}\n", f.dir, g.file, g.name, c.class)
 			fail += 1
 		case !g.thread_local && c.class == "thread":
-			fmt.printf_builder(&out, "error: src\\%s\\%s: '%s' is of the class thread and is not @(thread_local): every thread would share it\n", fmt.value(f.dir), fmt.value(g.file), fmt.value(g.name))
+			fmt.write(&out, "error: src\\{}\\{}: '{}' is of the class thread and is not @(thread_local): every thread would share it\n", f.dir, g.file, g.name)
 			fail += 1
 		}
 	}
 	for _me0 in known.entries { if _me0.state != .Occupied do continue; k := _me0.key;
-		if !collections.map_alloc_has(&seen, k) {
-			fmt.printf_builder(&out, "error: tools\\globals_allowed.txt names '%s', which is no longer a global: take it out of the list\n", fmt.value(k))
+		if !collections.has(&seen, k) {
+			fmt.write(&out, "error: tools\\globals_allowed.txt names '{}', which is no longer a global: take it out of the list\n", k)
 			fail += 1
 		}
 	}
-	fmt.printf_builder(&out, "globals: %d", fmt.value(found.count))
+	fmt.write(&out, "globals: {}", found.count)
 	for dir in GLOBALS_DIRS {
-		per, any := collections.map_alloc_get(&counts, dir)
+		per, any := collections.get(&counts, dir)
 		if !any { continue }
-		names := collections.array_alloc_make(context.temp_allocator, string, 0)
+		names := collections.array_make(string, 0, context.temp_allocator)
 		total := 0
-		for _me1 in per.entries { if _me1.state != .Occupied do continue; c := _me1.key; n := _me1.value; collections.array_alloc_append(&names, c); total += n }
-		slice.sort(collections.array_alloc_slice(&names))
-		fmt.printf_builder(&out, "; src\\%s %d (", fmt.value(dir), fmt.value(total))
-		for c, i in collections.array_alloc_slice(&names) { fmt.printf_builder(&out, "%s%s %d", fmt.value(i > 0 ? ", " : ""), fmt.value(c), fmt.value(collections.map_alloc_get_or_zero(&per, c))) }
-		fmt.printf_builder(&out, "%v", fmt.value(")"))
+		for _me1 in per.entries { if _me1.state != .Occupied do continue; c := _me1.key; n := _me1.value; collections.append(&names, c); total += n }
+		slice.sort(collections.to_slice(&names))
+		fmt.write(&out, "; src\\{} {} (", dir, total)
+		for c, i in collections.to_slice(&names) { fmt.write(&out, "{}{} {}", i > 0 ? ", " : "", c, (collections.get(&per, c) or_else {})) }
+		fmt.write(&out, "{}", ")")
 	}
-	fmt.printf_builder(&out, "\n")
-	tooling.say(log, strings.allocator_builder_to_string(&out))
+	fmt.write(&out, "\n")
+	tooling.say(log, strings.to_string(&out))
 	return fail == 0
 }

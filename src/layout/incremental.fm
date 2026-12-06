@@ -107,19 +107,19 @@ Inc_Pass :: struct {
 
 @(private)
 inc_reset :: proc(l: ^Layout) {
-	collections.array_alloc_clear(&l.inc.info)
-	collections.array_alloc_clear(&l.inc.segs)
+	collections.clear(&l.inc.info)
+	collections.clear(&l.inc.segs)
 	l.inc.quotes = false
 	l.inc.dead_boxes, l.inc.dead_items, l.inc.dead_lines, l.inc.dead_frags, l.inc.dead_segs = 0, 0, 0, 0, 0
 }
 
 @(private)
 inc_destroy :: proc(l: ^Layout) {
-	collections.array_alloc_destroy(&l.inc.info)
-	collections.array_alloc_destroy(&l.inc.segs)
-	collections.array_alloc_destroy(&l.inc.spare_lines)
-	collections.array_alloc_destroy(&l.inc.spare_frags)
-	memory.allocator_free_string(context.allocator, l.inc.verify_report)
+	collections.destroy(&l.inc.info)
+	collections.destroy(&l.inc.segs)
+	collections.destroy(&l.inc.spare_lines)
+	collections.destroy(&l.inc.spare_frags)
+	memory.free(l.inc.verify_report, context.allocator)
 }
 
 // After a full pass: the baseline the garbage of later partial passes is measured against.
@@ -141,7 +141,7 @@ inc_after_full :: proc(l: ^Layout, input: Input) {
 
 @(private)
 inc_note_layout :: proc(c: ^Ctx, bi: i32) {
-	collections.array_alloc_append(&c.inc.laid, bi)
+	collections.append(&c.inc.laid, bi)
 	if c.inc.snapping { snap_children(c, bi) }
 }
 
@@ -260,19 +260,19 @@ add_target :: proc(c: ^Ctx, h: base.Handle, roots, dirty: ^collections.Array(i32
 				b := &l.boxes.data[bi]
 				if b.kind == .Replaced {
 					if b.first != NONE { return false }   // an inline <svg> with foreign objects (foreign_object.odin)
-					collections.array_alloc_append(dirty, bi)
+					collections.append(dirty, bi)
 					return true
 				}
 				if b.kind != .Inline && .Root not_in b.flags && .Pseudo not_in b.flags {
 					// (the same container again, for each of its children that changed: once)
-					if roots.count == 0 || roots.data[roots.count - 1] != bi { collections.array_alloc_append(roots, bi) }
+					if roots.count == 0 || roots.data[roots.count - 1] != bi { collections.append(roots, bi) }
 					return true
 				}
 			} else if cs := style.style_of(c.st, cur); cs != nil && cs.display == .None {
 				// inside display: none: nothing to lay out, but for a replaced element, which reads what it holds (the widest <option> of a <select>)
 				for p := up(c, cur); p != base.NIL_HANDLE; p = up(c, p) {
 					if around := live_box(l, p); around != NONE {
-						if l.boxes.data[around].kind == .Replaced { collections.array_alloc_append(dirty, around) }
+						if l.boxes.data[around].kind == .Replaced { collections.append(dirty, around) }
 						break
 					}
 				}
@@ -335,24 +335,24 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 		style_changes, ok = style.journal_since(st, l.serial)
 		if !ok { return bail(l, "style journal incomplete") }
 	}
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	marker: u8
 	c := ctx_make(l, input, &marker)
-	pass := Inc_Pass{laid = collections.array_alloc_make(context.temp_allocator, i32, 64)}
+	pass := Inc_Pass{laid = collections.array_make(i32, 64, context.temp_allocator)}
 	c.inc = &pass
 	root_el, body_el := canvas_elements(input.doc)
 	if root_el != l.canvas_els[0] || body_el != l.canvas_els[1] { return bail(l, "root element or body replaced") }
 	c.root_el, c.body_el = root_el, body_el
 
 	// what to rebuild, what to lay out again
-	roots := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	dirty := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	styled_dirty := collections.array_alloc_make(context.temp_allocator, i32, 16)
+	roots := collections.array_make(i32, 16, context.temp_allocator)
+	dirty := collections.array_make(i32, 16, context.temp_allocator)
+	styled_dirty := collections.array_make(i32, 16, context.temp_allocator)
 	// elements whose own box may come, go or change: done one by one when possible (rebuild.odin), else their
 	// containers are rebuilt whole (`parents`)
-	touched := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 16)
-	parents := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
-	containers := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)   // elements whose content changed
+	touched := collections.map_make(base.Handle, bool, 16, context.temp_allocator)
+	parents := collections.array_make(base.Handle, 16, context.temp_allocator)
+	containers := collections.array_make(base.Handle, 16, context.temp_allocator)   // elements whose content changed
 	for &e in dom_changes {
 		switch e.kind {
 		case .Insert, .Remove:
@@ -361,16 +361,16 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 			// still have made inline content (a <br>, a <wbr>, the children of display: contents), which only its
 			// container's items hold; a plan would see no box before and none after, and change nothing.
 			if (n != nil && n.kind != .Element) || ((n == nil || e.kind == .Remove) && live_box(l, e.node) == NONE) {
-				collections.array_alloc_append(&containers, e.parent)
+				collections.append(&containers, e.parent)
 				continue
 			}
-			collections.map_alloc_set(&touched, e.node, true)
-			collections.array_alloc_append(&parents, e.parent)
+			collections.set(&touched, e.node, true)
+			collections.append(&parents, e.parent)
 		case .Text:
-			if e.parent != base.NIL_HANDLE { collections.array_alloc_append(&containers, e.parent) }
+			if e.parent != base.NIL_HANDLE { collections.append(&containers, e.parent) }
 		case .Reslot:
 			// the flat children of a slot or a new host changed; or a node left its place under a slot or a host
-			collections.array_alloc_append(&containers, e.parent != base.NIL_HANDLE ? e.parent : e.node)
+			collections.append(&containers, e.parent != base.NIL_HANDLE ? e.parent : e.node)
 		case .Attribute:
 			if foreign_attribute_changed(&c, e.node) { return bail(l, "an inline <svg> with foreign objects changed") }
 			switch attr_kind(e.name) {
@@ -393,29 +393,29 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 		if bi == NONE {
 			// what it made without a box of its own (a <br>, the content of display: contents or of a slot) is its container's:
 			// made again, whether it stays without one or gets one (a plan would leave the old boxes of its content there)
-			if !collections.map_alloc_has(&touched, e.node) && rendered_without_box(&c, e.node) {
-				if p := parent_of(&c, e.node); p != base.NIL_HANDLE { collections.array_alloc_append(&containers, p) }
+			if !collections.has(&touched, e.node) && rendered_without_box(&c, e.node) {
+				if p := parent_of(&c, e.node); p != base.NIL_HANDLE { collections.append(&containers, p) }
 				continue
 			}
 			if hidden_now(&c, e.node) { continue }
 		}
 		if e.level == .Layout && bi != NONE {
-			collections.array_alloc_append(&styled_dirty, bi)
+			collections.append(&styled_dirty, bi)
 			continue
 		}
 		p := parent_of(&c, e.node)
 		if p == base.NIL_HANDLE { continue }
-		collections.map_alloc_set(&touched, e.node, true)
-		collections.array_alloc_append(&parents, p)
+		collections.set(&touched, e.node, true)
+		collections.append(&parents, p)
 	}
 	// content changes inside an element whose box is made again anyway are part of that
-	for h in collections.array_alloc_slice(&containers) {
+	for h in collections.to_slice(&containers) {
 		if touched.count > 0 && touched_ancestor(&c, h, touched) != base.NIL_HANDLE { continue }
 		if !add_target(&c, h, &roots, &dirty) { return bail(l, "document changed at its root") }
 	}
-	plans := collections.array_alloc_make(context.temp_allocator, Child_Plan, touched.count)
+	plans := collections.array_make(Child_Plan, touched.count, context.temp_allocator)
 	if touched.count > 0 {
-		list := collections.array_alloc_make(context.temp_allocator, base.Handle, touched.count)
+		list := collections.array_make(base.Handle, touched.count, context.temp_allocator)
 		for _me0 in touched.entries { if _me0.state != .Occupied do continue; h := _me0.key;
 			// inside another element made again, and its box (if any) inside that one's: part of it (an inherited change
 			// reaches every descendant)
@@ -425,40 +425,40 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 					if old == NONE || (ab != NONE && box_inside(l, old, ab)) { continue }
 				}
 			}
-			collections.array_alloc_append(&list, h)
+			collections.append(&list, h)
 		}
-		if !plan_children(&c, collections.array_alloc_slice(&list), &plans) {
+		if !plan_children(&c, collections.to_slice(&list), &plans) {
 			// whole containers: where the boxes were, where they go
-			for h in collections.array_alloc_slice(&list) {
+			for h in collections.to_slice(&list) {
 				if old := live_box(l, h); old != NONE {
 					p := l.boxes.data[old].parent
 					for p != NONE && l.boxes.data[p].node == base.NIL_HANDLE { p = l.boxes.data[p].parent }
 					if p != NONE && !add_target(&c, l.boxes.data[p].node, &roots, &dirty) { return bail(l, "document changed at its root") }
 				}
 			}
-			for p in collections.array_alloc_slice(&parents) {
+			for p in collections.to_slice(&parents) {
 				if !add_target(&c, p, &roots, &dirty) { return bail(l, "document changed at its root") }
 			}
-			collections.array_alloc_clear(&plans)
+			collections.clear(&plans)
 		}
 	}
 	// boxes whose classic scroll bars came or went (bars_settle)
-	for bi in collections.array_alloc_slice(&l.bar_dirty) { if .Dead not_in l.boxes.data[bi].flags { collections.array_alloc_append(&dirty, bi) } }
+	for bi in collections.to_slice(&l.bar_dirty) { if .Dead not_in l.boxes.data[bi].flags { collections.append(&dirty, bi) } }
 	roots = prune_roots(l, roots)
 	// a box made again alone (a plan) takes what is inside it with it: a root in there would be rebuilt dead
 	if plans.count > 0 && roots.count > 0 {
-		kept := collections.array_alloc_make(context.temp_allocator, i32, roots.count)
-		for r in collections.array_alloc_slice(&roots) {
+		kept := collections.array_make(i32, roots.count, context.temp_allocator)
+		for r in collections.to_slice(&roots) {
 			inside := false
-			for pl in collections.array_alloc_slice(&plans) { if pl.old != NONE && box_inside(l, r, pl.old) { inside = true; break } }
-			if !inside { collections.array_alloc_append(&kept, r) }
+			for pl in collections.to_slice(&plans) { if pl.old != NONE && box_inside(l, r, pl.old) { inside = true; break } }
+			if !inside { collections.append(&kept, r) }
 		}
 		roots = kept
 	}
 	if (roots.count > 0 || plans.count > 0) && l.inc.quotes { return bail(l, "generated quotes") }
 	rebuilt := 0
-	for r in collections.array_alloc_slice(&roots) { rebuilt += subtree_size(l, r) }
-	for &pl in collections.array_alloc_slice(&plans) { rebuilt += pl.old != NONE ? subtree_size(l, pl.old) : 1 }
+	for r in collections.to_slice(&roots) { rebuilt += subtree_size(l, r) }
+	for &pl in collections.to_slice(&plans) { rebuilt += pl.old != NONE ? subtree_size(l, pl.old) : 1 }
 	if f32(rebuilt + dirty.count + styled_dirty.count) > limit { return bail(l, "too much changed") }
 
 	// the display list can be spliced only when nothing but the content of some inline contexts changed
@@ -470,7 +470,7 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	cand: collections.Map(i32, Splice_Root)
 	if set.inc_splice && plans.count == 0 && layout_changes == 0 && dirty.count == 0 && !vp_changed &&
 	   !images_changed && !fonts_changed {
-		cand = splice_candidates(l, st, collections.array_alloc_slice(&roots))
+		cand = splice_candidates(l, st, collections.to_slice(&roots))
 		pass.snapping = cand.count == roots.count
 	}
 
@@ -480,34 +480,34 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	start_boxes := l.boxes.count
 	// boxes made again go at the end and dead ones stay: the arrays are no longer in tree order (finish walks the tree)
 	if roots.count > 0 || plans.count > 0 { l.tree_order = false; l.tree_gen += 1 }
-	for r in collections.array_alloc_slice(&roots) { kill_contents(&c, r) }
-	drop_planned(&c, collections.array_alloc_slice(&plans))
+	for r in collections.to_slice(&roots) { kill_contents(&c, r) }
+	drop_planned(&c, collections.to_slice(&plans))
 	// (a root that a plan took with it is dead now: its content is made again by that plan; nothing is left to rebuild)
-	for i := roots.count - 1; i >= 0; i -= 1 { if .Dead in l.boxes.data[roots.data[i]].flags { collections.array_alloc_ordered_remove(&roots, i) } }
+	for i := roots.count - 1; i >= 0; i -= 1 { if .Dead in l.boxes.data[roots.data[i]].flags { collections.ordered_remove(&roots, i) } }
 	// before the styles are re-read: anonymous children follow them
-	for bi in collections.array_alloc_slice(&styled_dirty) { if .Dead not_in l.boxes.data[bi].flags { mark_dirty(l, bi) } }
+	for bi in collections.to_slice(&styled_dirty) { if .Dead not_in l.boxes.data[bi].flags { mark_dirty(l, bi) } }
 	if !same_pass || !remap_journaled(&c, style_changes) {
 		if !remap_styles(&c) { return bail(l, "an element lost its style") }
 	}
-	is_root := collections.map_alloc_make(context.temp_allocator, i32, bool, roots.count)
-	for r in collections.array_alloc_slice(&roots) {
-		collections.map_alloc_set(&is_root, r, true)
+	is_root := collections.map_make(i32, bool, roots.count, context.temp_allocator)
+	for r in collections.to_slice(&roots) {
+		collections.set(&is_root, r, true)
 		rebuild_contents(&c, r)
 		mark_dirty(l, r)
 	}
-	place_children(&c, collections.array_alloc_slice(&plans), is_root)
+	place_children(&c, collections.to_slice(&plans), is_root)
 	if roots.count > 0 || plans.count > 0 {
 		group_items(&c, start_items)
 		l.doc_scroll_y, l.doc_scrollable_x = true, true
 		propagate_overflow(&c)
 		mark_bfc_floats(&c, i32(start_boxes))   // a rebuilt root's ancestors keep theirs: at worst they cache less
 	}
-	for bi in collections.array_alloc_slice(&styled_dirty) {
+	for bi in collections.to_slice(&styled_dirty) {
 		if .Dead in l.boxes.data[bi].flags { continue }
 		mark_anon_dirty(l, bi)
 		mark_box_flow_flags(l, bi)   // a margin may have become negative
 	}
-	for bi in collections.array_alloc_slice(&dirty) { if .Dead not_in l.boxes.data[bi].flags { mark_dirty(l, bi) } }
+	for bi in collections.to_slice(&dirty) { if .Dead not_in l.boxes.data[bi].flags { mark_dirty(l, bi) } }
 	if vp_changed {
 		mark_dirty(l, 0)
 		if l.frames_on { mark_viewport_frames(l) }
@@ -515,8 +515,8 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 	if images_changed { check_natural_sizes(&c) }
 	if fonts_changed { check_fonts(&c) }
 	if pass.snapping {
-		pass.snapped = memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
-		pass.snap = collections.array_alloc_make(context.temp_allocator, Snap, 256)
+		pass.snapped = (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
+		pass.snap = collections.array_make(Snap, 256, context.temp_allocator)
 	}
 	l.inc.live_boxes += l.boxes.count - start_boxes
 	l.inc.live_items += l.inline_items.count - start_items
@@ -528,26 +528,26 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 		l.inc.last_rebuilt + dirty.count + styled_dirty.count >= set.threads_min_contexts
 	note_inputs(l, input)
 	l.passes[.Incremental] += 1
-	t1 := os.tick_now()
+	t1 := time.monotonic_now()
 	pre_run(&c, layout_root)
 	l.inc.last_laid = pass.laid.count
-	t2 := os.tick_now()
-	t3, t4: time.Tick
+	t2 := time.monotonic_now()
+	t3, t4: time.Monotonic_Instant
 	l.inc.last_spliced = false
-	if pass.snapping && !l.anchor_uses && !l.frames_on && try_splice(&c, collections.array_alloc_slice(&roots), cand, input) {
+	if pass.snapping && !l.anchor_uses && !l.frames_on && try_splice(&c, collections.to_slice(&roots), cand, input) {
 		l.inc.last_spliced = true
-		t3 = os.tick_now()
+		t3 = time.monotonic_now()
 		t4 = t3
 	} else {
 		finish(&c)
-		t3 = os.tick_now()
+		t3 = time.monotonic_now()
 		build_display_list(&c)
 		note_refresh_inputs(l, same_boxes = roots.count == 0 && plans.count == 0)
-		t4 = os.tick_now()
+		t4 = time.monotonic_now()
 		build_bands(l, max(input.band_h, BAND_MIN_H) * input.scale)
 	}
 	compact_lines(l)
-	t5 := os.tick_now()
+	t5 := time.monotonic_now()
 	l.stats = {ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5)}
 	if set.inc_verify { verify_against_full(l, input) }
 	return true
@@ -557,7 +557,7 @@ run_incremental :: proc(l: ^Layout, input: Input) -> bool {
 @(private)
 touched_ancestor :: proc(c: ^Ctx, h: base.Handle, touched: collections.Map(base.Handle, bool)) -> base.Handle {
 	for cur := h; cur != base.NIL_HANDLE; {
-		if collections.map_alloc_has(&touched, cur) { return cur }
+		if collections.has(&touched, cur) { return cur }
 		if dom.get(c.d, cur) == nil { return base.NIL_HANDLE }
 		cur = up(c, cur)
 	}
@@ -574,19 +574,19 @@ box_inside :: proc(l: ^Layout, x, ancestor: i32) -> bool {
 @(private)
 prune_roots :: proc(l: ^Layout, roots: collections.Array(i32)) -> collections.Array(i32) {
 	if roots.count <= 1 { return roots }
-	is_root := collections.map_alloc_make(context.temp_allocator, i32, bool, roots.count)
-	for r in collections.array_alloc_slice(&roots) { collections.map_alloc_set(&is_root, r, true) }
-	taken := collections.map_alloc_make(context.temp_allocator, i32, bool, roots.count)
-	out := collections.array_alloc_make(context.temp_allocator, i32, roots.count)
-	for r in collections.array_alloc_slice(&roots) {
-		if collections.map_alloc_get_or_zero(&taken, r) { continue }
+	is_root := collections.map_make(i32, bool, roots.count, context.temp_allocator)
+	for r in collections.to_slice(&roots) { collections.set(&is_root, r, true) }
+	taken := collections.map_make(i32, bool, roots.count, context.temp_allocator)
+	out := collections.array_make(i32, roots.count, context.temp_allocator)
+	for r in collections.to_slice(&roots) {
+		if (collections.get(&taken, r) or_else {}) { continue }
 		covered := false
 		for p := l.boxes.data[r].parent; p != NONE; p = l.boxes.data[p].parent {
-			if collections.map_alloc_get_or_zero(&is_root, p) { covered = true; break }
+			if (collections.get(&is_root, p) or_else {}) { covered = true; break }
 		}
 		if covered { continue }
-		collections.map_alloc_set(&taken, r, true)
-		collections.array_alloc_append(&out, r)
+		collections.set(&taken, r, true)
+		collections.append(&out, r)
 	}
 	return out
 }
@@ -598,19 +598,19 @@ prune_roots :: proc(l: ^Layout, roots: collections.Array(i32)) -> collections.Ar
 @(private)
 removed_boxes :: proc(l: ^Layout, doc: ^dom.Document, changes: []dom.Journal_Entry, limit: f32) -> int {
 	marks: []u64
-	tops := collections.array_alloc_make(context.temp_allocator, i32, 16)
+	tops := collections.array_make(i32, 16, context.temp_allocator)
 	for &e in changes {
 		if e.kind != .Remove { continue }
 		if n := dom.get(doc, e.node); n != nil && n.kind != .Element { continue }
 		bi := live_box(l, e.node)
 		if bi == NONE { continue }
-		if marks == nil { marks = memory.allocator_make_slice(context.temp_allocator, u64, (l.boxes.count + 63) / 64) }
+		if marks == nil { marks = (memory.make_slice(u64, (l.boxes.count + 63) / 64, context.temp_allocator) or_else nil) }
 		if marks[bi >> 6] & (u64(1) << u32(bi & 63)) != 0 { continue }
 		marks[bi >> 6] |= u64(1) << u32(bi & 63)
-		collections.array_alloc_append(&tops, bi)
+		collections.append(&tops, bi)
 	}
 	n := 0
-	outer: for bi in collections.array_alloc_slice(&tops) {
+	outer: for bi in collections.to_slice(&tops) {
 		for p := l.boxes.data[bi].parent; p != NONE; p = l.boxes.data[p].parent {
 			if marks[p >> 6] & (u64(1) << u32(p & 63)) != 0 || l.boxes.data[p].kind == .Replaced { continue outer }
 		}
@@ -623,12 +623,12 @@ removed_boxes :: proc(l: ^Layout, doc: ^dom.Document, changes: []dom.Journal_Ent
 @(private)
 subtree_size :: proc(l: ^Layout, bi: i32) -> int {
 	n := 0
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 32)
-	collections.array_alloc_append(&stack, bi)
+	stack := collections.array_make(i32, 32, context.temp_allocator)
+	collections.append(&stack, bi)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		n += 1
-		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 	}
 	return n
 }
@@ -640,7 +640,7 @@ subtree_size :: proc(l: ^Layout, bi: i32) -> int {
 remap_styles :: proc(c: ^Ctx) -> bool {
 	l := c.l
 	st := c.st
-	changed := memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
+	changed := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 	for i in 0 ..< l.boxes.count {
 		b := &l.boxes.data[i]
 		if .Dead in b.flags { continue }
@@ -671,7 +671,7 @@ remap_styles :: proc(c: ^Ctx) -> bool {
 		}
 		changed[i] = b.cs != old
 	}
-	for &it in collections.array_alloc_slice(&l.inline_items) {
+	for &it in collections.to_slice(&l.inline_items) {
 		if it.cs == nil { continue }
 		switch it.src {
 		case .Initial: it.cs = st.initial
@@ -695,8 +695,8 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 	l := c.l
 	st := c.st
 	if len(changes) == 0 { return true }
-	done := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, len(changes))
-	ifcs := collections.array_alloc_make(context.temp_allocator, i32, 4)
+	done := collections.map_make(base.Handle, bool, len(changes), context.temp_allocator)
+	ifcs := collections.array_make(i32, 4, context.temp_allocator)
 	// the anonymous boxes inside `x` copy its inherited values: made again from its new style
 	anon_below :: proc(c: ^Ctx, x: i32, ifcs: ^collections.Array(i32)) {
 		l := c.l
@@ -705,14 +705,14 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 			if .Dead in k.flags || .Anonymous not_in k.flags || k.cs == nil { continue }
 			p := &l.boxes.data[x]
 			l.boxes.data[ch].cs = anon_style(c, p.cs, k.cs.display)
-			if .Ifc in l.boxes.data[ch].flags { collections.array_alloc_append(ifcs, ch) }
+			if .Ifc in l.boxes.data[ch].flags { collections.append(ifcs, ch) }
 			anon_below(c, ch, ifcs)
 		}
 	}
 	for &e in changes {
 		h := e.node
-		if collections.map_alloc_has(&done, h) { continue }
-		collections.map_alloc_set(&done, h, true)
+		if collections.has(&done, h) { continue }
+		collections.set(&done, h, true)
 		bi := live_box(l, h)
 		el := style.style_of(st, h)
 		if bi == NONE {
@@ -721,32 +721,32 @@ remap_journaled :: proc(c: ^Ctx, changes: []style.Journal_Entry) -> bool {
 		}
 		if el == nil { return false }
 		if el.backdrop != nil { return false }   // (its ::backdrop box is beside its own, not inside)
-		collections.array_alloc_clear(&ifcs)
+		collections.clear(&ifcs)
 		b := &l.boxes.data[bi]
 		b.cs = el
 		if .Foreign in b.flags { b.cs, _ = foreign_restyle(l, bi, el) }
-		if b.ifc_root != NONE { collections.array_alloc_append(&ifcs, b.ifc_root) }
-		if .Ifc in b.flags { collections.array_alloc_append(&ifcs, bi) }
+		if b.ifc_root != NONE { collections.append(&ifcs, b.ifc_root) }
+		if .Ifc in b.flags { collections.append(&ifcs, bi) }
 		anon_below(c, bi, &ifcs)
 		// its generated boxes: children of its box, or of the anonymous blocks wrapping its inline content (an inline
 		// ::before beside block children)
-		pseudos := collections.array_alloc_make(context.temp_allocator, i32, 8)
-		collections.array_alloc_append(&pseudos, bi)
+		pseudos := collections.array_make(i32, 8, context.temp_allocator)
+		collections.append(&pseudos, bi)
 		for pseudos.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&pseudos)
+			x := (collections.pop(&pseudos) or_else {})
 			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next {
 				k := &l.boxes.data[ch]
 				if .Dead in k.flags { continue }
-				if .Anonymous in k.flags { collections.array_alloc_append(&pseudos, ch); continue }
+				if .Anonymous in k.flags { collections.append(&pseudos, ch); continue }
 				if .Pseudo not_in k.flags || k.node != h { continue }
 				nc := pseudo_style(el, k.pseudo)
 				if nc == nil { return false }
 				k.cs = nc
-				if .Ifc in k.flags { collections.array_alloc_append(&ifcs, ch) }
+				if .Ifc in k.flags { collections.append(&ifcs, ch) }
 				anon_below(c, ch, &ifcs)
 			}
 		}
-		for r in collections.array_alloc_slice(&ifcs) {
+		for r in collections.to_slice(&ifcs) {
 			rb := &l.boxes.data[r]
 			for i in rb.items[0] ..< rb.items[1] {
 				it := &l.inline_items.data[i]
@@ -783,9 +783,9 @@ check_natural_sizes :: proc(c: ^Ctx) {
 @(private)
 check_fonts :: proc(c: ^Ctx) {
 	l := c.l
-	changed := memory.allocator_make_slice(context.temp_allocator, bool, l.fonts.count)
+	changed := (memory.make_slice(bool, l.fonts.count, context.temp_allocator) or_else nil)
 	any := false
-	for &f, i in collections.array_alloc_slice(&l.fonts) {
+	for &f, i in collections.to_slice(&l.fonts) {
 		old := f
 		font_resolve(c, &f)
 		if old.font != f.font || old.ascent != f.ascent || old.descent != f.descent || old.x_height != f.x_height || old.space != f.space {
@@ -799,7 +799,7 @@ check_fonts :: proc(c: ^Ctx) {
 		if .Dead in b.flags { continue }
 		if b.fi >= 0 && int(b.fi) < len(changed) && changed[b.fi] { mark_dirty(l, i) }
 	}
-	for &it in collections.array_alloc_slice(&l.inline_items) {
+	for &it in collections.to_slice(&l.inline_items) {
 		if it.cs == nil || it.kind != .Text { continue }
 		if int(it.fi) < len(changed) && changed[it.fi] && .Dead not_in l.boxes.data[it.ifc].flags { mark_dirty(l, it.ifc) }
 	}
@@ -818,21 +818,21 @@ cached_segs :: proc(c: ^Ctx, bi: i32) -> [2]i32 {
 keep_segs :: proc(c: ^Ctx, bi: i32, segs: []Seg) {
 	if c.pre != nil && c.pre.streaming {
 		// the layout threads read the kept segments meanwhile: Inc_State.segs grows once they are done
-		collections.array_alloc_append(&c.pre.pending_segs, Pending_Segs{bi, slice.clone_or_nil(context.temp_allocator, segs)})
+		collections.append(&c.pre.pending_segs, Pending_Segs{bi, (slice.clone(segs, context.temp_allocator) or_else nil)})
 		return
 	}
 	s := &c.l.inc
 	inf := &s.info.data[bi]
 	s.dead_segs += int(inf.segs[1] - inf.segs[0])
 	n := i32(s.segs.count)
-	collections.array_alloc_append_slice(&s.segs, segs)
+	collections.append_slice(&s.segs, segs)
 	inf.segs = {n, n + i32(len(segs))}
 }
 
 // A layout that stops being laid out (a page kept for going back): the arrays the next packing would have written to go. (Tens of MB on a page of long text.)
 release_spares :: proc(l: ^Layout) {
-	collections.array_alloc_destroy(&l.inc.spare_lines)
-	collections.array_alloc_destroy(&l.inc.spare_frags)
+	collections.destroy(&l.inc.spare_lines)
+	collections.destroy(&l.inc.spare_frags)
 	l.inc.spare_lines, l.inc.spare_frags = nil, nil
 }
 
@@ -842,14 +842,14 @@ release_spares :: proc(l: ^Layout) {
 compact_lines :: proc(l: ^Layout) {
 	s := &l.inc
 	if s.dead_segs * 2 > s.segs.count && s.dead_segs > INC_COMPACT_MIN_DEAD_SEGS {
-		segs := collections.array_alloc_make(context.temp_allocator, Seg, s.segs.count - s.dead_segs)
-		for &inf, i in collections.array_alloc_slice(&s.info) {
+		segs := collections.array_make(Seg, s.segs.count - s.dead_segs, context.temp_allocator)
+		for &inf, i in collections.to_slice(&s.info) {
 			if .Dead in l.boxes.data[i].flags || inf.segs[1] <= inf.segs[0] { inf.segs = {}; continue }
 			n := i32(segs.count)
-			collections.array_alloc_append_slice(&segs, collections.array_alloc_slice(&s.segs)[inf.segs[0]:inf.segs[1]])
+			collections.append_slice(&segs, collections.to_slice(&s.segs)[inf.segs[0]:inf.segs[1]])
 			inf.segs = {n, i32(segs.count)}
 		}
-		collections.array_alloc_clear(&s.segs); collections.array_alloc_append_slice(&s.segs, collections.array_alloc_slice(&segs))
+		collections.clear(&s.segs); collections.append_slice(&s.segs, collections.to_slice(&segs))
 		s.dead_segs = 0
 	}
 	// a resize lays every paragraph out again: as many lines die as live at each pass. Packing then waits until the dead
@@ -858,22 +858,22 @@ compact_lines :: proc(l: ^Layout) {
 	if f32(s.dead_frags) <= r * f32(l.frags.count - s.dead_frags) && f32(s.dead_lines) <= r * f32(l.lines.count - s.dead_lines) { return }
 	lines := &s.spare_lines
 	frags := &s.spare_frags
-	collections.array_alloc_clear(lines); collections.array_alloc_clear(frags)
+	collections.clear(lines); collections.clear(frags)
 	// room for the passes until the next packing: no growth (a copy of everything) in between
 	room :: proc(live: int, r: f32) -> int { return int(f32(live) * (1 + r)) + live / 8 + 64 }
-	collections.array_alloc_reserve(lines, room(l.lines.count - s.dead_lines, r))
-	collections.array_alloc_reserve(frags, room(l.frags.count - s.dead_frags, r))
-	for &b in collections.array_alloc_slice(&l.boxes) {
+	collections.reserve(lines, room(l.lines.count - s.dead_lines, r))
+	collections.reserve(frags, room(l.frags.count - s.dead_frags, r))
+	for &b in collections.to_slice(&l.boxes) {
 		if .Dead in b.flags || b.lines[1] <= b.lines[0] { continue }
 		l0 := i32(lines.count)
 		// a context's fragments are contiguous: one copy, the lines shifted by as much
 		fa, fb := l.lines.data[b.lines[0]].frags[0], l.lines.data[b.lines[1] - 1].frags[1]
 		d := i32(frags.count) - fa
-		collections.array_alloc_append_slice(frags, collections.array_alloc_slice(&l.frags)[fa:fb])
+		collections.append_slice(frags, collections.to_slice(&l.frags)[fa:fb])
 		for li in b.lines[0] ..< b.lines[1] {
 			ln := l.lines.data[li]
 			ln.frags += d
-			collections.array_alloc_append(lines, ln)
+			collections.append(lines, ln)
 		}
 		b.lines = {l0, i32(lines.count)}
 	}

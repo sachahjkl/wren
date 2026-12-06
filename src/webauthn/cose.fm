@@ -2,7 +2,6 @@
 
 #import "std:strings"
 #import "std:memory"
-#import "std:os"
 
 // Authenticator data (§6.1), attestation objects (§6.5) and COSE keys (RFC 9052/9053) as the client reads them for
 // AuthenticatorAttestationResponse's convenience methods (§5.2.1.1): getAuthenticatorData, getPublicKey (a DER
@@ -92,12 +91,12 @@ parse_attestation_object :: proc(data: []byte) -> (o: Attestation_Object, ok: bo
 // An attestation object with fmt "none" and an empty attStmt around `auth_data` (what the client hands back when the
 // Relying Party asked for no attestation and the authenticator gave one anyway, §5.4.7). Keys in CTAP2 canonical order.
 attestation_object_none :: proc(auth_data: []byte, allocator: Allocator = context.allocator) -> []byte {
-	b := strings.allocator_builder_make(allocator, len(auth_data) + 32)
+	b := strings.builder_make(len(auth_data) + 32, allocator)
 	cbor_write_head(&b, .Map, 3)
 	cbor_write_text(&b, "fmt"); cbor_write_text(&b, "none")
 	cbor_write_text(&b, "attStmt"); cbor_write_head(&b, .Map, 0)
 	cbor_write_text(&b, "authData"); cbor_write_bytes(&b, auth_data)
-	return strings.allocator_builder_to_bytes(&b)
+	return transmute([]byte)strings.to_string(&b)
 }
 
 ////////////////////////////////
@@ -168,27 +167,27 @@ parse_cose_key :: proc(data: []byte) -> (k: Cose_Key, ok: bool) {
 @(private) OID_ED448 := []byte{0x06, 0x03, 0x2b, 0x65, 0x71}
 
 @(private)
-der_len :: proc(b: ^strings.Allocator_Builder, n: int) {
+der_len :: proc(b: ^strings.Builder, n: int) {
 	switch {
-	case n < 0x80: strings.allocator_builder_append_byte(b, u8(n))
-	case n <= 0xff: strings.allocator_builder_append_byte(b, 0x81); strings.allocator_builder_append_byte(b, u8(n))
-	case n <= 0xffff: strings.allocator_builder_append_byte(b, 0x82); strings.allocator_builder_append_byte(b, u8(n >> 8)); strings.allocator_builder_append_byte(b, u8(n))
-	case: strings.allocator_builder_append_byte(b, 0x83); strings.allocator_builder_append_byte(b, u8(n >> 16)); strings.allocator_builder_append_byte(b, u8(n >> 8)); strings.allocator_builder_append_byte(b, u8(n))
+	case n < 0x80: strings.builder_write_byte(b, u8(n))
+	case n <= 0xff: strings.builder_write_byte(b, 0x81); strings.builder_write_byte(b, u8(n))
+	case n <= 0xffff: strings.builder_write_byte(b, 0x82); strings.builder_write_byte(b, u8(n >> 8)); strings.builder_write_byte(b, u8(n))
+	case: strings.builder_write_byte(b, 0x83); strings.builder_write_byte(b, u8(n >> 16)); strings.builder_write_byte(b, u8(n >> 8)); strings.builder_write_byte(b, u8(n))
 	}
 }
 
 @(private)
-der_tlv :: proc(b: ^strings.Allocator_Builder, tag: u8, parts: ..[]byte) {
+der_tlv :: proc(b: ^strings.Builder, tag: u8, parts: ..[]byte) {
 	n := 0
 	for p in parts { n += len(p) }
-	strings.allocator_builder_append_byte(b, tag)
+	strings.builder_write_byte(b, tag)
 	der_len(b, n)
-	for p in parts { strings.allocator_builder_append_bytes(b, p) }
+	for p in parts { strings.builder_write_bytes(b, p) }
 }
 
 // A positive INTEGER from big-endian bytes: leading zeros dropped, a zero byte added when the high bit is set.
 @(private)
-der_uint :: proc(b: ^strings.Allocator_Builder, v: []byte) {
+der_uint :: proc(b: ^strings.Builder, v: []byte) {
 	t := v
 	for len(t) > 1 && t[0] == 0 { t = t[1:] }
 	if len(t) == 0 { der_tlv(b, 0x02, []byte{0}); return }
@@ -199,9 +198,8 @@ der_uint :: proc(b: ^strings.Allocator_Builder, v: []byte) {
 // (§5.2.1.1: Ed25519, ES256 and RS256 at least; also ES384, ES512, RSASSA with other hashes and RSA-PSS, Ed448).
 // ok = false when the key is of another kind or malformed (getPublicKey then returns null).
 cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) -> (spki: []byte, ok: bool) {
-	alg_der, bits: strings.Allocator_Builder
-	(&alg_der)^ = strings.allocator_builder_make(context.temp_allocator)
-	(&bits)^ = strings.allocator_builder_make(context.temp_allocator)
+	alg_der := strings.builder_make(allocator = context.temp_allocator)
+	bits := strings.builder_make(allocator = context.temp_allocator)
 	switch key.kty {
 	case 2:   // EC2: uncompressed point
 		curve: []byte
@@ -214,20 +212,18 @@ cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) ->
 		}
 		if len(key.x) != size || len(key.y) != size { return nil, false }
 		der_tlv(&alg_der, 0x30, OID_EC_PUBLIC_KEY, curve)
-		point := memory.allocator_make_slice(context.temp_allocator, byte, int(2 + 2 * size))   // the BIT STRING's unused-bits byte, then 0x04 || x || y
+		point, _ := memory.make_slice(byte, int(2 + 2 * size), context.temp_allocator)   // the BIT STRING's unused-bits byte, then 0x04 || x || y
 		point[1] = 0x04
 		copy(point[2:], key.x); copy(point[2 + size:], key.y)
 		der_tlv(&bits, 0x03, point)
 	case 3:   // RSA: RSAPublicKey inside the BIT STRING
 		if len(key.n) == 0 || len(key.e) == 0 || len(key.n) > 2048 || len(key.e) > 16 { return nil, false }
 		der_tlv(&alg_der, 0x30, OID_RSA)
-		inner: strings.Allocator_Builder
-		(&inner)^ = strings.allocator_builder_make(context.temp_allocator)
+		inner := strings.builder_make(allocator = context.temp_allocator)
 		der_uint(&inner, key.n); der_uint(&inner, key.e)
-		seq: strings.Allocator_Builder
-		(&seq)^ = strings.allocator_builder_make(context.temp_allocator)
-		der_tlv(&seq, 0x30, strings.allocator_builder_to_bytes(&inner))
-		der_tlv(&bits, 0x03, []byte{0}, strings.allocator_builder_to_bytes(&seq))
+		seq := strings.builder_make(allocator = context.temp_allocator)
+		der_tlv(&seq, 0x30, transmute([]byte)strings.to_string(&inner))
+		der_tlv(&bits, 0x03, []byte{0}, transmute([]byte)strings.to_string(&seq))
 	case 1:   // OKP
 		switch key.crv {
 		case 6: if len(key.x) != 32 { return nil, false }; der_tlv(&alg_der, 0x30, OID_ED25519)
@@ -238,10 +234,9 @@ cose_to_spki :: proc(key: Cose_Key, allocator: Allocator = context.allocator) ->
 	case:
 		return nil, false
 	}
-	out: strings.Allocator_Builder
-	(&out)^ = strings.allocator_builder_make(allocator)
-	der_tlv(&out, 0x30, strings.allocator_builder_to_bytes(&alg_der), strings.allocator_builder_to_bytes(&bits))
-	return strings.allocator_builder_to_bytes(&out), true
+	out := strings.builder_make(allocator = allocator)
+	der_tlv(&out, 0x30, transmute([]byte)strings.to_string(&alg_der), transmute([]byte)strings.to_string(&bits))
+	return transmute([]byte)strings.to_string(&out), true
 }
 
 // The convenience values of an attestation object: authenticator data, COSE algorithm, SPKI (nil when not understood).

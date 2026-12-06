@@ -309,7 +309,7 @@ Pending_Resource :: struct {
 @(private)
 tl_of :: proc(p: ^Page, create: bool = true) -> ^Page_Timeline {
 	if p.timeline == nil && create && p.web != nil {
-		p.timeline = memory.allocator_new(context.allocator, Page_Timeline)
+		p.timeline = (memory.new(Page_Timeline, context.allocator) or_else nil)
 		p.timeline.res_limit = p.settings.timeline.resource_entries
 		base.on_close(p.scope, timeline_page_closing, p)
 	}
@@ -318,14 +318,14 @@ tl_of :: proc(p: ^Page, create: bool = true) -> ^Page_Timeline {
 
 @(private)
 tl_entry_free :: proc(e: ^Tl_Entry) {
-	memory.allocator_free_string(context.allocator, e.name); memory.allocator_free_string(context.allocator, e.initiator); memory.allocator_free_string(context.allocator, e.protocol); memory.allocator_free_string(context.allocator, e.content_type); memory.allocator_free_string(context.allocator, e.nav_type)
-	memory.allocator_free_string(context.allocator, e.id); memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.identifier)
-	memory.allocator_free_slice(context.allocator, e.sources)
-	memory.allocator_free_string(context.allocator, e.invoker_type); memory.allocator_free_string(context.allocator, e.invoker); memory.allocator_free_string(context.allocator, e.source_url); memory.allocator_free_string(context.allocator, e.source_function); memory.allocator_free_string(context.allocator, e.window_attribution)
+	memory.free_string(e.name, context.allocator); memory.free_string(e.initiator, context.allocator); memory.free_string(e.protocol, context.allocator); memory.free_string(e.content_type, context.allocator); memory.free_string(e.nav_type, context.allocator)
+	memory.free_string(e.id, context.allocator); memory.free_string(e.url, context.allocator); memory.free_string(e.identifier, context.allocator)
+	memory.free_slice(e.sources, context.allocator)
+	memory.free_string(e.invoker_type, context.allocator); memory.free_string(e.invoker, context.allocator); memory.free_string(e.source_url, context.allocator); memory.free_string(e.source_function, context.allocator); memory.free_string(e.window_attribution, context.allocator)
 	for &s in e.scripts {
-		memory.allocator_free_string(context.allocator, s.invoker_type); memory.allocator_free_string(context.allocator, s.invoker); memory.allocator_free_string(context.allocator, s.name); memory.allocator_free_string(context.allocator, s.source_url); memory.allocator_free_string(context.allocator, s.source_function); memory.allocator_free_string(context.allocator, s.window_attribution)
+		memory.free_string(s.invoker_type, context.allocator); memory.free_string(s.invoker, context.allocator); memory.free_string(s.name, context.allocator); memory.free_string(s.source_url, context.allocator); memory.free_string(s.source_function, context.allocator); memory.free_string(s.window_attribution, context.allocator)
 	}
-	memory.allocator_free_slice(context.allocator, e.scripts)
+	memory.free_slice(e.scripts, context.allocator)
 }
 
 @(private)
@@ -335,28 +335,28 @@ timeline_page_closing :: proc(data: rawptr) {
 	if t == nil { return }
 	p.timeline = nil
 	for &b in t.bufs {
-		for &e in collections.array_alloc_slice(&b.entries) { tl_entry_free(&e) }
-		collections.array_alloc_destroy(&b.entries)
+		for &e in collections.array_to_slice(&b.entries) { tl_entry_free(&e) }
+		collections.array_destroy(&b.entries)
 	}
-	memory.allocator_free_string(context.allocator, t.nav.mime)
-	collections.map_alloc_destroy(&t.et_seen)
+	memory.free_string(t.nav.mime, context.allocator)
+	collections.map_destroy(&t.et_seen)
 	ls_boxes_destroy(&t.ls_boxes)
 	loaf_frame_discard(&t.loaf)   // an animation frame left open when the page went: free its script strings
-	memory.allocator_free_ptr(context.allocator, t)
+	memory.free_ptr(t, context.allocator)
 }
 
 // A page was made: its loader's requests are described to the timelines (once for a loader).
 @(private)
 timeline_attach :: proc(p: ^Page) {
 	if p.loader == nil { return }
-	for o in collections.array_alloc_slice(&p.loader.observers) { if o.user == &tl_loader { return } }
+	for o in collections.array_to_slice(&p.loader.observers) { if o.user == &tl_loader { return } }
 	fetch.observer_add(p.loader, {user = &tl_loader, event = timeline_observe})   // (the loader drops it with itself)
 }
 
 // Process end: the requests still described are forgotten.
 timeline_shutdown :: proc() {
-	for _me0 in the_pages.tl_pending.entries { if _me0.state != .Occupied do continue; pr := _me0.value; memory.allocator_free_string(base.process_allocator(), pr.url); memory.allocator_free_string(base.process_allocator(), pr.mime) }
-	collections.map_alloc_destroy(&the_pages.tl_pending)
+	for _me0 in the_pages.tl_pending.entries { if _me0.state != .Occupied do continue; pr := _me0.value; memory.free_string(pr.url, base.process_allocator()); memory.free_string(pr.mime, base.process_allocator()) }
+	collections.map_destroy(&the_pages.tl_pending)
 	the_pages.tl_pending = nil
 }
 
@@ -393,30 +393,30 @@ timeline_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		if ev.initiator == nil || ev.destination == .Document || ev.destination == .Report { return }
 		p := page_of_environment(ev.initiator)
 		if p == nil || p.closed || p.settings.timeline.resource_entries == 0 { return }
-		if (the_pages.tl_pending.entries == nil) { the_pages.tl_pending = collections.map_alloc_make(base.process_allocator(), u64, Pending_Resource, 0) }
-		collections.map_alloc_set(&the_pages.tl_pending, ev.id, Pending_Resource{page_id = page_id(p), url = strings.clone_or_empty(base.process_allocator(), ev.url), initiator = initiator_type(ev.destination), start_ms = page_now_ms(p)})
+		if (the_pages.tl_pending.entries == nil) { the_pages.tl_pending = collections.map_make(u64, Pending_Resource, 0, base.process_allocator()) }
+		collections.map_set(&the_pages.tl_pending, ev.id, Pending_Resource{page_id = page_id(p), url = (strings.clone(ev.url, base.process_allocator()) or_else ""), initiator = initiator_type(ev.destination), start_ms = page_now_ms(p)})
 	case .Response:
-		pr, ok := collections.map_alloc_get_ptr(&the_pages.tl_pending, ev.id)
-		if !ok { return }
+		pr := collections.get_ptr(&the_pages.tl_pending, ev.id)
+		if pr == nil { return }
 		p := page_by_id(pr.page_id)
 		if p == nil { return }
 		pr.has_response = true
 		pr.response_ms = page_now_ms(p)
 		pr.status, pr.cache, pr.redirects = ev.status, ev.cache, ev.redirects
-		if ev.url != "" && ev.url != pr.url { memory.allocator_free_string(base.process_allocator(), pr.url); pr.url = strings.clone_or_empty(base.process_allocator(), ev.url) }
-		memory.allocator_free_string(base.process_allocator(), pr.mime)
-		pr.mime = strings.clone_or_empty(base.process_allocator(), ev.mime)
+		if ev.url != "" && ev.url != pr.url { memory.free_string(pr.url, base.process_allocator()); pr.url = (strings.clone(ev.url, base.process_allocator()) or_else "") }
+		memory.free_string(pr.mime, base.process_allocator())
+		pr.mime = (strings.clone(ev.mime, base.process_allocator()) or_else "")
 	case .Done:
-		pr, ok := collections.map_alloc_get(&the_pages.tl_pending, ev.id)
+		pr, ok := collections.map_get(&the_pages.tl_pending, ev.id)
 		if !ok { return }
-		collections.map_alloc_delete_key(&the_pages.tl_pending, ev.id)
-		defer { memory.allocator_free_string(base.process_allocator(), pr.url); memory.allocator_free_string(base.process_allocator(), pr.mime) }
+		collections.map_remove(&the_pages.tl_pending, ev.id)
+		defer { memory.free_string(pr.url, base.process_allocator()); memory.free_string(pr.mime, base.process_allocator()) }
 		p := page_by_id(pr.page_id)
 		if p == nil || !pr.has_response { return }
 		end := page_now_ms(p)
 		e := Tl_Entry{
-			name = strings.clone_or_empty(context.allocator, pr.url), start = pr.start_ms, duration = end - pr.start_ms, initiator = strings.clone_or_empty(context.allocator, pr.initiator),
-			content_type = strings.clone_or_empty(context.allocator, pr.mime),
+			name = (strings.clone(pr.url, context.allocator) or_else ""), start = pr.start_ms, duration = end - pr.start_ms, initiator = (strings.clone(pr.initiator, context.allocator) or_else ""),
+			content_type = (strings.clone(pr.mime, context.allocator) or_else ""),
 			fetch_start = pr.start_ms, dns_start = pr.start_ms, dns_end = pr.start_ms, connect_start = pr.start_ms, connect_end = pr.start_ms,
 			request_start = pr.start_ms, response_start = pr.response_ms, response_end = end,
 			encoded_size = ev.bytes, decoded_size = ev.bytes, status = pr.status,
@@ -424,11 +424,11 @@ timeline_observe :: proc(user: rawptr, ev: ^fetch.Observed) {
 		if pr.cache == .Network || pr.cache == .Revalidated { e.transfer_size = ev.bytes + 300 }   // (the headers' size is not known)
 		timeline_add(p, .Resource, e)
 	case .Failed:
-		pr, ok := collections.map_alloc_get(&the_pages.tl_pending, ev.id)
+		pr, ok := collections.map_get(&the_pages.tl_pending, ev.id)
 		if !ok { return }
-		collections.map_alloc_delete_key(&the_pages.tl_pending, ev.id)
-		memory.allocator_free_string(base.process_allocator(), pr.url)
-		memory.allocator_free_string(base.process_allocator(), pr.mime)
+		collections.map_remove(&the_pages.tl_pending, ev.id)
+		memory.free_string(pr.url, base.process_allocator())
+		memory.free_string(pr.mime, base.process_allocator())
 	}
 }
 
@@ -454,12 +454,12 @@ timeline_add :: proc(p: ^Page, kind: Tl_Kind, e: Tl_Entry) {
 	if limit <= 0 { tmp := e; tl_entry_free(&tmp); b.next_seq += 1; return }
 	for b.entries.count >= limit {
 		tl_entry_free(&b.entries.data[0])
-		collections.array_alloc_ordered_remove(&b.entries, 0)
+		collections.ordered_remove(&b.entries, 0)
 	}
 	ne := e
 	ne.seq = b.next_seq
 	b.next_seq += 1
-	collections.array_alloc_append(&b.entries, ne)
+	collections.array_append(&b.entries, ne)
 	timeline_announce(p, kind)
 }
 
@@ -499,9 +499,9 @@ set_navigation_timing :: proc(p: ^Page, nt: Navigation_Timing) {
 		w.origin_ns -= shift
 		w.origin_unix_ms -= f64(shift) / 1e6
 	}
-	memory.allocator_free_string(context.allocator, t.nav.mime)
+	memory.free_string(t.nav.mime, context.allocator)
 	t.nav = nt
-	t.nav.mime = strings.clone_or_empty(context.allocator, nt.mime)
+	t.nav.mime = (strings.clone(nt.mime, context.allocator) or_else "")
 	t.nav_known = true
 }
 
@@ -517,17 +517,17 @@ nav_entry :: proc(p: ^Page) -> Tl_Entry {
 	t := tl_of(p)
 	w := p.web
 	ms :: proc(w: ^Web_State, ns: i64) -> f64 { return ns > 0 ? max(f64(ns - w.origin_ns) / 1e6, 0) : 0 }
-	e := Tl_Entry{name = strings.clone_or_empty(context.allocator, p.env.location.href), initiator = strings.clone_or_empty(context.allocator, "navigation"), nav_type = strings.clone_or_empty(context.allocator, "navigate")}
+	e := Tl_Entry{name = (strings.clone(p.env.location.href, context.allocator) or_else ""), initiator = (strings.clone("navigation", context.allocator) or_else ""), nav_type = (strings.clone("navigate", context.allocator) or_else "")}
 	if t.nav_known {
 		n := &t.nav
 		e.response_start = ms(w, n.response_ns)
 		e.response_end = max(ms(w, n.end_ns), e.response_start)
 		e.status, e.redirects = n.status, n.redirects
-		if n.reload { memory.allocator_free_string(context.allocator, e.nav_type); e.nav_type = strings.clone_or_empty(context.allocator, "reload") }
-		if n.back_forward { memory.allocator_free_string(context.allocator, e.nav_type); e.nav_type = strings.clone_or_empty(context.allocator, "back_forward") }
+		if n.reload { memory.free_string(e.nav_type, context.allocator); e.nav_type = (strings.clone("reload", context.allocator) or_else "") }
+		if n.back_forward { memory.free_string(e.nav_type, context.allocator); e.nav_type = (strings.clone("back_forward", context.allocator) or_else "") }
 		if !n.from_cache { e.transfer_size = n.bytes + NAV_HEADERS_ESTIMATE_BYTES }
 		e.encoded_size, e.decoded_size = n.bytes, n.bytes
-		e.content_type = strings.clone_or_empty(context.allocator, n.mime)
+		e.content_type = (strings.clone(n.mime, context.allocator) or_else "")
 	}
 	e.request_start = 0
 	if s := p.scripts; s != nil {
@@ -550,7 +550,7 @@ timeline_painted :: proc(p: ^Page) {
 	if t == nil || t.painted { return }
 	t.painted = true
 	now := page_now_ms(p)
-	timeline_add(p, .Paint, Tl_Entry{name = strings.clone_or_empty(context.allocator, "first-paint"), start = now})
+	timeline_add(p, .Paint, Tl_Entry{name = (strings.clone("first-paint", context.allocator) or_else ""), start = now})
 	timeline_visibility_state(p, !p.web.visible)   // the page's visibility when it is first shown (timeline_lcp.odin)
 }
 
@@ -558,7 +558,7 @@ timeline_painted :: proc(p: ^Page) {
 @(private)
 timeline_contentful :: proc(p: ^Page) {
 	if p.web == nil || p.worker != nil { return }
-	if t := tl_of(p); t != nil { timeline_add(p, .Paint, Tl_Entry{name = strings.clone_or_empty(context.allocator, "first-contentful-paint"), start = page_now_ms(p)}) }
+	if t := tl_of(p); t != nil { timeline_add(p, .Paint, Tl_Entry{name = (strings.clone("first-contentful-paint", context.allocator) or_else ""), start = page_now_ms(p)}) }
 }
 
 ////////////////////////////////
@@ -600,7 +600,7 @@ timeline_event_end :: proc(p: ^Page, ev: ^dom.Event, begin: i64) {
 	id := 0
 	if interaction { t.interaction += 1; id = t.interaction }
 	mk := proc(name: string, start, dur, ps, pe: f64, c: bool, id: int) -> Tl_Entry {
-		return Tl_Entry{name = strings.clone_or_empty(context.allocator, name), start = start, duration = dur, processing_start = ps, processing_end = pe, cancelable = c, interaction_id = id}
+		return Tl_Entry{name = (strings.clone(name, context.allocator) or_else ""), start = start, duration = dur, processing_start = ps, processing_end = pe, cancelable = c, interaction_id = id}
 	}
 	pstart := start
 	pend := start + processing
@@ -626,7 +626,7 @@ timeline_task_end :: proc(p: ^Page, begin: i64) {
 	end := host.now_ns(p.loop)
 	ms := f64(end - begin) / 1e6
 	if ms < LONG_TASK_MS { return }
-	timeline_add(p, .Long_Task, Tl_Entry{name = strings.clone_or_empty(context.allocator, "self"), start = f64(begin - p.web.origin_ns) / 1e6, duration = ms})
+	timeline_add(p, .Long_Task, Tl_Entry{name = (strings.clone("self", context.allocator) or_else ""), start = f64(begin - p.web.origin_ns) / 1e6, duration = ms})
 }
 
 ////////////////////////////////
@@ -636,7 +636,7 @@ Performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, fro
 	p := c.page
 	if entry_type < .Navigation || entry_type > .Long_Animation_Frame { return "[]" }
 	kind := Tl_Kind(entry_type)
-	list := collections.array_alloc_make(context.temp_allocator, Tl_Entry, 0)
+	list := collections.array_make(Tl_Entry, 0, context.temp_allocator)
 	nav: Tl_Entry
 	has_nav := false
 	// (the entry's strings are freed once the list is marshalled: a defer in the block below would free them before)
@@ -645,77 +645,77 @@ Performance_timeline :: proc(c: ^Call, entry_type: Api_PerformanceEntryType, fro
 		// (a worker has no navigation: Navigation Timing is a document's)
 		if from_seq > 0 || p.worker != nil { return "[]" }
 		nav, has_nav = nav_entry(p), true
-		collections.array_alloc_append(&list, nav)
+		collections.array_append(&list, nav)
 	} else if t := tl_of(p, false); t != nil {
-		for e in collections.array_alloc_slice(&t.bufs[kind].entries) { if e.seq >= from_seq { collections.array_alloc_append(&list, e) } }
+		for e in collections.array_to_slice(&t.bufs[kind].entries) { if e.seq >= from_seq { collections.array_append(&list, e) } }
 	}
-	return tl_entries_to_json(collections.array_alloc_slice(&list), context.temp_allocator)
+	return tl_entries_to_json(collections.array_to_slice(&list), context.temp_allocator)
 }
 
 @(private = "file")
-tl_json_str :: proc(b: ^strings.Allocator_Builder, s: string) {
-	strings.allocator_builder_append_byte(b, '"')
+tl_json_str :: proc(b: ^strings.Builder, s: string) {
+	strings.builder_write_byte(b, '"')
 	HEX :: "0123456789abcdef"
 	for i in 0 ..< len(s) {
 		ch := s[i]
 		switch ch {
-		case '"':  strings.allocator_builder_append_string(b, `\"`)
-		case '\\': strings.allocator_builder_append_string(b, `\\`)
-		case '\b': strings.allocator_builder_append_string(b, `\b`)
-		case '\f': strings.allocator_builder_append_string(b, `\f`)
-		case '\n': strings.allocator_builder_append_string(b, `\n`)
-		case '\r': strings.allocator_builder_append_string(b, `\r`)
-		case '\t': strings.allocator_builder_append_string(b, `\t`)
+		case '"':  strings.builder_write_string(b, `\"`)
+		case '\\': strings.builder_write_string(b, `\\`)
+		case '\b': strings.builder_write_string(b, `\b`)
+		case '\f': strings.builder_write_string(b, `\f`)
+		case '\n': strings.builder_write_string(b, `\n`)
+		case '\r': strings.builder_write_string(b, `\r`)
+		case '\t': strings.builder_write_string(b, `\t`)
 		case:
 			if ch < 0x20 {
-				strings.allocator_builder_append_string(b, `\u00`)
-				strings.allocator_builder_append_byte(b, HEX[ch >> 4])
-				strings.allocator_builder_append_byte(b, HEX[ch & 0xf])
+				strings.builder_write_string(b, `\u00`)
+				strings.builder_write_byte(b, HEX[ch >> 4])
+				strings.builder_write_byte(b, HEX[ch & 0xf])
 			} else {
-				strings.allocator_builder_append_byte(b, ch)
+				strings.builder_write_byte(b, ch)
 			}
 		}
 	}
-	strings.allocator_builder_append_byte(b, '"')
+	strings.builder_write_byte(b, '"')
 }
 
 @(private = "file")
-tl_json_rect :: proc(b: ^strings.Allocator_Builder, r: [4]f64) {
-	fmt.printf_builder(b, "[%v,%v,%v,%v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))
+tl_json_rect :: proc(b: ^strings.Builder, r: [4]f64) {
+	fmt.write(b, "[{},{},{},{}]", r[0], r[1], r[2], r[3])
 }
 
 @(private = "file")
 tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&b, '[')
-	put_str :: proc(b: ^strings.Allocator_Builder, k, v: string, omit_empty: bool) {
+	b := strings.builder_make(0, allocator)
+	strings.builder_write_byte(&b, '[')
+	put_str :: proc(b: ^strings.Builder, k, v: string, omit_empty: bool) {
 		if omit_empty && v == "" { return }
-		strings.allocator_builder_append_string(b, `,"`)
-		strings.allocator_builder_append_string(b, k)
-		strings.allocator_builder_append_string(b, `":`)
+		strings.builder_write_string(b, `,"`)
+		strings.builder_write_string(b, k)
+		strings.builder_write_string(b, `":`)
 		tl_json_str(b, v)
 	}
-	put_f64 :: proc(b: ^strings.Allocator_Builder, k: string, v: f64, omit_zero: bool) {
+	put_f64 :: proc(b: ^strings.Builder, k: string, v: f64, omit_zero: bool) {
 		if omit_zero && v == 0 { return }
-		fmt.printf_builder(b, `,"%s":%v`, fmt.value(k), fmt.value(v))
+		fmt.write(b, `,"{}":{}`, k, v)
 	}
-	put_int :: proc(b: ^strings.Allocator_Builder, k: string, v: int, omit_zero: bool) {
+	put_int :: proc(b: ^strings.Builder, k: string, v: int, omit_zero: bool) {
 		if omit_zero && v == 0 { return }
-		fmt.printf_builder(b, `,"%s":%d`, fmt.value(k), fmt.value(v))
+		fmt.write(b, `,"{}":{}`, k, v)
 	}
-	put_i64 :: proc(b: ^strings.Allocator_Builder, k: string, v: i64, omit_zero: bool) {
+	put_i64 :: proc(b: ^strings.Builder, k: string, v: i64, omit_zero: bool) {
 		if omit_zero && v == 0 { return }
-		fmt.printf_builder(b, `,"%s":%d`, fmt.value(k), fmt.value(v))
+		fmt.write(b, `,"{}":{}`, k, v)
 	}
-	put_bool :: proc(b: ^strings.Allocator_Builder, k: string, v: bool) {
+	put_bool :: proc(b: ^strings.Builder, k: string, v: bool) {
 		if !v { return }
-		fmt.printf_builder(b, `,"%s":true`, fmt.value(k))
+		fmt.write(b, `,"{}":true`, k)
 	}
 	for e, idx in entries {
-		if idx > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		fmt.printf_builder(&b, `{"seq":%d,"name":`, fmt.value(e.seq))
+		if idx > 0 { strings.builder_write_byte(&b, ',') }
+		fmt.write(&b, `{{"seq":{},"name":`, e.seq)
 		tl_json_str(&b, e.name)
-		fmt.printf_builder(&b, `,"startTime":%v,"duration":%v`, fmt.value(e.start), fmt.value(e.duration))
+		fmt.write(&b, `,"startTime":{},"duration":{}`, e.start, e.duration)
 		put_str(&b, "initiatorType", e.initiator, true)
 		put_str(&b, "nextHopProtocol", e.protocol, true)
 		put_str(&b, "contentType", e.content_type, true)
@@ -754,23 +754,23 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_int(&b, "naturalWidth", e.natural_w, true)
 		put_int(&b, "naturalHeight", e.natural_h, true)
 		if e.intersect_rect != {} {
-			strings.allocator_builder_append_string(&b, `,"intersectRect":`)
+			strings.builder_write_string(&b, `,"intersectRect":`)
 			tl_json_rect(&b, e.intersect_rect)
 		}
 		put_f64(&b, "value", e.value, true)
 		put_bool(&b, "hadRecentInput", e.had_input)
 		put_f64(&b, "lastInputTime", e.last_input_ms, true)
 		if len(e.sources) > 0 {
-			strings.allocator_builder_append_string(&b, `,"sources":[`)
+			strings.builder_write_string(&b, `,"sources":[`)
 			for s, si in e.sources {
-				if si > 0 { strings.allocator_builder_append_byte(&b, ',') }
-				strings.allocator_builder_append_string(&b, `{"previousRect":`)
+				if si > 0 { strings.builder_write_byte(&b, ',') }
+				strings.builder_write_string(&b, `{"previousRect":`)
 				tl_json_rect(&b, s.prev)
-				strings.allocator_builder_append_string(&b, `,"currentRect":`)
+				strings.builder_write_string(&b, `,"currentRect":`)
 				tl_json_rect(&b, s.cur)
-				strings.allocator_builder_append_byte(&b, '}')
+				strings.builder_write_byte(&b, '}')
 			}
-			strings.allocator_builder_append_byte(&b, ']')
+			strings.builder_write_byte(&b, ']')
 		}
 		put_f64(&b, "renderStart", e.render_start, true)
 		put_f64(&b, "styleAndLayoutStart", e.style_layout_start, true)
@@ -779,16 +779,16 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_f64(&b, "blockingDuration", e.blocking_duration, true)
 		put_f64(&b, "firstUIEventTimestamp", e.first_ui_event, true)
 		if len(e.scripts) > 0 {
-			strings.allocator_builder_append_string(&b, `,"scripts":[`)
+			strings.builder_write_string(&b, `,"scripts":[`)
 			for sc, sci in e.scripts {
-				if sci > 0 { strings.allocator_builder_append_byte(&b, ',') }
-				strings.allocator_builder_append_string(&b, `{"invokerType":`)
+				if sci > 0 { strings.builder_write_byte(&b, ',') }
+				strings.builder_write_string(&b, `{"invokerType":`)
 				tl_json_str(&b, sc.invoker_type)
-				strings.allocator_builder_append_string(&b, `,"invoker":`)
+				strings.builder_write_string(&b, `,"invoker":`)
 				tl_json_str(&b, sc.invoker)
-				strings.allocator_builder_append_string(&b, `,"name":`)
+				strings.builder_write_string(&b, `,"name":`)
 				tl_json_str(&b, sc.name)
-				fmt.printf_builder(&b, `,"startTime":%v,"duration":%v`, fmt.value(sc.start), fmt.value(sc.duration))
+				fmt.write(&b, `,"startTime":{},"duration":{}`, sc.start, sc.duration)
 				put_f64(&b, "executionStart", sc.execution_start, true)
 				put_str(&b, "sourceURL", sc.source_url, true)
 				put_str(&b, "sourceFunctionName", sc.source_function, true)
@@ -798,11 +798,11 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 				put_f64(&b, "forcedStyleDuration", sc.forced_style, true)
 				put_f64(&b, "forcedLayoutDuration", sc.forced_layout, true)
 				put_f64(&b, "pauseDuration", sc.pause_duration, true)
-				strings.allocator_builder_append_string(&b, `,"windowAttribution":`)
+				strings.builder_write_string(&b, `,"windowAttribution":`)
 				tl_json_str(&b, sc.window_attribution)
-				strings.allocator_builder_append_byte(&b, '}')
+				strings.builder_write_byte(&b, '}')
 			}
-			strings.allocator_builder_append_byte(&b, ']')
+			strings.builder_write_byte(&b, ']')
 		}
 		put_str(&b, "invokerType", e.invoker_type, true)
 		put_str(&b, "invoker", e.invoker, true)
@@ -816,10 +816,10 @@ tl_entries_to_json :: proc(entries: []Tl_Entry, allocator: Allocator) -> string 
 		put_f64(&b, "forcedLayoutDuration", e.forced_layout, true)
 		put_f64(&b, "pauseDuration", e.pause_duration, true)
 		put_str(&b, "windowAttribution", e.window_attribution, true)
-		strings.allocator_builder_append_byte(&b, '}')
+		strings.builder_write_byte(&b, '}')
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 Performance_timelineNextSeq :: proc(c: ^Call, entry_type: Api_PerformanceEntryType) -> u64 {
@@ -838,7 +838,7 @@ Performance_timelineNode :: proc(c: ^Call, entry_type: Api_PerformanceEntryType,
 	if t == nil { return 0 }
 	b := &t.bufs[Tl_Kind(entry_type)]
 	h := base.NIL_HANDLE
-	for &e in collections.array_alloc_slice(&b.entries) {
+	for &e in collections.array_to_slice(&b.entries) {
 		if e.seq != seq { continue }
 		if entry_type == .Layout_Shift {
 			if int(index) < len(e.sources) { h = e.sources[index].node }
@@ -872,7 +872,7 @@ Performance_setResourceTimingBufferSize :: proc(c: ^Call, entries: u32) {
 	b := &t.bufs[.Resource]
 	for b.entries.count > t.res_limit {
 		tl_entry_free(&b.entries.data[0])
-		collections.array_alloc_ordered_remove(&b.entries, 0)
+		collections.ordered_remove(&b.entries, 0)
 	}
 }
 
@@ -880,6 +880,6 @@ Performance_clearResourceTimings :: proc(c: ^Call) {
 	t := tl_of(c.page, false)
 	if t == nil { return }
 	b := &t.bufs[.Resource]
-	for &e in collections.array_alloc_slice(&b.entries) { tl_entry_free(&e) }
-	collections.array_alloc_clear(&b.entries)
+	for &e in collections.array_to_slice(&b.entries) { tl_entry_free(&e) }
+	collections.array_clear(&b.entries)
 }

@@ -15,19 +15,19 @@ Image :: struct {
 
 // A PNG file as RGBA pixels. false: it cannot be read, or is no PNG (last_failure).
 load_image :: proc(path: string) -> (p: Image, ok: bool) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { set_failure("cannot read the picture"); return }
 	return decode_png(data)
 }
 
 // A PNG in memory as RGBA pixels.
 decode_png :: proc(data: []byte) -> (p: Image, ok: bool) {
-	img, ierr := (proc(_data: []u8, _alloc: Allocator) -> (^png.Image, png.Image_Error) { _hdr, _herr := png.png_decode_header(_data); if _herr != .None do return nil, _herr; _scratch_len := _hdr.width * _hdr.height * 8 + len(_data) + 524288; _scratch, _sok := memory.allocator_allocate_bytes_non_zeroed(_alloc, _scratch_len, 8); if !_sok do return nil, .Out_Of_Memory; defer memory.allocator_free_slice(_alloc, _scratch); _arena := memory.arena_make(_scratch); _decoded, _derr := png.png_decode(&_arena, _data); if _derr != .None do return nil, _derr; _pix := memory.allocator_make_slice(_alloc, u8, len(_decoded.pixels)); if len(_decoded.pixels) > 0 && len(_pix) == 0 do return nil, .Out_Of_Memory; _ = memory.bytes_copy(_pix, _decoded.pixels); _out := memory.allocator_new(_alloc, png.Image); if _out == nil { memory.allocator_free_slice(_alloc, _pix); return nil, .Out_Of_Memory }; _out^ = png.Image{width = _decoded.width, height = _decoded.height, pixels = _pix}; return _out, .None })(data, context.temp_allocator)
+	img, ierr := (proc(_data: []u8, _alloc: Allocator) -> (^png.Image, png.Image_Error) { _hdr, _herr := png.png_decode_header(_data); if _herr != .None do return nil, _herr; _scratch_len := _hdr.width * _hdr.height * 8 + len(_data) + 524288; _scratch, _serr := memory.allocate_bytes_non_zeroed(_scratch_len, 8, _alloc); if _serr != .None do return nil, .Out_Of_Memory; defer memory.free_slice(_scratch, _alloc); _arena := memory.arena_make(_scratch); _decoded, _derr := png.png_decode(&_arena, _data); if _derr != .None do return nil, _derr; _pix := (memory.make_slice(u8, len(_decoded.pixels), _alloc) or_else nil); if len(_decoded.pixels) > 0 && len(_pix) == 0 do return nil, .Out_Of_Memory; _ = memory.bytes_copy(_pix, _decoded.pixels); _out := (memory.new(png.Image, _alloc) or_else nil); if _out == nil { memory.free_slice(_pix, _alloc); return nil, .Out_Of_Memory }; _out^ = png.Image{width = _decoded.width, height = _decoded.height, pixels = _pix}; return _out, .None })(data, context.temp_allocator)
 	if ierr != .None || img == nil { set_failure("not a PNG picture"); return }
-	defer (proc(_img: ^image.Image, _alloc: Allocator) { if _img != nil { memory.allocator_free_slice(_alloc, _img.pixels); memory.allocator_free_ptr(_alloc, _img) } })(img, context.temp_allocator)
+	defer (proc(_img: ^image.Image, _alloc: Allocator) { if _img != nil { memory.free_slice(_img.pixels, _alloc); memory.free_ptr(_img, _alloc) } })(img, context.temp_allocator)
 	w, h := img.width, img.height
 	buf := img.pixels[:]
-	rgba := memory.allocator_make_slice(context.temp_allocator, u8, int(w * h * 4))
+	rgba := (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)
 	switch 4 {
 	case 4: copy(rgba, buf)
 	case 3: for i in 0 ..< w * h { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = buf[i * 3], buf[i * 3 + 1], buf[i * 3 + 2], 255 }
@@ -51,7 +51,7 @@ pixel :: proc(p: Image, x, y: int) -> Color {
 // Compares two RGBA pictures of one size. Returns how many pixels differ, the largest channel difference, and the picture of
 // the differences (the second one at a quarter of its strength, a differing pixel in red).
 diff_pictures :: proc(a, b: []u8, w, h: int, tolerance: int, allocator: Allocator = context.temp_allocator) -> (count, max_delta: int, out: []u8) {
-	out = memory.allocator_make_slice(allocator, u8, w * h * 4)
+	out = (memory.make_slice(u8, w * h * 4, allocator) or_else nil)
 	for i in 0 ..< w * h {
 		worst := 0
 		for k in 0 ..< 4 { worst = max(worst, abs(int(a[i * 4 + k]) - int(b[i * 4 + k]))) }

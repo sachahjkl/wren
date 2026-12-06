@@ -26,9 +26,9 @@ FETCH_DIRECTIVES :: [15]string{"script-src", "script-src-elem", "script-src-attr
 WIDENING_KEYWORDS :: [5]Keyword{.Unsafe_Inline, .Unsafe_Eval, .Wasm_Unsafe_Eval, .Strict_Dynamic, .Unsafe_Hashes}
 
 policy_list_subsumes :: proc(l: ^Policy_List, required: ^Policy, self: url.Origin) -> bool {
-	for &want in collections.array_alloc_slice(&required.directives) {
+	for &want in collections.to_slice(&required.directives) {
 		found := false
-		for &pol in collections.array_alloc_slice(&l.policies) {
+		for &pol in collections.to_slice(&l.policies) {
 			if pol.disposition != .Enforce { continue }
 			if directive_subsumed(&pol, &want, required, self) { found = true; break }
 		}
@@ -67,7 +67,7 @@ directive_subsumed :: proc(pol: ^Policy, want: ^Directive, required: ^Policy, se
 
 @(private = "file")
 find :: proc(p: ^Policy, name: string) -> ^Directive {
-	for &d in collections.array_alloc_slice(&p.directives) { if d.name == name { return &d } }
+	for &d in collections.to_slice(&p.directives) { if d.name == name { return &d } }
 	return nil
 }
 
@@ -105,17 +105,17 @@ sources_subsumed :: proc(have, want: ^Directive, self: url.Origin) -> bool {
 	for k in WIDENING_KEYWORDS {
 		if has_keyword(have, k) && !has_keyword(want, k) { return false }
 	}
-	next: for &s in collections.array_alloc_slice(&have.sources) {
+	next: for &s in collections.to_slice(&have.sources) {
 		switch s.kind {
 		case .Keyword:
 			if s.keyword != .Self { continue }
-			for &w in collections.array_alloc_slice(&want.sources) { if self_within(w, self) { continue next } }
+			for &w in collections.to_slice(&want.sources) { if self_within(w, self) { continue next } }
 			return false
 		case .Nonce, .Hash:
-			for &w in collections.array_alloc_slice(&want.sources) { if w.kind == s.kind && w.value == s.value && w.algo == s.algo { continue next } }
+			for &w in collections.to_slice(&want.sources) { if w.kind == s.kind && w.value == s.value && w.algo == s.algo { continue next } }
 			return false
 		case .Scheme, .Host:
-			for &w in collections.array_alloc_slice(&want.sources) { if source_within(s, w, self) { continue next } }
+			for &w in collections.to_slice(&want.sources) { if source_within(s, w, self) { continue next } }
 			return false
 		}
 	}
@@ -125,7 +125,7 @@ sources_subsumed :: proc(have, want: ^Directive, self: url.Origin) -> bool {
 // 'none', or a list with no source (an empty directive allows nothing).
 @(private = "file")
 allows_none :: proc(d: ^Directive) -> bool {
-	for s in collections.array_alloc_slice(&d.sources) { if !(s.kind == .Keyword && (s.keyword == .None || s.keyword == .Report_Sample)) { return false } }
+	for s in collections.to_slice(&d.sources) { if !(s.kind == .Keyword && (s.keyword == .None || s.keyword == .Report_Sample)) { return false } }
 	return true
 }
 

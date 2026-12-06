@@ -22,6 +22,7 @@
 //     see it closed, its window.opener is null, its name is cleared, and the windows it opened lose their opener.
 
 #import "std:strings"
+#import "base:intrinsics"
 #import "std:sync"
 #import "wb:base"
 #import "wb:fetch"
@@ -107,7 +108,7 @@ auxiliary_document :: proc(n: ^Navigable, req: Open_Request, scope: ^base.Scope,
 	if sb := page_sandbox(src); sb.active && .Popups_To_Escape_Sandbox not_in sb.allow { n.sandbox = sb }
 	navigable_attach(n, c)
 	f := frames_of(c)
-	if !req.noopener { f.fallback_base = strings.clone_or_empty(context.allocator, document_base_url(src)) }
+	if !req.noopener { f.fallback_base = (strings.clone(document_base_url(src), context.allocator) or_else "") }
 	f.complete = true   // (nothing to load: scripts of the opener reaching it find a finished document, frames_make_live)
 	return c
 }
@@ -143,7 +144,7 @@ navigable_keep_window :: proc(n: ^Navigable, blank: ^Page, href: string, headers
 	}
 	if coop_requires_switch(n.initial, n.coop, n.coop_origin, policy, origin) { return nil }
 	f := frames_of(blank)
-	memory.allocator_free_string(context.allocator, f.fallback_base)
+	memory.free_string(f.fallback_base, context.allocator)
 	f.fallback_base = ""
 	f.features = enabled_features({}, nil, blank.env.origin)
 	blank.env.referrer_policy = .Default
@@ -165,7 +166,7 @@ auxiliary_open :: proc(src: ^Page, href, name: string, feat: Open_Features) -> ^
 	// user asked for (a gesture) is let through unless a filter explicitly names it.
 	if check := the_pages.embedder.popup_check; check != nil {
 		if check(the_pages.embedder.user, src, href, popup_has_gesture(src)) {
-			log(src, .Log, (strings.concatenate(context.temp_allocator, []string{"window.open blocked by the content blocker ($popup): ", href}) or_else ""))
+			log(src, .Log, (strings.concatenate([]string{"window.open blocked by the content blocker ($popup): ", href}, context.temp_allocator) or_else ""))
 			return nil
 		}
 	}
@@ -190,8 +191,8 @@ auxiliary_open :: proc(src: ^Page, href, name: string, feat: Open_Features) -> ^
 	n.script_opened = true
 	if sb.active { n.navigator = sn.id }   // (HTML "one permitted sandboxed navigator")
 	if !base.ascii_equal_fold(name, "_blank") {
-		memory.allocator_free_string(context.allocator, n.name)
-		n.name = strings.clone_or_empty(context.allocator, name)
+		memory.free_string(n.name, context.allocator)
+		n.name = (strings.clone(name, context.allocator) or_else "")
 	}
 	if !noopener { n.opener, n.group = opener, group }
 	return n
@@ -244,7 +245,7 @@ open_feature_bool :: proc(value: string) -> bool {
 // and a link to _blank has none unless rel=opener.
 link_open_features :: proc(rel, target: string) -> (out: Open_Features) {
 	opener := false
-	for tok in strings.fields_alloc(context.temp_allocator, base.ascii_lower(rel)) {
+	for tok in (strings.fields(base.ascii_lower(rel), context.temp_allocator) or_else nil) {
 		switch tok {
 		case "noopener": out.noopener = true
 		case "noreferrer": out.noreferrer, out.noopener = true, true
@@ -288,7 +289,7 @@ navigable_close :: proc(from: ^Page, n: ^Navigable) {
 // parameters), its embedder policy making same-origin "same-origin-plus-COEP". Anything else is unsafe-none.
 opener_policy_parse :: proc(values: []string, embedder_policy: fetch.Embedder_Policy) -> Opener_Policy {
 	if len(values) != 1 || strings.contains_rune(values[0], ',') { return .Unsafe_None }   // (a list is no item)
-	item := strings.trim_cutset(strings.split_alloc(context.temp_allocator, values[0], ";")[0], " \t")
+	item := strings.trim((strings.split(values[0], ";", context.temp_allocator) or_else nil)[0], " \t")
 	switch item {
 	case "same-origin": return embedder_policy != .Unsafe_None ? .Same_Origin_Plus_Coep : .Same_Origin
 	case "same-origin-allow-popups": return .Same_Origin_Allow_Popups
@@ -321,26 +322,26 @@ navigable_commit_policy :: proc(n: ^Navigable, p: ^Page, policy: Opener_Policy) 
 // WindowProxies they hold see a closed window), no opener, no name, a group of its own.
 @(private)
 navigable_new_group :: proc(n: ^Navigable) {
-	collections.map_alloc_delete_key(&navigables, n.id)
-	n.id = sync.atomic_add(&next_navigable_id, 1) + 1
-	collections.map_alloc_set(&navigables, n.id, n)
+	collections.map_remove(&navigables, n.id)
+	n.id = intrinsics.atomic_add(&next_navigable_id, 1) + 1
+	collections.map_set(&navigables, n.id, n)
 	n.opener = 0
 	n.group = n.id
-	memory.allocator_free_string(context.allocator, n.name)
+	memory.free_string(n.name, context.allocator)
 	n.name = ""
 }
 
 // The top-level documents of `p`'s browsing context group, its own first (temp).
 group_tops :: proc(p: ^Page) -> []^Page {
 	top := page_top(p)
-	out := collections.array_alloc_make(context.temp_allocator, ^Page, 1)
-	collections.array_alloc_append(&out, top)
+	out := collections.array_make(^Page, 1, context.temp_allocator)
+	collections.array_append(&out, top)
 	tn := top.frames != nil ? top.frames.nav : nil
-	if tn == nil { return collections.array_alloc_slice(&out) }
+	if tn == nil { return collections.array_to_slice(&out) }
 	for _me0 in navigables.entries { if _me0.state != .Occupied do continue; n := _me0.value;
-		if n.parent == nil && n != tn && n.group == tn.group && n.page != nil && !n.page.closed { collections.array_alloc_append(&out, n.page) }
+		if n.parent == nil && n != tn && n.group == tn.group && n.page != nil && !n.page.closed { collections.array_append(&out, n.page) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // The top-level navigable of `src`'s group named `name` (a window opened with that name, or named by its script).

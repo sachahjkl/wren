@@ -13,7 +13,7 @@ time :: #import "std:temporal"
 
 @(private)
 engine_store :: proc(h: ^Harness, name: string = "d") -> ^Store {
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	db := find_db(&o.data, name)
 	if db == nil { return nil }
 	return find_store(db, test_store)
@@ -24,11 +24,11 @@ fill :: proc(h: ^Harness, c: ^Client, conn: u64, store: u32, from, n: int, size:
 	tx := txn(c, conn, {store}, .Read_Write)
 	drain(h, c)
 	for i in from ..< from + n {
-		key := str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value(i)))
-		v := memory.allocator_make_slice(context.temp_allocator, byte, int(size))
+		key := str_key(fmt.temp("k{:06}", i))
+		v := (memory.make_slice(byte, int(size), context.temp_allocator) or_else nil)
 		for j in 0 ..< size { v[j] = byte('a' + (i + j) % 26) }
-		copy(v, fmt.printf_alloc(context.temp_allocator, "%s%d:", fmt.value(tag), fmt.value(i)))
-		if e := put(c, tx, store, key, string(v)); e != .None { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "fill: put %d failed: %v\n", fmt.value(i), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(e)))); break }
+		copy(v, fmt.temp("{}{}:", tag, i))
+		if e := put(c, tx, store, key, string(v)); e != .None { _ = os.write_standard_output(fmt.temp("fill: put {} failed: {}\n", i, (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(e))); break }
 	}
 	tx_commit(c, tx)
 	drain(h, c)
@@ -38,10 +38,10 @@ fill :: proc(h: ^Harness, c: ^Client, conn: u64, store: u32, from, n: int, size:
 expect_value_of :: proc(t: ^testing.T, h: ^Harness, c: ^Client, conn: u64, store: u32, i: int, size: int = 1024, tag: string = "v") {
 	tx := txn(c, conn, {store}, .Read_Only)
 	drain(h, c)
-	got, found, err := get(c, tx, store, str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value(i))))
-	testing.expect(t, found && err == .None, fmt.printf_alloc(context.temp_allocator, "record %d is there (%v)", fmt.value(i), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(err))))
+	got, found, err := get(c, tx, store, str_key(fmt.temp("k{:06}", i)))
+	testing.expect(t, found && err == .None, fmt.temp("record {} is there ({})", i, (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Constraint: return "Constraint"; case .Quota: return "Quota"; case .Read_Only: return "Read_Only"; case .Not_Found: return "Not_Found"; case .Invalid_State: return "Invalid_State"; case .Data: return "Data"; case .Version: return "Version"; case .Aborted: return "Aborted"; case .Too_Large: return "Too_Large"; case .Io: return "Io"; case .Unknown: return "Unknown"; }; return "" })(err)))
 	testing.expect_value(t, len(got), size)
-	testing.expect(t, len(got) > 8 && got[:len(fmt.printf_alloc(context.temp_allocator, "%s%d:", fmt.value(tag), fmt.value(i)))] == fmt.printf_alloc(context.temp_allocator, "%s%d:", fmt.value(tag), fmt.value(i)), fmt.printf_alloc(context.temp_allocator, "record %d starts with its tag", fmt.value(i)))
+	testing.expect(t, len(got) > 8 && got[:len(fmt.temp("{}{}:", tag, i))] == fmt.temp("{}{}:", tag, i), fmt.temp("record {} starts with its tag", i))
 	tx_commit(c, tx)
 	drain(h, c)
 }
@@ -98,18 +98,18 @@ a_damaged_checkpoint_is_ignored_and_a_damaged_section_rebuilt :: proc(t: ^testin
 		fill(&h, c, conn, store, 0, 50, 300)
 		client_destroy(c)
 		harness_destroy(&h)
-		path := fmt.printf_alloc(context.temp_allocator, "%s.widx", fmt.value(origin_stem(&h.m, "http://a.test")))
+		path := fmt.temp("{}.widx", origin_stem(&h.m, "http://a.test"))
 		_ = path
 		h2: Harness
 		harness_init(&h2, "damaged", fresh = false)
 		stem := origin_stem(&h2.m, "http://a.test")
-		ck := fmt.printf_alloc(context.temp_allocator, "%s.widx", fmt.value(stem))
+		ck := fmt.temp("{}.widx", stem)
 		// (a compaction on a pool thread may have moved the checkpoint to a later generation by now, and deleted the first)
 		for g := u32(16); g > 0; g -= 1 {
-			if p := generation_name(stem, g, ".widx", context.temp_allocator); os.path_exists(p) { ck = p; break }
+			if p := generation_name(stem, g, ".widx", context.temp_allocator); os.exists(p) { ck = p; break }
 		}
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, ck)
-		testing.expectf(t, err == .None && len(data) > CK_HEADER, "a checkpoint was written: %v, %d bytes of %s", fmt.value(int(err)), fmt.value(len(data)), fmt.value(ck))
+		data, err := os.read_entire_file(ck, context.temp_allocator)
+		testing.expectf(t, err == .None && len(data) > CK_HEADER, "a checkpoint was written: {}, {} bytes of {}", int(err), len(data), ck)
 		harness_destroy(&h2)
 		// damage 0: a byte of the directory; 1: a byte of the last section
 		at := CK_HEADER + 4 if damage == 0 else len(data) - 20
@@ -138,10 +138,10 @@ compaction_keeps_the_data_and_the_files_shrink :: proc(t: ^testing.T) {
 	c := new_client(&h)
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	store := test_store
-	for round in 0 ..< 12 { fill(&h, c, conn, store, 0, 40, 1024, fmt.printf_alloc(context.temp_allocator, "r%d-", fmt.value(round))) }
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
-	testing.expect(t, o.jgen >= 1, fmt.printf_alloc(context.temp_allocator, "the journal was rewritten (generation %d)", fmt.value(o.jgen)))
-	testing.expect(t, o.file_len < 120_000, fmt.printf_alloc(context.temp_allocator, "the file is small (%d bytes) for 40 live values", fmt.value(o.file_len)))
+	for round in 0 ..< 12 { fill(&h, c, conn, store, 0, 40, 1024, fmt.temp("r{}-", round)) }
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
+	testing.expect(t, o.jgen >= 1, fmt.temp("the journal was rewritten (generation {})", o.jgen))
+	testing.expect(t, o.file_len < 120_000, fmt.temp("the file is small ({} bytes) for 40 live values", o.file_len))
 	testing.expect(t, o.compaction == nil, "the compaction is over")
 	for i in ([]int{0, 17, 39}) { expect_value_of(t, &h, c, conn, store, i, 1024, "r11-") }
 	stem := origin_stem(&h.m, "http://a.test")
@@ -171,10 +171,10 @@ compaction_in_the_background_with_commits_meanwhile :: proc(t: ^testing.T) {
 	run_jobs()   // the origin loads
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	store := test_store
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	round := 0
 	for o.compaction == nil && round < 40 {
-		fill(&h, c, conn, store, 0, 40, 1024, fmt.printf_alloc(context.temp_allocator, "r%d-", fmt.value(round)))
+		fill(&h, c, conn, store, 0, 40, 1024, fmt.temp("r{}-", round))
 		for jobs.count > 0 && o.compaction == nil { _ = run_next_job() }   // (the write, then maybe_compact queues the compaction's job)
 		round += 1
 	}
@@ -189,7 +189,7 @@ compaction_in_the_background_with_commits_meanwhile :: proc(t: ^testing.T) {
 	testing.expect(t, o.jgen >= 1, "the new journal is the current one")
 	for i in ([]int{100, 105, 109}) { expect_value_of(t, &h, c, conn, store, i, 1024, "late-") }
 	for i in ([]int{0, 3, 4}) { expect_value_of(t, &h, c, conn, store, i, 1024, "again-") }
-	expect_value_of(t, &h, c, conn, store, 20, 1024, fmt.printf_alloc(context.temp_allocator, "r%d-", fmt.value(round - 1)))
+	expect_value_of(t, &h, c, conn, store, 20, 1024, fmt.temp("r{}-", round - 1))
 }
 
 @(private)
@@ -201,9 +201,9 @@ working_set :: proc() -> i64 {
 // it takes a minute and a gigabyte of disk, so it is not part of the normal run.
 @(test)
 a_big_database_opens_fast_and_stays_bounded :: proc(t: ^testing.T) {
-	if os.get_env(context.temp_allocator, "WREN_IDB_BIG") == "" { return }
+	if os.get_env("WREN_IDB_BIG", context.temp_allocator) == "" { return }
 	n := 1_000_000
-	if v := os.get_env(context.temp_allocator, "WREN_IDB_BIG_RECORDS"); v != "" {
+	if v := os.get_env("WREN_IDB_BIG_RECORDS", context.temp_allocator); v != "" {
 		x := 0
 		for ch in v { x = x * 10 + int(ch - '0') }
 		if x > 0 { n = x }
@@ -214,44 +214,44 @@ a_big_database_opens_fast_and_stays_bounded :: proc(t: ^testing.T) {
 	h: Harness
 	harness_init(&h, "big", settings = s)
 	c := new_client(&h)
-	start := os.tick_now()
+	start := time.monotonic_now()
 	conn, _ := open_and_upgrade(&h, c, "d", 1, true, make_store)
 	store := test_store
 	chunk := 2000
 	for from := 0; from < n; from += chunk {
 		fill(&h, c, conn, store, from, min(chunk, n - from), size)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG built %d records of %d bytes in %.1f s, working set %d MiB\n", fmt.value(n), fmt.value(size), fmt.value(time.duration_seconds(os.tick_since(start))), fmt.value(working_set() >> 20)))
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG journal %d MiB, cache %d MiB, resident store %d MiB estimated\n", fmt.value(o.file_len >> 20), fmt.value(o.data.cache_bytes >> 20), fmt.value(store_memory(engine_store(&h)) >> 20)))
+	_ = os.write_standard_output(fmt.temp("BIG built {} records of {} bytes in {:.1f} s, working set {} MiB\n", n, size, time.duration_seconds(time.monotonic_since(start)), working_set() >> 20))
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
+	_ = os.write_standard_output(fmt.temp("BIG journal {} MiB, cache {} MiB, resident store {} MiB estimated\n", o.file_len >> 20, o.data.cache_bytes >> 20, store_memory(engine_store(&h)) >> 20))
 	client_destroy(c)
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	harness_destroy(&h)   // the checkpoint
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG shutdown (checkpoint) %.0f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t0)))))
+	_ = os.write_standard_output(fmt.temp("BIG shutdown (checkpoint) {:.0f} ms\n", time.duration_milliseconds(time.monotonic_since(t0))))
 
 	ws0 := working_set()
 	harness_init(&h, "big", settings = s, fresh = false)
 	defer harness_destroy(&h)
 	c = new_client(&h)
 	defer client_destroy(c)
-	t1 := os.tick_now()
+	t1 := time.monotonic_now()
 	open_database(c, "d", 0, false)
 	evs := drain(&h, c)
-	open_ms := time.duration_milliseconds(os.tick_since(t1))
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG open: %s in %.1f ms (the keys are not read yet), working set +%d MiB\n", fmt.value(kinds(evs)), fmt.value(open_ms), fmt.value((working_set() - ws0) >> 20)))
+	open_ms := time.duration_milliseconds(time.monotonic_since(t1))
+	_ = os.write_standard_output(fmt.temp("BIG open: {} in {:.1f} ms (the keys are not read yet), working set +{} MiB\n", kinds(evs), open_ms, (working_set() - ws0) >> 20))
 	testing.expect(t, open_ms < 100, "the open takes under 100 ms")
 	conn2 := last_of(evs, .Open_Done).conn
-	t2 := os.tick_now()
+	t2 := time.monotonic_now()
 	tx := txn(c, conn2, {store}, .Read_Only)
 	drain(&h, c)
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG first transaction started after %.0f ms (the keys of the store are read), working set +%d MiB\n", fmt.value(time.duration_milliseconds(os.tick_since(t2))), fmt.value((working_set() - ws0) >> 20)))
-	got, found, _ := get(c, tx, store, str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value(n / 2))))
+	_ = os.write_standard_output(fmt.temp("BIG first transaction started after {:.0f} ms (the keys of the store are read), working set +{} MiB\n", time.duration_milliseconds(time.monotonic_since(t2)), (working_set() - ws0) >> 20))
+	got, found, _ := get(c, tx, store, str_key(fmt.temp("k{:06}", n / 2)))
 	testing.expect(t, found && len(got) == size, "a value in the middle")
-	t3 := os.tick_now()
-	for i in 0 ..< 1000 { _, _, _ = get(c, tx, store, str_key(fmt.printf_alloc(context.temp_allocator, "k%06d", fmt.value((i * 7919) % n)))) }
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG 1000 random gets (cold values) %.1f ms\n", fmt.value(time.duration_milliseconds(os.tick_since(t3)))))
+	t3 := time.monotonic_now()
+	for i in 0 ..< 1000 { _, _, _ = get(c, tx, store, str_key(fmt.temp("k{:06}", (i * 7919) % n))) }
+	_ = os.write_standard_output(fmt.temp("BIG 1000 random gets (cold values) {:.1f} ms\n", time.duration_milliseconds(time.monotonic_since(t3))))
 	tx_commit(c, tx)
 	drain(&h, c)
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "BIG working set after the reads: +%d MiB over the idle manager\n", fmt.value((working_set() - ws0) >> 20)))
+	_ = os.write_standard_output(fmt.temp("BIG working set after the reads: +{} MiB over the idle manager\n", (working_set() - ws0) >> 20))
 }

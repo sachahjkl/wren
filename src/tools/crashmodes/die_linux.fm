@@ -29,7 +29,7 @@ die_system :: proc(mode: string) {
 	case "failfast":
 		abort()
 	case "clean":
-		threads.sleep_milliseconds(i64(500 * time.Millisecond) / 1_000_000)
+		threads.sleep(time.Duration(i64(500 * time.Millisecond) / 1_000_000) * time.Millisecond)
 		crash.end_session()
 	case "exit":
 		posix._exit(9)

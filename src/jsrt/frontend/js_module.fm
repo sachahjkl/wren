@@ -11,12 +11,12 @@ Import_Attributes :: struct {
 }
 
 add_req_module_entry :: proc(s: ^Parse_State, m: ^Module_Def, module_name: Atom, attributes: ^Import_Attributes) -> int {
-	for &rme, i in collections.array_alloc_slice(&m.req_module_entries) {
+	for &rme, i in collections.to_slice(&m.req_module_entries) {
 		if rme.module_name == module_name && module_attributes_equal(rme.attributes, attributes) {
 			return i
 		}
 	}
-	collections.array_alloc_append(&m.req_module_entries, Req_Module_Entry{module_name = module_name, attributes = attributes})
+	collections.append(&m.req_module_entries, Req_Module_Entry{module_name = module_name, attributes = attributes})
 	return m.req_module_entries.count - 1
 }
 
@@ -48,7 +48,7 @@ string_equal :: proc(a, b: String_Value) -> bool {
 }
 
 find_export_entry :: proc(m: ^Module_Def, export_name: Atom) -> ^Export_Entry {
-	for &me in collections.array_alloc_slice(&m.export_entries) {
+	for &me in collections.to_slice(&m.export_entries) {
 		if me.export_name == export_name {return &me}
 	}
 	return nil
@@ -59,12 +59,12 @@ add_export_entry :: proc(s: ^Parse_State, m: ^Module_Def, local_name, export_nam
 	if find_export_entry(m, export_name) != nil {
 		return js_parse_error(s, "duplicate exported name '", atom_text(s, export_name), "'")
 	}
-	collections.array_alloc_append(&m.export_entries, Export_Entry{local_name = local_name, export_name = export_name, export_type = export_type})
+	collections.append(&m.export_entries, Export_Entry{local_name = local_name, export_name = export_name, export_type = export_type})
 	return false
 }
 
 add_star_export_entry :: proc(m: ^Module_Def, req_module_idx: int) {
-	collections.array_alloc_append(&m.star_export_entries, req_module_idx)
+	collections.append(&m.star_export_entries, req_module_idx)
 }
 
 js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) -> bool {
@@ -88,17 +88,17 @@ js_parse_with_clause :: proc(s: ^Parse_State, pattributes: ^^Import_Attributes) 
 			return js_parse_error(s, "string expected")
 		}
 		if pattributes^ == nil {
-			pattributes^ = memory.allocator_new(s.allocator, Import_Attributes)
-			pattributes^.keys = collections.array_alloc_make(s.allocator, Atom, 0)
-			pattributes^.values = collections.array_alloc_make(s.allocator, String_Value, 0)
+			pattributes^ = (memory.new(Import_Attributes, s.allocator) or_else nil)
+			pattributes^.keys = collections.array_make(Atom, 0, s.allocator)
+			pattributes^.values = collections.array_make(String_Value, 0, s.allocator)
 		}
-		for k in collections.array_alloc_slice(&pattributes^.keys) {
+		for k in collections.to_slice(&pattributes^.keys) {
 			if k == key {
 				return js_parse_error(s, "duplicate with key")
 			}
 		}
-		collections.array_alloc_append(&pattributes^.keys, key)
-		collections.array_alloc_append(&pattributes^.values, s.token.str)
+		collections.append(&pattributes^.keys, key)
+		collections.append(&pattributes^.values, s.token.str)
 		if next_token(s) {return true}
 		if s.token.val != '}' {
 			if js_parse_expect(s, ',') {return true}
@@ -243,7 +243,7 @@ add_import :: proc(s: ^Parse_State, m: ^Module_Def, local_name, import_name: Ato
 		return js_parse_error(s, "invalid import binding")
 	}
 	if local_name != A_default {
-		for cv in collections.array_alloc_slice(&s.cur_func.closure_var) {
+		for cv in collections.to_slice(&s.cur_func.closure_var) {
 			if cv.var_name == local_name {
 				return js_parse_error(s, "duplicate import binding")
 			}
@@ -254,7 +254,7 @@ add_import :: proc(s: ^Parse_State, m: ^Module_Def, local_name, import_name: Ato
 	if var_idx < 0 {
 		return js_parse_error(s, "too many closure variables")
 	}
-	collections.array_alloc_append(&m.import_entries, Import_Entry{import_name = import_name, var_idx = var_idx})
+	collections.append(&m.import_entries, Import_Entry{import_name = import_name, var_idx = var_idx})
 	return false
 }
 

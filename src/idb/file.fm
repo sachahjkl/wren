@@ -14,7 +14,7 @@ SEP :: ("\\" #if target.OS == .Windows else "/")
 
 // Writes `parts` to a new file at `path` through a temporary file, flushed if asked, renamed over the old one.
 file_replace_parts :: proc(path: string, parts: [][]byte, flush: bool) -> bool {
-	tmp := (strings.concatenate(context.temp_allocator, []string{path, ".tmp"}) or_else "")
+	tmp := (strings.concatenate([]string{path, ".tmp"}, context.temp_allocator) or_else "")
 	f, ok := file_open(tmp, true, true)
 	if !ok { return false }
 	good := file_truncate(f, 0)

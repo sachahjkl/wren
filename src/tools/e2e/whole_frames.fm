@@ -51,7 +51,7 @@ record :: proc(s: ^e2e.Session) {
 recorded :: proc(t: ^testing.T, s: ^e2e.Session) -> []browser.Tl_Frame {
 	context = s.ctx
 	browser.timeline_end(s.app)
-	frames := collections.array_alloc_slice(&s.app.remote.tl.frames)
+	frames := collections.to_slice(&s.app.remote.tl.frames)
 	for f in frames { testing.expect_value(t, f.skipped, 0) }
 	return frames
 }
@@ -106,9 +106,9 @@ close_in_the_back :: proc(t: ^testing.T, by: Close_By, side: int, prefs: []strin
 	toolbar, status := pixel_of(first, first.w / 2, int(page.min.y) - TOOLBAR_ABOVE_PAGE), pixel_of(first, STATUS_MARGIN.x, first.h - STATUS_MARGIN.y)
 	for f in frames {
 		px := pixel_of(f, f.w / 2, f.h / 2)
-		testing.expectf(t, near(px, PAGE_COLOR), "the page in frame %d: (%d,%d,%d,%d)", fmt.value(f.n), fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
-		testing.expectf(t, pixel_of(f, f.w / 2, int(page.min.y) - TOOLBAR_ABOVE_PAGE) == toolbar, "the toolbar in frame %d", fmt.value(f.n))
-		testing.expectf(t, pixel_of(f, STATUS_MARGIN.x, f.h - STATUS_MARGIN.y) == status, "the status bar in frame %d", fmt.value(f.n))
+		testing.expectf(t, near(px, PAGE_COLOR), "the page in frame {}: ({},{},{},{})", f.n, px[0], px[1], px[2], px[3])
+		testing.expectf(t, pixel_of(f, f.w / 2, int(page.min.y) - TOOLBAR_ABOVE_PAGE) == toolbar, "the toolbar in frame {}", f.n)
+		testing.expectf(t, pixel_of(f, STATUS_MARGIN.x, f.h - STATUS_MARGIN.y) == status, "the status bar in frame {}", f.n)
 	}
 }
 
@@ -143,7 +143,7 @@ zoom_frames :: proc(t: ^testing.T, s: ^e2e.Session) {
 		for f in frames {
 			if f.nested { chrome_frames += 1 }
 			for y in ([2]int{int(page.min.y) + EDGE_PX, int(page.max.y) - EDGE_PX}) {
-				testing.expectf(t, paper_at(f, y), "the article at y %d in frame %d (a chrome frame: %v)", fmt.value(y), fmt.value(f.n), fmt.value(f.nested))
+				testing.expectf(t, paper_at(f, y), "the article at y {} in frame {} (a chrome frame: {})", y, f.n, f.nested)
 			}
 		}
 		forget(s)
@@ -165,7 +165,7 @@ paper_at :: proc(f: browser.Tl_Frame, y: int) -> bool {
 
 @(test)
 ctrl_wheel_over_a_long_page_keeps_it_in_every_frame :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(e2e.repo_root()), fmt.value(ARTICLE)))})
+	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
 	zoom_frames(t, s)
 }
 
@@ -173,7 +173,7 @@ ctrl_wheel_over_a_long_page_keeps_it_in_every_frame :: proc(t: ^testing.T) {
 // idle moment showed the page's background alone (seen with two tests in a process, whose wait reached the idle time).
 @(test)
 a_trim_leaves_the_chrome_frames_the_page_on_screen :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(e2e.repo_root()), fmt.value(ARTICLE)))})
+	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE))})
 	e2e.wait_frames(s, SCROLL_SETTLE_FRAMES)
 	context = s.ctx
 	tab := browser.current_tab(s.app)
@@ -188,7 +188,7 @@ a_trim_leaves_the_chrome_frames_the_page_on_screen :: proc(t: ^testing.T) {
 @(test)
 ctrl_wheel_over_a_page_just_shown_keeps_it_in_every_frame :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = WINDOW_SIZE, url = "about:blank"})
-	id := e2e.new_tab(s, e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(e2e.repo_root()), fmt.value(ARTICLE))), background = true)
+	id := e2e.new_tab(s, e2e.file_url(fmt.temp("{}/{}", e2e.repo_root(), ARTICLE)), background = true)
 	s.tab = id
 	e2e.wait_load(s)
 	e2e.wait_frames(s, FRAMES_AFTER)
@@ -204,6 +204,6 @@ cross_of :: proc(s: ^e2e.Session, id: int) -> draw.Rect {
 	e2e.hover(s, {r.x + r.w / 2, r.y + r.h / 2}, .Window)
 	e2e.wait_frames(s, FRAMES_AFTER)
 	w := s.app.active
-	cross, _ := browser.chrome_box_rect(w, ui.key_from_string(w.own.strip.area_key, fmt.printf_alloc(context.temp_allocator, "###tab_%d", fmt.value(id))), "###close")
+	cross, _ := browser.chrome_box_rect(w, ui.key_from_string(w.own.strip.area_key, fmt.temp("###tab_{}", id)), "###close")
 	return cross
 }

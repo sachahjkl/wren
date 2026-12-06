@@ -40,21 +40,21 @@ where_a_link_goes_is_shown_over_the_page :: proc(t: ^testing.T) {
 	r, ok := bubble(s)
 	testing.expect(t, ok, "the box of the link under the pointer")
 	area := s.app.active.page_rect
-	testing.expectf(t, ok && r.min.x == area.min.x && r.max.y == area.max.y, "at the page's bottom left corner: [%v,%v,%v,%v] in [%v,%v,%v,%v]", fmt.value(r.min.x), fmt.value(r.min.y), fmt.value(r.max.x), fmt.value(r.max.y), fmt.value(area.min.x), fmt.value(area.min.y), fmt.value(area.max.x), fmt.value(area.max.y))
+	testing.expectf(t, ok && r.min.x == area.min.x && r.max.y == area.max.y, "at the page's bottom left corner: [{},{},{},{}] in [{},{},{},{}]", r.min.x, r.min.y, r.max.x, r.max.y, area.min.x, area.min.y, area.max.x, area.max.y)
 	// drawn: its own background beside the text, and in the corner it sits in, no page showing through (that corner is square)
 	img := e2e.capture(s)
 	mid := int((r.min.y + r.max.y) * 0.5)
 	p_bg := e2e.pixel(img, int(r.min.x) + 2, mid)
-	testing.expectf(t, p_bg != PAGE_WHITE, "its background: (%d,%d,%d,%d)", fmt.value(p_bg[0]), fmt.value(p_bg[1]), fmt.value(p_bg[2]), fmt.value(p_bg[3]))
+	testing.expectf(t, p_bg != PAGE_WHITE, "its background: ({},{},{},{})", p_bg[0], p_bg[1], p_bg[2], p_bg[3])
 	p_sq := e2e.pixel(img, int(r.min.x), int(r.max.y) - 1)
-	testing.expectf(t, p_sq != PAGE_WHITE, "its corner on the page's is square: (%d,%d,%d,%d)", fmt.value(p_sq[0]), fmt.value(p_sq[1]), fmt.value(p_sq[2]), fmt.value(p_sq[3]))
+	testing.expectf(t, p_sq != PAGE_WHITE, "its corner on the page's is square: ({},{},{},{})", p_sq[0], p_sq[1], p_sq[2], p_sq[3])
 	testing.expect_value(t, e2e.eval(s, "document.querySelector('a:hover') ? document.querySelector('a:hover').id : ''"), "up")
 
 	// the pointer over that corner: the box goes to the other one, and the link there keeps its hover
 	e2e.hover(s, {10, f64(area.max.y - area.min.y) - 10})
 	e2e.wait_frames(s)
 	r, ok = bubble(s)
-	testing.expectf(t, ok && r.max.x == area.max.x && r.max.y == area.max.y, "at the bottom right corner: [%v,%v,%v,%v] in [%v,%v,%v,%v]", fmt.value(r.min.x), fmt.value(r.min.y), fmt.value(r.max.x), fmt.value(r.max.y), fmt.value(area.min.x), fmt.value(area.min.y), fmt.value(area.max.x), fmt.value(area.max.y))
+	testing.expectf(t, ok && r.max.x == area.max.x && r.max.y == area.max.y, "at the bottom right corner: [{},{},{},{}] in [{},{},{},{}]", r.min.x, r.min.y, r.max.x, r.max.y, area.min.x, area.min.y, area.max.x, area.max.y)
 	testing.expect_value(t, e2e.eval(s, "document.querySelector('a:hover') ? document.querySelector('a:hover').id : ''"), "low")
 
 	e2e.hover(s, OFF_LINKS)

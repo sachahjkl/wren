@@ -16,7 +16,7 @@ cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, p
 	switch method {
 	case "session.new":
 		// announce the capabilities a BiDi client expects; the session is flat (one browser, tabs are contexts)
-		cdp_send_result_raw(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"sessionId":"wren","capabilities":{"browserName":"Wren","browserVersion":"%s","acceptInsecureCerts":false,"userAgent":%s}}`, fmt.value(APP_VERSION), fmt.value(base.json_quote(fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION))))), true)
+		cdp_send_result_raw(cl, id_text, fmt.temp(`{{"sessionId":"wren","capabilities":{{"browserName":"Wren","browserVersion":"{}","acceptInsecureCerts":false,"userAgent":{}}}}}`, APP_VERSION, base.json_quote(fmt.temp("Wren/{}", APP_VERSION))), true)
 	case "session.status":
 		cdp_send_result_raw(cl, id_text, `{"ready":true,"message":"ready"}`, true)
 	case "session.subscribe", "session.unsubscribe", "session.end":
@@ -28,16 +28,16 @@ cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, p
 	case "browsingContext.navigate":
 		url, _ := remote.param_string(params, "url")
 		tab := cdp_bidi_context(params)
-		cdp_run(app, cl, id_text, method, "Page.navigate", fmt.printf_alloc(context.temp_allocator, `{"url":%s,"wait":"load"%s}`, fmt.value(base.json_quote(url)), fmt.value(cdp_bidi_tab_param(tab))), .Bidi_Navigate, true)
+		cdp_run(app, cl, id_text, method, "Page.navigate", fmt.temp(`{{"url":{},"wait":"load"{}}}`, base.json_quote(url), cdp_bidi_tab_param(tab)), .Bidi_Navigate, true)
 	case "browsingContext.reload":
 		tab := cdp_bidi_context(params)
-		cdp_run(app, cl, id_text, method, "Page.reload", fmt.printf_alloc(context.temp_allocator, `{"wait":"load"%s}`, fmt.value(cdp_bidi_tab_param(tab))), .Bidi_Empty, true)
+		cdp_run(app, cl, id_text, method, "Page.reload", fmt.temp(`{{"wait":"load"{}}}`, cdp_bidi_tab_param(tab)), .Bidi_Empty, true)
 	case "browsingContext.captureScreenshot":
 		tab := cdp_bidi_context(params)
-		cdp_run(app, cl, id_text, method, "Page.captureScreenshot", fmt.printf_alloc(context.temp_allocator, `{"bytes":true,"target":"window"%s}`, fmt.value(cdp_bidi_tab_param(tab))), .Bidi_Screenshot, true)
+		cdp_run(app, cl, id_text, method, "Page.captureScreenshot", fmt.temp(`{{"bytes":true,"target":"window"{}}}`, cdp_bidi_tab_param(tab)), .Bidi_Screenshot, true)
 	case "browsingContext.create":
 		t := tab_open(app, "", origin = .User)
-		cdp_send_result_raw(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"context":"%d"}`, fmt.value(t.id)), true)
+		cdp_send_result_raw(cl, id_text, fmt.temp(`{{"context":"{}"}}`, t.id), true)
 	case "browsingContext.close":
 		tab := cdp_bidi_context(params)
 		if t := tab_by_id(app, tab); t != nil { tab_close_tab(app, t) }
@@ -48,18 +48,18 @@ cdp_bidi_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, p
 			expr, _ = remote.param_string(params, "expression")
 		} else {
 			decl, _ := remote.param_string(params, "functionDeclaration")
-			expr = fmt.printf_alloc(context.temp_allocator, "(%s).call(globalThis)", fmt.value(decl))
+			expr = fmt.temp("({}).call(globalThis)", decl)
 		}
 		tab := cdp_bidi_context(params)
 		awaitp, _ := remote.param_bool(params, "awaitPromise", true)
-		cdp_run(app, cl, id_text, method, "Runtime.evaluate", fmt.printf_alloc(context.temp_allocator, `{"expression":%s,"awaitPromise":%v%s}`, fmt.value(base.json_quote(expr)), fmt.value(awaitp), fmt.value(cdp_bidi_tab_param(tab))), .Bidi_Evaluate, true)
+		cdp_run(app, cl, id_text, method, "Runtime.evaluate", fmt.temp(`{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_bidi_tab_param(tab)), .Bidi_Evaluate, true)
 	case "input.performActions":
 		// a thin bridge: BiDi action sequences are not decomposed here; acknowledge so a tool proceeds (it may also use CDP Input)
 		cdp_send_result_raw(cl, id_text, "{}", true)
 	case "input.releaseActions":
 		cdp_send_result_raw(cl, id_text, "{}", true)
 	case:
-		cdp_send_error(cl, id_text, -32601, fmt.printf_alloc(context.temp_allocator, "BiDi method %s not supported by this adapter", fmt.value(method)), true)
+		cdp_send_error(cl, id_text, -32601, fmt.temp("BiDi method {} not supported by this adapter", method), true)
 	}
 }
 
@@ -73,7 +73,7 @@ cdp_bidi_context :: proc(params: json_obj) -> u64 {
 @(private = "file")
 cdp_bidi_tab_param :: proc(tab: u64) -> string {
 	if tab == 0 { return "" }
-	return fmt.printf_alloc(context.temp_allocator, `,"tabId":%d`, fmt.value(tab))
+	return fmt.temp(`,"tabId":{}`, tab)
 }
 
 // Wren's {result:{type,value}} to BiDi's {type:"success",result:{type,value}}: the inner value is passed through as a
@@ -81,55 +81,55 @@ cdp_bidi_tab_param :: proc(tab: u64) -> string {
 cdp_bidi_evaluate_result :: proc(wren_result: json_obj) -> string {
 	inner, _ := (json.object_get(&wren_result, "result") or_else nil).(json_obj)
 	kind, _ := remote.param_string(inner, "type")
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `{"type":"success","result":`)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, `{"type":"success","result":`)
 	switch kind {
 	case "string":
 		v, _ := remote.param_string(inner, "value")
-		fmt.printf_builder(&b, `{"type":"string","value":%s}`, fmt.value(base.json_quote(v)))
+		fmt.write(&b, `{{"type":"string","value":{}}}`, base.json_quote(v))
 	case "number":
 		v, _ := remote.param_float(inner, "value")
-		fmt.printf_builder(&b, `{"type":"number","value":%v}`, fmt.value(v))
+		fmt.write(&b, `{{"type":"number","value":{}}}`, v)
 	case "boolean":
 		v, _ := remote.param_bool(inner, "value")
-		fmt.printf_builder(&b, `{"type":"boolean","value":%v}`, fmt.value(v))
+		fmt.write(&b, `{{"type":"boolean","value":{}}}`, v)
 	case "undefined", "":
-		strings.allocator_builder_append_string(&b, `{"type":"undefined"}`)
+		strings.builder_write_string(&b, `{"type":"undefined"}`)
 	case:
-		strings.allocator_builder_append_string(&b, `{"type":"null"}`)
+		strings.builder_write_string(&b, `{"type":"null"}`)
 	}
-	strings.allocator_builder_append_string(&b, "}")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "}")
+	return strings.to_string(&b)
 }
 
 // browsingContext.getTree: one context per top-level tab.
 cdp_bidi_tree_result :: proc(app: ^App) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `{"contexts":[`)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, `{"contexts":[`)
 	first := true
 	for t in tabs_all(app) {
 		if t.view != nil { continue }
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.printf_builder(&b, `{"context":"%d","url":%s,"children":[],"userContext":"default"}`, fmt.value(t.id), fmt.value(base.json_quote(t.url)))
+		fmt.write(&b, `{{"context":"{}","url":{},"children":[],"userContext":"default"}}`, t.id, base.json_quote(t.url))
 	}
-	strings.allocator_builder_append_string(&b, "]}")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "]}")
+	return strings.to_string(&b)
 }
 
 // A Wren event to a BiDi client (browsingContext.load, log.entryAdded).
 cdp_bidi_event :: proc(cl: ^Cdp_Client, wren_name: string, tab: u64, url: string) {
 	switch wren_name {
 	case "Page.loadEventFired":
-		cdp_bidi_emit(cl, "browsingContext.load", fmt.printf_alloc(context.temp_allocator, `{"context":"%d","url":%s,"navigation":null,"timestamp":0}`, fmt.value(tab), fmt.value(base.json_quote(url))))
+		cdp_bidi_emit(cl, "browsingContext.load", fmt.temp(`{{"context":"{}","url":{},"navigation":null,"timestamp":0}}`, tab, base.json_quote(url)))
 	case "Runtime.consoleAPICalled":
-		cdp_bidi_emit(cl, "log.entryAdded", fmt.printf_alloc(context.temp_allocator, `{"type":"console","level":"info","text":%s,"source":{"context":"%d"},"timestamp":0}`, fmt.value(base.json_quote(url)), fmt.value(tab)))
+		cdp_bidi_emit(cl, "log.entryAdded", fmt.temp(`{{"type":"console","level":"info","text":{},"source":{{"context":"{}"}},"timestamp":0}}`, base.json_quote(url), tab))
 	}
 }
 
 @(private = "file")
 cdp_bidi_emit :: proc(cl: ^Cdp_Client, method, params: string) {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, `{"type":"event","method":%s,"params":%s}`, fmt.value(base.json_quote(method)), fmt.value(params))
-	cdp_frame_text(cl, strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, `{{"type":"event","method":{},"params":{}}}`, base.json_quote(method), params)
+	cdp_frame_text(cl, strings.to_string(&b))
 }

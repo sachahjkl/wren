@@ -42,7 +42,7 @@ Os_Anim :: struct {
 	cfg:   Os_Anim_Settings,
 	value: bool,
 	known: bool,
-	at:    time.Tick,
+	at:    time.Monotonic_Instant,
 }
 
 // Whether the interface animates: the standard appearance.animations, and for `system` platform.os_animations_enabled, at
@@ -54,10 +54,10 @@ os_animations_enabled :: proc(app: ^App) -> bool {
 	case .System:
 	}
 	every := app.os_anim.cfg.refresh_ms
-	if !app.os_anim.known || every <= 0 || time.duration_milliseconds(os.tick_since(app.os_anim.at)) >= f64(every) {
+	if !app.os_anim.known || every <= 0 || time.duration_milliseconds(time.monotonic_since(app.os_anim.at)) >= f64(every) {
 		app.os_anim.value = platform.os_animations_enabled()
 		app.os_anim.known = true
-		app.os_anim.at = os.tick_now()
+		app.os_anim.at = time.monotonic_now()
 	}
 	return app.os_anim.value
 }

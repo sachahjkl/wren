@@ -20,50 +20,50 @@ PORT_DIGITS_MAX :: 8
 // §3.1 encoding callbacks. Returns the encoded piece (owned) and ok=false on failure. The empty string is returned
 // unchanged.
 encode_part :: proc(enc: Encoding, value: string) -> (string, bool) {
-	if value == "" { return strings.clone_or_empty(context.allocator, ""), true }
+	if value == "" { return (strings.clone("", context.allocator) or_else ""), true }
 	switch enc {
 	case .None:
-		return strings.clone_or_empty(context.allocator, value), true
+		return (strings.clone(value, context.allocator) or_else ""), true
 	case .Protocol:
 		// parse "<value>://dummy.invalid/" and take the scheme
-		s := (strings.concatenate(context.temp_allocator, []string{value, "://dummy.invalid/"}) or_else "")
+		s := (strings.concatenate([]string{value, "://dummy.invalid/"}, context.temp_allocator) or_else "")
 		u, ok := url.parse(s, nil, context.temp_allocator)
 		if !ok { return "", false }
-		return strings.clone_or_empty(context.allocator, u.scheme), true
+		return (strings.clone(u.scheme, context.allocator) or_else ""), true
 	case .Username:
 		// set the username of a dummy URL
 		u, _ := url.parse(DUMMY_URL, nil, context.temp_allocator)
 		nu, res := url.set_component(u, .Username, value, context.temp_allocator)
 		if res != .Ok { return "", false }
-		return strings.clone_or_empty(context.allocator, url.component(nu, .Username, context.temp_allocator)), true
+		return (strings.clone(url.component(nu, .Username, context.temp_allocator), context.allocator) or_else ""), true
 	case .Password:
 		u, _ := url.parse(DUMMY_URL, nil, context.temp_allocator)
 		nu, res := url.set_component(u, .Password, value, context.temp_allocator)
 		if res != .Ok { return "", false }
-		return strings.clone_or_empty(context.allocator, url.component(nu, .Password, context.temp_allocator)), true
+		return (strings.clone(url.component(nu, .Password, context.temp_allocator), context.allocator) or_else ""), true
 	case .Hostname:
 		host, hok := hostname_state(value)
 		if !hok { return "", false }
-		if host == "" { return strings.clone_or_empty(context.allocator, ""), true }
+		if host == "" { return (strings.clone("", context.allocator) or_else ""), true }
 		u, _ := url.parse(DUMMY_URL, nil, context.temp_allocator)
 		nu, res := url.set_component(u, .Hostname, host, context.temp_allocator)
 		if res != .Ok { return "", false }
-		return strings.clone_or_empty(context.allocator, url.component(nu, .Hostname, context.temp_allocator)), true
+		return (strings.clone(url.component(nu, .Hostname, context.temp_allocator), context.allocator) or_else ""), true
 	case .IPv6_Hostname:
 		// only lowercasing of hex/[/]/: — validate the characters
-		b := strings.allocator_builder_make(context.allocator)
+		b := strings.builder_make(allocator = context.allocator)
 		for r in value {
-			if !(is_hex(u8(r)) || r == '[' || r == ']' || r == ':') { strings.allocator_builder_destroy(&b); return "", false }
-			strings.allocator_builder_append_rune(&b, u32(r >= 'A' && r <= 'Z' ? r + 32 : r))
+			if !(is_hex(u8(r)) || r == '[' || r == ']' || r == ':') { strings.destroy(&b); return "", false }
+			strings.builder_write_rune(&b, r >= 'A' && r <= 'Z' ? r + 32 : r)
 		}
-		return strings.allocator_builder_to_string(&b), true
+		return strings.to_string(&b), true
 	case .Port:
 		return canonicalize_port(value, "")
 	case .Pathname:
 		// parse a path piece via the full URL, keeping a leading slash decision
 		leading := len(value) > 0 && value[0] == '/'
-		mod := leading ? value : (strings.concatenate(context.temp_allocator, []string{"/-", value}) or_else "")
-		s := (strings.concatenate(context.temp_allocator, []string{"https://dummy.invalid", mod}) or_else "")
+		mod := leading ? value : (strings.concatenate([]string{"/-", value}, context.temp_allocator) or_else "")
+		s := (strings.concatenate([]string{"https://dummy.invalid", mod}, context.temp_allocator) or_else "")
 		u, ok := url.parse(s, nil, context.temp_allocator)
 		if !ok { return "", false }
 		path := u.path
@@ -71,24 +71,24 @@ encode_part :: proc(enc: Encoding, value: string) -> (string, bool) {
 			// drop the "/-" we inserted (two code points: '/','-')
 			if len(path) >= 2 { path = path[2:] } else { path = "" }
 		}
-		return strings.clone_or_empty(context.allocator, path), true
+		return (strings.clone(path, context.allocator) or_else ""), true
 	case .Opaque_Pathname:
-		s := (strings.concatenate(context.temp_allocator, []string{"data:", value}) or_else "")
+		s := (strings.concatenate([]string{"data:", value}, context.temp_allocator) or_else "")
 		u, ok := url.parse(s, nil, context.temp_allocator)
 		if !ok { return "", false }
-		return strings.clone_or_empty(context.allocator, u.path), true
+		return (strings.clone(u.path, context.allocator) or_else ""), true
 	case .Search:
-		s := (strings.concatenate(context.temp_allocator, []string{"https://dummy.invalid/?", value}) or_else "")
+		s := (strings.concatenate([]string{"https://dummy.invalid/?", value}, context.temp_allocator) or_else "")
 		u, ok := url.parse(s, nil, context.temp_allocator)
 		if !ok { return "", false }
-		return strings.clone_or_empty(context.allocator, u.has_query ? u.query : ""), true
+		return (strings.clone(u.has_query ? u.query : "", context.allocator) or_else ""), true
 	case .Hash:
-		s := (strings.concatenate(context.temp_allocator, []string{"https://dummy.invalid/#", value}) or_else "")
+		s := (strings.concatenate([]string{"https://dummy.invalid/#", value}, context.temp_allocator) or_else "")
 		u, ok := url.parse(s, nil, context.temp_allocator)
 		if !ok { return "", false }
-		return strings.clone_or_empty(context.allocator, u.has_fragment ? u.fragment : ""), true
+		return (strings.clone(u.has_fragment ? u.fragment : "", context.allocator) or_else ""), true
 	}
-	return strings.clone_or_empty(context.allocator, value), true
+	return (strings.clone(value, context.allocator) or_else ""), true
 }
 
 // What the basic URL parser's hostname state takes of `value` with a state override (§3.1 "canonicalize a hostname"):
@@ -97,15 +97,15 @@ encode_part :: proc(enc: Encoding, value: string) -> (string, bool) {
 // it was).
 @(private = "file")
 hostname_state :: proc(value: string) -> (host: string, ok: bool) {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(allocator = context.temp_allocator)
 	in_brackets := false
 	for i in 0 ..< len(value) {
 		c := value[i]
 		switch c {
 		case '\t', '\n', '\r': continue
-		case '/', '?', '#', '\\': return strings.allocator_builder_to_string(&b), true
+		case '/', '?', '#', '\\': return strings.to_string(&b), true
 		case '[':   // (an IPv6 address: only first)
-			if strings.builder_len(b) > 0 { return "", false }
+			if strings.builder_len(&b) > 0 { return "", false }
 			in_brackets = true
 		case ']':
 			if !in_brackets { return "", false }
@@ -113,9 +113,9 @@ hostname_state :: proc(value: string) -> (host: string, ok: bool) {
 		case ':': if !in_brackets { return "", false }
 		case: if !in_brackets && forbidden_domain_byte(c) { return "", false }
 		}
-		strings.allocator_builder_append_byte(&b, c)
+		strings.builder_write_byte(&b, c)
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }
 
 // The URL Standard's forbidden domain code points of ASCII (C0 controls, space, # % / : < > ? @ [ \ ] ^ |, DEL).
@@ -132,7 +132,7 @@ forbidden_domain_byte :: proc(c: u8) -> bool {
 // for the scheme's default port. ok=false when no digit comes first, or past the largest port.
 @(private = "file")
 canonicalize_port :: proc(value, protocol: string) -> (string, bool) {
-	if value == "" { return strings.clone_or_empty(context.allocator, ""), true }
+	if value == "" { return (strings.clone("", context.allocator) or_else ""), true }
 	port, digits := 0, 0
 	for i in 0 ..< len(value) {
 		c := value[i]
@@ -143,9 +143,9 @@ canonicalize_port :: proc(value, protocol: string) -> (string, bool) {
 		if port > PORT_MAX { return "", false }
 	}
 	if digits == 0 { return "", false }
-	if protocol != "" && url.default_port(protocol) == port { return strings.clone_or_empty(context.allocator, ""), true }
+	if protocol != "" && url.default_port(protocol) == port { return (strings.clone("", context.allocator) or_else ""), true }
 	buf: [PORT_DIGITS_MAX]u8
-	return strings.clone_or_empty(context.allocator, uint_to_string(u64(port), buf[:])), true
+	return (strings.clone(uint_to_string(u64(port), buf[:]), context.allocator) or_else ""), true
 }
 
 ////////////////////////////////
@@ -211,7 +211,7 @@ process_init :: proc(init: Pattern_Init, type: Process_Type, seed: Pattern_Init,
 		path := v
 		if has_base && !base.opaque_path && !is_absolute_pathname(path, type) {
 			base_path := process_base_string(base.path, type)
-			if slash := strings.last_index_byte(base_path, '/'); slash >= 0 { path = (strings.concatenate(context.allocator, []string{base_path[:slash + 1], path}) or_else "") }
+			if slash := strings.last_index_byte(base_path, '/'); slash >= 0 { path = (strings.concatenate([]string{base_path[:slash + 1], path}, context.allocator) or_else "") }
 		}
 		enc := protocol == "" || url.is_special_scheme(protocol) ? Encoding.Pathname : Encoding.Opaque_Pathname
 		if out.pathname, pok = process_component(path, type, enc); !pok { return {}, false }
@@ -245,9 +245,9 @@ process_component :: proc(value: string, type: Process_Type, enc: Encoding) -> (
 @(private = "file")
 process_base_string :: proc(input: string, type: Process_Type) -> string {
 	if type != .Pattern { return input }
-	b := strings.allocator_builder_make(context.allocator)
+	b := strings.builder_make(allocator = context.allocator)
 	escape_pattern_string(&b, input)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")

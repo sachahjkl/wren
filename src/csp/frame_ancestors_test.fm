@@ -10,13 +10,13 @@ embeddable :: proc(policy: string, doc: string, ancestors: ..string) -> bool {
 	l: Policy_List
 	defer list_destroy(&l)
 	parse_header(&l, policy, .Enforce)
-	o := collections.array_alloc_make(context.temp_allocator, url.Origin, 0)
+	o := collections.array_make(url.Origin, 0, context.temp_allocator)
 	for a in ancestors {
 		u, _ := url.parse_absolute(a, context.temp_allocator)
-		collections.array_alloc_append(&o, url.origin_of(u, context.temp_allocator))
+		collections.append(&o, url.origin_of(u, context.temp_allocator))
 	}
 	du, _ := url.parse_absolute(doc, context.temp_allocator)
-	return check_frame_ancestors(&l, url.origin_of(du, context.temp_allocator), collections.array_alloc_slice(&o)).allowed
+	return check_frame_ancestors(&l, url.origin_of(du, context.temp_allocator), collections.to_slice(&o)).allowed
 }
 
 @(test)

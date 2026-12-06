@@ -53,8 +53,8 @@ sse_parser_init :: proc(p: ^Sse_Parser, max_bytes: int) {
 }
 
 sse_parser_destroy :: proc(p: ^Sse_Parser) {
-	collections.array_alloc_destroy(&p.line); collections.array_alloc_destroy(&p.data); collections.array_alloc_destroy(&p.event_type); collections.array_alloc_destroy(&p.id_buffer)
-	memory.allocator_free_string(context.allocator, p.last_event_id)
+	collections.destroy(&p.line); collections.destroy(&p.data); collections.destroy(&p.event_type); collections.destroy(&p.id_buffer)
+	memory.free(p.last_event_id, context.allocator)
 	p^ = {}
 }
 
@@ -65,10 +65,10 @@ sse_reset_stream :: proc(p: ^Sse_Parser) {
 	p.lower, p.upper = 0x80, 0xBF
 	p.at_start = true
 	p.last_cr = false
-	collections.array_alloc_clear(&p.line)
-	collections.array_alloc_clear(&p.data)
-	collections.array_alloc_clear(&p.event_type)
-	collections.array_alloc_clear(&p.id_buffer)
+	collections.clear(&p.line)
+	collections.clear(&p.data)
+	collections.clear(&p.event_type)
+	collections.clear(&p.id_buffer)
 }
 
 // Parses a chunk; dispatched events are appended to `out` (strings from `allocator`). False when a bound was exceeded.
@@ -138,18 +138,18 @@ sse_char :: proc(p: ^Sse_Parser, r: rune, out: ^collections.Array(Sse_Event), al
 	p.last_cr = false
 	if p.line.count + 4 > p.max_bytes { return false }
 	if r < 0x80 {
-		collections.array_alloc_append(&p.line, u8(r))
+		collections.append(&p.line, u8(r))
 	} else {
 		bytes, n := utf8.encode_rune(r)
-		collections.array_alloc_append_slice(&p.line, bytes[:n])
+		collections.append_slice(&p.line, bytes[:n])
 	}
 	return true
 }
 
 @(private)
 sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: Allocator = context.temp_allocator) -> bool {
-	line := string(collections.array_alloc_slice(&p.line))
-	defer collections.array_alloc_clear(&p.line)
+	line := string(collections.to_slice(&p.line))
+	defer collections.clear(&p.line)
 	if line == "" { sse_dispatch(p, out, allocator); return true }
 	if line[0] == ':' { return true }
 	field, value := line, ""
@@ -159,16 +159,16 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 	}
 	switch field {
 	case "event":
-		collections.array_alloc_clear(&p.event_type)
-		collections.array_alloc_append_slice(&p.event_type, transmute([]u8)(value))
+		collections.clear(&p.event_type)
+		collections.append_slice(&p.event_type, transmute([]u8)(value))
 	case "data":
 		if p.data.count + len(value) + 1 > p.max_bytes { return false }
-		collections.array_alloc_append_slice(&p.data, transmute([]u8)(value))
-		collections.array_alloc_append(&p.data, '\n')
+		collections.append_slice(&p.data, transmute([]u8)(value))
+		collections.append(&p.data, '\n')
 	case "id":
 		if strings.index_byte(value, 0) < 0 {
-			collections.array_alloc_clear(&p.id_buffer)
-			collections.array_alloc_append_slice(&p.id_buffer, transmute([]u8)(value))
+			collections.clear(&p.id_buffer)
+			collections.append_slice(&p.id_buffer, transmute([]u8)(value))
 		}
 	case "retry":
 		if value == "" { break }
@@ -185,16 +185,16 @@ sse_line :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: 
 
 @(private)
 sse_dispatch :: proc(p: ^Sse_Parser, out: ^collections.Array(Sse_Event), allocator: Allocator = context.temp_allocator) {
-	if string(collections.array_alloc_slice(&p.id_buffer)) != p.last_event_id {
-		memory.allocator_free_string(context.allocator, p.last_event_id)
-		p.last_event_id = strings.clone_or_empty(context.allocator, string(collections.array_alloc_slice(&p.id_buffer)))
+	if string(collections.to_slice(&p.id_buffer)) != p.last_event_id {
+		memory.free(p.last_event_id, context.allocator)
+		p.last_event_id = (strings.clone(string(collections.to_slice(&p.id_buffer)), context.allocator) or_else "")
 	}
-	defer { collections.array_alloc_clear(&p.data); collections.array_alloc_clear(&p.event_type) }
+	defer { collections.clear(&p.data); collections.clear(&p.event_type) }
 	if p.data.count == 0 { return }
-	data := string(collections.array_alloc_slice(&p.data)[:p.data.count - 1])   // the last LF
-	type := p.event_type.count > 0 ? string(collections.array_alloc_slice(&p.event_type)) : "message"
-	collections.array_alloc_append(out, Sse_Event{
-		type = strings.clone_or_empty(allocator, type), data = strings.clone_or_empty(allocator, data),
-		last_event_id = strings.clone_or_empty(allocator, p.last_event_id),
+	data := string(collections.to_slice(&p.data)[:p.data.count - 1])   // the last LF
+	type := p.event_type.count > 0 ? string(collections.to_slice(&p.event_type)) : "message"
+	collections.append(out, Sse_Event{
+		type = (strings.clone(type, allocator) or_else ""), data = (strings.clone(data, allocator) or_else ""),
+		last_event_id = (strings.clone(p.last_event_id, allocator) or_else ""),
 	})
 }

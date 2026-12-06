@@ -1,6 +1,7 @@
 #module style
 
 #import "std:sync"
+#import "base:intrinsics"
 #import "wb:base"
 #import "wb:css"
 #import "wb:dom"
@@ -93,10 +94,10 @@ matched_begin :: proc(e: ^Engine, s: ^Styled) {
 @(private)
 matched_holds :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document) -> bool {
 	if dom.has_shadow_trees(doc) {
-		sync.atomic_store(&s.matched_gen, 0)   // (those it had were not kept up while the trees stood)
+		intrinsics.atomic_store(&s.matched_gen, 0)   // (those it had were not kept up while the trees stood)
 		return false
 	}
-	gen := sync.atomic_load(&s.matched_gen)
+	gen := intrinsics.atomic_load(&s.matched_gen)
 	return gen != 0 && gen == e.matched.gen
 }
 
@@ -129,9 +130,9 @@ matched_take :: proc(p: ^Pass, h: base.Handle, ctx: Elem_Ctx) -> bool {
 	p.own_depth = ctx.depth
 	at := 0
 	for &list, k in p.lists {
-		collections.array_alloc_clear(&list)
+		collections.array_clear(&list)
 		n := int(l.counts[k])
-		for r in l.rules[at:at + n] { collections.array_alloc_append(&list, Entry{rule = r.rule, complex = r.complex, ctx = p.own_depth}) }
+		for r in l.rules[at:at + n] { collections.array_append(&list, Entry{rule = r.rule, complex = r.complex, ctx = p.own_depth}) }
 		at += n
 	}
 	p.matched_taken += 1
@@ -148,15 +149,15 @@ matched_intern :: proc(st: ^Matched_Store, lists: ^[Entry_List]collections.Array
 		hash = (hash ~ u64(l.count)) * SHARE_HASH_PRIME
 		total += l.count
 		if l.count > int(max(u16)) { return nil }
-		for &ent in collections.array_alloc_slice(&l) {
+		for &ent in collections.array_to_slice(&l) {
 			hash = (hash ~ u64(uintptr(rawptr(ent.rule)))) * SHARE_HASH_PRIME
 			hash = (hash ~ u64(uintptr(rawptr(ent.complex)))) * SHARE_HASH_PRIME
 		}
 	}
 	// (a list of the store is written whole before the lock that hands it out is let go, and never changes: read without it)
-	if l, ok := collections.map_alloc_get(local, hash); ok && matched_equal(l, lists) { return l }
+	if l, ok := collections.map_get(local, hash); ok && matched_equal(l, lists) { return l }
 	l := matched_intern_locked(st, lists, hash, total)
-	if l != nil { collections.map_alloc_set(local, hash, l) }
+	if l != nil { collections.map_set(local, hash, l) }
 	return l
 }
 
@@ -172,12 +173,12 @@ matched_intern_locked :: proc(st: ^Matched_Store, lists: ^[Entry_List]collection
 	}
 	if base.arena_committed(&st.arena) >= st.limit { return nil }
 	a := base.arena_allocator(&st.arena)
-	l := memory.allocator_new(a, Matched_List)
-	l.rules = memory.allocator_make_slice(a, Matched_Rule, total)
+	l := (memory.new(Matched_List, a) or_else nil)
+	l.rules = (memory.make_slice(Matched_Rule, total, a) or_else nil)
 	at := 0
 	for &list, k in lists {
 		l.counts[k] = u16(list.count)
-		for &ent in collections.array_alloc_slice(&list) {
+		for &ent in collections.array_to_slice(&list) {
 			l.rules[at] = {ent.rule, ent.complex}
 			at += 1
 		}
@@ -192,7 +193,7 @@ matched_equal :: proc(l: ^Matched_List, lists: ^[Entry_List]collections.Array(En
 	at := 0
 	for &list, k in lists {
 		if int(l.counts[k]) != list.count { return false }
-		for &ent in collections.array_alloc_slice(&list) {
+		for &ent in collections.array_to_slice(&list) {
 			if l.rules[at].rule != ent.rule || l.rules[at].complex != ent.complex { return false }
 			at += 1
 		}
@@ -203,7 +204,7 @@ matched_equal :: proc(l: ^Matched_List, lists: ^[Entry_List]collections.Array(En
 @(private = "file")
 matched_grow :: proc(st: ^Matched_Store) {
 	old := st.slots
-	st.slots = memory.allocator_make_slice(base.arena_allocator(&st.arena), Matched_Slot, int(max(MATCHED_MIN_SLOTS, 2 * len(old))))
+	st.slots = (memory.make_slice(Matched_Slot, int(max(MATCHED_MIN_SLOTS, 2 * len(old))), base.arena_allocator(&st.arena)) or_else nil)
 	mask := len(st.slots) - 1
 	for sl in old {
 		if sl.list == nil { continue }

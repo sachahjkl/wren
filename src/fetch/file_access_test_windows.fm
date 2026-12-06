@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 // A junction: it needs no privilege (a symbolic link does).
 @(private)
 make_folder_link :: proc(link, target: string) {
-	_, _, _, _ = (proc(_desc: os.Process_Desc, _alloc: Allocator) -> (os.Process_State, []u8, []u8, os.Error) { if len(_desc.command) == 0 do return {}, nil, nil, .Invalid_Command; _buf := memory.allocator_make_slice(_alloc, u8, 256 * 1024); defer memory.allocator_free_slice(_alloc, _buf); _arena := memory.arena_make(_buf); _res, _ok := os.run_process_capture_with_options(&_arena, _desc.command[0], _desc.command[1:], os.Process_Options{working_directory = _desc.working_dir, extra_environment = _desc.env}); if !_ok do return {}, nil, nil, .IO_Error; _out := memory.allocator_make_slice(_alloc, u8, len(_res.stdout_bytes)); if len(_res.stdout_bytes) > 0 do copy(_out, _res.stdout_bytes); _err := memory.allocator_make_slice(_alloc, u8, len(_res.stderr_bytes)); if len(_res.stderr_bytes) > 0 do copy(_err, _res.stderr_bytes); return os.Process_State{exited = true, exit_code = _res.exit_code, success = _res.exit_code == 0}, _out, _err, .None })({command = {"cmd", "/c", "mklink", "/J", link, target}}, context.temp_allocator)
+	_, _ = os.process_run({command = {"cmd", "/c", "mklink", "/J", link, target}}, context.temp_allocator)
 }
 
 @(private = "file")
@@ -41,7 +41,7 @@ file_urls_that_windows_would_rewrite :: proc(t: ^testing.T) {
 	}
 	for s in refused {
 		p, ok := path_of(s)
-		testing.expectf(t, !ok, "%s refused (got %q)", fmt.value(s), fmt.value(p))
+		testing.expectf(t, !ok, "{} refused (got {:q})", s, p)
 	}
 	allowed := []struct { url, path: string }{
 		{"file:///C:/site/conx.txt/console.html", `C:\site\conx.txt\console.html`},
@@ -52,6 +52,6 @@ file_urls_that_windows_would_rewrite :: proc(t: ^testing.T) {
 	}
 	for a in allowed {
 		p, ok := path_of(a.url)
-		testing.expectf(t, ok && p == a.path, "%s -> %q (%v), want %q", fmt.value(a.url), fmt.value(p), fmt.value(ok), fmt.value(a.path))
+		testing.expectf(t, ok && p == a.path, "{} -> {:q} ({}), want {:q}", a.url, p, ok, a.path)
 	}
 }

@@ -72,7 +72,7 @@ page_mute :: proc(p: ^page.Page, on: bool, depth: int) {
 tab_sound_frame :: proc(app: ^App) {
 	now := f64(host.now_ns(&app.loop)) / 1e6
 	hold := app.cfg.audio_hold_ms
-	for t in collections.array_alloc_slice(&active_window(app).tabs) {
+	for t in collections.to_slice(&active_window(app).tabs) {
 		if t.page == nil { t.sound.playing = false; continue }
 		if t.muted || t.page.media != nil || t.page.frames != nil { page_mute(t.page, t.muted, 0) }
 		was := tab_audible(t, now, hold)

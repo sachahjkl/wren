@@ -15,7 +15,7 @@ crash :: #import "trame:crash"
 //   PROCESS_BUSY      the first App sets it up, or the last lets it go (only that App touches it)
 //   n (1 ..)          on, n Apps use it
 // off --first start--> busy --> 1 --start--> n + 1 ... n --end--> n - 1 ... 1 --last end--> busy --> off
-PROCESS_BUSY :: sync.Futex(1) << 31
+PROCESS_BUSY :: u32(1) << 31
 
 Process_Share :: struct {
 	word: sync.Futex,   // the Apps that use it, or PROCESS_BUSY
@@ -29,18 +29,18 @@ process_share: Process_Share
 process_share_join :: proc(app: ^App) -> bool {
 	w := &process_share.word
 	for {
-		v := sync.atomic_load(w)
+		v := w.load(.Acquire)
 		switch {
 		case v & PROCESS_BUSY != 0:
-			sync.futex_wait(w, u32(v))   // (until the App that sets it up or lets it go is done)
+			sync.futex_wait(w, v)   // (until the App that sets it up or lets it go is done)
 		case v == 0:
-			if _, won := sync.atomic_compare_exchange_strong(w, 0, sync.Futex(PROCESS_BUSY)); !won { continue }
+			if _, won := w.compare_exchange(0, PROCESS_BUSY, .Acq_Rel, .Acquire); !won { continue }
 			ok := process_setup(app)
-			sync.atomic_store(w, ok ? 1 : 0)
+			w.store(ok ? u32(1) : u32(0), .Release)
 			sync.futex_broadcast(w)
 			return ok
 		case:
-			if _, won := sync.atomic_compare_exchange_strong(w, v, v + 1); won { return true }
+			if _, won := w.compare_exchange(v, v + 1, .Acq_Rel, .Acquire); won { return true }
 		}
 	}
 }
@@ -49,22 +49,22 @@ process_share_join :: proc(app: ^App) -> bool {
 process_share_leave :: proc() {
 	w := &process_share.word
 	for {
-		v := sync.atomic_load(w)
+		v := w.load(.Acquire)
 		assert(v != 0 && v & PROCESS_BUSY == 0, "process_share_leave by an App that did not join")
 		if v == 1 {
-			if _, won := sync.atomic_compare_exchange_strong(w, 1, sync.Futex(PROCESS_BUSY)); !won { continue }
+			if _, won := w.compare_exchange(1, PROCESS_BUSY, .Acq_Rel, .Acquire); !won { continue }
 			process_teardown()
-			sync.atomic_store(w, 0)
+			w.store(0, .Release)
 			sync.futex_broadcast(w)
 			return
 		}
-		if _, won := sync.atomic_compare_exchange_strong(w, v, v - 1); won { return }
+		if _, won := w.compare_exchange(v, v - 1, .Acq_Rel, .Acquire); won { return }
 	}
 }
 
 // How many Apps use what the process shares (tests).
 process_share_users :: proc() -> int {
-	v := sync.atomic_load(&process_share.word)
+	v := process_share.word.load(.Acquire)
 	return v & PROCESS_BUSY != 0 ? 0 : int(v)
 }
 

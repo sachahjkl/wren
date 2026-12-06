@@ -12,7 +12,7 @@ ascii_case_leaves_other_letters :: proc(t: ^testing.T) {
 	s := "already"
 	testing.expect(t, raw_data(ascii_lower(s)) == raw_data(s), "no uppercase ASCII letter: the string itself")
 	c := ascii_lower_clone(s)
-	defer memory.allocator_free_string(context.allocator, c)
+	defer memory.free(c, context.allocator)
 	testing.expect(t, c == s && raw_data(c) != raw_data(s), "a clone is a copy")
 	testing.expect_value(t, ascii_upper("poſt"), "POſT")
 	testing.expect(t, ascii_equal_fold("CheckBox", "checkbox"), "ASCII letters fold")

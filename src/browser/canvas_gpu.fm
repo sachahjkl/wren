@@ -65,7 +65,7 @@ canvas_gpu_setup :: proc(r: ^render.Renderer, limit: int, app: ^App) -> ^canvas2
 	if !render.canvas_supported(r) { return nil }
 	app.cgpu = {}
 	app.cgpu.r, app.cgpu.limit, app.cgpu.app = r, limit, app
-	app.cgpu.sources = collections.map_alloc_make(context.allocator, u64, ^Source_Entry, 0)
+	app.cgpu.sources = collections.map_make(u64, ^Source_Entry, 0, context.allocator)
 	app.cgpu.host = canvas2d.Gpu_Host{
 		user = &app.cgpu,   // (what the callbacks reach, from whichever thread draws: a worker's OffscreenCanvas too)
 		submit = gpu_submit, read = gpu_read, read_mask = gpu_read_mask, resolve = gpu_resolve, unpin = gpu_unpin,
@@ -84,8 +84,8 @@ canvas_gpu_teardown :: proc(app: ^App) {
 	if !app.cgpu.on { return }
 	app.pages.canvas_gpu_host = nil
 	canvas2d.gpu_glyphs_destroy()
-	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; e := _me0.value; render.destroy_texture(app.cgpu.r, e.tex); mem.allocator_free_ptr(context.allocator, e) }
-	collections.map_alloc_destroy(&app.cgpu.sources)
+	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; e := _me0.value; render.destroy_texture(app.cgpu.r, e.tex); mem.free(e, context.allocator) }
+	collections.destroy(&app.cgpu.sources)
 	// (the host stays: a canvas that outlives the shell calls it, and it does nothing)
 	app.cgpu.sources = nil
 	app.cgpu.on = false
@@ -100,7 +100,7 @@ canvas_gpu_begin_frame :: proc(app: ^App) {
 	for _me0 in app.cgpu.sources.entries { if _me0.state != .Occupied do continue; uid := _me0.key; e := _me0.value;
 		if e.pins > 0 { continue }
 		idle := app.cgpu.epoch - e.epoch
-		if idle > CANVAS_SOURCE_IDLE_FRAMES || (app.cgpu.bytes > limit && idle > CANVAS_SOURCE_IDLE_FRAMES_OVER_BUDGET) { source_free(&app.cgpu, e); collections.map_alloc_delete_key(&app.cgpu.sources, uid) }
+		if idle > CANVAS_SOURCE_IDLE_FRAMES || (app.cgpu.bytes > limit && idle > CANVAS_SOURCE_IDLE_FRAMES_OVER_BUDGET) { source_free(&app.cgpu, e); collections.remove(&app.cgpu.sources, uid) }
 	}
 }
 
@@ -108,7 +108,7 @@ canvas_gpu_begin_frame :: proc(app: ^App) {
 source_free :: proc(cg: ^Canvas_Gpu, e: ^Source_Entry) {
 	render.destroy_texture(cg.r, e.tex)
 	cg.bytes -= e.w * e.h * 4 * 4 / 3
-	mem.allocator_free_ptr(context.allocator, e)
+	mem.free(e, context.allocator)
 }
 
 // The texture of a canvas drawn on the GPU, brought up to date (what was recorded is drawn now). false: it has none.
@@ -145,11 +145,11 @@ gpu_submit :: proc(user: rawptr, g: ^canvas2d.Gpu) -> bool {
 	if len(g.cmds) == 0 { return true }
 	l := render.Canvas_List{
 		insts   = ([^]render.Canvas_Inst)(g.insts.data)[:g.insts.count],
-		heap    = collections.array_alloc_slice(&g.heap),
+		heap    = collections.to_slice(&g.heap),
 		paints  = ([^]render.Canvas_Paint)(g.paints.data)[:g.paints.count],
-		stops   = collections.array_alloc_slice(&g.stops),
+		stops   = collections.to_slice(&g.stops),
 		cmds    = ([^]render.Canvas_Cmd)(g.cmds.data)[:g.cmds.count],
-		pixels  = collections.array_alloc_slice(&g.pixels),
+		pixels  = collections.to_slice(&g.pixels),
 		sources = ([^]render.Texture)(g.source_tex.data)[:g.source_tex.count],
 	}
 	return render.canvas_submit(r, render.Texture(g.target), &l)
@@ -205,25 +205,25 @@ gpu_resolve :: proc(user: rawptr, s: ^canvas2d.Gpu_Source) -> (tex: i64, linear:
 	case .Bitmap:
 		b := s.bmp
 		if b == nil || b.uid == 0 || b.w <= 0 || b.h <= 0 || len(b.pix) < b.w * b.h * 4 { return }
-		e := collections.map_alloc_get_or_zero(&cg.sources, b.uid)
+		e := (collections.get(&cg.sources, b.uid) or_else {})
 		if e != nil && (e.w != b.w || e.h != b.h) {
-			collections.map_alloc_delete_key(&cg.sources, b.uid)
+			collections.remove(&cg.sources, b.uid)
 			if e.pins > 0 { e.orphan = true } else { source_free(cg, e) }
 			e = nil
 		}
 		fresh := false
 		if e != nil && e.version != b.version && e.pins > 0 {
 			// another version of a picture that a recorded list still draws: the list keeps its texture, this one gets its own
-			collections.map_alloc_delete_key(&cg.sources, b.uid)
+			collections.remove(&cg.sources, b.uid)
 			e.orphan = true
 			e = nil
 		}
 		if e == nil {
 			t := render.canvas_texture_create(r, b.w, b.h, false, true)
 			if t == 0 { return }
-			e = mem.allocator_new(context.allocator, Source_Entry)
+			e = (mem.new(Source_Entry, context.allocator) or_else nil)
 			e.tex, e.w, e.h, e.uid = t, b.w, b.h, b.uid
-			collections.map_alloc_set(&cg.sources, b.uid, e)
+			collections.set(&cg.sources, b.uid, e)
 			cg.bytes += b.w * b.h * 4 * 4 / 3
 			fresh = true
 		}

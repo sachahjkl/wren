@@ -39,13 +39,13 @@ Page_Highlights :: struct {
 @(private = "file")
 highlights_of :: proc(p: ^Page) -> ^Page_Highlights {
 	if p.highlights == nil {
-		p.highlights = memory.allocator_new(context.allocator, Page_Highlights)
+		p.highlights = (memory.new(Page_Highlights, context.allocator) or_else nil)
 		base.on_close(p.scope, proc(data: rawptr) {
 			h := (^Page_Highlights)(data)
 			highlights_empty(h)
-			collections.array_alloc_destroy(&h.list)
-			collections.map_alloc_destroy(&h.spans)
-			memory.allocator_free_ptr(context.allocator, h)
+			collections.array_destroy(&h.list)
+			collections.map_destroy(&h.spans)
+			memory.free_ptr(h, context.allocator)
 		}, p.highlights)
 	}
 	return p.highlights
@@ -53,18 +53,18 @@ highlights_of :: proc(p: ^Page) -> ^Page_Highlights {
 
 @(private = "file")
 spans_empty :: proc(h: ^Page_Highlights) {
-	for _me0 in h.spans.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.array_alloc_destroy(&list) }
-	collections.map_alloc_clear(&h.spans)
+	for _me0 in h.spans.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.array_destroy(&list) }
+	collections.map_clear(&h.spans)
 }
 
 @(private = "file")
 highlights_empty :: proc(h: ^Page_Highlights) {
 	spans_empty(h)
-	for &x in collections.array_alloc_slice(&h.list) {
-		memory.allocator_free_string(context.allocator, x.name)
-		collections.array_alloc_destroy(&x.ranges)
+	for &x in collections.array_to_slice(&h.list) {
+		memory.free_string(x.name, context.allocator)
+		collections.array_destroy(&x.ranges)
 	}
-	collections.array_alloc_clear(&h.list)
+	collections.array_clear(&h.list)
 }
 
 Highlights_clear :: proc(c: ^Call) {
@@ -79,9 +79,9 @@ marks_remove :: proc(h: ^Page_Highlights, kind: style.Highlight_Kind) {
 	spans_empty(h)
 	for i := h.list.count - 1; i >= 0; i -= 1 {
 		if h.list.data[i].kind != kind { continue }
-		memory.allocator_free_string(context.allocator, h.list.data[i].name)
-		collections.array_alloc_destroy(&h.list.data[i].ranges)
-		collections.array_alloc_ordered_remove(&h.list, i)
+		memory.free_string(h.list.data[i].name, context.allocator)
+		collections.array_destroy(&h.list.data[i].ranges)
+		collections.ordered_remove(&h.list, i)
 	}
 	h.sorted = false
 }
@@ -91,16 +91,16 @@ marks_set :: proc(p: ^Page, kind: style.Highlight_Kind, ranges: [][2]lay.Text_Po
 	h := highlights_of(p)
 	marks_remove(h, kind)
 	if len(ranges) > 0 {
-		m := Page_Highlight{kind = kind, name = strings.clone_or_empty(context.allocator, ""), order = h.list.count}
-		collections.array_alloc_append_slice(&m.ranges, ranges)
-		collections.array_alloc_append(&h.list, m)
+		m := Page_Highlight{kind = kind, name = (strings.clone("", context.allocator) or_else ""), order = h.list.count}
+		collections.append_slice(&m.ranges, ranges)
+		collections.array_append(&h.list, m)
 	}
 	h.serial += 1
 }
 
 Highlights_add :: proc(c: ^Call, name: string, priority: i32) {
 	h := highlights_of(c.page)
-	collections.array_alloc_append(&h.list, Page_Highlight{name = strings.clone_or_empty(context.allocator, name), priority = priority, order = h.list.count})
+	collections.array_append(&h.list, Page_Highlight{name = (strings.clone(name, context.allocator) or_else ""), priority = priority, order = h.list.count})
 	h.sorted = false
 	h.serial += 1
 }
@@ -112,7 +112,7 @@ Highlights_addRange :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: A
 	a, ok1 := from_utf16_offset(p.doc, H(start.handle), start_offset)
 	b, ok2 := from_utf16_offset(p.doc, H(end.handle), end_offset)
 	if !ok1 || !ok2 { return }
-	collections.array_alloc_append(&h.list.data[h.list.count - 1].ranges, [2]lay.Text_Pos{a, b})
+	collections.array_append(&h.list.data[h.list.count - 1].ranges, [2]lay.Text_Pos{a, b})
 	h.serial += 1
 }
 
@@ -131,18 +131,18 @@ spans_add :: proc(p: ^Page, h: ^Page_Highlights, index: int, a, b: lay.Text_Pos)
 		lo := cur == a.node ? min(a.offset, len(n.text)) : 0
 		hi := cur == b.node ? min(b.offset, len(n.text)) : len(n.text)
 		if lay.pos_compare(d, {cur, hi}, a) <= 0 || lo >= hi { continue }
-		list := collections.map_alloc_get_or_zero(&h.spans, cur)
-		collections.array_alloc_append(&list, Highlight_Span{lo, hi, index})
-		collections.map_alloc_set(&h.spans, cur, list)
+		list := (collections.map_get(&h.spans, cur) or_else {})
+		collections.array_append(&list, Highlight_Span{lo, hi, index})
+		collections.map_set(&h.spans, cur, list)
 	}
 }
 
 // The ranges of a highlight that overlap are one (CSS Custom Highlight API §4.2.4): its background is not drawn twice. Spans stay by highlight, in painting order.
 @(private = "file")
 spans_union :: proc(list: ^collections.Array(Highlight_Span)) {
-	slice.sort_by(collections.array_alloc_slice(list), proc(x, y: Highlight_Span) -> bool { return x.highlight != y.highlight ? x.highlight < y.highlight : x.lo < y.lo })
+	slice.sort_by(collections.array_to_slice(list), proc(x, y: Highlight_Span) -> bool { return x.highlight != y.highlight ? x.highlight < y.highlight : x.lo < y.lo })
 	out := 0
-	for s in collections.array_alloc_slice(list) {
+	for s in collections.array_to_slice(list) {
 		if out > 0 && list.data[out - 1].highlight == s.highlight && s.lo <= list.data[out - 1].hi {
 			list.data[out - 1].hi = max(list.data[out - 1].hi, s.hi)
 			continue
@@ -150,7 +150,7 @@ spans_union :: proc(list: ^collections.Array(Highlight_Span)) {
 		list.data[out] = s
 		out += 1
 	}
-	_ = collections.array_alloc_resize(list, out)
+	_ = collections.array_resize(list, out)
 }
 
 // What is highlighted of the document, for a frame's painter: the highlights by priority, and their spans by text node. Nil: nothing.
@@ -159,15 +159,15 @@ highlights_paint :: proc(p: ^Page) -> ^Page_Highlights {
 	if h == nil || h.list.count == 0 { return nil }
 	if h.made_at == h.serial && h.mutations == p.doc.mutations { return h }
 	if !h.sorted {
-		slice.sort_by(collections.array_alloc_slice(&h.list), proc(x, y: Page_Highlight) -> bool {
+		slice.sort_by(collections.array_to_slice(&h.list), proc(x, y: Page_Highlight) -> bool {
 			if x.kind != y.kind { return x.kind < y.kind }
 			return x.priority != y.priority ? x.priority < y.priority : x.order < y.order
 		})
 		h.sorted = true
 	}
 	spans_empty(h)
-	for x, i in collections.array_alloc_slice(&h.list) {
-		for r in collections.array_alloc_slice(&x.ranges) { spans_add(p, h, i, r[0], r[1]) }
+	for x, i in collections.array_to_slice(&h.list) {
+		for r in collections.array_to_slice(&x.ranges) { spans_add(p, h, i, r[0], r[1]) }
 	}
 	for _me0 in h.spans.entries { if _me0.state != .Occupied do continue; list := _me0.value; spans_union(&list) }
 	h.made_at, h.mutations = h.serial, p.doc.mutations

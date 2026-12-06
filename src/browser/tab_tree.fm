@@ -37,31 +37,31 @@ tab_index_of :: proc(tabs: []^Tab, id: u64) -> int {
 // Every tab's parent made true to the order: its parent is the tab before it or one of that tab's ancestors, of the
 // same group, and neither is pinned. Any other is a root.
 tree_repair :: proc(tabs: []^Tab) {
-	path := collections.array_alloc_make(context.temp_allocator, ^Tab, 8)   // the root .. the tab before
+	path := collections.array_make(^Tab, 8, context.temp_allocator)   // the root .. the tab before
 	for t in tabs {
-		if t.pinned { t.parent = 0; collections.array_alloc_clear(&path); continue }
+		if t.pinned { t.parent = 0; collections.clear(&path); continue }
 		if t.parent != 0 {
-			for path.count > 0 && path.data[path.count - 1].id != t.parent { collections.array_alloc_pop_or_zero(&path) }
+			for path.count > 0 && path.data[path.count - 1].id != t.parent { (collections.pop(&path) or_else {}) }
 			if path.count == 0 || path.data[path.count - 1].group != t.group { t.parent = 0 }
 		}
-		if t.parent == 0 { collections.array_alloc_clear(&path) }
-		collections.array_alloc_append(&path, t)
+		if t.parent == 0 { collections.clear(&path) }
+		collections.append(&path, t)
 	}
 }
 
 // The depth of each tab (0: a root), the order being repaired (tree_repair).
 tree_depths :: proc(tabs: []^Tab, out: []int) {
-	path := collections.array_alloc_make(context.temp_allocator, u64, 8)
+	path := collections.array_make(u64, 8, context.temp_allocator)
 	for t, i in tabs {
-		if t.parent == 0 { collections.array_alloc_clear(&path) } else { for path.count > 0 && path.data[path.count - 1] != t.parent { collections.array_alloc_pop_or_zero(&path) } }
+		if t.parent == 0 { collections.clear(&path) } else { for path.count > 0 && path.data[path.count - 1] != t.parent { (collections.pop(&path) or_else {}) } }
 		out[i] = path.count
-		collections.array_alloc_append(&path, t.id)
+		collections.append(&path, t.id)
 	}
 }
 
 // One past the last descendant of the tab at `i`.
 subtree_end :: proc(tabs: []^Tab, i: int) -> int {
-	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
+	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	tree_depths(tabs, depths)
 	j := i + 1
 	for j < len(tabs) && depths[j] > depths[i] { j += 1 }
@@ -104,9 +104,9 @@ tab_tree_opened :: proc(app: ^App, t: ^Tab, opener: ^Tab) {
 	tabs := window_tabs(app, w)
 	cur := window_current(app, w)
 	i := -1
-	for x, k in collections.array_alloc_slice(tabs) { if x == t { i = k } }
+	for x, k in collections.to_slice(tabs) { if x == t { i = k } }
 	if i < 0 { return }
-	_, cur^ = tree_adopt(collections.array_alloc_slice(tabs), i, opener, cur^)
+	_, cur^ = tree_adopt(collections.to_slice(tabs), i, opener, cur^)
 	tabs_fix(app, w)
 }
 
@@ -116,7 +116,7 @@ tab_tree_has_children :: proc(app: ^App, t: ^Tab) -> bool {
 	w, _ := window_of_tab(app, t)
 	if w == nil { return false }
 	tabs := window_tabs(app, w)
-	for x, i in collections.array_alloc_slice(tabs) { if x == t { return tree_has_children(collections.array_alloc_slice(tabs), i) } }
+	for x, i in collections.to_slice(tabs) { if x == t { return tree_has_children(collections.to_slice(tabs), i) } }
 	return false
 }
 
@@ -158,7 +158,7 @@ tree_parent_at_depth :: proc(tabs: []^Tab, i, depth: int) -> u64 {
 	if i <= 0 || i >= len(tabs) || depth <= 0 { return 0 }
 	prev := tabs[i - 1]
 	if prev.pinned || tabs[i].pinned || prev.group != tabs[i].group { return 0 }
-	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
+	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	tree_depths(tabs, depths)
 	d := min(depth, depths[i - 1] + 1)
 	// up from the tab before to its ancestor at depth d - 1

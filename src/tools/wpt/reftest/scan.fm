@@ -109,25 +109,25 @@ resolve_path :: proc(base, href: string, allocator: Allocator = context.allocato
 	if k := strings.index_byte(h, '?'); k >= 0 { h, query = h[:k], h[k:] }
 	b := base
 	if k := strings.index_byte(b, '?'); k >= 0 { b = b[:k] }
-	if h == "" { return (strings.concatenate(allocator, []string{b, query}) or_else "") }
+	if h == "" { return (strings.concatenate([]string{b, query}, allocator) or_else "") }
 	full := h
 	if h[0] != '/' {
 		k := strings.last_index_byte(b, '/')
-		full = (strings.concatenate(context.temp_allocator, []string{k >= 0 ? b[:k + 1] : "/", h}) or_else "")
+		full = (strings.concatenate([]string{k >= 0 ? b[:k + 1] : "/", h}, context.temp_allocator) or_else "")
 	}
-	parts := collections.array_alloc_make(context.temp_allocator, string, 16)
-	for part in strings.split_alloc(context.temp_allocator, full, "/") {
+	parts := collections.array_make(string, 16, context.temp_allocator)
+	for part in (strings.split(full, "/", context.temp_allocator) or_else nil) {
 		switch part {
 		case "", ".":
-		case "..": if parts.count > 0 { collections.array_alloc_pop_or_zero(&parts) }
-		case: collections.array_alloc_append(&parts, part)
+		case "..": if parts.count > 0 { (collections.pop(&parts) or_else {}) }
+		case: collections.append(&parts, part)
 		}
 	}
-	out := strings.allocator_builder_make(allocator)
-	for part in collections.array_alloc_slice(&parts) { strings.allocator_builder_append_byte(&out, '/'); strings.allocator_builder_append_string(&out, part) }
-	if parts.count == 0 || strings.has_suffix(full, "/") { strings.allocator_builder_append_byte(&out, '/') }
-	strings.allocator_builder_append_string(&out, query)
-	return strings.allocator_builder_to_string(&out)
+	out := strings.builder_make(0, allocator)
+	for part in collections.to_slice(&parts) { strings.builder_write_byte(&out, '/'); strings.builder_write_string(&out, part) }
+	if parts.count == 0 || strings.has_suffix(full, "/") { strings.builder_write_byte(&out, '/') }
+	strings.builder_write_string(&out, query)
+	return strings.to_string(&out)
 }
 
 // "a-b" or "a" (a range of one value), spaces allowed.
@@ -151,10 +151,10 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		value = content[k + 1:]
 		f.url = resolve_path(base, content[:k], allocator)
 	}
-	parts := strings.split_alloc(context.temp_allocator, value, ";")
+	parts := (strings.split(value, ";", context.temp_allocator) or_else nil)
 	if len(parts) != 2 { return f, false }
 	have_difference, have_pixels := false, false
-	positional := collections.array_alloc_make(context.temp_allocator, [2]int, 2)
+	positional := collections.array_make([2]int, 2, context.temp_allocator)
 	for part in parts {
 		text := part
 		name := ""
@@ -162,7 +162,7 @@ parse_fuzzy :: proc(content, base: string, allocator: Allocator = context.alloca
 		r, rok := parse_range(text)
 		if !rok { return f, false }
 		switch name {
-		case "": collections.array_alloc_append(&positional, r)
+		case "": collections.append(&positional, r)
 		case FUZZY_NAME_DIFFERENCE:
 			if have_difference { return f, false }
 			f.max_difference, have_difference = r, true
@@ -191,8 +191,8 @@ parse_viewport :: proc(content: string) -> (v: [2]int) {
 // Reads the links and annotations of the page at `path` from its source. Comments and the content of raw text elements
 // are skipped; an invalid fuzzy annotation is ignored (no test of the pinned commit has one). In `allocator`.
 scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) -> Page_Info {
-	refs := collections.array_alloc_make(allocator, Ref_Link, 0)
-	fuzzy := collections.array_alloc_make(allocator, Fuzzy, 0)
+	refs := collections.array_make(Ref_Link, 0, allocator)
+	fuzzy := collections.array_make(Fuzzy, 0, allocator)
 	info: Page_Info
 	i := 0
 	for i < len(text) {
@@ -208,12 +208,12 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		name, n := tag_name(text[i + 1:])
 		if n == 0 { i += 1; continue }
 		i += 1 + n
-		lower := strings.to_lower_alloc(context.temp_allocator, name)
+		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
 		rel, href, meta_name, content: string
 		for {
 			an, av, ok := next_attribute(text, &i)
 			if !ok { break }
-			switch strings.to_lower_alloc(context.temp_allocator, an) {
+			switch (strings.to_lower(an, context.temp_allocator) or_else "") {
 			case "rel": rel = av
 			case "href": href = av
 			case "name": meta_name = av
@@ -222,25 +222,25 @@ scan_page :: proc(text, path: string, allocator: Allocator = context.allocator) 
 		}
 		switch lower {
 		case "link":
-			r := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(rel))
-			if r == "match" { collections.array_alloc_append(&refs, Ref_Link{.Match, resolve_path(path, href, allocator)}) }
-			if r == "mismatch" { collections.array_alloc_append(&refs, Ref_Link{.Mismatch, resolve_path(path, href, allocator)}) }
+			r := (strings.to_lower(strings.trim_space(rel), context.temp_allocator) or_else "")
+			if r == "match" { collections.append(&refs, Ref_Link{.Match, resolve_path(path, href, allocator)}) }
+			if r == "mismatch" { collections.append(&refs, Ref_Link{.Mismatch, resolve_path(path, href, allocator)}) }
 		case "meta":
-			switch strings.to_lower_alloc(context.temp_allocator, meta_name) {
-			case "fuzzy": if f, ok := parse_fuzzy(content, path, allocator); ok { collections.array_alloc_append(&fuzzy, f) }
+			switch (strings.to_lower(meta_name, context.temp_allocator) or_else "") {
+			case "fuzzy": if f, ok := parse_fuzzy(content, path, allocator); ok { collections.append(&fuzzy, f) }
 			case "reftest-pages": info.paged = true
 			case "viewport-size": info.viewport = parse_viewport(content)
 			}
 		}
 		for raw in RAW_TEXT_TAGS {
 			if lower != raw { continue }
-			closing := (strings.concatenate(context.temp_allocator, []string{"</", raw}) or_else "")
+			closing := (strings.concatenate([]string{"</", raw}, context.temp_allocator) or_else "")
 			e := index_fold(text[i:], closing)
 			i = e >= 0 ? i + e : len(text)
 			break
 		}
 	}
-	info.refs, info.fuzzy = collections.array_alloc_slice(&refs), collections.array_alloc_slice(&fuzzy)
+	info.refs, info.fuzzy = collections.to_slice(&refs), collections.to_slice(&fuzzy)
 	return info
 }
 
@@ -255,10 +255,10 @@ index_fold :: proc(s, needle: string) -> int {
 }
 
 page_info_destroy :: proc(info: Page_Info, allocator: Allocator = context.allocator) {
-	for r in info.refs { memory.allocator_free_string(allocator, r.url) }
-	for f in info.fuzzy { memory.allocator_free_string(allocator, f.url) }
-	memory.allocator_free_slice(allocator, info.refs)
-	memory.allocator_free_slice(allocator, info.fuzzy)
+	for r in info.refs { memory.free(r.url, allocator) }
+	for f in info.fuzzy { memory.free(f.url, allocator) }
+	memory.free(info.refs, allocator)
+	memory.free(info.fuzzy, allocator)
 }
 
 // The annotation that applies to the comparison with reference `ref`: its own, else the page's general one.

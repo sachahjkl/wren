@@ -60,11 +60,11 @@ parallel_pass_shares_a_lopsided_tree :: proc(t: ^testing.T) {
 	}
 	for i in 0 ..< 400 {
 		sec := dom.create_element(doc, "section")
-		dom.set_attribute(doc, sec, "class", fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(i % 7)))
+		dom.set_attribute(doc, sec, "class", fmt.temp("k{}", i % 7))
 		dom.append_child(doc, holder, sec)
 		for k in 0 ..< 3 {
 			p := dom.create_element(doc, "p")
-			dom.set_attribute(doc, p, "data-x", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value((i + k) % 9)))
+			dom.set_attribute(doc, p, "data-x", fmt.temp("{}", (i + k) % 9))
 			dom.append_child(doc, sec, p)
 			dom.append_child(doc, p, dom.create_element(doc, "b"))
 		}
@@ -87,7 +87,7 @@ parallel_pass_shares_a_lopsided_tree :: proc(t: ^testing.T) {
 	for h, n in base.pool_next(&doc.nodes, &it) {
 		if n.kind == .Element && !computed_equal(style_of(seq, h), style_of(par, h)) { differ += 1 }
 	}
-	testing.expectf(t, differ == 0, "%d elements differ", fmt.value(differ))
+	testing.expectf(t, differ == 0, "{} elements differ", differ)
 }
 
 // A parallel pass resolves counters in a walk afterwards only when some box shows one; otherwise it says, as the walk
@@ -126,13 +126,13 @@ parallel_pass_counters_without_the_walk :: proc(t: ^testing.T) {
 		par := compute_styles(e, doc, {}, pool, 0)
 		defer styled_destroy(par)
 		testing.expect(t, par.thread_arenas.count > 0, "the pass really ran on several threads")
-		testing.expectf(t, seq.counters_used == cs.used && par.counters_used == cs.used, "%q: counters used %v, %v", fmt.value(cs.css), fmt.value(seq.counters_used), fmt.value(par.counters_used))
+		testing.expectf(t, seq.counters_used == cs.used && par.counters_used == cs.used, "{:q}: counters used {}, {}", cs.css, seq.counters_used, par.counters_used)
 		differ := 0
 		it: u32
 		for h, n in base.pool_next(&doc.nodes, &it) {
 			if n.kind == .Element && !computed_equal(style_of(seq, h), style_of(par, h)) { differ += 1 }
 		}
-		testing.expectf(t, differ == 0, "%q: %d elements differ", fmt.value(cs.css), fmt.value(differ))
+		testing.expectf(t, differ == 0, "{:q}: {} elements differ", cs.css, differ)
 	}
 }
 
@@ -157,12 +157,12 @@ parallel_pass_gives_the_sequential_result :: proc(t: ^testing.T) {
 	dom.append_child(doc, html, body)
 	for i in 0 ..< 600 {
 		sec := dom.create_element(doc, "section")
-		dom.set_attribute(doc, sec, "class", fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(i % 7)))
-		if i % 11 == 0 { dom.set_attribute(doc, sec, "style", fmt.printf_alloc(context.temp_allocator, "margin-left: %dvw; --gap: %dpx", fmt.value(i % 5), fmt.value(i % 4))) }
+		dom.set_attribute(doc, sec, "class", fmt.temp("k{}", i % 7))
+		if i % 11 == 0 { dom.set_attribute(doc, sec, "style", fmt.temp("margin-left: {}vw; --gap: {}px", i % 5, i % 4)) }
 		dom.append_child(doc, body, sec)
 		for k in 0 ..< 3 {
 			p := dom.create_element(doc, "p")
-			dom.set_attribute(doc, p, "data-x", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value((i + k) % 9)))
+			dom.set_attribute(doc, p, "data-x", fmt.temp("{}", (i + k) % 9))
 			dom.append_child(doc, sec, p)
 			b := dom.create_element(doc, "b")
 			dom.append_child(doc, p, b)
@@ -206,7 +206,7 @@ parallel_pass_gives_the_sequential_result :: proc(t: ^testing.T) {
 			elements += 1
 			if !computed_equal(style_of(seq, h), style_of(par, h)) { differ += 1 }
 		}
-		testing.expectf(t, differ == 0, "round %d: %d of %d elements differ", fmt.value(round), fmt.value(differ), fmt.value(elements))
+		testing.expectf(t, differ == 0, "round {}: {} of {} elements differ", round, differ, elements)
 		testing.expect(t, elements > 4000)
 	}
 }

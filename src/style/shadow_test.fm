@@ -47,9 +47,9 @@ sx_step :: proc(t: ^testing.T, f: ^Fixture, what: string, want_partial: bool = t
 		journal_diff(old, f.st)
 		styled_destroy(old)
 	}
-	if want_partial { testing.expectf(t, ok, "%s: not partial (%s)", fmt.value(what), fmt.value(f.eng.last_restyle.fallback), loc = loc) }
+	if want_partial { testing.expectf(t, ok, "{}: not partial ({})", what, f.eng.last_restyle.fallback, loc = loc) }
 	diff := verify_styles(f.eng, f.doc, f.st, context.temp_allocator)
-	testing.expectf(t, diff == "", "%s: %s", fmt.value(what), fmt.value(diff), loc = loc)
+	testing.expectf(t, diff == "", "{}: {}", what, diff, loc = loc)
 }
 
 @(test)
@@ -214,5 +214,5 @@ shadow_state_restyle :: proc(t: ^testing.T) {
 	testing.expect_value(t, color_of(f, "b"), BLACK)
 	testing.expect_value(t, color_of(f, "i"), SGREEN)   // the host matches :focus while its tree holds the focus
 	diff := verify_styles(f.eng, f.doc, f.st, context.temp_allocator)
-	testing.expectf(t, diff == "", "state: %s", fmt.value(diff))
+	testing.expectf(t, diff == "", "state: {}", diff)
 }

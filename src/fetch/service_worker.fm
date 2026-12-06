@@ -63,14 +63,14 @@ sw_respond :: proc(l: ^Loader, h: base.Handle, status: int, headers: string, bod
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil { return }
 	if cur.collect {
-		collections.array_alloc_append_slice(&cur.collected, body)
+		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
 		ev := Event{kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
 	done := Event{kind = .Done}
-	if cur.collect { done.data = collections.array_alloc_slice(&cur.collected) }
+	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)
 }
@@ -104,5 +104,5 @@ sw_respond_opaque :: proc(l: ^Loader, h: base.Handle, address: string) {
 sw_fail :: proc(l: ^Loader, h: base.Handle, why: string) {
 	t := base.pool_get(&l.tasks, h)
 	if t == nil { return }
-	fail(t, .Transport, fmt.printf_alloc(context.temp_allocator, "the service worker failed the request: %s", fmt.value(why)))
+	fail(t, .Transport, fmt.temp("the service worker failed the request: {}", why))
 }

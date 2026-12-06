@@ -89,9 +89,9 @@ register_prefs :: proc(p: ^config.Prefs) {
 
 // Allocates and initializes a heap-pinned World. Returns nil on failure. Free with `world_free`.
 world_make :: proc(opts: Options = {}, allocator: Allocator = context.allocator) -> ^World {
-	w := mem.allocator_new(allocator, World)
+	w := (mem.new(World, allocator) or_else nil)
 	if !world_init(w, opts) {
-		mem.allocator_free_ptr(allocator, w)
+		mem.free(w, allocator)
 		return nil
 	}
 	w.allocator = allocator
@@ -103,7 +103,7 @@ world_free :: proc(w: ^World) {
 	if w == nil { return }
 	alloc := w.allocator
 	world_destroy(w)
-	mem.allocator_free_ptr(alloc, w)
+	mem.free(w, alloc)
 }
 
 // Initializes a caller-owned World in place. On failure, rolls back every partial stage and returns false.

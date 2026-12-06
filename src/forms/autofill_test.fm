@@ -15,7 +15,7 @@ Ax :: struct {
 
 @(private = "file")
 ax_make :: proc(src: string) -> ^Ax {
-	x := memory.allocator_new(context.allocator, Ax)
+	x := (memory.new(Ax, context.allocator) or_else nil)
 	x.doc = dom.document_create()
 	html.parse_into(x.doc, x.doc.root, transmute([]byte)src, 100_000)
 	x.settings = settings_default()
@@ -32,7 +32,7 @@ ax_destroy :: proc(x: ^Ax) {
 	forms_destroy(x.f)
 	dom.document_destroy(x.doc)
 	settings_destroy(&x.settings)
-	memory.allocator_free_ptr(context.allocator, x)
+	memory.free(x, context.allocator)
 }
 
 @(private = "file")

@@ -109,7 +109,7 @@ Dispatcher :: struct {
 
 dispatcher_destroy :: proc(dp: ^Dispatcher) {
 	it: u32
-	for _, e in base.pool_next(&dp.events, &it) { memory.allocator_free_string(context.allocator, e.type); memory.allocator_free_string(context.allocator, e.data); memory.allocator_free_string(context.allocator, e.text); collections.array_alloc_destroy(&e.path) }
+	for _, e in base.pool_next(&dp.events, &it) { memory.free(e.type, context.allocator); memory.free(e.data, context.allocator); memory.free(e.text, context.allocator); collections.destroy(&e.path) }
 	base.pool_destroy(&dp.events)
 }
 
@@ -132,14 +132,14 @@ listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Liste
 	if type == "" { return 0, .Invalid_Argument }
 	atom := event_atom(type)
 	live := 0
-	for l in collections.array_alloc_slice(list) {
+	for l in collections.to_slice(list) {
 		if l.removed { continue }
 		live += 1
 		if type_matches(l.atom, l.type, atom, type) && l.callback == callback && l.user == user && l.capture == capture && l.owner == owner { return l.id, .None }
 	}
 	if max_live > 0 && live >= max_live { return 0, .Quota }
 	l := Listener{id = id, type = event_type_string(atom, type), atom = atom, callback = callback, user = user, owner = owner, capture = capture, once = once, passive = passive, work = work}
-	collections.array_alloc_append(list, l)
+	collections.append(list, l)
 	if d != nil { listener_counted(d, l, 1) }
 	return id, .None
 }
@@ -148,11 +148,11 @@ listener_add :: proc(list: ^collections.Array(Listener), d: ^Document, id: Liste
 // Tombstones go when a dispatch ends at the target; a list that never sees an event (listeners added and removed in a
 // loop) drops them here once they are half of it.
 listener_remove :: proc(list: ^collections.Array(Listener), d: ^Document, id: Listener_Id) -> Error {
-	for &l in collections.array_alloc_slice(list) {
+	for &l in collections.to_slice(list) {
 		if l.id != id || l.removed { continue }
 		listener_tombstone(&l, d)
 		dead := 0
-		for x in collections.array_alloc_slice(list) { if x.removed { dead += 1 } }
+		for x in collections.to_slice(list) { if x.removed { dead += 1 } }
 		if dead * 2 > list.count { listeners_compact(list) }
 		return .None
 	}
@@ -161,25 +161,25 @@ listener_remove :: proc(list: ^collections.Array(Listener), d: ^Document, id: Li
 
 // Every listener of `list` goes (tombstones, as listener_remove leaves).
 listeners_erase :: proc(list: ^collections.Array(Listener), d: ^Document) {
-	for &l in collections.array_alloc_slice(list) { if !l.removed { listener_tombstone(&l, d) } }
+	for &l in collections.to_slice(list) { if !l.removed { listener_tombstone(&l, d) } }
 }
 
 // Drops the tombstones of `list`.
 listeners_compact :: proc(list: ^collections.Array(Listener)) {
 	w := 0
-	for l in collections.array_alloc_slice(list) {
+	for l in collections.to_slice(list) {
 		if !l.removed { list^.data[w] = l; w += 1 }
 	}
-	_ = collections.array_alloc_resize(list, w)
+	_ = collections.resize(list, w)
 }
 
 // Frees what the listeners of `list` own (the list itself too), taking the live ones out of `d`'s counts.
 listeners_free :: proc(list: ^collections.Array(Listener), d: ^Document) {
-	for l in collections.array_alloc_slice(list) {
+	for l in collections.to_slice(list) {
 		if !l.removed && d != nil { listener_counted(d, l, -1) }
 		event_type_free(l.atom, l.type)
 	}
-	collections.array_alloc_destroy(list)
+	collections.destroy(list)
 	list^ = nil
 }
 
@@ -197,7 +197,7 @@ listeners_snapshot :: proc(list: []Listener, atom: Event_Atom, type: string, cap
 		if l.removed || !type_matches(l.atom, l.type, atom, type) || (!any_phase && l.capture != capture) { continue }
 		snap := l
 		snap.type = ""
-		collections.array_alloc_append(out, snap)
+		collections.append(out, snap)
 	}
 }
 
@@ -220,7 +220,7 @@ listeners_run :: proc(t: Listener_Target, snapshot: []Listener) -> bool {
 		if list == nil { return true }
 		run := l
 		still := false
-		for &cur in collections.array_alloc_slice(list) {
+		for &cur in collections.to_slice(list) {
 			if cur.id != l.id || cur.removed { continue }
 			still = true
 			run.owner = cur.owner
@@ -253,15 +253,15 @@ listener_counted :: proc(d: ^Document, l: Listener, delta: int) {
 		return
 	}
 	if delta > 0 {
-		if v, ok := collections.map_alloc_get_ptr(&d.listened_others, l.type); ok { v^ += delta; return }
-		collections.map_alloc_set(&d.listened_others, strings.clone_or_empty(context.allocator, l.type), delta)
+		if v := collections.get_ptr(&d.listened_others, l.type); v != nil { v^ += delta; return }
+		collections.set(&d.listened_others, (strings.clone(l.type, context.allocator) or_else ""), delta)
 		return
 	}
-	if v, ok := collections.map_alloc_get_ptr(&d.listened_others, l.type); ok {
+	if v := collections.get_ptr(&d.listened_others, l.type); v != nil {
 		v^ += delta
 		if v^ <= 0 {
-			key, _ := collections.map_alloc_delete_key_kv(&d.listened_others, l.type)
-			memory.allocator_free_string(context.allocator, key)
+			key, _, _ := collections.remove_kv(&d.listened_others, l.type)
+			memory.free(key, context.allocator)
 		}
 	}
 }
@@ -270,25 +270,25 @@ listener_counted :: proc(d: ^Document, l: Listener, delta: int) {
 // the page's code. One read, whatever the size of the document.
 listens :: proc(d: ^Document, type: string) -> bool {
 	if atom := event_atom(type); atom != .None { return d.listened_atoms[atom] > 0 }
-	return collections.map_alloc_get_or_zero(&d.listened_others, type) > 0
+	return (collections.get(&d.listened_others, type) or_else {}) > 0
 }
 
 // Returns the listeners registered on node `h` (nil when none).
 node_listeners :: proc(d: ^Document, h: base.Handle) -> []Listener {
 	if d.node_listeners.count == 0 { return nil }
 	if n := get(d, h); n == nil || (.Has_Listeners not_in n.flags) { return nil }
-	if l, ok := collections.map_alloc_get(&d.node_listeners, h); ok { return collections.array_alloc_slice(&l) }
+	if l, ok := collections.get(&d.node_listeners, h); ok { return collections.to_slice(&l) }
 	return nil
 }
 
 // Pointer to the mutable listener list of node `h` in `d.node_listeners`; inserts an empty entry when `create`.
 @(private)
 node_listeners_ptr :: proc(d: ^Document, h: base.Handle, create: bool) -> ^collections.Array(Listener) {
-	if p, ok := collections.map_alloc_get_ptr(&d.node_listeners, h); ok { return p }
+	if p := collections.get_ptr(&d.node_listeners, h); p != nil { return p }
 	if !create { return nil }
 	if n := get(d, h); n != nil { n.flags += {.Has_Listeners} }
-	collections.map_alloc_set(&d.node_listeners, h, {})
-	return (collections.map_alloc_get_ptr(&d.node_listeners, h) or_else nil)
+	collections.set(&d.node_listeners, h, {})
+	return collections.get_ptr(&d.node_listeners, h)
 }
 
 add_listener :: proc(d: ^Document, target: base.Handle, type: string, callback, user: u32, capture, once, passive: bool, owner: u32 = 0, work: base.Work = base.Work{}) -> (Listener_Id, Error) {
@@ -298,8 +298,8 @@ add_listener :: proc(d: ^Document, target: base.Handle, type: string, callback, 
 	list := node_listeners_ptr(d, target, true)
 	id, err := listener_add(list, d, d.next_listener, type, callback, user, owner, capture, once, passive, work, d.limits.max_listeners)
 	if err != .None && list.count == 0 {
-		collections.array_alloc_destroy(list)
-		collections.map_alloc_delete_key(&d.node_listeners, target)
+		collections.destroy(list)
+		collections.remove(&d.node_listeners, target)
 		n.flags -= {.Has_Listeners}
 		return 0, err
 	}
@@ -319,18 +319,18 @@ remove_listener :: proc(d: ^Document, target: base.Handle, id: Listener_Id) -> E
 // document.open() does to its document). Tombstones, as remove_listener leaves: a dispatch in progress skips them.
 erase_listeners :: proc(d: ^Document, root: base.Handle) {
 	if d.node_listeners.count == 0 { return }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, root)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.append(&stack, root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.pop(&stack) or_else {})
 		n := get(d, h)
 		if n == nil { continue }
 		if list := node_listeners_ptr(d, h, false); list != nil {
 			listeners_erase(list, d)
 			listeners_compact(list)
 		}
-		if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.array_alloc_append(&stack, n.shadow) }
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { collections.array_alloc_append(&stack, ch) }
+		if n.kind == .Element && n.shadow != base.NIL_HANDLE { collections.append(&stack, n.shadow) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { collections.append(&stack, ch) }
 	}
 }
 
@@ -351,9 +351,9 @@ dispatch :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: Even
 dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: Event) -> (not_canceled: bool, final_target: base.Handle) {
 	if get(d, target) == nil { return true, target }
 	ev := proto
-	ev.type = strings.clone_or_empty(context.allocator, proto.type)
-	ev.data = strings.clone_or_empty(context.allocator, proto.data)
-	ev.text = strings.clone_or_empty(context.allocator, proto.text)
+	ev.type = (strings.clone(proto.type, context.allocator) or_else "")
+	ev.data = (strings.clone(proto.data, context.allocator) or_else "")
+	ev.text = (strings.clone(proto.text, context.allocator) or_else "")
 	ev.target = target
 	ev.path = {}
 	ev.atom = event_atom(proto.type)
@@ -361,7 +361,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 	original_related := proto.related
 	eh, _ := base.pool_insert_tagged(&dp.events, dp.tag, ev)
 	defer {
-		if e := base.pool_get(&dp.events, eh); e != nil { memory.allocator_free_string(context.allocator, e.type); memory.allocator_free_string(context.allocator, e.data); memory.allocator_free_string(context.allocator, e.text); collections.array_alloc_destroy(&e.path) }
+		if e := base.pool_get(&dp.events, eh); e != nil { memory.free(e.type, context.allocator); memory.free(e.data, context.allocator); memory.free(e.text, context.allocator); collections.destroy(&e.path) }
 		base.pool_remove_tagged(&dp.events, eh)
 	}
 	composed := base.pool_get(&dp.events, eh).composed
@@ -395,7 +395,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 	// or a host) looks one up, and the ancestry test of two roots is redone only when one of them changes. A document
 	// without shadow trees needs neither (one tree: every ancestor is in the target's), and building the path of a
 	// deep tree stays O(depth).
-	path := collections.array_alloc_make(context.allocator, Path_Entry, 0)
+	path := collections.array_make(Path_Entry, 0, context.allocator)
 	; {
 		shadows := has_shadow_trees(d)
 		cur_target := target
@@ -405,7 +405,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 			cur_root := prev_root   // the root of cur_target's tree
 			anc_cur, anc_parent: base.Handle   // the pair `anc` was computed for
 			anc := false
-			collections.array_alloc_append(&path, Path_Entry{node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
+			collections.append(&path, Path_Entry{node = target, shadow_target = target, related = rel, root_of_closed_tree = closed_root(d, target), in_shadow_tree = shadows && is_shadow_root(d, prev_root)})
 			slottable := get(d, target).slot != base.NIL_HANDLE
 			slot_in_closed := false
 			parent, is_win := get_parent(d, target, composed, to_window_ok, target)
@@ -431,7 +431,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 						}
 						rel = u64(r)
 					}
-					collections.array_alloc_append(&path, Path_Entry{window = true, related = rel, slot_in_closed_tree = slot_in_closed})
+					collections.append(&path, Path_Entry{window = true, related = rel, slot_in_closed_tree = slot_in_closed})
 					break
 				}
 				in_cur_tree := true   // cur_target's root is a shadow-including inclusive ancestor of parent
@@ -447,13 +447,13 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 				}
 				in_shadow := shadows && is_shadow_root(d, parent_root)
 				if in_cur_tree {
-					collections.array_alloc_append(&path, Path_Entry{node = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
+					collections.append(&path, Path_Entry{node = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				} else if u64(parent) == rel {
 					break
 				} else {
 					cur_target = parent
 					cur_root = parent_root
-					collections.array_alloc_append(&path, Path_Entry{node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
+					collections.append(&path, Path_Entry{node = parent, shadow_target = parent, related = rel, root_of_closed_tree = closed_root(d, parent), slot_in_closed_tree = slot_in_closed, in_shadow_tree = in_shadow})
 				}
 				slot_in_closed = false
 				prev, prev_root = parent, parent_root
@@ -472,7 +472,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 		if s.related != 0 && get(d, base.Handle(s.related)) != nil && is_shadow_root(d, tree_root(d, base.Handle(s.related))) { clear_targets = true }
 		break
 	}
-	if e := base.pool_get(&dp.events, eh); e != nil { e.path = path } else { collections.array_alloc_destroy(&path) }
+	if e := base.pool_get(&dp.events, eh); e != nil { e.path = path } else { collections.destroy(&path) }
 
 	// The node of the path's current entry and the document holding it now: this one, or the one a listener moved it to while
 	// the event was on its way (event_path_moved rewrites the path).
@@ -494,7 +494,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 		e.phase = phase
 		n_listeners := node_listeners(d, node)
 		if len(n_listeners) == 0 { return true }
-		snapshot := collections.array_alloc_make(context.temp_allocator, Listener, 0)
+		snapshot := collections.array_make(Listener, 0, context.temp_allocator)
 		listeners_snapshot(n_listeners, e.atom, e.type, capture, false, &snapshot)
 		// DOM "invoke": a trusted event nobody listens to under its name goes to those of its legacy name, under that name
 		name, atom := e.type, e.atom
@@ -529,7 +529,7 @@ dispatch_ex :: proc(d: ^Document, dp: ^Dispatcher, target: base.Handle, proto: E
 				e := base.pool_get(&r.dp.events, r.eh)
 				return e == nil || e.stop_immediate
 			},
-		}, collections.array_alloc_slice(&snapshot))
+		}, collections.to_slice(&snapshot))
 	}
 
 	// one struct of the path: target and relatedTarget as seen from it, then its listeners of one pass
@@ -581,7 +581,7 @@ event_path_moved :: proc(dp: ^Dispatcher, from, to: base.Handle) {
 	for _, e in base.pool_next(&dp.events, &it) {
 		if e.target == from { e.target = to }
 		if e.current_target == from { e.current_target = to }
-		for &s in collections.array_alloc_slice(&e.path) {
+		for &s in collections.to_slice(&e.path) {
 			if s.node == from { s.node = to }
 			if s.shadow_target == from { s.shadow_target = to }
 		}
@@ -599,9 +599,9 @@ event_type :: proc(dp: ^Dispatcher, eh: base.Handle) -> string {
 // listener there may see (closed shadow trees it is not inside are hidden). A NIL handle stands for the Window.
 composed_path :: proc(dp: ^Dispatcher, eh: base.Handle, allocator: Allocator = context.temp_allocator) -> []base.Handle {
 	e := base.pool_get(&dp.events, eh)
-	out := collections.array_alloc_make(allocator, base.Handle, 0)
-	if e == nil || e.path.count == 0 || e.phase == .None { return collections.array_alloc_slice(&out) }
-	path := collections.array_alloc_slice(&e.path)
+	out := collections.array_make(base.Handle, 0, allocator)
+	if e == nil || e.path.count == 0 || e.phase == .None { return collections.to_slice(&out) }
+	path := collections.to_slice(&e.path)
 	inv :: proc(s: Path_Entry) -> base.Handle { return s.window ? base.NIL_HANDLE : s.node }
 	cur_index := clamp(e.path_index, 0, len(path) - 1)
 	// currentTarget's hidden level, from the outermost struct in
@@ -611,26 +611,26 @@ composed_path :: proc(dp: ^Dispatcher, eh: base.Handle, allocator: Allocator = c
 		if index == cur_index { break }
 		if path[index].slot_in_closed_tree { hidden -= 1 }
 	}
-	before := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	before := collections.array_make(base.Handle, 0, context.temp_allocator)
 	level, max_level := hidden, hidden
 	for index := cur_index - 1; index >= 0; index -= 1 {
 		if path[index].root_of_closed_tree { level += 1 }
-		if level <= max_level { collections.array_alloc_append(&before, inv(path[index])) }
+		if level <= max_level { collections.append(&before, inv(path[index])) }
 		if path[index].slot_in_closed_tree {
 			level -= 1
 			if level < max_level { max_level = level }
 		}
 	}
-	for i := before.count - 1; i >= 0; i -= 1 { collections.array_alloc_append(&out, before.data[i]) }
-	collections.array_alloc_append(&out, inv(path[cur_index]))
+	for i := before.count - 1; i >= 0; i -= 1 { collections.append(&out, before.data[i]) }
+	collections.append(&out, inv(path[cur_index]))
 	level, max_level = hidden, hidden
 	for index in cur_index + 1 ..< len(path) {
 		if path[index].slot_in_closed_tree { level += 1 }
-		if level <= max_level { collections.array_alloc_append(&out, inv(path[index])) }
+		if level <= max_level { collections.append(&out, inv(path[index])) }
 		if path[index].root_of_closed_tree {
 			level -= 1
 			if level < max_level { max_level = level }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

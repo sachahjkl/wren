@@ -68,7 +68,7 @@ vx_api :: Text_Api{font = vx_font, width = vx_width, metrics = vx_metrics, fallb
 
 @(private = "file")
 vx_load :: proc(src: string, round: bool = true) -> ^Vx {
-	f := memory.allocator_new(context.allocator, Vx)
+	f := (memory.new(Vx, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
 	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, 2_000_000)
 	ss := style.settings_default()
@@ -89,7 +89,7 @@ vx_unload :: proc(f: ^Vx) {
 	style.styled_destroy(f.st)
 	style.engine_destroy(f.eng)
 	dom.document_destroy(f.doc)
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free(f, context.allocator)
 }
 
 @(private = "file")
@@ -105,7 +105,7 @@ expect_y :: proc(t: ^testing.T, f: ^Vx, case_id, id: string, top, bottom: f32, l
 	c := vx_rect(f, case_id)
 	r := vx_rect(f, id)
 	ok := math.absolute(r.min.y - c.min.y - top) < 0.01 && math.absolute(r.max.y - c.min.y - bottom) < 0.01
-	testing.expectf(t, ok, "%s: %v..%v, want %v..%v", fmt.value(id), fmt.value(r.min.y - c.min.y), fmt.value(r.max.y - c.min.y), fmt.value(top), fmt.value(bottom), loc = loc)
+	testing.expectf(t, ok, "{}: {}..{}, want {}..{}", id, r.min.y - c.min.y, r.max.y - c.min.y, top, bottom, loc = loc)
 }
 
 @(test)
@@ -248,9 +248,9 @@ stretched_buttons_center :: proc(t: ^testing.T) {
 	for id in ([]string{"g", "f"}) {
 		b := vx_rect(f, id == "g" ? "g_b" : "f_b")
 		s := vx_rect(f, id == "g" ? "g_s" : "f_s")
-		testing.expectf(t, math.absolute(b.max.y - b.min.y - 70) < 0.01, "%s: stretched to 70: %v", fmt.value(id), fmt.value(b.max.y - b.min.y))
+		testing.expectf(t, math.absolute(b.max.y - b.min.y - 70) < 0.01, "{}: stretched to 70: {}", id, b.max.y - b.min.y)
 		// the 32 px line centered in 70: 19 above (as the button of a specified height in buttons_cells_controls)
-		testing.expectf(t, math.absolute(s.min.y - b.min.y - 19) < 0.6, "%s: content at %v, not centered", fmt.value(id), fmt.value(s.min.y - b.min.y))
+		testing.expectf(t, math.absolute(s.min.y - b.min.y - 19) < 0.6, "{}: content at {}, not centered", id, s.min.y - b.min.y)
 	}
 }
 
@@ -262,7 +262,7 @@ select_width :: proc(t: ^testing.T) {
 	defer vx_unload(f)
 	r := vx_rect(f, "s")
 	// "abc": 3 x 6.5 = 19.5 px, 34.125 device px -> 35; + 20 x 1.75
-	testing.expectf(t, math.absolute(r.max.x - r.min.x - 70) < 0.01, "select width %v", fmt.value(r.max.x - r.min.x))
+	testing.expectf(t, math.absolute(r.max.x - r.min.x - 70) < 0.01, "select width {}", r.max.x - r.min.x)
 }
 
 @(test)
@@ -287,8 +287,8 @@ buttons_cells_controls :: proc(t: ^testing.T) {
 	// a check box sits on its bottom border edge (13 px + its 3 px top margin above the baseline)
 	cb := vx_rect(f, "d_s")
 	bl := vx_rect(f, "d_b")
-	testing.expectf(t, math.absolute(cb.max.y - bl.min.y) < 0.01, "checkbox bottom %v on the baseline %v", fmt.value(cb.max.y), fmt.value(bl.min.y))
+	testing.expectf(t, math.absolute(cb.max.y - bl.min.y) < 0.01, "checkbox bottom {} on the baseline {}", cb.max.y, bl.min.y)
 	// border-spacing: the UA's 2 px is 3 device px at 175 %, not 3.5
 	tbl, cell := vx_rect(f, "e_t"), vx_rect(f, "e_d")
-	testing.expectf(t, math.absolute(cell.min.y - tbl.min.y - 3) < 0.01, "border spacing %v", fmt.value(cell.min.y - tbl.min.y))
+	testing.expectf(t, math.absolute(cell.min.y - tbl.min.y - 3) < 0.01, "border spacing {}", cell.min.y - tbl.min.y)
 }

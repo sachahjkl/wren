@@ -35,28 +35,28 @@ Style_Decl :: struct {
 @(private)
 css_text_of :: proc(vs: []css.Value) -> string {
 	s := css.serialize_values(vs, context.temp_allocator)
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	space := false
 	for i in 0 ..< len(s) {
 		ch := s[i]
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { space = strings.builder_len(b) > 0; continue }
-		if space { strings.allocator_builder_append_byte(&b, ' '); space = false }
-		strings.allocator_builder_append_byte(&b, ch)
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { space = strings.builder_len(&b) > 0; continue }
+		if space { strings.builder_write_byte(&b, ' '); space = false }
+		strings.builder_write_byte(&b, ch)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // Adds or replaces a declaration (in place: CSSOM "set a CSS declaration").
 @(private)
 block_set :: proc(block: ^collections.Array(Style_Decl), d: Style_Decl) {
-	for &x in collections.array_alloc_slice(block) { if x.name == d.name { x.value, x.important = d.value, d.important; return } }
-	collections.array_alloc_append(block, d)
+	for &x in collections.array_to_slice(block) { if x.name == d.name { x.value, x.important = d.value, d.important; return } }
+	collections.array_append(block, d)
 }
 
 // The declarations of CSS text, expanded and validated.
 @(private)
 parse_block :: proc(p: ^Page, text: string) -> collections.Array(Style_Decl) {
-	out := collections.array_alloc_make(context.temp_allocator, Style_Decl, 8)
+	out := collections.array_make(Style_Decl, 8, context.temp_allocator)
 	if strings.trim_space(text) == "" { return out }
 	opt := style.parse_options(&p.settings.style)
 	decls := css.parse_declarations(text, opt, context.temp_allocator)
@@ -131,28 +131,28 @@ Decl_Entry :: struct {
 
 @(private)
 decl_entry_free :: proc(e: ^Decl_Entry) {
-	for d in e.decls { memory.allocator_free_string(context.allocator, d.name); memory.allocator_free_string(context.allocator, d.value) }
-	memory.allocator_free_slice(context.allocator, e.decls)
-	memory.allocator_free_string(context.allocator, e.text)
+	for d in e.decls { memory.free_string(d.name, context.allocator); memory.free_string(d.value, context.allocator) }
+	memory.free_slice(e.decls, context.allocator)
+	memory.free_string(e.text, context.allocator)
 }
 
 @(private)
 decl_cache_destroy :: proc(dc: ^Decl_Cache) {
-	for &e in collections.array_alloc_slice(&dc.entries) { decl_entry_free(&e) }
-	collections.array_alloc_destroy(&dc.entries)
-	collections.map_alloc_destroy(&dc.index)
+	for &e in collections.array_to_slice(&dc.entries) { decl_entry_free(&e) }
+	collections.array_destroy(&dc.entries)
+	collections.map_destroy(&dc.index)
 }
 
 // Keeps a copy of the declarations of `text`.
 @(private)
 decl_cache_put :: proc(dc: ^Decl_Cache, cap: int, text: string, block: []Style_Decl) {
 	if cap <= 0 { return }
-	if _, has := collections.map_alloc_get(&dc.index, text); has { return }
-	e := Decl_Entry{text = strings.clone_or_empty(context.allocator, text), decls = memory.allocator_make_slice(context.allocator, Style_Decl, len(block))}
-	for d, i in block { e.decls[i] = Style_Decl{name = strings.clone_or_empty(context.allocator, d.name), value = strings.clone_or_empty(context.allocator, d.value), important = d.important} }
+	if _, has := collections.map_get(&dc.index, text); has { return }
+	e := Decl_Entry{text = (strings.clone(text, context.allocator) or_else ""), decls = (memory.make_slice(Style_Decl, len(block), context.allocator) or_else nil)}
+	for d, i in block { e.decls[i] = Style_Decl{name = (strings.clone(d.name, context.allocator) or_else ""), value = (strings.clone(d.value, context.allocator) or_else ""), important = d.important} }
 	if dc.entries.count < cap {
-		collections.array_alloc_append(&dc.entries, e)
-		collections.map_alloc_set(&dc.index, e.text, dc.entries.count - 1)
+		collections.array_append(&dc.entries, e)
+		collections.map_set(&dc.index, e.text, dc.entries.count - 1)
 		return
 	}
 	// the first entry not read since the hand last passed goes (a full turn at most)
@@ -162,20 +162,20 @@ decl_cache_put :: proc(dc: ^Decl_Cache, cap: int, text: string, block: []Style_D
 	}
 	victim := dc.hand % dc.entries.count
 	dc.hand += 1
-	collections.map_alloc_delete_key(&dc.index, dc.entries.data[victim].text)
+	collections.map_remove(&dc.index, dc.entries.data[victim].text)
 	decl_entry_free(&dc.entries.data[victim])
 	dc.entries.data[victim] = e
-	collections.map_alloc_set(&dc.index, e.text, victim)
+	collections.map_set(&dc.index, e.text, victim)
 }
 
 // The declarations kept for `text`, as a temporary copy the caller may change.
 @(private)
 decl_cache_get :: proc(dc: ^Decl_Cache, text: string) -> (out: collections.Array(Style_Decl), hit: bool) {
-	i := collections.map_alloc_get(&dc.index, text) or_return
+	i := collections.map_get(&dc.index, text) or_return
 	e := &dc.entries.data[i]
 	e.used = true
-	out = (proc(_a: Allocator, _n: int, _c: int) -> collections.Array(Style_Decl) { _arr := collections.array_alloc_make(_a, Style_Decl, _c); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(context.temp_allocator, len(e.decls), max(len(e.decls) + 1, 8))
-	for d, k in e.decls { out.data[k] = Style_Decl{name = strings.clone_or_empty(context.temp_allocator, d.name), value = strings.clone_or_empty(context.temp_allocator, d.value), important = d.important} }
+	out = (proc(_a: Allocator, _n: int, _c: int) -> collections.Array(Style_Decl) { _arr := collections.array_make(Style_Decl, _c, _a); _ = collections.array_resize(&_arr, _n); return _arr })(context.temp_allocator, len(e.decls), max(len(e.decls) + 1, 8))
+	for d, k in e.decls { out.data[k] = Style_Decl{name = (strings.clone(d.name, context.temp_allocator) or_else ""), value = (strings.clone(d.value, context.temp_allocator) or_else ""), important = d.important} }
 	return out, true
 }
 
@@ -190,7 +190,7 @@ inline_block :: proc(c: ^Call, element: Api_Element) -> collections.Array(Style_
 	v, _ := dom.get_attribute(c.page.doc, H(element.handle), "style")
 	if out, hit := decl_cache_get(&js_dom_state(c.page).style_blocks, v); hit { return out }
 	block := parse_block(c.page, v)
-	style_cache_put(c.page, v, collections.array_alloc_slice(&block))
+	style_cache_put(c.page, v, collections.array_to_slice(&block))
 	return block
 }
 
@@ -213,27 +213,27 @@ block_value :: proc(block: []Style_Decl, name: string) -> (value: string, import
 		order, im := block_value(block, "position-try-order")
 		fb, im2 := block_value(block, "position-try-fallbacks")
 		if order == "" || fb == "" || im != im2 { return "", false }
-		return order == "normal" ? fb : (strings.concatenate(context.temp_allocator, []string{order, " ", fb}) or_else ""), im
+		return order == "normal" ? fb : (strings.concatenate([]string{order, " ", fb}, context.temp_allocator) or_else ""), im
 	}
 	longs := style.short_longhands(sh)
-	vals := collections.array_alloc_make(context.temp_allocator, string, len(longs))
+	vals := collections.array_make(string, len(longs), context.temp_allocator)
 	imp := false
 	for lp, i in longs {
 		v, im := block_value(block, style.prop_name(lp))
 		if v == "" { return "", false }
 		if i > 0 && im != imp { return "", false }
 		imp = im
-		collections.array_alloc_append(&vals, v)
+		collections.array_append(&vals, v)
 	}
 	// four sides: the shortest form (margin: 1px 2px)
 	if vals.count == 4 && (sh == .Margin || sh == .Padding || sh == .Border_Width || sh == .Border_Style || sh == .Border_Color || sh == .Inset) {
 		t, r, b, l := vals.data[0], vals.data[1], vals.data[2], vals.data[3]
 		switch {
 		case t == r && r == b && b == l: return t, imp
-		case t == b && r == l: return (strings.concatenate(context.temp_allocator, []string{t, " ", r}) or_else ""), imp
-		case r == l: return (strings.join(context.temp_allocator, []string{t, r, b}, " ") or_else ""), imp
+		case t == b && r == l: return (strings.concatenate([]string{t, " ", r}, context.temp_allocator) or_else ""), imp
+		case r == l: return (strings.join([]string{t, r, b}, " ", context.temp_allocator) or_else ""), imp
 		}
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&vals), " ") or_else ""), imp
+		return (strings.join(collections.array_to_slice(&vals), " ", context.temp_allocator) or_else ""), imp
 	}
 	if sh == .Text_Decoration && vals.count == 4 { return style.text_decoration_canonical(vals.data[0], vals.data[1], vals.data[2], vals.data[3], context.temp_allocator), imp }
 	// border: the same width, style and color on every side
@@ -241,20 +241,20 @@ block_value :: proc(block: []Style_Decl, name: string) -> (value: string, import
 		for k in 0 ..< 3 {
 			for s in 1 ..< 4 { if vals.data[k * 4 + s] != vals.data[k * 4] { return "", false } }
 		}
-		return (strings.join(context.temp_allocator, []string{vals.data[0], vals.data[4], vals.data[8]}, " ") or_else ""), imp
+		return (strings.join([]string{vals.data[0], vals.data[4], vals.data[8]}, " ", context.temp_allocator) or_else ""), imp
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&vals), " ") or_else ""), imp
+	return (strings.join(collections.array_to_slice(&vals), " ", context.temp_allocator) or_else ""), imp
 }
 
 // cssText of a block: shorthands put back together where all their longhands are there (margin, padding, the border
 // sides), the rest one by one.
 @(private)
 block_text :: proc(block: []Style_Decl) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	done := collections.map_alloc_make(context.temp_allocator, string, bool, len(block))
+	b := strings.builder_make(0, context.temp_allocator)
+	done := collections.map_make(string, bool, len(block), context.temp_allocator)
 	SHORTS := [6]string{"margin", "padding", "border-width", "border-style", "border-color", "inset"}
 	for d in block {
-		if collections.map_alloc_has(&done, d.name) { continue }
+		if collections.map_has(&done, d.name) { continue }
 		name, value, imp := d.name, d.value, d.important
 		// only the longhands of those shorthands start so (a cheap test before looking them up)
 		maybe_member := strings.has_prefix(d.name, "margin-") || strings.has_prefix(d.name, "padding-") || strings.has_prefix(d.name, "border-") ||
@@ -268,19 +268,19 @@ block_text :: proc(block: []Style_Decl) -> string {
 			if !member { continue }
 			if v, im := block_value(block, sn); v != "" {
 				name, value, imp = sn, v, im
-				for lp in longs { collections.map_alloc_set(&done, style.prop_name(lp), true) }
+				for lp in longs { collections.map_set(&done, style.prop_name(lp), true) }
 			}
 			break
 		}
-		collections.map_alloc_set(&done, d.name, true)
-		if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-		strings.allocator_builder_append_string(&b, name)
-		strings.allocator_builder_append_string(&b, ": ")
-		strings.allocator_builder_append_string(&b, value)
-		if imp { strings.allocator_builder_append_string(&b, " !important") }
-		strings.allocator_builder_append_byte(&b, ';')
+		collections.map_set(&done, d.name, true)
+		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+		strings.builder_write_string(&b, name)
+		strings.builder_write_string(&b, ": ")
+		strings.builder_write_string(&b, value)
+		if imp { strings.builder_write_string(&b, " !important") }
+		strings.builder_write_byte(&b, ';')
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -297,7 +297,7 @@ write_block :: proc(c: ^Call, element: Api_Element, block: []Style_Decl, always:
 		style_cache_put(c.page, text, block)
 		// the same declarations, compiled, for the restyle this attribute change causes
 		if st := c.page.styled; st != nil && c.page.engine != nil {
-			parts := memory.allocator_make_slice(context.temp_allocator, style.Inline_Part, len(block))
+			parts := (memory.make_slice(style.Inline_Part, len(block), context.temp_allocator) or_else nil)
 			for d, i in block { parts[i] = style.Inline_Part{name = d.name, value = d.value, important = d.important} }
 			style.inline_style_prime(c.page.engine, st, text, parts)
 		}
@@ -308,14 +308,14 @@ write_block :: proc(c: ^Call, element: Api_Element, block: []Style_Decl, always:
 InlineStyle_getProperty :: proc(c: ^Call, element: Api_Element, name: string) -> string {
 	block := inline_block(c, element)
 	n := strings.has_prefix(name, "--") ? name : base.ascii_lower(name)
-	v, _ := block_value(collections.array_alloc_slice(&block), n)
+	v, _ := block_value(collections.array_to_slice(&block), n)
 	return v
 }
 
 InlineStyle_priority :: proc(c: ^Call, element: Api_Element, name: string) -> string {
 	block := inline_block(c, element)
 	n := strings.has_prefix(name, "--") ? name : base.ascii_lower(name)
-	v, imp := block_value(collections.array_alloc_slice(&block), n)
+	v, imp := block_value(collections.array_to_slice(&block), n)
 	return v != "" && imp ? "important" : ""
 }
 
@@ -335,10 +335,10 @@ InlineStyle_setProperty :: proc(c: ^Call, element: Api_Element, name: string, va
 	// the value alone, as one declaration (a ';' or '!important' inside makes it invalid), validated alone first: an
 	// invalid value changes nothing (kept by name and value: an invalid one as no declarations)
 	s := js_dom_state(c.page)
-	key := (strings.concatenate(context.temp_allocator, []string{n, "\x00", value}) or_else "")
+	key := (strings.concatenate([]string{n, "\x00", value}, context.temp_allocator) or_else "")
 	probe, known := decl_cache_get(&s.style_probes, key)
 	if !known {
-		probe = collections.array_alloc_make(context.temp_allocator, Style_Decl, 4)
+		probe = collections.array_make(Style_Decl, 4, context.temp_allocator)
 		if st := c.page.styled; st != nil && c.page.engine != nil {
 			// compiled once, into the styles of the page: the restyle of the attribute written below reuses it
 			if pre, customs, ok := style.inline_declaration(c.page.engine, st, n, value); ok {
@@ -346,13 +346,13 @@ InlineStyle_setProperty :: proc(c: ^Call, element: Api_Element, name: string, va
 			}
 		} else {
 			opt := style.parse_options(&c.page.settings.style)
-			decls := css.parse_declarations((strings.concatenate(context.temp_allocator, []string{n, ":", value}) or_else ""), opt, context.temp_allocator)
+			decls := css.parse_declarations((strings.concatenate([]string{n, ":", value}, context.temp_allocator) or_else ""), opt, context.temp_allocator)
 			if len(decls) == 1 && !decls[0].important && decls[0].name == n { add_declaration(c.page, &probe, decls[0]) }
 		}
-		decl_cache_put(&s.style_probes, c.page.settings.dom.style_cache_entries, key, collections.array_alloc_slice(&probe))
+		decl_cache_put(&s.style_probes, c.page.settings.dom.style_cache_entries, key, collections.array_to_slice(&probe))
 	}
 	if probe.count == 0 { return .None }
-	for &x in collections.array_alloc_slice(&probe) { x.important = important }
+	for &x in collections.array_to_slice(&probe) { x.important = important }
 	block := inline_block(c, element)
 	// a shorthand replaces whatever said its longhands before: expanded, its longhands take their place (CSSOM "set a
 	// CSS declaration": in place, or at the end); kept whole because of var(), it replaces them
@@ -366,13 +366,13 @@ InlineStyle_setProperty :: proc(c: ^Call, element: Api_Element, name: string, va
 			}
 		}
 	}
-	for x in collections.array_alloc_slice(&probe) { block_set(&block, x) }
-	return write_block(c, element, collections.array_alloc_slice(&block))
+	for x in collections.array_to_slice(&probe) { block_set(&block, x) }
+	return write_block(c, element, collections.array_to_slice(&block))
 }
 
 @(private)
 remove_named :: proc(block: ^collections.Array(Style_Decl), name: string) -> bool {
-	for d, i in collections.array_alloc_slice(block) { if d.name == name { collections.array_alloc_ordered_remove(block, i); return true } }
+	for d, i in collections.array_to_slice(block) { if d.name == name { collections.ordered_remove(block, i); return true } }
 	return false
 }
 
@@ -380,8 +380,8 @@ InlineStyle_removeProperty :: proc(c: ^Call, element: Api_Element, name: string)
 	block := inline_block(c, element)
 	custom := strings.has_prefix(name, "--")
 	n := custom ? name : base.ascii_lower(name)
-	old, _ := block_value(collections.array_alloc_slice(&block), n)
-	old = strings.clone_or_empty(context.temp_allocator, old)
+	old, _ := block_value(collections.array_to_slice(&block), n)
+	old = (strings.clone(old, context.temp_allocator) or_else "")
 	removed := remove_named(&block, n)
 	if !custom {
 		if _, sh, known := style.lookup_property(n); known && sh != .None {
@@ -389,12 +389,12 @@ InlineStyle_removeProperty :: proc(c: ^Call, element: Api_Element, name: string)
 		}
 	}
 	if !removed { return old, .None }
-	return old, write_block(c, element, collections.array_alloc_slice(&block))
+	return old, write_block(c, element, collections.array_to_slice(&block))
 }
 
 InlineStyle_cssText :: proc(c: ^Call, element: Api_Element) -> string {
 	block := inline_block(c, element)
-	return block_text(collections.array_alloc_slice(&block))
+	return block_text(collections.array_to_slice(&block))
 }
 
 InlineStyle_setCssText :: proc(c: ^Call, element: Api_Element, text: string) -> Api_Error {
@@ -403,7 +403,7 @@ InlineStyle_setCssText :: proc(c: ^Call, element: Api_Element, text: string) -> 
 		dom.remove_attribute(c.page.doc, H(element.handle), "style")
 		return dom_error(dom.set_attribute(c.page.doc, H(element.handle), "style", ""))
 	}
-	return write_block(c, element, collections.array_alloc_slice(&block), always = true)
+	return write_block(c, element, collections.array_to_slice(&block), always = true)
 }
 
 InlineStyle_length :: proc(c: ^Call, element: Api_Element) -> u32 { return u32(inline_block(c, element).count) }
@@ -455,7 +455,7 @@ CSS_NUM_DECIMALS :: 6
 css_num :: proc(v: f32) -> string {
 	x := f64(v)
 	if math.is_nan(x) || math.is_inf(x) { return "0" }
-	if x == math.round(x) && abs(x) < 1e15 { return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i64(x))) }
+	if x == math.round(x) && abs(x) < 1e15 { return fmt.temp("{}", i64(x)) }
 	buf: [64]u8
 	// Find the shortest decimal representation (up to CSS_NUM_DECIMALS) that round-trips to the exact f32 value.
 	decimals := CSS_NUM_DECIMALS
@@ -466,7 +466,7 @@ css_num :: proc(v: f32) -> string {
 			scale *= 10
 		}
 	}
-	s := (strconv.format_float(buf[:], x, decimals) or_else "")
+	s := (strconv.format_f64(buf[:], x, decimals < 0 ? .Shortest : .Fixed, decimals) or_else "")
 	if len(s) > 0 && s[0] == '+' { s = s[1:] }
 	for strings.contains(s, ".") && (s[len(s) - 1] == '0' || s[len(s) - 1] == '.') {
 		last := s[len(s) - 1]
@@ -474,17 +474,17 @@ css_num :: proc(v: f32) -> string {
 		if last == '.' { break }
 	}
 	if s == "-0" { return "0" }   // (a value a hair below zero, as an extrapolated easing makes one)
-	return strings.clone_or_empty(context.temp_allocator, s)
+	return (strings.clone(s, context.temp_allocator) or_else "")
 }
 
 @(private)
-css_px :: proc(v: f32) -> string { return (strings.concatenate(context.temp_allocator, []string{css_num(v), "px"}) or_else "") }
+css_px :: proc(v: f32) -> string { return (strings.concatenate([]string{css_num(v), "px"}, context.temp_allocator) or_else "") }
 
 @(private)
 css_color :: proc(col: css.Color) -> string {
 	ch :: proc(v: f32) -> int { return int(math.round(clamp(v, 0, 1) * 255)) }
-	if col.a >= 1 { return fmt.printf_alloc(context.temp_allocator, "rgb(%d, %d, %d)", fmt.value(ch(col.r)), fmt.value(ch(col.g)), fmt.value(ch(col.b))) }
-	return fmt.printf_alloc(context.temp_allocator, "rgba(%d, %d, %d, %s)", fmt.value(ch(col.r)), fmt.value(ch(col.g)), fmt.value(ch(col.b)), fmt.value(css_num(f32(math.round(f64(col.a) * 1000) / 1000))))
+	if col.a >= 1 { return fmt.temp("rgb({}, {}, {})", ch(col.r), ch(col.g), ch(col.b)) }
+	return fmt.temp("rgba({}, {}, {}, {})", ch(col.r), ch(col.g), ch(col.b), css_num(f32(math.round(f64(col.a) * 1000) / 1000)))
 }
 
 @(private)
@@ -501,8 +501,8 @@ css_keyword :: proc(v: $E) -> string {
 @(private)
 kw :: proc(v: $E) -> string {
 	s := css_keyword(v)
-	out := strings.clone_or_empty(context.temp_allocator, s)
-	memory.allocator_free_string(context.allocator, s)
+	out := (strings.clone(s, context.temp_allocator) or_else "")
+	memory.free_string(s, context.allocator)
 	return out
 }
 
@@ -514,7 +514,7 @@ css_length :: proc(l: style.Length) -> string {
 	case .None: return "none"
 	case .Normal: return "normal"
 	case .Px: return css_px(l.v)
-	case .Percent: return (strings.concatenate(context.temp_allocator, []string{css_num(l.v), "%"}) or_else "")
+	case .Percent: return (strings.concatenate([]string{css_num(l.v), "%"}, context.temp_allocator) or_else "")
 	case .Calc:
 		// (px and a percentage are all a computed one has left; both nothing: a length with a percentage is a percentage)
 		at_zero := css.eval_calc(l.calc, css.Length_Context{percent_base = 0})
@@ -522,8 +522,8 @@ css_length :: proc(l: style.Length) -> string {
 		px := f32(math.round(at_zero * CALC_STEPS) / CALC_STEPS)
 		percent := f32(math.round((at_hundred - at_zero) * CALC_STEPS) / CALC_STEPS)
 		if percent == 0 && px != 0 { return css_px(px) }
-		if px == 0 { return (strings.concatenate(context.temp_allocator, []string{css_num(percent), "%"}) or_else "") }
-		return fmt.printf_alloc(context.temp_allocator, "calc(%s%% %s %s)", fmt.value(css_num(percent)), fmt.value(px < 0 ? "-" : "+"), fmt.value(css_px(abs(px))))
+		if px == 0 { return (strings.concatenate([]string{css_num(percent), "%"}, context.temp_allocator) or_else "") }
+		return fmt.temp("calc({}% {} {})", css_num(percent), px < 0 ? "-" : "+", css_px(abs(px)))
 	case .Min_Content: return "min-content"
 	case .Max_Content: return "max-content"
 	case .Fit_Content: return "fit-content"
@@ -535,14 +535,14 @@ css_length :: proc(l: style.Length) -> string {
 @(private)
 css_shadows :: proc(list: []style.Shadow) -> string {
 	if len(list) == 0 { return "none" }
-	parts := collections.array_alloc_make(context.temp_allocator, string, len(list))
+	parts := collections.array_make(string, len(list), context.temp_allocator)
 	for s in list {
-		t := fmt.printf_alloc(context.temp_allocator, "%s %s %s %s", fmt.value(css_color(s.color)), fmt.value(css_px(s.x)), fmt.value(css_px(s.y)), fmt.value(css_px(s.blur)))
-		if s.spread != 0 { t = fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(t), fmt.value(css_px(s.spread))) }
-		if s.inset { t = (strings.concatenate(context.temp_allocator, []string{t, " inset"}) or_else "") }
-		collections.array_alloc_append(&parts, t)
+		t := fmt.temp("{} {} {} {}", css_color(s.color), css_px(s.x), css_px(s.y), css_px(s.blur))
+		if s.spread != 0 { t = fmt.temp("{} {}", t, css_px(s.spread)) }
+		if s.inset { t = (strings.concatenate([]string{t, " inset"}, context.temp_allocator) or_else "") }
+		collections.array_append(&parts, t)
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), ", ") or_else "")
+	return (strings.join(collections.array_to_slice(&parts), ", ", context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -555,7 +555,7 @@ css_align :: proc(a: style.Content_Align) -> string {
 	case .Space_Evenly: return "space-evenly"
 	}
 	v := a
-	return kw(reflect.Any{data = &v, id = typeid_of(style.Content_Align)})
+	return kw(any{data = &v, id = typeid_of(style.Content_Align)})
 }
 
 @(private)
@@ -563,13 +563,13 @@ GENERIC_FAMILIES :: [12]string{"serif", "sans-serif", "monospace", "cursive", "f
 
 @(private)
 css_font_family :: proc(list: []string) -> string {
-	parts := collections.array_alloc_make(context.temp_allocator, string, len(list))
+	parts := collections.array_make(string, len(list), context.temp_allocator)
 	for f in list {
 		generic := false
 		for g in GENERIC_FAMILIES { if g == f { generic = true; break } }
-		if !generic && strings.contains(f, " ") { collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, "\"%s\"", fmt.value(f))) } else { collections.array_alloc_append(&parts, f) }
+		if !generic && strings.contains(f, " ") { collections.array_append(&parts, fmt.temp("\"{}\"", f)) } else { collections.array_append(&parts, f) }
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), ", ") or_else "")
+	return (strings.join(collections.array_to_slice(&parts), ", ", context.temp_allocator) or_else "")
 }
 
 // The used size of a box side (the layout's), when the element has a box.
@@ -608,11 +608,11 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "overflow-y": return kw(cs.overflow_y)
 	case "overflow":
 		x, y := kw(cs.overflow_x), kw(cs.overflow_y)
-		return x == y ? x : (strings.concatenate(context.temp_allocator, []string{x, " ", y}) or_else "")
+		return x == y ? x : (strings.concatenate([]string{x, " ", y}, context.temp_allocator) or_else "")
 	case "top", "right", "bottom", "left":
 		if used.insets { return used.inset_auto[side(name)] ? "auto" : css_px(used.inset[side(name)]) }
 		return css_length(cs.inset[style.Side(side(name))])
-	case "z-index": return cs.z_auto ? "auto" : fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.z_index))
+	case "z-index": return cs.z_auto ? "auto" : fmt.temp("{}", cs.z_index)
 	case "width": if used.ok && cs.display != .Inline { return css_px(used.width) }; return css_length(cs.width)
 	case "height": if used.ok && cs.display != .Inline { return css_px(used.height) }; return css_length(cs.height)
 	case "min-width", "min-height", "max-width", "max-height":
@@ -635,7 +635,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "margin", "padding":
 		parts: [4]string
 		sides := [4]string{"top", "right", "bottom", "left"}
-		for s in 0 ..< 4 { parts[s] = computed_value(cs, fmt.printf_alloc(context.temp_allocator, "%s-%s", fmt.value(name), fmt.value(sides[s])), used) }
+		for s in 0 ..< 4 { parts[s] = computed_value(cs, fmt.temp("{}-{}", name, sides[s]), used) }
 		return css_four(parts[0], parts[1], parts[2], parts[3])
 	case "border-top-width", "border-right-width", "border-bottom-width", "border-left-width":
 		s := style.Side(side(name))
@@ -653,7 +653,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		r := cs.radius[corner].h
 		return r.kind == .Auto ? "0px" : css_length(r)   // (the initial value is held as an unset length)
 	case "border-collapse": return cs.border_collapse ? "collapse" : "separate"
-	case "border-spacing": return fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(css_px(cs.border_spacing[0])), fmt.value(css_px(cs.border_spacing[1])))
+	case "border-spacing": return fmt.temp("{} {}", css_px(cs.border_spacing[0]), css_px(cs.border_spacing[1]))
 	case "table-layout": return kw(cs.table_layout)
 	case "opacity": return css_num(cs.opacity)
 	case "fill":
@@ -676,13 +676,13 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "stroke-dashoffset": return css_length(cs.stroke_dashoffset)
 	case "stroke-dasharray":
 		if len(cs.stroke_dasharray) == 0 { return "none" }
-		parts := memory.allocator_make_slice(context.temp_allocator, string, len(cs.stroke_dasharray))
+		parts := (memory.make_slice(string, len(cs.stroke_dasharray), context.temp_allocator) or_else nil)
 		for l, i in cs.stroke_dasharray { parts[i] = css_length(l) }
-		return (strings.join(context.temp_allocator, parts, ", ") or_else "")
+		return (strings.join(parts, ", ", context.temp_allocator) or_else "")
 	case "vertical-align":
 		if cs.vertical_align.kind == .Length { return css_length(cs.vertical_align.amount) }
 		return kw(cs.vertical_align.kind)
-	case "aspect-ratio": return cs.aspect_ratio == 0 ? "auto" : fmt.printf_alloc(context.temp_allocator, "%s / 1", fmt.value(css_num(cs.aspect_ratio)))
+	case "aspect-ratio": return cs.aspect_ratio == 0 ? "auto" : fmt.temp("{} / 1", css_num(cs.aspect_ratio))
 	case "object-fit": return kw(cs.object_fit)
 	case "image-rendering": return kw(cs.image_rendering)
 	case "flex-direction": return kw(cs.flex_direction)
@@ -696,10 +696,10 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "align-content": return css_align(cs.align_content)
 	case "justify-self": return css_align(cs.justify_self)
 	case "justify-items": return css_align(cs.justify_items)
-	case "order": return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.order))
+	case "order": return fmt.temp("{}", cs.order)
 	case "row-gap": return css_length(cs.row_gap)
 	case "column-gap": return css_length(cs.column_gap)
-	case "column-count": return cs.column_count == 0 ? "auto" : fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.column_count))
+	case "column-count": return cs.column_count == 0 ? "auto" : fmt.temp("{}", cs.column_count)
 	case "column-width": return css_length(cs.column_width)
 	case "column-span": return kw(cs.column_span)
 	case "column-fill": return kw(cs.column_fill)
@@ -709,8 +709,8 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "break-before": return kw(cs.break_before)
 	case "break-after": return kw(cs.break_after)
 	case "break-inside": return kw(cs.break_inside)
-	case "orphans": return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.orphans))
-	case "widows": return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.widows))
+	case "orphans": return fmt.temp("{}", cs.orphans)
+	case "widows": return fmt.temp("{}", cs.widows)
 	case "writing-mode": return kw(cs.writing_mode)
 	case "text-orientation": return kw(cs.text_orientation)
 	case "text-combine-upright":
@@ -726,9 +726,9 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "color": return css_color(cs.color)
 	case "font-family": return css_font_family(cs.font_family)
 	case "font-size": return css_px(cs.font_size)
-	case "font-weight": return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(cs.font_weight))
+	case "font-weight": return fmt.temp("{}", cs.font_weight)
 	case "font-style": return kw(cs.font_style)
-	case "font-stretch": return (strings.concatenate(context.temp_allocator, []string{css_num(cs.font_stretch), "%"}) or_else "")
+	case "font-stretch": return (strings.concatenate([]string{css_num(cs.font_stretch), "%"}, context.temp_allocator) or_else "")
 	case "line-height":
 		switch cs.line_height.kind {
 		case .Normal: return "normal"
@@ -746,14 +746,14 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		return kw(cs.text_align)
 	case "text-decoration-line":
 		if cs.text_decoration == {} { return "none" }
-		parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-		if .Underline in cs.text_decoration { collections.array_alloc_append(&parts, "underline") }
-		if .Overline in cs.text_decoration { collections.array_alloc_append(&parts, "overline") }
-		if .Line_Through in cs.text_decoration { collections.array_alloc_append(&parts, "line-through") }
-		if .Blink in cs.text_decoration { collections.array_alloc_append(&parts, "blink") }
-		if .Spelling_Error in cs.text_decoration { collections.array_alloc_append(&parts, "spelling-error") }
-		if .Grammar_Error in cs.text_decoration { collections.array_alloc_append(&parts, "grammar-error") }
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+		parts := collections.array_make(string, 4, context.temp_allocator)
+		if .Underline in cs.text_decoration { collections.array_append(&parts, "underline") }
+		if .Overline in cs.text_decoration { collections.array_append(&parts, "overline") }
+		if .Line_Through in cs.text_decoration { collections.array_append(&parts, "line-through") }
+		if .Blink in cs.text_decoration { collections.array_append(&parts, "blink") }
+		if .Spelling_Error in cs.text_decoration { collections.array_append(&parts, "spelling-error") }
+		if .Grammar_Error in cs.text_decoration { collections.array_append(&parts, "grammar-error") }
+		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "text-decoration-color": return css_color(cs.text_decoration_color)
 	case "text-decoration-style": return kw(cs.text_decoration_style)
 	case "text-decoration-thickness":
@@ -765,10 +765,10 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "text-underline-offset": return cs.text_underline_offset.kind == .Auto ? "auto" : css_length(cs.text_underline_offset)
 	case "text-underline-position":
 		pos := cs.text_underline_position
-		parts := collections.array_alloc_make(context.temp_allocator, string, 2)
-		if pos.place != .Auto { collections.array_alloc_append(&parts, kw(pos.place)) }
-		if pos.side != .Auto { collections.array_alloc_append(&parts, kw(pos.side)) }
-		return parts.count == 0 ? "auto" : (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+		parts := collections.array_make(string, 2, context.temp_allocator)
+		if pos.place != .Auto { collections.array_append(&parts, kw(pos.place)) }
+		if pos.side != .Auto { collections.array_append(&parts, kw(pos.side)) }
+		return parts.count == 0 ? "auto" : (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "text-decoration-skip-ink": return kw(cs.text_decoration_skip_ink)
 	case "text-decoration-skip-spaces":
 		skip := cs.text_decoration_skip_spaces
@@ -782,24 +782,24 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		inset := cs.text_decoration_inset
 		if inset[0].kind == .Auto { return "auto" }
 		a, b := css_length(inset[0]), css_length(inset[1])
-		return a == b ? a : (strings.concatenate(context.temp_allocator, []string{a, " ", b}) or_else "")
+		return a == b ? a : (strings.concatenate([]string{a, " ", b}, context.temp_allocator) or_else "")
 	case "text-emphasis-style":
 		st := cs.text_emphasis_style
 		#partial switch st.shape {
 		case .None: return "none"
-		case .String: return fmt.printf_alloc(context.temp_allocator, "\"%s\"", fmt.value(st.text))
+		case .String: return fmt.temp("\"{}\"", st.text)
 		case .Auto: st.shape = style.is_vertical_mode(cs.writing_mode) ? .Sesame : .Circle
 		}
-		return st.open ? (strings.concatenate(context.temp_allocator, []string{"open ", kw(st.shape)}) or_else "") : kw(st.shape)
+		return st.open ? (strings.concatenate([]string{"open ", kw(st.shape)}, context.temp_allocator) or_else "") : kw(st.shape)
 	case "text-emphasis-color": return css_color(style.emphasis_color(cs))
 	case "text-emphasis-position":
 		pos := cs.text_emphasis_position
 		if pos.auto { return "auto" }
-		return (strings.concatenate(context.temp_allocator, []string{pos.under ? "under" : "over", pos.left ? " left" : ""}) or_else "")
+		return (strings.concatenate([]string{pos.under ? "under" : "over", pos.left ? " left" : ""}, context.temp_allocator) or_else "")
 	case "text-emphasis-skip":
-		parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-		for k in style.Emphasis_Skip { if k in cs.text_emphasis_skip { collections.array_alloc_append(&parts, kw(k)) } }
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+		parts := collections.array_make(string, 4, context.temp_allocator)
+		for k in style.Emphasis_Skip { if k in cs.text_emphasis_skip { collections.array_append(&parts, kw(k)) } }
+		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "-webkit-text-stroke-color": return css_color(style.stroke_color(cs))
 	case "-webkit-text-stroke-width": return css_length(style.px(cs.text_stroke_width))
 	case "text-transform": return kw(cs.text_transform)
@@ -813,7 +813,7 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 	case "background-color": return css_color(cs.background_color)
 	case "background-image":
 		#partial switch cs.background_image.kind {
-		case .Url: return fmt.printf_alloc(context.temp_allocator, "url(\"%s\")", fmt.value(cs.background_image.url))
+		case .Url: return fmt.temp("url(\"{}\")", cs.background_image.url)
 		case .Gradient: return cs.background_image.gradient
 		}
 		return "none"
@@ -823,14 +823,14 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		if r[0] == .No_Repeat && r[1] == .No_Repeat { return "no-repeat" }
 		if r[0] == .Repeat && r[1] == .No_Repeat { return "repeat-x" }
 		if r[0] == .No_Repeat && r[1] == .Repeat { return "repeat-y" }
-		return (strings.concatenate(context.temp_allocator, []string{kw(r[0]), " ", kw(r[1])}) or_else "")
-	case "background-position": return (strings.concatenate(context.temp_allocator, []string{css_length(cs.background_position[0]), " ", css_length(cs.background_position[1])}) or_else "")
+		return (strings.concatenate([]string{kw(r[0]), " ", kw(r[1])}, context.temp_allocator) or_else "")
+	case "background-position": return (strings.concatenate([]string{css_length(cs.background_position[0]), " ", css_length(cs.background_position[1])}, context.temp_allocator) or_else "")
 	case "background-size":
 		switch cs.background_size.kind {
 		case .Auto: return "auto"
 		case .Cover: return "cover"
 		case .Contain: return "contain"
-		case .Length: return (strings.concatenate(context.temp_allocator, []string{css_length(cs.background_size.w), " ", css_length(cs.background_size.h)}) or_else "")
+		case .Length: return (strings.concatenate([]string{css_length(cs.background_size.w), " ", css_length(cs.background_size.h)}, context.temp_allocator) or_else "")
 		}
 	case "background-attachment": return len(cs.background_attachments) > 0 ? kw(cs.background_attachments[0]) : "scroll"
 	case "background-origin": return len(cs.background_origins) > 0 ? kw(cs.background_origins[0]) : "padding-box"
@@ -845,9 +845,9 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		#partial switch cs.content.kind {
 		case .None: return "none"
 		case .Items:
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for it in cs.content.items { if it.kind == .Text { fmt.printf_builder(&b, "\"%s\"", fmt.value(it.text)) } }
-			return strings.allocator_builder_to_string(&b)
+			b := strings.builder_make(0, context.temp_allocator)
+			for it in cs.content.items { if it.kind == .Text { fmt.write(&b, "\"{}\"", it.text) } }
+			return strings.to_string(&b)
 		}
 		return "normal"
 	case "outline-width": return css_px(cs.outline_style == .None ? 0 : cs.outline_width)
@@ -865,53 +865,53 @@ computed_value :: proc(cs: ^style.Computed, name_in: string, used: Used_Box) -> 
 		// a matrix that does something in 3D is a matrix3d() (CSS Transforms 2 §serialization of the computed value)
 		m4 := style.ops_matrix4(cs.transform, bw, bh)
 		if !style.m4_is_2d(m4, 0) {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			strings.allocator_builder_append_string(&b, "matrix3d(")
+			b := strings.builder_make(0, context.temp_allocator)
+			strings.builder_write_string(&b, "matrix3d(")
 			for v, i in m4 {
-				if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-				strings.allocator_builder_append_string(&b, css_num(v))
+				if i > 0 { strings.builder_write_string(&b, ", ") }
+				strings.builder_write_string(&b, css_num(v))
 			}
-			strings.allocator_builder_append_string(&b, ")")
-			return strings.allocator_builder_to_string(&b)
+			strings.builder_write_string(&b, ")")
+			return strings.to_string(&b)
 		}
 		m := style.ops_matrix(cs.transform, bw, bh)
-		return fmt.printf_alloc(context.temp_allocator, "matrix(%s, %s, %s, %s, %s, %s)", fmt.value(css_num(m[0])), fmt.value(css_num(m[1])), fmt.value(css_num(m[2])), fmt.value(css_num(m[3])), fmt.value(css_num(m[4])), fmt.value(css_num(m[5])))
+		return fmt.temp("matrix({}, {}, {}, {}, {}, {})", css_num(m[0]), css_num(m[1]), css_num(m[2]), css_num(m[3]), css_num(m[4]), css_num(m[5]))
 	case "transform-origin", "perspective-origin":
 		// the resolved value is the used one: percentages and keywords against the border box, in px (CSS Transforms 1 §9)
 		o := name == "transform-origin" ? cs.transform_origin : cs.perspective_origin
-		if !used.ok { return (strings.concatenate(context.temp_allocator, []string{css_length(o[0]), " ", css_length(o[1])}) or_else "") }
+		if !used.ok { return (strings.concatenate([]string{css_length(o[0]), " ", css_length(o[1])}, context.temp_allocator) or_else "") }
 		bw := used.width + used.padding[1] + used.padding[3] + cs.border_width[.Left] + cs.border_width[.Right]
 		bh := used.height + used.padding[0] + used.padding[2] + cs.border_width[.Top] + cs.border_width[.Bottom]
 		if name == "transform-origin" && cs.transform_origin_z != 0 {
-			return fmt.printf_alloc(context.temp_allocator, "%s %s %s", fmt.value(css_px(style.resolve(o[0], bw))), fmt.value(css_px(style.resolve(o[1], bh))), fmt.value(css_px(cs.transform_origin_z)))
+			return fmt.temp("{} {} {}", css_px(style.resolve(o[0], bw)), css_px(style.resolve(o[1], bh)), css_px(cs.transform_origin_z))
 		}
-		return fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(css_px(style.resolve(o[0], bw))), fmt.value(css_px(style.resolve(o[1], bh))))
+		return fmt.temp("{} {}", css_px(style.resolve(o[0], bw)), css_px(style.resolve(o[1], bh)))
 	case "perspective": return cs.perspective > 0 ? css_px(cs.perspective) : "none"
 	case "translate":
 		// (CSS Transforms 2 §individual-transform-serialization: the shortest form that says the same)
 		if !cs.translate.set { return "none" }
 		t := cs.translate
 		y_zero := t.y.kind == .Px && t.y.v == 0
-		if t.z != 0 { return fmt.printf_alloc(context.temp_allocator, "%s %s %s", fmt.value(css_length(t.x)), fmt.value(css_length(t.y)), fmt.value(css_px(t.z))) }
+		if t.z != 0 { return fmt.temp("{} {} {}", css_length(t.x), css_length(t.y), css_px(t.z)) }
 		if y_zero { return css_length(t.x) }
-		return fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(css_length(t.x)), fmt.value(css_length(t.y)))
+		return fmt.temp("{} {}", css_length(t.x), css_length(t.y))
 	case "rotate":
 		if !cs.rotate.set { return "none" }
 		r := cs.rotate
-		deg :: proc(rad: f32) -> string { return fmt.printf_alloc(context.temp_allocator, "%sdeg", fmt.value(css_num(rad * 180 / 3.14159265358979323846))) }
+		deg :: proc(rad: f32) -> string { return fmt.temp("{}deg", css_num(rad * 180 / 3.14159265358979323846)) }
 		ax, ay, az := r.axis[0], r.axis[1], r.axis[2]
 		switch {
 		case ax == 0 && ay == 0 && az != 0: return deg(az > 0 ? r.angle : -r.angle)
-		case ay == 0 && az == 0 && ax != 0: return fmt.printf_alloc(context.temp_allocator, "x %s", fmt.value(deg(ax > 0 ? r.angle : -r.angle)))
-		case ax == 0 && az == 0 && ay != 0: return fmt.printf_alloc(context.temp_allocator, "y %s", fmt.value(deg(ay > 0 ? r.angle : -r.angle)))
+		case ay == 0 && az == 0 && ax != 0: return fmt.temp("x {}", deg(ax > 0 ? r.angle : -r.angle))
+		case ax == 0 && az == 0 && ay != 0: return fmt.temp("y {}", deg(ay > 0 ? r.angle : -r.angle))
 		}
-		return fmt.printf_alloc(context.temp_allocator, "%s %s %s %s", fmt.value(css_num(ax)), fmt.value(css_num(ay)), fmt.value(css_num(az)), fmt.value(deg(r.angle)))
+		return fmt.temp("{} {} {} {}", css_num(ax), css_num(ay), css_num(az), deg(r.angle))
 	case "scale":
 		if !cs.scale.set { return "none" }
 		s := cs.scale.s
-		if s[2] != 1 { return fmt.printf_alloc(context.temp_allocator, "%s %s %s", fmt.value(css_num(s[0])), fmt.value(css_num(s[1])), fmt.value(css_num(s[2]))) }
+		if s[2] != 1 { return fmt.temp("{} {} {}", css_num(s[0]), css_num(s[1]), css_num(s[2])) }
 		if s[0] == s[1] { return css_num(s[0]) }
-		return fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(css_num(s[0])), fmt.value(css_num(s[1])))
+		return fmt.temp("{} {}", css_num(s[0]), css_num(s[1]))
 	case "transform-style": return cs.transform_style == .Preserve_3d ? "preserve-3d" : "flat"
 	case "backface-visibility": return cs.backface_visibility == .Hidden ? "hidden" : "visible"
 	}
@@ -929,7 +929,7 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 	get :: proc(cs: ^style.Computed, used: Used_Box, name: string) -> string { return computed_value(cs, name, used) }
 	four :: proc(cs: ^style.Computed, used: Used_Box, top, right, bottom, left: string) -> string { return css_four(get(cs, used, top), get(cs, used, right), get(cs, used, bottom), get(cs, used, left)) }
 	line :: proc(cs: ^style.Computed, used: Used_Box, width, stl, color: string) -> string {
-		return (strings.join(context.temp_allocator, []string{get(cs, used, width), get(cs, used, stl), get(cs, used, color)}, " ") or_else "")
+		return (strings.join([]string{get(cs, used, width), get(cs, used, stl), get(cs, used, color)}, " ", context.temp_allocator) or_else "")
 	}
 	switch name {
 	case "border-radius": return four(cs, used, "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius")
@@ -944,39 +944,39 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 		t := get(cs, used, "border-top")
 		for s in ([3]string{"border-right", "border-bottom", "border-left"}) { if get(cs, used, s) != t { return "" } }
 		return t
-	case "outline": return (strings.join(context.temp_allocator, []string{get(cs, used, "outline-color"), get(cs, used, "outline-style"), get(cs, used, "outline-width")}, " ") or_else "")
+	case "outline": return (strings.join([]string{get(cs, used, "outline-color"), get(cs, used, "outline-style"), get(cs, used, "outline-width")}, " ", context.temp_allocator) or_else "")
 	case "inset": return four(cs, used, "top", "right", "bottom", "left")
 	case "gap":
 		r, c := get(cs, used, "row-gap"), get(cs, used, "column-gap")
-		return r == c ? r : (strings.concatenate(context.temp_allocator, []string{r, " ", c}) or_else "")
-	case "flex": return (strings.join(context.temp_allocator, []string{get(cs, used, "flex-grow"), get(cs, used, "flex-shrink"), get(cs, used, "flex-basis")}, " ") or_else "")
-	case "flex-flow": return (strings.join(context.temp_allocator, []string{get(cs, used, "flex-direction"), get(cs, used, "flex-wrap")}, " ") or_else "")
+		return r == c ? r : (strings.concatenate([]string{r, " ", c}, context.temp_allocator) or_else "")
+	case "flex": return (strings.join([]string{get(cs, used, "flex-grow"), get(cs, used, "flex-shrink"), get(cs, used, "flex-basis")}, " ", context.temp_allocator) or_else "")
+	case "flex-flow": return (strings.join([]string{get(cs, used, "flex-direction"), get(cs, used, "flex-wrap")}, " ", context.temp_allocator) or_else "")
 	case "text-decoration":
 		// (the shortest that says it: what has its initial value goes)
-		parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-		if cs.text_decoration != {} { collections.array_alloc_append(&parts, get(cs, used, "text-decoration-line")) }
-		if cs.text_decoration_thickness.kind != .Auto { collections.array_alloc_append(&parts, get(cs, used, "text-decoration-thickness")) }
-		if cs.text_decoration_style != .Solid { collections.array_alloc_append(&parts, get(cs, used, "text-decoration-style")) }
-		if cs.text_decoration_color != cs.color { collections.array_alloc_append(&parts, get(cs, used, "text-decoration-color")) }
-		return parts.count == 0 ? "none" : (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
-	case "text-emphasis": return (strings.join(context.temp_allocator, []string{get(cs, used, "text-emphasis-style"), get(cs, used, "text-emphasis-color")}, " ") or_else "")
-	case "-webkit-text-stroke": return (strings.join(context.temp_allocator, []string{get(cs, used, "-webkit-text-stroke-width"), get(cs, used, "-webkit-text-stroke-color")}, " ") or_else "")
+		parts := collections.array_make(string, 4, context.temp_allocator)
+		if cs.text_decoration != {} { collections.array_append(&parts, get(cs, used, "text-decoration-line")) }
+		if cs.text_decoration_thickness.kind != .Auto { collections.array_append(&parts, get(cs, used, "text-decoration-thickness")) }
+		if cs.text_decoration_style != .Solid { collections.array_append(&parts, get(cs, used, "text-decoration-style")) }
+		if cs.text_decoration_color != cs.color { collections.array_append(&parts, get(cs, used, "text-decoration-color")) }
+		return parts.count == 0 ? "none" : (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
+	case "text-emphasis": return (strings.join([]string{get(cs, used, "text-emphasis-style"), get(cs, used, "text-emphasis-color")}, " ", context.temp_allocator) or_else "")
+	case "-webkit-text-stroke": return (strings.join([]string{get(cs, used, "-webkit-text-stroke-width"), get(cs, used, "-webkit-text-stroke-color")}, " ", context.temp_allocator) or_else "")
 	case "background":
 		if len(cs.background_images) > 1 { return "" }   // (the longhands below answer for the first layer)
-		return fmt.printf_alloc(context.temp_allocator, "%s %s %s %s %s / %s %s %s", fmt.value(get(cs, used, "background-color")), fmt.value(get(cs, used, "background-image")), fmt.value(get(cs, used, "background-repeat")), fmt.value(get(cs, used, "background-attachment")), fmt.value(get(cs, used, "background-position")), fmt.value(get(cs, used, "background-size")), fmt.value(get(cs, used, "background-origin")), fmt.value(get(cs, used, "background-clip")))
+		return fmt.temp("{} {} {} {} {} / {} {} {}", get(cs, used, "background-color"), get(cs, used, "background-image"), get(cs, used, "background-repeat"), get(cs, used, "background-attachment"), get(cs, used, "background-position"), get(cs, used, "background-size"), get(cs, used, "background-origin"), get(cs, used, "background-clip"))
 	case "font":
-		parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-		if st := get(cs, used, "font-style"); st != "normal" { collections.array_alloc_append(&parts, st) }
-		if w := get(cs, used, "font-weight"); w != "400" { collections.array_alloc_append(&parts, w) }
+		parts := collections.array_make(string, 4, context.temp_allocator)
+		if st := get(cs, used, "font-style"); st != "normal" { collections.array_append(&parts, st) }
+		if w := get(cs, used, "font-weight"); w != "400" { collections.array_append(&parts, w) }
 		size := get(cs, used, "font-size")
 		lh := get(cs, used, "line-height")
-		collections.array_alloc_append(&parts, lh == "normal" ? size : (strings.concatenate(context.temp_allocator, []string{size, " / ", lh}) or_else ""))
-		collections.array_alloc_append(&parts, get(cs, used, "font-family"))
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+		collections.array_append(&parts, lh == "normal" ? size : (strings.concatenate([]string{size, " / ", lh}, context.temp_allocator) or_else ""))
+		collections.array_append(&parts, get(cs, used, "font-family"))
+		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	case "mask-image":   // (no shorthand, but no case above: the first layer, as the background's)
 		if len(cs.mask_images) > 0 {
 			#partial switch im := cs.mask_images[0]; im.kind {
-			case .Url: return fmt.printf_alloc(context.temp_allocator, "url(\"%s\")", fmt.value(im.url))
+			case .Url: return fmt.temp("url(\"{}\")", im.url)
 			case .Gradient: return im.gradient
 			}
 		}
@@ -989,9 +989,9 @@ computed_shorthand :: proc(cs: ^style.Computed, name: string, used: Used_Box) ->
 @(private)
 css_four :: proc(a, b, c, d: string) -> string {
 	switch {
-	case b != d: return (strings.join(context.temp_allocator, []string{a, b, c, d}, " ") or_else "")
-	case a != c: return (strings.join(context.temp_allocator, []string{a, b, c}, " ") or_else "")
-	case a != b: return (strings.concatenate(context.temp_allocator, []string{a, " ", b}) or_else "")
+	case b != d: return (strings.join([]string{a, b, c, d}, " ", context.temp_allocator) or_else "")
+	case a != c: return (strings.join([]string{a, b, c}, " ", context.temp_allocator) or_else "")
+	case a != b: return (strings.concatenate([]string{a, " ", b}, context.temp_allocator) or_else "")
 	}
 	return a
 }
@@ -1041,21 +1041,21 @@ ComputedStyle_get :: proc(c: ^Call, element: Api_Element, pseudo: string, name: 
 absolute_css_urls :: proc(p: ^Page, value: string) -> string {
 	OPEN :: "url(\""
 	if !strings.contains(value, OPEN) { return value }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	rest := value
 	for {
 		at := strings.index_string(rest, OPEN)
 		if at < 0 { break }
-		strings.allocator_builder_append_string(&b, rest[:at + len(OPEN)])
+		strings.builder_write_string(&b, rest[:at + len(OPEN)])
 		rest = rest[at + len(OPEN):]
 		end := strings.index_byte(rest, '"')
 		if end < 0 { break }
 		abs, ok := css_url_absolute(p, rest[:end])
-		strings.allocator_builder_append_string(&b, ok ? abs : rest[:end])
+		strings.builder_write_string(&b, ok ? abs : rest[:end])
 		rest = rest[end:]
 	}
-	strings.allocator_builder_append_string(&b, rest)
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, rest)
+	return strings.to_string(&b)
 }
 
 // The standard name an alias stands for ("-webkit-box-shadow" -> "box-shadow", "margin-inline-start" -> "margin-left").

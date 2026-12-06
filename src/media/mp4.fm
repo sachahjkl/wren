@@ -96,11 +96,11 @@ mp4_init :: proc(d: ^Mp4_Demuxer, sink: Demux_Sink, limits := MP4_LIMITS_DEFAULT
 }
 
 mp4_destroy :: proc(d: ^Mp4_Demuxer) {
-	for &t in collections.array_alloc_slice(&d.tracks) { mp4_track_free(&t) }
-	collections.array_alloc_destroy(&d.tracks)
-	collections.array_alloc_destroy(&d.buf)
-	collections.array_alloc_destroy(&d.pending)
-	collections.array_alloc_destroy(&d.carry)
+	for &t in collections.to_slice(&d.tracks) { mp4_track_free(&t) }
+	collections.destroy(&d.tracks)
+	collections.destroy(&d.buf)
+	collections.destroy(&d.pending)
+	collections.destroy(&d.carry)
 	d^ = {}
 }
 
@@ -109,10 +109,10 @@ mp4_destroy :: proc(d: ^Mp4_Demuxer) {
 mp4_reset_parser :: proc(d: ^Mp4_Demuxer) {
 	d.state = .Header
 	d.hdr_len = 0
-	collections.array_alloc_clear(&d.buf)
-	collections.array_alloc_clear(&d.pending)
+	collections.clear(&d.buf)
+	collections.clear(&d.pending)
 	d.head = 0
-	collections.array_alloc_clear(&d.carry)
+	collections.clear(&d.carry)
 	d.retain = false
 	d.error = .None
 }
@@ -120,7 +120,7 @@ mp4_reset_parser :: proc(d: ^Mp4_Demuxer) {
 @(private = "file")
 mp4_track_free :: proc(t: ^Mp4_Track) {
 	track_destroy(&t.info)
-	memory.allocator_free_slice(context.allocator, t.stts); memory.allocator_free_slice(context.allocator, t.ctts); memory.allocator_free_slice(context.allocator, t.stsc); memory.allocator_free_slice(context.allocator, t.stsz); memory.allocator_free_slice(context.allocator, t.chunks); memory.allocator_free_slice(context.allocator, t.sync); memory.allocator_free_slice(context.allocator, t.chunks64)
+	memory.free(t.stts, context.allocator); memory.free(t.ctts, context.allocator); memory.free(t.stsc, context.allocator); memory.free(t.stsz, context.allocator); memory.free(t.chunks, context.allocator); memory.free(t.sync, context.allocator); memory.free(t.chunks64, context.allocator)
 	t^ = {}
 }
 
@@ -159,12 +159,12 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 		case .Collect:
 			want := int(d.box_end - d.box_start) - d.buf.count
 			n := min(len(rest), want)
-			collections.array_alloc_append_slice(&d.buf, rest[:n])
+			collections.append_slice(&d.buf, rest[:n])
 			rest = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.box_end - d.box_start) {
 				mp4_box_complete(d)
-				collections.array_alloc_clear(&d.buf)
+				collections.clear(&d.buf)
 				d.state = .Header
 				d.hdr_len = 0
 			}
@@ -177,7 +177,7 @@ mp4_feed :: proc(d: ^Mp4_Demuxer, data: []u8) -> Parse_Error {
 			if d.box_end != max(u64) && d.pos >= d.box_end {
 				d.state = .Header
 				d.hdr_len = 0
-				if !d.retain { collections.array_alloc_clear(&d.carry) }
+				if !d.retain { collections.clear(&d.carry) }
 			}
 		}
 	}
@@ -204,15 +204,15 @@ mp4_box_header :: proc(d: ^Mp4_Demuxer, hdr_len: int) {
 	switch typ {
 	case "moov", "moof":
 		if d.box_end == max(u64) || d.box_end - d.box_start > u64(d.limits.max_box_bytes) { d.error = .Too_Large; return }
-		collections.array_alloc_clear(&d.buf)
-		collections.array_alloc_append_slice(&d.buf, d.hdr[:hdr_len])
-		if d.box_end - d.box_start == u64(hdr_len) { mp4_box_complete(d); collections.array_alloc_clear(&d.buf); d.hdr_len = 0; return }
+		collections.clear(&d.buf)
+		collections.append_slice(&d.buf, d.hdr[:hdr_len])
+		if d.box_end - d.box_start == u64(hdr_len) { mp4_box_complete(d); collections.clear(&d.buf); d.hdr_len = 0; return }
 		d.state = .Collect
 		if typ == "moof" { d.moof_start = d.box_start }
 	case "mdat":
 		d.state = .Mdat
 		d.carry_off = d.pos
-		collections.array_alloc_clear(&d.carry)
+		collections.clear(&d.carry)
 		d.retain = d.head >= d.pending.count && !d.saw_moov && d.tracks.count == 0
 		if d.box_end == max(u64) && d.retain { d.error = .Unsupported }   // an open-ended mdat before the moov
 	case:
@@ -229,8 +229,8 @@ mp4_box_header :: proc(d: ^Mp4_Demuxer, hdr_len: int) {
 @(private = "file")
 mp4_box_complete :: proc(d: ^Mp4_Demuxer) {
 	switch string(d.box_type[:]) {
-	case "moov": mp4_moov(d, collections.array_alloc_slice(&d.buf))
-	case "moof": mp4_moof(d, collections.array_alloc_slice(&d.buf))
+	case "moov": mp4_moov(d, collections.to_slice(&d.buf))
+	case "moof": mp4_moof(d, collections.to_slice(&d.buf))
 	}
 }
 
@@ -279,8 +279,8 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 	root, ok := box_at(buf, 0, len(buf))
 	if !ok { d.error = .Malformed; return }
 	// a new initialization segment replaces the tracks
-	for &t in collections.array_alloc_slice(&d.tracks) { mp4_track_free(&t) }
-	collections.array_alloc_clear(&d.tracks)
+	for &t in collections.to_slice(&d.tracks) { mp4_track_free(&t) }
+	collections.clear(&d.tracks)
 	d.movie_timescale = 1000
 	d.duration = 0
 	d.saw_moov = true
@@ -304,7 +304,7 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 			}
 		case "trak":
 			t: Mp4_Track
-			if mp4_trak(d, buf, b, &t) { collections.array_alloc_append(&d.tracks, t) } else { mp4_track_free(&t) }
+			if mp4_trak(d, buf, b, &t) { collections.append(&d.tracks, t) } else { mp4_track_free(&t) }
 		}
 		pos = b.end
 	}
@@ -317,24 +317,24 @@ mp4_moov :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 		pos = b.end
 	}
 	if d.error != .None { return }
-	infos := memory.allocator_make_slice(context.temp_allocator, Track, d.tracks.count)
-	for &t, i in collections.array_alloc_slice(&d.tracks) { infos[i] = t.info }
+	infos := (memory.make_slice(Track, d.tracks.count, context.temp_allocator) or_else nil)
+	for &t, i in collections.to_slice(&d.tracks) { infos[i] = t.info }
 	if d.sink.tracks != nil { d.sink.tracks(d.sink.user, infos, d.duration) }
 	// the samples of a progressive file
 	total := 0
-	for &t in collections.array_alloc_slice(&d.tracks) { total += int(t.stsz_count) }
+	for &t in collections.to_slice(&d.tracks) { total += int(t.stsz_count) }
 	if total > d.limits.max_samples { d.error = .Too_Large; return }
 	first := d.pending.count
-	for &t, i in collections.array_alloc_slice(&d.tracks) { mp4_table_samples(d, &t, u32(i)) }
+	for &t, i in collections.to_slice(&d.tracks) { mp4_table_samples(d, &t, u32(i)) }
 	if d.pending.count > first {
-		batch := collections.array_alloc_slice(&d.pending)[first:]
+		batch := collections.to_slice(&d.pending)[first:]
 		slice.stable_sort_by(batch, proc(a, b: Pending) -> bool { return a.offset < b.offset })
 	}
 	// a retained mdat (moov at the end of the file): deliver from it now
 	if d.carry.count > 0 || d.retain {
 		d.retain = false
-		mp4_deliver(d, collections.array_alloc_slice(&d.carry), d.carry_off)
-		collections.array_alloc_clear(&d.carry)
+		mp4_deliver(d, collections.to_slice(&d.carry), d.carry_off)
+		collections.clear(&d.carry)
 	}
 }
 
@@ -351,7 +351,7 @@ mp4_mvex :: proc(d: ^Mp4_Demuxer, buf: []u8, mvex: Box) {
 		}
 		if b.type == "trex" {
 			id := be32(buf, b.payload + 4)
-			for &t in collections.array_alloc_slice(&d.tracks) {
+			for &t in collections.to_slice(&d.tracks) {
 				if t.info.id == id {
 					t.trex = Trex{duration = be32(buf, b.payload + 12), size = be32(buf, b.payload + 16), flags = be32(buf, b.payload + 20)}
 					t.has_trex = true
@@ -417,7 +417,7 @@ mp4_trak :: proc(d: ^Mp4_Demuxer, buf: []u8, trak: Box, t: ^Mp4_Track) -> bool {
 					}
 					mdhd_found = true
 					lang := be16(buf, o)
-					t.info.language = strings.clone_or_empty(base.process_allocator(), string([]u8{u8(((lang >> 10) & 31) + 0x60), u8(((lang >> 5) & 31) + 0x60), u8((lang & 31) + 0x60)}))
+					t.info.language = (strings.clone(string([]u8{u8(((lang >> 10) & 31) + 0x60), u8(((lang >> 5) & 31) + 0x60), u8((lang & 31) + 0x60)}), base.process_allocator()) or_else "")
 				case "hdlr":
 					copy(t.handler[:], buf[mb.payload + 8:mb.payload + 12])
 				case "minf":
@@ -487,7 +487,7 @@ mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 		case "stz2":
 			fsz := int(_fn_b8(buf, p + 7))
 			t.stsz_count = be32(buf, p + 8)
-			t.stsz = memory.allocator_make_slice(context.allocator, u32, int(t.stsz_count))
+			t.stsz = (memory.make_slice(u32, int(t.stsz_count), context.allocator) or_else nil)
 			o := p + 12
 			for i in 0 ..< int(t.stsz_count) {
 				switch fsz {
@@ -501,7 +501,7 @@ mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 		case "stco": t.chunks = read_u32s(buf, p + 8, int(be32(buf, p + 4)), b.end)
 		case "co64":
 			n := int(be32(buf, p + 4))
-			if p + 8 + n * 8 <= b.end { t.chunks64 = memory.allocator_make_slice(context.allocator, u64, int(n)); for i in 0 ..< n { t.chunks64[i] = be64(buf, p + 8 + i * 8) } }
+			if p + 8 + n * 8 <= b.end { t.chunks64 = (memory.make_slice(u64, int(n), context.allocator) or_else nil); for i in 0 ..< n { t.chunks64[i] = be64(buf, p + 8 + i * 8) } }
 		case "stss":
 			t.sync = read_u32s(buf, p + 8, int(be32(buf, p + 4)), b.end)
 			t.has_sync = true
@@ -513,7 +513,7 @@ mp4_stbl :: proc(d: ^Mp4_Demuxer, buf: []u8, stbl: Box, t: ^Mp4_Track) {
 @(private = "file")
 read_u32s :: proc(buf: []u8, o, n, limit: int) -> []u32 {
 	if n < 0 || o + n * 4 > limit || n > MP4_MAX_TABLE_ENTRIES { return nil }
-	out := memory.allocator_make_slice(context.allocator, u32, n)
+	out := (memory.make_slice(u32, n, context.allocator) or_else nil)
 	for i in 0 ..< n { out[i] = be32(buf, o + i * 4) }
 	return out
 }
@@ -558,22 +558,22 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 		data := buf[c.payload:c.end]
 		switch c.type {
 		case "avcC":
-			info.config = slice.clone_or_nil(heap, data)
+			info.config = (slice.clone(data, heap) or_else nil)
 			if len(data) >= 5 { info.nal_length_size = int(data[4] & 3) + 1 }
-			if len(data) >= 4 { info.codec_string = strings.clone_or_empty(heap, fmt_hex_codec(string(kind[:]), data[1:4])) }
+			if len(data) >= 4 { info.codec_string = (strings.clone(fmt_hex_codec(string(kind[:]), data[1:4]), heap) or_else "") }
 		case "hvcC":
-			info.config = slice.clone_or_nil(heap, data)
+			info.config = (slice.clone(data, heap) or_else nil)
 			if len(data) >= 22 { info.nal_length_size = int(data[21] & 3) + 1 }
-			info.codec_string = strings.clone_or_empty(heap, string(kind[:]))
+			info.codec_string = (strings.clone(string(kind[:]), heap) or_else "")
 		case "vpcC":
-			info.config = slice.clone_or_nil(heap, data)
+			info.config = (slice.clone(data, heap) or_else nil)
 			if len(data) >= 12 {
 				// FullBox(4) profile level bitdepth|chroma|range colourPrimaries transfer matrix
 				info.bit_depth = int(data[6] >> 4)
 				info.color = Color_Info{known = true, full_range = data[6] & 1 != 0, primaries = data[7], coeffs = h273_matrix(data[9]), transfer = h273_transfer(data[8])}
 			}
 		case "av1C":
-			info.config = slice.clone_or_nil(heap, data)
+			info.config = (slice.clone(data, heap) or_else nil)
 			if len(data) >= 4 { info.bit_depth = (data[2] & 0x40) != 0 ? ((data[2] & 0x20) != 0 ? 12 : 10) : 8 }
 		case "esds": mp4_esds(data, info, heap)
 		case "dOps":
@@ -581,22 +581,22 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 				ch := int(data[1])
 				pre := be16(data, 2)
 				rate := be32(data, 4)
-				head := collections.array_alloc_make(heap, u8, 19 + len(data))
-				collections.array_alloc_append_slice(&head, []u8{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
+				head := collections.array_make(u8, 19 + len(data), heap)
+				collections.append_slice(&head, []u8{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, u8(ch)})
 				put_le16(&head, pre)
 				put_le32(&head, rate)
 				put_le16(&head, be16(data, 8))   // output gain (big-endian in dOps, little-endian in OpusHead)
-				collections.array_alloc_append(&head, data[10])
-				if len(data) > 11 { collections.array_alloc_append_slice(&head, data[11:]) }
-				info.config = collections.array_alloc_slice(&head)
+				collections.append(&head, data[10])
+				if len(data) > 11 { collections.append_slice(&head, data[11:]) }
+				info.config = collections.to_slice(&head)
 				info.codec_delay = time_from_ticks(i64(pre), 48000)
 				info.channels = ch
 				info.sample_rate = 48000
-				info.codec_string = strings.clone_or_empty(heap, "opus")
+				info.codec_string = (strings.clone("opus", heap) or_else "")
 			}
 		case "dfLa":
 			// FLAC in MP4: after the FullBox, metadata blocks; the STREAMINFO block is the first
-			if len(data) > 8 { info.config = slice.clone_or_nil(heap, data[4:]) }
+			if len(data) > 8 { info.config = (slice.clone(data[4:], heap) or_else nil) }
 		case "colr":
 			if len(data) >= 11 && string(data[:4]) == "nclx" {
 				info.color = Color_Info{known = true, primaries = u8(be16(data, 4)), transfer = h273_transfer(u8(be16(data, 6))), coeffs = h273_matrix(u8(be16(data, 8))), full_range = data[10] & 0x80 != 0}
@@ -606,10 +606,10 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 	}
 	if info.codec_string == "" {
 		switch info.codec {
-		case .AAC: info.codec_string = strings.clone_or_empty(heap, "mp4a.40.2")
-		case .VP9: info.codec_string = strings.clone_or_empty(heap, "vp09")
-		case .AV1: info.codec_string = strings.clone_or_empty(heap, "av01")
-		case .Opus: info.codec_string = strings.clone_or_empty(heap, "opus")
+		case .AAC: info.codec_string = (strings.clone("mp4a.40.2", heap) or_else "")
+		case .VP9: info.codec_string = (strings.clone("vp09", heap) or_else "")
+		case .AV1: info.codec_string = (strings.clone("av01", heap) or_else "")
+		case .Opus: info.codec_string = (strings.clone("opus", heap) or_else "")
 		case .H264, .HEVC, .VP8, .Vorbis, .MP3, .FLAC, .PCM, .AC3, .EAC3, .None:
 		}
 	}
@@ -618,7 +618,7 @@ mp4_sample_entry :: proc(buf: []u8, e: Box, t: ^Mp4_Track) {
 @(private = "file")
 fmt_hex_codec :: proc(kind: string, profile_compat_level: []u8) -> string {
 	hex := "0123456789abcdef"
-	b := memory.allocator_make_slice(context.temp_allocator, u8, 4 + 1 + 6)
+	b := (memory.make_slice(u8, 4 + 1 + 6, context.temp_allocator) or_else nil)
 	copy(b, kind)
 	b[4] = '.'
 	for i in 0 ..< 3 {
@@ -690,12 +690,12 @@ mp4_esds :: proc(data: []u8, info: ^Track, heap: Allocator) {
 			pos += 13
 		case 0x05:   // DecoderSpecificInfo: the AudioSpecificConfig
 			if pos + size > len(data) { return }
-			info.config = slice.clone_or_nil(heap, data[pos:pos + size])
+			info.config = (slice.clone(data[pos:pos + size], heap) or_else nil)
 			if info.codec == .AAC && size >= 2 {
 				r := Bit_Reader{data = data[pos:pos + size]}
 				aot := bits_read(&r, 5)
 				if aot == 31 { aot = 32 + bits_read(&r, 6) }
-				info.codec_string = strings.clone_or_empty(heap, aac_codec_string(int(aot)))
+				info.codec_string = (strings.clone(aac_codec_string(int(aot)), heap) or_else "")
 			}
 			return
 		case:
@@ -722,7 +722,7 @@ aac_codec_string :: proc(aot: int) -> string {
 mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 	n := int(t.stsz_count)
 	defer {
-		memory.allocator_free_slice(context.allocator, t.stts); memory.allocator_free_slice(context.allocator, t.ctts); memory.allocator_free_slice(context.allocator, t.stsc); memory.allocator_free_slice(context.allocator, t.stsz); memory.allocator_free_slice(context.allocator, t.chunks); memory.allocator_free_slice(context.allocator, t.sync); memory.allocator_free_slice(context.allocator, t.chunks64)
+		memory.free(t.stts, context.allocator); memory.free(t.ctts, context.allocator); memory.free(t.stsc, context.allocator); memory.free(t.stsz, context.allocator); memory.free(t.chunks, context.allocator); memory.free(t.sync, context.allocator); memory.free(t.chunks64, context.allocator)
 		t.stts, t.ctts, t.stsc, t.stsz, t.chunks, t.sync, t.chunks64 = nil, nil, nil, nil, nil, nil, nil
 		t.stsz_count = 0
 	}
@@ -777,7 +777,7 @@ mp4_table_samples :: proc(d: ^Mp4_Demuxer, t: ^Mp4_Track, track: u32) {
 			p.pts = time_from_ticks(dts + cts_off - t.edit_shift, ts) + t.edit_delay
 			p.dur = time_from_ticks(dur, ts)
 			if p.pts + p.dur <= 0 { p.flags += {.Pre_Roll} }
-			collections.array_alloc_append(&d.pending, p)
+			collections.append(&d.pending, p)
 			off += u64(size)
 			dts += dur
 			sample += 1
@@ -802,7 +802,7 @@ mp4_moof :: proc(d: ^Mp4_Demuxer, buf: []u8) {
 		pos = b.end
 	}
 	if d.pending.count > first {
-		batch := collections.array_alloc_slice(&d.pending)[first:]
+		batch := collections.to_slice(&d.pending)[first:]
 		slice.stable_sort_by(batch, proc(a, b: Pending) -> bool { return a.offset < b.offset })
 	}
 }
@@ -827,7 +827,7 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 	if flags & 0x20 != 0 { def_flags = be32(buf, o); o += 4; have_flags = true }
 	if flags & 0x20000 != 0 { var_base = d.moof_start; has_base = true }
 	ti := -1
-	for &t, i in collections.array_alloc_slice(&d.tracks) { if t.info.id == id { ti = i; break } }
+	for &t, i in collections.to_slice(&d.tracks) { if t.info.id == id { ti = i; break } }
 	if ti < 0 { return legacy_base }
 	t := &d.tracks.data[ti]
 	if !have_dur && t.has_trex { def_dur = t.trex.duration }
@@ -876,7 +876,7 @@ mp4_traf :: proc(d: ^Mp4_Demuxer, buf: []u8, traf: Box, legacy_base: u64) -> u64
 				s.pts = time_from_ticks(dts + cts - t.edit_shift, ts) + t.edit_delay
 				s.dur = time_from_ticks(i64(dur), ts)
 				if s.pts + s.dur <= 0 { s.flags += {.Pre_Roll} }
-				collections.array_alloc_append(&d.pending, s)
+				collections.append(&d.pending, s)
 			}
 			cursor += u64(size)
 			dts += i64(dur)
@@ -895,34 +895,34 @@ mp4_mdat_bytes :: proc(d: ^Mp4_Demuxer, chunk: []u8) {
 	abs := d.pos
 	if d.retain {
 		if d.carry.count + len(chunk) > d.limits.max_retain_bytes { d.error = .Too_Large; return }
-		collections.array_alloc_append_slice(&d.carry, chunk)
+		collections.append_slice(&d.carry, chunk)
 		return
 	}
 	if d.carry.count > 0 {
-		collections.array_alloc_append_slice(&d.carry, chunk)
-		mp4_deliver(d, collections.array_alloc_slice(&d.carry), d.carry_off)
+		collections.append_slice(&d.carry, chunk)
+		mp4_deliver(d, collections.to_slice(&d.carry), d.carry_off)
 	} else {
 		mp4_deliver(d, chunk, abs)
 	}
 	// keep what the next pending sample still needs
 	if d.head >= d.pending.count {
-		collections.array_alloc_clear(&d.carry)
+		collections.clear(&d.carry)
 		return
 	}
 	next := d.pending.data[d.head].offset
 	if d.carry.count > 0 {
 		cut := next > d.carry_off ? int(min(next - d.carry_off, u64(d.carry.count))) : 0
-		collections.array_alloc_remove_range(&d.carry, 0, cut)
+		collections.remove_range(&d.carry, 0, cut)
 		d.carry_off += u64(cut)
 	} else {
 		end := abs + u64(len(chunk))
 		if next < end && next >= abs {
-			collections.array_alloc_append_slice(&d.carry, chunk[next - abs:])
+			collections.append_slice(&d.carry, chunk[next - abs:])
 			d.carry_off = next
 		}
 	}
 	if d.head > MP4_PENDING_COMPACT_BYTES && d.head * 2 > d.pending.count {
-		collections.array_alloc_remove_range(&d.pending, 0, d.head)
+		collections.remove_range(&d.pending, 0, d.head)
 		d.head = 0
 	}
 }
@@ -941,7 +941,7 @@ mp4_deliver :: proc(d: ^Mp4_Demuxer, win: []u8, off: u64) {
 		}
 		if p.size > 0 && d.sink.sample != nil {
 			heap := base.process_allocator()
-			data := memory.allocator_make_slice(heap, u8, int(p.size))
+			data := (memory.make_slice(u8, int(p.size), heap) or_else nil)
 			copy(data, win[p.offset - off:][:p.size])
 			d.sink.sample(d.sink.user, int(p.track), Sample{dts = p.dts, pts = p.pts, duration = p.dur, flags = p.flags, config = p.config, data = data})
 		}

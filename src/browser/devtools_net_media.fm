@@ -72,18 +72,18 @@ net_media_active :: proc(app: ^App) -> bool { return app.net_media.mode != .None
 net_media_remove_file :: proc(app: ^App, path: string) {
 	if path == "" { return }
 	if profile_pool_ready(app) {
-		p := memory.allocator_new(base.process_allocator(), string)
-		p^ = strings.clone_or_empty(base.process_allocator(), path)
+		p := (memory.new(string, base.process_allocator()) or_else nil)
+		p^ = (strings.clone(path, base.process_allocator()) or_else "")
 		drop :: proc(data: rawptr) {
 			s := (^string)(data)
-			memory.allocator_free_string(base.process_allocator(), s^)
-			memory.allocator_free_ptr(base.process_allocator(), s)
+			memory.free(s^, base.process_allocator())
+			memory.free(s, base.process_allocator())
 		}
 		host.run_blocking(&app.blocking, proc(data: rawptr) {
 			s := (^string)(data)
 			_ = os.remove(s^)
-			memory.allocator_free_string(base.process_allocator(), s^)
-			memory.allocator_free_ptr(base.process_allocator(), s)
+			memory.free(s^, base.process_allocator())
+			memory.free(s, base.process_allocator())
 		}, nil, p, drop)
 		return
 	}
@@ -104,7 +104,7 @@ net_media_release :: proc(app: ^App) {
 		if m.path != "" { net_media_remove_file(app, m.path) }
 	case .None:
 	}
-	memory.allocator_free_string(context.allocator, m.err); memory.allocator_free_string(context.allocator, m.path)
+	memory.free(m.err, context.allocator); memory.free(m.path, context.allocator)
 	vol, muted, gen := m.volume, m.muted, m.open_gen
 	m^ = {}
 	m.volume, m.muted, m.open_gen = vol, muted, gen
@@ -139,15 +139,15 @@ net_media_safe_ext :: proc(mime, url: string) -> string {
 @(private = "file")
 net_media_write_free :: proc(data: rawptr) {
 	j := (^Net_Media_Write_Job)(data)
-	memory.allocator_free_string(base.process_allocator(), j.path)
-	memory.allocator_free_slice(base.process_allocator(), j.body)
-	memory.allocator_free_ptr(base.process_allocator(), j)
+	memory.free(j.path, base.process_allocator())
+	memory.free(j.body, base.process_allocator())
+	memory.free(j, base.process_allocator())
 }
 
 @(private = "file")
 net_media_write_work :: proc(data: rawptr) {
 	j := (^Net_Media_Write_Job)(data)
-	j.ok = os.write_entire_file(j.path, j.body)
+	j.ok = os.write_entire_file(j.path, j.body) == .None
 }
 
 @(private = "file")
@@ -163,22 +163,22 @@ net_media_write_done :: proc(data: rawptr) {
 	}
 	m.loading = false
 	if !j.ok {
-		m.err = strings.clone_or_empty(context.allocator, "The media could not be written to a temporary file for the system's player.")
+		m.err = (strings.clone("The media could not be written to a temporary file for the system's player.", context.allocator) or_else "")
 		app_invalidate(app, .Media)
 		return
 	}
-	if _, ok := mci(fmt.printf_alloc(context.temp_allocator, "open \"%s\" alias dtmedia", fmt.value(j.path))); !ok {
-		m.err = strings.clone_or_empty(context.allocator, "The system cannot play this format (the browser's own player reads MP4 and WebM).")
+	if _, ok := mci(fmt.temp("open \"{}\" alias dtmedia", j.path)); !ok {
+		m.err = (strings.clone("The system cannot play this format (the browser's own player reads MP4 and WebM).", context.allocator) or_else "")
 		net_media_remove_file(app, j.path)
 		app_invalidate(app, .Media)
 		return
 	}
-	m.path = strings.clone_or_empty(context.allocator, j.path)
+	m.path = (strings.clone(j.path, context.allocator) or_else "")
 	mci("set dtmedia time format milliseconds")
 	if s, ok := mci("status dtmedia length"); ok { m.duration = f64(parse_int(s)) / MCI_UNITS_PER_SECOND }
 	m.audio = true
 	m.mode = .System
-	mci(fmt.printf_alloc(context.temp_allocator, "setaudio dtmedia volume to %d", fmt.value(int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL))))
+	mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL)))
 	app_invalidate(app, .Media)
 }
 
@@ -197,19 +197,19 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 	m := &app.net_media
 	if m.volume == 0 && !m.muted { m.volume = 0.7 }
 	m.id = e.id
-	body := collections.array_alloc_slice(&e.body)
+	body := collections.to_slice(&e.body)
 	kind := sniff_container(body)
 	if kind != .Unknown {
 		video_shell_init(app)
 		ctx := Demux_Ctx{m = m}
-		defer collections.array_alloc_destroy(&ctx.kinds)
+		defer collections.destroy(&ctx.kinds)
 		sink := media.Demux_Sink{
 			user = &ctx,
 			tracks = proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 				c := (^Demux_Ctx)(user)
 				c.duration = duration
 				for t in tracks {
-					collections.array_alloc_append(&c.kinds, t.kind)
+					collections.append(&c.kinds, t.kind)
 					switch t.kind {
 					case .Video: if c.m.vs == nil { c.m.vs = media.store_create(); media.store_set_config(c.m.vs, 1, media.track_clone(t)); c.m.video = true; c.m.w, c.m.h = t.display_width > 0 ? t.display_width : t.width, t.display_height > 0 ? t.display_height : t.height }
 					case .Audio: if c.m.as == nil { c.m.as = media.store_create(); media.store_set_config(c.m.as, 1, media.track_clone(t)); c.m.audio = true }
@@ -249,26 +249,26 @@ net_media_open :: proc(app: ^App, e: ^Net_Entry) {
 		}
 		media.store_release(m.vs); media.store_release(m.as)
 		m.vs, m.as, m.video, m.audio = nil, nil, false, false
-		m.err = strings.clone_or_empty(context.allocator, "This file could not be read (the container is damaged or has no track the decoders take).")
+		m.err = (strings.clone("This file could not be read (the container is damaged or has no track the decoders take).", context.allocator) or_else "")
 		return
 	}
 	// the system's player, from a file (Windows MCI only)
 	if target.OS != .Windows {
-		m.err = strings.clone_or_empty(context.allocator, "The system cannot play this format (the browser's own player reads MP4 and WebM).")
+		m.err = (strings.clone("The system cannot play this format (the browser's own player reads MP4 and WebM).", context.allocator) or_else "")
 		return
 	}
 	ext := net_media_safe_ext(e.mime, e.url)
 	dir := base.temp_dir(context.temp_allocator)
-	path, _ := strings.join(base.process_allocator(), []string{dir, fmt.printf_alloc(context.temp_allocator, "wren_devtools_media_%d_%d%s", fmt.value(e.id), fmt.value(m.open_gen), fmt.value(ext))}, "/")
+	path, _ := strings.join([]string{dir, fmt.temp("wren_devtools_media_{}_{}{}", e.id, m.open_gen, ext)}, "/", base.process_allocator())
 	// Reject quotes in the temp directory path so MCI command parsing cannot break out of the quoted filename.
 	if strings.index_byte(path, '"') >= 0 {
-		m.err = strings.clone_or_empty(context.allocator, "The media could not be written to a temporary file for the system's player.")
-		memory.allocator_free_string(base.process_allocator(), path)
+		m.err = (strings.clone("The media could not be written to a temporary file for the system's player.", context.allocator) or_else "")
+		memory.free(path, base.process_allocator())
 		return
 	}
-	job := memory.allocator_new(base.process_allocator(), Net_Media_Write_Job)
+	job := (memory.new(Net_Media_Write_Job, base.process_allocator()) or_else nil)
 	job.app, job.id, job.gen, job.path = app, e.id, m.open_gen, path
-	job.body = memory.allocator_make_slice(base.process_allocator(), byte, len(body))
+	job.body = (memory.make_slice(byte, len(body), base.process_allocator()) or_else nil)
 	copy(job.body, body)
 	m.loading = true
 	if profile_pool_ready(app) {
@@ -317,7 +317,7 @@ seek_to :: proc(m: ^Net_Media, s: f64) {
 	switch m.mode {
 	case .Player: media.player_seek(m.player, media.seconds_time(clamp(s, 0, max(m.duration, 0))))
 	case .System:
-		mci(fmt.printf_alloc(context.temp_allocator, "seek dtmedia to %d", fmt.value(int(clamp(s, 0, m.duration) * MCI_UNITS_PER_SECOND))))
+		mci(fmt.temp("seek dtmedia to {}", int(clamp(s, 0, m.duration) * MCI_UNITS_PER_SECOND)))
 		if m.playing { mci("play dtmedia") }
 	case .None:
 	}
@@ -327,7 +327,7 @@ seek_to :: proc(m: ^Net_Media, s: f64) {
 apply_volume :: proc(m: ^Net_Media) {
 	switch m.mode {
 	case .Player: media.player_set_volume(m.player, m.volume, m.muted)
-	case .System: mci(fmt.printf_alloc(context.temp_allocator, "setaudio dtmedia volume to %d", fmt.value(int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL))))
+	case .System: mci(fmt.temp("setaudio dtmedia volume to {}", int(m.muted ? 0 : m.volume * MCI_VOLUME_FULL)))
 	case .None:
 	}
 }
@@ -335,8 +335,8 @@ apply_volume :: proc(m: ^Net_Media) {
 @(private = "file")
 time_text :: proc(s: f64) -> string {
 	t := int(max(s, 0))
-	if t >= SECONDS_PER_HOUR { return fmt.printf_alloc(context.temp_allocator, "%d:%02d:%02d", fmt.value(t / SECONDS_PER_HOUR), fmt.value(t / SECONDS_PER_MINUTE % MINUTES_PER_HOUR), fmt.value(t % SECONDS_PER_MINUTE)) }
-	return fmt.printf_alloc(context.temp_allocator, "%d:%02d", fmt.value(t / SECONDS_PER_MINUTE), fmt.value(t % SECONDS_PER_MINUTE))
+	if t >= SECONDS_PER_HOUR { return fmt.temp("{}:{:02d}:{:02d}", t / SECONDS_PER_HOUR, t / SECONDS_PER_MINUTE % MINUTES_PER_HOUR, t % SECONDS_PER_MINUTE) }
+	return fmt.temp("{}:{:02d}", t / SECONDS_PER_MINUTE, t % SECONDS_PER_MINUTE)
 }
 
 @(private = "file")
@@ -436,7 +436,7 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	case .Player:
 		_, _, ended, perr := media.player_state(m.player)
 		if ended && m.playing { m.playing, m.ended = false, true }
-		if perr != .None && m.err == "" { m.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "The decoder stopped (%s).", fmt.value(enum_name(perr)))) }
+		if perr != .None && m.err == "" { m.err = (strings.clone(fmt.temp("The decoder stopped ({}).", enum_name(perr)), context.allocator) or_else "") }
 	case .System:
 		if m.playing && m.duration > 0 && pos >= m.duration - 0.05 { m.playing, m.ended = false, true }
 	case .None:
@@ -448,7 +448,7 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ui.next({width = ui.px(dt_px(88)), height = ui.pct(1)})
 		ui.custom("###dt_pm_time", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(6), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^)
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%s / %s", fmt.value(time_text(pos)), fmt.value(time_text(m.duration))))))
+		}, (memory.new_clone(dt_frame_str(fmt.temp("{} / {}", time_text(pos), time_text(m.duration))), ui.frame_allocator()) or_else nil))
 		if f, changed := slider("###dt_pm_seek", m.duration > 0 ? f32(pos / m.duration) : 0, 0); changed && m.duration > 0 { seek_to(m, f64(f) * m.duration) }
 		if dt_btn("###dt_pm_mute", m.muted || m.volume == 0 ? .Block : .Eye, tooltip = m.muted ? "Unmute" : "Mute", on = m.muted).clicked { m.muted = !m.muted; apply_volume(m) }
 		if f, changed := slider("###dt_pm_vol", m.muted ? 0 : m.volume, dt_px(70)); changed { m.volume, m.muted = f, false; apply_volume(m) }
@@ -459,7 +459,7 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		eb := ui.build_box({}, "###dt_pm_note")
 		eb.custom, eb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x + dt_px(10), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.bad, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(14))
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(m.err))
+		}, (memory.new_clone(dt_frame_str(m.err), ui.frame_allocator()) or_else nil)
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
 	stage := ui.build_box({.Clip, .Clickable}, "###dt_pm_stage")
@@ -467,7 +467,7 @@ net_media_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	stage.custom = video_stage_paint
 	if sig.clicked { set_playing(m, !m.playing) }
 	if ui.key_press(.Space) && ui.focus_key() == stage.key { set_playing(m, !m.playing) }
-	info := fmt.printf_alloc(context.temp_allocator, "%s%s%s, %s", fmt.value(m.video ? fmt.printf_alloc(context.temp_allocator, "%d \u00d7 %d video", fmt.value(m.w), fmt.value(m.h)) : ""), fmt.value(m.video && m.audio ? " + " : ""), fmt.value(m.audio ? "audio" : ""), fmt.value(dt_size_text(i64(e.body.count))))
+	info := fmt.temp("{}{}{}, {}", m.video ? fmt.temp("{} \u00d7 {} video", m.w, m.h) : "", m.video && m.audio ? " + " : "", m.audio ? "audio" : "", dt_size_text(i64(e.body.count)))
 	_ = info
 }
 

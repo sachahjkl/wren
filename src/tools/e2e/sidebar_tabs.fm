@@ -15,18 +15,18 @@ fmt :: #import "std:format"
 // A page of its own per title (file: pages; a top-level data: address is refused).
 @(private = "file")
 page_titled :: proc(dir, title: string, body: string = "") -> string {
-	return e2e.file_page(dir, fmt.printf_alloc(context.temp_allocator, "%s.html", fmt.value(title)), fmt.printf_alloc(context.temp_allocator, "<!doctype html><meta charset=utf-8><title>%s</title><body style='font:20px sans-serif'>%s %s", fmt.value(title), fmt.value(title), fmt.value(body)))
+	return e2e.file_page(dir, fmt.temp("{}.html", title), fmt.temp("<!doctype html><meta charset=utf-8><title>{}</title><body style='font:20px sans-serif'>{} {}", title, title, body))
 }
 
 // "[Bravo] Alpha": the tabs in order, pinned ones in brackets.
 @(private = "file")
 order :: proc(s: ^e2e.Session) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for x, i in e2e.targets(s).tabs {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-		fmt.printf_builder(&b, x.pinned ? "[%s]" : "%s", fmt.value(x.title))
+		if i > 0 { strings.builder_write_byte(&b, ' ') }
+		fmt.write(&b, x.pinned ? "[{}]" : "{}", x.title)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The interface's animations have ended: what the tab bar draws is where a tab is.
@@ -60,9 +60,9 @@ sidebar_sound :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
 	s := with_five_tabs(t, dir)
 	// (a file: page reads only files under its own folder)
-	tone, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(e2e.repo_root()), fmt.value(SOUND_FILE)))
+	tone, err := os.read_entire_file(fmt.temp("{}/{}", e2e.repo_root(), SOUND_FILE), context.temp_allocator)
 	testing.expect(t, err == .None, "the sound file is there")
-	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/tone.webm", fmt.value(dir)), tone)
+	_ = os.write_entire_file(fmt.temp("{}/tone.webm", dir), tone)
 	e2e.pref_set(s, "media.autoplay.policy", "allow-all")
 	e2e.new_tab(s, page_titled(dir, "Sound", "<audio src='tone.webm' autoplay loop></audio>"))
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { for x in e2e.targets(s).tabs { if x.title == "Sound" && x.audible { return true } }; return false }, "the tab playing a tone to be audible")
@@ -103,7 +103,7 @@ sidebar_persist :: proc(t: ^testing.T) {
 
 	s = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = prefs, url = page_titled(dir, "Three")})
 	o := order(s)
-	testing.expectf(t, strings.has_prefix(o, "[One] "), "the pinned tab came back without the session: %s", fmt.value(o))
+	testing.expectf(t, strings.has_prefix(o, "[One] "), "the pinned tab came back without the session: {}", o)
 	e2e.pref_set(s, "browser.session.restore", "true")
 	for x in e2e.targets(s).tabs {
 		if !x.pinned { e2e.activate_tab(s, x.id); e2e.wait_frames(s); break }
@@ -115,7 +115,7 @@ sidebar_persist :: proc(t: ^testing.T) {
 	s = e2e.restart(s, {size = SIDEBAR_SIZE, profile = profile, prefs = {"browser.tabs.position=left", "browser.session.restore=true"}, no_address = true})
 	e2e.wait_frames(s)
 	got := e2e.targets(s)
-	testing.expectf(t, len(got.groups) == 1 && got.groups[0].color == "purple", "the group came back with the session: %s, groups=%d", fmt.value(order(s)), fmt.value(len(got.groups)))
+	testing.expectf(t, len(got.groups) == 1 && got.groups[0].color == "purple", "the group came back with the session: {}, groups={}", order(s), len(got.groups))
 	in_group := 0
 	if len(got.groups) == 1 { for x in got.tabs { if x.group == got.groups[0].id { in_group += 1 } } }
 	testing.expect_value(t, in_group, 1)

@@ -140,7 +140,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	case "self": s.region = .Self
 	case:        s.region = .US
 	}
-	s.server_url = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "vault.server.url")))
+	s.server_url = (strings.clone(strings.trim_space(config.string_of(p, "vault.server.url")), context.allocator) or_else "")
 	s.idle_minutes = int(config.int_of(p, "vault.lock.idle_minutes"))
 	s.sync_minutes = int(config.int_of(p, "vault.sync.interval_minutes"))
 	s.timeout_ms = int(config.int_of(p, "vault.request.timeout_ms"))
@@ -148,7 +148,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s.test_remote = config.bool_of(p, "vault.test.remote")
 	s.dropdown = config.bool_of(p, "vault.fill.dropdown")
 	s.clear_seconds = int(config.int_of(p, "vault.clipboard.clear_seconds"))
-	s.shortcut = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "vault.fill.shortcut")))
+	s.shortcut = (strings.clone(strings.trim_space(config.string_of(p, "vault.fill.shortcut")), context.allocator) or_else "")
 	s.remember_email = config.bool_of(p, "vault.login.remember_email")
 	s.save_offer = config.bool_of(p, "vault.save.offer")
 	s.totp_autofill = config.bool_of(p, "vault.totp.autofill")
@@ -169,7 +169,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	g.min_numbers = int(config.int_of(p, "vault.generator.min_numbers"))
 	g.min_special = int(config.int_of(p, "vault.generator.min_special"))
 	g.words = int(config.int_of(p, "vault.generator.words"))
-	g.separator = strings.clone_or_empty(context.allocator, config.string_of(p, "vault.generator.separator"))
+	g.separator = (strings.clone(config.string_of(p, "vault.generator.separator"), context.allocator) or_else "")
 	g.capitalize = config.bool_of(p, "vault.generator.capitalize")
 	g.include_number = config.bool_of(p, "vault.generator.include_number")
 	return s
@@ -183,7 +183,7 @@ web_vault_url :: proc(s: Settings, allocator: Allocator = context.temp_allocator
 	case .EU: return EU_WEB_VAULT_URL
 	case .Self:
 	}
-	return strings.clone_or_empty(allocator, strings.trim_right(s.server_url, "/"))
+	return (strings.clone(strings.trim_right(s.server_url, "/"), allocator) or_else "")
 }
 
 settings_default :: proc() -> Settings {
@@ -193,9 +193,9 @@ settings_default :: proc() -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.server_url)
-	memory.allocator_free_string(context.allocator, s.shortcut)
-	memory.allocator_free_string(context.allocator, s.generator.separator)
+	memory.free(s.server_url, context.allocator)
+	memory.free(s.shortcut, context.allocator)
+	memory.free(s.generator.separator, context.allocator)
 	s^ = {}
 }
 
@@ -209,7 +209,7 @@ server_urls :: proc(s: Settings, allocator: Allocator = context.temp_allocator) 
 	}
 	b := strings.trim_right(s.server_url, "/")
 	if b == "" { return "", "" }
-	return (strings.concatenate(allocator, []string{b, "/identity"}) or_else ""), (strings.concatenate(allocator, []string{b, "/api"}) or_else "")
+	return (strings.concatenate([]string{b, "/identity"}, allocator) or_else ""), (strings.concatenate([]string{b, "/api"}, allocator) or_else "")
 }
 
 // Whether two settings name the same server (another server: what runs is for the old one).

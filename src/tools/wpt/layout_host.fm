@@ -69,7 +69,7 @@ wants_layout :: proc(path: string) -> bool {
 @(private)
 wants_reftests :: proc(folder: string) -> bool {
 	for f in REFTEST_FOLDERS { if f == folder { return true } }
-	for f in collections.array_alloc_slice(&opts.reftest_folders) { if f == folder { return true } }
+	for f in collections.to_slice(&opts.reftest_folders) { if f == folder { return true } }
 	return false
 }
 
@@ -211,7 +211,7 @@ host_attach :: proc(d: ^headless.Doc) {
 // `images`: natural sizes of images count (reference tests); `view`: the viewport, 0: WPT's default.
 @(private)
 host_make :: proc(images: bool = false, view: [2]int = [2]int{}) -> ^Layout_Host {
-	h := memory.allocator_new(context.allocator, Layout_Host)
+	h := (memory.new(Layout_Host, context.allocator) or_else nil)
 	h.set = lay.settings_default()
 	h.images = images
 	h.view = view != {} ? view : [2]int{LAYOUT_VIEW_W, LAYOUT_VIEW_H}
@@ -222,5 +222,5 @@ host_make :: proc(images: bool = false, view: [2]int = [2]int{}) -> ^Layout_Host
 host_destroy :: proc(h: ^Layout_Host) {
 	if h == nil { return }
 	lay.destroy(&h.l)
-	memory.allocator_free_ptr(context.allocator, h)
+	memory.free(h, context.allocator)
 }

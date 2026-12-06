@@ -32,17 +32,17 @@ each_way_of_dying_leaves_a_report_with_its_cause_and_a_minidump :: proc(t: ^test
 	dirs: [10]string
 	programs: [10]^e2e.Program
 	for m, i in MODES {
-		dirs[i] = fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(m.name))
-		_ = os.make_directory_all_err(dirs[i])
+		dirs[i] = fmt.temp("{}/{}", root, m.name)
+		_ = os.make_directory_all(dirs[i])
 		programs[i] = e2e.program(t, {exe, m.name, dirs[i]})
 	}
 	for m, i in MODES {
 		code := e2e.program_wait(programs[i])
-		testing.expectf(t, len(e2e.files_with_prefix(dirs[i], crash.SESSION_PREFIX, crash.REPORT_EXTENSION)) == 0, "%s: the report ends the session, the next start reports it no second time", fmt.value(m.name))
+		testing.expectf(t, len(e2e.files_with_prefix(dirs[i], crash.SESSION_PREFIX, crash.REPORT_EXTENSION)) == 0, "{}: the report ends the session, the next start reports it no second time", m.name)
 		reports := e2e.files_with_prefix(dirs[i], "crash-", ".txt")
 		dumps := e2e.files_with_prefix(dirs[i], "crash-", ".dmp")
 		text := len(reports) == 1 ? e2e.read_text(reports[0]) : ""
-		testing.expectf(t, len(reports) == 1 && (len(dumps) == 1 || m.name == DUMP_MAY_LACK) && strings.contains(text, m.cause) && strings.contains(text, "#00\t0x"), "%s: a report with the cause and a stack, and a minidump: exit %d, %d report(s), %d dump(s): %s", fmt.value(m.name), fmt.value(code), fmt.value(len(reports)), fmt.value(len(dumps)), fmt.value(text))
+		testing.expectf(t, len(reports) == 1 && (len(dumps) == 1 || m.name == DUMP_MAY_LACK) && strings.contains(text, m.cause) && strings.contains(text, "#00\t0x"), "{}: a report with the cause and a stack, and a minidump: exit {}, {} report(s), {} dump(s): {}", m.name, code, len(reports), len(dumps), text)
 	}
 }
 
@@ -52,13 +52,13 @@ an_end_of_its_own_leaves_a_report_with_the_stack_that_asked_for_it :: proc(t: ^t
 	root := e2e.temp_folder(t)
 	exe := e2e.build_path("crashmodes", ".exe")
 	for mode in ([]string{"exit", "terminate"}) {
-		dir := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(mode))
-		_ = os.make_directory_all_err(dir)
+		dir := fmt.temp("{}/{}", root, mode)
+		_ = os.make_directory_all(dir)
 		e2e.program_wait(e2e.program(t, {exe, mode, dir}))
-		testing.expectf(t, len(e2e.files_with_prefix(dir, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)) == 0, "%s: the report ends the session", fmt.value(mode))
+		testing.expectf(t, len(e2e.files_with_prefix(dir, crash.SESSION_PREFIX, crash.REPORT_EXTENSION)) == 0, "{}: the report ends the session", mode)
 		reports := e2e.files_with_prefix(dir, "exit-", ".txt")
 		text := len(reports) == 1 ? e2e.read_text(reports[0]) : ""
-		testing.expectf(t, strings.contains(text, "ended itself") && strings.contains(text, "code: 0x00000009") && strings.contains(text, "die"), "%s: who asked for it: %d report(s): %s", fmt.value(mode), fmt.value(len(reports)), fmt.value(text))
+		testing.expectf(t, strings.contains(text, "ended itself") && strings.contains(text, "code: 0x00000009") && strings.contains(text, "die"), "{}: who asked for it: {} report(s): {}", mode, len(reports), text)
 	}
 }
 
@@ -77,14 +77,14 @@ freed_memory_ends_the_process_with_a_report_that_says_so :: proc(t: ^testing.T) 
 	root := e2e.temp_folder(t)
 	exe := e2e.build_path("crashmodes_poison", ".exe")
 	for m in POISON_MODES {
-		dir := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(m.name))
-		_ = os.make_directory_all_err(dir)
+		dir := fmt.temp("{}/{}", root, m.name)
+		_ = os.make_directory_all(dir)
 		p := e2e.program(t, {exe, m.name, dir}, {env = {"WREN_POISON_PAGES="}})
 		code := e2e.program_wait(p)
 		_, said := e2e.program_output(p)
 		reports := e2e.files_with_prefix(dir, "crash-", ".txt")
 		text := len(reports) == 1 ? e2e.read_text(reports[0]) : ""
-		testing.expectf(t, strings.contains(text, m.cause) && strings.contains(text, "#00\t0x") && strings.contains(said, m.said), "%s: a report with the cause and a stack: exit %d, %d report(s): %s, it said: %s", fmt.value(m.name), fmt.value(code), fmt.value(len(reports)), fmt.value(text), fmt.value(said))
+		testing.expectf(t, strings.contains(text, m.cause) && strings.contains(text, "#00\t0x") && strings.contains(said, m.said), "{}: a report with the cause and a stack: exit {}, {} report(s): {}, it said: {}", m.name, code, len(reports), text, said)
 	}
 }
 
@@ -98,7 +98,7 @@ a_freed_number_faults_on_pages_of_their_own :: proc(t: ^testing.T) {
 	e2e.program_wait(e2e.program(t, {exe, "freed_number", dir}, {env = {"WREN_POISON_PAGES=1"}}))
 	reports := e2e.files_with_prefix(dir, "crash-", ".txt")
 	text := len(reports) == 1 ? e2e.read_text(reports[0]) : ""
-	testing.expectf(t, strings.contains(text, "access violation") && strings.contains(text, "die"), "a report at the read: %d report(s): %s", fmt.value(len(reports)), fmt.value(text))
+	testing.expectf(t, strings.contains(text, "access violation") && strings.contains(text, "die"), "a report at the read: {} report(s): {}", len(reports), text)
 }
 
 @(test)

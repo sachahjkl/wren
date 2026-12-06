@@ -24,7 +24,7 @@ compile :: proc(lists: []List_Text, env: Env = Env{}, include: Include_Proc = ni
 engine_from_lists :: proc(lists: []List_Text, env: Env = Env{}, allocator: Allocator = context.allocator) -> (^Engine, Load_Error) {
 	blob := compile(lists, env, allocator = allocator)
 	e, err := engine_load(blob, true, false, allocator)
-	if err != .None { memory.allocator_free_slice(allocator, blob) }
+	if err != .None { memory.free(blob, allocator) }
 	return e, err
 }
 

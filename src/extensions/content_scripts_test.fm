@@ -7,7 +7,7 @@
 
 @(private = "file")
 patterns :: proc(list: ..string) -> []Pattern {
-	out := memory.allocator_make_slice(context.temp_allocator, Pattern, len(list))
+	out := (memory.make_slice(Pattern, len(list), context.temp_allocator) or_else nil)
 	for s, i in list {
 		p, ok := pattern_parse(s)
 		assert(ok, s)
@@ -18,9 +18,9 @@ patterns :: proc(list: ..string) -> []Pattern {
 
 @(private = "file")
 matching :: proc(ix: ^Script_Index, list: []Content_Script, href: string, top: bool = true, fallback: bool = false) -> []int {
-	out := collections.array_alloc_make(context.temp_allocator, int, 4)
+	out := collections.array_make(int, 4, context.temp_allocator)
 	scripts_matching(ix, list, Script_Target{href = href, top = top, fallback = fallback}, &out)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")

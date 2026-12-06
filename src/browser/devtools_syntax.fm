@@ -55,20 +55,20 @@ in_set :: proc(s: string, set: []string) -> bool {
 @(private = "file")
 put :: proc(out: ^collections.Array(Dt_Run), line: string, a, b: int, class: Syn_Class) {
 	if b <= a { return }
-	collections.array_alloc_append(out, Dt_Run{line[a:b], syn_color(class)})
+	collections.append(out, Dt_Run{line[a:b], syn_color(class)})
 }
 
 // The runs of one line (temp memory). `lang` Plain: one run.
 syn_runs :: proc(line: string, lang: Syn_Lang, in_comment: bool = false) -> []Dt_Run {
-	out := collections.array_alloc_make(context.temp_allocator, Dt_Run, 16)
+	out := collections.array_make(Dt_Run, 16, context.temp_allocator)
 	switch lang {
-	case .Plain: collections.array_alloc_append(&out, Dt_Run{line, the_app.dtc.text})
+	case .Plain: collections.append(&out, Dt_Run{line, the_app.dtc.text})
 	case .JSON: json_runs(&out, line)
 	case .JS: js_runs(&out, line)
 	case .CSS: css_runs(&out, line)
 	case .HTML: html_runs(&out, line)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")

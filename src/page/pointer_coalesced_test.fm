@@ -29,8 +29,8 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 
 	logs: collections.Array(string)
-	defer { for s in collections.array_alloc_slice(&logs) { memory.allocator_free_string(context.allocator, s) }; collections.array_alloc_destroy(&logs) }
-	on_log :: proc(user: rawptr, _: Log_Level, msg: string) { collections.array_alloc_append((^collections.Array(string))(user), strings.clone_or_empty(context.allocator, msg)) }
+	defer { for s in collections.array_to_slice(&logs) { memory.free_string(s, context.allocator) }; collections.array_destroy(&logs) }
+	on_log :: proc(user: rawptr, _: Log_Level, msg: string) { collections.array_append((^collections.Array(string))(user), (strings.clone(msg, context.allocator) or_else "")) }
 
 	p := page_create(&loop, &loader, &settings, scope, "https://example.test/pointer.html", on_log, rawptr(&logs))
 	defer page_close(p)
@@ -94,7 +94,7 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 		});
 		document.body.dataset.ctor = fails.length === 0 ? "ok" : fails.join("; ");
 	})();`), "pointer_ctor.js")
-	testing.expectf(t, st == .Ok, "st=%d logs=%s", fmt.value(int(st)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
+	testing.expectf(t, st == .Ok, "st={} logs={}", int(st), fmt.temp("[len={}]", len(collections.array_to_slice(&logs))))
 	ctor_res, _ := dom.get_attribute(p.doc, p.body, "data-ctor")
 	testing.expect_value(t, ctor_res, "ok")
 
@@ -153,7 +153,7 @@ pointer_event_get_coalesced_events :: proc(t: ^testing.T) {
 
 		document.body.dataset.dispatch = fails.length === 0 ? "ok" : fails.join("; ");
 	})();`), "pointer_dispatch.js")
-	testing.expectf(t, st2 == .Ok, "st2=%d logs=%s", fmt.value(int(st2)), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&logs))))))
+	testing.expectf(t, st2 == .Ok, "st2={} logs={}", int(st2), fmt.temp("[len={}]", len(collections.array_to_slice(&logs))))
 	disp_res, _ := dom.get_attribute(p.doc, p.body, "data-dispatch")
 	testing.expect_value(t, disp_res, "ok")
 }

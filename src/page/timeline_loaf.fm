@@ -131,9 +131,9 @@ loaf_script_begin :: proc(p: ^Page, kind: Loaf_Invoker, invoker: string, name: s
 	t.loaf.depth += 1
 	t.loaf.cur = Loaf_Script{
 		kind = kind,
-		invoker = strings.clone_or_empty(context.allocator, invoker),
-		name = strings.clone_or_empty(context.allocator, name),
-		source_url = strings.clone_or_empty(context.allocator, source_url),
+		invoker = (strings.clone(invoker, context.allocator) or_else ""),
+		name = (strings.clone(name, context.allocator) or_else ""),
+		source_url = (strings.clone(source_url, context.allocator) or_else ""),
 		start_ns = now,
 		exec_ns = now,
 	}
@@ -156,14 +156,14 @@ loaf_script_end :: proc(p: ^Page, begin: i64) {
 	min_ms := p.settings.timeline.loaf_script_min_ms
 	if dur < min_ms {
 		// too short to report on its own: drop its strings, keep only its duration in the frame totals
-		memory.allocator_free_string(context.allocator, s.invoker); memory.allocator_free_string(context.allocator, s.name); memory.allocator_free_string(context.allocator, s.source_url)
+		memory.free_string(s.invoker, context.allocator); memory.free_string(s.name, context.allocator); memory.free_string(s.source_url, context.allocator)
 		return
 	}
 	// close the script timing: store the measured length; executionStart is the script start (Wren runs guest code as
 	// soon as it is invoked, so there is no compile-then-run gap to report).
 	s.exec_ns = begin
 	s.duration_ms = dur
-	collections.array_alloc_append(&t.loaf.scripts, s)
+	collections.array_append(&t.loaf.scripts, s)
 }
 
 // The shell is about to present a frame it has laid out: mark when the rendering update and its style/layout began, so the
@@ -213,7 +213,7 @@ loaf_frame_end :: proc(p: ^Page) {
 	to_ms :: proc(w: ^Web_State, clk: i64) -> f64 { return clk > 0 ? max(f64(clk - w.origin_ns) / 1e6, 0) : 0 }
 
 	e := Tl_Entry{
-		name = strings.clone_or_empty(context.allocator, "long-animation-frame"),
+		name = (strings.clone("long-animation-frame", context.allocator) or_else ""),
 		start = to_ms(w, f.start_ns),
 		duration = dur_ms,
 		render_start = to_ms(w, f.render_start_ns),
@@ -224,22 +224,22 @@ loaf_frame_end :: proc(p: ^Page) {
 		first_ui_event = to_ms(w, f.first_ui_ns),
 	}
 	if f.scripts.count > 0 {
-		scripts := memory.allocator_make_slice(context.allocator, Tl_Script, f.scripts.count)
-		for s, i in collections.array_alloc_slice(&f.scripts) {
+		scripts := (memory.make_slice(Tl_Script, f.scripts.count, context.allocator) or_else nil)
+		for s, i in collections.array_to_slice(&f.scripts) {
 			scripts[i] = Tl_Script{   // (window_attribution is always "self": Wren has one window per page)
-				invoker_type = strings.clone_or_empty(context.allocator, loaf_invoker_type(s.kind)),
-				invoker = strings.clone_or_empty(context.allocator, loaf_script_invoker(s)),
-				name = strings.clone_or_empty(context.allocator, "script"),
+				invoker_type = (strings.clone(loaf_invoker_type(s.kind), context.allocator) or_else ""),
+				invoker = (strings.clone(loaf_script_invoker(s), context.allocator) or_else ""),
+				name = (strings.clone("script", context.allocator) or_else ""),
 				start = to_ms(w, s.start_ns),
 				duration = s.duration_ms,
 				execution_start = to_ms(w, s.exec_ns),
-				source_url = strings.clone_or_empty(context.allocator, s.source_url),
+				source_url = (strings.clone(s.source_url, context.allocator) or_else ""),
 				source_char = 0,
 				source_line = 0,
 				source_column = 0,
 				forced_style = s.forced_style_ms,
 				forced_layout = s.forced_layout_ms,
-				window_attribution = strings.clone_or_empty(context.allocator, "self"),
+				window_attribution = (strings.clone("self", context.allocator) or_else ""),
 			}
 		}
 		e.scripts = scripts
@@ -266,7 +266,7 @@ loaf_blocking_duration :: proc(f: ^Loaf_Frame, dur_ms: f64) -> f64 {
 
 @(private)
 loaf_frame_discard :: proc(f: ^Loaf_Frame) {
-	memory.allocator_free_string(context.allocator, f.cur.invoker); memory.allocator_free_string(context.allocator, f.cur.name); memory.allocator_free_string(context.allocator, f.cur.source_url)
-	for &s in collections.array_alloc_slice(&f.scripts) { memory.allocator_free_string(context.allocator, s.invoker); memory.allocator_free_string(context.allocator, s.name); memory.allocator_free_string(context.allocator, s.source_url) }
-	collections.array_alloc_destroy(&f.scripts)
+	memory.free_string(f.cur.invoker, context.allocator); memory.free_string(f.cur.name, context.allocator); memory.free_string(f.cur.source_url, context.allocator)
+	for &s in collections.array_to_slice(&f.scripts) { memory.free_string(s.invoker, context.allocator); memory.free_string(s.name, context.allocator); memory.free_string(s.source_url, context.allocator) }
+	collections.array_destroy(&f.scripts)
 }

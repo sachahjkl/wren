@@ -187,7 +187,7 @@ heap_profile :: proc(rt: ^Runtime) -> (p: Heap_Profile) {
 			}
 		}
 	}
-	for c in collections.array_alloc_slice(&rt.big_cells) {census_cell(&p, c, false)}
+	for c in collections.to_slice(&rt.big_cells) {census_cell(&p, c, false)}
 	p.rows[.atom_table] = {i64(rt.atoms.count), 0, i64(rt.atoms.capacity * size_of(Atom_Entry) + len(rt.atom_hash) * size_of(u32)), i64((rt.atoms.capacity - rt.atoms.count) * size_of(Atom_Entry))}
 	for cls in 1 ..< POOL_CLASSES {
 		for b := rt.pool_free[cls]; b != nil; b = b.next {
@@ -201,7 +201,7 @@ heap_profile :: proc(rt: ^Runtime) -> (p: Heap_Profile) {
 		p.rows[.pool_chunks].extra_bytes += i64(chunk_blocks_at(ch.size)) // (the header and the bits of its cells)
 	}
 	p.rows[.pool_chunks].slack_bytes = i64(rt.pool_left)
-	for seg in collections.array_alloc_slice(&rt.vstack) {p.rows[.runtime_misc].extra_bytes += i64(len(seg.data) * size_of(Value))}
+	for seg in collections.to_slice(&rt.vstack) {p.rows[.runtime_misc].extra_bytes += i64(len(seg.data) * size_of(Value))}
 	p.rows[.runtime_misc].extra_bytes += i64(rt.big_cells.capacity + rt.gray.capacity + rt.temp_roots.capacity) * size_of(rawptr)
 	p.rows[.arenas] = {i64(rt.compile_count), i64(rt.compile_peak_bytes), i64(arena_blocks(&rt.scratch) + arena_blocks(&rt.regexp_arena)), i64(rt.compile_peak_blocks)}
 	p.rows[.functions] = {i64(rt.functions_read), i64(rt.functions_verified), 0, 0}
@@ -211,10 +211,8 @@ heap_profile :: proc(rt: ^Runtime) -> (p: Heap_Profile) {
 }
 
 // Bytes of the blocks a dynamic arena holds (in use or kept for reuse), without its out-of-band blocks.
-arena_blocks :: proc(a: ^os.Growing_Arena) -> int {
-	n := ((a.total_reserved / a.block_size - 1) if a.block_size > 0 && a.total_reserved >= a.block_size else 0) + 0
-	if a.current != nil {n += 1}
-	return n * a.block_size
+arena_blocks :: proc(a: ^mem.Growing_Arena) -> int {
+	return a.total_allocated
 }
 
 // The `index`-th counter of the profile, in row-major order (row * PROF_FIELDS + field); -1 past the end.

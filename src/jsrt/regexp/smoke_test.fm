@@ -8,7 +8,7 @@ fmt :: #import "std:format"
 @(test)
 test_smoke_literal :: proc(t: ^testing.T) {
 	re, err := compile("abc", {}, context.allocator)
-	testing.expect(t, err.message == "", fmt.printf_alloc(context.temp_allocator, "compile error: %s", fmt.value(err.message)))
+	testing.expect(t, err.message == "", fmt.temp("compile error: {}", err.message))
 	defer destroy(&re)
 	caps: Captures
 	defer captures_destroy(&caps)

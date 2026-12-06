@@ -8,7 +8,6 @@
 @(require) #import "wb:base"
 #import "wb:trace"
 #import "std:memory"
-#import "std:os"
 
 #if trace.TRACY {
 
@@ -21,8 +20,8 @@ Traced :: struct {
 
 @(private)
 host_trace_wrap :: proc(im: ^Import, fn: Host_Fn, env: rawptr) -> (Host_Fn, rawptr) {
-	t := memory.allocator_new(base.permanent_allocator(), Traced)   // (Tracy keeps the site's address)
-	trace.site_init(&t.site, fmt.printf_alloc(context.temp_allocator, "%s.%s", fmt.value(im.module), fmt.value(im.name)), base.permanent_allocator())
+	t, _ := memory.new(Traced, base.permanent_allocator())   // (Tracy keeps the site's address)
+	trace.site_init(&t.site, fmt.temp("{}.{}", im.module, im.name), base.permanent_allocator())
 	t.fn, t.env = fn, env
 	return host_traced, t
 }

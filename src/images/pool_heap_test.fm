@@ -9,14 +9,14 @@
 @(test)
 decoder_heap_priority_reprioritize_and_remove :: proc(t: ^testing.T) {
 	d: Decoder
-	d.queue = collections.array_alloc_make(context.allocator, ^Job, 0)
+	d.queue = collections.array_make(^Job, 0, context.allocator)
 	defer {
-		for j in collections.array_alloc_slice(&d.queue) { memory.allocator_free_ptr(context.allocator, j) }
-		collections.array_alloc_destroy(&d.queue)
+		for j in collections.to_slice(&d.queue) { memory.free(j, context.allocator) }
+		collections.destroy(&d.queue)
 	}
 
 	make_stub :: proc(prio: i32, seq: u64, tag: u64) -> ^Job {
-		j := memory.allocator_new(context.allocator, Job)
+		j := (memory.new(Job, context.allocator) or_else nil)
 		j.priority = prio
 		j.seq = seq
 		j.tag = tag
@@ -52,7 +52,7 @@ decoder_heap_priority_reprioritize_and_remove :: proc(t: ^testing.T) {
 	removed := queue_remove_at(&d, int(jobs[3].heap_idx))
 	testing.expect_value(t, removed.tag, u64(301))
 	testing.expect_value(t, removed.heap_idx, i32(-1))
-	memory.allocator_free_ptr(context.allocator, removed)
+	memory.free(removed, context.allocator)
 
 	// Expected pop order: 51 (prio 100), 502 (50, seq 3), 503 (50, seq 5), 302 (30, seq 7), 501 (20, seq 2), 101 (10, seq 1)
 	want := []u64{51, 502, 503, 302, 501, 101}
@@ -61,7 +61,7 @@ decoder_heap_priority_reprioritize_and_remove :: proc(t: ^testing.T) {
 		got := queue_pop(&d)
 		testing.expect_value(t, got.tag, w)
 		testing.expect_value(t, got.heap_idx, i32(-1))
-		memory.allocator_free_ptr(context.allocator, got)
+		memory.free(got, context.allocator)
 	}
 	testing.expect_value(t, d.queue.count, 0)
 }
@@ -80,25 +80,25 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 		extra_ports: collections.Array(Port_Id),
 	}
 	ctx := Ctx{
-		delivered   = collections.array_alloc_make(context.allocator, u64, 0),
-		extra_ports = collections.array_alloc_make(context.allocator, Port_Id, 0),
+		delivered   = collections.array_make(u64, 0, context.allocator),
+		extra_ports = collections.array_make(Port_Id, 0, context.allocator),
 	}
 	defer {
-		for ep in collections.array_alloc_slice(&ctx.extra_ports) { port_close(ep) }
-		collections.array_alloc_destroy(&ctx.extra_ports)
-		collections.array_alloc_destroy(&ctx.delivered)
+		for ep in collections.to_slice(&ctx.extra_ports) { port_close(ep) }
+		collections.destroy(&ctx.extra_ports)
+		collections.destroy(&ctx.delivered)
 	}
 
 	on_done :: proc(user: rawptr, j: ^Job) {
 		c := (^Ctx)(user)
-		collections.array_alloc_append(&c.delivered, j.tag)
+		collections.append(&c.delivered, j.tag)
 		tag := j.tag
 		job_free(j)
 		if tag == 1 {
 			// Cancel a later job already swapped into this drain batch and force d.ports reallocation
 			job_cancel(c.cancel_id)
 			for _ in 0 ..< 64 {
-				collections.array_alloc_append(&c.extra_ports, port_open(nil, nil, nil))
+				collections.append(&c.extra_ports, port_open(nil, nil, nil))
 			}
 		} else if tag == 3 {
 			// Close the draining port while one more job remains in the batch
@@ -124,8 +124,8 @@ port_drain_handles_cancel_port_open_growth_and_close :: proc(t: ^testing.T) {
 		j.port = pid
 		j.state = .Finished
 		ids[i] = j.id
-		collections.map_alloc_set(&d.live, j.id, j)
-		collections.array_alloc_append(&p.done, j)
+		collections.set(&d.live, j.id, j)
+		collections.append(&p.done, j)
 	}
 	p.posted = true
 	sync.mutex_unlock(&d.mu)

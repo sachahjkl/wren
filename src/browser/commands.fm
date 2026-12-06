@@ -60,12 +60,12 @@ command_keymap :: proc(app: ^App) -> ^ui.Keymap {
 // The registry, built at first use; its keys in effect follow the preferences.
 commands :: proc(app: ^App) -> []Command {
 	commands_ready(app)
-	return collections.array_alloc_slice(&app.cmds.list)
+	return collections.to_slice(&app.cmds.list)
 }
 
 command :: proc(app: ^App, name: string) -> ^Command {
 	commands_ready(app)
-	if i, ok := collections.map_alloc_get(&app.cmds.index, name); ok { return &app.cmds.list.data[i] }
+	if i, ok := collections.get(&app.cmds.index, name); ok { return &app.cmds.list.data[i] }
 	return nil
 }
 
@@ -74,16 +74,16 @@ commands_ready :: proc(app: ^App) {
 	if app.cmds.built { return }
 	commands_build(&app.cmds)
 	// (the ids before the first key is read: a person's key on one takes its chord from the first frame)
-	specs := memory.allocator_make_slice(context.temp_allocator, ui.Command, app.cmds.list.count)
-	for c, i in collections.array_alloc_slice(&app.cmds.list) { specs[i] = c.spec }
+	specs := (memory.make_slice(ui.Command, app.cmds.list.count, context.temp_allocator) or_else nil)
+	for c, i in collections.to_slice(&app.cmds.list) { specs[i] = c.spec }
 	ui.keymap_known(command_keymap(app), specs)
 }
 
 commands_destroy :: proc(r: ^Command_Registry) {
 	ui.keymap_destroy(&r.keymap)   // (read from the settings before the registry is built)
 	if !r.built { return }
-	collections.array_alloc_destroy(&r.list)
-	collections.map_alloc_destroy(&r.index)
+	collections.destroy(&r.list)
+	collections.destroy(&r.index)
 	base.arena_destroy(&r.arena)
 	r^ = {}
 }
@@ -94,7 +94,7 @@ command_enabled :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return c.enab
 command_run :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
 	if c == nil || c.run == nil || !command_enabled(app, t, c) { return false }
 	// during a chrome frame (shell_frames.odin) once the page holding the thread is done, but what acts on the chrome alone
-	if shell_nested() && !c.chrome_only { shell_defer({kind = .Command, tab = t != nil ? t.id : 0, text = strings.clone_or_empty(context.allocator, c.id)}); return true }
+	if shell_nested() && !c.chrome_only { shell_defer({kind = .Command, tab = t != nil ? t.id : 0, text = (strings.clone(c.id, context.allocator) or_else "")}); return true }
 	c.run(app, t, c)
 	request_frames(app, 2)
 	return true
@@ -102,7 +102,7 @@ command_run :: proc(app: ^App, t: ^Tab, c: ^Command) -> bool {
 
 // The words of `text` (spaces between them) as a command's tags, in the registry's memory.
 command_words :: proc(r: ^Command_Registry, text: string) -> []string {
-	return strings.fields_alloc(base.arena_allocator(&r.arena), text)
+	return (strings.fields(text, base.arena_allocator(&r.arena)) or_else nil)
 }
 
 // A name as part of a generated command's id, which holds only lower case ASCII letters, digits, '.', '_' and '-'
@@ -114,23 +114,23 @@ command_id_part :: proc(name: string, allocator: Allocator = context.allocator) 
 		{"àáâãäåÀÁÂÃÄÅ", 'a'}, {"çÇ", 'c'}, {"èéêëÈÉÊË", 'e'}, {"ìíîïÌÍÎÏ", 'i'}, {"ñÑ", 'n'},
 		{"òóôõöøÒÓÔÕÖØ", 'o'}, {"ùúûüÙÚÛÜ", 'u'}, {"ýÿÝ", 'y'},
 	}
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	outer: for r in name {
 		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-': strings.allocator_builder_append_rune(&b, u32(r))
-		case r >= 'A' && r <= 'Z': strings.allocator_builder_append_rune(&b, u32(r + ('a' - 'A')))
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_', r == '-': strings.builder_write_rune(&b, rune(u32(r)))
+		case r >= 'A' && r <= 'Z': strings.builder_write_rune(&b, rune(u32(r + ('a' - 'A'))))
 		case:
 			folds := FOLDS
-			for f in folds { if strings.contains_rune(f.from, r) { strings.allocator_builder_append_byte(&b, f.to); continue outer } }
-			strings.allocator_builder_append_byte(&b, '_')
+			for f in folds { if strings.contains_rune(f.from, r) { strings.builder_write_byte(&b, f.to); continue outer } }
+			strings.builder_write_byte(&b, '_')
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // A command's keys, in the registry's memory (a slice literal would be on the stack of commands_build).
 command_keys :: proc(r: ^Command_Registry, keys: ..ui.Chord) -> []ui.Chord {
-	out := memory.allocator_make_slice(base.arena_allocator(&r.arena), ui.Chord, len(keys))
+	out := (memory.make_slice(ui.Chord, len(keys), base.arena_allocator(&r.arena)) or_else nil)
 	copy(out, keys)
 	return out
 }
@@ -220,11 +220,11 @@ Command_Def :: struct {
 
 // Registers a command: its name is new, its icon comes from command_icons.odin.
 command_add :: proc(r: ^Command_Registry, c: Command) {
-	assert(!collections.map_alloc_has(&r.index, c.id), "commands: duplicate name")
-	collections.map_alloc_set(&r.index, c.id, r.list.count)
+	assert(!collections.has(&r.index, c.id), "commands: duplicate name")
+	collections.set(&r.index, c.id, r.list.count)
 	c := c
 	c.icon = command_icon(c.id)
-	collections.array_alloc_append(&r.list, c)
+	collections.append(&r.list, c)
 }
 
 @(private)
@@ -244,8 +244,8 @@ commands_build :: proc(r: ^Command_Registry) {
 	r.built = true
 	_ = base.arena_init_growing(&r.arena)
 	a := base.arena_allocator(&r.arena)
-	r.index = collections.map_alloc_make(context.allocator, string, int, 0)
-	r.list = collections.array_alloc_make(context.allocator, Command, 0)
+	r.index = collections.map_make(string, int, 0, context.allocator)
+	r.list = collections.array_make(Command, 0, context.allocator)
 	add :: command_add_def
 	ctrl, cs, alt, shift := platform.Modifiers{.Ctrl}, platform.Modifiers{.Ctrl, .Shift}, platform.Modifiers{.Alt}, platform.Modifiers{.Shift}
 
@@ -266,7 +266,7 @@ commands_build :: proc(r: ^Command_Registry) {
 		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return active_window(app).tabs.count > 1 },
 		run = proc(app: ^App, t: ^Tab, c: ^Command) {
 			w := active_window(app)
-			for x, i in collections.array_alloc_slice(&w.tabs) { if x == t { close_other_tabs(app, i); return } }
+			for x, i in collections.to_slice(&w.tabs) { if x == t { close_other_tabs(app, i); return } }
 		}})
 	add(r, {id = "tab.duplicate", label = "Duplicate tab", group = "Tabs", tags = command_words(r, "copy clone"),
 		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.url != "" },
@@ -309,13 +309,13 @@ commands_build :: proc(r: ^Command_Registry) {
 		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.group != 0 },
 		run = proc(app: ^App, t: ^Tab, c: ^Command) {
 			w, _ := window_of_tab(app, t)
-			if gi := group_index(collections.array_alloc_slice(&w.groups), t.group); gi >= 0 { group_set_collapsed(app, w, t.group, !w.groups.data[gi].collapsed) }
+			if gi := group_index(collections.to_slice(&w.groups), t.group); gi >= 0 { group_set_collapsed(app, w, t.group, !w.groups.data[gi].collapsed) }
 		}})
 	add(r, {id = "tab.group_rename", label = i18n.later("Rename the tab's group"), group = "Tabs", tags = command_words(r, "group name title"),
 		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.group != 0 && app.favs.cfg.position != .Top },
 		run = proc(app: ^App, t: ^Tab, c: ^Command) { group_rename_begin(app, t.group) }})
 	for gc in Group_Color {
-		add(r, {id = fmt.printf_alloc(a, "tab.group_color.%s", fmt.value(GROUP_COLOR_NAMES[gc])), label = fmt.printf_alloc(a, "%s: %s", fmt.value(i18n.tr("Tab group colour")), fmt.value(GROUP_COLOR_NAMES[gc])),
+		add(r, {id = fmt.to_string("tab.group_color.{}", GROUP_COLOR_NAMES[gc], allocator = a), label = fmt.to_string("{}: {}", i18n.tr("Tab group colour"), GROUP_COLOR_NAMES[gc], allocator = a),
 			group = "Tabs", tags = command_words(r, "group colour color"), arg = GROUP_COLOR_NAMES[gc],
 			enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && t.group != 0 },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) {
@@ -413,7 +413,7 @@ commands_build :: proc(r: ^Command_Registry) {
 	// the frame rate (pacing.odin): the choices of the standard rendering.frame_rate, in their order
 	rate_titles := [6][2]string{{FRAME_RATE_SCREEN, i18n.later("Frame rate: screen")}, {"30", i18n.later("Frame rate: 30")}, {"60", i18n.later("Frame rate: 60")}, {"120", i18n.later("Frame rate: 120")}, {"240", i18n.later("Frame rate: 240")}, {FRAME_RATE_UNCAPPED, i18n.later("Frame rate: uncapped")}}
 	for x in rate_titles {
-		add(r, {id = fmt.printf_alloc(a, "view.frame_rate.%s", fmt.value(x[0])), label = x[1], group = "View", arg = x[0], tags = command_words(r, "fps limit cap uncapped unlimited vsync frames per second"),
+		add(r, {id = fmt.to_string("view.frame_rate.{}", x[0], allocator = a), label = x[1], group = "View", arg = x[0], tags = command_words(r, "fps limit cap uncapped unlimited vsync frames per second"),
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.pacing.cfg.rate == c.arg },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { set_pref_string(app, FRAME_RATE_PREF, c.arg) }})
 	}
@@ -486,7 +486,7 @@ commands_build :: proc(r: ^Command_Registry) {
 	add(r, {id = "view.devtools_clear_network", label = "Developer tools: clear the network log", group = "View", tags = command_words(r, "devtools requests empty"),
 		enabled = has_tab, run = proc(app: ^App, t: ^Tab, c: ^Command) { net_clear(&t.net); dev().net.has_sel = false }})
 	for p in NET_BUILTIN {
-		add(r, {id = fmt.printf_alloc(a, "view.devtools_speed.%s", fmt.value(p.id)), label = fmt.printf_alloc(a, "Developer tools: network speed: %s", fmt.value(p.name)), group = "View",
+		add(r, {id = fmt.to_string("view.devtools_speed.{}", p.id, allocator = a), label = fmt.to_string("Developer tools: network speed: {}", p.name, allocator = a), group = "View",
 			tags = command_words(r, "devtools throttle throttling network speed slow offline 3g bandwidth latency"), arg = p.id, enabled = has_tab,
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return net_profile_of(app, t).id == c.arg },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { net_profile_set(app, t, c.arg) }})
@@ -500,7 +500,7 @@ commands_build :: proc(r: ^Command_Registry) {
 	// the tabs along the top or in a sidebar (tab_sidebar.odin)
 	pos_titles := [Tabs_Position]string{.Top = i18n.later("Tabs: at the top"), .Left = i18n.later("Tabs: in a sidebar at the left"), .Right = i18n.later("Tabs: in a sidebar at the right")}
 	for pos in Tabs_Position {
-		add(r, {id = fmt.printf_alloc(a, "view.tabs_position.%s", fmt.value(TABS_POSITION_NAMES[pos])), label = pos_titles[pos], group = "View", arg = TABS_POSITION_NAMES[pos],
+		add(r, {id = fmt.to_string("view.tabs_position.{}", TABS_POSITION_NAMES[pos], allocator = a), label = pos_titles[pos], group = "View", arg = TABS_POSITION_NAMES[pos],
 			tags = command_words(r, "tabs sidebar vertical side bar position left right top row horizontal layout"),
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return TABS_POSITION_NAMES[app.favs.cfg.position] == c.arg },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { tabs_set_position(app, tabs_position_of(c.arg)) }})
@@ -511,7 +511,7 @@ commands_build :: proc(r: ^Command_Registry) {
 		checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return app.favs.cfg.side_collapsed },
 		run = proc(app: ^App, t: ^Tab, c: ^Command) { tabs_toggle_collapsed(app) }})
 	for th in ui.THEMES {
-		add(r, {id = fmt.printf_alloc(a, "view.theme.%s", fmt.value(command_id_part(th.name, context.temp_allocator))), label = fmt.printf_alloc(a, "Theme: %s", fmt.value(th.name)), group = "View",
+		add(r, {id = fmt.to_string("view.theme.{}", command_id_part(th.name, context.temp_allocator), allocator = a), label = fmt.to_string("Theme: {}", th.name, allocator = a), group = "View",
 			tags = command_words(r, "colors appearance palette"), arg = th.name,
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return base.ascii_equal_fold(app.cfg.look.theme, c.arg) },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { set_pref_string(app, prefs_page.THEME_PREF, c.arg) }})
@@ -519,7 +519,7 @@ commands_build :: proc(r: ^Command_Registry) {
 
 	for mode in ui.Theme_Mode {
 		name := ui.THEME_MODE_NAMES[mode]
-		add(r, {id = fmt.printf_alloc(a, "view.theme_mode.%s", fmt.value(name)), label = fmt.printf_alloc(a, "Theme version: %s", fmt.value(name)), group = "View",
+		add(r, {id = fmt.to_string("view.theme_mode.{}", name, allocator = a), label = fmt.to_string("Theme version: {}", name, allocator = a), group = "View",
 			tags = command_words(r, "colors appearance dark light system mode"), arg = name,
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return ui.THEME_MODE_NAMES[app.cfg.look.mode] == c.arg },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { set_pref_string(app, prefs_page.MODE_PREF, c.arg) }})
@@ -527,7 +527,7 @@ commands_build :: proc(r: ^Command_Registry) {
 
 	for style in Chrome_Style {
 		titles := [Chrome_Style]string{.Classic = i18n.later("Appearance: classic tabs"), .Modern = i18n.later("Appearance: modern tabs")}
-		add(r, {id = fmt.printf_alloc(a, "view.chrome_style.%s", fmt.value(CHROME_STYLE_NAMES[style])), group = "View", arg = CHROME_STYLE_NAMES[style],
+		add(r, {id = fmt.to_string("view.chrome_style.{}", CHROME_STYLE_NAMES[style], allocator = a), group = "View", arg = CHROME_STYLE_NAMES[style],
 			label = titles[style],
 			tags = command_words(r, "chrome tabs style look trapezoid sloped angular gradient pill appearance interface"),
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return CHROME_STYLE_NAMES[app.chrome_cfg.style] == c.arg },
@@ -536,7 +536,7 @@ commands_build :: proc(r: ^Command_Registry) {
 	// the finish of the interface's widgets (the standard appearance.finish): machined bevels the modern tabs too
 	for finish in ui.Finish {
 		name := ui.FINISH_NAMES[finish]
-		add(r, {id = fmt.printf_alloc(a, "view.finish.%s", fmt.value(name)), label = fmt.printf_alloc(a, "%s: %s", fmt.value(i18n.tr("Finish")), fmt.value(name)), group = "View", arg = name,
+		add(r, {id = fmt.to_string("view.finish.{}", name, allocator = a), label = fmt.to_string("{}: {}", i18n.tr("Finish"), name, allocator = a), group = "View", arg = name,
 			tags = command_words(r, "appearance look style machined bevel metal edged flat gradient glass interface"),
 			checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return ui.FINISH_NAMES[app.cfg.look.finish] == c.arg },
 			run = proc(app: ^App, t: ^Tab, c: ^Command) { set_pref_string(app, prefs_page.FINISH_PREF, c.arg) }})
@@ -551,7 +551,7 @@ commands_build :: proc(r: ^Command_Registry) {
 		run = proc(app: ^App, t: ^Tab, c: ^Command) { open_bookmarks(app) }})
 	add(r, {id = "bookmark.page", label = i18n.later("Bookmark this page"), group = "Page", tags = command_words(r, "star favorite save keep"), keys = command_keys(r, {key = .D, mods = ctrl}),
 		enabled = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return bookmarkable(t) },
-		checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && bookmark_of_url(collections.array_alloc_slice(&app.bms.items), t.url) >= 0 },
+		checked = proc(app: ^App, t: ^Tab, c: ^Command) -> bool { return t != nil && bookmark_of_url(collections.to_slice(&app.bms.items), t.url) >= 0 },
 		run = proc(app: ^App, t: ^Tab, c: ^Command) { bookmark_star(app, t) }})
 	add(r, {id = "view.bookmarks_bar", label = i18n.later("Show the bookmarks bar"), group = "View", tags = command_words(r, "favorites toolbar bookmarks bar"),
 		keys = command_keys(r, {key = .B, mods = cs}),
@@ -641,21 +641,21 @@ shell_open_folder :: proc(dir: string) {
 
 // The sites of a list preference (lower case).
 site_list :: proc(v: string, allocator: Allocator = context.temp_allocator) -> []string {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	rest := v
 	for len(rest) > 0 {
 		i := strings.index_any(rest, ", \t;")
 		item := strings.trim_space(i < 0 ? rest : rest[:i])
 		rest = i < 0 ? "" : rest[i + 1:]
-		if item != "" { collections.array_alloc_append(&out, base.ascii_lower_clone(item, allocator)) }
+		if item != "" { collections.append(&out, base.ascii_lower_clone(item, allocator)) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 site_matches :: proc(host, pattern: string) -> bool {
 	if strings.has_prefix(pattern, "*.") {
 		b := pattern[2:]
-		return host == b || strings.has_suffix(host, (strings.concatenate(context.temp_allocator, []string{".", b}) or_else ""))
+		return host == b || strings.has_suffix(host, (strings.concatenate([]string{".", b}, context.temp_allocator) or_else ""))
 	}
 	return host == pattern
 }
@@ -667,14 +667,14 @@ site_listed :: proc(list: string, host: string) -> bool {
 
 // `list` with `host` added (when not there yet) or removed (that exact entry), comma separated.
 site_list_edit :: proc(list, host: string, add: bool, allocator: Allocator = context.temp_allocator) -> string {
-	items := collections.array_alloc_make(context.temp_allocator, string, 0)
+	items := collections.array_make(string, 0, context.temp_allocator)
 	found := false
 	for s in site_list(list) {
 		if s == host { found = true; if !add { continue } }
-		collections.array_alloc_append(&items, s)
+		collections.append(&items, s)
 	}
-	if add && !found { collections.array_alloc_append(&items, host) }
-	return (strings.join(allocator, collections.array_alloc_slice(&items), ", ") or_else "")
+	if add && !found { collections.append(&items, host) }
+	return (strings.join(collections.to_slice(&items), ", ", allocator) or_else "")
 }
 
 js_on_for :: proc(p: ^config.Prefs, host: string) -> bool {
@@ -689,7 +689,7 @@ js_toggle_site :: proc(app: ^App, t: ^Tab) {
 	if host == "" { return }
 	p := &app.prefs
 	set :: proc(app: ^App, name, value: string) -> bool {
-		if err := config.set_from_string(&app.prefs, name, value, .User); err != .None { announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err)))); return false }
+		if err := config.set_from_string(&app.prefs, name, value, .User); err != .None { announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err))); return false }
 		return true
 	}
 	if js_on_for(p, host) {
@@ -700,8 +700,8 @@ js_toggle_site :: proc(app: ^App, t: ^Tab) {
 		if !js_on_for(p, host) && !site_listed(config.string_of(p, "javascript.sites.disabled"), host) {
 			if !set(app, "javascript.sites.enabled", site_list_edit(config.string_of(p, "javascript.sites.enabled"), host, true)) { return }
 		}
-		if !js_on_for(p, host) { announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "A pattern of javascript.sites.disabled still blocks %s", fmt.value(host))); return }
+		if !js_on_for(p, host) { announce(app, .Warn, fmt.temp("A pattern of javascript.sites.disabled still blocks {}", host)); return }
 	}
-	announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "JavaScript %s on %s", fmt.value(js_on_for(p, host) ? "on" : "off"), fmt.value(host)))
+	announce(app, .Info, fmt.temp("JavaScript {} on {}", js_on_for(p, host) ? "on" : "off", host))
 	reload(app, t)
 }

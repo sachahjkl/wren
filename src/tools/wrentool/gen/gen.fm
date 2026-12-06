@@ -35,7 +35,7 @@ run_gen :: proc(args: []string) -> int {
 	case "perf-media": return gen_perf_media(rest)
 	case "rust-crates": return gen_rust_crates(rest)
 	}
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "nothing to generate called %s\n", fmt.value(args[0])))
+	_ = os.write_standard_error(fmt.to_string("nothing to generate called {}\n", args[0]))
 	return EXIT_USAGE
 }
 
@@ -48,9 +48,9 @@ PSL_FILE :: "src/url/public_suffix_list.dat"
 // (embedded with #load: rebuild afterwards, and run the url tests)
 gen_psl :: proc() -> int {
 	if tooling.run({command = {"curl", "-fsSL", "-o", PSL_FILE, PSL_URL}}) != 0 { _ = os.write_standard_error("the download failed\n"); return 1 }
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, PSL_FILE)
-	for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
-		if strings.has_prefix(line, "// VERSION") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "updated: %s\n", fmt.value(strings.trim_right(line, "\r")))); break }
+	data, _ := os.read_entire_file(PSL_FILE, context.temp_allocator)
+	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
+		if strings.has_prefix(line, "// VERSION") { _ = os.write_standard_output(fmt.to_string("updated: {}\n", strings.trim_right(line, "\r"))); break }
 	}
 	return 0
 }
@@ -66,33 +66,33 @@ FRAGMENTED := []string{"-c", "copy", "-movflags", "frag_keyframe+empty_moov+defa
 NCLX_P3 := []u8{0, 12, 0, 13}
 
 @(private) ffmpeg :: proc(args: ..[]string) -> bool {
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, FFMPEG_QUIET)
-	for a in args { collections.array_alloc_append_slice(&cmd, a) }
-	return tooling.run({command = collections.array_alloc_slice(&cmd)}) == 0
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, FFMPEG_QUIET)
+	for a in args { collections.append_slice(&cmd, a) }
+	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
 @(private) magick :: proc(args: ..string) -> bool {
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&cmd, "magick")
-	collections.array_alloc_append_slice(&cmd, args)
-	return tooling.run({command = collections.array_alloc_slice(&cmd)}) == 0
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&cmd, "magick")
+	collections.append_slice(&cmd, args)
+	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
-@(private) in_media :: proc(name: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(MEDIA_OUT), fmt.value(name)) }
-@(private) in_video :: proc(name: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(VIDEO_OUT), fmt.value(name)) }
+@(private) in_media :: proc(name: string) -> string { return fmt.temp("{}/{}", MEDIA_OUT, name) }
+@(private) in_video :: proc(name: string) -> string { return fmt.temp("{}/{}", VIDEO_OUT, name) }
 
 // The AVIF, WebP and colour-managed files of examples/site/media. Needs ImageMagick 7 (libheif + libaom, libwebp) and FFmpeg (libaom-av1). The SVG files there are written by hand. "quad": 32 x 16,
 // quadrants red, lime, blue, white; "a" variants have the bottom right quadrant at alpha 128.
 gen_media_fixtures :: proc() -> int {
-	tmp := fmt.printf_alloc(context.temp_allocator, "%s/wren-media-fixtures", fmt.value(base.temp_dir(context.temp_allocator)))
-	_ = os.make_directory_all_err(tmp)
-	_ = os.make_directory_all_err(MEDIA_OUT)
+	tmp := fmt.temp("{}/wren-media-fixtures", base.temp_dir(context.temp_allocator))
+	_ = os.make_directory_all(tmp)
+	_ = os.make_directory_all(MEDIA_OUT)
 	defer base.remove_tree(tmp)
-	in_tmp :: proc(tmp, name: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(tmp), fmt.value(name)) }
+	in_tmp :: proc(tmp, name: string) -> string { return fmt.temp("{}/{}", tmp, name) }
 	quad, quada, mid := in_tmp(tmp, "quad.png"), in_tmp(tmp, "quada.png"), in_tmp(tmp, "mid.png")
-	ok := magick("-size", "16x8", "xc:red", "xc:lime", "+append", "(", "-size", "16x8", "xc:blue", "xc:white", "+append", ")", "-append", fmt.printf_alloc(context.temp_allocator, "PNG24:%s", fmt.value(quad))) &&
-		magick(quad, "(", "-size", "32x16", "xc:white", "-fill", "gray50", "-draw", "rectangle 16,8 31,15", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", fmt.printf_alloc(context.temp_allocator, "PNG32:%s", fmt.value(quada))) &&
+	ok := magick("-size", "16x8", "xc:red", "xc:lime", "+append", "(", "-size", "16x8", "xc:blue", "xc:white", "+append", ")", "-append", fmt.temp("PNG24:{}", quad)) &&
+		magick(quad, "(", "-size", "32x16", "xc:white", "-fill", "gray50", "-draw", "rectangle 16,8 31,15", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", fmt.temp("PNG32:{}", quada)) &&
 		// AVIF: 8 bits with alpha, 10 bits with alpha, 4:4:4 opaque
 		magick(quada, "-quality", "92", "-depth", "8", in_media("quad8a.avif")) &&
 		magick(quada, "-quality", "92", "-depth", "10", in_media("quad10a.avif")) &&
@@ -101,11 +101,11 @@ gen_media_fixtures :: proc() -> int {
 		magick(quad, "-orient", "RightTop", "-quality", "95", in_media("rot90.avif")) &&
 		magick(quad, "-orient", "TopRight", "-quality", "95", in_media("mirror.avif")) &&
 		magick(quad, "-orient", "RightBottom", "-quality", "95", in_media("transverse.avif")) &&
-		magick("-size", "16x16", "xc:rgb(40,160,60)", fmt.printf_alloc(context.temp_allocator, "PNG24:%s", fmt.value(mid))) &&
+		magick("-size", "16x16", "xc:rgb(40,160,60)", fmt.temp("PNG24:{}", mid)) &&
 		magick(mid, "-quality", "100", "-define", "heic:chroma=444", in_media("p3.avif"))
 	if !ok { return 1 }
 	// Display P3: encoded as BT.709, then the colr box rewritten in place
-	p3, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, in_media("p3.avif"))
+	p3, err := os.read_entire_file(in_media("p3.avif"), context.temp_allocator)
 	at := err == .None ? strings.index_string(string(p3), "nclx") : -1
 	if at < 0 { _ = os.write_standard_error("p3.avif: no nclx colr box\n"); return 1 }
 	copy(p3[at + len("nclx"):], NCLX_P3)
@@ -113,7 +113,7 @@ gen_media_fixtures :: proc() -> int {
 	// animation: three 10 x 10 frames, 200 ms each; WebP: lossy, lossless with alpha, animation (delays 100 / 200 / 300 ms, 3 plays)
 	colors := []string{"red", "blue", "lime"}
 	for c, i in colors {
-		if !magick("-size", "10x10", fmt.printf_alloc(context.temp_allocator, "xc:%s", fmt.value(c)), fmt.printf_alloc(context.temp_allocator, "PNG24:%s", fmt.value(in_tmp(tmp, fmt.printf_alloc(context.temp_allocator, "g_%d.png", fmt.value(i + 1)))))) { return 1 }
+		if !magick("-size", "10x10", fmt.temp("xc:{}", c), fmt.temp("PNG24:{}", in_tmp(tmp, fmt.temp("g_{}.png", i + 1)))) { return 1 }
 	}
 	ok = ffmpeg({"-framerate", "5", "-i", in_tmp(tmp, "g_%d.png"), "-c:v", "libaom-av1", "-crf", "10", "-pix_fmt", "yuv420p", in_media("anim.avif")}) &&
 		magick(quad, "-quality", "90", in_media("quad-lossy.webp")) &&
@@ -122,18 +122,18 @@ gen_media_fixtures :: proc() -> int {
 		magick("-delay", "10", in_tmp(tmp, "g_1.png"), "-delay", "20", in_tmp(tmp, "g_2.png"), "-delay", "30", in_tmp(tmp, "g_3.png"), "-loop", "3", "-define", "webp:lossless=true", in_media("anim.webp"))
 	if !ok { return 1 }
 	// ICC: the Adobe RGB (1998) profile Windows ships, embedded in a JPEG and a PNG
-	windir, _ := os.lookup_env(context.temp_allocator, "WINDIR")
-	adobe := fmt.printf_alloc(context.temp_allocator, "%s/System32/spool/drivers/color/AdobeRGB1998.icc", fmt.value(windir))
-	if os.path_exists(adobe) {
-		if !magick(mid, "-profile", adobe, "-quality", "95", in_media("adobe.jpg")) || !magick(mid, "-profile", adobe, fmt.printf_alloc(context.temp_allocator, "PNG24:%s", fmt.value(in_media("adobe.png")))) { return 1 }
+	windir, _ := os.lookup_env("WINDIR", context.temp_allocator)
+	adobe := fmt.temp("{}/System32/spool/drivers/color/AdobeRGB1998.icc", windir)
+	if os.exists(adobe) {
+		if !magick(mid, "-profile", adobe, "-quality", "95", in_media("adobe.jpg")) || !magick(mid, "-profile", adobe, fmt.temp("PNG24:{}", in_media("adobe.png"))) { return 1 }
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "written in %s\n", fmt.value(MEDIA_OUT)))
+	_ = os.write_standard_output(fmt.to_string("written in {}\n", MEDIA_OUT))
 	return 0
 }
 
 // The video files of examples/site/media/video. Needs FFmpeg (libx264, libsvtav1, libvpx-vp9, libopus, aac). clip: FFmpeg's testsrc2, H.264 main + AAC, 320x180, 24 fps, 4 s, the tone steps every second.
 gen_video_fixtures :: proc() -> int {
-	_ = os.make_directory_all_err(VIDEO_OUT)
+	_ = os.make_directory_all(VIDEO_OUT)
 	clip_mp4, clip_webm := in_video("clip.mp4"), in_video("clip.webm")
 	src := []string{"-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=4", "-f", "lavfi", "-i", "aevalsrc=sin(2*PI*t*(440+floor(t)*110))*0.3|sin(2*PI*t*(440+floor(t)*110))*0.3:s=44100:d=4"}
 	enc := []string{"-c:v", "libx264", "-profile:v", "main", "-preset", "medium", "-bf", "2", "-g", "24", "-pix_fmt", "yuv420p", "-crf", "28", "-c:a", "aac", "-b:a", "64k", "-shortest"}
@@ -150,7 +150,7 @@ gen_video_fixtures :: proc() -> int {
 		ffmpeg({"-filter_complex", quad_filter, "-r", "24", "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart", "-an", in_video("quad.mp4")}) &&
 		ffmpeg({"-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", in_video("tone.m4a")})
 	if !ok { return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "written in %s\n", fmt.value(VIDEO_OUT)))
+	_ = os.write_standard_output(fmt.to_string("written in {}\n", VIDEO_OUT))
 	return 0
 }
 
@@ -158,7 +158,7 @@ gen_video_fixtures :: proc() -> int {
 gen_perf_media :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Force")
 	if !ok { return EXIT_USAGE }
-	_ = os.make_directory_all_err(VIDEO_OUT)
+	_ = os.make_directory_all(VIDEO_OUT)
 	audio := "aevalsrc=0.2*sin(2*PI*t*440)|0.2*sin(2*PI*t*554):s=48000:d=30"
 	h264 := []string{"-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"}
 	Clip :: struct { name, video: string, codec, codec2: []string }
@@ -168,14 +168,14 @@ gen_perf_media :: proc(args: []string) -> int {
 		{"perf_short_1080x1920", "testsrc2=s=1080x1920:r=30:d=30,noise=alls=5:allf=t", h264, {"-g", "60", "-bf", "2"}},
 	}
 	for c in clips {
-		mp4 := in_video(fmt.printf_alloc(context.temp_allocator, "%s.mp4", fmt.value(c.name)))
-		if os.path_exists(mp4) && !tooling.flag_has(f, "-Force") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s exists\n", fmt.value(c.name))); continue }
+		mp4 := in_video(fmt.temp("{}.mp4", c.name))
+		if os.exists(mp4) && !tooling.flag_has(f, "-Force") { _ = os.write_standard_output(fmt.to_string("{} exists\n", c.name)); continue }
 		good := ffmpeg({"-f", "lavfi", "-i", c.video, "-f", "lavfi", "-i", audio}, c.codec, c.codec2, {"-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", mp4}) &&
-			ffmpeg({"-i", mp4}, FRAGMENTED, {in_video(fmt.printf_alloc(context.temp_allocator, "%s_frag.mp4", fmt.value(c.name)))}) &&
-			ffmpeg({"-i", mp4, "-an"}, FRAGMENTED, {in_video(fmt.printf_alloc(context.temp_allocator, "%s_v.mp4", fmt.value(c.name)))}) &&
-			ffmpeg({"-i", mp4, "-vn"}, FRAGMENTED, {in_video(fmt.printf_alloc(context.temp_allocator, "%s_a.mp4", fmt.value(c.name)))})
+			ffmpeg({"-i", mp4}, FRAGMENTED, {in_video(fmt.temp("{}_frag.mp4", c.name))}) &&
+			ffmpeg({"-i", mp4, "-an"}, FRAGMENTED, {in_video(fmt.temp("{}_v.mp4", c.name))}) &&
+			ffmpeg({"-i", mp4, "-vn"}, FRAGMENTED, {in_video(fmt.temp("{}_a.mp4", c.name))})
 		if !good { return 1 }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "made %s\n", fmt.value(c.name)))
+		_ = os.write_standard_output(fmt.to_string("made {}\n", c.name))
 	}
 	return 0
 }
@@ -191,44 +191,44 @@ rust_crates_text :: proc() -> (text: string, ok: bool) {
 	text_out, code := tooling.capture({"cargo", "metadata", "--quiet", "--manifest-path", "native/Cargo.toml", "--format-version", "1", "--locked", "--all-features"}, allocator = context.temp_allocator, limit = 0)   // (it may fetch the registry's index)
 	if code != 0 { _ = os.write_standard_error("cargo metadata failed\n"); return "", false }
 	data := transmute([]u8)text_out[max(strings.index_byte(text_out, '{'), 0):]
-	v, perr := json.parse_value(context.temp_allocator, data)
+	v, perr := json.parse(data, allocator = context.temp_allocator)
 	if perr.kind != .None { _ = os.write_standard_error("cargo metadata: not JSON\n"); return "", false }
-	root := v.(json.Object) or_else nil
-	own := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	root, _ := v.(json.Object)
+	own := collections.map_make(string, bool, 0, context.temp_allocator)
 	members, _ := (json.object_get(&root, "workspace_members") or_else nil).(json.Array)
-	for m in json.array_slice(&members) { collections.map_alloc_set(&own, m.(json.String) or_else "", true) }
-	own_names := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	for m in json.array_slice(&members) { collections.set(&own, m.(json.String) or_else "", true) }
+	own_names := collections.map_make(string, bool, 0, context.temp_allocator)
 	packages, _ := (json.object_get(&root, "packages") or_else nil).(json.Array)
 	Line :: struct { name, version, text: string }
-	lines := collections.array_alloc_make(context.temp_allocator, Line, 0)
+	lines := collections.array_make(Line, 0, context.temp_allocator)
 	for p in json.array_slice(&packages) {
-		o := p.(json.Object) or_else nil
-		if collections.map_alloc_get_or_zero(&own, (json.object_get(&o, "id") or_else nil).(json.String) or_else "") { collections.map_alloc_set(&own_names, (json.object_get(&o, "name") or_else nil).(json.String) or_else "", true) }
+		o, _ := p.(json.Object)
+		if (collections.get(&own, (json.object_get(&o, "id") or_else nil).(json.String) or_else "") or_else {}) { collections.set(&own_names, (json.object_get(&o, "name") or_else nil).(json.String) or_else "", true) }
 	}
 	for p in json.array_slice(&packages) {
-		o := p.(json.Object) or_else nil
+		o, _ := p.(json.Object)
 		name := (json.object_get(&o, "name") or_else nil).(json.String) or_else ""
-		if collections.map_alloc_get_or_zero(&own_names, name) { continue }
+		if (collections.get(&own_names, name) or_else {}) { continue }
 		version := (json.object_get(&o, "version") or_else nil).(json.String) or_else ""
 		license := (json.object_get(&o, "license") or_else nil).(json.String) or_else ""
 		repository := (json.object_get(&o, "repository") or_else nil).(json.String) or_else ""
-		if repository == "" { repository = fmt.printf_alloc(context.temp_allocator, "https://crates.io/crates/%s", fmt.value(name)) }
-		collections.array_alloc_append(&lines, Line{name, version, fmt.printf_alloc(context.temp_allocator, "%s %s  [%s]  %s", fmt.value(name), fmt.value(version), fmt.value(license), fmt.value(repository))})
+		if repository == "" { repository = fmt.temp("https://crates.io/crates/{}", name) }
+		collections.append(&lines, Line{name, version, fmt.temp("{} {}  [{}]  {}", name, version, license, repository)})
 	}
-	slice.sort_by(collections.array_alloc_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ? a.name < b.name : a.version < b.version })
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, RUST_CRATES_HEAD)
-	for l in collections.array_alloc_slice(&lines) { fmt.printf_builder(&b, "%v\n", fmt.value(l.text)) }
-	return strings.allocator_builder_to_string(&b), true
+	slice.sort_by(collections.to_slice(&lines), proc(a, b: Line) -> bool { return a.name != b.name ? a.name < b.name : a.version < b.version })
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, RUST_CRATES_HEAD)
+	for l in collections.to_slice(&lines) { fmt.write(&b, "{}\n", l.text) }
+	return strings.to_string(&b), true
 }
 
 // Is the file what Cargo.lock says? (what a package checks)
 rust_crates_up_to_date :: proc() -> bool {
 	text, ok := rust_crates_text()
 	if !ok { return false }
-	have, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, RUST_CRATES)
-	normal, _ := strings.replace_all(context.temp_allocator, string(have), "\r\n", "\n")
-	if err != .None || normal != text { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is out of date: run wrentool gen rust-crates and commit it\n", fmt.value(RUST_CRATES))); return false }
+	have, err := os.read_entire_file(RUST_CRATES, context.temp_allocator)
+	normal, _ := strings.replace_all(string(have), "\r\n", "\n", context.temp_allocator)
+	if err != .None || normal != text { _ = os.write_standard_error(fmt.to_string("{} is out of date: run wrentool gen rust-crates and commit it\n", RUST_CRATES)); return false }
 	return true
 }
 
@@ -243,7 +243,7 @@ gen_rust_crates :: proc(args: []string) -> int {
 	text, good := rust_crates_text()
 	if !good { return 1 }
 	_ = os.write_entire_file(RUST_CRATES, transmute([]u8)(text))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s\n", fmt.value(RUST_CRATES)))
+	_ = os.write_standard_output(fmt.to_string("wrote {}\n", RUST_CRATES))
 	return 0
 }
 
@@ -261,36 +261,36 @@ tool_run :: proc(dir, exe: string, also: []string, args: []string) -> int {
 		for a in also { stale = stale || tooling.any_newer(a, built, always) }
 	}
 	if stale && !tooling.formula_build_exe({pkg = dir, out = exe}) { return 1 }
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&cmd, exe)
-	collections.array_alloc_append_slice(&cmd, args)
-	return tooling.run({command = collections.array_alloc_slice(&cmd)})
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&cmd, exe)
+	collections.append_slice(&cmd, args)
+	return tooling.run({command = collections.to_slice(&cmd)})
 }
 
 // Wren's licences (docs/licence.md): the signing key pair and the licences issued. Offline.
 // (the toolkit's licence and paddle commands: `wrentool license <keygen | pubkey | issue | verify | secrets>`, `wrentool license paddle ...`)
 run_license :: proc(args: []string) -> int {
-	line := collections.array_alloc_make(context.temp_allocator, string, 0)
-	if len(args) == 0 || args[0] != "paddle" { collections.array_alloc_append(&line, "licence") }
-	collections.array_alloc_append_slice(&line, args)
-	return tool_run("src/tools/license", "build/license" + tooling.EXE_SUFFIX, {"src/license"}, collections.array_alloc_slice(&line))
+	line := collections.array_make(string, 0, context.temp_allocator)
+	if len(args) == 0 || args[0] != "paddle" { collections.append(&line, "licence") }
+	collections.append_slice(&line, args)
+	return tool_run("src/tools/license", "build/license" + tooling.EXE_SUFFIX, {"src/license"}, collections.to_slice(&line))
 }
 
 // The documentation site: docs/*.md to site/docs, generated by src/tools/docsite (deterministic: -Check verifies it without writing), every internal link and anchor checked.
 run_docs :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Check -NoBuild -ChartUpdate")
 	if !ok { return EXIT_USAGE }
-	pass := collections.array_alloc_make(context.temp_allocator, string, 0)
-	if tooling.flag_has(f, "-Check") { collections.array_alloc_append(&pass, "-check") }
-	if tooling.flag_has(f, "-ChartUpdate") { collections.array_alloc_append(&pass, "-chart-update") }
+	pass := collections.array_make(string, 0, context.temp_allocator)
+	if tooling.flag_has(f, "-Check") { collections.append(&pass, "-check") }
+	if tooling.flag_has(f, "-ChartUpdate") { collections.append(&pass, "-chart-update") }
 	exe := "build/docsite" + tooling.EXE_SUFFIX
 	if tooling.flag_has(f, "-NoBuild") {
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append(&cmd, exe)
-		collections.array_alloc_append_slice(&cmd, collections.array_alloc_slice(&pass))
-		return tooling.run({command = collections.array_alloc_slice(&cmd)})
+		cmd := collections.array_make(string, 0, context.temp_allocator)
+		collections.append(&cmd, exe)
+		collections.append_slice(&cmd, collections.to_slice(&pass))
+		return tooling.run({command = collections.to_slice(&cmd)})
 	}
-	return tool_run("src/tools/docsite", exe, {"src/base", "ext/gui_toolkit/src/site"}, collections.array_alloc_slice(&pass))   // (its pages are the toolkit's site package)
+	return tool_run("src/tools/docsite", exe, {"src/base", "ext/gui_toolkit/src/site"}, collections.to_slice(&pass))   // (its pages are the toolkit's site package)
 }
 
 ////////////////////////////////
@@ -326,9 +326,9 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 		a, after, has_first := literal_at(line, from)
 		if has_first {
 			if after < len(line) && line[after] == ',' {
-				if b, _, has_second := literal_at(line, after + 1); has_second { collections.array_alloc_append(into, I18n_Text{b, a, "", file, line_no}); continue }
+				if b, _, has_second := literal_at(line, after + 1); has_second { collections.append(into, I18n_Text{b, a, "", file, line_no}); continue }
 			}
-			collections.array_alloc_append(into, I18n_Text{a, "", "", file, line_no})
+			collections.append(into, I18n_Text{a, "", "", file, line_no})
 			continue
 		}
 		comma := from
@@ -337,7 +337,7 @@ i18n_calls :: proc(line: string, file: string, line_no: int, into: ^collections.
 			one, after_one, has_one := literal_at(line, comma + 1)
 			if has_one && after_one < len(line) && line[after_one] == ',' {
 				other, _, has_other := literal_at(line, after_one + 1)
-				if has_other { collections.array_alloc_append(into, I18n_Text{one, "", other, file, line_no}) }
+				if has_other { collections.append(into, I18n_Text{one, "", other, file, line_no}) }
 			}
 		}
 	}
@@ -365,11 +365,11 @@ i18n_missing :: proc(line: string) -> (text: string, found: bool) {
 
 @(private)
 formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
 		if e.type == .Directory { if e.name != "i18n" { formula_sources(e.fullpath, into) } ; continue }
-		if strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm") { collections.array_alloc_append(into, e.fullpath) }
+		if strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm") { collections.append(into, e.fullpath) }
 	}
 }
 
@@ -377,40 +377,40 @@ formula_sources :: proc(dir: string, into: ^collections.Array(string)) {
 run_i18n :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Missing -Json=")
 	if !ok { return EXIT_USAGE }
-	files := collections.array_alloc_make(context.temp_allocator, string, 0)
+	files := collections.array_make(string, 0, context.temp_allocator)
 	formula_sources("src", &files)
-	slice.sort(collections.array_alloc_slice(&files))
-	found := collections.array_alloc_make(context.temp_allocator, I18n_Text, 0)
+	slice.sort(collections.to_slice(&files))
+	found := collections.array_make(I18n_Text, 0, context.temp_allocator)
 	missing := 0
-	for file in collections.array_alloc_slice(&files) {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	for file in collections.to_slice(&files) {
+		data, err := os.read_entire_file(file, context.temp_allocator)
 		if err != .None { continue }
-		for line, i in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		for line, i in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			if tooling.flag_has(f, "-Missing") {
-				if t, is_missing := i18n_missing(line); is_missing { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s:%d: %s\n", fmt.value(file), fmt.value(i + 1), fmt.value(t))); missing += 1 }
+				if t, is_missing := i18n_missing(line); is_missing { _ = os.write_standard_output(fmt.to_string("{}:{}: {}\n", file, i + 1, t)); missing += 1 }
 			} else {
 				i18n_calls(line, file, i + 1, &found)
 			}
 		}
 	}
-	if tooling.flag_has(f, "-Missing") { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d interface texts bypass tr\n", fmt.value(missing))); return 0 }
+	if tooling.flag_has(f, "-Missing") { _ = os.write_standard_output(fmt.to_string("{} interface texts bypass tr\n", missing)); return 0 }
 	if path := tooling.flag(f, "-Json"); path != "" {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&b, "[\n")
-		for t, i in collections.array_alloc_slice(&found) {
-			fmt.printf_builder(&b, "%s  {\"text\": %q, \"context\": %q, \"plural\": %q, \"file\": %q, \"line\": %d}", fmt.value(i > 0 ? ",\n" : ""), fmt.value(t.text), fmt.value(t.ctx), fmt.value(t.plural), fmt.value(t.file), fmt.value(t.line))
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&b, "[\n")
+		for t, i in collections.to_slice(&found) {
+			fmt.write(&b, "{}  {{\"text\": {:q}, \"context\": {:q}, \"plural\": {:q}, \"file\": {:q}, \"line\": {}}}", i > 0 ? ",\n" : "", t.text, t.ctx, t.plural, t.file, t.line)
 		}
-		strings.allocator_builder_append_string(&b, "\n]\n")
-		_ = os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&b)))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "wrote %s (%d texts)\n", fmt.value(path), fmt.value(found.count)))
+		strings.builder_write_string(&b, "\n]\n")
+		_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&b)))
+		_ = os.write_standard_output(fmt.to_string("wrote {} ({} texts)\n", path, found.count))
 		return 0
 	}
 	last := ""
-	for t in collections.array_alloc_slice(&found) {
-		if t.file != last { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s\n", fmt.value(t.file))); last = t.file }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %d: %s\n", fmt.value(t.line), fmt.value(t.text)))
+	for t in collections.to_slice(&found) {
+		if t.file != last { _ = os.write_standard_output(fmt.to_string("{}\n", t.file)); last = t.file }
+		_ = os.write_standard_output(fmt.to_string("  {}: {}\n", t.line, t.text))
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d texts\n", fmt.value(found.count)))
+	_ = os.write_standard_output(fmt.to_string("{} texts\n", found.count))
 	return 0
 }
 
@@ -422,15 +422,15 @@ PORTABILITY_DEFINES := []string{"FONT_NATIVE_LINK=false", "A11Y_NATIVE_LINK=fals
 
 @(private)
 packages_under :: proc(dir: string, into: ^collections.Array(string)) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	has := false
 	for e in entries {
 		if e.type == .Directory {
-			if e.name != ".git" && e.name != "build" && e.name != "target" && e.name != "node_modules" { packages_under(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(e.name)), into) }
+			if e.name != ".git" && e.name != "build" && e.name != "target" && e.name != "node_modules" { packages_under(fmt.temp("{}/{}", dir, e.name), into) }
 		} else if strings.has_suffix(e.name, ".fm") { has = true }
 	}
-	if has { collections.array_alloc_append(into, dir) }
+	if has { collections.append(into, dir) }
 }
 
 // Every Formula package of Wren and of the toolkit checked for another target (formula check): a table of what passes, with the errors in a package's own files. -Expect file: a package it lists that does not pass fails.
@@ -438,42 +438,42 @@ run_portability :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Target= -Only= -Csv= -Expect=")
 	if !ok { return EXIT_USAGE }
 	check_target := toolbox.formula_target(tooling.flag(f, "-Target", PORTABILITY_TARGET))
-	packages := collections.array_alloc_make(context.temp_allocator, string, 0)
+	packages := collections.array_make(string, 0, context.temp_allocator)
 	packages_under("src", &packages)
 	packages_under("ext/gui_toolkit", &packages)
 	only := tooling.flag_list(f, "-Only")
 	if path := tooling.flag(f, "-Expect"); path != "" {
-		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
-		list := collections.array_alloc_make(context.temp_allocator, string, 0)
-		for l in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		data, _ := os.read_entire_file(path, context.temp_allocator)
+		list := collections.array_make(string, 0, context.temp_allocator)
+		for l in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			line := strings.trim_space(l)
-			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&list, line) }
+			if line != "" && !strings.has_prefix(line, "#") { collections.append(&list, line) }
 		}
-		only = collections.array_alloc_slice(&list)
+		only = collections.to_slice(&list)
 	}
-	csv := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&csv, "package,status,own,total\n")
+	csv := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&csv, "package,status,own,total\n")
 	passed, count, failed := 0, 0, 0
-	for p in collections.array_alloc_slice(&packages) {
+	for p in collections.to_slice(&packages) {
 		if len(only) > 0 && !slice.contains(only, p) { continue }
 		text, code := tooling.formula_check_capture(p, check_target, PORTABILITY_DEFINES)
 		own, total := 0, 0
-		for line in strings.split_lines_alloc(context.temp_allocator, text) {
+		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 			if !strings.contains(line, ": error:") { continue }
 			total += 1
-			normal, _ := strings.replace_all(context.temp_allocator, line, "\\", "/")
+			normal, _ := strings.replace_all(line, "\\", "/", context.temp_allocator)
 			if fm := strings.index_string(normal, ".fm:"); fm > 0 {
 				if strings.has_suffix(filepath.parent(normal[:fm + 3]), p) { own += 1 }
 			}
 		}
 		status := code == 0 ? "ok" : own > 0 ? "own" : total > 0 ? "deps" : "fail"
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-48s %-5s own %d, total %d\n", fmt.value(p), fmt.value(status), fmt.value(own), fmt.value(total)))
-		fmt.printf_builder(&csv, "%s,%s,%d,%d\n", fmt.value(p), fmt.value(status), fmt.value(own), fmt.value(total))
+		_ = os.write_standard_output(fmt.to_string("{:<48} {:<5} own {}, total {}\n", p, status, own, total))
+		fmt.write(&csv, "{},{},{},{}\n", p, status, own, total)
 		count += 1
 		if code == 0 { passed += 1 } else { failed += 1 }
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d / %d packages pass formula check for %s\n", fmt.value(passed), fmt.value(count), fmt.value(check_target)))
-	if path := tooling.flag(f, "-Csv"); path != "" { _ = os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&csv))) }
+	_ = os.write_standard_output(fmt.to_string("{} / {} packages pass formula check for {}\n", passed, count, check_target))
+	if path := tooling.flag(f, "-Csv"); path != "" { _ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&csv))) }
 	return tooling.flag_has(f, "-Expect") && failed > 0 ? 1 : 0
 }
 
@@ -500,19 +500,19 @@ run_engine :: proc(args: []string) -> int {
 engine_rx_diff :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, "-Seed= -Fuzz= -NoC")
 	if !ok { return EXIT_USAGE }
-	_ = os.make_directory_all_err(RXDIFF_DIR)
+	_ = os.make_directory_all(RXDIFF_DIR)
 	for file in RXDIFF_FILES {
-		to := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(RXDIFF_DIR), fmt.value(file))
-		if os.path_exists(to) { continue }
-		if os.copy_file(to, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(RXDIFF_QJS), fmt.value(file))) != .None { _ = os.write_standard_error("QuickJS 0.17 sources not found: run src/tools/buildjs first\n"); return 1 }
+		to := fmt.temp("{}/{}", RXDIFF_DIR, file)
+		if os.exists(to) { continue }
+		if os.copy_file(fmt.temp("{}/{}", RXDIFF_QJS, file), to) != .None { _ = os.write_standard_error("QuickJS 0.17 sources not found: run src/tools/buildjs first\n"); return 1 }
 	}
 	if tooling.run({command = {"zig", "cc", "-shared", "-O2", "-o", "creflib.dll", "shim.c", "libregexp.c", "libunicode.c", "-D_CRT_SECURE_NO_WARNINGS"}, dir = RXDIFF_DIR}) != 0 { _ = os.write_standard_error("the C reference library did not build\n"); return 1 }
-	exe := fmt.printf_alloc(context.temp_allocator, "%s/rxdiff%s", fmt.value(RXDIFF_DIR), fmt.value(tooling.EXE_SUFFIX))
+	exe := fmt.temp("{}/rxdiff{}", RXDIFF_DIR, tooling.EXE_SUFFIX)
 	extra_libs := target.OS == .Windows ? []string{"build/cref/shim.lib"} : nil
 	if !tooling.formula_build_exe({pkg = "src/tools/rxdiff", out = exe, release = true, stack_bytes = RXDIFF_STACK_BYTES, extra_libs = extra_libs}) { return 1 }
-	full, _ := os.path_abs(context.temp_allocator, exe)
+	full, _ := os.absolute_path(exe, context.temp_allocator)
 	env := tooling.flag_has(f, "-NoC") ? []string{"RXDIFF_NO_C=1"} : nil
-	return tooling.run({command = {full, tooling.flag(f, "-Seed", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(RXDIFF_SEED))), tooling.flag(f, "-Fuzz", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(RXDIFF_FUZZ)))}, dir = RXDIFF_DIR, env = env})
+	return tooling.run({command = {full, tooling.flag(f, "-Seed", fmt.temp("{}", RXDIFF_SEED)), tooling.flag(f, "-Fuzz", fmt.temp("{}", RXDIFF_FUZZ))}, dir = RXDIFF_DIR, env = env})
 }
 
 ////////////////////////////////

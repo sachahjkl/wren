@@ -17,7 +17,7 @@ VIEW_SOURCE_MAX :: 8 << 20   // bytes of source shown (the rest is cut, with a n
 // Opens the source of the tab's page in a new tab.
 view_source :: proc(app: ^App, t: ^Tab) {
 	if t == nil || t.kind != .Web || t.url == "" || strings.has_prefix(t.url, VIEW_SOURCE) { return }
-	open_in_new_tab(app, (strings.concatenate(context.temp_allocator, []string{VIEW_SOURCE, t.url}) or_else ""), origin = .Replay)
+	open_in_new_tab(app, (strings.concatenate([]string{VIEW_SOURCE, t.url}, context.temp_allocator) or_else ""), origin = .Replay)
 }
 
 @(private = "file")
@@ -28,19 +28,19 @@ pre { margin: 0; padding: 8px 12px; font: 13px/1.45 Consolas, "Cascadia Mono", m
 </style>`
 
 @(private = "file")
-span :: proc(sb: ^strings.Allocator_Builder, class, s: string, colors: bool) {
+span :: proc(sb: ^strings.Builder, class, s: string, colors: bool) {
 	if s == "" { return }
-	if colors { strings.allocator_builder_append_string(sb, `<span class="`); strings.allocator_builder_append_string(sb, class); strings.allocator_builder_append_string(sb, `">`) }
+	if colors { strings.builder_write_string(sb, `<span class="`); strings.builder_write_string(sb, class); strings.builder_write_string(sb, `">`) }
 	base.write_escaped(sb, s)
-	if colors { strings.allocator_builder_append_string(sb, "</span>") }
+	if colors { strings.builder_write_string(sb, "</span>") }
 }
 
 // The markup of the source page: a light HTML tokenizer (tags with their attributes, comments, doctype; text as is).
 source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator, len(src) * 2 + 1024)
-	strings.allocator_builder_append_string(&sb, "<!doctype html><meta charset=utf-8>")
-	strings.allocator_builder_append_string(&sb, SOURCE_STYLE)
-	strings.allocator_builder_append_string(&sb, "<pre>")
+	sb := strings.builder_make(len(src) * 2 + 1024, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html><meta charset=utf-8>")
+	strings.builder_write_string(&sb, SOURCE_STYLE)
+	strings.builder_write_string(&sb, "<pre>")
 	i := 0
 	for i < len(src) {
 		c := src[i]
@@ -102,8 +102,8 @@ source_markup :: proc(src: string, colors: bool, truncated: bool) -> string {
 		i = k
 	}
 	if truncated { span(&sb, "x", "\n[the rest of the source is not shown]", true) }
-	strings.allocator_builder_append_string(&sb, "</pre>")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</pre>")
+	return strings.to_string(&sb)
 }
 
 @(private = "file")
@@ -113,13 +113,13 @@ is_space :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c
 show_source :: proc(app: ^App, load: ^Doc_Load, data: []byte) {
 	d, ok := html.decode_document(data, load.charset, app.page_settings.html.default_encoding)
 	text := ok ? string(d.text[:]) : string(data)
-	defer if ok { memory.allocator_free_slice(context.allocator, d.text) }
+	defer if ok { memory.free(d.text, context.allocator) }
 	truncated := len(text) > VIEW_SOURCE_MAX
 	if truncated { text = text[:VIEW_SOURCE_MAX] }
 	markup := source_markup(text, app.ix.source_colors, truncated)
 	page.load_html(load.page, transmute([]byte)markup)
 	t := load.tab
-	memory.allocator_free_string(context.allocator, t.title)
-	t.title = strings.clone_or_empty(context.allocator, t.url)
+	memory.free(t.title, context.allocator)
+	t.title = (strings.clone(t.url, context.allocator) or_else "")
 	set_status(t, "page source")
 }

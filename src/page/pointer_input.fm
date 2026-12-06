@@ -71,15 +71,15 @@ MOUSE_POINTER_ID :: 1
 pointer_page :: proc(p: ^Page, create: bool = true) -> ^Pointer_Page {
 	pp := p.pointer
 	if pp == nil && create && !p.closed {
-		pp = memory.allocator_new(context.allocator, Pointer_Page)
+		pp = (memory.new(Pointer_Page, context.allocator) or_else nil)
 		p.pointer = pp
 		base.on_close(p.scope, proc(data: rawptr) {
 			pg := (^Page)(data)
 			if pp := pg.pointer; pp != nil {
-				collections.array_alloc_destroy(&pp.captures)
-				collections.array_alloc_destroy(&pp.down)
-				collections.array_alloc_destroy(&pp.touches)
-				memory.allocator_free_ptr(context.allocator, pp)
+				collections.array_destroy(&pp.captures)
+				collections.array_destroy(&pp.down)
+				collections.array_destroy(&pp.touches)
+				memory.free_ptr(pp, context.allocator)
 				pg.pointer = nil
 			}
 		}, p)
@@ -92,15 +92,15 @@ pointer_is_active :: proc(p: ^Page, id: i32) -> bool {
 	if id == MOUSE_POINTER_ID { return true }
 	pp := pointer_page(p, false)
 	if pp == nil { return false }
-	for d in collections.array_alloc_slice(&pp.down) { if d == id { return true } }
+	for d in collections.array_to_slice(&pp.down) { if d == id { return true } }
 	return false
 }
 
 @(private)
 capture_of :: proc(pp: ^Pointer_Page, id: i32, create: bool) -> ^Capture {
-	for &c in collections.array_alloc_slice(&pp.captures) { if c.id == id { return &c } }
+	for &c in collections.array_to_slice(&pp.captures) { if c.id == id { return &c } }
 	if !create { return nil }
-	collections.array_alloc_append(&pp.captures, Capture{id = id})
+	collections.array_append(&pp.captures, Capture{id = id})
 	return &pp.captures.data[pp.captures.count - 1]
 }
 
@@ -108,13 +108,13 @@ capture_of :: proc(pp: ^Pointer_Page, id: i32, create: bool) -> ^Capture {
 pointer_set_down :: proc(p: ^Page, id: i32, down: bool) {
 	pp := pointer_page(p)
 	if pp == nil { return }
-	for d, i in collections.array_alloc_slice(&pp.down) {
+	for d, i in collections.array_to_slice(&pp.down) {
 		if d == id {
-			if !down { collections.array_alloc_unordered_remove(&pp.down, i) }
+			if !down { collections.unordered_remove(&pp.down, i) }
 			return
 		}
 	}
-	if down { collections.array_alloc_append(&pp.down, id) }
+	if down { collections.array_append(&pp.down, id) }
 }
 
 PointerCapture_set :: proc(c: ^Call, element: Api_Element, pointer_id: i32) -> Api_Error {
@@ -260,11 +260,11 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 	pp := pointer_page(p)
 	if pp == nil || p.doc == nil { return true }
 	idx := -1
-	for tp, i in collections.array_alloc_slice(&pp.touches) { if tp.id == t.id { idx = i; break } }
+	for tp, i in collections.array_to_slice(&pp.touches) { if tp.id == t.id { idx = i; break } }
 	changed := t
 	switch phase {
 	case .Start:
-		if idx >= 0 { pp.touches.data[idx] = t } else { collections.array_alloc_append(&pp.touches, t) }
+		if idx >= 0 { pp.touches.data[idx] = t } else { collections.array_append(&pp.touches, t) }
 	case .Move, .End, .Cancel:
 		if idx < 0 { return true }
 		changed.target = pp.touches.data[idx].target
@@ -275,15 +275,15 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 		if phase == .End || phase == .Cancel { touch_forget(pp, t.id) }
 		return true
 	}
-	all := collections.array_alloc_make(context.temp_allocator, Touch_Point, 0)
-	on_target := collections.array_alloc_make(context.temp_allocator, Touch_Point, 0)
-	for tp in collections.array_alloc_slice(&pp.touches) {
+	all := collections.array_make(Touch_Point, 0, context.temp_allocator)
+	on_target := collections.array_make(Touch_Point, 0, context.temp_allocator)
+	for tp in collections.array_to_slice(&pp.touches) {
 		if (phase == .End || phase == .Cancel) && tp.id == t.id { continue }   // a finger that left is in changedTouches only
-		collections.array_alloc_append(&all, tp)
-		if tp.target == target { collections.array_alloc_append(&on_target, tp) }
+		collections.array_append(&all, tp)
+		if tp.target == target { collections.array_append(&on_target, tp) }
 	}
 	ch := []Touch_Point{changed}
-	d := Touch_Dispatch{touches = collections.array_alloc_slice(&all), target = collections.array_alloc_slice(&on_target), changed = ch, scroll = scroll}
+	d := Touch_Dispatch{touches = collections.array_to_slice(&all), target = collections.array_to_slice(&on_target), changed = ch, scroll = scroll}
 	saved := pp.dispatch
 	pp.dispatch = (^Touch_Dispatch)(rawptr(&d))   // (for the dispatch: put back after it, or gone with the pointer page)
 	names := [Touch_Phase]string{.Start = "touchstart", .Move = "touchmove", .End = "touchend", .Cancel = "touchcancel"}
@@ -297,7 +297,7 @@ touch_dispatch :: proc(p: ^Page, phase: Touch_Phase, t: Touch_Point, mods: u32, 
 
 @(private)
 touch_forget :: proc(pp: ^Pointer_Page, id: i32) {
-	for tp, i in collections.array_alloc_slice(&pp.touches) { if tp.id == id { collections.array_alloc_ordered_remove(&pp.touches, i); return } }
+	for tp, i in collections.array_to_slice(&pp.touches) { if tp.id == id { collections.ordered_remove(&pp.touches, i); return } }
 }
 
 @(private)

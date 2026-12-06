@@ -33,26 +33,26 @@ Desktop_Scratch :: struct {
 // `folder`: a test's folder. The strings stay for the test.
 desktop_scratch :: proc(t: ^testing.T, folder: string) -> Desktop_Scratch {
 	d: Desktop_Scratch
-	d.root = fmt.printf_alloc(context.temp_allocator, `%s\%s`, fmt.value(REGISTRY_PARENT), fmt.value(e2e.unique()))
-	win_folder, _ := strings.replace_all(context.temp_allocator, folder, "/", `\`)
-	d.menu = fmt.printf_alloc(context.temp_allocator, `%s\StartMenu`, fmt.value(win_folder))
-	d.desktop = fmt.printf_alloc(context.temp_allocator, `%s\Desktop`, fmt.value(win_folder))
-	d.install = fmt.printf_alloc(context.temp_allocator, `%s\Programs\Wren Dev`, fmt.value(win_folder))
-	_ = os.make_directory_all_err(d.menu)
-	_ = os.make_directory_all_err(d.desktop)
-	env := memory.allocator_make_slice(context.temp_allocator, string, 5)
-	env[0] = fmt.printf_alloc(context.temp_allocator, "WREN_DESKTOP_MENU_DIR=%s", fmt.value(d.menu))
-	env[1] = fmt.printf_alloc(context.temp_allocator, "WREN_DESKTOP_DESKTOP_DIR=%s", fmt.value(d.desktop))
-	env[2] = fmt.printf_alloc(context.temp_allocator, "WREN_DESKTOP_REGISTRY_ROOT=%s", fmt.value(d.root))
-	env[3] = fmt.printf_alloc(context.temp_allocator, `WREN_DESKTOP_ENVIRONMENT_ROOT=%s\Environment`, fmt.value(d.root))
-	env[4] = fmt.printf_alloc(context.temp_allocator, "WREN_DESKTOP_INSTALL_DIR=%s", fmt.value(d.install))
+	d.root = fmt.temp(`{}\{}`, REGISTRY_PARENT, e2e.unique())
+	win_folder, _ := strings.replace_all(folder, "/", `\`, context.temp_allocator)
+	d.menu = fmt.temp(`{}\StartMenu`, win_folder)
+	d.desktop = fmt.temp(`{}\Desktop`, win_folder)
+	d.install = fmt.temp(`{}\Programs\Wren Dev`, win_folder)
+	_ = os.make_directory_all(d.menu)
+	_ = os.make_directory_all(d.desktop)
+	env := (memory.make_slice(string, 5, context.temp_allocator) or_else nil)
+	env[0] = fmt.temp("WREN_DESKTOP_MENU_DIR={}", d.menu)
+	env[1] = fmt.temp("WREN_DESKTOP_DESKTOP_DIR={}", d.desktop)
+	env[2] = fmt.temp("WREN_DESKTOP_REGISTRY_ROOT={}", d.root)
+	env[3] = fmt.temp(`WREN_DESKTOP_ENVIRONMENT_ROOT={}\Environment`, d.root)
+	env[4] = fmt.temp("WREN_DESKTOP_INSTALL_DIR={}", d.install)
 	d.env = env
 	testing.cleanup(t, proc(p: rawptr) {
 		root := string(cstring(p))
 		RegDeleteTreeW(win.HKEY_CURRENT_USER, wide(root))
 		RegDeleteKeyW(win.HKEY_CURRENT_USER, wide(REGISTRY_PARENT))   // (refused while another test's key is under it)
-		memory.allocator_free_slice(context.allocator, ([^]u8)(p)[:len(root) + 1])
-	}, rawptr(strings.clone_to_cstring(context.allocator, d.root)))
+		memory.free(([^]u8)(p)[:len(root) + 1], context.allocator)
+	}, rawptr((strings.clone_to_cstring(d.root, context.allocator) or_else nil)))
 	return d
 }
 
@@ -79,6 +79,6 @@ registry_text :: proc(path, name: string) -> string {
 
 // What the machine's own desktop has of a Wren: what a run must leave as it found it.
 real_state :: proc() -> string {
-	appdata, _ := os.lookup_env(context.temp_allocator, "APPDATA")
-	return fmt.printf_alloc(context.temp_allocator, "PATH=%s menu=%v client=%v uninstall=%v", fmt.value(registry_text("Environment", "Path")), fmt.value(os.path_exists(fmt.printf_alloc(context.temp_allocator, `%s\Microsoft\Windows\Start Menu\Programs\Wren Dev.lnk`, fmt.value(appdata)))), fmt.value(registry_key_exists(`Software\Clients\StartMenuInternet\WrenDev`)), fmt.value(registry_key_exists(`Software\Microsoft\Windows\CurrentVersion\Uninstall\WrenDev`)))
+	appdata, _ := os.lookup_env("APPDATA", context.temp_allocator)
+	return fmt.temp("PATH={} menu={} client={} uninstall={}", registry_text("Environment", "Path"), os.exists(fmt.temp(`{}\Microsoft\Windows\Start Menu\Programs\Wren Dev.lnk`, appdata)), registry_key_exists(`Software\Clients\StartMenuInternet\WrenDev`), registry_key_exists(`Software\Microsoft\Windows\CurrentVersion\Uninstall\WrenDev`))
 }

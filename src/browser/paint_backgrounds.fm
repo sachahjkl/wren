@@ -183,7 +183,7 @@ gradient_geometry :: proc(g: ^style.Gradient, size: draw.Vec2, scale: f32) -> dr
 	}
 	if line <= 0 { line = 0.001 }
 	rs := style.gradient_stops(g, line, context.temp_allocator)
-	stops := collections.array_alloc_make(context.temp_allocator, draw.Gradient_Stop, len(rs))
+	stops := collections.array_make(draw.Gradient_Stop, len(rs), context.temp_allocator)
 	for s, i in rs {
 		if s.hint {
 			// a transition hint: where the two colors around it mix half and half, as a fraction of their interval
@@ -195,9 +195,9 @@ gradient_geometry :: proc(g: ^style.Gradient, size: draw.Vec2, scale: f32) -> dr
 			prev.hint = span > 0 ? clamp((s.pos - a) / span, 0, 1) : 0.5
 			continue
 		}
-		collections.array_alloc_append(&stops, draw.Gradient_Stop{color = to_draw(s.color), pos = s.pos / line})
+		collections.append(&stops, draw.Gradient_Stop{color = to_draw(s.color), pos = s.pos / line})
 	}
-	out.stops = collections.array_alloc_slice(&stops)
+	out.stops = collections.to_slice(&stops)
 	return out
 }
 

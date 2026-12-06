@@ -70,7 +70,7 @@ gutter_of :: proc(c: ^Ctx, b: ^Box) -> (g: [4]f32) {
 	cs := b.cs
 	w := bar_thickness(c.set, cs, c.scale)
 	if w <= 0 { return }
-	shown := collections.map_alloc_get_or_zero(&c.l.bars, b.node)
+	shown := (collections.get(&c.l.bars, b.node) or_else {})
 	// scrollbar-gutter applies to the boxes that may scroll (overflow hidden, scroll, auto), not to clip
 	stable := cs.scrollbar_gutter != .Auto && cs.overflow_y != .Clip && cs.overflow_y != .Visible
 	if cs.overflow_y == .Scroll || (cs.overflow_y == .Auto && .Y in shown) || stable { g[1] = w }
@@ -107,19 +107,19 @@ doc_bars_wanted :: proc(l: ^Layout) -> (bars: Vec2) {
 @(private)
 bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 	if !l.valid { return false }
-	collections.array_alloc_clear(&l.bar_dirty)
+	collections.clear(&l.bar_dirty)
 	doc := doc_bars_wanted(l)
 	if !may_remove { doc = {max(doc.x, l.doc_bars.x), max(doc.y, l.doc_bars.y)} }
 	changed := doc != l.doc_bars
 	l.doc_bars = doc
 	if l.settings.scrollbar_overlay {
-		collections.map_alloc_clear(&l.bars)
+		collections.clear(&l.bars)
 		return changed
 	}
-	for &b, bi in collections.array_alloc_slice(&l.boxes) {
+	for &b, bi in collections.to_slice(&l.boxes) {
 		if .Scroll not_in b.flags || .Dead in b.flags || !may_gutter(l, &b) { continue }
 		if b.cs.overflow_x != .Auto && b.cs.overflow_y != .Auto { continue }
-		had := collections.map_alloc_get_or_zero(&l.bars, b.node)
+		had := (collections.get(&l.bars, b.node) or_else {})
 		need: Bar_Axes
 		// (a box of no width or height without its bars shows none, as in Blink: they would only make it grow)
 		empty := b.size.x - b.gutter[1] - b.gutter[3] <= 0 || b.size.y - b.gutter[0] - b.gutter[2] <= 0
@@ -130,14 +130,14 @@ bars_settle :: proc(l: ^Layout, may_remove: bool) -> bool {
 		}
 		if !may_remove { need += had }
 		if need == had { continue }
-		if need == {} { collections.map_alloc_delete_key(&l.bars, b.node) } else { collections.map_alloc_set(&l.bars, b.node, need) }
-		collections.array_alloc_append(&l.bar_dirty, i32(bi))
+		if need == {} { collections.remove(&l.bars, b.node) } else { collections.set(&l.bars, b.node, need) }
+		collections.append(&l.bar_dirty, i32(bi))
 		changed = true
 	}
 	// those of elements that no longer have a box are forgotten
-	gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
-	for _me0 in l.bars.entries { if _me0.state != .Occupied do continue; node := _me0.key; if live_box(l, node) == NONE { collections.array_alloc_append(&gone, node) } }
-	for node in collections.array_alloc_slice(&gone) { collections.map_alloc_delete_key(&l.bars, node) }
+	gone := collections.array_make(base.Handle, 4, context.temp_allocator)
+	for _me0 in l.bars.entries { if _me0.state != .Occupied do continue; node := _me0.key; if live_box(l, node) == NONE { collections.append(&gone, node) } }
+	for node in collections.to_slice(&gone) { collections.remove(&l.bars, node) }
 	return changed
 }
 

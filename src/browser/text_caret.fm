@@ -50,7 +50,7 @@ text_item_hit :: proc(l: ^Layout, it: ^lay.Display_Item, x: f32) -> int {
 text_item_clusters :: proc(l: ^Layout, it: ^lay.Display_Item, allocator: Allocator = context.temp_allocator) -> []font.Cluster {
 	sh, ok := text_item_shaped(l, it)
 	if !ok { return nil }
-	out := memory.allocator_make_slice(allocator, font.Cluster, len(sh.clusters))
+	out := (memory.make_slice(font.Cluster, len(sh.clusters), allocator) or_else nil)
 	for c, i in sh.clusters {
 		out[i] = c
 		out[i].x0 += it.rect.min.x

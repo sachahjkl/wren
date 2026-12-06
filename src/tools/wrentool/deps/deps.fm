@@ -44,11 +44,11 @@ run_stamp :: proc(args: []string) -> int {
 	o, ok := options_of(args)
 	if !ok { return 2 }
 	lexbor, _ := lexbor_stamp()
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "native=%s\n", fmt.value(native_stamp_for(o))))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "lexbor=%s\n", fmt.value(lexbor)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "js=%s\n", fmt.value(tooling.js_stamp({odin_opt = "speed"}))))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "js_test262=%s\n", fmt.value(tooling.js_stamp({test262 = true, odin_opt = "speed"}))))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "testserver=%s\n", fmt.value(tooling.testserver_stamp())))
+	_ = os.write_standard_output(fmt.to_string("native={}\n", native_stamp_for(o)))
+	_ = os.write_standard_output(fmt.to_string("lexbor={}\n", lexbor))
+	_ = os.write_standard_output(fmt.to_string("js={}\n", tooling.js_stamp({odin_opt = "speed"})))
+	_ = os.write_standard_output(fmt.to_string("js_test262={}\n", tooling.js_stamp({test262 = true, odin_opt = "speed"})))
+	_ = os.write_standard_output(fmt.to_string("testserver={}\n", tooling.testserver_stamp()))
 	return 0
 }
 
@@ -61,20 +61,20 @@ run_all :: proc(args: []string) -> int {
 
 all :: proc(options: Options) -> bool {
 	o := options
-	_ = os.make_directory_all_err(LOG_DIR)
+	_ = os.make_directory_all(LOG_DIR)
 	Named :: struct { name: string, step: Step }
-	steps := collections.array_alloc_make(context.temp_allocator, Named, 0)
+	steps := collections.array_make(Named, 0, context.temp_allocator)
 	#if target.OS == .Windows {
-		collections.array_alloc_append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"d3d12", fetch_d3d12}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji}})
+		collections.append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"d3d12", fetch_d3d12}, Named{"lexbor", build_lexbor}, Named{"native", build_native}, Named{"emoji", fetch_emoji}})
 	} else {
-		collections.array_alloc_append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native}})
+		collections.append_slice(&steps, []Named{Named{"wasmtime", fetch_wasmtime}, Named{"lexbor", build_lexbor}, Named{"native", build_native}})
 	}
-	if o.tracy { collections.array_alloc_append(&steps, Named{"tracy", build_tracy}) }
-	for s in collections.array_alloc_slice(&steps) {
-		o.log = fmt.printf_alloc(context.temp_allocator, "%s/deps_%s.log", fmt.value(LOG_DIR), fmt.value(s.name))
+	if o.tracy { collections.append(&steps, Named{"tracy", build_tracy}) }
+	for s in collections.to_slice(&steps) {
+		o.log = fmt.temp("{}/deps_{}.log", LOG_DIR, s.name)
 		_ = os.remove(o.log)
 		if !s.step(o) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s failed: read %s, or run  wrentool %s\n", fmt.value(s.name), fmt.value(o.log), fmt.value(s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ? fmt.printf_alloc(context.temp_allocator, "fetch %s", fmt.value(s.name)) : fmt.printf_alloc(context.temp_allocator, "build %s", fmt.value(s.name)))))
+			_ = os.write_standard_error(fmt.to_string("{} failed: read {}, or run  wrentool {}\n", s.name, o.log, s.name == "wasmtime" || s.name == "d3d12" || s.name == "emoji" ? fmt.temp("fetch {}", s.name) : fmt.temp("build {}", s.name)))
 			return false
 		}
 	}
@@ -92,7 +92,7 @@ run_fetch :: proc(args: []string) -> int {
 	case "openh264": done = fetch_openh264(o)
 	case "emoji":    done = fetch_emoji(o)
 	case "tracy":    done = fetch_tracy(o)
-	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "nothing to fetch called %s\n", fmt.value(args[0]))); return 2
+	case: _ = os.write_standard_error(fmt.to_string("nothing to fetch called {}\n", args[0])); return 2
 	}
 	return done ? 0 : 1
 }
@@ -107,7 +107,7 @@ run_build :: proc(args: []string) -> int {
 	case "native": done = build_native(o)
 	case "tracy":  done = build_tracy(o)
 	case "vault":  done = build_vault(o)   // vault.fm: the Vault's helper, from its own repository
-	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "nothing to build called %s\n", fmt.value(args[0]))); return 2
+	case: _ = os.write_standard_error(fmt.to_string("nothing to build called {}\n", args[0])); return 2
 	}
 	return done ? 0 : 1
 }
@@ -117,56 +117,56 @@ run_build :: proc(args: []string) -> int {
 
 @(private)
 fail :: proc(o: Options, text: string) -> bool {
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(text)))
-	if o.log != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text))) }
+	tooling.say(o.log, fmt.temp("{}\n", text))
+	if o.log != "" { _ = os.write_standard_error(fmt.to_string("{}\n", text)) }
 	return false
 }
 
 // A file's first line, trimmed ("" when there is none).
 read_stamp :: proc(path: string) -> string {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	return err == .None ? strings.trim_space(string(data)) : ""
 }
 
-write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(path, transmute([]u8)(text)) }
+write_stamp :: proc(path, text: string) -> bool { return os.write_entire_file(path, transmute([]u8)(text)) == .None }
 
 // Every file under `dir`, sorted.
 files_under :: proc(dir: string, into: ^collections.Array(string)) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
-		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.array_alloc_append(into, e.fullpath) }
+		if e.type == .Directory { files_under(e.fullpath, into) } else { collections.append(into, e.fullpath) }
 	}
-	slice.sort(collections.array_alloc_slice(into))
+	slice.sort(collections.to_slice(into))
 }
 
 // The digest of a text and the contents of some files, in this order.
 stamp_of :: proc(tag: string, files: []string) -> string {
-	all := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&all, tag)
+	all := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&all, tag)
 	for f in files {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, f)
-		if err == .None { strings.allocator_builder_append_bytes(&all, data) }
+		data, err := os.read_entire_file(f, context.temp_allocator)
+		if err == .None { strings.builder_write_bytes(&all, data) }
 	}
-	return toolbox.sha256_hex(strings.allocator_builder_to_bytes(&all))
+	return toolbox.sha256_hex(transmute([]u8)strings.to_string(&all))
 }
 
 // A fresh folder of its own for one step's work, gone with its `base.remove_tree`.
 work_folder :: proc(name: string) -> string {
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TEMP_DIR), fmt.value(name))
+	dir := fmt.temp("{}/{}", TEMP_DIR, name)
 	base.remove_tree(dir)
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	return dir
 }
 
 // The full path of what a program in `dir` is given: its current folder is another one.
 full_path :: proc(path: string) -> string {
-	full, _ := os.path_abs(context.temp_allocator, path)
+	full, _ := os.absolute_path(path, context.temp_allocator)
 	return full
 }
 
 // One of the zip files or tar balls of the pins, unpacked into `dest`.
 unpack :: proc(o: Options, file, dest: string) -> bool {
-	_ = os.make_directory_all_err(dest)
+	_ = os.make_directory_all(dest)
 	return tooling.run({command = {"tar", "-xf", file, "-C", dest}, log = o.log}) == 0
 }

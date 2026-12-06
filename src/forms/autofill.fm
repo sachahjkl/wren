@@ -118,18 +118,18 @@ autofill_role :: proc(f: ^Forms, h: base.Handle) -> Autofill_Role {
 		}
 		if autocomplete_tokens(f, h) != {} { return .None }   // (a login's field)
 	}
-	compact := strings.allocator_builder_make(context.temp_allocator)
+	compact := strings.builder_make(0, context.temp_allocator)
 	for name in ([]string{"name", "id"}) {
 		v, _ := attr(n, name)
 		for c in transmute([]u8)v {
 			switch c {
-			case 'a' ..= 'z', '0' ..= '9': strings.allocator_builder_append_byte(&compact, c)
-			case 'A' ..= 'Z':             strings.allocator_builder_append_byte(&compact, c + 32)
+			case 'a' ..= 'z', '0' ..= '9': strings.builder_write_byte(&compact, c)
+			case 'A' ..= 'Z':             strings.builder_write_byte(&compact, c + 32)
 			}
 		}
-		strings.allocator_builder_append_byte(&compact, ' ')
+		strings.builder_write_byte(&compact, ' ')
 	}
-	words := strings.allocator_builder_to_string(&compact)
+	words := strings.to_string(&compact)
 	for hint in NAME_HINTS {
 		if strings.contains(words, hint.word) {
 			if t == .Password && hint.role != .Card_Code { return .None }
@@ -156,16 +156,16 @@ autofill_fields :: proc(f: ^Forms, anchor: base.Handle, visible: proc(user: rawp
 	want := autofill_kind(autofill_role(f, anchor))
 	if want == .None { return nil }
 	owner := form_owner(f, anchor)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	out := collections.array_alloc_make(context.temp_allocator, Autofill_Field, 0)
-	for h in collections.array_alloc_slice(&all) {
+	out := collections.array_make(Autofill_Field, 0, context.temp_allocator)
+	for h in collections.to_slice(&all) {
 		r := autofill_role(f, h)
 		if r == .None || autofill_kind(r) != want || form_owner(f, h) != owner { continue }
 		if !is_mutable(f, h) || (visible != nil && !visible(user, h)) { continue }
-		collections.array_alloc_append(&out, Autofill_Field{h, r})
+		collections.append(&out, Autofill_Field{h, r})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // How a field wants a year: 2 digits when its maxlength or its placeholder says so ("YY", "AA"), else 4.
@@ -188,27 +188,27 @@ expiry_month_text :: proc(f: ^Forms, h: base.Handle, month: string, allocator: A
 	m := strings.trim_space(month)
 	ph, _ := attr(element(f, h), "placeholder")
 	if len(m) == 1 && (max_length(f, h) == 2 || strings.contains(base.ascii_lower(ph, context.temp_allocator), "mm")) {
-		return (strings.concatenate(allocator, []string{"0", m}) or_else "")
+		return (strings.concatenate([]string{"0", m}, allocator) or_else "")
 	}
-	return strings.clone_or_empty(allocator, m)
+	return (strings.clone(m, allocator) or_else "")
 }
 
 // The year as a field wants it (2 or 4 digits).
 expiry_year_text :: proc(f: ^Forms, h: base.Handle, year: string, allocator: Allocator = context.temp_allocator) -> string {
 	y := strings.trim_space(year)
 	if len(y) == 4 && two_digit_year(f, h, false) { y = y[2:] }
-	return strings.clone_or_empty(allocator, y)
+	return (strings.clone(y, allocator) or_else "")
 }
 
 // The expiry date of a card in one field: "MM/YY" or "MM/YYYY", by the field's maxlength and placeholder.
 expiry_text :: proc(f: ^Forms, h: base.Handle, month, year: string, allocator: Allocator = context.temp_allocator) -> string {
 	m := strings.trim_space(month)
-	if len(m) == 1 { m = (strings.concatenate(context.temp_allocator, []string{"0", m}) or_else "") }
+	if len(m) == 1 { m = (strings.concatenate([]string{"0", m}, context.temp_allocator) or_else "") }
 	y := strings.trim_space(year)
 	if len(y) == 4 && two_digit_year(f, h, true) { y = y[2:] }
 	ph, _ := attr(element(f, h), "placeholder")
 	sep := strings.contains(ph, " / ") ? " / " : "/"
-	return (strings.concatenate(allocator, []string{m, sep, y}) or_else "")
+	return (strings.concatenate([]string{m, sep, y}, allocator) or_else "")
 }
 
 // Writes `value` into a card or address field as a user edit: a text field as fill_field does; a select gets the option
@@ -241,9 +241,9 @@ autofill_write :: proc(f: ^Forms, h: base.Handle, value: string) -> bool {
 
 // The first field of the document that asks for a one-time code (enabled, editable, `visible`). NIL when none.
 one_time_code_field :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) -> bool = nil, user: rawptr = nil) -> base.Handle {
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	for h in collections.array_alloc_slice(&all) {
+	for h in collections.to_slice(&all) {
 		if kind(f, h) != .Input || !is_text_field(f, h) || !is_mutable(f, h) { continue }
 		if is_one_time_code(f, h) && (visible == nil || visible(user, h)) { return h }
 	}
@@ -307,11 +307,11 @@ unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 	password = value(f, h)
 	if password == "" { return "", "", false }
 	owner := form_owner(f, h)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, tree_root(f, h), &all)
 	nearest, named := base.NIL_HANDLE, base.NIL_HANDLE
 	before := true
-	for e in collections.array_alloc_slice(&all) {
+	for e in collections.to_slice(&all) {
 		if e == h { before = false; continue }
 		if kind(f, e) != .Input || form_owner(f, e) != owner || is_one_time_code(f, e) { continue }
 		#partial switch input_type(f, e) {
@@ -330,15 +330,15 @@ unsent_login :: proc(f: ^Forms) -> (username, password: string, ok: bool) {
 // field that is not the current one (a sign-up's password and its confirmation). In document order.
 new_password_fields :: proc(f: ^Forms, anchor: base.Handle) -> []base.Handle {
 	owner := form_owner(f, anchor)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for h in collections.array_alloc_slice(&all) {
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for h in collections.to_slice(&all) {
 		if kind(f, h) != .Input || input_type(f, h) != .Password || form_owner(f, h) != owner || !is_mutable(f, h) { continue }
 		if .Current_Password in autocomplete_tokens(f, h) || is_one_time_code(f, h) { continue }
-		collections.array_alloc_append(&out, h)
+		collections.append(&out, h)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Whether the password field `h` takes a new password: its autocomplete says so, or its group has two password fields

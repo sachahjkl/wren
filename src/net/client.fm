@@ -126,9 +126,9 @@ Job :: struct {
 	body:         []byte,
 	cur:          []byte,
 	total:        int,
-	max_body:     int,   // atomic (set_max_body)
-	queued:       int,   // atomic: bytes handed to the main thread and not consumed yet
-	paused:       b32,   // atomic
+	max_body:     Atomic(int),   // atomic (set_max_body)
+	queued:       Atomic(int),   // atomic: bytes handed to the main thread and not consumed yet
+	paused:       Atomic(bool),  // atomic
 	terminal:     bool,
 	secure_flags: u32,
 	marks:        Marks,
@@ -192,7 +192,7 @@ Client :: struct {
 	events:        collections.Array(Event),
 	scratch:       collections.Array(Event),
 	drain_pending: bool,
-	live_jobs:     int,   // atomic
+	live_jobs:     Atomic(int),   // atomic
 	ws:            ^Ws_Manager,   // WebSockets of this client (websocket.odin), created on first use
 	rs:            rawptr,        // the Rust stack's client (rust.odin) when settings.backend == .Rust
 	draining:      bool,          // rust_drain runs (loop thread): a nested turn of the loop must not poll
@@ -204,11 +204,11 @@ Client :: struct {
 client_init :: proc(c: ^Client, loop: ^host.Loop, settings: Settings = {}) -> bool {
 	c.loop = loop
 	c.settings = settings.max_total == 0 ? settings_default(context.temp_allocator) : settings
-	c.settings.user_agent = strings.clone_or_empty(context.allocator, c.settings.user_agent)   // the client owns its copy
-	c.settings.extra_ca_file = strings.clone_or_empty(context.allocator, c.settings.extra_ca_file)
-	c.settings.hosts = strings.clone_or_empty(context.allocator, c.settings.hosts)
-	if os.get_env(context.temp_allocator, LOOPBACK_ONLY_ENV) == "1" { c.settings.loopback_only = true }
-	switch os.get_env(context.temp_allocator, "WREN_NET_BACKEND") {
+	c.settings.user_agent = (strings.clone(c.settings.user_agent, context.allocator) or_else "")   // the client owns its copy
+	c.settings.extra_ca_file = (strings.clone(c.settings.extra_ca_file, context.allocator) or_else "")
+	c.settings.hosts = (strings.clone(c.settings.hosts, context.allocator) or_else "")
+	if os.get_env(LOOPBACK_ONLY_ENV, context.temp_allocator) == "1" { c.settings.loopback_only = true }
+	switch os.get_env("WREN_NET_BACKEND", context.temp_allocator) {
 	case "rust":    c.settings.backend = .Rust
 	case "winhttp": c.settings.backend = .Winhttp
 	case:
@@ -220,8 +220,8 @@ client_init :: proc(c: ^Client, loop: ^host.Loop, settings: Settings = {}) -> bo
 	if !WINHTTP_AVAILABLE { c.settings.backend = .Rust }   // the built-in stack is the only one on this system
 	// (names it resolves itself are the built-in stack's)
 	if c.settings.hosts != "" { c.settings.backend = .Rust }
-	c.events = collections.array_alloc_make(heap(), Event, 0)    // appended to from WinHTTP threads
-	c.scratch = collections.array_alloc_make(heap(), Event, 0)
+	c.events = collections.array_make(Event, 0, heap())    // appended to from WinHTTP threads
+	c.scratch = collections.array_make(Event, 0, heap())
 	if c.settings.backend == .Rust { return rust_init(c) }
 	return winhttp_open(c)
 }
@@ -245,25 +245,25 @@ client_destroy :: proc(c: ^Client) {
 	sync.mutex_unlock(&c.mu)
 	it: u32
 	handles: collections.Array(base.Handle)
-	defer collections.array_alloc_destroy(&handles)
-	for h, _ in base.pool_next(&c.requests, &it) { collections.array_alloc_append(&handles, h) }
-	for h in collections.array_alloc_slice(&handles) { release(c, h) }
+	defer collections.destroy(&handles)
+	for h, _ in base.pool_next(&c.requests, &it) { collections.append(&handles, h) }
+	for h in collections.to_slice(&handles) { release(c, h) }
 	if c.session != nil { winhttp_close(c.session); c.session = nil }
 	rust_destroy(c)
-	start := os.tick_now()
-	for sync.atomic_load(&c.live_jobs) > 0 && time.duration_seconds(os.tick_since(start)) < NET_STOP_DRAIN_S { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
-	for &ev in collections.array_alloc_slice(&c.events) { free_event(&ev) }
-	collections.array_alloc_destroy(&c.events)
-	collections.array_alloc_destroy(&c.scratch)
+	start := time.monotonic_now()
+	for c.live_jobs.load(.Acquire) > 0 && time.duration_seconds(time.monotonic_since(start)) < NET_STOP_DRAIN_S { threads.sleep(time.Millisecond) }
+	for &ev in collections.to_slice(&c.events) { free_event(&ev) }
+	collections.destroy(&c.events)
+	collections.destroy(&c.scratch)
 	for _me0 in c.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; s := _me0.value;
 		for &q in s.waiting { fifo_destroy(&q) }
-		memory.allocator_free_string(heap(), k)
+		memory.free(k, heap())
 	}
-	collections.map_alloc_destroy(&c.hosts)
-	collections.map_alloc_destroy(&c.queued_by_scope)
-	memory.allocator_free_string(context.allocator, c.settings.user_agent)
-	memory.allocator_free_string(context.allocator, c.settings.extra_ca_file)
-	memory.allocator_free_string(context.allocator, c.settings.hosts)
+	collections.destroy(&c.hosts)
+	collections.destroy(&c.queued_by_scope)
+	memory.free(c.settings.user_agent, context.allocator)
+	memory.free(c.settings.extra_ca_file, context.allocator)
+	memory.free(c.settings.hosts, context.allocator)
 	base.pool_destroy(&c.requests)
 }
 
@@ -273,7 +273,7 @@ fetch :: proc(c: ^Client, d: Request_Desc) -> base.Handle {
 	if link_active(d.link) { r.link = d.link }
 	h, rp := base.pool_insert(&c.requests, r)
 	if d.scope != nil {
-		rp.cleanup = base.on_close(d.scope, request_scope_closed, (proc(_alloc: Allocator, _val: Owner) -> ^Owner { _p := memory.allocator_new(_alloc, Owner); if _p != nil do _p^ = _val; return _p })(context.allocator, Owner{c, h}))
+		rp.cleanup = base.on_close(d.scope, request_scope_closed, (proc(_alloc: Allocator, _val: Owner) -> ^Owner { _p := (memory.new(Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Owner{c, h}))
 	}
 	job, key, code := prepare(c, h, d)
 	if code != 0 {
@@ -287,18 +287,18 @@ fetch :: proc(c: ^Client, d: Request_Desc) -> base.Handle {
 	fifo_push(&s.waiting[d.priority], h)
 	s.queued += 1
 	c.queued_total += 1
-	if d.scope != nil { _mk_0 := (d.scope); _ = collections.map_alloc_set(&c.queued_by_scope, _mk_0, collections.map_alloc_get_or_zero(&c.queued_by_scope, _mk_0) + (1)) }
+	if d.scope != nil { _mk_0 := (d.scope); _ = collections.set(&c.queued_by_scope, _mk_0, (collections.get(&c.queued_by_scope, _mk_0) or_else {}) + (1)) }
 	pump_host(c, key)
 	// still waiting, and more wait than allowed: it fails now (its handle stays in the host's queue, skipped there)
 	if rp = base.pool_get(&c.requests, h); rp != nil && rp.state == .Queued {
 		over := c.queued_total > max(c.settings.max_waiting, 1)
-		if d.scope != nil { over ||= collections.map_alloc_get_or_zero(&c.queued_by_scope, d.scope) > max(c.settings.max_waiting_per_scope, 1) }
+		if d.scope != nil { over ||= (collections.get(&c.queued_by_scope, d.scope) or_else {}) > max(c.settings.max_waiting_per_scope, 1) }
 		if over {
 			unqueue(c, rp)
 			host_tidy(c, rp.host_key)
 			free_job(rp.job)
 			rp.job = nil
-			memory.allocator_free_string(heap(), rp.host_key)
+			memory.free(rp.host_key, heap())
 			rp.host_key = ""
 			rp.state = .Active   // nothing queued, nothing counted: it only has to deliver its failure
 			push_event(c, Event{kind = .Failed, req = h, error = ERROR_QUEUE_FULL})
@@ -310,12 +310,12 @@ fetch :: proc(c: ^Client, d: Request_Desc) -> base.Handle {
 // A request leaves the waiting count (it starts, fails or is cancelled while it waited).
 @(private)
 unqueue :: proc(c: ^Client, r: ^Request) {
-	if s, ok := collections.map_alloc_get_ptr(&c.hosts, r.host_key); ok { s.queued -= 1 }
+	if s := collections.get_ptr(&c.hosts, r.host_key); s != nil { s.queued -= 1 }
 	c.queued_total -= 1
 	if r.scope != nil {
-		if n, ok := collections.map_alloc_get_ptr(&c.queued_by_scope, r.scope); ok {
+		if n := collections.get_ptr(&c.queued_by_scope, r.scope); n != nil {
 			n^ -= 1
-			if n^ <= 0 { collections.map_alloc_delete_key(&c.queued_by_scope, r.scope) }
+			if n^ <= 0 { collections.remove(&c.queued_by_scope, r.scope) }
 		}
 	}
 }
@@ -324,13 +324,13 @@ unqueue :: proc(c: ^Client, r: ^Request) {
 // entry when nothing is in flight either and it does not multiplex.
 @(private)
 host_tidy :: proc(c: ^Client, key: string) {
-	s, ok := collections.map_alloc_get_ptr(&c.hosts, key)
+	s := collections.get_ptr(&c.hosts, key); ok := s != nil
 	if !ok || s.queued > 0 { return }
 	for &q in s.waiting { fifo_clear(&q) }
 	if s.active > 0 || s.multiplexed { return }
 	for &q in s.waiting { fifo_destroy(&q) }
-	k, _ := collections.map_alloc_delete_key_kv(&c.hosts, key)
-	memory.allocator_free_string(heap(), k)
+	k, _, _ := collections.remove_kv(&c.hosts, key)
+	memory.free(k, heap())
 }
 
 // A request to the origin of `url` is likely soon: its connection is opened now, or with `dns_only` its address is asked for
@@ -362,7 +362,7 @@ pump :: proc(c: ^Client) {
 @(private)
 pump_host :: proc(c: ^Client, key: string) {
 	if c.shutting_down { return }
-	s, ok := collections.map_alloc_get_ptr(&c.hosts, key)
+	s := collections.get_ptr(&c.hosts, key); ok := s != nil
 	if !ok { return }
 	for p in Priority {
 		if s.queued == 0 { break }
@@ -385,15 +385,15 @@ pump_queue :: proc(c: ^Client, key: string, q: ^Fifo(base.Handle)) {
 
 @(private)
 host_has_slot :: proc(c: ^Client, key: string) -> bool {
-	s := collections.map_alloc_get_or_zero(&c.hosts, key)
+	s := (collections.get(&c.hosts, key) or_else {})
 	return s.active < (s.multiplexed ? c.settings.max_streams_per_host : c.settings.max_per_host)
 }
 
 // The entry of a host (the map owns its key: requests come and go).
 @(private)
 host_slots :: proc(c: ^Client, key: string) -> ^Host_Slots {
-	if !collections.map_alloc_has(&c.hosts, key) { collections.map_alloc_set(&c.hosts, strings.clone_or_empty(heap(), key), {}) }
-	return (collections.map_alloc_get_ptr(&c.hosts, key) or_else nil)
+	if !collections.has(&c.hosts, key) { collections.set(&c.hosts, (strings.clone(key, heap()) or_else ""), {}) }
+	return collections.get_ptr(&c.hosts, key)
 }
 
 @(private)
@@ -423,7 +423,7 @@ now_ms :: proc(c: ^Client) -> f64 { return f64(host.now_ns(c.loop)) / 1e6 }
 @(private)
 throttle_timer :: proc(c: ^Client, h: base.Handle, r: ^Request, delay: f64) {
 	if r.timer != base.NIL_HANDLE { return }
-	r.timer_owner = (proc(_alloc: Allocator, _val: Owner) -> ^Owner { _p := memory.allocator_new(_alloc, Owner); if _p != nil do _p^ = _val; return _p })(heap(), Owner{c, h})
+	r.timer_owner = (proc(_alloc: Allocator, _val: Owner) -> ^Owner { _p := (memory.new(Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(heap(), Owner{c, h})
 	r.timer = host.set_timer(c.loop, max(delay, 0), 0, throttle_fire, r.timer_owner)
 }
 
@@ -435,7 +435,7 @@ throttle_fire :: proc(data: rawptr) {
 	r := base.pool_get(&c.requests, h)
 	if r == nil { return }   // (release clears the timer: this does not happen)
 	r.timer = base.NIL_HANDLE
-	memory.allocator_free_ptr(heap(), r.timer_owner)
+	memory.free(r.timer_owner, heap())
 	r.timer_owner = nil
 	if r.begin_pending {
 		r.begin_pending = false
@@ -484,7 +484,7 @@ set_max_body :: proc(c: ^Client, h: base.Handle, max_body: int) {
 	r := base.pool_get(&c.requests, h)
 	if r == nil || r.job == nil { return }
 	m := max_body > 0 ? max_body : c.settings.max_body
-	sync.atomic_store(&r.job.max_body, m)
+	r.job.max_body.store(m, .Release)
 	if r.rid != 0 { wn_net_set_max_body(c.rs, r.rid, u64(max(m, 0))) }
 }
 
@@ -498,7 +498,7 @@ Owner :: struct { c: ^Client, h: base.Handle }
 request_scope_closed :: proc(data: rawptr) {
 	o := (^Owner)(data)
 	release(o.c, o.h)
-	memory.allocator_free_ptr(context.allocator, o)
+	memory.free(o, context.allocator)
 }
 
 @(private)
@@ -506,7 +506,7 @@ heap :: proc() -> Allocator { return base.process_allocator() }
 
 // localhost, a name under .localhost, or a loopback address (127.0.0.0/8, ::1).
 host_is_this_machine :: proc(host: string) -> bool {
-	h := base.ascii_lower(strings.trim_suffix(strings.trim_cutset(host, "[]"), "."))
+	h := base.ascii_lower(strings.trim_suffix(strings.trim(host, "[]"), "."))
 	if h == "localhost" || strings.has_suffix(h, ".localhost") || h == "::1" { return true }
 	if !strings.has_prefix(h, "127.") { return false }
 	dots := 0
@@ -521,7 +521,7 @@ host_is_this_machine :: proc(host: string) -> bool {
 host_never_resolves :: proc(host: string) -> bool {
 	h := base.ascii_lower(strings.trim_suffix(host, "."))
 	for tld in ([]string{"invalid", "test", "example"}) {
-		if h == tld || strings.has_suffix(h, (strings.concatenate(context.temp_allocator, []string{".", tld}) or_else "")) { return true }
+		if h == tld || strings.has_suffix(h, (strings.concatenate([]string{".", tld}, context.temp_allocator) or_else "")) { return true }
 	}
 	return false
 }
@@ -533,25 +533,25 @@ prepare :: proc(c: ^Client, h: base.Handle, d: Request_Desc) -> (job: ^Job, key:
 	if !ok || !(u.scheme == "http" || u.scheme == "https") { return nil, "", ERROR_BAD_URL }
 	// (the built-in stack checks the addresses it resolves; WinHTTP resolves on its own: only a name of this machine goes to it)
 	if c.settings.loopback_only && c.settings.backend == .Winhttp && !host_is_this_machine(u.host) && !host_never_resolves(u.host) {
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wren net: %s is not this machine: refused (network.loopback_only: what is tested stays on loopback)\n", fmt.value(u.host)))
+		_ = os.write_standard_error(fmt.temp("wren net: {} is not this machine: refused (network.loopback_only: what is tested stays on loopback)\n", u.host))
 		return nil, "", ERROR_NOT_LOOPBACK
 	}
 
-	job = memory.allocator_new(heap(), Job)
+	job = (memory.new(Job, heap()) or_else nil)
 	job.client = c
 	job.req = h
 	job.marks.created = tick_ns()
 	job.port = u16(url.effective_port(u))
 	job.secure = u.scheme == "https"
-	job.max_body = d.max_body > 0 ? d.max_body : c.settings.max_body
+	job.max_body.store(d.max_body > 0 ? d.max_body : c.settings.max_body, .Release)
 	method := d.method == "" ? "GET" : d.method
-	if len(d.body) > 0 { job.body = memory.allocator_make_slice(heap(), byte, len(d.body)); copy(job.body, d.body) }
-	sync.atomic_add(&c.live_jobs, 1)
-	key = fmt.printf_alloc(heap(), "%s:%d", fmt.value(u.host), fmt.value(url.effective_port(u)))
+	if len(d.body) > 0 { job.body = (memory.make_slice(byte, len(d.body), heap()) or_else nil); copy(job.body, d.body) }
+	_ = c.live_jobs.add(1, .Acq_Rel)
+	key = fmt.to_string("{}:{}", u.host, url.effective_port(u), allocator = heap())
 	if c.settings.backend == .Rust {
-		job.url = strings.clone_or_empty(heap(), d.url)
-		job.method = strings.clone_or_empty(heap(), method)
-		job.headers = strings.clone_or_empty(heap(), d.headers)
+		job.url = (strings.clone(d.url, heap()) or_else "")
+		job.method = (strings.clone(method, heap()) or_else "")
+		job.headers = (strings.clone(d.headers, heap()) or_else "")
 		return job, key, 0
 	}
 	winhttp_prepare(job, u, method, d.headers)
@@ -568,19 +568,19 @@ begin :: proc(c: ^Client, h: base.Handle, r: ^Request) -> u32 {
 @(private)
 free_job :: proc(job: ^Job) {
 	a := heap()
-	memory.allocator_free_slice(a, job.verb_w); memory.allocator_free_slice(a, job.host_w); memory.allocator_free_slice(a, job.target_w); memory.allocator_free_slice(a, job.headers_w)
-	memory.allocator_free_slice(a, job.body); memory.allocator_free_slice(a, job.cur)
-	memory.allocator_free_string(a, job.url); memory.allocator_free_string(a, job.method); memory.allocator_free_string(a, job.headers)
-	sync.atomic_sub(&job.client.live_jobs, 1)
-	memory.allocator_free_ptr(a, job)
+	memory.free(job.verb_w, a); memory.free(job.host_w, a); memory.free(job.target_w, a); memory.free(job.headers_w, a)
+	memory.free(job.body, a); memory.free(job.cur, a)
+	memory.free(job.url, a); memory.free(job.method, a); memory.free(job.headers, a)
+	_ = job.client.live_jobs.sub(1, .Acq_Rel)
+	memory.free(job, a)
 }
 
 @(private)
 free_event :: proc(ev: ^Event) {
 	a := heap()
-	memory.allocator_free_slice(a, ev.data)
-	memory.allocator_free_string(a, ev.headers)
-	memory.allocator_free_string(a, ev.final_url)
+	memory.free(ev.data, a)
+	memory.free(ev.headers, a)
+	memory.free(ev.final_url, a)
 	ev^ = {}
 }
 
@@ -610,8 +610,8 @@ release :: proc(c: ^Client, h: base.Handle) -> bool {
 			unqueue(c, &r)   // (its handle stays in the host's queue, skipped there)
 		}
 	}
-	collections.array_alloc_destroy(&r.body)
-	if r.timer != base.NIL_HANDLE { host.clear_timer(c.loop, r.timer); memory.allocator_free_ptr(heap(), r.timer_owner) }
+	collections.destroy(&r.body)
+	if r.timer != base.NIL_HANDLE { host.clear_timer(c.loop, r.timer); memory.free(r.timer_owner, heap()) }
 	for &d in fifo_slice(&r.delayed) { free_event(&d.ev) }
 	record_forget(&r)
 	fifo_destroy(&r.delayed)
@@ -620,7 +620,7 @@ release :: proc(c: ^Client, h: base.Handle) -> bool {
 		// a global slot that freed may go to any host's request; a host slot, to that host's only
 		if freed_slot { if was_full { pump(c) } else { pump_host(c, r.host_key) } }
 		host_tidy(c, r.host_key)
-		memory.allocator_free_string(heap(), r.host_key)
+		memory.free(r.host_key, heap())
 	}
 	return true
 }
@@ -634,7 +634,7 @@ push_event :: proc(c: ^Client, ev: Event) {
 		free_event(&ev)
 		return
 	}
-	collections.array_alloc_append(&c.events, ev)
+	collections.append(&c.events, ev)
 	post := !c.drain_pending
 	c.drain_pending = true
 	sync.mutex_unlock(&c.mu)
@@ -648,11 +648,11 @@ drain :: proc(data: rawptr) {
 	c.drain_pending = false
 	c.events, c.scratch = c.scratch, c.events
 	sync.mutex_unlock(&c.mu)
-	for &ev in collections.array_alloc_slice(&c.scratch) {
+	for &ev in collections.to_slice(&c.scratch) {
 		handle_event(c, &ev)
 		free_event(&ev)
 	}
-	collections.array_alloc_clear(&c.scratch)
+	collections.clear(&c.scratch)
 }
 
 @(private)
@@ -697,7 +697,7 @@ process_event :: proc(c: ^Client, ev: ^Event) {
 		was := host != nil && host.multiplexed
 		if host != nil { host.multiplexed = ev.protocol != PROTOCOL_HTTP_1 }
 		// (a copy: the callback may release the request, and its key with it)
-		key := strings.clone_or_empty(context.temp_allocator, r.host_key)
+		key := (strings.clone(r.host_key, context.temp_allocator) or_else "")
 		deliver(r, ev)
 		if !was && ev.protocol != PROTOCOL_HTTP_1 && key != "" { pump_host(c, key) }   // (what waited for a connection of its own goes now)
 	case .Data:
@@ -705,18 +705,18 @@ process_event :: proc(c: ^Client, ev: ^Event) {
 		job := r.job
 		if r.rid != 0 {
 			wn_net_consumed(c.rs, r.rid, u64(n))
-		} else if q := sync.atomic_sub(&job.queued, n) - n; q < c.settings.low_water {
-			if _, resumed := sync.atomic_compare_exchange_strong(&job.paused, true, false); resumed {
+		} else if q := job.queued.sub(n, .Acq_Rel) - n; q < c.settings.low_water {
+			if _, resumed := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); resumed {
 				if err := winhttp_resume(r); err != 0 { push_event(c, Event{kind = .Failed, req = ev.req, error = err}) }
 			}
 		}
 		if r.collect {
-			collections.array_alloc_append_slice(&r.body, ev.data)
+			collections.append_slice(&r.body, ev.data)
 		} else {
 			deliver(r, ev)
 		}
 	case .Done:
-		if r.collect { ev.data = collections.array_alloc_slice(&r.body) }
+		if r.collect { ev.data = collections.to_slice(&r.body) }
 		ev.status = r.status
 		deliver(r, ev)
 		ev.data = nil   // not the event's to free
@@ -759,7 +759,7 @@ finish :: proc(job: ^Job) {
 }
 
 @(private)
-tick_ns :: proc() -> i64 { return i64(os.tick_now().nanoseconds) }
+tick_ns :: proc() -> i64 { return i64(time.monotonic_now()) }
 
 // The marks as milliseconds from the moment the request was made (-1: that step did not happen).
 @(private)
@@ -801,11 +801,11 @@ error_text :: proc(code, secure_flags: u32, allocator: Allocator = context.temp_
 	case 12030:                return "connection with the server was lost"
 	case 12152:                return "invalid response from the server"
 	case 12157, 12175:
-		if t := secure_failure_text(secure_flags); t != "" { return fmt.printf_alloc(allocator, "secure connection failed: %s", fmt.value(t)) }
+		if t := secure_failure_text(secure_flags); t != "" { return fmt.to_string("secure connection failed: {}", t, allocator = allocator) }
 		return "secure connection failed"
 	case 12037: return "secure connection failed: certificate expired or not yet valid"
 	case 12038: return "secure connection failed: certificate name does not match the host"
 	case 12045: return "secure connection failed: certificate issued by an untrusted authority"
 	}
-	return fmt.printf_alloc(allocator, "network error %d", fmt.value(code))
+	return fmt.to_string("network error {}", code, allocator = allocator)
 }

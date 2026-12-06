@@ -96,7 +96,7 @@ pacer_settings_from_prefs :: proc(p: ^config.Prefs) -> Pacer_Settings {
 		timeout_ms = int(config.int_of(p, "browser.frame.wait_timeout_ms")),
 		swap_buffers = int(config.int_of(p, "browser.frame.swap_buffers")),
 		drag_probe = config.bool_of(p, "browser.frame.drag_probe"),
-		latency_probe = config.bool_of(p, "browser.frame.latency_probe") || os.get_env(context.temp_allocator, "WREN_LATENCY") == "1",
+		latency_probe = config.bool_of(p, "browser.frame.latency_probe") || os.get_env("WREN_LATENCY", context.temp_allocator) == "1",
 	}
 	// (the standard rendering.present; a registry of the frame's preferences alone, a test's, has it not)
 	if config.ref_of(p, "rendering.present") != config.NO_REF && config.string_of(p, "rendering.present") == "tearing" { s.mode = .Tearing }
@@ -160,12 +160,12 @@ Pacer :: struct {
 Pacing :: struct {
 	cfg:   Pacer_Settings,
 	timer: rawptr,   // the timing of timed frames (a high-resolution waitable timer on Windows; none elsewhere)
-	waiting: bool,   // atomic: a frame waits for its slot on the timer and runs the loop's tasks as they come (pacer_slot_wait)
+	waiting: Atomic(bool),   // atomic: a frame waits for its slot on the timer and runs the loop's tasks as they come (pacer_slot_wait)
 }
 
 // The loop's wake-up (windows.odin wake_window, any thread): a frame waiting for its slot is woken to run what came.
 pacer_wake :: proc(app: ^App) {
-	if sync.atomic_load(&app.pacing.waiting) { pacer_timer_fire(app.pacing.timer) }
+	if app.pacing.waiting.load(.Acquire) { pacer_timer_fire(app.pacing.timer) }
 }
 
 // The pacing of the window being framed (the active one; an App with no window: its bare window's).
@@ -190,7 +190,7 @@ pacer_init :: proc(app: ^App) {
 pacer_on_pref :: proc(app: ^App) {
 	if .Renderer not_in app.made { return }
 	render.set_latency_probe(&app.r, app.pacing.cfg.latency_probe)
-	for w in collections.array_alloc_slice(&app.windows) { w.pacer.display.serial = 0 }   // plan again, every window
+	for w in collections.to_slice(&app.windows) { w.pacer.display.serial = 0 }   // plan again, every window
 	active_window(app).pacer.display.serial = 0
 	request_frames(app, 2)
 }
@@ -305,16 +305,16 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 	wnd := active_window(app)
 	pacer := &wnd.pacer
 	timer := app.pacing.timer
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	tasks_ns: time.Duration
-	defer pacer.waited_ms = time.duration_milliseconds(os.tick_since(t0) - tasks_ns)
+	defer pacer.waited_ms = time.duration_milliseconds(time.monotonic_since(t0) - tasks_ns)
 	pacer.continuous = !idled
 	held := pacer.first_paint   // (the last frame started at once for a first paint)
 	pacer.tasks_run, pacer.ran, pacer.first_paint = false, 0, false
 	resized := wnd.win.size != pacer.size
 	pacer.size = wnd.win.size
 	d := platform.frame_decision(&pacer.cadence, {
-		now_ns = os.tick_now().nanoseconds, idled = idled,
+		now_ns = i64(time.monotonic_now()), idled = idled,
 		// (the user's input, not other threads' wake-ups: shell_user_input_pending)
 		input = shell_user_input_pending(), presented = wnd.presented, resized = resized,
 		// a splitter, the sidebar's handle, a tab: paced one frame per slot, never as a resize step (and shown at once on a
@@ -346,7 +346,7 @@ pacer_wait :: proc(app: ^App, idled: bool) {
 	if d.wait_swap_chain {   // (the timer's wait above takes messages)
 		ok := render.wait_frame_slot(&app.r, wnd.win, app.pacing.cfg.timeout_ms)
 		if ok { pacer.slot_held = true } else { pacer.missed_timeouts += 1 }
-		#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v\n", fmt.value("wait"), fmt.value(ok), fmt.value(idled), fmt.value(time.duration_milliseconds(os.tick_since(t0))), fmt.value(wnd.frames_requested))) }
+		#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {} {}\n", "wait", ok, idled, time.duration_milliseconds(time.monotonic_since(t0)), wnd.frames_requested)) }
 	}
 }
 
@@ -365,11 +365,11 @@ pacer_slot_wait :: proc(app: ^App, until_ns: i64, held: bool = false) -> (tasks_
 	timer := app.pacing.timer
 	for {
 		if app.pass_first && host.next_timeout_ms(&app.loop) == 0 {
-			t0 := os.tick_now()
+			t0 := time.monotonic_now()
 			prof_end(.Wait); prof_begin(.Loop)
 			ran := shell_wait_tasks(app)   // shell_frames.odin: a page phase of their own
 			prof_end(.Loop); prof_begin(.Wait)
-			tasks_ns += os.tick_since(t0)
+			tasks_ns += time.monotonic_since(t0)
 			pacer.tasks_run = true
 			pacer.ran += ran
 		}
@@ -377,16 +377,16 @@ pacer_slot_wait :: proc(app: ^App, until_ns: i64, held: bool = false) -> (tasks_
 			pacer.first_paint, pacer.first_paint_laid = true, laid
 			return
 		}
-		left := until_ns - os.tick_now().nanoseconds
+		left := until_ns - i64(time.monotonic_now())
 		if left <= 0 { return }
 		if app.pass_first {
 			if ms := host.next_timeout_ms(&app.loop); ms >= 0 { left = min(left, i64(ms) * NS_PER_MS) }
 		}
 		// armed before the loop is looked at: a post after that look fires the timer armed (pacer_wake)
-		sync.atomic_store(&app.pacing.waiting, app.pass_first)
+		app.pacing.waiting.store(app.pass_first, .Release)
 		armed := left > 0 && pacer_timer_arm(timer, left)
 		if armed && (!app.pass_first || host.next_timeout_ms(&app.loop) != 0) { pacer_timer_wait(wnd.win, timer, left) }
-		sync.atomic_store(&app.pacing.waiting, false)
+		app.pacing.waiting.store(false, .Release)
 		if !armed && left > 0 { return }
 	}
 }
@@ -398,13 +398,13 @@ pacer_inner_frame :: proc(app: ^App) {
 	pacer := &wnd.pacer
 	resized := wnd.win.size != pacer.size
 	pacer.size = wnd.win.size
-	platform.cadence_inner_frame(&pacer.cadence, resized, wnd.presented, os.tick_now().nanoseconds)
+	platform.cadence_inner_frame(&pacer.cadence, resized, wnd.presented, i64(time.monotonic_now()))
 }
 
 // After the frame's events are read: its time, its dt, and what the renderer should credit it with.
 pacer_begin_frame :: proc(app: ^App, events: []platform.Event) {
 	pacer := pacer_of(app)
-	now_ms := loop_ms(app, os.tick_now())
+	now_ms := loop_ms(app, time.monotonic_now())
 	// the vblank the frame starts at, on the swap chain's grid; a variable refresh screen (or tearing) has no grid of vblanks
 	// to land on: the frames' own slots are the clock
 	grid_last, grid_period: f64
@@ -416,16 +416,16 @@ pacer_begin_frame :: proc(app: ^App, events: []platform.Event) {
 	} else {
 		has_slot = pacer.timed && pacer.decision.slot_ns != 0
 	}
-	platform.frame_clock_advance(&pacer.clock, now_ms, pacer.period_ms, grid_last, grid_period, loop_ms(app, time.Tick{nanoseconds = pacer.decision.slot_ns}), has_slot)
+	platform.frame_clock_advance(&pacer.clock, now_ms, pacer.period_ms, grid_last, grid_period, loop_ms(app, time.Monotonic_Instant(pacer.decision.slot_ns)), has_slot)
 	latency_probe_polled(len(events))   // shell_latency.odin (profile build)
 	// the earliest input of the frame: its latency is measured to the vblank the frame shows at
-	first: time.Tick
+	first: time.Monotonic_Instant
 	for ev in events {
-		if ev.stamp.nanoseconds != 0 && (first.nanoseconds == 0 || ev.stamp.nanoseconds < first.nanoseconds) { first = ev.stamp }
+		if i64(ev.stamp) != 0 && (i64(first) == 0 || i64(ev.stamp) < i64(first)) { first = ev.stamp }
 	}
-	if first.nanoseconds != 0 { render.set_frame_input(&app.r, first) }
-	read := os.tick_now()
-	pacer.read_tick = read.nanoseconds
+	if i64(first) != 0 { render.set_frame_input(&app.r, first) }
+	read := time.monotonic_now()
+	pacer.read_tick = i64(read)
 	render.set_frame_read(&app.r, read)
 	drag_probe_count_moves(app, events)
 	render.set_frame_continuous(&app.r, pacer.continuous)
@@ -436,7 +436,7 @@ pacer_end_frame :: proc(app: ^App) {
 	pacer := pacer_of(app)
 	pacer.slot_held = false   // the present used it
 	shell_presented()
-	now := os.tick_now().nanoseconds
+	now := i64(time.monotonic_now())
 	platform.cadence_presented(&pacer.cadence, now)
 	// the compositor's rate during a run of frames (a dynamic refresh rate goes up while something moves): the highest one seen,
 	// read every 100 ms of the run and started afresh after a rest (primary monitor only: platform.display_live_hz)
@@ -450,4 +450,4 @@ pacer_end_frame :: proc(app: ^App) {
 }
 
 // A tick of core:time on the event loop clock (ms since the loop started), the clock pages see.
-loop_ms :: proc(app: ^App, t: time.Tick) -> f64 { return f64(t.nanoseconds - app.loop.origin.nanoseconds) / 1e6 }
+loop_ms :: proc(app: ^App, t: time.Monotonic_Instant) -> f64 { return f64(i64(t) - i64(app.loop.origin)) / 1e6 }

@@ -69,30 +69,30 @@ register_interaction_prefs :: proc(p: ^config.Prefs) { config.register(p, INTERA
 
 interaction_settings_from_prefs :: proc(p: ^config.Prefs) -> Interaction_Settings {
 	s := Interaction_Settings{
-		sel_bg = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.selection.background")),
-		sel_fg = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.selection.foreground")),
-		sel_inactive_bg = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.selection.inactive_background")),
+		sel_bg = (strings.clone(config.string_of(p, "browser.selection.background"), context.allocator) or_else ""),
+		sel_fg = (strings.clone(config.string_of(p, "browser.selection.foreground"), context.allocator) or_else ""),
+		sel_inactive_bg = (strings.clone(config.string_of(p, "browser.selection.inactive_background"), context.allocator) or_else ""),
 		word_eats_space = config.bool_of(p, "browser.selection.word_eats_space"),
 		drag_threshold_px = f32(config.float_of(p, "browser.selection.drag_threshold_px")),
 		autoscroll_speed = f32(config.float_of(p, "browser.selection.autoscroll_speed")),
 		autoscroll_max = f32(config.float_of(p, "browser.selection.autoscroll_max_px_s")),
-		find_bg = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.find.highlight")),
-		find_active_bg = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.find.active_highlight")),
+		find_bg = (strings.clone(config.string_of(p, "browser.find.highlight"), context.allocator) or_else ""),
+		find_active_bg = (strings.clone(config.string_of(p, "browser.find.active_highlight"), context.allocator) or_else ""),
 		find_case_sensitive = config.bool_of(p, "browser.find.case_sensitive"),
 		find_max_matches = int(config.int_of(p, "browser.find.max_matches")),
 		ctx_shift_forces = config.bool_of(p, "browser.contextmenu.shift_forces_native"),
 		zoom_min = f32(config.float_of(p, "browser.zoom.min_percent")) / 100,
 		zoom_max = f32(config.float_of(p, "browser.zoom.max_percent")) / 100,
-		search_engine = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.search.engine")),
+		search_engine = (strings.clone(config.string_of(p, "browser.search.engine"), context.allocator) or_else ""),
 		closed_tabs_max = int(config.int_of(p, "browser.tabs.closed_max")),
 		source_colors = config.bool_of(p, "browser.view_source.colors"),
 	}
 	rest := config.string_of(p, "browser.zoom.levels")
 	for part in strings.split_iterator(&rest, ",") {
 		v := parse_percent(strings.trim_space(part))
-		if v > 0 { collections.array_alloc_append(&s.zoom_levels, clamp(v / 100, s.zoom_min, s.zoom_max)) }
+		if v > 0 { collections.append(&s.zoom_levels, clamp(v / 100, s.zoom_min, s.zoom_max)) }
 	}
-	if s.zoom_levels.count == 0 { collections.array_alloc_append(&s.zoom_levels, 1) }
+	if s.zoom_levels.count == 0 { collections.append(&s.zoom_levels, 1) }
 	// sorted, without duplicates
 	for i in 1 ..< s.zoom_levels.count {
 		x := s.zoom_levels.data[i]
@@ -104,10 +104,10 @@ interaction_settings_from_prefs :: proc(p: ^config.Prefs) -> Interaction_Setting
 }
 
 interaction_settings_destroy :: proc(s: ^Interaction_Settings) {
-	memory.allocator_free_string(context.allocator, s.sel_bg); memory.allocator_free_string(context.allocator, s.sel_fg); memory.allocator_free_string(context.allocator, s.sel_inactive_bg)
-	memory.allocator_free_string(context.allocator, s.find_bg); memory.allocator_free_string(context.allocator, s.find_active_bg)
-	memory.allocator_free_string(context.allocator, s.search_engine)
-	collections.array_alloc_destroy(&s.zoom_levels)
+	memory.free(s.sel_bg, context.allocator); memory.free(s.sel_fg, context.allocator); memory.free(s.sel_inactive_bg, context.allocator)
+	memory.free(s.find_bg, context.allocator); memory.free(s.find_active_bg, context.allocator)
+	memory.free(s.search_engine, context.allocator)
+	collections.destroy(&s.zoom_levels)
 	s^ = {}
 }
 

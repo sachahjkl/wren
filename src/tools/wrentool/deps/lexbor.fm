@@ -47,30 +47,30 @@ lexbor_patched :: proc(source: string) -> string {
 	for p in LEXBOR_PATCHES {
 		if !strings.has_suffix(source, p.file) { continue }
 		if text == "" {
-			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, source)
+			data, err := os.read_entire_file(source, context.temp_allocator)
 			if err != .None { return "" }
-			text, _ = strings.replace_all(context.temp_allocator, string(data), "\r\n", "\n")
+			text, _ = strings.replace_all(string(data), "\r\n", "\n", context.temp_allocator)
 		}
 		if strings.count(text, p.old) != 1 { return "" }
 		text, _ = strings.replace(text, p.old, p.new, 1, context.temp_allocator)
 	}
 	if text == "" { return source }
 	at := strings.index_string(source, LEXBOR_SOURCE)   // (the sources' paths may be absolute)
-	out := fmt.printf_alloc(context.temp_allocator, "%s/patched/%s", fmt.value(LEXBOR_OUT), fmt.value(source[at + len(LEXBOR_SOURCE) + 1:]))
-	_ = os.make_directory_all_err(filepath.parent(out))
-	if !os.write_entire_file(out, transmute([]u8)text) { return "" }
+	out := fmt.temp("{}/patched/{}", LEXBOR_OUT, source[at + len(LEXBOR_SOURCE) + 1:])
+	_ = os.make_directory_all(filepath.parent(out))
+	if os.write_entire_file(out, transmute([]u8)text) != .None { return "" }
 	return out
 }
 
 // The defines of LEXBOR_RENAMES for the folder of `source`.
 @(private)
 lexbor_renames :: proc(source: string) -> []string {
-	p, _ := strings.replace_all(context.temp_allocator, source, "\\", "/")
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	p, _ := strings.replace_all(source, "\\", "/", context.temp_allocator)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	for r in LEXBOR_RENAMES {
-		if strings.contains(p, fmt.printf_alloc(context.temp_allocator, "%s/lexbor/%s/", fmt.value(LEXBOR_SOURCE), fmt.value(r.folder))) { collections.array_alloc_append(&out, r.define) }
+		if strings.contains(p, fmt.temp("{}/lexbor/{}/", LEXBOR_SOURCE, r.folder)) { collections.append(&out, r.define) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 #if target.OS == .Windows {
@@ -89,42 +89,42 @@ LEXBOR_SKIP_MODULES :: [5]string{"/lexbor/css/", "/lexbor/selectors/", "/lexbor/
 // The C sources under `dir`, those of the other system's port and unused Lexbor modules left out.
 @(private)
 c_sources :: proc(dir: string) -> []string {
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
+	all := collections.array_make(string, 0, context.temp_allocator)
 	files_under(dir, &all)
-	kept := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for f in collections.array_alloc_slice(&all) {
-		p, _ := strings.replace_all(context.temp_allocator, f, "\\", "/")
+	kept := collections.array_make(string, 0, context.temp_allocator)
+	for f in collections.to_slice(&all) {
+		p, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
 		if !strings.has_suffix(p, ".c") || strings.contains(p, LEXBOR_OTHER_PORT) { continue }
 		skip := false
 		for m in LEXBOR_SKIP_MODULES { if strings.contains(p, m) { skip = true; break } }
-		if !skip { collections.array_alloc_append(&kept, p) }
+		if !skip { collections.append(&kept, p) }
 	}
-	return collections.array_alloc_slice(&kept)
+	return collections.to_slice(&kept)
 }
 
 lexbor_stamp :: proc() -> (stamp: string, ok: bool) {
 	commit_text, code := tooling.capture({"git", "-C", "ext/lexbor", "rev-parse", "HEAD"}, allocator = context.temp_allocator)
-	commit := code == 0 ? strings.trim_space(commit_text) : strings.trim_space(os.get_env(context.temp_allocator, "WREN_LEXBOR_COMMIT"))
-	files := collections.array_alloc_make(context.temp_allocator, string, 0)
+	commit := code == 0 ? strings.trim_space(commit_text) : strings.trim_space(os.get_env("WREN_LEXBOR_COMMIT", context.temp_allocator))
+	files := collections.array_make(string, 0, context.temp_allocator)
 	files_under(LEXBOR_SHIMS, &files)
-	collections.array_alloc_append(&files, LEXBOR_THIS)
-	return stamp_of(commit, collections.array_alloc_slice(&files)), commit != ""
+	collections.append(&files, LEXBOR_THIS)
+	return stamp_of(commit, collections.to_slice(&files)), commit != ""
 }
 
 build_lexbor :: proc(o: Options) -> bool {
-	if !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/lexbor", fmt.value(LEXBOR_SOURCE))) { return fail(o, "ext/lexbor is empty: run  git submodule update --init") }
-	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(LEXBOR_OUT))
+	if !os.exists(fmt.temp("{}/lexbor", LEXBOR_SOURCE)) { return fail(o, "ext/lexbor is empty: run  git submodule update --init") }
+	stamp_file := fmt.temp("{}/STAMP", LEXBOR_OUT)
 	stamp, has_commit := lexbor_stamp()
-	if !o.force && has_commit && os.path_exists(LEXBOR_LIB) && read_stamp(stamp_file) == stamp {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "lexbor up to date in %s\n", fmt.value(LEXBOR_OUT)))
+	if !o.force && has_commit && os.exists(LEXBOR_LIB) && read_stamp(stamp_file) == stamp {
+		tooling.say(o.log, fmt.temp("lexbor up to date in {}\n", LEXBOR_OUT))
 		return true
 	}
-	objects := fmt.printf_alloc(context.temp_allocator, "%s/obj", fmt.value(LEXBOR_OUT))
-	_ = os.remove_tree(objects)
-	_ = os.make_directory_all_err(objects)
+	objects := fmt.temp("{}/obj", LEXBOR_OUT)
+	_ = os.remove_all(objects)
+	_ = os.make_directory_all(objects)
 	if !lexbor_compile(o, objects) { return false }
 	if !write_stamp(stamp_file, stamp) { return fail(o, "the stamp cannot be written") }
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s\n", fmt.value(LEXBOR_LIB)))
+	tooling.say(o.log, fmt.temp("built {}\n", LEXBOR_LIB))
 	return true
 }
 
@@ -133,42 +133,42 @@ build_lexbor :: proc(o: Options) -> bool {
 @(private)
 lexbor_compile :: proc(o: Options, objects: string) -> bool {
 	env := msvc_environment()
-	log := fmt.printf_alloc(context.temp_allocator, "%s/build.log", fmt.value(LEXBOR_OUT))
+	log := fmt.temp("{}/build.log", LEXBOR_OUT)
 	_ = os.remove(log)
 	flags := []string{"/nologo", "/c", "/MP", "/O2", "/Gy", "/Gw", "/DNDEBUG", "/MT", "/W1", "/wd4100", "/wd4255", "/wd4820", "/wd4668",
-		"/D_CRT_SECURE_NO_WARNINGS", "/DLEXBOR_STATIC", fmt.printf_alloc(context.temp_allocator, "/I%s", fmt.value(LEXBOR_SOURCE)), fmt.printf_alloc(context.temp_allocator, "/I%s/lexbor/ports/windows_nt", fmt.value(LEXBOR_SOURCE))}
+		"/D_CRT_SECURE_NO_WARNINGS", "/DLEXBOR_STATIC", fmt.temp("/I{}", LEXBOR_SOURCE), fmt.temp("/I{}/lexbor/ports/windows_nt", LEXBOR_SOURCE)}
 	// same file names exist in several folders (state.c, res.c...): one object folder per source folder
-	groups := collections.map_alloc_make(context.temp_allocator, string, collections.Array(string), 0)
-	for f in c_sources(fmt.printf_alloc(context.temp_allocator, "%s/lexbor", fmt.value(LEXBOR_SOURCE))) {
+	groups := collections.map_make(string, collections.Array(string), 0, context.temp_allocator)
+	for f in c_sources(fmt.temp("{}/lexbor", LEXBOR_SOURCE)) {
 		dir := filepath.parent(f)
-		g := collections.map_alloc_get_or_zero(&groups, dir)
+		g := (collections.get(&groups, dir) or_else {})
 		src := lexbor_patched(f)
-		if src == "" { return fail(o, fmt.printf_alloc(context.temp_allocator, "a patch of %s does not apply (LEXBOR_PATCHES)", fmt.value(f))) }
-		collections.array_alloc_append(&g, src)
-		collections.map_alloc_set(&groups, dir, g)
+		if src == "" { return fail(o, fmt.temp("a patch of {} does not apply (LEXBOR_PATCHES)", f)) }
+		collections.append(&g, src)
+		collections.set(&groups, dir, g)
 	}
-	shims := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for f in c_sources(LEXBOR_SHIMS) { collections.array_alloc_append(&shims, f) }
-	collections.map_alloc_set(&groups, "shim", shims)
+	shims := collections.array_make(string, 0, context.temp_allocator)
+	for f in c_sources(LEXBOR_SHIMS) { collections.append(&shims, f) }
+	collections.set(&groups, "shim", shims)
 	i := 0
 	for _me0 in groups.entries { if _me0.state != .Occupied do continue; source_dir := _me0.key; list := _me0.value;
-		dir := fmt.printf_alloc(context.temp_allocator, "%s/d%d", fmt.value(objects), fmt.value(i))
+		dir := fmt.temp("{}/d{}", objects, i)
 		i += 1
-		_ = os.make_directory_all_err(dir)
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append(&cmd, msvc_tool(env, "cl.exe"))
-		collections.array_alloc_append_slice(&cmd, flags)
-		for d in lexbor_renames(fmt.printf_alloc(context.temp_allocator, "%s/", fmt.value(source_dir))) { collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "/D%s", fmt.value(d))) }
-		collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "/Fo%s/", fmt.value(dir)))
-		collections.array_alloc_append_slice(&cmd, collections.array_alloc_slice(&list))
-		if tooling.run({command = collections.array_alloc_slice(&cmd), env = env, log = log}) != 0 { return fail(o, fmt.printf_alloc(context.temp_allocator, "the compile failed: read %s", fmt.value(log))) }
+		_ = os.make_directory_all(dir)
+		cmd := collections.array_make(string, 0, context.temp_allocator)
+		collections.append(&cmd, msvc_tool(env, "cl.exe"))
+		collections.append_slice(&cmd, flags)
+		for d in lexbor_renames(fmt.temp("{}/", source_dir)) { collections.append(&cmd, fmt.temp("/D{}", d)) }
+		collections.append(&cmd, fmt.temp("/Fo{}/", dir))
+		collections.append_slice(&cmd, collections.to_slice(&list))
+		if tooling.run({command = collections.to_slice(&cmd), env = env, log = log}) != 0 { return fail(o, fmt.temp("the compile failed: read {}", log)) }
 	}
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
+	all := collections.array_make(string, 0, context.temp_allocator)
 	files_under(objects, &all)
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{msvc_tool(env, "lib.exe"), "/nologo", fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(LEXBOR_LIB))})
-	collections.array_alloc_append_slice(&cmd, collections.array_alloc_slice(&all))
-	if tooling.run({command = collections.array_alloc_slice(&cmd), env = env, log = log}) != 0 { return fail(o, fmt.printf_alloc(context.temp_allocator, "lib failed: read %s", fmt.value(log))) }
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{msvc_tool(env, "lib.exe"), "/nologo", fmt.temp("/OUT:{}", LEXBOR_LIB)})
+	collections.append_slice(&cmd, collections.to_slice(&all))
+	if tooling.run({command = collections.to_slice(&cmd), env = env, log = log}) != 0 { return fail(o, fmt.temp("lib failed: read {}", log)) }
 	return true
 }
 
@@ -176,45 +176,45 @@ lexbor_compile :: proc(o: Options, objects: string) -> bool {
 
 @(private)
 lexbor_compile :: proc(o: Options, objects: string) -> bool {
-	cc, _ := os.lookup_env(context.temp_allocator, "CC")
+	cc, _ := os.lookup_env("CC", context.temp_allocator)
 	if cc == "" { cc = "cc" }
-	flags := []string{"-c", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG", "-fPIC", "-w", "-DLEXBOR_STATIC", fmt.printf_alloc(context.temp_allocator, "-I%s", fmt.value(LEXBOR_SOURCE)), fmt.printf_alloc(context.temp_allocator, "-I%s/lexbor/ports/posix", fmt.value(LEXBOR_SOURCE))}
-	sources := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&sources, c_sources(fmt.printf_alloc(context.temp_allocator, "%s/lexbor", fmt.value(LEXBOR_SOURCE))))
-	collections.array_alloc_append_slice(&sources, c_sources(LEXBOR_SHIMS))
-	running := collections.array_alloc_make(context.temp_allocator, tooling.Process, 0)
+	flags := []string{"-c", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG", "-fPIC", "-w", "-DLEXBOR_STATIC", fmt.temp("-I{}", LEXBOR_SOURCE), fmt.temp("-I{}/lexbor/ports/posix", LEXBOR_SOURCE)}
+	sources := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&sources, c_sources(fmt.temp("{}/lexbor", LEXBOR_SOURCE)))
+	collections.append_slice(&sources, c_sources(LEXBOR_SHIMS))
+	running := collections.array_make(tooling.Process, 0, context.temp_allocator)
 	good := true
 	join :: proc(running: ^collections.Array(tooling.Process)) -> bool {
 		good := true
-		for &p in collections.array_alloc_slice(running) { c, _ := tooling.wait(&p); tooling.release(&p); if c != 0 { good = false } }
-		collections.array_alloc_clear(running)
+		for &p in collections.to_slice(running) { c, _ := tooling.wait(&p); tooling.release(&p); if c != 0 { good = false } }
+		collections.clear(running)
 		return good
 	}
-	object_list := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for f in collections.array_alloc_slice(&sources) {
+	object_list := collections.array_make(string, 0, context.temp_allocator)
+	for f in collections.to_slice(&sources) {
 		// (same file names in several folders: an object is named after its path)
-		named, _ := strings.replace_all(context.temp_allocator, f, "/", "_")
-		obj := fmt.printf_alloc(context.temp_allocator, "%s/%s.o", fmt.value(objects), fmt.value(named))
-		collections.array_alloc_append(&object_list, obj)
+		named, _ := strings.replace_all(f, "/", "_", context.temp_allocator)
+		obj := fmt.temp("{}/{}.o", objects, named)
+		collections.append(&object_list, obj)
 		src := lexbor_patched(f)
-		if src == "" { return fail(o, fmt.printf_alloc(context.temp_allocator, "a patch of %s does not apply (LEXBOR_PATCHES)", fmt.value(f))) }
-		cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append(&cmd, cc)
-		collections.array_alloc_append_slice(&cmd, flags)
-		for d in lexbor_renames(f) { collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "-D%s", fmt.value(d))) }
-		collections.array_alloc_append_slice(&cmd, []string{src, "-o", obj})
-		p, why := tooling.spawn({command = collections.array_alloc_slice(&cmd), log = o.log})
-		if why != "" { return fail(o, fmt.printf_alloc(context.temp_allocator, "%s cannot start: %s", fmt.value(cc), fmt.value(why))) }
-		collections.array_alloc_append(&running, p)
+		if src == "" { return fail(o, fmt.temp("a patch of {} does not apply (LEXBOR_PATCHES)", f)) }
+		cmd := collections.array_make(string, 0, context.temp_allocator)
+		collections.append(&cmd, cc)
+		collections.append_slice(&cmd, flags)
+		for d in lexbor_renames(f) { collections.append(&cmd, fmt.temp("-D{}", d)) }
+		collections.append_slice(&cmd, []string{src, "-o", obj})
+		p, why := tooling.spawn({command = collections.to_slice(&cmd), log = o.log})
+		if why != "" { return fail(o, fmt.temp("{} cannot start: {}", cc, why)) }
+		collections.append(&running, p)
 		if running.count >= LEXBOR_JOBS { good = join(&running) && good }
 	}
 	good = join(&running) && good
 	if !good { return fail(o, "the compile failed") }
 	_ = os.remove(LEXBOR_LIB)
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{"ar", "rcs", LEXBOR_LIB})
-	collections.array_alloc_append_slice(&cmd, collections.array_alloc_slice(&object_list))
-	return tooling.run({command = collections.array_alloc_slice(&cmd), log = o.log}) == 0
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{"ar", "rcs", LEXBOR_LIB})
+	collections.append_slice(&cmd, collections.to_slice(&object_list))
+	return tooling.run({command = collections.to_slice(&cmd), log = o.log}) == 0
 }
 
 }

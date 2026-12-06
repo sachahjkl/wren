@@ -85,9 +85,9 @@ cache_task_init :: proc(t: ^Task, r: Request_Desc) {
 @(private)
 cache_task_release :: proc(l: ^Loader, t: ^Task) {
 	cache_wait_cancel(l, t)
-	memory.allocator_free_string(context.allocator, t.cache.key)
-	memory.allocator_free_string(context.allocator, t.cache.sent)
-	collections.array_alloc_destroy(&t.cache.body)
+	memory.free(t.cache.key, context.allocator)
+	memory.free(t.cache.sent, context.allocator)
+	collections.destroy(&t.cache.body)
 	t.cache.key, t.cache.sent, t.cache.body = "", "", nil
 }
 
@@ -97,13 +97,13 @@ cache_wait_cancel :: proc(l: ^Loader, t: ^Task) {
 		httpcache.cancel(l.profile.cache, t.cache.ticket)
 		t.cache.ticket = 0
 	}
-	if t.cache.kick != nil { memory.allocator_free_ptr(context.allocator, t.cache.kick); t.cache.kick = nil }
+	if t.cache.kick != nil { memory.free(t.cache.kick, context.allocator); t.cache.kick = nil }
 }
 
 @(private)
 site_text :: proc(s: url.Site) -> string {
 	if s.opaque { return "" }
-	return (strings.concatenate(context.temp_allocator, []string{s.scheme, "://", s.domain}) or_else "")
+	return (strings.concatenate([]string{s.scheme, "://", s.domain}, context.temp_allocator) or_else "")
 }
 
 // The key of the request's response (temp), "" when it is not to be cached. RFC 9111 keys by URL; the partition is
@@ -112,7 +112,7 @@ site_text :: proc(s: url.Site) -> string {
 cache_key :: proc(t: ^Task, c: ^httpcache.Cache) -> string {
 	target := url_no_fragment(t.target)
 	cred := t.credentials == .Include || (t.credentials == .Same_Origin && t.taint == .Basic) ? "c" : "a"
-	if !c.settings.partition { return fmt.printf_alloc(context.temp_allocator, "1/_ _ %s %s", fmt.value(cred), fmt.value(target)) }
+	if !c.settings.partition { return fmt.temp("1/_ _ {} {}", cred, target) }
 	top, frame, nav: string
 	if t.destination == .Document || t.initiator == nil {
 		// a document is its own top level; what the browser itself loads (address bar, icons) belongs to the site
@@ -132,7 +132,7 @@ cache_key :: proc(t: ^Task, c: ^httpcache.Cache) -> string {
 		top, frame = site_text(t.initiator.top_level_site), site_text(t.initiator.site)
 		if top == "" || frame == "" { return "" }
 	}
-	return fmt.printf_alloc(context.temp_allocator, "1/%s %s %s%s %s", fmt.value(top), fmt.value(frame), fmt.value(cred), fmt.value(nav), fmt.value(target))
+	return fmt.temp("1/{} {} {}{} {}", top, frame, cred, nav, target)
 }
 
 @(private)
@@ -149,13 +149,13 @@ request_cache_control :: proc(h: http.Headers) -> httpcache.Cache_Control {
 @(private)
 vary_block :: proc(resp: http.Headers, req: http.Headers) -> string {
 	names, _ := httpcache.vary_names(resp)
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for n in names {
 		v, present := httpcache.vary_value(req, n)
 		if !present { continue }
-		fmt.printf_builder(&sb, "%s: %s\r\n", fmt.value(n), fmt.value(v))
+		fmt.write(&sb, "{}: {}\r\n", n, v)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Whether the stored response of `e` (its fields `resp`, parsed) fits a request with fields `req` (RFC 9111 §4.1).
@@ -189,8 +189,8 @@ cache_lookup :: proc(t: ^Task, req: ^http.Headers) -> bool {
 		if mode == .Only_If_Cached && t.method == "GET" { cache_miss_fail(t); return true }
 		return false
 	}
-	memory.allocator_free_string(context.allocator, t.cache.key)
-	t.cache.key = strings.clone_or_empty(context.allocator, cache_key(t, c))
+	memory.free(t.cache.key, context.allocator)
+	t.cache.key = (strings.clone(cache_key(t, c), context.allocator) or_else "")
 	if t.cache.key == "" {
 		if mode == .Only_If_Cached { cache_miss_fail(t); return true }
 		return false
@@ -261,7 +261,7 @@ cache_gateway_timeout :: proc(t: ^Task) {
 @(private)
 cache_wait :: proc(t: ^Task, c: ^httpcache.Cache, e: ^httpcache.Entry) {
 	cache_wait_cancel(t.loader, t)
-	k := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{t.loader, t.self})
+	k := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{t.loader, t.self})
 	t.cache.kick = k
 	if e == nil {
 		t.cache.ticket = httpcache.when_ready(c, cache_resume, k)
@@ -271,7 +271,7 @@ cache_wait :: proc(t: ^Task, c: ^httpcache.Cache, e: ^httpcache.Entry) {
 	if pending { t.cache.ticket = ticket; return }
 	// (already in memory: nothing to wait for)
 	t.cache.kick = nil
-	memory.allocator_free_ptr(context.allocator, k)
+	memory.free(k, context.allocator)
 	if t.cache.pending_304 { t.cache.pending_304 = false; cache_answer_304(t) } else { send_main(t) }
 }
 
@@ -280,9 +280,9 @@ cache_resume :: proc(user: rawptr, ok: bool) {
 	k := (^Kick)(user)
 	l, h := k.l, k.h
 	t := base.pool_get(&l.tasks, h)
-	if t == nil || t.cache.kick != k { memory.allocator_free_ptr(context.allocator, k); return }
+	if t == nil || t.cache.kick != k { memory.free(k, context.allocator); return }
 	t.cache.kick, t.cache.ticket = nil, 0
-	memory.allocator_free_ptr(context.allocator, k)
+	memory.free(k, context.allocator)
 	if t.cache.pending_304 {
 		t.cache.pending_304 = false
 		cache_answer_304(t)
@@ -295,8 +295,8 @@ cache_resume :: proc(user: rawptr, ok: bool) {
 // validators of the stored response).
 @(private)
 cache_request_headers :: proc(t: ^Task, h: ^http.Headers) {
-	memory.allocator_free_string(context.allocator, t.cache.sent)
-	t.cache.sent = strings.clone_or_empty(context.allocator, join_headers(h^))
+	memory.free(t.cache.sent, context.allocator)
+	t.cache.sent = (strings.clone(join_headers(h^), context.allocator) or_else "")
 	t.cache.request_time = httpcache.now_s()
 	switch t.cache.mode {
 	case .No_Cache:
@@ -338,20 +338,20 @@ cache_serve :: proc(t: ^Task, c: ^httpcache.Cache, e: ^httpcache.Entry, outcome:
 	if cur == nil { return }
 	data := body != nil ? body.data : nil
 	if cur.filter.push != nil {
-		collections.array_alloc_clear(&cur.filtered)
+		collections.clear(&cur.filtered)
 		cur.filter.push(cur.filter.user, data, &cur.filtered)
 		if cur.filter.finish != nil { cur.filter.finish(cur.filter.user, &cur.filtered) }
-		data = collections.array_alloc_slice(&cur.filtered)
+		data = collections.to_slice(&cur.filtered)
 	}
 	if cur.collect {
-		collections.array_alloc_append_slice(&cur.collected, data)
+		collections.append_slice(&cur.collected, data)
 	} else if len(data) > 0 {
 		ev := Event{kind = .Data, data = data}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
 	done := Event{kind = .Done}
-	if cur.collect { done.data = collections.array_alloc_slice(&cur.collected) }
+	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)
 }
@@ -366,7 +366,7 @@ cache_on_response :: proc(t: ^Task) -> bool {
 	l := t.loader
 	c := cache_usable(t)
 	t.cache.store = false
-	collections.array_alloc_clear(&t.cache.body)
+	collections.clear(&t.cache.body)
 	if c == nil { return false }
 	// RFC 9111 §4.4: an unsafe method that succeeded makes what is stored for its URL stale
 	if !http.is_safe_method(t.method) && t.status >= 200 && t.status < 400 {
@@ -406,11 +406,11 @@ cache_on_response :: proc(t: ^Task) -> bool {
 	if !t.collect {
 		// the cache keeps this buffer itself at the end (cache_on_done): process memory, sized ahead when the length
 		// is announced (the server's word, bounded by what an entry may be)
-		collections.array_alloc_destroy(&t.cache.body)
-		t.cache.body = collections.array_alloc_make(base.process_allocator(), byte, 0)
+		collections.destroy(&t.cache.body)
+		t.cache.body = collections.array_make(byte, 0, base.process_allocator())
 		if v, ok := http.get_header(t.raw_headers, "content-length"); ok {
 			if n, nok := strconv.parse_i64(strings.trim_space(v), 10); nok && n > 0 && n <= c.settings.max_entry_bytes {
-				collections.array_alloc_reserve(&t.cache.body, int(n))
+				collections.reserve(&t.cache.body, int(n))
 			}
 		}
 	}
@@ -424,11 +424,11 @@ cache_on_data :: proc(t: ^Task, data: []byte) {
 	c := cache_usable(t)
 	if c == nil || i64(t.cache.body.count + len(data)) > c.settings.max_entry_bytes {
 		t.cache.store = false
-		collections.array_alloc_destroy(&t.cache.body)
+		collections.destroy(&t.cache.body)
 		t.cache.body = nil
 		return
 	}
-	collections.array_alloc_append_slice(&t.cache.body, data)
+	collections.append_slice(&t.cache.body, data)
 }
 
 // The response is complete: stored.
@@ -440,17 +440,17 @@ cache_on_done :: proc(t: ^Task) {
 	if c == nil { return }
 	if t.collect {
 		// (copied: the task still delivers these bytes, and its filter may add to them)
-		cache_store(t, c, collections.array_alloc_slice(&t.collected))
+		cache_store(t, c, collections.to_slice(&t.collected))
 		return
 	}
 	// the streamed body is the cache's from here, without a copy, unless most of its buffer is spare room (a body
 	// longer than announced grew by doublings)
 	n := t.cache.body.count
 	if t.cache.body.capacity - n > n / 4 {
-		cache_store(t, c, collections.array_alloc_slice(&t.cache.body))
-		collections.array_alloc_destroy(&t.cache.body)
+		cache_store(t, c, collections.to_slice(&t.cache.body))
+		collections.destroy(&t.cache.body)
 	} else {
-		cache_store(t, c, collections.array_alloc_slice(&t.cache.body), owned = true)
+		cache_store(t, c, collections.to_slice(&t.cache.body), owned = true)
 	}
 	t.cache.body = nil
 }
@@ -459,7 +459,7 @@ cache_on_done :: proc(t: ^Task) {
 @(private)
 cache_store :: proc(t: ^Task, c: ^httpcache.Cache, body: []byte, owned: bool = false) {
 	if i64(len(body)) > c.settings.max_entry_bytes {
-		if owned { memory.allocator_free_slice(base.process_allocator(), body) }
+		if owned { memory.free(body, base.process_allocator()) }
 		httpcache.remove_key(c, t.cache.key)
 		return
 	}
@@ -526,25 +526,25 @@ Revalidation :: struct {
 @(private)
 revalidate_in_background :: proc(t: ^Task, c: ^httpcache.Cache, resp: http.Headers, req: ^http.Headers) {
 	l := t.loader
-	for r in collections.array_alloc_slice(&l.revalidations) { if r.key == t.cache.key { return } }   // one at a time per response
+	for r in collections.to_slice(&l.revalidations) { if r.key == t.cache.key { return } }   // one at a time per response
 	h := req
 	sent := join_headers(h^)
 	inm, ims := httpcache.conditional_headers(resp)
 	if inm != "" { http.set_header(h, "If-None-Match", inm) }
 	if ims != "" { http.set_header(h, "If-Modified-Since", ims) }
-	r := memory.allocator_new(context.allocator, Revalidation)
+	r := (memory.new(Revalidation, context.allocator) or_else nil)
 	r.loader = l
-	r.key = strings.clone_or_empty(context.allocator, t.cache.key)
-	r.target = strings.clone_or_empty(context.allocator, url_no_fragment(t.target))
-	r.sent = strings.clone_or_empty(context.allocator, sent)
+	r.key = (strings.clone(t.cache.key, context.allocator) or_else "")
+	r.target = (strings.clone(url_no_fragment(t.target), context.allocator) or_else "")
+	r.sent = (strings.clone(sent, context.allocator) or_else "")
 	r.request_time = httpcache.now_s()
 	r.destination = t.destination
 	if cookies_allowed(t) {
 		r.cookies = true
 		r.cookie_url = url.clone(t.target)
-		r.cookie_ctx = cookies.Context{site_context = site_context(t), http_api = true, partition = strings.clone_or_empty(context.allocator, cookie_partition(t))}
+		r.cookie_ctx = cookies.Context{site_context = site_context(t), http_api = true, partition = (strings.clone(cookie_partition(t), context.allocator) or_else "")}
 	}
-	collections.array_alloc_append(&l.revalidations, r)
+	collections.append(&l.revalidations, r)
 	r.req = net.fetch(l.net, {
 		url = r.target, method = "GET", headers = join_headers(h^), on_event = revalidation_event, user = r,
 		collect = true, max_body = int(min(c.settings.max_entry_bytes, i64(max(int)))), priority = .Low,
@@ -558,8 +558,8 @@ revalidation_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 	switch ev.kind {
 	case .Headers:
 		r.status = ev.status
-		memory.allocator_free_string(context.allocator, r.headers)
-		r.headers = strings.clone_or_empty(context.allocator, ev.headers)
+		memory.free(r.headers, context.allocator)
+		r.headers = (strings.clone(ev.headers, context.allocator) or_else "")
 		if r.cookies {
 			raw := http.parse_header_block(ev.headers, context.temp_allocator)
 			ctx := r.cookie_ctx
@@ -607,10 +607,10 @@ revalidation_done :: proc(r: ^Revalidation, body: []byte) {
 
 @(private)
 revalidation_free :: proc(l: ^Loader, r: ^Revalidation) {
-	for x, i in collections.array_alloc_slice(&l.revalidations) { if x == r { collections.array_alloc_unordered_remove(&l.revalidations, i); break } }
-	memory.allocator_free_string(context.allocator, r.key); memory.allocator_free_string(context.allocator, r.target); memory.allocator_free_string(context.allocator, r.sent); memory.allocator_free_string(context.allocator, r.headers)
-	if r.cookies { url.destroy(&r.cookie_url); memory.allocator_free_string(context.allocator, r.cookie_ctx.partition) }
-	memory.allocator_free_ptr(context.allocator, r)
+	for x, i in collections.to_slice(&l.revalidations) { if x == r { collections.unordered_remove(&l.revalidations, i); break } }
+	memory.free(r.key, context.allocator); memory.free(r.target, context.allocator); memory.free(r.sent, context.allocator); memory.free(r.headers, context.allocator)
+	if r.cookies { url.destroy(&r.cookie_url); memory.free(r.cookie_ctx.partition, context.allocator) }
+	memory.free(r, context.allocator)
 }
 
 // Loader shutdown: background refreshes are cancelled.
@@ -621,7 +621,7 @@ revalidations_destroy :: proc(l: ^Loader) {
 		net.cancel(l.net, r.req)
 		revalidation_free(l, r)
 	}
-	collections.array_alloc_destroy(&l.revalidations)
+	collections.destroy(&l.revalidations)
 }
 
 ////////////////////////////////

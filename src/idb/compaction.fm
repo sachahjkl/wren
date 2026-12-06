@@ -1,7 +1,7 @@
 #module idb
 
 #import "base:runtime"
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 #import "std:slice"
 #import "std:strings"
 #import "std:sync"
@@ -44,10 +44,10 @@ Compaction :: struct {
 	new_len:      i64,       // the new journal's length before the tail
 	pairs:        []Pair,    // old offset of each moved value, with its new one, by old offset
 	tail:         i64,
-	abandoned:    b32,       // atomic: results of a job are dropped
-	busy:         b32,       // atomic: a job is running
+	abandoned:    Atomic(bool),       // atomic: results of a job are dropped
+	busy:         Atomic(bool),       // atomic: a job is running
 	jobs:         int,       // jobs submitted whose completion has not run
-	renamed:      b32,       // atomic: the new files have their final names
+	renamed:      Atomic(bool),       // atomic: the new files have their final names
 	// the remap
 	db_i, store_i: int,
 	cursor:       []byte,    // the key to go on after in the store being remapped
@@ -75,29 +75,29 @@ Compact_Job :: struct {
 @(private)
 compact_job_free :: proc(j: ^Compact_Job) {
 	pa := base.process_allocator()
-	memory.allocator_free_string(pa, j.old_jpath); memory.allocator_free_string(pa, j.old_ckpath); memory.allocator_free_string(pa, j.new_jpath); memory.allocator_free_string(pa, j.new_ckpath)
-	collections.array_alloc_destroy(&j.pairs)
+	memory.free(j.old_jpath, pa); memory.free(j.old_ckpath, pa); memory.free(j.new_jpath, pa); memory.free(j.new_ckpath, pa)
+	collections.destroy(&j.pairs)
 	life_unref(j.life)
-	memory.allocator_free_ptr(pa, j)
+	memory.free(j, pa)
 }
 
 @(private)
 compact_job_new :: proc(m: ^Manager, o: ^Origin, c: ^Compaction) -> ^Compact_Job {
 	pa := base.process_allocator()
-	job := memory.allocator_new(pa, Compact_Job)
+	job := (memory.new(Compact_Job, pa) or_else nil)
 	job.life, job.m, job.o, job.c = m.life, m, o, c
-	sync.atomic_add(&m.life.refs, 1)
-	job.old_jpath = strings.clone_or_empty(pa, origin_file(o, c.old_gen, ".widb"))
-	job.old_ckpath = strings.clone_or_empty(pa, origin_file(o, c.old_gen, ".widx"))
-	job.new_jpath = strings.clone_or_empty(pa, origin_file(o, c.new_gen, ".widb"))
-	job.new_ckpath = strings.clone_or_empty(pa, origin_file(o, c.new_gen, ".widx"))
-	job.pairs = collections.array_alloc_make(pa, Pair, 0)
+	_ = m.life.refs.add(1, .Acq_Rel)
+	job.old_jpath = (strings.clone(origin_file(o, c.old_gen, ".widb"), pa) or_else "")
+	job.old_ckpath = (strings.clone(origin_file(o, c.old_gen, ".widx"), pa) or_else "")
+	job.new_jpath = (strings.clone(origin_file(o, c.new_gen, ".widb"), pa) or_else "")
+	job.new_ckpath = (strings.clone(origin_file(o, c.new_gen, ".widx"), pa) or_else "")
+	job.pairs = collections.array_make(Pair, 0, pa)
 	return job
 }
 
 @(private)
 compact_submit :: proc(m: ^Manager, job: ^Compact_Job, run, done: proc(data: rawptr)) {
-	sync.atomic_store(&job.c.busy, true)
+	job.c.busy.store(true, .Release)
 	job.c.jobs += 1
 	if m.submit != nil {
 		m.submit(m.submit_user, run, done, job)
@@ -116,7 +116,7 @@ maybe_compact :: proc(m: ^Manager, o: ^Origin) {
 	if o.compact_retry > 0 && o.file_len < o.compact_retry { return }
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	pa := base.process_allocator()
-	c := memory.allocator_new(pa, Compaction)
+	c := (memory.new(Compaction, pa) or_else nil)
 	c.epoch, c.old_gen, c.new_gen, c.snapshot_len = o.epoch, o.jgen, o.jgen + 1, o.file_len
 	c.old_parity = u8(o.jgen & 1)
 	c.plan = checkpoint_plan(&o.data, o.file_len, pa)
@@ -128,7 +128,7 @@ maybe_compact :: proc(m: ^Manager, o: ^Origin) {
 manager_compact :: proc(m: ^Manager, origin: string) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	if o, ok := collections.map_alloc_get(&m.origins, origin); ok { maybe_compact(m, o) }
+	if o, ok := collections.get(&m.origins, origin); ok { maybe_compact(m, o) }
 }
 
 ////////////////////////////////
@@ -164,23 +164,23 @@ Cmp_Work :: struct {
 @(private)
 cmp_flush :: proc(w: ^Cmp_Work) {
 	if w.batch.data.count == 0 { return }
-	fr := collections.array_alloc_make(context.temp_allocator, byte, w.batch.data.count + 16)
-	frame_payload(&fr, collections.array_alloc_slice(&w.batch.data))
-	if w.good { w.good = file_write_at(w.fnew, w.off, collections.array_alloc_slice(&fr)) }
+	fr := collections.array_make(byte, w.batch.data.count + 16, context.temp_allocator)
+	frame_payload(&fr, collections.to_slice(&w.batch.data))
+	if w.good { w.good = file_write_at(w.fnew, w.off, collections.to_slice(&fr)) }
 	vbase := w.off + FRAME_HEADER + 1
 	w.off += i64(fr.count)
-	for h in collections.array_alloc_slice(&w.held) {
+	for h in collections.to_slice(&w.held) {
 		voff: i64
 		if h.vlen > 0 { voff = vbase + i64(h.rel) }
 		sec_add(&w.sw, h.key, h.vlen, voff, h.ikeys)
-		memory.allocator_free_slice(context.allocator, h.key)
-		for k in h.ikeys { memory.allocator_free_slice(context.allocator, k.key) }
-		memory.allocator_free_slice(context.allocator, h.ikeys)
+		memory.free(h.key, context.allocator)
+		for k in h.ikeys { memory.free(k.key, context.allocator) }
+		memory.free(h.ikeys, context.allocator)
 	}
-	for p in collections.array_alloc_slice(&w.pend) { w.pairs.data[p.pair].new = vbase + i64(p.rel) }
-	collections.array_alloc_clear(&w.held)
-	collections.array_alloc_clear(&w.pend)
-	collections.array_alloc_clear(&w.batch.data)
+	for p in collections.to_slice(&w.pend) { w.pairs.data[p.pair].new = vbase + i64(p.rel) }
+	collections.clear(&w.held)
+	collections.clear(&w.pend)
+	collections.clear(&w.batch.data)
 }
 
 @(private)
@@ -188,26 +188,26 @@ cmp_visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Inde
 	w := (^Cmp_Work)(user)
 	val: []byte
 	if vlen > 0 {
-		_ = collections.array_alloc_resize(&w.vbuf, int(vlen))
-		if !file_read_at(w.oldj, voff, collections.array_alloc_slice(&w.vbuf)) { w.good = false; return false }
-		val = collections.array_alloc_slice(&w.vbuf)
+		_ = collections.resize(&w.vbuf, int(vlen))
+		if !file_read_at(w.oldj, voff, collections.to_slice(&w.vbuf)) { w.good = false; return false }
+		val = collections.to_slice(&w.vbuf)
 	}
 	vp := op_encode(&w.batch, Op{kind = .Put, db = w.db, store = w.store, key = key, value = val, ikeys = ikeys})
 	rel := max(vp, 0)
 	// (key and index keys are valid for this call only: the section's record is added when the batch is written)
 	h := Cmp_Held{vlen = vlen, rel = rel}
-	h.key = memory.allocator_make_slice(context.allocator, byte, len(key))
+	h.key = (memory.make_slice(byte, len(key), context.allocator) or_else nil)
 	copy(h.key, key)
-	h.ikeys = memory.allocator_make_slice(context.allocator, Index_Key, len(ikeys))
+	h.ikeys = (memory.make_slice(Index_Key, len(ikeys), context.allocator) or_else nil)
 	for k, i in ikeys {
-		b := memory.allocator_make_slice(context.allocator, byte, len(k.key))
+		b := (memory.make_slice(byte, len(k.key), context.allocator) or_else nil)
 		copy(b, k.key)
 		h.ikeys[i] = Index_Key{k.index, b}
 	}
-	collections.array_alloc_append(&w.held, h)
+	collections.append(&w.held, h)
 	if vlen > 0 {
-		collections.array_alloc_append(w.pairs, Pair{old = voff})
-		collections.array_alloc_append(&w.pend, Cmp_Pend{pair = w.pairs.count - 1, rel = rel})
+		collections.append(w.pairs, Pair{old = voff})
+		collections.append(&w.pend, Cmp_Pend{pair = w.pairs.count - 1, rel = rel})
 	}
 	if w.batch.data.count >= CMP_BATCH_BYTES { cmp_flush(w) }
 	return w.good
@@ -216,7 +216,7 @@ cmp_visit :: proc(user: rawptr, key: []byte, vlen: u32, voff: i64, ikeys: []Inde
 @(private)
 compact_run :: proc(data: rawptr) {
 	j := (^Compact_Job)(data)
-	defer sync.atomic_store(&j.c.busy, false)
+	defer j.c.busy.store(false, .Release)
 	j.ok = compact_copy(j)
 }
 
@@ -231,7 +231,7 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 	oldck, _ := file_open(j.old_ckpath, false, false)
 	defer file_close(&oldck)
 	jtmp := join2(j.new_jpath, ".tmp")
-	defer memory.allocator_free_string(context.allocator, jtmp)
+	defer memory.free(jtmp, context.allocator)
 	fnew, ok2 := file_open(jtmp, true, true)
 	if !ok2 { return false }
 	good := file_truncate(fnew, 0)
@@ -239,21 +239,21 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 	if good { good = file_write_at(fnew, 0, hdr[:]) }
 	off := i64(HEADER_SIZE)
 	; {
-		fr := collections.array_alloc_make(context.temp_allocator, byte, 0)
+		fr := collections.array_make(byte, 0, context.temp_allocator)
 		frame_payload(&fr, plan.schema)
-		if good { good = file_write_at(fnew, off, collections.array_alloc_slice(&fr)) }
+		if good { good = file_write_at(fnew, off, collections.to_slice(&fr)) }
 		off += i64(fr.count)
 	}
 	w := Cmp_Work{oldj = oldj, fnew = fnew, off = off, good = good, pairs = &j.pairs}
-	w.batch.data = collections.array_alloc_make(context.allocator, byte, int(CMP_BATCH_BYTES))
-	w.held = collections.array_alloc_make(context.allocator, Cmp_Held, 0)
-	w.pend = collections.array_alloc_make(context.allocator, Cmp_Pend, 0)
-	w.vbuf = collections.array_alloc_make(context.allocator, byte, 0)
+	w.batch.data = collections.array_make(byte, int(CMP_BATCH_BYTES), context.allocator)
+	w.held = collections.array_make(Cmp_Held, 0, context.allocator)
+	w.pend = collections.array_make(Cmp_Pend, 0, context.allocator)
+	w.vbuf = collections.array_make(byte, 0, context.allocator)
 	defer {
-		collections.array_alloc_destroy(&w.batch.data); collections.array_alloc_destroy(&w.held); collections.array_alloc_destroy(&w.pend); collections.array_alloc_destroy(&w.vbuf)
+		collections.destroy(&w.batch.data); collections.destroy(&w.held); collections.destroy(&w.pend); collections.destroy(&w.vbuf)
 	}
-	sections := collections.array_alloc_make(context.temp_allocator, []byte, 0)
-	for part, i in collections.array_alloc_slice(&plan.parts) {
+	sections := collections.array_make([]byte, 0, context.temp_allocator)
+	for part, i in collections.to_slice(&plan.parts) {
 		if !w.good { break }
 		cs := plan.stores.data[i]
 		w.db, w.store = cs.db, cs.store
@@ -271,23 +271,23 @@ compact_copy :: proc(j: ^Compact_Job) -> bool {
 		cmp_flush(&w)
 		bytes := sec_finish(&w.sw)
 		if i64(len(bytes)) != part.len { w.good = false }   // (fixed-width records: the new section is as long as the old)
-		collections.array_alloc_append(&sections, bytes)
+		collections.append(&sections, bytes)
 	}
 	if w.good { w.good = file_sync(fnew) }
 	file_close(&fnew)
 	if !w.good { file_delete(jtmp); return false }
 	// the new checkpoint: the plan's directory (same sections' sizes), the new length, the sections with the new places
 	p2 := Ck_Plan{}
-	p2.head = memory.allocator_make_slice(context.allocator, byte, len(plan.head))
+	p2.head = (memory.make_slice(byte, len(plan.head), context.allocator) or_else nil)
 	copy(p2.head, plan.head)
 	endian.put_u64(p2.head[8:], u64(w.off), .Little)
-	p2.parts = collections.array_alloc_make(context.allocator, Ck_Part, 0)
-	for s in collections.array_alloc_slice(&sections) { collections.array_alloc_append(&p2.parts, Ck_Part{data = s, len = i64(len(s))}) }
+	p2.parts = collections.array_make(Ck_Part, 0, context.allocator)
+	for s in collections.to_slice(&sections) { collections.append(&p2.parts, Ck_Part{data = s, len = i64(len(s))}) }
 	ok := ck_write(&p2, "", j.new_ckpath, true, false)
-	memory.allocator_free_slice(context.allocator, p2.head)
-	collections.array_alloc_destroy(&p2.parts)
+	memory.free(p2.head, context.allocator)
+	collections.destroy(&p2.parts)
 	if !ok { file_delete(jtmp); return false }
-	slice.sort_by(collections.array_alloc_slice(&j.pairs), proc(a, b: Pair) -> bool { return a.old < b.old })
+	slice.sort_by(collections.to_slice(&j.pairs), proc(a, b: Pair) -> bool { return a.old < b.old })
 	j.new_len = w.off
 	return true
 }
@@ -302,7 +302,7 @@ compact_done :: proc(data: rawptr) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	c.jobs -= 1
-	if sync.atomic_load(&c.abandoned) || o.compaction != c {
+	if c.abandoned.load(.Acquire) || o.compaction != c {
 		compact_discard_tmp(j)
 		compaction_free(c)
 		return
@@ -316,8 +316,8 @@ compact_done :: proc(data: rawptr) {
 	}
 	pa := base.process_allocator()
 	c.new_len = j.new_len
-	c.pairs = memory.allocator_make_slice(pa, Pair, j.pairs.count)
-	copy(c.pairs, collections.array_alloc_slice(&j.pairs))
+	c.pairs = (memory.make_slice(Pair, j.pairs.count, pa) or_else nil)
+	copy(c.pairs, collections.to_slice(&j.pairs))
 	c.stage = .Settling
 	o.hold_writes = true
 	compaction_writes_settled(m, o)
@@ -329,7 +329,7 @@ compact_discard_tmp :: proc(j: ^Compact_Job) {
 	for base_path in ([2]string{j.new_jpath, j.new_ckpath}) {
 		tmp := join2(base_path, ".tmp")
 		file_delete(tmp)
-		memory.allocator_free_string(context.allocator, tmp)
+		memory.free(tmp, context.allocator)
 	}
 }
 
@@ -337,9 +337,9 @@ compact_discard_tmp :: proc(j: ^Compact_Job) {
 compaction_free :: proc(c: ^Compaction) {
 	pa := base.process_allocator()
 	ck_plan_destroy(&c.plan, pa)
-	memory.allocator_free_slice(pa, c.pairs)
-	memory.allocator_free_slice(context.allocator, c.cursor)
-	memory.allocator_free_ptr(pa, c)
+	memory.free(c.pairs, pa)
+	memory.free(c.cursor, context.allocator)
+	memory.free(c, pa)
 }
 
 ////////////////////////////////
@@ -361,21 +361,21 @@ compaction_writes_settled :: proc(m: ^Manager, o: ^Origin) {
 @(private)
 compact_tail_run :: proc(data: rawptr) {
 	j := (^Compact_Job)(data)
-	defer sync.atomic_store(&j.c.busy, false)
+	defer j.c.busy.store(false, .Release)
 	a := base.process_allocator()
 	_ctx_0 := context; _ctx_0.allocator = a; context = _ctx_0
 	jtmp := join2(j.new_jpath, ".tmp")
-	defer memory.allocator_free_string(context.allocator, jtmp)
+	defer memory.free(jtmp, context.allocator)
 	cktmp := join2(j.new_ckpath, ".tmp")
-	defer memory.allocator_free_string(context.allocator, cktmp)
+	defer memory.free(cktmp, context.allocator)
 	fnew, ok := file_open(jtmp, true, true)
 	if !ok { return }
 	oldj, ok1 := file_open(j.old_jpath, false, false)
 	if !ok1 { file_close(&fnew); return }
 	defer file_close(&oldj)
 	good := true
-	buf := memory.allocator_make_slice(context.allocator, byte, int(CMP_COPY_BUF_BYTES))
-	defer memory.allocator_free_slice(context.allocator, buf)
+	buf := (memory.make_slice(byte, int(CMP_COPY_BUF_BYTES), context.allocator) or_else nil)
+	defer memory.free(buf, context.allocator)
 	for at := j.copy_from; at < j.copy_to && good; {
 		n := int(min(i64(len(buf)), j.copy_to - at))
 		good = file_read_at(oldj, at, buf[:n]) && file_write_at(fnew, j.new_len + (at - j.copy_from), buf[:n])
@@ -383,10 +383,10 @@ compact_tail_run :: proc(data: rawptr) {
 	}
 	if good { good = file_truncate_to_end(fnew, j.new_len + (j.copy_to - j.copy_from)) }
 	if good { good = file_sync(fnew) }
-	if good && sync.atomic_load(&j.c.abandoned) { good = false }
+	if good && j.c.abandoned.load(.Acquire) { good = false }
 	if good { good = file_rename(jtmp, j.new_jpath) }
 	if good {
-		sync.atomic_store(&j.c.renamed, true)
+		j.c.renamed.store(true, .Release)
 		good = file_rename(cktmp, j.new_ckpath) || true   // (without its checkpoint the new journal is replayed whole: slower, whole)
 	}
 	if !good { file_close(&fnew); file_delete(jtmp); return }
@@ -407,14 +407,14 @@ compact_tail_done :: proc(data: rawptr) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	c.jobs -= 1
-	if sync.atomic_load(&c.abandoned) || o.compaction != c {
+	if c.abandoned.load(.Acquire) || o.compaction != c {
 		file_close(&j.newfile)
-		if sync.atomic_load(&c.renamed) { compact_delete_new(j) }
+		if c.renamed.load(.Acquire) { compact_delete_new(j) }
 		compaction_free(c)
 		return
 	}
 	if !j.ok {
-		if sync.atomic_load(&c.renamed) { compact_delete_new(j) }
+		if c.renamed.load(.Acquire) { compact_delete_new(j) }
 		o.compact_retry = o.file_len + o.file_len / 4
 		o.compaction = nil
 		o.hold_writes = false
@@ -493,8 +493,8 @@ compaction_remap :: proc(m: ^Manager, o: ^Origin) {
 					remap_record(c, r)
 					budget -= 1
 					if budget <= 0 {
-						memory.allocator_free_slice(context.allocator, c.cursor)
-						c.cursor = slice.clone_or_nil(m.allocator, r.key)
+						memory.free(c.cursor, context.allocator)
+						c.cursor = (slice.clone(r.key, m.allocator) or_else nil)
 						c.has_cursor = true
 						remap_next_slice(m, o)
 						return
@@ -517,21 +517,21 @@ remap_next_slice :: proc(m: ^Manager, o: ^Origin) {
 		compaction_remap(m, o)
 		return
 	}
-	t := memory.allocator_new(base.process_allocator(), Remap_Task)
+	t := (memory.new(Remap_Task, base.process_allocator()) or_else nil)
 	t.life, t.m = m.life, m
-	t.key = strings.clone_or_empty(base.process_allocator(), o.key)
-	sync.atomic_add(&m.life.refs, 1)
+	t.key = (strings.clone(o.key, base.process_allocator()) or_else "")
+	_ = m.life.refs.add(1, .Acq_Rel)
 	m.post(m.post_user, proc(data: rawptr) {
 		t := (^Remap_Task)(data)
 		defer {
-			memory.allocator_free_string(base.process_allocator(), t.key)
+			memory.free(t.key, base.process_allocator())
 			life_unref(t.life)
-			memory.allocator_free_ptr(base.process_allocator(), t)
+			memory.free(t, base.process_allocator())
 		}
 		if !t.life.alive { return }
 		m := t.m
 		recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
-		if o, ok := collections.map_alloc_get(&m.origins, t.key); ok { compaction_remap(m, o) }
+		if o, ok := collections.get(&m.origins, t.key); ok { compaction_remap(m, o) }
 	}, t)
 }
 
@@ -563,14 +563,14 @@ compaction_abandon :: proc(m: ^Manager, o: ^Origin) {
 		m.post = saved
 		return
 	}
-	sync.atomic_store(&c.abandoned, true)
+	c.abandoned.store(true, .Release)
 	// a job that may give the new files their names must be over before the old journal is written again
 	waited := 0
-	for sync.atomic_load(&c.busy) && waited < CMP_ABANDON_WAIT_MS {
-		threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000)
+	for c.busy.load(.Acquire) && waited < CMP_ABANDON_WAIT_MS {
+		threads.sleep(time.Millisecond)
 		waited += 1
 	}
-	if sync.atomic_load(&c.renamed) {
+	if c.renamed.load(.Acquire) {
 		file_delete(origin_file(o, c.new_gen, ".widb"))
 		file_delete(origin_file(o, c.new_gen, ".widx"))
 	}

@@ -37,7 +37,7 @@ parse_constructor_string :: proc(input: string, allocator: Allocator = context.t
 	c: Ctor
 	c.input = input
 	c.runes, c.byte_offset = ctor_decode(input)
-	c.tokens = collections.array_alloc_slice(&toks)
+	c.tokens = collections.to_slice(&toks)
 	c.token_increment = 1
 	c.state = .Init
 	c.ok = true
@@ -155,16 +155,16 @@ parse_constructor_string :: proc(input: string, allocator: Allocator = context.t
 
 @(private = "file")
 ctor_decode :: proc(input: string, allocator: Allocator = context.temp_allocator) -> ([]rune, []int) {
-	rs := collections.array_alloc_make(allocator, rune, len(input))
-	off := collections.array_alloc_make(allocator, int, len(input) + 1)
+	rs := collections.array_make(rune, len(input), allocator)
+	off := collections.array_make(int, len(input) + 1, allocator)
 	i := 0
 	for i < len(input) {
 		r, w := utf8.decode_rune_in_string(input[i:])
 		if w == 0 { w = 1 }
-		collections.array_alloc_append(&rs, r); collections.array_alloc_append(&off, i); i += w
+		collections.append(&rs, r); collections.append(&off, i); i += w
 	}
-	collections.array_alloc_append(&off, len(input))
-	return collections.array_alloc_slice(&rs), collections.array_alloc_slice(&off)
+	collections.append(&off, len(input))
+	return collections.to_slice(&rs), collections.to_slice(&off)
 }
 
 @(private = "file")

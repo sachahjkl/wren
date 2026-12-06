@@ -225,12 +225,12 @@ equal_radio_key :: proc(a, b: Radio_Key) -> bool {
 next_id: u64
 
 forms_create :: proc(doc: ^dom.Document, settings: ^Settings, host: Host) -> ^Forms {
-	f := memory.allocator_new(context.allocator, Forms)
+	f := (memory.new(Forms, context.allocator) or_else nil)
 	f.doc = doc
 	f.settings = settings
 	f.host = host
-	f.controls = collections.map_alloc_make(context.allocator, base.Handle, ^Control, 0)
-	f.radio_cache = collections.map_alloc_make(context.allocator, Radio_Key, collections.Array(base.Handle), 0, hash_key = hash_radio_key, equal_key = equal_radio_key)
+	f.controls = collections.map_make(base.Handle, ^Control, 0, context.allocator)
+	f.radio_cache = collections.map_make_with_hash(Radio_Key, collections.Array(base.Handle), hash_radio_key, equal_radio_key, 0, context.allocator)
 	next_id += 1
 	f.id = next_id
 	return f
@@ -239,77 +239,77 @@ forms_create :: proc(doc: ^dom.Document, settings: ^Settings, host: Host) -> ^Fo
 forms_destroy :: proc(f: ^Forms) {
 	if f == nil { return }
 	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; c := _me0.value; control_free(c) }
-	collections.map_alloc_destroy(&f.controls)
+	collections.destroy(&f.controls)
 	clear_radio_cache(f)
-	collections.map_alloc_destroy(&f.radio_cache)
+	collections.destroy(&f.radio_cache)
 	clear_patterns(f)
-	collections.map_alloc_destroy(&f.patterns)
-	collections.array_alloc_destroy(&f.faces)
-	memory.allocator_free_string(context.allocator, f.report.message)
-	memory.allocator_free_ptr(context.allocator, f)
+	collections.destroy(&f.patterns)
+	collections.destroy(&f.faces)
+	memory.free(f.report.message, context.allocator)
+	memory.free(f, context.allocator)
 }
 
 @(private)
 clear_radio_cache :: proc(f: ^Forms) {
-	for _me0 in f.radio_cache.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.allocator_free_string(context.allocator, k.name); collections.array_alloc_destroy(&v) }
-	collections.map_alloc_clear(&f.radio_cache)
+	for _me0 in f.radio_cache.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.free(k.name, context.allocator); collections.destroy(&v) }
+	collections.clear(&f.radio_cache)
 	f.radio_cache_valid = false
 }
 
 file_destroy :: proc(fl: ^File) {
-	memory.allocator_free_string(context.allocator, fl.path); memory.allocator_free_string(context.allocator, fl.name); memory.allocator_free_string(context.allocator, fl.mime); memory.allocator_free_slice(context.allocator, fl.data)
+	memory.free(fl.path, context.allocator); memory.free(fl.name, context.allocator); memory.free(fl.mime, context.allocator); memory.free(fl.data, context.allocator)
 	fl^ = {}
 }
 
 file_clone :: proc(fl: File) -> File {
 	out := fl
-	out.path = strings.clone_or_empty(context.allocator, fl.path)
-	out.name = strings.clone_or_empty(context.allocator, fl.name)
-	out.mime = strings.clone_or_empty(context.allocator, fl.mime)
-	if fl.data != nil { out.data = memory.allocator_make_slice(context.allocator, byte, len(fl.data)); copy(out.data, fl.data) }
+	out.path = (strings.clone(fl.path, context.allocator) or_else "")
+	out.name = (strings.clone(fl.name, context.allocator) or_else "")
+	out.mime = (strings.clone(fl.mime, context.allocator) or_else "")
+	if fl.data != nil { out.data = (memory.make_slice(byte, len(fl.data), context.allocator) or_else nil); copy(out.data, fl.data) }
 	return out
 }
 
 entry_destroy :: proc(e: ^Entry) {
-	memory.allocator_free_string(context.allocator, e.name); memory.allocator_free_string(context.allocator, e.value)
+	memory.free(e.name, context.allocator); memory.free(e.value, context.allocator)
 	if e.is_file { file_destroy(&e.file) }
 	e^ = {}
 }
 
 entry_clone :: proc(e: Entry) -> Entry {
-	out := Entry{name = strings.clone_or_empty(context.allocator, e.name), value = strings.clone_or_empty(context.allocator, e.value), is_file = e.is_file}
+	out := Entry{name = (strings.clone(e.name, context.allocator) or_else ""), value = (strings.clone(e.value, context.allocator) or_else ""), is_file = e.is_file}
 	if e.is_file { out.file = file_clone(e.file) }
 	return out
 }
 
 entries_destroy :: proc(list: ^collections.Array(Entry)) {
-	for &e in collections.array_alloc_slice(list) { entry_destroy(&e) }
-	collections.array_alloc_destroy(list)
+	for &e in collections.to_slice(list) { entry_destroy(&e) }
+	collections.destroy(list)
 	list^ = nil
 }
 
 submission_destroy :: proc(s: ^Submission) {
 	if s == nil { return }
-	memory.allocator_free_string(context.allocator, s.url); memory.allocator_free_string(context.allocator, s.content_type); memory.allocator_free_slice(context.allocator, s.body); memory.allocator_free_string(context.allocator, s.target); memory.allocator_free_string(context.allocator, s.charset); memory.allocator_free_string(context.allocator, s.boundary); memory.allocator_free_string(context.allocator, s.scheme)
+	memory.free(s.url, context.allocator); memory.free(s.content_type, context.allocator); memory.free(s.body, context.allocator); memory.free(s.target, context.allocator); memory.free(s.charset, context.allocator); memory.free(s.boundary, context.allocator); memory.free(s.scheme, context.allocator)
 	entries_destroy(&s.entries)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free(s, context.allocator)
 }
 
 @(private)
 undo_clear :: proc(list: ^collections.Array(Undo_Step)) {
-	for u in collections.array_alloc_slice(list) { memory.allocator_free_string(context.allocator, u.text) }
-	collections.array_alloc_clear(list)
+	for u in collections.to_slice(list) { memory.free(u.text, context.allocator) }
+	collections.clear(list)
 }
 
 @(private)
 control_free :: proc(c: ^Control) {
-	memory.allocator_free_string(context.allocator, c.value); memory.allocator_free_string(context.allocator, c.edit); memory.allocator_free_string(context.allocator, c.custom_error); memory.allocator_free_string(context.allocator, c.value_at_focus); memory.allocator_free_string(context.allocator, c.return_value)
-	for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }
-	collections.array_alloc_destroy(&c.files)
-	undo_clear(&c.undo); collections.array_alloc_destroy(&c.undo)
-	undo_clear(&c.redo); collections.array_alloc_destroy(&c.redo)
+	memory.free(c.value, context.allocator); memory.free(c.edit, context.allocator); memory.free(c.custom_error, context.allocator); memory.free(c.value_at_focus, context.allocator); memory.free(c.return_value, context.allocator)
+	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+	collections.destroy(&c.files)
+	undo_clear(&c.undo); collections.destroy(&c.undo)
+	undo_clear(&c.redo); collections.destroy(&c.redo)
 	entries_destroy(&c.face_value)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c, context.allocator)
 }
 
 // Drops the records of nodes that no longer exist and forgets cached groupings. Cheap when nothing changed; the page
@@ -318,35 +318,35 @@ collect :: proc(f: ^Forms) {
 	if f.seen_mutations == f.doc.mutations { return }
 	f.seen_mutations = f.doc.mutations
 	clear_radio_cache(f)
-	dead := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; h := _me0.key; if dom.get(f.doc, h) == nil { collections.array_alloc_append(&dead, h) } }
-	for h in collections.array_alloc_slice(&dead) {
-		control_free(collections.map_alloc_get_or_zero(&f.controls, h))
-		collections.map_alloc_delete_key(&f.controls, h)
+	dead := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for _me0 in f.controls.entries { if _me0.state != .Occupied do continue; h := _me0.key; if dom.get(f.doc, h) == nil { collections.append(&dead, h) } }
+	for h in collections.to_slice(&dead) {
+		control_free((collections.get(&f.controls, h) or_else {}))
+		collections.remove(&f.controls, h)
 	}
-	for i := f.faces.count - 1; i >= 0; i -= 1 { if !(collections.map_alloc_has(&f.controls, f.faces.data[i])) { collections.array_alloc_unordered_remove(&f.faces, i) } }
+	for i := f.faces.count - 1; i >= 0; i -= 1 { if !(collections.has(&f.controls, f.faces.data[i])) { collections.unordered_remove(&f.faces, i) } }
 	if f.focus != base.NIL_HANDLE && !is_connected(f, f.focus) { f.focus = base.NIL_HANDLE }
 	if f.report.node != base.NIL_HANDLE && dom.get(f.doc, f.report.node) == nil { f.report.node = base.NIL_HANDLE }
 }
 
 // The record of an element that has form state (creates it). nil for nodes that are not elements.
 control_of :: proc(f: ^Forms, h: base.Handle) -> ^Control {
-	if c, ok := collections.map_alloc_get(&f.controls, h); ok {
+	if c, ok := collections.get(&f.controls, h); ok {
 		if dom.get(f.doc, h) == nil { return nil }
 		return c
 	}
 	n := dom.get(f.doc, h)
 	if n == nil || n.kind != .Element { return nil }
-	c := memory.allocator_new(context.allocator, Control)
+	c := (memory.new(Control, context.allocator) or_else nil)
 	c.node = h
 	c.kind = kind_of(n)
-	collections.map_alloc_set(&f.controls, h, c)
+	collections.set(&f.controls, h, c)
 	return c
 }
 
 // The record if one exists, without creating it.
 control_peek :: proc(f: ^Forms, h: base.Handle) -> ^Control {
-	c, _ := collections.map_alloc_get(&f.controls, h)
+	c, _ := collections.get(&f.controls, h)
 	return c
 }
 

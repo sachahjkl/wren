@@ -10,13 +10,13 @@ fmt :: #import "std:format"
 // `insert` at byte `at` of `n` ASCII letters (the letters cycle, so that blocks differ).
 @(private = "file")
 spliced :: proc(n, at: int, insert: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator, n + len(insert))
+	b := strings.builder_make(n + len(insert), context.temp_allocator)
 	for i in 0 ..< n {
-		if i == at { strings.allocator_builder_append_string(&b, insert) }
-		strings.allocator_builder_append_byte(&b, u8('a' + i % 26))
+		if i == at { strings.builder_write_string(&b, insert) }
+		strings.builder_write_byte(&b, u8('a' + i % 26))
 	}
-	if at >= n { strings.allocator_builder_append_string(&b, insert) }
-	return strings.allocator_builder_to_string(&b)
+	if at >= n { strings.builder_write_string(&b, insert) }
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -35,15 +35,15 @@ ascii_prefix_matches_its_reference :: proc(t: ^testing.T) {
 	testing.expect(t, is_ascii(""), "the empty string is ASCII")
 	for n in 0 ..= 64 {
 		s := spliced(n, n, "")
-		testing.expectf(t, ascii_prefix(s) == n && is_ascii(s), "%d ASCII bytes", fmt.value(n))
+		testing.expectf(t, ascii_prefix(s) == n && is_ascii(s), "{} ASCII bytes", n)
 		for at in 0 ..= n {
 			for special in ([3]string{"\x80", "\xff", "é"}) {
 				m := spliced(n, at, special)
-				testing.expectf(t, ascii_prefix(m) == ascii_prefix_scalar(m) && ascii_prefix(m) == at, "%d bytes, %q at %d", fmt.value(n), fmt.value(special), fmt.value(at))
+				testing.expectf(t, ascii_prefix(m) == ascii_prefix_scalar(m) && ascii_prefix(m) == at, "{} bytes, {:q} at {}", n, special, at)
 			}
 		}
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(test)
@@ -53,22 +53,24 @@ utf8_valid_matches_the_decoder :: proc(t: ^testing.T) {
 		for at in 0 ..= n {
 			for seq in VALID_SEQUENCES {
 				s := spliced(n, at, seq)
-				testing.expectf(t, utf8_valid(s) && utf8.is_valid_string(s), "%d bytes, %q at %d", fmt.value(n), fmt.value(seq), fmt.value(at))
+				testing.expectf(t, utf8_valid(s) && utf8.is_valid_string(s), "{} bytes, {:q} at {}", n, seq, at)
 				// two in a row, and one at the end as well: the scan returns to its blocks between them
-				s2 := spliced(n, at, (strings.concatenate(context.temp_allocator, []string{seq, seq}) or_else ""))
-				s2 = (strings.concatenate(context.temp_allocator, []string{s2, seq}) or_else "")
-				testing.expectf(t, utf8_valid(s2), "%d bytes, %q twice at %d and at the end", fmt.value(n), fmt.value(seq), fmt.value(at))
+				s2_in, _ := strings.concatenate([]string{seq, seq}, context.temp_allocator)
+				s2 := spliced(n, at, s2_in)
+				s2, _ = strings.concatenate([]string{s2, seq}, context.temp_allocator)
+				testing.expectf(t, utf8_valid(s2), "{} bytes, {:q} twice at {} and at the end", n, seq, at)
 			}
 			for seq in INVALID_SEQUENCES {
 				s := spliced(n, at, seq)
-				testing.expectf(t, utf8_valid(s) == utf8.is_valid_string(s), "%d bytes, %q at %d: %v, the decoder %v", fmt.value(n), fmt.value(seq), fmt.value(at), fmt.value(utf8_valid(s)), fmt.value(utf8.is_valid_string(s)))
-				testing.expectf(t, !utf8_valid(s), "%d bytes, %q at %d is not UTF-8", fmt.value(n), fmt.value(seq), fmt.value(at))
+				testing.expectf(t, utf8_valid(s) == utf8.is_valid_string(s), "{} bytes, {:q} at {}: {}, the decoder {}", n, seq, at, utf8_valid(s), utf8.is_valid_string(s))
+				testing.expectf(t, !utf8_valid(s), "{} bytes, {:q} at {} is not UTF-8", n, seq, at)
 				// after valid non-ASCII text
-				s2 := spliced(n, at, (strings.concatenate(context.temp_allocator, []string{"é€", seq}) or_else ""))
-				testing.expectf(t, !utf8_valid(s2), "%d bytes, %q after é€ at %d", fmt.value(n), fmt.value(seq), fmt.value(at))
+				s2_in, _ := strings.concatenate([]string{"é€", seq}, context.temp_allocator)
+				s2 := spliced(n, at, s2_in)
+				testing.expectf(t, !utf8_valid(s2), "{} bytes, {:q} after é€ at {}", n, seq, at)
 			}
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
@@ -80,30 +82,30 @@ utf16_scans_match_their_references :: proc(t: ^testing.T) {
 			for seq in samples {
 				s := spliced(n, at, seq)
 				length := utf16_length(s)
-				testing.expectf(t, length == utf16_length_scalar(s), "length of %d bytes with %q at %d: %d, the reference %d", fmt.value(n), fmt.value(seq), fmt.value(at), fmt.value(length), fmt.value(utf16_length_scalar(s)))
+				testing.expectf(t, length == utf16_length_scalar(s), "length of {} bytes with {:q} at {}: {}, the reference {}", n, seq, at, length, utf16_length_scalar(s))
 				for off in 0 ..= length + 2 {
 					index, units := utf8_index_of_utf16(s, off)
 					want := utf8_index_scalar(s, off)
 					if index != want {
-						testing.expectf(t, false, "index of %d in %q: %d, the reference %d", fmt.value(off), fmt.value(s), fmt.value(index), fmt.value(want))
+						testing.expectf(t, false, "index of {} in {:q}: {}, the reference {}", off, s, index, want)
 						continue
 					}
 					want_units := utf16_length_scalar(s[:want])
-					testing.expectf(t, units == want_units, "units before %d in %q: %d, want %d", fmt.value(off), fmt.value(s), fmt.value(units), fmt.value(want_units))
+					testing.expectf(t, units == want_units, "units before {} in {:q}: {}, want {}", off, s, units, want_units)
 					if n > 40 { continue }   // (the ranges: the lengths around one and two blocks are enough)
 					for count in ([5]int{0, 1, 3, 17, 1 << 31}) {
 						a, b, ok := utf16_range(s, off, count)
 						if off > length {
-							testing.expectf(t, !ok, "range %d+%d of %q is past the end", fmt.value(off), fmt.value(count), fmt.value(s))
+							testing.expectf(t, !ok, "range {}+{} of {:q} is past the end", off, count, s)
 							continue
 						}
 						wa, wb := utf8_index_scalar(s, off), utf8_index_scalar(s, min(off + count, length))
-						testing.expectf(t, ok && a == wa && b == wb, "range %d+%d of %q: %d..%d, want %d..%d", fmt.value(off), fmt.value(count), fmt.value(s), fmt.value(a), fmt.value(b), fmt.value(wa), fmt.value(wb))
+						testing.expectf(t, ok && a == wa && b == wb, "range {}+{} of {:q}: {}..{}, want {}..{}", off, count, s, a, b, wa, wb)
 					}
 				}
 			}
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
@@ -116,24 +118,26 @@ write_escaped_matches_its_reference :: proc(t: ^testing.T) {
 			for sp in specials {
 				s := spliced(n, at, sp)
 				for also in alsos {
-					fast := strings.allocator_builder_make(context.temp_allocator)
-					slow := strings.allocator_builder_make(context.temp_allocator)
+					fast := strings.builder_make(0, context.temp_allocator)
+					slow := strings.builder_make(0, context.temp_allocator)
 					write_escaped(&fast, s, also)
 					write_escaped_scalar(&slow, s, also)
-					testing.expectf(t, strings.allocator_builder_to_string(&fast) == strings.allocator_builder_to_string(&slow), "%q with %v: %q, the reference %q", fmt.value(s), fmt.value(u64(also)), fmt.value(strings.allocator_builder_to_string(&fast)), fmt.value(strings.allocator_builder_to_string(&slow)))
+					testing.expectf(t, strings.to_string(&fast) == strings.to_string(&slow), "{:q} with {}: {:q}, the reference {:q}", s, u64(also), strings.to_string(&fast), strings.to_string(&slow))
 				}
 			}
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	// every special at once, the no-break space across the boundary of every block
 	for at in 0 ..= 40 {
-		s := fmt.printf_alloc(context.temp_allocator, "%s &\"'<>%s", fmt.value(strings.repeat_alloc(context.temp_allocator, "x", at)), fmt.value(strings.repeat_alloc(context.temp_allocator, "y", 40)))
-		fast := strings.allocator_builder_make(context.temp_allocator)
-		slow := strings.allocator_builder_make(context.temp_allocator)
+		xs, _ := strings.repeat("x", at, context.temp_allocator)
+		ys, _ := strings.repeat("y", 40, context.temp_allocator)
+		s := fmt.temp("{} &\"'<>{}", xs, ys)
+		fast := strings.builder_make(0, context.temp_allocator)
+		slow := strings.builder_make(0, context.temp_allocator)
 		write_escaped(&fast, s, {.Quote, .Apos, .Nbsp})
 		write_escaped_scalar(&slow, s, {.Quote, .Apos, .Nbsp})
-		testing.expect_value(t, strings.allocator_builder_to_string(&fast), strings.allocator_builder_to_string(&slow))
+		testing.expect_value(t, strings.to_string(&fast), strings.to_string(&slow))
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }

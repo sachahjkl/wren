@@ -171,8 +171,8 @@ Blocker :: struct {
 @(thread_local)
 the_blocker: ^Blocker
 
-now_ms :: proc() -> i64 { return os.tick_now().nanoseconds / 1_000_000 }
-unix_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+now_ms :: proc() -> i64 { return i64(time.monotonic_now()) / 1_000_000 }
+unix_ms :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 ////////////////////////////////
 // Life
@@ -182,12 +182,12 @@ unix_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
 start :: proc(b: ^Blocker, loop: ^host.Loop, client: ^net.Client, loader: ^fetch.Loader, prefs: ^config.Prefs, profile_dir: string, writer: ^host.File_Writer = nil) {
 	b.loop, b.client, b.prefs, b.loader, b.writer = loop, client, prefs, loader, writer
 	b.cfg = settings_from_prefs(prefs)
-	b.tabs = collections.map_alloc_make(context.allocator, u64, ^Tab_State, 0)
-	b.tab_scopes = collections.map_alloc_make(context.allocator, ^base.Scope, ^Tab_State, 0)
-	b.docs = collections.map_alloc_make(context.allocator, ^fetch.Environment, ^Doc, 0)
-	b.doc_scopes = collections.map_alloc_make(context.allocator, ^base.Scope, ^Doc, 0)
+	b.tabs = collections.map_make(u64, ^Tab_State, 0, context.allocator)
+	b.tab_scopes = collections.map_make(^base.Scope, ^Tab_State, 0, context.allocator)
+	b.docs = collections.map_make(^fetch.Environment, ^Doc, 0, context.allocator)
+	b.doc_scopes = collections.map_make(^base.Scope, ^Doc, 0, context.allocator)
 	b.persist = profile_dir != ""
-	if b.persist { b.dir = (strings.concatenate(context.allocator, []string{profile_dir, "/blocker"}) or_else ""); make_dirs(b.dir) }
+	if b.persist { b.dir = (strings.concatenate([]string{profile_dir, "/blocker"}, context.allocator) or_else ""); make_dirs(b.dir) }
 	adblock.suffix_labels_hook = url.public_suffix_labels_fast
 	conf_load(b)
 	journal_init(&b.journal, b.cfg.log_capacity)
@@ -223,17 +223,17 @@ shutdown :: proc(b: ^Blocker, loader: ^fetch.Loader) {
 	updater_stop(b)
 	conf_save(b)
 	for _me0 in b.docs.entries { if _me0.state != .Occupied do continue; d := _me0.value; doc_free(b, d) }
-	collections.map_alloc_destroy(&b.docs); collections.map_alloc_destroy(&b.doc_scopes)
+	collections.destroy(&b.docs); collections.destroy(&b.doc_scopes)
 	for _me1 in b.tabs.entries { if _me1.state != .Occupied do continue; t := _me1.value; tab_free(t) }
-	collections.map_alloc_destroy(&b.tabs); collections.map_alloc_destroy(&b.tab_scopes)
+	collections.destroy(&b.tabs); collections.destroy(&b.tab_scopes)
 	net_rules_clear(b)
-	collections.map_alloc_destroy(&b.net_rules)
+	collections.destroy(&b.net_rules)
 	if b.engine != nil { engine_ref_drop(b, b.engine); b.engine = nil }
 	dyn_destroy(&b.dyn)
 	journal_destroy(&b.journal)
 	conf_destroy(&b.conf)
 	resources_destroy()
-	memory.allocator_free_string(context.allocator, b.dir)
+	memory.free(b.dir, context.allocator)
 	the_blocker = nil
 	b^ = {}   // (another start finds nothing of this one)
 }
@@ -249,12 +249,12 @@ touch :: proc(b: ^Blocker) {
 
 // A tab of the shell: its scope is what requests' scopes lead to.
 tab_register :: proc(b: ^Blocker, id: u64, scope: ^base.Scope) {
-	t := memory.allocator_new(context.allocator, Tab_State)
+	t := (memory.new(Tab_State, context.allocator) or_else nil)
 	t.id, t.scope = id, scope
-	t.hosts = collections.map_alloc_make(context.allocator, string, ^Host_Row, 0)
+	t.hosts = collections.map_make(string, ^Host_Row, 0, context.allocator)
 	t.started_ms = now_ms()
-	collections.map_alloc_set(&b.tabs, id, t)
-	collections.map_alloc_set(&b.tab_scopes, scope, t)
+	collections.set(&b.tabs, id, t)
+	collections.set(&b.tab_scopes, scope, t)
 	base.on_close(scope, tab_scope_closed, t)
 }
 
@@ -263,31 +263,31 @@ tab_scope_closed :: proc(data: rawptr) {
 	t := (^Tab_State)(data)
 	b := the_blocker
 	if b == nil { return }
-	collections.map_alloc_delete_key(&b.tab_scopes, t.scope)
-	collections.map_alloc_delete_key(&b.tabs, t.id)
+	collections.remove(&b.tab_scopes, t.scope)
+	collections.remove(&b.tabs, t.id)
 	for _me0 in b.docs.entries { if _me0.state != .Occupied do continue; d := _me0.value; if d.tab == t { d.tab = nil } }
 	b.last_env, b.last_doc = nil, nil
 	tab_free(t)
 }
 
-tab_state :: proc(b: ^Blocker, id: u64) -> ^Tab_State { return collections.map_alloc_get_or_zero(&b.tabs, id) }
+tab_state :: proc(b: ^Blocker, id: u64) -> ^Tab_State { return (collections.get(&b.tabs, id) or_else {}) }
 
 @(private)
 tab_free :: proc(t: ^Tab_State) {
 	tab_reset_counters(t)
-	collections.map_alloc_destroy(&t.hosts)
-	collections.array_alloc_destroy(&t.order)
-	collections.array_alloc_destroy(&t.points)
-	memory.allocator_free_ptr(context.allocator, t)
+	collections.destroy(&t.hosts)
+	collections.destroy(&t.order)
+	collections.destroy(&t.points)
+	memory.free(t, context.allocator)
 }
 
 @(private)
 tab_reset_counters :: proc(t: ^Tab_State) {
 	t.blocked, t.allowed, t.redirected, t.rewritten, t.hidden = 0, 0, 0, 0, 0
-	for _me0 in t.hosts.entries { if _me0.state != .Occupied do continue; r := _me0.value; memory.allocator_free_string(context.allocator, r.host); memory.allocator_free_ptr(context.allocator, r) }
-	collections.map_alloc_clear(&t.hosts)
-	collections.array_alloc_clear(&t.order)
-	collections.array_alloc_clear(&t.points)
+	for _me0 in t.hosts.entries { if _me0.state != .Occupied do continue; r := _me0.value; memory.free(r.host, context.allocator); memory.free(r, context.allocator) }
+	collections.clear(&t.hosts)
+	collections.clear(&t.order)
+	collections.clear(&t.points)
 	t.started_ms = now_ms()
 	t.version += 1
 }
@@ -297,19 +297,19 @@ doc_free :: proc(b: ^Blocker, d: ^Doc) {
 	hooks_free(d)
 	if d.has_cosmetic { adblock.cosmetic_destroy(&d.cosmetic); d.has_cosmetic = false }
 	if d.engine != nil { engine_ref_drop(b, d.engine); d.engine = nil }
-	memory.allocator_free_string(context.allocator, d.href); memory.allocator_free_string(context.allocator, d.host); memory.allocator_free_string(context.allocator, d.domain)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.href, context.allocator); memory.free(d.host, context.allocator); memory.free(d.domain, context.allocator)
+	memory.free(d, context.allocator)
 }
 
 @(private)
 document_begin_hook :: proc(user: rawptr, env: ^fetch.Environment, scope: ^base.Scope) {
 	b := (^Blocker)(user)
-	d := memory.allocator_new(context.allocator, Doc)
+	d := (memory.new(Doc, context.allocator) or_else nil)
 	d.env, d.scope = env, scope
 	// the nearest document above this scope is the parent frame; the nearest registered tab scope is the tab
 	for s := scope.parent; s != nil; s = s.parent {
-		if d.parent == nil { if pd, ok := collections.map_alloc_get(&b.doc_scopes, s); ok { d.parent = pd } }
-		if t, ok := collections.map_alloc_get(&b.tab_scopes, s); ok { d.tab = t; break }
+		if d.parent == nil { if pd, ok := collections.get(&b.doc_scopes, s); ok { d.parent = pd } }
+		if t, ok := collections.get(&b.tab_scopes, s); ok { d.tab = t; break }
 	}
 	if d.parent != nil && d.tab == nil { d.tab = d.parent.tab }
 	d.top = d.parent == nil
@@ -321,8 +321,8 @@ document_begin_hook :: proc(user: rawptr, env: ^fetch.Environment, scope: ^base.
 			b.totals.pages += 1
 		}
 	}
-	collections.map_alloc_set(&b.docs, env, d)
-	collections.map_alloc_set(&b.doc_scopes, scope, d)
+	collections.set(&b.docs, env, d)
+	collections.set(&b.doc_scopes, scope, d)
 	doc_refresh(b, d)
 	b.last_env = nil
 	if d.top { touch(b) }
@@ -331,10 +331,10 @@ document_begin_hook :: proc(user: rawptr, env: ^fetch.Environment, scope: ^base.
 @(private)
 document_end_hook :: proc(user: rawptr, env: ^fetch.Environment) {
 	b := (^Blocker)(user)
-	d, ok := collections.map_alloc_get(&b.docs, env)
+	d, ok := collections.get(&b.docs, env)
 	if !ok { return }
-	collections.map_alloc_delete_key(&b.docs, env)
-	collections.map_alloc_delete_key(&b.doc_scopes, d.scope)
+	collections.remove(&b.docs, env)
+	collections.remove(&b.doc_scopes, d.scope)
 	if d.tab != nil && d.tab.top == d { d.tab.top = nil }
 	b.last_env, b.last_doc = nil, nil
 	for _me0 in b.docs.entries { if _me0.state != .Occupied do continue; o := _me0.value; if o.parent == d { o.parent = nil } }
@@ -345,10 +345,10 @@ document_end_hook :: proc(user: rawptr, env: ^fetch.Environment) {
 doc_refresh :: proc(b: ^Blocker, d: ^Doc) {
 	href := d.env.location.href
 	if href != d.href {
-		memory.allocator_free_string(context.allocator, d.href); memory.allocator_free_string(context.allocator, d.host); memory.allocator_free_string(context.allocator, d.domain)
-		d.href = strings.clone_or_empty(context.allocator, href)
-		d.host = strings.clone_or_empty(context.allocator, d.env.location.host)
-		d.domain = strings.clone_or_empty(context.allocator, adblock.registrable_domain(d.host))
+		memory.free(d.href, context.allocator); memory.free(d.host, context.allocator); memory.free(d.domain, context.allocator)
+		d.href = (strings.clone(href, context.allocator) or_else "")
+		d.host = (strings.clone(d.env.location.host, context.allocator) or_else "")
+		d.domain = (strings.clone(adblock.registrable_domain(d.host), context.allocator) or_else "")
 		d.site_ver = 0
 	}
 	if d.site_ver != b.conf_ver + 1 {
@@ -371,15 +371,15 @@ doc_refresh :: proc(b: ^Blocker, d: ^Doc) {
 resolve :: proc(b: ^Blocker, env: ^fetch.Environment, scope: ^base.Scope) -> (d: ^Doc, t: ^Tab_State) {
 	if env != nil {
 		if env == b.last_env { d = b.last_doc } else {
-			d = collections.map_alloc_get_or_zero(&b.docs, env)
+			d = (collections.get(&b.docs, env) or_else {})
 			b.last_env, b.last_doc = env, d
 		}
 		if d != nil { doc_refresh(b, d); return d, d.tab }
-		if env.tag != 0 { t = collections.map_alloc_get_or_zero(&b.tabs, env.tag) }
+		if env.tag != 0 { t = (collections.get(&b.tabs, env.tag) or_else {}) }
 	}
 	if t == nil && scope != nil {
 		for s := scope; s != nil; s = s.parent {
-			if tt, ok := collections.map_alloc_get(&b.tab_scopes, s); ok { t = tt; break }
+			if tt, ok := collections.get(&b.tab_scopes, s); ok { t = tt; break }
 		}
 	}
 	return d, t
@@ -392,7 +392,7 @@ resolve :: proc(b: ^Blocker, env: ^fetch.Environment, scope: ^base.Scope) -> (d:
 site_flags :: proc(b: ^Blocker, host: string) -> Site_Flags {
 	h := host
 	for h != "" {
-		if f, ok := collections.map_alloc_get(&b.conf.sites, h); ok { return f }
+		if f, ok := collections.get(&b.conf.sites, h); ok { return f }
 		d := strings.index_byte(h, '.')
 		if d < 0 { break }
 		h = h[d + 1:]
@@ -552,7 +552,7 @@ record :: proc(b: ^Blocker, tab: ^Tab_State, q: ^fetch.Intercept_Query, req: ^ad
 		case outcome == .Rewritten: tab.rewritten += 1; tab.allowed += 1
 		case: tab.allowed += 1
 		}
-		if counted && tab.points.count < b.cfg.graph_points { collections.array_alloc_append(&tab.points, u32(max(now_ms() - tab.started_ms, 0))) }
+		if counted && tab.points.count < b.cfg.graph_points { collections.append(&tab.points, u32(max(now_ms() - tab.started_ms, 0))) }
 		tab.version += 1
 	}
 	if b.journal.armed || b.cfg.log_always {
@@ -564,7 +564,7 @@ record :: proc(b: ^Blocker, tab: ^Tab_State, q: ^fetch.Intercept_Query, req: ^ad
 		})
 	}
 	if counted {
-		trace("%d ms %d %d %s", fmt.value(now_ms() - (tab != nil ? tab.started_ms : 0)), fmt.value(int(req.type)), fmt.value(int(outcome)), fmt.value(q.url))
+		trace("{} ms {} {} {}", now_ms() - (tab != nil ? tab.started_ms : 0), int(req.type), int(outcome), q.url)
 		if b.on_event != nil {
 			ev := Event{kind = .Blocked, tab = tab != nil ? tab.id : 0, url = q.url, rule = reason, type = req.type}
 			b.on_event(b.event_user, &ev)
@@ -582,7 +582,7 @@ html_hit_cb :: proc(user: rawptr, doc_url, tag: string) {
 	b.totals.html_filtered += 1
 	b.totals.blocked += 1
 	if b.journal.armed || b.cfg.log_always {
-		reason := (strings.concatenate(context.temp_allocator, []string{"##^", tag}) or_else "")
+		reason := (strings.concatenate([]string{"##^", tag}, context.temp_allocator) or_else "")
 		journal_add(&b.journal, Log_Entry{
 			time = unix_ms(), tab = 0, type = .Document, outcome = .Html_Filtered, url = doc_url, doc = doc_url,
 			rule = reason, filter = adblock.NO_FILTER, list = 0, engine = b.generation,
@@ -608,14 +608,14 @@ popup_blocked_record :: proc(b: ^Blocker, opener_url, target_url, rule: string) 
 
 @(private)
 hosts_count :: proc(b: ^Blocker, tab: ^Tab_State, req: ^adblock.Request, blocked: bool) {
-	row, ok := collections.map_alloc_get(&tab.hosts, req.host)
+	row, ok := collections.get(&tab.hosts, req.host)
 	if !ok {
 		if tab.order.count >= b.cfg.max_hosts_per_tab { return }
-		row = memory.allocator_new(context.allocator, Host_Row)
-		row.host = strings.clone_or_empty(context.allocator, req.host)
+		row = (memory.new(Host_Row, context.allocator) or_else nil)
+		row.host = (strings.clone(req.host, context.allocator) or_else "")
 		row.third_party = req.third_party
-		collections.map_alloc_set(&tab.hosts, row.host, row)
-		collections.array_alloc_append(&tab.order, row)
+		collections.set(&tab.hosts, row.host, row)
+		collections.append(&tab.order, row)
 	}
 	c := &row.cells[req.type]
 	if blocked { c.blocked += 1 } else { c.allowed += 1 }
@@ -708,11 +708,11 @@ engine_ref_drop :: proc(b: ^Blocker, e: ^Engine_Ref) {
 	if e.refs > 0 { return }
 	adblock.engine_destroy(e.engine)
 	base.file_unmap(&e.mapping)
-	for _me0 in e.texts.entries { if _me0.state != .Occupied do continue; s := _me0.value; memory.allocator_free_string(context.allocator, s) }
-	collections.map_alloc_destroy(&e.texts)
-	memory.allocator_free_slice(context.allocator, e.sources)
-	memory.allocator_free_string(context.allocator, e.src_path)
-	memory.allocator_free_ptr(context.allocator, e)
+	for _me0 in e.texts.entries { if _me0.state != .Occupied do continue; s := _me0.value; memory.free(s, context.allocator) }
+	collections.destroy(&e.texts)
+	memory.free(e.sources, context.allocator)
+	memory.free(e.src_path, context.allocator)
+	memory.free(e, context.allocator)
 }
 
 // Installs a new engine as the current one; documents keep the one their cosmetic result comes from until they end.

@@ -71,10 +71,10 @@ busy_shots :: proc(s: ^Session, loc := #caller_location) -> []Image {
 	context = s.ctx
 	enter(s, loc)
 	shots := browser.control_busy_shots(s.app)
-	defer { for sh in shots { memory.allocator_free_slice(context.allocator, sh.rgba) }; memory.allocator_free_slice(context.allocator, shots) }
-	out := memory.allocator_make_slice(back, Image, len(shots))
+	defer { for sh in shots { memory.free(sh.rgba, context.allocator) }; memory.free(shots, context.allocator) }
+	out := (memory.make_slice(Image, len(shots), back) or_else nil)
 	for sh, i in shots {
-		rgba := memory.allocator_make_slice(back, u8, len(sh.rgba))
+		rgba := (memory.make_slice(u8, len(sh.rgba), back) or_else nil)
 		copy(rgba, sh.rgba)
 		out[i] = {rgba, sh.size.x, sh.size.y}
 	}

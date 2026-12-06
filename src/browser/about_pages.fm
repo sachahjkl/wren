@@ -57,26 +57,26 @@ ABOUT_PAGES_STYLE :: `
 `
 
 about_pages_html :: proc() -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Built-in pages</title>\n<style>")
-	strings.allocator_builder_append_string(&sb, ABOUT_PAGES_STYLE)
-	strings.allocator_builder_append_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Built-in pages</title>\n<style>")
+	strings.builder_write_string(&sb, ABOUT_PAGES_STYLE)
+	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")
 	// which build this is: the logo of its channel, the version, the commit (a development build says so)
-	fmt.printf_builder(&sb, "<div class=\"build\"><img src=\"%s\" width=\"64\" height=\"64\" alt=\"\"><div><p class=\"name\">%s %s</p><p class=\"what\">Commit %s%s &middot; build: %s</p>%s</div></div>\n", fmt.value(app_logo_url()), fmt.value(APP_NAME), fmt.value(APP_VERSION_SHOWN), fmt.value(app_commit()), fmt.value(APP_COMMIT_DATE != "" ? fmt.printf_alloc(context.temp_allocator, ", %s", fmt.value(APP_COMMIT_DATE)) : ""), fmt.value(build_description()), fmt.value(dev_badge_html(with_commit = false)))
-	strings.allocator_builder_append_string(&sb, "<h1>Built-in pages</h1>\n<p class=\"intro\">The pages of the browser itself. <code>view-source:</code> before an address shows a page's source; a path of this computer (<code>C:\\...</code>, <code>\\\\server\\share</code>) opens the file, or the folder's <code>index.html</code>, or its listing.</p>\n")
+	fmt.write(&sb, "<div class=\"build\"><img src=\"{}\" width=\"64\" height=\"64\" alt=\"\"><div><p class=\"name\">{} {}</p><p class=\"what\">Commit {}{} &middot; build: {}</p>{}</div></div>\n", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, app_commit(), APP_COMMIT_DATE != "" ? fmt.temp(", {}", APP_COMMIT_DATE) : "", build_description(), dev_badge_html(with_commit = false))
+	strings.builder_write_string(&sb, "<h1>Built-in pages</h1>\n<p class=\"intro\">The pages of the browser itself. <code>view-source:</code> before an address shows a page's source; a path of this computer (<code>C:\\...</code>, <code>\\\\server\\share</code>) opens the file, or the folder's <code>index.html</code>, or its listing.</p>\n")
 	for p in ABOUT_PAGES {
-		strings.allocator_builder_append_string(&sb, "<div class=\"page\"><h3><a href=\"")
-		strings.allocator_builder_append_string(&sb, p.url)
-		strings.allocator_builder_append_string(&sb, "\">")
-		strings.allocator_builder_append_string(&sb, p.url)
-		strings.allocator_builder_append_string(&sb, "</a><span class=\"t\">")
-		strings.allocator_builder_append_string(&sb, p.title)
-		strings.allocator_builder_append_string(&sb, "</span></h3><p>")
-		strings.allocator_builder_append_string(&sb, p.about)   // (our own HTML)
-		strings.allocator_builder_append_string(&sb, "</p></div>\n")
+		strings.builder_write_string(&sb, "<div class=\"page\"><h3><a href=\"")
+		strings.builder_write_string(&sb, p.url)
+		strings.builder_write_string(&sb, "\">")
+		strings.builder_write_string(&sb, p.url)
+		strings.builder_write_string(&sb, "</a><span class=\"t\">")
+		strings.builder_write_string(&sb, p.title)
+		strings.builder_write_string(&sb, "</span></h3><p>")
+		strings.builder_write_string(&sb, p.about)   // (our own HTML)
+		strings.builder_write_string(&sb, "</p></div>\n")
 	}
-	strings.allocator_builder_append_string(&sb, "</div>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 // An ordinary document, like the start page: its links open as if typed in the address bar.
@@ -87,7 +87,7 @@ show_about_pages :: proc(app: ^App, t: ^Tab) {
 	t.scroll = 0
 	console_reset(t)
 	page.load_html(t.page, transmute([]byte)about_pages_html())
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, ABOUT_URL)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "Built-in pages")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(ABOUT_URL, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("Built-in pages", context.allocator) or_else "")
 	set_status(t, ABOUT_URL)
 }

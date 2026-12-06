@@ -20,9 +20,9 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 fm_target :: #import "base:target"
 
 MAX_SIG_VALUES :: 32
@@ -59,8 +59,8 @@ Wt_State :: struct {
 	has_memory:   bool,
 	has_table:    bool,
 	stack_base:   uintptr,    // the machine's stack at the outermost call in progress
-	deadline:     time.Tick,  // of the outermost call in progress; zero = none
-	soft_deadline: time.Tick, // when Instance.soft_flag is raised; zero = none (or raised already)
+	deadline:     time.Monotonic_Instant,  // of the outermost call in progress; zero = none
+	soft_deadline: time.Monotonic_Instant, // when Instance.soft_flag is raised; zero = none (or raised already)
 	deadline_ticks: int,      // the ticks the module ran through since the call began, or since Instance.soft_flag was raised
 	stopped:      bool,       // the epoch callback ended the call because of the stop flag
 	timed_out:    bool,
@@ -68,7 +68,7 @@ Wt_State :: struct {
 	exports:      collections.Map(string, Wt_Export),
 	indirect:     collections.Map(rawptr, Wt_Sig),
 	profiler:     wt_guestprofiler,   // profile_start: sampled at every epoch tick
-	profile_last: time.Tick,
+	profile_last: time.Monotonic_Instant,
 	attached:     int,            // functions attach_function added (attach.odin)
 	free_slots:   collections.Array(u32),   // table slots detach_function cleared
 	attach_pending: int,          // attach_start jobs not polled yet
@@ -119,7 +119,7 @@ effective_features :: proc(rs: Runtime_Settings) -> Features {
 config_text :: proc(rs: Runtime_Settings, epoch: bool, allocator: Allocator = context.temp_allocator) -> string {
 	f := effective_features(rs)
 	native_unwind := fm_target.OS == .Windows
-	return fmt.printf_alloc(allocator, "wasmtime %s|compiler %v|opt %v|fuel %v|epoch %v|nan %v|unwind %v|stack %d|reservation %d|guard %d|may_move false|features %v", fmt.value(WASMTIME_VERSION), fmt.value((proc "contextless" (_v: Compiler) -> string { #partial switch _v { case .Cranelift: return "Cranelift"; case .Winch: return "Winch"; }; return "" })(rs.compiler)), fmt.value((proc "contextless" (_v: Opt_Level) -> string { #partial switch _v { case .None: return "None"; case .Speed: return "Speed"; case .Speed_And_Size: return "Speed_And_Size"; }; return "" })(rs.opt_level)), fmt.value(rs.fuel), fmt.value(epoch), fmt.value(rs.nan_canonicalization), fmt.value(native_unwind), fmt.value(rs.max_stack_bytes), fmt.value(rs.memory_reservation), fmt.value(rs.memory_guard), fmt.value("<Features>"))
+	return fmt.to_string("wasmtime {}|compiler {}|opt {}|fuel {}|epoch {}|nan {}|unwind {}|stack {}|reservation {}|guard {}|may_move false|features {}", WASMTIME_VERSION, (proc "contextless" (_v: Compiler) -> string { #partial switch _v { case .Cranelift: return "Cranelift"; case .Winch: return "Winch"; }; return "" })(rs.compiler), (proc "contextless" (_v: Opt_Level) -> string { #partial switch _v { case .None: return "None"; case .Speed: return "Speed"; case .Speed_And_Size: return "Speed_And_Size"; }; return "" })(rs.opt_level), rs.fuel, epoch, rs.nan_canonicalization, native_unwind, rs.max_stack_bytes, rs.memory_reservation, rs.memory_guard, "<Features>", allocator = allocator)
 }
 
 // A Wasmtime engine of this configuration. `epoch`: its code checks the epoch at function entries and loop heads.
@@ -129,11 +129,15 @@ wt_engine_new :: proc(rs: Runtime_Settings, epoch: bool, target: string = "", fe
 	f := effective_features(rs)
 	c := wasm_config_new()
 	if target != "" {
-		if e := wasmtime_config_target_set(c, strings.clone_to_cstring(context.temp_allocator, target)); e != nil {
+		c_target, _ := strings.clone_to_cstring(target, context.temp_allocator)
+		if e := wasmtime_config_target_set(c, c_target); e != nil {
 			wasmtime_error_delete(e)
 			return nil
 		}
-		for name in features { wasmtime_config_cranelift_flag_enable(c, strings.clone_to_cstring(context.temp_allocator, name)) }
+		for name in features {
+			c_name, _ := strings.clone_to_cstring(name, context.temp_allocator)
+			wasmtime_config_cranelift_flag_enable(c, c_name)
+		}
 	}
 	// Winch is not compiled into Wren's Wasmtime build (Cranelift only).
 	wasmtime_config_strategy_set(c, WT_STRATEGY_CRANELIFT)
@@ -215,14 +219,14 @@ wt_start :: proc(rs: Runtime_Settings) -> bool {
 	; {
 		sync.mutex_lock(&linker_lock)
 		defer sync.mutex_unlock(&linker_lock)
-		for im in collections.array_alloc_slice(&registry) {
+		for im in collections.to_slice(&registry) {
 			if !define_import(wt.linker, im, false) { defined = false; break }
 			if wt.polled_linker != nil && !define_import(wt.polled_linker, im, false) { defined = false; break }
 		}
 		if defined { wt.linker_gen += 1 }
 	}
 	if !defined { wt_start_rollback(); return false }
-	sync.atomic_store(&wt.ticker_stop, false)
+	intrinsics.atomic_store(&wt.ticker_stop, false)
 	wt.ticker = host.thread_start(wt_ticker_main, nil, name = "wren-wasm-epoch")
 	if wt.ticker == nil { wt_start_rollback(); return false }
 	cache_start(wt.rs)
@@ -240,8 +244,8 @@ wt_stop :: proc() {
 	host_profile_write()   // (WREN_HOST_PROFILE: host_profile.odin)
 	if wt.ticker != nil {
 		sync.mutex_lock(&wt.ticker_mu)
-		sync.atomic_store(&wt.ticker_stop, true)
-		sync.atomic_add(&wt.running, 1)   // wakes it
+		intrinsics.atomic_store(&wt.ticker_stop, true)
+		intrinsics.atomic_add(&wt.running, 1)   // wakes it
 		sync.cond_broadcast(&wt.ticker_cond)
 		sync.mutex_unlock(&wt.ticker_mu)
 		host.shutdown_step("wasm.runtime_destroy: epoch ticker thread")
@@ -269,11 +273,11 @@ wt_stop :: proc() {
 
 @(private)
 wt_ticker_main :: proc(_: rawptr) {
-	for !sync.atomic_load(&wt.ticker_stop) {
-		if sync.atomic_load(&wt.running) == 0 {
+	for !intrinsics.atomic_load(&wt.ticker_stop) {
+		if intrinsics.atomic_load(&wt.running) == 0 {
 			// Cond var sleeps in the kernel on Windows (SleepConditionVariableSRW); sync.futex_wait busy-spins there.
 			sync.mutex_lock(&wt.ticker_mu)
-			for !sync.atomic_load(&wt.ticker_stop) && sync.atomic_load(&wt.running) == 0 {
+			for !intrinsics.atomic_load(&wt.ticker_stop) && intrinsics.atomic_load(&wt.running) == 0 {
 				sync.cond_wait(&wt.ticker_cond, &wt.ticker_mu)
 			}
 			sync.mutex_unlock(&wt.ticker_mu)
@@ -301,8 +305,8 @@ wt_stub_call :: proc "c" (env: rawptr, caller: wt_caller, args: [^]wt_val_raw, n
 wt_stub_free :: proc "c" (env: rawptr) {
 	context = base.process_context()
 	s := (^Stub)(env)
-	memory.allocator_free_string(context.allocator, s.message)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free(s.message, context.allocator)
+	memory.free(s, context.allocator)
 }
 
 // Message (with the wasm stack when there is one) of an error or a trap. Takes neither.
@@ -310,7 +314,7 @@ wt_stub_free :: proc "c" (env: rawptr) {
 wt_error_text :: proc(err: wt_error, allocator: Allocator = context.allocator) -> string {
 	msg: wt_byte_vec
 	wasmtime_error_message(err, &msg)
-	text := strings.clone_or_empty(allocator, trim_nul(msg.data[:msg.size]))
+	text := strings.clone(trim_nul(msg.data[:msg.size]), allocator) or_else ""
 	wasm_byte_vec_delete(&msg)
 	return text
 }
@@ -327,8 +331,8 @@ wt_trap_text :: proc(t: wt_trap, allocator: Allocator = context.allocator) -> st
 	msg: wt_byte_vec
 	wasm_trap_message(t, &msg)
 	text := trim_nul(msg.data[:msg.size])
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&b, text)
+	b := strings.builder_make(allocator = allocator)
+	strings.builder_write_string(&b, text)
 	if !strings.contains(text, "wasm backtrace") {
 		frames: wt_ptr_vec
 		wasm_trap_trace(t, &frames)
@@ -336,39 +340,45 @@ wt_trap_text :: proc(t: wt_trap, allocator: Allocator = context.allocator) -> st
 			f := wt_frame(frames.data[i])
 			name := wasmtime_frame_func_name(f)
 			if name != nil && name.size > 0 {
-				fmt.printf_builder(&b, "\n    at %s (wasm-function[%d]:0x%x)", fmt.value(string(name.data[:name.size])), fmt.value(wasm_frame_func_index(f)), fmt.value(wasm_frame_module_offset(f)))
+				fmt.write(&b, "\n    at {} (wasm-function[{}]:0x{:x})", string(name.data[:name.size]), wasm_frame_func_index(f), wasm_frame_module_offset(f))
 			} else {
-				fmt.printf_builder(&b, "\n    at wasm-function[%d]:0x%x", fmt.value(wasm_frame_func_index(f)), fmt.value(wasm_frame_module_offset(f)))
+				fmt.write(&b, "\n    at wasm-function[{}]:0x{:x}", wasm_frame_func_index(f), wasm_frame_module_offset(f))
 			}
 		}
 		wasm_frame_vec_delete(&frames)
 	}
 	wasm_byte_vec_delete(&msg)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // A tick seen by the module's own thread, at a check of the epoch or at a poll (poll.odin): the call goes on, or the reason it ends.
 @(private)
 wt_tick :: proc "c" (inst: ^Instance) -> cstring {
-	if inst.opt.stop != nil && sync.atomic_load(inst.opt.stop) {
+	if inst.opt.stop != nil && intrinsics.atomic_load(inst.opt.stop) {
 		inst.wt.stopped = true
 		return "interrupted: the module is being stopped"
 	}
-	if inst.wt.soft_deadline != {} && inst.soft_flag != nil && os.tick_diff(inst.wt.soft_deadline, os.tick_now()) >= 0 {
-		sync.atomic_store(inst.soft_flag, 1)
-		inst.wt.soft_deadline = {}
-		inst.soft_fired += 1
-		inst.wt.deadline_ticks = 0   // (raised, the module unwinds by itself: it gets the time to)
+	if inst.wt.soft_deadline != 0 && inst.soft_flag != nil {
+		context = base.process_context()
+		if time.monotonic_diff(inst.wt.soft_deadline, time.monotonic_now()) >= 0 {
+			intrinsics.atomic_store(inst.soft_flag, 1)
+			inst.wt.soft_deadline = 0
+			inst.soft_fired += 1
+			inst.wt.deadline_ticks = 0   // (raised, the module unwinds by itself: it gets the time to)
+		}
 	}
 	inst.wt.deadline_ticks += 1
-	if inst.wt.deadline != {} && inst.wt.deadline_ticks >= HARD_STOP_MIN_TICKS && os.tick_diff(inst.wt.deadline, os.tick_now()) >= 0 {
-		inst.wt.timed_out = true
-		return "interrupted: the call ran longer than wasm.max_call_ms"
+	if inst.wt.deadline != 0 && inst.wt.deadline_ticks >= HARD_STOP_MIN_TICKS {
+		context = base.process_context()
+		if time.monotonic_diff(inst.wt.deadline, time.monotonic_now()) >= 0 {
+			inst.wt.timed_out = true
+			return "interrupted: the call ran longer than wasm.max_call_ms"
+		}
 	}
 	if inst.wt.profiler != nil { profile_sample(inst) }
 	if inst.poll_tick != nil {
-		sync.atomic_store(inst.poll_tick, 1)
-		sync.atomic_store(inst.poll_counter, POLL_NOW)
+		intrinsics.atomic_store(inst.poll_tick, 1)
+		intrinsics.atomic_store(inst.poll_counter, POLL_NOW)
 	}
 	if preempt.hook != nil {
 		context = base.process_context()
@@ -389,26 +399,26 @@ wt_on_epoch :: proc "c" (ctx: wt_context, data: rawptr, delta: ^u64, kind: ^u8) 
 wt_instantiate :: proc(inst: ^Instance, image: []byte, filter: Import_Filter, digest: ^Digest = nil) -> (ok: bool, err: string) {
 	name := inst.name
 	// Skip compilation and instantiation if the caller already stopped this instance (e.g. a terminated worker).
-	if inst.opt.stop != nil && sync.atomic_load(inst.opt.stop) {
-		return false, strings.clone_or_empty(context.allocator, "interrupted: the module is being stopped")
+	if inst.opt.stop != nil && intrinsics.atomic_load(inst.opt.stop) {
+		return false, strings.clone("interrupted: the module is being stopped", context.allocator) or_else ""
 	}
 	// Untrusted page modules (those with an import filter) must supply a standard WebAssembly binary, never Wren's internal compressed container.
 	if filter != nil && is_packed_image(image) {
-		return false, fmt.printf_alloc(context.allocator, "%s: not a WebAssembly module (bad magic or version)", fmt.value(name))
+		return false, fmt.to_string("{}: not a WebAssembly module (bad magic or version)", name, allocator = context.allocator)
 	}
 	poll_word, polled := polled_image(image, inst.opt)
 	c, cerr := cache_acquire(image, digest, polled = polled)
-	defer memory.allocator_free_string(context.allocator, cerr)
-	if c == nil { return false, fmt.printf_alloc(context.allocator, "%s: %s", fmt.value(name), fmt.value(cerr)) }
+	defer memory.free(cerr, context.allocator)
+	if c == nil { return false, fmt.to_string("{}: {}", name, cerr, allocator = context.allocator) }
 	defer cache_release(c)
 	if filter != nil {
 		for im in c.imports {
 			if !filter(im.module, im.name) {
-				return false, fmt.printf_alloc(context.allocator, "%s: imports %s.%s, which is not available here", fmt.value(name), fmt.value(im.module), fmt.value(im.name))
+				return false, fmt.to_string("{}: imports {}.{}, which is not available here", name, im.module, im.name, allocator = context.allocator)
 			}
 		}
 	}
-	if c.link_error != "" { return false, fmt.printf_alloc(context.allocator, "%s: %s", fmt.value(name), fmt.value(c.link_error)) }
+	if c.link_error != "" { return false, fmt.to_string("{}: {}", name, c.link_error, allocator = context.allocator) }
 
 	s := &inst.wt
 	s.polled = polled
@@ -419,14 +429,14 @@ wt_instantiate :: proc(inst: ^Instance, image: []byte, filter: Import_Filter, di
 	if !polled { wasmtime_store_epoch_deadline_callback(s.store, wt_on_epoch, inst, nil) }
 
 	// the start function runs here: same deadline and interruption as a call (an image with polls has none: poll_instrument comes after the snapshot)
-	if !wt_enter(inst) { return false, strings.clone_or_empty(context.allocator, inst.last_error) }
+	if !wt_enter(inst) { return false, strings.clone(inst.last_error, context.allocator) or_else "" }
 	trap: wt_trap
 	e := wasmtime_instance_pre_instantiate(c.pre, s.ctx, &s.instance, &trap)
 	wt_leave(inst)
 	if e != nil || trap != nil {
 		why := wt_failure_text(inst, e, trap)
-		defer memory.allocator_free_string(context.allocator, why)
-		return false, fmt.printf_alloc(context.allocator, "%s: instantiate failed: %s", fmt.value(name), fmt.value(why))
+		defer memory.free(why, context.allocator)
+		return false, fmt.to_string("{}: instantiate failed: {}", name, why, allocator = context.allocator)
 	}
 	ext: wt_extern
 	if c.memory_export != "" && wasmtime_instance_export_get(s.ctx, &s.instance, raw_data(c.memory_export), uint(len(c.memory_export)), &ext) && ext.kind == WT_EXTERN_MEMORY {
@@ -437,7 +447,7 @@ wt_instantiate :: proc(inst: ^Instance, image: []byte, filter: Import_Filter, di
 		inst.memory64 = c.memory64
 		if polled {
 			word := guest_bytes(inst, u64(poll_word), size_of(i32))
-			if word == nil { return false, fmt.printf_alloc(context.allocator, "%s: the word of its polls is outside its memory", fmt.value(name)) }
+			if word == nil { return false, fmt.to_string("{}: the word of its polls is outside its memory", name, allocator = context.allocator) }
 			inst.poll_word = (^i32)(raw_data(word))
 		}
 	}
@@ -454,11 +464,11 @@ wt_free :: proc(inst: ^Instance) {
 	attach_forget(inst)
 	if s.profiler != nil { wasmtime_guestprofiler_delete(s.profiler); s.profiler = nil }
 	if s.store != nil { wasmtime_store_delete(s.store) }
-	for _me0 in s.exports.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&s.exports)
-	collections.map_alloc_destroy(&s.indirect)
-	collections.array_alloc_destroy(&s.free_slots)
-	memory.allocator_free_string(base.process_allocator(), s.pending_trap)   // (host.odin: trap)
+	for _me0 in s.exports.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+	collections.destroy(&s.exports)
+	collections.destroy(&s.indirect)
+	collections.destroy(&s.free_slots)
+	memory.free(s.pending_trap, base.process_allocator())   // (host.odin: trap)
 	inst.wt = {}
 }
 
@@ -482,17 +492,17 @@ tidy_error :: proc(text: string) -> string {
 	CAUSE :: "\nCaused by:\n"
 	at := strings.index_string(text, CAUSE)
 	if at < 0 { return text }
-	b := strings.allocator_builder_make(context.allocator)
-	reasons := strings.split_lines_alloc(context.temp_allocator, text[at + len(CAUSE):])
+	b := strings.builder_make(allocator = context.allocator)
+	reasons := strings.split_lines(text[at + len(CAUSE):], context.temp_allocator) or_else nil
 	first := true
 	for raw in reasons {
 		r := strings.trim_space(raw)
 		if r == "" { continue }
-		if !first { strings.allocator_builder_append_string(&b, ": ") }
-		strings.allocator_builder_append_string(&b, r)
+		if !first { strings.builder_write_string(&b, ": ") }
+		strings.builder_write_string(&b, r)
 		first = false
 	}
-	head := strings.split_lines_alloc(context.temp_allocator, strings.trim_right_space(text[:at]))
+	head := strings.split_lines(strings.trim_right_space(text[:at]), context.temp_allocator) or_else nil
 	for line, i in head {
 		if i == 0 && strings.has_suffix(line, "backtrace:") { continue }
 		l := strings.trim_space(line)
@@ -504,14 +514,14 @@ tidy_error :: proc(text: string) -> string {
 			offset := strings.trim_space(l[colon + 1:dash])
 			fn := l[dash + 3:]
 			if bang := strings.index_byte(fn, '!'); bang >= 0 && strings.has_prefix(fn, "<unknown>") { fn = fn[bang + 1:] }
-			fmt.printf_builder(&b, "\n    at %s (%s)", fmt.value(fn), fmt.value(offset))
+			fmt.write(&b, "\n    at {} ({})", fn, offset)
 		} else {
-			strings.allocator_builder_append_string(&b, "\n    ")
-			strings.allocator_builder_append_string(&b, l)
+			strings.builder_write_string(&b, "\n    ")
+			strings.builder_write_string(&b, l)
 		}
 	}
-	memory.allocator_free_string(context.allocator, text)
-	return strings.allocator_builder_to_string(&b)
+	memory.free(text, context.allocator)
+	return strings.to_string(&b)
 }
 
 // The linker's name for it (src/tools/tooling/js_engine.odin exports it).
@@ -544,7 +554,7 @@ native_stack_low :: proc(inst: ^Instance) -> bool {
 @(private)
 wt_enter :: proc(inst: ^Instance) -> bool {
 	s := &inst.wt
-	if inst.opt.stop != nil && sync.atomic_load(inst.opt.stop) {
+	if inst.opt.stop != nil && intrinsics.atomic_load(inst.opt.stop) {
 		set_error(inst, "interrupted: the module is being stopped")
 		return false
 	}
@@ -558,18 +568,18 @@ wt_enter :: proc(inst: ^Instance) -> bool {
 		here := uintptr(&low)
 		need := uintptr(wt.rs.max_stack_bytes + wt.rs.host_stack_reserve)
 		if here < low || here - low < need {
-			set_error(inst, fmt.printf_alloc(context.temp_allocator, "not enough native stack on this thread to call the module (%d KiB left, %d KiB needed: wasm.wasmtime.max_stack_bytes + wasm.wasmtime.host_stack_reserve_bytes)", fmt.value((here - low) >> 10), fmt.value(need >> 10)))
+			set_error(inst, fmt.temp("not enough native stack on this thread to call the module ({} KiB left, {} KiB needed: wasm.wasmtime.max_stack_bytes + wasm.wasmtime.host_stack_reserve_bytes)", (here - low) >> 10, need >> 10))
 			return false
 		}
 		s.stack_base = here
 		s.stopped, s.timed_out = false, false
-		s.deadline = {}
-		if inst.opt.max_call_ms > 0 { s.deadline = time.tick_add(os.tick_now(), time.Duration(inst.opt.max_call_ms) * time.Millisecond) }
-		s.soft_deadline = {}
+		s.deadline = 0
+		if inst.opt.max_call_ms > 0 { s.deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(inst.opt.max_call_ms) * time.Millisecond) }
+		s.soft_deadline = 0
 		s.deadline_ticks = 0
 		if inst.soft_flag != nil {
-			sync.atomic_store(inst.soft_flag, 0)
-			if inst.opt.soft_call_ms > 0 { s.soft_deadline = time.tick_add(os.tick_now(), time.Duration(inst.opt.soft_call_ms) * time.Millisecond) }
+			intrinsics.atomic_store(inst.soft_flag, 0)
+			if inst.opt.soft_call_ms > 0 { s.soft_deadline = time.monotonic_advance(time.monotonic_now(), time.Duration(inst.opt.soft_call_ms) * time.Millisecond) }
 		}
 		if wt.rs.fuel {
 			inst.fuel_given = inst.budget < 0 ? max(u64) : u64(inst.budget)
@@ -577,7 +587,7 @@ wt_enter :: proc(inst: ^Instance) -> bool {
 		}
 		if !s.polled { wasmtime_context_set_epoch_deadline(s.ctx, 1) }
 		if inst.poll_word != nil { polls_join(inst) }
-		if sync.atomic_add(&wt.running, 1) == 0 {
+		if intrinsics.atomic_add(&wt.running, 1) == 0 {
 			sync.mutex_lock(&wt.ticker_mu)
 			sync.cond_signal(&wt.ticker_cond)
 			sync.mutex_unlock(&wt.ticker_mu)
@@ -597,8 +607,8 @@ wt_leave :: proc(inst: ^Instance) {
 	if inst.depth == 0 {
 		oversized_drop(inst)   // a kept result must not outlive its task: the document can change before the next one
 		if inst.poll_word != nil { polls_leave(inst) }
-		sync.atomic_sub(&wt.running, 1)
-		inst.wt.deadline = {}
+		intrinsics.atomic_sub(&wt.running, 1)
+		inst.wt.deadline = 0
 		if wt.rs.fuel {
 			left: u64
 			if e := wasmtime_context_get_fuel(inst.wt.ctx, &left); e != nil { wasmtime_error_delete(e) } else { inst.fuel_used += inst.fuel_given - left }
@@ -633,7 +643,7 @@ wt_export :: proc(inst: ^Instance, name: cstring) -> ^Wt_Export {
 	_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 	s := &inst.wt
 	key := string(name)
-	if e, found := collections.map_alloc_get_ptr(&s.exports, key); found { return e }
+	if e := collections.get_ptr(&s.exports, key); e != nil { return e }
 	ext: wt_extern
 	x: Wt_Export
 	if wasmtime_instance_export_get(s.ctx, &s.instance, raw_data(key), uint(len(key)), &ext) && ext.kind == WT_EXTERN_FUNC {
@@ -641,8 +651,8 @@ wt_export :: proc(inst: ^Instance, name: cstring) -> ^Wt_Export {
 		x.func = ext.of.func
 		x.sig = wt_sig_of(s.ctx, &x.func)
 	}
-	collections.map_alloc_set(&s.exports, strings.clone_or_empty(context.allocator, key), x)
-	return (collections.map_alloc_get_ptr(&s.exports, key) or_else nil)
+	collections.set(&s.exports, strings.clone(key, context.allocator) or_else "", x)
+	return collections.get_ptr(&s.exports, key)
 }
 
 @(private)
@@ -668,20 +678,20 @@ wt_call_indirect :: proc(inst: ^Instance, table_index: u32, buf: []u32, argc: in
 	}
 	v: wt_val
 	if !wasmtime_table_get(s.ctx, &s.table, u64(table_index), &v) {
-		set_error(inst, fmt.printf_alloc(context.temp_allocator, "call_indirect: index %d is outside the table", fmt.value(table_index)))
+		set_error(inst, fmt.temp("call_indirect: index {} is outside the table", table_index))
 		return .Trapped
 	}
 	if v.kind != WT_FUNCREF || v.of.funcref.store_id == 0 {
-		set_error(inst, fmt.printf_alloc(context.temp_allocator, "call_indirect: table element %d is not a function", fmt.value(table_index)))
+		set_error(inst, fmt.temp("call_indirect: table element {} is not a function", table_index))
 		return .Trapped
 	}
 	f := v.of.funcref
 	key := wasmtime_func_to_raw(s.ctx, &f)
-	sig, found := collections.map_alloc_get(&s.indirect, key)
+	sig, found := collections.get(&s.indirect, key)
 	if !found {
 		_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 		sig = wt_sig_of(s.ctx, &f)
-		collections.map_alloc_set(&s.indirect, key, sig)
+		collections.set(&s.indirect, key, sig)
 	}
 	return wt_call(inst, &f, &sig, buf, argc)
 }
@@ -700,7 +710,7 @@ wt_call :: proc(inst: ^Instance, f: ^wt_func, sig: ^Wt_Sig, buf: []u32, argc: in
 	rneed := 0
 	for i in 0 ..< sig.nr { rneed += cells_of(sig.results[i]) }
 	if argc < need || rneed > len(buf) {
-		set_error(inst, fmt.printf_alloc(context.temp_allocator, "invalid argument count: %d cells given, the function takes %d", fmt.value(argc), fmt.value(need)))
+		set_error(inst, fmt.temp("invalid argument count: {} cells given, the function takes {}", argc, need))
 		return .Trapped
 	}
 	raw: [MAX_SIG_VALUES]wt_val_raw
@@ -719,7 +729,7 @@ wt_call :: proc(inst: ^Instance, f: ^wt_func, sig: ^Wt_Sig, buf: []u32, argc: in
 	if e != nil || trap != nil {
 		text := wt_failure_text(inst, e, trap)
 		set_error(inst, text)
-		memory.allocator_free_string(context.allocator, text)
+		memory.free(text, context.allocator)
 		return .Trapped
 	}
 	c = 0
@@ -743,7 +753,7 @@ wat_to_wasm :: proc(text: string, allocator: Allocator = context.allocator) -> (
 		wasmtime_error_delete(e)
 		return
 	}
-	bin = memory.allocator_make_slice(allocator, byte, int(out.size))
+	bin, _ = memory.make_slice(byte, int(out.size), allocator)
 	copy(bin, out.data[:out.size])
 	wasm_byte_vec_delete(&out)
 	return

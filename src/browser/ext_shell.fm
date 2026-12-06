@@ -59,15 +59,15 @@ ext_shell_start :: proc(app: ^App) {
 	if !reg.settings.enabled || dir == "" { return }
 	// the list, read off the loop thread; each listed package is then loaded (ext_load)
 	Job :: struct { app: ^App, path, text: string }
-	job := memory.allocator_new(context.allocator, Job)
-	job.app, job.path = app, (strings.concatenate(context.allocator, []string{dir, "/", extensions.LIST_FILE}) or_else "")
+	job := (memory.new(Job, context.allocator) or_else nil)
+	job.app, job.path = app, (strings.concatenate([]string{dir, "/", extensions.LIST_FILE}, context.allocator) or_else "")
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Job)(data)
 		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-		if bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, j.path); err == .None { j.text = string(bytes) }
+		if bytes, err := os.read_entire_file(j.path, context.allocator); err == .None { j.text = string(bytes) }
 	}, proc(data: rawptr) {
 		j := (^Job)(data)
-		defer { memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_ptr(context.allocator, j) }
+		defer { memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator) }
 		app := j.app
 		if !app.ext.started { return }
 		for le in extensions.registry_list_parse(j.text) {
@@ -76,7 +76,7 @@ ext_shell_start :: proc(app: ^App) {
 		}
 	}, job, proc(data: rawptr) {
 		j := (^Job)(data)
-		memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator)
 	})
 }
 
@@ -88,16 +88,16 @@ ext_shell_stop :: proc(app: ^App) {
 	page.ext_router_destroy()
 	app.loader.extensions = nil
 	extensions.registry_destroy(ext_reg(app))
-	for p in collections.array_alloc_slice(&app.ext.pending) { extensions.load_result_destroy(p); memory.allocator_free_ptr(context.allocator, p) }
-	collections.array_alloc_destroy(&app.ext.pending)
+	for p in collections.to_slice(&app.ext.pending) { extensions.load_result_destroy(p); memory.free(p, context.allocator) }
+	collections.destroy(&app.ext.pending)
 	for _me0 in app.ext.files.entries { if _me0.state != .Occupied do continue; k := _me0.key; f := _me0.value;
 		host.profile_file_flush(f)
 		host.profile_file_destroy(f)
-		memory.allocator_free_ptr(context.allocator, f)
-		memory.allocator_free_string(context.allocator, k)
+		memory.free(f, context.allocator)
+		memory.free(k, context.allocator)
 	}
-	collections.map_alloc_destroy(&app.ext.files)
-	memory.allocator_free_string(context.allocator, app.ext.notice)
+	collections.destroy(&app.ext.files)
+	memory.free(app.ext.notice, context.allocator)
 	ext_toolbar_destroy(app)
 	app.ext = {}
 }
@@ -114,19 +114,19 @@ ext_prefs_changed :: proc(user: rawptr, name: string, p: ^config.Prefs) {
 @(private = "file")
 ext_write :: proc(user: rawptr, path, text: string, remove: bool) {
 	app := (^App)(user)
-	f := collections.map_alloc_get_or_zero(&app.ext.files, path)
+	f := (collections.get(&app.ext.files, path) or_else {})
 	if f == nil {
-		f = memory.allocator_new(context.allocator, host.Profile_File)
+		f = (memory.new(host.Profile_File, context.allocator) or_else nil)
 		host.profile_file_init(f, &app.writer, path)
-		collections.map_alloc_set(&app.ext.files, strings.clone_or_empty(context.allocator, path), f)
+		collections.set(&app.ext.files, (strings.clone(path, context.allocator) or_else ""), f)
 	}
 	if remove { host.profile_file_remove(f) } else { host.profile_file_write(f, text) }
 }
 
 // A message for the top of about:extensions, shown with the page's next showing (ext_page_refresh after a load).
 ext_notice :: proc(app: ^App, text: string) {
-	memory.allocator_free_string(context.allocator, app.ext.notice)
-	app.ext.notice = strings.clone_or_empty(context.allocator, text)
+	memory.free(app.ext.notice, context.allocator)
+	app.ext.notice = (strings.clone(text, context.allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -150,8 +150,8 @@ ext_packed_id :: proc(e: ^extensions.Extension) -> string { return e.source != .
 // is unpacked into the profile first (extensions.archive_install).
 ext_load :: proc(app: ^App, path: string, kind: Ext_Load_Kind, id: string = "") {
 	reg := ext_reg(app)
-	j := memory.allocator_new(context.allocator, Ext_Load_Job)
-	j^ = {app = app, kind = kind, path = strings.clone_or_empty(context.allocator, path), id = strings.clone_or_empty(context.allocator, id), settings = reg.settings, dir = strings.clone_or_empty(context.allocator, reg.dir)}
+	j := (memory.new(Ext_Load_Job, context.allocator) or_else nil)
+	j^ = {app = app, kind = kind, path = (strings.clone(path, context.allocator) or_else ""), id = (strings.clone(id, context.allocator) or_else ""), settings = reg.settings, dir = (strings.clone(reg.dir, context.allocator) or_else "")}
 	j.settings.restricted_hosts = ""   // (a string of the preferences: not read on the pool's thread)
 	app.ext.loading += 1
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
@@ -163,12 +163,12 @@ ext_load :: proc(app: ^App, path: string, kind: Ext_Load_Kind, id: string = "") 
 			j.result = extensions.image_load(j.path, j.settings, "en-US", j.dir, j.id)
 		}
 		if j.dir != "" && j.result.image != nil {
-			_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{extensions.extension_profile_dir(j.dir, j.result.image.id), "/storage"}) or_else ""))
+			_ = os.make_directory_all((strings.concatenate([]string{extensions.extension_profile_dir(j.dir, j.result.image.id), "/storage"}, context.temp_allocator) or_else ""))
 		}
 	}, ext_load_done, j, proc(data: rawptr) {
 		j := (^Ext_Load_Job)(data)
 		extensions.load_result_destroy(&j.result)
-		memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.id); memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.path, context.allocator); memory.free(j.id, context.allocator); memory.free(j.dir, context.allocator); memory.free(j, context.allocator)
 	})
 }
 
@@ -176,7 +176,7 @@ ext_load :: proc(app: ^App, path: string, kind: Ext_Load_Kind, id: string = "") 
 ext_load_done :: proc(data: rawptr) {
 	j := (^Ext_Load_Job)(data)
 	app := j.app
-	defer { extensions.load_result_destroy(&j.result); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.id); memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_ptr(context.allocator, j) }
+	defer { extensions.load_result_destroy(&j.result); memory.free(j.path, context.allocator); memory.free(j.id, context.allocator); memory.free(j.dir, context.allocator); memory.free(j, context.allocator) }
 	app.ext.loading = max(app.ext.loading - 1, 0)
 	if !app.ext.started { return }
 	defer { ext_page_refresh(app); request_frames(app, 2) }   // (every outcome shows: about:extensions again)
@@ -186,14 +186,14 @@ ext_load_done :: proc(data: rawptr) {
 	case .Startup:
 		if r.image == nil {
 			// (the folder is gone: the extension stays listed, with its error, until the user removes it)
-			for e in collections.array_alloc_slice(&reg.list) { if e.path == j.path { e.loading = false; memory.allocator_free_string(context.allocator, e.error); e.error = strings.clone_or_empty(context.allocator, r.error); extensions.registry_changed(reg) } }
+			for e in collections.to_slice(&reg.list) { if e.path == j.path { e.loading = false; memory.free(e.error, context.allocator); e.error = (strings.clone(r.error, context.allocator) or_else ""); extensions.registry_changed(reg) } }
 			return
 		}
 		e := extensions.registry_adopt(reg, r, false)
 		if e != nil && e.enabled { page.ext_extension_start(e, true) }
 	case .Install:
 		if r.image == nil || !r.image.ok {
-			ext_notice(app, (strings.concatenate(context.temp_allocator, []string{"The extension could not be loaded: ", r.error != "" ? r.error : "unknown error"}) or_else ""))
+			ext_notice(app, (strings.concatenate([]string{"The extension could not be loaded: ", r.error != "" ? r.error : "unknown error"}, context.temp_allocator) or_else ""))
 			return
 		}
 		if extensions.registry_find(reg, r.image.id) != nil {
@@ -205,13 +205,13 @@ ext_load_done :: proc(data: rawptr) {
 			ext_notice(app, "Too many extensions are installed (extensions.max_installed).")
 			return
 		}
-		p := memory.allocator_new(context.allocator, extensions.Load_Result)
+		p := (memory.new(extensions.Load_Result, context.allocator) or_else nil)
 		p^ = r^
 		r^ = {}
-		collections.array_alloc_append(&app.ext.pending, p)
+		collections.append(&app.ext.pending, p)
 		ext_notice(app, "")
 	case .Reload:
-		if r.image == nil { ext_notice(app, (strings.concatenate(context.temp_allocator, []string{"The extension could not be reloaded: ", r.error}) or_else "")); return }
+		if r.image == nil { ext_notice(app, (strings.concatenate([]string{"The extension could not be reloaded: ", r.error}, context.temp_allocator) or_else "")); return }
 		ext_reload_with(app, r)
 	}
 }
@@ -220,18 +220,18 @@ ext_load_done :: proc(data: rawptr) {
 @(private = "file")
 ext_reload_with :: proc(app: ^App, r: ^extensions.Load_Result) {
 	reg := ext_reg(app)
-	id := strings.clone_or_empty(context.temp_allocator, r.image.id)
+	id := (strings.clone(r.image.id, context.temp_allocator) or_else "")
 	page.ext_extension_stop(id)
 	e := extensions.registry_adopt(reg, r, false)
 	if e == nil { return }
 	extensions.registry_save_list(reg)
 	if e.enabled { page.ext_extension_start(e, false) }
 	ext_reload_pages(app, id)
-	ext_notice(app, e.error != "" ? (strings.concatenate(context.temp_allocator, []string{"Reloaded with an error: ", e.error}) or_else "") : "Reloaded.")
+	ext_notice(app, e.error != "" ? (strings.concatenate([]string{"Reloaded with an error: ", e.error}, context.temp_allocator) or_else "") : "Reloaded.")
 }
 
 @(private = "file")
-ext_origin_of :: proc(id: string) -> string { return (strings.concatenate(context.temp_allocator, []string{extensions.SCHEME_CHROME, "://", id, "/"}) or_else "") }
+ext_origin_of :: proc(id: string) -> string { return (strings.concatenate([]string{extensions.SCHEME_CHROME, "://", id, "/"}, context.temp_allocator) or_else "") }
 
 // The tabs that show a page of the extension load again (after a reload); its popup closes.
 @(private = "file")
@@ -246,9 +246,9 @@ ext_reload_pages :: proc(app: ^App, id: string) {
 ext_close_pages :: proc(app: ^App, id: string) {
 	ext_popup_close_of(app, id)
 	prefix := ext_origin_of(id)
-	ids := collections.array_alloc_make(context.temp_allocator, u64, 4)
-	for t in tabs_all(app) { if strings.has_prefix(t.url, prefix) { collections.array_alloc_append(&ids, t.id) } }
-	for tid in collections.array_alloc_slice(&ids) {
+	ids := collections.array_make(u64, 4, context.temp_allocator)
+	for t in tabs_all(app) { if strings.has_prefix(t.url, prefix) { collections.append(&ids, t.id) } }
+	for tid in collections.to_slice(&ids) {
 		t := tab_find(app, tid)
 		if t == nil { continue }
 		w, i := window_of_tab(app, t)
@@ -264,28 +264,28 @@ ext_close_pages :: proc(app: ^App, id: string) {
 // The install prompt was accepted: the extension is installed, its host permissions granted (Chrome's rule), it starts.
 ext_accept :: proc(app: ^App, id: string) {
 	reg := ext_reg(app)
-	for p, i in collections.array_alloc_slice(&app.ext.pending) {
+	for p, i in collections.to_slice(&app.ext.pending) {
 		if p.image == nil || p.image.id != id { continue }
-		collections.array_alloc_ordered_remove(&app.ext.pending, i)
+		collections.ordered_remove(&app.ext.pending, i)
 		e := extensions.registry_adopt(reg, p, true)
 		extensions.load_result_destroy(p)
-		memory.allocator_free_ptr(context.allocator, p)
+		memory.free(p, context.allocator)
 		if e == nil { return }
 		extensions.registry_save_list(reg)
 		page.ext_extension_start(e, false)
-		ext_notice(app, (strings.concatenate(context.temp_allocator, []string{e.image != nil ? e.image.manifest.name : e.id, " is installed."}) or_else ""))
+		ext_notice(app, (strings.concatenate([]string{e.image != nil ? e.image.manifest.name : e.id, " is installed."}, context.temp_allocator) or_else ""))
 		request_frames(app, 2)
 		return
 	}
 }
 
 ext_cancel :: proc(app: ^App, id: string) {
-	for p, i in collections.array_alloc_slice(&app.ext.pending) {
+	for p, i in collections.to_slice(&app.ext.pending) {
 		if p.image == nil || p.image.id != id { continue }
-		collections.array_alloc_ordered_remove(&app.ext.pending, i)
+		collections.ordered_remove(&app.ext.pending, i)
 		if p.source != .Directory { ext_remove_folder(app, p.path) }   // (what the archive was unpacked into)
 		extensions.load_result_destroy(p)
-		memory.allocator_free_ptr(context.allocator, p)
+		memory.free(p, context.allocator)
 		ext_notice(app, "The installation was cancelled.")
 		return
 	}
@@ -323,20 +323,20 @@ ext_remove_folder :: proc(app: ^App, path: string) {
 	if path == "" { return }
 	drop :: proc(data: rawptr) {
 		p := (^string)(data)
-		memory.allocator_free_string(base.process_allocator(), p^); memory.allocator_free_ptr(base.process_allocator(), p)   // (freed on whichever thread: the process's memory)
+		memory.free(p^, base.process_allocator()); memory.free(p, base.process_allocator())   // (freed on whichever thread: the process's memory)
 	}
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
-		_ = os.remove_tree((^string)(data)^)
+		_ = os.remove_all((^string)(data)^)
 		drop(data)
-	}, nil, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), strings.clone_or_empty(base.process_allocator(), path)), drop)
+	}, nil, (memory.new_clone((strings.clone(path, base.process_allocator()) or_else ""), base.process_allocator()) or_else nil), drop)
 }
 
 ext_remove :: proc(app: ^App, id: string) {
 	reg := ext_reg(app)
 	e := extensions.registry_find(reg, id)
 	if e == nil { return }
-	name := strings.clone_or_empty(context.temp_allocator, e.image != nil ? e.image.manifest.name : id)
-	id_copy := strings.clone_or_empty(context.temp_allocator, id)
+	name := (strings.clone(e.image != nil ? e.image.manifest.name : id, context.temp_allocator) or_else "")
+	id_copy := (strings.clone(id, context.temp_allocator) or_else "")
 	page.ext_extension_stop(id_copy)
 	ext_close_pages(app, id_copy)
 	// its storage and its listeners go with it (the folders stay empty: no disk call here); a packed one's unpacked files too
@@ -348,7 +348,7 @@ ext_remove :: proc(app: ^App, id: string) {
 	extensions.registry_remove(reg, id_copy)
 	extensions.registry_save_list(reg)
 	page.ext_alarms_schedule()
-	ext_notice(app, (strings.concatenate(context.temp_allocator, []string{name, " was removed."}) or_else ""))
+	ext_notice(app, (strings.concatenate([]string{name, " was removed."}, context.temp_allocator) or_else ""))
 	request_frames(app, 2)
 }
 
@@ -375,9 +375,9 @@ ext_page_kind :: proc(user: rawptr, p: ^page.Page) -> page.Ext_Kind {
 @(private = "file")
 ext_tabs :: proc(user: rawptr, out: ^collections.Array(page.Ext_Tab_Info)) {
 	app := (^App)(user)
-	for w in collections.array_alloc_slice(&app.windows) {
-		for t, i in collections.array_alloc_slice(&w.tabs) {
-			collections.array_alloc_append(out, page.Ext_Tab_Info{
+	for w in collections.to_slice(&app.windows) {
+		for t, i in collections.to_slice(&w.tabs) {
+			collections.append(out, page.Ext_Tab_Info{
 				id = i64(t.id), window = i64(w.id), index = i64(i), url = t.url, title = t.title,
 				active = i == w.current, pinned = t.pinned, loading = ext_tab_loading(t), page = t.page != nil ? page.page_id(t.page) : 0,
 			})
@@ -388,7 +388,7 @@ ext_tabs :: proc(user: rawptr, out: ^collections.Array(page.Ext_Tab_Info)) {
 @(private = "file")
 ext_windows :: proc(user: rawptr, out: ^collections.Array(page.Ext_Window_Info)) {
 	app := (^App)(user)
-	for w in collections.array_alloc_slice(&app.windows) { collections.array_alloc_append(out, ext_window_info(app, w)) }   // ext_window_api.odin
+	for w in collections.to_slice(&app.windows) { collections.append(out, ext_window_info(app, w)) }   // ext_window_api.odin
 }
 
 @(private = "file")

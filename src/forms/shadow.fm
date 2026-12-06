@@ -59,15 +59,15 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 	// are scopes of their own), or a slot's flattened assigned elements
 	members :: proc(f: ^Forms, owner: base.Handle, is_slot: bool) -> collections.Array(base.Handle) {
 		d := f.doc
-		list := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+		list := collections.array_make(base.Handle, 0, context.temp_allocator)
 		if is_slot {
 			for x in dom.assigned_nodes(d, owner, true) {
-				if element(f, x) != nil { collections.array_alloc_append(&list, x) }
+				if element(f, x) != nil { collections.append(&list, x) }
 			}
 			// an element slotted here is a member with its own subtree (which is in its tree, not the slot's)
-			out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-			for x in collections.array_alloc_slice(&list) {
-				collections.array_alloc_append(&out, x)
+			out := collections.array_make(base.Handle, 0, context.temp_allocator)
+			for x in collections.to_slice(&list) {
+				collections.append(&out, x)
 				collect_tree(f, x, &out)
 			}
 			return out
@@ -80,9 +80,9 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 	expand :: proc(f: ^Forms, owner: base.Handle, is_slot: bool, visible: proc(user: rawptr, h: base.Handle) -> bool, user: rawptr, out: ^collections.Array(base.Handle), depth: int) {
 		if depth > FOCUS_SCOPE_MAX_DEPTH { return }
 		d := f.doc
-		items := collections.array_alloc_make(context.temp_allocator, Item, 0)
+		items := collections.array_make(Item, 0, context.temp_allocator)
 		mems := members(f, owner, is_slot)
-		for h, i in collections.array_alloc_slice(&mems) {
+		for h, i in collections.to_slice(&mems) {
 			n := element(f, h)
 			if n == nil { continue }
 			ti, has := tabindex(n)
@@ -92,7 +92,7 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 			slot := n.ns == .HTML && n.name == "slot" && dom.containing_shadow_root(d, h) != base.NIL_HANDLE
 			focusable := is_focusable_area(f, h) && (visible == nil || visible(user, h))
 			if !focusable && !host && !slot { continue }
-			collections.array_alloc_append(&items, Item{h, ti, i})
+			collections.append(&items, Item{h, ti, i})
 		}
 		for i in 1 ..< items.count {
 			x := items.data[i]
@@ -106,9 +106,9 @@ tab_order_scoped :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) 
 			for j >= 0 && less(x, items.data[j]) { items.data[j + 1] = items.data[j]; j -= 1 }
 			items.data[j + 1] = x
 		}
-		for it in collections.array_alloc_slice(&items) {
+		for it in collections.to_slice(&items) {
 			n := element(f, it.h)
-			if is_focusable_area(f, it.h) && (visible == nil || visible(user, it.h)) { collections.array_alloc_append(out, it.h) }
+			if is_focusable_area(f, it.h) && (visible == nil || visible(user, it.h)) { collections.append(out, it.h) }
 			if n.shadow != base.NIL_HANDLE {
 				expand(f, it.h, false, visible, user, out, depth + 1)
 			} else if n.ns == .HTML && n.name == "slot" && dom.containing_shadow_root(d, it.h) != base.NIL_HANDLE {
@@ -129,7 +129,7 @@ collect_tree :: proc(f: ^Forms, root: base.Handle, out: ^collections.Array(base.
 	if rn := dom.get(d, root); rn != nil && rn.kind == .Element && rn.shadow != base.NIL_HANDLE { return }
 	for cur := dom.next_in_tree(d, root, root); cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
-		if n.kind == .Element { collections.array_alloc_append(out, cur) }
+		if n.kind == .Element { collections.append(out, cur) }
 		if n.kind == .Element && n.shadow != base.NIL_HANDLE {
 			cur = dom.next_skipping_children(d, cur, root)
 			continue

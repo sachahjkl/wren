@@ -62,13 +62,13 @@ Frame_named :: proc(c: ^Call, navigable: u64, name: string) -> u64 {
 Frame_childNames :: proc(c: ^Call, navigable: u64) -> string {
 	n := navigable_by_id(navigable)
 	if n == nil || n.page == nil { return "" }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for k, i in frames_document_tree_children(n.page) {
 		if k.name == "" { continue }
-		if i > 0 && strings.builder_len(sb) > 0 { strings.allocator_builder_append_byte(&sb, 0) }
-		strings.allocator_builder_append_string(&sb, k.name)
+		if i > 0 && strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, 0) }
+		strings.builder_write_string(&sb, k.name)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 Frame_closed :: proc(c: ^Call, navigable: u64) -> bool {
@@ -125,7 +125,7 @@ Frame_realmOf :: proc(c: ^Call, navigable: u64) -> u64 {
 
 Frame_bridge :: proc(c: ^Call, realm: u64, request: []u8) -> u32 {
 	reply := frames_bridge_call(c.caller, realm, request)
-	memory.allocator_free_slice(context.allocator, c.caller.bridge_reply)
+	memory.free_slice(c.caller.bridge_reply, context.allocator)
 	c.caller.bridge_reply = reply
 	return u32(len(reply))
 }
@@ -159,8 +159,8 @@ Frame_navigate :: proc(c: ^Call, navigable: u64, u: string, replace: bool) -> Ap
 	if n == nil || n.page == nil { return .None }
 	if _, ok := url.parse(u, &c.page.env.location, context.temp_allocator); !ok { return fail(c, .Syntax, "SyntaxError: invalid URL") }
 	if why := frames_navigate_from(c.page, n, u, replace); why != "" {
-		log(c.page, .Error, (strings.concatenate(context.temp_allocator, []string{"Unsafe attempt to navigate another window: ", why}) or_else ""))
-		return fail(c, .Security, (strings.concatenate(context.temp_allocator, []string{"SecurityError: ", why}) or_else ""))
+		log(c.page, .Error, (strings.concatenate([]string{"Unsafe attempt to navigate another window: ", why}, context.temp_allocator) or_else ""))
+		return fail(c, .Security, (strings.concatenate([]string{"SecurityError: ", why}, context.temp_allocator) or_else ""))
 	}
 	return .None
 }
@@ -182,7 +182,7 @@ Frame_open :: proc(c: ^Call, u: string, target_in: string, features: string) -> 
 		// (an existing window: about:blank, or no URL, leaves it as it is)
 		if u != "" {
 			if why := frames_navigate_from(p, n, href, false); why != "" {
-				log(p, .Error, (strings.concatenate(context.temp_allocator, []string{"window.open: ", why}) or_else ""))
+				log(p, .Error, (strings.concatenate([]string{"window.open: ", why}, context.temp_allocator) or_else ""))
 				return 0, .None
 			}
 		}
@@ -212,8 +212,8 @@ Window_get_name :: proc(c: ^Call) -> string {
 Window_set_name :: proc(c: ^Call, value: string) {
 	n := page_navigable(c.page)
 	if n == nil { return }
-	memory.allocator_free_string(context.allocator, n.name)
-	n.name = strings.clone_or_empty(context.allocator, value)
+	memory.free_string(n.name, context.allocator)
+	n.name = (strings.clone(value, context.allocator) or_else "")
 }
 
 HTMLIFrameElement_srcdoc :: proc(c: ^Call, element: Api_Element) -> string {

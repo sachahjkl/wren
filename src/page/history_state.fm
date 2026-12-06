@@ -47,21 +47,21 @@ Persisted_State :: struct {
 
 persisted_destroy :: proc(ps: ^Persisted_State) {
 	persisted_clear(ps)
-	collections.array_alloc_destroy(&ps.containers)
-	collections.array_alloc_destroy(&ps.controls)
+	collections.array_destroy(&ps.containers)
+	collections.array_destroy(&ps.controls)
 	ps^ = {}
 }
 
 persisted_clear :: proc(ps: ^Persisted_State) {
-	for c in collections.array_alloc_slice(&ps.containers) { memory.allocator_free_string(context.allocator, c.path) }
-	collections.array_alloc_clear(&ps.containers)
-	for c in collections.array_alloc_slice(&ps.controls) { memory.allocator_free_string(context.allocator, c.path); memory.allocator_free_string(context.allocator, c.key); memory.allocator_free_string(context.allocator, c.value) }
-	collections.array_alloc_clear(&ps.controls)
+	for c in collections.array_to_slice(&ps.containers) { memory.free_string(c.path, context.allocator) }
+	collections.array_clear(&ps.containers)
+	for c in collections.array_to_slice(&ps.controls) { memory.free_string(c.path, context.allocator); memory.free_string(c.key, context.allocator); memory.free_string(c.value, context.allocator) }
+	collections.array_clear(&ps.controls)
 	ps.saved, ps.scroll, ps.zoom = false, {}, 0
 }
 
 persisted_add_container :: proc(ps: ^Persisted_State, path: string, pos: [2]f32) {
-	collections.array_alloc_append(&ps.containers, Persisted_Scroll{path = strings.clone_or_empty(context.allocator, path), pos = pos})
+	collections.array_append(&ps.containers, Persisted_Scroll{path = (strings.clone(path, context.allocator) or_else ""), pos = pos})
 }
 
 ////////////////////////////////
@@ -72,9 +72,9 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 	n := dom.get(d, h)
 	if n == nil || n.kind != .Element { return "" }
 	if id, ok := dom.get_attribute(d, h, "id"); ok && id != "" && dom.find_by_id(d, id) == h {
-		return (strings.concatenate(allocator, []string{"#", id}) or_else "")
+		return (strings.concatenate([]string{"#", id}, allocator) or_else "")
 	}
-	idx := collections.array_alloc_make(context.temp_allocator, int, 16)
+	idx := collections.array_make(int, 16, context.temp_allocator)
 	for cur := h; cur != base.NIL_HANDLE && cur != d.root; {
 		cn := dom.get(d, cur)
 		if cn == nil { return "" }
@@ -83,12 +83,12 @@ element_path :: proc(d: ^dom.Document, h: base.Handle, allocator: Allocator = co
 		for s := cn.prev; s != base.NIL_HANDLE; s = dom.get(d, s).prev {
 			if sn := dom.get(d, s); sn != nil && sn.kind == .Element { i += 1 }
 		}
-		collections.array_alloc_append(&idx, i)
+		collections.array_append(&idx, i)
 		cur = cn.parent
 	}
-	sb := strings.allocator_builder_make(allocator)
-	for k := idx.count - 1; k >= 0; k -= 1 { fmt.printf_builder(&sb, "/%d", fmt.value(idx.data[k])) }
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, allocator)
+	for k := idx.count - 1; k >= 0; k -= 1 { fmt.write(&sb, "/{}", idx.data[k]) }
+	return strings.to_string(&sb)
 }
 
 // The element a path names in `d` now, NIL when there is none.
@@ -125,7 +125,7 @@ control_key :: proc(d: ^dom.Document, h: base.Handle) -> string {
 	if n == nil { return "" }
 	t, _ := dom.get_attribute(d, h, "type")
 	name, _ := dom.get_attribute(d, h, "name")
-	return fmt.printf_alloc(context.temp_allocator, "%s %s %s", fmt.value(n.name), fmt.value(base.ascii_lower(t)), fmt.value(name))
+	return fmt.temp("{} {} {}", n.name, base.ascii_lower(t), name)
 }
 
 @(private = "file")
@@ -175,7 +175,7 @@ persisted_capture_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 		if c.kind != .Option && autocomplete_off(f, h) { continue }
 		path := element_path(d, h)
 		if path == "" { continue }
-		collections.array_alloc_append(&ps.controls, Persisted_Control{path = strings.clone_or_empty(context.allocator, path), key = strings.clone_or_empty(context.allocator, control_key(d, h)), what = what, value = strings.clone_or_empty(context.allocator, value), on = on})
+		collections.array_append(&ps.controls, Persisted_Control{path = (strings.clone(path, context.allocator) or_else ""), key = (strings.clone(control_key(d, h), context.allocator) or_else ""), what = what, value = (strings.clone(value, context.allocator) or_else ""), on = on})
 		count += 1
 	}
 	return count
@@ -189,7 +189,7 @@ persisted_restore_controls :: proc(p: ^Page, ps: ^Persisted_State) -> int {
 	done := 0
 	// options last: a select's own value change would undo them
 	for pass in 0 ..< 2 {
-		for &c in collections.array_alloc_slice(&ps.controls) {
+		for &c in collections.array_to_slice(&ps.controls) {
 			if (c.what == .Selected) != (pass == 1) { continue }
 			h := element_from_path(d, c.path)
 			if h == base.NIL_HANDLE || control_key(d, h) != c.key { continue }

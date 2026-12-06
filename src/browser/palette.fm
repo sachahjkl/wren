@@ -83,8 +83,8 @@ Window_Palette :: struct {
 // Opens the palette of the active window at its next build, `typed` in its field ("$ ": the Vault).
 palette_show :: proc(app: ^App, typed: string = "") {
 	wp := &window_own(app).palette
-	memory.allocator_free_string(context.allocator, wp.due_typed)
-	wp.due, wp.due_close, wp.due_typed = true, false, strings.clone_or_empty(context.allocator, typed)
+	memory.free(wp.due_typed, context.allocator)
+	wp.due, wp.due_close, wp.due_typed = true, false, (strings.clone(typed, context.allocator) or_else "")
 	request_frames(app, 2)
 }
 
@@ -100,7 +100,7 @@ palette_ask_form :: proc(app: ^App, id: string) {
 palette_hide :: proc(app: ^App) {
 	hide :: proc(wp: ^Window_Palette) { wp.due, wp.due_close = false, wp.open }
 	hide(&app.bare.own.palette)
-	for w in collections.array_alloc_slice(&app.windows) { hide(&w.own.palette) }
+	for w in collections.to_slice(&app.windows) { hide(&w.own.palette) }
 	request_frames(app, 2)
 }
 
@@ -121,7 +121,7 @@ palette_shown_here :: proc(app: ^App) -> bool { return window_own(app).palette.o
 // Whether a window's palette is open: the Vault's search rows stay while one is (vault_fill_frame).
 palette_shown :: proc(app: ^App) -> bool {
 	if app.bare.own.palette.open { return true }
-	for w in collections.array_alloc_slice(&app.windows) { if w.own.palette.open { return true } }
+	for w in collections.to_slice(&app.windows) { if w.own.palette.open { return true } }
 	return false
 }
 
@@ -137,7 +137,7 @@ palette_frame :: proc(app: ^App) {
 	if wp.due {
 		wp.due = false
 		ui.palette_open(&wp.pal, wp.due_typed)
-		memory.allocator_free_string(context.allocator, wp.due_typed)
+		memory.free(wp.due_typed, context.allocator)
 		wp.due_typed = ""
 	}
 	if wp.due_form != "" {
@@ -164,9 +164,9 @@ palette_frame :: proc(app: ^App) {
 palette_window_destroy :: proc(wp: ^Window_Palette) {
 	vault_question_end(wp)
 	ui.palette_destroy(&wp.pal)
-	collections.array_alloc_destroy(&wp.disabled)
-	memory.allocator_free_string(context.allocator, wp.due_typed)
-	memory.allocator_free_string(context.allocator, wp.vault_query)
+	collections.destroy(&wp.disabled)
+	memory.free(wp.due_typed, context.allocator)
+	memory.free(wp.vault_query, context.allocator)
 	wp^ = {}
 }
 
@@ -185,7 +185,7 @@ palette_start :: proc(app: ^App, wp: ^Window_Palette) {
 	// (a window without a toolkit state, a test's: the memory stays in memory)
 	if s := active_window(app).ui; s != nil {
 		path := ""
-		if app.cfg.persist_profile && !app.private { path = (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/palette_choices.txt"}) or_else "") }
+		if app.cfg.persist_profile && !app.private { path = (strings.concatenate([]string{app.profile_dir, "/palette_choices.txt"}, context.temp_allocator) or_else "") }
 		ui.palette_memory_open(&wp.pal, s, path)
 	}
 	prefs_page.palette_forms_use(&wp.pal)   // (the forms of the commands that take arguments: tab.open_page)
@@ -255,7 +255,7 @@ palette_run :: proc(app: ^App, wp: ^Window_Palette, c: ui.Palette_Choice) {
 		}
 		return
 	}
-	id := strings.clone_or_empty(context.temp_allocator, c.id)   // (the palette's until its next choice)
+	id := (strings.clone(c.id, context.temp_allocator) or_else "")   // (the palette's until its next choice)
 	if c.source == &wp.tabs {
 		if strings.has_prefix(id, "t:") {
 			if n, ok := strconv.parse_u64(id[2:]); ok {
@@ -287,9 +287,9 @@ palette_table :: proc(app: ^App) -> ^Palette_Table {
 	a := base.arena_allocator(&pt.arena)
 	n := 0
 	for c in list { if !c.hidden { n += 1 } }
-	table := memory.allocator_make_slice(a, ui.Command, int(n))
-	rows := memory.allocator_make_slice(a, int, int(n))
-	gated := collections.array_alloc_make(a, int, int(n))
+	table := (memory.make_slice(ui.Command, int(n), a) or_else nil)
+	rows := (memory.make_slice(int, int(n), a) or_else nil)
+	gated := collections.array_make(int, int(n), a)
 	k := 0
 	for c, i in list {
 		if c.hidden { continue }
@@ -297,18 +297,18 @@ palette_table :: proc(app: ^App) -> ^Palette_Table {
 		table[k] = c.spec
 		table[k].toggle = c.checked != nil
 		rows[k] = i
-		if c.enabled != nil { collections.array_alloc_append(&gated, k) }
+		if c.enabled != nil { collections.append(&gated, k) }
 		k += 1
 	}
-	labels := collections.array_alloc_make(a, string, int(n))
-	urls := collections.array_alloc_make(a, string, int(n))
+	labels := collections.array_make(string, int(n), a)
+	urls := collections.array_make(string, int(n), a)
 	for c in list {
 		if c.hidden || c.url == "" { continue }
-		collections.array_alloc_append(&labels, c.label)
-		collections.array_alloc_append(&urls, c.url)
+		collections.append(&labels, c.label)
+		collections.append(&urls, c.url)
 	}
-	pt.page_labels, pt.page_urls = collections.array_alloc_slice(&labels), collections.array_alloc_slice(&urls)
-	pt.table, pt.rows, pt.gated = table, rows, collections.array_alloc_slice(&gated)
+	pt.page_labels, pt.page_urls = collections.to_slice(&labels), collections.to_slice(&urls)
+	pt.table, pt.rows, pt.gated = table, rows, collections.to_slice(&gated)
 	pt.registry = app.cmds.version
 	pt.version += 1
 	return pt
@@ -322,8 +322,8 @@ palette_commands_give :: proc(app: ^App, wp: ^Window_Palette) {
 	changed := false
 	if wp.table != pt.version || wp.disabled.count != len(pt.table) {
 		wp.table = pt.version
-		_ = collections.array_alloc_resize(&wp.disabled, len(pt.table))
-		slice.fill(collections.array_alloc_slice(&wp.disabled), false)
+		_ = collections.resize(&wp.disabled, len(pt.table))
+		slice.fill(collections.to_slice(&wp.disabled), false)
 		changed = true
 	}
 	if wp.open || changed {
@@ -335,7 +335,7 @@ palette_commands_give :: proc(app: ^App, wp: ^Window_Palette) {
 		}
 	}
 	if changed { wp.version += 1 }
-	ui.palette_commands(&wp.pal, pt.table, collections.array_alloc_slice(&wp.disabled), {version = wp.version, checked = command_checked, choices = open_page_choices, user = app})
+	ui.palette_commands(&wp.pal, pt.table, collections.to_slice(&wp.disabled), {version = wp.version, checked = command_checked, choices = open_page_choices, user = app})
 }
 
 // The closed list of tab.open_page's argument: the pages the commands open.
@@ -371,12 +371,12 @@ tabs_source_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.
 	job.unique = true   // (two closed tabs of one address: one row)
 	open_group := palette_job_text(job, i18n.tr("Open tabs"))
 	closed_group := palette_job_text(job, i18n.tr("Closed tabs"))
-	for x in collections.array_alloc_slice(&w.tabs) {
-		palette_line_add(job, {id = fmt.printf_alloc(context.temp_allocator, "t:%d", fmt.value(x.id)), title = x.title, detail = x.url, last = x.url, group = open_group, icon = lucide.APP_WINDOW})
+	for x in collections.to_slice(&w.tabs) {
+		palette_line_add(job, {id = fmt.temp("t:{}", x.id), title = x.title, detail = x.url, last = x.url, group = open_group, icon = lucide.APP_WINDOW})
 	}
 	for i := len(closed) - 1; i >= 0; i -= 1 {
 		it := closed[i]
-		palette_line_add(job, {id = fmt.printf_alloc(context.temp_allocator, "c:%s", fmt.value(it.address)), title = closed_item_label(it), detail = it.address, last = it.address,
+		palette_line_add(job, {id = fmt.temp("c:{}", it.address), title = closed_item_label(it), detail = it.address, last = it.address,
 			group = closed_group, icon = lucide.ROTATE_CCW})
 	}
 	palette_job_send(p, job)
@@ -386,7 +386,7 @@ tabs_source_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.
 @(private = "file")
 tabs_source_mark :: proc(src: ^ui.Palette_Source, id: string) -> bool {
 	t := current_tab((^Window_Palette)(src.user).app)
-	return t != nil && id == fmt.printf_alloc(context.temp_allocator, "t:%d", fmt.value(t.id))
+	return t != nil && id == fmt.temp("t:{}", t.id)
 }
 
 ////////////////////////////////
@@ -397,8 +397,8 @@ tabs_source_mark :: proc(src: ^ui.Palette_Source, id: string) -> bool {
 @(private = "file")
 pages_source_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui.Palette_Question) {
 	app := (^Window_Palette)(src.user).app
-	marks := collections.array_alloc_slice(&app.bms.items)
-	visits := collections.array_alloc_slice(&app.ghist.visits)
+	marks := collections.to_slice(&app.bms.items)
+	visits := collections.to_slice(&app.ghist.visits)
 	job := palette_job_new(q, len(marks) + len(visits))
 	job.unique = true
 	marks_group := palette_job_text(job, i18n.tr("Bookmarks"))
@@ -436,8 +436,8 @@ settings_lines :: proc(app: ^App, job: ^Palette_Job) {
 	modified := i18n.tr("(modified)")
 	locked := i18n.tr("(locked)")
 	// (a category's group, copied once into the answer: the lines share it)
-	groups := collections.map_alloc_make(context.temp_allocator, string, string, 64)
-	for e, i in collections.array_alloc_slice(&prefs.entries) {
+	groups := collections.map_make(string, string, 64, context.temp_allocator)
+	for e, i in collections.to_slice(&prefs.entries) {
 		d := e.def
 		if d.hidden { continue }
 		state := ""
@@ -450,17 +450,17 @@ settings_lines :: proc(app: ^App, job: ^Palette_Job) {
 		if d.kind != .Bool {
 			value := config.value_string(prefs, config.Ref(i))
 			if value == "" { value = i18n.tr("(empty)") }
-			detail = state != "" ? fmt.printf_alloc(context.temp_allocator, "%s  %s", fmt.value(value), fmt.value(state)) : value
+			detail = state != "" ? fmt.temp("{}  {}", value, state) : value
 		}
 		category := config_category(d.name)
-		group, known := collections.map_alloc_get(&groups, category)
+		group, known := collections.get(&groups, category)
 		if !known {
-			group = palette_job_text(job, fmt.printf_alloc(context.temp_allocator, i18n.tr("Settings · %s"), fmt.value(i18n.tr(config_category_title(category)))))
-			collections.map_alloc_set(&groups, category, group)
+			group = palette_job_text(job, fmt.temp(i18n.tr("Settings · {}"), i18n.tr(config_category_title(category))))
+			collections.set(&groups, category, group)
 		}
 		palette_line_add(job, {
 			id = d.name, title = i18n.tr(config_title(d, category)), detail = detail, group = group, tags = d.tags,
-			last = d.description != "" ? fmt.printf_alloc(context.temp_allocator, "%s  %s", fmt.value(d.name), fmt.value(i18n.tr(d.description))) : d.name,
+			last = d.description != "" ? fmt.temp("{}  {}", d.name, i18n.tr(d.description)) : d.name,
 			icon = d.kind == .Bool ? lucide.TOGGLE_RIGHT : lucide.SLIDERS_HORIZONTAL,
 			disabled = e.source == .Policy, stays = d.kind == .Bool,
 		})
@@ -510,8 +510,8 @@ vault_source_read :: proc(p: ^ui.Command_Palette, src: ^ui.Palette_Source, q: ui
 		_ = ui.palette_answer(q, &none)
 		return
 	}
-	memory.allocator_free_string(context.allocator, wp.vault_query)
-	wp.vault_q, wp.vault_asking, wp.vault_query = q, true, strings.clone_or_empty(context.allocator, q.query)
+	memory.free(wp.vault_query, context.allocator)
+	wp.vault_q, wp.vault_asking, wp.vault_query = q, true, (strings.clone(q.query, context.allocator) or_else "")
 	vault.vault_search(v, wp.vault_query)   // (nothing when this query is asked already)
 	vault_poll(app, wp)
 }
@@ -571,28 +571,28 @@ Palette_Job :: struct {
 }
 
 palette_job_new :: proc(q: ui.Palette_Question, lines: int) -> ^Palette_Job {
-	job := memory.allocator_new(base.process_allocator(), Palette_Job)
+	job := (memory.new(Palette_Job, base.process_allocator()) or_else nil)
 	job.q = q
-	job.lines = collections.array_alloc_make(ui.palette_answer_allocator(&job.answer), Palette_Line, lines)
+	job.lines = collections.array_make(Palette_Line, lines, ui.palette_answer_allocator(&job.answer))
 	return job
 }
 
 // A text that many lines share (a group), copied once into the answer.
-palette_job_text :: proc(job: ^Palette_Job, s: string) -> string { return strings.clone_or_empty(ui.palette_answer_allocator(&job.answer), s) }
+palette_job_text :: proc(job: ^Palette_Job, s: string) -> string { return (strings.clone(s, ui.palette_answer_allocator(&job.answer)) or_else "") }
 
 // A line, its texts copied into the answer (an address said three times is copied once).
 palette_line_add :: proc(job: ^Palette_Job, line: Palette_Line) {
 	al := ui.palette_answer_allocator(&job.answer)
 	l := line
-	l.id = strings.clone_or_empty(al, line.id)
-	l.title = strings.clone_or_empty(al, line.title)
-	l.detail = line.detail == line.id ? l.id : strings.clone_or_empty(al, line.detail)
-	l.last = line.last == line.id ? l.id : line.last == line.detail ? l.detail : strings.clone_or_empty(al, line.last)
+	l.id = (strings.clone(line.id, al) or_else "")
+	l.title = (strings.clone(line.title, al) or_else "")
+	l.detail = line.detail == line.id ? l.id : (strings.clone(line.detail, al) or_else "")
+	l.last = line.last == line.id ? l.id : line.last == line.detail ? l.detail : (strings.clone(line.last, al) or_else "")
 	if len(line.tags) > 0 {
-		l.tags = memory.allocator_make_slice(al, string, len(line.tags))
-		for t, i in line.tags { l.tags[i] = strings.clone_or_empty(al, t) }
+		l.tags = (memory.make_slice(string, len(line.tags), al) or_else nil)
+		for t, i in line.tags { l.tags[i] = (strings.clone(t, al) or_else "") }
 	}
-	collections.array_alloc_append(&job.lines, l)
+	collections.append(&job.lines, l)
 }
 
 // The items made on a chore; the window's palette takes the answer at its next build.
@@ -609,25 +609,25 @@ palette_job_send :: proc(p: ^ui.Command_Palette, job: ^Palette_Job) {
 palette_job_work :: proc(data: rawptr) {
 	job := (^Palette_Job)(data)
 	al := ui.palette_answer_allocator(&job.answer)
-	items := collections.array_alloc_make(al, ui.Palette_Item, job.lines.count)
+	items := collections.array_make(ui.Palette_Item, job.lines.count, al)
 	seen: collections.Map(string, struct{})
-	if job.unique { seen = collections.map_alloc_make(base.process_allocator(), string, struct{}, job.lines.count) }
-	defer if job.unique { collections.map_alloc_destroy(&seen) }
-	for l in collections.array_alloc_slice(&job.lines) {
+	if job.unique { seen = collections.map_make(string, struct{}, job.lines.count, base.process_allocator()) }
+	defer if job.unique { collections.destroy(&seen) }
+	for l in collections.to_slice(&job.lines) {
 		if job.unique {
-			if collections.map_alloc_has(&seen, l.id) { continue }
-			collections.map_alloc_set(&seen, l.id, {})
+			if collections.has(&seen, l.id) { continue }
+			collections.set(&seen, l.id, {})
 		}
-		collections.array_alloc_append(&items, ui.Palette_Item{
+		collections.append(&items, ui.Palette_Item{
 			id = l.id, title = l.title != "" ? l.title : address_words(l.detail), detail = l.detail, icon = l.icon, group = l.group,
 			tags = l.tags, last = l.last, disabled = l.disabled, stays = l.stays,
 		})
 	}
 	// (by the group first: with nothing typed the palette heads each run of a group, so a group split would show twice)
 	if job.sort {
-		slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: ui.Palette_Item) -> bool { return a.group != b.group ? a.group < b.group : a.title < b.title })
+		slice.sort_by(collections.to_slice(&items), proc(a, b: ui.Palette_Item) -> bool { return a.group != b.group ? a.group < b.group : a.title < b.title })
 	}
-	job.answer.items = collections.array_alloc_slice(&items)
+	job.answer.items = collections.to_slice(&items)
 }
 
 // (on the interface's thread) The palette takes the arena whole, or drops it (a newer question).
@@ -635,7 +635,7 @@ palette_job_work :: proc(data: rawptr) {
 palette_job_done :: proc(data: rawptr, _: u64) {
 	job := (^Palette_Job)(data)
 	_ = ui.palette_answer(job.q, &job.answer)
-	memory.allocator_free_ptr(base.process_allocator(), job)
+	memory.free(job, base.process_allocator())
 }
 
 // The window went before the answer came: the question ends with none (from any thread).
@@ -644,7 +644,7 @@ palette_job_lost :: proc(data: rawptr) {
 	job := (^Palette_Job)(data)
 	ui.palette_answer_free(&job.answer)
 	ui.palette_question_drop(job.q)
-	memory.allocator_free_ptr(base.process_allocator(), job)
+	memory.free(job, base.process_allocator())
 }
 
 // What a page without a title is called: its address without its scheme and its root's "/" (a slice of it: a chore

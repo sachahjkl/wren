@@ -40,7 +40,7 @@ Fs_Listed :: struct { name: string, is_dir: bool }
 @(private) FS_BATCH :: 100   // entries per readEntries() call, as Chromium
 
 @(private)
-fs_entry_free :: proc(e: ^Fs_Entry) { memory.allocator_free_string(context.allocator, e.root); memory.allocator_free_string(context.allocator, e.rel); memory.allocator_free_string(context.allocator, e.fs); e^ = {} }
+fs_entry_free :: proc(e: ^Fs_Entry) { memory.free_string(e.root, context.allocator); memory.free_string(e.rel, context.allocator); memory.free_string(e.fs, context.allocator); e^ = {} }
 
 @(private)
 fs_entry_vt := Object_VTable{
@@ -48,7 +48,7 @@ fs_entry_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		e := (^Fs_Entry)(data)
 		fs_entry_free(e)
-		memory.allocator_free_ptr(context.allocator, e)
+		memory.free_ptr(e, context.allocator)
 	},
 }
 
@@ -58,10 +58,10 @@ fs_reader_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		r := (^Fs_Reader)(data)
 		fs_entry_free(&r.dir)
-		for n in collections.array_alloc_slice(&r.names) { memory.allocator_free_string(context.allocator, n.name) }
-		collections.array_alloc_destroy(&r.names)
-		collections.array_alloc_destroy(&r.batch)
-		memory.allocator_free_ptr(context.allocator, r)
+		for n in collections.array_to_slice(&r.names) { memory.free_string(n.name, context.allocator) }
+		collections.array_destroy(&r.names)
+		collections.array_destroy(&r.batch)
+		memory.free_ptr(r, context.allocator)
 	},
 }
 
@@ -70,16 +70,16 @@ lookup_FsReader :: proc(c: ^Call, h: u64) -> ^Fs_Reader { return (^Fs_Reader)(ob
 
 @(private)
 fs_entry_new :: proc(p: ^Page, owner: u32, root, rel, fs: string, is_dir: bool) -> u64 {
-	e := memory.allocator_new(context.allocator, Fs_Entry)
-	e^ = {root = strings.clone_or_empty(context.allocator, root), rel = strings.clone_or_empty(context.allocator, rel), is_dir = is_dir, fs = strings.clone_or_empty(context.allocator, fs)}
+	e := (memory.new(Fs_Entry, context.allocator) or_else nil)
+	e^ = {root = (strings.clone(root, context.allocator) or_else ""), rel = (strings.clone(rel, context.allocator) or_else ""), is_dir = is_dir, fs = (strings.clone(fs, context.allocator) or_else "")}
 	return object_create(p, &fs_entry_vt, e, owner)
 }
 
 // The path of this computer an entry stands for.
 fs_entry_path :: proc(e: ^Fs_Entry, allocator: Allocator = context.temp_allocator) -> string {
-	if e.rel == "" { return strings.clone_or_empty(allocator, e.root) }
+	if e.rel == "" { return (strings.clone(e.root, allocator) or_else "") }
 	sep := strings.has_suffix(e.root, "\\") || strings.has_suffix(e.root, "/") ? "" : "/"
-	return (strings.concatenate(allocator, []string{e.root, sep, e.rel}) or_else "")
+	return (strings.concatenate([]string{e.root, sep, e.rel}, allocator) or_else "")
 }
 
 @(private)
@@ -94,7 +94,7 @@ DataTransfer_itemEntry :: proc(c: ^Call, dt: Api_DataTransfer, index: i32) -> (u
 	if dt.data.mode == .Protected || !it.is_file || it.file.path == "" { return 0, .None }
 	// one file system per drop: its name says which store it came from
 	buf: [24]u8
-	name := (strings.concatenate(context.temp_allocator, []string{"wren-drop-", (strconv.format_uint(buf[:], dt.handle, 10) or_else "")}) or_else "")
+	name := (strings.concatenate([]string{"wren-drop-", (strconv.format_u64(buf[:], dt.handle, 10) or_else "")}, context.temp_allocator) or_else "")
 	return fs_entry_new(c.page, c.owner, it.file.path, "", name, it.is_dir), .None
 }
 
@@ -108,8 +108,8 @@ FsEntry_name :: proc(c: ^Call, entry: Api_FsEntry) -> string {
 
 FsEntry_fullPath :: proc(c: ^Call, entry: Api_FsEntry) -> string {
 	e := entry.data
-	if e.rel == "" { return (strings.concatenate(context.temp_allocator, []string{"/", root_name(e.root)}) or_else "") }
-	return (strings.concatenate(context.temp_allocator, []string{"/", root_name(e.root), "/", e.rel}) or_else "")
+	if e.rel == "" { return (strings.concatenate([]string{"/", root_name(e.root)}, context.temp_allocator) or_else "") }
+	return (strings.concatenate([]string{"/", root_name(e.root), "/", e.rel}, context.temp_allocator) or_else "")
 }
 
 FsEntry_filesystemName :: proc(c: ^Call, entry: Api_FsEntry) -> string { return entry.data.fs }
@@ -131,10 +131,10 @@ FsEntry_root :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 // A path below `base` (entries-api "resolve a relative path"): ".", "" parts dropped, ".." refused (it would leave
 // what was dropped), "/" at the start counts from the dropped item. ok = false: refused.
 fs_resolve :: proc(base, path: string, allocator: Allocator = context.temp_allocator) -> (string, bool) {
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	if !strings.has_prefix(path, "/") && base != "" {
 		rest := base
-		for part in strings.split_iterator(&rest, "/") { collections.array_alloc_append(&parts, part) }
+		for part in strings.split_iterator(&rest, "/") { collections.array_append(&parts, part) }
 	}
 	rest := path
 	for part in strings.split_iterator(&rest, "/") {
@@ -143,9 +143,9 @@ fs_resolve :: proc(base, path: string, allocator: Allocator = context.temp_alloc
 		case "..": return "", false
 		}
 		if strings.contains_any(part, "\\:*?\"<>|") { return "", false }
-		collections.array_alloc_append(&parts, part)
+		collections.array_append(&parts, part)
 	}
-	return (strings.join(allocator, collections.array_alloc_slice(&parts), "/") or_else ""), true
+	return (strings.join(collections.array_to_slice(&parts), "/", allocator) or_else ""), true
 }
 
 @(private)
@@ -172,11 +172,11 @@ Fs_Job :: struct {
 
 @(private)
 fs_job_free :: proc(j: ^Fs_Job) {
-	memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.rel); memory.allocator_free_string(context.allocator, j.root); memory.allocator_free_string(context.allocator, j.fs)
+	memory.free_string(j.path, context.allocator); memory.free_string(j.rel, context.allocator); memory.free_string(j.root, context.allocator); memory.free_string(j.fs, context.allocator)
 	forms.file_destroy(&j.file)
-	for n in collections.array_alloc_slice(&j.names) { memory.allocator_free_string(context.allocator, n.name) }
-	collections.array_alloc_destroy(&j.names)
-	memory.allocator_free_ptr(context.allocator, j)
+	for n in collections.array_to_slice(&j.names) { memory.free_string(n.name, context.allocator) }
+	collections.array_destroy(&j.names)
+	memory.free_ptr(j, context.allocator)
 }
 
 @(private)
@@ -204,20 +204,17 @@ fs_job_work :: proc(data: rawptr) {
 		if j.kind == .File && !j.is_dir {
 			slash := strings.last_index_any(j.path, "\\/")
 			j.file = forms.File{
-				path = strings.clone_or_empty(context.allocator, j.path), name = strings.clone_or_empty(context.allocator, j.path[slash + 1:]), mime = strings.clone_or_empty(context.allocator, mime_type_for_name(j.path)),
-				size = info.size, modified_ms = f64((info.modification_time)._nsec) / 1e6,
+				path = (strings.clone(j.path, context.allocator) or_else ""), name = (strings.clone(j.path[slash + 1:], context.allocator) or_else ""), mime = (strings.clone(mime_type_for_name(j.path), context.allocator) or_else ""),
+				size = info.size, modified_ms = f64(i64(time.instant_to_unix_nanoseconds(info.modification_time))) / 1e6,
 			}
 		}
 	case .List:
-		h, err := os.open(j.path)
-		if err != .None { break }
-		defer os.close(h)
-		infos, rerr := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(os.heap_allocator(), "/proc/self/fd/%d", fmt.value((h).fd)))
-		if rerr != nil { break }
+		infos, rerr := os.read_directory(j.path, context.temp_allocator)
+		if rerr != .None { break }
 		j.found = true
-		for fi in infos { collections.array_alloc_append(&j.names, Fs_Listed{name = strings.clone_or_empty(context.allocator, fi.name), is_dir = fi.type == .Directory}) }
+		for fi in infos { collections.array_append(&j.names, Fs_Listed{name = (strings.clone(fi.name, context.allocator) or_else ""), is_dir = fi.type == .Directory}) }
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private)
@@ -256,8 +253,8 @@ FsEntry_file :: proc(c: ^Call, entry: Api_FsEntry) -> u64 {
 	p := c.page
 	pr := promise_create(p, c.owner)
 	e := entry.data
-	j := memory.allocator_new(context.allocator, Fs_Job)
-	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .File, path = strings.clone_or_empty(context.allocator, fs_entry_path(e))}
+	j := (memory.new(Fs_Job, context.allocator) or_else nil)
+	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .File, path = (strings.clone(fs_entry_path(e), context.allocator) or_else "")}
 	fs_job_start(p, j)
 	return pr
 }
@@ -269,17 +266,17 @@ FsEntry_lookup :: proc(c: ^Call, dir: Api_FsEntry, path: string, directory: bool
 	rel, ok := fs_resolve(e.rel, path)
 	if !ok { promise_reject(p, pr, i64(Api_Error.Security), "SecurityError: the path leaves what was dropped"); return pr }
 	sub := Fs_Entry{root = e.root, rel = rel}
-	j := memory.allocator_new(context.allocator, Fs_Job)
-	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .Lookup, want_dir = directory, path = strings.clone_or_empty(context.allocator, fs_entry_path(&sub)),
-		rel = strings.clone_or_empty(context.allocator, rel), root = strings.clone_or_empty(context.allocator, e.root), fs = strings.clone_or_empty(context.allocator, e.fs)}
+	j := (memory.new(Fs_Job, context.allocator) or_else nil)
+	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .Lookup, want_dir = directory, path = (strings.clone(fs_entry_path(&sub), context.allocator) or_else ""),
+		rel = (strings.clone(rel, context.allocator) or_else ""), root = (strings.clone(e.root, context.allocator) or_else ""), fs = (strings.clone(e.fs, context.allocator) or_else "")}
 	fs_job_start(p, j)
 	return pr
 }
 
 FsEntry_createReader :: proc(c: ^Call, dir: Api_FsEntry) -> u64 {
 	e := dir.data
-	r := memory.allocator_new(context.allocator, Fs_Reader)
-	r.dir = Fs_Entry{root = strings.clone_or_empty(context.allocator, e.root), rel = strings.clone_or_empty(context.allocator, e.rel), is_dir = e.is_dir, fs = strings.clone_or_empty(context.allocator, e.fs)}
+	r := (memory.new(Fs_Reader, context.allocator) or_else nil)
+	r.dir = Fs_Entry{root = (strings.clone(e.root, context.allocator) or_else ""), rel = (strings.clone(e.rel, context.allocator) or_else ""), is_dir = e.is_dir, fs = (strings.clone(e.fs, context.allocator) or_else "")}
 	r.owner = c.owner
 	return object_create(c.page, &fs_reader_vt, r, c.owner)
 }
@@ -287,12 +284,12 @@ FsEntry_createReader :: proc(c: ^Call, dir: Api_FsEntry) -> u64 {
 // The next batch: up to FS_BATCH entries made now from the listing, 0 at the end.
 @(private)
 fs_reader_batch :: proc(p: ^Page, r: ^Fs_Reader, pr: u64) {
-	collections.array_alloc_clear(&r.batch)
+	collections.array_clear(&r.batch)
 	for r.next < r.names.count && r.batch.count < FS_BATCH {
 		n := r.names.data[r.next]
 		r.next += 1
-		rel := r.dir.rel == "" ? n.name : (strings.concatenate(context.temp_allocator, []string{r.dir.rel, "/", n.name}) or_else "")
-		collections.array_alloc_append(&r.batch, fs_entry_new(p, r.owner, r.dir.root, rel, r.dir.fs, n.is_dir))
+		rel := r.dir.rel == "" ? n.name : (strings.concatenate([]string{r.dir.rel, "/", n.name}, context.temp_allocator) or_else "")
+		collections.array_append(&r.batch, fs_entry_new(p, r.owner, r.dir.root, rel, r.dir.fs, n.is_dir))
 	}
 	promise_resolve(p, pr, i64(r.batch.count))
 }
@@ -306,19 +303,19 @@ FsReader_read :: proc(c: ^Call, reader: Api_FsReader) -> u64 {
 	if r.listed {
 		// from a task, as the first batch
 		Later :: struct { reader, promise: u64 }
-		l := memory.allocator_new(context.allocator, Later)
+		l := (memory.new(Later, context.allocator) or_else nil)
 		l^ = {reader.handle, pr}
 		post_page_task(p, proc(pg: ^Page, data: rawptr) {
 			l := (^Later)(data)
-			defer memory.allocator_free_ptr(context.allocator, l)
+			defer memory.free_ptr(l, context.allocator)
 			if pg == nil { return }
 			if rd := (^Fs_Reader)(object_data(pg, l.reader, &fs_reader_vt)); rd != nil { fs_reader_batch(pg, rd, l.promise) } else { promise_reject(pg, l.promise, i64(Api_Error.Invalid_State), "InvalidStateError: the reader is gone") }
 		}, l)
 		return pr
 	}
 	r.busy = true
-	j := memory.allocator_new(context.allocator, Fs_Job)
-	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .List, path = strings.clone_or_empty(context.allocator, fs_entry_path(&r.dir)), reader = reader.handle}
+	j := (memory.new(Fs_Job, context.allocator) or_else nil)
+	j^ = {page = p.web.id, promise = pr, owner = c.owner, kind = .List, path = (strings.clone(fs_entry_path(&r.dir), context.allocator) or_else ""), reader = reader.handle}
 	fs_job_start(p, j)
 	return pr
 }

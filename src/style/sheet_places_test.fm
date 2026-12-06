@@ -14,7 +14,7 @@ sheets_follow_their_owners_in_tree_order :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	testing.expect(t, style_of(f.st, dom.find_by_id(f.doc, "p")).color == {0, 0, 1, 1}, "the later sheet wins")
 	one, two: ^Sheet
-	for s in collections.array_alloc_slice(&f.eng.sheets) {
+	for s in collections.array_to_slice(&f.eng.sheets) {
 		if s.origin != .Author { continue }
 		if s.owner == dom.find_by_id(f.doc, "one") { one = s }
 		if s.owner == dom.find_by_id(f.doc, "two") { two = s }

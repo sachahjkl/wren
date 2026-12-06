@@ -1,6 +1,7 @@
 #module style
 
 #import "std:slice"
+#import "base:intrinsics"
 #import "std:strings"
 #import "std:sync"
 time :: #import "std:temporal"
@@ -48,11 +49,11 @@ Arrived_Rule :: struct { sheet: ^Sheet, rule: ^css.Rule }
 @(private)
 rule_arrived :: proc(e: ^Engine, s: ^Sheet, r: ^css.Rule, at_end: bool) -> bool {
 	if e.dirty_other { return false }
-	for a in collections.array_alloc_slice(&e.arrived) { if a == s { s.version += 1; return true } }   // (its rules are read when it joins)
+	for a in collections.array_to_slice(&e.arrived) { if a == s { s.version += 1; return true } }   // (its rules are read when it joins)
 	if !at_end || !s.indexed || s.origin != .Author || s.in_layer { return false }
 	s.version += 1
 	e.dirty = true
-	collections.array_alloc_append(&e.arrived_rules, Arrived_Rule{s, r})
+	collections.array_append(&e.arrived_rules, Arrived_Rule{s, r})
 	return true
 }
 
@@ -62,7 +63,7 @@ sheets_sorted :: proc(e: ^Engine, doc: ^dom.Document) -> bool {
 	order_sheets(e, doc)
 	sheets_sort(e)
 	last: u32
-	for x in collections.array_alloc_slice(&e.sheets) {
+	for x in collections.array_to_slice(&e.sheets) {
 		if !x.indexed { continue }
 		if x.order_first < last { return false }
 		last = x.order_first
@@ -88,7 +89,7 @@ rules_extend :: proc(list: []^css.Rule) -> bool {
 keyframes_in_use :: proc(list: []^css.Rule, used: ^collections.Map(string, bool)) -> bool {
 	for r in list {
 		#partial switch r.kind {
-		case .Keyframes: if collections.map_alloc_has(used, r.name) { return true }
+		case .Keyframes: if collections.map_has(used, r.name) { return true }
 		case .Media, .Supports, .Container: if keyframes_in_use(r.rules, used) { return true }
 		}
 	}
@@ -98,9 +99,9 @@ keyframes_in_use :: proc(list: []^css.Rule, used: ^collections.Map(string, bool)
 // The animation names of the elements styled.
 @(private = "file")
 animation_names :: proc(s: ^Styled, out: ^collections.Map(string, bool)) {
-	for c in collections.array_alloc_slice(&s.by_node) {
+	for c in collections.array_to_slice(&s.by_node) {
 		if c == nil { continue }
-		for n in c.animation_name { if n != "" { collections.map_alloc_set(out, n, true) } }
+		for n in c.animation_name { if n != "" { collections.map_set(out, n, true) } }
 	}
 }
 
@@ -116,26 +117,26 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 	if e.arrived.count + e.arrived_rules.count + e.arrived_imports.count == 0 || !e.settings.inc_enabled || !e.settings.sheet_partial { return refused(e, "style rules changed") }
 	if e.shadow.doc_adopted.count > 0 { return refused(e, "style rules changed: the document has adopted sheets") }
 	used: collections.Map(string, bool)
-	if sync.atomic_load(&s.motion) {
-		used = collections.map_alloc_make(context.temp_allocator, string, bool, 16)
+	if intrinsics.atomic_load(&s.motion) {
+		used = collections.map_make(string, bool, 16, context.temp_allocator)
 		animation_names(s, &used)
 	}
-	for a in collections.array_alloc_slice(&e.arrived) {
+	for a in collections.array_to_slice(&e.arrived) {
 		if a.in_layer { return refused(e, "a sheet in a layer came") }
 		if !rules_extend(a.sheet.rules) { return refused(e, "a sheet with @layer, @property or @position-try came") }
 		if used.count > 0 && keyframes_in_use(a.sheet.rules, &used) { return refused(e, "a sheet came with @keyframes that elements use") }
 	}
-	for slot in collections.array_alloc_slice(&e.arrived_imports) {
+	for slot in collections.array_to_slice(&e.arrived_imports) {
 		if !rules_extend(slot.child.sheet.rules) { return refused(e, "an @import with @layer, @property or @position-try came") }
 		if used.count > 0 && keyframes_in_use(slot.child.sheet.rules, &used) { return refused(e, "an @import came with @keyframes that elements use") }
 	}
-	for &a in collections.array_alloc_slice(&e.arrived_rules) {
+	for &a in collections.array_to_slice(&e.arrived_rules) {
 		one := []^css.Rule{a.rule}
 		if !rules_extend(one) { return refused(e, "a rule with @layer, @property or @position-try came") }
 		if used.count > 0 && keyframes_in_use(one, &used) { return refused(e, "a rule came with @keyframes that elements use") }
 	}
-	t0 := os.tick_now()
-	defer { rebuild_total.n += 1; rebuild_total.ns += i64(os.tick_since(t0)); rebuild_total.sheets += e.arrived.count }
+	t0 := time.monotonic_now()
+	defer { rebuild_total.n += 1; rebuild_total.ns += i64(time.monotonic_since(t0)); rebuild_total.sheets += e.arrived.count }
 	// those already in the index stand in the order they were numbered: a sheet moved in the document meanwhile is for the rebuild
 	if !sheets_sorted(e, doc) { return refused(e, "a sheet moved in the document") }
 	e.cur = &e.rules
@@ -143,7 +144,7 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 	defer e.fresh_on = false
 	faces, frames := e.font_faces.count, e.keyframes.count
 	high := e.rules.order
-	for x, i in collections.array_alloc_slice(&e.sheets) {
+	for x, i in collections.array_to_slice(&e.sheets) {
 		if x.indexed || x.disabled || x.scope != base.NIL_HANDLE || x.constructed { continue }
 		before, after: ^Sheet
 		for k := i - 1; k >= 0; k -= 1 { if e.sheets.data[k].indexed { before = e.sheets.data[k]; break } }
@@ -160,7 +161,7 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 			return refused(e, "a sheet came that styles another tree, or too long for its place")
 		}
 	}
-	for slot in collections.array_alloc_slice(&e.arrived_imports) {
+	for slot in collections.array_to_slice(&e.arrived_imports) {
 		e.rules.order = slot.order
 		flatten_import(e, slot, LayerCtx{rank = UNLAYERED})
 		if e.fresh_other || e.rules.order > slot.order + IMPORT_ORDER_GAP {
@@ -168,7 +169,7 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 			return refused(e, "an @import came that styles another tree, or too long for its place")
 		}
 	}
-	for a in collections.array_alloc_slice(&e.arrived_rules) {
+	for a in collections.array_to_slice(&e.arrived_rules) {
 		x := a.sheet
 		if x.disabled || (len(x.media) > 0 && !css.media_matches(x.media, e.env)) { continue }
 		e.rules.order = x.order_last
@@ -185,20 +186,20 @@ engine_extend :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> bool {
 	e.cur_base_url = ""
 	e.rules.order = high
 	if e.font_faces.count > faces {
-		slice.stable_sort_by(collections.array_alloc_slice(&e.font_faces), proc(a, b: Font_Face_Ref) -> bool { return a.order < b.order })
+		slice.stable_sort_by(collections.array_to_slice(&e.font_faces), proc(a, b: Font_Face_Ref) -> bool { return a.order < b.order })
 		parse_font_faces(e)
 	}
 	if e.keyframes.count > frames {
-		collections.map_alloc_clear(&e.keyframe_sets)
+		collections.map_clear(&e.keyframe_sets)
 		compile_keyframes(e)
 	}
 	e.rebuilds += 1
 	inv_extend(e, &e.fresh.index)
 	e.dirty = false
 	e.arrivals_due = true
-	collections.array_alloc_clear(&e.arrived)
-	collections.array_alloc_clear(&e.arrived_rules)
-	collections.array_alloc_clear(&e.arrived_imports)
+	collections.array_clear(&e.arrived)
+	collections.array_clear(&e.arrived_rules)
+	collections.array_clear(&e.arrived_imports)
 	return true
 }
 
@@ -210,10 +211,10 @@ import_arrives :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot) -> bool {
 	if e.dirty_other || top.origin != .Author || top.scope != base.NIL_HANDLE || top.constructed { return false }
 	for a := parent; a != nil; a = a.parent { if a.in_layer { return false } }
 	if slot.rule.layer != "" { return false }
-	for a in collections.array_alloc_slice(&e.arrived) { if a == top { return true } }
+	for a in collections.array_to_slice(&e.arrived) { if a == top { return true } }
 	if !top.indexed || !slot.placed || top.order_first == top.order_last { return false }   // (a media that does not match: its numbers are of an earlier rebuild)
 	e.dirty = true
-	collections.array_alloc_append(&e.arrived_imports, slot)
+	collections.array_append(&e.arrived_imports, slot)
 	return true
 }
 
@@ -221,7 +222,7 @@ import_arrives :: proc(e: ^Engine, parent: ^Sheet, slot: ^Import_Slot) -> bool {
 @(private = "file")
 next_indexed :: proc(e: ^Engine, s: ^Sheet) -> ^Sheet {
 	seen := false
-	for x in collections.array_alloc_slice(&e.sheets) {
+	for x in collections.array_to_slice(&e.sheets) {
 		if seen && x.indexed { return x }
 		if x == s { seen = true }
 	}
@@ -237,8 +238,8 @@ fresh_clear :: proc(e: ^Engine) {
 
 @(private)
 departed_free :: proc(e: ^Engine) {
-	for s in collections.array_alloc_slice(&e.departed) { sheet_free(s) }
-	collections.array_alloc_clear(&e.departed)
+	for s in collections.array_to_slice(&e.departed) { sheet_free(s) }
+	collections.array_clear(&e.departed)
 	e.departures_due = false
 }
 
@@ -267,7 +268,7 @@ in_ranges :: proc(order: u32, ranges: [][2]u32) -> bool {
 sheet_departs :: proc(e: ^Engine, s: ^Sheet) {
 	plain := s.indexed && s.origin == .Author && s.scope == base.NIL_HANDLE && !s.constructed && !s.in_layer && s.imports.count == 0 && !s.disabled
 	if plain && e.settings.inc_enabled && e.settings.sheet_partial && !e.dirty_other && e.departed.count < SHEETS_DEPARTED_MAX && rules_plain(s.sheet.rules) {
-		collections.array_alloc_append(&e.departed, s)
+		collections.array_append(&e.departed, s)
 		e.departures_due = true
 		return
 	}
@@ -282,28 +283,28 @@ engine_departures_due :: proc(e: ^Engine) -> bool { return e.departures_due }
 @(private = "file")
 entries_split :: proc(list: ^collections.Array(Entry), ranges: [][2]u32, gone: ^collections.Array(Entry)) {
 	kept := 0
-	for ent in collections.array_alloc_slice(list) {
+	for ent in collections.array_to_slice(list) {
 		if in_ranges(ent.rule.order, ranges) {
-			if gone != nil { collections.array_alloc_append(gone, ent) }
+			if gone != nil { collections.array_append(gone, ent) }
 		} else {
 			list.data[kept] = ent
 			kept += 1
 		}
 	}
-	_ = collections.array_alloc_resize(list, kept)
+	_ = collections.array_resize(list, kept)
 }
 
 @(private = "file")
 entries_move :: proc(from, to: ^collections.Map(string, collections.Array(Entry)), ranges: [][2]u32, own_key: bool = false) {
-	gone := collections.array_alloc_make(context.temp_allocator, Entry, 16)
+	gone := collections.array_make(Entry, 16, context.temp_allocator)
 	for &_me0 in from.entries { if _me0.state != .Occupied do continue; k := _me0.key;
-		collections.array_alloc_clear(&gone)
+		collections.array_clear(&gone)
 		entries_split(&_me0.value, ranges, &gone)
 		if gone.count == 0 { continue }
-		key := own_key ? strings.clone_or_empty(context.allocator, k) : k
-		dst := collections.array_alloc_make(context.allocator, Entry, gone.count)
-		collections.array_alloc_append_slice(&dst, collections.array_alloc_slice(&gone))
-		collections.map_alloc_set(to, key, dst)
+		key := own_key ? (strings.clone(k, context.allocator) or_else "") : k
+		dst := collections.array_make(Entry, gone.count, context.allocator)
+		collections.append_slice(&dst, collections.array_to_slice(&gone))
+		collections.map_set(to, key, dst)
 	}
 }
 
@@ -316,22 +317,22 @@ index_take :: proc(e: ^Engine, ranges: [][2]u32) {
 	entries_move(&rs.index.by_tag, &to.by_tag, ranges)
 	entries_move(&rs.index.by_attr, &to.by_attr, ranges, own_key = true)
 	entries_move(&rs.index.by_attr_name, &to.by_attr_name, ranges)
-	for _me0 in to.by_attr.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_alloc_set(&to.attr_names, k[:strings.index_byte(k, 0)], true) }
+	for _me0 in to.by_attr.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.map_set(&to.attr_names, k[:strings.index_byte(k, 0)], true) }
 	entries_split(&rs.index.root, ranges, &to.root)
 	entries_split(&rs.index.universal, ranges, &to.universal)
 	entries_split(&rs.index.backdrop, ranges, &to.backdrop)
 	entries_split(&rs.state_entries, ranges, nil)
 	// (what was parsed of the sheet goes with it)
-	collections.array_alloc_clear(&e.container_conds)
+	collections.array_clear(&e.container_conds)
 	e.container_conds_lost = true
 	frames := e.keyframes.count
-	for i := e.keyframes.count - 1; i >= 0; i -= 1 { if in_ranges(e.keyframes.data[i].order, ranges) { collections.array_alloc_ordered_remove(&e.keyframes, i) } }
+	for i := e.keyframes.count - 1; i >= 0; i -= 1 { if in_ranges(e.keyframes.data[i].order, ranges) { collections.ordered_remove(&e.keyframes, i) } }
 	if e.keyframes.count < frames {
-		collections.map_alloc_clear(&e.keyframe_sets)
+		collections.map_clear(&e.keyframe_sets)
 		compile_keyframes(e)
 	}
 	faces := e.font_faces.count
-	for i := e.font_faces.count - 1; i >= 0; i -= 1 { if in_ranges(e.font_faces.data[i].order, ranges) { collections.array_alloc_ordered_remove(&e.font_faces, i) } }
+	for i := e.font_faces.count - 1; i >= 0; i -= 1 { if in_ranges(e.font_faces.data[i].order, ranges) { collections.ordered_remove(&e.font_faces, i) } }
 	if e.font_faces.count < faces { parse_font_faces(e) }
 }
 
@@ -339,7 +340,7 @@ index_take :: proc(e: ^Engine, ranges: [][2]u32) {
 @(private = "file")
 styles_other_trees :: proc(rs: ^Rule_Set, ranges: [][2]u32) -> bool {
 	for list in ([3]collections.Array(Entry){rs.slotted_entries, rs.part_entries, rs.host_entries}) {
-		for ent in collections.array_alloc_slice(&list) { if in_ranges(ent.rule.order, ranges) { return true } }
+		for ent in collections.array_to_slice(&list) { if in_ranges(ent.rule.order, ranges) { return true } }
 	}
 	return false
 }
@@ -347,26 +348,26 @@ styles_other_trees :: proc(rs: ^Rule_Set, ranges: [][2]u32) -> bool {
 // The elements that match the entries of Engine.fresh; past `limit`, false.
 @(private = "file")
 fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hits: collections.Array(base.Handle), ok: bool) {
-	hits = collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	hits = collections.array_make(base.Handle, 0, context.temp_allocator)
 	Frame :: struct { h: base.Handle, bloom: Bloom }
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	root := dom.get(doc, doc.root)
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_alloc_append(&stack, Frame{h = c}) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame{h = c}) }
 	p.fresh_probe = true
 	defer p.fresh_probe = false
 	ctx := Elem_Ctx{set = &e.fresh}
 	for stack.count > 0 {
-		f := collections.array_alloc_pop_or_zero(&stack)
+		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
 		if n == nil || n.kind != .Element { continue }
 		collect_entries(p, f.h, n, &f.bloom, ctx, nil)
 		for l in p.lists {
-			if l.count > 0 { collections.array_alloc_append(&hits, f.h); break }
+			if l.count > 0 { collections.array_append(&hits, f.h); break }
 		}
 		if hits.count > limit { return hits, false }
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Frame{h = ch, bloom = child_bloom}) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame{h = ch, bloom = child_bloom}) }
 	}
 	return hits, true
 }
@@ -375,18 +376,18 @@ fresh_hits :: proc(e: ^Engine, doc: ^dom.Document, p: ^Pass, limit: int) -> (hit
 // caller makes a full pass; `changed`: some computed style differs. The document's mutations are styled already.
 restyle_departures :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
 	if !e.departures_due { return false, true }
-	ranges := collections.array_alloc_make(context.temp_allocator, [2]u32, e.departed.count)
-	for x in collections.array_alloc_slice(&e.departed) {
-		if x.indexed { collections.array_alloc_append(&ranges, [2]u32{x.order_first, x.order_last}); x.indexed = false }
+	ranges := collections.array_make([2]u32, e.departed.count, context.temp_allocator)
+	for x in collections.array_to_slice(&e.departed) {
+		if x.indexed { collections.array_append(&ranges, [2]u32{x.order_first, x.order_last}); x.indexed = false }
 	}
-	if styles_other_trees(&e.rules, collections.array_alloc_slice(&ranges)) { return arrival_fail(e, "a sheet that styled another tree went") }
-	if sync.atomic_load(&s.motion) {
-		used := collections.map_alloc_make(context.temp_allocator, string, bool, 16)
+	if styles_other_trees(&e.rules, collections.array_to_slice(&ranges)) { return arrival_fail(e, "a sheet that styled another tree went") }
+	if intrinsics.atomic_load(&s.motion) {
+		used := collections.map_make(string, bool, 16, context.temp_allocator)
 		animation_names(s, &used)
-		for x in collections.array_alloc_slice(&e.departed) { if keyframes_in_use(x.sheet.rules, &used) { return arrival_fail(e, "a sheet went with @keyframes that elements use") } }
+		for x in collections.array_to_slice(&e.departed) { if keyframes_in_use(x.sheet.rules, &used) { return arrival_fail(e, "a sheet went with @keyframes that elements use") } }
 	}
 	e.departures_due = false
-	index_take(e, collections.array_alloc_slice(&ranges))
+	index_take(e, collections.array_to_slice(&ranges))
 	defer fresh_clear(e)
 	if base.arena_committed(&s.arena) - int(s.base_used) + s.partial_bytes > e.settings.restyle_waste_bytes { return arrival_fail(e, "memory left by partial restyles") }
 	class_bits_resume(e, doc)
@@ -395,18 +396,18 @@ restyle_departures :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^ho
 	defer pass_destroy(p)
 	hits, within := fresh_hits(e, doc, p, int(e.settings.inc_max_ratio * f32(max(doc.nodes.count, 1))))
 	if !within { return arrival_fail(e, "a sheet that went reaches too much") }
-	return restyle_roots(e, doc, s, p, collections.array_alloc_slice(&hits), pool)
+	return restyle_roots(e, doc, s, p, collections.array_to_slice(&hits), pool)
 }
 
 // The elements forced hidden or shown since the last pass, in place: what compute_element says of each, and what they pass on.
 restyle_hidden :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
-	defer collections.array_alloc_clear(&e.hidden_changed)
-	roots := collections.array_alloc_make(context.temp_allocator, base.Handle, e.hidden_changed.count)
-	for h in collections.array_alloc_slice(&e.hidden_changed) { if connected(doc, h) && dom.get(doc, h).kind == .Element { collections.array_alloc_append(&roots, h) } }
+	defer collections.array_clear(&e.hidden_changed)
+	roots := collections.array_make(base.Handle, e.hidden_changed.count, context.temp_allocator)
+	for h in collections.array_to_slice(&e.hidden_changed) { if connected(doc, h) && dom.get(doc, h).kind == .Element { collections.array_append(&roots, h) } }
 	if roots.count == 0 { return false, true }
 	p := pass_make(e, s, doc, s.state)
 	defer pass_destroy(p)
-	return restyle_roots(e, doc, s, p, collections.array_alloc_slice(&roots), pool)
+	return restyle_roots(e, doc, s, p, collections.array_to_slice(&roots), pool)
 }
 
 engine_hidden_changed :: proc(e: ^Engine) -> bool { return e.hidden_changed.count > 0 }
@@ -432,5 +433,5 @@ restyle_arrivals :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host
 	defer pass_destroy(p)
 	hits, within := fresh_hits(e, doc, p, int(e.settings.inc_max_ratio * f32(max(doc.nodes.count, 1))))
 	if !within { return arrival_fail(e, "a sheet that came reaches too much") }
-	return restyle_roots(e, doc, s, p, collections.array_alloc_slice(&hits), pool)
+	return restyle_roots(e, doc, s, p, collections.array_to_slice(&hits), pool)
 }

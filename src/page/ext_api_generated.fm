@@ -2184,7 +2184,7 @@ ext_invoke_action_get_user_settings :: proc(x: ^Ext_Call) {
 	ext_action_get_user_settings(x)
 }
 
-ext_check_action_get_user_settings :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("action.getUserSettings()") : "" }
+ext_check_action_get_user_settings :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("action.getUserSettings()") : "" }
 
 Ext_Alarms_Create_Args :: struct {
 	name: Maybe(string),
@@ -2263,7 +2263,7 @@ ext_invoke_alarms_get_all :: proc(x: ^Ext_Call) {
 	ext_alarms_get_all(x)
 }
 
-ext_check_alarms_get_all :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("alarms.getAll()") : "" }
+ext_check_alarms_get_all :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("alarms.getAll()") : "" }
 
 Ext_Alarms_Clear_Args :: struct {
 	name: Maybe(string),
@@ -2304,7 +2304,7 @@ ext_invoke_alarms_clear_all :: proc(x: ^Ext_Call) {
 	ext_alarms_clear_all(x)
 }
 
-ext_check_alarms_clear_all :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("alarms.clearAll()") : "" }
+ext_check_alarms_clear_all :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("alarms.clearAll()") : "" }
 
 Ext_Idle_Query_State_Args :: struct {
 	detection_interval_in_seconds: i64,
@@ -2369,7 +2369,7 @@ ext_invoke_management_get_self :: proc(x: ^Ext_Call) {
 	ext_management_get_self(x)
 }
 
-ext_check_management_get_self :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("management.getSelf()") : "" }
+ext_check_management_get_self :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("management.getSelf()") : "" }
 
 Ext_Offscreen_Create_Document_Args :: struct {
 	parameters: Ext_Offscreen_Create_Parameters,
@@ -2406,7 +2406,7 @@ ext_invoke_offscreen_has_document :: proc(x: ^Ext_Call) {
 	ext_offscreen_has_document(x)
 }
 
-ext_check_offscreen_has_document :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("offscreen.hasDocument()") : "" }
+ext_check_offscreen_has_document :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("offscreen.hasDocument()") : "" }
 
 // ext_offscreen_close_document :: proc(x: ^Ext_Call)
 @(private = "file")
@@ -2415,7 +2415,7 @@ ext_invoke_offscreen_close_document :: proc(x: ^Ext_Call) {
 	ext_offscreen_close_document(x)
 }
 
-ext_check_offscreen_close_document :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("offscreen.closeDocument()") : "" }
+ext_check_offscreen_close_document :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("offscreen.closeDocument()") : "" }
 
 Ext_Permissions_Contains_Args :: struct {
 	permissions: Maybe(Ext_Permissions_Permissions),
@@ -2456,7 +2456,7 @@ ext_invoke_permissions_get_all :: proc(x: ^Ext_Call) {
 	ext_permissions_get_all(x)
 }
 
-ext_check_permissions_get_all :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("permissions.getAll()") : "" }
+ext_check_permissions_get_all :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("permissions.getAll()") : "" }
 
 Ext_Permissions_Request_Args :: struct {
 	permissions: Maybe(Ext_Permissions_Permissions),
@@ -2569,7 +2569,7 @@ ext_invoke_runtime_get_platform_info :: proc(x: ^Ext_Call) {
 	ext_runtime_get_platform_info(x)
 }
 
-ext_check_runtime_get_platform_info :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("runtime.getPlatformInfo()") : "" }
+ext_check_runtime_get_platform_info :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("runtime.getPlatformInfo()") : "" }
 
 Ext_Runtime_Set_Uninstall_Url_Args :: struct {
 	url: Maybe(string),
@@ -2638,7 +2638,7 @@ ext_invoke_runtime_reload :: proc(x: ^Ext_Call) {
 	ext_runtime_reload(x)
 }
 
-ext_check_runtime_reload :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("runtime.reload()") : "" }
+ext_check_runtime_reload :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("runtime.reload()") : "" }
 
 // ext_runtime_open_options_page :: proc(x: ^Ext_Call)
 @(private = "file")
@@ -2647,7 +2647,7 @@ ext_invoke_runtime_open_options_page :: proc(x: ^Ext_Call) {
 	ext_runtime_open_options_page(x)
 }
 
-ext_check_runtime_open_options_page :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("runtime.openOptionsPage()") : "" }
+ext_check_runtime_open_options_page :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("runtime.openOptionsPage()") : "" }
 
 Ext_Scripting_Execute_Script_Args :: struct {
 	injection: Ext_Scripting_Script_Injection,
@@ -2944,7 +2944,7 @@ ext_invoke_storage_local_clear :: proc(x: ^Ext_Call) {
 	ext_storage_clear(x)
 }
 
-ext_check_storage_local_clear :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.local.clear()") : "" }
+ext_check_storage_local_clear :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.local.clear()") : "" }
 
 Ext_Storage_Bytes_Args :: struct {
 	keys: Ext_Storage_Keys,
@@ -2985,7 +2985,7 @@ ext_invoke_storage_local_get_keys :: proc(x: ^Ext_Call) {
 	ext_storage_keys(x)
 }
 
-ext_check_storage_local_get_keys :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.local.getKeys()") : "" }
+ext_check_storage_local_get_keys :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.local.getKeys()") : "" }
 
 @(private = "file")
 EXT_SPEC_STORAGE_SYNC_GET := [1]Ext_Param_Spec{{kinds = {.String, .Array, .Object}, optional = true}}
@@ -3070,7 +3070,7 @@ ext_invoke_storage_sync_clear :: proc(x: ^Ext_Call) {
 	ext_storage_clear(x)
 }
 
-ext_check_storage_sync_clear :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.sync.clear()") : "" }
+ext_check_storage_sync_clear :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.sync.clear()") : "" }
 
 @(private = "file")
 EXT_SPEC_STORAGE_SYNC_GET_BYTES_IN_USE := [1]Ext_Param_Spec{{kinds = {.String, .Array, .Object}, optional = true}}
@@ -3107,7 +3107,7 @@ ext_invoke_storage_sync_get_keys :: proc(x: ^Ext_Call) {
 	ext_storage_keys(x)
 }
 
-ext_check_storage_sync_get_keys :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.sync.getKeys()") : "" }
+ext_check_storage_sync_get_keys :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.sync.getKeys()") : "" }
 
 @(private = "file")
 EXT_SPEC_STORAGE_SESSION_GET := [1]Ext_Param_Spec{{kinds = {.String, .Array, .Object}, optional = true}}
@@ -3192,7 +3192,7 @@ ext_invoke_storage_session_clear :: proc(x: ^Ext_Call) {
 	ext_storage_clear(x)
 }
 
-ext_check_storage_session_clear :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.session.clear()") : "" }
+ext_check_storage_session_clear :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.session.clear()") : "" }
 
 @(private = "file")
 EXT_SPEC_STORAGE_SESSION_GET_BYTES_IN_USE := [1]Ext_Param_Spec{{kinds = {.String, .Array, .Object}, optional = true}}
@@ -3229,7 +3229,7 @@ ext_invoke_storage_session_get_keys :: proc(x: ^Ext_Call) {
 	ext_storage_keys(x)
 }
 
-ext_check_storage_session_get_keys :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("storage.session.getKeys()") : "" }
+ext_check_storage_session_get_keys :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("storage.session.getKeys()") : "" }
 
 Ext_Storage_Session_Set_Access_Level_Args :: struct {
 	access_options: Ext_Storage_Access_Options,
@@ -3382,7 +3382,7 @@ ext_invoke_tabs_get_current :: proc(x: ^Ext_Call) {
 	ext_tabs_get_current(x)
 }
 
-ext_check_tabs_get_current :: proc(args: json.Array) -> string { return args.count > 0 ? ext_signature_error("tabs.getCurrent()") : "" }
+ext_check_tabs_get_current :: proc(args: json.Array) -> string { return args.items.count > 0 ? ext_signature_error("tabs.getCurrent()") : "" }
 
 Ext_Tabs_Create_Args :: struct {
 	create_properties: Ext_Tabs_Create_Properties,

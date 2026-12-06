@@ -157,7 +157,7 @@ Gradient_Paint :: struct {
 gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradient_Paint {
 	MIN_RADIUS :: 0.001
 	w, h := size.x, size.y
-	out := memory.allocator_new(context.temp_allocator, Gradient_Paint)
+	out := (memory.new(Gradient_Paint, context.temp_allocator) or_else nil)
 	out.kind, out.repeating = g.kind, g.repeating
 	line: f32
 	switch g.kind {
@@ -194,7 +194,7 @@ gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradie
 	}
 	if line <= 0 { line = MIN_RADIUS }
 	rs := style.gradient_stops(g, line, context.temp_allocator)
-	stops := collections.array_alloc_make(context.temp_allocator, Stop, len(rs))
+	stops := collections.array_make(Stop, len(rs), context.temp_allocator)
 	for s, i in rs {
 		if s.hint {
 			if stops.count == 0 || i + 1 >= len(rs) { continue }
@@ -205,9 +205,9 @@ gradient_make :: proc(g: ^style.Gradient, size: lay.Vec2, scale: f32) -> ^Gradie
 			prev.hint = span > 0 ? clamp((s.pos - a) / span, 0, 1) : HALF
 			continue
 		}
-		collections.array_alloc_append(&stops, Stop{pos = s.pos / line, color = premultiply(s.color)})
+		collections.append(&stops, Stop{pos = s.pos / line, color = premultiply(s.color)})
 	}
-	out.stops = collections.array_alloc_slice(&stops)
+	out.stops = collections.to_slice(&stops)
 	return out
 }
 

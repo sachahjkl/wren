@@ -144,24 +144,24 @@ ext_next_id :: proc() -> u64 {
 }
 
 ext_context_by_id :: proc(id: u64) -> ^Ext_Context {
-	c, _ := collections.map_alloc_get(&ext_router().contexts, id)
+	c, _ := collections.map_get(&ext_router().contexts, id)
 	return c
 }
 
 @(private)
 ext_context_new :: proc(ext: string, kind: Ext_Kind, page: u64, u: string) -> ^Ext_Context {
-	c := memory.allocator_new(context.allocator, Ext_Context)
-	c^ = {id = ext_next_id(), ext = strings.clone_or_empty(context.allocator, ext), kind = kind, page = page, url = strings.clone_or_empty(context.allocator, u)}
-	collections.map_alloc_set(&ext_router().contexts, c.id, c)
+	c := (memory.new(Ext_Context, context.allocator) or_else nil)
+	c^ = {id = ext_next_id(), ext = (strings.clone(ext, context.allocator) or_else ""), kind = kind, page = page, url = (strings.clone(u, context.allocator) or_else "")}
+	collections.map_set(&ext_router().contexts, c.id, c)
 	return c
 }
 
 @(private)
 ext_context_free :: proc(c: ^Ext_Context) {
-	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&c.listening)
-	memory.allocator_free_string(context.allocator, c.ext); memory.allocator_free_string(context.allocator, c.url); memory.allocator_free_string(context.allocator, c.origin); memory.allocator_free_string(context.allocator, c.document)
-	memory.allocator_free_ptr(context.allocator, c)
+	for _me0 in c.listening.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+	collections.map_destroy(&c.listening)
+	memory.free_string(c.ext, context.allocator); memory.free_string(c.url, context.allocator); memory.free_string(c.origin, context.allocator); memory.free_string(c.document, context.allocator)
+	memory.free_ptr(c, context.allocator)
 }
 
 // The record of an isolated world whose engine starts in `p` for extension `e` (ext_worlds.odin): a context of kind
@@ -174,8 +174,8 @@ ext_content_context_open :: proc(p: ^Page, e: ^extensions.Extension, owner: u32)
 	top := ext_top_page(p)
 	c.top_page = page_id(top)
 	c.frame = ext_frame_id(p)
-	c.document = strings.clone_or_empty(context.allocator, ext_document_id(p))   // ext_inject.odin
-	x := memory.allocator_new(context.allocator, Ext_Realm)
+	c.document = (strings.clone(ext_document_id(p), context.allocator) or_else "")   // ext_inject.odin
+	x := (memory.new(Ext_Realm, context.allocator) or_else nil)
 	x.image = extensions.image_retain(e.image)
 	x.kind = .Content
 	x.ctx_id = c.id
@@ -212,7 +212,7 @@ ext_page_context_open :: proc(p: ^Page) -> ^Ext_Realm {
 	kind := Ext_Kind.Tab
 	if em := &r.embedder; em.page_kind != nil { kind = em.page_kind(em.user, p) }
 	c := ext_context_new(e.id, kind, page_id(p), p.env.location.href)
-	x := memory.allocator_new(context.allocator, Ext_Realm)
+	x := (memory.new(Ext_Realm, context.allocator) or_else nil)
 	x.image = extensions.image_retain(e.image)
 	x.kind = kind
 	x.ctx_id = c.id
@@ -229,10 +229,10 @@ ext_limits :: proc(reg: ^extensions.Registry) -> Ext_Limits {
 // "none", the answers owed to it are dropped.
 ext_page_context_close :: proc(id: u64) {
 	r := ext_router()
-	c, ok := collections.map_alloc_get(&r.contexts, id)
+	c, ok := collections.map_get(&r.contexts, id)
 	if !ok { return }
 	ext_context_detach(c)
-	collections.map_alloc_delete_key(&r.contexts, id)
+	collections.map_remove(&r.contexts, id)
 	ext_context_free(c)
 }
 
@@ -241,25 +241,25 @@ ext_page_context_close :: proc(id: u64) {
 ext_context_detach :: proc(c: ^Ext_Context) {
 	r := ext_router()
 	// ports
-	gone := collections.array_alloc_make(context.temp_allocator, u64, 4)
+	gone := collections.array_make(u64, 4, context.temp_allocator)
 	for _me0 in r.ports.entries { if _me0.state != .Occupied do continue; id := _me0.key; port := _me0.value;
-		if port.opener == c.id { collections.array_alloc_append(&gone, id); continue }
-		for o in collections.array_alloc_slice(&port.others) { if o == c.id { collections.array_alloc_append(&gone, id); break } }
+		if port.opener == c.id { collections.array_append(&gone, id); continue }
+		for o in collections.array_to_slice(&port.others) { if o == c.id { collections.array_append(&gone, id); break } }
 	}
-	for id in collections.array_alloc_slice(&gone) { ext_port_end_gone(id, c.id) }
+	for id in collections.array_to_slice(&gone) { ext_port_end_gone(id, c.id) }
 	// replies
-	done := collections.array_alloc_make(context.temp_allocator, u64, 4)
+	done := collections.array_make(u64, 4, context.temp_allocator)
 	for _me1 in r.replies.entries { if _me1.state != .Occupied do continue; id := _me1.key; rep := _me1.value;
-		if rep.to.ctx_id == c.id { collections.array_alloc_append(&done, id); continue }
-		for t, i in collections.array_alloc_slice(&rep.targets) {
+		if rep.to.ctx_id == c.id { collections.array_append(&done, id); continue }
+		for t, i in collections.array_to_slice(&rep.targets) {
 			if t == c.id {
-				collections.array_alloc_unordered_remove(&rep.targets, i)
-				if rep.targets.count == 0 { ext_answer(rep.to, ""); collections.array_alloc_append(&done, id) }
+				collections.unordered_remove(&rep.targets, i)
+				if rep.targets.count == 0 { ext_answer(rep.to, ""); collections.array_append(&done, id) }
 				break
 			}
 		}
 	}
-	for id in collections.array_alloc_slice(&done) { if rep, ok := collections.map_alloc_get(&r.replies, id); ok { collections.map_alloc_delete_key(&r.replies, id); collections.array_alloc_destroy(&rep.targets); memory.allocator_free_ptr(context.allocator, rep) } }
+	for id in collections.array_to_slice(&done) { if rep, ok := collections.map_get(&r.replies, id); ok { collections.map_remove(&r.replies, id); collections.array_destroy(&rep.targets); memory.free_ptr(rep, context.allocator) } }
 	ext_exec_context_gone(c.id)   // ext_scripting.odin: the functions it was running answer null
 }
 
@@ -282,9 +282,9 @@ ext_answer :: proc(to: Ext_Target, text: string) {
 // Whether `c` takes `event`: it listens, or it is a background whose script never ran (its listeners are not known yet).
 @(private)
 ext_listens :: proc(c: ^Ext_Context, event: string) -> bool {
-	if collections.map_alloc_get_or_zero(&c.listening, event) { return true }
+	if (collections.map_get(&c.listening, event) or_else {}) { return true }
 	if c.kind == .Background {
-		if b := collections.map_alloc_get_or_zero(&ext_router().backgrounds, c.ext); b != nil && !b.ever_ran { return true }
+		if b := (collections.map_get(&ext_router().backgrounds, c.ext) or_else {}); b != nil && !b.ever_ran { return true }
 	}
 	return false
 }
@@ -292,13 +292,13 @@ ext_listens :: proc(c: ^Ext_Context, event: string) -> bool {
 // Gives the event's JSON to a context (a stopped background starts). False when it cannot take it.
 ext_deliver :: proc(c: ^Ext_Context, text: string) -> bool {
 	if c.kind == .Background {
-		b := collections.map_alloc_get_or_zero(&ext_router().backgrounds, c.ext)
+		b := (collections.map_get(&ext_router().backgrounds, c.ext) or_else {})
 		return b != nil && ext_bg_event(b, text)
 	}
 	p := page_by_id(c.page)
 	if p == nil || p.closed { return false }
 	if c.kind == .Content {
-		for w in collections.array_alloc_slice(&p.worlds) { if x := w.x; x != nil && x.ctx_id == c.id { return ext_realm_push(p, x, text) } }
+		for w in collections.array_to_slice(&p.worlds) { if x := w.x; x != nil && x.ctx_id == c.id { return ext_realm_push(p, x, text) } }
 		return false
 	}
 	if p.ext == nil { return false }
@@ -308,42 +308,42 @@ ext_deliver :: proc(c: ^Ext_Context, text: string) -> bool {
 // Emits `event` with its arguments (a JSON list) to every context of the extension that listens to it.
 ext_emit :: proc(ext: string, event: string, args_json: string) {
 	r := ext_router()
-	text := fmt.printf_alloc(context.temp_allocator, `{"t":"event","e":%s,"a":%s}`, fmt.value(extensions.json_quote(event)), fmt.value(args_json))
-	targets := collections.array_alloc_make(context.temp_allocator, ^Ext_Context, 4)
-	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && ext_listens(c, event) { collections.array_alloc_append(&targets, c) } }
-	for c in collections.array_alloc_slice(&targets) { ext_deliver(c, text) }
+	text := fmt.temp(`{{"t":"event","e":{},"a":{}}}`, extensions.json_quote(event), args_json)
+	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
+	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && ext_listens(c, event) { collections.array_append(&targets, c) } }
+	for c in collections.array_to_slice(&targets) { ext_deliver(c, text) }
 }
 
 // The MessageSender of a context (JSON). A content script's names its tab (as the receiver's extension may see it), its
 // frame and its document.
 ext_sender_json :: proc(c: ^Ext_Context) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `{"id":`)
-	strings.allocator_builder_append_string(&b, extensions.json_quote(c.ext))
-	strings.allocator_builder_append_string(&b, `,"url":`)
-	strings.allocator_builder_append_string(&b, extensions.json_quote(c.url))
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, `{"id":`)
+	strings.builder_write_string(&b, extensions.json_quote(c.ext))
+	strings.builder_write_string(&b, `,"url":`)
+	strings.builder_write_string(&b, extensions.json_quote(c.url))
 	if c.kind != .Content {
-		strings.allocator_builder_append_string(&b, `,"origin":`)
-		strings.allocator_builder_append_string(&b, extensions.json_quote((strings.concatenate(context.temp_allocator, []string{extensions.SCHEME_CHROME, "://", c.ext}) or_else "")))
-		strings.allocator_builder_append_byte(&b, '}')
-		return strings.allocator_builder_to_string(&b)
+		strings.builder_write_string(&b, `,"origin":`)
+		strings.builder_write_string(&b, extensions.json_quote((strings.concatenate([]string{extensions.SCHEME_CHROME, "://", c.ext}, context.temp_allocator) or_else "")))
+		strings.builder_write_byte(&b, '}')
+		return strings.to_string(&b)
 	}
-	strings.allocator_builder_append_string(&b, `,"origin":`)
-	strings.allocator_builder_append_string(&b, extensions.json_quote(c.origin))
-	fmt.printf_builder(&b, `,"frameId":%d`, fmt.value(c.frame))
-	strings.allocator_builder_append_string(&b, `,"documentId":`)
-	strings.allocator_builder_append_string(&b, extensions.json_quote(c.document))
+	strings.builder_write_string(&b, `,"origin":`)
+	strings.builder_write_string(&b, extensions.json_quote(c.origin))
+	fmt.write(&b, `,"frameId":{}`, c.frame)
+	strings.builder_write_string(&b, `,"documentId":`)
+	strings.builder_write_string(&b, extensions.json_quote(c.document))
 	reg := ext_registry()
 	if e := extensions.registry_running(reg, extensions.SCHEME_CHROME, c.ext); e != nil {
 		for t in ext_tabs_list() {
 			if t.page != c.top_page { continue }
-			strings.allocator_builder_append_string(&b, `,"tab":`)
+			strings.builder_write_string(&b, `,"tab":`)
 			ext_tab_json_of(&b, reg, e, t)
 			break
 		}
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 ////////////////////////////////
@@ -360,10 +360,10 @@ ext_listen :: proc(context_id: u64, event: string, on: bool) {
 	c := ext_context_by_id(context_id)
 	if c == nil { return }
 	if on {
-		if !collections.map_alloc_has(&c.listening, event) { collections.map_alloc_set(&c.listening, strings.clone_or_empty(context.allocator, event), true) }
-	} else if collections.map_alloc_has(&c.listening, event) {
-		k, _ := collections.map_alloc_delete_key_kv(&c.listening, event)
-		memory.allocator_free_string(context.allocator, k)
+		if !collections.map_has(&c.listening, event) { collections.map_set(&c.listening, (strings.clone(event, context.allocator) or_else ""), true) }
+	} else if collections.map_has(&c.listening, event) {
+		k, _, _ := collections.remove_kv(&c.listening, event)
+		memory.free_string(k, context.allocator)
 	}
 	if event == EXT_IDLE_EVENT { ext_idle_schedule() }   // ext_idle.odin: the state is watched only while someone listens
 }
@@ -371,12 +371,12 @@ ext_listen :: proc(context_id: u64, event: string, on: bool) {
 // runtime.sendMessage from `from` (its message is the first of `args`, a JSON list).
 ext_send_message :: proc(from: ^Ext_Context, message: string, to: Ext_Target) {
 	r := ext_router()
-	targets := collections.array_alloc_make(context.temp_allocator, ^Ext_Context, 4)
+	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 	for _me0 in r.contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != from.ext || c.id == from.id || c.kind == .Content { continue }
-		if ext_listens(c, "runtime.onMessage") { collections.array_alloc_append(&targets, c) }
+		if ext_listens(c, "runtime.onMessage") { collections.array_append(&targets, c) }
 	}
-	ext_send_to(from, collections.array_alloc_slice(&targets), message, to)
+	ext_send_to(from, collections.array_to_slice(&targets), message, to)
 }
 
 // Which content scripts of `from`'s extension a message or a port to tab `tab` reaches: the isolated worlds in its
@@ -394,18 +394,18 @@ ext_tab_targets :: proc(from: ^Ext_Context, tab, frame: i64, document: string, e
 		if frame >= 0 && c.frame != frame { continue }
 		if document != "" && c.document != document { continue }
 		// (a document without a URL of its own is granted through its origin, as its scripts were)
-		href := extensions.url_needs_fallback(c.url) ? (strings.concatenate(context.temp_allocator, []string{c.origin, "/"}) or_else "") : c.url
+		href := extensions.url_needs_fallback(c.url) ? (strings.concatenate([]string{c.origin, "/"}, context.temp_allocator) or_else "") : c.url
 		if !extensions.extension_host_allowed(reg, e, href) { continue }
-		if ext_listens(c, event) { collections.array_alloc_append(out, c) }
+		if ext_listens(c, event) { collections.array_append(out, c) }
 	}
 	return true
 }
 
 // tabs.sendMessage: to the content scripts of the extension in a tab (ext_tab_targets).
 ext_send_to_tab :: proc(from: ^Ext_Context, tab, frame: i64, document: string, message: string, to: Ext_Target) {
-	targets := collections.array_alloc_make(context.temp_allocator, ^Ext_Context, 4)
-	if !ext_tab_targets(from, tab, frame, document, "runtime.onMessage", &targets) { ext_answer(to, fmt.printf_alloc(context.temp_allocator, "!No tab with id: %d.", fmt.value(tab))); return }
-	ext_send_to(from, collections.array_alloc_slice(&targets), message, to)
+	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
+	if !ext_tab_targets(from, tab, frame, document, "runtime.onMessage", &targets) { ext_answer(to, fmt.temp("!No tab with id: {}.", tab)); return }
+	ext_send_to(from, collections.array_to_slice(&targets), message, to)
 }
 
 // Delivers a message to `targets`; the first answer goes to `to`.
@@ -413,18 +413,18 @@ ext_send_to_tab :: proc(from: ^Ext_Context, tab, frame: i64, document: string, m
 ext_send_to :: proc(from: ^Ext_Context, targets: []^Ext_Context, message: string, to: Ext_Target) {
 	r := ext_router()
 	if len(targets) == 0 { ext_answer(to, "!Could not establish connection. Receiving end does not exist."); return }
-	rep := memory.allocator_new(context.allocator, Ext_Reply)
+	rep := (memory.new(Ext_Reply, context.allocator) or_else nil)
 	rep.id = ext_next_id()
 	rep.to = to
-	text := fmt.printf_alloc(context.temp_allocator, `{"t":"event","e":"runtime.onMessage","a":[%s,%s],"r":%d}`, fmt.value(message), fmt.value(ext_sender_json(from)), fmt.value(rep.id))
-	for c in targets { if ext_deliver(c, text) { collections.array_alloc_append(&rep.targets, c.id) } }
+	text := fmt.temp(`{{"t":"event","e":"runtime.onMessage","a":[{},{}],"r":{}}}`, message, ext_sender_json(from), rep.id)
+	for c in targets { if ext_deliver(c, text) { collections.array_append(&rep.targets, c.id) } }
 	if rep.targets.count == 0 {
-		collections.array_alloc_destroy(&rep.targets)
-		memory.allocator_free_ptr(context.allocator, rep)
+		collections.array_destroy(&rep.targets)
+		memory.free_ptr(rep, context.allocator)
 		ext_answer(to, "!Could not establish connection. Receiving end does not exist.")
 		return
 	}
-	collections.map_alloc_set(&r.replies, rep.id, rep)
+	collections.map_set(&r.replies, rep.id, rep)
 }
 
 // The answer of `context_id` to message `reply`: the first answer goes to the sender; when every receiver said it has
@@ -432,36 +432,36 @@ ext_send_to :: proc(from: ^Ext_Context, targets: []^Ext_Context, message: string
 ext_respond :: proc(context_id: u64, reply: u64, value: string, has: bool) {
 	r := ext_router()
 	if has && ext_exec_respond(context_id, reply, value) { return }   // (a scripting.executeScript function's value)
-	rep, ok := collections.map_alloc_get(&r.replies, reply)
+	rep, ok := collections.map_get(&r.replies, reply)
 	if !ok { return }
 	at := -1
-	for t, i in collections.array_alloc_slice(&rep.targets) { if t == context_id { at = i; break } }
+	for t, i in collections.array_to_slice(&rep.targets) { if t == context_id { at = i; break } }
 	if at < 0 { return }   // (not one of its receivers: a forged id answers nothing)
 	if has {
 		ext_answer(rep.to, value)
 	} else {
-		collections.array_alloc_unordered_remove(&rep.targets, at)
+		collections.unordered_remove(&rep.targets, at)
 		if rep.targets.count > 0 { return }
 		ext_answer(rep.to, "")
 	}
-	collections.map_alloc_delete_key(&r.replies, reply)
-	collections.array_alloc_destroy(&rep.targets)
-	memory.allocator_free_ptr(context.allocator, rep)
+	collections.map_remove(&r.replies, reply)
+	collections.array_destroy(&rep.targets)
+	memory.free_ptr(rep, context.allocator)
 }
 
 @(private)
-ext_port_disconnect_json :: proc(port: u64) -> string { return fmt.printf_alloc(context.temp_allocator, `{"t":"disconnect","p":%d}`, fmt.value(port)) }
+ext_port_disconnect_json :: proc(port: u64) -> string { return fmt.temp(`{{"t":"disconnect","p":{}}}`, port) }
 
 // runtime.connect: a port from `context_id` to the contexts of its extension that listen to runtime.onConnect.
 ext_connect :: proc(context_id: u64, port: u64, name: string) {
 	from := ext_context_by_id(context_id)
 	if from == nil { return }
-	targets := collections.array_alloc_make(context.temp_allocator, ^Ext_Context, 4)
+	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value;
 		if c.ext != from.ext || c.id == from.id || c.kind == .Content { continue }
-		if ext_listens(c, "runtime.onConnect") { collections.array_alloc_append(&targets, c) }
+		if ext_listens(c, "runtime.onConnect") { collections.array_append(&targets, c) }
 	}
-	ext_connect_to(from, port, name, collections.array_alloc_slice(&targets))
+	ext_connect_to(from, port, name, collections.array_to_slice(&targets))
 }
 
 // tabs.connect: a port from `context_id` to the content scripts of its extension in a tab (ext_tab_targets). A tab
@@ -469,9 +469,9 @@ ext_connect :: proc(context_id: u64, port: u64, name: string) {
 ext_connect_tab :: proc(context_id: u64, port: u64, name: string, tab, frame: i64) {
 	from := ext_context_by_id(context_id)
 	if from == nil { return }
-	targets := collections.array_alloc_make(context.temp_allocator, ^Ext_Context, 4)
+	targets := collections.array_make(^Ext_Context, 4, context.temp_allocator)
 	ext_tab_targets(from, tab, frame, "", "runtime.onConnect", &targets)
-	ext_connect_to(from, port, name, collections.array_alloc_slice(&targets))
+	ext_connect_to(from, port, name, collections.array_to_slice(&targets))
 }
 
 @(private)
@@ -480,28 +480,28 @@ ext_connect_to :: proc(from: ^Ext_Context, port: u64, name: string, targets: []^
 	count := 0
 	for _me0 in r.ports.entries { if _me0.state != .Occupied do continue; x := _me0.value; if x.ext == from.ext { count += 1 } }
 	limit := ext_registry().settings.ports_max
-	if collections.map_alloc_has(&r.ports, port) || (limit > 0 && count >= limit) {
+	if collections.map_has(&r.ports, port) || (limit > 0 && count >= limit) {
 		ext_deliver(from, ext_port_disconnect_json(port))
 		return
 	}
-	pt := memory.allocator_new(context.allocator, Ext_Port)
-	pt.id, pt.ext, pt.opener = port, strings.clone_or_empty(context.allocator, from.ext), from.id
-	collections.map_alloc_set(&r.ports, port, pt)
-	text := fmt.printf_alloc(context.temp_allocator, `{"t":"connect","p":%d,"n":%s,"s":%s}`, fmt.value(port), fmt.value(extensions.json_quote(name)), fmt.value(ext_sender_json(from)))
-	for c in targets { if ext_deliver(c, text) { collections.array_alloc_append(&pt.others, c.id) } }
+	pt := (memory.new(Ext_Port, context.allocator) or_else nil)
+	pt.id, pt.ext, pt.opener = port, (strings.clone(from.ext, context.allocator) or_else ""), from.id
+	collections.map_set(&r.ports, port, pt)
+	text := fmt.temp(`{{"t":"connect","p":{},"n":{},"s":{}}}`, port, extensions.json_quote(name), ext_sender_json(from))
+	for c in targets { if ext_deliver(c, text) { collections.array_append(&pt.others, c.id) } }
 	if pt.others.count == 0 { ext_port_end_gone(port, 0) } else { ext_bg_port_touch(from.ext) }
 }
 
 ext_port_post :: proc(context_id: u64, port: u64, message: string) {
 	r := ext_router()
-	pt, ok := collections.map_alloc_get(&r.ports, port)
+	pt, ok := collections.map_get(&r.ports, port)
 	if !ok { return }
-	text := fmt.printf_alloc(context.temp_allocator, `{"t":"port","p":%d,"m":%s}`, fmt.value(port), fmt.value(message))
+	text := fmt.temp(`{{"t":"port","p":{},"m":{}}}`, port, message)
 	if pt.opener == context_id {
-		for o in collections.array_alloc_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } }
+		for o in collections.array_to_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } }
 	} else {
 		mine := false
-		for o in collections.array_alloc_slice(&pt.others) { if o == context_id { mine = true; break } }
+		for o in collections.array_to_slice(&pt.others) { if o == context_id { mine = true; break } }
 		if !mine { return }   // (not an end of the port)
 		if c := ext_context_by_id(pt.opener); c != nil { ext_deliver(c, text) }
 	}
@@ -510,11 +510,11 @@ ext_port_post :: proc(context_id: u64, port: u64, message: string) {
 
 ext_port_close :: proc(context_id: u64, port: u64) {
 	r := ext_router()
-	pt, ok := collections.map_alloc_get(&r.ports, port)
+	pt, ok := collections.map_get(&r.ports, port)
 	if !ok { return }
 	if pt.opener != context_id {
 		mine := false
-		for o in collections.array_alloc_slice(&pt.others) { if o == context_id { mine = true; break } }
+		for o in collections.array_to_slice(&pt.others) { if o == context_id { mine = true; break } }
 		if !mine { return }
 	}
 	ext_port_end_gone(port, context_id)
@@ -525,19 +525,19 @@ ext_port_close :: proc(context_id: u64, port: u64) {
 @(private)
 ext_port_end_gone :: proc(port: u64, gone: u64) {
 	r := ext_router()
-	pt, ok := collections.map_alloc_get(&r.ports, port)
+	pt, ok := collections.map_get(&r.ports, port)
 	if !ok { return }
 	text := ext_port_disconnect_json(port)
 	if gone != 0 && gone != pt.opener {
-		for o, i in collections.array_alloc_slice(&pt.others) { if o == gone { collections.array_alloc_unordered_remove(&pt.others, i); break } }
+		for o, i in collections.array_to_slice(&pt.others) { if o == gone { collections.unordered_remove(&pt.others, i); break } }
 		if pt.others.count > 0 { return }
 	}
 	if gone != pt.opener { if c := ext_context_by_id(pt.opener); c != nil { ext_deliver(c, text) } }
-	if gone == pt.opener { for o in collections.array_alloc_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } } }
-	collections.map_alloc_delete_key(&r.ports, port)
-	memory.allocator_free_string(context.allocator, pt.ext)
-	collections.array_alloc_destroy(&pt.others)
-	memory.allocator_free_ptr(context.allocator, pt)
+	if gone == pt.opener { for o in collections.array_to_slice(&pt.others) { if c := ext_context_by_id(o); c != nil { ext_deliver(c, text) } } }
+	collections.map_remove(&r.ports, port)
+	memory.free_string(pt.ext, context.allocator)
+	collections.array_destroy(&pt.others)
+	memory.free_ptr(pt, context.allocator)
 }
 
 // Whether a port of `ext` is open (the background stays up while one is: ext_background.odin).
@@ -550,13 +550,13 @@ ext_has_open_port :: proc(ext: string) -> bool {
 ext_router_destroy :: proc() {
 	r := ext_router()
 	for _me0 in r.backgrounds.entries { if _me0.state != .Occupied do continue; b := _me0.value; ext_bg_free(b) }
-	collections.map_alloc_destroy(&r.backgrounds)
-	for _me1 in r.ports.entries { if _me1.state != .Occupied do continue; pt := _me1.value; memory.allocator_free_string(context.allocator, pt.ext); collections.array_alloc_destroy(&pt.others); memory.allocator_free_ptr(context.allocator, pt) }
-	collections.map_alloc_destroy(&r.ports)
-	for _me2 in r.replies.entries { if _me2.state != .Occupied do continue; rep := _me2.value; collections.array_alloc_destroy(&rep.targets); memory.allocator_free_ptr(context.allocator, rep) }
-	collections.map_alloc_destroy(&r.replies)
+	collections.map_destroy(&r.backgrounds)
+	for _me1 in r.ports.entries { if _me1.state != .Occupied do continue; pt := _me1.value; memory.free_string(pt.ext, context.allocator); collections.array_destroy(&pt.others); memory.free_ptr(pt, context.allocator) }
+	collections.map_destroy(&r.ports)
+	for _me2 in r.replies.entries { if _me2.state != .Occupied do continue; rep := _me2.value; collections.array_destroy(&rep.targets); memory.free_ptr(rep, context.allocator) }
+	collections.map_destroy(&r.replies)
 	for _me3 in r.contexts.entries { if _me3.state != .Occupied do continue; c := _me3.value; ext_context_free(c) }
-	collections.map_alloc_destroy(&r.contexts)
+	collections.map_destroy(&r.contexts)
 	if r.alarm_timer != base.NIL_HANDLE && r.loop != nil { host.clear_timer(r.loop, r.alarm_timer) }
 	if r.save_timer != base.NIL_HANDLE && r.loop != nil { host.clear_timer(r.loop, r.save_timer) }
 	if r.idle_timer != base.NIL_HANDLE && r.loop != nil { host.clear_timer(r.loop, r.idle_timer) }

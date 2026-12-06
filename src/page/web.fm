@@ -10,6 +10,7 @@
 //   * the Embedder: what the shell supplies (navigation, the tab's session history, the profile's storage).
 
 #import "std:sync"
+#import "base:intrinsics"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
@@ -142,19 +143,19 @@ pages_alive :: proc() -> int { return live_pages.count }
 // `live`: register the page in the registry of live pages (storage events, page_by_id). That registry belongs to the
 // UI thread (its App's thread): a worker's realm, which runs on its own thread, gets the web state without being registered.
 web_init :: proc(p: ^Page, live: bool = true) {
-	w := memory.allocator_new(context.allocator, Web_State)
+	w := (memory.new(Web_State, context.allocator) or_else nil)
 	p.web = w
 	w.live = live
 	if live {
-		if (live_pages.entries == nil) { live_pages = collections.map_alloc_make(base.process_allocator(), u64, ^Page, 0) }
-		w.id = sync.atomic_add(&next_page_id, 1) + 1
+		if (live_pages.entries == nil) { live_pages = collections.map_make(u64, ^Page, 0, base.process_allocator()) }
+		w.id = intrinsics.atomic_add(&next_page_id, 1) + 1
 	}
 	w.visible = true
 	w.origin_ns = host.now_ns(p.loop)
-	w.origin_unix_ms = base.test_world.on ? base.test_world_now_ms() : f64((time.now())._nsec) / 1e6
+	w.origin_unix_ms = base.test_world.on ? base.test_world_now_ms() : f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6
 	w.session = &w.own_session
 	session_push(w.session, p.env.location.href, w.id, max_entries = p.settings.web.history_max_entries)
-	if live { collections.map_alloc_set(&live_pages, w.id, p) }
+	if live { collections.map_set(&live_pages, w.id, p) }
 }
 
 // Runs before the objects and the DOM are freed: every web API releases what it holds outside the object registry.
@@ -163,47 +164,47 @@ web_destroy :: proc(p: ^Page) {
 	w := p.web
 	if w == nil { return }
 	if w.live {
-		collections.map_alloc_delete_key(&live_pages, w.id)
-		if live_pages.count == 0 { collections.map_alloc_destroy(&live_pages); live_pages = nil }   // made again by the next page
+		collections.map_remove(&live_pages, w.id)
+		if live_pages.count == 0 { collections.map_destroy(&live_pages); live_pages = nil }   // made again by the next page
 	}
 	if w.idle_timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.idle_timer) }
-	if w.scheduler != nil { scheduler_destroy(p, w.scheduler); memory.allocator_free_ptr(context.allocator, w.scheduler); w.scheduler = nil }
+	if w.scheduler != nil { scheduler_destroy(p, w.scheduler); memory.free_ptr(w.scheduler, context.allocator); w.scheduler = nil }
 	if w.locks != nil { locks_page_closed(p); w.locks = nil }
 	storage_page_closed(p)
 	idb_page_closed(p)
 	if w.live { sw_page_gone(p) }   // service_worker.odin: a waiting version may activate
-	for d in collections.array_alloc_slice(&w.frozen_tasks) {
+	for d in collections.array_to_slice(&w.frozen_tasks) {
 		t := (^Page_Task)(d)
 		t.fn(nil, t.data)   // the page is gone: the task frees its data
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free_ptr(t, context.allocator)
 	}
-	collections.array_alloc_destroy(&w.frozen_tasks)
-	collections.array_alloc_destroy(&w.frozen_timers)
-	collections.array_alloc_destroy(&w.frames)
+	collections.array_destroy(&w.frozen_tasks)
+	collections.array_destroy(&w.frozen_timers)
+	collections.array_destroy(&w.frames)
 	layout_observers_destroy(w)
-	collections.array_alloc_destroy(&w.idle)
-	memory.allocator_free_string(context.allocator, w.history_state)
-	memory.allocator_free_string(context.allocator, w.embedder.tab_key)
+	collections.array_destroy(&w.idle)
+	memory.free_string(w.history_state, context.allocator)
+	memory.free_string(w.embedder.tab_key, context.allocator)
 	session_destroy(&w.own_session)
 	perf_clear(p, "", .Mark); perf_clear(p, "", .Measure)
-	collections.array_alloc_destroy(&w.perf)
-	collections.array_alloc_destroy(&w.event_details)
-	memory.allocator_free_ptr(context.allocator, w)
+	collections.array_destroy(&w.perf)
+	collections.array_destroy(&w.event_details)
+	memory.free_ptr(w, context.allocator)
 	p.web = nil
 }
 
 // The live page with this id, nil once it is closed.
 page_by_id :: proc(id: u64) -> ^Page {
-	p, ok := collections.map_alloc_get(&live_pages, id)
+	p, ok := collections.map_get(&live_pages, id)
 	if !ok || p.closed { return nil }
 	return p
 }
 
 // Every live page (storage events, tests). The slice is temporary.
 live_page_list :: proc(allocator: Allocator = context.temp_allocator) -> []^Page {
-	out := collections.array_alloc_make(allocator, ^Page, live_pages.count)
-	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; p := _me0.value; if !p.closed { collections.array_alloc_append(&out, p) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(^Page, live_pages.count, allocator)
+	for _me0 in live_pages.entries { if _me0.state != .Occupied do continue; p := _me0.value; if !p.closed { collections.array_append(&out, p) } }
+	return collections.array_to_slice(&out)
 }
 
 page_id :: proc(p: ^Page) -> u64 { return p.web.id if p.web != nil else 0 }
@@ -212,7 +213,7 @@ page_id :: proc(p: ^Page) -> u64 { return p.web.id if p.web != nil else 0 }
 // the tab's session history becomes this document's, and its saved state (history.state) is restored.
 set_embedder :: proc(p: ^Page, e: Embedder) {
 	w := p.web
-	memory.allocator_free_string(context.allocator, w.embedder.tab_key)
+	memory.free_string(w.embedder.tab_key, context.allocator)
 	w.embedder = e
 	w.embedder.tab_key = clone_heap(e.tab_key)
 	if e.session != nil {
@@ -238,7 +239,7 @@ set_navigate_hook :: proc(p: ^Page, hook: Navigate_Hook, user: rawptr) {
 @(private)
 clone_heap :: proc(s: string) -> string {
 	if s == "" { return "" }
-	b := memory.allocator_make_slice(context.allocator, byte, len(s))
+	b := (memory.make_slice(byte, len(s), context.allocator) or_else nil)
 	copy(b, s)
 	return string(b)
 }
@@ -269,13 +270,13 @@ Page_Task :: struct {
 // (on its own thread, not in the registry of live pages) is followed through its scope instead of its id.
 post_page_task :: proc(p: ^Page, fn: Page_Task_Proc, data: rawptr, class: base.Work_Class = base.Work_Class.Background, by := #caller_location) {
 	if p.web == nil || p.web.id == 0 {
-		t := memory.allocator_new(context.allocator, Realm_Task)
+		t := (memory.new(Realm_Task, context.allocator) or_else nil)
 		t^ = Realm_Task{page = p, fn = fn, data = data}
 		t.cleanup = base.on_close(p.scope, proc(d: rawptr) { (^Realm_Task)(d).dead = true }, t)
 		host.post(p.loop, run_realm_task, t, class, by)
 		return
 	}
-	t := memory.allocator_new(context.allocator, Page_Task)
+	t := (memory.new(Page_Task, context.allocator) or_else nil)
 	t^ = Page_Task{id = p.web.id, fn = fn, data = data}
 	host.post_work(p.loop, run_page_task, t, page_work(p, class), by)
 }
@@ -286,21 +287,21 @@ discard_page_tasks :: proc(l: ^host.Loop) {
 	host.discard_posted(l, run_page_task, proc(d: rawptr) {
 		t := (^Page_Task)(d)
 		t.fn(nil, t.data)
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free_ptr(t, context.allocator)
 	})
 	// (a realm's task too: a page closed in the middle of what it does leaves them queued, and nothing ran them)
 	host.discard_posted(l, run_realm_task, proc(d: rawptr) {
 		t := (^Realm_Task)(d)
 		if !t.dead { base.forget_cleanup(t.page.scope, t.cleanup) }
 		t.fn(nil, t.data)
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free_ptr(t, context.allocator)
 	})
 }
 
 @(private)
 run_realm_task :: proc(d: rawptr) {
 	t := (^Realm_Task)(d)
-	defer memory.allocator_free_ptr(context.allocator, t)
+	defer memory.free_ptr(t, context.allocator)
 	if t.dead { t.fn(nil, t.data); return }
 	base.forget_cleanup(t.page.scope, t.cleanup)
 	t.fn(t.page, t.data)
@@ -320,10 +321,10 @@ run_page_task :: proc(data: rawptr) {
 	t := (^Page_Task)(data)
 	p := page_by_id(t.id)
 	if p != nil && p.web.frozen {
-		collections.array_alloc_append(&p.web.frozen_tasks, rawptr(t))   // runs when the page is shown again (page_thaw)
+		collections.array_append(&p.web.frozen_tasks, rawptr(t))   // runs when the page is shown again (page_thaw)
 		return
 	}
-	defer memory.allocator_free_ptr(context.allocator, t)
+	defer memory.free_ptr(t, context.allocator)
 	t.fn(p, t.data)
 }
 
@@ -331,10 +332,10 @@ run_page_task :: proc(data: rawptr) {
 // Event details
 
 @(private)
-push_event_detail :: proc(p: ^Page, d: Event_Detail) { collections.array_alloc_append(&p.web.event_details, d) }
+push_event_detail :: proc(p: ^Page, d: Event_Detail) { collections.array_append(&p.web.event_details, d) }
 
 @(private)
-pop_event_detail :: proc(p: ^Page) { if p.web.event_details.count > 0 { collections.array_alloc_pop_or_zero(&p.web.event_details) } }
+pop_event_detail :: proc(p: ^Page) { if p.web.event_details.count > 0 { (collections.array_pop(&p.web.event_details) or_else {}) } }
 
 // The detail of the innermost event of `type` being dispatched, if the event handle is live.
 @(private)

@@ -47,8 +47,8 @@ blocker_event :: proc(user: rawptr, ev: ^blocker.Event) {
 		if app.bl.b.cfg.console && ev.tab != 0 {
 			for t in tabs_all(app) {
 				if t.id != ev.tab { continue }
-				rule := ev.rule != "" ? fmt.printf_alloc(context.temp_allocator, " (%s)", fmt.value(ev.rule)) : ""
-				tab_log(t, .Warn, fmt.printf_alloc(context.temp_allocator, "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT %s%s", fmt.value(ev.url), fmt.value(rule)))
+				rule := ev.rule != "" ? fmt.temp(" ({})", ev.rule) : ""
+				tab_log(t, .Warn, fmt.temp("Failed to load resource: net::ERR_BLOCKED_BY_CLIENT {}{}", ev.url, rule))
 				break
 			}
 		}
@@ -88,7 +88,7 @@ blocker_set_site_enabled :: proc(app: ^App, t: ^Tab, host: string, on: bool) {
 }
 
 blocker_open_dashboard :: proc(app: ^App, tab_name: string = "") {
-	address := tab_name == "" ? "about:blocker" : (strings.concatenate(context.temp_allocator, []string{"about:blocker#", tab_name}) or_else "")
+	address := tab_name == "" ? "about:blocker" : (strings.concatenate([]string{"about:blocker#", tab_name}, context.temp_allocator) or_else "")
 	if t := current_tab(app); t != nil && t.kind == .Blocker {
 		navigate(app, t, address, origin = .User)
 		return

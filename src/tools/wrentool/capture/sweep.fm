@@ -74,7 +74,7 @@ Sweep_Run :: struct {
 	prefs:     []string,
 	keep:      bool,   // the profile stays when a page passed too
 	memory_reports: bool,   // the biggest allocations after each page: <slug>.vmmap.txt
-	memory:    ^os.File,    // memory_<shard>.tsv
+	memory:    os.File,     // memory_<shard>.tsv
 	one:       bool,   // one Wren for every page, until it dies: what a long session does
 	close_ms:  int,    // how long a close may take (0: what api.finish gives; a sanitizer build needs more)
 	ping_ms:   int,    // how long the interface may take to answer, twice
@@ -86,50 +86,50 @@ Sweep_Run :: struct {
 run_sweep :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args, SWEEP_FLAGS)
 	if !ok { return EXIT_USAGE }
-	urls := collections.array_alloc_make(context.allocator, string, 0)
-	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.array_alloc_append(&urls, strings.clone_or_empty(context.allocator, u)) } }
+	urls := collections.array_make(string, 0, context.allocator)
+	for u in tooling.flag_list(f, "-Urls") { if u != "" { collections.append(&urls, (strings.clone(u, context.allocator) or_else "")) } }
 	for list in tooling.flag_list(f, "-List") {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, list)
-		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(list))); return EXIT_USAGE }
-		for raw in strings.split_lines_alloc(context.allocator, string(data)) {
+		data, err := os.read_entire_file(list, context.allocator)
+		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", list)); return EXIT_USAGE }
+		for raw in (strings.split_lines(string(data), context.allocator) or_else nil) {
 			line := strings.trim_space(raw)
-			if line != "" && !strings.has_prefix(line, "#") { collections.array_alloc_append(&urls, sweep_address(line)) }
+			if line != "" && !strings.has_prefix(line, "#") { collections.append(&urls, sweep_address(line)) }
 		}
 	}
 	if urls.count == 0 { _ = os.write_standard_error("wrentool sweep -Urls a,b | -List file[,file] [-OutDir dir] [-Exe path] [-Shard i -Shards n] [-Pref a=b] [-Keep] [-OneProcess]\n"); return EXIT_USAGE }
-	r := Sweep_Run{exe = strings.clone_or_empty(context.allocator, tooling.flag(f, "-Exe", bench.WREN_EXE)), keep = tooling.flag_has(f, "-Keep"), memory_reports = tooling.flag_has(f, "-MemoryReports"), one = tooling.flag_has(f, "-OneProcess"), close_ms = tooling.flag_int(f, "-CloseMs", 0), ping_ms = tooling.flag_int(f, "-PingMs", SWEEP_PING_MS)}
-	if !os.path_exists(r.exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat)\n", fmt.value(r.exe))); return 1 }
+	r := Sweep_Run{exe = (strings.clone(tooling.flag(f, "-Exe", bench.WREN_EXE), context.allocator) or_else ""), keep = tooling.flag_has(f, "-Keep"), memory_reports = tooling.flag_has(f, "-MemoryReports"), one = tooling.flag_has(f, "-OneProcess"), close_ms = tooling.flag_int(f, "-CloseMs", 0), ping_ms = tooling.flag_int(f, "-PingMs", SWEEP_PING_MS)}
+	if !os.exists(r.exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat)\n", r.exe)); return 1 }
 	out := tooling.flag(f, "-OutDir", SWEEP_OUT)
-	_ = os.make_directory_all_err(out)   // (before abs: on Linux it asks the system, for what exists)
-	r.out, _ = os.path_abs(context.allocator, out)
-	prefs := collections.array_alloc_make(context.allocator, string, 0)
-	collections.array_alloc_append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
-	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.array_alloc_append(&prefs, strings.clone_or_empty(context.allocator, p)) } }
-	r.prefs = collections.array_alloc_slice(&prefs)
+	_ = os.make_directory_all(out)   // (before abs: on Linux it asks the system, for what exists)
+	r.out, _ = os.absolute_path(out, context.allocator)
+	prefs := collections.array_make(string, 0, context.allocator)
+	collections.append_slice(&prefs, []string{"blocker.update.enabled=false", "blocker.welcome_toast=false"})
+	for p in tooling.flag_list(f, "-Pref") { if p != "" { collections.append(&prefs, (strings.clone(p, context.allocator) or_else "")) } }
+	r.prefs = collections.to_slice(&prefs)
 	shard, shards := tooling.flag_int(f, "-Shard", 0), max(tooling.flag_int(f, "-Shards", 1), 1)
 
-	summary, err := os.open(fmt.printf_alloc(context.temp_allocator, "%s/summary_%d.tsv", fmt.value(r.out), fmt.value(shard)), {.Write, .Create, .Trunc})
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write in %s\n", fmt.value(r.out))); return 1 }
+	summary, err := os.open(fmt.temp("{}/summary_{}.tsv", r.out, shard), {.Write, .Create, .Trunc})
+	if err != .None { _ = os.write_standard_error(fmt.to_string("cannot write in {}\n", r.out)); return 1 }
 	defer os.close(summary)
-	_, _ = os.file_write_handle(summary, transmute([]u8)string("verdict\turl\tstep"))
-	for name in SWEEP_STEP_NAMES { _, _ = os.file_write_handle(summary, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%s_ms", fmt.value(name))) }
-	_, _ = os.file_write_handle(summary, transmute([]u8)string("\tslow\tjs_errors\tnodes\tmemory_mb\texit\tlink\tnote\n"))
-	memory, merr := os.open(fmt.printf_alloc(context.temp_allocator, "%s/memory_%d.tsv", fmt.value(r.out), fmt.value(shard)), {.Write, .Create, .Trunc})
-	if merr != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write in %s\n", fmt.value(r.out))); return 1 }
+	_, _ = os.write_string(summary, "verdict\turl\tstep")
+	for name in SWEEP_STEP_NAMES { _, _ = os.write_string(summary, fmt.to_string("\t{}_ms", name, allocator = os.heap_allocator())) }
+	_, _ = os.write_string(summary, "\tslow\tjs_errors\tnodes\tmemory_mb\texit\tlink\tnote\n")
+	memory, merr := os.open(fmt.temp("{}/memory_{}.tsv", r.out, shard), {.Write, .Create, .Trunc})
+	if merr != .None { _ = os.write_standard_error(fmt.to_string("cannot write in {}\n", r.out)); return 1 }
 	defer os.close(memory)
-	_, _ = os.file_write_handle(memory, transmute([]u8)string("url\tprivate\tworking_set\theap_used\theap_committed\tvm_rw\tvm_exec\twasm_modules\twasm_code\tinstances\tjs_cache\timages\timage_mb\tfonts\thttp_resident\tgpu_images\tgpu_glyphs\tgpu_targets\tgpu_outlines\tpictures\tpages\tkept_pages\tkept\tthreads\n"))
+	_, _ = os.write_string(memory, "url\tprivate\tworking_set\theap_used\theap_committed\tvm_rw\tvm_exec\twasm_modules\twasm_code\tinstances\tjs_cache\timages\timage_mb\tfonts\thttp_resident\tgpu_images\tgpu_glyphs\tgpu_targets\tgpu_outlines\tpictures\tpages\tkept_pages\tkept\tthreads\n")
 	r.memory = memory
 
 	failed, pages := 0, 0
-	for url, i in collections.array_alloc_slice(&urls) {
+	for url, i in collections.to_slice(&urls) {
 		if i % shards != shard { continue }
 		v := Sweep_Visit{url = url, slug = compare_slug(url)}
 		sweep_visit(&r, &v)
 		pages += 1
 		if v.verdict != .Passed { failed += 1 }
 		sweep_write(summary, &v)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-9s %-60s %-8s load %6d ms  %s\n", fmt.value(SWEEP_VERDICT_NAMES[v.verdict]), fmt.value(url), fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(v.ms[.Load]), fmt.value(v.note)))
-		fm_memory.allocator_free_all(context.temp_allocator)
+		_ = os.write_standard_output(fmt.to_string("{:<9} {:<60} {:<8} load {:6d} ms  {}\n", SWEEP_VERDICT_NAMES[v.verdict], url, SWEEP_STEP_NAMES[v.step], v.ms[.Load], v.note))
+		fm_memory.free_all(context.temp_allocator)
 	}
 	if r.running {
 		v := Sweep_Visit{url = "(the end of the session)", slug = "session_end"}
@@ -137,7 +137,7 @@ run_sweep :: proc(args: []string) -> int {
 		sweep_write(summary, &v)
 		if v.verdict != .Passed { failed += 1 }
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d pages, %d with a failure: %s/summary_%d.tsv\n", fmt.value(pages), fmt.value(failed), fmt.value(r.out), fmt.value(shard)))
+	_ = os.write_standard_output(fmt.to_string("{} pages, {} with a failure: {}/summary_{}.tsv\n", pages, failed, r.out, shard))
 	return failed > 0 ? 1 : 0
 }
 
@@ -145,18 +145,18 @@ run_sweep :: proc(args: []string) -> int {
 @(private = "file")
 sweep_address :: proc(line: string) -> string {
 	if strings.contains(line, "://") { return line }
-	path, _ := os.path_abs(context.allocator, line)
-	path, _ = strings.replace_all(context.allocator, path, "\\", "/")
-	return (strings.concatenate(context.allocator, []string{"file://", strings.has_prefix(path, "/") ? "" : "/", path}) or_else "")
+	path, _ := os.absolute_path(line, context.allocator)
+	path, _ = strings.replace_all(path, "\\", "/", context.allocator)
+	return (strings.concatenate([]string{"file://", strings.has_prefix(path, "/") ? "" : "/", path}, context.allocator) or_else "")
 }
 
 @(private = "file")
-sweep_write :: proc(out: ^os.File, v: ^Sweep_Visit) {
-	_, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s\t%s\t%s", fmt.value(SWEEP_VERDICT_NAMES[v.verdict]), fmt.value(v.url), fmt.value(SWEEP_STEP_NAMES[v.step])))
-	for ms in v.ms { _, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%d", fmt.value(ms))) }
-	_, _ = os.file_write_handle(out, transmute([]u8)string("\t"))
-	for s in Sweep_Step { if s in v.slow { _, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s ", fmt.value(SWEEP_STEP_NAMES[s]))) } }
-	_, _ = os.file_write_handle(out, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "\t%d\t%d\t%d\t%d\t%s\t%s\n", fmt.value(v.js_errors), fmt.value(v.nodes), fmt.value(v.memory_mb), fmt.value(v.exit_code), fmt.value(v.link), fmt.value(v.note)))
+sweep_write :: proc(out: os.File, v: ^Sweep_Visit) {
+	_, _ = os.write_string(out, fmt.to_string("{}\t{}\t{}", SWEEP_VERDICT_NAMES[v.verdict], v.url, SWEEP_STEP_NAMES[v.step], allocator = os.heap_allocator()))
+	for ms in v.ms { _, _ = os.write_string(out, fmt.to_string("\t{}", ms, allocator = os.heap_allocator())) }
+	_, _ = os.write_string(out, "\t")
+	for s in Sweep_Step { if s in v.slow { _, _ = os.write_string(out, fmt.to_string("{} ", SWEEP_STEP_NAMES[s], allocator = os.heap_allocator())) } }
+	_, _ = os.write_string(out, fmt.to_string("\t{}\t{}\t{}\t{}\t{}\t{}\n", v.js_errors, v.nodes, v.memory_mb, v.exit_code, v.link, v.note, allocator = os.heap_allocator()))
 }
 
 // Every step of a page, one after the other, as long as the browser lives and answers.
@@ -165,9 +165,9 @@ sweep_visit :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 	if !sweep_start(r, v) { return }
 	for step in Sweep_Step.Load ..= Sweep_Step.Race {
 		v.step = step
-		at := os.tick_now()
+		at := time.monotonic_now()
 		sweep_do(r, v, step)
-		v.ms[step] = int(time.duration_milliseconds(os.tick_since(at)))
+		v.ms[step] = int(time.duration_milliseconds(time.monotonic_since(at)))
 		if !sweep_alive(r, v) { return }
 	}
 	sweep_measure(r, v)
@@ -178,9 +178,9 @@ sweep_visit :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 sweep_start :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) -> bool {
 	if r.running { return true }
 	v.step = .Start
-	at := os.tick_now()
-	r.profile = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/profile_%s", fmt.value(r.out), fmt.value(v.slug)))
-	r.stderr = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s.stderr.txt", fmt.value(r.out), fmt.value(v.slug)))
+	at := time.monotonic_now()
+	r.profile = (strings.clone(fmt.temp("{}/profile_{}", r.out, v.slug), context.allocator) or_else "")
+	r.stderr = (strings.clone(fmt.temp("{}/{}.stderr.txt", r.out, v.slug), context.allocator) or_else "")
 	base.remove_tree(r.profile)
 	r.wren = {}
 	if !bench.start(&r.wren, {exe = r.exe, profile = r.profile, window = .Headless, size = SWEEP_SIZE, prefs = r.prefs, stderr = r.stderr, no_url = false}) {
@@ -188,7 +188,7 @@ sweep_start :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) -> bool {
 		return false
 	}
 	r.running = true
-	v.ms[.Start] = int(time.duration_milliseconds(os.tick_since(at)))
+	v.ms[.Start] = int(time.duration_milliseconds(time.monotonic_since(at)))
 	return true
 }
 
@@ -227,16 +227,16 @@ sweep_do :: proc(r: ^Sweep_Run, v: ^Sweep_Visit, step: Sweep_Step) {
 		}
 	case .Race:
 		if id, e := api.new_tab(s, v.url, .None); e == .None {
-			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			threads.sleep(time.Duration(i64(SWEEP_RACE_WAIT) / 1_000_000) * time.Millisecond)
 			_ = api.close_tab(s, id)
 		}
 		if id, e := api.new_tab(s, v.url, .None); e == .None {
-			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			threads.sleep(time.Duration(i64(SWEEP_RACE_WAIT) / 1_000_000) * time.Millisecond)
 			_ = api.navigate(s, "about:blank", .None)
 			_ = api.go_back(s, .None)
-			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			threads.sleep(time.Duration(i64(SWEEP_RACE_WAIT) / 1_000_000) * time.Millisecond)
 			_ = api.reload(s, .None)
-			threads.sleep_milliseconds(i64(SWEEP_RACE_WAIT) / 1_000_000)
+			threads.sleep(time.Duration(i64(SWEEP_RACE_WAIT) / 1_000_000) * time.Millisecond)
 			_ = api.close_tab(s, id)
 		}
 	}
@@ -274,11 +274,11 @@ sweep_pick_link :: proc(s: ^api.Session, here: string) -> (at: api.Point, addres
 		end := strings.index_byte(rest, '"')
 		if end <= 0 { continue }
 		href := rest[:end]
-		for word in SWEEP_LINK_SKIP { if strings.contains(strings.to_lower_alloc(context.temp_allocator, href), word) { continue next_link } }
+		for word in SWEEP_LINK_SKIP { if strings.contains((strings.to_lower(href, context.temp_allocator) or_else ""), word) { continue next_link } }
 		switch {
 		case strings.has_prefix(href, origin): address = href
-		case strings.has_prefix(href, "/") && !strings.has_prefix(href, "//"): address = (strings.concatenate(context.temp_allocator, []string{origin, href}) or_else "")
-		case !strings.contains(href, ":") && !strings.has_prefix(href, "#") && !strings.has_prefix(href, "//"): address = (strings.concatenate(context.temp_allocator, []string{origin, "/", href}) or_else "")
+		case strings.has_prefix(href, "/") && !strings.has_prefix(href, "//"): address = (strings.concatenate([]string{origin, href}, context.temp_allocator) or_else "")
+		case !strings.contains(href, ":") && !strings.has_prefix(href, "#") && !strings.has_prefix(href, "//"): address = (strings.concatenate([]string{origin, "/", href}, context.temp_allocator) or_else "")
 		case: continue
 		}
 		if strings.has_prefix(address, here) { continue }   // (this page, or a fragment of it)
@@ -294,7 +294,7 @@ sweep_follow_link :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 	before := sweep_location(s)
 	at, address, ok := sweep_pick_link(s, before)
 	if !ok { return }
-	v.link = strings.clone_or_empty(context.allocator, address)
+	v.link = (strings.clone(address, context.allocator) or_else "")
 	_ = api.click_at(s, at)
 	moved := api.wait_until(s, before, proc(s: ^api.Session, before: string) -> bool { now := sweep_location(s); return now != "" && now != before }, "the link", SWEEP_LINK_LIMIT)
 	if !moved { sweep_limit(v, .Link, api.navigate(s, address, .Load, SWEEP_LOAD_LIMIT)); return }
@@ -323,8 +323,8 @@ sweep_alive :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) -> bool {
 		sweep_died(r, v)
 		return false
 	}
-	v.verdict, v.note = .Hang, strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "no answer after %s (%d)", fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(int(e))))
-	if text, ok := api.process_stacks(l.pid); ok { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.stacks.txt", fmt.value(r.out), fmt.value(v.slug)), transmute([]byte)text) }
+	v.verdict, v.note = .Hang, (strings.clone(fmt.temp("no answer after {} ({})", SWEEP_STEP_NAMES[v.step], int(e)), context.allocator) or_else "")
+	if text, ok := api.process_stacks(l.pid); ok { _ = os.write_entire_file(fmt.temp("{}/{}.stacks.txt", r.out, v.slug), transmute([]byte)text) }
 	v.exit_code, _ = api.finish(s, l, false)
 	r.running = false
 	sweep_leftovers(r, v)
@@ -336,7 +336,7 @@ sweep_died :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 	v.verdict = .Crash
 	v.exit_code, _ = api.finish(&r.wren.session, &r.wren.launched, false)
 	r.running = false
-	v.note = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "it ended during %s (exit %d)", fmt.value(SWEEP_STEP_NAMES[v.step]), fmt.value(v.exit_code)))
+	v.note = (strings.clone(fmt.temp("it ended during {} (exit {})", SWEEP_STEP_NAMES[v.step], v.exit_code), context.allocator) or_else "")
 	sweep_leftovers(r, v)
 }
 
@@ -345,46 +345,46 @@ sweep_died :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 sweep_measure :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 	s := &r.wren.session
 	if lines, e := api.console(s); e == .None {
-		said := strings.allocator_builder_make(context.temp_allocator)
+		said := strings.builder_make(0, context.temp_allocator)
 		for l in lines {
 			if l.level != "error" { continue }
 			v.js_errors += 1
-			fmt.printf_builder(&said, "%v\n", fmt.value(l.text))
+			fmt.write(&said, "{}\n", l.text)
 		}
-		if v.js_errors > 0 { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.errors.txt", fmt.value(r.out), fmt.value(v.slug)), transmute([]byte)strings.allocator_builder_to_string(&said)) }
+		if v.js_errors > 0 { _ = os.write_entire_file(fmt.temp("{}/{}.errors.txt", r.out, v.slug), transmute([]byte)strings.to_string(&said)) }
 	}
 	if st, e := api.stats(s); e == .None {
 		v.nodes, v.memory_mb = st.nodes, st.private_bytes >> 20
 		sweep_memory_row(r, v.url, st)
 	}
 	if !r.memory_reports { return }
-	_ = api.memory_report(s, fmt.printf_alloc(context.temp_allocator, "%s/%s.vmmap.txt", fmt.value(r.out), fmt.value(v.slug)))
+	_ = api.memory_report(s, fmt.temp("{}/{}.vmmap.txt", r.out, v.slug))
 	_ = api.memory_trim(s)
 	_ = api.wait_frames(s, SWEEP_FRAMES, SWEEP_FRAMES_LIMIT)
-	if st, e := api.stats(s); e == .None { sweep_memory_row(r, fmt.printf_alloc(context.temp_allocator, "%s (trimmed)", fmt.value(v.url)), st) }
-	_ = api.memory_report(s, fmt.printf_alloc(context.temp_allocator, "%s/%s.trimmed.vmmap.txt", fmt.value(r.out), fmt.value(v.slug)))
+	if st, e := api.stats(s); e == .None { sweep_memory_row(r, fmt.temp("{} (trimmed)", v.url), st) }
+	_ = api.memory_report(s, fmt.temp("{}/{}.trimmed.vmmap.txt", r.out, v.slug))
 }
 
 // Where the private bytes are after each page: memory_<shard>.tsv beside the summary.
 @(private = "file")
 sweep_memory_row :: proc(r: ^Sweep_Run, url: string, st: api.Stats) {
 	m := st.memory
-	_, _ = os.file_write_handle(r.memory, transmute([]u8)fmt.printf_alloc(os.heap_allocator(), "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", fmt.value(url), fmt.value(st.private_bytes >> 20), fmt.value(st.working_set_bytes >> 20), fmt.value(m.heap_allocated >> 20), fmt.value(m.heap_committed >> 20), fmt.value(m.vm_rw >> 20), fmt.value(m.vm_exec >> 20), fmt.value(m.wasm_modules), fmt.value(m.wasm_code_bytes >> 20), fmt.value(m.wasm_instances), fmt.value(m.js_cache_bytes >> 20), fmt.value(m.image_entries), fmt.value(m.image_bytes >> 20), fmt.value(m.font_bytes >> 20), fmt.value(m.http_resident_bytes >> 20), fmt.value(m.gpu_images >> 20), fmt.value(m.gpu_glyphs >> 20), fmt.value(m.gpu_targets >> 20), fmt.value(m.gpu_outlines >> 20), fmt.value(m.pictures_bytes >> 20), fmt.value(m.pages_bytes >> 20), fmt.value(m.bfcache_bytes >> 20), fmt.value(st.bfcache.cached), fmt.value(st.threads)))
+	_, _ = os.write_string(r.memory, fmt.to_string("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", url, st.private_bytes >> 20, st.working_set_bytes >> 20, m.heap_allocated >> 20, m.heap_committed >> 20, m.vm_rw >> 20, m.vm_exec >> 20, m.wasm_modules, m.wasm_code_bytes >> 20, m.wasm_instances, m.js_cache_bytes >> 20, m.image_entries, m.image_bytes >> 20, m.font_bytes >> 20, m.http_resident_bytes >> 20, m.gpu_images >> 20, m.gpu_glyphs >> 20, m.gpu_targets >> 20, m.gpu_outlines >> 20, m.pictures_bytes >> 20, m.pages_bytes >> 20, m.bfcache_bytes >> 20, st.bfcache.cached, st.threads, allocator = os.heap_allocator()))
 }
 
 @(private = "file")
 sweep_close :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 	v.step = .Close
-	at := os.tick_now()
+	at := time.monotonic_now()
 	forced: bool
 	if r.close_ms > 0 && api.browser_close(&r.wren.session) == .None { api.process_wait(&r.wren.launched.process, r.close_ms) }
 	v.exit_code, forced = api.finish(&r.wren.session, &r.wren.launched, true)
-	v.ms[.Close] = int(time.duration_milliseconds(os.tick_since(at)))
+	v.ms[.Close] = int(time.duration_milliseconds(time.monotonic_since(at)))
 	r.running = false
-	session_left := crash_session_left(fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(r.profile)))
+	session_left := crash_session_left(fmt.temp("{}/crashes", r.profile))
 	switch {
 	case forced:           v.verdict, v.note = .Hang, "it had to be killed at the close"
-	case v.exit_code != 0: v.verdict, v.note = .Crash, strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "exit %d at the close", fmt.value(v.exit_code)))
+	case v.exit_code != 0: v.verdict, v.note = .Crash, (strings.clone(fmt.temp("exit {} at the close", v.exit_code), context.allocator) or_else "")
 	case session_left:     v.verdict, v.note = .Unclean, "a session left behind (a watchdog's exit)"
 	}
 	sweep_leftovers(r, v)
@@ -393,20 +393,20 @@ sweep_close :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 // The crash report, the shutdown log and the alarming lines of the standard error are kept beside the summary; a profile with nothing to say goes.
 @(private = "file")
 sweep_leftovers :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
-	if infos, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(r.profile))); err == .None {
+	if infos, err := os.read_directory(fmt.temp("{}/crashes", r.profile), context.temp_allocator); err == .None {
 		for fi in infos {
 			if !crash_report_name(fi.name) { continue }   // (a session that runs and clean-end.txt are no report)
 			if v.verdict == .Passed { v.verdict = .Crash }
-			if data, re := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fi.fullpath); re == .None { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.%s", fmt.value(r.out), fmt.value(v.slug), fmt.value(fi.name)), data) }
+			if data, re := os.read_entire_file(fi.fullpath, context.temp_allocator); re == .None { _ = os.write_entire_file(fmt.temp("{}/{}.{}", r.out, v.slug, fi.name), data) }
 		}
 	}
-	if data, re := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/shutdown.log", fmt.value(r.profile))); re == .None {
-		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s.shutdown.log", fmt.value(r.out), fmt.value(v.slug)), data)
+	if data, re := os.read_entire_file(fmt.temp("{}/shutdown.log", r.profile), context.temp_allocator); re == .None {
+		_ = os.write_entire_file(fmt.temp("{}/{}.shutdown.log", r.out, v.slug), data)
 		if v.note == "" { v.note = "slow close: see its shutdown.log" }
 	}
 	alarms := sweep_alarms(r.stderr)
 	if alarms != "" {
-		if v.note == "" { v.note = strings.clone_or_empty(context.allocator, alarms) }
+		if v.note == "" { v.note = (strings.clone(alarms, context.allocator) or_else "") }
 		if v.verdict == .Passed { v.verdict = .Unclean }
 	}
 	if v.verdict == .Passed && !r.keep { _ = os.remove(r.stderr) }
@@ -416,21 +416,21 @@ sweep_leftovers :: proc(r: ^Sweep_Run, v: ^Sweep_Visit) {
 // The first lines of a standard error that sound the alarm, on one line.
 @(private = "file")
 sweep_alarms :: proc(path: string) -> string {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return "" }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	count := 0
-	for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+	for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		for word in SWEEP_ALARMS {
 			if !strings.contains(line, word) { continue }
-			strings.allocator_builder_append_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
-			strings.allocator_builder_append_string(&b, " | ")
+			strings.builder_write_string(&b, line[:min(len(line), SWEEP_LINE_MAX)])
+			strings.builder_write_string(&b, " | ")
 			count += 1
 			break
 		}
 		if count == SWEEP_ALARM_LINES { break }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // A file of the crash folder that a visit keeps: every text but the toolkit's own bookkeeping, a session that runs
@@ -444,7 +444,7 @@ crash_report_name :: proc(name: string) -> bool {
 // A session file left in the crash folder: the process ended without its end_session (a watchdog's exit).
 @(private = "file")
 crash_session_left :: proc(dir: string) -> bool {
-	infos, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	infos, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return false }
 	for fi in infos {
 		if strings.has_prefix(fi.name, crash.SESSION_PREFIX) && strings.has_suffix(fi.name, crash.REPORT_EXTENSION) { return true }

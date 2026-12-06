@@ -61,7 +61,7 @@ fullscreen_shell_init :: proc(app: ^App) {
 
 fullscreen_shell_destroy :: proc(app: ^App) {
 	app.pages.fullscreen_embedder = {}
-	for w in collections.array_alloc_slice(&app.windows) { w.own.fullscreen = {} }
+	for w in collections.to_slice(&app.windows) { w.own.fullscreen = {} }
 }
 
 @(private = "file")

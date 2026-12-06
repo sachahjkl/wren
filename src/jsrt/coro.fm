@@ -44,7 +44,7 @@ coro_trace :: proc(rt: ^Runtime, co: ^Coro) {
 	if co.frame != nil {mark_frame(rt, co.frame)}
 	mark_value(rt, co.resolve)
 	mark_value(rt, co.reject)
-	for &r in collections.array_alloc_slice(&co.queue) {
+	for &r in collections.to_slice(&co.queue) {
 		mark_value(rt, r.value)
 		mark_value(rt, r.promise)
 		mark_value(rt, r.resolve)
@@ -61,7 +61,7 @@ coro_free :: proc(rt: ^Runtime, co: ^Coro) {
 		mem_delete(rt, f)
 		co.frame = nil
 	}
-	collections.array_alloc_destroy(&co.queue)
+	collections.destroy(&co.queue)
 	mem_delete(rt, co)
 }
 
@@ -80,7 +80,7 @@ coro_new :: proc(ctx: ^_Pkg_Context, kind: Coro_Kind, holder: ^Object, fo: ^Obje
 	co.kind = kind
 	co.resolve = UNDEFINED
 	co.reject = UNDEFINED
-	co.queue = collections.array_alloc_make(rt_allocator(ctx.rt), Async_Gen_Request, 0)
+	co.queue = collections.array_make(Async_Gen_Request, 0, rt_allocator(ctx.rt))
 	co.holder = holder
 	co.frame = coro_frame_new(ctx, fo, this, args)
 	co.frame.coro = holder
@@ -305,7 +305,7 @@ async_generator_function_call :: proc(ctx: ^_Pkg_Context, fo: ^Object, this: Val
 async_gen_settle :: proc(ctx: ^_Pkg_Context, co: ^Coro, value: Value, is_reject: bool, done: bool) {
 	if co.queue.count == 0 {return}
 	req := co.queue.data[0]
-	collections.array_alloc_ordered_remove(&co.queue, 0)
+	collections.ordered_remove(&co.queue, 0)
 	root(ctx.rt, req.promise)
 	if is_reject {
 		call(ctx, req.reject, UNDEFINED, {value})
@@ -423,7 +423,7 @@ async_generator_method :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, m
 		call(ctx, cap.reject, UNDEFINED, {e})
 		return cap.promise
 	}
-	collections.array_alloc_append(&co.queue, Async_Gen_Request{completion = magic, value = arg(args, 0), promise = cap.promise, resolve = cap.resolve, reject = cap.reject})
+	collections.append(&co.queue, Async_Gen_Request{completion = magic, value = arg(args, 0), promise = cap.promise, resolve = cap.resolve, reject = cap.reject})
 	if co.state != .executing {
 		async_generator_resume_next(ctx, co)
 		if ctx.rt.uncatchable {return EXCEPTION}

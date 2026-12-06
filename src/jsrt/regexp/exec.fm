@@ -78,26 +78,26 @@ exec :: proc(re: ^Regexp, input: Input, start: int, out: ^Captures,
 		unicode_mode = unicode_mode(re.flags),
 	}
 	ncap := re.capture_count
-	vm.caps = memory.allocator_make_slice(allocator, int, ncap * 2)
+	vm.caps = (memory.make_slice(int, ncap * 2, allocator) or_else nil)
 	for i in 0 ..< len(vm.caps) { vm.caps[i] = -1 }
-	vm.stack = collections.array_alloc_make(allocator, Backtrack, 0)
-	vm.guards = collections.array_alloc_make(allocator, int, 0)
+	vm.stack = collections.array_make(Backtrack, 0, allocator)
+	vm.guards = collections.array_make(int, 0, allocator)
 	defer {
-		for bt in collections.array_alloc_slice(&vm.stack) { memory.allocator_free_slice(allocator, bt.caps) }   // (the choices a match left untried)
-		collections.array_alloc_destroy(&vm.stack)
+		for bt in collections.to_slice(&vm.stack) { memory.free(bt.caps, allocator) }   // (the choices a match left untried)
+		collections.destroy(&vm.stack)
 	}
-	defer collections.array_alloc_destroy(&vm.guards)
-	defer memory.allocator_free_slice(allocator, vm.caps)
+	defer collections.destroy(&vm.guards)
+	defer memory.free(vm.caps, allocator)
 
 	st := vm_run(&vm, 0, start)
 	if st != .Match { return st }
 
 	// Copy captures into the output.
 	if (out.groups.data == nil) {
-		out.groups = collections.array_alloc_make(allocator, Capture, 0)
+		out.groups = collections.array_make(Capture, 0, allocator)
 		out.allocator = allocator
 	}
-	_ = collections.array_alloc_resize(&out.groups, ncap)
+	_ = collections.resize(&out.groups, ncap)
 	for i in 0 ..< ncap {
 		out.groups.data[i] = Capture{start = vm.caps[2 * i], end = vm.caps[2 * i + 1]}
 	}

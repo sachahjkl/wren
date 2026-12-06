@@ -38,7 +38,7 @@ Conn :: struct {
 // Opens the pipe of `name`, retrying while it does not exist yet or is busy, for up to `wait_ms`.
 connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
 	path := win.utf8_to_wstring(remote.pipe_path(name), context.temp_allocator)
-	deadline := time.tick_add(os.tick_now(), time.Duration(wait_ms) * time.Millisecond)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(wait_ms) * time.Millisecond)
 	delay := 1
 	for {
 		// (SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION: a server that is not Wren may read who we are but cannot act as us)
@@ -50,9 +50,9 @@ connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
 			return true
 		}
 		err := win.GetLastError()
-		if os.tick_diff(os.tick_now(), deadline) <= 0 { return false }
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return false }
 		if err == ERROR_PIPE_BUSY { WaitNamedPipeW(path, 50) } else {
-			threads.sleep_milliseconds(i64(time.Duration(delay) * time.Millisecond) / 1_000_000)
+			threads.sleep(time.Duration(delay) * time.Millisecond)
 			delay = min(delay * 2, 25)
 		}
 	}
@@ -60,13 +60,13 @@ connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
 
 disconnect :: proc(c: ^Conn) {
 	if c.pipe != nil { win.CloseHandle(c.pipe); win.CloseHandle(c.read_ev); win.CloseHandle(c.write_ev) }
-	collections.array_alloc_destroy(&c.pending)
+	collections.array_destroy(&c.pending)
 	c^ = {}
 }
 
 // One line of the protocol, as it is (what has no call: a client that speaks it badly).
 write_line :: proc(c: ^Conn, line: string, timeout_ms: int) -> Error {
-	data := transmute([]byte)(strings.concatenate(context.temp_allocator, []string{line, "\n"}) or_else "")
+	data := transmute([]byte)(strings.concatenate([]string{line, "\n"}, context.temp_allocator) or_else "")
 	for len(data) > 0 {
 		win.ResetEvent(c.write_ev)
 		ov := win.OVERLAPPED{hEvent = c.write_ev}
@@ -85,11 +85,11 @@ write_line :: proc(c: ^Conn, line: string, timeout_ms: int) -> Error {
 }
 
 // The next line (without its newline), waiting at most until `deadline`.
-read_line :: proc(c: ^Conn, deadline: time.Tick) -> (line: string, err: Error) {
+read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, err: Error) {
 	buf: [64 << 10]byte
 	for {
 		if l, ok := take_line(&c.pending); ok { return l, .None }
-		left := int(time.duration_milliseconds(os.tick_diff(os.tick_now(), deadline)))
+		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
 		if left <= 0 { return "", .Timeout }
 		win.ResetEvent(c.read_ev)
 		ov := win.OVERLAPPED{hEvent = c.read_ev}
@@ -99,12 +99,12 @@ read_line :: proc(c: ^Conn, deadline: time.Tick) -> (line: string, err: Error) {
 			n: win.DWORD
 			GetOverlappedResult(c.pipe, &ov, &n, true)
 			if n == 0 { return "", .Timeout }
-			collections.array_alloc_append_slice(&c.pending, buf[:n])
+			collections.append_slice(&c.pending, buf[:n])
 			continue
 		}
 		n: win.DWORD
 		if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return "", .Closed }
-		collections.array_alloc_append_slice(&c.pending, buf[:n])
+		collections.append_slice(&c.pending, buf[:n])
 	}
 }
 

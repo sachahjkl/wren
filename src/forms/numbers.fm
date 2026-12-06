@@ -72,15 +72,15 @@ parse_float_lenient :: proc(s: string) -> (f64, bool) {
 
 // The "best representation of the number n as a floating-point number": shortest round-trip, like JavaScript.
 format_float :: proc(v: f64, allocator: Allocator = context.temp_allocator) -> string {
-	if v == 0 || math.is_nan(v) || math.is_inf(v) { return strings.clone_or_empty(allocator, v == 0 ? "0" : "NaN") }
+	if v == 0 || math.is_nan(v) || math.is_inf(v) { return (strings.clone(v == 0 ? "0" : "NaN", allocator) or_else "") }
 	// shortest digits and exponent from the 'e' form ("+d.ddde-XX"), then Number::toString's layout rules
 	buf: [64]u8
-	s := (strconv.format_float(buf[:], abs(v), -1) or_else "")
+	s := (strconv.format_f64(buf[:], abs(v), .Shortest, -1) or_else "")
 	if len(s) > 0 && (s[0] == '+' || s[0] == '-') { s = s[1:] }
 	e := strings.index_byte(s, 'e')
 	if e < 0 {
-		if v < 0 { return (strings.concatenate(allocator, []string{"-", s}) or_else "") }
-		return strings.clone_or_empty(allocator, s)
+		if v < 0 { return (strings.concatenate([]string{"-", s}, allocator) or_else "") }
+		return (strings.clone(s, allocator) or_else "")
 	}
 	mant := s[:e]
 	exp, _ := strconv.parse_int(s[e + 1:], 10)
@@ -90,27 +90,27 @@ format_float :: proc(v: f64, allocator: Allocator = context.temp_allocator) -> s
 	for k > 1 && dbuf[k - 1] == '0' { k -= 1 }
 	digits := string(dbuf[:k])
 	n := exp + 1
-	sb := strings.allocator_builder_make(allocator)
-	if v < 0 { strings.allocator_builder_append_byte(&sb, '-') }
+	sb := strings.builder_make(0, allocator)
+	if v < 0 { strings.builder_write_byte(&sb, '-') }
 	switch {
 	case k <= n && n <= 21:
-		strings.allocator_builder_append_string(&sb, digits)
-		for _ in 0 ..< n - k { strings.allocator_builder_append_byte(&sb, '0') }
+		strings.builder_write_string(&sb, digits)
+		for _ in 0 ..< n - k { strings.builder_write_byte(&sb, '0') }
 	case 0 < n && n <= 21:
-		strings.allocator_builder_append_string(&sb, digits[:n]); strings.allocator_builder_append_byte(&sb, '.'); strings.allocator_builder_append_string(&sb, digits[n:])
+		strings.builder_write_string(&sb, digits[:n]); strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, digits[n:])
 	case -6 < n && n <= 0:
-		strings.allocator_builder_append_string(&sb, "0.")
-		for _ in 0 ..< -n { strings.allocator_builder_append_byte(&sb, '0') }
-		strings.allocator_builder_append_string(&sb, digits)
+		strings.builder_write_string(&sb, "0.")
+		for _ in 0 ..< -n { strings.builder_write_byte(&sb, '0') }
+		strings.builder_write_string(&sb, digits)
 	case:
-		strings.allocator_builder_append_byte(&sb, digits[0])
-		if k > 1 { strings.allocator_builder_append_byte(&sb, '.'); strings.allocator_builder_append_string(&sb, digits[1:]) }
-		strings.allocator_builder_append_byte(&sb, 'e')
-		strings.allocator_builder_append_byte(&sb, n - 1 < 0 ? '-' : '+')
+		strings.builder_write_byte(&sb, digits[0])
+		if k > 1 { strings.builder_write_byte(&sb, '.'); strings.builder_write_string(&sb, digits[1:]) }
+		strings.builder_write_byte(&sb, 'e')
+		strings.builder_write_byte(&sb, n - 1 < 0 ? '-' : '+')
 		ebuf: [8]u8
-		strings.allocator_builder_append_string(&sb, (strconv.format_int(ebuf[:], i64(abs(n - 1)), 10) or_else ""))
+		strings.builder_write_string(&sb, (strconv.format_i64(ebuf[:], i64(abs(n - 1)), 10) or_else ""))
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -290,26 +290,26 @@ parse_datetime_local :: proc(s: string) -> (ms: i64, ok: bool) {
 }
 
 @(private)
-write_padded :: proc(sb: ^strings.Allocator_Builder, v: i64, width: int) {
+write_padded :: proc(sb: ^strings.Builder, v: i64, width: int) {
 	buf: [24]u8
-	s := (strconv.format_int(buf[:], v, 10) or_else "")
-	for _ in len(s) ..< width { strings.allocator_builder_append_byte(sb, '0') }
-	strings.allocator_builder_append_string(sb, s)
+	s := (strconv.format_i64(buf[:], v, 10) or_else "")
+	for _ in len(s) ..< width { strings.builder_write_byte(sb, '0') }
+	strings.builder_write_string(sb, s)
 }
 
 format_date :: proc(days: i64, allocator: Allocator = context.temp_allocator) -> string {
 	y, m, d := civil_from_days(days)
-	sb := strings.allocator_builder_make(allocator)
-	write_padded(&sb, y, 4); strings.allocator_builder_append_byte(&sb, '-'); write_padded(&sb, m, 2); strings.allocator_builder_append_byte(&sb, '-'); write_padded(&sb, d, 2)
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, allocator)
+	write_padded(&sb, y, 4); strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2); strings.builder_write_byte(&sb, '-'); write_padded(&sb, d, 2)
+	return strings.to_string(&sb)
 }
 
 format_month :: proc(months: i64, allocator: Allocator = context.temp_allocator) -> string {
 	y := 1970 + floor_div(months, 12)
 	m := months - floor_div(months, 12) * 12 + 1
-	sb := strings.allocator_builder_make(allocator)
-	write_padded(&sb, y, 4); strings.allocator_builder_append_byte(&sb, '-'); write_padded(&sb, m, 2)
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, allocator)
+	write_padded(&sb, y, 4); strings.builder_write_byte(&sb, '-'); write_padded(&sb, m, 2)
+	return strings.to_string(&sb)
 }
 
 format_week :: proc(ms: i64, allocator: Allocator = context.temp_allocator) -> string {
@@ -317,9 +317,9 @@ format_week :: proc(ms: i64, allocator: Allocator = context.temp_allocator) -> s
 	thursday := days - (weekday(days) - 1) + 3
 	y, _, _ := civil_from_days(thursday)
 	w := (thursday - week1_monday(y)) / 7 + 1
-	sb := strings.allocator_builder_make(allocator)
-	write_padded(&sb, y, 4); strings.allocator_builder_append_string(&sb, "-W"); write_padded(&sb, w, 2)
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, allocator)
+	write_padded(&sb, y, 4); strings.builder_write_string(&sb, "-W"); write_padded(&sb, w, 2)
+	return strings.to_string(&sb)
 }
 
 // Shortest valid time string: seconds and fraction only when non-zero.
@@ -329,25 +329,25 @@ format_time :: proc(ms0: i64, allocator: Allocator = context.temp_allocator) -> 
 	mi := (ms / 60_000) % 60
 	s := (ms / 1000) % 60
 	frac := ms % 1000
-	sb := strings.allocator_builder_make(allocator)
-	write_padded(&sb, h, 2); strings.allocator_builder_append_byte(&sb, ':'); write_padded(&sb, mi, 2)
+	sb := strings.builder_make(0, allocator)
+	write_padded(&sb, h, 2); strings.builder_write_byte(&sb, ':'); write_padded(&sb, mi, 2)
 	if s != 0 || frac != 0 {
-		strings.allocator_builder_append_byte(&sb, ':'); write_padded(&sb, s, 2)
+		strings.builder_write_byte(&sb, ':'); write_padded(&sb, s, 2)
 		if frac != 0 {
-			strings.allocator_builder_append_byte(&sb, '.')
+			strings.builder_write_byte(&sb, '.')
 			digits_buf: [3]u8
 			digits_buf[0] = u8('0' + frac / 100); digits_buf[1] = u8('0' + (frac / 10) % 10); digits_buf[2] = u8('0' + frac % 10)
 			n := 3
 			for n > 1 && digits_buf[n - 1] == '0' { n -= 1 }
-			strings.allocator_builder_append_string(&sb, string(digits_buf[:n]))
+			strings.builder_write_string(&sb, string(digits_buf[:n]))
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 format_datetime_local :: proc(ms: i64, allocator: Allocator = context.temp_allocator) -> string {
 	days := floor_div(ms, MS_PER_DAY)
-	return (strings.concatenate(allocator, []string{format_date(days), "T", format_time(ms - days * MS_PER_DAY)}) or_else "")
+	return (strings.concatenate([]string{format_date(days), "T", format_time(ms - days * MS_PER_DAY)}, allocator) or_else "")
 }
 
 @(private)

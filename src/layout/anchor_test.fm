@@ -29,7 +29,7 @@ ax_frame :: proc(t: ^testing.T, f: ^Fixture, loc := #caller_location) {
 		style.styled_destroy(old)
 	}
 	fixture_run(f)
-	testing.expectf(t, f.l.inc.verify_failures == 0, "incremental differs from full: %s", fmt.value(f.l.inc.verify_report), loc = loc)
+	testing.expectf(t, f.l.inc.verify_failures == 0, "incremental differs from full: {}", f.l.inc.verify_report, loc = loc)
 	anchored_commit(&f.l)
 }
 
@@ -45,7 +45,7 @@ rect :: proc(f: ^Fixture, id: string) -> Rect {
 is_ :: proc(t: ^testing.T, f: ^Fixture, id: string, x, y, w, h: f32, loc := #caller_location) {
 	r := rect(f, id)
 	got := [4]f32{r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y}
-	testing.expectf(t, got == [4]f32{x, y, w, h}, "#%s at %v, want %v", fmt.value(id), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(got[0]), fmt.value(got[1]), fmt.value(got[2]), fmt.value(got[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(([4]f32{x, y, w, h})[0]), fmt.value(([4]f32{x, y, w, h})[1]), fmt.value(([4]f32{x, y, w, h})[2]), fmt.value(([4]f32{x, y, w, h})[3]))), loc = loc)
+	testing.expectf(t, got == [4]f32{x, y, w, h}, "#{} at {}, want {}", id, fmt.temp("[{}, {}, {}, {}]", got[0], got[1], got[2], got[3]), fmt.temp("[{}, {}, {}, {}]", ([4]f32{x, y, w, h})[0], ([4]f32{x, y, w, h})[1], ([4]f32{x, y, w, h})[2], ([4]f32{x, y, w, h})[3]), loc = loc)
 }
 
 @(private = "file")
@@ -399,7 +399,7 @@ visibility_hides_painting :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	painted :: proc(f: ^Fixture, id: string) -> bool {
 		h := dom.find_by_id(f.doc, id)
-		for &it in collections.array_alloc_slice(&f.l.items) { if it.node == h { return true } }
+		for &it in collections.to_slice(&f.l.items) { if it.node == h { return true } }
 		return false
 	}
 	testing.expect(t, painted(f, "v"))
@@ -431,7 +431,7 @@ pseudo_and_attribute_anchors :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	testing.expect_value(t, rect(f, "q").min.x, 120)
 	found := false
-	for &e in collections.array_alloc_slice(&f.l.anchored) {
+	for &e in collections.to_slice(&f.l.anchored) {
 		b := &f.l.boxes.data[e.box]
 		if .Pseudo in b.flags {
 			found = true
@@ -457,7 +457,7 @@ grid_area_contains_anchored_box :: proc(t: ^testing.T) {
 
 @(private = "file")
 strings_of :: proc(a, b: string) -> string {
-	buf := memory.allocator_make_slice(context.temp_allocator, u8, len(a) + len(b))
+	buf := (memory.make_slice(u8, len(a) + len(b), context.temp_allocator) or_else nil)
 	copy(buf, a)
 	copy(buf[len(a):], b)
 	return string(buf)

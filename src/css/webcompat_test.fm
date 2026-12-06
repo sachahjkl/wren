@@ -50,15 +50,15 @@ math_functions :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		n := calc_of(c.src, a)
-		if n == nil { testing.expectf(t, false, "%s: did not parse", fmt.value(c.src)); continue }
+		if n == nil { testing.expectf(t, false, "{}: did not parse", c.src); continue }
 		lc2 := lc
 		lc2.percent_base = 100
-		testing.expectf(t, near(eval_calc(n, lc2), c.want), "%s = %v, want %v", fmt.value(c.src), fmt.value(eval_calc(n, lc2)), fmt.value(c.want))
-		testing.expectf(t, calc_type(n) == c.type, "%s: type %v, want %v", fmt.value(c.src), fmt.value((proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(calc_type(n))), fmt.value((proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(c.type)))
+		testing.expectf(t, near(eval_calc(n, lc2), c.want), "{} = {}, want {}", c.src, eval_calc(n, lc2), c.want)
+		testing.expectf(t, calc_type(n) == c.type, "{}: type {}, want {}", c.src, (proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(calc_type(n)), (proc "contextless" (_v: Calc_Type) -> string { #partial switch _v { case .Invalid: return "Invalid"; case .Number: return "Number"; case .Length: return "Length"; case .Percent: return "Percent"; case .Length_Percent: return "Length_Percent"; case .Angle: return "Angle"; case .Time: return "Time"; }; return "" })(c.type))
 	}
 	for bad in ([6]string{"calc(1px + 2)", "calc(2px * 3px)", "calc(1s + 1px)", "calc(4px / 2px)", "pow(2px, 2)", "sin(1px)"}) {
 		n := calc_of(bad, a)
-		testing.expectf(t, n == nil || calc_type(n) == .Invalid, "%s is invalid", fmt.value(bad))
+		testing.expectf(t, n == nil || calc_type(n) == .Invalid, "{} is invalid", bad)
 	}
 }
 
@@ -93,7 +93,7 @@ colors_in_every_space :: proc(t: ^testing.T) {
 	for c in cases {
 		col, ok := color_of(c.src, a)
 		good := ok && math.absolute(col.r * 255 - c.r) < 2.5 && math.absolute(col.g * 255 - c.g) < 2.5 && math.absolute(col.b * 255 - c.b) < 2.5 && math.absolute(col.a - c.alpha) < 0.01
-		testing.expectf(t, good, "%s = %v, want %v %v %v / %v", fmt.value(c.src), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value((col * 255)[0]), fmt.value((col * 255)[1]), fmt.value((col * 255)[2]), fmt.value((col * 255)[3]))), fmt.value(c.r), fmt.value(c.g), fmt.value(c.b), fmt.value(c.alpha))
+		testing.expectf(t, good, "{} = {}, want {} {} {} / {}", c.src, fmt.temp("[{}, {}, {}, {}]", (col * 255)[0], (col * 255)[1], (col * 255)[2], (col * 255)[3]), c.r, c.g, c.b, c.alpha)
 	}
 	// currentcolor inside a function needs the element's color
 	_, ok1 := color_of("color-mix(in srgb, currentcolor, red)", a)
@@ -103,7 +103,7 @@ colors_in_every_space :: proc(t: ^testing.T) {
 	testing.expect(t, ok2 && near(f64(col.r), 0.5, 0.01) && near(f64(col.b), 0.5, 0.01), "currentcolor known")
 	for bad in ([6]string{"color(lab 1 2 3)", "color-mix(in srgb, red)", "color-mix(in nowhere, red, blue)", "rgb(from red r g)", "oklch(1 2)", "color-mix(in srgb longer hue, red, blue)"}) {
 		_, ok := color_of(bad, a)
-		testing.expectf(t, !ok, "%s is invalid", fmt.value(bad))
+		testing.expectf(t, !ok, "{} is invalid", bad)
 	}
 }
 
@@ -120,10 +120,10 @@ preludes_of_newer_at_rules :: proc(t: ^testing.T) {
 		@property notdashed { syntax: "*"; inherits: true }
 		@layer a.b, c;
 	`, OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
-	kinds := collections.array_alloc_make(context.temp_allocator, Rule_Kind, 0)
-	for r in s.rules { collections.array_alloc_append(&kinds, r.kind) }
-	testing.expectf(t, len(s.rules) == 6, "rules kept: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&kinds))))))
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
+	kinds := collections.array_make(Rule_Kind, 0, context.temp_allocator)
+	for r in s.rules { collections.append(&kinds, r.kind) }
+	testing.expectf(t, len(s.rules) == 6, "rules kept: {}", fmt.temp("[len={}]", len(collections.to_slice(&kinds))))
 	if len(s.rules) < 6 { return }
 	i1 := s.rules[0]
 	testing.expect(t, i1.kind == .Import && i1.layer == "base.reset" && len(i1.supports) > 0 && len(i1.media) == 1, "@import layer() supports() media")
@@ -156,7 +156,7 @@ media_features_of_today :: proc(t: ^testing.T) {
 	a := base.arena_allocator(&arena)
 	for c in cases {
 		l := parse_media_query_list(parse_component_values(c.q, OPT, a), a)
-		testing.expectf(t, media_matches(l, env) == c.want, "%s: want %v", fmt.value(c.q), fmt.value(c.want))
+		testing.expectf(t, media_matches(l, env) == c.want, "{}: want {}", c.q, c.want)
 	}
 }
 
@@ -174,10 +174,10 @@ selectors_of_other_engines :: proc(t: ^testing.T) {
 	invalid := [6]string{":-moz-focusring", "::-moz-selection", "::nonsense", ":nonsense", ":host()", "::before::after"}
 	for s in valid {
 		_, ok := parse_selector_list(trim_values(parse_component_values(s, OPT, a)), a, nil)
-		testing.expectf(t, ok, "%s is valid", fmt.value(s))
+		testing.expectf(t, ok, "{} is valid", s)
 	}
 	for s in invalid {
 		_, ok := parse_selector_list(trim_values(parse_component_values(s, OPT, a)), a, nil)
-		testing.expectf(t, !ok, "%s is invalid", fmt.value(s))
+		testing.expectf(t, !ok, "{} is invalid", s)
 	}
 }

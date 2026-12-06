@@ -57,37 +57,37 @@ missing_words :: proc(m: Missing) -> string {
 // thread: it reads the disk (a release's helper is read whole and hashed). Strings in `allocator`.
 locate_helper :: proc(f: Helper_Find, allocator: Allocator = context.allocator) -> (helper, target: string, missing: Missing) {
 	if f.path != "" {
-		if (proc(_p: string) -> bool { return os.path_exists(_p) && !os.is_directory(_p) })(f.path) { return strings.clone_or_empty(allocator, f.path), "", .None }
+		if os.is_file(f.path) { return (strings.clone(f.path, allocator) or_else ""), "", .None }
 		return "", "", .Test_Path
 	}
 	dir := f.dir
 	if dir == "" {
-		exe_path, err := os.get_executable_path(context.temp_allocator)
+		exe_path, err := os.executable_path(context.temp_allocator)
 		if err != .None { return "", "", f.development ? .Development : .Not_Pinned }
 		dir = path.parent(exe_path)
 	}
 	beside := join_path({dir, HELPER_NAME})
 	if f.development {
 		for c in ([]string{join_path({dir, "vault", HELPER_NAME}), beside}) {
-			if (proc(_p: string) -> bool { return os.path_exists(_p) && !os.is_directory(_p) })(c) { return strings.clone_or_empty(allocator, c), "", .None }
+			if os.is_file(c) { return (strings.clone(c, allocator) or_else ""), "", .None }
 		}
 		return "", "", .Development
 	}
 	if strings.has_prefix(dir, "/nix/store/") {
-		return (proc(_p: string) -> bool { return os.path_exists(_p) && !os.is_directory(_p) })(beside) ? strings.clone_or_empty(allocator, beside) : "", "", .Package
+		return os.is_file(beside) ? (strings.clone(beside, allocator) or_else "") : "", "", .Package
 	}
 	if !f.pinned { return "", "", .Not_Pinned }
 	// (what an earlier placement left: the helper moved aside, a download never put in place)
 	update.remove_leftovers(beside)
-	if helper_is_pinned(beside, f.asset) { return strings.clone_or_empty(allocator, beside), "", .None }
-	return "", strings.clone_or_empty(allocator, beside), .None
+	if helper_is_pinned(beside, f.asset) { return (strings.clone(beside, allocator) or_else ""), "", .None }
+	return "", (strings.clone(beside, allocator) or_else ""), .None
 }
 
 // Whether the file at `path` is the pinned program: its size, then its SHA-256.
 helper_is_pinned :: proc(path: string, a: vault_pin.Asset) -> bool {
 	info, err := os.stat(path, context.temp_allocator)
 	if err != .None || info.size != a.size { return false }
-	data, read := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, read := os.read_entire_file(path, context.temp_allocator)
 	if read != .None { return false }
 	return update.sha256_hex(data, context.temp_allocator) == a.sha256
 }
@@ -95,15 +95,15 @@ helper_is_pinned :: proc(path: string, a: vault_pin.Asset) -> bool {
 // Puts `data`, the pinned program as `m` says it, at `path`: update.place when a file is there (moved aside on Windows), else
 // written beside as <path>.update, read back and renamed (update.place moves the program in place aside first: there is none).
 place_helper :: proc(path: string, m: update.Manifest, data: []byte) -> update.Error {
-	if os.path_exists(path) { return update.place(path, data, m) }
+	if os.exists(path) { return update.place(path, data, m) }
 	if e := update.check_binary(m, data); e != .None { return e }
 	if !update.is_program(data, m.platform) || m.platform != update.PLATFORM { return .Not_A_Program }
-	next := fmt.printf_alloc(context.temp_allocator, "%s.update", fmt.value(path))
-	if !os.write_entire_file(next, data) { _ = os.remove(next); return .Not_Written }
-	back, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, next)
+	next := fmt.temp("{}.update", path)
+	if os.write_entire_file(next, data) != .None { _ = os.remove(next); return .Not_Written }
+	back, err := os.read_entire_file(next, context.temp_allocator)
 	if err != .None || update.check_binary(m, back) != .None { _ = os.remove(next); return .Not_Written_Whole }
 	#if fm_target.OS != .Windows { _ = os.chmod(next, os.Permissions_Default_File | {.Execute_User, .Execute_Group, .Execute_Other}) }
-	if os.rename_err(next, path) != .None { _ = os.remove(next); return .Not_Placed }
+	if os.rename(next, path) != .None { _ = os.remove(next); return .Not_Placed }
 	return .None
 }
 
@@ -122,14 +122,15 @@ Install_Job :: struct {
 vault_helper_downloaded :: proc(v: ^Vault, data: []byte, problem: string) {
 	if v.state != .Installing { return }
 	if problem != "" {
-		set_message(v, fmt.printf_alloc(context.temp_allocator, i18n.tr("The helper could not be downloaded: %s"), fmt.value(problem)))
+		set_message(v, fmt.temp(i18n.tr("The helper could not be downloaded: {}"), problem))
 		set_state(v, .Helper_Missing)
 		return
 	}
 	a, _ := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
-	j := memory.allocator_new(base.process_allocator(), Install_Job)
-	j^ = {v = v, gen = v.setup_gen, target = strings.clone_or_empty(base.process_allocator(), v.install_target),
-		m = vault_pin.manifest_of(v.helper_options.pin.version, a, base.process_allocator()), data = memory.allocator_make_slice(base.process_allocator(), byte, len(data))}
+	j, _ := memory.new(Install_Job, base.process_allocator())
+	buf, _ := memory.make_slice(byte, len(data), base.process_allocator())
+	j^ = {v = v, gen = v.setup_gen, target = (strings.clone(v.install_target, base.process_allocator()) or_else ""),
+		m = vault_pin.manifest_of(v.helper_options.pin.version, a, base.process_allocator()), data = buf}
 	copy(j.data, data)
 	v.jobs += 1
 	host.run_blocking(v.pool, install_work, install_done, j, install_discard)
@@ -149,7 +150,7 @@ install_done :: proc(data: rawptr) {
 	defer install_free(j)
 	if j.gen != v.setup_gen || v.state != .Installing { return }
 	if j.err != .None {
-		set_message(v, fmt.printf_alloc(context.temp_allocator, i18n.tr("The helper could not be put beside Wren: %s"), fmt.value(update.error_text(j.err))))
+		set_message(v, fmt.temp(i18n.tr("The helper could not be put beside Wren: {}"), update.error_text(j.err)))
 		set_state(v, .Helper_Missing)
 		return
 	}
@@ -167,8 +168,8 @@ install_discard :: proc(data: rawptr) {
 @(private)
 install_free :: proc(j: ^Install_Job) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	memory.allocator_free_string(context.allocator, j.target)
+	memory.free(j.target, context.allocator)
 	update.manifest_destroy(&j.m)
-	memory.allocator_free_slice(context.allocator, j.data)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.data, context.allocator)
+	memory.free(j, context.allocator)
 }

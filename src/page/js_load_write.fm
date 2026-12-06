@@ -28,17 +28,17 @@ fmt :: #import "std:format"
 // HTML parses the content of <noscript> as raw text when scripting is enabled: each noscript element of `d` gets its
 // content serialized back to markup, as its one text child. Any thread (the document is not shared yet).
 noscript_as_text :: proc(d: ^dom.Document) {
-	found := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, d.root)
+	found := collections.array_make(base.Handle, 0, context.temp_allocator)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.array_append(&stack, d.root)
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.array_pop(&stack) or_else {})
 		n := dom.get(d, cur)
 		if n == nil { continue }
-		if n.kind == .Element && n.name == "noscript" { collections.array_alloc_append(&found, cur); continue }
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, ch) }
+		if n.kind == .Element && n.name == "noscript" { collections.array_append(&found, cur); continue }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
 	}
-	for el in collections.array_alloc_slice(&found) {
+	for el in collections.array_to_slice(&found) {
 		n := dom.get(d, el)
 		if n == nil || n.first_child == base.NIL_HANDLE { continue }
 		if n.first_child == n.last_child && dom.get(d, n.first_child).kind == .Text { continue }
@@ -57,10 +57,10 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 	defer dom.document_destroy(tmp)
 	html.parse_into(tmp, tmp.root, transmute([]byte)markup, p.settings.html.max_nodes)
 	if p.worker == nil && js_enabled(p) { noscript_as_text(tmp) }
-	items := collections.array_alloc_make(context.temp_allocator, Reveal_Item, 0)
-	tops := collections.array_alloc_make(context.temp_allocator, Reveal_Item, 0)   // (node in tmp, parent in the page)
+	items := collections.array_make(Reveal_Item, 0, context.temp_allocator)
+	tops := collections.array_make(Reveal_Item, 0, context.temp_allocator)   // (node in tmp, parent in the page)
 	if whole_document {
-		for ch := dom.get(tmp, tmp.root).first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_alloc_append(&tops, Reveal_Item{ch, target}) }
+		for ch := dom.get(tmp, tmp.root).first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&tops, Reveal_Item{ch, target}) }
 	} else {
 		thead := dom.find_first_by_tag(tmp, "head")
 		tbody := dom.find_first_by_tag(tmp, "body")
@@ -68,22 +68,22 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 			pn := dom.get(tmp, part)
 			if pn == nil { continue }
 			dest := part == tbody && body_target != base.NIL_HANDLE ? body_target : target
-			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_alloc_append(&tops, Reveal_Item{ch, dest}) }
+			for ch := pn.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&tops, Reveal_Item{ch, dest}) }
 		}
 	}
 	// copy each top-level subtree, in document order: (copy, its parent in the page)
 	Copy :: struct { src, parent: base.Handle }
-	stack := collections.array_alloc_make(context.temp_allocator, Copy, 0)
+	stack := collections.array_make(Copy, 0, context.temp_allocator)
 	d := p.doc
-	for i := tops.count - 1; i >= 0; i -= 1 { collections.array_alloc_append(&stack, Copy{tops.data[i].node, tops.data[i].parent}) }
+	for i := tops.count - 1; i >= 0; i -= 1 { collections.array_append(&stack, Copy{tops.data[i].node, tops.data[i].parent}) }
 	for stack.count > 0 {
-		c := collections.array_alloc_pop_or_zero(&stack)
+		c := (collections.array_pop(&stack) or_else {})
 		n := dom.get(tmp, c.src)
 		if n == nil { continue }
 		h: base.Handle
 		switch n.kind {
 		case .Element:
-			extra := collections.map_alloc_get_or_zero(&tmp.ns_extra, c.src)
+			extra := (collections.map_get(&tmp.ns_extra, c.src) or_else {})
 			h = dom.create_element_ns(d, n.name, n.ns, extra.uri, extra.prefix)
 			for a in n.attrs { dom.set_attribute(d, h, a.name, a.value) }
 		case .Text: h = dom.create_text(d, n.text)
@@ -97,13 +97,13 @@ markup_items :: proc(p: ^Page, markup: string, target, body_target: base.Handle,
 			h = dom.create_doctype(d, n.name, public_id, system_id)
 		case .Document, .Fragment: continue
 		}
-		collections.array_alloc_append(&items, Reveal_Item{h, c.parent})
+		collections.array_append(&items, Reveal_Item{h, c.parent})
 		// children pushed in reverse: popped in order
-		kids := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_alloc_append(&kids, ch) }
-		#reverse for k in collections.array_alloc_slice(&kids) { collections.array_alloc_append(&stack, Copy{k, h}) }
+		kids := collections.array_make(base.Handle, 0, context.temp_allocator)
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(tmp, ch).next { collections.array_append(&kids, ch) }
+		#reverse for k in collections.array_to_slice(&kids) { collections.array_append(&stack, Copy{k, h}) }
 	}
-	return collections.array_alloc_slice(&items)
+	return collections.array_to_slice(&items)
 }
 
 ////////////////////////////////
@@ -143,11 +143,11 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 		if !document_open(p) { return .None }
 	}
 	if s.write_depth >= ls.write_max_depth {
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "document.write nested more than %d deep is ignored (javascript.document_write.max_depth)", fmt.value(ls.write_max_depth)))
+		log(p, .Warn, fmt.temp("document.write nested more than {} deep is ignored (javascript.document_write.max_depth)", ls.write_max_depth))
 		return .None
 	}
 	if s.written + len(markup) > ls.write_max_bytes {
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "document.write past %d bytes is ignored (javascript.document_write.max_bytes)", fmt.value(ls.write_max_bytes)))
+		log(p, .Warn, fmt.temp("document.write past {} bytes is ignored (javascript.document_write.max_bytes)", ls.write_max_bytes))
 		return .None
 	}
 	s.written += len(markup)
@@ -159,7 +159,7 @@ document_write :: proc(p: ^Page, markup: string) -> Api_Error {
 	// spliced at the insertion point (after what the script wrote before, which may wait behind a written external
 	// script), then revealed now (a nested reveal: its scripts run before write returns, writing in turn)
 	at := max(ps.insert, ps.next)
-	(proc(_arr: ^collections.Array(Reveal_Item), _idx: int, _src: []Reveal_Item) { for _item, _k in _src { collections.array_alloc_inject_at(_arr, _idx + _k, _item) } })(&ps.queue, at, items)
+	(proc(_arr: ^collections.Array(Reveal_Item), _idx: int, _src: []Reveal_Item) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(&ps.queue, at, items)
 	queued := ps.queue.count
 	saved_stop := ps.stop
 	ps.stop = at + len(items)
@@ -182,15 +182,15 @@ document_open :: proc(p: ^Page) -> bool {
 	if ps.active && ps.nesting > 0 { return false }
 	d := p.doc
 	// abort the active parser: what it had not attached yet goes
-	for it in collections.array_alloc_slice(&ps.queue)[ps.next:] {
+	for it in collections.array_to_slice(&ps.queue)[ps.next:] {
 		if n := dom.get(d, it.node); n != nil && n.parent == base.NIL_HANDLE { dom.release(d, it.node) }
 	}
-	collections.array_alloc_clear(&ps.queue)
+	collections.array_clear(&ps.queue)
 	ps.next = 0
 	ps.stop = -1
 	ps.insert = -1
 	ps.pending = nil
-	collections.array_alloc_clear(&s.deferred)
+	collections.array_clear(&s.deferred)
 	// erase all event listeners and handlers of the document's tree and of its Window: the old document's
 	// DOMContentLoaded listener must not see the new one's (it would open it again, forever). The engine forgets its
 	// records of them first (wj_document_opening: native/js/odin/load.odin), while the nodes are still connected.

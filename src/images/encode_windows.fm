@@ -131,8 +131,8 @@ encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality
 	bpp := format == .Png ? 4 : 3
 	stride := w * bpp
 	if u64(stride) * u64(h) > u64(max(u32)) { return }
-	buf := memory.allocator_make_slice(allocator, u8, int(stride * h))
-	defer memory.allocator_free_slice(allocator, buf)
+	buf := (memory.make_slice(u8, int(stride * h), allocator) or_else nil)
+	defer memory.free(buf, allocator)
 	for y in 0 ..< h {
 		src := rgba[y * w * 4:][:w * 4]
 		dst := buf[y * stride:][:stride]
@@ -161,12 +161,12 @@ encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality
 	if !succeeded(stream.Stat(stream, &st, STATFLAG_NONAME)) || st.size == 0 || st.size > u64(max(int) / 2) { return }
 	pos: u64
 	if !succeeded(stream.Seek(stream, 0, STREAM_SEEK_SET, &pos)) { return }
-	out = memory.allocator_make_slice(allocator, u8, int(st.size))
+	out = (memory.make_slice(u8, int(st.size), allocator) or_else nil)
 	done := 0
 	for done < len(out) {
 		n: u32
 		chunk := u32(min(len(out) - done, 1 << 30))
-		if !succeeded(stream.Read(stream, raw_data(out[done:]), chunk, &n)) || n == 0 { memory.allocator_free_slice(allocator, out); return nil, false }
+		if !succeeded(stream.Read(stream, raw_data(out[done:]), chunk, &n)) || n == 0 { memory.free(out, allocator); return nil, false }
 		done += int(n)
 	}
 	return out, true

@@ -124,8 +124,8 @@ context_init :: proc(c: ^Context, bmp: ^Bitmap, opts: Options) {
 
 context_destroy :: proc(c: ^Context) {
 	state_destroy(&c.state)
-	for &s in collections.array_alloc_slice(&c.stack) { state_destroy(&s) }
-	collections.array_alloc_destroy(&c.stack)
+	for &s in collections.to_slice(&c.stack) { state_destroy(&s) }
+	collections.destroy(&c.stack)
 	path_destroy(&c.path)
 	raster_destroy(&c.r)
 	flat_destroy(&c.flat)
@@ -149,10 +149,10 @@ state_destroy :: proc(s: ^State) {
 	style_clear(&s.fill)
 	style_clear(&s.stroke)
 	clip_release(s.clip)
-	memory.allocator_free_slice(context.allocator, s.dash)
-	memory.allocator_free_slice(context.allocator, s.filter)
-	memory.allocator_free_string(context.allocator, s.filter_text)
-	memory.allocator_free_string(context.allocator, s.lang)
+	memory.free(s.dash, context.allocator)
+	memory.free(s.filter, context.allocator)
+	memory.free(s.filter_text, context.allocator)
+	memory.free(s.lang, context.allocator)
 	font_spec_destroy(&s.font)
 	s^ = {}
 }
@@ -164,11 +164,11 @@ state_clone :: proc(s: ^State) -> State {
 	r.stroke.grad = gradient_retain(s.stroke.grad)
 	r.stroke.pat = pattern_retain(s.stroke.pat)
 	r.clip = clip_retain(s.clip)
-	if s.dash != nil { r.dash = memory.allocator_make_slice(context.allocator, f64, len(s.dash)); copy(r.dash, s.dash) }
+	if s.dash != nil { r.dash = (memory.make_slice(f64, len(s.dash), context.allocator) or_else nil); copy(r.dash, s.dash) }
 	r.font = font_spec_clone(&s.font)
-	if s.filter != nil { r.filter = memory.allocator_make_slice(context.allocator, Filter_Op, len(s.filter)); copy(r.filter, s.filter) }
-	r.filter_text = strings.clone_or_empty(context.allocator, s.filter_text)
-	r.lang = strings.clone_or_empty(context.allocator, s.lang)
+	if s.filter != nil { r.filter = (memory.make_slice(Filter_Op, len(s.filter), context.allocator) or_else nil); copy(r.filter, s.filter) }
+	r.filter_text = (strings.clone(s.filter_text, context.allocator) or_else "")
+	r.lang = (strings.clone(s.lang, context.allocator) or_else "")
 	return r
 }
 
@@ -204,30 +204,30 @@ clip_release :: proc(c: ^Clip) {
 	if c == nil { return }
 	c.refs -= 1
 	if c.refs <= 0 {
-		memory.allocator_free_slice(context.allocator, c.mask)
+		memory.free(c.mask, context.allocator)
 		gpu_mask_release(c.gmask)
-		memory.allocator_free_ptr(context.allocator, c)
+		memory.free(c, context.allocator)
 	}
 }
 
 // save(): false when the stack is full (the call is ignored).
 context_save :: proc(c: ^Context) -> bool {
 	if c.stack.count >= max(c.opts.max_states, 1) { return false }
-	collections.array_alloc_append(&c.stack, state_clone(&c.state))
+	collections.append(&c.stack, state_clone(&c.state))
 	return true
 }
 
 context_restore :: proc(c: ^Context) {
 	if c.stack.count == 0 { return }
 	state_destroy(&c.state)
-	c.state = collections.array_alloc_pop_or_zero(&c.stack)
+	c.state = (collections.pop(&c.stack) or_else {})
 }
 
 // reset(), and what a change of the canvas's size does: the bitmap is cleared, the stack and path dropped, every
 // attribute back to its default.
 context_reset :: proc(c: ^Context) {
-	for &s in collections.array_alloc_slice(&c.stack) { state_destroy(&s) }
-	collections.array_alloc_clear(&c.stack)
+	for &s in collections.to_slice(&c.stack) { state_destroy(&s) }
+	collections.clear(&c.stack)
 	state_destroy(&c.state)
 	c.state = state_default()
 	c.state.smoothing = c.opts.smooth_default
@@ -286,8 +286,8 @@ Job :: struct {
 @(private)
 row_coverage :: proc(j: ^Job, y, x: int, cov: []f32) -> []f32 {
 	n := len(cov)
-	_ = collections.array_alloc_resize(&j.span.a, n)
-	a := collections.array_alloc_slice(&j.span.a)
+	_ = collections.resize(&j.span.a, n)
+	a := collections.to_slice(&j.span.a)
 	for i in 0 ..< n { a[i] = cov[i] * j.alpha }
 	cl := j.clip
 	if cl == nil { return a }
@@ -382,7 +382,7 @@ job_row :: proc(user: rawptr, y, x0: int, cov: []f32) {
 @(private)
 paint_lut :: proc(p: ^Paint, area: int) {
 	if p.kind != .Gradient || p.lut != nil || area < 4096 { return }
-	p.lut = memory.allocator_make_slice(context.temp_allocator, [4]u8, int(LUT_SIZE))
+	p.lut = (memory.make_slice([4]u8, int(LUT_SIZE), context.temp_allocator) or_else nil)
 	for k in 0 ..< LUT_SIZE {
 		c := premultiply(gradient_color(p.grad, f64(k) / f64(LUT_SIZE - 1)))
 		p.lut[k] = {u8(c.r * 255 + 0.5), u8(c.g * 255 + 0.5), u8(c.b * 255 + 0.5), u8(c.a * 255 + 0.5)}
@@ -515,8 +515,8 @@ composite_shadow :: proc(c: ^Context, layer: ^Bitmap, lx, ly: int) {
 	pad := sigma > 0 ? int(math.ceiling(sigma * 3)) : 0
 	pw, ph := layer.w + 2 * pad, layer.h + 2 * pad
 	if pw * ph * 4 > c.opts.max_layer_bytes { return }
-	plane := memory.allocator_make_slice(context.allocator, f32, int(pw * ph))
-	defer memory.allocator_free_slice(context.allocator, plane)
+	plane := (memory.make_slice(f32, int(pw * ph), context.allocator) or_else nil)
+	defer memory.free(plane, context.allocator)
 	for y in 0 ..< layer.h {
 		for x in 0 ..< layer.w {
 			plane[(y + pad) * pw + x + pad] = f32(layer.pix[(y * layer.w + x) * 4 + 3]) * (1.0 / 255.0)
@@ -732,17 +732,17 @@ ctx_clip :: proc(c: ^Context, rule: Fill_Rule, path: ^Path = nil) {
 	ex0, ey0, ex1, ey1, ok := raster_extent(&c.r)
 	nx0, ny0, nx1, ny1 := 0, 0, 0, 0   // an empty path clips everything away
 	if ok { nx0, ny0, nx1, ny1 = max(bx0, ex0), max(by0, ey0), min(bx1, ex1), min(by1, ey1) }
-	cl := memory.allocator_new(context.allocator, Clip)
+	cl := (memory.new(Clip, context.allocator) or_else nil)
 	cl.refs = 1
 	if nx0 < nx1 && ny0 < ny1 {
 		cl.x0, cl.y0, cl.x1, cl.y1 = nx0, ny0, nx1, ny1
-		cl.mask = memory.allocator_make_slice(context.allocator, u8, int((nx1 - nx0) * (ny1 - ny0)))
+		cl.mask = (memory.make_slice(u8, int((nx1 - nx0) * (ny1 - ny0)), context.allocator) or_else nil)
 		mj := Mask_Job{cl = cl, old = old}
 		raster_fill(&c.r, rule, nx0, ny0, nx1, ny1, c.opts.samples, mask_row, &mj)
 		// a region that is its whole rectangle needs no mask
 		full := true
 		for v in cl.mask { if v != 255 { full = false; break } }
-		if full { memory.allocator_free_slice(context.allocator, cl.mask); cl.mask = nil }
+		if full { memory.free(cl.mask, context.allocator); cl.mask = nil }
 	}
 	clip_release(old)
 	c.state.clip = cl
@@ -776,8 +776,8 @@ ctx_is_point_in_path :: proc(c: ^Context, x, y: f64, rule: Fill_Rule, path: ^Pat
 	flat_clear(&c.flat)
 	path_flatten(p, m, c.opts.flatness, &c.flat)
 	wind := 0
-	for sp in collections.array_alloc_slice(&c.flat.subs) {
-		pts := collections.array_alloc_slice(&c.flat.pts)[sp.start:sp.end]
+	for sp in collections.to_slice(&c.flat.subs) {
+		pts := collections.to_slice(&c.flat.pts)[sp.start:sp.end]
 		n := len(pts)
 		for i in 0 ..< n {
 			a, b := pts[i], pts[(i + 1) % n]
@@ -809,8 +809,8 @@ ctx_is_point_in_stroke :: proc(c: ^Context, x, y: f64, path: ^Path = nil) -> boo
 	polys_stroke(&c.flat, c.state.ctm, &style, c.opts.flatness, &c.polys)
 	wind := 0
 	start := 0
-	for e in collections.array_alloc_slice(&c.polys.ends) {
-		pts := collections.array_alloc_slice(&c.polys.pts)[start:e]
+	for e in collections.to_slice(&c.polys.ends) {
+		pts := collections.to_slice(&c.polys.pts)[start:e]
 		for i in 0 ..< len(pts) { wind += crossing_winding(pts[i], pts[(i + 1) % len(pts)], {x, y}) }
 		start = e
 	}
@@ -931,7 +931,7 @@ ctx_put_image_data :: proc(c: ^Context, data: []u8, data_w, data_h: int, dx, dy,
 		cx1, cy1 := min(tx + (x1 - x0), c.gpu.w), min(ty + (y1 - y0), c.gpu.h)
 		if cx0 >= cx1 || cy0 >= cy1 { return }
 		w, h := cx1 - cx0, cy1 - cy0
-		tmp := Bitmap{w = w, h = h, pix = memory.allocator_make_slice(context.temp_allocator, u8, int(w * h * 4))}
+		tmp := Bitmap{w = w, h = h, pix = (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)}
 		bitmap_write_straight(&tmp, data, data_w, x0 + (cx0 - tx), y0 + (cy0 - ty), w, h, 0, 0)
 		gpu_put_pixels(c, tmp.pix, cx0, cy0, w, h)
 		return
@@ -946,12 +946,12 @@ ctx_put_image_data :: proc(c: ^Context, data: []u8, data_w, data_h: int, dx, dy,
 gaussian_blur :: proc(plane: []f32, w, h: int, sigma: f64) {
 	if w <= 0 || h <= 0 || sigma <= 0 { return }
 	boxes := boxes_for_gauss(sigma)
-	tmp := memory.allocator_make_slice(context.allocator, f32, w)
-	defer memory.allocator_free_slice(context.allocator, tmp)
-	sums := memory.allocator_make_slice(context.allocator, f32, w)
-	defer memory.allocator_free_slice(context.allocator, sums)
-	ring := memory.allocator_make_slice(context.allocator, f32, min(max(boxes[0], boxes[1], boxes[2]) + 1, h) * w)
-	defer memory.allocator_free_slice(context.allocator, ring)
+	tmp := (memory.make_slice(f32, w, context.allocator) or_else nil)
+	defer memory.free(tmp, context.allocator)
+	sums := (memory.make_slice(f32, w, context.allocator) or_else nil)
+	defer memory.free(sums, context.allocator)
+	ring := (memory.make_slice(f32, min(max(boxes[0], boxes[1], boxes[2]) + 1, h) * w, context.allocator) or_else nil)
+	defer memory.free(ring, context.allocator)
 	for r in boxes {
 		for y in 0 ..< h { box_blur_line(plane[y * w:][:w], tmp, r) }
 		box_blur_columns(plane, w, h, r, sums, ring)

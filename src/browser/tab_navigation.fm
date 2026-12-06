@@ -88,7 +88,7 @@ nav_painted :: proc(app: ^App, t: ^Tab) {
 nav_tick :: proc(app: ^App) {
 	wnd := active_window(app)
 	t := current_tab(app)
-	for other in collections.array_alloc_slice(&wnd.tabs) { if other != t { hold_step(app, other, .Over) } }   // a frame held in a tab not shown is of no use
+	for other in collections.to_slice(&wnd.tabs) { if other != t { hold_step(app, other, .Over) } }   // a frame held in a tab not shown is of no use
 	if t == nil { return }
 	if t.page != nil { nav_arrived(app, t) }
 	if hold_ended(app, t) { hold_step(app, t, .Over) }
@@ -116,7 +116,7 @@ nav_cancel :: proc(app: ^App, t: ^Tab, load: ^Doc_Load, how: Nav_End) {
 	}
 	if cur := page.session_current(&t.session); cur != nil {
 		if bfcache_restore(app, t, cur) { return }
-		navigate(app, t, strings.clone_or_empty(context.temp_allocator, cur.url), record = false, restore = true, origin = .Replay)
+		navigate(app, t, (strings.clone(cur.url, context.temp_allocator) or_else ""), record = false, restore = true, origin = .Replay)
 		return
 	}
 	if w, _ := window_of_tab(app, t); w != nil && (window_tabs(app, w).count > 1 || app.windows.count > 1) {

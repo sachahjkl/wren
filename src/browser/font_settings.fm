@@ -38,9 +38,9 @@ font_generics_settings_from_prefs :: proc(p: ^config.Prefs) -> Font_Generics_Set
 	s := Font_Generics_Settings{web_faces_kept = 64}
 	if config.ref_of(p, "font.family.emoji") != config.NO_REF {
 		s.generics_loaded = true
-		s.emoji = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.emoji"))
-		s.math = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.math"))
-		s.fangsong = strings.clone_or_empty(context.allocator, config.string_of(p, "font.family.fangsong"))
+		s.emoji = (strings.clone(config.string_of(p, "font.family.emoji"), context.allocator) or_else "")
+		s.math = (strings.clone(config.string_of(p, "font.family.math"), context.allocator) or_else "")
+		s.fangsong = (strings.clone(config.string_of(p, "font.family.fangsong"), context.allocator) or_else "")
 	}
 	if config.ref_of(p, "font.web_faces.kept") != config.NO_REF {
 		s.web_faces_loaded = true
@@ -50,9 +50,9 @@ font_generics_settings_from_prefs :: proc(p: ^config.Prefs) -> Font_Generics_Set
 }
 
 font_generics_settings_destroy :: proc(s: ^Font_Generics_Settings) {
-	memory.allocator_free_string(context.allocator, s.emoji)
-	memory.allocator_free_string(context.allocator, s.math)
-	memory.allocator_free_string(context.allocator, s.fangsong)
+	memory.free(s.emoji, context.allocator)
+	memory.free(s.math, context.allocator)
+	memory.free(s.fangsong, context.allocator)
 	s^ = {}
 }
 
@@ -83,7 +83,7 @@ EMOJI_BUILTIN :: "<built-in>"
 @(private = "file")
 font_emoji_settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.temp_allocator) -> string {
 	if config.ref_of(p, "appearance.text.emoji_font") != config.NO_REF {
-		if own := strings.trim_space(config.string_of(p, "appearance.text.emoji_font")); own != "" { return strings.clone_or_empty(allocator, own) }
+		if own := strings.trim_space(config.string_of(p, "appearance.text.emoji_font")); own != "" { return (strings.clone(own, allocator) or_else "") }
 	}
 	return len(emoji_builtin) > 0 ? EMOJI_BUILTIN : ""
 }
@@ -99,7 +99,7 @@ emoji_font_path :: proc(p: ^config.Prefs, allocator: Allocator = context.temp_al
 emoji_source_apply :: proc(app: ^App) {
 	want := emoji_font_path(&app.prefs)
 	if want != "" && want != EMOJI_BUILTIN && !is_file(want) { want = "" }   // missing: the system's emoji font
-	if app.emoji_applied != EMOJI_BUILTIN { memory.allocator_free_string(context.allocator, app.emoji_applied) }
+	if app.emoji_applied != EMOJI_BUILTIN { memory.free(app.emoji_applied, context.allocator) }
 	switch want {
 	case "":
 		app.emoji_applied = ""
@@ -108,7 +108,7 @@ emoji_source_apply :: proc(app: ^App) {
 		app.emoji_applied = EMOJI_BUILTIN
 		font.set_emoji_source(&app.fonts, data = emoji_builtin)
 	case:
-		app.emoji_applied = strings.clone_or_empty(context.allocator, want)
+		app.emoji_applied = (strings.clone(want, context.allocator) or_else "")
 		font.set_emoji_source(&app.fonts, app.emoji_applied)
 	}
 	engine := want != "" ? font.Color_Engine.Builtin : .System

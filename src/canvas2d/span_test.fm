@@ -54,14 +54,14 @@ over_spans_match_the_scalar_blend :: proc(t: ^testing.T) {
 	for n in 1 ..= 33 {
 		for off in 0 ..< 4 {
 			for round in 0 ..< 8 {
-				d1 := memory.allocator_make_slice(context.allocator, u8, int(n * 4 + off))
-				defer memory.allocator_free_slice(context.allocator, d1)
-				d2 := memory.allocator_make_slice(context.allocator, u8, int(n * 4 + off))
-				defer memory.allocator_free_slice(context.allocator, d2)
-				src := memory.allocator_make_slice(context.allocator, u8, int(n * 4 + off))
-				defer memory.allocator_free_slice(context.allocator, src)
-				a := memory.allocator_make_slice(context.allocator, f32, int(n))
-				defer memory.allocator_free_slice(context.allocator, a)
+				d1 := (memory.make_slice(u8, int(n * 4 + off), context.allocator) or_else nil)
+				defer memory.free(d1, context.allocator)
+				d2 := (memory.make_slice(u8, int(n * 4 + off), context.allocator) or_else nil)
+				defer memory.free(d2, context.allocator)
+				src := (memory.make_slice(u8, int(n * 4 + off), context.allocator) or_else nil)
+				defer memory.free(src, context.allocator)
+				a := (memory.make_slice(f32, int(n), context.allocator) or_else nil)
+				defer memory.free(a, context.allocator)
 				for i in 0 ..< n {
 					p, q := random_px(&r), random_px(&r)
 					// runs of opaque, fully covered pixels, so the copies and stores are taken too
@@ -71,7 +71,7 @@ over_spans_match_the_scalar_blend :: proc(t: ^testing.T) {
 				copy(d2, d1)
 				over_span(d1[off:], src[off:], a)
 				over_span_scalar(d2[off:], src[off:], a)
-				testing.expectf(t, string(d1) == string(d2), "over_span: width %d, offset %d, round %d", fmt.value(n), fmt.value(off), fmt.value(round))
+				testing.expectf(t, string(d1) == string(d2), "over_span: width {}, offset {}, round {}", n, off, round)
 
 				solid := random_px(&r)
 				if round % 2 == 0 { solid[3] = 255 }
@@ -79,7 +79,7 @@ over_spans_match_the_scalar_blend :: proc(t: ^testing.T) {
 				copy(d1, d2)
 				over_span_solid(d1[off:], s, a)
 				over_span_solid_scalar(d2[off:], s, a)
-				testing.expectf(t, string(d1) == string(d2), "over_span_solid: width %d, offset %d, round %d", fmt.value(n), fmt.value(off), fmt.value(round))
+				testing.expectf(t, string(d1) == string(d2), "over_span_solid: width {}, offset {}, round {}", n, off, round)
 			}
 		}
 	}
@@ -89,16 +89,16 @@ over_spans_match_the_scalar_blend :: proc(t: ^testing.T) {
 premultiply_row_matches_the_scalar_rounding :: proc(t: ^testing.T) {
 	// every color with every alpha
 	N :: 256 * 256
-	src := memory.allocator_make_slice(context.allocator, u8, int(N * 4))
-	defer memory.allocator_free_slice(context.allocator, src)
+	src := (memory.make_slice(u8, int(N * 4), context.allocator) or_else nil)
+	defer memory.free(src, context.allocator)
 	for k in 0 ..< N {
 		c, a := u8(k & 255), u8(k >> 8)
 		src[k * 4], src[k * 4 + 1], src[k * 4 + 2], src[k * 4 + 3] = c, 255 - c, c ~ 0x5A, a
 	}
-	d1 := memory.allocator_make_slice(context.allocator, u8, int(N * 4))
-	defer memory.allocator_free_slice(context.allocator, d1)
-	d2 := memory.allocator_make_slice(context.allocator, u8, int(N * 4))
-	defer memory.allocator_free_slice(context.allocator, d2)
+	d1 := (memory.make_slice(u8, int(N * 4), context.allocator) or_else nil)
+	defer memory.free(d1, context.allocator)
+	d2 := (memory.make_slice(u8, int(N * 4), context.allocator) or_else nil)
+	defer memory.free(d2, context.allocator)
 	premultiply_row(d1, src, N)
 	premultiply_row_scalar(d2, src, N)
 	testing.expect(t, string(d1) == string(d2), "all colors and alphas")
@@ -108,7 +108,7 @@ premultiply_row_matches_the_scalar_rounding :: proc(t: ^testing.T) {
 			s := src[N * 2 + off:][:n * 4]
 			premultiply_row(d1[off:], s, n)
 			premultiply_row_scalar(d2[off:], s, n)
-			testing.expectf(t, string(d1[off:][:n * 4]) == string(d2[off:][:n * 4]), "width %d, offset %d", fmt.value(n), fmt.value(off))
+			testing.expectf(t, string(d1[off:][:n * 4]) == string(d2[off:][:n * 4]), "width {}, offset {}", n, off)
 		}
 	}
 }
@@ -117,8 +117,8 @@ premultiply_row_matches_the_scalar_rounding :: proc(t: ^testing.T) {
 put_image_data_clips_rows_as_before :: proc(t: ^testing.T) {
 	b, _ := bitmap_create(5, 4)
 	defer bitmap_destroy(&b)
-	data := memory.allocator_make_slice(context.allocator, u8, 3 * 3 * 4)
-	defer memory.allocator_free_slice(context.allocator, data)
+	data := (memory.make_slice(u8, 3 * 3 * 4, context.allocator) or_else nil)
+	defer memory.free(data, context.allocator)
 	for &v, i in data { v = u8(i * 37 + 11) }
 	// a block hanging over the left and top edges, and a source rectangle that runs past the data's end
 	bitmap_write_straight(&b, data, 3, 0, 0, 3, 3, -1, -1)
@@ -143,10 +143,10 @@ put_image_data_clips_rows_as_before :: proc(t: ^testing.T) {
 // The blur as it was: each column copied out, blurred as a line, copied back.
 @(private = "file")
 blur_by_columns :: proc(plane: []f32, w, h: int, sigma: f64) {
-	tmp := memory.allocator_make_slice(context.allocator, f32, max(w, h))
-	defer memory.allocator_free_slice(context.allocator, tmp)
-	line := memory.allocator_make_slice(context.allocator, f32, max(w, h))
-	defer memory.allocator_free_slice(context.allocator, line)
+	tmp := (memory.make_slice(f32, max(w, h), context.allocator) or_else nil)
+	defer memory.free(tmp, context.allocator)
+	line := (memory.make_slice(f32, max(w, h), context.allocator) or_else nil)
+	defer memory.free(line, context.allocator)
 	for r in boxes_for_gauss(sigma) {
 		for y in 0 ..< h { box_blur_line(plane[y * w:][:w], tmp[:w], r) }
 		for x in 0 ..< w {
@@ -165,17 +165,17 @@ blur_by_rows_matches_the_blur_by_columns :: proc(t: ^testing.T) {
 	for sz in sizes {
 		for sigma in sigmas {
 			w, h := sz[0], sz[1]
-			a := memory.allocator_make_slice(context.allocator, f32, w * h)
-			defer memory.allocator_free_slice(context.allocator, a)
-			b := memory.allocator_make_slice(context.allocator, f32, w * h)
-			defer memory.allocator_free_slice(context.allocator, b)
+			a := (memory.make_slice(f32, w * h, context.allocator) or_else nil)
+			defer memory.free(a, context.allocator)
+			b := (memory.make_slice(f32, w * h, context.allocator) or_else nil)
+			defer memory.free(b, context.allocator)
 			for i in 0 ..< w * h { a[i] = next(&r) % 3 == 0 ? 0 : f32(next(&r) % 1000) / 999 }
 			copy(b, a)
 			gaussian_blur(a, w, h, sigma)
 			blur_by_columns(b, w, h, sigma)
 			same := true
 			for i in 0 ..< w * h { if a[i] != b[i] { same = false; break } }
-			testing.expectf(t, same, "%d x %d, sigma %v", fmt.value(w), fmt.value(h), fmt.value(sigma))
+			testing.expectf(t, same, "{} x {}, sigma {}", w, h, sigma)
 		}
 	}
 }
@@ -191,9 +191,9 @@ image_rows_match_the_sampled_pixels :: proc(t: ^testing.T) {
 		copy(img.pix[i * 4:][:4], p[:])
 	}
 	buf: collections.Array(u8)
-	defer collections.array_alloc_destroy(&buf)
-	a := memory.allocator_make_slice(context.allocator, f32, 40)
-	defer memory.allocator_free_slice(context.allocator, a)
+	defer collections.destroy(&buf)
+	a := (memory.make_slice(f32, 40, context.allocator) or_else nil)
+	defer memory.free(a, context.allocator)
 	for &v in a { v = 1 }
 	Case :: struct { inv: Matrix, exact: bool }
 	cases := [5]Case{
@@ -218,7 +218,7 @@ image_rows_match_the_sampled_pixels :: proc(t: ^testing.T) {
 						for k in 0 ..< 4 {
 							diff := abs(int(row[i * 4 + k]) - int(want[k]))
 							if diff > (cs.exact ? 0 : 1) {
-								testing.expectf(t, false, "matrix %v, smooth %v, pixel (%d, %d) channel %d: %d, sampled %d", fmt.value("<Matrix>"), fmt.value(smooth), fmt.value(x + i), fmt.value(y), fmt.value(k), fmt.value(row[i * 4 + k]), fmt.value(want[k]))
+								testing.expectf(t, false, "matrix {}, smooth {}, pixel ({}, {}) channel {}: {}, sampled {}", "<Matrix>", smooth, x + i, y, k, row[i * 4 + k], want[k])
 								return
 							}
 						}

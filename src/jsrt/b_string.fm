@@ -347,13 +347,13 @@ str_normalize :: proc(rt: ^Runtime, s: ^JS_String, form: ucd.Normal_Form) -> ^JS
 	ascii := true
 	for i in 0 ..< n {if str_at(f, i) >= 0x80 {ascii = false; break}}
 	if ascii {return f}
-	cps := collections.array_alloc_make(tmp(rt), u32, int(n))
+	cps := collections.array_make(u32, int(n), tmp(rt))
 	for i := 0; i < n; {
 		cp, w := str_code_point_at(f, i)
-		collections.array_alloc_append(&cps, cp)
+		collections.append(&cps, cp)
 		i += w
 	}
-	out := ucd.normalize(collections.array_alloc_slice(&cps), form, tmp(rt))
+	out := ucd.normalize(collections.to_slice(&cps), form, tmp(rt))
 	sb := sb_init(rt, len(out))
 	for c in out {sb_code_point(&sb, c)}
 	return sb_finish(&sb)
@@ -781,16 +781,16 @@ string_replace_generic :: proc(ctx: ^_Pkg_Context, s: ^JS_String, search: Value,
 	if !functional && !all {
 		if r := replace_once_latin1(rt, s, rs, p, int(ss.len)); r != nil {return mk_str(r)}
 	}
-	positions := collections.array_alloc_make(tmp(rt), int, 4)
+	positions := collections.array_make(int, 4, tmp(rt))
 	adv := max(int(ss.len), 1)
 	for p >= 0 {
-		collections.array_alloc_append(&positions, p)
+		collections.append(&positions, p)
 		if !all {break}
 		p = str_index_of(rt, s, ss, p + adv)
 	}
 	sb := sb_init(rt, int(s.len))
 	end := 0
-	for pos in collections.array_alloc_slice(&positions) {
+	for pos in collections.to_slice(&positions) {
 		sb_str_range(&sb, s, end, pos)
 		if functional {
 			r := call(ctx, replace, UNDEFINED, {mk_str(ss), mk_int(i32(pos)), mk_str(s)})

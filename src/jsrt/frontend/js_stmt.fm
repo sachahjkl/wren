@@ -199,7 +199,7 @@ move_code_to_end :: proc(s: ^Parse_State, pos_from, pos_to: int, first_label: in
 	chunk_size := pos_to - pos_from
 	offset := fd.byte_code.count - pos_from
 	for i in 0 ..< chunk_size {
-		collections.array_alloc_append(&fd.byte_code, fd.byte_code.data[pos_from + i])
+		collections.append(&fd.byte_code, fd.byte_code.data[pos_from + i])
 	}
 	for i in 0 ..< chunk_size {
 		fd.byte_code.data[pos_from + i] = u8(O(.nop))
@@ -917,7 +917,7 @@ js_parse_switch :: proc(s: ^Parse_State, label_name: Atom) -> bool {
 	}
 	if js_parse_expect(s, '}') {return true}
 	if default_label_pos >= 0 {
-		put_u32(collections.array_alloc_slice(&s.cur_func.byte_code), default_label_pos, u32(label_case))
+		put_u32(collections.to_slice(&s.cur_func.byte_code), default_label_pos, u32(label_case))
 		s.cur_func.label_slots.data[label_case].pos = default_label_pos + 4
 	} else {
 		emit_label(s, label_case)

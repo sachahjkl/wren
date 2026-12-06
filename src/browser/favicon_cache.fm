@@ -89,13 +89,13 @@ favicon_origin :: proc(address: string, allocator: Allocator = context.allocator
 favicon_disk_name :: proc(origin: string, allocator: Allocator = context.temp_allocator) -> string {
 	h: u64 = 0xcbf29ce484222325
 	for c in transmute([]u8)origin { h = (h ~ u64(c)) * 0x100000001b3 }
-	return fmt.printf_alloc(allocator, "%016x%s", fmt.value(h), fmt.value(FAVICON_FILE_EXT))
+	return fmt.to_string("{:016x}{}", h, FAVICON_FILE_EXT, allocator = allocator)
 }
 
 // The file of a site: the header's lines, then the icon's bytes.
 favicon_disk_encode :: proc(origin, icon: string, fetched_ms: i64, bytes: []byte, allocator: Allocator = context.allocator) -> []byte {
-	head := fmt.printf_alloc(context.temp_allocator, "%s\n%s\n%s\n%d\n", fmt.value(FAVICON_MAGIC), fmt.value(origin), fmt.value(icon), fmt.value(fetched_ms))
-	out := memory.allocator_make_slice(allocator, byte, len(head) + len(bytes))
+	head := fmt.temp("{}\n{}\n{}\n{}\n", FAVICON_MAGIC, origin, icon, fetched_ms)
+	out := (memory.make_slice(byte, len(head) + len(bytes), allocator) or_else nil)
 	copy(out, head)
 	copy(out[len(head):], bytes)
 	return out
@@ -134,30 +134,30 @@ Favicon_Disk_File :: struct { name: string, size: i64, modified_ms: i64 }
 
 // The files the prune removes: those too old, then the oldest until the rest holds `max_bytes` at most.
 favicon_disk_prune :: proc(files: []Favicon_Disk_File, max_bytes, now_ms: i64, days: int, allocator: Allocator = context.temp_allocator) -> []string {
-	out := collections.array_alloc_make(allocator, string, 0)
-	kept := collections.array_alloc_make(context.temp_allocator, Favicon_Disk_File, 0)
+	out := collections.array_make(string, 0, allocator)
+	kept := collections.array_make(Favicon_Disk_File, 0, context.temp_allocator)
 	total: i64 = 0
 	for f in files {
 		if !strings.has_suffix(f.name, FAVICON_FILE_EXT) { continue }   // (a temporary file of a write: its own)
-		if !favicon_disk_fresh(f.modified_ms, now_ms, days) { collections.array_alloc_append(&out, f.name); continue }
-		collections.array_alloc_append(&kept, f)
+		if !favicon_disk_fresh(f.modified_ms, now_ms, days) { collections.append(&out, f.name); continue }
+		collections.append(&kept, f)
 		total += f.size
 	}
-	slice.sort_by(collections.array_alloc_slice(&kept), proc(a, b: Favicon_Disk_File) -> bool {
+	slice.sort_by(collections.to_slice(&kept), proc(a, b: Favicon_Disk_File) -> bool {
 		if a.modified_ms != b.modified_ms { return a.modified_ms < b.modified_ms }
 		return a.name < b.name
 	})
-	for f in collections.array_alloc_slice(&kept) {
+	for f in collections.to_slice(&kept) {
 		if total <= max_bytes { break }
-		collections.array_alloc_append(&out, f.name)
+		collections.append(&out, f.name)
 		total -= f.size
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The `i`-th address a site tries from the network ("": none at that place).
 favicon_candidate :: proc(origin, hint: string, i: int, fallback_ico: bool, allocator: Allocator = context.temp_allocator) -> string {
-	ico := (strings.concatenate(allocator, []string{origin, "/favicon.ico"}) or_else "")
+	ico := (strings.concatenate([]string{origin, "/favicon.ico"}, allocator) or_else "")
 	switch i {
 	case 0:
 		if strings.has_prefix(hint, "https://") || strings.has_prefix(hint, "http://") || strings.has_prefix(hint, "data:") { return hint }
@@ -174,7 +174,7 @@ favicon_candidate :: proc(origin, hint: string, i: int, fallback_ico: bool, allo
 favicon_of_url :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: bool) {
 	if !app.favs.cfg.favicons || address == "" { return }
 	hint := ""
-	if k, found := collections.map_alloc_get(&app.ub.idx.by_url, address); found && k < app.ub.idx.entries.count {
+	if k, found := collections.get(&app.ub.idx.by_url, address); found && k < app.ub.idx.entries.count {
 		hint = app.ub.idx.entries.data[k].icon
 		if hint != "" {
 			if tex, ok = favicon_texture(app, hint); ok { return }
@@ -188,16 +188,16 @@ favicon_of_url :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: 
 // The icon of the site `origin` ("https://example.com"). `hint`: an icon one of its pages declared ("": none known).
 favicon_of_origin :: proc(app: ^App, origin: string, hint: string = "") -> (tex: render.Texture, ok: bool) {
 	if !app.favs.cfg.favicons || origin == "" { return }
-	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	s := (collections.get(&app.favs.sites, origin) or_else {})
 	if s == nil {
-		s = memory.allocator_new(context.allocator, Favicon_Site)
-		s.origin = strings.clone_or_empty(context.allocator, origin)
-		if hint != "" { s.hint = strings.clone_or_empty(context.allocator, hint) }
-		collections.map_alloc_set(&app.favs.sites, s.origin, s)
+		s = (memory.new(Favicon_Site, context.allocator) or_else nil)
+		s.origin = (strings.clone(origin, context.allocator) or_else "")
+		if hint != "" { s.hint = (strings.clone(hint, context.allocator) or_else "") }
+		collections.set(&app.favs.sites, s.origin, s)
 		site_read(app, s)
 		return
 	}
-	if s.hint == "" && hint != "" { s.hint = strings.clone_or_empty(context.allocator, hint) }
+	if s.hint == "" && hint != "" { s.hint = (strings.clone(hint, context.allocator) or_else "") }
 	switch s.state {
 	case .Reading:
 	case .Failed:
@@ -205,12 +205,12 @@ favicon_of_origin :: proc(app: ^App, origin: string, hint: string = "") -> (tex:
 		// (its candidates that failed are asked again too: the site may have been down)
 		for i in 0 ..< FAVICON_CANDIDATES {
 			c := favicon_candidate(s.origin, s.hint, i, app.favs.cfg.fallback_ico)
-			if e := collections.map_alloc_get_or_zero(&app.favs.entries, c); c != "" && e != nil && e.state == .Failed { favicon_forget(app, e) }
+			if e := (collections.get(&app.favs.entries, c) or_else {}); c != "" && e != nil && e.state == .Failed { favicon_forget(app, e) }
 		}
 		s.tried = 0
 		site_read(app, s)
 	case .Fetching, .Ready:
-		e := collections.map_alloc_get_or_zero(&app.favs.entries, s.icon)
+		e := (collections.get(&app.favs.entries, s.icon) or_else {})
 		if e == nil {   // (it left the memory cache: the profile has it)
 			s.tried = 0
 			site_read(app, s)
@@ -232,20 +232,20 @@ favicon_of_origin :: proc(app: ^App, origin: string, hint: string = "") -> (tex:
 // again when the profile's copy is old.
 favicon_site_seen :: proc(app: ^App, origin: string, e: ^Favicon) {
 	if origin == "" { return }
-	s := collections.map_alloc_get_or_zero(&app.favs.sites, origin)
+	s := (collections.get(&app.favs.sites, origin) or_else {})
 	if s == nil {
-		s = memory.allocator_new(context.allocator, Favicon_Site)
-		s.origin = strings.clone_or_empty(context.allocator, origin)
-		collections.map_alloc_set(&app.favs.sites, s.origin, s)
+		s = (memory.new(Favicon_Site, context.allocator) or_else nil)
+		s.origin = (strings.clone(origin, context.allocator) or_else "")
+		collections.set(&app.favs.sites, s.origin, s)
 	}
 	if s.icon != e.url {
-		memory.allocator_free_string(context.allocator, s.icon)
-		s.icon = strings.clone_or_empty(context.allocator, e.url)
+		memory.free(s.icon, context.allocator)
+		s.icon = (strings.clone(e.url, context.allocator) or_else "")
 		s.stored_ms = 0   // (the profile's copy is of another icon)
 	}
 	if s.hint != e.url {
-		memory.allocator_free_string(context.allocator, s.hint)
-		s.hint = strings.clone_or_empty(context.allocator, e.url)
+		memory.free(s.hint, context.allocator)
+		s.hint = (strings.clone(e.url, context.allocator) or_else "")
 	}
 	// (a read out finds the site taken: its answer is dropped)
 	if s.state != .Ready { s.state = .Fetching }
@@ -287,17 +287,17 @@ site_fetch_next :: proc(app: ^App, s: ^Favicon_Site) {
 		c := favicon_candidate(s.origin, s.hint, s.tried, app.favs.cfg.fallback_ico)
 		s.tried += 1
 		if c == "" { continue }
-		memory.allocator_free_string(context.allocator, s.icon)
-		s.icon = strings.clone_or_empty(context.allocator, c)
+		memory.free(s.icon, context.allocator)
+		s.icon = (strings.clone(c, context.allocator) or_else "")
 		s.state = .Fetching
 		s.stored_ms = 0
-		if e := collections.map_alloc_get_or_zero(&app.favs.entries, c); e != nil {
+		if e := (collections.get(&app.favs.entries, c) or_else {}); e != nil {
 			if e.state == .Failed { continue }
-			if e.origin == "" && e.state != .Ready { e.origin = strings.clone_or_empty(context.allocator, s.origin) }
+			if e.origin == "" && e.state != .Ready { e.origin = (strings.clone(s.origin, context.allocator) or_else "") }
 			return   // (asked already: its answer comes, or it is drawn)
 		}
 		e := favicon_entry_make(app, c)
-		e.origin = strings.clone_or_empty(context.allocator, s.origin)
+		e.origin = (strings.clone(s.origin, context.allocator) or_else "")
 		if favicon_fetch(app, e) { return }
 		e.state = .Failed
 	}
@@ -315,7 +315,7 @@ icon_disk_usable :: proc(app: ^App) -> bool {
 
 @(private = "file")
 icon_disk_path :: proc(app: ^App, origin: string, allocator: Allocator = context.allocator) -> string {
-	return (strings.concatenate(allocator, []string{app.profile_dir, "/", FAVICON_DIR, "/", favicon_disk_name(origin)}) or_else "")
+	return (strings.concatenate([]string{app.profile_dir, "/", FAVICON_DIR, "/", favicon_disk_name(origin)}, allocator) or_else "")
 }
 
 @(private = "file")
@@ -338,8 +338,8 @@ site_read :: proc(app: ^App, s: ^Favicon_Site) {
 	s.state = .Reading
 	if !icon_disk_usable(app) { site_fetch_next(app, s); return }
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Favicon_Read)
-	j^ = {app = app, origin = strings.clone_or_empty(pa, s.origin), path = icon_disk_path(app, s.origin, pa), days = app.favs.cfg.icon_disk_days, now_ms = now_ms()}
+	j := (memory.new(Favicon_Read, pa) or_else nil)
+	j^ = {app = app, origin = (strings.clone(s.origin, pa) or_else ""), path = icon_disk_path(app, s.origin, pa), days = app.favs.cfg.icon_disk_days, now_ms = now_ms()}
 	app.favs.disk.jobs += 1
 	if !profile_pool_ready(app) {
 		icon_read_work(j)
@@ -353,7 +353,7 @@ site_read :: proc(app: ^App, s: ^Favicon_Site) {
 icon_read_work :: proc(data: rawptr) {
 	j := (^Favicon_Read)(data)
 	pa := base.process_allocator()
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(pa, j.path)
+	bytes, err := os.read_entire_file(j.path, pa)
 	if err != .None { return }
 	j.data = bytes
 	origin, icon, at, body, ok := favicon_disk_decode(bytes)
@@ -367,10 +367,10 @@ icon_read_work :: proc(data: rawptr) {
 @(private = "file")
 icon_read_free :: proc(j: ^Favicon_Read) {
 	pa := base.process_allocator()
-	memory.allocator_free_string(pa, j.origin)
-	memory.allocator_free_string(pa, j.path)
-	memory.allocator_free_slice(pa, j.data)
-	memory.allocator_free_ptr(pa, j)
+	memory.free(j.origin, pa)
+	memory.free(j.path, pa)
+	memory.free(j.data, pa)
+	memory.free(j, pa)
 }
 
 // The pool ended before the read: the site is left as it is (the browser ends).
@@ -389,15 +389,15 @@ icon_read_done :: proc(data: rawptr) {
 	app.favs.disk.jobs -= 1
 	app.favs.disk.reads += 1
 	host.quiet_note(&app.loop)   // (the disk: the decode's end asks for the frame)
-	s := collections.map_alloc_get_or_zero(&app.favs.sites, j.origin)
+	s := (collections.get(&app.favs.sites, j.origin) or_else {})
 	if s == nil || s.state != .Reading { return }   // (a tab gave the site its icon meanwhile)
 	if !j.ok { site_fetch_next(app, s); return }
 	s.stored_ms = j.fetched_ms
 	s.tried = FAVICON_CANDIDATES   // (the copy is the site's icon: a decode that fails asks nothing more until the retry)
-	memory.allocator_free_string(context.allocator, s.icon)
-	s.icon = strings.clone_or_empty(context.allocator, j.icon)
+	memory.free(s.icon, context.allocator)
+	s.icon = (strings.clone(j.icon, context.allocator) or_else "")
 	s.state = .Fetching
-	e := collections.map_alloc_get_or_zero(&app.favs.entries, j.icon)
+	e := (collections.get(&app.favs.entries, j.icon) or_else {})
 	if e != nil && e.state != .Failed { return }   // (in memory already: a tab asked for it)
 	if e != nil { favicon_forget(app, e) }
 	e = favicon_entry_make(app, j.icon)
@@ -419,26 +419,26 @@ Favicon_Write :: struct {
 favicon_disk_store :: proc(app: ^App, origin, icon: string, bytes: []byte) {
 	if origin == "" || len(bytes) == 0 { return }
 	now := now_ms()
-	if s := collections.map_alloc_get_or_zero(&app.favs.sites, origin); s != nil { s.stored_ms = now }
+	if s := (collections.get(&app.favs.sites, origin) or_else {}); s != nil { s.stored_ms = now }
 	if !icon_disk_usable(app) { return }
 	pa := base.process_allocator()
 	path := icon_disk_path(app, origin, context.temp_allocator)
 	// (a newer text of the same file replaces the one that waits)
-	for w in collections.array_alloc_slice(&app.favs.disk.waiting) {
+	for w in collections.to_slice(&app.favs.disk.waiting) {
 		if w.path == path {
-			memory.allocator_free_slice(pa, w.data)
+			memory.free(w.data, pa)
 			w.data = favicon_disk_encode(origin, icon, now, bytes, pa)
 			w.now_ms = now
 			return
 		}
 	}
 	if app.favs.disk.waiting.count >= FAVICON_WRITES_WAITING { return }
-	w := memory.allocator_new(pa, Favicon_Write)
-	w^ = {app = app, dir = (strings.concatenate(pa, []string{app.profile_dir, "/", FAVICON_DIR}) or_else ""), path = strings.clone_or_empty(pa, path),
+	w := (memory.new(Favicon_Write, pa) or_else nil)
+	w^ = {app = app, dir = (strings.concatenate([]string{app.profile_dir, "/", FAVICON_DIR}, pa) or_else ""), path = (strings.clone(path, pa) or_else ""),
 		data = favicon_disk_encode(origin, icon, now, bytes, pa), max_bytes = i64(app.favs.cfg.icon_disk_max),
 		days = app.favs.cfg.icon_disk_days, now_ms = now}
-	if (app.favs.disk.waiting.data == nil) { app.favs.disk.waiting = collections.array_alloc_make(pa, ^Favicon_Write, 0) }
-	collections.array_alloc_append(&app.favs.disk.waiting, w)
+	if (app.favs.disk.waiting.data == nil) { app.favs.disk.waiting = collections.array_make(^Favicon_Write, 0, pa) }
+	collections.append(&app.favs.disk.waiting, w)
 	icon_disk_kick(app)
 }
 
@@ -448,7 +448,7 @@ icon_disk_kick :: proc(app: ^App) {
 	d := &app.favs.disk
 	if d.writing || d.waiting.count == 0 { return }
 	w := d.waiting.data[0]
-	collections.array_alloc_ordered_remove(&d.waiting, 0)
+	collections.ordered_remove(&d.waiting, 0)
 	d.writing = true
 	d.jobs += 1
 	if !profile_pool_ready(app) {
@@ -465,13 +465,13 @@ icon_write_work :: proc(data: rawptr) {
 	writer := &w.app.writer
 	// (a failure is not told: the icon is asked from the site the next time)
 	_ = host.file_put(writer, w.path, w.data)
-	entries, err := os.read_directory_entries_err(context.temp_allocator, w.dir)
+	entries, err := os.read_directory(w.dir, context.temp_allocator)
 	if err != .None { return }
-	files := memory.allocator_make_slice(context.temp_allocator, Favicon_Disk_File, len(entries))
+	files := (memory.make_slice(Favicon_Disk_File, len(entries), context.temp_allocator) or_else nil)
 	n := 0
 	for e in entries {
 		if e.type == .Directory { continue }
-		files[n] = {name = e.fullpath, size = e.size, modified_ms = (e.modification_time)._nsec / 1_000_000}
+		files[n] = {name = e.fullpath, size = e.size, modified_ms = i64(i128(e.modification_time) / 1_000_000)}
 		n += 1
 	}
 	for name in favicon_disk_prune(files[:n], w.max_bytes, w.now_ms, w.days) { _ = host.file_drop(writer, name) }
@@ -480,10 +480,10 @@ icon_write_work :: proc(data: rawptr) {
 @(private = "file")
 icon_write_free :: proc(w: ^Favicon_Write) {
 	pa := base.process_allocator()
-	memory.allocator_free_string(pa, w.dir)
-	memory.allocator_free_string(pa, w.path)
-	memory.allocator_free_slice(pa, w.data)
-	memory.allocator_free_ptr(pa, w)
+	memory.free(w.dir, pa)
+	memory.free(w.path, pa)
+	memory.free(w.data, pa)
+	memory.free(w, pa)
 }
 
 @(private = "file")
@@ -509,20 +509,20 @@ icon_write_done :: proc(data: rawptr) {
 // cache: the next visit stores them).
 favicon_cache_destroy :: proc(app: ^App) {
 	d := &app.favs.disk
-	for w in collections.array_alloc_slice(&d.waiting) { icon_write_free(w) }
-	collections.array_alloc_clear(&d.waiting)
+	for w in collections.to_slice(&d.waiting) { icon_write_free(w) }
+	collections.clear(&d.waiting)
 	for _ in 0 ..< host.FILE_FLUSH_ROUNDS {
 		if d.jobs <= 0 || !profile_pool_ready(app) { break }
 		host.blocking_settle(&app.blocking)
 	}
-	collections.array_alloc_destroy(&d.waiting)
+	collections.destroy(&d.waiting)
 	d.waiting = nil
 	for _me0 in app.favs.sites.entries { if _me0.state != .Occupied do continue; s := _me0.value;
-		memory.allocator_free_string(context.allocator, s.origin)
-		memory.allocator_free_string(context.allocator, s.icon)
-		memory.allocator_free_string(context.allocator, s.hint)
-		memory.allocator_free_ptr(context.allocator, s)
+		memory.free(s.origin, context.allocator)
+		memory.free(s.icon, context.allocator)
+		memory.free(s.hint, context.allocator)
+		memory.free(s, context.allocator)
 	}
-	collections.map_alloc_destroy(&app.favs.sites)
+	collections.destroy(&app.favs.sites)
 	app.favs.sites = nil
 }

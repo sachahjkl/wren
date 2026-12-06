@@ -16,8 +16,8 @@ Storage_Image :: struct {
 }
 
 storage_images_destroy :: proc(images: []Storage_Image, allocator: Allocator = context.allocator) {
-	for i in images { memory.allocator_free_string(allocator, i.key); memory.allocator_free_slice(allocator, i.data) }
-	memory.allocator_free_slice(allocator, images)
+	for i in images { memory.free_string(i.key, allocator); memory.free_slice(i.data, allocator) }
+	memory.free_slice(images, allocator)
 }
 
 @(private)
@@ -25,26 +25,26 @@ EMPTY_LOCAL_IMAGE :: "WLS1\x00\x00\x00\x00"
 
 storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context.allocator) -> []Storage_Image {
 	if m == nil || !m.ready { return nil }
-	out := collections.array_alloc_make(allocator, Storage_Image, 0)
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	out := collections.array_make(Storage_Image, 0, allocator)
+	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value;
 		if a.kind != .Local || a.state != .Loaded { continue }
-		collections.map_alloc_set(&seen, a.origin, true)
+		collections.map_set(&seen, a.origin, true)
 		if a.items.count == 0 { continue }
-		collections.array_alloc_append(&out, Storage_Image{strings.clone_or_empty(allocator, a.origin), area_serialize(a, allocator)})
+		collections.array_append(&out, Storage_Image{(strings.clone(a.origin, allocator) or_else ""), area_serialize(a, allocator)})
 	}
 	if m.dir != "" {
-		if files, err := os.read_directory_entries_err(context.temp_allocator, storage_dir(m)); err == .None {
+		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
 			for f in files {
 				k, ok := key_of_file(f.name, ".wls")
-				if !ok || collections.map_alloc_get_or_zero(&seen, k) || f.size <= i64(len(EMPTY_LOCAL_IMAGE)) { continue }
-				data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(allocator, area_path(m, k))
+				if !ok || (collections.map_get(&seen, k) or_else {}) || f.size <= i64(len(EMPTY_LOCAL_IMAGE)) { continue }
+				data, rerr := os.read_entire_file(area_path(m, k), allocator)
 				if rerr != .None { continue }
-				collections.array_alloc_append(&out, Storage_Image{strings.clone_or_empty(allocator, k), data})
+				collections.array_append(&out, Storage_Image{(strings.clone(k, allocator) or_else ""), data})
 			}
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // Every origin's localStorage becomes `images` (what storage_local_images returned). Pages must be closed: the open areas are
@@ -52,18 +52,18 @@ storage_local_images :: proc(m: ^Storage_Manager, allocator: Allocator = context
 // empty one; with a profile folder each is handed to the writer, and a page reads it from memory, never a file being written.
 storage_restore_local :: proc(m: ^Storage_Manager, images: []Storage_Image) {
 	if m == nil || !m.ready { return }
-	keys := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; if a.kind == .Local { collections.map_alloc_set(&keys, strings.clone_or_empty(context.temp_allocator, a.origin), true) } }
+	keys := collections.map_make(string, bool, 0, context.temp_allocator)
+	for _me0 in m.areas.entries { if _me0.state != .Occupied do continue; a := _me0.value; if a.kind == .Local { collections.map_set(&keys, (strings.clone(a.origin, context.temp_allocator) or_else ""), true) } }
 	if m.dir != "" {
-		if files, err := os.read_directory_entries_err(context.temp_allocator, storage_dir(m)); err == .None {
-			for f in files { if k, ok := key_of_file(f.name, ".wls"); ok { collections.map_alloc_set(&keys, k, true) } }
+		if files, err := os.read_directory(storage_dir(m), context.temp_allocator); err == .None {
+			for f in files { if k, ok := key_of_file(f.name, ".wls"); ok { collections.map_set(&keys, k, true) } }
 		}
 	}
-	doomed := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me1 in m.areas.entries { if _me1.state != .Occupied do continue; id := _me1.key; a := _me1.value; if a.kind == .Local { collections.array_alloc_append(&doomed, id) } }
-	for id in collections.array_alloc_slice(&doomed) {
-		a := collections.map_alloc_get_or_zero(&m.areas, id)
-		collections.map_alloc_delete_key(&m.areas, id)
+	doomed := collections.array_make(string, 0, context.temp_allocator)
+	for _me1 in m.areas.entries { if _me1.state != .Occupied do continue; id := _me1.key; a := _me1.value; if a.kind == .Local { collections.array_append(&doomed, id) } }
+	for id in collections.array_to_slice(&doomed) {
+		a := (collections.map_get(&m.areas, id) or_else {})
+		collections.map_remove(&m.areas, id)
 		area_free(a)
 	}
 	for i in images {
@@ -74,7 +74,7 @@ storage_restore_local :: proc(m: ^Storage_Manager, images: []Storage_Image) {
 	}
 	if m.dir == "" { return }
 	for _me2 in keys.entries { if _me2.state != .Occupied do continue; k := _me2.key;
-		if _, made := collections.map_alloc_get(&m.areas, k); made { continue }
+		if _, made := collections.map_get(&m.areas, k); made { continue }
 		a := area_new(m, k, k, .Local)
 		a.state = .Loaded
 		area_write(m, a)

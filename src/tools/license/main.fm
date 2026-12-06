@@ -32,8 +32,8 @@ main :: proc() {
 
 // %USERPROFILE%\.wren-license, ~/.wren-license elsewhere ("": the toolkit's folder in the user's configuration).
 key_dir :: proc() -> string {
-	home := os.get_env(context.temp_allocator, target.OS == .Windows ? "USERPROFILE" : "HOME")
+	home := os.get_env(target.OS == .Windows ? "USERPROFILE" : "HOME", context.temp_allocator)
 	if home == "" { return "" }
-	dir, _ := strings.join(context.temp_allocator, []string{home, ".wren-license"}, "/")
+	dir, _ := strings.join([]string{home, ".wren-license"}, "/", context.temp_allocator)
 	return dir
 }

@@ -27,12 +27,12 @@ Container_Query :: struct {
 // The prelude of @container; nil when it is not valid (the rule is then ignored).
 parse_container_query :: proc(prelude: []Value, a: Arena_Alloc) -> ^Container_Query {
 	vs := trim_values(prelude)
-	q := memory.allocator_new(a, Container_Query)
+	q := (memory.new(Container_Query, a) or_else nil)
 	if len(vs) > 0 && vs[0].kind == .Token && vs[0].tok.kind == .Ident {
 		switch base.ascii_lower(vs[0].tok.text) {
 		case "not", "and", "or", "none":
 		case:
-			q.name = strings.clone_or_empty(a, vs[0].tok.text)
+			q.name = (strings.clone(vs[0].tok.text, a) or_else "")
 			vs = trim_values(vs[1:])
 		}
 	}
@@ -53,13 +53,13 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	if vs[0].kind == .Token && vs[0].tok.kind == .Ident && base.ascii_equal_fold(vs[0].tok.text, "not") {
 		inner, ok := cq_in_parens(trim_values(vs[1:]), a)
 		if !ok { return nil, false }
-		n := memory.allocator_new(a, Cq_Node)
+		n := (memory.new(Cq_Node, a) or_else nil)
 		n.kind = .Not
-		n.kids = memory.allocator_make_slice(a, ^Cq_Node, 1)
+		n.kids = (memory.make_slice(^Cq_Node, 1, a) or_else nil)
 		n.kids[0] = inner
 		return n, true
 	}
-	kids := collections.array_alloc_make(a, ^Cq_Node, 0)
+	kids := collections.array_make(^Cq_Node, 0, a)
 	op := Cq_Kind.And
 	saw_op := false
 	i := 0
@@ -68,7 +68,7 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 		if i >= len(vs) { break }
 		k, ok := cq_in_parens(vs[i:i + 1], a)
 		if !ok { return nil, false }
-		collections.array_alloc_append(&kids, k)
+		collections.append(&kids, k)
 		i += 1
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
 		if i < len(vs) {
@@ -87,8 +87,8 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	}
 	if kids.count == 0 { return nil, false }
 	if kids.count == 1 { return kids.data[0], true }
-	n := memory.allocator_new(a, Cq_Node)
-	n.kind, n.kids = op, collections.array_alloc_slice(&kids)
+	n := (memory.new(Cq_Node, a) or_else nil)
+	n.kind, n.kids = op, collections.to_slice(&kids)
 	return n, true
 }
 
@@ -96,13 +96,13 @@ cq_condition :: proc(input: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 cq_in_parens :: proc(vs: []Value, a: Arena_Alloc) -> (^Cq_Node, bool) {
 	if len(vs) != 1 { return nil, false }
 	v := vs[0]
-	n := memory.allocator_new(a, Cq_Node)
+	n := (memory.new(Cq_Node, a) or_else nil)
 	if v.kind == .Function {
 		if base.ascii_equal_fold(v.tok.text, "style") {
 			inner := trim_values(v.children)
 			if len(inner) == 0 { return nil, false }
 			if inner[0].kind == .Token && inner[0].tok.kind == .Ident && strings.has_prefix(inner[0].tok.text, "--") {
-				n.kind, n.style_name = .Style, strings.clone_or_empty(a, inner[0].tok.text)
+				n.kind, n.style_name = .Style, (strings.clone(inner[0].tok.text, a) or_else "")
 				rest := trim_values(inner[1:])
 				if len(rest) == 0 { return n, true }
 				if rest[0].kind != .Token || rest[0].tok.kind != .Colon { return nil, false }

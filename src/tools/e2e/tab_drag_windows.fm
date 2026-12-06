@@ -26,7 +26,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 titled_page :: proc(dir, title: string) -> string {
-	return e2e.file_page(dir, fmt.printf_alloc(context.temp_allocator, "%s.html", fmt.value(title)), fmt.printf_alloc(context.temp_allocator, "<!doctype html><meta charset=utf-8><title>%s</title><body style='font:20px sans-serif'>%s", fmt.value(title), fmt.value(title)))
+	return e2e.file_page(dir, fmt.temp("{}.html", title), fmt.temp("<!doctype html><meta charset=utf-8><title>{}</title><body style='font:20px sans-serif'>{}", title, title))
 }
 
 @(private = "file")
@@ -41,19 +41,19 @@ add_tabs :: proc(s: ^e2e.Session, dir: string, titles: []string) {
 // "[Pin] Two{g} One{g} Free": a window's tabs in order, pinned ones in brackets, those of a group marked.
 @(private = "file")
 order :: proc(s: ^e2e.Session, window: int) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for x in e2e.targets(s).tabs {
 		if x.window != window { continue }
-		if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-		fmt.printf_builder(&b, x.pinned ? "[%s%s]" : "%s%s", fmt.value(x.title), fmt.value(x.group != 0 ? "{g}" : ""))
+		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+		fmt.write(&b, x.pinned ? "[{}{}]" : "{}{}", x.title, x.group != 0 ? "{g}" : "")
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
 window_of :: proc(s: ^e2e.Session, id: int, loc := #caller_location) -> e2e.Window {
 	w, ok := e2e.window_with_id(e2e.windows(s, loc), id)
-	if !ok { e2e.stop_test(s.t, fmt.printf_alloc(context.temp_allocator, "no window %d", fmt.value(id)), loc) }
+	if !ok { e2e.stop_test(s.t, fmt.temp("no window {}", id), loc) }
 	return w
 }
 
@@ -63,7 +63,7 @@ rect_of :: proc(s: ^e2e.Session, window: int, title: string, loc := #caller_loca
 	e2e.in_window(s, window)
 	e2e.wait_chrome_still(s, loc = loc)
 	x := e2e.tab_titled(s, title, loc)
-	if !x.has_rect { e2e.stop_test(s.t, fmt.printf_alloc(context.temp_allocator, "the tab %s has no place in its window", fmt.value(title)), loc) }
+	if !x.has_rect { e2e.stop_test(s.t, fmt.temp("the tab {} has no place in its window", title), loc) }
 	return x.rect
 }
 
@@ -148,7 +148,7 @@ between_windows :: proc(t: ^testing.T, style: string) {
 	from := e2e.center(rc)
 	over := across(s, a, b, {rg.x + INTO_THE_TAB, rg.y + rg.h / 2})
 	mark := carry(s, a, b, from, {from.x, rc.y + FAR_BELOW_THE_ROW}, over)
-	testing.expectf(t, mark.drop_index == 2 && mark.drop_group == g && math.absolute(mark.drop_mark - rg.x) <= MARK_WITHIN, "over B's row: the mark is between the group's two tabs, and says it joins the group: index %d, group %d (%d), mark %v at %v", fmt.value(mark.drop_index), fmt.value(mark.drop_group), fmt.value(g), fmt.value(mark.drop_mark), fmt.value(rg.x))
+	testing.expectf(t, mark.drop_index == 2 && mark.drop_group == g && math.absolute(mark.drop_mark - rg.x) <= MARK_WITHIN, "over B's row: the mark is between the group's two tabs, and says it joins the group: index {}, group {} ({}), mark {} at {}", mark.drop_index, mark.drop_group, g, mark.drop_mark, rg.x)
 	testing.expect_value(t, len(e2e.windows(s)), 3)   // the tab left its row for a window of its own, which follows the pointer
 	; { e2e.in_window(s, b); e2e.shot(s, "07 row, mark between two tabs of the group.png") }
 	drop_there(s, a, b, over)
@@ -179,7 +179,7 @@ between_windows :: proc(t: ^testing.T, style: string) {
 	from = e2e.center(rc)
 	over = across(s, a, b, {hr.x + hr.w / 2, hr.y + hr.h * LOWER_HALF})
 	mark = carry(s, a, b, from, {from.x + FAR_BESIDE_THE_LIST, from.y}, over)
-	testing.expectf(t, mark.drop_index == 1 && mark.drop_group == g && math.absolute(mark.drop_mark - (hr.y + hr.h)) <= MARK_WITHIN, "over B's list, on the lower half of the group's header: the mark is under the header, the start of the group: index %d, group %d (%d), mark %v, header {%v,%v,%v,%v}", fmt.value(mark.drop_index), fmt.value(mark.drop_group), fmt.value(g), fmt.value(mark.drop_mark), fmt.value(hr.x), fmt.value(hr.y), fmt.value(hr.w), fmt.value(hr.h))
+	testing.expectf(t, mark.drop_index == 1 && mark.drop_group == g && math.absolute(mark.drop_mark - (hr.y + hr.h)) <= MARK_WITHIN, "over B's list, on the lower half of the group's header: the mark is under the header, the start of the group: index {}, group {} ({}), mark {}, header {{{},{},{},{}}}", mark.drop_index, mark.drop_group, g, mark.drop_mark, hr.x, hr.y, hr.w, hr.h)
 	; { e2e.in_window(s, b); e2e.shot(s, "08 sidebar, mark under the group's header.png") }
 	drop_there(s, a, b, over)
 	testing.expect_value(t, order(s, b), "[Pin] Charlie{g} GroupTwo{g} Carried{g} GroupOne{g} Free")   // released there: the first tab of the group

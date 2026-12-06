@@ -33,28 +33,28 @@ blob_key :: proc(href: string) -> string {
 
 @(private = "file")
 blob_release :: proc(b: ^Blob_Url) {
-	if sync.atomic_sub(&b.refs, 1) != 1 { return }
+	if (^Atomic(i32))(rawptr(&b.refs)).sub(1, .Acq_Rel) != 1 { return }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	memory.allocator_free_slice(context.allocator, b.bytes)
-	memory.allocator_free_string(context.allocator, b.mime)
+	memory.free(b.bytes, context.allocator)
+	memory.free(b.mime, context.allocator)
 	url.origin_destroy(&b.origin)
-	memory.allocator_free_ptr(context.allocator, b)
+	memory.free(b, context.allocator)
 }
 
 blob_url_register :: proc(href, mime: string, bytes: []byte, origin: url.Origin) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	b := memory.allocator_new(context.allocator, Blob_Url)
-	b.bytes = memory.allocator_make_slice(context.allocator, byte, len(bytes))
+	b := (memory.new(Blob_Url, context.allocator) or_else nil)
+	b.bytes = (memory.make_slice(byte, len(bytes), context.allocator) or_else nil)
 	copy(b.bytes, bytes)
-	b.mime, b.origin, b.refs = strings.clone_or_empty(context.allocator, mime), url.origin_clone(origin), 1
+	b.mime, b.origin, b.refs = (strings.clone(mime, context.allocator) or_else ""), url.origin_clone(origin), 1
 	sync.mutex_lock(&blob_store.mu); defer sync.mutex_unlock(&blob_store.mu)
 	key := blob_key(href)
-	if old, ok := collections.map_alloc_get(&blob_store.urls, key); ok {
+	if old, ok := collections.get(&blob_store.urls, key); ok {
 		blob_release(old)
-		collections.map_alloc_set(&blob_store.urls, key, b)
+		collections.set(&blob_store.urls, key, b)
 		return
 	}
-	collections.map_alloc_set(&blob_store.urls, strings.clone_or_empty(context.allocator, key), b)
+	collections.set(&blob_store.urls, (strings.clone(key, context.allocator) or_else ""), b)
 }
 
 blob_url_revoke :: proc(href: string) {
@@ -62,18 +62,18 @@ blob_url_revoke :: proc(href: string) {
 	sync.mutex_lock(&blob_store.mu); defer sync.mutex_unlock(&blob_store.mu)
 	k, b, ok := delete_map_key(&blob_store.urls, blob_key(href))
 	if !ok { return }
-	memory.allocator_free_string(context.allocator, k)
+	memory.free(k, context.allocator)
 	blob_release(b)
 	if blob_store.urls.count == 0 {
-		collections.map_alloc_destroy(&blob_store.urls)
+		collections.destroy(&blob_store.urls)
 		blob_store.urls = nil
 	}
 }
 
 @(private = "file")
 delete_map_key :: proc(m: ^collections.Map(string, ^Blob_Url), key: string) -> (string, ^Blob_Url, bool) {
-	if !collections.map_alloc_has(m, key) { return "", nil, false }
-	k, v := collections.map_alloc_delete_key_kv(m, key)
+	if !collections.has(m, key) { return "", nil, false }
+	k, v, _ := collections.remove_kv(m, key)
 	return k, v, true
 }
 
@@ -82,7 +82,7 @@ delete_map_key :: proc(m: ^collections.Map(string, ^Blob_Url), key: string) -> (
 url_origin :: proc(u: url.URL, allocator: Allocator = context.allocator) -> url.Origin {
 	if u.scheme == "blob" {
 		sync.mutex_lock(&blob_store.mu); defer sync.mutex_unlock(&blob_store.mu)
-		if b := collections.map_alloc_get_or_zero(&blob_store.urls, blob_key(u.href)); b != nil { return url.origin_clone(b.origin, allocator) }
+		if b := (collections.get(&blob_store.urls, blob_key(u.href)) or_else {}); b != nil { return url.origin_clone(b.origin, allocator) }
 	}
 	return url.origin_of(u, allocator)
 }
@@ -92,8 +92,8 @@ url_origin :: proc(u: url.URL, allocator: Allocator = context.allocator) -> url.
 blob_hop :: proc(t: ^Task) {
 	if t.method != "GET" { fail(t, .Unsupported, "a blob: URL can only be read with GET"); return }
 	sync.mutex_lock(&blob_store.mu)
-	b := collections.map_alloc_get_or_zero(&blob_store.urls, blob_key(t.target.href))
-	if b != nil { sync.atomic_add(&b.refs, 1) }
+	b := (collections.get(&blob_store.urls, blob_key(t.target.href)) or_else {})
+	if b != nil { _ = (^Atomic(i32))(rawptr(&b.refs)).add(1, .Acq_Rel) }
 	sync.mutex_unlock(&blob_store.mu)
 	if b == nil { fail(t, .Bad_URL, "this blob: URL names nothing (it was revoked, or its realm has gone)"); return }
 	defer blob_release(b)

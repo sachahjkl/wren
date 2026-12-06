@@ -171,8 +171,8 @@ runtime_settings_from_prefs :: proc(p: ^config.Prefs, profile_dir: string) -> Ru
 	case "jitdump": rs.profiler = .Jitdump
 	}
 	if profile_dir != "" && config.bool_of(p, "wasm.cache.disk") {
-		dir, err := strings.join(context.allocator, []string{profile_dir, "wasm-cache"}, "/")
-		if err { rs.cache_dir = dir }
+		dir, err := strings.join([]string{profile_dir, "wasm-cache"}, "/", context.allocator)
+		if err == .None { rs.cache_dir = dir }
 	}
 	rs.test_shared_cache = config.bool_of(p, "wasm.cache.disk")
 	return rs
@@ -185,7 +185,7 @@ runtime_settings_default :: proc() -> Runtime_Settings {
 }
 
 runtime_settings_destroy :: proc(rs: ^Runtime_Settings) {
-	memory.allocator_free_string(context.allocator, rs.cache_dir)
+	memory.free(rs.cache_dir, context.allocator)
 	rs.cache_dir = ""
 }
 
@@ -205,6 +205,6 @@ configure_from_args :: proc(args: []string, profile_dir: string = "") -> Options
 @(private)
 clone_settings :: proc(rs: Runtime_Settings) -> Runtime_Settings {
 	out := rs
-	out.cache_dir = strings.clone_or_empty(context.allocator, rs.cache_dir)
+	out.cache_dir = strings.clone(rs.cache_dir, context.allocator) or_else ""
 	return out
 }

@@ -57,7 +57,7 @@ main :: proc() {
 
 @(private = "file")
 fail :: proc(text: string) {
-	write_stderr((strings.concatenate(context.temp_allocator, []string{"wren.com ", MARK, ": ", text, "\n"}) or_else ""))
+	write_stderr((strings.concatenate([]string{"wren.com ", MARK, ": ", text, "\n"}, context.temp_allocator) or_else ""))
 }
 
 // To the standard error output the launcher was given (a file, a pipe, the console); nowhere if it has none.
@@ -81,11 +81,11 @@ run :: proc() -> int {
 	self, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	target, ok := target_of(self)
 	if !ok {
-		fail((strings.concatenate(context.temp_allocator, []string{self, " would start itself: this program must be named wren.com, beside wren.exe, and cmd.exe then prefers it to wren.exe when `wren` is typed."}) or_else ""))
+		fail((strings.concatenate([]string{self, " would start itself: this program must be named wren.com, beside wren.exe, and cmd.exe then prefers it to wren.exe when `wren` is typed."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
 	}
 	if win.GetFileAttributesW(win.utf8_to_wstring(target, context.temp_allocator)) == win.INVALID_FILE_ATTRIBUTES {
-		fail((strings.concatenate(context.temp_allocator, []string{"there is no ", target, " beside it."}) or_else ""))
+		fail((strings.concatenate([]string{"there is no ", target, " beside it."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_FOUND
 	}
 
@@ -118,7 +118,7 @@ run :: proc() -> int {
 
 	if !win.CreateProcessW(win.utf8_to_wstring(target, context.temp_allocator), line, nil, nil, inherit, 0, nil, nil, &si, &pi) {
 		buf: [len("4294967295")]u8
-		fail((strings.concatenate(context.temp_allocator, []string{"cannot start ", target, " (error ", (strconv.format_uint(buf[:], u64(win.GetLastError()), 10) or_else ""), ")."}) or_else ""))
+		fail((strings.concatenate([]string{"cannot start ", target, " (error ", (strconv.format_u64(buf[:], u64(win.GetLastError()), 10) or_else ""), ")."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
 	}
 	win.CloseHandle(pi.hThread)
@@ -147,7 +147,7 @@ command_line_args :: proc() -> []string {
 	argv := CommandLineToArgvW(win.GetCommandLineW(), &argc)
 	if argv == nil || argc < 1 { return nil }
 	defer win.LocalFree(rawptr(argv))
-	out := memory.allocator_make_slice(context.temp_allocator, string, int(argc) - 1)
+	out := (memory.make_slice(string, int(argc) - 1, context.temp_allocator) or_else nil)
 	for i in 1 ..< int(argc) {
 		s, err := win.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
 		out[i - 1] = err == nil ? s : ""

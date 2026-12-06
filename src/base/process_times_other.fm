@@ -8,7 +8,6 @@
 #import "std:os"
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:collections"
 #import "base:target"
 
 Process_Times :: struct {
@@ -22,14 +21,14 @@ Process_Times :: struct {
 
 process_times :: proc() -> (t: Process_Times) {
 	#if target.OS == .Linux {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/self/stat")
+		data, err := os.read_entire_file("/proc/self/stat", context.temp_allocator)
 		if err != .None { return }
 		s := string(data)
 		// the fields after the comm name, which may itself hold spaces inside its parentheses: skip to the last ')'
 		close := strings.last_index_byte(s, ')')
 		if close < 0 { return }
 		rest := strings.trim_left_space(s[close + 1:])
-		fields := strings.fields_alloc(context.temp_allocator, rest)
+		fields, _ := strings.fields(rest, context.temp_allocator)
 		// rest starts at field 3 (state); utime is field 14, stime 15, starttime 22 (1-based), i.e. indices 11, 12, 19 here
 		tick_ms :: proc(v: string) -> f64 {
 			n, ok := strconv.parse_i64(v)
@@ -43,7 +42,7 @@ process_times :: proc() -> (t: Process_Times) {
 		if len(fields) > 19 {
 			if start_ticks, ok := strconv.parse_i64(fields[19]); ok {
 				// starttime is ticks since boot; uptime of the boot is /proc/uptime's first number (seconds)
-				if up, uerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/uptime"); uerr == .None {
+				if up, uerr := os.read_entire_file("/proc/uptime", context.temp_allocator); uerr == .None {
 					utext := string(up)
 					if sp := strings.index_byte(utext, ' '); sp > 0 { utext = utext[:sp] }
 					if boot_s, perr := strconv.parse_f64(strings.trim_space(utext)); perr {
@@ -60,10 +59,10 @@ process_times :: proc() -> (t: Process_Times) {
 // Threads of this process: the Threads: line of /proc/self/status on Linux, else -1 (the system does not say here).
 process_threads :: proc() -> int {
 	#if target.OS == .Linux {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/self/status")
+		data, err := os.read_entire_file("/proc/self/status", context.temp_allocator)
 		if err != .None { return -1 }
 		text := string(data)
-		for line in strings.split_lines_iterator(&text) {
+		for line in strings.lines_iterator(&text) {
 			if strings.has_prefix(line, "Threads:") {
 				if n, ok := strconv.parse_int(strings.trim_space(line[len("Threads:"):])); ok { return n }
 			}

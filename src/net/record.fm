@@ -14,24 +14,24 @@ fmt :: #import "std:format"
 RECORD_ENV :: "WREN_TEST_RECORD"
 
 // <folder>/<number>.http: "METHOD URL\n", the head (it ends with an empty line), the body.
-RECORD_NAME :: "%s/%06d.http"
+RECORD_NAME :: "{}/{:06}.http"
 @(private = "file") REDIRECT_FIRST :: 300
 @(private = "file") REDIRECT_LAST :: 308
 
 // (set before the first request, then only read; `next` is atomic: a worker's client records too)
-@(private = "file") recorder: struct { folder: string, next: int }
+@(private = "file") recorder: struct { folder: string, next: Atomic(int) }
 
 record_from_env :: proc() {
 	#if #config(WREN_CHANNEL, "dev") != "release" {
-		folder := os.get_env(base.permanent_allocator(), RECORD_ENV)
+		folder := os.get_env(RECORD_ENV, base.permanent_allocator())
 		if folder != "" { record_to(folder) }
 	}
 }
 
 record_to :: proc(folder: string) {
-	_ = os.make_directory_all_err(folder)
+	_ = os.make_directory_all(folder)
 	recorder.folder = folder
-	sync.atomic_store(&recorder.next, 0)
+	recorder.next.store(0, .Release)
 }
 
 record_stop :: proc() { recorder.folder = "" }
@@ -44,35 +44,35 @@ recording :: #force_inline proc() -> bool { return recorder.folder != "" }
 record_event :: proc(r: ^Request, ev: ^Event) {
 	#partial switch ev.kind {
 	case .Headers:
-		memory.allocator_free_string(heap(), r.recorded_head)
-		r.recorded_head = strings.clone_or_empty(heap(), ev.headers)
+		memory.free(r.recorded_head, heap())
+		r.recorded_head = (strings.clone(ev.headers, heap()) or_else "")
 		// (a redirect is followed from its head: the request is cancelled and comes to no end)
 		if ev.status >= REDIRECT_FIRST && ev.status <= REDIRECT_LAST { record_write(r, nil) }
 	case .Data:
-		if !r.collect { collections.array_alloc_append_slice(&r.recorded_body, ev.data) }
+		if !r.collect { collections.append_slice(&r.recorded_body, ev.data) }
 	case .Done:
-		record_write(r, r.collect ? collections.array_alloc_slice(&r.body) : collections.array_alloc_slice(&r.recorded_body))
+		record_write(r, r.collect ? collections.to_slice(&r.body) : collections.to_slice(&r.recorded_body))
 	}
 }
 
 @(private = "file")
 record_write :: proc(r: ^Request, body: []byte) {
 	if r.job == nil || r.recorded_head == "" { return }
-	name := fmt.printf_alloc(context.temp_allocator, RECORD_NAME, fmt.value(recorder.folder), fmt.value(sync.atomic_add(&recorder.next, 1)))
-	first := fmt.printf_alloc(context.temp_allocator, "%s %s\n", fmt.value(r.job.method), fmt.value(r.job.url))
-	text := memory.allocator_make_slice(context.temp_allocator, byte, len(first) + len(r.recorded_head) + len(body))
+	name := fmt.temp(RECORD_NAME, recorder.folder, recorder.next.add(1, .Acq_Rel))
+	first := fmt.temp("{} {}\n", r.job.method, r.job.url)
+	text := (memory.make_slice(byte, len(first) + len(r.recorded_head) + len(body), context.temp_allocator) or_else nil)
 	at := copy(text, first)
 	at += copy(text[at:], r.recorded_head)
 	copy(text[at:], body)
-	if err := os.write_entire_file(name, text); !err { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "wren net: cannot record %s: %v\n", fmt.value(name), fmt.value(err))) }
-	memory.allocator_free_string(heap(), r.recorded_head)
+	if err := os.write_entire_file(name, text); err != .None { _ = os.write_standard_error(fmt.temp("wren net: cannot record {}: {}\n", name, err)) }
+	memory.free(r.recorded_head, heap())
 	r.recorded_head = ""
 }
 
 @(private)
 record_forget :: proc(r: ^Request) {
-	memory.allocator_free_string(heap(), r.recorded_head)
-	collections.array_alloc_destroy(&r.recorded_body)
+	memory.free(r.recorded_head, heap())
+	collections.destroy(&r.recorded_body)
 }
 
 _ :: base   // (used only outside a release: record_from_env)

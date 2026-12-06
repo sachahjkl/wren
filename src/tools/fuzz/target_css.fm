@@ -49,7 +49,7 @@ target_css :: proc(data: []u8) {
 	text := string(data)
 	sheet := css.parse_stylesheet(text, CSS_OPTIONS)
 	css.stylesheet_destroy(sheet)
-	memory.allocator_free_ptr(context.allocator, sheet)
+	memory.free(sheet, context.allocator)
 	_ = css.parse_declarations(text, CSS_OPTIONS, context.temp_allocator)
 }
 

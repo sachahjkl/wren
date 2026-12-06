@@ -279,14 +279,14 @@ PIN_MIN :: 4
 vault_init :: proc(v: ^Vault, loop: ^host.Loop, pool: ^host.Blocking_Pool, prefs: ^config.Prefs, profile_dir, client_version: string, hooks: Hooks, helper: Helper_Options, spawn: Spawn_Proc = process_spawn, writer: ^host.File_Writer = nil) {
 	v.loop, v.pool, v.hooks, v.spawn, v.writer = loop, pool, hooks, spawn, writer
 	v.helper_options = helper
-	v.helper_options.dir = strings.clone_or_empty(base.process_allocator(), helper.dir)
-	v.helper_options.path = strings.clone_or_empty(base.process_allocator(), helper.path)
+	v.helper_options.dir = (strings.clone(helper.dir, base.process_allocator()) or_else "")
+	v.helper_options.path = (strings.clone(helper.path, base.process_allocator()) or_else "")
 	v.settings = settings_from_prefs(prefs)
-	v.profile_dir = strings.clone_or_empty(base.process_allocator(), profile_dir)
-	v.client_version = strings.clone_or_empty(base.process_allocator(), client_version)
-	v.closed = collections.array_alloc_make(context.allocator, ^Transport, 0)
-	v.pending = collections.array_alloc_make(context.allocator, Pending, 0)
-	v.never = collections.array_alloc_make(base.process_allocator(), string, 0)
+	v.profile_dir = (strings.clone(profile_dir, base.process_allocator()) or_else "")
+	v.client_version = (strings.clone(client_version, base.process_allocator()) or_else "")
+	v.closed = collections.array_make(^Transport, 0, context.allocator)
+	v.pending = collections.array_make(Pending, 0, context.allocator)
+	v.never = collections.array_make(string, 0, base.process_allocator())
 	v.state = .Disabled
 	if v.settings.enabled { enable(v) }
 }
@@ -296,12 +296,12 @@ vault_destroy :: proc(v: ^Vault) {
 	timers_stop(v)
 	drop_pending(v, notify = false)
 	if v.t != nil { v.t.destroy(v.t); v.t = nil }
-	for t in collections.array_alloc_slice(&v.closed) { t.destroy(t) }
-	collections.array_alloc_destroy(&v.closed)
+	for t in collections.to_slice(&v.closed) { t.destroy(t) }
+	collections.destroy(&v.closed)
 	// (after the threads are joined: nothing more is posted; what was posted and never ran is zeroed)
 	host.discard_posted(v.loop, transport_posted, transport_discard)
 	for v.jobs > 0 { host.blocking_settle(v.pool) }
-	collections.array_alloc_destroy(&v.pending)
+	collections.destroy(&v.pending)
 	for &set in v.sets {
 		rows_free(&set.rows)
 		string_wipe(&set.key)
@@ -318,12 +318,12 @@ vault_destroy :: proc(v: ^Vault) {
 	strings_free(&v.never)
 	offer_reset(v)
 	string_wipe(&v.generated)
-	memory.allocator_free_string(base.process_allocator(), v.helper)
-	memory.allocator_free_string(base.process_allocator(), v.helper_options.dir)
-	memory.allocator_free_string(base.process_allocator(), v.helper_options.path)
-	memory.allocator_free_string(base.process_allocator(), v.install_target)
-	memory.allocator_free_string(base.process_allocator(), v.profile_dir)
-	memory.allocator_free_string(base.process_allocator(), v.client_version)
+	memory.free(v.helper, base.process_allocator())
+	memory.free(v.helper_options.dir, base.process_allocator())
+	memory.free(v.helper_options.path, base.process_allocator())
+	memory.free(v.install_target, base.process_allocator())
+	memory.free(v.profile_dir, base.process_allocator())
+	memory.free(v.client_version, base.process_allocator())
 	settings_destroy(&v.settings)
 	v^ = {}
 }
@@ -367,10 +367,10 @@ enable :: proc(v: ^Vault) {
 	identity, _ := server_urls(v.settings)
 	o := v.helper_options
 	asset, pinned := vault_pin.asset_of(o.pin, update.PLATFORM)
-	j := memory.allocator_new(base.process_allocator(), Setup_Job)
-	j^ = {v = v, gen = v.setup_gen, profile_dir = strings.clone_or_empty(base.process_allocator(), v.profile_dir),
-		identity = strings.clone_or_empty(base.process_allocator(), identity),
-		find = {development = o.development, dir = strings.clone_or_empty(base.process_allocator(), o.dir), path = strings.clone_or_empty(base.process_allocator(), o.path), asset = asset, pinned = pinned}}
+	j, _ := memory.new(Setup_Job, base.process_allocator())
+	j^ = {v = v, gen = v.setup_gen, profile_dir = (strings.clone(v.profile_dir, base.process_allocator()) or_else ""),
+		identity = (strings.clone(identity, base.process_allocator()) or_else ""),
+		find = {development = o.development, dir = (strings.clone(o.dir, base.process_allocator()) or_else ""), path = (strings.clone(o.path, base.process_allocator()) or_else ""), asset = asset, pinned = pinned}}
 	v.jobs += 1
 	host.run_blocking(v.pool, setup_work, setup_done, j, setup_discard)
 }
@@ -405,7 +405,7 @@ vault_login :: proc(v: ^Vault, email, password: string, code: string = "", remem
 		if password == "" || address == "" { return false }
 		if !ensure_helper(v) { return false }
 		string_wipe(&v.login_email)
-		v.login_email = strings.clone_or_empty(base.process_allocator(), address)
+		v.login_email = (strings.clone(address, base.process_allocator()) or_else "")
 		r: Request
 		request_begin(&r, next_id(v), .Login, len(address) + len(password))
 		request_string(&r, "email", address)
@@ -470,7 +470,7 @@ vault_login_device :: proc(v: ^Vault, email: string) -> bool {
 	if !can_start_login(v) || address == "" { return false }
 	if !ensure_helper(v) { return false }
 	string_wipe(&v.login_email)
-	v.login_email = strings.clone_or_empty(base.process_allocator(), address)
+	v.login_email = (strings.clone(address, base.process_allocator()) or_else "")
 	r: Request
 	request_begin(&r, next_id(v), .Device_Request, len(address))
 	request_string(&r, "email", address)
@@ -770,7 +770,7 @@ vault_ask_rows :: proc(v: ^Vault, address: string, slot: Row_Slot = Row_Slot.Pag
 	}
 	if address == set.key && set.state != .None { return }
 	set_reset(v, slot)
-	set.key = strings.clone_or_empty(base.process_allocator(), address)
+	set.key = (strings.clone(address, base.process_allocator()) or_else "")
 	site, ok := site_of(address)
 	if !ok {
 		set.state = .Ready   // (nothing is ever filled there: no row)
@@ -789,7 +789,7 @@ vault_ask_rows :: proc(v: ^Vault, address: string, slot: Row_Slot = Row_Slot.Pag
 	request_string(&r, "domain", site.domain)
 	p := send(v, &r, .Logins_For)
 	if p != nil {
-		p.key = strings.clone_or_empty(base.process_allocator(), address)
+		p.key = (strings.clone(address, base.process_allocator()) or_else "")
 		p.slot, p.gen = slot, set.gen
 	}
 	set.state = .Asked
@@ -806,7 +806,7 @@ vault_search :: proc(v: ^Vault, query: string, slot: Row_Slot = Row_Slot.Search,
 	set := &v.sets[slot]
 	if set.state != .None && query == set.key && kinds == set.kinds { return }
 	set_reset(v, slot, keep_rows = true)
-	set.key = strings.clone_or_empty(base.process_allocator(), query)
+	set.key = (strings.clone(query, base.process_allocator()) or_else "")
 	set.kinds, set.limit = kinds, clamp(limit, 1, SEARCH_PAGE_MAX)
 	if v.demo {
 		demo_search(v, set)   // demo.odin
@@ -841,7 +841,7 @@ search_send :: proc(v: ^Vault, slot: Row_Slot, offset: int) -> bool {
 	request_search(&r, set.key, offset, set.limit, set.kinds)
 	p := send(v, &r, .Search)
 	if p == nil { return false }
-	p.key = strings.clone_or_empty(base.process_allocator(), set.key)
+	p.key = (strings.clone(set.key, base.process_allocator()) or_else "")
 	p.slot, p.gen, p.offset = slot, set.gen, offset
 	return true
 }
@@ -849,13 +849,13 @@ search_send :: proc(v: ^Vault, slot: Row_Slot, offset: int) -> bool {
 // The rows of a set as they are now (valid until the Vault changes them: use them within the frame).
 vault_rows :: proc(v: ^Vault, slot: Row_Slot = Row_Slot.Page) -> (rows: []Row, state: Rows_State, key: string) {
 	set := &v.sets[slot]
-	return collections.array_alloc_slice(&set.rows), set.state, set.key
+	return collections.to_slice(&set.rows), set.state, set.key
 }
 
 // The row `id` of a set, nil when it is not there (a fill from the palette needs the item in the document's checked rows:
 // docs/bitwarden.md 3.5, rule 10).
 vault_row_find :: proc(v: ^Vault, id: string, slot: Row_Slot) -> ^Row {
-	for &r in collections.array_alloc_slice(&v.sets[slot].rows) { if r.id == id { return &r } }
+	for &r in collections.to_slice(&v.sets[slot].rows) { if r.id == id { return &r } }
 	return nil
 }
 
@@ -872,7 +872,7 @@ vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fi
 	p := send(v, &r, .Fill)
 	if p == nil { return false }
 	p.ticket = ticket
-	p.ticket.url = strings.clone_or_empty(base.process_allocator(), ticket.url)
+	p.ticket.url = (strings.clone(ticket.url, base.process_allocator()) or_else "")
 	v.fill_state = .Requested
 	return true
 }
@@ -880,9 +880,9 @@ vault_fill :: proc(v: ^Vault, item: string, ticket: Fill_Ticket, fields: Fill_Fi
 // The `fields` list of a fill, in the protocol's names.
 @(private)
 request_fields :: proc(r: ^Request, fields: Fill_Fields) {
-	names := collections.array_alloc_make(context.temp_allocator, string, len(Fill_Field))
-	for f in Fill_Field { if f in fields { collections.array_alloc_append(&names, FILL_FIELD_NAMES[f]) } }
-	request_list(r, "fields", collections.array_alloc_slice(&names))
+	names := collections.array_make(string, len(Fill_Field), context.temp_allocator)
+	for f in Fill_Field { if f in fields { collections.append(&names, FILL_FIELD_NAMES[f]) } }
+	request_list(r, "fields", collections.to_slice(&names))
 }
 
 // A copy of one value of the row `item` (a click or a palette choice of the user). The value goes to the `copy` hook
@@ -927,7 +927,7 @@ vault_save :: proc(v: ^Vault, item, name, uri, username, password: string) -> bo
 	request_string(&r, "password", password)
 	p := send(v, &r, .Save)
 	if p == nil { return false }
-	p.key = strings.clone_or_empty(base.process_allocator(), item)   // ("": a creation; the message says which)
+	p.key = (strings.clone(item, base.process_allocator()) or_else "")   // ("": a creation; the message says which)
 	string_wipe(&v.message)
 	changed(v)
 	return true
@@ -1017,7 +1017,7 @@ vault_passkey_assert :: proc(v: ^Vault, item, credential_id, rp_id, client_data_
 // answer, when it comes, is dropped.
 vault_passkey_forget :: proc(v: ^Vault, ticket: u64) {
 	if ticket == 0 { return }
-	for &p in collections.array_alloc_slice(&v.pending) {
+	for &p in collections.to_slice(&v.pending) {
 		if p.id == ticket { p.passkey_done, p.passkey_user = nil, nil }
 	}
 }
@@ -1054,11 +1054,11 @@ vault_offer_capture :: proc(v: ^Vault, url, username, password: string) -> bool 
 	v.next_offer += 1
 	o := &v.offer
 	o.id = v.next_offer
-	o.host = strings.clone_or_empty(base.process_allocator(), site.host)
-	o.url = strings.clone_or_empty(base.process_allocator(), url)
-	o.username = strings.clone_or_empty(base.process_allocator(), strings.trim_space(username))
-	o.password = strings.clone_or_empty(base.process_allocator(), password)
-	if slot, ready := offer_rows(v); ready { return offer_compare(v, collections.array_alloc_slice(&v.sets[slot].rows)) }
+	o.host = (strings.clone(site.host, base.process_allocator()) or_else "")
+	o.url = (strings.clone(url, base.process_allocator()) or_else "")
+	o.username = (strings.clone(strings.trim_space(username), base.process_allocator()) or_else "")
+	o.password = (strings.clone(password, base.process_allocator()) or_else "")
+	if slot, ready := offer_rows(v); ready { return offer_compare(v, collections.to_slice(&v.sets[slot].rows)) }
 	// (the rows to compare with are not known yet: they come with the document's ask, or never)
 	o.state = .Waiting
 	o.timer = host.set_timer(v.loop, OFFER_WAIT_MS, 0, offer_wait_due, v)
@@ -1090,8 +1090,8 @@ offer_compare :: proc(v: ^Vault, rows: []Row) -> bool {
 	for &r in rows {
 		if r.kind != .Login { continue }
 		if o.username == "" || base.ascii_equal_fold(strings.trim_space(r.username), o.username) {
-			if o.candidates.allocator.procedure == nil { o.candidates = collections.array_alloc_make(base.process_allocator(), string, 0) }
-			collections.array_alloc_append(&o.candidates, strings.clone_or_empty(base.process_allocator(), r.id))
+			if o.candidates.allocator.procedure == nil { o.candidates = collections.array_make(string, 0, base.process_allocator()) }
+			collections.append(&o.candidates, (strings.clone(r.id, base.process_allocator()) or_else ""))
 			if o.username != "" { break }
 		}
 	}
@@ -1125,7 +1125,7 @@ offer_check_next :: proc(v: ^Vault) -> bool {
 @(private)
 offer_rows_came :: proc(v: ^Vault) {
 	if v.offer.state != .Waiting { return }
-	if slot, ready := offer_rows(v); ready { offer_compare(v, collections.array_alloc_slice(&v.sets[slot].rows)) }
+	if slot, ready := offer_rows(v); ready { offer_compare(v, collections.to_slice(&v.sets[slot].rows)) }
 }
 
 @(private)
@@ -1153,7 +1153,7 @@ vault_offer_accept :: proc(v: ^Vault) -> bool {
 vault_offer_dismiss :: proc(v: ^Vault, never: bool = false) {
 	if v.offer.state == .None { return }
 	if never && v.offer.host != "" && !vault_never_has(v, v.offer.host) {
-		collections.array_alloc_append(&v.never, strings.clone_or_empty(base.process_allocator(), base.ascii_lower(v.offer.host, context.temp_allocator)))
+		collections.append(&v.never, (strings.clone(base.ascii_lower(v.offer.host, context.temp_allocator), base.process_allocator()) or_else ""))
 		write_never(v)
 	}
 	offer_reset(v)
@@ -1162,7 +1162,7 @@ vault_offer_dismiss :: proc(v: ^Vault, never: bool = false) {
 
 // Whether `host` is in the never list (case does not matter).
 vault_never_has :: proc(v: ^Vault, host: string) -> bool {
-	for h in collections.array_alloc_slice(&v.never) { if base.ascii_equal_fold(h, host) { return true } }
+	for h in collections.to_slice(&v.never) { if base.ascii_equal_fold(h, host) { return true } }
 	return false
 }
 
@@ -1175,8 +1175,8 @@ offer_reset :: proc(v: ^Vault) {
 	string_wipe(&o.username)
 	string_wipe(&o.password)
 	string_wipe(&o.item)
-	for &c in collections.array_alloc_slice(&o.candidates) { memory.allocator_free_string(base.process_allocator(), c) }
-	collections.array_alloc_destroy(&o.candidates)
+	for &c in collections.to_slice(&o.candidates) { memory.free(c, base.process_allocator()) }
+	collections.destroy(&o.candidates)
 	o.candidates, o.next = {}, 0
 	o.state = .None
 }
@@ -1185,7 +1185,7 @@ offer_reset :: proc(v: ^Vault) {
 @(private)
 rows_refresh :: proc(v: ^Vault) {
 	for slot in Row_Slot {
-		key := strings.clone_or_empty(context.temp_allocator, v.sets[slot].key)
+		key := (strings.clone(v.sets[slot].key, context.temp_allocator) or_else "")
 		kinds, limit := v.sets[slot].kinds, v.sets[slot].limit
 		if key == "" && slot != .Search && slot != .Items { continue }
 		if v.sets[slot].state == .None { continue }
@@ -1243,7 +1243,7 @@ close_helper :: proc(v: ^Vault) {
 	v.unlocking_remembered = false
 	if v.t == nil { return }
 	v.t.close(v.t)
-	collections.array_alloc_append(&v.closed, v.t)
+	collections.append(&v.closed, v.t)
 	v.t = nil
 }
 
@@ -1283,17 +1283,17 @@ send :: proc(v: ^Vault, r: ^Request, op: Op) -> ^Pending {
 		return nil
 	}
 	v.t.send(v.t, frame)
-	to := memory.allocator_new(context.allocator, Timeout)
+	to, _ := memory.new(Timeout, context.allocator)
 	to^ = {v = v, id = id}
 	timer := host.set_timer(v.loop, f64(v.settings.timeout_ms), 0, request_timed_out, to)
-	collections.array_alloc_append(&v.pending, Pending{id = id, op = op, timer = timer, timeout = to})
+	collections.append(&v.pending, Pending{id = id, op = op, timer = timer, timeout = to})
 	return &v.pending.data[v.pending.count - 1]
 }
 
 @(private)
 pending_free :: proc(v: ^Vault, p: ^Pending, clear_timer: bool) {
 	if clear_timer { host.clear_timer(v.loop, p.timer) }
-	memory.allocator_free_ptr(context.allocator, p.timeout)
+	memory.free(p.timeout, context.allocator)
 	string_wipe(&p.ticket.url)
 	string_wipe(&p.key)
 }
@@ -1302,22 +1302,22 @@ pending_free :: proc(v: ^Vault, p: ^Pending, clear_timer: bool) {
 // ask again). vault_destroy calls none: the browser is ending.
 @(private)
 drop_pending :: proc(v: ^Vault, notify: bool = true) {
-	waiting := collections.array_alloc_make(context.temp_allocator, Pending, 0)
-	for &p in collections.array_alloc_slice(&v.pending) {
+	waiting := collections.array_make(Pending, 0, context.temp_allocator)
+	for &p in collections.to_slice(&v.pending) {
 		if p.op == .Fill && !p.copy && p.offer == 0 { v.fill_state = .Dropped }
-		if notify && p.passkey_done != nil { collections.array_alloc_append(&waiting, p) }
+		if notify && p.passkey_done != nil { collections.append(&waiting, p) }
 		pending_free(v, &p, true)
 	}
-	collections.array_alloc_clear(&v.pending)
+	collections.clear(&v.pending)
 	v.syncing = false
-	for &p in collections.array_alloc_slice(&waiting) { passkey_fail(&p, "locked") }
+	for &p in collections.to_slice(&waiting) { passkey_fail(&p, "locked") }
 }
 
 @(private)
 take_pending :: proc(v: ^Vault, id: u64) -> (p: Pending, ok: bool) {
-	for x, i in collections.array_alloc_slice(&v.pending) {
+	for x, i in collections.to_slice(&v.pending) {
 		if x.id == id {
-			collections.array_alloc_ordered_remove(&v.pending, i)
+			collections.ordered_remove(&v.pending, i)
 			return x, true
 		}
 	}
@@ -1332,7 +1332,7 @@ request_timed_out :: proc(data: rawptr) {
 	if !ok { return }
 	// (an ask that was replaced or released: the set is another's)
 	current := (p.op == .Logins_For || p.op == .Search) && p.gen == v.sets[p.slot].gen
-	key := strings.clone_or_empty(context.temp_allocator, p.key)
+	key := (strings.clone(p.key, context.temp_allocator) or_else "")
 	pending_free(v, &p, false)   // (frees `to`, wipes p.key)
 	switch p.op {
 	case .Logins_For, .Search:
@@ -1349,7 +1349,7 @@ request_timed_out :: proc(data: rawptr) {
 		set_reset(v, p.slot)
 		// (the key and the kinds stay: the shell asks each frame, and a failed ask is not sent again for the same document
 		// or query)
-		v.sets[p.slot].key = strings.clone_or_empty(base.process_allocator(), key)
+		v.sets[p.slot].key = (strings.clone(key, base.process_allocator()) or_else "")
 		v.sets[p.slot].kinds, v.sets[p.slot].limit = kinds, limit
 		v.sets[p.slot].state = .Failed
 		set_message(v, i18n.tr("The Vault did not answer in time."))
@@ -1403,7 +1403,7 @@ device_poll_due :: proc(data: rawptr) {
 @(private)
 set_error :: proc(v: ^Vault, code: string) {
 	string_wipe(&v.error)
-	if code != "" { v.error = strings.clone_or_empty(base.process_allocator(), code) }
+	if code != "" { v.error = (strings.clone(code, base.process_allocator()) or_else "") }
 }
 
 // What the Vault says for a refusal of the helper (its error `code`): Wren's own sentence, translated, for the codes the
@@ -1437,7 +1437,7 @@ refusal_words :: proc(code, message: string) -> string {
 	case "no_passkey":
 		return i18n.tr("No passkey of this account unlocks the vault. Unlock with the master password.")
 	case "save_failed":
-		return message != "" ? (strings.concatenate(context.temp_allocator, []string{i18n.tr("The login was not saved: "), message}) or_else "") : i18n.tr("The login was not saved: the server refused it or cannot be reached.")
+		return message != "" ? (strings.concatenate([]string{i18n.tr("The login was not saved: "), message}, context.temp_allocator) or_else "") : i18n.tr("The login was not saved: the server refused it or cannot be reached.")
 	}
 	return message
 }
@@ -1503,7 +1503,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 				fail(v, broken ? i18n.tr("The Vault helper sent a wrong answer and was stopped.") : i18n.tr("The Vault helper stopped."))
 			}
 		} else {
-			for x, i in collections.array_alloc_slice(&v.closed) { if x == t { collections.array_alloc_unordered_remove(&v.closed, i); break } }
+			for x, i in collections.to_slice(&v.closed) { if x == t { collections.unordered_remove(&v.closed, i); break } }
 		}
 		reap(v, t)
 		return
@@ -1527,7 +1527,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		if a.account == "locked" && a.email != "" {
 			if a.email != v.email {
 				string_wipe(&v.email)
-				v.email = strings.clone_or_empty(base.process_allocator(), a.email)
+				v.email = (strings.clone(a.email, base.process_allocator()) or_else "")
 			}
 			if v.pin != a.pin || v.passkey != a.passkey {
 				v.pin = a.pin
@@ -1584,14 +1584,14 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		string_wipe(&v.fingerprint)
 		// (the helper names the account when the login did not: an API key, a passkey, another device's approval)
 		if a.email != "" {
-			v.email = strings.clone_or_empty(base.process_allocator(), a.email)
+			v.email = (strings.clone(a.email, base.process_allocator()) or_else "")
 			string_wipe(&v.login_email)
 		} else {
 			v.email, v.login_email = v.login_email, ""
 		}
 		if v.settings.remember_email && v.email != "" {
 			string_wipe(&v.remembered)
-			v.remembered = strings.clone_or_empty(base.process_allocator(), v.email)
+			v.remembered = (strings.clone(v.email, base.process_allocator()) or_else "")
 		}
 		v.pin = a.pin   // (a login of the account that had a PIN keeps it, when its vault key was not changed)
 		v.passkey = a.passkey   // (the login's sync says whether a passkey of the account unlocks it)
@@ -1701,7 +1701,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			// (no page to check them against: a search row fills only when it is also a row of the document; a card or
 			// an identity has no site)
 			rows_free(&set.rows)
-			set.rows, a.rows = a.rows, nil
+			set.rows, a.rows = a.rows, {}
 			// (a helper that does not count says nothing of other pages: what it sent is all)
 			set.total = a.total >= set.rows.count ? a.total : set.rows.count
 			set.state = .Ready
@@ -1728,7 +1728,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 			// (none holds this password: the one login it can be is updated; among several, a new one is saved)
 			if o.candidates.count == 1 {
 				string_wipe(&o.item)
-				o.item = strings.clone_or_empty(base.process_allocator(), o.candidates.data[0])
+				o.item = (strings.clone(o.candidates.data[0], base.process_allocator()) or_else "")
 				o.state = .Update
 			} else {
 				o.state = .Save
@@ -1784,7 +1784,7 @@ vault_deliver :: proc(v: ^Vault, t: ^Transport, a: ^Answer, exited, broken: bool
 		v.generated_id = p.id
 		changed(v)
 	case .Passkeys_For, .Passkey_Assert:
-		answer := Passkey_Answer{ok = a.ok, error = a.error, rows = collections.array_alloc_slice(&a.passkeys), signed = a.signed}
+		answer := Passkey_Answer{ok = a.ok, error = a.error, rows = collections.to_slice(&a.passkeys), signed = a.signed}
 		if a.ok && p.op == .Passkey_Assert && (a.signed.authenticator_data == "" || a.signed.signature == "" || a.signed.credential_id == "") {
 			// (an answer without what the page needs is no assertion)
 			answer.ok, answer.error = false, "assert_failed"
@@ -1808,8 +1808,8 @@ search_page_came :: proc(v: ^Vault, set: ^Row_Set, offset: int, a: ^Answer) {
 		return
 	}
 	n := a.rows.count
-	for r in collections.array_alloc_slice(&a.rows) { collections.array_alloc_append(&set.rows, r) }
-	collections.array_alloc_clear(&a.rows)   // (the set owns the rows now)
+	for r in collections.to_slice(&a.rows) { collections.append(&set.rows, r) }
+	collections.clear(&a.rows)   // (the set owns the rows now)
 	if a.total >= 0 { set.total = a.total }
 	// (an empty page, or a helper that does not count: no page after this one, which would be asked again and again)
 	if n == 0 || a.total < 0 || set.total < set.rows.count { set.total = set.rows.count }
@@ -1818,7 +1818,7 @@ search_page_came :: proc(v: ^Vault, set: ^Row_Set, offset: int, a: ^Answer) {
 
 // Whether a request of `op` is on its way (the shell shows its wait).
 vault_waits_for :: proc(v: ^Vault, op: Op) -> bool {
-	for p in collections.array_alloc_slice(&v.pending) { if p.op == op { return true } }
+	for p in collections.to_slice(&v.pending) { if p.op == op { return true } }
 	return false
 }
 
@@ -1835,9 +1835,9 @@ vault_say :: proc(v: ^Vault, text: string) { set_message(v, text) }
 @(private)
 set_message :: proc(v: ^Vault, text: string) {
 	// (in the log too: a failure the panel shows once, a sync's or a search's, is there to read again)
-	if !#config(TEST, false) && text != "" { log.info(fmt.printf_alloc(context.temp_allocator, "vault: %s", fmt.value(text))) }
+	if !#config(TEST, false) && text != "" { log.infof("vault: {}", text) }
 	string_wipe(&v.message)
-	if text != "" { v.message = strings.clone_or_empty(base.process_allocator(), text) }
+	if text != "" { v.message = (strings.clone(text, base.process_allocator()) or_else "") }
 	changed(v)
 }
 
@@ -1870,7 +1870,7 @@ set_reset :: proc(v: ^Vault, slot: Row_Slot, keep_rows: bool = false) {
 	set.kinds, set.limit = {}, 0
 	set.more_asked, set.more_failed = false, false
 	// (an ask on its way is forgotten: its answer finds another key)
-	for &p in collections.array_alloc_slice(&v.pending) {
+	for &p in collections.to_slice(&v.pending) {
 		if (p.op == .Logins_For || p.op == .Search) && p.slot == slot { string_wipe(&p.key) }
 	}
 }
@@ -1884,7 +1884,7 @@ Reap_Job :: struct { v: ^Vault, t: ^Transport }
 // A helper that exited: its threads are joined and it is freed on the pool (a join is a system call).
 @(private)
 reap :: proc(v: ^Vault, t: ^Transport) {
-	j := memory.allocator_new(base.process_allocator(), Reap_Job)
+	j, _ := memory.new(Reap_Job, base.process_allocator())
 	j^ = {v = v, t = t}
 	v.jobs += 1
 	host.run_blocking(v.pool, reap_work, reap_done, j, reap_discard)
@@ -1900,7 +1900,7 @@ reap_work :: proc(data: rawptr) {
 reap_done :: proc(data: rawptr) {
 	job := (^Reap_Job)(data)
 	job.v.jobs -= 1
-	memory.allocator_free_ptr(base.process_allocator(), job)
+	memory.free(job, base.process_allocator())
 }
 
 @(private)
@@ -1923,9 +1923,9 @@ Check_Job :: struct {
 @(private)
 check_rows :: proc(v: ^Vault, slot: Row_Slot, a: ^Answer) {
 	set := &v.sets[slot]
-	j := memory.allocator_new(base.process_allocator(), Check_Job)
-	j^ = {v = v, slot = slot, gen = set.gen, url = strings.clone_or_empty(base.process_allocator(), set.key), rows = a.rows, equivalent = a.equivalent}
-	a.rows, a.equivalent = nil, nil   // (the job owns them now)
+	j, _ := memory.new(Check_Job, base.process_allocator())
+	j^ = {v = v, slot = slot, gen = set.gen, url = (strings.clone(set.key, base.process_allocator()) or_else ""), rows = a.rows, equivalent = a.equivalent}
+	a.rows, a.equivalent = {}, {}   // (the job owns them now)
 	set.state = .Checking
 	v.jobs += 1
 	host.run_blocking(v.pool, check_work, check_done, j, check_discard)
@@ -1935,11 +1935,11 @@ check_rows :: proc(v: ^Vault, slot: Row_Slot, a: ^Answer) {
 check_work :: proc(data: rawptr) {
 	j := (^Check_Job)(data)
 	site, ok := site_of(j.url)
-	kept := collections.array_alloc_make(base.process_allocator(), Row, j.rows.count)
-	for &r in collections.array_alloc_slice(&j.rows) {
-		if ok && row_matches(site, r.uri, r.match, collections.array_alloc_slice(&j.equivalent)) { collections.array_alloc_append(&kept, r) } else { row_free(&r) }
+	kept := collections.array_make(Row, j.rows.count, base.process_allocator())
+	for &r in collections.to_slice(&j.rows) {
+		if ok && row_matches(site, r.uri, r.match, collections.to_slice(&j.equivalent)) { collections.append(&kept, r) } else { row_free(&r) }
 	}
-	collections.array_alloc_destroy(&j.rows)
+	collections.destroy(&j.rows)
 	j.rows = kept
 }
 
@@ -1952,7 +1952,7 @@ check_done :: proc(data: rawptr) {
 	if j.gen == set.gen && v.state == .Unlocked {
 		rows_free(&set.rows)
 		set.rows = j.rows
-		j.rows = nil
+		j.rows = {}
 		set.state = .Ready
 		offer_rows_came(v)
 		changed(v)
@@ -1972,7 +1972,7 @@ check_free :: proc(j: ^Check_Job) {
 	rows_free(&j.rows)
 	strings_free(&j.equivalent)
 	string_wipe(&j.url)
-	memory.allocator_free_ptr(base.process_allocator(), j)
+	memory.free(j, base.process_allocator())
 }
 
 @(private)
@@ -2000,16 +2000,16 @@ setup_work :: proc(data: rawptr) {
 	j.helper, j.target, j.missing = locate_helper(j.find)
 	if j.profile_dir != "" {
 		path := join_path({j.profile_dir, "vault", ACCOUNT_FILE})
-		if bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path); err == .None {
+		if bytes, err := os.read_entire_file(path, context.temp_allocator); err == .None {
 			f := account_parse(string(bytes))
 			if f.email != "" && f.identity == j.identity {
-				j.email = strings.clone_or_empty(context.allocator, f.email)
+				j.email = (strings.clone(f.email, context.allocator) or_else "")
 				j.pin, j.passkey = f.pin, f.passkey
 			}
 			// (the remembered email is the profile's, whatever the server: a logout keeps it)
-			if f.remembered != "" { j.remembered = strings.clone_or_empty(context.allocator, f.remembered) }
+			if f.remembered != "" { j.remembered = (strings.clone(f.remembered, context.allocator) or_else "") }
 		}
-		if bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, join_path({j.profile_dir, "vault", NEVER_FILE})); err == .None {
+		if bytes, err := os.read_entire_file(join_path({j.profile_dir, "vault", NEVER_FILE}), context.temp_allocator); err == .None {
 			j.never = never_parse(string(bytes))
 		}
 	}
@@ -2018,25 +2018,25 @@ setup_work :: proc(data: rawptr) {
 // The never-save list's text: one host a line, in lower case; empty lines and repeats are left out. Owned (process
 // allocator).
 never_parse :: proc(text: string) -> (hosts: collections.Array(string)) {
-	hosts = collections.array_alloc_make(base.process_allocator(), string, 0)
+	hosts = collections.array_make(string, 0, base.process_allocator())
 	rest := text
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		h := base.ascii_lower(strings.trim_space(line), context.temp_allocator)
 		if h == "" { continue }
 		seen := false
-		for x in collections.array_alloc_slice(&hosts) { if x == h { seen = true; break } }
-		if !seen { collections.array_alloc_append(&hosts, strings.clone_or_empty(base.process_allocator(), h)) }
+		for x in collections.to_slice(&hosts) { if x == h { seen = true; break } }
+		if !seen { collections.append(&hosts, (strings.clone(h, base.process_allocator()) or_else "")) }
 	}
 	return
 }
 
 never_text :: proc(hosts: []string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(allocator = allocator)
 	for h in hosts {
-		strings.allocator_builder_append_string(&b, h)
-		strings.allocator_builder_append_byte(&b, '\n')
+		strings.builder_write_string(&b, h)
+		strings.builder_write_byte(&b, '\n')
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // What the account file says (Wren's; no secret): the remembered account (its email, its server's identity address, the
@@ -2052,7 +2052,7 @@ Account_File :: struct {
 // A file of an earlier version has fewer lines: what is missing is empty.
 account_text :: proc(f: Account_File, allocator: Allocator = context.temp_allocator) -> string {
 	marks := f.pin && f.passkey ? "pin passkey" : (f.pin ? "pin" : (f.passkey ? "passkey" : ""))
-	return (strings.concatenate(allocator, []string{f.email, "\n", f.identity, "\n", marks, "\n", f.remembered, "\n"}) or_else "")
+	return (strings.concatenate([]string{f.email, "\n", f.identity, "\n", marks, "\n", f.remembered, "\n"}, allocator) or_else "")
 }
 
 // The values are slices of `text`.
@@ -2079,7 +2079,7 @@ setup_done :: proc(data: rawptr) {
 	v.jobs -= 1
 	defer setup_free(j)
 	if j.gen != v.setup_gen || v.state != .Locating { return }
-	memory.allocator_free_string(base.process_allocator(), v.helper)
+	memory.free(v.helper, base.process_allocator())
 	v.helper, j.helper = j.helper, ""
 	string_wipe(&v.email)
 	v.email, j.email = j.email, ""
@@ -2091,16 +2091,16 @@ setup_done :: proc(data: rawptr) {
 	}
 	if (j.never.data != nil) {
 		strings_free(&v.never)
-		v.never, j.never = j.never, nil
+		v.never, j.never = j.never, {}
 	}
 	if v.helper == "" {
 		if j.target != "" && v.hooks.download != nil {
 			// a release without its pinned helper beside it: the shell downloads it, install_start places it
-			memory.allocator_free_string(base.process_allocator(), v.install_target)
+			memory.free(v.install_target, base.process_allocator())
 			v.install_target, j.target = j.target, ""
 			set_state(v, .Installing)
 			a, _ := vault_pin.asset_of(v.helper_options.pin, update.PLATFORM)
-			url := (strings.concatenate(context.temp_allocator, []string{vault_pin.release_folder(v.helper_options.pin.version, context.temp_allocator), vault_pin.file_name(v.helper_options.pin.version, a.platform, context.temp_allocator)}) or_else "")
+			url := (strings.concatenate([]string{vault_pin.release_folder(v.helper_options.pin.version, context.temp_allocator), vault_pin.file_name(v.helper_options.pin.version, a.platform, context.temp_allocator)}, context.temp_allocator) or_else "")
 			v.hooks.download(v.hooks.user, url, a.size)
 			return
 		}
@@ -2126,21 +2126,21 @@ setup_discard :: proc(data: rawptr) {
 @(private)
 setup_free :: proc(j: ^Setup_Job) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	memory.allocator_free_string(context.allocator, j.profile_dir)
-	memory.allocator_free_string(context.allocator, j.find.dir)
-	memory.allocator_free_string(context.allocator, j.find.path)
-	memory.allocator_free_string(context.allocator, j.identity)
-	memory.allocator_free_string(context.allocator, j.helper)
-	memory.allocator_free_string(context.allocator, j.target)
+	memory.free(j.profile_dir, context.allocator)
+	memory.free(j.find.dir, context.allocator)
+	memory.free(j.find.path, context.allocator)
+	memory.free(j.identity, context.allocator)
+	memory.free(j.helper, context.allocator)
+	memory.free(j.target, context.allocator)
 	string_wipe(&j.email)
 	string_wipe(&j.remembered)
 	strings_free(&j.never)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j, context.allocator)
 }
 
 // A path of parts joined with the system's separator (temporary unless `allocator` says otherwise).
 join_path :: proc(parts: []string, allocator: Allocator = context.temp_allocator) -> string {
-	p, _ := strings.join(allocator, parts, "/")
+	p, _ := strings.join(parts, "/", allocator)
 	return p
 }
 
@@ -2172,7 +2172,7 @@ write_account :: proc(v: ^Vault) {
 @(private)
 write_never :: proc(v: ^Vault) {
 	if v.profile_dir == "" { return }
-	file_job(v, &v.never_file, NEVER_FILE, never_text(collections.array_alloc_slice(&v.never), base.process_allocator()), false)
+	file_job(v, &v.never_file, NEVER_FILE, never_text(collections.to_slice(&v.never), base.process_allocator()), false)
 }
 
 // One job on a file at a time (File_Queue). Takes `text` (owned).
@@ -2189,7 +2189,7 @@ file_job :: proc(v: ^Vault, q: ^File_Queue, name, text: string, remove: bool) {
 		q.next, q.queued, q.next_remove = text, true, remove
 		return
 	}
-	j := memory.allocator_new(base.process_allocator(), File_Job)
+	j, _ := memory.new(File_Job, base.process_allocator())
 	j^ = {v = v, queue = q, dir = join_path({v.profile_dir, "vault"}, base.process_allocator()), name = name, text = text, remove = remove}
 	v.jobs += 1
 	q.busy = true
@@ -2204,7 +2204,7 @@ file_work :: proc(data: rawptr) {
 		job.ok = host.file_drop(job.v.writer, path)
 		return
 	}
-	_ = os.make_directory_all_err(job.dir)
+	_ = os.make_directory_all(job.dir)
 	job.ok = host.file_put(job.v.writer, path, transmute([]byte)job.text, private = true)
 }
 
@@ -2233,7 +2233,7 @@ file_discard :: proc(data: rawptr) {
 
 @(private)
 file_free :: proc(j: ^File_Job) {
-	memory.allocator_free_string(base.process_allocator(), j.dir)
+	memory.free(j.dir, base.process_allocator())
 	string_wipe(&j.text)
-	memory.allocator_free_ptr(base.process_allocator(), j)
+	memory.free(j, base.process_allocator())
 }

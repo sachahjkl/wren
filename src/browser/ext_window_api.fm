@@ -37,19 +37,19 @@ EXT_POPOUT_SIZE :: [2]int{420, 640}
 ext_windows_destroy :: proc(app: ^App) {
 	for _me0 in app.ext.offscreen.entries { if _me0.state != .Occupied do continue; k := _me0.key; t := _me0.value;
 		tab_discard(app, t)
-		memory.allocator_free_string(context.allocator, k)
+		memory.free(k, context.allocator)
 	}
-	collections.map_alloc_destroy(&app.ext.offscreen)
-	for _me1 in app.ext.popouts.entries { if _me1.state != .Occupied do continue; id := _me1.value; memory.allocator_free_string(context.allocator, id) }
-	collections.map_alloc_destroy(&app.ext.popouts)
-	collections.array_alloc_destroy(&app.ext.seen.windows)
-	collections.array_alloc_destroy(&app.ext.seen.current)
+	collections.destroy(&app.ext.offscreen)
+	for _me1 in app.ext.popouts.entries { if _me1.state != .Occupied do continue; id := _me1.value; memory.free(id, context.allocator) }
+	collections.destroy(&app.ext.popouts)
+	collections.destroy(&app.ext.seen.windows)
+	collections.destroy(&app.ext.seen.current)
 }
 
 // Whether `w` is a popout window of an extension: no tab strip, no toolbar (build_ui).
 ext_is_popout :: proc(app: ^App, w: ^Browser_Window) -> bool {
 	if !app.ext.started || app.ext.popouts.count == 0 || w == nil { return false }
-	return collections.map_alloc_has(&app.ext.popouts, w.id)
+	return collections.has(&app.ext.popouts, w.id)
 }
 
 // Whether `t` is the tab of an extension's offscreen document (it belongs to no window).
@@ -170,7 +170,7 @@ ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec)
 	tab_move(app, t, nw, devtools_follow = false)
 	src.current = clamp(was, 0, max(src.tabs.count - 1, 0))
 	if spec.popup {
-		collections.map_alloc_set(&app.ext.popouts, nw.id, strings.clone_or_empty(context.allocator, ext))
+		collections.set(&app.ext.popouts, nw.id, (strings.clone(ext, context.allocator) or_else ""))
 	} else if len(spec.urls) > 1 {
 		window_activate(app, nw)
 		for u in spec.urls[1:] { tab_open(app, u, origin = .User) }
@@ -180,7 +180,7 @@ ext_window_create :: proc(user: rawptr, ext: string, spec: page.Ext_Window_Spec)
 	if spec.focused { window_focus(app, nw, true) }
 	window_invalidate(nw, .Chrome)
 	// reported now (ext_watch would see it at the window's first frame)
-	collections.array_alloc_append(&app.ext.seen.windows, nw.id)
+	collections.append(&app.ext.seen.windows, nw.id)
 	page.ext_window_event_created(ext_window_info(app, nw))
 	return i64(nw.id)
 }
@@ -211,9 +211,9 @@ ext_offscreen_open :: proc(user: rawptr, ext, u: string) -> bool {
 	prev := ext_in_window(app, window_front(app))
 	t := tab_new(app)
 	list := window_tabs(app, active_window(app))
-	if list.count > 0 && list.data[list.count - 1] == t { collections.array_alloc_pop_or_zero(list) }
+	if list.count > 0 && list.data[list.count - 1] == t { (collections.pop(list) or_else {}) }
 	window_activate(app, prev)
-	collections.map_alloc_set(&app.ext.offscreen, strings.clone_or_empty(context.allocator, ext), t)
+	collections.set(&app.ext.offscreen, (strings.clone(ext, context.allocator) or_else ""), t)
 	if !navigate(app, t, u, origin = .User) {
 		ext_offscreen_close(user, ext)
 		return false
@@ -223,11 +223,11 @@ ext_offscreen_open :: proc(user: rawptr, ext, u: string) -> bool {
 
 ext_offscreen_close :: proc(user: rawptr, ext: string) {
 	app := (^App)(user)
-	t, ok := collections.map_alloc_get(&app.ext.offscreen, ext)
+	t, ok := collections.get(&app.ext.offscreen, ext)
 	if !ok { return }
 	tab_discard(app, t)   // (still in the map while it goes: ext_tab_closed reports no tabs.onRemoved for it)
-	k, _ := collections.map_alloc_delete_key_kv(&app.ext.offscreen, ext)
-	memory.allocator_free_string(context.allocator, k)
+	k, _, _ := collections.remove_kv(&app.ext.offscreen, ext)
+	memory.free(k, context.allocator)
 }
 
 ext_idle_seconds :: proc(user: rawptr) -> f64 {
@@ -265,11 +265,11 @@ ext_tab_nav :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
 	case: return
 	}
 	Job :: struct { tab: u64, loading: bool }
-	j := memory.allocator_new(context.allocator, Job)
+	j := (memory.new(Job, context.allocator) or_else nil)
 	j^ = {t.id, loading}
 	host.post(&app.loop, proc(data: rawptr) {
 		j := (^Job)(data)
-		defer memory.allocator_free_ptr(context.allocator, j)
+		defer memory.free(j, context.allocator)
 		app := the_app
 		if app == nil || !app.ext.started { return }
 		t := tab_find(app, j.tab)
@@ -294,16 +294,16 @@ ext_watch :: proc(app: ^App) {
 	sn := &app.ext.seen
 	report := sn.primed
 	sn.primed = true
-	for w in collections.array_alloc_slice(&app.windows) {
-		if slice.contains(collections.array_alloc_slice(&sn.windows), w.id) { continue }
-		collections.array_alloc_append(&sn.windows, w.id)
+	for w in collections.to_slice(&app.windows) {
+		if slice.contains(collections.to_slice(&sn.windows), w.id) { continue }
+		collections.append(&sn.windows, w.id)
 		if report { page.ext_window_event_created(ext_window_info(app, w)) }
 	}
 	for i := sn.windows.count - 1; i >= 0; i -= 1 {
 		id := sn.windows.data[i]
 		if window_by_id(app, id) != nil { continue }
-		collections.array_alloc_unordered_remove(&sn.windows, i)
-		if pid, ok := collections.map_alloc_get(&app.ext.popouts, id); ok { memory.allocator_free_string(context.allocator, pid); collections.map_alloc_delete_key(&app.ext.popouts, id) }
+		collections.unordered_remove(&sn.windows, i)
+		if pid, ok := collections.get(&app.ext.popouts, id); ok { memory.free(pid, context.allocator); collections.remove(&app.ext.popouts, id) }
 		if report { page.ext_window_event_removed(i64(id)) }
 	}
 	front := window_front(app)
@@ -313,15 +313,15 @@ ext_watch :: proc(app: ^App) {
 		if report { page.ext_window_event_focus(i64(fid)) }
 	}
 	for i := sn.current.count - 1; i >= 0; i -= 1 {
-		if window_by_id(app, int(sn.current.data[i][0])) == nil { collections.array_alloc_unordered_remove(&sn.current, i) }
+		if window_by_id(app, int(sn.current.data[i][0])) == nil { collections.unordered_remove(&sn.current, i) }
 	}
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		t := window_current_tab(app, w)
 		tid := t != nil ? t.id : 0
 		at := -1
-		for c, i in collections.array_alloc_slice(&sn.current) { if c[0] == u64(w.id) { at = i; break } }
+		for c, i in collections.to_slice(&sn.current) { if c[0] == u64(w.id) { at = i; break } }
 		if at >= 0 && sn.current.data[at][1] == tid { continue }
-		if at >= 0 { sn.current.data[at][1] = tid } else { collections.array_alloc_append(&sn.current, [2]u64{u64(w.id), tid}) }
+		if at >= 0 { sn.current.data[at][1] = tid } else { collections.append(&sn.current, [2]u64{u64(w.id), tid}) }
 		if report && tid != 0 { page.ext_tab_event_activated(i64(tid), i64(w.id)) }
 	}
 }

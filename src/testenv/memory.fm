@@ -15,7 +15,6 @@
 #import "base:runtime"
 @(require) fmt :: #import "std:format"
 #import "wb:base"
-#import "std:os"
 
 // The context a tool's main starts from: the tracker in a check build.
 context_of_process :: proc "contextless" () -> Context { return base.process_context() }
@@ -25,7 +24,7 @@ context_of_process :: proc "contextless" () -> Context { return base.process_con
 mem_check :: proc(tool: string) -> int {
 	#if base.TRACK_MEMORY {
 		n := base.mem_report(tool)
-		if n > 0 { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "FAIL %s: %d leaked block(s) or bad free(s) (memtrack above)\n", fmt.value(tool), fmt.value(n))) }
+		if n > 0 { fmt.println("FAIL {}: {} leaked block(s) or bad free(s) (memtrack above)", tool, n) }
 		return n > 0 ? 1 : 0
 	} else {
 		return 0

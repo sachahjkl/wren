@@ -201,9 +201,9 @@ hold_step :: proc(app: ^App, t: ^Tab, ev: Hold_Event, target: string = "") {
 		page.page_set_left(t.page, false)
 		page.page_thaw(t.page, visible = current_tab(app) == t)   // frozen for the back/forward cache when it was left (bfcache.odin)
 		base.scope_close(left)   // the navigation's scope: its Doc_Load (a download's request is the download's now)
-		memory.allocator_free_string(context.allocator, t.url)
-		t.url = strings.clone_or_empty(context.allocator, t.page.env.location.href)
-		memory.allocator_free_string(context.allocator, t.title)
+		memory.free(t.url, context.allocator)
+		t.url = (strings.clone(t.page.env.location.href, context.allocator) or_else "")
+		memory.free(t.title, context.allocator)
 		t.title = default_tab_title(t.url, context.allocator)
 		tab_icon_destroy(&t.icon)   // the title and icon are read again from the page
 		nav_to(app, t, .Painted)
@@ -258,7 +258,7 @@ hold_paint :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, r: draw.Rect, fallback
 // font is drawn invisible: it is not, and a held page stays on screen for it (the page's families were read before the layout: adopt_web_fonts).
 layout_contentful :: proc(l: ^Layout) -> bool {
 	if !l.valid { return false }
-	for &it in collections.array_alloc_slice(&l.items) {
+	for &it in collections.to_slice(&l.items) {
 		#partial switch it.kind {
 		case .Text: if strings.trim_space(it.text) != "" && !web_text_invisible(l, it.cs) { return true }
 		case .Replaced, .Control, .Marker: return true
@@ -282,11 +282,11 @@ prof_first_paint :: proc(t: ^Tab) {
 		if !prof.on { return }
 		since_nav := shell_elapsed_ms(t.nav_state.started)
 		since_doc := t.nav_state.arrived != 0 ? shell_elapsed_ms(t.nav_state.arrived) : -1
-		path := (strings.concatenate(context.temp_allocator, []string{prof.out, ".firstpaint.txt"}) or_else "")
+		path := (strings.concatenate([]string{prof.out, ".firstpaint.txt"}, context.temp_allocator) or_else "")
 		f, err := os.open(path, {.Write, .Create, .Append}, os.Permissions_Default_File)
 		if err != .None { return }
 		defer os.close(f)
-		os.write_string(f, fmt.printf_alloc(context.temp_allocator, "%.1f\t%.1f\t%s\t%s\n", fmt.value(since_nav), fmt.value(since_doc), fmt.value(t.url), fmt.value(cache_prof_fields(t))))   // (http_cache_ui.odin)
+		os.write_string(f, fmt.temp("{:.1f}\t{:.1f}\t{}\t{}\n", since_nav, since_doc, t.url, cache_prof_fields(t)))   // (http_cache_ui.odin)
 	}
 }
 

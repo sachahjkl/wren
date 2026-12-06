@@ -53,7 +53,7 @@ Action :: proc(pr: ^Probe) -> string
 
 @(private = "file")
 navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
-	collections.array_alloc_append(&navigations, fmt.printf_alloc(context.allocator, "%s %s", fmt.value(navigate_kind_name(req.kind)), fmt.value(req.url)))
+	collections.append(&navigations, fmt.to_string("{} {}", navigate_kind_name(req.kind), req.url))
 }
 
 @(private = "file")
@@ -61,7 +61,7 @@ section_begin :: proc(t: ^testing.T, loc := #caller_location) {
 	begin(t, .Pages, loc)
 	serve(t, loc)
 	world.settings.web.storage_quota = STORAGE_QUOTA_BYTES
-	if os.get_env(context.temp_allocator, "JSWEB_NOJIT") != "" { world.settings.js.jit.enabled = false }   // (to tell an engine bug from a script's)
+	if os.get_env("JSWEB_NOJIT", context.temp_allocator) != "" { world.settings.js.jit.enabled = false }   // (to tell an engine bug from a script's)
 }
 
 @(private = "file")
@@ -69,8 +69,8 @@ section_end :: proc() {
 	end()
 	page.session_destroy(&session)
 	session = {}
-	for s in collections.array_alloc_slice(&navigations) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&navigations)
+	for s in collections.to_slice(&navigations) { memory.free(s, context.allocator) }
+	collections.destroy(&navigations)
 	navigations = nil
 }
 
@@ -79,17 +79,17 @@ section_end :: proc() {
 open :: proc(t: ^testing.T, name: string, address := PAGE) -> ^Probe {
 	pr := page_make(t, name, testenv.url(address))
 	page.set_embedder(pr.p, {navigate = navigate_hook, session = &session, tab_key = "tab-1", storage = storage_world()})
-	harness, herr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, DIR + "/harness.js")
-	defer memory.allocator_free_slice(context.allocator, harness)
-	src, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s.js", fmt.value(DIR), fmt.value(name)))
-	defer memory.allocator_free_slice(context.allocator, src)
+	harness, herr := os.read_entire_file(DIR + "/harness.js", context.allocator)
+	defer memory.free(harness, context.allocator)
+	src, err := os.read_entire_file(fmt.temp("{}/{}.js", DIR, name), context.allocator)
+	defer memory.free(src, context.allocator)
 	if herr != .None || err != .None {
-		testing.expectf(t, false, "cannot read %s/harness.js or %s.js (run from the repository root)", fmt.value(DIR), fmt.value(name))
+		testing.expectf(t, false, "cannot read {}/harness.js or {}.js (run from the repository root)", DIR, name)
 		pr.section.finished = true
 		return pr
 	}
-	html := (strings.concatenate(context.allocator, []string{"<!doctype html><meta charset=utf-8><title>", name, "</title><body><script>", string(harness), "</script><script>", testenv.url(string(src)), "</script></body>"}) or_else "")
-	defer memory.allocator_free_string(context.allocator, html)
+	html := (strings.concatenate([]string{"<!doctype html><meta charset=utf-8><title>", name, "</title><body><script>", string(harness), "</script><script>", testenv.url(string(src)), "</script></body>"}, context.allocator) or_else "")
+	defer memory.free(html, context.allocator)
 	page_load(pr, html)
 	return pr
 }
@@ -97,20 +97,20 @@ open :: proc(t: ^testing.T, name: string, address := PAGE) -> ^Probe {
 // Runs the loop until the script says it is done, running the action of each signal. `seconds` only ends a run that fails.
 @(private = "file")
 wait_script :: proc(pr: ^Probe, actions: collections.Map(string, Action) = nil, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	start := os.tick_now()
+	start := time.monotonic_now()
 	seen := 0
 	actions_map := actions
 	for !pr.section.finished {
 		for seen < pr.section.signals.count {
-			name := collections.array_alloc_slice(&pr.section.signals)[seen]
+			name := collections.to_slice(&pr.section.signals)[seen]
 			seen += 1
 			answer := "undefined"
-			if a, ok := collections.map_alloc_get(&actions_map, name); ok { if v := a(pr); v != "" { answer = v } }
-			run(pr, fmt.printf_alloc(context.temp_allocator, "__resume(%q, %s)", fmt.value(name), fmt.value(answer)), loc)
+			if a, ok := collections.get(&actions_map, name); ok { if v := a(pr); v != "" { answer = v } }
+			run(pr, fmt.temp("__resume({:q}, {})", name, answer), loc)
 		}
 		testhost.flush(&pr.section, pr.t, loc)
-		if time.duration_seconds(os.tick_since(start)) > seconds {
-			world_timeout(pr.t, fmt.printf_alloc(context.temp_allocator, "[%s] timeout: the script did not finish in %.0f s; its last lines: %v", fmt.value(pr.section.name), fmt.value(seconds), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), loc)
+		if time.duration_seconds(time.monotonic_since(start)) > seconds {
+			world_timeout(pr.t, fmt.temp("[{}] timeout: the script did not finish in {:.0f} s; its last lines: {}", pr.section.name, seconds, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), loc)
 		}
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
 	}
@@ -236,7 +236,7 @@ jsweb_engine_code_of_the_program :: proc(t: ^testing.T) {
 	defer section_end()
 	script(t, "url", tests = 4)
 	stats := wasm.cache_stats()
-	testing.expectf(t, stats.shipped_hits >= 1 && stats.shipped_refused == 0, "the engine's code, from the program: hits=%d refused=%d", fmt.value(stats.shipped_hits), fmt.value(stats.shipped_refused))
+	testing.expectf(t, stats.shipped_hits >= 1 && stats.shipped_refused == 0, "the engine's code, from the program: hits={} refused={}", stats.shipped_hits, stats.shipped_refused)
 }
 
 // (the two benchmarks only measure: performance runs, test_all -Perf)
@@ -266,10 +266,10 @@ jsweb_webaudio_autoplay :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	section_begin(t)
 	defer section_end()
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "gesture", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event{type = "mousedown", bubbles = true, cancelable = true}); return "" })
-	collections.map_alloc_set(&actions, "collect", proc(pr: ^Probe) -> string { js.collect(pr.p.js.inst); return "" })
-	collections.map_alloc_set(&actions, "count", proc(pr: ^Probe) -> string { return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(page.web_audio_live_nodes(pr.p))) })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "gesture", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event{type = "mousedown", bubbles = true, cancelable = true}); return "" })
+	collections.set(&actions, "collect", proc(pr: ^Probe) -> string { js.collect(pr.p.js.inst); return "" })
+	collections.set(&actions, "count", proc(pr: ^Probe) -> string { return fmt.temp("{}", page.web_audio_live_nodes(pr.p)) })
 	world.settings.js.slow_script_ms = SLOW_SCRIPT_MS
 	script(t, "webaudio_autoplay", tests = 1, actions = actions)
 }
@@ -291,8 +291,8 @@ jsweb_webgl_api :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	webgl_settings()
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "frame", proc(pr: ^Probe) -> string { page.images_sync(pr.p); page.canvas_frame(pr.p); return "" })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "frame", proc(pr: ^Probe) -> string { page.images_sync(pr.p); page.canvas_frame(pr.p); return "" })
 	script(t, "webgl", tests = 23, actions = actions)
 }
 
@@ -307,7 +307,7 @@ jsweb_webassembly :: proc(t: ^testing.T) {
 	js.collect(pr.p.js.inst)
 	drain()
 	after := host_objects(pr.p)
-	check(pr, before > after, fmt.printf_alloc(context.temp_allocator, "the modules of collected objects are released (%d -> %d)", fmt.value(before), fmt.value(after)))
+	check(pr, before > after, fmt.temp("the modules of collected objects are released ({} -> {})", before, after))
 	close(pr, tests = 23)
 }
 
@@ -316,8 +316,8 @@ jsweb_perf_timeline :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	section_begin(t)
 	defer section_end()
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "click", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event{type = "click", bubbles = true, cancelable = true}); return "" })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "click", proc(pr: ^Probe) -> string { page.dispatch_event(pr.p, pr.p.body, dom.Event{type = "click", bubbles = true, cancelable = true}); return "" })
 	script(t, "perf_timeline", tests = 7, actions = actions)
 }
 
@@ -343,11 +343,11 @@ sections_cut_short :: proc(t: ^testing.T, turns: int) {
 		}
 		page.page_close(pr.p)
 		testhost.forget(&pr.section)
-		for l in collections.array_alloc_slice(&pr.lines) { memory.allocator_free_string(context.allocator, l) }
-		collections.array_alloc_destroy(&pr.lines)
-		for l in collections.array_alloc_slice(&pr.uncaught) { memory.allocator_free_string(context.allocator, l) }
-		collections.array_alloc_destroy(&pr.uncaught)
-		memory.allocator_free_ptr(context.allocator, pr)
+		for l in collections.to_slice(&pr.lines) { memory.free(l, context.allocator) }
+		collections.destroy(&pr.lines)
+		for l in collections.to_slice(&pr.uncaught) { memory.free(l, context.allocator) }
+		collections.destroy(&pr.uncaught)
+		memory.free(pr, context.allocator)
 	}
 	// (a script that cannot be compiled, one that throws: nothing of a section ran)
 	for html in BROKEN_PAGES {
@@ -358,7 +358,7 @@ sections_cut_short :: proc(t: ^testing.T, turns: int) {
 	}
 	for name in CUT_SECTIONS {
 		abandon(open(t, name), turns)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	script(t, "xhr", tests = 9)
 }
@@ -375,8 +375,8 @@ jsweb_idb_beside_another_process :: proc(t: ^testing.T) {
 	script(t, "idb_beside_another_process", tests = 1)
 	// (what keeps a file open goes: the origin leaves memory)
 	wait_until(t, "the origin out of memory", storage_world(), proc(s: ^page.Storage_Manager) -> bool { return idb.manager_tick(&s.idb.m) == 0 })
-	state, out, said, err := (proc(_desc: os.Process_Desc, _alloc: Allocator) -> (os.Process_State, []u8, []u8, os.Error) { if len(_desc.command) == 0 do return {}, nil, nil, .Invalid_Command; _buf := memory.allocator_make_slice(_alloc, u8, 256 * 1024); defer memory.allocator_free_slice(_alloc, _buf); _arena := memory.arena_make(_buf); _res, _ok := os.run_process_capture_with_options(&_arena, _desc.command[0], _desc.command[1:], os.Process_Options{working_directory = _desc.working_dir, extra_environment = _desc.env}); if !_ok do return {}, nil, nil, .IO_Error; _out := memory.allocator_make_slice(_alloc, u8, len(_res.stdout_bytes)); if len(_res.stdout_bytes) > 0 do copy(_out, _res.stdout_bytes); _err := memory.allocator_make_slice(_alloc, u8, len(_res.stderr_bytes)); if len(_res.stderr_bytes) > 0 do copy(_err, _res.stderr_bytes); return os.Process_State{exited = true, exit_code = _res.exit_code, success = _res.exit_code == 0}, _out, _err, .None })({command = {os.args[0], "-tests:" + OTHER_PROGRAM_TEST + ",zz_the_process_ends_with_nothing_left"}}, context.temp_allocator)
-	testing.expectf(t, err == .None && state.exit_code == 0, "%s in another process: error %v, exit code %d\n%s\n%s", fmt.value(OTHER_PROGRAM_TEST), fmt.value(int(err)), fmt.value(state.exit_code), fmt.value(string(out)), fmt.value(string(said)))
+	res, err := os.process_run({command = {os.args[0], "-tests:" + OTHER_PROGRAM_TEST + ",zz_the_process_ends_with_nothing_left"}}, context.temp_allocator)
+	testing.expectf(t, err == .None && res.exit_code == 0, "{} in another process: error {}, exit code {}\n{}\n{}", OTHER_PROGRAM_TEST, int(err), res.exit_code, string(res.stdout_bytes), string(res.stderr_bytes))
 	script(t, "idb_beside_another_process", tests = 1)
 }
 
@@ -413,8 +413,8 @@ jsweb_idb_pages :: proc(t: ^testing.T) {
 
 	// clear site data while a connection is open
 	c := open(t, "idb_clear")
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "clear", proc(pr: ^Probe) -> string { page.idb_clear_origin(&world.storage, page.storage_origin_key(pr.p)); return "" })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "clear", proc(pr: ^Probe) -> string { page.idb_clear_origin(&world.storage, page.storage_origin_key(pr.p)); return "" })
 	wait_script(c, actions)
 	close(c, tests = 1)
 }
@@ -427,7 +427,7 @@ jsweb_navigator :: proc(t: ^testing.T) {
 	pr := open(t, "navigator")
 	wait_script(pr)
 	ua := pr.p.loader.net.settings.user_agent
-	check(pr, testhost.noted(&pr.section, fmt.printf_alloc(context.temp_allocator, "UA %s", fmt.value(ua))), fmt.printf_alloc(context.temp_allocator, "navigator.userAgent is not the User-Agent header (%q)", fmt.value(ua)))
+	check(pr, testhost.noted(&pr.section, fmt.temp("UA {}", ua)), fmt.temp("navigator.userAgent is not the User-Agent header ({:q})", ua))
 	close(pr, tests = 4)
 }
 
@@ -448,16 +448,16 @@ jsweb_storage_event :: proc(t: ^testing.T) {
 
 @(private = "file")
 navigation_was_asked :: proc(wanted: string) -> bool {
-	for n in collections.array_alloc_slice(&navigations) { if strings.has_prefix(n, wanted) { return true } }
+	for n in collections.to_slice(&navigations) { if strings.has_prefix(n, wanted) { return true } }
 	return false
 }
 
 // The embedder has been asked for this navigation.
 @(private = "file")
 navigation_asked :: proc(pr: ^Probe, kind, path: string) -> string {
-	wanted := fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(kind), fmt.value(path == "" ? "" : fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(testenv.url(BASE)), fmt.value(path))))
+	wanted := fmt.temp("{} {}", kind, path == "" ? "" : fmt.temp("{}{}", testenv.url(BASE), path))
 	wait_until(pr.t, "the embedder's navigation", wanted, navigation_was_asked)
-	check(pr, navigation_was_asked(wanted), fmt.printf_alloc(context.temp_allocator, "the embedder was asked to navigate: %s (got %v)", fmt.value(wanted), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(navigations.count)))))
+	check(pr, navigation_was_asked(wanted), fmt.temp("the embedder was asked to navigate: {} (got {})", wanted, fmt.temp("[len={}]", navigations.count)))
 	return ""
 }
 
@@ -467,14 +467,14 @@ jsweb_history :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	section_begin(t)
 	defer section_end()
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "asked_assign", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Assign", "/jsweb/other") })
-	collections.map_alloc_set(&actions, "asked_replace", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Replace", "/jsweb/replaced") })
-	collections.map_alloc_set(&actions, "asked_reload", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Reload", "") })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "asked_assign", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Assign", "/jsweb/other") })
+	collections.set(&actions, "asked_replace", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Replace", "/jsweb/replaced") })
+	collections.set(&actions, "asked_reload", proc(pr: ^Probe) -> string { return navigation_asked(pr, "Reload", "") })
 	// (two in one task: the later one takes the place of the earlier, as in the browsers)
-	collections.map_alloc_set(&actions, "asked_last_only", proc(pr: ^Probe) -> string {
+	collections.set(&actions, "asked_last_only", proc(pr: ^Probe) -> string {
 		_ = navigation_asked(pr, "Replace", "/jsweb/last")
-		check(pr, !navigation_was_asked(fmt.printf_alloc(context.temp_allocator, "Assign %s/jsweb/first", fmt.value(testenv.url(BASE)))), "the earlier navigation of the task never reached the embedder")
+		check(pr, !navigation_was_asked(fmt.temp("Assign {}/jsweb/first", testenv.url(BASE))), "the earlier navigation of the task never reached the embedder")
 		return ""
 	})
 	script(t, "history", tests = 5, actions = actions, address = BASE + "/jsweb/page?x=1")
@@ -486,9 +486,9 @@ jsweb_media_queries :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	section_begin(t)
 	defer section_end()
-	actions := collections.map_alloc_make(context.temp_allocator, string, Action, 0)
-	collections.map_alloc_set(&actions, "wide", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_WIDE, VIEW_H, 1); return "" })
-	collections.map_alloc_set(&actions, "narrow", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_NARROW, VIEW_H, 1); return "" })
+	actions := collections.map_make(string, Action, 0, context.temp_allocator)
+	collections.set(&actions, "wide", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_WIDE, VIEW_H, 1); return "" })
+	collections.set(&actions, "narrow", proc(pr: ^Probe) -> string { page.styles(pr.p, VIEW_NARROW, VIEW_H, 1); return "" })
 	script(t, "media", tests = 1, actions = actions)
 }
 
@@ -504,7 +504,7 @@ jsweb_gc :: proc(t: ^testing.T) {
 	js.collect(pr.p.js.inst)
 	drain()
 	after := host_objects(pr.p)
-	check(pr, before > after && after < GC_MAX_HOST_OBJECTS, fmt.printf_alloc(context.temp_allocator, "host objects of collected wrappers are released (%d -> %d)", fmt.value(before), fmt.value(after)))
+	check(pr, before > after && after < GC_MAX_HOST_OBJECTS, fmt.temp("host objects of collected wrappers are released ({} -> {})", before, after))
 	close(pr, tests = 1)
 }
 
@@ -521,7 +521,7 @@ jsweb_canvas_gc :: proc(t: ^testing.T) {
 	drain()
 	page.canvas_frame(pr.p)   // (what the shell does each frame: the elements the document freed)
 	after := page.canvas_bytes(pr.p)
-	check(pr, before > CANVAS_BYTES_BEFORE_MIN && after < CANVAS_BYTES_AFTER_MAX, fmt.printf_alloc(context.temp_allocator, "the bitmaps of collected canvases are freed (%d -> %d)", fmt.value(before), fmt.value(after)))
+	check(pr, before > CANVAS_BYTES_BEFORE_MIN && after < CANVAS_BYTES_AFTER_MAX, fmt.temp("the bitmaps of collected canvases are freed ({} -> {})", before, after))
 	close(pr, tests = 2)
 }
 
@@ -532,15 +532,15 @@ jsweb_a_page_without_a_test_host_has_no_test_functions :: proc(t: ^testing.T) {
 	section_begin(t)
 	defer section_end()
 	seen: collections.Array(string)
-	p := page.page_create(&world.loop, &world.loader, &world.settings, world.process, testenv.url(PAGE), proc(user: rawptr, _: page.Log_Level, message: string) { collections.array_alloc_append((^collections.Array(string))(user), strings.clone_or_empty(context.allocator, message)) }, &seen)
+	p := page.page_create(&world.loop, &world.loader, &world.settings, world.process, testenv.url(PAGE), proc(user: rawptr, _: page.Log_Level, message: string) { collections.append((^collections.Array(string))(user), (strings.clone(message, context.allocator) or_else "")) }, &seen)
 	source := `<!doctype html><body><script>console.log(typeof wrenTest + " " + typeof globalThis.wrenTest)</script></body>`
 	page.load_html(p, transmute([]byte)string(source))
 	page.scripts_start(p)
 	wait_until(t, "the page's script", &seen, proc(seen: ^collections.Array(string)) -> bool { return seen.count > 0 })
 	testing.expect(t, seen.count == 1 && seen.data[0] == "undefined undefined", "a browser's page has no wrenTest")
 	page.page_close(p)
-	for s in collections.array_alloc_slice(&seen) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&seen)
+	for s in collections.to_slice(&seen) { memory.free(s, context.allocator) }
+	collections.destroy(&seen)
 }
 
 // What was silently passed for months: the script finds no WebGL context, here because the page has it switched off, on a machine
@@ -564,8 +564,8 @@ jsweb_a_skip_that_is_not_true_of_the_machine_fails_the_section :: proc(t: ^testi
 		testing.expect_value(t, len(true_skips), 1)   // (this machine really has none: reported and counted)
 	} else {
 		testing.expect_value(t, len(true_skips), 0)
-		problems_slice := collections.array_alloc_slice(&problems)
-		testing.expectf(t, len(problems_slice) == 1 && strings.contains(problems_slice[0], "not what this machine says"), "%s", fmt.value(strings.join(context.temp_allocator, problems_slice, ", ") or_else ""))
+		problems_slice := collections.to_slice(&problems)
+		testing.expectf(t, len(problems_slice) == 1 && strings.contains(problems_slice[0], "not what this machine says"), "{}", strings.join(problems_slice, ", ", context.temp_allocator) or_else "")
 	}
 	testhost.forget(&pr.section)   // (what it recorded was this test's to judge)
 	close_page(pr)

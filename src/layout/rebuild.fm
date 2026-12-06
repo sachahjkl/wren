@@ -49,13 +49,13 @@ kill_items :: proc(c: ^Ctx, x: i32) {
 @(private)
 kill_contents :: proc(c: ^Ctx, bi: i32) {
 	l := c.l
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 32)
-	abs_cbs := collections.map_alloc_make(context.temp_allocator, i32, bool, 4)
-	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+	stack := collections.array_make(i32, 32, context.temp_allocator)
+	abs_cbs := collections.map_make(i32, bool, 4, context.temp_allocator)
+	for ch := l.boxes.data[bi].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		b := &l.boxes.data[x]
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 		b.flags += {.Dead}
 		b.inc = {}
 		l.inc.dead_boxes += 1
@@ -64,7 +64,7 @@ kill_contents :: proc(c: ^Ctx, bi: i32) {
 			i := int(base.handle_index(b.node))
 			if i < l.node_box.count && l.node_box.data[i] == x { l.node_box.data[i] = NONE }
 		}
-		if cb := l.cold.data[x].cb; .Abs in b.flags && cb != NONE { collections.map_alloc_set(&abs_cbs, cb, true) }
+		if cb := l.cold.data[x].cb; .Abs in b.flags && cb != NONE { collections.set(&abs_cbs, cb, true) }
 		kill_items(c, x)
 	}
 	kill_items(c, bi)
@@ -239,7 +239,7 @@ box_before :: proc(c: ^Ctx, h: base.Handle, p: i32, planned: collections.Map(bas
 			if collapsible_ws_only(n.text, cs.white_space) || len(n.text) == 0 { continue }
 			return NONE, false
 		case .Element:
-			if collections.map_alloc_has(&planned, s) { return PLANNED_BOX, true }
+			if collections.has(&planned, s) { return PLANNED_BOX, true }
 			if makes_no_box(c, s) { continue }
 			x := live_box(l, s)
 			if x == NONE || l.boxes.data[x].parent != p || !simple_child_box(l, x) { return NONE, false }
@@ -259,7 +259,7 @@ box_before :: proc(c: ^Ctx, h: base.Handle, p: i32, planned: collections.Map(bas
 @(private)
 plan_children :: proc(c: ^Ctx, touched: []base.Handle, plans: ^collections.Array(Child_Plan)) -> bool {
 	l := c.l
-	planned := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, len(touched))
+	planned := collections.map_make(base.Handle, bool, len(touched), context.temp_allocator)
 	for h in touched {
 		pl := Child_Plan{node = h, old = live_box(l, h), old_p = NONE, new_p = NONE}
 		if pl.old != NONE {
@@ -274,24 +274,24 @@ plan_children :: proc(c: ^Ctx, touched: []base.Handle, plans: ^collections.Array
 			pl.new_p = live_box(l, pn)
 			mode, ok := child_container(l, pl.new_p)
 			if !ok || !simple_child_style(c, h, mode) { return false }
-			collections.map_alloc_set(&planned, h, true)
+			collections.set(&planned, h, true)
 		}
-		collections.array_alloc_append(plans, pl)
+		collections.append(plans, pl)
 	}
 	// a removed box must not leave inline content on its left joining what follows it
-	for &pl in collections.array_alloc_slice(plans) {
+	for &pl in collections.to_slice(plans) {
 		if pl.old == NONE || pl.old_p == pl.new_p { continue }
 		prev := NONE
 		for ch := l.boxes.data[pl.old_p].first; ch != pl.old; ch = l.boxes.data[ch].next { prev = ch }
 		if prev != NONE && !simple_child_box(l, prev) { return false }
 	}
 	// a new box goes after a block-level box (or first)
-	for &pl in collections.array_alloc_slice(plans) {
+	for &pl in collections.to_slice(plans) {
 		if pl.new_p == NONE { continue }
 		if _, ok := box_before(c, pl.node, pl.new_p, planned); !ok { return false }
 	}
 	// a block container still has block children (else its content is inline: rebuilt whole)
-	for &pl in collections.array_alloc_slice(plans) {
+	for &pl in collections.to_slice(plans) {
 		for p in ([2]i32{pl.old_p, pl.new_p}) {
 			if p == NONE { continue }
 			b := &l.boxes.data[p]
@@ -332,12 +332,12 @@ drop_planned :: proc(c: ^Ctx, plans: []Child_Plan) {
 place_children :: proc(c: ^Ctx, plans: []Child_Plan, skip: collections.Map(i32, bool)) {
 	l := c.l
 	// document order: plans sorted by the position of their node among its siblings
-	order := collections.array_alloc_make(context.temp_allocator, int, len(plans))
+	order := collections.array_make(int, len(plans), context.temp_allocator)
 	for &pl, i in plans {
-		if pl.new_p != NONE && .Dead not_in l.boxes.data[pl.new_p].flags && !collections.map_alloc_get_or_zero(&skip, pl.new_p) { collections.array_alloc_append(&order, i) }
+		if pl.new_p != NONE && .Dead not_in l.boxes.data[pl.new_p].flags && !(collections.get(&skip, pl.new_p) or_else {}) { collections.append(&order, i) }
 	}
-	pos := memory.allocator_make_slice(context.temp_allocator, int, len(plans))
-	for i in collections.array_alloc_slice(&order) {
+	pos := (memory.make_slice(int, len(plans), context.temp_allocator) or_else nil)
+	for i in collections.to_slice(&order) {
 		for s := dom.get(c.d, plans[i].node).prev; s != base.NIL_HANDLE; s = dom.get(c.d, s).prev { pos[i] += 1 }
 	}
 	for i in 1 ..< order.count {
@@ -346,14 +346,14 @@ place_children :: proc(c: ^Ctx, plans: []Child_Plan, skip: collections.Map(i32, 
 		for j > 0 && pos[order.data[j - 1]] > pos[x] { order.data[j] = order.data[j - 1]; j -= 1 }
 		order.data[j] = x
 	}
-	no_plans := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 0)
-	for i in collections.array_alloc_slice(&order) {
+	no_plans := collections.map_make(base.Handle, bool, 0, context.temp_allocator)
+	for i in collections.to_slice(&order) {
 		pl := &plans[i]
 		p := pl.new_p
 		after, _ := box_before(c, pl.node, p, no_plans)   // siblings placed before are live boxes by now
 		f := content_frame(c, p)
 		f.kind, f.node = .Visit, pl.node
-		stack := collections.array_alloc_make(context.temp_allocator, Frame, 32)
+		stack := collections.array_make(Frame, 32, context.temp_allocator)
 		visit(c, &stack, f)
 		build_loop(c, &stack)
 		nb := live_box(l, pl.node)
@@ -381,7 +381,7 @@ rebuild_contents :: proc(c: ^Ctx, bi: i32) {
 		has_block = has_block_child(c, h, cs, depth)
 	}
 	cf := child_frame(c, bi, g, has_block)
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 64)
+	stack := collections.array_make(Frame, 64, context.temp_allocator)
 	if .List_Item in l.boxes.data[bi].flags {
 		c.rebuilding = bi
 		make_marker(c, bi, h, cf)

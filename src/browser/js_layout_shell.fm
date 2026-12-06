@@ -42,9 +42,9 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	scale := page_scale(app)
 	ls := &app.page_render.settings
 	page.set_layout_journal(p, ls.incremental ? ls.inc_journal : 0)
-	t_read := os.tick_now()
+	t_read := time.monotonic_now()
 	styled := page.styles(p, size.x / scale, size.y / scale, f64(scale))
-	style_took := os.tick_since(t_read)
+	style_took := time.monotonic_since(t_read)
 	// natural sizes of images, canvases, videos and inline SVG come from the page being laid out. A layout asked for by a
 	// script before any frame of this page made it the shell's page (the first read of a layout in a page just navigated to)
 	// read the page of the previous frame: another document, or one already freed.
@@ -57,7 +57,7 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 	if layout_stale(&t.layout, p.doc, styled, size, scale, t.image_sizes, fonts_gen) {
 		page_layout(app, t, styled, size, scale, fonts_gen)   // page_thread.odin: a long one on the page thread, the chrome drawing meanwhile
 		prof_layout(&t.layout)
-		layout_trace("read", &t.layout, time.duration_milliseconds(style_took), time.duration_milliseconds(os.tick_since(t_read) - style_took))
+		layout_trace("read", &t.layout, time.duration_milliseconds(style_took), time.duration_milliseconds(time.monotonic_since(t_read) - style_took))
 	}
 	// what the script changed is to be painted: by a frame to come, unless this one is the tab's rendering update (its callbacks, its page
 	// phase), which paints it. (Asked from there, each frame asked for the next: an animation ticking under a forced reading never rested.)
@@ -69,8 +69,8 @@ js_layout_update :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 layout_trace :: proc(who: string, l: ^lay.Layout, style_ms, layout_ms: f64) {
 	if !style.trace_restyle() { return }
 	app := the_app   // (the loop's or the page thread's: the App whose layout this is)
-	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "layout.incremental.verify: %s\n", fmt.value(l.inc.verify_report))) }
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "layout pass: %s %s style %.1f layout %.1f ms, steps %.1f %.1f %.1f %.1f %.1f, %d boxes, rebuilt %d, laid %d, verify failures %d: %s\n", fmt.value(who), fmt.value(enum_name(l.last_pass)), fmt.value(style_ms), fmt.value(layout_ms), fmt.value(l.stats[0]), fmt.value(l.stats[1]), fmt.value(l.stats[2]), fmt.value(l.stats[3]), fmt.value(l.stats[4]), fmt.value(len(l.boxes)), fmt.value(l.inc.last_rebuilt), fmt.value(l.inc.last_laid), fmt.value(l.inc.verify_failures), fmt.value(l.inc.fallback)))
+	if app != nil && l.inc.verify_failures != app.layout_verify_seen { app.layout_verify_seen = l.inc.verify_failures; _ = os.write_standard_error(fmt.temp("layout.incremental.verify: {}\n", l.inc.verify_report)) }
+	_ = os.write_standard_error(fmt.temp("layout pass: {} {} style {:.1f} layout {:.1f} ms, steps {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}, {} boxes, rebuilt {}, laid {}, verify failures {}: {}\n", who, enum_name(l.last_pass), style_ms, layout_ms, l.stats[0], l.stats[1], l.stats[2], l.stats[3], l.stats[4], len(l.boxes), l.inc.last_rebuilt, l.inc.last_laid, l.inc.verify_failures, l.inc.fallback))
 }
 
 @(private = "file")

@@ -69,12 +69,12 @@ transform_stacking_and_containing_block :: proc(t: ^testing.T) {
 	testing.expect(t, cold(f, "x").cb == ti && .Fixed not_in xb.flags, "... and its fixed ones, which no longer stick to the viewport")
 	testing.expect(t, .Fixed in yb.flags && cold(f, "y").cb == 0, "a fixed box outside stays fixed")
 	ra, _ := box_of(&f.l, el(f, "a"), f.vp, 0)
-	testing.expectf(t, close(ra.border.min, {5, 55}), "absolute box laid out in the transformed box: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ra.border.min[0]), fmt.value(ra.border.min[1]))))
-	testing.expectf(t, ra.transformed && close(ra.bounds.min, {15, 55}), "and drawn with its transform: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ra.bounds.min[0]), fmt.value(ra.bounds.min[1]))))
+	testing.expectf(t, close(ra.border.min, {5, 55}), "absolute box laid out in the transformed box: {}", fmt.temp("[{}, {}]", ra.border.min[0], ra.border.min[1]))
+	testing.expectf(t, ra.transformed && close(ra.bounds.min, {15, 55}), "and drawn with its transform: {}", fmt.temp("[{}, {}]", ra.bounds.min[0], ra.bounds.min[1]))
 	rx, _ := box_of(&f.l, el(f, "x"), f.vp, 0)
-	testing.expectf(t, close(rx.bounds.min, {10, 50}), "fixed box inside the transformed box: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(rx.bounds.min[0]), fmt.value(rx.bounds.min[1]))))
+	testing.expectf(t, close(rx.bounds.min, {10, 50}), "fixed box inside the transformed box: {}", fmt.temp("[{}, {}]", rx.bounds.min[0], rx.bounds.min[1]))
 	ry, _ := box_of(&f.l, el(f, "y"), f.vp, 300)
-	testing.expectf(t, ry.fixed && !ry.transformed, "fixed box outside: %v", fmt.value("<Box_Rects>"))
+	testing.expectf(t, ry.fixed && !ry.transformed, "fixed box outside: {}", "<Box_Rects>")
 	testing.expect(t, hit(f, 22, 62) == el(f, "a"), "hit through the translation")
 	testing.expect(t, hit(f, 12, 62) != el(f, "a"), "the untransformed place is not it")
 	testing.expect(t, hit(f, 12, 52) == el(f, "x"), "the fixed box moved with its transformed containing block")
@@ -91,8 +91,8 @@ transform_nested_matrices :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	r, ok := box_of(&f.l, el(f, "i"), f.vp, 0)
 	testing.expect(t, ok && r.transformed)
-	testing.expectf(t, close(r.quad[0], {100, 10}), "inner top-left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(r.quad[0][0]), fmt.value(r.quad[0][1]))))
-	testing.expectf(t, close(r.quad[2], {80, 30}), "inner bottom-right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(r.quad[2][0]), fmt.value(r.quad[2][1]))))
+	testing.expectf(t, close(r.quad[0], {100, 10}), "inner top-left: {}", fmt.temp("[{}, {}]", r.quad[0][0], r.quad[0][1]))
+	testing.expectf(t, close(r.quad[2], {80, 30}), "inner bottom-right: {}", fmt.temp("[{}, {}]", r.quad[2][0], r.quad[2][1]))
 	testing.expect(t, hit(f, 90, 20) == el(f, "i"), "the inner box where it shows")
 	testing.expect(t, hit(f, 5, 5) != el(f, "i") , "not where it is laid out")
 	// scrolled document: the matrices follow
@@ -113,11 +113,11 @@ transform_hit_rotated_45 :: proc(t: ^testing.T) {
 	b, ok := box_of(&f.l, r, f.vp, 0)
 	testing.expect(t, ok && b.transformed)
 	d := f32(50 * math.SQRT_TWO)
-	testing.expectf(t, close(b.bounds.min, {150 - d, 150 - d}, 0.1) && close(b.bounds.max, {150 + d, 150 + d}, 0.1), "bounds %v", fmt.value("<Rect>"))
-	testing.expectf(t, close(b.border.min, {100, 100}), "local rect stays the layout rect: %v", fmt.value("<Rect>"))
+	testing.expectf(t, close(b.bounds.min, {150 - d, 150 - d}, 0.1) && close(b.bounds.max, {150 + d, 150 + d}, 0.1), "bounds {}", "<Rect>")
+	testing.expectf(t, close(b.border.min, {100, 100}), "local rect stays the layout rect: {}", "<Rect>")
 	p := box_point_to_local(b, {150, 150 - d + 1})   // just below the top vertex
 	// the top vertex is the top-left corner turned 45 degrees clockwise
-	testing.expectf(t, close(p, {100.7, 100.7}, 0.2) && rect_contains(b.border, p), "point to local %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))))
+	testing.expectf(t, close(p, {100.7, 100.7}, 0.2) && rect_contains(b.border, p), "point to local {}", fmt.temp("[{}, {}]", p[0], p[1]))
 }
 
 @(test)
@@ -128,7 +128,7 @@ transform_overflow_and_rounded_clip :: proc(t: ^testing.T) {
 </body>`)
 	defer fixture_unload(f)
 	m, ok := scroll_max(&f.l, el(f, "sc"))
-	testing.expectf(t, ok && math.absolute(m.y - 150) < 0.5, "transformed overflow scrolls: %v %v", fmt.value(ok), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(m[0]), fmt.value(m[1]))))
+	testing.expectf(t, ok && math.absolute(m.y - 150) < 0.5, "transformed overflow scrolls: {} {}", ok, fmt.temp("[{}, {}]", m[0], m[1]))
 	testing.expect(t, hit(f, 50, 150) == el(f, "fill"), "inside the rounded clip")
 	testing.expect(t, hit(f, 3, 103) != el(f, "fill"), "the corner is clipped away")
 	cb := bx(f, "rc")
@@ -143,7 +143,7 @@ transform_wheel_on_rotated_scroller :: proc(t: ^testing.T) {
 	// rotated around its center (250, 50): the box still covers 200..300 x 0..100
 	testing.expect(t, scroll_wheel(&f.l, {250, 50}, {0, 40}, f.vp, 0), "the wheel over the rotated scroller scrolls it")
 	off, _ := scroll_of(&f.l, el(f, "rs"))
-	testing.expectf(t, math.absolute(off.y - 40) < 0.01, "scrolled by 40: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(off[0]), fmt.value(off[1]))))
+	testing.expectf(t, math.absolute(off.y - 40) < 0.01, "scrolled by 40: {}", fmt.temp("[{}, {}]", off[0], off[1]))
 	testing.expect(t, !scroll_wheel(&f.l, {150, 50}, {0, 40}, f.vp, 0), "nothing scrollable elsewhere")
 }
 
@@ -151,15 +151,15 @@ transform_wheel_on_rotated_scroller :: proc(t: ^testing.T) {
 @(test)
 transform_wheel_direction :: proc(t: ^testing.T) {
 	for xf in ([]string{"none", "scale(0.9) rotate(4deg)"}) {
-		src := fmt.printf_alloc(context.temp_allocator, `<body style="margin:0"><div id=sc style="margin:40px;width:220px;height:150px;overflow:auto;transform:%s">
-<div style="height:60px"></div><div id=a style="height:60px"></div><div style="height:400px"></div></div></body>`, fmt.value(xf))
+		src := fmt.temp(`<body style="margin:0"><div id=sc style="margin:40px;width:220px;height:150px;overflow:auto;transform:{}">
+<div style="height:60px"></div><div id=a style="height:60px"></div><div style="height:400px"></div></div></body>`, xf)
 		f := tx_load(src)
 		defer fixture_unload(f)
 		before, _ := box_of(&f.l, el(f, "a"), f.vp, 0)
 		testing.expect(t, scroll_wheel(&f.l, {150, 120}, {0, 40}, f.vp, 0), "the wheel scrolls it")
 		f.l.valid = true
 		after, _ := box_of(&f.l, el(f, "a"), f.vp, 0)
-		testing.expectf(t, after.bounds.min.y < before.bounds.min.y - 30, "%s: content moves up (%v -> %v)", fmt.value(xf), fmt.value(before.bounds.min.y), fmt.value(after.bounds.min.y))
+		testing.expectf(t, after.bounds.min.y < before.bounds.min.y - 30, "{}: content moves up ({} -> {})", xf, before.bounds.min.y, after.bounds.min.y)
 	}
 }
 
@@ -176,7 +176,7 @@ transform_refresh_path :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	full := f.l.passes[.Full]
 	tx_tick(f, 250)
-	testing.expectf(t, f.l.last_pass == .Refresh && f.l.passes[.Full] == full, "a transform animation does not lay out: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass == .Refresh && f.l.passes[.Full] == full, "a transform animation does not lay out: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	sb := bx(f, "s")
 	sp := &f.l.spaces.data[sb.space]
 	testing.expect(t, sp.kind == .Transform && math.absolute(sp.data.transform.mat[0]) < 0.01 && math.absolute(sp.data.transform.mat[1] - 1) < 0.01, "quarter turn after 250 ms")
@@ -188,15 +188,15 @@ transform_refresh_path :: proc(t: ^testing.T) {
 
 	// hover with paint-only effects: refreshed; with a size change: laid out
 	tx_state(f, style.State{hover = el(f, "h")}, 600)
-	testing.expectf(t, f.l.last_pass == .Refresh, "paint-only hover refreshes: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass == .Refresh, "paint-only hover refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	testing.expect(t, bx(f, "h").cs.background_color.r > 0.9, "the new background is seen")
 	found := false
-	for &it in collections.array_alloc_slice(&f.l.items) { if it.node == el(f, "h") && it.kind == .Box { found = it.cs.background_color.r > 0.9 } }
+	for &it in collections.to_slice(&f.l.items) { if it.node == el(f, "h") && it.kind == .Box { found = it.cs.background_color.r > 0.9 } }
 	testing.expect(t, found, "display items see it too")
 	tx_state(f, style.State{hover = el(f, "u")}, 650)
-	testing.expectf(t, f.l.last_pass == .Refresh, "a color change of underlined text refreshes: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.last_pass == .Refresh, "a color change of underlined text refreshes: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	blue := false
-	for &it in collections.array_alloc_slice(&f.l.items) { if it.kind == .Text && it.node == el(f, "u") { blue = f.l.boxes.data[it.deco_box].cs.text_decoration_color.b > 0.9 && it.cs.color.b > 0.9 } }
+	for &it in collections.to_slice(&f.l.items) { if it.kind == .Text && it.node == el(f, "u") { blue = f.l.boxes.data[it.deco_box].cs.text_decoration_color.b > 0.9 && it.cs.color.b > 0.9 } }
 	testing.expect(t, blue, "text and underline take the new color")
 	full = f.l.passes[.Full]
 	tx_state(f, style.State{hover = el(f, "w")}, 700)
@@ -225,7 +225,7 @@ transform_refresh_path :: proc(t: ^testing.T) {
 @(test)
 extreme_matrices_hit_nothing :: proc(t: ^testing.T) {
 	for tr in ([]string{"matrix(1e20,0,0,1e-20,0,0)", "matrix(1e39,0,0,1,0,0)", "matrix(1e15,0,0,1e15,0,0) matrix(1e15,0,0,1e15,0,0) matrix(1e15,1,1,1e15,0,0)", "scale(1e-30)"}) {
-		f := tx_load(fmt.printf_alloc(context.temp_allocator, `<body style="margin:0"><div style="transform:%s;height:300px">text <b>bold</b></div><p>below</p></body>`, fmt.value(tr)))
+		f := tx_load(fmt.temp(`<body style="margin:0"><div style="transform:{};height:300px">text <b>bold</b></div><p>below</p></body>`, tr))
 		defer fixture_unload(f)
 		for y in ([]f32{0, 5, 150, 299, 400, 599}) {
 			for x in ([]f32{0, 10, 400, 799}) {

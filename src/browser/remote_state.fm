@@ -46,7 +46,7 @@ keep_parse :: proc(v: json.Value) -> (keep: Keep, bad: string) {
 	}
 	#partial switch x in v {
 	case json.String:
-		for name in strings.split_alloc(context.temp_allocator, string(x), ",") { if !add(&keep, name) { return keep, strings.trim_space(name) } }
+		for name in (strings.split(string(x), ",", context.temp_allocator) or_else nil) { if !add(&keep, name) { return keep, strings.trim_space(name) } }
 	case json.Array:
 		for item in json.array_slice(&x) {
 			s, is_s := item.(json.String)
@@ -134,13 +134,13 @@ Checkpoint :: struct {
 
 checkpoint_free :: proc(c: ^Checkpoint) {
 	if c == nil { return }
-	memory.allocator_free_string(context.allocator, c.name)
+	memory.free(c.name, context.allocator)
 	config.snapshot_destroy(c.prefs)
-	for t in c.tabs { memory.allocator_free_string(context.allocator, t.url) }
-	memory.allocator_free_slice(context.allocator, c.tabs)
+	for t in c.tabs { memory.free(t.url, context.allocator) }
+	memory.free(c.tabs, context.allocator)
 	cookies.copy_destroy(c.cookies)
 	page.storage_images_destroy(c.storage)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c, context.allocator)
 }
 
 window_capture :: proc(app: ^App) -> Window_State {
@@ -151,19 +151,19 @@ window_capture :: proc(app: ^App) -> Window_State {
 
 checkpoint_take :: proc(app: ^App, name: string, with_tabs, with_data: bool) -> ^Checkpoint {
 	wnd := active_window(app)
-	c := memory.allocator_new(context.allocator, Checkpoint)
-	c.name = strings.clone_or_empty(context.allocator, name)
+	c := (memory.new(Checkpoint, context.allocator) or_else nil)
+	c.name = (strings.clone(name, context.allocator) or_else "")
 	c.prefs = config.snapshot(&app.prefs)
 	c.window = window_capture(app)
 	if with_tabs {
 		c.has_tabs = true
-		list := collections.array_alloc_make(context.allocator, Checkpoint_Tab, 0)
-		for t, i in collections.array_alloc_slice(&wnd.tabs) {
+		list := collections.array_make(Checkpoint_Tab, 0, context.allocator)
+		for t, i in collections.to_slice(&wnd.tabs) {
 			if t.view != nil { continue }
 			if i == wnd.current { c.current = list.count }
-			collections.array_alloc_append(&list, Checkpoint_Tab{url = strings.clone_or_empty(context.allocator, t.url), zoom = t.zoom > 0 ? t.zoom : 1})
+			collections.append(&list, Checkpoint_Tab{url = (strings.clone(t.url, context.allocator) or_else ""), zoom = t.zoom > 0 ? t.zoom : 1})
 		}
-		c.tabs = collections.array_alloc_slice(&list)
+		c.tabs = collections.to_slice(&list)
 	}
 	if with_data {
 		c.has_data = true
@@ -186,7 +186,7 @@ remote_state_free :: proc() {
 	checkpoint_free(r.baseline)
 	r.baseline = nil
 	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; c := _me0.value; checkpoint_free(c) }
-	collections.map_alloc_destroy(&r.checkpoints)
+	collections.destroy(&r.checkpoints)
 	r.checkpoints = nil
 }
 
@@ -204,13 +204,13 @@ remote_reload_settings :: proc(app: ^App) {
 // The pending commands of every client end with an error (a wait that was for a page that is going away).
 remote_cancel_ops :: proc(why: string) -> int {
 	r := &the_app.remote
-	list := memory.allocator_make_slice(context.temp_allocator, ^Remote_Op, r.ops.count)
-	copy(list, collections.array_alloc_slice(&r.ops))
+	list := (memory.make_slice(^Remote_Op, r.ops.count, context.temp_allocator) or_else nil)
+	copy(list, collections.to_slice(&r.ops))
 	for op in list { op_finish(op, fail(remote.ERR_FAILED, why)) }
-	memory.allocator_free_string(context.allocator, r.stash_text)
+	memory.free(r.stash_text, context.allocator)
 	r.stash_text, r.stash_id = "", 0
 	r.rec.on = false
-	collections.array_alloc_clear(&r.rec.events)
+	collections.clear(&r.rec.events)
 	return len(list)
 }
 
@@ -238,7 +238,7 @@ tabs_reset :: proc(app: ^App, address: string, closed: ^int) -> ^Tab {
 		tab_close(app, i)
 		closed^ += 1
 	}
-	for t, i in collections.array_alloc_slice(&wnd.tabs) { if t == fresh { wnd.current = i } }
+	for t, i in collections.to_slice(&wnd.tabs) { if t == fresh { wnd.current = i } }
 	closed_tabs_clear(app)
 	request_frames(app, 3)
 	return fresh
@@ -269,7 +269,7 @@ window_restore :: proc(app: ^App, w: Window_State) -> bool {
 // What a reset and a restore answer: what they did. `tail`: the rest of the object (what each adds).
 @(private = "file")
 reset_json :: proc(s: api.Reset_Report, tail: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `{"cancelledOps":%d,"closedTabs":%d,"cookies":%d,"sites":%d,"cacheEntries":%d,"historyVisits":%d,"prefsRestored":%d,"windowRestored":%v%s}`, fmt.value(s.cancelled_ops), fmt.value(s.closed_tabs), fmt.value(s.cookies), fmt.value(s.sites), fmt.value(s.cache_entries), fmt.value(s.history_visits), fmt.value(s.prefs_restored), fmt.value(s.window_restored), fmt.value(tail))
+	return fmt.temp(`{{"cancelledOps":{},"closedTabs":{},"cookies":{},"sites":{},"cacheEntries":{},"historyVisits":{},"prefsRestored":{},"windowRestored":{}{}}}`, s.cancelled_ops, s.closed_tabs, s.cookies, s.sites, s.cache_entries, s.history_visits, s.prefs_restored, s.window_restored, tail)
 }
 
 // Back to the state of the start: what `keep` does not name goes. The tab it leaves (nil only when the tabs are kept and there is none).
@@ -285,8 +285,8 @@ control_reset :: proc(app: ^App, keep: Keep, address: string = "") -> (tab: ^Tab
 		remote_reload_settings(app)
 	}
 	if .Window not_in keep && r.baseline != nil { sum.window_restored = window_restore(app, r.baseline.window) }
-	collections.map_alloc_clear(&r.loaded)
-	for t in tabs_all(app) { collections.map_alloc_set(&r.loaded, t.id, tab_loaded(app, t)) }
+	collections.clear(&r.loaded)
+	for t in tabs_all(app) { collections.set(&r.loaded, t.id, tab_loaded(app, t)) }
 	request_frames(app, 3)
 	if tab != nil { sum.tab = int(tab.id) }
 	return
@@ -298,12 +298,12 @@ m_reset :: proc(app: ^App, c: ^Call) -> Reply {
 	if v, has := json.object_get(&c.params, "keep"); has {
 		bad: string
 		keep, bad = keep_parse(v)
-		if bad != "" { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "keep: tabs, data, prefs, window, history (not %q)", fmt.value(bad))) }
+		if bad != "" { return fail(remote.ERR_PARAMS, fmt.temp("keep: tabs, data, prefs, window, history (not {:q})", bad)) }
 	}
 	address, _ := remote.param_string(c.params, "url")
 	tab, sum := control_reset(app, keep, address)
 	what, _ := remote.param_string(c.params, "wait", "load")
-	return start_wait(app, c, tab, what, reset_json(sum, tab != nil ? fmt.printf_alloc(context.temp_allocator, `,"tabId":%d`, fmt.value(tab.id)) : ""))
+	return start_wait(app, c, tab, what, reset_json(sum, tab != nil ? fmt.temp(`,"tabId":{}`, tab.id) : ""))
 }
 
 CHECKPOINT_NAME_OK :: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
@@ -317,35 +317,35 @@ control_checkpoint_save :: proc(app: ^App, name: string) -> (x: api.Checkpoint, 
 		remote_take_baseline(app)
 		return {name = CHECKPOINT_INITIAL}, ""
 	}
-	if _, exists := collections.map_alloc_get(&r.checkpoints, name); !exists && r.checkpoints.count >= r.cfg.max_checkpoints {
-		return {}, fmt.printf_alloc(context.temp_allocator, "%d checkpoints exist already (browser.remote.max_checkpoints): delete one", fmt.value(r.checkpoints.count))
+	if _, exists := collections.get(&r.checkpoints, name); !exists && r.checkpoints.count >= r.cfg.max_checkpoints {
+		return {}, fmt.temp("{} checkpoints exist already (browser.remote.max_checkpoints): delete one", r.checkpoints.count)
 	}
 	cp := checkpoint_take(app, name, true, true)
-	if (r.checkpoints.entries == nil) { r.checkpoints = collections.map_alloc_make(context.allocator, string, ^Checkpoint, 0) }
-	if old, exists := collections.map_alloc_get(&r.checkpoints, name); exists {
-		collections.map_alloc_delete_key(&r.checkpoints, name)   // (the key is the old checkpoint's own name)
+	if (r.checkpoints.entries == nil) { r.checkpoints = collections.map_make(string, ^Checkpoint, 0, context.allocator) }
+	if old, exists := collections.get(&r.checkpoints, name); exists {
+		collections.remove(&r.checkpoints, name)   // (the key is the old checkpoint's own name)
 		checkpoint_free(old)
 	}
-	collections.map_alloc_set(&r.checkpoints, cp.name, cp)
+	collections.set(&r.checkpoints, cp.name, cp)
 	return checkpoint_info(cp), ""
 }
 
 // All of them by name, the state of the start first.
 control_checkpoints :: proc(allocator: Allocator = context.temp_allocator) -> []api.Checkpoint {
 	r := &the_app.remote
-	list := collections.array_alloc_make(allocator, api.Checkpoint, r.checkpoints.count + 1)
-	collections.array_alloc_append(&list, api.Checkpoint{name = CHECKPOINT_INITIAL})
-	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; cp := _me0.value; collections.array_alloc_append(&list, checkpoint_info(cp)) }
-	slice.sort_by(collections.array_alloc_slice(&list)[1:], proc(a, b: api.Checkpoint) -> bool { return a.name < b.name })
-	return collections.array_alloc_slice(&list)
+	list := collections.array_make(api.Checkpoint, r.checkpoints.count + 1, allocator)
+	collections.append(&list, api.Checkpoint{name = CHECKPOINT_INITIAL})
+	for _me0 in r.checkpoints.entries { if _me0.state != .Occupied do continue; cp := _me0.value; collections.append(&list, checkpoint_info(cp)) }
+	slice.sort_by(collections.to_slice(&list)[1:], proc(a, b: api.Checkpoint) -> bool { return a.name < b.name })
+	return collections.to_slice(&list)
 }
 
 // false: there is none of this name.
 control_checkpoint_delete :: proc(name: string) -> bool {
 	r := &the_app.remote
-	cp, exists := collections.map_alloc_get(&r.checkpoints, name)
+	cp, exists := collections.get(&r.checkpoints, name)
 	if !exists { return false }
-	collections.map_alloc_delete_key(&r.checkpoints, name)
+	collections.remove(&r.checkpoints, name)
 	checkpoint_free(cp)
 	return true
 }
@@ -368,16 +368,16 @@ m_checkpoint :: proc(app: ^App, c: ^Call) -> Reply {
 		j_key(&b, "checkpoints"); j_begin(&b, '[')
 		for x in control_checkpoints() { j_raw(&b, "", checkpoint_json(x)) }
 		j_end(&b, ']'); j_end(&b)
-		return done(strings.allocator_builder_to_string(&b))
+		return done(strings.to_string(&b))
 	case "delete":
-		if !control_checkpoint_delete(name) { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no checkpoint %q", fmt.value(name))) }
+		if !control_checkpoint_delete(name) { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
 		return done()
 	case "restore":
 		if name == CHECKPOINT_INITIAL { return m_reset(app, c) }
 		tab, sum, ok := control_checkpoint_restore(app, name)
-		if !ok { return fail(remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "no checkpoint %q", fmt.value(name))) }
+		if !ok { return fail(remote.ERR_PARAMS, fmt.temp("no checkpoint {:q}", name)) }
 		what, _ := remote.param_string(c.params, "wait", "load")
-		return start_wait(app, c, tab, what, reset_json(sum, fmt.printf_alloc(context.temp_allocator, `,"tabs":%d`, fmt.value(sum.tabs))))
+		return start_wait(app, c, tab, what, reset_json(sum, fmt.temp(`,"tabs":{}`, sum.tabs)))
 	}
 	return fail(remote.ERR_PARAMS, "action: save, restore, list or delete")
 }
@@ -387,12 +387,12 @@ checkpoint_info :: proc(cp: ^Checkpoint) -> api.Checkpoint { return {cp.name, le
 
 @(private = "file")
 checkpoint_json :: proc(x: api.Checkpoint) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `{"name":%s,"tabs":%d,"cookies":%d,"storageOrigins":%d}`, fmt.value(base.json_quote(x.name)), fmt.value(x.tabs), fmt.value(x.cookies), fmt.value(x.storage_origins))
+	return fmt.temp(`{{"name":{},"tabs":{},"cookies":{},"storageOrigins":{}}}`, base.json_quote(x.name), x.tabs, x.cookies, x.storage_origins)
 }
 
 // The state a checkpoint kept. false: there is none of this name. The tab it leaves current.
 control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: api.Reset_Report, ok: bool) {
-	cp, exists := collections.map_alloc_get(&app.remote.checkpoints, name)
+	cp, exists := collections.get(&app.remote.checkpoints, name)
 	if !exists { return }
 	wnd := active_window(app)
 	sum.cancelled_ops = remote_cancel_ops("cancelled by a restore")
@@ -412,12 +412,12 @@ control_checkpoint_restore :: proc(app: ^App, name: string) -> (cur: ^Tab, sum: 
 		nt := tab_open(app, t.url, origin = .Replay)
 		zoom_set(app, nt, t.zoom)
 	}
-	for t, i in collections.array_alloc_slice(&wnd.tabs) { if t == blank { tab_close(app, i); break } }
+	for t, i in collections.to_slice(&wnd.tabs) { if t == blank { tab_close(app, i); break } }
 	wnd.current = clamp(cp.current, 0, wnd.tabs.count - 1)
 	cur = current_tab(app)
 	r := &app.remote
-	collections.map_alloc_clear(&r.loaded)
-	for t in tabs_all(app) { collections.map_alloc_set(&r.loaded, t.id, false) }
+	collections.clear(&r.loaded)
+	for t in tabs_all(app) { collections.set(&r.loaded, t.id, false) }
 	request_frames(app, 3)
 	sum.tabs = len(cp.tabs)
 	return cur, sum, true
@@ -429,7 +429,7 @@ m_pref_reset :: proc(app: ^App, c: ^Call) -> Reply {
 	if all, _ := remote.param_bool(c.params, "all"); all {
 		n, why := control_pref_reset_all(app)
 		if why != "" { return fail(remote.ERR_FAILED, why) }
-		return done(fmt.printf_alloc(context.temp_allocator, `{"restored":%d}`, fmt.value(n)))
+		return done(fmt.temp(`{{"restored":{}}}`, n))
 	}
 	name, bad := need_string(c, "name")
 	if bad.code != 0 { return bad }

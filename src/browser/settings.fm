@@ -157,8 +157,8 @@ register_standard_prefs :: proc(p: ^config.Prefs) {
 	// Wren's own defaults of other standard settings (read by standard_register alone: a String's value is a literal, which
 	// the registry keeps; a number's is parsed there)
 	values := [9]prefs_page.Standard_Value{
-		{"scrolling.autoscroll.max_speed", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(AUTOSCROLL_TOP_SPEED))},   // (the top speed and its distance go together: page_autoscroll.odin)
-		{"scrolling.autoscroll.full_dist", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(AUTOSCROLL_FULL_DISTANCE))},
+		{"scrolling.autoscroll.max_speed", fmt.temp("{}", AUTOSCROLL_TOP_SPEED)},   // (the top speed and its distance go together: page_autoscroll.odin)
+		{"scrolling.autoscroll.full_dist", fmt.temp("{}", AUTOSCROLL_FULL_DISTANCE)},
 		{"rendering.partial_redraw", "true"},
 		{"rendering.filter_precision", "unorm8"},   // (8 bits as browsers keep filter results: half the memory)
 		// text drawn from its outlines: sharp at any page zoom, rotation or transform (registered on Windows alone: elsewhere
@@ -225,7 +225,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	}
 	wasm_compiler := ""
 	if config.ref_of(p, "wasm.wasmtime.compiler") != config.NO_REF {
-		wasm_compiler = strings.clone_or_empty(context.allocator, config.string_of(p, "wasm.wasmtime.compiler"))
+		wasm_compiler = (strings.clone(config.string_of(p, "wasm.wasmtime.compiler"), context.allocator) or_else "")
 	}
 	js_enabled := config.ref_of(p, "javascript.enabled") != config.NO_REF ? config.bool_of(p, "javascript.enabled") : true
 	return Settings{
@@ -236,7 +236,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 		timer_slice_ms = f32(config.float_of(p, "browser.loop.timer_slice_ms")),
 		key_line_px = f32(config.float_of(p, "browser.scroll.key_line_px")),
 		key_page_fraction = f32(config.float_of(p, "browser.scroll.key_page_fraction")),
-		homepage = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.homepage")),
+		homepage = (strings.clone(config.string_of(p, "browser.homepage"), context.allocator) or_else ""),
 		look = prefs_page.appearance_read(p),
 		ui_scale = f32(config.float_of(p, "browser.ui.scale")),
 		persist_profile = config.bool_of(p, "browser.profile.persist"),
@@ -254,7 +254,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 		shutdown_warn_ms = int(config.int_of(p, "browser.shell.shutdown_warn_ms")),
 		shutdown_force_ms = int(config.int_of(p, "browser.shell.shutdown_force_ms")),
 		shutdown_surface_wait_ms = int(config.int_of(p, "browser.shell.shutdown_surface_wait_ms")),
-		dialogs_test_answer = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.dialogs.test_answer")),
+		dialogs_test_answer = (strings.clone(config.string_of(p, "browser.dialogs.test_answer"), context.allocator) or_else ""),
 		newtab_focus_address = config.bool_of(p, "browser.newtab.focus_address"),
 		back_forward_buttons = config.bool_of(p, "browser.mouse.back_forward_buttons"),
 		single_instance = config.bool_of(p, "browser.single_instance"),
@@ -269,9 +269,9 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 
 // What settings_from_prefs owns.
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.homepage)
-	memory.allocator_free_string(context.allocator, s.dialogs_test_answer)
-	memory.allocator_free_string(context.allocator, s.wasm_compiler)
+	memory.free(s.homepage, context.allocator)
+	memory.free(s.dialogs_test_answer, context.allocator)
+	memory.free(s.wasm_compiler, context.allocator)
 	prefs_page.appearance_destroy(&s.look)
 	s^ = {}
 }

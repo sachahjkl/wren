@@ -37,9 +37,9 @@ value_mode :: proc(t: Input_Type) -> Value_Mode {
 @(private)
 strip_newlines :: proc(s: string) -> string {
 	if strings.index_any(s, "\r\n") < 0 { return s }
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	for i in 0 ..< len(s) { if s[i] != '\r' && s[i] != '\n' { strings.allocator_builder_append_byte(&sb, s[i]) } }
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.temp_allocator)
+	for i in 0 ..< len(s) { if s[i] != '\r' && s[i] != '\n' { strings.builder_write_byte(&sb, s[i]) } }
+	return strings.to_string(&sb)
 }
 
 @(private)
@@ -54,29 +54,29 @@ trim_ascii_ws :: proc(s: string) -> string {
 
 // "Strip and collapse ASCII whitespace".
 collapse_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	pending := false
 	for i in 0 ..< len(s) {
-		if is_ascii_ws(s[i]) { pending = strings.builder_len(sb) > 0; continue }
-		if pending { strings.allocator_builder_append_byte(&sb, ' '); pending = false }
-		strings.allocator_builder_append_byte(&sb, s[i])
+		if is_ascii_ws(s[i]) { pending = strings.builder_len(&sb) > 0; continue }
+		if pending { strings.builder_write_byte(&sb, ' '); pending = false }
+		strings.builder_write_byte(&sb, s[i])
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // CR LF and lone CR become LF (textarea API value, typed text).
 normalize_newlines :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
 	if strings.index_byte(s, '\r') < 0 { return s }
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	for i := 0; i < len(s); i += 1 {
 		if s[i] == '\r' {
-			strings.allocator_builder_append_byte(&sb, '\n')
+			strings.builder_write_byte(&sb, '\n')
 			if i + 1 < len(s) && s[i + 1] == '\n' { i += 1 }
 			continue
 		}
-		strings.allocator_builder_append_byte(&sb, s[i])
+		strings.builder_write_byte(&sb, s[i])
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Number of UTF-16 code units (JavaScript's length).
@@ -125,8 +125,8 @@ cap_utf16 :: proc(s: string, units: int) -> string { return s[:utf16_to_byte(s, 
 replace_owned :: proc(dst: ^string, s: string) {
 	if dst^ == s { return }
 	old := dst^
-	dst^ = strings.clone_or_empty(context.allocator, s)
-	memory.allocator_free_string(context.allocator, old)
+	dst^ = (strings.clone(s, context.allocator) or_else "")
+	memory.free(old, context.allocator)
 }
 
 ////////////////////////////////
@@ -169,15 +169,15 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 	case .Email:
 		v := strip_newlines(s)
 		if !has_attr(n, "multiple") { return trim_ascii_ws(v) }
-		sb := strings.allocator_builder_make(context.temp_allocator)
+		sb := strings.builder_make(0, context.temp_allocator)
 		parts := v
 		first := true
 		for part in strings.split_iterator(&parts, ",") {
-			if !first { strings.allocator_builder_append_byte(&sb, ',') }
+			if !first { strings.builder_write_byte(&sb, ',') }
 			first = false
-			strings.allocator_builder_append_string(&sb, trim_ascii_ws(part))
+			strings.builder_write_string(&sb, trim_ascii_ws(part))
 		}
-		return strings.allocator_builder_to_string(&sb)
+		return strings.to_string(&sb)
 	case .Number: return is_valid_float(s) ? s : ""
 	case .Range:
 		v, ok := parse_float(s)
@@ -218,12 +218,12 @@ sanitize :: proc(f: ^Forms, n: ^dom.Node, t: Input_Type, s: string) -> string {
 child_text :: proc(f: ^Forms, h: base.Handle) -> string {
 	n := dom.get(f.doc, h)
 	if n == nil { return "" }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		cn := dom.get(f.doc, ch)
-		if cn.kind == .Text { strings.allocator_builder_append_string(&sb, cn.text) }
+		if cn.kind == .Text { strings.builder_write_string(&sb, cn.text) }
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 default_value :: proc(f: ^Forms, h: base.Handle) -> string {
@@ -269,7 +269,7 @@ sync_type :: proc(f: ^Forms, c: ^Control, n: ^dom.Node) {
 			replace_owned(&c.value, "")
 		}
 		if c.dirty_value { replace_owned(&c.value, cap_bytes(sanitize(f, n, t, c.value), f.settings.max_value_bytes)) }
-		if new_mode != .Filename { for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }; collections.array_alloc_clear(&c.files) }
+		if new_mode != .Filename { for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }; collections.clear(&c.files) }
 		c.has_edit = false
 		c.sel_start, c.sel_end = 0, 0
 	}
@@ -301,7 +301,7 @@ value :: proc(f: ^Forms, h: base.Handle) -> string {
 			return ok ? v : "on"
 		case .Filename:
 			if c.files.count == 0 { return "" }
-			return (strings.concatenate(context.temp_allocator, []string{"C:\\fakepath\\", c.files.data[0].name}) or_else "")
+			return (strings.concatenate([]string{"C:\\fakepath\\", c.files.data[0].name}, context.temp_allocator) or_else "")
 		}
 	case .Textarea:
 		c := control_of(f, h)
@@ -330,7 +330,7 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 		t := c.type_seen
 		switch value_mode(t) {
 		case .Value:
-			old := strings.clone_or_empty(context.temp_allocator, value(f, h))
+			old := (strings.clone(value(f, h), context.temp_allocator) or_else "")
 			nv := cap_bytes(sanitize(f, n, t, v), f.settings.max_value_bytes)
 			replace_owned(&c.value, nv)
 			c.dirty_value = true
@@ -348,13 +348,13 @@ set_value :: proc(f: ^Forms, h: base.Handle, v: string, by_user: bool = false) -
 			dom.set_attribute(f.doc, h, "value", v)
 		case .Filename:
 			if v != "" { return .Invalid_State }
-			for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }
-			collections.array_alloc_clear(&c.files)
+			for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+			collections.clear(&c.files)
 		}
 		changed(f, h)
 	case .Textarea:
 		c := control_of(f, h)
-		old := strings.clone_or_empty(context.temp_allocator, value(f, h))
+		old := (strings.clone(value(f, h), context.temp_allocator) or_else "")
 		nv := cap_bytes(normalize_newlines(v), f.settings.max_value_bytes)
 		replace_owned(&c.value, nv)
 		c.dirty_value = true
@@ -554,18 +554,18 @@ option_value :: proc(f: ^Forms, o: base.Handle) -> string {
 
 // option.text: descendant text (script excluded), whitespace stripped and collapsed.
 option_text :: proc(f: ^Forms, o: base.Handle) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, o)
+	sb := strings.builder_make(0, context.temp_allocator)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.append(&stack, o)
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, cur)
 		if n == nil { continue }
-		if n.kind == .Text { strings.allocator_builder_append_string(&sb, n.text); continue }
+		if n.kind == .Text { strings.builder_write_string(&sb, n.text); continue }
 		if n.kind == .Element && (n.name == "script") && cur != o { continue }
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.array_alloc_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.append(&stack, ch) }
 	}
-	return collapse_ws(strings.allocator_builder_to_string(&sb))
+	return collapse_ws(strings.to_string(&sb))
 }
 
 option_label :: proc(f: ^Forms, o: base.Handle) -> string {
@@ -743,7 +743,7 @@ option_index :: proc(f: ^Forms, o: base.Handle) -> int {
 files :: proc(f: ^Forms, h: base.Handle) -> []File {
 	c := control_peek(f, h)
 	if c == nil || input_type(f, h) != .File { return nil }
-	return collections.array_alloc_slice(&c.files)
+	return collections.to_slice(&c.files)
 }
 
 // Whether a file fits an `accept` attribute (HTML §4.10.5.1.18): a comma-separated list of extensions (".png"), MIME
@@ -777,11 +777,11 @@ accept_matches :: proc(accept, name, mime: string) -> bool {
 set_files_quiet :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	c := control_of(f, h)
 	if c == nil { for &fl in list { file_destroy(&fl) }; return }
-	for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }
-	collections.array_alloc_clear(&c.files)
+	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+	collections.clear(&c.files)
 	keep := min(len(list), f.settings.upload_max_files)
 	for i in 0 ..< len(list) {
-		if i < keep { collections.array_alloc_append(&c.files, list[i]) } else { file_destroy(&list[i]) }
+		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
 	changed(f, h)
 }
@@ -797,10 +797,10 @@ set_files :: proc(f: ^Forms, h: base.Handle, list: []File) {
 	keep = min(keep, f.settings.upload_max_files)
 	same := keep == c.files.count
 	if same { for i in 0 ..< keep { if c.files.data[i].path != list[i].path || c.files.data[i].name != list[i].name { same = false; break } } }
-	for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }
-	collections.array_alloc_clear(&c.files)
+	for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+	collections.clear(&c.files)
 	for i in 0 ..< len(list) {
-		if i < keep { collections.array_alloc_append(&c.files, list[i]) } else { file_destroy(&list[i]) }
+		if i < keep { collections.append(&c.files, list[i]) } else { file_destroy(&list[i]) }
 	}
 	c.user_validity = true
 	changed(f, h)

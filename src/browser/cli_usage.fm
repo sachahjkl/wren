@@ -44,19 +44,19 @@ is_info_word :: proc(s: string) -> bool {
 }
 
 cli_version_text :: proc() -> string {
-	return fmt.printf_alloc(context.temp_allocator, "%s %s\nbuild: %s\n", fmt.value(APP_NAME), fmt.value(version_long()), fmt.value(build_description()))
+	return fmt.temp("{} {}\nbuild: {}\n", APP_NAME, version_long(), build_description())
 }
 
 cli_usage_text :: proc() -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "%s %s\n\n", fmt.value(APP_NAME), fmt.value(version_long()))
-	fmt.printf_builder(&sb, "%s\n", fmt.value(i18n.tr("Usage")))
-	row :: proc(sb: ^strings.Allocator_Builder, what, why: string) { fmt.printf_builder(sb, "  %-34s %s\n", fmt.value(what), fmt.value(why)) }
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "{} {}\n\n", APP_NAME, version_long())
+	fmt.write(&sb, "{}\n", i18n.tr("Usage"))
+	row :: proc(sb: ^strings.Builder, what, why: string) { fmt.write(sb, "  {:<34} {}\n", what, why) }
 	row(&sb, "wren [options] [address ...]", i18n.tr("opens the addresses (a tab of the Wren that runs, else a window)"))
 	row(&sb, "wren ctl <command> [options]", i18n.tr("drives a running Wren (wren ctl help lists the commands)"))
 	row(&sb, "wren version", i18n.tr("prints the version (also --version, -V)"))
 	row(&sb, "wren help", i18n.tr("prints this text (also --help, -h, -?)"))
-	fmt.printf_builder(&sb, "\n%s\n", fmt.value(i18n.tr("Options")))
+	fmt.write(&sb, "\n{}\n", i18n.tr("Options"))
 	row(&sb, "--new-window", i18n.tr("a window of its own, not a tab of the Wren that runs"))
 	row(&sb, "--no-single-instance", i18n.tr("never hands the addresses to a Wren that runs"))
 	row(&sb, "--private", i18n.tr("private browsing: a profile of its own with a copy of your settings, gone at the end"))
@@ -69,11 +69,11 @@ cli_usage_text :: proc() -> string {
 	row(&sb, "--headless", i18n.tr("no window at all (it renders all the same); runs without a desktop session"))
 	row(&sb, "--remote-debugging-port[=N]", i18n.tr("CDP / WebDriver BiDi on 127.0.0.1 (Puppeteer, Playwright; see docs/cdp.md)"))
 	// (the install's command line is every program's: the toolkit's words)
-	fmt.printf_builder(&sb, "\n%s\n", fmt.value(i18n.tr("Installation")))
-	for o in setup.COMMAND_OPTIONS { row(&sb, fmt.printf_alloc(context.temp_allocator, "--%s", fmt.value(o.name)), o.help) }
+	fmt.write(&sb, "\n{}\n", i18n.tr("Installation"))
+	for o in setup.COMMAND_OPTIONS { row(&sb, fmt.temp("--{}", o.name), o.help) }
 	row(&sb, "--uninstall --purge", i18n.tr("also deletes the profile (settings, history, cookies, session)"))
-	fmt.printf_builder(&sb, "\n%s\n", fmt.value(i18n.tr("A file or a host named ctl, help or version is written ./ctl, ./help, ./version.")))
-	return strings.allocator_builder_to_string(&sb)
+	fmt.write(&sb, "\n{}\n", i18n.tr("A file or a host named ctl, help or version is written ./ctl, ./help, ./version."))
+	return strings.to_string(&sb)
 }
 
 // The text for `what`, and the exit code: 0.

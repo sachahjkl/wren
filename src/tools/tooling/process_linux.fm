@@ -52,18 +52,18 @@ Platform_Process :: struct {
 @(private = "file")
 find_program :: proc(name: string) -> string {
 	if strings.contains_rune(name, '/') { return name }
-	path, _ := os.lookup_env(context.temp_allocator, "PATH")
-	for dir in strings.split_alloc(context.temp_allocator, path, ":") {
-		full := (strings.concatenate(context.temp_allocator, []string{dir, "/", name}) or_else "")
-		if os.path_exists(full) { return full }
+	path, _ := os.lookup_env("PATH", context.temp_allocator)
+	for dir in (strings.split(path, ":", context.temp_allocator) or_else nil) {
+		full := (strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else "")
+		if os.exists(full) { return full }
 	}
 	return ""
 }
 
 @(private = "file")
 c_strings :: proc(list: []string) -> [^]cstring {
-	out := memory.allocator_make_slice(context.temp_allocator, cstring, len(list) + 1)
-	for s, i in list { out[i] = strings.clone_to_cstring(context.temp_allocator, s) }
+	out := (memory.make_slice(cstring, len(list) + 1, context.temp_allocator) or_else nil)
+	for s, i in list { out[i] = (strings.clone_to_cstring(s, context.temp_allocator) or_else nil) }
 	return raw_data(out)
 }
 
@@ -71,11 +71,11 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 	sync.mutex_lock(&spawn_lock); defer sync.mutex_unlock(&spawn_lock)
 	program := find_program(exe_argument(d.command[0]))
 	if program == "" { return p, "it is not on the PATH" }
-	program_c := strings.clone_to_cstring(context.temp_allocator, program)
+	program_c := (strings.clone_to_cstring(program, context.temp_allocator) or_else nil)
 	argv := c_strings(d.command)
 	envp := c_strings(toolbox.env_with(nil, ..d.env))
-	dir_c := strings.clone_to_cstring(context.temp_allocator, d.dir)
-	log_c := strings.clone_to_cstring(context.temp_allocator, d.log)
+	dir_c := (strings.clone_to_cstring(d.dir, context.temp_allocator) or_else nil)
+	log_c := (strings.clone_to_cstring(d.log, context.temp_allocator) or_else nil)
 	pid := (proc "contextless" () -> posix.pid_t { return posix.pid_t(intrinsics.syscall(uintptr(57))) })()
 	if pid < 0 { return p, "fork failed" }
 	if pid == 0 {
@@ -92,7 +92,7 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 	}
 	_ = intrinsics.syscall(uintptr(109), uintptr(i64(pid)), uintptr(i64(pid)))   // (both sides: whichever runs first)
 	p.pid = linux.Pid(pid)
-	p.began = os.tick_now()
+	p.began = time.monotonic_now()
 	return p, ""
 }
 
@@ -120,7 +120,7 @@ usage :: proc(p: ^Process) -> (u: Usage) {
 }
 
 tree_pids :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> []int {
-	out := memory.allocator_make_slice(allocator, int, 1)
+	out := (memory.make_slice(int, 1, allocator) or_else nil)
 	out[0] = int(p.pid)
 	return out
 }
@@ -135,10 +135,10 @@ release :: proc(p: ^Process) {
 	if p.pid == 0 { return }
 	kill_tree(p)
 	// (bounded: a process stuck in the kernel stays a zombie rather than holding its caller for ever)
-	killed := os.tick_now()
-	for !p.ended && os.tick_since(killed) < KILL_GRACE {
+	killed := time.monotonic_now()
+	for !p.ended && time.monotonic_since(killed) < KILL_GRACE {
 		if done, _ := poll(p); done { break }
-		threads.sleep_milliseconds(i64(WAIT_SLICE) / 1_000_000)
+		threads.sleep(time.Duration(i64(WAIT_SLICE) / 1_000_000) * time.Millisecond)
 	}
 	p.pid = 0
 }

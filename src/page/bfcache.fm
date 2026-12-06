@@ -37,7 +37,7 @@ Bfcache_Blocker :: enum u8 {
 has_content_scripts :: proc(p: ^Page) -> bool {
 	if p.worlds.count > 0 { return true }
 	if p.frames == nil { return false }
-	for n in collections.array_alloc_slice(&p.frames.children) { if n.page != nil && !n.page.closed && has_content_scripts(n.page) { return true } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.page != nil && !n.page.closed && has_content_scripts(n.page) { return true } }
 	return false
 }
 
@@ -58,18 +58,18 @@ bfcache_blockers :: proc(p: ^Page) -> Bfcache_Blockers {
 			if es := (^Event_Source)(o.data); es != nil && es.state != ES_CLOSED { out += {.Event_Source} }
 		}
 	}
-	for h in collections.array_alloc_slice(&p.workers.hosts) {
+	for h in collections.array_to_slice(&p.workers.hosts) {
 		if h.state == .Loading || h.state == .Running { out += {.Worker} }
 	}
 	fi: u32
 	for _, f in base.pool_next(&p.fetches, &fi) { if f.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; l := _me0.value; if l.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
-	for l in collections.array_alloc_slice(&p.import_loads) { if l.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
+	for l in collections.array_to_slice(&p.import_loads) { if l.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
 	for _me1 in p.fonts.faces.entries { if _me1.state != .Occupied do continue; f := _me1.value; if f.state == .Queued || f.state == .Loading { out += {.Request_In_Flight} } }
 	if webauthn_busy(p) { out += {.Request_In_Flight} }   // a passkey dialog is open for it
 	if has_content_scripts(p) { out += {.Content_Scripts} }
 	if s := p.scripts; s != nil {
-		for f in collections.array_alloc_slice(&s.fetches) { if f.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
+		for f in collections.array_to_slice(&s.fetches) { if f.task != base.NIL_HANDLE { out += {.Request_In_Flight} } }
 		if s.phase >= .Parsing && s.phase < .Complete { out += {.Loading} }
 	}
 	return out
@@ -99,14 +99,14 @@ page_thaw :: proc(p: ^Page, visible: bool = true) {
 	w.frozen = false
 	tasks := w.frozen_tasks
 	w.frozen_tasks = nil
-	for d in collections.array_alloc_slice(&tasks) { host.post(p.loop, run_page_task, d) }   // (run_page_task frees them)
-	collections.array_alloc_destroy(&tasks)
-	for h in collections.array_alloc_slice(&w.frozen_timers) {
+	for d in collections.array_to_slice(&tasks) { host.post(p.loop, run_page_task, d) }   // (run_page_task frees them)
+	collections.array_destroy(&tasks)
+	for h in collections.array_to_slice(&w.frozen_timers) {
 		if t := base.pool_get(&p.timers, h); t != nil && t.handle == base.NIL_HANDLE {
 			t.handle = host.set_timer(p.loop, 0, 0, timer_fire, t, p.scope)
 		}
 	}
-	collections.array_alloc_clear(&w.frozen_timers)
+	collections.array_clear(&w.frozen_timers)
 	idle_schedule(p)
 	if visible { set_page_visible(p, true) }
 	if p.closed { return }
@@ -125,9 +125,9 @@ page_unload :: proc(p: ^Page) {
 	p.web.unloaded = true
 	page_login_left(p)   // (before pagehide and unload: their listeners may empty the field)
 	if p.frames != nil {
-		ids := collections.array_alloc_make(context.temp_allocator, u64, p.frames.children.count)
-		for n in collections.array_alloc_slice(&p.frames.children) { collections.array_alloc_append(&ids, n.id) }
-		for id in collections.array_alloc_slice(&ids) {
+		ids := collections.array_make(u64, p.frames.children.count, context.temp_allocator)
+		for n in collections.array_to_slice(&p.frames.children) { collections.array_append(&ids, n.id) }
+		for id in collections.array_to_slice(&ids) {
 			if n := navigable_by_id(id); n != nil { page_unload(n.page) }
 			if p.closed { return }
 		}

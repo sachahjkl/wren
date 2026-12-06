@@ -179,17 +179,17 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	pixels, perr := copy_rgba(f, src, sw, sh)
 	if perr != .None { return nil, info, perr }
 	if l.color_manage { info.color = manage_color(f, frame, pixels) }
-	img = memory.allocator_new(context.allocator, Image)
+	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
 	img.info = info
 	img.reduced = reduced
 	if info.orientation > 1 {
 		up, uw, uh := apply_orientation(pixels, sw, sh, info.orientation)
-		memory.allocator_free_slice(context.allocator, pixels)
+		memory.free(pixels, context.allocator)
 		pixels, sw, sh = up, uw, uh
 	}
 	img.width, img.height, img.stride = sw, sh, sw * 4
-	img.frames = memory.allocator_make_slice(context.allocator, Frame, 1)
+	img.frames = (memory.make_slice(Frame, 1, context.allocator) or_else nil)
 	img.frames[0] = Frame{pixels = pixels}
 	img.bytes = len(pixels)
 	return img, info, .None
@@ -211,11 +211,11 @@ copy_rgba :: proc(f: ^IWICImagingFactory, src: rawptr, w, h: int) -> ([]u8, Erro
 		swap = true
 	}
 	size := w * h * 4
-	pixels, aerr := memory.allocator_make_slice_err(context.allocator, u8, int(size))
+	pixels, aerr := memory.make_slice(u8, int(size), context.allocator)
 	if aerr != .None { return nil, .Too_Much_Memory }
 	hr := conv.CopyPixels(conv, nil, u32(w * 4), u32(size), raw_data(pixels))
 	if !succeeded(hr) {
-		memory.allocator_free_slice(context.allocator, pixels)
+		memory.free(pixels, context.allocator)
 		return nil, hr == E_OUTOFMEMORY ? .Too_Much_Memory : .Corrupt
 	}
 	if swap {
@@ -321,11 +321,11 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	comp: Composer
 	composer_init(&comp, sw, sh)
 	defer composer_destroy(&comp)
-	frames := collections.array_alloc_make(context.allocator, Frame, shown)
+	frames := collections.array_make(Frame, shown, context.allocator)
 	ok := false
 	defer if !ok {
-		for fr in collections.array_alloc_slice(&frames) { memory.allocator_free_slice(context.allocator, fr.pixels) }
-		collections.array_alloc_destroy(&frames)
+		for fr in collections.to_slice(&frames) { memory.free(fr.pixels, context.allocator) }
+		collections.destroy(&frames)
 	}
 	total := 0
 	for i in 0 ..< shown {
@@ -352,18 +352,18 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 		}
 		raw.pixels = px
 		composer_add(&comp, raw)
-		memory.allocator_free_slice(context.allocator, px)
-		out := memory.allocator_make_slice(context.allocator, u8, len(comp.canvas))
+		memory.free(px, context.allocator)
+		out := (memory.make_slice(u8, len(comp.canvas), context.allocator) or_else nil)
 		copy(out, comp.canvas)
 		d := frame_delay_ms(raw.delay_cs, l)
 		total += d
-		collections.array_alloc_append(&frames, Frame{pixels = out, delay_ms = d})
+		collections.append(&frames, Frame{pixels = out, delay_ms = d})
 	}
-	img = memory.allocator_new(context.allocator, Image)
+	img = (memory.new(Image, context.allocator) or_else nil)
 	img.allocator = context.allocator
 	img.info = info
 	img.width, img.height, img.stride = sw, sh, sw * 4
-	img.frames = collections.array_alloc_slice(&frames)
+	img.frames = collections.to_slice(&frames)
 	img.duration_ms = frames.count > 1 ? total : 0
 	img.bytes = frames.count * sw * sh * 4
 	if frames.count <= 1 { img.info.animated = false }
@@ -416,7 +416,7 @@ manage_color :: proc(f: ^IWICImagingFactory, frame: ^IWICBitmapFrameDecode, pixe
 		case WICColorContextProfile:
 			size: u32
 			if !succeeded(c.GetProfileBytes(c, 0, nil, &size)) || size == 0 || size > MAX_PROFILE { continue }
-			icc := memory.allocator_make_slice(context.temp_allocator, u8, int(size))
+			icc := (memory.make_slice(u8, int(size), context.temp_allocator) or_else nil)
 			if !succeeded(c.GetProfileBytes(c, size, raw_data(icc), &size)) { continue }
 			if color_icc_to_srgb(icc[:min(int(size), len(icc))], pixels) { return .Icc }
 		case WICColorContextExifColorSpace:

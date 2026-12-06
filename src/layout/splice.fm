@@ -89,12 +89,12 @@ lines_extent :: proc(l: ^Layout, p: i32) -> (Rect, bool) {
 // Before the rebuild: the roots whose old items can be replaced.
 @(private)
 splice_candidates :: proc(l: ^Layout, st: ^style.Styled, roots: []i32) -> collections.Map(i32, Splice_Root) {
-	out := collections.map_alloc_make(context.temp_allocator, i32, Splice_Root, len(roots))
+	out := collections.map_make(i32, Splice_Root, len(roots), context.temp_allocator)
 	for r in roots {
 		inf := &l.inc.info.data[r]
 		if inf.items_gen != l.inc.dl_gen || !inline_only(l, st, r) { continue }
 		ext, any := lines_extent(l, r)
-		collections.map_alloc_set(&out, r, Splice_Root{box = r, before = ext, any = any})
+		collections.set(&out, r, Splice_Root{box = r, before = ext, any = any})
 	}
 	return out
 }
@@ -108,25 +108,25 @@ snap_children :: proc(c: ^Ctx, bi: i32) {
 	pass.snapped[bi] = true
 	l := c.l
 	b := &l.boxes.data[bi]
-	collections.array_alloc_append(&pass.snap, snap_of(l, bi))
+	collections.append(&pass.snap, snap_of(l, bi))
 	for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next {
 		k := &l.boxes.data[ch]
-		collections.array_alloc_append(&pass.snap, snap_of(l, ch))
+		collections.append(&pass.snap, snap_of(l, ch))
 		if k.kind == .Row_Group || k.kind == .Inline {
-			for g := k.first; g != NONE; g = l.boxes.data[g].next { collections.array_alloc_append(&pass.snap, snap_of(l, g)) }
+			for g := k.first; g != NONE; g = l.boxes.data[g].next { collections.append(&pass.snap, snap_of(l, g)) }
 		}
 	}
-	for a := b.abs_first; a != NONE; a = l.cold.data[a].abs_next { collections.array_alloc_append(&pass.snap, snap_of(l, a)) }
+	for a := b.abs_first; a != NONE; a = l.cold.data[a].abs_next { collections.append(&pass.snap, snap_of(l, a)) }
 }
 
 // Coordinates, clips, spaces and groups of the inline boxes of context `p` (all plain: see inline_only).
 @(private)
 finish_inline :: proc(l: ^Layout, p: i32) {
 	pb := &l.boxes.data[p]
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	for ch := pb.first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+	stack := collections.array_make(i32, 16, context.temp_allocator)
+	for ch := pb.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		b := &l.boxes.data[x]
 		par := &l.boxes.data[b.parent]
 		pf := &l.fin.data[b.parent]
@@ -139,7 +139,7 @@ finish_inline :: proc(l: ^Layout, p: i32) {
 		b.group = par.group
 		bf.scroll_space = NONE
 		bf.layer = NONE
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 	}
 }
 
@@ -179,7 +179,7 @@ overflow_kept :: proc(l: ^Layout, p: i32, before: Rect, had: bool, after: Rect, 
 // of no inline item) has its inline formatting context's style (emit_lines).
 @(private)
 remap_display_items :: proc(l: ^Layout) {
-	for &it in collections.array_alloc_slice(&l.items) { remap_item(l, &it) }
+	for &it in collections.to_slice(&l.items) { remap_item(l, &it) }
 }
 
 @(private = "file")
@@ -200,13 +200,13 @@ remap_box_items :: proc(l: ^Layout, boxes: []i32) {
 	ix := &l.item_index
 	nb := l.boxes.count
 	if ix.ver != l.items_ver || ix.start.count != nb + 1 {
-		_ = collections.array_alloc_resize(&ix.start, nb + 1)
-		for &s in collections.array_alloc_slice(&ix.start) { s = 0 }
-		for &it in collections.array_alloc_slice(&l.items) { if it.box >= 0 && int(it.box) < nb { ix.start.data[it.box + 1] += 1 } }
+		_ = collections.resize(&ix.start, nb + 1)
+		for &s in collections.to_slice(&ix.start) { s = 0 }
+		for &it in collections.to_slice(&l.items) { if it.box >= 0 && int(it.box) < nb { ix.start.data[it.box + 1] += 1 } }
 		for b in 0 ..< nb { ix.start.data[b + 1] += ix.start.data[b] }
-		_ = collections.array_alloc_resize(&ix.list, int(ix.start.data[nb]))
-		fill := memory.allocator_make_slice(context.temp_allocator, i32, int(nb))
-		for &it, i in collections.array_alloc_slice(&l.items) {
+		_ = collections.resize(&ix.list, int(ix.start.data[nb]))
+		fill := (memory.make_slice(i32, int(nb), context.temp_allocator) or_else nil)
+		for &it, i in collections.to_slice(&l.items) {
 			if it.box < 0 || int(it.box) >= nb { continue }
 			ix.list.data[ix.start.data[it.box] + fill[it.box]] = i32(i)
 			fill[it.box] += 1
@@ -236,15 +236,15 @@ replace_items :: proc(l: ^Layout, p: i32, fresh: []Display_Item) -> (bands_kept:
 	}
 	delta := i32(len(fresh)) - i32(old_n)
 	if delta > 0 {
-		_ = collections.array_alloc_resize(&l.items, l.items.count + int(delta))
-		copy(collections.array_alloc_slice(&l.items)[int(r[1] + delta):], collections.array_alloc_slice(&l.items)[int(r[1]):l.items.count - int(delta)])
+		_ = collections.resize(&l.items, l.items.count + int(delta))
+		copy(collections.to_slice(&l.items)[int(r[1] + delta):], collections.to_slice(&l.items)[int(r[1]):l.items.count - int(delta)])
 	} else {
-		copy(collections.array_alloc_slice(&l.items)[int(r[1] + delta):], collections.array_alloc_slice(&l.items)[int(r[1]):])
-		_ = collections.array_alloc_resize(&l.items, l.items.count + int(delta))
+		copy(collections.to_slice(&l.items)[int(r[1] + delta):], collections.to_slice(&l.items)[int(r[1]):])
+		_ = collections.resize(&l.items, l.items.count + int(delta))
 	}
-	copy(collections.array_alloc_slice(&l.items)[int(r[0]):], fresh)
+	copy(collections.to_slice(&l.items)[int(r[0]):], fresh)
 	// later ranges move
-	for &inf in collections.array_alloc_slice(&l.inc.info) {
+	for &inf in collections.to_slice(&l.inc.info) {
 		if inf.items_gen == l.inc.dl_gen && inf.items[0] >= r[1] { inf.items += delta }
 	}
 	l.inc.info.data[p].items = {r[0], r[0] + i32(len(fresh))}
@@ -261,12 +261,12 @@ splice_deco_items :: proc(l: ^Layout, r_old: [2]i32, r_new: [2]i32) {
 	for lo < l.deco_items.count && l.deco_items.data[lo] < r_old[0] { lo += 1 }
 	hi := lo
 	for hi < l.deco_items.count && l.deco_items.data[hi] < r_old[1] { hi += 1 }
-	for &di in collections.array_alloc_slice(&l.deco_items)[hi:] { di += delta }
-	collections.array_alloc_remove_range(&l.deco_items, lo, hi)
+	for &di in collections.to_slice(&l.deco_items)[hi:] { di += delta }
+	collections.remove_range(&l.deco_items, lo, hi)
 	at := lo
 	for i in r_new[0] ..< r_new[1] {
 		it := &l.items.data[i]
-		if it.kind == .Text && it.deco != {} && it.deco_box > 0 { collections.array_alloc_inject_at(&l.deco_items, at, i); at += 1 }
+		if it.kind == .Text && it.deco != {} && it.deco_box > 0 { collections.insert(&l.deco_items, at, i); at += 1 }
 	}
 }
 
@@ -285,7 +285,7 @@ band_span :: proc(l: ^Layout, s: i32, r: Rect) -> [2]int {
 range_stands_alone :: proc(l: ^Layout, p: i32) -> bool {
 	r := l.inc.info.data[p].items
 	if r[0] != r[1] { return true }
-	for &inf, i in collections.array_alloc_slice(&l.inc.info) {
+	for &inf, i in collections.to_slice(&l.inc.info) {
 		if i32(i) != p && inf.items_gen == l.inc.dl_gen && inf.items == r && .Dead not_in l.boxes.data[i].flags { return false }
 	}
 	return true
@@ -298,38 +298,38 @@ try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root
 	pass := c.inc
 	if !pass.snapping { return false }
 	for r in roots {
-		if !collections.map_alloc_has(&cand, r) || !inline_only(l, c.st, r) { return false }
+		if !collections.has(&cand, r) || !inline_only(l, c.st, r) { return false }
 	}
 	// nothing outside the contexts moved
-	inside := collections.map_alloc_make(context.temp_allocator, i32, bool, 16)
-	for r in roots { collections.map_alloc_set(&inside, r, true) }
+	inside := collections.map_make(i32, bool, 16, context.temp_allocator)
+	for r in roots { collections.set(&inside, r, true) }
 	in_root :: proc(l: ^Layout, x: i32, inside: collections.Map(i32, bool)) -> bool {
-		for p := l.boxes.data[x].parent; p != NONE; p = l.boxes.data[p].parent { if collections.map_alloc_get_or_zero(&inside, p) { return true } }
+		for p := l.boxes.data[x].parent; p != NONE; p = l.boxes.data[p].parent { if (collections.get(&inside, p) or_else {}) { return true } }
 		return false
 	}
-	for &s in collections.array_alloc_slice(&pass.snap) {
+	for &s in collections.to_slice(&pass.snap) {
 		b := &l.boxes.data[s.box]
 		if .Dead in b.flags || in_root(l, s.box, inside) { continue }
 		if b.pos != s.pos || b.size != s.size { return false }
 		// (an inline-block that stays where it is, with another baseline: what is on its line with it moves)
 		if .Atomic in b.flags && s.baselines != {b.baseline, b.last_baseline} { return false }
-		if l.cold.data[s.box].marker_pos != s.marker && !collections.map_alloc_get_or_zero(&inside, s.box) { return false }
+		if l.cold.data[s.box].marker_pos != s.marker && !(collections.get(&inside, s.box) or_else {}) { return false }
 	}
 	// coordinates of the new inline boxes, then the overflow test
 	for r in roots { finish_inline(l, r) }
 	for r in roots {
 		after, has := lines_extent(l, r)
-		sr := collections.map_alloc_get_or_zero(&cand, r)
+		sr := (collections.get(&cand, r) or_else {})
 		if !overflow_kept(l, r, sr.before, sr.any, after, has) { return false }
 	}
 	for r in roots { if !range_stands_alone(l, r) { return false } }
 	// from here on the display list changes
 	l.items_ver += 1
 	bands_kept := true
-	outlines := collections.array_alloc_make(context.temp_allocator, i32, 0)
-	scrollers := collections.array_alloc_make(context.temp_allocator, i32, 0)
+	outlines := collections.array_make(i32, 0, context.temp_allocator)
+	scrollers := collections.array_make(i32, 0, context.temp_allocator)
 	p := Paint_Ctx{c = c, outlines = &outlines, scrollers = &scrollers}
-	fresh := collections.array_alloc_make(context.temp_allocator, Display_Item, 32)
+	fresh := collections.array_make(Display_Item, 32, context.temp_allocator)
 	for r in roots {
 		// generate at the end of the list, move aside, then replace the old range
 		start := l.items.count
@@ -338,11 +338,11 @@ try_splice :: proc(c: ^Ctx, roots: []i32, cand: collections.Map(i32, Splice_Root
 		emit_own_lines(&p, r)
 		l.inc.info.data[r] = saved
 		l.inc.info.data[r].items_gen = gen
-		collections.array_alloc_clear(&fresh)
-		collections.array_alloc_append_slice(&fresh, collections.array_alloc_slice(&l.items)[start:])
-		_ = collections.array_alloc_resize(&l.items, start)
+		collections.clear(&fresh)
+		collections.append_slice(&fresh, collections.to_slice(&l.items)[start:])
+		_ = collections.resize(&l.items, start)
 		r_old := l.inc.info.data[r].items
-		if !replace_items(l, r, collections.array_alloc_slice(&fresh)) { bands_kept = false }
+		if !replace_items(l, r, collections.to_slice(&fresh)) { bands_kept = false }
 		splice_deco_items(l, r_old, l.inc.info.data[r].items)
 	}
 	remap_display_items(l)

@@ -26,36 +26,36 @@ Id_Index :: struct {
 
 @(private)
 ids_destroy :: proc(d: ^Document) {
-	for _me0 in d.ids.by_id.entries { if _me0.state != .Occupied do continue; k := _me0.key; b := _me0.value; memory.allocator_free_string(context.allocator, k); collections.array_alloc_destroy(&b.more) }
-	collections.map_alloc_destroy(&d.ids.by_id)
+	for _me0 in d.ids.by_id.entries { if _me0.state != .Occupied do continue; k := _me0.key; b := _me0.value; memory.free(k, context.allocator); collections.destroy(&b.more) }
+	collections.destroy(&d.ids.by_id)
 	d.ids = {}
 }
 
 @(private)
 ids_add :: proc(d: ^Document, h: base.Handle, id: string) {
 	if id == "" { return }
-	if b, ok := collections.map_alloc_get_ptr(&d.ids.by_id, id); ok {
-		if b.one == base.NIL_HANDLE { b.one = h } else { collections.array_alloc_append(&b.more, h) }
+	if b := collections.get_ptr(&d.ids.by_id, id); b != nil {
+		if b.one == base.NIL_HANDLE { b.one = h } else { collections.append(&b.more, h) }
 		return
 	}
-	collections.map_alloc_set(&d.ids.by_id, strings.clone_or_empty(context.allocator, id), Id_Bucket{one = h})
+	collections.set(&d.ids.by_id, (strings.clone(id, context.allocator) or_else ""), Id_Bucket{one = h})
 }
 
 @(private)
 ids_remove :: proc(d: ^Document, h: base.Handle, id: string) {
 	if id == "" { return }
-	b, ok := collections.map_alloc_get_ptr(&d.ids.by_id, id)
+	b := collections.get_ptr(&d.ids.by_id, id); ok := b != nil
 	if !ok { return }
 	if b.one == h {
 		b.one = base.NIL_HANDLE
 	} else {
-		for x, i in collections.array_alloc_slice(&b.more) { if x == h { collections.array_alloc_unordered_remove(&b.more, i); break } }
+		for x, i in collections.to_slice(&b.more) { if x == h { collections.unordered_remove(&b.more, i); break } }
 	}
-	if b.one == base.NIL_HANDLE && b.more.count > 0 { b.one = collections.array_alloc_pop_or_zero(&b.more) }
+	if b.one == base.NIL_HANDLE && b.more.count > 0 { b.one = (collections.pop(&b.more) or_else {}) }
 	if b.one == base.NIL_HANDLE {
-		key, v := collections.map_alloc_delete_key_kv(&d.ids.by_id, id)
-		memory.allocator_free_string(context.allocator, key)
-		collections.array_alloc_destroy(&v.more)
+		key, v, _ := collections.remove_kv(&d.ids.by_id, id)
+		memory.free(key, context.allocator)
+		collections.destroy(&v.more)
 	}
 }
 
@@ -77,7 +77,7 @@ ids_forget_node :: proc(d: ^Document, h: base.Handle, n: ^Node) {
 @(private = "file")
 ids_build :: proc(d: ^Document) {
 	d.ids.on = true
-	d.ids.by_id = collections.map_alloc_make(context.allocator, string, Id_Bucket, int(IDS_INITIAL_BUCKETS))
+	d.ids.by_id = collections.map_make(string, Id_Bucket, int(IDS_INITIAL_BUCKETS), context.allocator)
 	it: u32
 	for h, n in base.pool_next(&d.nodes, &it) {
 		if n.kind != .Element { continue }
@@ -89,7 +89,7 @@ ids_build :: proc(d: ^Document) {
 ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
 	if id == "" { return base.NIL_HANDLE }
 	if !d.ids.on { ids_build(d) }
-	b, ok := collections.map_alloc_get(&d.ids.by_id, id)
+	b, ok := collections.get(&d.ids.by_id, id)
 	if !ok { return base.NIL_HANDLE }
 	best := base.NIL_HANDLE
 	consider :: proc(d: ^Document, best: ^base.Handle, h: base.Handle) {
@@ -97,7 +97,7 @@ ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
 		if best^ == base.NIL_HANDLE || tree_order_compare(d, h, best^) < 0 { best^ = h }
 	}
 	consider(d, &best, b.one)
-	for h in collections.array_alloc_slice(&b.more) { consider(d, &best, h) }
+	for h in collections.to_slice(&b.more) { consider(d, &best, h) }
 	return best
 }
 
@@ -105,18 +105,18 @@ ids_lookup :: proc(d: ^Document, id: string) -> base.Handle {
 ids_all :: proc(d: ^Document, id: string) -> []base.Handle {
 	if id == "" { return nil }
 	if !d.ids.on { ids_build(d) }
-	b, ok := collections.map_alloc_get(&d.ids.by_id, id)
+	b, ok := collections.get(&d.ids.by_id, id)
 	if !ok { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 1 + b.more.count)
-	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { collections.array_alloc_append(&out, b.one) }
-	for h in collections.array_alloc_slice(&b.more) { if tree_root(d, h) == d.root { collections.array_alloc_append(&out, h) } }
+	out := collections.array_make(base.Handle, 1 + b.more.count, context.temp_allocator)
+	if b.one != base.NIL_HANDLE && tree_root(d, b.one) == d.root { collections.append(&out, b.one) }
+	for h in collections.to_slice(&b.more) { if tree_root(d, h) == d.root { collections.append(&out, h) } }
 	if out.count > 1 {
 		// insertion sort in tree order: ids are nearly always unique
 		for i in 1 ..< out.count {
 			for j := i; j > 0 && tree_order_compare(d, out.data[j], out.data[j - 1]) < 0; j -= 1 { out.data[j], out.data[j - 1] = out.data[j - 1], out.data[j] }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The first element in tree order of the subtree of `root` (itself excluded) whose id is `id` (a DocumentFragment's

@@ -25,14 +25,14 @@ Jar :: struct {
 // `settings` zero value = the defaults.
 jar_make :: proc(settings: Settings = {}, allocator: Allocator = context.allocator) -> Jar {
 	s := settings.max_total == 0 ? settings_default() : settings
-	return Jar{cookies = collections.array_alloc_make(allocator, Cookie, 0), per_site = collections.map_alloc_make(allocator, string, int, 0), settings = s, allocator = allocator}
+	return Jar{cookies = collections.array_make(Cookie, 0, allocator), per_site = collections.map_make(string, int, 0, allocator), settings = s, allocator = allocator}
 }
 
 jar_destroy :: proc(j: ^Jar) {
-	for &c in collections.array_alloc_slice(&j.cookies) { free_cookie(j, &c) }
-	collections.array_alloc_destroy(&j.cookies)
-	for _me0 in j.per_site.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(j.allocator, k) }
-	collections.map_alloc_destroy(&j.per_site)
+	for &c in collections.to_slice(&j.cookies) { free_cookie(j, &c) }
+	collections.destroy(&j.cookies)
+	for _me0 in j.per_site.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, j.allocator) }
+	collections.destroy(&j.per_site)
 	j^ = {}
 }
 
@@ -41,29 +41,29 @@ jar_destroy :: proc(j: ^Jar) {
 add :: proc(j: ^Jar, c: Cookie) {
 	n := c
 	n.site = site_of(n.domain)
-	collections.array_alloc_append(&j.cookies, n)
-	if v, ok := collections.map_alloc_get_ptr(&j.per_site, n.site); ok {
+	collections.append(&j.cookies, n)
+	if v := collections.get_ptr(&j.per_site, n.site); v != nil {
 		v^ += 1
 	} else {
-		collections.map_alloc_set(&j.per_site, strings.clone_or_empty(j.allocator, n.site), 1)
+		collections.set(&j.per_site, (strings.clone(n.site, j.allocator) or_else ""), 1)
 	}
 }
 
 // The site count of a cookie that leaves the jar (called before its strings are freed).
 @(private)
 uncount :: proc(j: ^Jar, site: string) {
-	v, ok := collections.map_alloc_get_ptr(&j.per_site, site)
+	v := collections.get_ptr(&j.per_site, site); ok := v != nil
 	if !ok { return }
 	v^ -= 1
 	if v^ > 0 { return }
-	key, _ := collections.map_alloc_delete_key_kv(&j.per_site, site)
-	memory.allocator_free_string(j.allocator, key)
+	key, _, _ := collections.remove_kv(&j.per_site, site)
+	memory.free(key, j.allocator)
 }
 
 @(private)
 free_cookie :: proc(j: ^Jar, c: ^Cookie) {
 	a := j.allocator
-	memory.allocator_free_string(a, c.name); memory.allocator_free_string(a, c.value); memory.allocator_free_string(a, c.domain); memory.allocator_free_string(a, c.path); memory.allocator_free_string(a, c.partition)
+	memory.free(c.name, a); memory.free(c.value, a); memory.free(c.domain, a); memory.free(c.path, a); memory.free(c.partition, a)
 	c^ = {}
 }
 
@@ -79,14 +79,14 @@ remove :: proc(j: ^Jar, name, domain, path: string) -> bool {
 set_value :: proc(j: ^Jar, name, domain, path, value: string) -> bool {
 	i := find(j, name, domain, path)
 	if i < 0 { return false }
-	memory.allocator_free_string(j.allocator, j.cookies.data[i].value)
-	j.cookies.data[i].value = strings.clone_or_empty(j.allocator, value)
+	memory.free(j.cookies.data[i].value, j.allocator)
+	j.cookies.data[i].value = (strings.clone(value, j.allocator) or_else "")
 	j.dirty = true
 	return true
 }
 count :: proc(j: ^Jar) -> int { return j.cookies.count }
 
-now_ms :: proc() -> i64 { return (base.wall_now())._nsec / 1_000_000 }
+now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 
 Store_Result :: enum u8 {
 	Stored,
@@ -167,7 +167,7 @@ store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
 
 	// "Leave Secure Cookies Alone": an insecure origin must not shadow or replace a Secure cookie
 	if !secure_origin {
-		for o in collections.array_alloc_slice(&j.cookies) {
+		for o in collections.to_slice(&j.cookies) {
 			if o.secure && o.name == c.name && o.partition == ctx.partition &&
 			   (domain_match(c.domain, o.domain) || domain_match(o.domain, c.domain)) &&
 			   (path_match(c.path, o.path) || path_match(o.path, c.path)) {
@@ -177,11 +177,11 @@ store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
 	}
 
 	a := j.allocator
-	c.name = strings.clone_or_empty(a, c.name)
-	c.value = strings.clone_or_empty(a, c.value)
-	c.domain = strings.clone_or_empty(a, c.domain)
-	c.path = strings.clone_or_empty(a, c.path)
-	c.partition = strings.clone_or_empty(a, ctx.partition)
+	c.name = (strings.clone(c.name, a) or_else "")
+	c.value = (strings.clone(c.value, a) or_else "")
+	c.domain = (strings.clone(c.domain, a) or_else "")
+	c.path = (strings.clone(c.path, a) or_else "")
+	c.partition = (strings.clone(ctx.partition, a) or_else "")
 	c.accessed_ms = now
 	c.created_ms = now
 	result := Store_Result.Stored
@@ -197,7 +197,7 @@ store :: proc(j: ^Jar, header: string, ctx: Context) -> Store_Result {
 	}
 	j.dirty = true
 	// a copy: the eviction may remove the cookie just stored, whose domain the site is a slice of
-	evict(j, now, strings.clone_or_empty(context.temp_allocator, site_of(c.domain)))
+	evict(j, now, (strings.clone(site_of(c.domain), context.temp_allocator) or_else ""))
 	return result
 }
 
@@ -212,7 +212,7 @@ prefix_ok_ci :: proc(c: Cookie, secure_origin: bool) -> bool {
 // (`partition`: Maybe nil matches any partition: the developer tools name a cookie by name, domain and path)
 @(private)
 find :: proc(j: ^Jar, name, domain, path: string, partition: Maybe(string) = nil) -> int {
-	for c, i in collections.array_alloc_slice(&j.cookies) {
+	for c, i in collections.to_slice(&j.cookies) {
 		if c.name != name || c.domain != domain || c.path != path { continue }
 		if pk, has := partition.?; has && c.partition != pk { continue }
 		return i
@@ -224,7 +224,7 @@ find :: proc(j: ^Jar, name, domain, path: string, partition: Maybe(string) = nil
 remove_at :: proc(j: ^Jar, i: int) {
 	uncount(j, j.cookies.data[i].site)
 	free_cookie(j, &j.cookies.data[i])
-	collections.array_alloc_ordered_remove(&j.cookies, i)
+	collections.ordered_remove(&j.cookies, i)
 	j.dirty = true
 }
 
@@ -236,7 +236,7 @@ evict :: proc(j: ^Jar, now: i64, site: string) {
 	}
 	for site_count(j, site) > j.settings.max_per_site {
 		oldest := -1
-		for c, i in collections.array_alloc_slice(&j.cookies) {
+		for c, i in collections.to_slice(&j.cookies) {
 			if c.site != site { continue }
 			if oldest < 0 || c.accessed_ms < j.cookies.data[oldest].accessed_ms { oldest = i }
 		}
@@ -245,13 +245,13 @@ evict :: proc(j: ^Jar, now: i64, site: string) {
 	}
 	for j.cookies.count > j.settings.max_total {
 		oldest := 0
-		for c, i in collections.array_alloc_slice(&j.cookies) { if c.accessed_ms < j.cookies.data[oldest].accessed_ms { oldest = i } }
+		for c, i in collections.to_slice(&j.cookies) { if c.accessed_ms < j.cookies.data[oldest].accessed_ms { oldest = i } }
 		remove_at(j, oldest)
 	}
 }
 
 @(private)
-site_count :: proc(j: ^Jar, site: string) -> int { return collections.map_alloc_get_or_zero(&j.per_site, site) }
+site_count :: proc(j: ^Jar, site: string) -> int { return (collections.get(&j.per_site, site) or_else {}) }
 
 // The value of the `Cookie` request header for `ctx.url`, "" when no cookie applies.
 header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocator) -> string {
@@ -259,9 +259,9 @@ header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocat
 	u := ctx.url
 	secure_origin := url.is_potentially_trustworthy(u)
 	Match :: struct { i: int, path_len: int, created: i64 }
-	matches := collections.array_alloc_make(context.temp_allocator, Match, 0)
+	matches := collections.array_make(Match, 0, context.temp_allocator)
 
-	for &c, i in collections.array_alloc_slice(&j.cookies) {
+	for &c, i in collections.to_slice(&j.cookies) {
 		if c.expires_ms != 0 && c.expires_ms <= ctx.now_ms { continue }
 		if c.partition != ctx.partition { continue }
 		if c.host_only { if u.host != c.domain { continue } } else if !domain_match(u.host, c.domain) { continue }
@@ -274,26 +274,26 @@ header_for :: proc(j: ^Jar, ctx: Context, allocator: Allocator = context.allocat
 		case .Lax:    if ctx.site_context == .Cross_Site { continue }
 		case .None, .Unspecified:
 		}
-		collections.array_alloc_append(&matches, Match{i, len(c.path), c.created_ms})
+		collections.append(&matches, Match{i, len(c.path), c.created_ms})
 	}
 	if matches.count == 0 { return "" }
-	slice.sort_by(collections.array_alloc_slice(&matches), proc(a, b: Match) -> bool {
+	slice.sort_by(collections.to_slice(&matches), proc(a, b: Match) -> bool {
 		if a.path_len != b.path_len { return a.path_len > b.path_len }
 		return a.created < b.created
 	})
-	sb := strings.allocator_builder_make(allocator)
-	for m, k in collections.array_alloc_slice(&matches) {
+	sb := strings.builder_make(0, allocator)
+	for m, k in collections.to_slice(&matches) {
 		c := &j.cookies.data[m.i]
 		c.accessed_ms = ctx.now_ms
-		if k > 0 { strings.allocator_builder_append_string(&sb, "; ") }
-		if c.name != "" { strings.allocator_builder_append_string(&sb, c.name); strings.allocator_builder_append_byte(&sb, '=') }
-		strings.allocator_builder_append_string(&sb, c.value)
+		if k > 0 { strings.builder_write_string(&sb, "; ") }
+		if c.name != "" { strings.builder_write_string(&sb, c.name); strings.builder_write_byte(&sb, '=') }
+		strings.builder_write_string(&sb, c.value)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // All cookies, for the cookie manager UI.
-all :: proc(j: ^Jar) -> []Cookie { return collections.array_alloc_slice(&j.cookies) }
+all :: proc(j: ^Jar) -> []Cookie { return collections.to_slice(&j.cookies) }
 
 delete_matching :: proc(j: ^Jar, domain: string) -> int {
 	n := 0
@@ -307,7 +307,7 @@ delete_matching :: proc(j: ^Jar, domain: string) -> int {
 count_for_host :: proc(j: ^Jar, host: string) -> int {
 	n := 0
 	now := now_ms()
-	for c in collections.array_alloc_slice(&j.cookies) {
+	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms != 0 && c.expires_ms <= now { continue }
 		if c.host_only ? host == c.domain : domain_match(host, c.domain) { n += 1 }
 	}
@@ -329,7 +329,7 @@ delete_for_host :: proc(j: ^Jar, host: string) -> int {
 count_in_partition :: proc(j: ^Jar, site: string, at: i64 = 0) -> int {
 	n := 0
 	now := at == 0 ? now_ms() : at
-	for c in collections.array_alloc_slice(&j.cookies) { if c.partition == site && (c.expires_ms == 0 || c.expires_ms > now) { n += 1 } }
+	for c in collections.to_slice(&j.cookies) { if c.partition == site && (c.expires_ms == 0 || c.expires_ms > now) { n += 1 } }
 	return n
 }
 
@@ -355,20 +355,20 @@ clear_all :: proc(j: ^Jar) {
 
 // A deep copy of every cookie, session cookies included (a checkpoint of `wren ctl`); free it with copy_destroy.
 copy_all :: proc(j: ^Jar, allocator: Allocator = context.allocator) -> []Cookie {
-	out := memory.allocator_make_slice(allocator, Cookie, j.cookies.count)
-	for c, i in collections.array_alloc_slice(&j.cookies) {
+	out := (memory.make_slice(Cookie, j.cookies.count, allocator) or_else nil)
+	for c, i in collections.to_slice(&j.cookies) {
 		out[i] = c
-		out[i].name, out[i].value = strings.clone_or_empty(allocator, c.name), strings.clone_or_empty(allocator, c.value)
-		out[i].domain, out[i].path = strings.clone_or_empty(allocator, c.domain), strings.clone_or_empty(allocator, c.path)
-		out[i].partition = strings.clone_or_empty(allocator, c.partition)
+		out[i].name, out[i].value = (strings.clone(c.name, allocator) or_else ""), (strings.clone(c.value, allocator) or_else "")
+		out[i].domain, out[i].path = (strings.clone(c.domain, allocator) or_else ""), (strings.clone(c.path, allocator) or_else "")
+		out[i].partition = (strings.clone(c.partition, allocator) or_else "")
 		out[i].site = site_of(out[i].domain)   // a slice of the copy's domain, not of the jar's
 	}
 	return out
 }
 
 copy_destroy :: proc(list: []Cookie, allocator: Allocator = context.allocator) {
-	for c in list { memory.allocator_free_string(allocator, c.name); memory.allocator_free_string(allocator, c.value); memory.allocator_free_string(allocator, c.domain); memory.allocator_free_string(allocator, c.path); memory.allocator_free_string(allocator, c.partition) }
-	memory.allocator_free_slice(allocator, list)
+	for c in list { memory.free(c.name, allocator); memory.free(c.value, allocator); memory.free(c.domain, allocator); memory.free(c.path, allocator); memory.free(c.partition, allocator) }
+	memory.free(list, allocator)
 }
 
 // The jar's cookies become exactly `list` (a copy_all's).
@@ -376,9 +376,9 @@ replace_all :: proc(j: ^Jar, list: []Cookie) {
 	clear_all(j)
 	for c in list {
 		n := c
-		n.name, n.value = strings.clone_or_empty(j.allocator, c.name), strings.clone_or_empty(j.allocator, c.value)
-		n.domain, n.path = strings.clone_or_empty(j.allocator, c.domain), strings.clone_or_empty(j.allocator, c.path)
-		n.partition = strings.clone_or_empty(j.allocator, c.partition)
+		n.name, n.value = (strings.clone(c.name, j.allocator) or_else ""), (strings.clone(c.value, j.allocator) or_else "")
+		n.domain, n.path = (strings.clone(c.domain, j.allocator) or_else ""), (strings.clone(c.path, j.allocator) or_else "")
+		n.partition = (strings.clone(c.partition, j.allocator) or_else "")
 		add(j, n)
 	}
 	j.dirty = true
@@ -392,44 +392,44 @@ MAGIC_V1 :: "wbcookies 1"   // read: nine fields, every cookie unpartitioned
 
 @(private)
 escape :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	for c in transmute([]u8)s {
 		switch c {
-		case '%', '\t', '\n', '\r': fmt.printf_builder(&sb, "%%%02X", fmt.value(c))
-		case: strings.allocator_builder_append_byte(&sb, c)
+		case '%', '\t', '\n', '\r': fmt.write(&sb, "%{:02X}", c)
+		case: strings.builder_write_byte(&sb, c)
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // The text of the profile's cookie file: the persistent cookies that have not expired at `now` (0: the clock's). The
 // profile's writer writes it (host.File_Writer): this package touches no disk.
 serialize :: proc(j: ^Jar, now: i64 = 0, allocator: Allocator = context.allocator) -> string {
 	nowv := now == 0 ? now_ms() : now
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, MAGIC)
-	strings.allocator_builder_append_byte(&sb, '\n')
-	for c in collections.array_alloc_slice(&j.cookies) {
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, MAGIC)
+	strings.builder_write_byte(&sb, '\n')
+	for c in collections.to_slice(&j.cookies) {
 		if c.expires_ms == 0 || c.expires_ms <= nowv { continue }   // session and expired cookies are not persisted
 		flags := 0
 		if c.host_only { flags |= 1 }
 		if c.secure { flags |= 2 }
 		if c.http_only { flags |= 4 }
-		fmt.printf_builder(&sb, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", fmt.value(escape(c.name)), fmt.value(escape(c.value)), fmt.value(escape(c.domain)), fmt.value(escape(c.path)), fmt.value(c.expires_ms), fmt.value(c.created_ms), fmt.value(c.accessed_ms), fmt.value(flags), fmt.value(int(c.same_site)), fmt.value(escape(c.partition)))
+		fmt.write(&sb, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", escape(c.name), escape(c.value), escape(c.domain), escape(c.path), c.expires_ms, c.created_ms, c.accessed_ms, flags, int(c.same_site), escape(c.partition))
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Merges the persistent cookies found in `path`. Malformed lines are skipped.
 load :: proc(j: ^Jar, path: string, now: i64 = 0) -> (loaded: int, ok: bool) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return 0, false }
 	nowv := now == 0 ? now_ms() : now
 	text := string(data)
 	first := true
 	fields := 10
 	a := j.allocator
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		if first {
 			first = false
 			switch line {
@@ -439,7 +439,7 @@ load :: proc(j: ^Jar, path: string, now: i64 = 0) -> (loaded: int, ok: bool) {
 			}
 			continue
 		}
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) != fields { continue }
 		c: Cookie
 		exp, ok1 := strconv.parse_i64(f[4], 10)
@@ -448,14 +448,14 @@ load :: proc(j: ^Jar, path: string, now: i64 = 0) -> (loaded: int, ok: bool) {
 		flags, ok4 := strconv.parse_int(f[7], 10)
 		ss, ok5 := strconv.parse_int(f[8], 10)
 		if !(ok1 && ok2 && ok3 && ok4 && ok5) || exp <= nowv || ss < 0 || ss > int(Same_Site.Strict) { continue }
-		c.name = strings.clone_or_empty(a, url.percent_decode(f[0]))
-		c.value = strings.clone_or_empty(a, url.percent_decode(f[1]))
-		c.domain = strings.clone_or_empty(a, url.percent_decode(f[2]))
-		c.path = strings.clone_or_empty(a, url.percent_decode(f[3]))
+		c.name = (strings.clone(url.percent_decode(f[0]), a) or_else "")
+		c.value = (strings.clone(url.percent_decode(f[1]), a) or_else "")
+		c.domain = (strings.clone(url.percent_decode(f[2]), a) or_else "")
+		c.path = (strings.clone(url.percent_decode(f[3]), a) or_else "")
 		c.expires_ms, c.created_ms, c.accessed_ms = exp, cre, acc
 		c.host_only, c.secure, c.http_only = flags & 1 != 0, flags & 2 != 0, flags & 4 != 0
 		c.same_site = Same_Site(ss)
-		if fields == 10 { c.partition = strings.clone_or_empty(a, url.percent_decode(f[9])) }
+		if fields == 10 { c.partition = (strings.clone(url.percent_decode(f[9]), a) or_else "") }
 		if idx := find(j, c.name, c.domain, c.path, c.partition); idx >= 0 {
 			c.site = site_of(c.domain)   // the same domain: the same site, counted once already
 			free_cookie(j, &j.cookies.data[idx])

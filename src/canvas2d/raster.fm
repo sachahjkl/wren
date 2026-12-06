@@ -39,18 +39,18 @@ Raster :: struct {
 }
 
 raster_destroy :: proc(r: ^Raster) {
-	collections.array_alloc_destroy(&r.edges)
-	collections.array_alloc_destroy(&r.active)
-	collections.array_alloc_destroy(&r.xs)
-	collections.array_alloc_destroy(&r.area)
-	collections.array_alloc_destroy(&r.delta)
-	collections.array_alloc_destroy(&r.cov)
-	collections.array_alloc_destroy(&r.line)
+	collections.destroy(&r.edges)
+	collections.destroy(&r.active)
+	collections.destroy(&r.xs)
+	collections.destroy(&r.area)
+	collections.destroy(&r.delta)
+	collections.destroy(&r.cov)
+	collections.destroy(&r.line)
 	r^ = {}
 }
 
 raster_reset :: proc(r: ^Raster) {
-	collections.array_alloc_clear(&r.edges)
+	collections.clear(&r.edges)
 	r.any = false
 }
 
@@ -68,9 +68,9 @@ add_edge :: proc(r: ^Raster, a, b: [2]f64) {
 		r.max_pt = {max(r.max_pt.x, p.x), max(r.max_pt.y, p.y)}
 	}
 	if a.y < b.y {
-		collections.array_alloc_append(&r.edges, Edge{x0 = a.x, y0 = a.y, y1 = b.y, dxdy = (b.x - a.x) / (b.y - a.y), dir = 1})
+		collections.append(&r.edges, Edge{x0 = a.x, y0 = a.y, y1 = b.y, dxdy = (b.x - a.x) / (b.y - a.y), dir = 1})
 	} else {
-		collections.array_alloc_append(&r.edges, Edge{x0 = b.x, y0 = b.y, y1 = a.y, dxdy = (a.x - b.x) / (a.y - b.y), dir = -1})
+		collections.append(&r.edges, Edge{x0 = b.x, y0 = b.y, y1 = a.y, dxdy = (a.x - b.x) / (a.y - b.y), dir = -1})
 	}
 }
 
@@ -83,13 +83,13 @@ raster_add_polygon :: proc(r: ^Raster, pts: [][2]f64) {
 
 // Every subpath of `flat` as a closed polygon (what filling does).
 raster_add_flat :: proc(r: ^Raster, flat: ^Flat) {
-	for sp in collections.array_alloc_slice(&flat.subs) { raster_add_polygon(r, collections.array_alloc_slice(&flat.pts)[sp.start:sp.end]) }
+	for sp in collections.to_slice(&flat.subs) { raster_add_polygon(r, collections.to_slice(&flat.pts)[sp.start:sp.end]) }
 }
 
 raster_add_polys :: proc(r: ^Raster, polys: ^Polys) {
 	start := 0
-	for e in collections.array_alloc_slice(&polys.ends) {
-		raster_add_polygon(r, collections.array_alloc_slice(&polys.pts)[start:e])
+	for e in collections.to_slice(&polys.ends) {
+		raster_add_polygon(r, collections.to_slice(&polys.pts)[start:e])
 		start = e
 	}
 }
@@ -113,12 +113,12 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 	if x0 >= x1 || y0 >= y1 { return }
 	n := clamp(samples, 1, 64)
 	width := x1 - x0
-	_ = collections.array_alloc_resize(&r.area, width + 2)
-	_ = collections.array_alloc_resize(&r.delta, width + 2)
-	_ = collections.array_alloc_resize(&r.cov, width + 2)
+	_ = collections.resize(&r.area, width + 2)
+	_ = collections.resize(&r.delta, width + 2)
+	_ = collections.resize(&r.cov, width + 2)
 	for i in 0 ..< r.area.count { r.area.data[i] = 0; r.delta.data[i] = 0 }
-	slice.sort_by(collections.array_alloc_slice(&r.edges), proc(a, b: Edge) -> bool { return a.y0 < b.y0 })
-	collections.array_alloc_clear(&r.active)
+	slice.sort_by(collections.to_slice(&r.edges), proc(a, b: Edge) -> bool { return a.y0 < b.y0 })
+	collections.clear(&r.active)
 	next := 0
 	wgt := f32(1) / f32(n)
 	fx0, fx1 := f64(x0), f64(x1)
@@ -127,26 +127,26 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 		for k in 0 ..< n {
 			sy := f64(y) + (f64(k) + 0.5) / f64(n)
 			for next < r.edges.count && r.edges.data[next].y0 <= sy {
-				if r.edges.data[next].y1 > sy { collections.array_alloc_append(&r.active, next) }
+				if r.edges.data[next].y1 > sy { collections.append(&r.active, next) }
 				next += 1
 			}
 			// drop what ended, collect the crossings of the rest
-			collections.array_alloc_clear(&r.xs)
+			collections.clear(&r.xs)
 			w := 0
-			for ei in collections.array_alloc_slice(&r.active) {
+			for ei in collections.to_slice(&r.active) {
 				e := &r.edges.data[ei]
 				if e.y1 <= sy { continue }
 				r.active.data[w] = ei
 				w += 1
-				collections.array_alloc_append(&r.xs, Crossing{x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
+				collections.append(&r.xs, Crossing{x = e.x0 + (sy - e.y0) * e.dxdy, dir = e.dir})
 			}
-			_ = collections.array_alloc_resize(&r.active, w)
+			_ = collections.resize(&r.active, w)
 			if r.xs.count < 2 { continue }
-			sort_crossings(collections.array_alloc_slice(&r.xs))
+			sort_crossings(collections.to_slice(&r.xs))
 			wind := i32(0)
 			span := 0.0
 			inside := false
-			for c in collections.array_alloc_slice(&r.xs) {
+			for c in collections.to_slice(&r.xs) {
 				prev := inside
 				if rule == .Nonzero { wind += c.dir; inside = wind != 0 } else { wind += 1; inside = wind & 1 == 1 }
 				if inside && !prev {
@@ -169,7 +169,7 @@ raster_fill :: proc(r: ^Raster, rule: Fill_Rule, cx0, cy0, cx1, cy1: int, sample
 		}
 		r.delta.data[hi + 1] = 0
 		last := min(hi, width - 1)   // (a span that ends on the right edge touches the accumulator one past it)
-		if last >= lo { row(user, y, x0 + lo, collections.array_alloc_slice(&r.cov)[:last - lo + 1]) }
+		if last >= lo { row(user, y, x0 + lo, collections.to_slice(&r.cov)[:last - lo + 1]) }
 	}
 }
 
@@ -215,19 +215,19 @@ raster_fill_rect :: proc(r: ^Raster, rx0, ry0, rx1, ry1: f64, cx0, cy0, cx1, cy1
 	x0, y0 := max(cx0, int(clamp(math.floor(rx0), -1e9, 1e9))), max(cy0, int(clamp(math.floor(ry0), -1e9, 1e9)))
 	x1, y1 := min(cx1, int(clamp(math.ceiling(rx1), -1e9, 1e9))), min(cy1, int(clamp(math.ceiling(ry1), -1e9, 1e9)))
 	if x0 >= x1 || y0 >= y1 { return }
-	_ = collections.array_alloc_resize(&r.cov, x1 - x0 + 2)
+	_ = collections.resize(&r.cov, x1 - x0 + 2)
 	for x in x0 ..< x1 {
 		r.cov.data[x - x0] = f32(max(min(f64(x + 1), rx1) - max(f64(x), rx0), 0))
 	}
-	cx := collections.array_alloc_slice(&r.cov)[:x1 - x0]
+	cx := collections.to_slice(&r.cov)[:x1 - x0]
 	for y in y0 ..< y1 {
 		cy := f32(max(min(f64(y + 1), ry1) - max(f64(y), ry0), 0))
 		if cy <= 0 { continue }
 		if cy == 1 {
 			row(user, y, x0, cx)
 		} else {
-			_ = collections.array_alloc_resize(&r.line, len(cx))
-			line := collections.array_alloc_slice(&r.line)[:len(cx)]
+			_ = collections.resize(&r.line, len(cx))
+			line := collections.to_slice(&r.line)[:len(cx)]
 			for i in 0 ..< len(cx) { line[i] = cx[i] * cy }
 			row(user, y, x0, line)
 		}

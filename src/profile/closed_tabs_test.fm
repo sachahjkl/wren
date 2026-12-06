@@ -8,22 +8,22 @@
 
 @(private = "file")
 make_closed_item :: proc(kind: Closed_Kind, address: string, at_ms: i64 = 1000, text: string = "wren-session 2\ncurrent 0\ntab https://a/\n") -> Closed_Item {
-	return {kind = kind, at_ms = at_ms, index = 3, tabs = 1, address = strings.clone_or_empty(context.allocator, address), title = strings.clone_or_empty(context.allocator, "A\ttitle"), text = strings.clone_or_empty(context.allocator, text)}
+	return {kind = kind, at_ms = at_ms, index = 3, tabs = 1, address = (strings.clone(address, context.allocator) or_else ""), title = (strings.clone("A\ttitle", context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")}
 }
 
 @(private = "file")
 closed_items_destroy :: proc(items: ^collections.Array(Closed_Item)) {
-	for it in collections.array_alloc_slice(items) { closed_item_destroy(it) }
-	collections.array_alloc_destroy(items)
+	for it in collections.array_to_slice(items) { closed_item_destroy(it) }
+	collections.array_destroy(items)
 }
 
 @(test)
 closed_round_trip :: proc(t: ^testing.T) {
 	list: collections.Array(Closed_Item)
 	defer closed_items_destroy(&list)
-	collections.array_alloc_append_slice(&list, []Closed_Item{make_closed_item(.Tab, "https://a/"), make_closed_item(.Window, "https://b/"), make_closed_item(.Session, "https://c/", 1000, "wren-session 2\ncurrent 0")})
-	collections.array_alloc_append(&list, make_closed_item(.Tab, strings.repeat_alloc(context.temp_allocator, "x", 50)))   // (an address too long is not written)
-	back := closed_parse(closed_serialize(collections.array_alloc_slice(&list), 40))
+	collections.append_slice(&list, []Closed_Item{make_closed_item(.Tab, "https://a/"), make_closed_item(.Window, "https://b/"), make_closed_item(.Session, "https://c/", 1000, "wren-session 2\ncurrent 0")})
+	collections.array_append(&list, make_closed_item(.Tab, (strings.repeat("x", 50, context.temp_allocator) or_else "")))   // (an address too long is not written)
+	back := closed_parse(closed_serialize(collections.array_to_slice(&list), 40))
 	defer closed_items_destroy(&back)
 	testing.expect_value(t, back.count, 3)
 	if back.count == 3 {
@@ -56,7 +56,7 @@ closed_damaged_files :: proc(t: ^testing.T) {
 closed_cap_keeps_the_most_recent :: proc(t: ^testing.T) {
 	list: collections.Array(Closed_Item)
 	defer closed_items_destroy(&list)
-	collections.array_alloc_append_slice(&list, []Closed_Item{make_closed_item(.Session, "s1"), make_closed_item(.Tab, "t1"), make_closed_item(.Session, "s2"), make_closed_item(.Tab, "t2"), make_closed_item(.Session, "s3"), make_closed_item(.Tab, "t3")})
+	collections.append_slice(&list, []Closed_Item{make_closed_item(.Session, "s1"), make_closed_item(.Tab, "t1"), make_closed_item(.Session, "s2"), make_closed_item(.Tab, "t2"), make_closed_item(.Session, "s3"), make_closed_item(.Tab, "t3")})
 	closed_cap(&list, 4, 2)   // (s1 goes as the session too many, t1 as the oldest)
 	testing.expect_value(t, list.count, 4)
 	if list.count == 4 {
@@ -68,8 +68,8 @@ closed_cap_keeps_the_most_recent :: proc(t: ^testing.T) {
 // Store operations without browser.App: save, reload, pop, take by address, forget range, clear.
 @(test)
 closed_store_lifecycle :: proc(t: ^testing.T) {
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/profile_closed_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{"build/tmp/profile_closed_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 	h := Store_Host{dir = dir, persist = true}
 

@@ -12,9 +12,9 @@ Doc_File :: struct {
 
 // Markdown: an index with the ABI conventions, then one page per module.
 emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_File {
-	files := collections.array_alloc_make(context.allocator, Doc_File, 0)
+	files := collections.array_make(Doc_File, 0, context.allocator)
 	idx := out_make()
-	wl(&idx, "<!-- %s -->", fmt.value(GENERATED_BY))
+	wl(&idx, "<!-- {} -->", GENERATED_BY)
 	wl(&idx, "")
 	wl(&idx, "# Web API of Wren (Wasm imports)")
 	wl(&idx, "")
@@ -28,16 +28,16 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 	wl(&idx, "A program names the collection when it is built and imports the packages it uses:")
 	wl(&idx, "")
 	wl(&idx, "```odin")
-	wl(&idx, "import \"%s:core\"   // errors, host objects, promises, buffers, events: what every other package uses", fmt.value(guest.collection))
-	wl(&idx, "import \"%s:dom\"", fmt.value(guest.collection))
+	wl(&idx, "import \"{}:core\"   // errors, host objects, promises, buffers, events: what every other package uses", guest.collection)
+	wl(&idx, "import \"{}:dom\"", guest.collection)
 	wl(&idx, "```")
 	wl(&idx, "")
 	wl(&idx, "```")
-	wl(&idx, "odin build . -target:freestanding_wasm32 -no-entry-point -default-to-nil-allocator -collection:%s=<path to sdk/odin>", fmt.value(guest.collection))
+	wl(&idx, "odin build . -target:freestanding_wasm32 -no-entry-point -default-to-nil-allocator -collection:{}=<path to sdk/odin>", guest.collection)
 	wl(&idx, "```")
 	wl(&idx, "")
-	for p in guest.packages { wl(&idx, "* `%s:%s` holds the modules %s.", fmt.value(guest.collection), fmt.value(p.name), fmt.value(backticks(p.modules))) }
-	wl(&idx, "* any other module is the package of its name (module `dom` is `%s:dom`).", fmt.value(guest.collection))
+	for p in guest.packages { wl(&idx, "* `{}:{}` holds the modules {}.", guest.collection, p.name, backticks(p.modules)) }
+	wl(&idx, "* any other module is the package of its name (module `dom` is `{}:dom`).", guest.collection)
 	wl(&idx, "")
 	wl(&idx, "Names are the Web IDL names of this description, without an interface prefix that repeats the package's name:")
 	wl(&idx, "`Fetch_promise` of module `fetch` is `fetch.promise`, `console_log` is `console.log`, `URL_parse` is `url.parse`")
@@ -87,36 +87,36 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 	wl(&idx, "")
 	wl(&idx, "| module | Odin package | functions | exposed | |")
 	wl(&idx, "|---|---|---:|---|---|")
-	for m in collections.array_alloc_slice(&api.modules) {
+	for m in collections.to_slice(&api.modules) {
 		if m.partial { continue }
 		n := 0
-		for d in collections.array_alloc_slice(&api.functions) { if d.module == m { n += len(d.imports) } }
-		first := strings.split_lines_alloc(context.temp_allocator, m.doc)[0] if m.doc != "" else ""
-		wl(&idx, "| [`%s`](%s.md) | `%s:%s` | %d | %s | %s |", fmt.value(m.name), fmt.value(m.name), fmt.value(guest.collection), fmt.value(guest_package_of(guest, m.name)), fmt.value(n), fmt.value(realms_text(m.exposed)), fmt.value(first))
+		for d in collections.to_slice(&api.functions) { if d.module == m { n += len(d.imports) } }
+		first := (strings.split_lines(m.doc, context.temp_allocator) or_else nil)[0] if m.doc != "" else ""
+		wl(&idx, "| [`{}`]({}.md) | `{}:{}` | {} | {} | {} |", m.name, m.name, guest.collection, guest_package_of(guest, m.name), n, realms_text(m.exposed), first)
 	}
 	wl(&idx, "")
 	total := 0
-	for d in collections.array_alloc_slice(&api.functions) { total += len(d.imports) }
-	wl(&idx, "%d imports in %d functions.", fmt.value(total), fmt.value(api.functions.count))
-	collections.array_alloc_append(&files, Doc_File{"README.md", out_text(&idx)})
+	for d in collections.to_slice(&api.functions) { total += len(d.imports) }
+	wl(&idx, "{} imports in {} functions.", total, api.functions.count)
+	collections.append(&files, Doc_File{"README.md", out_text(&idx)})
 
-	for m in collections.array_alloc_slice(&api.modules) {
+	for m in collections.to_slice(&api.modules) {
 		if m.partial { continue }
 		o := out_make()
-		wl(&o, "<!-- %s -->", fmt.value(GENERATED_BY))
+		wl(&o, "<!-- {} -->", GENERATED_BY)
 		wl(&o, "")
-		wl(&o, "# Module `%s`", fmt.value(m.name))
+		wl(&o, "# Module `{}`", m.name)
 		wl(&o, "")
-		if m.doc != "" { wl(&o, "%s", fmt.value(m.doc)); wl(&o, "") }
+		if m.doc != "" { wl(&o, "{}", m.doc); wl(&o, "") }
 		pkg := guest_package_of(guest, m.name)
-		wl(&o, "Exposed to: %s. Source: `%s`.", fmt.value(realms_text(m.exposed)), fmt.value(m.file))
+		wl(&o, "Exposed to: {}. Source: `{}`.", realms_text(m.exposed), m.file)
 		wl(&o, "")
-		wl(&o, "Odin: `import \"%s:%s\"`.", fmt.value(guest.collection), fmt.value(pkg))
+		wl(&o, "Odin: `import \"{}:{}\"`.", guest.collection, pkg)
 		wl(&o, "")
 		types := false
-		for mm in collections.array_alloc_slice(&api.modules) {
+		for mm in collections.to_slice(&api.modules) {
 			if mm.name != m.name { continue }
-			for d in collections.array_alloc_slice(&mm.decls) {
+			for d in collections.to_slice(&mm.decls) {
 				if d.kind == .Function { continue }
 				if !types { wl(&o, "## Types"); wl(&o, ""); types = true }
 				doc_type(&o, d)
@@ -124,36 +124,36 @@ emit_docs :: proc(api: ^Api, cfg: Host_Config, guest: Guest_Config) -> []Doc_Fil
 		}
 		wl(&o, "## Functions")
 		wl(&o, "")
-		for d in collections.array_alloc_slice(&api.functions) {
+		for d in collections.to_slice(&api.functions) {
 			if d.module != m { continue }
-			wl(&o, "### `%s`", fmt.value(d.imports[0]))
+			wl(&o, "### `{}`", d.imports[0])
 			wl(&o, "")
 			wl(&o, "```")
-			wl(&o, "%s", fmt.value(idl_signature(d)))
+			wl(&o, "{}", idl_signature(d))
 			wl(&o, "```")
 			wl(&o, "")
-			if d.doc != "" { wl(&o, "%s", fmt.value(d.doc)); wl(&o, "") }
-			if len(d.imports) > 1 { wl(&o, "Imported as %s.", fmt.value(backticks(d.imports))); wl(&o, "") }
-			if name := guest_name(pkg, d.imports[0]); name != d.imports[0] { wl(&o, "Odin: `%s.%s`.", fmt.value(pkg), fmt.value(name)); wl(&o, "") }
-			if d.exposed != m.exposed { wl(&o, "Exposed to: %s.", fmt.value(realms_text(d.exposed))); wl(&o, "") }
+			if d.doc != "" { wl(&o, "{}", d.doc); wl(&o, "") }
+			if len(d.imports) > 1 { wl(&o, "Imported as {}.", backticks(d.imports)); wl(&o, "") }
+			if name := guest_name(pkg, d.imports[0]); name != d.imports[0] { wl(&o, "Odin: `{}.{}`.", pkg, name); wl(&o, "") }
+			if d.exposed != m.exposed { wl(&o, "Exposed to: {}.", realms_text(d.exposed)); wl(&o, "") }
 			if d.raises { wl(&o, "Raises: returns an `Error` (see [web](web.md)).") ; wl(&o, "") }
 			if d.effects { wl(&o, "Has effects: call it once per result (no length query).") ; wl(&o, "") }
-			wl(&o, "Host: `%s`", fmt.value(host_prototype(cfg, d)))
+			wl(&o, "Host: `{}`", host_prototype(cfg, d))
 			wl(&o, "")
 		}
-		collections.array_alloc_append(&files, Doc_File{fmt.printf_alloc(context.allocator, "%s.md", fmt.value(m.name)), out_text(&o)})
+		collections.append(&files, Doc_File{fmt.to_string("{}.md", m.name), out_text(&o)})
 	}
-	return collections.array_alloc_slice(&files)
+	return collections.to_slice(&files)
 }
 
 @(private)
 backticks :: proc(list: []string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for s, i in list {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-		fmt.printf_builder(&b, "`%s`", fmt.value(s))
+		if i > 0 { strings.builder_write_string(&b, ", ") }
+		fmt.write(&b, "`{}`", s)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -169,58 +169,58 @@ realms_text :: proc(r: Realms) -> string {
 @(private)
 type_text :: proc(t: Type) -> string {
 	s := t.name
-	if t.arg != nil { s = fmt.printf_alloc(context.temp_allocator, "%s<%s>", fmt.value(s), fmt.value(type_text(t.arg^))) }
-	if t.seq { s = fmt.printf_alloc(context.temp_allocator, "%s[]", fmt.value(s)) }
+	if t.arg != nil { s = fmt.temp("{}<{}>", s, type_text(t.arg^)) }
+	if t.seq { s = fmt.temp("{}[]", s) }
 	return s
 }
 
 idl_signature :: proc(d: ^Decl) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "%s %s(", fmt.value(type_text(d.result)), fmt.value(d.name))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "{} {}(", type_text(d.result), d.name)
 	for p, i in d.params {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-		if p.optional { strings.allocator_builder_append_string(&b, "optional ") }
-		if p.out { strings.allocator_builder_append_string(&b, "out ") }
-		fmt.printf_builder(&b, "%s %s", fmt.value(type_text(p.type)), fmt.value(p.name))
-		if p.default != "" { fmt.printf_builder(&b, " = %s", fmt.value(p.default)) }
+		if i > 0 { strings.builder_write_string(&b, ", ") }
+		if p.optional { strings.builder_write_string(&b, "optional ") }
+		if p.out { strings.builder_write_string(&b, "out ") }
+		fmt.write(&b, "{} {}", type_text(p.type), p.name)
+		if p.default != "" { fmt.write(&b, " = {}", p.default) }
 	}
-	strings.allocator_builder_append_string(&b, ")")
-	if d.raises { strings.allocator_builder_append_string(&b, " raises") }
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, ")")
+	if d.raises { strings.builder_write_string(&b, " raises") }
+	return strings.to_string(&b)
 }
 
 @(private)
 doc_type :: proc(o: ^Out, d: ^Decl) {
 	switch d.kind {
 	case .Handle:
-		wl(o, "### handle `%s`%s", fmt.value(d.name), fmt.value(d.parent != "" ? fmt.printf_alloc(context.temp_allocator, " : `%s`", fmt.value(d.parent)) : ""))
+		wl(o, "### handle `{}`{}", d.name, d.parent != "" ? fmt.temp(" : `{}`", d.parent) : "")
 		wl(o, "")
-		if d.doc != "" { wl(o, "%s", fmt.value(d.doc)); wl(o, "") }
-		if d.lookup != "" { wl(o, "Checked by the browser on every call (`%s`).", fmt.value(d.lookup)); wl(o, "") }
+		if d.doc != "" { wl(o, "{}", d.doc); wl(o, "") }
+		if d.lookup != "" { wl(o, "Checked by the browser on every call (`{}`).", d.lookup); wl(o, "") }
 	case .Enum, .Flags:
-		wl(o, "### %s `%s` : %s", fmt.value(d.kind == .Enum ? "enum" : "flags"), fmt.value(d.name), fmt.value(d.base.name))
+		wl(o, "### {} `{}` : {}", d.kind == .Enum ? "enum" : "flags", d.name, d.base.name)
 		wl(o, "")
-		if d.doc != "" { wl(o, "%s", fmt.value(d.doc)); wl(o, "") }
-		wl(o, "| member | %s | |", fmt.value(d.kind == .Enum ? "value" : "bit"))
+		if d.doc != "" { wl(o, "{}", d.doc); wl(o, "") }
+		wl(o, "| member | {} | |", d.kind == .Enum ? "value" : "bit")
 		wl(o, "|---|---:|---|")
-		for m in d.members { wl(o, "| `%s` | %d | %s |", fmt.value(m.name), fmt.value(m.value), fmt.value((strings.replace_all(context.temp_allocator, m.doc, "\n", " ") or_else ""))) }
+		for m in d.members { wl(o, "| `{}` | {} | {} |", m.name, m.value, (strings.replace_all(m.doc, "\n", " ", context.temp_allocator) or_else "")) }
 		wl(o, "")
 	case .Struct:
-		wl(o, "### struct `%s`", fmt.value(d.name))
+		wl(o, "### struct `{}`", d.name)
 		wl(o, "")
-		if d.doc != "" { wl(o, "%s", fmt.value(d.doc)); wl(o, "") }
+		if d.doc != "" { wl(o, "{}", d.doc); wl(o, "") }
 		wl(o, "| field | type | |")
 		wl(o, "|---|---|---|")
-		for f in d.fields { wl(o, "| `%s` | `%s` | %s |", fmt.value(f.name), fmt.value(type_text(f.type)), fmt.value((strings.replace_all(context.temp_allocator, f.doc, "\n", " ") or_else ""))) }
+		for f in d.fields { wl(o, "| `{}` | `{}` | {} |", f.name, type_text(f.type), (strings.replace_all(f.doc, "\n", " ", context.temp_allocator) or_else "")) }
 		wl(o, "")
 	case .Callback, .Export:
-		wl(o, "### %s `%s`", fmt.value(d.kind == .Callback ? "callback" : "export"), fmt.value(d.name))
+		wl(o, "### {} `{}`", d.kind == .Callback ? "callback" : "export", d.name)
 		wl(o, "")
 		wl(o, "```")
-		wl(o, "%s", fmt.value(idl_signature(d)))
+		wl(o, "{}", idl_signature(d))
 		wl(o, "```")
 		wl(o, "")
-		if d.doc != "" { wl(o, "%s", fmt.value(d.doc)); wl(o, "") }
+		if d.doc != "" { wl(o, "{}", d.doc); wl(o, "") }
 	case .Function:
 	}
 }

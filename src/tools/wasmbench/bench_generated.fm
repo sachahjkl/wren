@@ -63,7 +63,7 @@ _refuse :: #force_no_inline proc(t: ^_Tramp, message: string) -> bool {
 @(private = "file")
 _utf8 :: #force_no_inline proc(t: ^_Tramp, s: string, arg: string) -> bool {
 	if wasm.valid_utf8(s) { return true }
-	return _refuse(t, fmt.printf_alloc(context.temp_allocator, "%s: argument %s is not valid UTF-8", fmt.value(t.q), fmt.value(arg)))
+	return _refuse(t, fmt.temp("{}: argument {} is not valid UTF-8", t.q, arg))
 }
 
 @(private = "file")

@@ -48,29 +48,29 @@ P521_SECRET_BYTES :: 66
 // The public key of a private one (allocated), nil when it is not one of the curve.
 p521_public_of :: proc(value: []byte) -> []byte {
 	if len(value) != P521_PRIVATE_BYTES { return nil }
-	out := memory.allocator_make_slice(context.allocator, byte, int(P521_PUBLIC_BYTES))
-	if wc_p521_public_of(raw_data(value), raw_data(out)) == 0 { memory.allocator_free_slice(context.allocator, out); return nil }
+	out := (memory.make_slice(byte, int(P521_PUBLIC_BYTES), context.allocator) or_else nil)
+	if wc_p521_public_of(raw_data(value), raw_data(out)) == 0 { memory.free_slice(out, context.allocator); return nil }
 	return out
 }
 
 // A point in any form of SEC 1, uncompressed (allocated); nil when it is not on the curve, or the identity.
 p521_point :: proc(b: []byte) -> []byte {
 	if len(b) == 0 { return nil }
-	out := memory.allocator_make_slice(context.allocator, byte, int(P521_PUBLIC_BYTES))
-	if wc_p521_point(raw_data(b), uint(len(b)), raw_data(out)) == 0 { memory.allocator_free_slice(context.allocator, out); return nil }
+	out := (memory.make_slice(byte, int(P521_PUBLIC_BYTES), context.allocator) or_else nil)
+	if wc_p521_point(raw_data(b), uint(len(b)), raw_data(out)) == 0 { memory.free_slice(out, context.allocator); return nil }
 	return out
 }
 
 // A new private key and its public key (allocated): random bits of the right length, until they are below the group's order.
 p521_generate :: proc() -> (value, public_value: []byte) {
-	value = memory.allocator_make_slice(context.allocator, byte, int(P521_PRIVATE_BYTES))
+	value = (memory.make_slice(byte, int(P521_PRIVATE_BYTES), context.allocator) or_else nil)
 	for _ in 0 ..< P521_GENERATE_TRIES {
 		crypto.rand_bytes(value)
 		value[0] &= P521_TOP_BYTE_MASK
 		if public_value = p521_public_of(value); public_value != nil { return }
 	}
 	crypto.wipe(value)
-	memory.allocator_free_slice(context.allocator, value)
+	memory.free_slice(value, context.allocator)
 	return nil, nil
 }
 

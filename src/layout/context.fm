@@ -252,7 +252,7 @@ font_key_of :: proc(cs: ^style.Computed, frames: bool) -> Font_Key {
 font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	key := font_key_of(cs, c.l.frames_on)
 	if near >= 0 && int(near) < c.font_keys.count && c.font_keys.data[near] == key { return near }
-	#reverse for fi in collections.array_alloc_slice(&c.font_order) { if c.font_keys.data[fi] == key { return fi } }
+	#reverse for fi in collections.to_slice(&c.font_order) { if c.font_keys.data[fi] == key { return fi } }
 	// the same font made by an earlier pass over these boxes: a partial restyle gives the elements it restyles new
 	// family lists (the key above is by identity), and partial passes must not add a font per restyled element (each
 	// is resolved again, and the table grows until a full pass)
@@ -260,7 +260,7 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	ck := key
 	ck.families = rawptr(uintptr(families_hash(cs.font_family)))
 	lasting := key.feat.feat == nil && key.feat.vars == nil
-	if fi, ok := collections.map_alloc_get(&c.l.font_lookup, ck); lasting && ok && int(fi) < c.l.fonts.count && same_families(c.l.fonts.data[fi].families, cs.font_family) {
+	if fi, ok := collections.get(&c.l.font_lookup, ck); lasting && ok && int(fi) < c.l.fonts.count && same_families(c.l.fonts.data[fi].families, cs.font_family) {
 		font_note(c, fi, key)
 		return fi
 	}
@@ -268,18 +268,18 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	info.size = cs.font_size * c.scale
 	info.weight, info.italic = cs.font_weight, key.italic
 	info.style, info.stretch = cs.font_style, cs.font_stretch > 0 ? cs.font_stretch : 100
-	info.families = memory.allocator_make_slice(c.sa, string, len(cs.font_family))
-	for f, i in cs.font_family { info.families[i] = strings.clone_or_empty(c.sa, f) }
+	info.families = (memory.make_slice(string, len(cs.font_family), c.sa) or_else nil)
+	for f, i in cs.font_family { info.families[i] = (strings.clone(f, c.sa) or_else "") }
 	info.features, info.variations = font_features(cs, info.size, c.sa)
 	info.vmode = key.vmode
 	if info.vmode == .Central {
 		// vertical forms of punctuation and the like
-		more := memory.allocator_make_slice(c.sa, Font_Feature, len(info.features) + len(VERTICAL_FEATURES))
+		more := (memory.make_slice(Font_Feature, len(info.features) + len(VERTICAL_FEATURES), c.sa) or_else nil)
 		copy(more, info.features)
 		copy(more[len(info.features):], VERTICAL_FEATURES[:])
 		info.features = more
 	}
-	if cs.content_language != "" { info.language = strings.clone_or_empty(c.sa, cs.content_language) }
+	if cs.content_language != "" { info.language = (strings.clone(cs.content_language, c.sa) or_else "") }
 	switch cs.line_height.kind {
 	case .Normal: info.lh_normal = true   // (font_resolve: from the face)
 	case .Number: info.line_h = info.size * cs.line_height.v
@@ -288,8 +288,8 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 	font_resolve(c, &info)
 	if c.pre != nil { pre_drain(c) }   // the layout threads read the fonts: no growth while they run
 	fi := i32(c.l.fonts.count)
-	collections.array_alloc_append(&c.l.fonts, info)
-	if lasting { collections.map_alloc_set(&c.l.font_lookup, ck, fi) }
+	collections.append(&c.l.fonts, info)
+	if lasting { collections.set(&c.l.font_lookup, ck, fi) }
 	font_note(c, fi, key)
 	return fi
 }
@@ -298,9 +298,9 @@ font_info :: proc(c: ^Ctx, cs: ^style.Computed, near: i32 = NONE) -> i32 {
 // an earlier pass's may name lists freed since.)
 @(private)
 font_note :: proc(c: ^Ctx, fi: i32, key: Font_Key) {
-	for c.font_keys.count <= int(fi) { collections.array_alloc_append(&c.font_keys, FONT_KEY_NONE) }
+	for c.font_keys.count <= int(fi) { collections.append(&c.font_keys, FONT_KEY_NONE) }
 	c.font_keys.data[fi] = key
-	collections.array_alloc_append(&c.font_order, fi)
+	collections.append(&c.font_order, fi)
 }
 
 // No font's key (a family count no list has).
@@ -371,8 +371,8 @@ measure :: #force_inline proc(c: ^Ctx, fi: i32, s: string) -> f32 {
 @(private)
 anon_style :: proc(c: ^Ctx, parent: ^style.Computed, display: style.Display) -> ^style.Computed {
 	key := Anon_Key{parent, display}
-	if s, ok := collections.map_alloc_get(&c.anon_cs, key); ok { return s }
-	s := memory.allocator_new(c.sa, style.Computed)
+	if s, ok := collections.get(&c.anon_cs, key); ok { return s }
+	s := (memory.new(style.Computed, c.sa) or_else nil)
 	s^ = parent^
 	style.reset_noninherited(s, c.st.initial)
 	s.display = display
@@ -383,7 +383,7 @@ anon_style :: proc(c: ^Ctx, parent: ^style.Computed, display: style.Display) -> 
 	anon_current_color(s)
 	s.border_width = {}
 	s.outline_width = 0
-	collections.map_alloc_set(&c.anon_cs, key, s)
+	collections.set(&c.anon_cs, key, s)
 	return s
 }
 

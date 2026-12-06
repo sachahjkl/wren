@@ -66,7 +66,7 @@ journal_enable :: proc(d: ^Document, max_entries: int) {
 	if j.on { return }
 	j.on = true
 	j.from = d.mutations
-	collections.array_alloc_clear(&j.entries)
+	collections.clear(&j.entries)
 	j.live_bytes = 0
 }
 
@@ -78,7 +78,7 @@ journal_disable :: proc(d: ^Document) {
 @(private)
 journal_free :: proc(d: ^Document) {
 	j := &d.journal
-	collections.array_alloc_destroy(&j.entries)
+	collections.destroy(&j.entries)
 	j.entries = nil
 	watch_free(&j.watch)
 	if j.names_ready { base.arena_destroy(&j.names); j.names_ready = false }
@@ -95,7 +95,7 @@ journal_since :: proc(d: ^Document, since: u64) -> ([]Journal_Entry, bool) {
 		mid := (lo + hi) / 2
 		if j.entries.data[mid].mutation <= since { lo = mid + 1 } else { hi = mid }
 	}
-	return collections.array_alloc_slice(&j.entries)[lo:], true
+	return collections.to_slice(&j.entries)[lo:], true
 }
 
 @(private)
@@ -111,8 +111,8 @@ journal_record :: proc(d: ^Document, kind: Journal_Kind, node, parent: base.Hand
 		drop := j.entries.count / 2
 		j.from = j.entries.data[drop - 1].mutation
 		for drop < j.entries.count && j.entries.data[drop].mutation == j.from { drop += 1 }
-		for e in collections.array_alloc_slice(&j.entries)[:drop] { j.live_bytes -= len(e.name) + len(e.old) }
-		collections.array_alloc_remove_range(&j.entries, 0, drop)
+		for e in collections.to_slice(&j.entries)[:drop] { j.live_bytes -= len(e.name) + len(e.old) }
+		collections.remove_range(&j.entries, 0, drop)
 		if j.names_ready && j.entries.count == 0 { base.arena_free_all(&j.names) }
 	}
 	nm := ""
@@ -126,21 +126,21 @@ journal_record :: proc(d: ^Document, kind: Journal_Kind, node, parent: base.Hand
 			// arena: a journal whose live names alone pass the bound copied them all at every record)
 			fresh: base.Arena
 			_ = base.arena_init_growing(&fresh, 4096)
-			for &e in collections.array_alloc_slice(&j.entries) {
-				if e.name != "" { e.name = strings.clone_or_empty(base.arena_allocator(&fresh), e.name) }
-				if e.old != "" { e.old = strings.clone_or_empty(base.arena_allocator(&fresh), e.old) }
+			for &e in collections.to_slice(&j.entries) {
+				if e.name != "" { e.name = (strings.clone(e.name, base.arena_allocator(&fresh)) or_else "") }
+				if e.old != "" { e.old = (strings.clone(e.old, base.arena_allocator(&fresh)) or_else "") }
 			}
 			base.arena_destroy(&j.names)
 			j.names = fresh
 			j.compactions += 1
 		}
-		nm = strings.clone_or_empty(base.arena_allocator(&j.names), name)
+		nm = (strings.clone(name, base.arena_allocator(&j.names)) or_else "")
 	}
 	// the old data of a text change is for the hook only: readers of the journal do not need it
 	ov := ""
-	if old != "" && kind == .Attribute { ov = strings.clone_or_empty(base.arena_allocator(&j.names), old) }
+	if old != "" && kind == .Attribute { ov = (strings.clone(old, base.arena_allocator(&j.names)) or_else "") }
 	j.live_bytes += len(nm) + len(ov)
-	collections.array_alloc_append(&j.entries, Journal_Entry{kind = kind, node = node, parent = parent, prev = prev, next = next, name = nm, old = ov, had_old = had_old, ns = ns, batch = d.batch, mutation = d.mutations, watch = watch, watch_gen = d.journal.watch.gen})
+	collections.append(&j.entries, Journal_Entry{kind = kind, node = node, parent = parent, prev = prev, next = next, name = nm, old = ov, had_old = had_old, ns = ns, batch = d.batch, mutation = d.mutations, watch = watch, watch_gen = d.journal.watch.gen})
 }
 
 ////////////////////////////////
@@ -166,8 +166,8 @@ watch_free :: proc(w: ^Watch) {
 	if w.allocator.procedure == nil { return }
 	_ctx_0 := context; _ctx_0.allocator = w.allocator; context = _ctx_0
 	for m in ([]^collections.Map(string, u64){&w.tags, &w.attrs, &w.ids, &w.classes}) {
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-		collections.map_alloc_destroy(m)
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+		collections.destroy(m)
 	}
 	w^ = Watch{gen = w.gen}
 }
@@ -192,10 +192,10 @@ watch_bit :: proc(d: ^Document, kind: Feature, name: string) -> u64 {
 	case .Id: m = &w.ids
 	case .Class: m = &w.classes
 	}
-	if b, ok := collections.map_alloc_get(m, name); ok { return b }
+	if b, ok := collections.get(m, name); ok { return b }
 	n := w.tags.count + w.attrs.count + w.ids.count + w.classes.count
 	b := u64(1) << u32(n % WATCH_BITS)   // (past them, bits are shared: a false hit costs a look; all on the last one, as they were, any subtree held every feature past the 62nd)
-	collections.map_alloc_set(m, strings.clone_or_empty(context.allocator, name), b)
+	collections.set(m, (strings.clone(name, context.allocator) or_else ""), b)
 	return b
 }
 
@@ -206,17 +206,17 @@ subtree_watch :: proc(d: ^Document, root: base.Handle) -> (bits: u64) {
 	w := &d.journal.watch
 	bits = WATCH_KNOWN
 	if w.tags.count + w.attrs.count + w.ids.count + w.classes.count == 0 { return }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 32)
-	collections.array_alloc_append(&stack, root)
+	stack := collections.array_make(base.Handle, 32, context.temp_allocator)
+	collections.append(&stack, root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.pop(&stack) or_else {})
 		n := get(d, h)
 		if n == nil || n.kind != .Element { continue }
-		if b, ok := collections.map_alloc_get(&w.tags, n.name); ok { bits |= b }
+		if b, ok := collections.get(&w.tags, n.name); ok { bits |= b }
 		for a in n.attrs {
-			if b, ok := collections.map_alloc_get(&w.attrs, a.name); ok { bits |= b }
+			if b, ok := collections.get(&w.attrs, a.name); ok { bits |= b }
 			switch a.name {
-			case "id": if b, ok := collections.map_alloc_get(&w.ids, a.value); ok { bits |= b }
+			case "id": if b, ok := collections.get(&w.ids, a.value); ok { bits |= b }
 			case "class":
 				if w.classes.count == 0 { continue }
 				rest := a.value
@@ -224,12 +224,12 @@ subtree_watch :: proc(d: ^Document, root: base.Handle) -> (bits: u64) {
 					for len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\n' || rest[0] == '\r' || rest[0] == '\f') { rest = rest[1:] }
 					end := 0
 					for end < len(rest) && !(rest[end] == ' ' || rest[end] == '\t' || rest[end] == '\n' || rest[end] == '\r' || rest[end] == '\f') { end += 1 }
-					if end > 0 { if b, ok := collections.map_alloc_get(&w.classes, rest[:end]); ok { bits |= b } }
+					if end > 0 { if b, ok := collections.get(&w.classes, rest[:end]); ok { bits |= b } }
 					rest = rest[end:]
 				}
 			}
 		}
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { collections.array_alloc_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = get(d, ch).next { collections.append(&stack, ch) }
 	}
 	return
 }

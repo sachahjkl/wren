@@ -290,7 +290,7 @@ math_binary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 // max(0) min(1) hypot(2)
 @(private = "file")
 math_nary :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
-	vals := memory.allocator_make_slice(tmp(ctx.rt), f64, len(args))
+	vals := (memory.make_slice(f64, len(args), tmp(ctx.rt)) or_else nil)
 	for a, i in args {
 		d, ok := to_number(ctx, a)
 		if !ok {return EXCEPTION}
@@ -356,7 +356,7 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 	if is_exception(it) {return EXCEPTION}
 	next := get(ctx, it, pa(.A_next))
 	if is_exception(next) {return EXCEPTION}
-	partials := collections.array_alloc_make(tmp(rt), f64, 8)
+	partials := collections.array_make(f64, 8, tmp(rt))
 	pos_inf, neg_inf, nan := false, false, false
 	all_neg_zero := true
 	count := 0
@@ -381,7 +381,7 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 		// Shewchuk grow-expansion; an overflowing partial moves 2^1024 into `overflow`
 		// (the algorithm of the proposal's reference polyfill)
 		i := 0
-		for y in collections.array_alloc_slice(&partials) {
+		for y in collections.to_slice(&partials) {
 			yy := y
 			if abs(x) < abs(yy) {x, yy = yy, x}
 			hi, lo := two_sum(x, yy)
@@ -398,8 +398,8 @@ math_sum_precise :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: 
 			}
 			x = hi
 		}
-		_ = collections.array_alloc_resize(&partials, i)
-		if x != 0 {collections.array_alloc_append(&partials, x)}
+		_ = collections.resize(&partials, i)
+		if x != 0 {collections.append(&partials, x)}
 	}
 	if nan || (pos_inf && neg_inf) {return mk_float(NAN)}
 	if pos_inf {return mk_float(INF)}

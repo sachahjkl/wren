@@ -59,7 +59,7 @@ timeline_frame :: proc(app: ^App) {
 	if tl.asked {
 		pixels, size, st := render.capture_poll(&app.r)
 		for waited := 0; tl.every && st == .Pending && waited < TIMELINE_COPY_LIMIT_MS; waited += TIMELINE_COPY_POLL_MS {
-			threads.sleep_milliseconds(i64(TIMELINE_COPY_POLL_MS * time.Millisecond) / 1_000_000)
+			threads.sleep(TIMELINE_COPY_POLL_MS * time.Millisecond)
 			pixels, size, st = render.capture_poll(&app.r)
 		}
 		#partial switch st {
@@ -68,11 +68,11 @@ timeline_frame :: proc(app: ^App) {
 			f.pixels, f.w, f.h = pixels, size.x, size.y
 			if tl.scale != 1 {
 				small, w, h := scale_rgba(pixels, size.x, size.y, tl.scale)
-				mem.allocator_free_slice(context.allocator, pixels)
+				mem.free(pixels, context.allocator)
 				f.pixels, f.w, f.h = small, w, h
 			}
 			f.skipped, tl.missed = tl.missed, 0
-			collections.array_alloc_append(&tl.frames, f)
+			collections.append(&tl.frames, f)
 			tl.asked = false
 		case .Pending:
 			tl.missed += 1   // the GPU has not finished the copy: this frame is not recorded
@@ -93,8 +93,8 @@ timeline_frame :: proc(app: ^App) {
 }
 
 timeline_free :: proc(tl: ^Timeline) {
-	for f in collections.array_alloc_slice(&tl.frames) { mem.allocator_free_slice(context.allocator, f.pixels) }
-	collections.array_alloc_destroy(&tl.frames)
+	for f in collections.to_slice(&tl.frames) { mem.free(f.pixels, context.allocator) }
+	collections.destroy(&tl.frames)
 	tl.frames = nil
 	tl.asked, tl.missed, tl.seen = false, 0, 0
 }
@@ -124,10 +124,10 @@ m_timeline :: proc(app: ^App, c: ^Call) -> Reply {
 		mx, _ := remote.param_int(c.params, "max", TIMELINE_FRAMES)
 		tgt, _ := remote.param_string(c.params, "target", "window")
 		scale, most := control_timeline_start(app, s, mx, tgt == "page")
-		return done(fmt.printf_alloc(context.temp_allocator, `{"recording":true,"scale":%.2f,"max":%d}`, fmt.value(scale), fmt.value(most)))
+		return done(fmt.temp(`{{"recording":true,"scale":{:.2f},"max":{}}}`, scale, most))
 	case "status":
 		on, frames := control_timeline_state()
-		return done(fmt.printf_alloc(context.temp_allocator, `{"recording":%v,"frames":%d}`, fmt.value(on), fmt.value(frames)))
+		return done(fmt.temp(`{{"recording":{},"frames":{}}}`, on, frames))
 	case "frames":
 		file, ok := remote.param_string(c.params, "file")
 		if !ok { return fail(remote.ERR_PARAMS, "\"file\": where the frames go") }
@@ -161,28 +161,28 @@ pixels_differing :: proc(a, b: []u8) -> int {
 // What a tool reads: the frames one after the other, each its time in ms (f64), its width and height (i32), its RGBA pixels.
 timeline_write_frames :: proc(tl: ^Timeline, file: string) -> (why: string) {
 	b: collections.Array(u8)
-	defer collections.array_alloc_destroy(&b)
-	for &f in collections.array_alloc_slice(&tl.frames) {
+	defer collections.destroy(&b)
+	for &f in collections.to_slice(&tl.frames) {
 		size := [2]i32{i32(f.w), i32(f.h)}
-		collections.array_alloc_append_slice(&b, ([^]u8)(&f.ms)[:size_of(f.ms)])
-		collections.array_alloc_append_slice(&b, ([^]u8)(&size)[:size_of(size)])
-		collections.array_alloc_append_slice(&b, f.pixels)
+		collections.append_slice(&b, ([^]u8)(&f.ms)[:size_of(f.ms)])
+		collections.append_slice(&b, ([^]u8)(&size)[:size_of(size)])
+		collections.append_slice(&b, f.pixels)
 	}
-	if err := os.write_entire_file(file, collections.array_alloc_slice(&b)); !err { return fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(file)) }
+	if err := os.write_entire_file(file, collections.to_slice(&b)); err != .None { return fmt.temp("cannot write {}", file) }
 	return ""
 }
 
 // Writes the frames to `dir`: NNN.png, sheet.png, timeline.json and index.html (a page that shows them big, one at a time or in a strip,
 // with what is known of each).
 timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (document, why: string) {
-	frames := collections.array_alloc_slice(&tl.frames)
+	frames := collections.to_slice(&tl.frames)
 	if len(frames) == 0 { return "", "no frame was recorded (was `timeline start` called, and did the window draw?)" }
-	if err := os.make_directory_all_err(dir); err != .None && !os.path_exists(dir) { return "", fmt.printf_alloc(context.temp_allocator, "cannot make %s", fmt.value(dir)) }
+	if err := os.make_directory_all(dir); err != .None && !os.exists(dir) { return "", fmt.temp("cannot make {}", dir) }
 	n := len(frames)
 	w, h := frames[0].w, frames[0].h
 	thr := max(30, w * h / 3000)   // pixels that must differ for a frame to count as changed
-	diff := mem.allocator_make_slice(context.temp_allocator, int, int(n))
-	aba := mem.allocator_make_slice(context.temp_allocator, bool, int(n))
+	diff := (mem.make_slice(int, int(n), context.temp_allocator) or_else nil)
+	aba := (mem.make_slice(bool, int(n), context.temp_allocator) or_else nil)
 	for i in 1 ..< n {
 		if frames[i].w == w && frames[i].h == h && frames[i - 1].w == w && frames[i - 1].h == h { diff[i] = pixels_differing(frames[i - 1].pixels, frames[i].pixels) } else { diff[i] = w * h }
 	}
@@ -191,27 +191,27 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 			if pixels_differing(frames[i - 1].pixels, frames[i + 1].pixels) * 5 < min(diff[i], diff[i + 1]) { aba[i] = true }
 		}
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, `{"dir":%s,"frames":[`, fmt.value(base.json_quote(dir)))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, `{{"dir":{},"frames":[`, base.json_quote(dir))
 	flagged, chrome := 0, 0
 	for f, i in frames {
-		file := fmt.printf_alloc(context.temp_allocator, "%s/%03d.png", fmt.value(dir), fmt.value(i))
-		if png, ok := images.encode_rgba(f.pixels, f.w, f.h, .Png, 0, false); ok { _ = os.write_entire_file(file, png); mem.allocator_free_slice(context.allocator, png) }
+		file := fmt.temp("{}/{:03d}.png", dir, i)
+		if png, ok := images.encode_rgba(f.pixels, f.w, f.h, .Png, 0, false); ok { _ = os.write_entire_file(file, png); mem.free(png, context.allocator) }
 		if aba[i] { flagged += 1 }
 		if f.nested { chrome += 1 }
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		fmt.printf_builder(&b, `{"i":%d,"n":%d,"ms":%.1f,"kind":"%s","scroll":%.0f,"hold":%v,"loading":%v,"skipped":%d,"diff":%d,"aba":%v}`, fmt.value(i), fmt.value(f.n), fmt.value(f.ms), fmt.value(f.nested ? "chrome" : "full"), fmt.value(f.scroll), fmt.value(f.hold), fmt.value(f.loading), fmt.value(f.skipped), fmt.value(diff[i]), fmt.value(aba[i]))
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		fmt.write(&b, `{{"i":{},"n":{},"ms":{:.1f},"kind":"{}","scroll":{:.0f},"hold":{},"loading":{},"skipped":{},"diff":{},"aba":{}}}`, i, f.n, f.ms, f.nested ? "chrome" : "full", f.scroll, f.hold, f.loading, f.skipped, diff[i], aba[i])
 	}
 	// the contact sheet: the frames that changed (all of them with `all`), in order, a red frame on an A-B-A and an orange one on a chrome frame
-	shown := collections.array_alloc_make(context.temp_allocator, int, 0)
-	for i in 0 ..< n { if all || i == 0 || diff[i] > thr || aba[i] { collections.array_alloc_append(&shown, i) } }
-	if shown.count > 120 && !all { _ = collections.array_alloc_resize(&shown, 120) }
+	shown := collections.array_make(int, 0, context.temp_allocator)
+	for i in 0 ..< n { if all || i == 0 || diff[i] > thr || aba[i] { collections.append(&shown, i) } }
+	if shown.count > 120 && !all { _ = collections.resize(&shown, 120) }
 	rows := (shown.count + cols - 1) / cols
 	gap := 4
 	sw, sh := cols * (w + gap) + gap, rows * (h + gap) + gap
-	sheet := mem.allocator_make_slice(context.temp_allocator, u8, int(sw * sh * 4))
+	sheet := (mem.make_slice(u8, int(sw * sh * 4), context.temp_allocator) or_else nil)
 	for i in 0 ..< len(sheet) / 4 { sheet[i * 4], sheet[i * 4 + 1], sheet[i * 4 + 2], sheet[i * 4 + 3] = 40, 40, 40, 255 }
-	for k, slot in collections.array_alloc_slice(&shown) {
+	for k, slot in collections.to_slice(&shown) {
 		f := frames[k]
 		if f.w != w || f.h != h { continue }
 		ox, oy := gap + (slot % cols) * (w + gap), gap + (slot / cols) * (h + gap)
@@ -230,18 +230,18 @@ timeline_write :: proc(tl: ^Timeline, dir: string, cols: int, all: bool) -> (doc
 			}
 		}
 	}
-	sheet_path := fmt.printf_alloc(context.temp_allocator, "%s/sheet.png", fmt.value(dir))
-	if png, ok := images.encode_rgba(sheet, sw, sh, .Png, 0, false); ok { _ = os.write_entire_file(sheet_path, png); mem.allocator_free_slice(context.allocator, png) }
-	shown_list := strings.allocator_builder_make(context.temp_allocator)
-	for k, slot in collections.array_alloc_slice(&shown) { if slot > 0 { strings.allocator_builder_append_byte(&shown_list, ',') }; fmt.printf_builder(&shown_list, "%d", fmt.value(k)) }
-	fmt.printf_builder(&b, `],"count":%d,"chrome":%d,"aba":%d,"sheet":%s,"sheetFrames":[%s],"cols":%d,"width":%d,"height":%d}`, fmt.value(n), fmt.value(chrome), fmt.value(flagged), fmt.value(base.json_quote(sheet_path)), fmt.value(strings.allocator_builder_to_string(&shown_list)), fmt.value(cols), fmt.value(w), fmt.value(h))
-	if err := os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/timeline.json", fmt.value(dir)), transmute([]byte)strings.allocator_builder_to_string(&b)); !err { return "", "cannot write timeline.json" }
-	page := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&page, TIMELINE_VIEWER_HEAD)
-	strings.allocator_builder_append_string(&page, strings.allocator_builder_to_string(&b))
-	strings.allocator_builder_append_string(&page, TIMELINE_VIEWER_TAIL)
-	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/index.html", fmt.value(dir)), transmute([]byte)strings.allocator_builder_to_string(&page))
-	return strings.allocator_builder_to_string(&b), ""
+	sheet_path := fmt.temp("{}/sheet.png", dir)
+	if png, ok := images.encode_rgba(sheet, sw, sh, .Png, 0, false); ok { _ = os.write_entire_file(sheet_path, png); mem.free(png, context.allocator) }
+	shown_list := strings.builder_make(0, context.temp_allocator)
+	for k, slot in collections.to_slice(&shown) { if slot > 0 { strings.builder_write_byte(&shown_list, ',') }; fmt.write(&shown_list, "{}", k) }
+	fmt.write(&b, `],"count":{},"chrome":{},"aba":{},"sheet":{},"sheetFrames":[{}],"cols":{},"width":{},"height":{}}}`, n, chrome, flagged, base.json_quote(sheet_path), strings.to_string(&shown_list), cols, w, h)
+	if err := os.write_entire_file(fmt.temp("{}/timeline.json", dir), transmute([]byte)strings.to_string(&b)); err != .None { return "", "cannot write timeline.json" }
+	page := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&page, TIMELINE_VIEWER_HEAD)
+	strings.builder_write_string(&page, strings.to_string(&b))
+	strings.builder_write_string(&page, TIMELINE_VIEWER_TAIL)
+	_ = os.write_entire_file(fmt.temp("{}/index.html", dir), transmute([]byte)strings.to_string(&page))
+	return strings.to_string(&b), ""
 }
 
 TIMELINE_VIEWER_HEAD :: `<!doctype html><meta charset="utf-8"><title>Wren timeline</title>

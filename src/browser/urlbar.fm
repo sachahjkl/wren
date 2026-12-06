@@ -138,7 +138,7 @@ URLBAR_THREAD_VISITS :: 4000
 Urlbar_Index_State :: enum u8 { Idle, Running, Built }
 
 Urlbar_Index_Job :: struct {
-	state:  Urlbar_Index_State,   // Running: the worker owns `idx`, `visits`, `text`
+	state:  Atomic(Urlbar_Index_State),   // Running: the worker owns `idx`, `visits`, `text`
 	text:   []u8,        // every string of `visits`, copied
 	visits: []Visit,     // slices of `text`
 	serial: u64,
@@ -150,14 +150,14 @@ Urlbar_Index_Job :: struct {
 // False while such a build runs (no history suggestions meanwhile).
 urlbar_index_ready :: proc(app: ^App, age: bool = false) -> bool {
 	j := &app.ub.job
-	if j.state != .Idle { return false }
+	if j.state.load(.Acquire) != .Idle { return false }
 	now := unix_ms_now()
 	stale := app.ub.idx.serial == 0 || (age && now - app.ub.idx.now_ms > URL_INDEX_MAX_AGE_MS)
 	if stale && len(app.ghist.visits) >= URLBAR_THREAD_VISITS {
 		urlbar_index_start(app, now)
 		return false
 	}
-	url_index_sync(&app.ub.idx, collections.array_alloc_slice(&app.ghist.visits), app.ghist.serial, now, age)
+	url_index_sync(&app.ub.idx, collections.to_slice(&app.ghist.visits), app.ghist.serial, now, age)
 	return true
 }
 
@@ -165,9 +165,9 @@ urlbar_index_ready :: proc(app: ^App, age: bool = false) -> bool {
 urlbar_index_start :: proc(app: ^App, now: i64) {
 	j := &app.ub.job
 	size := 0
-	for v in collections.array_alloc_slice(&app.ghist.visits) { size += len(v.url) + len(v.title) + len(v.icon) }
-	j.text = memory.allocator_make_slice(context.allocator, u8, int(size))
-	j.visits = memory.allocator_make_slice(context.allocator, Visit, len(app.ghist.visits))
+	for v in collections.to_slice(&app.ghist.visits) { size += len(v.url) + len(v.title) + len(v.icon) }
+	j.text = (memory.make_slice(u8, int(size), context.allocator) or_else nil)
+	j.visits = (memory.make_slice(Visit, len(app.ghist.visits), context.allocator) or_else nil)
 	at := 0
 	take :: proc(text: []u8, at: ^int, s: string) -> string {
 		copy(text[at^:], s)
@@ -175,17 +175,18 @@ urlbar_index_start :: proc(app: ^App, now: i64) {
 		at^ += len(s)
 		return out
 	}
-	for v, i in collections.array_alloc_slice(&app.ghist.visits) {
+	for v, i in collections.to_slice(&app.ghist.visits) {
 		j.visits[i] = Visit{id = v.id, at_ms = v.at_ms, url = take(j.text, &at, v.url), title = take(j.text, &at, v.title), icon = take(j.text, &at, v.icon)}
 	}
-	j.serial, j.now_ms, j.state = app.ghist.serial, now, .Running
+	j.serial, j.now_ms = app.ghist.serial, now
+	j.state.store(.Running, .Release)
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Urlbar_Index_Job)(data)
 		url_index_build(&j.idx, j.visits, j.serial, j.now_ms)
-		sync.atomic_store(&j.state, Urlbar_Index_State.Built)
+		j.state.store(.Built, .Release)
 	}, proc(data: rawptr) {
 		j := (^Urlbar_Index_Job)(data)
-		if j != &the_app.ub.job || j.state != .Built || the_app.ub.app == nil { return }   // (the bar is gone: urlbar_destroy freed it)
+		if j != &the_app.ub.job || j.state.load(.Acquire) != .Built || the_app.ub.app == nil { return }   // (the bar is gone: urlbar_destroy freed it)
 		urlbar_index_adopt()
 		app := the_app.ub.app
 		uv := urlbar_view(app)
@@ -203,9 +204,9 @@ urlbar_index_adopt :: proc() {
 	the_app.ub.idx = j.idx
 	the_app.ub.idx.rebuilds += rebuilds
 	j.idx = {}
-	memory.allocator_free_slice(context.allocator, j.text); memory.allocator_free_slice(context.allocator, j.visits)
+	memory.free(j.text, context.allocator); memory.free(j.visits, context.allocator)
 	j.text, j.visits = nil, nil
-	j.state = .Idle
+	j.state.store(.Idle, .Release)
 }
 
 urlbar_init :: proc(app: ^App) {
@@ -220,15 +221,15 @@ urlbar_view :: proc(app: ^App) -> ^Urlbar_View { return &window_own(app).urlbar 
 
 // The suggestions of a window that closes.
 urlbar_view_destroy :: proc(uv: ^Urlbar_View) {
-	collections.array_alloc_destroy(&uv.rows)
-	memory.allocator_free_string(context.allocator, uv.typed); memory.allocator_free_string(context.allocator, uv.fill_text); memory.allocator_free_string(context.allocator, uv.fill_address)
+	collections.destroy(&uv.rows)
+	memory.free(uv.typed, context.allocator); memory.free(uv.fill_text, context.allocator); memory.free(uv.fill_address, context.allocator)
 	uv^ = {}
 }
 
 urlbar_destroy :: proc(app: ^App) {
 	// a build on the pool: waited for (the pool is still running, so a queued one starts), then freed
-	for sync.atomic_load(&app.ub.job.state) == .Running { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
-	if app.ub.job.state == .Built { urlbar_index_adopt() }
+	for app.ub.job.state.load(.Acquire) == .Running { threads.sleep(time.Millisecond) }
+	if app.ub.job.state.load(.Acquire) == .Built { urlbar_index_adopt() }
 	url_index_destroy(&app.ub.idx)
 	urlbar_view_destroy(urlbar_view(app))
 	app.ub = {}
@@ -236,7 +237,7 @@ urlbar_destroy :: proc(app: ^App) {
 
 urlbar_close :: proc(uv: ^Urlbar_View) {
 	uv.open = false
-	collections.array_alloc_clear(&uv.rows)
+	collections.clear(&uv.rows)
 	uv.sel = 0
 	uv.engine_pick = 0
 	uv.zero, uv.idle = false, false
@@ -247,15 +248,15 @@ urlbar_close :: proc(uv: ^Urlbar_View) {
 set_owned :: proc(s: ^string, v: string) {
 	if s^ == v { return }
 	old := s^
-	s^ = strings.clone_or_empty(context.allocator, v)
-	memory.allocator_free_string(context.allocator, old)
+	s^ = (strings.clone(v, context.allocator) or_else "")
+	memory.free(old, context.allocator)
 }
 
 // The field shows `text`; `mark` < len: the part after it is selected (an inline completion).
 @(private = "file")
 field_show :: proc(f: ^ui.Line_Edit, text: string, mark := -1) {
-	collections.array_alloc_clear(&f.buf)
-	collections.array_alloc_append_slice(&f.buf, transmute([]u8)(text))
+	collections.clear(&f.buf)
+	collections.append_slice(&f.buf, transmute([]u8)(text))
 	f.cursor = f.buf.count
 	f.mark = mark >= 0 ? min(mark, f.buf.count) : f.cursor
 }
@@ -287,7 +288,7 @@ urlbar_cycle_engine :: proc(app: ^App, dir: int) {
 	if n == 0 { return }
 	cur, _ := urlbar_search_of(app, uv)
 	uv.engine_pick = (cur + dir + n) % n + 1
-	for r, i in collections.array_alloc_slice(&uv.rows) { if r.kind == .Search { urlbar_choose(app, i); break } }
+	for r, i in collections.to_slice(&uv.rows) { if r.kind == .Search { urlbar_choose(app, i); break } }
 	request_frames(app, 2)
 }
 
@@ -300,7 +301,7 @@ Fill_Mode :: enum u8 { None, New, Keep }
 // one shown, None drops it.
 urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 	uv := urlbar_view(app)
-	collections.array_alloc_clear(&uv.rows)
+	collections.clear(&uv.rows)
 	uv.sel = 0
 	if fill != .Keep { set_owned(&uv.fill_text, ""); set_owned(&uv.fill_address, "") }
 	uv.rows_serial = urlbar_serial(app)
@@ -309,9 +310,9 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 	max_rows := max(app.ub.cfg.max_rows, 1)
 	if !app.ub.cfg.enabled { uv.open = false; return }
 	if history {
-		start := os.tick_now()
+		start := time.monotonic_now()
 		history = urlbar_index_ready(app)   // (false while a first build runs on a thread)
-		app.ub.query_ms = time.duration_milliseconds(os.tick_since(start))
+		app.ub.query_ms = time.duration_milliseconds(time.monotonic_since(start))
 	}
 	if q == "" {
 		// the field got the keyboard (or is empty): the pages visited most and most lately, when asked for
@@ -326,9 +327,9 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 
 	matches: []Url_Match
 	if history {
-		start := os.tick_now()
+		start := time.monotonic_now()
 		matches = url_index_query(&app.ub.idx, q, max_rows + 4)
-		app.ub.query_ms += time.duration_milliseconds(os.tick_since(start))
+		app.ub.query_ms += time.duration_milliseconds(time.monotonic_since(start))
 	}
 	// the inline completion: its address is the first row
 	fill_entry := -1
@@ -339,41 +340,41 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 			fill_entry = entry
 		}
 	} else if fill == .Keep && uv.fill_text != "" {
-		if i, ok := collections.map_alloc_get(&app.ub.idx.by_url, uv.fill_address); ok { fill_entry = i } else if len(matches) > 0 && matches[0].prefix { fill_entry = matches[0].entry }
+		if i, ok := collections.get(&app.ub.idx.by_url, uv.fill_address); ok { fill_entry = i } else if len(matches) > 0 && matches[0].prefix { fill_entry = matches[0].entry }
 	}
 	searching := is_search_text(app, q)
-	if fill_entry >= 0 { collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .History, entry = fill_entry, fill = true}) }
-	else { collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = searching ? .Search : .Go}) }
+	if fill_entry >= 0 { collections.append(&uv.rows, Urlbar_Row{kind = .History, entry = fill_entry, fill = true}) }
+	else { collections.append(&uv.rows, Urlbar_Row{kind = searching ? .Search : .Go}) }
 	extra_search := !searching && app.ub.cfg.search
 	room := max_rows - (extra_search ? 1 : 0)
 
 	// open tabs (not the current one)
-	terms := strings.fields_alloc(context.temp_allocator, strings.to_lower_alloc(context.temp_allocator, q))
+	terms := (strings.fields((strings.to_lower(q, context.temp_allocator) or_else ""), context.temp_allocator) or_else nil)
 	cur := current_tab(app)
 	if app.ub.cfg.tabs {
 		n := 0
 		for x in tabs_all(app) {
 			if uv.rows.count >= room || n >= app.ub.cfg.max_tab_rows { break }
 			if x == cur || skipped_address(x.url) { continue }
-			lt, lu := strings.to_lower_alloc(context.temp_allocator, x.title), strings.to_lower_alloc(context.temp_allocator, x.url)
+			lt, lu := (strings.to_lower(x.title, context.temp_allocator) or_else ""), (strings.to_lower(x.url, context.temp_allocator) or_else "")
 			all := true
 			for term in terms { if !strings.contains(lt, term) && !strings.contains(lu, term) { all = false; break } }
 			if !all { continue }
-			collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .Tab, tab_id = x.id})
+			collections.append(&uv.rows, Urlbar_Row{kind = .Tab, tab_id = x.id})
 			n += 1
 		}
 	}
 	// the bookmarks that have every word (bookmarks.odin), one row per address
 	if app.ub.cfg.bookmarks {
 		n := 0
-		for b in collections.array_alloc_slice(&app.bms.items) {
+		for b in collections.to_slice(&app.bms.items) {
 			if uv.rows.count >= room || n >= app.ub.cfg.max_bookmark_rows { break }
 			if b.folder || skipped_address(b.url) || urlbar_has_address(app, uv, b.url) { continue }
-			lt, lu := strings.to_lower_alloc(context.temp_allocator, b.title), strings.to_lower_alloc(context.temp_allocator, b.url)
+			lt, lu := (strings.to_lower(b.title, context.temp_allocator) or_else ""), (strings.to_lower(b.url, context.temp_allocator) or_else "")
 			all := true
 			for term in terms { if !strings.contains(lt, term) && !strings.contains(lu, term) { all = false; break } }
 			if !all { continue }
-			collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .Bookmark, tab_id = b.id})
+			collections.append(&uv.rows, Urlbar_Row{kind = .Bookmark, tab_id = b.id})
 			n += 1
 		}
 	}
@@ -382,9 +383,9 @@ urlbar_refresh :: proc(app: ^App, fill: Fill_Mode) {
 		if uv.rows.count >= room { break }
 		e := &app.ub.idx.entries.data[m.entry]
 		if m.entry == fill_entry || skipped_address(e.url) { continue }
-		if !urlbar_has_address(app, uv, e.url) { collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .History, entry = m.entry}) }
+		if !urlbar_has_address(app, uv, e.url) { collections.append(&uv.rows, Urlbar_Row{kind = .History, entry = m.entry}) }
 	}
-	if extra_search { collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .Search}) }
+	if extra_search { collections.append(&uv.rows, Urlbar_Row{kind = .Search}) }
 	uv.open = true
 }
 
@@ -395,10 +396,10 @@ urlbar_serial :: proc(app: ^App) -> u64 { return app.ghist.serial ~ (app.bms.ser
 // Whether a tab or bookmark row of the list opens `address` already.
 @(private = "file")
 urlbar_has_address :: proc(app: ^App, uv: ^Urlbar_View, address: string) -> bool {
-	for r in collections.array_alloc_slice(&uv.rows) {
+	for r in collections.to_slice(&uv.rows) {
 		#partial switch r.kind {
 		case .Tab:      if x := tab_by_id(app, r.tab_id); x != nil && x.url == address { return true }
-		case .Bookmark: if i := bookmark_index(collections.array_alloc_slice(&app.bms.items), r.tab_id); i >= 0 && app.bms.items.data[i].url == address { return true }
+		case .Bookmark: if i := bookmark_index(collections.to_slice(&app.bms.items), r.tab_id); i >= 0 && app.bms.items.data[i].url == address { return true }
 		}
 	}
 	return false
@@ -408,20 +409,20 @@ urlbar_has_address :: proc(app: ^App, uv: ^Urlbar_View, address: string) -> bool
 urlbar_top_sites :: proc(uv: ^Urlbar_View, n: int, shown: string) {
 	for _ in 0 ..< n {
 		best := -1
-		for e, i in collections.array_alloc_slice(&the_app.ub.idx.entries) {
+		for e, i in collections.to_slice(&the_app.ub.idx.entries) {
 			if e.gone || skipped_address(e.url) || e.url == shown { continue }
 			taken := false
-			for r in collections.array_alloc_slice(&uv.rows) { if r.entry == i { taken = true; break } }
+			for r in collections.to_slice(&uv.rows) { if r.entry == i { taken = true; break } }
 			if taken { continue }
 			if best < 0 || e.frecency > the_app.ub.idx.entries.data[best].frecency { best = i }
 		}
 		if best < 0 { break }
-		collections.array_alloc_append(&uv.rows, Urlbar_Row{kind = .History, entry = best})
+		collections.append(&uv.rows, Urlbar_Row{kind = .History, entry = best})
 	}
 }
 
 @(private = "file")
-unix_ms_now :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+unix_ms_now :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 // What row `r` opens (temp).
 @(private = "file")
@@ -432,7 +433,7 @@ row_address :: proc(app: ^App, r: Urlbar_Row) -> string {
 	case .Go:      return address_or_search(app, q)
 	case .Search:  engine, words := urlbar_search_of(app, uv); return search_url(app, words, engine)
 	case .Tab:     if x := tab_by_id(app, r.tab_id); x != nil { return x.url }
-	case .Bookmark: if i := bookmark_index(collections.array_alloc_slice(&app.bms.items), r.tab_id); i >= 0 { return app.bms.items.data[i].url }
+	case .Bookmark: if i := bookmark_index(collections.to_slice(&app.bms.items), r.tab_id); i >= 0 { return app.bms.items.data[i].url }
 	case .History:
 		if r.fill { return uv.fill_address }
 		if r.entry >= 0 && r.entry < app.ub.idx.entries.count { return app.ub.idx.entries.data[r.entry].url }
@@ -460,11 +461,11 @@ urlbar_remove_row :: proc(app: ^App, i: int) {
 	if i < 0 || i >= uv.rows.count || uv.rows.data[i].kind != .History { return }
 	r := uv.rows.data[i]
 	e := &app.ub.idx.entries.data[r.entry]
-	address := strings.clone_or_empty(context.temp_allocator, e.url)
-	ids := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	for v in collections.array_alloc_slice(&app.ghist.visits) { if v.url == address { collections.array_alloc_append(&ids, v.id) } }
+	address := (strings.clone(e.url, context.temp_allocator) or_else "")
+	ids := collections.array_make(u64, 0, context.temp_allocator)
+	for v in collections.to_slice(&app.ghist.visits) { if v.url == address { collections.append(&ids, v.id) } }
 	if ids.count > 0 {
-		global_history_remove(app, collections.array_alloc_slice(&ids))
+		global_history_remove(app, collections.to_slice(&ids))
 		global_history_save(app)   // at once (history.global.save_delay_ms is for the browsing)
 	}
 	url_index_forget(&app.ub.idx, address)
@@ -483,7 +484,7 @@ urlbar_open :: proc(app: ^App, t: ^Tab, i: int, new_tab: bool) -> bool {
 	uv := urlbar_view(app)
 	if !uv.open || i < 0 || i >= uv.rows.count { return false }
 	r := uv.rows.data[i]
-	address := strings.clone_or_empty(context.temp_allocator, row_address(app, r))
+	address := (strings.clone(row_address(app, r), context.temp_allocator) or_else "")
 	if address == "" { return false }
 	if r.kind == .Tab {
 		if x := tab_by_id(app, r.tab_id); x != nil { urlbar_close(uv); ui.set_focus(0); tab_reveal(app, x); return true }
@@ -537,7 +538,7 @@ urlbar_keys :: proc(app: ^App, t: ^Tab) {
 
 	if ui.key_press(.Return, {.Alt}) || ui.key_press(.Return, {.Ctrl}) {
 		if uv.idle || !urlbar_open(app, t, uv.sel, true) {
-			text := strings.clone_or_empty(context.temp_allocator, strings.trim_space(ui.line_edit_string(&wnd.address)))
+			text := (strings.clone(strings.trim_space(ui.line_edit_string(&wnd.address)), context.temp_allocator) or_else "")
 			if text != "" { urlbar_close(uv); tab_open(app, address_or_search(app, text), origin = .User); ui.set_focus(0) }
 		}
 		return
@@ -671,14 +672,14 @@ row_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // Byte ranges of `text` where the words of the query occur (case-insensitive), for ui.label_fuzzy.
 url_match_ranges :: proc(text: string, terms: []string, allocator: Allocator = context.temp_allocator) -> []ui.Fuzzy_Range {
-	low := strings.to_lower_alloc(context.temp_allocator, text)
+	low := (strings.to_lower(text, context.temp_allocator) or_else "")
 	if len(low) != len(text) { return nil }   // (a lower case of another length: no offsets to share)
-	out := collections.array_alloc_make(allocator, ui.Fuzzy_Range, 0)
+	out := collections.array_make(ui.Fuzzy_Range, 0, allocator)
 	for term in terms {
 		if term == "" { continue }
-		if i := strings.index_string(low, term); i >= 0 { collections.array_alloc_append(&out, ui.Fuzzy_Range{i, i + len(term)}) }
+		if i := strings.index_string(low, term); i >= 0 { collections.append(&out, ui.Fuzzy_Range{i, i + len(term)}) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The address as a row shows it: without "https://", nor the "/" of a bare host.
@@ -699,7 +700,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 	rh := ui.dense(em * 2.1)
 	pad := math.round(em * 0.3)
 	q := uv.zero ? "" : strings.trim_space(uv.typed)
-	terms := strings.fields_alloc(context.temp_allocator, strings.to_lower_alloc(context.temp_allocator, q))
+	terms := (strings.fields((strings.to_lower(q, context.temp_allocator) or_else ""), context.temp_allocator) or_else nil)
 	open_at, open_new, remove_at, search_with := -1, false, -1, -1
 	if ui.popover(URLBAR_POPUP, field.rect, w, .Below, align_right = false) {
 		// to a screen reader: a list of suggestions the field controls, its chosen row read as the field's focus
@@ -707,10 +708,10 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 		ui.a11y_set(list, {role = .List_Box, name = i18n.tr("Suggestions")})
 		ui.a11y_set(field, {popup = .Listbox, expanded = true, controls = list.key})
 		ui.spacer(ui.px(pad))
-		for r, i in collections.array_alloc_slice(&uv.rows) {
+		for r, i in collections.to_slice(&uv.rows) {
 			chosen := i == uv.sel && !uv.idle
 			ui.next({width = ui.px(w), height = ui.px(rh), axis = .X, cross = .Center})
-			outer := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###ubo_%d", fmt.value(i)))
+			outer := ui.build_box({}, fmt.temp("###ubo_{}", i))
 			if ui.parent(outer) {
 				ui.spacer(ui.px(pad))
 				if chosen { ui.push_tags("selected") }
@@ -719,7 +720,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 				// (.Chosen: the theme's ink for a selected row reaches its words, on a selection that may be dark)
 				row_flags := ui.Box_Flags{.Clickable, .Draw_Background, .Draw_Hot_Effects, .Hot_Within}
 				if chosen { row_flags += {.Chosen} }
-				row := ui.build_box(row_flags, fmt.printf_alloc(context.temp_allocator, "###ubr_%d", fmt.value(i)))
+				row := ui.build_box(row_flags, fmt.temp("###ubr_{}", i))
 				ui.pop_tags()
 				if chosen { ui.pop_tags() }
 				ui.a11y_set(row, {role = .List_Box_Option, selected = chosen, position = i + 1, set_size = uv.rows.count})
@@ -742,7 +743,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 						if engine >= 0 && engine < len(app.sengines.list) {
 							if tex, ok := favicon_of_url(app, app.sengines.list.data[engine].url); ok { icon.kind, icon.tex = .Favicon, tex }
 						}
-						title, hint = words, fmt.printf_alloc(context.temp_allocator, i18n.tr("Search with %s"), fmt.value(search_engine_name(app, engine)))
+						title, hint = words, fmt.temp(i18n.tr("Search with {}"), search_engine_name(app, engine))
 					case .Tab:
 						if x := tab_by_id(app, r.tab_id); x != nil {
 							icon.tab = tab_icon_of(app, x, f32(tab_icon_px(app)), row.ink)
@@ -750,7 +751,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 						}
 					case .Bookmark:
 						icon.kind = .Globe
-						if bi := bookmark_index(collections.array_alloc_slice(&app.bms.items), r.tab_id); bi >= 0 {
+						if bi := bookmark_index(collections.to_slice(&app.bms.items), r.tab_id); bi >= 0 {
 							b := app.bms.items.data[bi]
 							if tex, ok := favicon_of_url(app, b.url); ok { icon.kind, icon.tex = .Favicon, tex }
 							title, detail, hint = b.title != "" ? b.title : default_tab_title(b.url), shown_address(b.url), i18n.tr("Bookmark")
@@ -785,20 +786,20 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 					// typed rows show the text itself: nothing to point out in it
 					typed_row := r.kind == .Go || r.kind == .Search
 					ui.next({width = ui.px(math.round(tw)), height = ui.pct(1), text_pad = 0, flags = {.Clip}})
-					ui.label_fuzzy(fmt.printf_alloc(ui.frame_allocator(), "%s###ubt", fmt.value(title)), typed_row ? nil : url_match_ranges(title, terms))
+					ui.label_fuzzy(fmt.to_string("{}###ubt", title, allocator = ui.frame_allocator()), typed_row ? nil : url_match_ranges(title, terms))
 					if detail != "" && dw > em {
 						if ui.tags("weak") {
 							ui.next({width = ui.px(math.ceiling(sw)), height = ui.pct(1), text_pad = 0})
-							ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###ubs", fmt.value(sep)))
+							ui.label(fmt.to_string("{}###ubs", sep, allocator = ui.frame_allocator()))
 							ui.next({width = ui.px(math.round(dw)), height = ui.pct(1), text_pad = 0, flags = {.Clip}})
-							ui.label_fuzzy(fmt.printf_alloc(ui.frame_allocator(), "%s###ubd", fmt.value(detail)), url_match_ranges(detail, terms))
+							ui.label_fuzzy(fmt.to_string("{}###ubd", detail, allocator = ui.frame_allocator()), url_match_ranges(detail, terms))
 						}
 					}
 					ui.spacer(ui.fill())
 					if hint != "" {
 						if ui.tags("weak") {
 							ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0})
-							ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###ubh", fmt.value(hint)))
+							ui.label(fmt.to_string("{}###ubh", hint, allocator = ui.frame_allocator()))
 						}
 						ui.space(ui.CONTROL_GAP)
 					}
@@ -831,7 +832,7 @@ urlbar_search_with :: proc(app: ^App, t: ^Tab, engine: int) {
 	uv := urlbar_view(app)
 	uv.engine_pick = engine + 1
 	_, words := urlbar_search_of(app, uv)
-	address := strings.clone_or_empty(context.temp_allocator, search_url(app, words, engine))
+	address := (strings.clone(search_url(app, words, engine), context.temp_allocator) or_else "")
 	urlbar_close(uv)
 	if t == nil { ui.set_focus(0); tab_open(app, address, origin = .User); return }
 	navigate(app, t, address, origin = .User)

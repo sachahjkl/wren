@@ -43,10 +43,10 @@ le32 :: #force_inline proc "contextless" (b: []u8, o: int) -> u32 {
 }
 
 @(private)
-put_le16 :: proc(b: ^collections.Array(u8), v: u32) { collections.array_alloc_append_slice(b, []u8{u8(v), u8(v >> 8)}) }
+put_le16 :: proc(b: ^collections.Array(u8), v: u32) { collections.append_slice(b, []u8{u8(v), u8(v >> 8)}) }
 
 @(private)
-put_le32 :: proc(b: ^collections.Array(u8), v: u32) { collections.array_alloc_append_slice(b, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)}) }
+put_le32 :: proc(b: ^collections.Array(u8), v: u32) { collections.append_slice(b, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)}) }
 
 // MSB-first bit reader (H.264 / AAC / AV1 headers).
 Bit_Reader :: struct {

@@ -16,5 +16,5 @@ POLICY_FILE_NAME :: "policies.txt"
 default_policy_file :: proc(exe: string, allocator: Allocator = context.temp_allocator) -> string {
 	dir := process.parent_dir(exe)
 	if dir == "" { return "" }
-	return (strings.concatenate(allocator, []string{dir, ("\\" #if target.OS == .Windows else "/"), POLICY_FILE_NAME}) or_else "")
+	return (strings.concatenate([]string{dir, ("\\" #if target.OS == .Windows else "/"), POLICY_FILE_NAME}, allocator) or_else "")
 }

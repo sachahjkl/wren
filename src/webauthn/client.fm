@@ -2,7 +2,6 @@
 
 #import "std:strings"
 #import "wb:url"
-#import "std:os"
 
 // The client's checks and values that do not depend on the platform: who the caller is (origin, effective domain),
 // which RP ID it may claim, the collected client data, the ceremony's lifetime.
@@ -48,7 +47,7 @@ is_registrable_suffix_or_equal :: proc(suffix_string, host: string) -> bool {
 	// is caught by the first test; "io" by both)
 	if url.is_public_suffix(suffix) { return false }
 	ps := url.public_suffix(host)
-	if ps == suffix || strings.has_suffix(ps, (strings.concatenate(context.temp_allocator, []string{".", suffix}) or_else "")) { return false }
+	if ps == suffix || strings.has_suffix(ps, (strings.concatenate([]string{".", suffix}, context.temp_allocator) or_else "")) { return false }
 	return true
 }
 
@@ -60,7 +59,7 @@ canonical_host :: proc(s: string) -> (string, bool) {
 		case '/', '\\', '?', '#', '@', ':', ' ', '\t', '\n', '\r': return "", false
 		}
 	}
-	u, ok := url.parse((strings.concatenate(context.temp_allocator, []string{"https://", s, "/"}) or_else ""), nil, context.temp_allocator)
+	u, ok := url.parse((strings.concatenate([]string{"https://", s, "/"}, context.temp_allocator) or_else ""), nil, context.temp_allocator)
 	if !ok || u.host_kind != .Domain || u.port >= 0 || u.path != "/" { return "", false }
 	return u.host, true
 }
@@ -69,53 +68,53 @@ canonical_host :: proc(s: string) -> (string, bool) {
 resolve_rp_id :: proc(caller: Caller, requested: string, has_requested: bool, allocator: Allocator = context.allocator) -> (rp_id: string, st: Status) {
 	if caller.opaque { return "", fail(.Not_Allowed, "NotAllowedError: the document has an opaque origin") }
 	if !is_valid_domain(caller.host) { return "", fail(.Security, "SecurityError: the document's origin is not a domain (an IP address or no host)") }
-	if !has_requested { return strings.clone_or_empty(allocator, caller.host), OK }
+	if !has_requested { return (strings.clone(caller.host, allocator) or_else ""), OK }
 	if !is_registrable_suffix_or_equal(requested, caller.host) {
 		return "", fail(.Security, "SecurityError: the relying party ID is not a registrable domain suffix of, nor equal to, the current domain")
 	}
 	h, _ := canonical_host(requested)
-	return strings.clone_or_empty(allocator, h), OK
+	return (strings.clone(h, allocator) or_else ""), OK
 }
 
 // §5.8.1.2 "JSON-compatible serialization of client data": the exact bytes the authenticator signs the hash of.
 //   {"type":...,"challenge":...,"origin":...,"crossOrigin":true|false[,"topOrigin":...]}
 client_data_json :: proc(kind: Ceremony_Kind, challenge: []byte, caller: Caller, allocator: Allocator = context.allocator) -> []byte {
-	b := strings.allocator_builder_make(allocator, 128 + len(challenge) * 2)
-	strings.allocator_builder_append_string(&b, `{"type":`)
+	b := strings.builder_make(128 + len(challenge) * 2, allocator)
+	strings.builder_write_string(&b, `{"type":`)
 	ccd_string(&b, kind == .Create ? "webauthn.create" : "webauthn.get")
-	strings.allocator_builder_append_string(&b, `,"challenge":`)
-	strings.allocator_builder_append_byte(&b, '"')
+	strings.builder_write_string(&b, `,"challenge":`)
+	strings.builder_write_byte(&b, '"')
 	base64url_write(&b, challenge)   // the alphabet needs no escaping
-	strings.allocator_builder_append_byte(&b, '"')
-	strings.allocator_builder_append_string(&b, `,"origin":`)
+	strings.builder_write_byte(&b, '"')
+	strings.builder_write_string(&b, `,"origin":`)
 	ccd_string(&b, caller.origin)
-	strings.allocator_builder_append_string(&b, caller.cross_origin ? `,"crossOrigin":true` : `,"crossOrigin":false`)
+	strings.builder_write_string(&b, caller.cross_origin ? `,"crossOrigin":true` : `,"crossOrigin":false`)
 	if caller.cross_origin && caller.top_origin != "" {
-		strings.allocator_builder_append_string(&b, `,"topOrigin":`)
+		strings.builder_write_string(&b, `,"topOrigin":`)
 		ccd_string(&b, caller.top_origin)
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_bytes(&b)
+	strings.builder_write_byte(&b, '}')
+	return transmute([]byte)strings.to_string(&b)
 }
 
 // §5.8.1.2 "serialize JSON string": U+0022 and U+005C escaped with a backslash, other code points below U+0020 as
 // \u followed by four lower-case hex digits, everything else as its UTF-8 bytes.
 @(private)
-ccd_string :: proc(b: ^strings.Allocator_Builder, s: string) {
+ccd_string :: proc(b: ^strings.Builder, s: string) {
 	HEX := "0123456789abcdef"
-	strings.allocator_builder_append_byte(b, '"')
+	strings.builder_write_byte(b, '"')
 	for i in 0 ..< len(s) {
 		c := s[i]
 		switch {
-		case c == '"': strings.allocator_builder_append_string(b, `\"`)
-		case c == '\\': strings.allocator_builder_append_string(b, `\\`)
+		case c == '"': strings.builder_write_string(b, `\"`)
+		case c == '\\': strings.builder_write_string(b, `\\`)
 		case c < 0x20:
-			strings.allocator_builder_append_string(b, `\u00`)
-			strings.allocator_builder_append_byte(b, HEX[c >> 4]); strings.allocator_builder_append_byte(b, HEX[c & 15])
-		case: strings.allocator_builder_append_byte(b, c)
+			strings.builder_write_string(b, `\u00`)
+			strings.builder_write_byte(b, HEX[c >> 4]); strings.builder_write_byte(b, HEX[c & 15])
+		case: strings.builder_write_byte(b, c)
 		}
 	}
-	strings.allocator_builder_append_byte(b, '"')
+	strings.builder_write_byte(b, '"')
 }
 
 // The lifetime timer (§5.1.3 step 4, §15.1): the Relying Party's timeout corrected into [min, max], or the default
@@ -130,7 +129,7 @@ effective_timeout :: proc(s: ^Settings, given: u32, has: bool, uv: Requirement) 
 // be an https URL whose host is the caller's effective domain or shares its registrable domain. An empty AppID is the
 // caller's facet id (its origin). Returns the AppID to give the authenticator.
 validate_appid :: proc(caller: Caller, appid: string, allocator: Allocator = context.allocator) -> (string, Status) {
-	if appid == "" { return strings.clone_or_empty(allocator, caller.origin), OK }
+	if appid == "" { return (strings.clone(caller.origin, allocator) or_else ""), OK }
 	u, ok := url.parse(appid, nil, context.temp_allocator)
 	if !ok || u.scheme != "https" || u.host_kind != .Domain { return "", fail(.Security, "SecurityError: the FIDO AppID is not an https URL") }
 	if caller.scheme != "https" { return "", fail(.Security, "SecurityError: a FIDO AppID needs an https origin") }
@@ -139,5 +138,5 @@ validate_appid :: proc(caller: Caller, appid: string, allocator: Allocator = con
 		b, bok := url.registrable_domain(caller.host)
 		if !aok || !bok || a != b { return "", fail(.Security, "SecurityError: the FIDO AppID is not of this site") }
 	}
-	return strings.clone_or_empty(allocator, appid), OK
+	return (strings.clone(appid, allocator) or_else ""), OK
 }

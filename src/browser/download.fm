@@ -107,14 +107,14 @@ parse_content_disposition :: proc(value: string, allocator: Allocator = context.
 		v: string
 		if len(s) > 0 && s[0] == '"' {
 			// quoted-string: backslash escapes
-			sb := strings.allocator_builder_make(context.temp_allocator)
+			sb := strings.builder_make(0, context.temp_allocator)
 			i := 1
 			for i < len(s) && s[i] != '"' {
 				if s[i] == '\\' && i + 1 < len(s) { i += 1 }
-				strings.allocator_builder_append_byte(&sb, s[i])
+				strings.builder_write_byte(&sb, s[i])
 				i += 1
 			}
-			v = strings.allocator_builder_to_string(&sb)
+			v = strings.to_string(&sb)
 			s = i < len(s) ? s[i + 1:] : ""
 			if j := strings.index_byte(s, ';'); j >= 0 { s = s[j + 1:] } else { s = "" }
 		} else {
@@ -128,7 +128,7 @@ parse_content_disposition :: proc(value: string, allocator: Allocator = context.
 		}
 	}
 	name = has_ext ? extended : plain
-	return attachment, strings.clone_or_empty(allocator, name)
+	return attachment, (strings.clone(name, allocator) or_else "")
 }
 
 // RFC 8187 ext-value: charset'language'percent-encoded. UTF-8 and ISO-8859-1 (converted to UTF-8).
@@ -141,22 +141,22 @@ decode_ext_value :: proc(v: string) -> (string, bool) {
 	if q2 < 0 { return "", false }
 	charset := base.ascii_lower(v[:q1])
 	enc := rest[q2 + 1:]
-	raw := collections.array_alloc_make(context.temp_allocator, u8, len(enc))
+	raw := collections.array_make(u8, len(enc), context.temp_allocator)
 	for i := 0; i < len(enc); i += 1 {
 		if enc[i] == '%' {
 			if i + 2 >= len(enc) { return "", false }
 			b, ok := strconv.parse_int(enc[i + 1:i + 3], 16)
 			if !ok { return "", false }
-			collections.array_alloc_append(&raw, u8(b))
+			collections.append(&raw, u8(b))
 			i += 2
-		} else { collections.array_alloc_append(&raw, enc[i]) }
+		} else { collections.append(&raw, enc[i]) }
 	}
 	switch charset {
-	case "utf-8": return string(collections.array_alloc_slice(&raw)), true
+	case "utf-8": return string(collections.to_slice(&raw)), true
 	case "iso-8859-1":
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		for b in collections.array_alloc_slice(&raw) { strings.allocator_builder_append_rune(&sb, u32(rune(b))) }
-		return strings.allocator_builder_to_string(&sb), true
+		sb := strings.builder_make(0, context.temp_allocator)
+		for b in collections.to_slice(&raw) { strings.builder_write_rune(&sb, rune(u32(rune(b)))) }
+		return strings.to_string(&sb), true
 	}
 	return "", false
 }
@@ -174,25 +174,25 @@ download_file_name :: proc(suggested, address, mime: string, max_bytes := DOWNLO
 	}
 	// only the last component: a name never chooses the folder
 	if i := strings.last_index_any(name, "/\\"); i >= 0 { name = name[i + 1:] }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for r in name {
 		switch r {
-		case '<', '>', ':', '"', '|', '?', '*': strings.allocator_builder_append_rune(&sb, u32('_'))
+		case '<', '>', ':', '"', '|', '?', '*': strings.builder_write_rune(&sb, rune(u32('_')))
 		case 0 ..< 32, 0x7f, 0x202e, 0x202d, 0x200e, 0x200f: // controls and bidi overrides (a name could pretend another extension)
-		case: strings.allocator_builder_append_rune(&sb, u32(r))
+		case: strings.builder_write_rune(&sb, rune(u32(r)))
 		}
 	}
-	out := strings.trim_cutset(strings.allocator_builder_to_string(&sb), " .")
+	out := strings.trim(strings.to_string(&sb), " .")
 	if out == "" { out = "download" }
 	ext := filepath.extension(out)
 	if ext == "" || len(ext) > 12 {
-		if e := extension_of_mime(mime); e != "" { out = (strings.concatenate(context.temp_allocator, []string{out, e}) or_else ""); ext = e }
+		if e := extension_of_mime(mime); e != "" { out = (strings.concatenate([]string{out, e}, context.temp_allocator) or_else ""); ext = e }
 	}
 	out = fit_file_name(out, max_bytes)
 	// device names, with or without extensions (Windows reads the part before the first dot: con.tar.gz is CON); the prefix
 	// is one byte more, and what it makes cannot be a device
-	if is_device_name(out) { out = fit_file_name((strings.concatenate(context.temp_allocator, []string{"_", out}) or_else ""), max_bytes) }
-	return strings.clone_or_empty(allocator, out)
+	if is_device_name(out) { out = fit_file_name((strings.concatenate([]string{"_", out}, context.temp_allocator) or_else ""), max_bytes) }
+	return (strings.clone(out, allocator) or_else "")
 }
 
 // `name` in at most `max_bytes` bytes (one at least): whole characters only, the extension kept when it fits (one as long
@@ -208,7 +208,7 @@ fit_file_name :: proc(name: string, max_bytes: int) -> string {
 	for cut > 0 && cut < len(stem) && (stem[cut] & 0xC0) == 0x80 { cut -= 1 }
 	head := strings.trim_right(stem[:cut], " .")
 	if head == "" && ext == "" { return "_" }
-	return (strings.concatenate(context.temp_allocator, []string{head, ext}) or_else "")
+	return (strings.concatenate([]string{head, ext}, context.temp_allocator) or_else "")
 }
 
 // CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0-9 and LPT0-9 (also with the superscript digits ¹ ² ³), whatever follows the first dot.
@@ -257,14 +257,14 @@ extension_of_mime :: proc(mime: string) -> string {
 
 // "name (1).ext", "name (2).ext"... the first that `taken` says is free (`name` itself first).
 unique_file_name :: proc(name: string, taken: proc(name: string, user: rawptr) -> bool, user: rawptr, allocator: Allocator = context.temp_allocator) -> string {
-	if !taken(name, user) { return strings.clone_or_empty(allocator, name) }
+	if !taken(name, user) { return (strings.clone(name, allocator) or_else "") }
 	ext := filepath.extension(name)
 	stem := name[:len(name) - len(ext)]
 	for i in 1 ..< 10_000 {
-		c := fmt.printf_alloc(context.temp_allocator, "%s (%d)%s", fmt.value(stem), fmt.value(i), fmt.value(ext))
-		if !taken(c, user) { return strings.clone_or_empty(allocator, c) }
+		c := fmt.temp("{} ({}){}", stem, i, ext)
+		if !taken(c, user) { return (strings.clone(c, allocator) or_else "") }
 	}
-	return strings.clone_or_empty(allocator, name)
+	return (strings.clone(name, allocator) or_else "")
 }
 
 // An image opened as a document: the image alone, centred on a dark background and fitted to the window, as in
@@ -275,7 +275,7 @@ show_image_document :: proc(app: ^App, load: ^Doc_Load) {
 	name := download_file_name("", t.url, "", allocator = context.temp_allocator)
 	// (style attributes, not a <style> sheet: a sheet of a document written with load_html into a page of a web origin
 	// is not applied, see the report of the chrome branch)
-	html := fmt.printf_alloc(context.temp_allocator, `<!doctype html><html style="color-scheme: dark; background: #0e0e0e; overflow: hidden"><head><meta charset="utf-8"><title>%s</title></head><body style="margin: 0"><img style="position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: auto; display: block; max-width: 100%%; max-height: 100%%" src="%s" alt=""></body></html>`, fmt.value(escape_html(name)), fmt.value(escape_html(t.url)))
+	html := fmt.temp(`<!doctype html><html style="color-scheme: dark; background: #0e0e0e; overflow: hidden"><head><meta charset="utf-8"><title>{}</title></head><body style="margin: 0"><img style="position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: auto; display: block; max-width: 100%; max-height: 100%" src="{}" alt=""></body></html>`, escape_html(name), escape_html(t.url))
 	// (the page is made now, with the document right away: the image response itself made none)
 	if load.page == nil {
 		load.page = page.page_create(&app.loop, &app.loader, &app.page_settings, t.nav, load.final_url, console_sink, t)
@@ -283,7 +283,7 @@ show_image_document :: proc(app: ^App, load: ^Doc_Load) {
 	}
 	page.load_html(load.page, transmute([]byte)html)
 	page.image_document_begin(load.page)
-	set_status(t, fmt.printf_alloc(context.temp_allocator, "HTTP %d, image", fmt.value(load.status)))
+	set_status(t, fmt.temp("HTTP {}, image", load.status))
 }
 
 ////////////////////////////////
@@ -321,7 +321,7 @@ Download :: struct {
 	dir:       string,          // owned: the folder of the temporary file
 	temp:      string,          // owned: the temporary file ("" once moved or removed)
 	path:      string,          // owned: the destination ("" until known)
-	handle:    ^os.File,        // the open temporary file (nil: none)
+	handle:    os.File,         // the open temporary file (.Closed: none)
 	task:      base.Handle,
 	scope:     ^base.Scope,     // the request's (child of the process scope)
 	total:     i64,             // Content-Length, -1 unknown
@@ -357,20 +357,20 @@ Download_Settings :: struct {
 download_settings_from_prefs :: proc(p: ^config.Prefs) -> Download_Settings {
 	suffix := config.string_of(p, "browser.download.temp_suffix")
 	return {
-		button = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.download.button")),
+		button = (strings.clone(config.string_of(p, "browser.download.button"), context.allocator) or_else ""),
 		ask = config.bool_of(p, "browser.download.ask"),
-		dir = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.download.directory")),
+		dir = (strings.clone(config.string_of(p, "browser.download.directory"), context.allocator) or_else ""),
 		max_bytes = int(config.int_of(p, "browser.download.max_bytes")),
 		flush = int(config.int_of(p, "browser.download.flush_bytes")),
 		list_max = int(config.int_of(p, "browser.download.list_max")),
-		suffix = strings.clone_or_empty(context.allocator, suffix != "" ? suffix : ".wrenpart"),
+		suffix = (strings.clone(suffix != "" ? suffix : ".wrenpart", context.allocator) or_else ""),
 	}
 }
 
 download_settings_destroy :: proc(s: ^Download_Settings) {
-	memory.allocator_free_string(context.allocator, s.dir)
-	memory.allocator_free_string(context.allocator, s.suffix)
-	memory.allocator_free_string(context.allocator, s.button)
+	memory.free(s.dir, context.allocator)
+	memory.free(s.suffix, context.allocator)
+	memory.free(s.button, context.allocator)
 	s^ = {}
 }
 
@@ -405,8 +405,8 @@ Folder_Job :: struct { app: ^App, owner: ^platform.Window, start, chosen: string
 
 download_pick_folder :: proc(app: ^App) {
 	if app.dl_picking { return }
-	job := memory.allocator_new(context.allocator, Folder_Job)
-	job.app, job.start = app, strings.clone_or_empty(context.allocator, download_dir(app))
+	job := (memory.new(Folder_Job, context.allocator) or_else nil)
+	job.app, job.start = app, (strings.clone(download_dir(app), context.allocator) or_else "")
 	job.owner = active_window(app).win   // (read here: the dialog's thread does not touch the App)
 	// (a thread of its own, host.run_dialog: the dialog holds it until the user answers)
 	started := host.run_dialog(&app.dialogs, proc(data: rawptr) {
@@ -414,24 +414,24 @@ download_pick_folder :: proc(app: ^App) {
 		dlg := platform.File_Dialog{owner = j.owner, title = "Folder for the downloads", start_dir = j.start, start_known = .Downloads, remember_id = "download_dir"}
 		res := platform.pick_folder_dialog(dlg, context.allocator)
 		defer platform.dialog_result_destroy(&res, context.allocator)
-		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = strings.clone_or_empty(context.allocator, res.paths[0]) }
+		if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
 	}, proc(data: rawptr) {
 		j := (^Folder_Job)(data)
 		j.app.dl_picking = false
 		if j.chosen != "" {
 			if err := config.set_from_string(&j.app.prefs, "browser.download.directory", j.chosen, .User); err != .None {
-				announce(j.app, .Warn, fmt.printf_alloc(context.temp_allocator, "browser.download.directory: %s", fmt.value(config.set_error_text(err))))
+				announce(j.app, .Warn, fmt.temp("browser.download.directory: {}", config.set_error_text(err)))
 			}
 		}
 		app_invalidate(j.app, .Chrome)
-		memory.allocator_free_string(context.allocator, j.start); memory.allocator_free_string(context.allocator, j.chosen); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
 	}, job, proc(data: rawptr) {   // (the browser ended before the answer was read)
 		j := (^Folder_Job)(data)
-		memory.allocator_free_string(context.allocator, j.start); memory.allocator_free_string(context.allocator, j.chosen); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.start, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
 	})
 	if !started {
 		announce(app, .Bad, "The folder dialog could not be opened")
-		memory.allocator_free_string(context.allocator, job.start); memory.allocator_free_ptr(context.allocator, job)
+		memory.free(job.start, context.allocator); memory.free(job, context.allocator)
 		return
 	}
 	app.dl_picking = true
@@ -443,7 +443,7 @@ download_folder_default :: proc(app: ^App) {
 	app_invalidate(app, .Chrome)
 }
 
-dl_now_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+dl_now_ms :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 @(private = "file")
 download_cfg :: proc(app: ^App) {
@@ -464,12 +464,12 @@ download_from_navigation :: proc(app: ^App, load: ^Doc_Load, task: base.Handle, 
 	downloads_prune(app)   // (only here: no download is being worked on)
 	_, suggested := parse_content_disposition(disposition)
 	mime := r.has_mime ? http.mime_essence(r.mime) : ""
-	d := memory.allocator_new(context.allocator, Download)
+	d := (memory.new(Download, context.allocator) or_else nil)
 	app.dls.ids += 1
 	d.app, d.id, d.total = app, app.dls.ids, -1
 	d.started_ms = dl_now_ms()
 	d.sample_ms = d.started_ms
-	d.url = strings.clone_or_empty(context.allocator, r.url)
+	d.url = (strings.clone(r.url, context.allocator) or_else "")
 	d.name = download_file_name(suggested, r.url, mime, allocator = context.allocator)
 	if v, ok := http.get_header(r.headers, "content-length"); ok {
 		if n, nok := strconv.parse_i64(strings.trim_space(v)); nok && n >= 0 { d.total = n }
@@ -484,15 +484,15 @@ download_from_navigation :: proc(app: ^App, load: ^Doc_Load, task: base.Handle, 
 		// (the process ends, or the download is freed: a download still running is cancelled the usual way)
 		if dl.state == .Receiving || dl.state == .Flushing || dl.state == .Awaiting_Path { download_to(dl, .Cancelled) }
 	}, d)
-	collections.array_alloc_append(&app.dls.list, d)
+	collections.append(&app.dls.list, d)
 	load.task = base.NIL_HANDLE
 
 	// the temporary file, next to where it will most likely go (opened off the interface thread)
-	d.dir = strings.clone_or_empty(context.allocator, download_dir(app))
+	d.dir = (strings.clone(download_dir(app), context.allocator) or_else "")
 	download_open_start(app, d)
 	if !download_finished(d) {
 		window_ask(app, .Downloads_Panel)   // the button's drop-down shows it running (downloads_ui.odin)
-		if app.dls.cfg.button == "never" { announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "Downloading %s", fmt.value(d.name))) }
+		if app.dls.cfg.button == "never" { announce(app, .Info, fmt.temp("Downloading {}", d.name)) }
 		if app.dls.cfg.ask { download_dialog_open(app, d) }
 	}
 	nav_cancel(app, load.tab, load, .Downloaded)   // `load` is gone after this
@@ -506,7 +506,7 @@ Open_Job :: struct {
 	name:   string,     // process_allocator
 	suffix: string,     // process_allocator
 	temp:   string,     // process_allocator (set by worker on success)
-	handle: ^os.File,   // set by worker on success
+	handle: os.File,    // set by worker on success
 }
 
 // Opens the temporary file for `d` on the blocking pool (falling back to synchronous only when no pool runs).
@@ -514,12 +514,12 @@ Open_Job :: struct {
 download_open_start :: proc(app: ^App, d: ^Download) {
 	pa := base.process_allocator()
 	suffix := app.dls.cfg.suffix != "" ? app.dls.cfg.suffix : ".wrenpart"
-	job := memory.allocator_new(pa, Open_Job)
+	job := (memory.new(Open_Job, pa) or_else nil)
 	job^ = {
 		d      = d,
-		dir    = strings.clone_or_empty(pa, d.dir),
-		name   = strings.clone_or_empty(pa, d.name),
-		suffix = strings.clone_or_empty(pa, suffix),
+		dir    = (strings.clone(d.dir, pa) or_else ""),
+		name   = (strings.clone(d.name, pa) or_else ""),
+		suffix = (strings.clone(suffix, pa) or_else ""),
 	}
 	d.out += {.Open}
 	if profile_pool_ready(app) {
@@ -535,18 +535,18 @@ download_open_work :: proc(data: rawptr) {
 	j := (^Open_Job)(data)
 	pa := base.process_allocator()
 	for i in 0 ..< 1000 {
-		base_name := i == 0 ? j.name : fmt.printf_alloc(context.temp_allocator, "%s (%d)", fmt.value(j.name), fmt.value(i))
-		path := fsx.path_join(j.dir, (strings.concatenate(context.temp_allocator, []string{base_name, j.suffix}) or_else ""))
+		base_name := i == 0 ? j.name : fmt.temp("{} ({})", j.name, i)
+		path := fsx.path_join(j.dir, (strings.concatenate([]string{base_name, j.suffix}, context.temp_allocator) or_else ""))
 		// O_EXCL: the open fails when the name is taken (CREATE_NEW), so a name free when it opens stays this download's.
 		// A taken name is tried again under the next number; any other failure (an unwritable folder) stops at once, which
 		// os.exists distinguishes without inspecting a platform-specific error code.
 		h, err := os.open(path, os.File_Flags{.Write} | os.File_Flags{.Create} | os.File_Flags{.Excl})
 		if err == .None {
 			j.handle = h
-			j.temp = strings.clone_or_empty(pa, path)
+			j.temp = (strings.clone(path, pa) or_else "")
 			return
 		}
-		if !os.path_exists(path) { return }
+		if !os.exists(path) { return }
 	}
 }
 
@@ -555,12 +555,12 @@ download_open_discard :: proc(data: rawptr) {
 	j := (^Open_Job)(data)
 	pa := base.process_allocator()
 	if j.d != nil { j.d.out -= {.Open} }
-	if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
-	memory.allocator_free_string(pa, j.dir)
-	memory.allocator_free_string(pa, j.name)
-	memory.allocator_free_string(pa, j.suffix)
-	memory.allocator_free_string(pa, j.temp)
-	memory.allocator_free_ptr(pa, j)
+	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+	memory.free(j.dir, pa)
+	memory.free(j.name, pa)
+	memory.free(j.suffix, pa)
+	memory.free(j.temp, pa)
+	memory.free(j, pa)
 }
 
 @(private = "file")
@@ -569,32 +569,32 @@ download_open_done :: proc(data: rawptr) {
 	d := j.d
 	pa := base.process_allocator()
 	defer {
-		if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
-		memory.allocator_free_string(pa, j.dir)
-		memory.allocator_free_string(pa, j.name)
-		memory.allocator_free_string(pa, j.suffix)
-		memory.allocator_free_string(pa, j.temp)
-		memory.allocator_free_ptr(pa, j)
+		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+		memory.free(j.dir, pa)
+		memory.free(j.name, pa)
+		memory.free(j.suffix, pa)
+		memory.free(j.temp, pa)
+		memory.free(j, pa)
 	}
 	d.out -= {.Open}
 	if download_finished(d) {
 		// Cancelled or failed while opening: close and delete the temp file off the UI thread.
 		h := j.handle
-		j.handle = nil
+		j.handle = {}
 		download_close_and_remove(d.app, h, j.temp)
 		download_temp_drop(d)
 		app_invalidate(d.app, .Chrome)
 		return
 	}
-	if j.handle == nil {
-		download_to(d, .Failed, fmt.printf_alloc(context.temp_allocator, "cannot write in %s", fmt.value(d.dir)))
+	if j.handle.kind == .Closed {
+		download_to(d, .Failed, fmt.temp("cannot write in {}", d.dir))
 		app_invalidate(d.app, .Chrome)
 		return
 	}
 	d.handle = j.handle
-	j.handle = nil
-	memory.allocator_free_string(context.allocator, d.temp)
-	d.temp = strings.clone_or_empty(context.allocator, j.temp)
+	j.handle = {}
+	memory.free(d.temp, context.allocator)
+	d.temp = (strings.clone(j.temp, context.allocator) or_else "")
 	download_advance(d)
 	app_invalidate(d.app, .Chrome)
 }
@@ -605,7 +605,7 @@ download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	#partial switch ev.kind {
 	case .Data:
 		if d.state != .Receiving { return }
-		collections.array_alloc_append_slice(&d.pending, ev.data)
+		collections.append_slice(&d.pending, ev.data)
 		d.received += i64(len(ev.data))
 		// the speed: measured over at least a third of a second, smoothed (a steady figure for the bar and the time left)
 		if now := dl_now_ms(); now - d.sample_ms >= DOWNLOAD_SPEED_SAMPLE_MS {
@@ -627,7 +627,7 @@ download_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 
 Write_Job :: struct {
 	d:      ^Download,
-	handle: ^os.File,
+	handle: os.File,
 	buf:    []byte,   // owned
 	offset: i64,
 	ok:     bool,
@@ -637,7 +637,7 @@ Write_Job :: struct {
 // Writes `buf` at `offset` (positional: the offset is the download's, not a cursor of the file that a worker thread would
 // share). os.write_at is pwrite on POSIX and WriteFile with an OVERLAPPED on Windows.
 @(private = "file")
-write_at :: proc(h: ^os.File, buf: []byte, offset: i64) -> (ok: bool, err: os.Error) {
+write_at :: proc(h: os.File, buf: []byte, offset: i64) -> (ok: bool, err: os.Error) {
 	done := 0
 	for done < len(buf) {
 		n, werr := os.write_at(h, buf[done:], offset + i64(done))
@@ -658,16 +658,16 @@ download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 	case .Receiving, .Flushing, .Awaiting_Path:
 	case .Moving:
 		pa := base.process_allocator()
-		job := memory.allocator_new(pa, Move_Job)
+		job := (memory.new(Move_Job, pa) or_else nil)
 		job^ = {
 			d      = d,
 			handle = d.handle,
-			temp   = strings.clone_or_empty(pa, d.temp),
-			dir    = strings.clone_or_empty(pa, d.dir),
-			name   = strings.clone_or_empty(pa, d.name),
-			path   = strings.clone_or_empty(pa, d.path),
+			temp   = (strings.clone(d.temp, pa) or_else ""),
+			dir    = (strings.clone(d.dir, pa) or_else ""),
+			name   = (strings.clone(d.name, pa) or_else ""),
+			path   = (strings.clone(d.path, pa) or_else ""),
 		}
-		d.handle = nil
+		d.handle = {}
 		d.out += {.Move}
 		if profile_pool_ready(app) {
 			host.run_blocking(&app.blocking, download_move_work, download_move_done, job, download_move_discard)
@@ -677,15 +677,15 @@ download_to :: proc(d: ^Download, to: Download_State, why: string = "") {
 		}
 	case .Done:
 		d.size = d.received
-		if profile_can_tell(app) { announce(app, .Good, fmt.printf_alloc(context.temp_allocator, "Saved %s", fmt.value(filepath.base_name(d.path)))) }
+		if profile_can_tell(app) { announce(app, .Good, fmt.temp("Saved {}", filepath.base_name(d.path))) }
 		notification_download(app, d)   // notification_shell.odin: told by the system when Wren is not in front
 		download_ended(d)
 	case .Failed, .Cancelled:
 		if d.task != base.NIL_HANDLE { fetch.cancel(&app.loader, d.task); d.task = base.NIL_HANDLE }
 		if to == .Failed {
-			memory.allocator_free_string(context.allocator, d.error)
-			d.error = strings.clone_or_empty(context.allocator, why)
-			if profile_can_tell(app) { announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, "Download failed: %s", fmt.value(d.name))) }
+			memory.free(d.error, context.allocator)
+			d.error = (strings.clone(why, context.allocator) or_else "")
+			if profile_can_tell(app) { announce(app, .Bad, fmt.temp("Download failed: {}", d.name)) }
 		}
 		download_temp_drop(d)
 		download_ended(d)
@@ -699,14 +699,14 @@ download_advance :: proc(d: ^Download) {
 	flush_at := max(app.dls.cfg.flush, 1)
 	#partial switch d.state {
 	case .Receiving, .Flushing:
-		if .Open not_in d.out && .Write not_in d.out && d.handle != nil && d.pending.count > 0 && (d.pending.count >= flush_at || d.state == .Flushing) {
+		if .Open not_in d.out && .Write not_in d.out && d.handle.kind != .Closed && d.pending.count > 0 && (d.pending.count >= flush_at || d.state == .Flushing) {
 			pa := base.process_allocator()
-			job := memory.allocator_new(pa, Write_Job)
+			job := (memory.new(Write_Job, pa) or_else nil)
 			job.d, job.handle, job.offset = d, d.handle, d.queued
-			job.buf = memory.allocator_make_slice(pa, byte, d.pending.count)
-			copy(job.buf, collections.array_alloc_slice(&d.pending))
+			job.buf = (memory.make_slice(byte, d.pending.count, pa) or_else nil)
+			copy(job.buf, collections.to_slice(&d.pending))
 			d.queued += i64(d.pending.count)
-			collections.array_alloc_clear(&d.pending)
+			collections.clear(&d.pending)
 			d.out += {.Write}
 			if profile_pool_ready(app) {
 				host.run_blocking(&app.blocking, proc(data: rawptr) {
@@ -736,8 +736,8 @@ write_discard :: proc(data: rawptr) {
 	j := (^Write_Job)(data)
 	pa := base.process_allocator()
 	if j.d != nil { j.d.out -= {.Write} }
-	memory.allocator_free_slice(pa, j.buf)
-	memory.allocator_free_ptr(pa, j)
+	memory.free(j.buf, pa)
+	memory.free(j, pa)
 }
 
 @(private = "file")
@@ -745,9 +745,9 @@ write_done :: proc(data: rawptr) {
 	j := (^Write_Job)(data)
 	d := j.d
 	pa := base.process_allocator()
-	defer { memory.allocator_free_slice(pa, j.buf); memory.allocator_free_ptr(pa, j) }
+	defer { memory.free(j.buf, pa); memory.free(j, pa) }
 	d.out -= {.Write}
-	if !j.ok { download_to(d, .Failed, fmt.printf_alloc(context.temp_allocator, "cannot write %s (%v)", fmt.value(d.temp), fmt.value(int(j.err)))) }
+	if !j.ok { download_to(d, .Failed, fmt.temp("cannot write {} ({})", d.temp, int(j.err))) }
 	if download_finished(d) { download_temp_drop(d); return }   // (it ended while the write was out)
 	download_advance(d)
 	app_invalidate(d.app, .Chrome)
@@ -757,19 +757,19 @@ write_done :: proc(data: rawptr) {
 @(private = "file")
 download_temp_drop :: proc(d: ^Download) {
 	if .Open in d.out || .Write in d.out { return }   // (open_done / write_done calls it again)
-	collections.array_alloc_clear(&d.pending)
-	collections.array_alloc_shrink(&d.pending)
+	collections.clear(&d.pending)
+	collections.shrink(&d.pending)
 	h := d.handle
-	d.handle = nil
+	d.handle = {}
 	temp := d.temp
 	d.temp = ""
 	download_close_and_remove(d.app, h, temp)
-	memory.allocator_free_string(context.allocator, temp)
+	memory.free(temp, context.allocator)
 }
 
 @(private = "file")
 Close_Remove_Job :: struct {
-	handle: ^os.File,
+	handle: os.File,
 	path:   string,   // process_allocator
 }
 
@@ -777,28 +777,28 @@ Close_Remove_Job :: struct {
 close_remove_discard :: proc(data: rawptr) {
 	j := (^Close_Remove_Job)(data)
 	pa := base.process_allocator()
-	if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
-	memory.allocator_free_string(pa, j.path)
-	memory.allocator_free_ptr(pa, j)
+	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+	memory.free(j.path, pa)
+	memory.free(j, pa)
 }
 
-// Closes `handle` (if non-nil) and removes `path` (if non-empty) on the blocking pool: a slow disk or share never holds
+// Closes `handle` (if open) and removes `path` (if non-empty) on the blocking pool: a slow disk or share never holds
 // the interface, and closing precedes removal on the same worker (required on Windows). At the end of the browser, when
 // the pool is gone, runs on this thread.
 @(private)
-download_close_and_remove :: proc(app: ^App, handle: ^os.File, path: string) {
-	if handle == nil && path == "" { return }
+download_close_and_remove :: proc(app: ^App, handle: os.File, path: string) {
+	if handle.kind == .Closed && path == "" { return }
 	if !profile_pool_ready(app) {
-		if handle != nil { _ = os.close(handle) }
+		if handle.kind != .Closed { _ = os.close(handle) }
 		if path != "" { _ = os.remove(path) }
 		return
 	}
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Close_Remove_Job)
-	j^ = {handle = handle, path = strings.clone_or_empty(pa, path)}
+	j := (memory.new(Close_Remove_Job, pa) or_else nil)
+	j^ = {handle = handle, path = (strings.clone(path, pa) or_else "")}
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Close_Remove_Job)(data)
-		if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
+		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
 		if j.path != "" { _ = os.remove(j.path) }
 	}, close_remove_discard, j, close_remove_discard)
 }
@@ -806,7 +806,7 @@ download_close_and_remove :: proc(app: ^App, handle: ^os.File, path: string) {
 // Removes a file of a download on the blocking pool: a slow disk or share never holds the interface. At the end of the
 // browser, when the pool is gone, on this thread.
 download_remove_file :: proc(app: ^App, path: string) {
-	download_close_and_remove(app, nil, path)
+	download_close_and_remove(app, {}, path)
 }
 
 // The move of the temporary file to its place. The move can cross volumes (the Save dialog may put the file on another
@@ -816,7 +816,7 @@ download_remove_file :: proc(app: ^App, path: string) {
 @(private = "file")
 Move_Job :: struct {
 	d:                     ^Download,
-	handle:                ^os.File,   // closed on the worker before moving
+	handle:                os.File,    // closed on the worker before moving
 	temp, dir, name, path: string,     // process_allocator; `path` "": a free name in `dir`
 	error:                 string,     // process_allocator: why it failed ("": moved)
 }
@@ -825,20 +825,20 @@ Move_Job :: struct {
 download_move_work :: proc(data: rawptr) {
 	j := (^Move_Job)(data)
 	pa := base.process_allocator()
-	if j.handle != nil {
+	if j.handle.kind != .Closed {
 		err := os.close(j.handle)
-		j.handle = nil
+		j.handle = {}
 		if err != .None {
-			j.error = fmt.printf_alloc(pa, "cannot close %s (%v)", fmt.value(j.temp), fmt.value(int(err)))
+			j.error = fmt.to_string("cannot close {} ({})", j.temp, int(err), allocator = pa)
 			return
 		}
 	}
 	if j.path == "" {
-		taken :: proc(name: string, user: rawptr) -> bool { return os.path_exists(fsx.path_join((^string)(user)^, name)) }
-		memory.allocator_free_string(pa, j.path)
+		taken :: proc(name: string, user: rawptr) -> bool { return os.exists(fsx.path_join((^string)(user)^, name)) }
+		memory.free(j.path, pa)
 		j.path = fsx.path_join(j.dir, unique_file_name(j.name, taken, &j.dir), allocator = pa)
 	}
-	if ok, why := download_move(j.temp, j.path); !ok { j.error = fmt.printf_alloc(pa, "cannot move it to %s (%s)", fmt.value(j.path), fmt.value(why)) }
+	if ok, why := download_move(j.temp, j.path); !ok { j.error = fmt.to_string("cannot move it to {} ({})", j.path, why, allocator = pa) }
 }
 
 @(private = "file")
@@ -846,9 +846,9 @@ download_move_discard :: proc(data: rawptr) {
 	j := (^Move_Job)(data)
 	pa := base.process_allocator()
 	if j.d != nil { j.d.out -= {.Move} }
-	if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
-	memory.allocator_free_string(pa, j.temp); memory.allocator_free_string(pa, j.dir); memory.allocator_free_string(pa, j.name); memory.allocator_free_string(pa, j.path); memory.allocator_free_string(pa, j.error)
-	memory.allocator_free_ptr(pa, j)
+	if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+	memory.free(j.temp, pa); memory.free(j.dir, pa); memory.free(j.name, pa); memory.free(j.path, pa); memory.free(j.error, pa)
+	memory.free(j, pa)
 }
 
 @(private = "file")
@@ -857,16 +857,16 @@ download_move_done :: proc(data: rawptr) {
 	d := j.d
 	pa := base.process_allocator()
 	defer {
-		if j.handle != nil { _ = os.close(j.handle); j.handle = nil }
-		memory.allocator_free_string(pa, j.temp); memory.allocator_free_string(pa, j.dir); memory.allocator_free_string(pa, j.name); memory.allocator_free_string(pa, j.path); memory.allocator_free_string(pa, j.error)
-		memory.allocator_free_ptr(pa, j)
+		if j.handle.kind != .Closed { _ = os.close(j.handle); j.handle = {} }
+		memory.free(j.temp, pa); memory.free(j.dir, pa); memory.free(j.name, pa); memory.free(j.path, pa); memory.free(j.error, pa)
+		memory.free(j, pa)
 	}
 	d.out -= {.Move}
-	if d.path == "" && j.path != "" { d.path = strings.clone_or_empty(context.allocator, j.path) }
+	if d.path == "" && j.path != "" { d.path = (strings.clone(j.path, context.allocator) or_else "") }
 	if j.error != "" {
 		download_to(d, .Failed, j.error)
 	} else {
-		memory.allocator_free_string(context.allocator, d.temp)
+		memory.free(d.temp, context.allocator)
 		d.temp = ""   // (it is the file now)
 		download_to(d, .Done)
 	}
@@ -903,8 +903,8 @@ Dialog_Job :: struct {
 
 @(private = "file")
 download_dialog_open :: proc(app: ^App, d: ^Download) {
-	job := memory.allocator_new(context.allocator, Dialog_Job)
-	job^ = {d = d, owner = active_window(app).win, name = strings.clone_or_empty(context.allocator, d.name), dir = strings.clone_or_empty(context.allocator, d.dir)}
+	job := (memory.new(Dialog_Job, context.allocator) or_else nil)
+	job^ = {d = d, owner = active_window(app).win, name = (strings.clone(d.name, context.allocator) or_else ""), dir = (strings.clone(d.dir, context.allocator) or_else "")}
 	if !host.run_dialog(&app.dialogs, download_dialog_work, download_dialog_done, job, download_dialog_discard) {
 		download_dialog_discard(job)
 		return   // (no dialog: it goes to the folder under a free name, as with browser.download.ask off)
@@ -928,21 +928,21 @@ download_dialog_work :: proc(data: rawptr) {
 	filters: [1]platform.File_Filter
 	if len(ext) > 1 {
 		dlg.default_ext = ext[1:]
-		label := (strings.concatenate(context.temp_allocator, []string{strings.to_upper_alloc(context.temp_allocator, ext[1:]), " file"}) or_else "")
-		patterns := [1]string{(strings.concatenate(context.temp_allocator, []string{"*", ext}) or_else "")}
+		label := (strings.concatenate([]string{(strings.to_upper(ext[1:], context.temp_allocator) or_else ""), " file"}, context.temp_allocator) or_else "")
+		patterns := [1]string{(strings.concatenate([]string{"*", ext}, context.temp_allocator) or_else "")}
 		filters[0] = {name = label, patterns = patterns[:]}
 		dlg.filters = filters[:]
 	}
 	res := platform.save_file_dialog(dlg, context.allocator)
 	defer platform.dialog_result_destroy(&res, context.allocator)
-	if res.status == .Chosen && len(res.paths) > 0 { j.chosen = strings.clone_or_empty(context.allocator, res.paths[0]) }
+	if res.status == .Chosen && len(res.paths) > 0 { j.chosen = (strings.clone(res.paths[0], context.allocator) or_else "") }
 }
 
 // The browser ended after the answer came and before it was read (host.dialogs_destroy).
 @(private = "file")
 download_dialog_discard :: proc(data: rawptr) {
 	j := (^Dialog_Job)(data)
-	memory.allocator_free_string(context.allocator, j.name); memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_string(context.allocator, j.chosen); memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.name, context.allocator); memory.free(j.dir, context.allocator); memory.free(j.chosen, context.allocator); memory.free(j, context.allocator)
 }
 
 @(private = "file")
@@ -953,7 +953,7 @@ download_dialog_done :: proc(data: rawptr) {
 	d.out -= {.Dialog}
 	if download_finished(d) { return }   // (it ended meanwhile: failed, or cancelled from the list)
 	if j.chosen == "" { download_to(d, .Cancelled); app_invalidate(d.app, .Chrome); return }
-	memory.allocator_free_string(context.allocator, d.path)
+	memory.free(d.path, context.allocator)
 	d.path, j.chosen = j.chosen, ""
 	download_advance(d)
 	app_invalidate(d.app, .Chrome)
@@ -967,22 +967,22 @@ download_running :: proc(d: ^Download) -> bool { return !download_finished(d) }
 
 downloads_active :: proc(app: ^App) -> int {
 	n := 0
-	for d in collections.array_alloc_slice(&app.dls.list) { if download_running(d) { n += 1 } }
+	for d in collections.to_slice(&app.dls.list) { if download_running(d) { n += 1 } }
 	return n
 }
 
 // Stops every download in progress (wren ctl reset).
 downloads_cancel_all :: proc(app: ^App) {
-	for d in collections.array_alloc_slice(&app.dls.list) { download_cancel(d) }
+	for d in collections.to_slice(&app.dls.list) { download_cancel(d) }
 }
 
 // The finished downloads past browser.download.list_max go (never one with work still out).
 @(private = "file")
 downloads_prune :: proc(app: ^App) {
 	finished := 0
-	for d in collections.array_alloc_slice(&app.dls.list) { if download_finished(d) { finished += 1 } }
+	for d in collections.to_slice(&app.dls.list) { if download_finished(d) { finished += 1 } }
 	k := 0
-	for d in collections.array_alloc_slice(&app.dls.list) {
+	for d in collections.to_slice(&app.dls.list) {
 		if finished > app.dls.cfg.list_max && downloads_removable(d) {
 			download_free(d)
 			finished -= 1
@@ -991,18 +991,18 @@ downloads_prune :: proc(app: ^App) {
 		app.dls.list.data[k] = d
 		k += 1
 	}
-	_ = collections.array_alloc_resize(&app.dls.list, k)
+	_ = collections.resize(&app.dls.list, k)
 }
 
 @(private = "file")
 download_free :: proc(d: ^Download) {
 	if d.scope != nil { base.scope_close(d.scope) }   // (nil once the process scope closed it; a running one is cancelled)
 	h := d.handle
-	d.handle = nil
+	d.handle = {}
 	download_close_and_remove(d.app, h, d.state != .Done ? d.temp : "")
-	memory.allocator_free_string(context.allocator, d.url); memory.allocator_free_string(context.allocator, d.name); memory.allocator_free_string(context.allocator, d.dir); memory.allocator_free_string(context.allocator, d.temp); memory.allocator_free_string(context.allocator, d.path); memory.allocator_free_string(context.allocator, d.error)
-	collections.array_alloc_destroy(&d.pending)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.url, context.allocator); memory.free(d.name, context.allocator); memory.free(d.dir, context.allocator); memory.free(d.temp, context.allocator); memory.free(d.path, context.allocator); memory.free(d.error, context.allocator)
+	collections.destroy(&d.pending)
+	memory.free(d, context.allocator)
 }
 
 ////////////////////////////////
@@ -1016,7 +1016,7 @@ downloads_removable :: proc(d: ^Download) -> bool { return download_finished(d) 
 // Takes a finished download off the list (the file stays where it is).
 download_remove :: proc(app: ^App, d: ^Download) {
 	if !downloads_removable(d) { return }
-	for x, i in collections.array_alloc_slice(&app.dls.list) { if x == d { collections.array_alloc_ordered_remove(&app.dls.list, i); break } }
+	for x, i in collections.to_slice(&app.dls.list) { if x == d { collections.ordered_remove(&app.dls.list, i); break } }
 	download_free(d)
 	downloads_save(app)
 	app_invalidate(app, .Chrome)
@@ -1025,12 +1025,12 @@ download_remove :: proc(app: ^App, d: ^Download) {
 // "Clear list": every finished download goes off the list (the files stay).
 download_clear_finished :: proc(app: ^App) {
 	k := 0
-	for d in collections.array_alloc_slice(&app.dls.list) {
+	for d in collections.to_slice(&app.dls.list) {
 		if downloads_removable(d) { download_free(d); continue }
 		app.dls.list.data[k] = d
 		k += 1
 	}
-	_ = collections.array_alloc_resize(&app.dls.list, k)
+	_ = collections.resize(&app.dls.list, k)
 	downloads_save(app)
 	app_invalidate(app, .Chrome)
 }
@@ -1056,25 +1056,25 @@ Exists_Job :: struct {
 downloads_check_files :: proc(app: ^App) {
 	if app.dls.checking { return }
 	now := dl_now_ms()
-	ids := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	paths := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for d in collections.array_alloc_slice(&app.dls.list) {
+	ids := collections.array_make(u64, 0, context.temp_allocator)
+	paths := collections.array_make(string, 0, context.temp_allocator)
+	for d in collections.to_slice(&app.dls.list) {
 		if d.state != .Done || d.path == "" || now - d.checked_ms <= DOWNLOAD_EXISTS_CHECK_MS { continue }
 		d.checked_ms = now
-		collections.array_alloc_append(&ids, d.id)
-		collections.array_alloc_append(&paths, strings.clone_or_empty(context.allocator, d.path))
+		collections.append(&ids, d.id)
+		collections.append(&paths, (strings.clone(d.path, context.allocator) or_else ""))
 	}
 	if ids.count == 0 { return }
-	job := memory.allocator_new(context.allocator, Exists_Job)
+	job := (memory.new(Exists_Job, context.allocator) or_else nil)
 	job.app = app
-	job.ids = memory.allocator_make_slice(context.allocator, u64, ids.count)
-	copy(job.ids, collections.array_alloc_slice(&ids))
-	job.paths = memory.allocator_make_slice(context.allocator, string, paths.count)
-	copy(job.paths, collections.array_alloc_slice(&paths))
-	job.missing = memory.allocator_make_slice(context.allocator, bool, ids.count)
+	job.ids = (memory.make_slice(u64, ids.count, context.allocator) or_else nil)
+	copy(job.ids, collections.to_slice(&ids))
+	job.paths = (memory.make_slice(string, paths.count, context.allocator) or_else nil)
+	copy(job.paths, collections.to_slice(&paths))
+	job.missing = (memory.make_slice(bool, ids.count, context.allocator) or_else nil)
 	work :: proc(data: rawptr) {
 		j := (^Exists_Job)(data)
-		for p, i in j.paths { j.missing[i] = !os.path_exists(p) }
+		for p, i in j.paths { j.missing[i] = !os.exists(p) }
 	}
 	done :: proc(data: rawptr) {
 		j := (^Exists_Job)(data)
@@ -1082,14 +1082,14 @@ downloads_check_files :: proc(app: ^App) {
 		app.dls.checking = false
 		changed := false
 		for id, i in j.ids {
-			for d in collections.array_alloc_slice(&app.dls.list) {
+			for d in collections.to_slice(&app.dls.list) {
 				if d.id != id { continue }
 				if d.missing != j.missing[i] { d.missing = j.missing[i]; changed = true }
 				break
 			}
 		}
-		for p in j.paths { memory.allocator_free_string(context.allocator, p) }
-		memory.allocator_free_slice(context.allocator, j.ids); memory.allocator_free_slice(context.allocator, j.paths); memory.allocator_free_slice(context.allocator, j.missing); memory.allocator_free_ptr(context.allocator, j)
+		for p in j.paths { memory.free(p, context.allocator) }
+		memory.free(j.ids, context.allocator); memory.free(j.paths, context.allocator); memory.free(j.missing, context.allocator); memory.free(j, context.allocator)
 		if changed { app_invalidate(app, .Chrome) } else { host.quiet_note(&app.loop) }
 	}
 	app.dls.checking = true
@@ -1097,7 +1097,7 @@ downloads_check_files :: proc(app: ^App) {
 }
 
 download_open_file :: proc(d: ^Download) {
-	if !download_file_present(d) { announce(d.app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s is no longer there", fmt.value(d.name))); return }
+	if !download_file_present(d) { announce(d.app, .Warn, fmt.temp("{} is no longer there", d.name)); return }
 	ui.open(d.path)
 }
 
@@ -1109,20 +1109,20 @@ download_reveal :: proc(d: ^Download) {
 download_delete_file :: proc(app: ^App, d: ^Download) {
 	if d.state != .Done || d.path == "" { return }
 	Delete_Job :: struct { app: ^App, id: u64, path: string, failed: bool }
-	j := memory.allocator_new(context.allocator, Delete_Job)
-	j^ = {app = app, id = d.id, path = strings.clone_or_empty(context.allocator, d.path)}
-	drop :: proc(data: rawptr) { j := (^Delete_Job)(data); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_ptr(context.allocator, j) }
+	j := (memory.new(Delete_Job, context.allocator) or_else nil)
+	j^ = {app = app, id = d.id, path = (strings.clone(d.path, context.allocator) or_else "")}
+	drop :: proc(data: rawptr) { j := (^Delete_Job)(data); memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
 	// (on the blocking pool: a file on a slow disk or a share; the row is found again by its id, it may have gone meanwhile)
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Delete_Job)(data)
-		if err := os.remove(j.path); err != .None && os.path_exists(j.path) { j.failed = true }
+		if err := os.remove(j.path); err != .None && os.exists(j.path) { j.failed = true }
 	}, proc(data: rawptr) {
 		j := (^Delete_Job)(data)
 		defer drop(j)
 		app := j.app
-		if j.failed { announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, "Could not delete %s", fmt.value(filepath.base_name(j.path)))); return }
-		for d in collections.array_alloc_slice(&app.dls.list) { if d.id == j.id { d.missing, d.checked_ms = true, dl_now_ms() } }
-		announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "Deleted %s", fmt.value(filepath.base_name(j.path))))
+		if j.failed { announce(app, .Bad, fmt.temp("Could not delete {}", filepath.base_name(j.path))); return }
+		for d in collections.to_slice(&app.dls.list) { if d.id == j.id { d.missing, d.checked_ms = true, dl_now_ms() } }
+		announce(app, .Info, fmt.temp("Deleted {}", filepath.base_name(j.path)))
 		app_invalidate(app, .Chrome)
 	}, j, drop)
 }
@@ -1130,11 +1130,11 @@ download_delete_file :: proc(app: ^App, d: ^Download) {
 // The address again, in a new tab: the server answers with the file as before.
 download_retry :: proc(app: ^App, d: ^Download) {
 	if d.url == "" { return }
-	tab_open(app, strings.clone_or_empty(context.temp_allocator, d.url), origin = .User)
+	tab_open(app, (strings.clone(d.url, context.temp_allocator) or_else ""), origin = .User)
 }
 
 downloads_mark_seen :: proc(app: ^App) {
-	for d in collections.array_alloc_slice(&app.dls.list) { d.unseen = false }
+	for d in collections.to_slice(&app.dls.list) { d.unseen = false }
 }
 
 // What the button shows: how many are running, how far they are all together (known: every size is announced), and the
@@ -1142,7 +1142,7 @@ downloads_mark_seen :: proc(app: ^App) {
 downloads_progress :: proc(app: ^App) -> (active: int, frac: f32, known: bool, speed: f64) {
 	got, of: i64
 	known = true
-	for d in collections.array_alloc_slice(&app.dls.list) {
+	for d in collections.to_slice(&app.dls.list) {
 		if !download_running(d) { continue }
 		active += 1
 		// (past Receiving everything is here: the bar is full)
@@ -1191,7 +1191,7 @@ downloads_path :: proc(app: ^App) -> string {
 @(private = "file")
 line_safe :: proc(s: string) -> string {
 	if !strings.contains_any(s, "\t\r\n") { return s }
-	out := memory.allocator_make_slice(context.temp_allocator, byte, len(s))
+	out := (memory.make_slice(byte, len(s), context.temp_allocator) or_else nil)
 	for i in 0 ..< len(s) { out[i] = s[i] == '\t' || s[i] == '\r' || s[i] == '\n' ? ' ' : s[i] }
 	return string(out)
 }
@@ -1200,25 +1200,25 @@ line_safe :: proc(s: string) -> string {
 downloads_save :: proc(app: ^App) {
 	path := downloads_path(app)
 	if path == "" { return }
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "%s\n", fmt.value(DOWNLOADS_HEADER))
-	for d in collections.array_alloc_slice(&app.dls.list) {
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "{}\n", DOWNLOADS_HEADER)
+	for d in collections.to_slice(&app.dls.list) {
 		if !download_finished(d) { continue }
-		fmt.printf_builder(&sb, "%d\t%d\t%d\t%d\t%s\t%s\t%s\t%s\n", fmt.value(download_state_code(d.state)), fmt.value(d.started_ms), fmt.value(d.done_ms), fmt.value(d.size), fmt.value(line_safe(d.url)), fmt.value(line_safe(d.path)), fmt.value(line_safe(d.name)), fmt.value(line_safe(d.error)))
+		fmt.write(&sb, "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", download_state_code(d.state), d.started_ms, d.done_ms, d.size, line_safe(d.url), line_safe(d.path), line_safe(d.name), line_safe(d.error))
 	}
 	host.profile_file_init(&app.dls.file, &app.writer, path, flush = true)
-	host.profile_file_write(&app.dls.file, strings.allocator_builder_to_string(&sb))
+	host.profile_file_write(&app.dls.file, strings.to_string(&sb))
 }
 
 downloads_load :: proc(app: ^App) {
 	path := downloads_path(app)
 	if path == "" { return }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return }
-	lines := strings.split_lines_alloc(context.temp_allocator, string(data))
+	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	if len(lines) == 0 || lines[0] != DOWNLOADS_HEADER { return }
 	for line in lines[1:] {
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) < 8 { continue }
 		code, ok := strconv.parse_int(f[0])
 		started, ok1 := strconv.parse_i64(f[1])
@@ -1226,20 +1226,20 @@ downloads_load :: proc(app: ^App) {
 		size, ok3 := strconv.parse_i64(f[3])
 		st, sok := download_state_of_code(code)
 		if !ok || !ok1 || !ok2 || !ok3 || !sok || f[6] == "" { continue }
-		d := memory.allocator_new(context.allocator, Download)
+		d := (memory.new(Download, context.allocator) or_else nil)
 		app.dls.ids += 1
 		d.app, d.id, d.restored = app, app.dls.ids, true
 		d.state = st
 		d.started_ms, d.done_ms, d.size = started, ended, size
 		d.received, d.total = size, size
-		d.url, d.path, d.name, d.error = strings.clone_or_empty(context.allocator, f[4]), strings.clone_or_empty(context.allocator, f[5]), strings.clone_or_empty(context.allocator, f[6]), strings.clone_or_empty(context.allocator, f[7])
-		collections.array_alloc_append(&app.dls.list, d)
+		d.url, d.path, d.name, d.error = (strings.clone(f[4], context.allocator) or_else ""), (strings.clone(f[5], context.allocator) or_else ""), (strings.clone(f[6], context.allocator) or_else ""), (strings.clone(f[7], context.allocator) or_else "")
+		collections.append(&app.dls.list, d)
 	}
 }
 
 // What a download-less profile shows on its button: nothing, until one happens (restored ones do not count).
 downloads_session_started :: proc(app: ^App) -> bool {
-	for d in collections.array_alloc_slice(&app.dls.list) { if !d.restored { return true } }
+	for d in collections.to_slice(&app.dls.list) { if !d.restored { return true } }
 	return false
 }
 
@@ -1264,8 +1264,8 @@ downloads_shutdown :: proc(app: ^App) {
 		host.discard_posted(&app.loop, close_remove_discard, close_remove_discard)
 	}
 	host.profile_file_flush(&app.dls.file)   // (written on this thread from now on)
-	for d in collections.array_alloc_slice(&app.dls.list) { download_free(d) }
-	collections.array_alloc_destroy(&app.dls.list)
+	for d in collections.to_slice(&app.dls.list) { download_free(d) }
+	collections.destroy(&app.dls.list)
 	host.profile_file_destroy(&app.dls.file)
 	desktop.handlers_destroy(app.dls.handlers, base.process_allocator())
 	download_settings_destroy(&app.dls.cfg)

@@ -53,8 +53,8 @@ payload_level :: proc(payload: string) -> string {
 }
 
 con_payload_parse :: proc(payload: string) -> (json.Object, bool) {
-	v, err := json.parse_value(context.temp_allocator, transmute([]byte)payload)
-	if err.kind != .None { return nil, false }
+	v, err := json.parse(payload, {}, context.temp_allocator)
+	if err.kind != .None { return {}, false }
 	o, ok := v.(json.Object)
 	return o, ok
 }
@@ -85,7 +85,7 @@ emit :: proc(o: ^Out, text: string, class: Syn_Class) {
 	o.left -= len(t)
 	col := syn_color(class)
 	if c, ok := o.col.?; ok && class == .Plain { col = c }
-	collections.array_alloc_append(&o.runs, Dt_Run{t, col})
+	collections.append(&o.runs, Dt_Run{t, col})
 }
 
 @(private = "file")
@@ -114,12 +114,12 @@ render :: proc(out: ^Out, v: json.Value, nested: bool) {
 	switch val_str(o, "t") {
 	case "s":
 		s := val_str(o, "v")
-		if nested { emit(out, fmt.printf_alloc(context.temp_allocator, "'%s'", fmt.value(dev_line(s, DEV_CONSOLE_NESTED_STRING_RUNES))), .String) } else { emit(out, dev_line(s, DEV_CONSOLE_STRING_RUNES), .Plain) }
+		if nested { emit(out, fmt.temp("'{}'", dev_line(s, DEV_CONSOLE_NESTED_STRING_RUNES)), .String) } else { emit(out, dev_line(s, DEV_CONSOLE_STRING_RUNES), .Plain) }
 	case "n": emit(out, val_str(o, "v"), .Number)
 	case "i": emit(out, val_str(o, "v"), .Number)
 	case "b", "u", "z": emit(out, node_text(v), .Atom)
 	case "y": emit(out, val_str(o, "v"), .Prop)
-	case "f": emit(out, (strings.concatenate(context.temp_allocator, []string{"\u0192 ", val_str(o, "d")}) or_else ""), .Func)
+	case "f": emit(out, (strings.concatenate([]string{"\u0192 ", val_str(o, "d")}, context.temp_allocator) or_else ""), .Func)
 	case "c": emit(out, "[Circular]", .Comment)
 	case "a": emit(out, "(...)", .Comment)
 	case "d": emit(out, val_str(o, "d"), .Tag)
@@ -153,48 +153,50 @@ render_obj :: proc(out: ^Out, o: json.Object, nested: bool) {
 	switch cls {
 	case "Array", "Uint8Array", "Int8Array", "Uint16Array", "Int16Array", "Uint32Array", "Int32Array", "Float32Array", "Float64Array", "Uint8ClampedArray", "BigInt64Array", "BigUint64Array":
 		if cls != "Array" { emit(out, cls, .Name) }
-		emit(out, fmt.printf_alloc(context.temp_allocator, "(%d) [", fmt.value(count)), .Plain)
-		if props.count == 0 && count > 0 { emit(out, "\u2026", .Comment) }
+		emit(out, fmt.temp("({}) [", count), .Plain)
+		if json.array_len(&props) == 0 && count > 0 { emit(out, "\u2026", .Comment) }
 		for p, i in json.array_slice(&props) {
 			if out.left <= 0 { emit(out, "\u2026", .Comment); break }
 			if i > 0 { emit(out, ", ", .Punct) }
-			if pair, pok := p.(json.Array); pok && pair.count == 2 { render(out, pair.data[1], true) }
+			if pair, pok := p.(json.Array); pok { if ps := json.array_slice(&pair); len(ps) == 2 { render(out, ps[1], true) } }
 		}
 		if extra > 0 { emit(out, ", \u2026", .Comment) }
 		emit(out, "]", .Plain)
 	case "Map":
-		emit(out, fmt.printf_alloc(context.temp_allocator, "Map(%d) {", fmt.value(count)), .Name)
-		if props.count == 0 && count > 0 { emit(out, "\u2026", .Comment) }
+		emit(out, fmt.temp("Map({}) {{", count), .Name)
+		if json.array_len(&props) == 0 && count > 0 { emit(out, "\u2026", .Comment) }
 		for p, i in json.array_slice(&props) {
 			if out.left <= 0 { emit(out, "\u2026", .Comment); break }
 			if i > 0 { emit(out, ", ", .Punct) }
-			if pair, pok := p.(json.Array); pok && pair.count == 2 { render(out, pair.data[0], true); emit(out, " => ", .Punct); render(out, pair.data[1], true) }
+			if pair, pok := p.(json.Array); pok { if ps := json.array_slice(&pair); len(ps) == 2 { render(out, ps[0], true); emit(out, " => ", .Punct); render(out, ps[1], true) } }
 		}
 		if extra > 0 { emit(out, ", \u2026", .Comment) }
 		emit(out, "}", .Plain)
 	case "Set":
-		emit(out, fmt.printf_alloc(context.temp_allocator, "Set(%d) {", fmt.value(count)), .Name)
-		if props.count == 0 && count > 0 { emit(out, "\u2026", .Comment) }
+		emit(out, fmt.temp("Set({}) {{", count), .Name)
+		if json.array_len(&props) == 0 && count > 0 { emit(out, "\u2026", .Comment) }
 		for p, i in json.array_slice(&props) {
 			if out.left <= 0 { emit(out, "\u2026", .Comment); break }
 			if i > 0 { emit(out, ", ", .Punct) }
-			if pair, pok := p.(json.Array); pok && pair.count == 2 { render(out, pair.data[1], true) }
+			if pair, pok := p.(json.Array); pok { if ps := json.array_slice(&pair); len(ps) == 2 { render(out, ps[1], true) } }
 		}
 		if extra > 0 { emit(out, ", \u2026", .Comment) }
 		emit(out, "}", .Plain)
 	case:
 		if cls != "Object" { emit(out, cls, .Name); emit(out, " ", .Plain) }
 		emit(out, "{", .Plain)
-		if props.count == 0 && count > 0 { emit(out, "\u2026", .Comment) }
+		if json.array_len(&props) == 0 && count > 0 { emit(out, "\u2026", .Comment) }
 		for p, i in json.array_slice(&props) {
 			if out.left <= 0 { emit(out, "\u2026", .Comment); break }
 			if i > 0 { emit(out, ", ", .Punct) }
-			if pair, pok := p.(json.Array); pok && pair.count == 2 {
-				k := node_text(pair.data[0])
-				if ks, sok := pair.data[0].(json.String); sok { k = string(ks) }
-				emit(out, is_ident(k) ? k : fmt.printf_alloc(context.temp_allocator, "'%s'", fmt.value(k)), .Prop)
-				emit(out, ": ", .Punct)
-				render(out, pair.data[1], true)
+			if pair, pok := p.(json.Array); pok {
+				if ps := json.array_slice(&pair); len(ps) == 2 {
+					k := node_text(ps[0])
+					if ks, sok := ps[0].(json.String); sok { k = string(ks) }
+					emit(out, is_ident(k) ? k : fmt.temp("'{}'", k), .Prop)
+					emit(out, ": ", .Punct)
+					render(out, ps[1], true)
+				}
 			}
 		}
 		if extra > 0 { emit(out, ", \u2026", .Comment) }
@@ -204,7 +206,7 @@ render_obj :: proc(out: ^Out, o: json.Object, nested: bool) {
 
 @(private = "file")
 css_color_of_style :: proc(style: string) -> (draw.Color, bool) {
-	for decl in strings.split_alloc(context.temp_allocator, style, ";") {
+	for decl in (strings.split(style, ";", context.temp_allocator) or_else nil) {
 		c := strings.index_byte(decl, ':')
 		if c < 0 { continue }
 		if strings.trim_space(decl[:c]) == "color" { return swatch_of(strings.trim_space(decl[c + 1:])) }
@@ -214,12 +216,13 @@ css_color_of_style :: proc(style: string) -> (draw.Color, bool) {
 
 // The first line of a message: its arguments, with the substitutions of a format string.
 con_payload_runs :: proc(root: json.Object, budget: int) -> []Dt_Run {
-	out := Out{runs = collections.array_alloc_make(context.temp_allocator, Dt_Run, 12), left = budget}
+	out := Out{runs = collections.array_make(Dt_Run, 12, context.temp_allocator), left = budget}
 	args, ok := (json.object_get(&root, "a") or_else nil).(json.Array)
-	if !ok { return collections.array_alloc_slice(&out.runs) }
+	if !ok { return collections.to_slice(&out.runs) }
+	args_slice := json.array_slice(&args)
 	start := 0
-	if args.count > 0 {
-		if o, isobj := args.data[0].(json.Object); isobj && val_str(o, "t") == "s" && strings.contains_rune(val_str(o, "v"), '%') {
+	if len(args_slice) > 0 {
+		if o, isobj := args_slice[0].(json.Object); isobj && val_str(o, "t") == "s" && strings.contains_rune(val_str(o, "v"), '%') {
 			f := val_str(o, "v")
 			next := 1
 			i := 0
@@ -232,8 +235,8 @@ con_payload_runs :: proc(root: json.Object, budget: int) -> []Dt_Run {
 				emit(&out, f[seg:i], .Plain)
 				i += 2
 				seg = i
-				if next >= args.count { emit(&out, f[i - 2:i], .Plain); continue }
-				a := args.data[next]
+				if next >= len(args_slice) { emit(&out, f[i - 2:i], .Plain); continue }
+				a := args_slice[next]
 				next += 1
 				switch c {
 				case 's': render(&out, a, false)
@@ -247,20 +250,20 @@ con_payload_runs :: proc(root: json.Object, budget: int) -> []Dt_Run {
 			start = next
 		}
 	}
-	for k in start ..< args.count {
+	for k in start ..< len(args_slice) {
 		if out.runs.count > 0 { emit(&out, " ", .Plain) }
-		render(&out, args.data[k], false)
+		render(&out, args_slice[k], false)
 	}
-	return collections.array_alloc_slice(&out.runs)
+	return collections.to_slice(&out.runs)
 }
 
 // The unfolded lines: each object argument's properties, nested, an error's stack.
 con_payload_tree :: proc(root: json.Object) -> []Obj_Line {
-	lines := collections.array_alloc_make(context.temp_allocator, Obj_Line, 16)
+	lines := collections.array_make(Obj_Line, 16, context.temp_allocator)
 	args, ok := (json.object_get(&root, "a") or_else nil).(json.Array)
-	if !ok { return collections.array_alloc_slice(&lines) }
+	if !ok { return collections.to_slice(&lines) }
 	for a in json.array_slice(&args) { tree_add(&lines, a, 0) }
-	return collections.array_alloc_slice(&lines)
+	return collections.to_slice(&lines)
 }
 
 @(private = "file")
@@ -271,11 +274,11 @@ tree_add :: proc(lines: ^collections.Array(Obj_Line), v: json.Value, depth: int)
 	case "x":
 		st := val_str(o, "st")
 		first := true
-		for ln in strings.split_lines_alloc(context.temp_allocator, st) {
+		for ln in (strings.split_lines(st, context.temp_allocator) or_else nil) {
 			if first { first = false; if strings.has_prefix(ln, val_str(o, "d")) { continue } }
-			out := Out{runs = collections.array_alloc_make(context.temp_allocator, Dt_Run, 2), left = 400}
+			out := Out{runs = collections.array_make(Dt_Run, 2, context.temp_allocator), left = 400}
 			emit(&out, strings.trim_right_space(ln), .Comment)
-			collections.array_alloc_append(lines, Obj_Line{depth, collections.array_alloc_slice(&out.runs)})
+			collections.append(lines, Obj_Line{depth, collections.to_slice(&out.runs)})
 			if lines.count >= CON_TREE_MAX { return }
 		}
 	case "o":
@@ -284,26 +287,28 @@ tree_add :: proc(lines: ^collections.Array(Obj_Line), v: json.Value, depth: int)
 		cls := val_str(o, "c")
 		for item in json.array_slice(&p) {
 			pair, iok := item.(json.Array)
-			if !iok || pair.count != 2 { continue }
-			out := Out{runs = collections.array_alloc_make(context.temp_allocator, Dt_Run, 8), left = 220}
+			if !iok { continue }
+			ps := json.array_slice(&pair)
+			if len(ps) != 2 { continue }
+			out := Out{runs = collections.array_make(Dt_Run, 8, context.temp_allocator), left = 220}
 			if cls == "Map" {
-				render(&out, pair.data[0], true); emit(&out, " => ", .Punct)
+				render(&out, ps[0], true); emit(&out, " => ", .Punct)
 			} else if cls != "Set" {
 				k := ""
-				if ks, sok := pair.data[0].(json.Object); sok { k = val_str(ks, "v") } else if ks2, s2 := pair.data[0].(json.String); s2 { k = string(ks2) }
-				if ks3, s3 := pair.data[0].(json.String); s3 { k = string(ks3) }
+				if ks, sok := ps[0].(json.Object); sok { k = val_str(ks, "v") } else if ks2, s2 := ps[0].(json.String); s2 { k = string(ks2) }
+				if ks3, s3 := ps[0].(json.String); s3 { k = string(ks3) }
 				emit(&out, k, cls == "Array" ? .Number : .Prop)
 				emit(&out, ": ", .Punct)
 			}
-			render(&out, pair.data[1], true)
-			collections.array_alloc_append(lines, Obj_Line{depth, collections.array_alloc_slice(&out.runs)})
+			render(&out, ps[1], true)
+			collections.append(lines, Obj_Line{depth, collections.to_slice(&out.runs)})
 			if lines.count >= CON_TREE_MAX { return }
-			tree_add(lines, pair.data[1], depth + 1)
+			tree_add(lines, ps[1], depth + 1)
 		}
 		if x := val_int(o, "x"); x > 0 {
-			out := Out{runs = collections.array_alloc_make(context.temp_allocator, Dt_Run, 1), left = 60}
-			emit(&out, fmt.printf_alloc(context.temp_allocator, "\u2026 %d more", fmt.value(x)), .Comment)
-			collections.array_alloc_append(lines, Obj_Line{depth, collections.array_alloc_slice(&out.runs)})
+			out := Out{runs = collections.array_make(Dt_Run, 1, context.temp_allocator), left = 60}
+			emit(&out, fmt.temp("\u2026 {} more", x), .Comment)
+			collections.append(lines, Obj_Line{depth, collections.to_slice(&out.runs)})
 		}
 	}
 }
@@ -313,25 +318,25 @@ con_payload_table :: proc(root: json.Object) -> (t: Con_Table, ok: bool) {
 	if !tok { return {}, false }
 	cols_v, _ := (json.object_get(&tb, "cols") or_else nil).(json.Array)
 	rows_v, _ := (json.object_get(&tb, "rows") or_else nil).(json.Array)
-	t.cols = memory.allocator_make_slice(context.temp_allocator, string, cols_v.count)
+	t.cols = (memory.make_slice(string, json.array_len(&cols_v), context.temp_allocator) or_else nil)
 	for c, i in json.array_slice(&cols_v) { if s, sok := c.(json.String); sok { t.cols[i] = string(s) } }
 	if hv, hok := (json.object_get(&tb, "values") or_else nil).(json.Boolean); hok { t.has_values = bool(hv) }
-	n := min(rows_v.count, 100)
-	t.rows = memory.allocator_make_slice(context.temp_allocator, []string, int(n))
+	n := min(json.array_len(&rows_v), 100)
+	t.rows = (memory.make_slice([]string, int(n), context.temp_allocator) or_else nil)
 	cell :: proc(v: json.Value) -> string {
 		if _, isnull := v.(json.Null); isnull { return "" }
-		out := Out{runs = collections.array_alloc_make(context.temp_allocator, Dt_Run, 4), left = 60}
+		out := Out{runs = collections.array_make(Dt_Run, 4, context.temp_allocator), left = 60}
 		render(&out, v, true)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		for r in collections.array_alloc_slice(&out.runs) { strings.allocator_builder_append_string(&b, r.text) }
-		return strings.allocator_builder_to_string(&b)
+		b := strings.builder_make(0, context.temp_allocator)
+		for r in collections.to_slice(&out.runs) { strings.builder_write_string(&b, r.text) }
+		return strings.to_string(&b)
 	}
 	for r, i in json.array_slice(&rows_v) {
 		if i >= n { break }
 		ro, rok := r.(json.Object)
 		if !rok { continue }
 		cs, _ := (json.object_get(&ro, "c") or_else nil).(json.Array)
-		row := memory.allocator_make_slice(context.temp_allocator, string, 1 + (t.has_values ? 1 : 0) + cs.count)
+		row := (memory.make_slice(string, 1 + (t.has_values ? 1 : 0) + json.array_len(&cs), context.temp_allocator) or_else nil)
 		row[0] = val_str(ro, "i")
 		k := 1
 		if t.has_values { row[k] = cell((json.object_get(&ro, "v") or_else nil)); k += 1 }

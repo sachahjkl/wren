@@ -4,6 +4,7 @@
 // processed in and one render quantum. Every procedure that is not marked otherwise takes Graph.mu itself; a page calls
 // them from its thread, the render thread renders under the same lock, one quantum at a time.
 
+#import "base:intrinsics"
 #import "base:runtime"
 #import "std:sync"
 time :: #import "std:temporal"
@@ -109,9 +110,9 @@ alloc :: #force_inline proc "contextless" () -> Allocator { return base.process_
 // The lock, for what is not the render thread. A graph that takes longer to render than it plays never lets the render thread sleep: it
 // takes the lock again as soon as it lets it go, and whoever waits (a lock is not a queue) could wait for a thousand quanta at one call.
 graph_lock :: proc(g: ^Graph) {
-	sync.atomic_add(&g.page_waiting, 1)
+	intrinsics.atomic_add(&g.page_waiting, 1)
 	sync.mutex_lock(&g.mu)
-	sync.atomic_sub(&g.page_waiting, 1)
+	intrinsics.atomic_sub(&g.page_waiting, 1)
 }
 
 graph_unlock :: proc(g: ^Graph) { sync.mutex_unlock(&g.mu) }
@@ -130,13 +131,13 @@ __graph_guard_impl :: proc(g: ^Graph) -> bool {
 
 // The lock, for the render thread between two quanta: whoever is waiting goes first.
 render_lock :: proc(g: ^Graph) {
-	for sync.atomic_load(&g.page_waiting) > 0 { threads.sleep_milliseconds(i64(0) / 1_000_000) }   // (yields the processor: the one it waits for is ready to run)
+	for intrinsics.atomic_load(&g.page_waiting) > 0 { threads.yield() }   // (yields the processor: the one it waits for is ready to run)
 	sync.mutex_lock(&g.mu)
 }
 
 graph_new :: proc(rate: f64, channels: int, offline: bool) -> ^Graph {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	g := memory.allocator_new(context.allocator, Graph)
+	g, _ := memory.new(Graph, context.allocator)
 	g.rate, g.channels, g.offline = rate, channels, offline
 	dst := add_node(g, .Destination, 1, 1)
 	dst.channel_count = channels
@@ -150,31 +151,32 @@ graph_new :: proc(rate: f64, channels: int, offline: bool) -> ^Graph {
 graph_destroy :: proc(g: ^Graph) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	thread_stop(g)
-	for n in collections.array_alloc_slice(&g.nodes) { if n != nil { node_destroy(n) } }
-	collections.array_alloc_destroy(&g.nodes)
-	collections.array_alloc_destroy(&g.free_ids)
-	collections.array_alloc_destroy(&g.order)
-	collections.array_alloc_destroy(&g.delayed)
-	collections.array_alloc_destroy(&g.walk)
-	collections.array_alloc_destroy(&g.events)
+	for n in collections.to_slice(&g.nodes) { if n != nil { node_destroy(n) } }
+	collections.destroy(&g.nodes)
+	collections.destroy(&g.free_ids)
+	collections.destroy(&g.order)
+	collections.destroy(&g.delayed)
+	collections.destroy(&g.walk)
+	collections.destroy(&g.events)
 	for w in g.basic { wave_release(w) }
 	bus_destroy(&g.output)
 	worklet_graph_gone(g)
-	memory.allocator_free_ptr(context.allocator, g)
+	memory.free(g, context.allocator)
 }
 
 @(private)
 add_node :: proc(g: ^Graph, kind: Kind, inputs, outputs: int) -> ^Node {
-	n := memory.allocator_new(context.allocator, Node)
+	n, _ := memory.new(Node, context.allocator)
 	n.g, n.kind = g, kind
 	if g.free_ids.count > 0 {
-		n.id = collections.array_alloc_pop_or_zero(&g.free_ids)
+		n.id, _ = collections.pop(&g.free_ids)
 		g.nodes.data[n.id] = n
 	} else {
 		n.id = i32(g.nodes.count)
-		collections.array_alloc_append(&g.nodes, n)
+		collections.append(&g.nodes, n)
 	}
-	n.inputs, n.outputs = memory.allocator_make_slice(context.allocator, Input, inputs), memory.allocator_make_slice(context.allocator, Bus, outputs)
+	n.inputs, _ = memory.make_slice(Input, inputs, context.allocator)
+	n.outputs, _ = memory.make_slice(Bus, outputs, context.allocator)
 	for &o in n.outputs { bus_clear(&o, 1) }
 	n.channel_count = 2
 	n.active_until = -1
@@ -188,13 +190,13 @@ node_remove :: proc(n: ^Node) {
 	g := n.g
 	// what feeds it
 	for &in_put, i in n.inputs {
-		for c in collections.array_alloc_slice(&in_put.conns) { drop_out_edge(c.node, c.output, n, i, -1) }
+		for c in collections.to_slice(&in_put.conns) { drop_out_edge(c.node, c.output, n, i, -1) }
 	}
 	for &p, pi in n.params {
-		for c in collections.array_alloc_slice(&p.inputs) { drop_out_edge(c.node, c.output, n, 0, pi) }
+		for c in collections.to_slice(&p.inputs) { drop_out_edge(c.node, c.output, n, 0, pi) }
 	}
 	// what it feeds
-	for e in collections.array_alloc_slice(&n.outs) {
+	for e in collections.to_slice(&n.outs) {
 		if e.param >= 0 {
 			drop_conn(&e.node.params[e.param].inputs, n, e.output)
 		} else {
@@ -202,37 +204,37 @@ node_remove :: proc(n: ^Node) {
 		}
 	}
 	g.nodes.data[n.id] = nil
-	collections.array_alloc_append(&g.free_ids, n.id)
+	collections.append(&g.free_ids, n.id)
 	g.order_dirty = true
 	node_destroy(n)
 }
 
 @(private)
 node_destroy :: proc(n: ^Node) {
-	for &in_put in n.inputs { collections.array_alloc_destroy(&in_put.conns); bus_destroy(&in_put.mix) }
-	memory.allocator_free_slice(context.allocator, n.inputs)
+	for &in_put in n.inputs { collections.destroy(&in_put.conns); bus_destroy(&in_put.mix) }
+	memory.free(n.inputs, context.allocator)
 	for &o in n.outputs { bus_destroy(&o) }
-	memory.allocator_free_slice(context.allocator, n.outputs)
-	collections.array_alloc_destroy(&n.outs)
+	memory.free(n.outputs, context.allocator)
+	collections.destroy(&n.outs)
 	for &p in n.params { param_destroy(&p) }
-	memory.allocator_free_slice(context.allocator, n.params)
-	collections.array_alloc_destroy(&n.deps)
+	memory.free(n.params, context.allocator)
+	collections.destroy(&n.deps)
 	node_data_destroy(n)
-	memory.allocator_free_ptr(context.allocator, n)
+	memory.free(n, context.allocator)
 }
 
 @(private)
 drop_conn :: proc(conns: ^collections.Array(Conn), node: ^Node, output: int) -> bool {
-	for c, i in collections.array_alloc_slice(conns) {
-		if c.node == node && c.output == output { collections.array_alloc_unordered_remove(conns, i); return true }
+	for c, i in collections.to_slice(conns) {
+		if c.node == node && c.output == output { collections.unordered_remove(conns, i); return true }
 	}
 	return false
 }
 
 @(private)
 drop_out_edge :: proc(from: ^Node, output: int, to: ^Node, input, param: int) {
-	for e, i in collections.array_alloc_slice(&from.outs) {
-		if e.node == to && e.output == output && e.input == input && e.param == param { collections.array_alloc_unordered_remove(&from.outs, i); return }
+	for e, i in collections.to_slice(&from.outs) {
+		if e.node == to && e.output == output && e.input == input && e.param == param { collections.unordered_remove(&from.outs, i); return }
 	}
 }
 
@@ -267,9 +269,9 @@ connect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int) -> bool 
 	graph_guard(g)
 	a, b := node_of(g, from), node_of(g, to)
 	if a == nil || b == nil || output >= len(a.outputs) || input >= len(b.inputs) { return false }
-	for c in collections.array_alloc_slice(&b.inputs[input].conns) { if c.node == a && c.output == output { return true } }
-	collections.array_alloc_append(&b.inputs[input].conns, Conn{a, output})
-	collections.array_alloc_append(&a.outs, Out_Edge{b, input, -1, output})
+	for c in collections.to_slice(&b.inputs[input].conns) { if c.node == a && c.output == output { return true } }
+	collections.append(&b.inputs[input].conns, Conn{a, output})
+	collections.append(&a.outs, Out_Edge{b, input, -1, output})
 	g.order_dirty = true
 	return true
 }
@@ -279,9 +281,9 @@ connect_param :: proc(g: ^Graph, from: i32, output: int, to: i32, param: int) ->
 	graph_guard(g)
 	a, b := node_of(g, from), node_of(g, to)
 	if a == nil || b == nil || output >= len(a.outputs) || param >= len(b.params) { return false }
-	for c in collections.array_alloc_slice(&b.params[param].inputs) { if c.node == a && c.output == output { return true } }
-	collections.array_alloc_append(&b.params[param].inputs, Conn{a, output})
-	collections.array_alloc_append(&a.outs, Out_Edge{b, 0, param, output})
+	for c in collections.to_slice(&b.params[param].inputs) { if c.node == a && c.output == output { return true } }
+	collections.append(&b.params[param].inputs, Conn{a, output})
+	collections.append(&a.outs, Out_Edge{b, 0, param, output})
 	g.order_dirty = true
 	return true
 }
@@ -294,7 +296,7 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 	a := node_of(g, from)
 	if a == nil { return 0 }
 	removed := 0
-	#reverse for e, i in collections.array_alloc_slice(&a.outs) {
+	#reverse for e, i in collections.to_slice(&a.outs) {
 		if output >= 0 && e.output != output { continue }
 		if to >= 0 {
 			if e.node.id != to || (e.param >= 0) != param { continue }
@@ -305,7 +307,7 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 		} else {
 			drop_conn(&e.node.inputs[e.input].conns, a, e.output)
 		}
-		collections.array_alloc_unordered_remove(&a.outs, i)
+		collections.unordered_remove(&a.outs, i)
 		removed += 1
 	}
 	if removed > 0 {
@@ -317,7 +319,7 @@ disconnect :: proc(g: ^Graph, from: i32, output: int, to: i32, input: int, param
 
 // An event for the page (the lock held).
 post_event :: proc(g: ^Graph, type: Event_Type, node, value: i32) {
-	collections.array_alloc_append(&g.events, Event{type, node, value})
+	collections.append(&g.events, Event{type, node, value})
 	if !g.notified && g.notify != nil {
 		g.notified = true
 		g.notify(g.notify_user)
@@ -329,9 +331,9 @@ take_events :: proc(g: ^Graph, allocator: Allocator = context.allocator) -> []Ev
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	g.notified = false
-	out := memory.allocator_make_slice(allocator, Event, g.events.count)
-	copy(out, collections.array_alloc_slice(&g.events))
-	collections.array_alloc_clear(&g.events)
+	out, _ := memory.make_slice(Event, g.events.count, allocator)
+	copy(out, collections.to_slice(&g.events))
+	collections.clear(&g.events)
 	return out
 }
 
@@ -346,12 +348,12 @@ Walk_Step :: struct { node: ^Node, next: int }
 // What a node needs before it runs. (A DelayNode that closes a cycle does not need its input.)
 @(private = "file")
 gather_deps :: proc(n: ^Node) {
-	collections.array_alloc_clear(&n.deps)
+	collections.clear(&n.deps)
 	if !n.in_cycle {
-		for &in_put in n.inputs { for c in collections.array_alloc_slice(&in_put.conns) { collections.array_alloc_append(&n.deps, c.node) } }
+		for &in_put in n.inputs { for c in collections.to_slice(&in_put.conns) { collections.append(&n.deps, c.node) } }
 	}
-	for &p in n.params { for c in collections.array_alloc_slice(&p.inputs) { collections.array_alloc_append(&n.deps, c.node) } }
-	if n.kind == .Panner { collections.array_alloc_append(&n.deps, n.g.listener) }
+	for &p in n.params { for c in collections.to_slice(&p.inputs) { collections.append(&n.deps, c.node) } }
+	if n.kind == .Panner { collections.append(&n.deps, n.g.listener) }
 }
 
 // Orders the nodes so that each comes after what feeds it, every node included: a source with nowhere to go still
@@ -359,48 +361,48 @@ gather_deps :: proc(n: ^Node) {
 // (it then delays by at least a quantum), or it is muted.
 @(private = "file")
 order_graph :: proc(g: ^Graph) {
-	for n in collections.array_alloc_slice(&g.nodes) { if n != nil { n.in_cycle = false; n.muted = false } }
+	for n in collections.to_slice(&g.nodes) { if n != nil { n.in_cycle = false; n.muted = false } }
 	again := true
 	for again {
 		again = false
-		collections.array_alloc_clear(&g.order)
-		for n in collections.array_alloc_slice(&g.nodes) { if n != nil { n.mark = MARK_NONE; gather_deps(n) } }
-		walking: for root in collections.array_alloc_slice(&g.nodes) {
+		collections.clear(&g.order)
+		for n in collections.to_slice(&g.nodes) { if n != nil { n.mark = MARK_NONE; gather_deps(n) } }
+		walking: for root in collections.to_slice(&g.nodes) {
 			if root == nil || root.mark != MARK_NONE { continue }
-			collections.array_alloc_clear(&g.walk)
-			collections.array_alloc_append(&g.walk, Walk_Step{root, 0})
+			collections.clear(&g.walk)
+			collections.append(&g.walk, Walk_Step{root, 0})
 			root.mark = MARK_OPEN
 			for g.walk.count > 0 {
 				top := &g.walk.data[g.walk.count - 1]
 				if top.next >= top.node.deps.count {
 					top.node.mark = MARK_DONE
-					collections.array_alloc_append(&g.order, top.node)
-					collections.array_alloc_pop_or_zero(&g.walk)
+					collections.append(&g.order, top.node)
+					_, _ = collections.pop(&g.walk)
 					continue
 				}
 				dep := top.node.deps.data[top.next]
 				top.next += 1
 				if dep.mark == MARK_NONE {
 					dep.mark = MARK_OPEN
-					collections.array_alloc_append(&g.walk, Walk_Step{dep, 0})
+					collections.append(&g.walk, Walk_Step{dep, 0})
 				} else if dep.mark == MARK_OPEN {
 					// a cycle: from `dep` to the top of the walk
 					first := 0
-					for s, i in collections.array_alloc_slice(&g.walk) { if s.node == dep { first = i; break } }
+					for s, i in collections.to_slice(&g.walk) { if s.node == dep { first = i; break } }
 					delay: ^Node
-					for s in collections.array_alloc_slice(&g.walk)[first:] { if s.node.kind == .Delay && !s.node.in_cycle { delay = s.node; break } }
+					for s in collections.to_slice(&g.walk)[first:] { if s.node.kind == .Delay && !s.node.in_cycle { delay = s.node; break } }
 					if delay != nil {
 						delay.in_cycle = true
 						again = true
 						break walking
 					}
-					for s in collections.array_alloc_slice(&g.walk)[first:] { s.node.muted = true }
+					for s in collections.to_slice(&g.walk)[first:] { s.node.muted = true }
 				}
 			}
 		}
 	}
-	collections.array_alloc_clear(&g.delayed)
-	for n in collections.array_alloc_slice(&g.nodes) { if n != nil && n.in_cycle { collections.array_alloc_append(&g.delayed, n) } }
+	collections.clear(&g.delayed)
+	for n in collections.to_slice(&g.nodes) { if n != nil && n.in_cycle { collections.append(&g.delayed, n) } }
 	g.order_dirty = false
 }
 
@@ -411,7 +413,7 @@ node_sweep :: proc(g: ^Graph) {
 	again := true
 	for again {
 		again = false
-		for n in collections.array_alloc_slice(&g.nodes) {
+		for n in collections.to_slice(&g.nodes) {
 			if n == nil || !n.released { continue }
 			if node_has_feed(n) { continue }
 			if node_source_alive(n) { continue }
@@ -433,8 +435,8 @@ node_has_feed :: proc(n: ^Node) -> bool {
 render_quantum :: proc(g: ^Graph) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	if g.order_dirty { order_graph(g) }
-	for n in collections.array_alloc_slice(&g.order) { node_process(g, n) }
-	for n in collections.array_alloc_slice(&g.delayed) { delay_write(n) }
+	for n in collections.to_slice(&g.order) { node_process(g, n) }
+	for n in collections.to_slice(&g.delayed) { delay_write(n) }
 	if g.worklet != nil { worklet_quantum_end(g.worklet) }
 	dst := g.nodes.data[DESTINATION_ID]
 	bus_copy(&g.output, &dst.inputs[0].mix)
@@ -450,19 +452,19 @@ mix_input :: proc(n: ^Node, in_put: ^Input) {
 	case .Explicit:
 		channels = n.channel_count
 	case .Max, .Clamped_Max:
-		for c in collections.array_alloc_slice(&in_put.conns) { channels = max(channels, c.node.outputs[c.output].channels) }
+		for c in collections.to_slice(&in_put.conns) { channels = max(channels, c.node.outputs[c.output].channels) }
 		channels = max(channels, 1)
 		if n.mode == .Clamped_Max { channels = min(channels, n.channel_count) }
 	}
 	bus_clear(&in_put.mix, channels)
-	for c in collections.array_alloc_slice(&in_put.conns) { bus_sum(&in_put.mix, &c.node.outputs[c.output], n.interp) }
+	for c in collections.to_slice(&in_put.conns) { bus_sum(&in_put.mix, &c.node.outputs[c.output], n.interp) }
 }
 
 @(private = "file")
 mix_param :: proc(p: ^Param) {
 	if p.inputs.count == 0 { p.mix.silent = true; return }
 	bus_clear(&p.mix, 1)
-	for c in collections.array_alloc_slice(&p.inputs) { bus_sum(&p.mix, &c.node.outputs[c.output], .Speakers) }
+	for c in collections.to_slice(&p.inputs) { bus_sum(&p.mix, &c.node.outputs[c.output], .Speakers) }
 }
 
 // One node, one quantum.
@@ -493,6 +495,6 @@ delay_write :: proc(n: ^Node) {
 live_nodes :: proc(g: ^Graph) -> int {
 	graph_guard(g)
 	n := 0
-	for node in collections.array_alloc_slice(&g.nodes) { if node != nil { n += 1 } }
+	for node in collections.to_slice(&g.nodes) { if node != nil { n += 1 } }
 	return n
 }

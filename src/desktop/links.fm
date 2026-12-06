@@ -43,8 +43,8 @@ Link_Error :: enum u8 {
 // The schemes a prefix registers ("wren-http", "wren-https", "wren-about"); none for "".
 link_scheme_names :: proc(prefix: string, allocator: Allocator = context.temp_allocator) -> []string {
 	if prefix == "" { return nil }
-	out := memory.allocator_make_slice(allocator, string, len(LINK_SCHEMES))
-	for s, i in LINK_SCHEMES { out[i] = (strings.concatenate(allocator, []string{prefix, s}) or_else "") }
+	out := (memory.make_slice(string, len(LINK_SCHEMES), allocator) or_else nil)
+	for s, i in LINK_SCHEMES { out[i] = (strings.concatenate([]string{prefix, s}, allocator) or_else "") }
 	return out
 }
 
@@ -95,9 +95,9 @@ link_address :: proc(link, prefix: string, allocator: Allocator = context.alloca
 	switch u.scheme {
 	case "http", "https":
 		if u.host == "" { return "", .Invalid }
-		return strings.clone_or_empty(allocator, u.href), .None
+		return (strings.clone(u.href, allocator) or_else ""), .None
 	case "about":
-		if u.href == LINK_ABOUT { return strings.clone_or_empty(allocator, LINK_ABOUT), .None }
+		if u.href == LINK_ABOUT { return (strings.clone(LINK_ABOUT, allocator) or_else ""), .None }
 	}
 	return "", .Scheme
 }
@@ -107,7 +107,7 @@ link_address :: proc(link, prefix: string, allocator: Allocator = context.alloca
 // but last argument: what the system puts in place of %1 is the last one, and a quote in a link it did not encode could
 // only add arguments after it. Any refused link refuses the whole command line.
 links_in_args :: proc(args: []string, prefixes: []string, allocator: Allocator = context.temp_allocator) -> (out: collections.Array(string), err: Link_Error) {
-	out = collections.array_alloc_make(allocator, string, 0)
+	out = collections.array_make(string, 0, allocator)
 	flags := 0
 	for a in args { if a == LINK_FLAG { flags += 1 } }
 	if flags > 1 || (flags == 1 && (len(args) < 2 || args[len(args) - 2] != LINK_FLAG)) { return out, .Misplaced }
@@ -115,10 +115,10 @@ links_in_args :: proc(args: []string, prefixes: []string, allocator: Allocator =
 		if a == LINK_FLAG { continue }
 		prefix := ""
 		for p in prefixes { if len(p) > len(prefix) && is_link(a, p) { prefix = p } }
-		if prefix == "" && !(flags == 1 && i == len(args) - 1) { collections.array_alloc_append(&out, a); continue }
+		if prefix == "" && !(flags == 1 && i == len(args) - 1) { collections.append(&out, a); continue }
 		address, e := link_address(a, prefix, allocator)
 		if e != .None { return out, e }
-		collections.array_alloc_append(&out, address)
+		collections.append(&out, address)
 	}
 	return out, .None
 }

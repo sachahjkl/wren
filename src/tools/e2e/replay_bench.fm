@@ -26,11 +26,11 @@ fmt :: #import "std:format"
 replay_prefs :: proc(t: ^testing.T, folder: string) -> []string {
 	port, why := testserver.replay_start(folder)
 	testing.expect(t, port != 0, why)
-	ca := fmt.printf_alloc(context.temp_allocator, "%s/ca.pem", fmt.value(folder))
-	testing.expect(t, os.write_entire_file(ca, transmute([]u8)testserver.ca_pem(context.temp_allocator)))
-	prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&prefs, []string{fmt.printf_alloc(context.temp_allocator, "network.hosts=*=127.0.0.1:%d", fmt.value(port)), fmt.printf_alloc(context.temp_allocator, "network.tls.extra_ca_file=%s", fmt.value(ca)), "network.loopback_only=true", "network.http3.enabled=false"})
-	return collections.array_alloc_slice(&prefs)
+	ca := fmt.temp("{}/ca.pem", folder)
+	testing.expect(t, os.write_entire_file(ca, transmute([]u8)testserver.ca_pem(context.temp_allocator)) == .None)
+	prefs := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&prefs, []string{fmt.temp("network.hosts=*=127.0.0.1:{}", port), fmt.temp("network.tls.extra_ca_file={}", ca), "network.loopback_only=true", "network.http3.enabled=false"})
+	return collections.to_slice(&prefs)
 }
 
 // A load in a new browser, after `s` if there was one, under the seed: what the page drew from its world.
@@ -46,7 +46,7 @@ one_load :: proc(t: ^testing.T, s: ^e2e.Session, seed: u64, prefs: []string) -> 
 	testing.expect(t, e2e.eval_f64(next, "new Date().getFullYear()") == 2001, "the page's year is the recording's")
 	moved := e2e.eval_f64(next, "(() => { const a = performance.now(); return performance.now() - a })()")
 	testing.expect(t, moved > 0 && moved <= 2 * base.TEST_WORLD_TICK_MS, "the clock moves by its reads")
-	return next, strings.clone_or_empty(context.temp_allocator, e2e.eval(next, "[Math.random(), crypto.getRandomValues(new Uint32Array(2)).join(), crypto.randomUUID()].join(' ')"))
+	return next, (strings.clone(e2e.eval(next, "[Math.random(), crypto.getRandomValues(new Uint32Array(2)).join(), crypto.randomUUID()].join(' ')"), context.temp_allocator) or_else "")
 }
 
 @(test)
@@ -54,7 +54,7 @@ replay_serves_any_name_and_the_world_makes_two_loads_one :: proc(t: ^testing.T) 
 	_ = e2e.test_server(t)
 	defer base.test_world_clear()
 	folder := e2e.temp_folder(t)
-	testing.expect(t, os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/000000.http", fmt.value(folder)), transmute([]u8)(RECORDED_PAGE)))
+	testing.expect(t, os.write_entire_file(fmt.temp("{}/000000.http", folder), transmute([]u8)(RECORDED_PAGE)) == .None)
 	prefs := replay_prefs(t, folder)
 	s, a := one_load(t, nil, SEED_ONE, prefs)
 	exact, _, unknown, missed := testserver.replay_counts(context.temp_allocator)
@@ -78,12 +78,12 @@ a_load_is_recorded_as_the_host_was_given_it :: proc(t: ^testing.T) {
 	address := e2e.url(server, "/gzip")
 	e2e.navigate(s, address)
 	found := false
-	entries, _ := os.read_directory_entries_err(context.temp_allocator, folder)
+	entries, _ := os.read_directory(folder, context.temp_allocator)
 	for entry in entries {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, entry.fullpath)
+		data, err := os.read_entire_file(entry.fullpath, context.temp_allocator)
 		testing.expect(t, err == .None)
 		text := string(data)
-		if !strings.has_prefix(text, fmt.printf_alloc(context.temp_allocator, "GET %s\n", fmt.value(address))) { continue }
+		if !strings.has_prefix(text, fmt.temp("GET {}\n", address)) { continue }
 		found = true
 		testing.expect(t, !strings.contains(text, "ontent-encoding"), "the head of the decoded body")
 		testing.expect(t, strings.contains(text, "compressible compressible"), "the body, decoded")

@@ -44,7 +44,7 @@ subtle_hash_init :: proc "contextless" (h: ^Subtle_Hasher, alg: Digest_Algorithm
 	h.alg = alg
 	switch alg {
 	case .Invalid:
-	case .SHA1:   h.sha1 = crypto.sha1_init_value()
+	case .SHA1:   h.sha1 = crypto.sha1_init()
 	case .SHA256: h.sha256 = crypto.sha256_init()
 	case .SHA384: h.sha512 = crypto.Sha512_State{hash = SHA384_INITIAL_HASH}
 	case .SHA512: h.sha512 = crypto.sha512_init()
@@ -67,7 +67,7 @@ subtle_hash_final :: proc "contextless" (h: ^Subtle_Hasher, out: []u8) -> int {
 	switch h.alg {
 	case .Invalid: return 0
 	case .SHA1:
-		d := crypto.sha1_final_digest(&h.sha1)
+		d := crypto.sha1_final(&h.sha1)
 		n := min(len(out), 20)
 		for i in 0 ..< n { out[i] = d[i] }
 		return n
@@ -1179,7 +1179,7 @@ subtle_ec_point_uncompressed :: proc(kind: Crypto_Kind, b: []u8) -> []u8 {
 	if !ok { return nil }
 	x, y, dok := ec_decode_point(&c, b)
 	if !dok { return nil }
-	out := memory.allocator_make_slice(context.allocator, u8, 1 + 2 * c.bytes)
+	out := (memory.make_slice(u8, 1 + 2 * c.bytes, context.allocator) or_else nil)
 	ec_encode_uncompressed(&c, &x, &y, out)
 	return out
 }
@@ -1192,7 +1192,7 @@ subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 		for i in 0 ..< 32 { sk[i] = priv[i] }
 		pub := crypto.x25519_public_key(sk)
 		crypto.wipe(sk[:])
-		out := memory.allocator_make_slice(context.allocator, u8, 32)
+		out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
 		for i in 0 ..< 32 { out[i] = pub[i] }
 		return out
 	}
@@ -1203,7 +1203,7 @@ subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 	q := ec_scalar_mul(&c, &d, ec_gen_jac(&c))
 	qx, qy, qok := ec_to_affine(&c, q)
 	if !qok { return nil }
-	out := memory.allocator_make_slice(context.allocator, u8, 1 + 2 * c.bytes)
+	out := (memory.make_slice(u8, 1 + 2 * c.bytes, context.allocator) or_else nil)
 	ec_encode_uncompressed(&c, &qx, &qy, out)
 	return out
 }
@@ -1211,14 +1211,14 @@ subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 @(private)
 subtle_ec_generate :: proc(kind: Crypto_Kind) -> (priv, pub: []u8) {
 	if kind == .X25519 {
-		priv = memory.allocator_make_slice(context.allocator, u8, 32)
+		priv = (memory.make_slice(u8, 32, context.allocator) or_else nil)
 		crypto.rand_bytes(priv)
 		pub = subtle_ec_public_of(.X25519, priv)
 		return
 	}
 	c, ok := ec_curve_params(kind)
 	if !ok { return nil, nil }
-	priv = memory.allocator_make_slice(context.allocator, u8, c.bytes)
+	priv = (memory.make_slice(u8, c.bytes, context.allocator) or_else nil)
 	for _ in 0 ..< 64 {
 		crypto.rand_bytes(priv)
 		d, _ := big_from_be(priv)
@@ -1227,7 +1227,7 @@ subtle_ec_generate :: proc(kind: Crypto_Kind) -> (priv, pub: []u8) {
 		if pub != nil { return priv, pub }
 	}
 	crypto.wipe(priv)
-	memory.allocator_free_slice(context.allocator, priv)
+	memory.free_slice(priv, context.allocator)
 	return nil, nil
 }
 
@@ -1244,7 +1244,7 @@ subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 		nz: u8 = 0
 		for b in shared { nz |= b }
 		if nz == 0 { return nil }
-		out := memory.allocator_make_slice(context.allocator, u8, 32)
+		out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
 		for i in 0 ..< 32 { out[i] = shared[i] }
 		return out
 	}
@@ -1258,7 +1258,7 @@ subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 	s := ec_scalar_mul(&c, &d, p_jac)
 	sx, _, sok := ec_to_affine(&c, s)
 	if !sok { return nil }
-	out := memory.allocator_make_slice(context.allocator, u8, c.bytes)
+	out := (memory.make_slice(u8, c.bytes, context.allocator) or_else nil)
 	big_to_be(&sx, out)
 	return out
 }

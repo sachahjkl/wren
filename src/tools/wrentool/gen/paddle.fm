@@ -26,19 +26,19 @@ run_paddle :: proc(args: []string) -> int {
 	amount := tooling.flag(f, "-Amount", "2900")   // (the lowest denomination, as a string: 29.00 EUR is "2900")
 	currency := tooling.flag(f, "-Currency", "EUR")
 
-	product := fmt.printf_alloc(context.temp_allocator, `{"name":%s,"tax_category":"standard","description":%s}`, fmt.value(quote(name)), fmt.value(quote(PADDLE_DESCRIPTION)))
+	product := fmt.temp(`{{"name":{},"tax_category":"standard","description":{}}}`, quote(name), quote(PADDLE_DESCRIPTION))
 	// no billing_cycle (one-time), no trial, no overrides (Paddle converts for other countries); tax_mode internal: the buyer pays the displayed price
 	price_of :: proc(product_id, amount, currency: string) -> string {
-		return fmt.printf_alloc(context.temp_allocator, `{"description":"Wren User Licence, one payment, taxes included","name":"One payment",%s"unit_price":{"amount":%s,"currency_code":%s},"tax_mode":"internal","quantity":{"minimum":1,"maximum":1}}`, fmt.value(product_id != "" ? fmt.printf_alloc(context.temp_allocator, `"product_id":%s,`, fmt.value(quote(product_id))) : ""), fmt.value(quote(amount)), fmt.value(quote(currency)))
+		return fmt.temp(`{{"description":"Wren User Licence, one payment, taxes included","name":"One payment",{}"unit_price":{{"amount":{},"currency_code":{}}},"tax_mode":"internal","quantity":{{"minimum":1,"maximum":1}}}}`, product_id != "" ? fmt.temp(`"product_id":{},`, quote(product_id)) : "", quote(amount), quote(currency))
 	}
 	if !tooling.flag_has(f, "-Apply") {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "DRY RUN (%s, %s): nothing is sent. Add -Apply to create it.\n", fmt.value(environment), fmt.value(base)))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "POST /products\n%s\n", fmt.value(product)))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "POST /prices (product_id: the product above)\n%s\n", fmt.value(price_of("", amount, currency))))
+		_ = os.write_standard_output(fmt.to_string("DRY RUN ({}, {}): nothing is sent. Add -Apply to create it.\n", environment, base))
+		_ = os.write_standard_output(fmt.to_string("POST /products\n{}\n", product))
+		_ = os.write_standard_output(fmt.to_string("POST /prices (product_id: the product above)\n{}\n", price_of("", amount, currency)))
 		return 0
 	}
-	key := os.get_env(context.temp_allocator, "PADDLE_API_KEY")
-	if key == "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "paddle: set PADDLE_API_KEY to a server-side API key of the %s account first\n", fmt.value(environment))); return 1 }
+	key := os.get_env("PADDLE_API_KEY", context.temp_allocator)
+	if key == "" { _ = os.write_standard_error(fmt.to_string("paddle: set PADDLE_API_KEY to a server-side API key of the {} account first\n", environment)); return 1 }
 
 	// the product: reused when one of this name is there
 	product_id := ""
@@ -46,17 +46,17 @@ run_paddle :: proc(args: []string) -> int {
 		for p in list { if json_str(p, "name") == name { product_id = json_str(p, "id"); break } }
 	} else { return 1 }
 	if product_id != "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "product exists: %s\n", fmt.value(product_id)))
+		_ = os.write_standard_output(fmt.to_string("product exists: {}\n", product_id))
 	} else {
 		made, got := paddle_call(base, key, "POST", "/products", product)
 		if !got || len(made) == 0 { return 1 }
 		product_id = json_str(made[0], "id")
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "product created: %s\n", fmt.value(product_id)))
+		_ = os.write_standard_output(fmt.to_string("product created: {}\n", product_id))
 	}
 
 	// the price: reused when this product has one of this amount and no billing cycle
 	price_id := ""
-	if list, got := paddle_call(base, key, "GET", fmt.printf_alloc(context.temp_allocator, "/prices?product_id=%s&status=active&per_page=200", fmt.value(product_id)), ""); got {
+	if list, got := paddle_call(base, key, "GET", fmt.temp("/prices?product_id={}&status=active&per_page=200", product_id), ""); got {
 		for p in list {
 			unit, _ := (json.object_get(&json_obj(p), "unit_price") or_else nil).(json.Object)
 			_, cycle := (json.object_get(&json_obj(p), "billing_cycle") or_else nil).(json.Object)
@@ -64,16 +64,16 @@ run_paddle :: proc(args: []string) -> int {
 		}
 	} else { return 1 }
 	if price_id != "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "price exists: %s\n", fmt.value(price_id)))
+		_ = os.write_standard_output(fmt.to_string("price exists: {}\n", price_id))
 	} else {
 		made, got := paddle_call(base, key, "POST", "/prices", price_of(product_id, amount, currency))
 		if !got || len(made) == 0 { return 1 }
 		price_id = json_str(made[0], "id")
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "price created: %s\n", fmt.value(price_id)))
+		_ = os.write_standard_output(fmt.to_string("price created: {}\n", price_id))
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\nEnvironment : %s\nProduct     : %s  %s\nPrice       : %s %s, one-time, tax included, quantity 1  %s\n\n", fmt.value(environment), fmt.value(name), fmt.value(product_id), fmt.value(amount), fmt.value(currency), fmt.value(price_id)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Next: PRICE_SUPPORTER = %s in licence/worker/cloudflare.config.ts and wrangler.jsonc (the right environment),\n", fmt.value(price_id)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "      data-price-supporter = %s in site/pricing/index.html.\n", fmt.value(price_id)))
+	_ = os.write_standard_output(fmt.to_string("\nEnvironment : {}\nProduct     : {}  {}\nPrice       : {} {}, one-time, tax included, quantity 1  {}\n\n", environment, name, product_id, amount, currency, price_id))
+	_ = os.write_standard_output(fmt.to_string("Next: PRICE_SUPPORTER = {} in licence/worker/cloudflare.config.ts and wrangler.jsonc (the right environment),\n", price_id))
+	_ = os.write_standard_output(fmt.to_string("      data-price-supporter = {} in site/pricing/index.html.\n", price_id))
 	return 0
 }
 
@@ -81,23 +81,23 @@ run_paddle :: proc(args: []string) -> int {
 // (an object answered is a list of one).
 @(private = "file")
 paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Value, ok: bool) {
-	headers := fmt.printf_alloc(context.temp_allocator, "%s/paddle_headers_%d.txt", fmt.value(os.get_env(context.temp_allocator, "TMPDIR") != "" ? os.get_env(context.temp_allocator, "TMPDIR") : "/tmp"), fmt.value(os.get_pid()))
-	if !os.write_entire_file(headers, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "Authorization: Bearer %s\nContent-Type: application/json\n", fmt.value(key)))) { return nil, false }
+	headers := fmt.temp("{}/paddle_headers_{}.txt", os.get_env("TMPDIR", context.temp_allocator) != "" ? os.get_env("TMPDIR", context.temp_allocator) : "/tmp", os.pid())
+	if os.write_entire_file(headers, transmute([]u8)(fmt.temp("Authorization: Bearer {}\nContent-Type: application/json\n", key))) != .None { return nil, false }
 	defer os.remove(headers)
 	_ = os.chmod(headers, {.Read_User, .Write_User})
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{"curl", "-sS", "-X", method, "-H", fmt.printf_alloc(context.temp_allocator, "@%s", fmt.value(headers))})
-	if body != "" { collections.array_alloc_append_slice(&cmd, []string{"--data", body}) }
-	collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(base), fmt.value(path)))
-	text, code := tooling.capture(collections.array_alloc_slice(&cmd), allocator = context.temp_allocator)
-	if code != 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "paddle: %s %s: curl failed\n", fmt.value(method), fmt.value(path))); return nil, false }
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(text))
-	if err.kind != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "paddle: %s %s: not JSON: %s\n", fmt.value(method), fmt.value(path), fmt.value(text))); return nil, false }
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{"curl", "-sS", "-X", method, "-H", fmt.temp("@{}", headers)})
+	if body != "" { collections.append_slice(&cmd, []string{"--data", body}) }
+	collections.append(&cmd, fmt.temp("{}{}", base, path))
+	text, code := tooling.capture(collections.to_slice(&cmd), allocator = context.temp_allocator)
+	if code != 0 { _ = os.write_standard_error(fmt.to_string("paddle: {} {}: curl failed\n", method, path)); return nil, false }
+	v, err := json.parse(text, allocator = context.temp_allocator)
+	if err.kind != .None { _ = os.write_standard_error(fmt.to_string("paddle: {} {}: not JSON: {}\n", method, path, text)); return nil, false }
 	root := json_obj(v)
-	if e, has := json.object_get(&root, "error"); has { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "paddle answered an error to %s %s: %v\n", fmt.value(method), fmt.value(path), fmt.value("<json.Value>"))); return nil, false }
+	if e, has := json.object_get(&root, "error"); has { _ = os.write_standard_error(fmt.to_string("paddle answered an error to {} {}: {}\n", method, path, "<json.Value>")); return nil, false }
 	#partial switch d in (json.object_get(&root, "data") or_else nil) {
 	case json.Array:  return json.array_slice(&d), true
-	case json.Object: out := memory.allocator_make_slice(context.temp_allocator, json.Value, 1); out[0] = d; return out, true
+	case json.Object: out := (memory.make_slice(json.Value, 1, context.temp_allocator) or_else nil); out[0] = d; return out, true
 	}
 	return nil, true
 }
@@ -106,23 +106,23 @@ paddle_call :: proc(base, key, method, path, body: string) -> (data: []json.Valu
 json_obj :: proc(v: json.Value) -> json.Object { o, _ := v.(json.Object); return o }
 
 @(private = "file")
-json_str :: proc(v: json.Value, key: string) -> string { s, _ := (json.object_get(&json_obj(v), key) or_else nil).(json.String); return string(s) }
+json_str :: proc(v: json.Value, key: string) -> string { o := json_obj(v); s, _ := (json.object_get(&o, key) or_else nil).(json.String); return string(s) }
 
 @(private = "file")
 quote :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '"')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '"')
 	for i in 0 ..< len(s) {
 		c := s[i]
 		switch c {
-		case '"':  strings.allocator_builder_append_string(&b, `\"`)
-		case '\\': strings.allocator_builder_append_string(&b, `\\`)
-		case '\n': strings.allocator_builder_append_string(&b, `\n`)
-		case '\r': strings.allocator_builder_append_string(&b, `\r`)
-		case '\t': strings.allocator_builder_append_string(&b, `\t`)
-		case:      strings.allocator_builder_append_byte(&b, c)
+		case '"':  strings.builder_write_string(&b, `\"`)
+		case '\\': strings.builder_write_string(&b, `\\`)
+		case '\n': strings.builder_write_string(&b, `\n`)
+		case '\r': strings.builder_write_string(&b, `\r`)
+		case '\t': strings.builder_write_string(&b, `\t`)
+		case:      strings.builder_write_byte(&b, c)
 		}
 	}
-	strings.allocator_builder_append_byte(&b, '"')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '"')
+	return strings.to_string(&b)
 }

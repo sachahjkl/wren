@@ -83,10 +83,10 @@ atom_index :: proc(rt: ^Runtime, a: Atom) -> (u32, bool) {
 // --- table ---
 
 atoms_init :: proc(rt: ^Runtime) {
-	rt.atoms = collections.array_alloc_make(rt.allocator, Atom_Entry, 1024)
-	rt.atom_hash = memory.allocator_make_slice(rt.allocator, u32, 2048)
-	rt.atom_free = collections.array_alloc_make(rt.allocator, Atom, 0)
-	collections.array_alloc_append(&rt.atoms, Atom_Entry{}) // ATOM_NULL
+	rt.atoms = collections.array_make(Atom_Entry, 1024, rt.allocator)
+	rt.atom_hash = (memory.make_slice(u32, 2048, rt.allocator) or_else nil)
+	rt.atom_free = collections.array_make(Atom, 0, rt.allocator)
+	collections.append(&rt.atoms, Atom_Entry{}) // ATOM_NULL
 	// one-character strings and "" first, so seeding below reuses them
 	for i in 0 ..< 256 {
 		s := str_alloc(rt, 1, false)
@@ -103,30 +103,30 @@ atoms_init :: proc(rt: ^Runtime) {
 			sym := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), true)
 			sym.gc |= u8(1 << 4)
 			sym.atom = Atom(i)
-			collections.array_alloc_append(&rt.atoms, Atom_Entry{sym = sym, kind = .private})
+			collections.append(&rt.atoms, Atom_Entry{sym = sym, kind = .private})
 		} else if i >= int(Predef_Atom.A_Symbol_toPrimitive) {
 			sym := symbol_new_raw(rt, mk_str(str_from_utf8(rt, text)), false)
 			sym.gc |= u8(1 << 4)
 			sym.atom = Atom(i)
 			rt.well_known[Well_Known(wk_index)] = sym
 			wk_index += 1
-			collections.array_alloc_append(&rt.atoms, Atom_Entry{sym = sym, kind = .symbol})
+			collections.append(&rt.atoms, Atom_Entry{sym = sym, kind = .symbol})
 		} else {
 			s: ^JS_String
 			if text == "" {s = rt.empty_string} else if len(text) == 1 {s = rt.char_strings[text[0]]} else {s = str_from_utf8(rt, text)}
 			s.gc |= u8(1 << 4)
 			s.atom = Atom(i)
-			collections.array_alloc_append(&rt.atoms, Atom_Entry{str = s, kind = .string})
+			collections.append(&rt.atoms, Atom_Entry{str = s, kind = .string})
 			atom_hash_insert(rt, Atom(i))
 		}
 	}
-	collections.array_alloc_clear(&rt.temp_roots)
+	collections.clear(&rt.temp_roots)
 }
 
 atoms_free :: proc(rt: ^Runtime) {
-	collections.array_alloc_destroy(&rt.atoms)
-	memory.allocator_free_slice(rt.allocator, rt.atom_hash)
-	collections.array_alloc_destroy(&rt.atom_free)
+	collections.destroy(&rt.atoms)
+	memory.free(rt.atom_hash, rt.allocator)
+	collections.destroy(&rt.atom_free)
 }
 
 // A slot for a new atom: one a collection freed, else a new one at the end.
@@ -134,12 +134,12 @@ atoms_free :: proc(rt: ^Runtime) {
 atom_slot :: proc(rt: ^Runtime, e: Atom_Entry) -> Atom {
 	if n := rt.atom_free.count; n > 0 {
 		a := rt.atom_free.data[n - 1]
-		_ = collections.array_alloc_resize(&rt.atom_free, n - 1)
+		_ = collections.resize(&rt.atom_free, n - 1)
 		rt.atoms.data[a] = e
 		return a
 	}
 	a := Atom(rt.atoms.count)
-	collections.array_alloc_append(&rt.atoms, e)
+	collections.append(&rt.atoms, e)
 	return a
 }
 
@@ -165,7 +165,7 @@ atoms_sweep :: proc(rt: ^Runtime) {
 		if e.kind != .string || e.str == nil {continue}
 		if cell_marked(rt, e.str) || (((e.str.gc >> 4) & 1) != 0) {continue}
 		e.str = nil
-		collections.array_alloc_append(&rt.atom_free, Atom(i))
+		collections.append(&rt.atom_free, Atom(i))
 		freed += 1
 	}
 	if freed > 0 {
@@ -194,10 +194,10 @@ atom_hash_insert :: proc(rt: ^Runtime, a: Atom) {
 
 @(private = "file")
 atom_rehash :: proc(rt: ^Runtime, size: int) {
-	memory.allocator_free_slice(rt.allocator, rt.atom_hash)
-	rt.atom_hash = memory.allocator_make_slice(rt.allocator, u32, size)
+	memory.free(rt.atom_hash, rt.allocator)
+	rt.atom_hash = (memory.make_slice(u32, size, rt.allocator) or_else nil)
 	mask := u32(size - 1)
-	for &e, idx in collections.array_alloc_slice(&rt.atoms) {
+	for &e, idx in collections.to_slice(&rt.atoms) {
 		if e.kind != .string || e.str == nil {continue}
 		i := str_hash(rt, e.str) & mask
 		for rt.atom_hash[i] != 0 {i = (i + 1) & mask}

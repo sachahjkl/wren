@@ -32,13 +32,13 @@ threadtime_counts_each_instant_once_for_the_innermost_owner :: proc(t: ^testing.
 	third := Owner{CLASS_BACKGROUND, "https://ads.test", true}
 	first := Owner{CLASS_ARRIVAL, "https://a.test", false}
 	frame := Owner{CLASS_INPUT, BROWSER_ORIGIN, false}
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_owner, third).contentful, 30)   // its 40 less the script inside it; another thread's task is not here
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_owner, first).contentful, 10)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_owner, frame).contentful, 0)    // the frame's wait is no work, and its layout comes after the paint
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_owner, frame).settled, 40)      // layout, and the rest of the frame after it
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_owner, first).settled, 30)
+	testing.expect_value(t, (collections.get(&r.by_owner, third) or_else {}).contentful, 30)   // its 40 less the script inside it; another thread's task is not here
+	testing.expect_value(t, (collections.get(&r.by_owner, first) or_else {}).contentful, 10)
+	testing.expect_value(t, (collections.get(&r.by_owner, frame) or_else {}).contentful, 0)    // the frame's wait is no work, and its layout comes after the paint
+	testing.expect_value(t, (collections.get(&r.by_owner, frame) or_else {}).settled, 40)      // layout, and the rest of the frame after it
+	testing.expect_value(t, (collections.get(&r.by_owner, first) or_else {}).settled, 30)
 	testing.expect_value(t, r.busy.contentful, 40)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_task, Key{third, "bindings_timers.odin:131"}).settled, 30)
+	testing.expect_value(t, (collections.get(&r.by_task, Key{third, "bindings_timers.odin:131"}) or_else {}).settled, 30)
 }
 
 @(test)
@@ -58,10 +58,10 @@ threadtime_settles_at_the_first_quiet_window_after_the_load :: proc(t: ^testing.
 threadtime_splits_a_frame_by_its_phases :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	r := report_of(load_read(TRACE))
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_phase, "layout").settled, 20)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_phase, "frame").settled, 20)       // (the frame's rest, after its layout, up to the task at 300 that is not its own)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_phase, PHASE_WAIT).settled, 60)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&r.by_phase, PHASE_WAIT).contentful, 30)
+	testing.expect_value(t, (collections.get(&r.by_phase, "layout") or_else {}).settled, 20)
+	testing.expect_value(t, (collections.get(&r.by_phase, "frame") or_else {}).settled, 20)       // (the frame's rest, after its layout, up to the task at 300 that is not its own)
+	testing.expect_value(t, (collections.get(&r.by_phase, PHASE_WAIT) or_else {}).settled, 60)
+	testing.expect_value(t, (collections.get(&r.by_phase, PHASE_WAIT) or_else {}).contentful, 30)
 	testing.expect_value(t, r.busy.settled, 100)                  // (the wait is not busy: 30 + 10 of the first task, 40 of the frame, 20 of the last)
 	testing.expect_value(t, r.frames.settled, 1)
 	testing.expect_value(t, r.frames.contentful, 1)               // (begun at 170, before the paint at 200)

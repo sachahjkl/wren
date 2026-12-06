@@ -246,7 +246,7 @@ ap_concat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 	if is_exception(a) {return EXCEPTION}
 	ao := as_obj(a)
 	n: i64 = 0
-	items := memory.allocator_make_slice(tmp(ctx.rt), Value, len(args) + 1)
+	items := (memory.make_slice(Value, len(args) + 1, tmp(ctx.rt)) or_else nil)
 	items[0] = o
 	copy(items[1:], args)
 	for e in items {
@@ -546,8 +546,8 @@ ap_join :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 		if sep == nil {return EXCEPTION}
 	}
 	if array_join_cycle_check(rt, as_obj(o)) {return mk_str(rt.empty_string)}
-	collections.array_alloc_append(&rt.join_stack, as_obj(o))
-	defer collections.array_alloc_pop_or_zero(&rt.join_stack)
+	collections.append(&rt.join_stack, as_obj(o))
+	defer (collections.pop(&rt.join_stack) or_else {})
 	sb := sb_init(rt)
 	for k in 0 ..< n {
 		if k & NATIVE_LOOP_POLL_MASK == 0 && poll_native_loop(ctx) {sb_destroy(&sb); return EXCEPTION}
@@ -570,7 +570,7 @@ ap_join :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 // Arrays being joined (cyclic structures print as "").
 @(private = "file")
 array_join_cycle_check :: proc(rt: ^Runtime, o: ^Object) -> bool {
-	for x in collections.array_alloc_slice(&rt.join_stack) {if x == o {return true}}
+	for x in collections.to_slice(&rt.join_stack) {if x == o {return true}}
 	return false
 }
 
@@ -896,7 +896,7 @@ merge_sort :: proc(sc: ^Sort_Ctx, a: []Value, tmpbuf: []Value) {
 sort_collect :: proc(ctx: ^_Pkg_Context, o: Value, n: i64, cmp: Value, skip_holes: bool) -> ([]Value, bool) {
 	rt := ctx.rt
 	oo := as_obj(o)
-	vals := collections.array_alloc_make(tmp(rt), Value, int(min(n, SORT_COLLECT_RESERVE_MAX)))
+	vals := collections.array_make(Value, int(min(n, SORT_COLLECT_RESERVE_MAX)), tmp(rt))
 	for k in 0 ..< n {
 		if k & NATIVE_LOOP_POLL_MASK == 0 && poll_native_loop(ctx) {return nil, false}
 		if skip_holes {
@@ -906,13 +906,13 @@ sort_collect :: proc(ctx: ^_Pkg_Context, o: Value, n: i64, cmp: Value, skip_hole
 		}
 		v := get_index(ctx, o, k)
 		if is_exception(v) {return nil, false}
-		collections.array_alloc_append(&vals, v)
+		collections.append(&vals, v)
 	}
 	sc := Sort_Ctx{ctx = ctx, cmp = cmp}
-	tb := memory.allocator_make_slice(tmp(rt), Value, vals.count)
-	merge_sort(&sc, collections.array_alloc_slice(&vals), tb)
+	tb := (memory.make_slice(Value, vals.count, tmp(rt)) or_else nil)
+	merge_sort(&sc, collections.to_slice(&vals), tb)
 	if sc.error {return nil, false}
-	return collections.array_alloc_slice(&vals), true
+	return collections.to_slice(&vals), true
 }
 
 @(private = "file")

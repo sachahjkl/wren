@@ -100,7 +100,7 @@ decode :: proc(data: []byte, max_bytes: int, allocator: Allocator = context.allo
 	switch format {
 	case .Truetype, .Opentype:
 		if e := validate_sfnt(data); e != .None { return nil, format, e }
-		out := memory.allocator_make_slice(allocator, byte, len(data))
+		out, _ := memory.make_slice(byte, len(data), allocator)
 		copy(out, data)
 		return out, format, .None
 	case .Woff:
@@ -132,7 +132,7 @@ read_tables :: proc(data: []byte, allocator: Allocator = context.temp_allocator)
 	n := int(be16(data, 4))
 	if n == 0 || n > SFNT_MAX_TABLES { return nil, .Malformed }
 	if 12 + 16 * n > len(data) { return nil, .Malformed }
-	out := memory.allocator_make_slice(allocator, Table, int(n))
+	out, _ := memory.make_slice(Table, int(n), allocator)
 	for i in 0 ..< n {
 		at := 12 + 16 * i
 		t := Table{tag = be32(data, at), checksum = be32(data, at + 4), offset = be32(data, at + 8), length = be32(data, at + 12)}
@@ -177,7 +177,7 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 	if length != len(data) || n == 0 || n > SFNT_MAX_TABLES || be16(data, 14) != 0 { return nil, .Malformed }
 	if WOFF_HEADER + WOFF_ENTRY * n > len(data) { return nil, .Malformed }
 	Entry :: struct { tag, offset, comp, orig, checksum: u32 }
-	entries := memory.allocator_make_slice(context.temp_allocator, Entry, int(n))
+	entries, _ := memory.make_slice(Entry, int(n), context.temp_allocator)
 	total := 12 + 16 * n
 	for i in 0 ..< n {
 		at := WOFF_HEADER + WOFF_ENTRY * i
@@ -190,7 +190,7 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 	slice.sort_by(entries, proc(a, b: Entry) -> bool { return a.tag < b.tag })
 	for i in 1 ..< n { if entries[i].tag == entries[i - 1].tag { return nil, .Malformed } }
 
-	out := memory.allocator_make_slice(allocator, byte, int(total))
+	out, _ := memory.make_slice(byte, int(total), allocator)
 	put32(out, 0, flavor)
 	put16(out, 4, u32(n))
 	sel := 0
@@ -211,13 +211,13 @@ unwoff :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, E
 		if e.comp == e.orig {
 			copy(dst, src)
 		} else if ok := inflate_into(src, dst); !ok {
-			memory.allocator_free_slice(allocator, out)
+			memory.free(out, allocator)
 			return nil, .Decompression_Failed
 		}
 		pos += align4(int(e.orig))
 	}
 	if e := validate_sfnt(out); e != .None {
-		memory.allocator_free_slice(allocator, out)
+		memory.free(out, allocator)
 		return nil, e
 	}
 	return out, .None
@@ -239,7 +239,7 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 		s := (^State)(user)
 		context = s.ctx
 		if n == 0 || n > uint(s.max) || s.out != nil { return nil }
-		buf, err := memory.allocator_make_slice_err(s.allocator, byte, int(n))
+		buf, err := memory.make_slice(byte, int(n), s.allocator)
 		if err != .None { return nil }
 		s.out = buf
 		return raw_data(buf)
@@ -247,7 +247,7 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 	sink := Wm_Byte_Sink{user = &st, alloc = give}
 	rc := wm_woff2_decode(raw_data(data), uint(len(data)), u64(max(max_bytes, 0)), &sink)
 	if rc != 0 {
-		if st.out != nil { memory.allocator_free_slice(allocator, st.out) }
+		if st.out != nil { memory.free(st.out, allocator) }
 		switch rc {
 		case 3: return nil, .Unsupported_Woff2      // a transform the format does not define
 		case 9: return nil, .Too_Large
@@ -258,11 +258,11 @@ unwoff2 :: proc(data: []byte, max_bytes: int, allocator: Allocator) -> ([]byte, 
 	out := st.out
 	if sniff(out) == .Collection {
 		face, err := collection_face(out, 0, max_bytes, allocator)
-		memory.allocator_free_slice(allocator, out)
+		memory.free(out, allocator)
 		return face, err
 	}
 	if e := validate_sfnt(out); e != .None {
-		memory.allocator_free_slice(allocator, out)
+		memory.free(out, allocator)
 		return nil, e
 	}
 	return out, .None
@@ -291,7 +291,7 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 		total += align4(int(t_len))
 		if total > max_bytes { return nil, .Too_Large }
 	}
-	out, aerr := memory.allocator_make_slice_err(allocator, byte, int(total))
+	out, aerr := memory.make_slice(byte, int(total), allocator)
 	if aerr != .None { return nil, .Too_Large }
 	copy(out[:12], ttc[off:off + 12])
 	pos := 12 + 16 * count
@@ -305,7 +305,7 @@ collection_face :: proc(ttc: []byte, index: int, max_bytes: int, allocator: Allo
 		pos += align4(t_len)
 	}
 	if e := validate_sfnt(out); e != .None {
-		memory.allocator_free_slice(allocator, out)
+		memory.free(out, allocator)
 		return nil, e
 	}
 	return out, .None

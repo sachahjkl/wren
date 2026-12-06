@@ -20,8 +20,8 @@ storage_access_shell_init :: proc(app: ^App) {
 
 storage_access_shell_destroy :: proc(app: ^App) {
 	app.pages.storage_access_embedder = {}
-	for r in collections.array_alloc_slice(&app.sa_queue) { page.storage_access_done(r, false) }
-	collections.array_alloc_destroy(&app.sa_queue)
+	for r in collections.to_slice(&app.sa_queue) { page.storage_access_done(r, false) }
+	collections.destroy(&app.sa_queue)
 	app.sa_queue = nil
 }
 
@@ -29,7 +29,7 @@ storage_access_shell_destroy :: proc(app: ^App) {
 storage_access_shell_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Storage_Access_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
-	case "": collections.array_alloc_append(&app.sa_queue, req)
+	case "": collections.append(&app.sa_queue, req)
 	case "cancel": page.storage_access_done(req, false)
 	case: page.storage_access_done(req, true)
 	}
@@ -41,7 +41,7 @@ storage_access_shell_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Storage
 storage_access_shell_build :: proc(app: ^App) {
 	if code, key, ok := window_view_ended(app, &app.sa_view, STORAGE_ACCESS_VIEW); ok && app.sa_queue.count > 0 && key == u64(uintptr(app.sa_queue.data[0])) {
 		req := app.sa_queue.data[0]
-		collections.array_alloc_ordered_remove(&app.sa_queue, 0)
+		collections.ordered_remove(&app.sa_queue, 0)
 		// (Escape, the close cross, a click outside: blocked)
 		page.storage_access_done(req, code == int(Permission_Answer.Allow))
 		request_frames(app, 2)
@@ -54,9 +54,9 @@ storage_access_shell_build :: proc(app: ^App) {
 storage_access_view :: proc(v: ^ui.View, req: ^page.Storage_Access_Ask) {
 	em := ui.font_size()
 	if ui.dialog_body("sa_body") {
-		ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s wants to use its cookies and site data while you are on %s"), fmt.value(req.site), fmt.value(req.top)), "###sa_what"}) or_else ""))
+		ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} wants to use its cookies and site data while you are on {}"), req.site, req.top), "###sa_what"}, ui.frame_allocator()) or_else ""))
 		ui.space(ui.LINE_GAP)
-		if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("Sign-in, payment and comment widgets may need it; it also lets the site recognise you across sites."), "###sa_why"}) or_else "")) }
+		if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("Sign-in, payment and comment widgets may need it; it also lets the site recognise you across sites."), "###sa_why"}, ui.frame_allocator()) or_else "")) }
 	}
 	if ui.dialog_buttons("sa_buttons") {
 		if ui.button("###sa_block", i18n.tr("Block"), lucide.SHIELD, {intent = .Danger, width = ui.px(em * 8)}).clicked { ui.view_end(v, int(Permission_Answer.Block)) }

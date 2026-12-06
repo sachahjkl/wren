@@ -28,12 +28,12 @@ Parser :: struct {
 }
 
 @(private)
-diag :: proc(api: ^Api, pos: Pos, format: string, args: ..fmt.Value) {
-	collections.array_alloc_append(&api.diags, Diag{pos = pos, msg = fmt.printf_alloc(context.allocator, format, ..args)})
+diag :: proc(api: ^Api, pos: Pos, format: string, args: ..any) {
+	collections.append(&api.diags, Diag{pos = pos, msg = fmt.to_string(format, ..args)})
 }
 
 @(private)
-p_error :: proc(p: ^Parser, format: string, args: ..fmt.Value) {
+p_error :: proc(p: ^Parser, format: string, args: ..any) {
 	if p.failed { return }   // one syntax error per file: what follows it is noise
 	p.failed = true
 	diag(p.api, p.tok.pos, format, ..args)
@@ -41,7 +41,7 @@ p_error :: proc(p: ^Parser, format: string, args: ..fmt.Value) {
 
 @(private)
 advance :: proc(p: ^Parser) {
-	doc := strings.allocator_builder_make(context.allocator)
+	doc := strings.builder_make(0, context.allocator)
 	for p.at < len(p.src) {
 		c := p.src[p.at]
 		if c == '\n' { p.at += 1; p.line += 1; p.col = 1; continue }
@@ -51,15 +51,15 @@ advance :: proc(p: ^Parser) {
 			line := end < 0 ? p.src[p.at:] : p.src[p.at:][:end]
 			if strings.has_prefix(line, "///") {
 				text := strings.trim_space(strings.trim_right(line[3:], "\r"))
-				if strings.builder_len(doc) > 0 { strings.allocator_builder_append_byte(&doc, '\n') }
-				strings.allocator_builder_append_string(&doc, text)
+				if strings.builder_len(&doc) > 0 { strings.builder_write_byte(&doc, '\n') }
+				strings.builder_write_string(&doc, text)
 			}
 			p.at += len(line)
 			continue
 		}
 		break
 	}
-	p.tok = Token{pos = Pos{p.file, p.line, p.col}, doc = strings.allocator_builder_to_string(&doc)}
+	p.tok = Token{pos = Pos{p.file, p.line, p.col}, doc = strings.to_string(&doc)}
 	if p.at >= len(p.src) { p.tok.kind = .EOF; return }
 	start := p.at
 	c := p.src[p.at]
@@ -104,14 +104,14 @@ is_word :: proc(p: ^Parser, s: string) -> bool { return p.tok.kind == .Ident && 
 
 @(private)
 expect_punct :: proc(p: ^Parser, s: string) -> bool {
-	if !is_punct(p, s) { p_error(p, "expected '%s', found '%s'", fmt.value(s), fmt.value(p.tok.text)); return false }
+	if !is_punct(p, s) { p_error(p, "expected '{}', found '{}'", s, p.tok.text); return false }
 	advance(p)
 	return true
 }
 
 @(private)
 expect_ident :: proc(p: ^Parser, what: string) -> (string, Pos, bool) {
-	if p.tok.kind != .Ident { p_error(p, "expected %s, found '%s'", fmt.value(what), fmt.value(p.tok.text)); return "", p.tok.pos, false }
+	if p.tok.kind != .Ident { p_error(p, "expected {}, found '{}'", what, p.tok.text); return "", p.tok.pos, false }
 	t := p.tok
 	advance(p)
 	return t.text, t.pos, true
@@ -130,13 +130,13 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 			parse_namespace(&p, doc, attrs)   // ext.odin: an extension namespace
 			continue
 		}
-		if !is_word(&p, "module") { p_error(&p, "expected 'module', found '%s'", fmt.value(p.tok.text)); return }
+		if !is_word(&p, "module") { p_error(&p, "expected 'module', found '{}'", p.tok.text); return }
 		advance(&p)
 		name, pos, ok := expect_ident(&p, "a module name")
 		if !ok { return }
-		m := memory.allocator_new(context.allocator, Module)
-		m^ = Module{name = name, doc = doc, pos = pos, attrs = attrs, decls = collections.array_alloc_make(context.allocator, ^Decl, 0), partial = partial, file = file}
-		collections.array_alloc_append(&api.modules, m)
+		m := (memory.new(Module, context.allocator) or_else nil)
+		m^ = Module{name = name, doc = doc, pos = pos, attrs = attrs, decls = collections.array_make(^Decl, 0, context.allocator), partial = partial, file = file}
+		collections.append(&api.modules, m)
 		if !expect_punct(&p, "{") { return }
 		for !is_punct(&p, "}") && p.tok.kind != .EOF && !p.failed { parse_item(&p, m) }
 		expect_punct(&p, "}")
@@ -147,38 +147,38 @@ parse_file :: proc(api: ^Api, file: string, src: string) {
 parse_attrs :: proc(p: ^Parser) -> []Attr {
 	if !is_punct(p, "[") { return nil }
 	advance(p)
-	out := collections.array_alloc_make(context.allocator, Attr, 0)
+	out := collections.array_make(Attr, 0, context.allocator)
 	for !p.failed {
 		name, pos, ok := expect_ident(p, "an attribute name")
 		if !ok { break }
 		a := Attr{name = name, pos = pos}
 		if is_punct(p, "=") {
 			advance(p)
-			vals := collections.array_alloc_make(context.allocator, string, 0)
+			vals := collections.array_make(string, 0, context.allocator)
 			if is_punct(p, "(") {
 				advance(p)
 				for !p.failed {
-					if p.tok.kind != .Ident && p.tok.kind != .Int { p_error(p, "expected a value, found '%s'", fmt.value(p.tok.text)); break }
-					collections.array_alloc_append(&vals, p.tok.text)
+					if p.tok.kind != .Ident && p.tok.kind != .Int { p_error(p, "expected a value, found '{}'", p.tok.text); break }
+					collections.append(&vals, p.tok.text)
 					advance(p)
 					if is_punct(p, ",") { advance(p); continue }
 					expect_punct(p, ")")
 					break
 				}
 			} else if p.tok.kind == .Ident || p.tok.kind == .Int {
-				collections.array_alloc_append(&vals, p.tok.text)
+				collections.append(&vals, p.tok.text)
 				advance(p)
 			} else {
-				p_error(p, "expected a value, found '%s'", fmt.value(p.tok.text))
+				p_error(p, "expected a value, found '{}'", p.tok.text)
 			}
-			a.values = collections.array_alloc_slice(&vals)
+			a.values = collections.to_slice(&vals)
 		}
-		collections.array_alloc_append(&out, a)
+		collections.append(&out, a)
 		if is_punct(p, ",") { advance(p); continue }
 		expect_punct(p, "]")
 		break
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -190,7 +190,7 @@ parse_type :: proc(p: ^Parser) -> (t: Type, ok: bool) {
 		advance(p)
 		arg, aok := parse_type(p)
 		if !aok { return }
-		t.arg = memory.allocator_new(context.allocator, Type)
+		t.arg = (memory.new(Type, context.allocator) or_else nil)
 		t.arg^ = arg
 		if !expect_punct(p, ">") { return }
 	}
@@ -204,7 +204,7 @@ parse_type :: proc(p: ^Parser) -> (t: Type, ok: bool) {
 
 @(private)
 parse_params :: proc(p: ^Parser) -> []Param {
-	out := collections.array_alloc_make(context.allocator, Param, 0)
+	out := collections.array_make(Param, 0, context.allocator)
 	if !expect_punct(p, "(") { return nil }
 	for !is_punct(p, ")") && !p.failed {
 		par: Param
@@ -222,21 +222,21 @@ parse_params :: proc(p: ^Parser) -> []Param {
 		if !ok { break }
 		if is_punct(p, "=") {
 			advance(p)
-			if p.tok.kind == .EOF || p.tok.kind == .Punct { p_error(p, "expected a default value, found '%s'", fmt.value(p.tok.text)); break }
+			if p.tok.kind == .EOF || p.tok.kind == .Punct { p_error(p, "expected a default value, found '{}'", p.tok.text); break }
 			par.default = p.tok.text
 			advance(p)
 		}
-		collections.array_alloc_append(&out, par)
+		collections.append(&out, par)
 		if is_punct(p, ",") { advance(p); continue }
-		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '%s'", fmt.value(p.tok.text)); break }
+		if !is_punct(p, ")") { p_error(p, "expected ',' or ')', found '{}'", p.tok.text); break }
 	}
 	expect_punct(p, ")")
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
 parse_members :: proc(p: ^Parser) -> []Member {
-	out := collections.array_alloc_make(context.allocator, Member, 0)
+	out := collections.array_make(Member, 0, context.allocator)
 	if !expect_punct(p, "{") { return nil }
 	for !is_punct(p, "}") && !p.failed {
 		doc := p.tok.doc
@@ -245,18 +245,18 @@ parse_members :: proc(p: ^Parser) -> []Member {
 		m := Member{name = name, pos = pos, doc = doc}
 		if is_punct(p, "=") {
 			advance(p)
-			if p.tok.kind != .Int { p_error(p, "expected an integer, found '%s'", fmt.value(p.tok.text)); break }
+			if p.tok.kind != .Int { p_error(p, "expected an integer, found '{}'", p.tok.text); break }
 			v, vok := strconv.parse_i64(p.tok.text)
-			if !vok { p_error(p, "bad integer '%s'", fmt.value(p.tok.text)); break }
+			if !vok { p_error(p, "bad integer '{}'", p.tok.text); break }
 			m.value, m.has_value = v, true
 			advance(p)
 		}
-		collections.array_alloc_append(&out, m)
+		collections.append(&out, m)
 		if is_punct(p, ",") { advance(p); continue }
-		if !is_punct(p, "}") { p_error(p, "expected ',' or '}', found '%s'", fmt.value(p.tok.text)); break }
+		if !is_punct(p, "}") { p_error(p, "expected ',' or '}}', found '{}'", p.tok.text); break }
 	}
 	expect_punct(p, "}")
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -264,10 +264,10 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 	doc := p.tok.doc
 	attrs := parse_attrs(p)
 	if doc == "" { doc = p.tok.doc }
-	d := memory.allocator_new(context.allocator, Decl)
+	d := (memory.new(Decl, context.allocator) or_else nil)
 	d.doc, d.attrs, d.module, d.pos = doc, attrs, m, p.tok.pos
-	d.abi.params = collections.array_alloc_make(context.allocator, Abi_Kind, 0)
-	d.abi.results = collections.array_alloc_make(context.allocator, Abi_Kind, 0)
+	d.abi.params = collections.array_make(Abi_Kind, 0, context.allocator)
+	d.abi.results = collections.array_make(Abi_Kind, 0, context.allocator)
 	switch {
 	case is_word(p, "handle"):
 		advance(p)
@@ -281,17 +281,17 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		if is_punct(p, "=") {
 			advance(p)
 			// a host type: Name or package.Name
-			b := strings.allocator_builder_make(context.allocator)
+			b := strings.builder_make(0, context.allocator)
 			for {
 				part, _, pok := expect_ident(p, "a host type")
 				if !pok { return }
-				strings.allocator_builder_append_string(&b, part)
+				strings.builder_write_string(&b, part)
 				if !is_punct(p, ".") { break }
-				strings.allocator_builder_append_byte(&b, '.')
+				strings.builder_write_byte(&b, '.')
 				advance(p)
 			}
-			d.host_type = strings.allocator_builder_to_string(&b)
-			if !is_word(p, "via") { p_error(p, "expected 'via' and the lookup procedure, found '%s'", fmt.value(p.tok.text)); return }
+			d.host_type = strings.to_string(&b)
+			if !is_word(p, "via") { p_error(p, "expected 'via' and the lookup procedure, found '{}'", p.tok.text); return }
 			advance(p)
 			if d.lookup, _, ok = expect_ident(p, "a lookup procedure"); !ok { return }
 		}
@@ -310,16 +310,16 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		ok: bool
 		if d.name, d.pos, ok = expect_ident(p, "a struct name"); !ok { return }
 		if !expect_punct(p, "{") { return }
-		fields := collections.array_alloc_make(context.allocator, Field, 0)
+		fields := collections.array_make(Field, 0, context.allocator)
 		for !is_punct(p, "}") && !p.failed {
 			f := Field{doc = p.tok.doc, pos = p.tok.pos}
 			if f.type, ok = parse_type(p); !ok { break }
 			if f.name, _, ok = expect_ident(p, "a field name"); !ok { break }
 			if !expect_punct(p, ";") { break }
-			collections.array_alloc_append(&fields, f)
+			collections.append(&fields, f)
 		}
 		expect_punct(p, "}")
-		d.fields = collections.array_alloc_slice(&fields)
+		d.fields = collections.to_slice(&fields)
 	case is_word(p, "callback"):
 		advance(p)
 		d.kind = .Callback
@@ -338,5 +338,5 @@ parse_item :: proc(p: ^Parser, m: ^Module) {
 		if is_word(p, "raises") { d.raises = true; advance(p) }
 		expect_punct(p, ";")
 	}
-	if !p.failed { collections.array_alloc_append(&m.decls, d) }
+	if !p.failed { collections.append(&m.decls, d) }
 }

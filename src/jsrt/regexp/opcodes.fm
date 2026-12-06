@@ -40,22 +40,22 @@ Op :: enum u8 {
 
 @(private)
 emit_op :: proc(c: ^Compiler, op: Op) {
-	collections.array_alloc_append(&c.code, u8(op))
+	collections.append(&c.code, u8(op))
 }
 
 @(private)
 emit_u8 :: proc(c: ^Compiler, v: u8) {
-	collections.array_alloc_append(&c.code, v)
+	collections.append(&c.code, v)
 }
 
 @(private)
 emit_u16 :: proc(c: ^Compiler, v: u16) {
-	collections.array_alloc_append_slice(&c.code, []u8{u8(v), u8(v >> 8)})
+	collections.append_slice(&c.code, []u8{u8(v), u8(v >> 8)})
 }
 
 @(private)
 emit_u32 :: proc(c: ^Compiler, v: u32) {
-	collections.array_alloc_append_slice(&c.code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	collections.append_slice(&c.code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 }
 
 @(private)
@@ -67,7 +67,7 @@ emit_i32 :: proc(c: ^Compiler, v: i32) {
 @(private)
 emit_jump_placeholder :: proc(c: ^Compiler) -> int {
 	pos := c.code.count
-	collections.array_alloc_append_slice(&c.code, []u8{0, 0, 0, 0})
+	collections.append_slice(&c.code, []u8{0, 0, 0, 0})
 	return pos
 }
 
@@ -77,13 +77,13 @@ patch_jump_to_here :: proc(c: ^Compiler, at: int) {
 	// Offset is relative to the position just past the 4 operand bytes.
 	target := c.code.count
 	off := i32(target - (at + 4))
-	put_i32(collections.array_alloc_slice(&c.code), at, off)
+	put_i32(collections.to_slice(&c.code), at, off)
 }
 
 @(private)
 patch_jump_to :: proc(c: ^Compiler, at: int, target: int) {
 	off := i32(target - (at + 4))
-	put_i32(collections.array_alloc_slice(&c.code), at, off)
+	put_i32(collections.to_slice(&c.code), at, off)
 }
 
 @(private)

@@ -54,44 +54,44 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 	defer { counter_shows += main.counter_shows; counter_ops += main.counter_ops }
 
 	threads := host.thread_pool_size(pool)
-	frontier := collections.array_alloc_make(context.temp_allocator, Par_Frame, 0)
+	frontier := collections.array_make(Par_Frame, 0, context.temp_allocator)
 	root := dom.get(doc, doc.root)
-	for c := root.first_child; c != base.NIL_HANDLE; c = dom.get(doc, c).next { collections.array_alloc_append(&frontier, Par_Frame{c, nil, {}, {}}) }
+	for c := root.first_child; c != base.NIL_HANDLE; c = dom.get(doc, c).next { collections.array_append(&frontier, Par_Frame{c, nil, {}, {}}) }
 	// How many elements each subtree holds: a page is rarely a balanced tree (one container holds most of it), so what the
 	// threads share out is chosen by that weight, not by how deep the tree has been opened.
 	sizes := flat_sizes(doc)
 	total := 0
-	for f in collections.array_alloc_slice(&frontier) { total += int(sizes[base.handle_index(f.h)]) }
+	for f in collections.array_to_slice(&frontier) { total += int(sizes[base.handle_index(f.h)]) }
 	// a subtree above this many elements is opened on this thread (its children go on the frontier); the rest is shared out
 	limit := max(total / (threads * 8), STYLE_SPLIT_MIN_ELEMENTS)
 	// the root element always on this thread (it sets the root font size); then every subtree that is too big to be a task
 	for round := 0; frontier.count > 0 && round < STYLE_SPLIT_MAX_ROUNDS; round += 1 {
-		next := collections.array_alloc_make(context.temp_allocator, Par_Frame, 0)
+		next := collections.array_make(Par_Frame, 0, context.temp_allocator)
 		opened := false
-		for f in collections.array_alloc_slice(&frontier) {
+		for f in collections.array_to_slice(&frontier) {
 			n := dom.get(doc, f.h)
 			if n == nil || n.kind != .Element { continue }
-			if round > 0 && int(sizes[base.handle_index(f.h)]) <= limit { collections.array_alloc_append(&next, f); continue }
+			if round > 0 && int(sizes[base.handle_index(f.h)]) <= limit { collections.array_append(&next, f); continue }
 			opened = true
 			style_subtree(main, f.h, f.parent, f.bloom, descend = false, root_ctx = f.ctx)
 			c := s.by_node.data[int(base.handle_index(f.h))]
 			child_bloom := f.bloom
 			bloom_add_element(&child_bloom, n)
-			for ch := dom.flat_first_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) { collections.array_alloc_append(&next, Par_Frame{ch, c, child_bloom, child_ctx(main, f.h, f.ctx, ch)}) }
+			for ch := dom.flat_first_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_next(doc, ch) { collections.array_append(&next, Par_Frame{ch, c, child_bloom, child_ctx(main, f.h, f.ctx, ch)}) }
 		}
 		frontier = next
 		if !opened { break }
 	}
 	if frontier.count == 0 { return }
 
-	weights := memory.allocator_make_slice(context.temp_allocator, int, frontier.count)
-	for f, i in collections.array_alloc_slice(&frontier) { weights[i] = max(int(sizes[base.handle_index(f.h)]), 1) }
+	weights := (memory.make_slice(int, frontier.count, context.temp_allocator) or_else nil)
+	for f, i in collections.array_to_slice(&frontier) { weights[i] = max(int(sizes[base.handle_index(f.h)]), 1) }
 	ranges := ranges_by_weight(weights, threads)
 	tasks := len(ranges)
-	job := Par_Job{e = e, s = s, doc = doc, state = state, frames = collections.array_alloc_slice(&frontier)}
+	job := Par_Job{e = e, s = s, doc = doc, state = state, frames = collections.array_to_slice(&frontier)}
 	job.ranges = ranges
-	job.passes = memory.allocator_make_slice(context.temp_allocator, ^Pass, int(tasks))
-	job.arenas = memory.allocator_make_slice(context.temp_allocator, ^base.Arena, int(tasks))
+	job.passes = (memory.make_slice(^Pass, int(tasks), context.temp_allocator) or_else nil)
+	job.arenas = (memory.make_slice(^base.Arena, int(tasks), context.temp_allocator) or_else nil)
 	for &a in job.arenas { a = thread_arena_take(e) }
 	host.parallel_for(pool, tasks, proc(data: rawptr, i: int) {
 		j := (^Par_Job)(data)
@@ -104,7 +104,7 @@ style_document_parallel :: proc(e: ^Engine, s: ^Styled, doc: ^dom.Document, stat
 		j.passes[i] = p
 	}, &job)
 	for i in 0 ..< tasks {
-		collections.array_alloc_append(&s.thread_arenas, job.arenas[i])
+		collections.array_append(&s.thread_arenas, job.arenas[i])
 		counter_shows += job.passes[i].counter_shows
 		counter_ops += job.passes[i].counter_ops
 		pass_destroy(job.passes[i])
@@ -118,16 +118,16 @@ ranges_by_weight :: proc(weights: []int, threads: int) -> [][2]int {
 	wanted := min(len(weights), threads * 4)
 	weight := 0
 	for x in weights { weight += x }
-	ranges := collections.array_alloc_make(context.temp_allocator, [2]int, int(wanted + 1))
+	ranges := collections.array_make([2]int, int(wanted + 1), context.temp_allocator)
 	start, acc := 0, 0
 	for x, i in weights {
 		acc += x
 		if acc * wanted >= weight * (ranges.count + 1) || i == len(weights) - 1 {
-			collections.array_alloc_append(&ranges, [2]int{start, i + 1})
+			collections.array_append(&ranges, [2]int{start, i + 1})
 			start = i + 1
 		}
 	}
-	return collections.array_alloc_slice(&ranges)
+	return collections.array_to_slice(&ranges)
 }
 
 // How many elements each element's subtree holds (itself included), by the index of its handle: the flat tree, as the style
@@ -135,11 +135,11 @@ ranges_by_weight :: proc(weights: []int, threads: int) -> [][2]int {
 @(private)
 flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 	n := int(doc.nodes.used)
-	size := memory.allocator_make_slice(context.temp_allocator, i32, int(n))
+	size := (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
 	shadows := dom.has_shadow_trees(doc)
 	// one walk in tree order: an element is closed, its size added to its parent's, when the walk leaves it
 	Open :: struct { h: base.Handle, i: i32 }
-	open := collections.array_alloc_make(context.temp_allocator, Open, 64)
+	open := collections.array_make(Open, 64, context.temp_allocator)
 	h := dom.get(doc, doc.root).first_child
 	for h != base.NIL_HANDLE {
 		nd := dom.get(doc, h)
@@ -148,7 +148,7 @@ flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 			size[i] = 1
 			first := shadows ? dom.flat_first_child(doc, h) : nd.first_child
 			if first != base.NIL_HANDLE {
-				collections.array_alloc_append(&open, Open{h, i32(i)})
+				collections.array_append(&open, Open{h, i32(i)})
 				h = first
 				continue
 			}
@@ -159,7 +159,7 @@ flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 			next := shadows ? dom.flat_next(doc, h) : (nd != nil ? nd.next : base.NIL_HANDLE)
 			if next != base.NIL_HANDLE { h = next; break }
 			if open.count == 0 { h = base.NIL_HANDLE; break }
-			o := collections.array_alloc_pop_or_zero(&open)
+			o := (collections.array_pop(&open) or_else {})
 			if open.count > 0 { size[open.data[open.count - 1].i] += size[o.i] }
 			h = o.h
 			nd = dom.get(doc, h)
@@ -175,11 +175,11 @@ flat_sizes :: proc(doc: ^dom.Document) -> []i32 {
 // test's). One block, committed as it fills, so an emptied arena keeps its pages.
 @(private)
 thread_arena_take :: proc(e: ^Engine) -> ^base.Arena {
-	if a, ok := collections.array_alloc_pop(&e.spare_arenas); ok {
+	if a, ok := collections.array_pop(&e.spare_arenas); ok {
 		e.spare_arena_bytes -= base.arena_committed(a)
 		return a
 	}
-	arena := memory.allocator_new(base.process_allocator(), base.Arena)
+	arena := (memory.new(base.Arena, base.process_allocator()) or_else nil)
 	_ = base.arena_init_growing(arena, int(THREAD_ARENA_COMMIT))
 	return arena
 }
@@ -191,7 +191,7 @@ thread_arena_give :: proc(e: ^Engine, a: ^base.Arena) {
 	#if base.POISON_MEMORY { base.arena_free_all(a) }   // (what the pass held is over now, not when a thread takes it)
 	if e == nil || !base.arena_one_block(a) || e.spare_arena_bytes + base.arena_committed(a) > e.settings.recycle_bytes { thread_arena_free(a); return }
 	e.spare_arena_bytes += base.arena_committed(a)
-	collections.array_alloc_append(&e.spare_arenas, a)
+	collections.array_append(&e.spare_arenas, a)
 }
 
 // On the style thread, before its task: what the arena held in an earlier pass goes (not zeroed: style_arena_allocator).
@@ -201,5 +201,5 @@ thread_arena_begin :: proc(a: ^base.Arena) { style_arena_empty(a) }
 @(private)
 thread_arena_free :: proc(a: ^base.Arena) {
 	base.arena_destroy(a)
-	memory.allocator_free_ptr(base.process_allocator(), a)
+	memory.free_ptr(a, base.process_allocator())
 }

@@ -84,16 +84,16 @@ out_leb :: proc(b: ^collections.Array(u8), v: u64) { put_leb(b, v) }
 // A type of the given parameters and results, as a block type's index.
 @(private = "file")
 intern_type :: proc(t: ^Translator, params: []u8, np: int, results: []u8, nr: int) -> int {
-	e := collections.array_alloc_make(context.allocator, u8, 0)
-	collections.array_alloc_append(&e, 0x60)
+	e := collections.array_make(u8, 0, context.allocator)
+	collections.append(&e, 0x60)
 	out_leb(&e, u64(np))
-	collections.array_alloc_append_slice(&e, params)
+	collections.append_slice(&e, params)
 	out_leb(&e, u64(nr))
-	collections.array_alloc_append_slice(&e, results)
-	if i, ok := collections.map_alloc_get(&t.type_of, string(collections.array_alloc_slice(&e))); ok { return i }
+	collections.append_slice(&e, results)
+	if i, ok := collections.get(&t.type_of, string(collections.to_slice(&e))); ok { return i }
 	i := t.nfixed + t.type_of.count
-	collections.map_alloc_set(&t.type_of, string(collections.array_alloc_slice(&e)), i)
-	collections.array_alloc_append_slice(&t.added, collections.array_alloc_slice(&e))
+	collections.set(&t.type_of, string(collections.to_slice(&e)), i)
+	collections.append_slice(&t.added, collections.to_slice(&e))
 	return i
 }
 
@@ -107,8 +107,8 @@ out_blocktype :: proc(b: ^collections.Array(u8), index: int) {
 	for {
 		c := u8(v & 0x7f)
 		v >>= 7
-		if v == 0 && c & 0x40 == 0 { collections.array_alloc_append(b, c); return }
-		collections.array_alloc_append(b, c | 0x80)
+		if v == 0 && c & 0x40 == 0 { collections.append(b, c); return }
+		collections.append(b, c | 0x80)
 	}
 }
 
@@ -196,27 +196,27 @@ skip_immediates :: proc(r: ^Reader, op: u8) -> bool {
 @(private = "file")
 scan_function :: proc(t: ^Translator, body: []u8, tries: ^collections.Array(Try_Info)) -> (func_pad: bool, has_legacy: bool, ok: bool) {
 	r := Reader{b = body}
-	stack := collections.array_alloc_make(context.allocator, Frame, 0)
-	collections.array_alloc_append(&stack, Frame{kind = .Function})
+	stack := collections.array_make(Frame, 0, context.allocator)
+	collections.append(&stack, Frame{kind = .Function})
 	for stack.count > 0 {
 		if r.pos >= len(body) { return false, false, false }
 		op := rd_byte(&r)
 		switch op {
 		case 0x02, 0x03, 0x04:
 			rd_blocktype(&r)
-			collections.array_alloc_append(&stack, Frame{kind = .Block})
+			collections.append(&stack, Frame{kind = .Block})
 		case 0x05:
 		case 0x06:
 			has_legacy = true
 			bt := rd_blocktype(&r)
-			collections.array_alloc_append(tries, Try_Info{bt = bt, catches = collections.array_alloc_make(context.allocator, i32, 0)})
-			collections.array_alloc_append(&stack, Frame{kind = .Try_Body, try_id = tries.count - 1})
+			collections.append(tries, Try_Info{bt = bt, catches = collections.array_make(i32, 0, context.allocator)})
+			collections.append(&stack, Frame{kind = .Try_Body, try_id = tries.count - 1})
 		case 0x07, 0x19:
 			f := &stack.data[stack.count - 1]
 			if f.kind != .Try_Body && f.kind != .Try_Handler { return false, false, false }
 			tag := i32(-1)
 			if op == 0x07 { tag = i32(rd_leb(&r, 32)) }
-			collections.array_alloc_append(&tries.data[f.try_id].catches, tag)
+			collections.append(&tries.data[f.try_id].catches, tag)
 			f.kind = .Try_Handler
 		case 0x18:
 			f := stack.data[stack.count - 1]
@@ -231,7 +231,7 @@ scan_function :: proc(t: ^Translator, body: []u8, tries: ^collections.Array(Try_
 			} else {
 				tries.data[stack.data[at].try_id].pad = true
 			}
-			collections.array_alloc_pop_or_zero(&stack)
+			_, _ = collections.pop(&stack)
 		case 0x09, 0x0c, 0x0d, 0xd5, 0xd6:
 			if op == 0x09 { has_legacy = true }
 			rd_leb(&r, 32)
@@ -239,7 +239,7 @@ scan_function :: proc(t: ^Translator, body: []u8, tries: ^collections.Array(Try_
 			n := rd_leb(&r, 32)
 			for _ in 0 ..= n { if r.bad { break }; rd_leb(&r, 32) }
 		case 0x0b:
-			collections.array_alloc_pop_or_zero(&stack)
+			_, _ = collections.pop(&stack)
 		case 0x1f:   // try_table: a block as far as labels go
 			rd_blocktype(&r)
 			n := rd_leb(&r, 32)
@@ -249,7 +249,7 @@ scan_function :: proc(t: ^Translator, body: []u8, tries: ^collections.Array(Try_
 				if k <= 1 { rd_leb(&r, 32) }
 				rd_leb(&r, 32)
 			}
-			collections.array_alloc_append(&stack, Frame{kind = .Block})
+			collections.append(&stack, Frame{kind = .Block})
 		case:
 			if !skip_immediates(&r, op) { return false, false, false }
 		}
@@ -294,35 +294,35 @@ new_label :: proc(stack: []Frame, tries: []Try_Info, L: int) -> (int, bool) {
 @(private = "file")
 translate_function :: proc(t: ^Translator, body: []u8, tries: []Try_Info, func_pad: bool, func_results: []u8, nr: int, exn_base: int, out: ^collections.Array(u8)) -> (max_depth: int, ok: bool) {
 	r := Reader{b = body}
-	stack := collections.array_alloc_make(context.allocator, Frame, 0)
-	collections.array_alloc_append(&stack, Frame{kind = .Function, pad = func_pad})
+	stack := collections.array_make(Frame, 0, context.allocator)
+	collections.append(&stack, Frame{kind = .Function, pad = func_pad})
 	next_try := 0
 
 	// the two blocks of a body where delegates land
 	open_pad :: proc(t: ^Translator, out: ^collections.Array(u8), bt: []u8, params: []u8, np: int) {
-		collections.array_alloc_append(out, 0x02)
-		collections.array_alloc_append_slice(out, bt)
-		collections.array_alloc_append(out, 0x02)
+		collections.append(out, 0x02)
+		collections.append_slice(out, bt)
+		collections.append(out, 0x02)
 		out_blocktype(out, intern_type(t, params, np, {EXNREF}, 1))
 	}
 	close_pad :: proc(out: ^collections.Array(u8)) {
-		collections.array_alloc_append_slice(out, []u8{0x0c, 1})   // br to the end of the outer one
-		collections.array_alloc_append(out, 0x0b)
-		collections.array_alloc_append(out, 0x0a)      // throw_ref
-		collections.array_alloc_append(out, 0x0b)
+		collections.append_slice(out, []u8{0x0c, 1})   // br to the end of the outer one
+		collections.append(out, 0x0b)
+		collections.append(out, 0x0a)      // throw_ref
+		collections.append(out, 0x0b)
 	}
 	if func_pad {
 		// (block (result ...)) for the function's results
-		bt := collections.array_alloc_make(context.allocator, u8, 0)
+		bt := collections.array_make(u8, 0, context.allocator)
 		out_blocktype(&bt, intern_type(t, nil, 0, func_results, nr))
-		open_pad(t, out, collections.array_alloc_slice(&bt), nil, 0)
+		open_pad(t, out, collections.to_slice(&bt), nil, 0)
 	}
 
 	// `end of a try's body`: what follows the body, up to the handler that is next
 	end_body :: proc(out: ^collections.Array(u8), f: Frame, ncatch: int) {
 		if f.pad { close_pad(out) }
-		collections.array_alloc_append(out, 0x0b)                  // the try_table
-		collections.array_alloc_append(out, 0x0c)
+		collections.append(out, 0x0b)                  // the try_table
+		collections.append(out, 0x0c)
 		out_leb(out, u64(ncatch))          // past the blocks of the handlers
 	}
 
@@ -333,10 +333,10 @@ translate_function :: proc(t: ^Translator, body: []u8, tries: []Try_Info, func_p
 		switch op {
 		case 0x02, 0x03, 0x04:
 			rd_blocktype(&r)
-			collections.array_alloc_append_slice(out, body[start:r.pos])
-			collections.array_alloc_append(&stack, Frame{kind = .Block})
+			collections.append_slice(out, body[start:r.pos])
+			collections.append(&stack, Frame{kind = .Block})
 		case 0x05:
-			collections.array_alloc_append(out, op)
+			collections.append(out, op)
 		case 0x06:
 			bt := rd_blocktype(&r)
 			id := next_try
@@ -347,44 +347,44 @@ translate_function :: proc(t: ^Translator, body: []u8, tries: []Try_Info, func_p
 			if ti.delegate {
 				// try_table (bt) (catch_all_ref <where it lands>)
 				// (found as scan_function did; the label comes after the body, so it is read ahead there)
-				label, found := delegate_label(body, r.pos, collections.array_alloc_slice(&stack), tries)
+				label, found := delegate_label(body, r.pos, collections.to_slice(&stack), tries)
 				if !found { return 0, false }
-				collections.array_alloc_append(out, 0x1f)
-				collections.array_alloc_append_slice(out, bt)
-				collections.array_alloc_append_slice(out, []u8{1, 3})
+				collections.append(out, 0x1f)
+				collections.append_slice(out, bt)
+				collections.append_slice(out, []u8{1, 3})
 				out_leb(out, u64(label))
 			} else {
-				collections.array_alloc_append(out, 0x02)
-				collections.array_alloc_append_slice(out, bt)
+				collections.append(out, 0x02)
+				collections.append_slice(out, bt)
 				for i := ti.catches.count - 1; i >= 0; i -= 1 {
 					tag := ti.catches.data[i]
-					results := collections.array_alloc_make(context.allocator, u8, 0)
+					results := collections.array_make(u8, 0, context.allocator)
 					n := 1
 					if tag >= 0 {
 						if int(tag) >= t.tag_types.count { return 0, false }
 						ft := t.types.data[t.tag_types.data[tag]]
-						collections.array_alloc_append_slice(&results, ft.params)
+						collections.append_slice(&results, ft.params)
 						n += ft.np
 					}
-					collections.array_alloc_append(&results, EXNREF)
-					collections.array_alloc_append(out, 0x02)
-					out_blocktype(out, intern_type(t, params, np, collections.array_alloc_slice(&results), n))
+					collections.append(&results, EXNREF)
+					collections.append(out, 0x02)
+					out_blocktype(out, intern_type(t, params, np, collections.to_slice(&results), n))
 				}
-				collections.array_alloc_append(out, 0x1f)
-				collections.array_alloc_append_slice(out, bt)
+				collections.append(out, 0x1f)
+				collections.append_slice(out, bt)
 				out_leb(out, u64(ti.catches.count))
-				for tag, i in collections.array_alloc_slice(&ti.catches) {
+				for tag, i in collections.to_slice(&ti.catches) {
 					if tag >= 0 {
-						collections.array_alloc_append(out, 1)
+						collections.append(out, 1)
 						out_leb(out, u64(tag))
 					} else {
-						collections.array_alloc_append(out, 3)
+						collections.append(out, 3)
 					}
 					out_leb(out, u64(i))
 				}
 			}
 			if ti.pad { open_pad(t, out, bt, params, np) }
-			collections.array_alloc_append(&stack, Frame{kind = .Try_Body, try_id = id, pad = ti.pad})
+			collections.append(&stack, Frame{kind = .Try_Body, try_id = id, pad = ti.pad})
 		case 0x07, 0x19:
 			f := &stack.data[stack.count - 1]
 			ti := &tries[f.try_id]
@@ -394,48 +394,48 @@ translate_function :: proc(t: ^Translator, body: []u8, tries: []Try_Info, func_p
 				f.pad = false
 				f.kind = .Try_Handler
 				f.catch_i = 0
-				f.depth = handler_depth(collections.array_alloc_slice(&stack)[:stack.count - 1]) + 1
+				f.depth = handler_depth(collections.to_slice(&stack)[:stack.count - 1]) + 1
 				max_depth = max(max_depth, f.depth)
 			} else {
 				// the handler before it ends: past the blocks of the handlers after it
-				collections.array_alloc_append(out, 0x0c)
+				collections.append(out, 0x0c)
 				out_leb(out, u64(ti.catches.count - f.catch_i - 1))
 				f.catch_i += 1
 			}
-			collections.array_alloc_append(out, 0x0b)   // the block of this handler
-			collections.array_alloc_append(out, 0x21)   // local.set $exn
+			collections.append(out, 0x0b)   // the block of this handler
+			collections.append(out, 0x21)   // local.set $exn
 			out_leb(out, u64(exn_base + f.depth - 1))
 		case 0x18:
 			f := stack.data[stack.count - 1]
 			rd_leb(&r, 32)
 			if f.pad { close_pad(out) }
-			collections.array_alloc_append(out, 0x0b)
-			collections.array_alloc_pop_or_zero(&stack)
+			collections.append(out, 0x0b)
+			_, _ = collections.pop(&stack)
 		case 0x09:
 			L := int(rd_leb(&r, 32))
 			at := stack.count - 1 - L
 			if at < 0 || stack.data[at].kind != .Try_Handler { return 0, false }
-			collections.array_alloc_append(out, 0x20)
+			collections.append(out, 0x20)
 			out_leb(out, u64(exn_base + stack.data[at].depth - 1))
-			collections.array_alloc_append(out, 0x0a)
+			collections.append(out, 0x0a)
 		case 0x0c, 0x0d, 0xd5, 0xd6:
 			L := int(rd_leb(&r, 32))
-			n, found := new_label(collections.array_alloc_slice(&stack), tries, L)
+			n, found := new_label(collections.to_slice(&stack), tries, L)
 			if !found { return 0, false }
-			collections.array_alloc_append(out, op)
+			collections.append(out, op)
 			out_leb(out, u64(n))
 		case 0x0e:
 			n := rd_leb(&r, 32)
-			collections.array_alloc_append(out, op)
+			collections.append(out, op)
 			out_leb(out, n)
 			for _ in 0 ..= n {
 				if r.bad { break }
-				L, found := new_label(collections.array_alloc_slice(&stack), tries, int(rd_leb(&r, 32)))
+				L, found := new_label(collections.to_slice(&stack), tries, int(rd_leb(&r, 32)))
 				if !found { return 0, false }
 				out_leb(out, u64(L))
 			}
 		case 0x0b:
-			f := collections.array_alloc_pop_or_zero(&stack)
+			f, _ := collections.pop(&stack)
 			switch f.kind {
 			case .Try_Body:
 				// a try with no handler at all
@@ -444,27 +444,27 @@ translate_function :: proc(t: ^Translator, body: []u8, tries: []Try_Info, func_p
 				if f.pad { close_pad(out) }
 			case .Block, .Try_Handler:
 			}
-			collections.array_alloc_append(out, 0x0b)
+			collections.append(out, 0x0b)
 			if stack.count == 0 { return max_depth, r.pos == len(body) && !r.bad }
 		case 0x1f:
 			bt := rd_blocktype(&r)
-			collections.array_alloc_append(out, 0x1f)
-			collections.array_alloc_append_slice(out, bt)
+			collections.append(out, 0x1f)
+			collections.append_slice(out, bt)
 			n := rd_leb(&r, 32)
 			out_leb(out, n)
 			for _ in 0 ..< n {
 				if r.bad { break }
 				k := rd_byte(&r)
-				collections.array_alloc_append(out, k)
+				collections.append(out, k)
 				if k <= 1 { out_leb(out, rd_leb(&r, 32)) }
-				L, found := new_label(collections.array_alloc_slice(&stack), tries, int(rd_leb(&r, 32)))
+				L, found := new_label(collections.to_slice(&stack), tries, int(rd_leb(&r, 32)))
 				if !found { return 0, false }
 				out_leb(out, u64(L))
 			}
-			collections.array_alloc_append(&stack, Frame{kind = .Block})
+			collections.append(&stack, Frame{kind = .Block})
 		case:
 			if !skip_immediates(&r, op) { return 0, false }
-			collections.array_alloc_append_slice(out, body[start:r.pos])
+			collections.append_slice(out, body[start:r.pos])
 		}
 		if r.bad || t.bad { return 0, false }
 	}
@@ -536,7 +536,7 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 	defer base.arena_destroy(&arena)
 	_ctx_0 := context; _ctx_0.allocator = base.arena_allocator(&arena); context = _ctx_0
 
-	t := Translator{types = collections.array_alloc_make(context.allocator, Func_Type, 0), type_of = collections.map_alloc_make(context.allocator, string, int, 0), added = collections.array_alloc_make(context.allocator, u8, 0), tag_types = collections.array_alloc_make(context.allocator, u32, 0), func_types = collections.array_alloc_make(context.allocator, u32, 0)}
+	t := Translator{types = collections.array_make(Func_Type, 0, context.allocator), type_of = collections.map_make(string, int, 0, context.allocator), added = collections.array_make(u8, 0, context.allocator), tag_types = collections.array_make(u32, 0, context.allocator), func_types = collections.array_make(u32, 0, context.allocator)}
 	code_start, code_end, type_start, type_end := -1, -1, -1, -1
 	type_count: u64
 	r := Reader{b = image, pos = 8}
@@ -564,7 +564,7 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 				ft: Func_Type
 				ft.params, ft.np = vec(&body)
 				ft.results, ft.nr = vec(&body)
-				collections.array_alloc_append(&t.types, ft)
+				collections.append(&t.types, ft)
 			}
 			t.nfixed = t.types.count
 		case 2:
@@ -574,20 +574,20 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 				rd_name(&body)
 				rd_name(&body)
 				switch rd_byte(&body) {
-				case 0: collections.array_alloc_append(&t.func_types, u32(rd_leb(&body, 32))); nimported_funcs += 1
+				case 0: collections.append(&t.func_types, u32(rd_leb(&body, 32))); nimported_funcs += 1
 				case 1: rd_reftype(&body); rd_limits(&body)
 				case 2: rd_limits(&body)
 				case 3: rd_reftype(&body); rd_byte(&body)
-				case 4: rd_byte(&body); collections.array_alloc_append(&t.tag_types, u32(rd_leb(&body, 32)))
+				case 4: rd_byte(&body); collections.append(&t.tag_types, u32(rd_leb(&body, 32)))
 				case: return nil
 				}
 			}
 		case 3:
 			n := rd_leb(&body, 32)
-			for _ in 0 ..< n { if body.bad { return nil }; collections.array_alloc_append(&t.func_types, u32(rd_leb(&body, 32))) }
+			for _ in 0 ..< n { if body.bad { return nil }; collections.append(&t.func_types, u32(rd_leb(&body, 32))) }
 		case 13:
 			n := rd_leb(&body, 32)
-			for _ in 0 ..< n { if body.bad { return nil }; rd_byte(&body); collections.array_alloc_append(&t.tag_types, u32(rd_leb(&body, 32))) }
+			for _ in 0 ..< n { if body.bad { return nil }; rd_byte(&body); collections.append(&t.tag_types, u32(rd_leb(&body, 32))) }
 		case 10:
 			code_start, code_end = start, end
 		}
@@ -595,14 +595,14 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 		r.pos = end
 	}
 	if code_start < 0 || type_start < 0 { return nil }
-	for ty in collections.array_alloc_slice(&t.tag_types) { if int(ty) >= t.nfixed { return nil } }
+	for ty in collections.to_slice(&t.tag_types) { if int(ty) >= t.nfixed { return nil } }
 
 	// the code section again
 	code := Reader{b = image, pos = code_start + 1}
 	rd_leb(&code, 32)
 	nfuncs := int(rd_leb(&code, 32))
 	if code.bad { return nil }
-	new_code := collections.array_alloc_make(context.allocator, u8, int(code_end - code_start + 1024))
+	new_code := collections.array_make(u8, int(code_end - code_start + 1024), context.allocator)
 	put_leb(&new_code, u64(nfuncs))
 	any_legacy := false
 	for i in 0 ..< nfuncs {
@@ -622,12 +622,12 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 		}
 		if lr.bad { return nil }
 		ops := fn[lr.pos:]
-		tries := collections.array_alloc_make(context.allocator, Try_Info, 0)
+		tries := collections.array_make(Try_Info, 0, context.allocator)
 		func_pad, legacy, ok := scan_function(&t, ops, &tries)
 		if !ok { return nil }
 		if !legacy {
 			put_leb(&new_code, u64(size))
-			collections.array_alloc_append_slice(&new_code, fn)
+			collections.append_slice(&new_code, fn)
 			continue
 		}
 		any_legacy = true
@@ -635,44 +635,44 @@ translate_legacy_exceptions :: proc(image: []byte, allocator: Allocator) -> []by
 		if fi >= t.func_types.count || int(t.func_types.data[fi]) >= t.nfixed { return nil }
 		ft := t.types.data[t.func_types.data[fi]]
 		nparams := ft.np
-		out := collections.array_alloc_make(context.allocator, u8, int(size + 64))
-		depth, done := translate_function(&t, ops, collections.array_alloc_slice(&tries), func_pad, ft.results, ft.nr, nparams + nlocals, &out)
+		out := collections.array_make(u8, int(size + 64), context.allocator)
+		depth, done := translate_function(&t, ops, collections.to_slice(&tries), func_pad, ft.results, ft.nr, nparams + nlocals, &out)
 		if !done || t.bad { return nil }
-		head := collections.array_alloc_make(context.allocator, u8, 0)
+		head := collections.array_make(u8, 0, context.allocator)
 		put_leb(&head, nl + (depth > 0 ? 1 : 0))
-		collections.array_alloc_append_slice(&head, fn[locals_at:lr.pos])
+		collections.append_slice(&head, fn[locals_at:lr.pos])
 		if depth > 0 {
 			put_leb(&head, u64(depth))
-			collections.array_alloc_append(&head, EXNREF)
+			collections.append(&head, EXNREF)
 		}
 		put_leb(&new_code, u64(head.count + out.count))
-		collections.array_alloc_append_slice(&new_code, collections.array_alloc_slice(&head))
-		collections.array_alloc_append_slice(&new_code, collections.array_alloc_slice(&out))
+		collections.append_slice(&new_code, collections.to_slice(&head))
+		collections.append_slice(&new_code, collections.to_slice(&out))
 	}
 	if !any_legacy { return nil }
 
 	// the module: its type section with the new types, its code section
-	new_types := collections.array_alloc_make(context.allocator, u8, 0)
+	new_types := collections.array_make(u8, 0, context.allocator)
 	put_leb(&new_types, type_count + u64(t.type_of.count))
 	tr := Reader{b = image, pos = type_start + 1}
 	rd_leb(&tr, 32)
 	rd_leb(&tr, 32)
-	collections.array_alloc_append_slice(&new_types, image[tr.pos:type_end])
-	collections.array_alloc_append_slice(&new_types, collections.array_alloc_slice(&t.added))
+	collections.append_slice(&new_types, image[tr.pos:type_end])
+	collections.append_slice(&new_types, collections.to_slice(&t.added))
 
 	section :: proc(b: ^collections.Array(u8), id: u8, body: []u8) {
-		collections.array_alloc_append(b, id)
+		collections.append(b, id)
 		put_leb(b, u64(len(body)))
-		collections.array_alloc_append_slice(b, body)
+		collections.append_slice(b, body)
 	}
-	out := collections.array_alloc_make(context.allocator, u8, len(image) + new_code.count)
+	out := collections.array_make(u8, len(image) + new_code.count, context.allocator)
 	first, second := type_start, code_start
-	collections.array_alloc_append_slice(&out, image[:first])
-	section(&out, 1, collections.array_alloc_slice(&new_types))
-	collections.array_alloc_append_slice(&out, image[type_end:second])
-	section(&out, 10, collections.array_alloc_slice(&new_code))
-	collections.array_alloc_append_slice(&out, image[code_end:])
-	result := mem.allocator_make_slice(allocator, byte, out.count)
-	copy(result, collections.array_alloc_slice(&out))
+	collections.append_slice(&out, image[:first])
+	section(&out, 1, collections.to_slice(&new_types))
+	collections.append_slice(&out, image[type_end:second])
+	section(&out, 10, collections.to_slice(&new_code))
+	collections.append_slice(&out, image[code_end:])
+	result, _ := mem.make_slice(byte, out.count, allocator)
+	copy(result, collections.to_slice(&out))
 	return result
 }

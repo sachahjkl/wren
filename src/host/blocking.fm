@@ -40,11 +40,11 @@ BLOCKING_COMPACT_AT :: 64
 
 blocking_init :: proc(p: ^Blocking_Pool, loop: ^Loop, workers: int = 4) {
 	p.loop = loop
-	p.queue = collections.array_alloc_make(base.process_allocator(), Blocking_Job, 0)
-	p.threads = collections.array_alloc_make(context.allocator, ^Thread, 0)
+	p.queue = collections.array_make(Blocking_Job, 0, base.process_allocator())
+	p.threads = collections.array_make(^Thread, 0, context.allocator)
 	// (thread_start: the caller's context, and a temporary allocator of the worker's own, destroyed when it ends)
 	for i in 0 ..< workers {
-		if t := thread_start(blocking_worker, p, name = fmt.printf_alloc(context.temp_allocator, "wren-blocking-%d", fmt.value(i))); t != nil { collections.array_alloc_append(&p.threads, t) }
+		if t := thread_start(blocking_worker, p, name = fmt.temp("wren-blocking-{}", i)); t != nil { collections.append(&p.threads, t) }
 	}
 }
 
@@ -55,11 +55,11 @@ blocking_destroy :: proc(p: ^Blocking_Pool) {
 	p.stopping = true
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
-	for t in collections.array_alloc_slice(&p.threads) { thread_join(t) }
+	for t in collections.to_slice(&p.threads) { thread_join(t) }
 	// (no worker is left: the queue is this thread's)
-	for job in collections.array_alloc_slice(&p.queue)[p.head:] { if job.discard != nil { job.discard(job.data) } }
-	collections.array_alloc_destroy(&p.threads)
-	collections.array_alloc_destroy(&p.queue)
+	for job in collections.to_slice(&p.queue)[p.head:] { if job.discard != nil { job.discard(job.data) } }
+	collections.destroy(&p.threads)
+	collections.destroy(&p.queue)
 	p.head = 0
 }
 
@@ -92,7 +92,7 @@ blocking_settle :: proc(p: ^Blocking_Pool, max_rounds: int = 100) {
 // Loop thread (or any thread). `discard`: what frees `data` when the pool ends before the job starts.
 run_blocking :: proc(p: ^Blocking_Pool, work, done: Task_Proc, data: rawptr, discard: Task_Proc = nil) {
 	sync.mutex_lock(&p.mu)
-	collections.array_alloc_append(&p.queue, Blocking_Job{work, done, discard, data})
+	collections.append(&p.queue, Blocking_Job{work, done, discard, data})
 	sync.cond_signal(&p.cond)
 	sync.mutex_unlock(&p.mu)
 }
@@ -107,16 +107,16 @@ blocking_worker :: proc(data: rawptr) {
 		job := p.queue.data[p.head]
 		p.head += 1
 		if p.head == p.queue.count {
-			collections.array_alloc_clear(&p.queue)
+			collections.clear(&p.queue)
 			p.head = 0
 		} else if p.head >= BLOCKING_COMPACT_AT && p.head * 2 >= p.queue.count {
-			collections.array_alloc_remove_range(&p.queue, 0, p.head)
+			collections.remove_range(&p.queue, 0, p.head)
 			p.head = 0
 		}
 		p.running += 1
 		sync.mutex_unlock(&p.mu)
 		job.work(job.data)
-		memory.allocator_free_all(context.temp_allocator)   // this thread's own (thread_start): nothing outlives a job
+		memory.free_all(context.temp_allocator)   // this thread's own (thread_start): nothing outlives a job
 		// (no done: the work freed its own data, so a job that ends as the loop ends leaves nothing behind)
 		if job.done != nil { post(p.loop, job.done, job.data) }
 		sync.mutex_lock(&p.mu)

@@ -73,20 +73,20 @@ help_main :: proc(args: []string) -> int {
 	if len(args) > 0 {
 		for e in HELP {
 			if e.name == args[0] {
-				outln(fmt.printf_alloc(context.temp_allocator, "wren ctl %s\n\n%s", fmt.value(e.usage), fmt.value(e.text)))
+				outln(fmt.temp("wren ctl {}\n\n{}", e.usage, e.text))
 				return 0
 			}
 		}
-		errln(fmt.printf_alloc(context.temp_allocator, "wren ctl: no command %q (wren ctl help)", fmt.value(args[0])))
+		errln(fmt.temp("wren ctl: no command {:q} (wren ctl help)", args[0]))
 		return EXIT_USAGE
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "wren ctl <command> [options]: drives a running Wren (docs/remote.md)\n\n")
-	for e in HELP { fmt.printf_builder(&b, "  %-9s %s\n", fmt.value(e.name), fmt.value(first_sentence(e.text))) }
-	strings.allocator_builder_append_string(&b, "\n")
-	strings.allocator_builder_append_string(&b, GLOBAL_HELP)
-	strings.allocator_builder_append_string(&b, "\n`wren ctl help <command>` gives a command's usage.\n")
-	outln(strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "wren ctl <command> [options]: drives a running Wren (docs/remote.md)\n\n")
+	for e in HELP { fmt.write(&b, "  {:<9} {}\n", e.name, first_sentence(e.text)) }
+	strings.builder_write_string(&b, "\n")
+	strings.builder_write_string(&b, GLOBAL_HELP)
+	strings.builder_write_string(&b, "\n`wren ctl help <command>` gives a command's usage.\n")
+	outln(strings.to_string(&b))
 	return 0
 }
 

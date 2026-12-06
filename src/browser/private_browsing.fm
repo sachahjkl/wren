@@ -25,11 +25,11 @@ api :: #import "wb:remote/api"
 
 // A profile folder for a private Wren, with the user's settings copied from `user_dir` ("" when it cannot be made).
 private_profile_make :: proc(user_dir: string, allocator: Allocator = context.allocator) -> string {
-	dir := (strings.concatenate(allocator, []string{base.temp_dir(context.temp_allocator), "/wren-private-", base.unique_name(context.temp_allocator)}) or_else "")
-	if os.make_directory_all_err(dir) != .None { memory.allocator_free_string(allocator, dir); return "" }
+	dir := (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/wren-private-", base.unique_name(context.temp_allocator)}, allocator) or_else "")
+	if os.make_directory_all(dir) != .None { memory.free(dir, allocator); return "" }
 	for name in PRIVATE_COPIED {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{user_dir, "/", name}) or_else ""))
-		if err == .None { _ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{dir, "/", name}) or_else ""), data) }
+		data, err := os.read_entire_file((strings.concatenate([]string{user_dir, "/", name}, context.temp_allocator) or_else ""), context.temp_allocator)
+		if err == .None { _ = os.write_entire_file((strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else ""), data) }
 	}
 	return dir
 }
@@ -46,7 +46,7 @@ private_window_open :: proc(app: ^App) {
 	exe := process.executable_path(context.temp_allocator)
 	if exe == "" { announce(app, .Bad, "A private window could not be opened"); return }
 	p, _, err := api.process_start({exe, "--private", "--no-single-instance"})
-	if err != "" { announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, "A private window could not be opened: %s", fmt.value(err))); return }
+	if err != "" { announce(app, .Bad, fmt.temp("A private window could not be opened: {}", err)); return }
 	api.process_detach(&p)
 }
 

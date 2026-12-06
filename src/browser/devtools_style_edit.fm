@@ -52,7 +52,7 @@ Sty_Color :: struct { lo, hi: int, c: ui.Srgba, style: ui.Color_Style }
 
 // The colours of a value, in order (temporary allocator): hex colours, colour functions and the names the engine knows.
 sty_colors :: proc(value: string) -> []Sty_Color {
-	out := collections.array_alloc_make(context.temp_allocator, Sty_Color, 0)
+	out := collections.array_make(Sty_Color, 0, context.temp_allocator)
 	word :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' }
 	i := 0
 	for i < len(value) {
@@ -86,7 +86,7 @@ sty_colors :: proc(value: string) -> []Sty_Color {
 			i += 1
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The end (past its ')') of the parenthesis opened at `open`; `open` itself when it is not closed.
@@ -113,7 +113,7 @@ sty_color_add :: proc(out: ^collections.Array(Sty_Color), value: string, lo, hi:
 	if !ok || cv.kind != .Rgba { return }
 	_, st, known := ui.color_parse(text)
 	if !known { st = {.Hex, false} }   // (a name, hwb(), lab()...: written back as hex, as Chrome does)
-	collections.array_alloc_append(out, Sty_Color{lo, hi, cv.rgba, st})
+	collections.append(out, Sty_Color{lo, hi, cv.rgba, st})
 }
 
 // The colour a value is, when all of it is one (the Computed view's swatch).
@@ -172,8 +172,8 @@ styles_pick_open :: proc(s: ^Dev_Styles, bi, di, ci: int, anchor: draw.Rect) {
 	if ci < 0 || ci >= len(cs) { return }
 	c := cs[ci]
 	ui.color_pick_set(&s.pick, c.c, c.style)
-	memory.allocator_free_string(context.allocator, s.pick_was)
-	s.pick_was = strings.clone_or_empty(context.allocator, s.blocks.data[bi].decls.data[di].value)
+	memory.free(s.pick_was, context.allocator)
+	s.pick_was = (strings.clone(s.blocks.data[bi].decls.data[di].value, context.allocator) or_else "")
 	s.pick_on, s.pick_b, s.pick_d, s.pick_lo, s.pick_hi, s.pick_at = true, bi, di, c.lo, c.hi, anchor
 }
 
@@ -191,8 +191,8 @@ styles_pick_popover :: proc(app: ^App, t: ^Tab, s: ^Dev_Styles) {
 	escape, enter := ui.key_press(.Escape), ui.key_press(.Return)
 	st.view_keys_root = keys_root
 	if escape {
-		memory.allocator_free_string(context.allocator, d.value)
-		d.value = strings.clone_or_empty(context.allocator, s.pick_was)
+		memory.free(d.value, context.allocator)
+		d.value = (strings.clone(s.pick_was, context.allocator) or_else "")
 		apply_block(app, t, s, s.pick_b)
 		s.pick_on = false
 		return
@@ -211,8 +211,8 @@ styles_pick_popover :: proc(app: ^App, t: ^Tab, s: ^Dev_Styles) {
 			ui.spacer(ui.px(pad))
 			if ui.color_picker("###dt_sty_picker", &s.pick) {
 				text := ui.color_pick_text(&s.pick)
-				v := (strings.concatenate(context.allocator, []string{d.value[:s.pick_lo], text, d.value[s.pick_hi:]}) or_else "")
-				memory.allocator_free_string(context.allocator, d.value)
+				v := (strings.concatenate([]string{d.value[:s.pick_lo], text, d.value[s.pick_hi:]}, context.allocator) or_else "")
+				memory.free(d.value, context.allocator)
 				d.value = v
 				s.pick_hi = s.pick_lo + len(text)
 				apply_block(app, t, s, s.pick_b)
@@ -236,18 +236,18 @@ styles_suggestions :: proc(t: ^Tab, s: ^Dev_Styles, value: bool) -> (out: []stri
 	if !value { lo, hi = 0, len(text) }
 	q := base.ascii_lower(text[lo:hi])
 	if q == "" || (q[0] >= '0' && q[0] <= '9') || (q[0] == '-' && value) { return }
-	list := collections.array_alloc_make(context.temp_allocator, string, 0)
+	list := collections.array_make(string, 0, context.temp_allocator)
 	if value {
 		prop := base.ascii_lower(strings.trim_space(ui.line_edit_string(&s.field_n)))
 		styles_keywords(t, s, prop)
-		for k in collections.array_alloc_slice(&s.kw) { if strings.has_prefix(k, q) && k != q { collections.array_alloc_append(&list, k) } }
+		for k in collections.to_slice(&s.kw) { if strings.has_prefix(k, q) && k != q { collections.append(&list, k) } }
 	} else {
 		names := style.dev_property_names()
-		for n in names { if strings.has_prefix(n, q) && n != q { collections.array_alloc_append(&list, n) } }
-		for n in names { if !strings.has_prefix(n, q) && strings.contains(n, q) { collections.array_alloc_append(&list, n) } }
+		for n in names { if strings.has_prefix(n, q) && n != q { collections.append(&list, n) } }
+		for n in names { if !strings.has_prefix(n, q) && strings.contains(n, q) { collections.append(&list, n) } }
 	}
-	if list.count > STY_SUGGEST_MAX { _ = collections.array_alloc_resize(&list, STY_SUGGEST_MAX) }
-	return collections.array_alloc_slice(&list), lo, hi
+	if list.count > STY_SUGGEST_MAX { _ = collections.resize(&list, STY_SUGGEST_MAX) }
+	return collections.to_slice(&list), lo, hi
 }
 
 @(private = "file")
@@ -257,12 +257,12 @@ sty_word :: proc(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && 
 @(private = "file")
 styles_keywords :: proc(t: ^Tab, s: ^Dev_Styles, prop: string) {
 	if prop == s.kw_prop { return }
-	memory.allocator_free_string(context.allocator, s.kw_prop)
-	s.kw_prop = strings.clone_or_empty(context.allocator, prop)
-	collections.array_alloc_clear(&s.kw)
+	memory.free(s.kw_prop, context.allocator)
+	s.kw_prop = (strings.clone(prop, context.allocator) or_else "")
+	collections.clear(&s.kw)
 	if t.page == nil { return }
-	for k in STY_KEYWORDS { if page.dev_supports(t.page, prop, k) { collections.array_alloc_append(&s.kw, k) } }
-	for n in css.NAMED_COLORS { if page.dev_supports(t.page, prop, n.name) { collections.array_alloc_append(&s.kw, n.name) } }
+	for k in STY_KEYWORDS { if page.dev_supports(t.page, prop, k) { collections.append(&s.kw, k) } }
+	for n in css.NAMED_COLORS { if page.dev_supports(t.page, prop, n.name) { collections.append(&s.kw, n.name) } }
 }
 
 // The list under a field being edited (`box`, its line_edit's): Up / Down choose, Enter or Tab take the choice (the caller
@@ -274,7 +274,7 @@ styles_suggest_list :: proc(s: ^Dev_Styles, items: []string, box: ^ui.Box) -> (c
 	if ui.popover("###dt_sty_sug", box.rect, dt_px(STY_SUGGEST_W), .Below, align_right = false) {
 		for it, i in items {
 			ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row), cursor = .Arrow})
-			rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###sg%d", fmt.value(i)))
+			rb := ui.build_box({.Clickable}, fmt.temp("###sg{}", i))
 			sig := ui.signal(rb)
 			Sug_Draw :: struct { text: string, on: bool }
 			sd := ui.frame_new(Sug_Draw)
@@ -294,7 +294,7 @@ styles_suggest_list :: proc(s: ^Dev_Styles, items: []string, box: ^ui.Box) -> (c
 // The suggestion `it` in place of [lo, hi) of the field.
 styles_suggest_take :: proc(f: ^ui.Line_Edit, it: string, lo, hi: int) {
 	text := ui.line_edit_string(f)
-	v := (strings.concatenate(context.temp_allocator, []string{text[:lo], it, text[hi:]}) or_else "")
+	v := (strings.concatenate([]string{text[:lo], it, text[hi:]}, context.temp_allocator) or_else "")
 	ui.line_edit_set(f, v)
 	f.cursor, f.mark = lo + len(it), lo + len(it)
 }

@@ -74,13 +74,13 @@ decode_all :: proc(label: string, chunks: [][]byte, fatal: bool = false, ignore_
 	d, ok := decoder_make(label, fatal, ignore_bom)
 	if !ok { return "<unknown label>", false }
 	defer decoder_free(d)
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for c, i in chunks {
 		text, dok := decoder_decode(d, c, i + 1 < len(chunks), context.temp_allocator)
 		if !dok { return "<fatal>", false }
-		strings.allocator_builder_append_string(&b, text)
+		strings.builder_write_string(&b, text)
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }
 
 @(test)
@@ -142,7 +142,7 @@ session_history_model :: proc(t: ^testing.T) {
 	testing.expect_value(t, session_current(&sh).url, "https://a/x")
 	session_replace(&sh, "https://a/y", "st", true)
 	testing.expect(t, session_current(&sh).url == "https://a/y" && session_current(&sh).state == "st")
-	for i in 0 ..< 10 { session_push(&sh, (strings.concatenate(context.temp_allocator, []string{"https://b/", string([]u8{u8('0' + i)})}) or_else ""), 3, max_entries = 4) }
+	for i in 0 ..< 10 { session_push(&sh, (strings.concatenate([]string{"https://b/", string([]u8{u8('0' + i)})}, context.temp_allocator) or_else ""), 3, max_entries = 4) }
 	testing.expect_value(t, session_length(&sh), 4)
 	testing.expect_value(t, sh.index, 3)
 }
@@ -193,12 +193,12 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	f: Fixture
 	fixture_init(&f)
 	defer fixture_destroy(&f)
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/test_storage_profile_", base.unique_name(context.temp_allocator)}) or_else "")   // (its run under AddressSanitizer may be going on beside it)
+	dir := (strings.concatenate([]string{"build/test_storage_profile_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")   // (its run under AddressSanitizer may be going on beside it)
 	testenv.remove_tree(dir)
 	defer testenv.remove_tree(dir)
 
-	m := memory.allocator_new(context.allocator, Storage_Manager)
-	defer memory.allocator_free_ptr(context.allocator, m)
+	m := (memory.new(Storage_Manager, context.allocator) or_else nil)
+	defer memory.free_ptr(m, context.allocator)
 	storage_manager_init(m, &f.loop, nil, dir)
 	a := page_create(&f.loop, nil, &f.settings, f.process, "https://site.example/a")
 	b := page_create(&f.loop, nil, &f.settings, f.process, "https://site.example/b")
@@ -221,7 +221,7 @@ storage_quota_order_events_persistence :: proc(t: ^testing.T) {
 	testing.expect(t, !found, "another origin sees nothing")
 
 	// quota: 100 code units of keys + values; "€" and "😀" count 1 and 2
-	big := strings.repeat_alloc(context.temp_allocator, "x", 88)   // 10 used + 3 + 88 > 100
+	big := (strings.repeat("x", 88, context.temp_allocator) or_else "")   // 10 used + 3 + 88 > 100
 	testing.expect_value(t, storage_set_item(a, .Local, "big", big), WEB_ERR_QUOTA)
 	_, found, _ = storage_get_item(a, .Local, "big")
 	testing.expect(t, !found, "a refused write changes nothing")

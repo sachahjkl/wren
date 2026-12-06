@@ -48,13 +48,13 @@ Proc_Selector :: struct {
 
 proc_destroy :: proc(s: ^Proc_Selector) {
 	if s == nil { return }
-	for &t in collections.array_alloc_slice(&s.tasks) {
-		memory.allocator_free_string(context.allocator, t.arg)
-		if t.sub != nil { proc_destroy(t.sub); memory.allocator_free_ptr(context.allocator, t.sub) }
-		if t.re != nil { adblock.regex_destroy(t.re); memory.allocator_free_ptr(context.allocator, t.re) }
+	for &t in collections.to_slice(&s.tasks) {
+		memory.free(t.arg, context.allocator)
+		if t.sub != nil { proc_destroy(t.sub); memory.free(t.sub, context.allocator) }
+		if t.re != nil { adblock.regex_destroy(t.re); memory.free(t.re, context.allocator) }
 	}
-	collections.array_alloc_destroy(&s.tasks)
-	memory.allocator_free_string(context.allocator, s.style)
+	collections.destroy(&s.tasks)
+	memory.free(s.style, context.allocator)
 	s^ = {}
 }
 
@@ -107,12 +107,12 @@ needs_procedural :: proc(sel: string) -> bool {
 }
 
 proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
-	s = memory.allocator_new(context.allocator, Proc_Selector)
-	css := strings.allocator_builder_make(context.temp_allocator)
-	flush :: proc(s: ^Proc_Selector, css: ^strings.Allocator_Builder) {
-		t := strings.trim_space(strings.allocator_builder_to_string(css))
-		if t != "" { collections.array_alloc_append(&s.tasks, Task{kind = .Css, arg = strings.clone_or_empty(context.allocator, t)}) }
-		strings.allocator_builder_clear(css)
+	s = (memory.new(Proc_Selector, context.allocator) or_else nil)
+	css := strings.builder_make(0, context.temp_allocator)
+	flush :: proc(s: ^Proc_Selector, css: ^strings.Builder) {
+		t := strings.trim_space(strings.to_string(css))
+		if t != "" { collections.append(&s.tasks, Task{kind = .Css, arg = (strings.clone(t, context.allocator) or_else "")}) }
+		strings.clear(css)
 	}
 	i := 0
 	for i < len(text) {
@@ -122,24 +122,24 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 				if !strings.has_prefix(text[i:], op.name) { continue }
 				open := i + len(op.name) - 1
 				end := close_paren(text, open)
-				if end < 0 { proc_destroy(s); memory.allocator_free_ptr(context.allocator, s); return nil, false }
+				if end < 0 { proc_destroy(s); memory.free(s, context.allocator); return nil, false }
 				arg := text[open + 1:end]
 				if (op.kind == .Has && !needs_procedural(arg) && op.name == ":has(") || (op.kind == .Not && !needs_procedural(arg)) { break }   // plain CSS: left in the selector
 				flush(s, &css)
-				t := Task{kind = op.kind, arg = strings.clone_or_empty(context.allocator, strings.trim_space(arg))}
+				t := Task{kind = op.kind, arg = (strings.clone(strings.trim_space(arg), context.allocator) or_else "")}
 				switch op.kind {
 				case .Has, .Not:
 					sub, sok := proc_parse(arg)
-					if !sok { memory.allocator_free_string(context.allocator, t.arg); proc_destroy(s); memory.allocator_free_ptr(context.allocator, s); return nil, false }
+					if !sok { memory.free(t.arg, context.allocator); proc_destroy(s); memory.free(s, context.allocator); return nil, false }
 					t.sub = sub
 				case .Upward_N:
 					if n, nok := strconv.parse_int(t.arg); nok { t.n = n } else { t.kind = .Upward_Sel }
 				case .Nth_Ancestor, .Min_Text_Length:
 					n, nok := strconv.parse_int(t.arg)
-					if !nok { memory.allocator_free_string(context.allocator, t.arg); proc_destroy(s); memory.allocator_free_ptr(context.allocator, s); return nil, false }
+					if !nok { memory.free(t.arg, context.allocator); proc_destroy(s); memory.free(s, context.allocator); return nil, false }
 					t.n = n
 				case .Remove: s.remove = true
-				case .Style: memory.allocator_free_string(context.allocator, s.style); s.style = strings.clone_or_empty(context.allocator, t.arg)
+				case .Style: memory.free(s.style, context.allocator); s.style = (strings.clone(t.arg, context.allocator) or_else "")
 				case .Has_Text, .Matches_Css, .Matches_Attr, .Matches_Path, .Upward_Sel, .Css:
 				}
 				if t.kind == .Has_Text || t.kind == .Matches_Path || t.kind == .Matches_Css || t.kind == .Matches_Attr {
@@ -147,24 +147,24 @@ proc_parse :: proc(text: string) -> (s: ^Proc_Selector, ok: bool) {
 					if len(a) > 2 && a[0] == '/' {
 						if last := strings.last_index_byte(a, '/'); last > 0 {
 							re, rok := adblock.regex_compile(a[1:last], strings.contains(a[last + 1:], "i"))
-							if rok { t.re = memory.allocator_new(context.allocator, adblock.Regex); t.re^ = re }
+							if rok { t.re = (memory.new(adblock.Regex, context.allocator) or_else nil); t.re^ = re }
 						}
 					}
 				}
-				if op.kind != .Remove && op.kind != .Style { collections.array_alloc_append(&s.tasks, t) } else { memory.allocator_free_string(context.allocator, t.arg) }
+				if op.kind != .Remove && op.kind != .Style { collections.append(&s.tasks, t) } else { memory.free(t.arg, context.allocator) }
 				i = end + 1
 				matched = true
 				break
 			}
 		}
-		if !matched { strings.allocator_builder_append_byte(&css, text[i]); i += 1 }
+		if !matched { strings.builder_write_byte(&css, text[i]); i += 1 }
 	}
 	flush(s, &css)
 	if s.tasks.count == 0 || s.tasks.data[0].kind != .Css {
 		// operators with no selector before them apply to every element
-		if s.tasks.count == 0 && !s.remove && s.style == "" { proc_destroy(s); memory.allocator_free_ptr(context.allocator, s); return nil, false }
-		inject := Task{kind = .Css, arg = strings.clone_or_empty(context.allocator, "*")}
-		collections.array_alloc_inject_at(&s.tasks, 0, inject)
+		if s.tasks.count == 0 && !s.remove && s.style == "" { proc_destroy(s); memory.free(s, context.allocator); return nil, false }
+		inject := Task{kind = .Css, arg = (strings.clone("*", context.allocator) or_else "")}
+		collections.insert(&s.tasks, 0, inject)
 	}
 	return s, true
 }
@@ -189,7 +189,7 @@ pattern_ok :: proc(t: ^Task, value: string) -> bool {
 @(private)
 glob_match :: proc(pat, v: string) -> bool {
 	if !strings.contains_rune(pat, '*') { return strings.contains(v, pat) }
-	parts := strings.split_alloc(context.temp_allocator, pat, "*")
+	parts := (strings.split(pat, "*", context.temp_allocator) or_else nil)
 	pos := 0
 	for part, i in parts {
 		if part == "" { continue }
@@ -203,20 +203,20 @@ glob_match :: proc(pat, v: string) -> bool {
 
 // The elements the selector selects in the page, in tree order.
 proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) -> []base.Handle {
-	cur := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	cur := collections.array_make(base.Handle, 0, context.temp_allocator)
 	started := false
-	for &t in collections.array_alloc_slice(&s.tasks) {
+	for &t in collections.to_slice(&s.tasks) {
 		switch t.kind {
 		case .Css:
 			text := t.arg
 			if !started {
 				found, ok := page.select_all(p, text, scope)
 				if !ok { return nil }
-				collections.array_alloc_append_slice(&cur, found)
+				collections.append_slice(&cur, found)
 				started = true
 			} else {
-				next := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-				for el in collections.array_alloc_slice(&cur) { relative(p, el, text, &next) }
+				next := collections.array_make(base.Handle, 0, context.temp_allocator)
+				for el in collections.to_slice(&cur) { relative(p, el, text, &next) }
 				cur = next
 			}
 		case .Has_Text:
@@ -227,7 +227,7 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 			filter(p, &cur, proc(p: ^page.Page, el: base.Handle, t: ^Task) -> bool {
 				loc := &p.env.location
 				path := loc.path
-				if loc.has_query { path = (strings.concatenate(context.temp_allocator, []string{path, "?", loc.query}) or_else "") }
+				if loc.has_query { path = (strings.concatenate([]string{path, "?", loc.query}, context.temp_allocator) or_else "") }
 				return pattern_ok(t, path)
 			}, &t)
 		case .Matches_Css:
@@ -247,8 +247,8 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 				// "name"="value" (either side may be a pattern with *)
 				a := t.arg
 				eq := strings.index_string(a, "=")
-				name, want := strings.trim_cutset(a, "\" "), ""
-				if eq >= 0 { name, want = strings.trim_cutset(a[:eq], "\" "), strings.trim_cutset(a[eq + 1:], "\" ") }
+				name, want := strings.trim(a, "\" "), ""
+				if eq >= 0 { name, want = strings.trim(a[:eq], "\" "), strings.trim(a[eq + 1:], "\" ") }
 				n := dom.get(p.doc, el)
 				if n == nil { return false }
 				for at in n.attrs { if glob_equal(name, at.name) && (eq < 0 || glob_equal(want, at.value)) { return true } }
@@ -269,25 +269,25 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 				return !page.element_matches(p, el, t.arg)
 			}, &t)
 		case .Upward_N, .Nth_Ancestor:
-			next := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-			for el in collections.array_alloc_slice(&cur) {
+			next := collections.array_make(base.Handle, 0, context.temp_allocator)
+			for el in collections.to_slice(&cur) {
 				a := el
 				for _ in 0 ..< t.n {
 					n := dom.get(p.doc, a)
 					if n == nil || n.parent == base.NIL_HANDLE { a = base.NIL_HANDLE; break }
 					a = n.parent
 				}
-				if a != base.NIL_HANDLE { if an := dom.get(p.doc, a); an != nil && an.kind == .Element { collections.array_alloc_append(&next, a) } }
+				if a != base.NIL_HANDLE { if an := dom.get(p.doc, a); an != nil && an.kind == .Element { collections.append(&next, a) } }
 			}
 			cur = next
 		case .Upward_Sel:
-			next := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-			for el in collections.array_alloc_slice(&cur) {
+			next := collections.array_make(base.Handle, 0, context.temp_allocator)
+			for el in collections.to_slice(&cur) {
 				a := dom.get(p.doc, el).parent
 				for a != base.NIL_HANDLE {
 					an := dom.get(p.doc, a)
 					if an == nil { break }
-					if an.kind == .Element && page.element_matches(p, a, t.arg) { collections.array_alloc_append(&next, a); break }
+					if an.kind == .Element && page.element_matches(p, a, t.arg) { collections.append(&next, a); break }
 					a = an.parent
 				}
 			}
@@ -297,16 +297,16 @@ proc_eval :: proc(p: ^page.Page, s: ^Proc_Selector, scope := base.NIL_HANDLE) ->
 		if cur.count == 0 && started { break }
 	}
 	// unique, in order
-	seen := collections.map_alloc_make(context.temp_allocator, base.Handle, struct{}, cur.count)
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for h in collections.array_alloc_slice(&cur) { if !collections.map_alloc_has(&seen, h) { collections.map_alloc_set(&seen, h, {}); collections.array_alloc_append(&out, h) } }
-	return collections.array_alloc_slice(&out)
+	seen := collections.map_make(base.Handle, struct{}, cur.count, context.temp_allocator)
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for h in collections.to_slice(&cur) { if !collections.has(&seen, h) { collections.set(&seen, h, {}); collections.append(&out, h) } }
+	return collections.to_slice(&out)
 }
 
 @(private)
 glob_equal :: proc(pat, v: string) -> bool {
 	if !strings.contains_rune(pat, '*') { return pat == v }
-	parts := strings.split_alloc(context.temp_allocator, pat, "*")
+	parts := (strings.split(pat, "*", context.temp_allocator) or_else nil)
 	pos := 0
 	for part, i in parts {
 		if part == "" { continue }
@@ -321,10 +321,10 @@ glob_equal :: proc(pat, v: string) -> bool {
 @(private)
 filter :: proc(p: ^page.Page, cur: ^collections.Array(base.Handle), f: proc(p: ^page.Page, el: base.Handle, t: ^Task) -> bool, t: ^Task) {
 	w := 0
-	for el in collections.array_alloc_slice(cur) {
+	for el in collections.to_slice(cur) {
 		if f(p, el, t) { cur.data[w] = el; w += 1 }
 	}
-	_ = collections.array_alloc_resize(cur, w)
+	_ = collections.resize(cur, w)
 }
 
 // The elements `text` selects relative to `el`: ` x` descendants, `> x` children, `+ x` / `~ x` following siblings.
@@ -340,17 +340,17 @@ relative :: proc(p: ^page.Page, el: base.Handle, text: string, out: ^collections
 			sn := dom.get(p.doc, s)
 			if sn == nil { break }
 			if sn.kind == .Element {
-				if page.element_matches(p, s, sel) { collections.array_alloc_append(out, s) }
+				if page.element_matches(p, s, sel) { collections.append(out, s) }
 				if t[0] == '+' { break }
 			}
 			s = sn.next
 		}
 	case '>':
-		found, ok := page.select_all(p, (strings.concatenate(context.temp_allocator, []string{":scope ", t}) or_else ""), el)
-		if ok { collections.array_alloc_append_slice(out, found) }
+		found, ok := page.select_all(p, (strings.concatenate([]string{":scope ", t}, context.temp_allocator) or_else ""), el)
+		if ok { collections.append_slice(out, found) }
 	case:
 		found, ok := page.select_all(p, t, el)
-		if ok { collections.array_alloc_append_slice(out, found) }
+		if ok { collections.append_slice(out, found) }
 	}
 }
 

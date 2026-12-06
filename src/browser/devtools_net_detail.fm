@@ -61,14 +61,14 @@ net_detail_destroy :: proc(app: ^App, d: ^Net_Detail) {
 	dt_list_destroy(&d.msg_list)
 	dt_list_destroy(&d.msg_pane)
 	dt_filter_destroy(&d.msg_filter)
-	collections.array_alloc_destroy(&d.msg_rows)
-	collections.array_alloc_destroy(&d.starts)
-	if d.shown_owned { memory.allocator_free_string(context.allocator, d.shown) }
-	if d.json_ok { json.destroy_value(context.allocator, d.json_val) }
-	collections.array_alloc_destroy(&d.json_rows)
-	collections.map_alloc_destroy(&d.json_exp)
-	memory.allocator_free_string(context.allocator, d.menu_text)
-	memory.allocator_free_string(context.allocator, d.menu_name)
+	collections.destroy(&d.msg_rows)
+	collections.destroy(&d.starts)
+	if d.shown_owned { memory.free(d.shown, context.allocator) }
+	if d.json_ok { json.destroy(&d.json_val, context.allocator) }
+	collections.destroy(&d.json_rows)
+	collections.destroy(&d.json_exp)
+	memory.free(d.menu_text, context.allocator)
+	memory.free(d.menu_name, context.allocator)
 	d^ = {}
 }
 
@@ -116,7 +116,7 @@ net_detail_panel :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, e: ^Net_Entry, fol
 			for i in detail_tabs(e) {
 				name := DETAIL_TABS[i]
 				if i == 6 && e.is_sse { name = "EventStream" }
-				if sub_tab(fmt.printf_alloc(context.temp_allocator, "###dt_ndt_%d", fmt.value(i)), name, d.tab == i).clicked {
+				if sub_tab(fmt.temp("###dt_ndt_{}", i), name, d.tab == i).clicked {
 					d.tab = i
 					dev_set_pref(app, "browser.devtools.network.detail_tab", DETAIL_PREFS[i])
 				}
@@ -142,25 +142,25 @@ net_detail_panel :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, e: ^Net_Entry, fol
 @(private = "file")
 detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: u64) {
 	d.cache_key = key
-	collections.array_alloc_clear(&d.starts)
-	if d.shown_owned { memory.allocator_free_string(context.allocator, d.shown) }
+	collections.clear(&d.starts)
+	if d.shown_owned { memory.free(d.shown, context.allocator) }
 	d.shown, d.shown_owned = "", false
-	if d.json_ok { json.destroy_value(context.allocator, d.json_val) }
+	if d.json_ok { json.destroy(&d.json_val, context.allocator) }
 	d.json_ok = false
 	d.json_val = nil
-	collections.array_alloc_clear(&d.json_rows)
-	collections.map_alloc_clear(&d.json_exp)
+	collections.clear(&d.json_rows)
+	collections.clear(&d.json_exp)
 	d.json_built = 0
 	d.json_ver += 1
 	// the body: text or binary
-	body := collections.array_alloc_slice(&e.body)
+	body := collections.to_slice(&e.body)
 	d.binary = false
 	for b, i in body { if b == 0 && i < 2048 { d.binary = true; break }; if i >= 2048 { break } }
 	d.lang = syn_lang_of(e.mime, e.url)
 	text := string(body)
 	if d.pretty && d.lang == .JSON && !d.binary {
-		if v, err := json.parse_value(context.temp_allocator, body, true, true); err.kind == .None {
-			if out, merr := json.marshal_value(v, context.allocator); merr.kind == .None {
+		if v, err := json.parse(body, {allow_comments = true, allow_trailing_commas = true}, context.temp_allocator); err.kind == .None {
+			if out, merr := json.marshal(v, {}, context.allocator); merr == .None {
 				d.shown, d.shown_owned = string(out), true
 				text = d.shown
 			}
@@ -169,12 +169,12 @@ detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: u64) {
 	if !d.shown_owned { d.shown = text }
 	// the line starts
 	if !d.binary {
-		collections.array_alloc_append(&d.starts, 0)
-		for i in 0 ..< len(d.shown) { if d.shown[i] == '\n' { collections.array_alloc_append(&d.starts, i + 1) } }
-		collections.array_alloc_append(&d.starts, len(d.shown) + 1)
+		collections.append(&d.starts, 0)
+		for i in 0 ..< len(d.shown) { if d.shown[i] == '\n' { collections.append(&d.starts, i + 1) } }
+		collections.append(&d.starts, len(d.shown) + 1)
 	}
 	if d.lang == .JSON && len(body) > 0 && !d.binary {
-		if v, err := json.parse_value(context.allocator, body, true, true); err.kind == .None { d.json_val, d.json_ok = v, true }
+		if v, err := json.parse(body, {allow_comments = true, allow_trailing_commas = true}, context.allocator); err.kind == .None { d.json_val, d.json_ok = v, true }
 	}
 }
 
@@ -227,11 +227,11 @@ Item :: struct {
 // `s` cut into lines of at most `maxw` pixels, at spaces and after commas and semicolons where it can.
 @(private = "file")
 wrap_value :: proc(s: string, f: int, size, maxw: f32) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 2)
-	if maxw < dt_px(40) || dt_w(the_app.dtm.mono, size, s) <= maxw { collections.array_alloc_append(&out, s); return collections.array_alloc_slice(&out) }
+	out := collections.array_make(string, 2, context.temp_allocator)
+	if maxw < dt_px(40) || dt_w(the_app.dtm.mono, size, s) <= maxw { collections.append(&out, s); return collections.to_slice(&out) }
 	rest := s
 	for len(rest) > 0 && out.count < 200 {
-		if dt_w(the_app.dtm.mono, size, rest) <= maxw { collections.array_alloc_append(&out, rest); break }
+		if dt_w(the_app.dtm.mono, size, rest) <= maxw { collections.append(&out, rest); break }
 		// the longest prefix that fits
 		lo, hi := 1, len(rest)
 		for lo < hi {
@@ -245,22 +245,22 @@ wrap_value :: proc(s: string, f: int, size, maxw: f32) -> []string {
 			if rest[k - 1] == ' ' || rest[k - 1] == ',' || rest[k - 1] == ';' || rest[k - 1] == '&' || rest[k - 1] == '/' { cut = k; break }
 		}
 		if cut <= 0 { cut = 1 }
-		collections.array_alloc_append(&out, rest[:cut])
+		collections.append(&out, rest[:cut])
 		rest = rest[cut:]
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
 add_pair :: proc(items: ^collections.Array(Item), name, value: string, maxw: f32, section: int) {
 	lines := wrap_value(value, 0, the_app.dtm.mono_fs, maxw)
 	h := max(the_app.dtm.row, f32(len(lines)) * math.round(the_app.dtm.mono_fs * 1.35) + dt_px(3))
-	collections.array_alloc_append(items, Item{kind = .Pair, name = name, value = value, lines = lines, h = h, section = section})
+	collections.append(items, Item{kind = .Pair, name = name, value = value, lines = lines, h = h, section = section})
 }
 
 @(private = "file")
 add_section :: proc(items: ^collections.Array(Item), title: string, count: int, section: int, open: bool) {
-	collections.array_alloc_append(items, Item{kind = .Section, name = title, count = count, h = the_app.dtm.row + dt_px(2), section = section, open = open})
+	collections.append(items, Item{kind = .Section, name = title, count = count, h = the_app.dtm.row + dt_px(2), section = section, open = open})
 }
 
 @(private = "file")
@@ -286,7 +286,7 @@ pair_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		draw.rect(dc, {{r.min.x, r.max.y - the_app.dtm.line}, {r.max.x, r.max.y}}, the_app.dtc.border_soft)
 		dt_icon(dc, it.open ? .Caret_Down : .Caret_Right, {r.min.x + dt_px(12), cy}, the_app.dtm.icon * 0.78, the_app.dtc.weak, the_app.dtm.sc)
 		w := dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, r.min.x + dt_px(22), cy, the_app.dtc.text, it.name)
-		if it.count >= 0 { dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, r.min.x + dt_px(22) + w + dt_px(6), cy, the_app.dtc.weak, fmt.printf_alloc(context.temp_allocator, "(%d)", fmt.value(it.count))) }
+		if it.count >= 0 { dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, r.min.x + dt_px(22) + w + dt_px(6), cy, the_app.dtc.weak, fmt.temp("({})", it.count)) }
 	case .Pair:
 		if d.hot { draw.rect(dc, r, the_app.dtc.hover) }
 		x := r.min.x + dt_px(22)
@@ -323,7 +323,7 @@ pair_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 items_list :: proc(app: ^App, d: ^Net_Detail, l: ^Dt_List, id: string, items: []Item, name_w: f32) {
 	n := len(items)
 	if n == 0 { return }
-	offs := memory.allocator_make_slice(context.temp_allocator, f32, int(n + 1))
+	offs := (memory.make_slice(f32, int(n + 1), context.temp_allocator) or_else nil)
 	y: f32
 	for it, i in items { offs[i] = y; y += it.h }
 	offs[n] = y
@@ -334,14 +334,14 @@ items_list :: proc(app: ^App, d: ^Net_Detail, l: ^Dt_List, id: string, items: []
 			pd := ui.frame_new(Pair_Draw)
 			pd.it, pd.name_w, pd.line_h = it, name_w, math.round(app.dtm.mono_fs * 1.35)
 			ui.next({width = ui.fill(), height = ui.px(it.h), cursor = .Arrow})
-			rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###ip%s%d", fmt.value(id), fmt.value(k)))
+			rb := ui.build_box({.Clickable}, fmt.temp("###ip{}{}", id, k))
 			sig := ui.signal(rb)
 			pd.hot = sig.hovering && it.kind != .Gap && it.kind != .Note
 			rb.custom, rb.custom_user = pair_paint, pd
 			if sig.clicked && it.kind == .Section { d.collapsed[it.section] = !d.collapsed[it.section] }
 			if sig.right_clicked && it.kind == .Pair {
-				memory.allocator_free_string(context.allocator, d.menu_text); memory.allocator_free_string(context.allocator, d.menu_name)
-				d.menu_text, d.menu_name = strings.clone_or_empty(context.allocator, it.value), strings.clone_or_empty(context.allocator, it.name)
+				memory.free(d.menu_text, context.allocator); memory.free(d.menu_name, context.allocator)
+				d.menu_text, d.menu_name = (strings.clone(it.value, context.allocator) or_else ""), (strings.clone(it.name, context.allocator) or_else "")
 				ui.menu_open(menu_key, ui.mouse_pos())
 			}
 		}
@@ -349,13 +349,13 @@ items_list :: proc(app: ^App, d: ^Net_Detail, l: ^Dt_List, id: string, items: []
 	if ui.menu(menu_key, dt_px(220)) {
 		if ui.menu_item("Copy value###dt_nd_cv", icon = lucide.COPY).clicked { clip_set(d.menu_text) }
 		if ui.menu_item("Copy name###dt_nd_cn", icon = lucide.COPY).clicked { clip_set(d.menu_name) }
-		if ui.menu_item("Copy name and value###dt_nd_cnv", icon = lucide.COPY).clicked { clip_set(fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(d.menu_name), fmt.value(d.menu_text))) }
+		if ui.menu_item("Copy name and value###dt_nd_cnv", icon = lucide.COPY).clicked { clip_set(fmt.temp("{}: {}", d.menu_name, d.menu_text)) }
 	}
 }
 
 @(private = "file")
 detail_headers :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	items := collections.array_alloc_make(context.temp_allocator, Item, 64)
+	items := collections.array_make(Item, 64, context.temp_allocator)
 	width := dev_width()
 	name_w := dt_px(172)
 	maxw := max(width * 0.5, dt_px(300)) - name_w - dt_px(40)
@@ -364,7 +364,7 @@ detail_headers :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if !d.collapsed[0] {
 		add_pair(&items, "Request URL", e.url, maxw, 0)
 		add_pair(&items, "Request Method", e.method, maxw, 0)
-		status := e.failed ? fmt.printf_alloc(context.temp_allocator, "(failed) %s", fmt.value(e.error)) : fmt.printf_alloc(context.temp_allocator, "%d %s", fmt.value(e.status), fmt.value(e.status_text))
+		status := e.failed ? fmt.temp("(failed) {}", e.error) : fmt.temp("{} {}", e.status, e.status_text)
 		if e.status == 0 && !e.failed { status = e.ms < 0 ? "(pending)" : "(opaque)" }
 		add_pair(&items, "Status Code", status, maxw, 0)
 		items.data[items.count - 1].has_dot, items.data[items.count - 1].dot = true, tone_color(net_tone(e))
@@ -379,18 +379,18 @@ detail_headers :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	}
 	if e.redirects.count > 0 {
 		add_section(&items, "Redirects", e.redirects.count, 4, !d.collapsed[4])
-		if !d.collapsed[4] { for r, i in collections.array_alloc_slice(&e.redirects) { add_pair(&items, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i + 1)), r, maxw, 4) } }
+		if !d.collapsed[4] { for r, i in collections.to_slice(&e.redirects) { add_pair(&items, fmt.temp("{}", i + 1), r, maxw, 4) } }
 	}
 	res := net_header_pairs(e.res_headers)
 	add_section(&items, "Response Headers", len(res), 1, !d.collapsed[1])
 	if !d.collapsed[1] {
-		if len(res) == 0 { collections.array_alloc_append(&items, Item{kind = .Note, name = e.failed ? "The request failed before an answer." : "No response headers (yet).", h = app.dtm.row}) }
+		if len(res) == 0 { collections.append(&items, Item{kind = .Note, name = e.failed ? "The request failed before an answer." : "No response headers (yet).", h = app.dtm.row}) }
 		for h in res { add_pair(&items, h[0], h[1], maxw, 1) }
 	}
 	req := net_header_pairs(e.req_headers)
 	add_section(&items, "Request Headers", len(req), 2, !d.collapsed[2])
 	if !d.collapsed[2] {
-		if len(req) == 0 { collections.array_alloc_append(&items, Item{kind = .Note, name = "No request headers recorded.", h = app.dtm.row}) }
+		if len(req) == 0 { collections.append(&items, Item{kind = .Note, name = "No request headers recorded.", h = app.dtm.row}) }
 		for h in req { add_pair(&items, h[0], h[1], maxw, 2) }
 	}
 	q := net_query_pairs(e.url)
@@ -398,12 +398,12 @@ detail_headers :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		add_section(&items, "Query String Parameters", len(q), 3, !d.collapsed[3])
 		if !d.collapsed[3] { for p in q { add_pair(&items, p[0], p[1], maxw, 3) } }
 	}
-	items_list(app, d, &d.hdr, "###dt_nd_hdr", collections.array_alloc_slice(&items), name_w)
+	items_list(app, d, &d.hdr, "###dt_nd_hdr", collections.to_slice(&items), name_w)
 }
 
 @(private = "file")
 detail_payload :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	items := collections.array_alloc_make(context.temp_allocator, Item, 32)
+	items := collections.array_make(Item, 32, context.temp_allocator)
 	width := dev_width()
 	maxw := max(width * 0.5, dt_px(300)) - dt_px(172) - dt_px(40)
 	q := net_query_pairs(e.url)
@@ -415,39 +415,39 @@ detail_payload :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ctype := net_header(e.req_headers, "content-type")
 		body := string(e.req_body)
 		if strings.contains(ctype, "x-www-form-urlencoded") {
-			pairs := net_query_pairs((strings.concatenate(context.temp_allocator, []string{"?", body}) or_else ""))
+			pairs := net_query_pairs((strings.concatenate([]string{"?", body}, context.temp_allocator) or_else ""))
 			add_section(&items, "Form Data", len(pairs), 5, !d.collapsed[5])
 			if !d.collapsed[5] { for p in pairs { add_pair(&items, p[0], p[1], maxw, 5) } }
 		} else {
 			add_section(&items, "Request Payload", -1, 5, !d.collapsed[5])
 			if !d.collapsed[5] {
-				for ln in strings.split_lines_alloc(context.temp_allocator, body) { add_pair(&items, "", ln, maxw + dt_px(172), 5) }
+				for ln in (strings.split_lines(body, context.temp_allocator) or_else nil) { add_pair(&items, "", ln, maxw + dt_px(172), 5) }
 			}
 		}
 	}
 	if items.count == 0 { dt_empty("###dt_nd_nopay", .File_Doc, "This request sent no data", "Query parameters and a request body appear here.") ; return }
-	items_list(app, d, &d.hdr, "###dt_nd_pay", collections.array_alloc_slice(&items), dt_px(172))
+	items_list(app, d, &d.hdr, "###dt_nd_pay", collections.to_slice(&items), dt_px(172))
 }
 
 @(private = "file")
 detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	items := collections.array_alloc_make(context.temp_allocator, Item, 32)
+	items := collections.array_make(Item, 32, context.temp_allocator)
 	width := dev_width()
 	maxw := max(width * 0.5, dt_px(300)) - dt_px(172) - dt_px(40)
 	req_c := net_header(e.req_headers, "cookie")
-	sent := collections.array_alloc_make(context.temp_allocator, [2]string, 8)
-	for part in strings.split_alloc(context.temp_allocator, req_c, ";") {
+	sent := collections.array_make([2]string, 8, context.temp_allocator)
+	for part in (strings.split(req_c, ";", context.temp_allocator) or_else nil) {
 		p := strings.trim_space(part)
 		if p == "" { continue }
 		eq := strings.index_byte(p, '=')
-		if eq < 0 { collections.array_alloc_append(&sent, [2]string{p, ""}) } else { collections.array_alloc_append(&sent, [2]string{p[:eq], p[eq + 1:]}) }
+		if eq < 0 { collections.append(&sent, [2]string{p, ""}) } else { collections.append(&sent, [2]string{p[:eq], p[eq + 1:]}) }
 	}
 	add_section(&items, "Request Cookies", sent.count, 0, !d.collapsed[0])
 	if !d.collapsed[0] {
-		if sent.count == 0 { collections.array_alloc_append(&items, Item{kind = .Note, name = "This request had no cookies.", h = app.dtm.row}) }
-		for c in collections.array_alloc_slice(&sent) { add_pair(&items, c[0], c[1], maxw, 0) }
+		if sent.count == 0 { collections.append(&items, Item{kind = .Note, name = "This request had no cookies.", h = app.dtm.row}) }
+		for c in collections.to_slice(&sent) { add_pair(&items, c[0], c[1], maxw, 0) }
 	}
-	got := collections.array_alloc_make(context.temp_allocator, [2]string, 8)
+	got := collections.array_make([2]string, 8, context.temp_allocator)
 	for h in net_header_pairs(e.res_headers) {
 		if !base.ascii_equal_fold(h[0], "set-cookie") { continue }
 		semi := strings.index_byte(h[1], ';')
@@ -456,14 +456,14 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		eq := strings.index_byte(first, '=')
 		name, val := first, ""
 		if eq >= 0 { name, val = first[:eq], first[eq + 1:] }
-		collections.array_alloc_append(&got, [2]string{name, attrs == "" ? val : fmt.printf_alloc(context.temp_allocator, "%s    (%s)", fmt.value(val), fmt.value(attrs))})
+		collections.append(&got, [2]string{name, attrs == "" ? val : fmt.temp("{}    ({})", val, attrs)})
 	}
 	add_section(&items, "Response Cookies", got.count, 1, !d.collapsed[1])
 	if !d.collapsed[1] {
-		if got.count == 0 { collections.array_alloc_append(&items, Item{kind = .Note, name = "The response set no cookies.", h = app.dtm.row}) }
-		for c in collections.array_alloc_slice(&got) { add_pair(&items, c[0], c[1], maxw, 1) }
+		if got.count == 0 { collections.append(&items, Item{kind = .Note, name = "The response set no cookies.", h = app.dtm.row}) }
+		for c in collections.to_slice(&got) { add_pair(&items, c[0], c[1], maxw, 1) }
 	}
-	items_list(app, d, &d.hdr, "###dt_nd_cook", collections.array_alloc_slice(&items), dt_px(172))
+	items_list(app, d, &d.hdr, "###dt_nd_cook", collections.to_slice(&items), dt_px(172))
 }
 
 ////////////////////////////////
@@ -471,14 +471,14 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 
 @(private = "file")
 detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	items := collections.array_alloc_make(context.temp_allocator, Item, 24)
+	items := collections.array_make(Item, 24, context.temp_allocator)
 	tm := e.timing
 	total := e.ms >= 0 ? e.ms : 0
 	if !e.has_timing {
 		add_section(&items, "Timing", -1, 0, true)
-		collections.array_alloc_append(&items, Item{kind = .Note, name = e.cache == .Hit || e.cache == .Stale ? "Served from the HTTP cache: nothing was sent." : "No phase timing for this request (it did not use the network).", h = app.dtm.row})
+		collections.append(&items, Item{kind = .Note, name = e.cache == .Hit || e.cache == .Stale ? "Served from the HTTP cache: nothing was sent." : "No phase timing for this request (it did not use the network).", h = app.dtm.row})
 		if e.ms >= 0 { add_phase(&items, "Total", e.ms, 0, e.ms, e.ms, phase_color(5)) }
-		items_list(app, d, &d.hdr, "###dt_nd_tm", collections.array_alloc_slice(&items), dt_px(172))
+		items_list(app, d, &d.hdr, "###dt_nd_tm", collections.to_slice(&items), dt_px(172))
 		return
 	}
 	span := max(total, tm.done)
@@ -497,19 +497,19 @@ detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	wait_from := tm.sent >= 0 ? tm.sent : max(tm.sending, st)
 	if tm.response >= wait_from { add_phase(&items, "Waiting for server response", tm.response - wait_from, wait_from, tm.response, span, phase_color(4)) }
 	if tm.done >= tm.response && tm.response >= 0 { add_phase(&items, "Content Download", tm.done - tm.response, tm.response, tm.done, span, phase_color(5)) }
-	collections.array_alloc_append(&items, Item{kind = .Gap, h = dt_px(6)})
+	collections.append(&items, Item{kind = .Gap, h = dt_px(6)})
 	add_phase(&items, "Total", span, 0, span, span, with_alpha(app.dtc.accent, 0.9))
 	if e.protocol != "" || e.remote != "" {
-		collections.array_alloc_append(&items, Item{kind = .Gap, h = dt_px(6)})
+		collections.append(&items, Item{kind = .Gap, h = dt_px(6)})
 		add_pair(&items, "Protocol", e.protocol, dt_px(300), 3)
 		if e.remote != "" { add_pair(&items, "Server", e.remote, dt_px(300), 3) }
 	}
-	items_list(app, d, &d.hdr, "###dt_nd_tm", collections.array_alloc_slice(&items), dt_px(172))
+	items_list(app, d, &d.hdr, "###dt_nd_tm", collections.to_slice(&items), dt_px(172))
 }
 
 @(private = "file")
 add_phase :: proc(items: ^collections.Array(Item), name: string, ms, from, to, span: f32, col: draw.Color) {
-	collections.array_alloc_append(items, Item{kind = .Phase, name = name, value = dt_frame_str(dt_ms_text(ms)), from = from, to = to, span = span, color = col, h = the_app.dtm.row + dt_px(2)})
+	collections.append(items, Item{kind = .Phase, name = name, value = dt_frame_str(dt_ms_text(ms)), from = from, to = to, span = span, color = col, h = the_app.dtm.row + dt_px(2)})
 }
 
 ////////////////////////////////
@@ -533,7 +533,7 @@ line_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	cy := (r.min.y + r.max.y) * 0.5
 	draw.rect(dc, {r.min, {r.min.x + d.gutter, r.max.y}}, with_alpha(the_app.dtc.bar, 0.9))
 	draw.rect(dc, {{r.min.x + d.gutter - the_app.dtm.line, r.min.y}, {r.min.x + d.gutter, r.max.y}}, the_app.dtc.border_soft)
-	num := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(d.n))
+	num := fmt.temp("{}", d.n)
 	dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, r.min.x + d.gutter - dt_px(6), cy, the_app.dtc.faint, num)
 	runs := syn_runs(d.text, d.lang)
 	dt_runs(dc, the_app.dtm.mono, the_app.dtm.mono_fs, r.min.x + d.gutter + dt_px(8), cy, runs, r.max.x - dt_px(4))
@@ -550,7 +550,7 @@ detail_response :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		case e.failed: why, hint = "The request failed", e.error
 		case e.body_total > 0 && app.net_prefs.max_body <= 0: why, hint = "Bodies are not kept", "Raise browser.devtools.network.max_body_kb to see them."
 		case e.body_total > 0: why, hint = "The body was not kept", "It was over the limit, was media, or was freed to make room (browser.devtools.network.max_body_mb)."
-		case e.status == 204 || e.status == 304: why, hint = fmt.printf_alloc(context.temp_allocator, "No content (%d)", fmt.value(e.status)), "The server sent no body."
+		case e.status == 204 || e.status == 304: why, hint = fmt.temp("No content ({})", e.status), "The server sent no body."
 		}
 		dt_empty("###dt_nd_nobody", .File_Doc, why, hint)
 		return
@@ -566,7 +566,7 @@ detail_response :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ui.custom("###dt_nd_rinfo", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			s := (^string)(user)^
 			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs * 0.92, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, s)
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(response_info(e, d))))
+		}, (memory.new_clone(dt_frame_str(response_info(e, d)), ui.frame_allocator()) or_else nil))
 	}
 	if d.binary { hex_view(d, e); return }
 	text_view(d, &d.txt, "###dt_nd_txt", d.lang)
@@ -574,15 +574,15 @@ detail_response :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 
 @(private = "file")
 response_info :: proc(e: ^Net_Entry, d: ^Net_Detail) -> string {
-	s := fmt.printf_alloc(context.temp_allocator, "%s", fmt.value(dt_size_text(i64(e.body.count))))
-	if e.body_cut { s = fmt.printf_alloc(context.temp_allocator, "%s of %s (cut)", fmt.value(s), fmt.value(dt_size_text(i64(e.body_total)))) }
-	return d.binary ? fmt.printf_alloc(context.temp_allocator, "Binary data, %s", fmt.value(s)) : fmt.printf_alloc(context.temp_allocator, "%d lines, %s", fmt.value(max(d.starts.count - 1, 0)), fmt.value(s))
+	s := fmt.temp("{}", dt_size_text(i64(e.body.count)))
+	if e.body_cut { s = fmt.temp("{} of {} (cut)", s, dt_size_text(i64(e.body_total))) }
+	return d.binary ? fmt.temp("Binary data, {}", s) : fmt.temp("{} lines, {}", max(d.starts.count - 1, 0), s)
 }
 
 @(private = "file")
 text_view :: proc(d: ^Net_Detail, l: ^Dt_List, id: string, lang: Syn_Lang) {
 	n := max(d.starts.count - 1, 0)
-	digits := len(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(max(n, 1))))
+	digits := len(fmt.temp("{}", max(n, 1)))
 	gutter := dt_px(14) + f32(digits) * dt_w(the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, "0")
 	if rows, ok := dt_list(id, l, n, the_app.dtm.row, nil, ui.fill(), ui.fill()); ok {
 		for k in rows.first ..< rows.last {
@@ -594,7 +594,7 @@ text_view :: proc(d: ^Net_Detail, l: ^Dt_List, id: string, lang: Syn_Lang) {
 			ld := ui.frame_new(Line_Draw)
 			ld.text, ld.n, ld.lang, ld.gutter = ln, k + 1, lang, gutter
 			ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row), cursor = .Text})
-			rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###tl%d", fmt.value(k)))
+			rb := ui.build_box({.Clickable}, fmt.temp("###tl{}", k))
 			sig := ui.signal(rb)
 			ld.hot = sig.hovering
 			rb.custom, rb.custom_user = line_paint, ld
@@ -613,23 +613,23 @@ hex_view :: proc(d: ^Net_Detail, e: ^Net_Entry) {
 		for k in rows.first ..< rows.last {
 			hd := ui.frame_new(Hex_Draw)
 			hd.off = k * 16
-			hd.bytes = collections.array_alloc_slice(&e.body)[k * 16:min(k * 16 + 16, e.body.count)]
+			hd.bytes = collections.to_slice(&e.body)[k * 16:min(k * 16 + 16, e.body.count)]
 			ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row), cursor = .Arrow})
-			rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###hx%d", fmt.value(k)))
+			rb := ui.build_box({}, fmt.temp("###hx{}", k))
 			rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				h := (^Hex_Draw)(user)
 				cy := (b.rect.min.y + b.rect.max.y) * 0.5
 				x := b.rect.min.x + dt_px(10)
 				cw := dt_w(the_app.dtm.mono, the_app.dtm.mono_fs, "0")
-				x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.faint, fmt.printf_alloc(context.temp_allocator, "%08x", fmt.value(h.off))) + cw * 2
-				sb := strings.allocator_builder_make(context.temp_allocator)
+				x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.faint, fmt.temp("{:08x}", h.off)) + cw * 2
+				sb := strings.builder_make(0, context.temp_allocator)
 				for byte, i in h.bytes {
-					fmt.printf_builder(&sb, "%02x ", fmt.value(byte))
-					if i == 7 { strings.allocator_builder_append_byte(&sb, ' ') }
+					fmt.write(&sb, "{:02x} ", byte)
+					if i == 7 { strings.builder_write_byte(&sb, ' ') }
 				}
-				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.text, strings.allocator_builder_to_string(&sb))
+				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.text, strings.to_string(&sb))
 				ax := x + cw * 51
-				asc := memory.allocator_make_slice(context.temp_allocator, u8, len(h.bytes))
+				asc := (memory.make_slice(u8, len(h.bytes), context.temp_allocator) or_else nil)
 				for byte, i in h.bytes { asc[i] = byte >= 32 && byte < 127 ? byte : '.' }
 				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, ax, cy, the_app.dtc.weak, string(asc))
 			}, hd
@@ -658,51 +658,59 @@ json_flatten :: proc(d: ^Net_Detail, rows: ^collections.Array(Json_Row), key: st
 	if rows.count > 20000 { return }
 	switch x in v {
 	case json.Object:
-		open := collections.map_alloc_get_or_zero(&d.json_exp, h) || depth == 0
-		collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 0, text = json_summary(v), open = open, has_children = x.count > 0, hash = h})
-		if open { for _me0 in x.entries { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; json_flatten(d, rows, k, false, val, depth + 1, h) } }
+		obj := x
+		open := (collections.get(&d.json_exp, h) or_else {}) || depth == 0
+		collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 0, text = json_summary(v), open = open, has_children = json.object_len(&obj) > 0, hash = h})
+		if open { for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; json_flatten(d, rows, k, false, val, depth + 1, h) } }
 	case json.Array:
-		open := collections.map_alloc_get_or_zero(&d.json_exp, h) || depth == 0
-		collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 1, text = json_summary(v), open = open, has_children = x.count > 0, hash = h})
-		if open { for val, i in json.array_slice(&x) { json_flatten(d, rows, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i)), true, val, depth + 1, h) } }
-	case json.String: collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 2, text = fmt.printf_alloc(context.temp_allocator, "\"%s\"", fmt.value(string(x))), hash = h})
-	case json.Integer: collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(x)), hash = h})
-	case json.Float: collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(x)), hash = h})
-	case json.Boolean: collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 4, text = x ? "true" : "false", hash = h})
-	case json.Null: collections.array_alloc_append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 5, text = "null", hash = h})
+		arr := x
+		open := (collections.get(&d.json_exp, h) or_else {}) || depth == 0
+		collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 1, text = json_summary(v), open = open, has_children = json.array_len(&arr) > 0, hash = h})
+		if open { for val, i in json.array_slice(&arr) { json_flatten(d, rows, fmt.temp("{}", i), true, val, depth + 1, h) } }
+	case json.String: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 2, text = fmt.temp("\"{}\"", string(x)), hash = h})
+	case json.Integer: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.temp("{}", x), hash = h})
+	case json.Float: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.temp("{:g}", x), hash = h})
+	case json.Boolean: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 4, text = x ? "true" : "false", hash = h})
+	case json.Null: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 5, text = "null", hash = h})
 	}
 }
 
 // "{a: 1, b: "x", c: Array(3)}" in at most 70 characters.
 @(private = "file")
 json_summary :: proc(v: json.Value) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	switch x in v {
 	case json.Object:
-		strings.allocator_builder_append_byte(&b, '{')
+		obj := x
+		strings.builder_write_byte(&b, '{')
 		i := 0
-		for _me0 in x.entries { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value;
-			if i >= 6 || strings.builder_len(b) > 60 { strings.allocator_builder_append_string(&b, ", \u2026"); break }
-			if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-			fmt.printf_builder(&b, "%s: %s", fmt.value(k), fmt.value(json_leaf(val)))
+		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value;
+			if i >= 6 || strings.builder_len(&b) > 60 { strings.builder_write_string(&b, ", \u2026"); break }
+			if i > 0 { strings.builder_write_string(&b, ", ") }
+			fmt.write(&b, "{}: {}", k, json_leaf(val))
 			i += 1
 		}
-		strings.allocator_builder_append_byte(&b, '}')
+		strings.builder_write_byte(&b, '}')
 	case json.Array:
-		fmt.printf_builder(&b, "Array(%d)", fmt.value(x.count))
+		arr := x
+		fmt.write(&b, "Array({})", json.array_len(&arr))
 	case json.String, json.Integer, json.Float, json.Boolean, json.Null: return json_leaf(v)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
 json_leaf :: proc(v: json.Value) -> string {
 	switch x in v {
-	case json.Object: return x.count == 0 ? "{}" : "{\u2026}"
-	case json.Array: return fmt.printf_alloc(context.temp_allocator, "Array(%d)", fmt.value(x.count))
-	case json.String: return fmt.printf_alloc(context.temp_allocator, "\"%s\"", fmt.value(dev_line(string(x), 30)))
-	case json.Integer: return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(x))
-	case json.Float: return fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(x))
+	case json.Object:
+		obj := x
+		return json.object_len(&obj) == 0 ? "{}" : "{\u2026}"
+	case json.Array:
+		arr := x
+		return fmt.temp("Array({})", json.array_len(&arr))
+	case json.String: return fmt.temp("\"{}\"", dev_line(string(x), 30))
+	case json.Integer: return fmt.temp("{}", x)
+	case json.Float: return fmt.temp("{:g}", x)
 	case json.Boolean: return x ? "true" : "false"
 	case json.Null: return "null"
 	}
@@ -721,7 +729,7 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	}
 	switch {
 	case d.json_ok:
-		rows := collections.array_alloc_make(context.temp_allocator, Json_Row, 64)
+		rows := collections.array_make(Json_Row, 64, context.temp_allocator)
 		json_flatten(d, &rows, "", false, d.json_val, 0, 0)
 		n := rows.count
 		menu_key := "###dt_nd_jmenu"
@@ -732,7 +740,7 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 				r.key, r.text = dt_frame_str(r.key), dt_frame_str(r.text)
 				jd.row = r
 				ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-				rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###jr%d", fmt.value(k)))
+				rb := ui.build_box({.Clickable}, fmt.temp("###jr{}", k))
 				sig := ui.signal(rb)
 				jd.hot = sig.hovering
 				rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
@@ -757,18 +765,18 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 					dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, col, j.row.text, r.max.x - x - dt_px(6))
 				}, jd
 				if sig.clicked && r.has_children {
-					if r.depth > 0 { collections.map_alloc_set(&d.json_exp, r.hash, !collections.map_alloc_get_or_zero(&d.json_exp, r.hash)) }
+					if r.depth > 0 { collections.set(&d.json_exp, r.hash, !(collections.get(&d.json_exp, r.hash) or_else {})) }
 				}
 				if sig.right_clicked {
-					memory.allocator_free_string(context.allocator, d.menu_text)
-					d.menu_text = strings.clone_or_empty(context.allocator, r.text)
+					memory.free(d.menu_text, context.allocator)
+					d.menu_text = (strings.clone(r.text, context.allocator) or_else "")
 					ui.menu_open(menu_key, ui.mouse_pos())
 				}
 			}
 		}
 		if ui.menu(menu_key, dt_px(200)) {
 			if ui.menu_item("Copy value###dt_nd_jcv", icon = lucide.COPY).clicked { clip_set(d.menu_text) }
-			if ui.menu_item("Copy the whole JSON###dt_nd_jall", icon = lucide.COPY).clicked { clip_set(string(collections.array_alloc_slice(&e.body))) }
+			if ui.menu_item("Copy the whole JSON###dt_nd_jall", icon = lucide.COPY).clicked { clip_set(string(collections.to_slice(&e.body))) }
 		}
 	case e.type == .Img:
 		preview_image(app, d, e)
@@ -780,7 +788,7 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 
 @(private = "file")
 preview_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
-	dt_empty("###dt_nd_img", .File_Image, fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(net_mime_base(e.mime)), fmt.value(dt_size_text(i64(e.bytes)))), "Double-click the request to open the image in a tab.")
+	dt_empty("###dt_nd_img", .File_Image, fmt.temp("{}, {}", net_mime_base(e.mime), dt_size_text(i64(e.bytes))), "Double-click the request to open the image in a tab.")
 }
 
 _ :: base
@@ -792,9 +800,9 @@ ws_state_text :: proc(e: ^Net_Entry) -> string {
 	switch e.ws_state {
 	case .Connecting: return "Connecting"
 	case .Open: return "Open"
-	case .Failed: return fmt.printf_alloc(context.temp_allocator, "Failed: %s", fmt.value(e.error))
+	case .Failed: return fmt.temp("Failed: {}", e.error)
 	case .Closed:
-		return fmt.printf_alloc(context.temp_allocator, "Closed, code %d%s%s", fmt.value(e.ws_code), fmt.value(e.ws_reason != "" ? fmt.printf_alloc(context.temp_allocator, " (%s)", fmt.value(e.ws_reason)) : ""), fmt.value(e.ws_clean ? ", clean" : ", not clean"))
+		return fmt.temp("Closed, code {}{}{}", e.ws_code, e.ws_reason != "" ? fmt.temp(" ({})", e.ws_reason) : "", e.ws_clean ? ", clean" : ", not clean")
 	}
 	return ""
 }
@@ -869,8 +877,8 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if dt_bar("###dt_nm_bar", app.dtm.bar - dt_px(4)) {
 		dt_gap(4)
 		if dt_btn("###dt_nm_clear", .Clear, tooltip = "Clear the messages", enabled = e.msgs.count > 0).clicked {
-			for m in collections.array_alloc_slice(&e.msgs) { memory.allocator_free_string(context.allocator, m.text); memory.allocator_free_string(context.allocator, m.name); memory.allocator_free_string(context.allocator, m.id) }
-			collections.array_alloc_clear(&e.msgs)
+			for m in collections.to_slice(&e.msgs) { memory.free(m.text, context.allocator); memory.free(m.name, context.allocator); memory.free(m.id, context.allocator) }
+			collections.clear(&e.msgs)
 			e.msgs_bytes, d.msg_sel = 0, -1
 		}
 		dt_vsep("###dt_nm_s0")
@@ -883,9 +891,9 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ui.next({width = ui.fill(), height = ui.px(app.dtm.bar), axis = .X, cross = .Center})
 		if ui.row(.Center, {}, "###dt_nm_fw") { dt_search("###dt_nm_filter", &d.msg_filter, "Filter  (-word excludes)", 0, false) }
 		if dt_btn("###dt_nm_copy", .Copy, tooltip = "Copy the messages shown", enabled = e.msgs.count > 0).clicked {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for i in collections.array_alloc_slice(&d.msg_rows) { strings.allocator_builder_append_string(&b, msg_copy_text(&e.msgs.data[i])); strings.allocator_builder_append_byte(&b, '\n') }
-			clip_set(strings.allocator_builder_to_string(&b))
+			b := strings.builder_make(0, context.temp_allocator)
+			for i in collections.to_slice(&d.msg_rows) { strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); strings.builder_write_byte(&b, '\n') }
+			clip_set(strings.to_string(&b))
 		}
 		dt_gap(3)
 	}
@@ -904,7 +912,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		}
 		st := ui.frame_new(struct { text, count: string, col: draw.Color })
 		st.text, st.col = dt_frame_str(txt), col
-		st.count = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d message%s, %s", fmt.value(e.msgs_total), fmt.value(e.msgs_total == 1 ? "" : "s"), fmt.value(dt_size_text(e.msgs_bytes))))
+		st.count = dt_frame_str(fmt.temp("{} message{}, {}", e.msgs_total, e.msgs_total == 1 ? "" : "s", dt_size_text(e.msgs_bytes)))
 		sb.custom, sb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			s := (^struct { text, count: string, col: draw.Color })(user)
 			cy := (b.rect.min.y + b.rect.max.y) * 0.5
@@ -919,13 +927,13 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	key := [5]u64{e.id, u64(e.msgs_total), u64(e.msgs.count), ser, u64(d.msg_mode)}
 	if d.msg_key != key {
 		d.msg_key = key
-		collections.array_alloc_clear(&d.msg_rows)
+		collections.clear(&d.msg_rows)
 		active := dt_filter_active(&d.msg_filter)
-		for &m, i in collections.array_alloc_slice(&e.msgs) {
+		for &m, i in collections.to_slice(&e.msgs) {
 			if d.msg_mode == 1 && !m.out { continue }
 			if d.msg_mode == 2 && m.out { continue }
 			if active && !dt_filter_match(&d.msg_filter, m.text) && !dt_filter_match(&d.msg_filter, m.name) { continue }
-			collections.array_alloc_append(&d.msg_rows, i)
+			collections.append(&d.msg_rows, i)
 		}
 	}
 	n := d.msg_rows.count
@@ -949,7 +957,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 			md.clock = dt_frame_str(msg_clock(m.clock))
 			md.sel, md.focused = d.msg_sel == i, d.msg_list.focused
 			ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-			rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###nm%d_%d", fmt.value(e.id), fmt.value(m.clock * 1000 + i64(i))))
+			rb := ui.build_box({.Clickable}, fmt.temp("###nm{}_{}", e.id, m.clock * 1000 + i64(i)))
 			sig := ui.signal(rb)
 			md.hot = sig.hovering
 			rb.custom, rb.custom_user = msg_paint, md
@@ -969,7 +977,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 			lang := Syn_Lang.Plain
 			if len(t0) > 1 && (t0[0] == '{' || t0[0] == '[') { lang = .JSON }
 			if m.binary { lang = .Plain }
-			lines := strings.split_lines_alloc(context.temp_allocator, text)
+			lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
 			nl := min(len(lines), 500)
 			if lst, lok := dt_list("###dt_nm_plist", &d.msg_pane, nl, app.dtm.row, nil, ui.fill(), ui.fill()); lok {
 				for k in lst.first ..< lst.last {
@@ -978,7 +986,7 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 					if len(ln) > DEVTOOLS_PREVIEW_LINE_MAX { ln = ln[:DEVTOOLS_PREVIEW_LINE_MAX] }
 					ld.text, ld.lang = dt_frame_str(ln), lang
 					ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Text})
-					lb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###nmp%d", fmt.value(k)))
+					lb := ui.build_box({}, fmt.temp("###nmp{}", k))
 					lb.custom, lb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 						x := (^Pane_Line)(user)
 						dt_runs(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(10), (b.rect.min.y + b.rect.max.y) * 0.5, syn_runs(x.text, x.lang), b.rect.max.x - dt_px(6))
@@ -994,14 +1002,14 @@ detail_messages :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 			if ui.menu_item("Copy as hex###dt_nm_hex", disabled = !m.binary, icon = lucide.COPY).clicked { clip_set(m.text) }
 		}
 		if ui.menu_item("Copy all messages shown###dt_nm_ca", icon = lucide.COPY).clicked {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for i in collections.array_alloc_slice(&d.msg_rows) { strings.allocator_builder_append_string(&b, msg_copy_text(&e.msgs.data[i])); strings.allocator_builder_append_byte(&b, '\n') }
-			clip_set(strings.allocator_builder_to_string(&b))
+			b := strings.builder_make(0, context.temp_allocator)
+			for i in collections.to_slice(&d.msg_rows) { strings.builder_write_string(&b, msg_copy_text(&e.msgs.data[i])); strings.builder_write_byte(&b, '\n') }
+			clip_set(strings.to_string(&b))
 		}
 		ui.menu_separator()
 		if ui.menu_item("Clear the messages###dt_nm_cl", icon = lucide.TRASH_2).clicked {
-			for m in collections.array_alloc_slice(&e.msgs) { memory.allocator_free_string(context.allocator, m.text); memory.allocator_free_string(context.allocator, m.name); memory.allocator_free_string(context.allocator, m.id) }
-			collections.array_alloc_clear(&e.msgs)
+			for m in collections.to_slice(&e.msgs) { memory.free(m.text, context.allocator); memory.free(m.name, context.allocator); memory.free(m.id, context.allocator) }
+			collections.clear(&e.msgs)
 			e.msgs_bytes, d.msg_sel = 0, -1
 		}
 	}

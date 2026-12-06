@@ -103,12 +103,12 @@ Webauthn_Op :: struct {
 webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 	id := page_id(p)
 	if id == 0 { return nil }
-	if d, ok := collections.map_alloc_get(&webauthn_docs, id); ok { return d }
+	if d, ok := collections.map_get(&webauthn_docs, id); ok { return d }
 	if !create { return nil }
-	if (webauthn_docs.entries == nil) { webauthn_docs = collections.map_alloc_make(base.process_allocator(), u64, ^Webauthn_Doc, 0) }
-	d := memory.allocator_new(base.process_allocator(), Webauthn_Doc)
+	if (webauthn_docs.entries == nil) { webauthn_docs = collections.map_make(u64, ^Webauthn_Doc, 0, base.process_allocator()) }
+	d := (memory.new(Webauthn_Doc, base.process_allocator()) or_else nil)
 	d.page_id = id
-	collections.map_alloc_set(&webauthn_docs, id, d)
+	collections.map_set(&webauthn_docs, id, d)
 	d.cleanup = base.on_close(p.scope, webauthn_doc_closed, d)
 	return d
 }
@@ -118,13 +118,13 @@ webauthn_doc :: proc(p: ^Page, create: bool = false) -> ^Webauthn_Doc {
 @(private="file")
 webauthn_doc_closed :: proc(data: rawptr) {
 	d := (^Webauthn_Doc)(data)
-	collections.map_alloc_delete_key(&webauthn_docs, d.page_id)
-	if webauthn_docs.count == 0 { collections.map_alloc_destroy(&webauthn_docs); webauthn_docs = nil }   // made again by the next document
+	collections.map_remove(&webauthn_docs, d.page_id)
+	if webauthn_docs.count == 0 { collections.map_destroy(&webauthn_docs); webauthn_docs = nil }   // made again by the next document
 	if op := d.active; op != nil {
 		if op.asking {
 			// (no platform call and no thread: the request ends with its page; the shell finds it gone)
 			webauthn.ceremony_destroy(op.c)
-			memory.allocator_free_ptr(base.process_allocator(), op)
+			memory.free_ptr(op, base.process_allocator())
 		} else {
 			webauthn.cancel(op.platform, &op.c.cancel, .Not_Allowed)
 			// the page's timers go with its scope; the op lives on until its thread returns (webauthn_finished)
@@ -132,7 +132,7 @@ webauthn_doc_closed :: proc(data: rawptr) {
 			op.page_id = 0
 		}
 	}
-	memory.allocator_free_ptr(base.process_allocator(), d)
+	memory.free_ptr(d, base.process_allocator())
 }
 
 // HTML "activation-triggering input event": keydown (not Escape), mousedown, pointerdown of a mouse, pointerup of
@@ -207,18 +207,18 @@ webauthn_in_flight :: proc() -> int { return the_pages.webauthn_ops.count }
 // back within grace_ms of its cancellation (a system dialog that ignores it) is left to the end of the process: its
 // thread and its ceremony are not freed (the thread still uses them), and the exit is not held up.
 webauthn_shutdown :: proc(grace_ms := WEBAUTHN_SHUTDOWN_GRACE_MS) {
-	for op in collections.array_alloc_slice(&the_pages.webauthn_ops) { webauthn.cancel(op.platform, &op.c.cancel, .Not_Allowed) }
-	deadline := os.tick_now()
-	for op in collections.array_alloc_slice(&the_pages.webauthn_ops) {
-		for !host.thread_finished(op.thread) && time.duration_milliseconds(os.tick_since(deadline)) < f64(grace_ms) {
-			threads.sleep_milliseconds(i64(WEBAUTHN_SHUTDOWN_POLL) / 1_000_000)
+	for op in collections.array_to_slice(&the_pages.webauthn_ops) { webauthn.cancel(op.platform, &op.c.cancel, .Not_Allowed) }
+	deadline := time.monotonic_now()
+	for op in collections.array_to_slice(&the_pages.webauthn_ops) {
+		for !host.thread_finished(op.thread) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
+			threads.sleep(WEBAUTHN_SHUTDOWN_POLL)
 		}
 		if !host.thread_finished(op.thread) { continue }
 		host.thread_join(op.thread)
 		webauthn.ceremony_destroy(op.c)
-		memory.allocator_free_ptr(base.process_allocator(), op)
+		memory.free_ptr(op, base.process_allocator())
 	}
-	collections.array_alloc_destroy(&the_pages.webauthn_ops)
+	collections.array_destroy(&the_pages.webauthn_ops)
 	the_pages.webauthn_ops = nil
 	webauthn.virtual_reset()
 }
@@ -240,7 +240,7 @@ webauthn_credential_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		w := (^Webauthn_Credential)(data)
 		webauthn.ceremony_destroy(w.c)
-		memory.allocator_free_ptr(base.process_allocator(), w)
+		memory.free_ptr(w, base.process_allocator())
 	},
 }
 
@@ -248,7 +248,7 @@ lookup_PublicKeyCredential :: proc(c: ^Call, h: u64) -> ^Webauthn_Credential { r
 
 @(private="file")
 credential_create :: proc(p: ^Page, cer: ^webauthn.Ceremony, owner: u32) -> u64 {
-	w := memory.allocator_new(base.process_allocator(), Webauthn_Credential)
+	w := (memory.new(Webauthn_Credential, base.process_allocator()) or_else nil)
 	w.c = cer
 	a := webauthn.ceremony_allocator(cer)
 	r := &cer.result
@@ -265,11 +265,11 @@ credential_create :: proc(p: ^Page, cer: ^webauthn.Ceremony, owner: u32) -> u64 
 @(private)
 reject_later :: proc(p: ^Page, pr: u64, code: i64, message: string) {
 	R :: struct { pr: u64, code: i64, msg: string }
-	r := memory.allocator_new(base.process_allocator(), R)
-	r^ = {pr, code, strings.clone_or_empty(base.process_allocator(), message)}
+	r := (memory.new(R, base.process_allocator()) or_else nil)
+	r^ = {pr, code, (strings.clone(message, base.process_allocator()) or_else "")}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		r := (^R)(data)
-		defer { memory.allocator_free_string(base.process_allocator(), r.msg); memory.allocator_free_ptr(base.process_allocator(), r) }
+		defer { memory.free_string(r.msg, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
 		if pg != nil { promise_reject(pg, r.pr, r.code, r.msg) }
 	}, r)
 }
@@ -277,11 +277,11 @@ reject_later :: proc(p: ^Page, pr: u64, code: i64, message: string) {
 @(private)
 resolve_later :: proc(p: ^Page, pr: u64, value: i64, text: string = "") {
 	R :: struct { pr: u64, value: i64, text: string }
-	r := memory.allocator_new(base.process_allocator(), R)
-	r^ = {pr, value, strings.clone_or_empty(base.process_allocator(), text)}
+	r := (memory.new(R, base.process_allocator()) or_else nil)
+	r^ = {pr, value, (strings.clone(text, base.process_allocator()) or_else "")}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		r := (^R)(data)
-		defer { memory.allocator_free_string(base.process_allocator(), r.text); memory.allocator_free_ptr(base.process_allocator(), r) }
+		defer { memory.free_string(r.text, base.process_allocator()); memory.free_ptr(r, base.process_allocator()) }
 		if pg != nil { promise_resolve(pg, r.pr, r.value, r.text) }
 	}, r)
 }
@@ -386,7 +386,7 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 		return pr
 	}
 
-	op := memory.allocator_new(base.process_allocator(), Webauthn_Op)
+	op := (memory.new(Webauthn_Op, base.process_allocator()) or_else nil)
 	op^ = Webauthn_Op{page_id = page_id(p), loop = p.loop, promise = pr, owner = c.owner, c = cer, platform = pl, signal = signal.handle}
 	op.rp_id = kind == .Create ? cer.make.rp_id : cer.get.rp_id
 	timeout := kind == .Create ? cer.make.timeout_ms : cer.get.timeout_ms
@@ -406,8 +406,8 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 		the_pages.webauthn_next_ticket += 1
 		op.ticket, op.asking = the_pages.webauthn_next_ticket, true
 		hash := webauthn.sha256(cer.get.client_data_json)
-		allow := memory.allocator_make_slice(context.temp_allocator, string, len(cer.request.allow))
-		for x, i in collections.array_alloc_slice(&cer.request.allow) { allow[i] = webauthn.base64url_encode(x.id, context.temp_allocator) }
+		allow := (memory.make_slice(string, len(cer.request.allow), context.temp_allocator) or_else nil)
+		for x, i in collections.array_to_slice(&cer.request.allow) { allow[i] = webauthn.base64url_encode(x.id, context.temp_allocator) }
 		rq := Webauthn_Provider_Request{page_id = op.page_id, ticket = op.ticket, rp_id = op.rp_id, allow = allow,
 			client_data_hash = webauthn.base64url_encode(hash[:], context.temp_allocator)}
 		if the_pages.webauthn_embedder.provider(p, &rq) {
@@ -428,7 +428,7 @@ webauthn_platform_run :: proc(p: ^Page, op: ^Webauthn_Op) {
 		webauthn_settle(p, op, webauthn.fail(.Not_Supported, "NotSupportedError: " + webauthn.NO_PLATFORM_REASON))
 		return
 	}
-	collections.array_alloc_append(&the_pages.webauthn_ops, op)
+	collections.array_append(&the_pages.webauthn_ops, op)
 	op.thread = host.thread_start(proc(data: rawptr) {
 		op := (^Webauthn_Op)(data)
 		webauthn.run(op.c, op.platform)
@@ -488,11 +488,11 @@ webauthn_give_up :: proc(p: ^Page, op: ^Webauthn_Op) {
 webauthn_finished :: proc(data: rawptr) {
 	op := (^Webauthn_Op)(data)
 	host.thread_join(op.thread)
-	for x, i in collections.array_alloc_slice(&the_pages.webauthn_ops) { if x == op { collections.array_alloc_unordered_remove(&the_pages.webauthn_ops, i); break } }
+	for x, i in collections.array_to_slice(&the_pages.webauthn_ops) { if x == op { collections.unordered_remove(&the_pages.webauthn_ops, i); break } }
 	p := op.page_id != 0 ? page_by_id(op.page_id) : nil
 	if p == nil {
 		webauthn.ceremony_destroy(op.c)
-		memory.allocator_free_ptr(base.process_allocator(), op)
+		memory.free_ptr(op, base.process_allocator())
 		return
 	}
 	webauthn_settle(p, op, op.c.status)
@@ -503,7 +503,7 @@ webauthn_finished :: proc(data: rawptr) {
 // credential of op.c.result, or with the error of `st`. Frees the op.
 @(private="file")
 webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
-	defer memory.allocator_free_ptr(base.process_allocator(), op)
+	defer memory.free_ptr(op, base.process_allocator())
 	if op.timer != base.NIL_HANDLE { host.clear_timer(p.loop, op.timer) }
 	if op.retry != base.NIL_HANDLE { host.clear_timer(p.loop, op.retry) }
 	if op.signal != 0 && op.algo != 0 { signal_remove_algorithm(p, op.signal, op.algo) }
@@ -519,7 +519,7 @@ webauthn_settle :: proc(p: ^Page, op: ^Webauthn_Op, st: webauthn.Status) {
 	if st.error != .None {
 		// (`st` is often op.c.status, and a struct parameter is passed by reference: what it says is read before the
 		// ceremony goes. Read after, Windows gave the freed memory's fill, and every error became NotAllowedError)
-		code, msg := error_code(st.error), strings.clone_or_empty(context.temp_allocator, st.message)
+		code, msg := error_code(st.error), (strings.clone(st.message, context.temp_allocator) or_else "")
 		webauthn.ceremony_destroy(op.c)
 		log(p, .Warn, msg)
 		promise_reject(p, op.promise, code, msg)
@@ -586,7 +586,7 @@ webauthn_provider_resolve :: proc(page_id, ticket: u64, a: Webauthn_Provider_Ass
 	}
 	if valid && len(op.c.request.allow) > 0 {
 		listed := false
-		for x in collections.array_alloc_slice(&op.c.request.allow) { if string(x.id) == string(raw) { listed = true; break } }
+		for x in collections.array_to_slice(&op.c.request.allow) { if string(x.id) == string(raw) { listed = true; break } }
 		valid = listed
 	}
 	if !valid {
@@ -605,11 +605,11 @@ webauthn_provider_resolve :: proc(page_id, ticket: u64, a: Webauthn_Provider_Ass
 @(private="file")
 webauthn_provider_end_later :: proc(p: ^Page, ticket: u64, reason: webauthn.Error) {
 	R :: struct { page_id, ticket: u64, reason: webauthn.Error }
-	r := memory.allocator_new(base.process_allocator(), R)
+	r := (memory.new(R, base.process_allocator()) or_else nil)
 	r^ = {page_id(p), ticket, reason}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		r := (^R)(data)
-		defer memory.allocator_free_ptr(base.process_allocator(), r)
+		defer memory.free_ptr(r, base.process_allocator())
 		if pg == nil { return }
 		asked, op := provider_op(r.page_id, r.ticket)
 		if op == nil { return }
@@ -656,7 +656,7 @@ Caps_Job :: struct {
 caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
 	p := c.page
 	pr := promise_create(p, c.owner)
-	j := memory.allocator_new(base.process_allocator(), Caps_Job)
+	j := (memory.new(Caps_Job, base.process_allocator()) or_else nil)
 	j^ = Caps_Job{page = page_id(p), promise = pr, kind = kind, settings = p.settings.authn}
 	j.settings.enterprise_rp_ids = nil
 	work :: proc(data: rawptr) {
@@ -668,7 +668,7 @@ caps_start :: proc(c: ^Call, kind: Caps_Kind) -> u64 {
 	}
 	done :: proc(data: rawptr) {
 		j := (^Caps_Job)(data)
-		defer memory.allocator_free_ptr(base.process_allocator(), j)
+		defer memory.free_ptr(j, base.process_allocator())
 		pg := page_by_id(j.page)
 		if pg == nil { return }
 		s := &j.settings
@@ -694,26 +694,26 @@ capabilities_json :: proc(j: ^Caps_Job, allocator: Allocator = context.allocator
 	s := &j.settings
 	on := j.has_platform
 	Entry :: struct { key: string, value: bool }
-	entries := collections.array_alloc_make(context.temp_allocator, Entry, 0)
-	collections.array_alloc_append_slice(&entries, []Entry{Entry{"conditionalCreate", false}, Entry{"conditionalGet", on && j.caps.conditional_get}, Entry{"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry{"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry{"relatedOrigins", false}, Entry{"signalAllAcceptedCredentials", false}, Entry{"signalCurrentUserDetails", false}, Entry{"signalUnknownCredential", false}, Entry{"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
+	entries := collections.array_make(Entry, 0, context.temp_allocator)
+	collections.append_slice(&entries, []Entry{Entry{"conditionalCreate", false}, Entry{"conditionalGet", on && j.caps.conditional_get}, Entry{"hybridTransport", on && s.allow_hybrid && j.caps.hybrid}, Entry{"passkeyPlatformAuthenticator", on && s.allow_platform && j.caps.passkey_platform}, Entry{"relatedOrigins", false}, Entry{"signalAllAcceptedCredentials", false}, Entry{"signalCurrentUserDetails", false}, Entry{"signalUnknownCredential", false}, Entry{"userVerifyingPlatformAuthenticator", on && s.allow_platform && j.caps.user_verifying_platform}})
 	if on {
 		for x in webauthn.Platform_Extension {
-			if x in j.caps.extensions { collections.array_alloc_append(&entries, Entry{(strings.concatenate(context.temp_allocator, []string{"extension:", webauthn.EXTENSION_NAMES[x]}) or_else ""), true}) }
+			if x in j.caps.extensions { collections.array_append(&entries, Entry{(strings.concatenate([]string{"extension:", webauthn.EXTENSION_NAMES[x]}, context.temp_allocator) or_else ""), true}) }
 		}
 	}
 	// insertion sort: a dozen keys
 	for i in 1 ..< entries.count {
 		for k := i; k > 0 && entries.data[k].key < entries.data[k - 1].key; k -= 1 { entries.data[k], entries.data[k - 1] = entries.data[k - 1], entries.data[k] }
 	}
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&b, '{')
-	for e, i in collections.array_alloc_slice(&entries) {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		strings.allocator_builder_append_byte(&b, '"'); strings.allocator_builder_append_string(&b, e.key); strings.allocator_builder_append_string(&b, `":`)
-		strings.allocator_builder_append_string(&b, e.value ? "true" : "false")
+	b := strings.builder_make(0, allocator)
+	strings.builder_write_byte(&b, '{')
+	for e, i in collections.array_to_slice(&entries) {
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		strings.builder_write_byte(&b, '"'); strings.builder_write_string(&b, e.key); strings.builder_write_string(&b, `":`)
+		strings.builder_write_string(&b, e.value ? "true" : "false")
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 PublicKeyCredential_isUserVerifyingPlatformAuthenticatorAvailable :: proc(c: ^Call) -> u64 { return caps_start(c, .UVPAA) }
@@ -767,7 +767,7 @@ PublicKeyCredential_authenticatorAttachment :: proc(c: ^Call, credential: Api_Pu
 }
 
 PublicKeyCredential_transports :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> string {
-	return (strings.join(context.temp_allocator, webauthn.transport_names(credential.data.c.result.transports, context.temp_allocator), ",") or_else "")
+	return (strings.join(webauthn.transport_names(credential.data.c.result.transports, context.temp_allocator), ",", context.temp_allocator) or_else "")
 }
 
 PublicKeyCredential_publicKeyAlgorithm :: proc(c: ^Call, credential: Api_PublicKeyCredential) -> i32 {

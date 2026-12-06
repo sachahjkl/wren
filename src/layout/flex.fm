@@ -58,16 +58,16 @@ depends_on_height :: proc(c: ^Ctx, ki: i32) -> bool {
 	if .Control in k.flags && k.kind == .Block { return true }
 	// columns are balanced in the height; a frame root lays its content out in its own writing mode (frames.odin)
 	if k.fx & {.Multicol, .Frame_Root} != {} { return true }
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	collections.array_alloc_append(&stack, ki)
+	stack := collections.array_make(i32, 8, context.temp_allocator)
+	collections.append(&stack, ki)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		for ch := c.l.boxes.data[x].first; ch != NONE; ch = c.l.boxes.data[ch].next {
 			cb := &c.l.boxes.data[ch]
 			cs := cb.cs
 			if style.has_percent(cs.height) || style.has_percent(cs.min_height) || style.has_percent(cs.max_height) { return true }
 			if .Frame_Root in cb.fx { return true }
-			if cb.kind == .Inline { collections.array_alloc_append(&stack, ch) }
+			if cb.kind == .Inline { collections.append(&stack, ch) }
 		}
 	}
 	return false
@@ -98,7 +98,7 @@ impose_height :: proc(c: ^Ctx, ki: i32, w, cb_h, h: f32) {
 	if valid && bc.cache_in == key { return }
 	if valid && .Frame_Root not_in k.fx {
 		k.state += {.Alt_Ok, .Alt_Same}
-		collections.map_alloc_set(&c.l.alt_cache, ki, Alt_Cache{alt_in = bc.cache_in, alt_h = bc.cache_h})
+		collections.set(&c.l.alt_cache, ki, Alt_Cache{alt_in = bc.cache_in, alt_h = bc.cache_h})
 	} else {
 		k.state -= {.Alt_Ok}
 		k.state += {.Alt_Same}
@@ -131,7 +131,7 @@ flex_items :: proc(c: ^Ctx, bi: i32) -> collections.Array(i32) {
 	main_rev := cs.flex_direction == .Row_Reverse || cs.flex_direction == .Column_Reverse
 	if row && is_rtl(cs) { main_rev = !main_rev }
 	cross_rev := (cs.flex_wrap == .Wrap_Reverse) != (!row && is_rtl(cs))
-	list := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	list := collections.array_make(i32, 8, context.temp_allocator)
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 		k := &c.l.boxes.data[ch]
 		if .Abs in k.flags {
@@ -144,7 +144,7 @@ flex_items :: proc(c: ^Ctx, bi: i32) -> collections.Array(i32) {
 			kc.static_align = row ? {main, cross} : {cross, main}
 			continue
 		}
-		collections.array_alloc_append(&list, ch)
+		collections.append(&list, ch)
 	}
 	// `order`, stable
 	for i in 1 ..< list.count {
@@ -164,7 +164,7 @@ flex_intrinsic :: proc(c: ^Ctx, bi: i32) -> [2]f32 {
 	items := flex_items(c, bi)
 	mn, mx: f32
 	gap := gap_px(c, row ? cs.column_gap : cs.row_gap, 0)
-	for k, i in collections.array_alloc_slice(&items) {
+	for k, i in collections.to_slice(&items) {
 		in2 := intrinsic(c, k)
 		m := intrinsic_margins(c, k)
 		if row {
@@ -197,8 +197,8 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	cross_avail := row ? ch_def : cw
 
 	ids := flex_items(c, bi)
-	items := memory.allocator_make_slice(context.temp_allocator, Flex_Item, ids.count)
-	for id, i in collections.array_alloc_slice(&ids) {
+	items := (memory.make_slice(Flex_Item, ids.count, context.temp_allocator) or_else nil)
+	for id, i in collections.to_slice(&ids) {
 		it := &items[i]
 		it.box = id
 		resolve_box_model(c, &c.l.boxes.data[id], cw)
@@ -284,27 +284,27 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	}
 
 	// lines (§9.3)
-	lines := collections.array_alloc_make(context.temp_allocator, Flex_Line, 2)
+	lines := collections.array_make(Flex_Line, 2, context.temp_allocator)
 	; {
 		ln := Flex_Line{first = 0}
 		used: f32
 		for &it, i in items {
 			outer := it.hyp + it.m[0] + it.m[1]
 			if wrap && main_avail >= 0 && ln.count > 0 && used + gap_main + outer > main_avail + 0.01 {
-				collections.array_alloc_append(&lines, ln)
+				collections.append(&lines, ln)
 				ln = Flex_Line{first = i}
 				used = 0
 			}
 			used += (ln.count > 0 ? gap_main : 0) + outer
 			ln.count += 1
 		}
-		if ln.count > 0 || lines.count == 0 { collections.array_alloc_append(&lines, ln) }
+		if ln.count > 0 || lines.count == 0 { collections.append(&lines, ln) }
 	}
 
 	// flexible lengths (§9.7)
 	content_main: f32 = 0
 	main_clamped: f32 = -1   // a column of indefinite height: its used height, from its items clamped by min/max-height
-	for &ln in collections.array_alloc_slice(&lines) {
+	for &ln in collections.to_slice(&lines) {
 		li := items[ln.first:ln.first + ln.count]
 		gaps := f32(max(ln.count - 1, 0)) * gap_main
 		sum_outer: f32 = gaps
@@ -395,7 +395,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 			it.baseline = it.m[2] + (k.baseline >= 0 ? k.baseline : it.cross)
 		}
 	}
-	for &ln in collections.array_alloc_slice(&lines) {
+	for &ln in collections.to_slice(&lines) {
 		li := items[ln.first:ln.first + ln.count]
 		above, below, outer: f32
 		for &it in li {
@@ -416,7 +416,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	cross_used := cross_avail
 	if cross_avail < 0 && row {
 		total := f32(max(lines.count - 1, 0)) * gap_cross
-		for &ln in collections.array_alloc_slice(&lines) { total += ln.cross }
+		for &ln in collections.to_slice(&lines) { total += ln.cross }
 		bb := &c.l.boxes.data[bi]
 		clamped := clamp_h(c, bb, total + pb_h(bb), cb_h) - pb_h(bb)
 		if math.absolute(clamped - total) > 0.01 {
@@ -428,7 +428,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	// align-content (§9.4 step 15 / CSS Align)
 	; {
 		total := f32(max(lines.count - 1, 0)) * gap_cross
-		for &ln in collections.array_alloc_slice(&lines) { total += ln.cross }
+		for &ln in collections.to_slice(&lines) { total += ln.cross }
 		free := cross_used >= 0 ? cross_used - total : 0
 		n := f32(lines.count)
 		offset, between: f32
@@ -436,7 +436,7 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 		// (a multi-line container with one line aligns it too; a single-line one has no free space: its line fills it)
 		switch ac {
 		case .Normal, .Stretch:
-			if free > 0 { for &ln in collections.array_alloc_slice(&lines) { ln.cross += free / n } }
+			if free > 0 { for &ln in collections.to_slice(&lines) { ln.cross += free / n } }
 		case .Start, .Flex_Start, .Auto, .Baseline:
 		case .End, .Flex_End: offset = free
 		case .Center, .Anchor_Center: offset = free * 0.5
@@ -445,17 +445,17 @@ layout_flex :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 		case .Space_Evenly: if free > 0 { between = free / (n + 1); offset = between } else { offset = free * 0.5 }
 		}
 		p := offset
-		for &ln in collections.array_alloc_slice(&lines) {
+		for &ln in collections.to_slice(&lines) {
 			ln.pos = p
 			p += ln.cross + gap_cross + between
 		}
 	}
 	cross_size: f32
-	for &ln in collections.array_alloc_slice(&lines) { cross_size = max(cross_size, ln.pos + ln.cross) }
+	for &ln in collections.to_slice(&lines) { cross_size = max(cross_size, ln.pos + ln.cross) }
 	if cross_used >= 0 { cross_size = cross_used }
 
 	// stretch, then positions in each line
-	for &ln in collections.array_alloc_slice(&lines) {
+	for &ln in collections.to_slice(&lines) {
 		li := items[ln.first:ln.first + ln.count]
 		for &it in li {
 			if !it.stretch { continue }

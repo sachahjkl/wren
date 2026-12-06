@@ -21,7 +21,7 @@ is_hebrew :: proc(r: rune) -> bool { return r >= 0x05D0 && r <= 0x05EA }
 @(private = "file")
 fake_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 	base := u8(rtl ? 1 : 0)
-	strong := memory.allocator_make_slice(context.temp_allocator, i8, len(text))   // -1 neutral, else level
+	strong := (memory.make_slice(i8, len(text), context.temp_allocator) or_else nil)   // -1 neutral, else level
 	for r, i in text {
 		n := utf8.rune_size(r)
 		v := i8(-1)
@@ -71,21 +71,21 @@ lines_of :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, id))
 	if bi == NONE { return nil }
 	b := &f.l.boxes.data[bi]
-	return collections.array_alloc_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
+	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }
 
 // The text fragments of a line, left to right on screen.
 @(private = "file")
 visual :: proc(f: ^Fixture, ln: Line) -> []Frag {
-	out := collections.array_alloc_make(context.temp_allocator, Frag, 0)
-	for i in ln.frags[0] ..< ln.frags[1] { if f.l.frags.data[i].kind == .Text || f.l.frags.data[i].kind == .Atomic { collections.array_alloc_append(&out, f.l.frags.data[i]) } }
+	out := collections.array_make(Frag, 0, context.temp_allocator)
+	for i in ln.frags[0] ..< ln.frags[1] { if f.l.frags.data[i].kind == .Text || f.l.frags.data[i].kind == .Atomic { collections.append(&out, f.l.frags.data[i]) } }
 	for i in 1 ..< out.count {
 		v := out.data[i]
 		j := i - 1
 		for j >= 0 && out.data[j].x > v.x { out.data[j + 1] = out.data[j]; j -= 1 }
 		out.data[j + 1] = v
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(test)
@@ -96,9 +96,9 @@ bidi_mixed_line :: proc(t: ^testing.T) {
 	ls := lines_of(f, "p")
 	testing.expect_value(t, len(ls), 1)
 	v := visual(f, ls[0])
-	texts := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for fr in v { collections.array_alloc_append(&texts, fr.text) }
-	testing.expectf(t, len(v) == 3, "fragments: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&texts))))))
+	texts := collections.array_make(string, 0, context.temp_allocator)
+	for fr in v { collections.append(&texts, fr.text) }
+	testing.expectf(t, len(v) == 3, "fragments: {}", fmt.temp("[len={}]", len(collections.to_slice(&texts))))
 	if len(v) == 3 {
 		testing.expect_value(t, v[0].text, "abc ")
 		testing.expect_value(t, v[1].level, 1)
@@ -147,5 +147,5 @@ dictionary_breaks :: proc(t: ^testing.T) {
 	f := bload(`<body style="margin:0;font-size:10px"><p id=p style="margin:0;width:20px">&#xE20;&#xE32;&#xE29;&#xE32;&#xE44;&#xE17;&#xE22;&#xE07;&#xE32;</p></body>`)
 	defer fixture_unload(f)
 	ls := lines_of(f, "p")
-	testing.expectf(t, len(ls) == 3, "%d lines", fmt.value(len(ls)))
+	testing.expectf(t, len(ls) == 3, "{} lines", len(ls))
 }

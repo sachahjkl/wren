@@ -22,9 +22,9 @@ register_print_prefs :: proc(p: ^config.Prefs) { config.register(p, PRINT_PREFS[
 print_request :: proc(app: ^App) {
 	if !app.cfg.print_notice { return }
 	interval := f64(app.cfg.print_notice_interval_ms)
-	if app.print_last != {} && time.duration_milliseconds(os.tick_since(app.print_last)) < interval { return }
-	app.print_last = os.tick_now()
-	announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "Printing is not available in %s", fmt.value(APP_NAME)))
+	if app.print_last != {} && time.duration_milliseconds(time.monotonic_since(app.print_last)) < interval { return }
+	app.print_last = time.monotonic_now()
+	announce(app, .Info, fmt.temp("Printing is not available in {}", APP_NAME))
 	request_frames(app, 2)
 }
 

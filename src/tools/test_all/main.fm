@@ -9,6 +9,7 @@
 #module test_all
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:text/strconv"
@@ -54,8 +55,8 @@ formula_override: string
 
 formula_program :: proc() -> string {
 	if formula_override != "" { return formula_override }
-	if v, ok := os.lookup_env(context.temp_allocator, "WREN_FORMULA"); ok && v != "" { return v }
-	if v, ok := os.lookup_env(context.temp_allocator, "FORMULA_BIN"); ok && v != "" { return v }
+	if v, ok := os.lookup_env("WREN_FORMULA", context.temp_allocator); ok && v != "" { return v }
+	if v, ok := os.lookup_env("FORMULA_BIN", context.temp_allocator); ok && v != "" { return v }
 	return "formula"
 }
 
@@ -66,23 +67,23 @@ repo_root_dir :: proc() -> string {
 
 usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: test_all [-Quick] [-CI] [-Ui] [-Perf] [-Fuzz] [-NoCache] [-Cache] [-NoAsan] [-Jobs n] [-LightJobs n] [-StepTimeoutSec n] [-RunTimeoutSec n] [-Group check|shell|other] [-Only regex] [-Except regex] [-Failed] [-Changed] [-Base commit] [-List] [-Profile] [-Formula path] | -ProfileReport base | -ProfileCompare a b | -Globals | -GlobalsWrite | -AsanBrowser [-AsanConsole] | -AsanProgram dir | -AsanPackages a,b [-AsanNames names]\n")
-	os.exit_process(EXIT_USAGE)
+	os.exit(EXIT_USAGE)
 }
 
 env_true :: proc(name: string) -> bool {
-	v, _ := os.lookup_env(context.temp_allocator, name)
+	v, _ := os.lookup_env(name, context.temp_allocator)
 	return v == "1" || v == "true"
 }
 
 env_set :: proc(name: string) -> bool {
-	v, _ := os.lookup_env(context.temp_allocator, name)
+	v, _ := os.lookup_env(name, context.temp_allocator)
 	return v != ""
 }
 
 main :: proc() {
-	temp_arena: os.Growing_Arena
-	defer os.growing_arena_destroy(&temp_arena)
-	_ctx_0 := context; _ctx_0.temp_allocator = os.growing_arena_allocator(&temp_arena); context = _ctx_0
+	temp_arena := memory.growing_arena_make(os.heap_allocator())
+	defer memory.destroy(&temp_arena)
+	_ctx_0 := context; _ctx_0.temp_allocator = memory.allocator(&temp_arena); context = _ctx_0
 	cfg := Config{step_timeout = STEP_TIMEOUT_SECONDS}
 	args := os.args[1:]
 	report_of, compare_a, compare_b: string
@@ -91,7 +92,7 @@ main :: proc() {
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
 		number :: proc(s: string) -> int { v, ok := strconv.parse_int(s); if !ok { usage() }; return v }
 		// (as PowerShell read them: the case does not matter)
-		switch strings.to_lower_alloc(context.temp_allocator, args[i]) {
+		switch (strings.to_lower(args[i], context.temp_allocator) or_else "") {
 		case "-quick": cfg.quick = true
 		case "-ci": cfg.ci = true
 		case "-ui": cfg.ui = true
@@ -109,10 +110,10 @@ main :: proc() {
 		case "-steptimeoutsec": cfg.step_timeout = number(need(args, &i))
 		case "-runtimeoutsec": cfg.run_timeout = number(need(args, &i))
 		case "-group":
-			name := strings.to_lower_alloc(context.temp_allocator, need(args, &i))
+			name := (strings.to_lower(need(args, &i), context.temp_allocator) or_else "")
 			found := false
 			for g in Group { if GROUP_NAMES[g] == name { cfg.group, found = g, true } }
-			if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "-Group: %s is none of check, shell, other\n", fmt.value(name))); usage() }
+			if !found { _ = os.write_standard_error(fmt.to_string("-Group: {} is none of check, shell, other\n", name)); usage() }
 			cfg.by_group = true
 		case "-only": cfg.only = need(args, &i)
 		case "-except": cfg.except = need(args, &i)
@@ -127,37 +128,37 @@ main :: proc() {
 		case "-asanprogram": cfg.asan.program = need(args, &i)
 		case "-asanpackages": cfg.asan.packages = need(args, &i)
 		case "-asannames": cfg.asan.names = need(args, &i)
-		case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "unknown flag %s\n", fmt.value(args[i]))); usage()
+		case: _ = os.write_standard_error(fmt.to_string("unknown flag {}\n", args[i])); usage()
 		}
 	}
 
 	root := tooling.repo_root()
-	if os.set_working_directory(root) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test_all: cannot work in %s\n", fmt.value(root))); os.exit_process(EXIT_USAGE) }
-	_ = os.make_directory_all_err(TEMP_DIR)
-	_ = os.make_directory_all_err(LOG_DIR)
+	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("test_all: cannot work in {}\n", root)); os.exit(EXIT_USAGE) }
+	_ = os.make_directory_all(TEMP_DIR)
+	_ = os.make_directory_all(LOG_DIR)
 
 	if report_of != "" { profile_report(report_of); return }
 	if compare_a != "" { profile_compare(compare_a, compare_b); return }
-	if globals_list || globals_write { os.exit_process(lint_globals(list = globals_list, write = globals_write) ? 0 : 1) }
+	if globals_list || globals_write { os.exit(lint_globals(list = globals_list, write = globals_write) ? 0 : 1) }
 
 	// On a desktop of its own: no step takes the focus, the mouse or the keyboard of the person at the machine, and their clicks reach no step. -Ui stays where it is, its steps need the
 	// real input; a CI runner has nobody to disturb.
 	on_ci_variable := env_set("CI")
 	if !cfg.ui && !on_ci_variable && !cfg.list {
 		code := 0
-		if on_own_desktop(&code) { os.exit_process(code) }
+		if on_own_desktop(&code) { os.exit(code) }
 	}
 
 	configure(&cfg)
 	if asan_by_hand(&cfg) { return }
 
 	table := build_table(&cfg)
-	os.exit_process(run_all(&cfg, table))
+	os.exit(run_all(&cfg, table))
 }
 
 // What the flags and the environment add up to: the variables the steps inherit are set here.
 configure :: proc(cfg: ^Config) {
-	cache_off, _ := os.lookup_env(context.temp_allocator, "WREN_TEST_CACHE")
+	cache_off, _ := os.lookup_env("WREN_TEST_CACHE", context.temp_allocator)
 	if cfg.no_cache || cache_off == "0" {
 		cfg.no_cache = true
 		os.set_env("WREN_NO_TEST_CACHE", "1")
@@ -183,7 +184,7 @@ configure :: proc(cfg: ^Config) {
 	// it is opt-in for its cost: a third program that links every parser, and minutes of inputs.
 	cfg.fuzz = cfg.fuzz || env_true("WREN_FUZZ")
 	cfg.slow = cfg.ci ? CI_SLOW_FACTOR : 1
-	if cfg.jobs <= 0 { cfg.jobs = cfg.ci ? JOBS_CI : clamp(int(JOBS_PER_PROCESSOR * f64(os.get_processor_core_count())), 1, JOBS_MOST) }
+	if cfg.jobs <= 0 { cfg.jobs = cfg.ci ? JOBS_CI : clamp(int(JOBS_PER_PROCESSOR * f64(os.processor_count())), 1, JOBS_MOST) }
 	if cfg.light_jobs <= 0 { cfg.light_jobs = cfg.ci ? LIGHT_JOBS_CI : LIGHT_JOBS }
 	cfg.use_cache = !cfg.no_cache && !cfg.perf && (cfg.cache || (cfg.quick && !cfg.ci))
 	cfg.again = cfg.quick ? "-Quick " : ""
@@ -191,13 +192,13 @@ configure :: proc(cfg: ^Config) {
 }
 
 here :: proc(path: string) -> string {
-	full, _ := os.path_abs(context.allocator, path)
+	full, _ := os.absolute_path(path, context.allocator)
 	return full
 }
 
 now_stamp :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	t := time.now()
-	y, mo, d := time.time_date(t)
-	h, mi, s := time.time_clock(t)
-	return fmt.printf_alloc(allocator, "%04d-%02d-%02d %02d:%02d:%02d", fmt.value(y), fmt.value(mo), fmt.value(d), fmt.value(h), fmt.value(mi), fmt.value(s))
+	t := time.instant_now()
+	y, mo, d := time.date(t)
+	h, mi, s := time.clock(t)
+	return fmt.to_string("{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}", y, int(mo), d, h, mi, s, allocator = allocator)
 }

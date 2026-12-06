@@ -42,7 +42,7 @@ add_hint_entry :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node) -> (hinted: bool,
 	r: ^Rule
 	r, shared = hint_rule_of(p, text)
 	if r == nil { return false, false }
-	collections.array_alloc_append(&p.lists[.Element], Entry{rule = r, complex = &hint_complex, ctx = p.own_depth})
+	collections.array_append(&p.lists[.Element], Entry{rule = r, complex = &hint_complex, ctx = p.own_depth})
 	return true, shared
 }
 
@@ -52,14 +52,14 @@ add_hint_entry :: proc(p: ^Pass, h: base.Handle, n: ^dom.Node) -> (hinted: bool,
 @(private)
 hint_rule_of :: proc(p: ^Pass, text: string) -> (r: ^Rule, shared: bool) {
 	s := p.s
-	if cached, ok := collections.map_alloc_get(&s.hint_rules, text); ok { return cached, true }
+	if cached, ok := collections.map_get(&s.hint_rules, text); ok { return cached, true }
 	owner := p.alloc.data == s.alloc.data
 	if !owner || p.e.settings.hint_cache_entries <= 0 {
 		decls := css.parse_declarations(text, p.opt, context.temp_allocator)
 		pre, customs := compile_declarations(p.e, decls, p.alloc, &p.stats, &p.scratch)
 		if len(pre) == 0 { return nil, false }
 		own_custom_names(customs, p.alloc)
-		r = memory.allocator_new(context.temp_allocator, Rule)
+		r = (memory.new(Rule, context.temp_allocator) or_else nil)
 		r^ = Rule{decls = pre, customs = customs, origin = .Author, layer = 0, order = 0, hint = true}
 		return r, false
 	}
@@ -67,11 +67,11 @@ hint_rule_of :: proc(p: ^Pass, text: string) -> (r: ^Rule, shared: bool) {
 	decls := css.parse_declarations(text, p.opt, s.alloc)
 	pre, customs := compile_declarations(p.e, decls, s.alloc, &p.stats, &p.scratch)
 	if len(pre) > 0 {
-		r = memory.allocator_new(s.alloc, Rule)
+		r = (memory.new(Rule, s.alloc) or_else nil)
 		r^ = Rule{decls = pre, customs = customs, origin = .Author, layer = 0, order = 0, hint = true}
 	}
-	if s.hint_rules.count >= p.e.settings.hint_cache_entries { collections.map_alloc_clear(&s.hint_rules) }
-	collections.map_alloc_set(&s.hint_rules, strings.clone_or_empty(s.alloc, text), r)
+	if s.hint_rules.count >= p.e.settings.hint_cache_entries { collections.map_clear(&s.hint_rules) }
+	collections.map_set(&s.hint_rules, (strings.clone(text, s.alloc) or_else ""), r)
 	s.inline_rules_made += 1   // (memory of the Styled's arena that outlives the element: a restyle that rolls back keeps it)
 	return r, r != nil
 }
@@ -118,7 +118,7 @@ hint_attribute :: proc(element, name: string) -> (hint: bool, subtree: bool) {
 hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules: bool = true) -> string {
 	if n == nil || n.kind != .Element || !hint_may(n) { return "" }   // (no builder for the elements that have none)
 	quirks := quirks_rules && doc.mode == .Quirks
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	w := &sb
 	switch n.name {
 	case "body":
@@ -139,26 +139,26 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 		hint_dimension(w, n, "width", "width", true)
 		hint_dimension(w, n, "height", "height", false)
 		if v, ok := attr(n, "cellspacing"); ok {
-			if px, ok2 := parse_nonneg_int(v); ok2 { fmt.printf_builder(w, "border-spacing:%dpx;", fmt.value(px)) }
+			if px, ok2 := parse_nonneg_int(v); ok2 { fmt.write(w, "border-spacing:{}px;", px) }
 		}
 		if v, ok := attr(n, "align"); ok {
 			switch {
-			case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "float:left;")
-			case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "float:right;")
-			case base.ascii_equal_fold(v, "center"), base.ascii_equal_fold(v, "middle"): strings.allocator_builder_append_string(w, "margin-left:auto;margin-right:auto;")
+			case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "float:left;")
+			case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "float:right;")
+			case base.ascii_equal_fold(v, "center"), base.ascii_equal_fold(v, "middle"): strings.builder_write_string(w, "margin-left:auto;margin-right:auto;")
 			}
 		}
 		table_border_hints(w, n)
 		if quirks {
 			// HTML §15.3.8 (quirks): tables reset the inherited text properties (font-family is kept)
-			strings.allocator_builder_append_string(w, "font-weight:initial;font-style:initial;font-variant:initial;font-size:initial;line-height:initial;white-space:initial;text-align:initial;")
+			strings.builder_write_string(w, "font-weight:initial;font-style:initial;font-variant:initial;font-size:initial;line-height:initial;white-space:initial;text-align:initial;")
 		}
 	case "caption":
 		if v, ok := attr(n, "align"); ok {
 			switch {
-			case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "text-align:left;")
-			case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "text-align:right;")
-			case base.ascii_equal_fold(v, "center"): strings.allocator_builder_append_string(w, "text-align:center;")
+			case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "text-align:left;")
+			case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "text-align:right;")
+			case base.ascii_equal_fold(v, "center"): strings.builder_write_string(w, "text-align:center;")
 			}
 		}
 	case "thead", "tbody", "tfoot", "tr":
@@ -175,10 +175,10 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 		hint_background(w, n)
 		hint_dimension(w, n, "width", "width", true)
 		hint_dimension(w, n, "height", "height", true)
-		if _, ok := attr(n, "nowrap"); ok { strings.allocator_builder_append_string(w, "white-space:nowrap;") }
+		if _, ok := attr(n, "nowrap"); ok { strings.builder_write_string(w, "white-space:nowrap;") }
 		if table := owning_table(doc, n); table != nil {
 			if v, ok := attr(table, "cellpadding"); ok {
-				if px, ok2 := parse_nonneg_int(v); ok2 { fmt.printf_builder(w, "padding:%dpx;", fmt.value(px)) }
+				if px, ok2 := parse_nonneg_int(v); ok2 { fmt.write(w, "padding:{}px;", px) }
 			}
 			cell_border_hints(w, table)
 		}
@@ -189,41 +189,41 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 	case "p", "h1", "h2", "h3", "h4", "h5", "h6":
 		if v, ok := attr(n, "align"); ok {
 			for k in ([4]string{"left", "right", "center", "justify"}) {
-				if base.ascii_equal_fold(v, k) { fmt.printf_builder(w, "text-align:%s;", fmt.value(k)) }
+				if base.ascii_equal_fold(v, k) { fmt.write(w, "text-align:{};", k) }
 			}
 		}
 	case "pre", "listing", "xmp":
-		if _, ok := attr(n, "wrap"); ok { strings.allocator_builder_append_string(w, "white-space:pre-wrap;") }
+		if _, ok := attr(n, "wrap"); ok { strings.builder_write_string(w, "white-space:pre-wrap;") }
 	case "font":
 		hint_color(w, n, "color", "color")
 		if v, ok := attr(n, "face"); ok { hint_font_face(w, v) }
 		if v, ok := attr(n, "size"); ok {
-			if kw, ok2 := legacy_font_size(v); ok2 { fmt.printf_builder(w, "font-size:%s;", fmt.value(kw)) }
+			if kw, ok2 := legacy_font_size(v); ok2 { fmt.write(w, "font-size:{};", kw) }
 		}
 	case "br":
 		if v, ok := attr(n, "clear"); ok {
 			switch {
-			case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "clear:left;")
-			case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "clear:right;")
-			case base.ascii_equal_fold(v, "all"), base.ascii_equal_fold(v, "both"): strings.allocator_builder_append_string(w, "clear:both;")
+			case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "clear:left;")
+			case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "clear:right;")
+			case base.ascii_equal_fold(v, "all"), base.ascii_equal_fold(v, "both"): strings.builder_write_string(w, "clear:both;")
 			}
 		}
 	case "img":
 		embedded_hints(w, n, true, true)
 		if quirks {
 			if v, ok := attr(n, "align"); ok {
-				if base.ascii_equal_fold(v, "left") { strings.allocator_builder_append_string(w, "margin-right:3px;") }
-				if base.ascii_equal_fold(v, "right") { strings.allocator_builder_append_string(w, "margin-left:3px;") }
+				if base.ascii_equal_fold(v, "left") { strings.builder_write_string(w, "margin-right:3px;") }
+				if base.ascii_equal_fold(v, "right") { strings.builder_write_string(w, "margin-left:3px;") }
 			}
 		}
 	case "input":
 		if t, ok := attr(n, "type"); ok && base.ascii_equal_fold(strings.trim_space(t), "image") {
 			embedded_hints(w, n, true, true)
 		} else if quirks {
-			strings.allocator_builder_append_string(w, "box-sizing:border-box;")
+			strings.builder_write_string(w, "box-sizing:border-box;")
 		}
 	case "textarea":
-		if quirks { strings.allocator_builder_append_string(w, "box-sizing:border-box;") }
+		if quirks { strings.builder_write_string(w, "box-sizing:border-box;") }
 	case "object":
 		embedded_hints(w, n, true, false)
 	case "embed":
@@ -231,7 +231,7 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 	case "iframe":
 		embedded_hints(w, n, false, false)
 		if v, ok := attr(n, "frameborder"); ok {
-			if px, ok2 := parse_nonneg_int(v); ok2 && px == 0 { strings.allocator_builder_append_string(w, "border:none;") }
+			if px, ok2 := parse_nonneg_int(v); ok2 && px == 0 { strings.builder_write_string(w, "border:none;") }
 		}
 	case "svg":
 		svg_size_hint(w, n, "width")
@@ -243,17 +243,17 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 	case "hr":
 		hr_hints(w, n)
 	case "ol":
-		if v, ok := attr(n, "type"); ok { if t := ordered_type(v); t != "" { fmt.printf_builder(w, "list-style-type:%s;", fmt.value(t)) } }
+		if v, ok := attr(n, "type"); ok { if t := ordered_type(v); t != "" { fmt.write(w, "list-style-type:{};", t) } }
 	case "ul":
-		if v, ok := attr(n, "type"); ok { if t := unordered_type(v); t != "" { fmt.printf_builder(w, "list-style-type:%s;", fmt.value(t)) } }
+		if v, ok := attr(n, "type"); ok { if t := unordered_type(v); t != "" { fmt.write(w, "list-style-type:{};", t) } }
 	case "li":
 		if v, ok := attr(n, "type"); ok {
 			t := ordered_type(v)
 			if t == "" { t = unordered_type(v) }
-			if t != "" { fmt.printf_builder(w, "list-style-type:%s;", fmt.value(t)) }
+			if t != "" { fmt.write(w, "list-style-type:{};", t) }
 		}
 	case "form":
-		if quirks { strings.allocator_builder_append_string(w, "margin-block-end:1em;") }
+		if quirks { strings.builder_write_string(w, "margin-block-end:1em;") }
 	}
 	// links take the body's link color (HTML §15.3.4: body[link]); a page's own a:link rule still wins
 	if n.name == "a" || n.name == "area" {
@@ -261,7 +261,7 @@ hint_text :: proc(doc: ^dom.Document, h: base.Handle, n: ^dom.Node, quirks_rules
 			if body := document_body(doc); body != nil { hint_color(w, body, "link", "color") }
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -306,7 +306,7 @@ parse_dimension :: proc(s: string) -> (value: f64, percent: bool, ok: bool) {
 
 // Rules for parsing a legacy colour value (HTML §2.3.6.4). Returns 0xRRGGBB.
 parse_legacy_color :: proc(input: string) -> (rgb: u32, ok: bool) {
-	s := strings.trim_cutset(input, " \t\n\f\r")
+	s := strings.trim(input, " \t\n\f\r")
 	if s == "" || base.ascii_equal_fold(s, "transparent") { return 0, false }
 	lower := base.ascii_lower(s)
 	for e in css.NAMED_COLORS { if e.name == lower { return e.rgb, true } }
@@ -323,22 +323,22 @@ parse_legacy_color :: proc(input: string) -> (rgb: u32, ok: bool) {
 		if a && b && c { return (r * 17) << 16 | (g * 17) << 8 | bl * 17, true }
 	}
 	// code points above U+FFFF count as "00"; anything that is not a hex digit becomes 0
-	digits := collections.array_alloc_make(context.temp_allocator, u8, len(s) + 2)
+	digits := collections.array_make(u8, len(s) + 2, context.temp_allocator)
 	for r in s {
-		if r > 0xFFFF { collections.array_alloc_append_slice(&digits, []u8{'0', '0'}); continue }
+		if r > 0xFFFF { collections.append_slice(&digits, []u8{'0', '0'}); continue }
 		if r < 0x80 {
-			if _, is_hex := hexv(u8(r)); is_hex { collections.array_alloc_append(&digits, u8(r)); continue }
+			if _, is_hex := hexv(u8(r)); is_hex { collections.array_append(&digits, u8(r)); continue }
 		}
-		collections.array_alloc_append(&digits, '0')
+		collections.array_append(&digits, '0')
 	}
-	if digits.count > LEGACY_COLOR_MAX_DIGITS { _ = collections.array_alloc_resize(&digits, LEGACY_COLOR_MAX_DIGITS) }
-	d := collections.array_alloc_slice(&digits)
+	if digits.count > LEGACY_COLOR_MAX_DIGITS { _ = collections.array_resize(&digits, LEGACY_COLOR_MAX_DIGITS) }
+	d := collections.array_to_slice(&digits)
 	if len(d) > 0 && s[0] == '#' { d = d[1:] }
-	buf := collections.array_alloc_make(context.temp_allocator, u8, len(d) + 3)
-	collections.array_alloc_append_slice(&buf, d)
-	for buf.count == 0 || buf.count % 3 != 0 { collections.array_alloc_append(&buf, '0') }
+	buf := collections.array_make(u8, len(d) + 3, context.temp_allocator)
+	collections.append_slice(&buf, d)
+	for buf.count == 0 || buf.count % 3 != 0 { collections.array_append(&buf, '0') }
 	n := buf.count / 3
-	comp := [3][]u8{collections.array_alloc_slice(&buf)[:n], collections.array_alloc_slice(&buf)[n:2 * n], collections.array_alloc_slice(&buf)[2 * n:]}
+	comp := [3][]u8{collections.array_to_slice(&buf)[:n], collections.array_to_slice(&buf)[n:2 * n], collections.array_to_slice(&buf)[2 * n:]}
 	if n > 8 { for &c in comp { c = c[len(c) - 8:] } }
 	for len(comp[0]) > 2 && comp[0][0] == '0' && comp[1][0] == '0' && comp[2][0] == '0' {
 		for &c in comp { c = c[1:] }
@@ -376,40 +376,40 @@ is_html_space :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n'
 // Writers
 
 @(private)
-hint_color :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, name, prop: string) {
+hint_color :: proc(w: ^strings.Builder, n: ^dom.Node, name, prop: string) {
 	v, ok := attr(n, name)
 	if !ok { return }
 	rgb, cok := parse_legacy_color(v)
 	if !cok { return }
-	fmt.printf_builder(w, "%s:#%06x;", fmt.value(prop), fmt.value(rgb))
+	fmt.write(w, "{}:#{:06x};", prop, rgb)
 }
 
 @(private)
-hint_background :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+hint_background :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	v, ok := attr(n, "background")
 	if !ok { return }
 	v = strings.trim_space(v)
 	if v == "" { return }
-	strings.allocator_builder_append_string(w, "background-image:url(\"")
+	strings.builder_write_string(w, "background-image:url(\"")
 	for r in v {
 		switch r {
-		case '"', '\\': strings.allocator_builder_append_byte(w, '\\'); strings.allocator_builder_append_rune(w, u32(r))
+		case '"', '\\': strings.builder_write_byte(w, '\\'); strings.builder_write_rune(w, rune(r))
 		case '\n', '\r', '\f': // (not part of a URL)
-		case: strings.allocator_builder_append_rune(w, u32(r))
+		case: strings.builder_write_rune(w, rune(r))
 		}
 	}
-	strings.allocator_builder_append_string(w, "\");")
+	strings.builder_write_string(w, "\");")
 }
 
 // A dimension attribute; `non_zero`: zero is ignored (the "non-zero dimension" rules).
 @(private)
-hint_dimension :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, name, prop: string, non_zero: bool) {
+hint_dimension :: proc(w: ^strings.Builder, n: ^dom.Node, name, prop: string, non_zero: bool) {
 	v, ok := attr(n, name)
 	if !ok { return }
 	d, pct, dok := parse_dimension(v)
 	if !dok || (non_zero && d == 0) { return }
-	strings.allocator_builder_append_string(w, prop)
-	strings.allocator_builder_append_byte(w, ':')
+	strings.builder_write_string(w, prop)
+	strings.builder_write_byte(w, ':')
 	write_num(w, d, pct ? "%;" : "px;")
 }
 
@@ -417,87 +417,87 @@ hint_dimension :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, name, prop: 
 // CSS length or percentage (1rem, 50%, calc()), a bare number in px. The value goes to the CSS parser as written (an
 // invalid one is dropped there); text that could end the declaration is refused here.
 @(private)
-svg_size_hint :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, name: string) {
+svg_size_hint :: proc(w: ^strings.Builder, n: ^dom.Node, name: string) {
 	v, ok := attr(n, name)
 	if !ok { return }
 	v = strings.trim_space(v)
 	if v == "" || strings.contains_any(v, ";{}!\\\"'<>") { return }
-	strings.allocator_builder_append_string(w, name)
-	strings.allocator_builder_append_byte(w, ':')
+	strings.builder_write_string(w, name)
+	strings.builder_write_byte(w, ':')
 	if d, pct, dok := parse_dimension(v); dok && !pct && len(strings.trim_left(v, "0123456789.+")) == 0 {
 		write_num(w, d, "px;")   // a bare number
 		return
 	}
-	strings.allocator_builder_append_string(w, v)
-	strings.allocator_builder_append_byte(w, ';')
+	strings.builder_write_string(w, v)
+	strings.builder_write_byte(w, ';')
 }
 
 // width / height attributes of an image or video also give it a preferred ratio until its own is known.
 @(private)
-hint_aspect_ratio :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+hint_aspect_ratio :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	wv, wok := attr(n, "width")
 	hv, hok := attr(n, "height")
 	if !wok || !hok { return }
 	ww, wp, w_ok := parse_dimension(wv)
 	hh, hp, h_ok := parse_dimension(hv)
 	if !w_ok || !h_ok || wp || hp || ww <= 0 || hh <= 0 { return }
-	strings.allocator_builder_append_string(w, "aspect-ratio:auto ")
+	strings.builder_write_string(w, "aspect-ratio:auto ")
 	write_num(w, ww, " / ")
 	write_num(w, hh, ";")
 }
 
 // align on div, tr, td, th, thead / tbody / tfoot: aligns the text and the narrower blocks inside (-webkit-*)
 @(private)
-hint_cell_align :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+hint_cell_align :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	v, ok := attr(n, "align")
 	if !ok { return }
 	v = strings.trim_space(v)
 	switch {
-	case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "text-align:-webkit-left;")
-	case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "text-align:-webkit-right;")
-	case base.ascii_equal_fold(v, "center"), base.ascii_equal_fold(v, "middle"): strings.allocator_builder_append_string(w, "text-align:-webkit-center;")
-	case base.ascii_equal_fold(v, "justify"): strings.allocator_builder_append_string(w, "text-align:justify;")
+	case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "text-align:-webkit-left;")
+	case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "text-align:-webkit-right;")
+	case base.ascii_equal_fold(v, "center"), base.ascii_equal_fold(v, "middle"): strings.builder_write_string(w, "text-align:-webkit-center;")
+	case base.ascii_equal_fold(v, "justify"): strings.builder_write_string(w, "text-align:justify;")
 	}
 }
 
 @(private)
-hint_valign :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+hint_valign :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	v, ok := attr(n, "valign")
 	if !ok { return }
 	v = strings.trim_space(v)
 	for k in ([4]string{"top", "middle", "bottom", "baseline"}) {
-		if base.ascii_equal_fold(v, k) { fmt.printf_builder(w, "vertical-align:%s;", fmt.value(k)) }
+		if base.ascii_equal_fold(v, k) { fmt.write(w, "vertical-align:{};", k) }
 	}
 }
 
 // <font face="A, B">: each name quoted (generic families stay keywords)
 @(private)
-hint_font_face :: proc(w: ^strings.Allocator_Builder, v: string) {
+hint_font_face :: proc(w: ^strings.Builder, v: string) {
 	rest := v
 	first := true
 	for part in strings.split_iterator(&rest, ",") {
-		name := strings.trim_cutset(part, " \t\n\f\r\"'")
+		name := strings.trim(part, " \t\n\f\r\"'")
 		if name == "" { continue }
-		strings.allocator_builder_append_string(w, first ? "font-family:" : ",")
+		strings.builder_write_string(w, first ? "font-family:" : ",")
 		first = false
 		switch base.ascii_lower(name) {
 		case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui":
-			strings.allocator_builder_append_string(w, name)
+			strings.builder_write_string(w, name)
 		case:
-			strings.allocator_builder_append_byte(w, '"')
+			strings.builder_write_byte(w, '"')
 			for r in name {
-				if r == '"' || r == '\\' { strings.allocator_builder_append_byte(w, '\\') }
-				strings.allocator_builder_append_rune(w, u32(r))
+				if r == '"' || r == '\\' { strings.builder_write_byte(w, '\\') }
+				strings.builder_write_rune(w, rune(r))
 			}
-			strings.allocator_builder_append_byte(w, '"')
+			strings.builder_write_byte(w, '"')
 		}
 	}
-	if !first { strings.allocator_builder_append_byte(w, ';') }
+	if !first { strings.builder_write_byte(w, ';') }
 }
 
 // img, object, embed, iframe, input type=image: size, spacing, border and alignment
 @(private)
-embedded_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, border, ratio: bool) {
+embedded_hints :: proc(w: ^strings.Builder, n: ^dom.Node, border, ratio: bool) {
 	hint_dimension(w, n, "width", "width", false)
 	hint_dimension(w, n, "height", "height", false)
 	if ratio { hint_aspect_ratio(w, n) }
@@ -507,44 +507,44 @@ embedded_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, border, rati
 	hint_dimension(w, n, "vspace", "margin-bottom", false)
 	if border {
 		if v, ok := attr(n, "border"); ok {
-			if px, ok2 := parse_nonneg_int(v); ok2 { fmt.printf_builder(w, "border-width:%dpx;border-style:solid;", fmt.value(px)) }
+			if px, ok2 := parse_nonneg_int(v); ok2 { fmt.write(w, "border-width:{}px;border-style:solid;", px) }
 		}
 	}
 	if v, ok := attr(n, "align"); ok {
 		v = strings.trim_space(v)
 		// as Blink maps them (the HTML Standard lists the same keywords)
 		switch {
-		case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "float:left;")
-		case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "float:right;")
-		case base.ascii_equal_fold(v, "top"): strings.allocator_builder_append_string(w, "vertical-align:top;")
-		case base.ascii_equal_fold(v, "texttop"): strings.allocator_builder_append_string(w, "vertical-align:text-top;")
-		case base.ascii_equal_fold(v, "middle"), base.ascii_equal_fold(v, "absmiddle"), base.ascii_equal_fold(v, "center"): strings.allocator_builder_append_string(w, "vertical-align:middle;")
-		case base.ascii_equal_fold(v, "bottom"), base.ascii_equal_fold(v, "baseline"): strings.allocator_builder_append_string(w, "vertical-align:baseline;")
-		case base.ascii_equal_fold(v, "absbottom"): strings.allocator_builder_append_string(w, "vertical-align:bottom;")
+		case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "float:left;")
+		case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "float:right;")
+		case base.ascii_equal_fold(v, "top"): strings.builder_write_string(w, "vertical-align:top;")
+		case base.ascii_equal_fold(v, "texttop"): strings.builder_write_string(w, "vertical-align:text-top;")
+		case base.ascii_equal_fold(v, "middle"), base.ascii_equal_fold(v, "absmiddle"), base.ascii_equal_fold(v, "center"): strings.builder_write_string(w, "vertical-align:middle;")
+		case base.ascii_equal_fold(v, "bottom"), base.ascii_equal_fold(v, "baseline"): strings.builder_write_string(w, "vertical-align:baseline;")
+		case base.ascii_equal_fold(v, "absbottom"): strings.builder_write_string(w, "vertical-align:bottom;")
 		}
 	}
 }
 
 @(private)
-hr_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+hr_hints :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	if v, ok := attr(n, "align"); ok {
 		switch {
-		case base.ascii_equal_fold(v, "left"): strings.allocator_builder_append_string(w, "margin-left:0;margin-right:auto;")
-		case base.ascii_equal_fold(v, "right"): strings.allocator_builder_append_string(w, "margin-left:auto;margin-right:0;")
-		case base.ascii_equal_fold(v, "center"): strings.allocator_builder_append_string(w, "margin-left:auto;margin-right:auto;")
+		case base.ascii_equal_fold(v, "left"): strings.builder_write_string(w, "margin-left:0;margin-right:auto;")
+		case base.ascii_equal_fold(v, "right"): strings.builder_write_string(w, "margin-left:auto;margin-right:0;")
+		case base.ascii_equal_fold(v, "center"): strings.builder_write_string(w, "margin-left:auto;margin-right:auto;")
 		}
 	}
 	hint_dimension(w, n, "width", "width", true)
 	if v, ok := attr(n, "color"); ok {
 		if rgb, cok := parse_legacy_color(v); cok {
-			fmt.printf_builder(w, "border-style:solid;border-color:#%06x;background-color:#%06x;", fmt.value(rgb), fmt.value(rgb))
+			fmt.write(w, "border-style:solid;border-color:#{:06x};background-color:#{:06x};", rgb, rgb)
 		}
 	} else if _, shade := attr(n, "noshade"); shade {
-		strings.allocator_builder_append_string(w, "border-style:solid;border-color:gray;background-color:gray;")
+		strings.builder_write_string(w, "border-style:solid;border-color:gray;background-color:gray;")
 	}
 	if v, ok := attr(n, "size"); ok {
 		if px, ok2 := parse_nonneg_int(v); ok2 && px > 0 {
-			if px <= 1 { strings.allocator_builder_append_string(w, "border-bottom-width:0;") } else { fmt.printf_builder(w, "height:%dpx;", fmt.value(px - 2)) }
+			if px <= 1 { strings.builder_write_string(w, "border-bottom-width:0;") } else { fmt.write(w, "height:{}px;", px - 2) }
 		}
 	}
 }
@@ -598,16 +598,16 @@ table_border :: proc(table: ^dom.Node) -> (px: int, present: bool) {
 }
 
 @(private)
-table_border_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
+table_border_hints :: proc(w: ^strings.Builder, n: ^dom.Node) {
 	b, has_b := table_border(n)
 	frame, has_frame := attr(n, "frame")
 	_, has_rules := attr(n, "rules")
 	if c, ok := attr(n, "bordercolor"); ok {
-		if rgb, cok := parse_legacy_color(c); cok { fmt.printf_builder(w, "border-color:#%06x;", fmt.value(rgb)) }
+		if rgb, cok := parse_legacy_color(c); cok { fmt.write(w, "border-color:#{:06x};", rgb) }
 	} else if has_frame || has_rules {
-		strings.allocator_builder_append_string(w, "border-color:black;")
+		strings.builder_write_string(w, "border-color:black;")
 	}
-	if has_rules { strings.allocator_builder_append_string(w, "border-collapse:collapse;") }
+	if has_rules { strings.builder_write_string(w, "border-collapse:collapse;") }
 	if has_frame {
 		// which sides the frame draws (top right bottom left)
 		sides: [4]bool
@@ -626,44 +626,44 @@ table_border_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node) {
 			width := has_b && b > 0 ? b : 1
 			NAMES := [4]string{"top", "right", "bottom", "left"}
 			for s, i in sides {
-				if s { fmt.printf_builder(w, "border-%s:%dpx solid;", fmt.value(NAMES[i]), fmt.value(width)) } else { fmt.printf_builder(w, "border-%s-style:hidden;", fmt.value(NAMES[i])) }
+				if s { fmt.write(w, "border-{}:{}px solid;", NAMES[i], width) } else { fmt.write(w, "border-{}-style:hidden;", NAMES[i]) }
 			}
 			return
 		}
 	}
 	if has_b && b > 0 {
-		fmt.printf_builder(w, "border-width:%dpx;border-style:outset;", fmt.value(b))
+		fmt.write(w, "border-width:{}px;border-style:outset;", b)
 	} else if has_rules {
-		strings.allocator_builder_append_string(w, "border-style:hidden;")
+		strings.builder_write_string(w, "border-style:hidden;")
 	}
 }
 
 // Row groups and rows of a table with rules=groups / rules=rows.
 @(private)
-group_border_hints :: proc(w: ^strings.Allocator_Builder, n: ^dom.Node, table: ^dom.Node) {
+group_border_hints :: proc(w: ^strings.Builder, n: ^dom.Node, table: ^dom.Node) {
 	rules, ok := attr(table, "rules")
 	if !ok { return }
 	if (base.ascii_equal_fold(rules, "groups") && n.name != "tr") || (base.ascii_equal_fold(rules, "rows") && n.name == "tr") {
-		strings.allocator_builder_append_string(w, "border-top:1px solid;border-bottom:1px solid;")
+		strings.builder_write_string(w, "border-top:1px solid;border-bottom:1px solid;")
 	}
 }
 
 // Cells of a table with a border (inset 1px) or rules.
 @(private)
-cell_border_hints :: proc(w: ^strings.Allocator_Builder, table: ^dom.Node) {
+cell_border_hints :: proc(w: ^strings.Builder, table: ^dom.Node) {
 	if rules, ok := attr(table, "rules"); ok {
 		switch {
-		case base.ascii_equal_fold(rules, "none"), base.ascii_equal_fold(rules, "groups"): strings.allocator_builder_append_string(w, "border-width:1px;border-style:none;")
-		case base.ascii_equal_fold(rules, "rows"): strings.allocator_builder_append_string(w, "border-width:1px;border-style:solid none;")
-		case base.ascii_equal_fold(rules, "cols"): strings.allocator_builder_append_string(w, "border-width:1px;border-style:none solid;")
-		case base.ascii_equal_fold(rules, "all"): strings.allocator_builder_append_string(w, "border-width:1px;border-style:solid;")
+		case base.ascii_equal_fold(rules, "none"), base.ascii_equal_fold(rules, "groups"): strings.builder_write_string(w, "border-width:1px;border-style:none;")
+		case base.ascii_equal_fold(rules, "rows"): strings.builder_write_string(w, "border-width:1px;border-style:solid none;")
+		case base.ascii_equal_fold(rules, "cols"): strings.builder_write_string(w, "border-width:1px;border-style:none solid;")
+		case base.ascii_equal_fold(rules, "all"): strings.builder_write_string(w, "border-width:1px;border-style:solid;")
 		case: return
 		}
-		strings.allocator_builder_append_string(w, "border-color:inherit;")
+		strings.builder_write_string(w, "border-color:inherit;")
 		return
 	}
 	if b, has := table_border(table); has && b > 0 {
-		strings.allocator_builder_append_string(w, "border-width:1px;border-style:inset;border-color:inherit;")
+		strings.builder_write_string(w, "border-width:1px;border-style:inset;border-color:inherit;")
 	}
 }
 

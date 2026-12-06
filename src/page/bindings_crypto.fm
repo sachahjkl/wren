@@ -77,7 +77,7 @@ Crypto_getRandomValues :: proc(c: ^Call, destination: []u8) -> Api_Error {
 }
 
 Crypto_randomUUID :: proc(c: ^Call) -> (string, Api_Error) {
-	u := memory.allocator_new(context.temp_allocator, [36]u8)
+	u := (memory.new([36]u8, context.temp_allocator) or_else nil)
 	if !random_uuid(u) { return "", .Not_Supported }
 	return string(u[:]), .None
 }
@@ -108,15 +108,15 @@ digest_start :: proc(p: ^Page, owner: u32, alg_name: string, data: []byte) -> u6
 		resolve_digest_later(p, pr, owner, out[:digest_size(a)])
 		return pr
 	}
-	job := memory.allocator_new(context.allocator, Digest_Job)
-	job^ = Digest_Job{page = p.web.id, promise = pr, owner = owner, alg = a, input = memory.allocator_make_slice(context.allocator, byte, len(data))}
+	job := (memory.new(Digest_Job, context.allocator) or_else nil)
+	job^ = Digest_Job{page = p.web.id, promise = pr, owner = owner, alg = a, input = (memory.make_slice(byte, len(data), context.allocator) or_else nil)}
 	copy(job.input, data)
 	host.run_blocking(p.loader.blocking, proc(data: rawptr) {
 		j := (^Digest_Job)(data)
 		j.ok = digest(j.alg, j.input, j.out[:])
 	}, proc(data: rawptr) {
 		j := (^Digest_Job)(data)
-		defer { memory.allocator_free_slice(context.allocator, j.input); memory.allocator_free_ptr(context.allocator, j) }
+		defer { memory.free_slice(j.input, context.allocator); memory.free_ptr(j, context.allocator) }
 		pg := page_by_id(j.page)
 		if pg == nil { return }
 		if !j.ok { promise_reject(pg, j.promise, WEB_ERR_NOT_SUPPORTED, "OperationError: digest failed"); return }
@@ -137,12 +137,12 @@ Digest_Result :: struct { promise: u64, owner: u32, n: int, out: [64]u8 }
 
 @(private)
 resolve_digest_later :: proc(p: ^Page, pr: u64, owner: u32, d: []byte) {
-	r := memory.allocator_new(context.allocator, Digest_Result)
+	r := (memory.new(Digest_Result, context.allocator) or_else nil)
 	r.promise, r.owner, r.n = pr, owner, len(d)
 	copy(r.out[:], d)
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		r := (^Digest_Result)(data)
-		defer memory.allocator_free_ptr(context.allocator, r)
+		defer memory.free_ptr(r, context.allocator)
 		if pg != nil { settle_digest(pg, r.promise, r.owner, r.out[:r.n]) }
 	}, r)
 }
@@ -151,5 +151,5 @@ resolve_digest_later :: proc(p: ^Page, pr: u64, owner: u32, d: []byte) {
 SubtleCrypto_digest :: proc(c: ^Call, algorithm: string, data: []u8) -> u64 { return digest_start(c.page, c.owner, algorithm, data) }
 
 SubtleCrypto_digestBuffer :: proc(c: ^Call, algorithm: string, data: Api_Buffer) -> u64 {
-	return digest_start(c.page, c.owner, algorithm, collections.array_alloc_slice(&data.data.bytes))
+	return digest_start(c.page, c.owner, algorithm, collections.array_to_slice(&data.data.bytes))
 }

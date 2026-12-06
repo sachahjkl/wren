@@ -56,7 +56,7 @@ Level :: enum {
 
 world_level: Level
 current: ^testing.T
-began: time.Tick                      // of the test that runs, and its name: WREN_E2E_TRACE says how long each took
+began: time.Monotonic_Instant                      // of the test that runs, and its name: WREN_E2E_TRACE says how long each took
 began_name: string
 // The test whose wait ran out of time ("": none). Its world (the loop, the pages, the stores) still holds what never came, so every later test of the
 // process fails at once instead of waiting out its own limit on it: a broken world ends its step in seconds, not at the step's limit.
@@ -67,8 +67,8 @@ world: embed.World
 // The first thing a test does, after `context.allocator = base.process_allocator()` (what the Wasm imports make and free goes through
 // the process's allocator: core:testing's tracker of the test does not know that memory; the process's finds the leaks in the last test).
 begin :: proc(t: ^testing.T, level: Level = Level.Pages, loc := #caller_location) {
-	if broken != "" { e2e.stop_test(t, fmt.printf_alloc(context.temp_allocator, "%s ran out of time before this test: its world is left as it was (run this one alone: -tests:%s)", fmt.value(broken), fmt.value(loc.procedure)), loc) }
-	began, began_name = os.tick_now(), loc.procedure
+	if broken != "" { e2e.stop_test(t, fmt.temp("{} ran out of time before this test: its world is left as it was (run this one alone: -tests:{})", broken, loc.procedure), loc) }
+	began, began_name = time.monotonic_now(), loc.procedure
 	current = t
 	testing.set_fail_timeout(t, TEST_LIMIT, loc)
 	if world_level == .None {
@@ -89,14 +89,14 @@ begin :: proc(t: ^testing.T, level: Level = Level.Pages, loc := #caller_location
 
 // With `defer`, after `begin`.
 end :: proc() {
-	if _, trace := os.lookup_env(context.temp_allocator, "WREN_E2E_TRACE"); trace { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "web %9.1f ms  %s\n", fmt.value(time.duration_milliseconds(os.tick_since(began))), fmt.value(began_name))) }
+	if _, trace := os.lookup_env("WREN_E2E_TRACE", context.temp_allocator); trace { _ = os.write_standard_error(fmt.temp("web {:9.1f} ms  {}\n", time.duration_milliseconds(time.monotonic_since(began)), began_name)) }
 	drain()
 	embed.world_clear_settings(&world)
 	current = nil
 }
 
 // This process's profile folder (temporary memory).
-storage_dir :: proc() -> string { return fmt.printf_alloc(context.temp_allocator, "%s/%d", fmt.value(STORAGE_ROOT), fmt.value(os.get_pid())) }
+storage_dir :: proc() -> string { return fmt.temp("{}/{}", STORAGE_ROOT, os.pid()) }
 
 // The profile's stores for a page's embedder.
 storage_world :: proc() -> ^page.Storage_Manager {
@@ -112,9 +112,9 @@ serve :: proc(t: ^testing.T, loc := #caller_location) { testenv.serve(t, loc) }
 
 // Runs the loop until `ready` says so. The limit only ends a run that fails.
 wait_until :: proc(t: ^testing.T, what: string, data: $T, ready: proc(data: T) -> bool, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	start := os.tick_now()
+	start := time.monotonic_now()
 	for !ready(data) {
-		if time.duration_seconds(os.tick_since(start)) > seconds { world_timeout(t, fmt.printf_alloc(context.temp_allocator, "timeout waiting for %s", fmt.value(what)), loc) }
+		if time.duration_seconds(time.monotonic_since(start)) > seconds { world_timeout(t, fmt.temp("timeout waiting for {}", what), loc) }
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
 	}
 	return true
@@ -133,14 +133,14 @@ Get :: struct { done: bool, body: string }
 // The body of a plain GET from the browser itself (fetch's loader, no document): the test server's counters. "" when it
 // failed.
 http_get :: proc(t: ^testing.T, u: string) -> string {
-	g := memory.allocator_new(context.temp_allocator, Get)
+	g := (memory.new(Get, context.temp_allocator) or_else nil)
 	fetch.start(&world.loader, {
 		request = {url = u, mode = .Cors, credentials = .Omit},
 		on_event = proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			g := (^Get)(user)
 			#partial switch ev.kind {
 			case .Done:
-				g.body = strings.clone_or_empty(base.process_context().temp_allocator, string(ev.data))
+				g.body = (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
 				g.done = true
 			case .Failed:
 				g.done = true
@@ -153,11 +153,11 @@ http_get :: proc(t: ^testing.T, u: string) -> string {
 
 // The same from the network client alone (no page, no fetch policy).
 net_get :: proc(t: ^testing.T, u: string) -> string {
-	g := memory.allocator_new(context.temp_allocator, Get)
+	g := (memory.new(Get, context.temp_allocator) or_else nil)
 	net.fetch(&world.client, {url = u, collect = true, user = g, on_event = proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		g := (^Get)(user)
 		#partial switch ev.kind {
-		case .Done:   g.done, g.body = true, strings.clone_or_empty(base.process_context().temp_allocator, string(ev.data))
+		case .Done:   g.done, g.body = true, (strings.clone(string(ev.data), base.process_context().temp_allocator) or_else "")
 		case .Failed: g.done = true
 		}
 	}})
@@ -216,13 +216,13 @@ Probe :: struct {
 @(private = "file")
 console :: proc(user: rawptr, level: page.Log_Level, message: string) {
 	pr := (^Probe)(user)
-	collections.array_alloc_append(&pr.lines, strings.clone_or_empty(context.allocator, message))
-	if strings.has_prefix(message, UNCAUGHT) { collections.array_alloc_append(&pr.uncaught, strings.clone_or_empty(context.allocator, message)) }
+	collections.append(&pr.lines, (strings.clone(message, context.allocator) or_else ""))
+	if strings.has_prefix(message, UNCAUGHT) { collections.append(&pr.uncaught, (strings.clone(message, context.allocator) or_else "")) }
 }
 
 // A page connected to its test (`wrenTest`), not loaded yet: `page.set_embedder` and the like go here. `name` is the section's.
 page_make :: proc(t: ^testing.T, name, address: string) -> ^Probe {
-	pr := memory.allocator_new(context.allocator, Probe)
+	pr := (memory.new(Probe, context.allocator) or_else nil)
 	pr.t = t
 	pr.section.name = name
 	pr.p = page.page_create(&world.loop, &world.loader, &world.settings, world.process, address, console, pr)
@@ -259,7 +259,7 @@ Wait_Note :: struct { pr: ^Probe, text: string }
 
 // Runs the loop until the page has said `wrenTest.note(text)`.
 wait_note :: proc(pr: ^Probe, text: string, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	ok := wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "%q from the page; its last lines: %v", fmt.value(text), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), Wait_Note{pr, text}, proc(w: Wait_Note) -> bool {
+	ok := wait_until(pr.t, fmt.temp("{:q} from the page; its last lines: {}", text, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), Wait_Note{pr, text}, proc(w: Wait_Note) -> bool {
 		testhost.flush(&w.pr.section, w.pr.t)
 		return testhost.noted(&w.pr.section, w.text)
 	}, seconds, loc)
@@ -268,7 +268,7 @@ wait_note :: proc(pr: ^Probe, text: string, seconds := DEFAULT_WAIT, loc := #cal
 
 // The page's script says it is over (`wrenTest.done()`), and the test waits for that.
 wait_done :: proc(pr: ^Probe, seconds := DEFAULT_WAIT, loc := #caller_location) -> bool {
-	return wait_until(pr.t, fmt.printf_alloc(context.temp_allocator, "the end of %s; its last lines: %v", fmt.value(pr.section.name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))))), pr, proc(pr: ^Probe) -> bool {
+	return wait_until(pr.t, fmt.temp("the end of {}; its last lines: {}", pr.section.name, fmt.temp("[len={}]", len(collections.to_slice(&pr.lines)[max(0, pr.lines.count - LAST_LINES_ON_TIMEOUT):]))), pr, proc(pr: ^Probe) -> bool {
 		testhost.flush(&pr.section, pr.t)
 		return pr.section.finished
 	}, seconds, loc)
@@ -280,14 +280,14 @@ close_page :: proc(pr: ^Probe, tests := -1, min_checks: int = 0, script_ends: bo
 	if !script_ends { pr.section.finished = true }
 	if pr.p != nil { page.page_close(pr.p) }
 	if !pr.expect_uncaught {
-		for u in collections.array_alloc_slice(&pr.uncaught) { testhost.expect(&pr.section, pr.t, false, u, loc) }
+		for u in collections.to_slice(&pr.uncaught) { testhost.expect(&pr.section, pr.t, false, u, loc) }
 	}
 	testhost.finish(&pr.section, pr.t, tests, min_checks, verify_skip, loc)
-	for l in collections.array_alloc_slice(&pr.lines) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_destroy(&pr.lines)
-	for l in collections.array_alloc_slice(&pr.uncaught) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_destroy(&pr.uncaught)
-	memory.allocator_free_ptr(context.allocator, pr)
+	for l in collections.to_slice(&pr.lines) { memory.free(l, context.allocator) }
+	collections.destroy(&pr.lines)
+	for l in collections.to_slice(&pr.uncaught) { memory.free(l, context.allocator) }
+	collections.destroy(&pr.uncaught)
+	memory.free(pr, context.allocator)
 }
 
 // Last, whatever else ran: everything the world made goes, and what is still allocated then was left behind. (-tests: does not bring it:
@@ -296,12 +296,12 @@ close_page :: proc(pr: ^Probe, tests := -1, min_checks: int = 0, script_ends: bo
 zz_the_process_ends_with_nothing_left :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	// (a world left in the middle of a test cannot be undone: its pages and its loop hold what never came, and its teardown would wait for them)
-	if broken != "" { testing.expectf(t, false, "%s ran out of time: the world was not undone, its leaks are not counted", fmt.value(broken)); return }
+	if broken != "" { testing.expectf(t, false, "{} ran out of time: the world was not undone, its leaks are not counted", broken); return }
 	had_storage := embed.world_has_storage(&world)
 	embed.world_destroy(&world)
 	if had_storage { testenv.remove_tree(storage_dir()) }
 	world_level = .None
 	testing.expect_value(t, testenv.mem_check("the web tests"), 0)
 	all := testhost.totals
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "\n%d sections\n%d passed, %d failure(s), %d skipped\n", fmt.value(all.sections), fmt.value(all.passes), fmt.value(all.failures), fmt.value(all.skips)))
+	_ = os.write_standard_output(fmt.temp("\n{} sections\n{} passed, {} failure(s), {} skipped\n", all.sections, all.passes, all.failures, all.skips))
 }

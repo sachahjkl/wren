@@ -104,10 +104,10 @@ Grid_Pass :: struct {
 @(private)
 grid_pass :: proc(c: ^Ctx) -> ^Grid_Pass {
 	if c.grid == nil {
-		c.grid = memory.allocator_new(context.temp_allocator, Grid_Pass)
-		c.grid.placed = collections.map_alloc_make(context.temp_allocator, Grid_Key, ^Grid, 16)
-		c.grid.last = collections.map_alloc_make(context.temp_allocator, i32, ^Grid, 16)
-		c.grid.subs = collections.map_alloc_make(context.temp_allocator, i32, ^Grid, 4)
+		c.grid = (memory.new(Grid_Pass, context.temp_allocator) or_else nil)
+		c.grid.placed = collections.map_make(Grid_Key, ^Grid, 16, context.temp_allocator)
+		c.grid.last = collections.map_make(i32, ^Grid, 16, context.temp_allocator)
+		c.grid.subs = collections.map_make(i32, ^Grid, 4, context.temp_allocator)
 	}
 	return c.grid
 }
@@ -118,10 +118,10 @@ grid_pass :: proc(c: ^Ctx) -> ^Grid_Pass {
 @(private)
 grid_add_names :: proc(ax: ^Grid_Axis, names: []string, line: i32) {
 	for n in names {
-		list := collections.map_alloc_get_or_zero(&ax.names, n)
-		if (list.data == nil) { list = collections.array_alloc_make(context.temp_allocator, i32, 2) }
-		if list.count == 0 || list.data[list.count - 1] != line { collections.array_alloc_append(&list, line) }
-		collections.map_alloc_set(&ax.names, n, list)
+		list := (collections.get(&ax.names, n) or_else {})
+		if (list.data == nil) { list = collections.array_make(i32, 2, context.temp_allocator) }
+		if list.count == 0 || list.data[list.count - 1] != line { collections.append(&list, line) }
+		collections.set(&ax.names, n, list)
 	}
 }
 
@@ -193,8 +193,8 @@ grid_template :: proc(cs: ^style.Computed, axis: int) -> ^style.Grid_Template {
 grid_axis_setup :: proc(c: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int, reps, lim: i32) {
 	tmpl := grid_template(cs, axis)
 	ax.auto_fns = axis == 0 ? cs.grid_auto_columns : cs.grid_auto_rows
-	ax.names = collections.map_alloc_make(context.temp_allocator, string, collections.Array(i32), 8)
-	ax.fns = collections.array_alloc_make(context.temp_allocator, ^style.Grid_Track, 8)
+	ax.names = collections.map_make(string, collections.Array(i32), 8, context.temp_allocator)
+	ax.fns = collections.array_make(^style.Grid_Track, 8, context.temp_allocator)
 	if tmpl.kind == .Tracks {
 		line: i32 = 0
 		outer: for ti in 0 ..< len(tmpl.tracks) {
@@ -202,7 +202,7 @@ grid_axis_setup :: proc(c: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 			if t.kind != .Repeat {
 				if i32(ax.fns.count) >= lim { break outer }
 				grid_add_names(ax, t.names_before, line)
-				collections.array_alloc_append(&ax.fns, t)
+				collections.append(&ax.fns, t)
 				line += 1
 				continue
 			}
@@ -218,7 +218,7 @@ grid_axis_setup :: proc(c: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 					}
 					u := &t.tracks[ii]
 					grid_add_names(ax, u.names_before, line)
-					collections.array_alloc_append(&ax.fns, u)
+					collections.append(&ax.fns, u)
 					line += 1
 				}
 				grid_add_names(ax, t.end_names, line)
@@ -234,8 +234,8 @@ grid_axis_setup :: proc(c: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 		ax.count = max(ax.count, min(axis == 0 ? areas.cols : areas.rows, lim))
 		for a in areas.areas {
 			s, e := axis == 0 ? a.col_start : a.row_start, axis == 0 ? a.col_end : a.row_end
-			start := [1]string{(strings.concatenate(context.temp_allocator, []string{a.name, "-start"}) or_else "")}
-			end := [1]string{(strings.concatenate(context.temp_allocator, []string{a.name, "-end"}) or_else "")}
+			start := [1]string{(strings.concatenate([]string{a.name, "-start"}, context.temp_allocator) or_else "")}
+			end := [1]string{(strings.concatenate([]string{a.name, "-end"}, context.temp_allocator) or_else "")}
 			grid_add_names(ax, start[:], s - 1)
 			grid_add_names(ax, end[:], e - 1)
 		}
@@ -246,10 +246,10 @@ grid_axis_setup :: proc(c: ^Ctx, ax: ^Grid_Axis, cs: ^style.Computed, axis: int,
 @(private)
 grid_sort_names :: proc(ax: ^Grid_Axis) {
 	for _me0 in ax.names.entries { if _me0.state != .Occupied do continue; list := _me0.value;
-		slice.sort(collections.array_alloc_slice(&list))
+		slice.sort(collections.to_slice(&list))
 		n := 0
-		for v, i in collections.array_alloc_slice(&list) { if i == 0 || v != list.data[n - 1] { list.data[n] = v; n += 1 } }
-		_ = collections.array_alloc_resize(&list, n)
+		for v, i in collections.to_slice(&list) { if i == 0 || v != list.data[n - 1] { list.data[n] = v; n += 1 } }
+		_ = collections.resize(&list, n)
 	}
 }
 
@@ -258,8 +258,8 @@ grid_sort_names :: proc(ax: ^Grid_Axis) {
 @(private)
 grid_axis_setup_sub :: proc(ax: ^Grid_Axis, cs: ^style.Computed, axis: int, parent: ^Grid, pit: ^Grid_Item) {
 	tmpl := grid_template(cs, axis)
-	ax.names = collections.map_alloc_make(context.temp_allocator, string, collections.Array(i32), 8)
-	ax.fns = collections.array_alloc_make(context.temp_allocator, ^style.Grid_Track, 0)
+	ax.names = collections.map_make(string, collections.Array(i32), 8, context.temp_allocator)
+	ax.fns = collections.array_make(^style.Grid_Track, 0, context.temp_allocator)
 	span := pit.area[axis][1] - pit.area[axis][0]
 	ax.count = span
 	for t, i in tmpl.tracks {
@@ -268,7 +268,7 @@ grid_axis_setup_sub :: proc(ax: ^Grid_Axis, cs: ^style.Computed, axis: int, pare
 	}
 	pa := &parent.ax[axis]
 	for _me0 in pa.names.entries { if _me0.state != .Occupied do continue; name := _me0.key; lines := _me0.value;
-		for l in collections.array_alloc_slice(&lines) {
+		for l in collections.to_slice(&lines) {
 			tl := l + pa.off - pit.area[axis][0]
 			if tl < 0 || tl > span { continue }
 			one := [1]string{name}
@@ -299,7 +299,7 @@ grid_fn :: proc(ax: ^Grid_Axis, t: i32) -> ^style.Grid_Track {
 
 @(private)
 grid_nth_named :: proc(ax: ^Grid_Axis, name: string, n: i32) -> i32 {
-	lines := collections.map_alloc_get_or_zero(&ax.names, name)
+	lines := (collections.get(&ax.names, name) or_else {})
 	k := i32(lines.count)
 	if n > 0 {
 		if n <= k { return lines.data[n - 1] }
@@ -317,8 +317,8 @@ grid_line_of :: proc(ax: ^Grid_Axis, gl: style.Grid_Line, end: bool) -> i32 {
 		if gl.name == "" { return gl.n > 0 ? gl.n - 1 : ax.count + 1 + gl.n }
 		return grid_nth_named(ax, gl.name, gl.n)
 	case .Name:
-		key := (strings.concatenate(context.temp_allocator, []string{gl.name, end ? "-end" : "-start"}) or_else "")
-		if l := collections.map_alloc_get_or_zero(&ax.names, key); l.count > 0 { return l.data[0] }
+		key := (strings.concatenate([]string{gl.name, end ? "-end" : "-start"}, context.temp_allocator) or_else "")
+		if l := (collections.get(&ax.names, key) or_else {}); l.count > 0 { return l.data[0] }
 		return grid_nth_named(ax, gl.name, 1)
 	}
 	return 0
@@ -328,13 +328,13 @@ grid_line_of :: proc(ax: ^Grid_Axis, gl: style.Grid_Line, end: bool) -> i32 {
 @(private)
 grid_span_from :: proc(ax: ^Grid_Axis, from, n: i32, name: string, forward: bool) -> i32 {
 	if name == "" { return forward ? from + n : from - n }
-	lines := collections.map_alloc_get_or_zero(&ax.names, name)
+	lines := (collections.get(&ax.names, name) or_else {})
 	found: i32
 	if forward {
-		for l in collections.array_alloc_slice(&lines) { if l > from { found += 1; if found == n { return l } } }
+		for l in collections.to_slice(&lines) { if l > from { found += 1; if found == n { return l } } }
 		return max(from, ax.count) + (n - found)
 	}
-	#reverse for l in collections.array_alloc_slice(&lines) { if l < from { found += 1; if found == n { return l } } }
+	#reverse for l in collections.to_slice(&lines) { if l < from { found += 1; if found == n { return l } } }
 	return min(from, 0) - (n - found)
 }
 
@@ -401,8 +401,8 @@ Grid_Occ :: struct {
 occ_row :: proc(o: ^Grid_Occ, s: i32) -> int {
 	i := int(s - o.s0)
 	for o.rows.count <= i {
-		collections.array_alloc_append(&o.rows, collections.array_alloc_make(context.temp_allocator, u64, 0))
-		collections.array_alloc_append(&o.first, 0)
+		collections.append(&o.rows, collections.array_make(u64, 0, context.temp_allocator))
+		collections.append(&o.first, 0)
 	}
 	return i
 }
@@ -412,7 +412,7 @@ occ_free :: proc(o: ^Grid_Occ, p0, p1, s0, s1: i32) -> bool {
 	for s in s0 ..< s1 {
 		i := int(s - o.s0)
 		if i >= o.rows.count { break }
-		r := collections.array_alloc_slice(&o.rows.data[i])
+		r := collections.to_slice(&o.rows.data[i])
 		j, end := int(p0 - o.p0), int(p1 - o.p0)
 		if j < int(o.first.data[i]) && end <= int(o.first.data[i]) { return false }
 		for j < end {
@@ -433,7 +433,7 @@ occ_free :: proc(o: ^Grid_Occ, p0, p1, s0, s1: i32) -> bool {
 occ_next_free :: proc(o: ^Grid_Occ, s, from: i32) -> i32 {
 	i := int(s - o.s0)
 	if i < 0 || i >= o.rows.count { return from }
-	r := collections.array_alloc_slice(&o.rows.data[i])
+	r := collections.to_slice(&o.rows.data[i])
 	j := max(int(from - o.p0), 0)
 	for {
 		w := j >> 6
@@ -451,7 +451,7 @@ occ_mark :: proc(o: ^Grid_Occ, p0, p1, s0, s1: i32) {
 		r := &o.rows.data[i]
 		end := int(p1 - o.p0)
 		words := (end + 63) >> 6
-		if r.count < words { _ = collections.array_alloc_resize(r, words) }
+		if r.count < words { _ = collections.resize(r, words) }
 		for j := int(p0 - o.p0); j < end; {
 			w := j >> 6
 			bit := uint(j & 63)
@@ -481,22 +481,22 @@ occ_dense_row :: proc(o: ^Grid_Occ, width: i32) -> i32 {
 @(private)
 grid_children :: proc(c: ^Ctx, bi: i32) -> []i32 {
 	b := &c.l.boxes.data[bi]
-	list := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	list := collections.array_make(i32, 8, context.temp_allocator)
 	ordered := false
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
 		k := &c.l.boxes.data[ch]
 		if .Abs in k.flags { continue }
 		if k.cs.order != 0 { ordered = true }
-		collections.array_alloc_append(&list, ch)
+		collections.append(&list, ch)
 	}
 	if ordered {
 		Ord :: struct { order: i32, box: i32 }
-		tmp := memory.allocator_make_slice(context.temp_allocator, Ord, list.count)
-		for id, i in collections.array_alloc_slice(&list) { tmp[i] = {c.l.boxes.data[id].cs.order, id} }
+		tmp := (memory.make_slice(Ord, list.count, context.temp_allocator) or_else nil)
+		for id, i in collections.to_slice(&list) { tmp[i] = {c.l.boxes.data[id].cs.order, id} }
 		slice.stable_sort_by(tmp, proc(a, b: Ord) -> bool { return a.order < b.order })
 		for o, i in tmp { list.data[i] = o.box }
 	}
-	return collections.array_alloc_slice(&list)
+	return collections.to_slice(&list)
 }
 
 // Builds the explicit grid and places the items. Auto-repeat counts come from `size` (definite content size per axis,
@@ -506,7 +506,7 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 	b := &c.l.boxes.data[bi]
 	cs := b.cs
 	lim := i32(max(c.set.grid_max_tracks, 1))
-	g := memory.allocator_new(context.temp_allocator, Grid)
+	g := (memory.new(Grid, context.temp_allocator) or_else nil)
 	g.bi = bi
 	g.parent, g.pitem = parent, pitem
 	g.flow_col = cs.grid_auto_flow.column
@@ -525,12 +525,12 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 
 	ids := grid_children(c, bi)
 	n := min(len(ids), max(c.set.grid_max_items, 0))
-	g.items = memory.allocator_make_slice(context.temp_allocator, Grid_Item, len(ids))
+	g.items = (memory.make_slice(Grid_Item, len(ids), context.temp_allocator) or_else nil)
 	g.n_real = len(ids)
 	for id, i in ids { g.items[i] = Grid_Item{box = id, placed = i < n} }
 
-	lines := memory.allocator_make_slice(context.temp_allocator, [2][2]i32, int(n))
-	def := memory.allocator_make_slice(context.temp_allocator, [2]bool, int(n))
+	lines := (memory.make_slice([2][2]i32, int(n), context.temp_allocator) or_else nil)
+	def := (memory.make_slice([2]bool, int(n), context.temp_allocator) or_else nil)
 	for i in 0 ..< n {
 		ks := c.l.boxes.data[ids[i]].cs
 		a, e, d := grid_resolve(&g.ax[0], ks.grid_column_start, ks.grid_column_end, lim)
@@ -561,21 +561,21 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 		if def[i][S] { s_lo = min(s_lo, lines[i][S][0]) }
 	}
 	occ := Grid_Occ{p0 = p_lo, s0 = s_lo}
-	occ.rows = collections.array_alloc_make(context.temp_allocator, collections.Array(u64), 16)
-	occ.first = collections.array_alloc_make(context.temp_allocator, i32, 16)
+	occ.rows = collections.array_make(collections.Array(u64), 16, context.temp_allocator)
+	occ.first = collections.array_make(i32, 16, context.temp_allocator)
 	mark :: proc(o: ^Grid_Occ, l: [2][2]i32, P, S: int) { occ_mark(o, l[P][0], l[P][1], l[S][0], l[S][1]) }
 
 	// 1. items with a definite position in both axes
 	for i in 0 ..< n { if def[i][P] && def[i][S] { mark(&occ, lines[i], P, S) } }
 
 	// 2. items locked to a secondary track
-	cursors := collections.map_alloc_make(context.temp_allocator, i32, i32, 16)
+	cursors := collections.map_make(i32, i32, 16, context.temp_allocator)
 	for i in 0 ..< n {
 		if !def[i][S] || def[i][P] { continue }
 		span := lines[i][P][1]
 		s0, s1 := lines[i][S][0], lines[i][S][1]
 		p := p_lo
-		if !g.dense { if v, ok := collections.map_alloc_get(&cursors, s0); ok { p = v } }
+		if !g.dense { if v, ok := collections.get(&cursors, s0); ok { p = v } }
 		for !occ_free(&occ, p, p + span, s0, s1) {
 			if p + span > lim_p { break }
 			nf := occ_next_free(&occ, s0, p)
@@ -584,7 +584,7 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 		p = min(p, lim_p - span)
 		lines[i][P], def[i][P] = {p, p + span}, true
 		mark(&occ, lines[i], P, S)
-		collections.map_alloc_set(&cursors, s0, p + span)
+		collections.set(&cursors, s0, p + span)
 		p_hi = max(p_hi, p + span)
 	}
 
@@ -632,11 +632,11 @@ grid_build :: proc(c: ^Ctx, bi: i32, reps: [2]i32, parent: ^Grid = nil, pitem: i
 		for i in 0 ..< n { lo = min(lo, lines[i][axis][0]); hi = max(hi, lines[i][axis][1]) }
 		ax.off = -lo
 		ax.n = hi - lo
-		ax.tracks = memory.allocator_make_slice(context.temp_allocator, Grid_Tr, int(ax.n))
+		ax.tracks = (memory.make_slice(Grid_Tr, int(ax.n), context.temp_allocator) or_else nil)
 		for i in 0 ..< n { g.items[i].area[axis] = lines[i][axis] + ax.off }
 		// auto-fit: the repeated tracks no item is in collapse
 		if ax.auto_fit && ax.rep_len > 0 {
-			covered := memory.allocator_make_slice(context.temp_allocator, i32, int(ax.n + 1))
+			covered := (memory.make_slice(i32, int(ax.n + 1), context.temp_allocator) or_else nil)
 			for i in 0 ..< n {
 				ar := g.items[i].area[axis]
 				covered[ar[0]] += 1
@@ -668,7 +668,7 @@ grid_edge :: proc(c: ^Ctx, k: ^Box, s: style.Side) -> f32 {
 @(private)
 grid_build_subs :: proc(c: ^Ctx, g: ^Grid) {
 	gp := grid_pass(c)
-	proxies := collections.array_alloc_make(context.temp_allocator, Grid_Item, 0)
+	proxies := collections.array_make(Grid_Item, 0, context.temp_allocator)
 	for i in 0 ..< g.n_real {
 		if !g.items[i].placed { continue }
 		k := &c.l.boxes.data[g.items[i].box]
@@ -677,7 +677,7 @@ grid_build_subs :: proc(c: ^Ctx, g: ^Grid) {
 		sub := grid_build(c, g.items[i].box, grid_reps(c, g.items[i].box, {-1, -1}, true), g, i32(i))
 		it := &g.items[i]
 		it.sub, it.axes = sub, sub.subgrid
-		collections.map_alloc_set(&gp.subs, it.box, sub)
+		collections.set(&gp.subs, it.box, sub)
 		k = &c.l.boxes.data[it.box]
 		edge := [2][2]f32{{grid_edge(c, k, .Left), grid_edge(c, k, .Right)}, {grid_edge(c, k, .Top), grid_edge(c, k, .Bottom)}}
 		for j in 0 ..< len(sub.items) {
@@ -696,13 +696,13 @@ grid_build_subs :: proc(c: ^Ctx, g: ^Grid) {
 				if sj.area[axis][0] == 0 { px.extra[axis] += edge[axis][0] }
 				if sj.area[axis][1] == sub.ax[axis].n { px.extra[axis] += edge[axis][1] }
 			}
-			if used { collections.array_alloc_append(&proxies, px) }
+			if used { collections.append(&proxies, px) }
 		}
 	}
 	if proxies.count == 0 { return }
-	all := memory.allocator_make_slice(context.temp_allocator, Grid_Item, g.n_real + proxies.count)
+	all := (memory.make_slice(Grid_Item, g.n_real + proxies.count, context.temp_allocator) or_else nil)
 	copy(all, g.items[:g.n_real])
-	copy(all[g.n_real:], collections.array_alloc_slice(&proxies))
+	copy(all[g.n_real:], collections.to_slice(&proxies))
 	g.items = all
 }
 
@@ -817,14 +817,14 @@ grid_reps :: proc(c: ^Ctx, bi: i32, size: Vec2, intrinsic_mode: bool) -> (reps: 
 grid_prepare :: proc(c: ^Ctx, bi: i32, size: Vec2, intrinsic_mode: bool) -> ^Grid {
 	gp := grid_pass(c)
 	// a subgrid is placed by its parent
-	g, ok := collections.map_alloc_get(&gp.subs, bi)
+	g, ok := collections.get(&gp.subs, bi)
 	if !ok {
 		reps := grid_reps(c, bi, size, intrinsic_mode)
 		key := Grid_Key{bi, reps, intrinsic_mode}
-		g, ok = collections.map_alloc_get(&gp.placed, key)
+		g, ok = collections.get(&gp.placed, key)
 		if !ok {
 			g = grid_build(c, bi, reps)
-			collections.map_alloc_set(&gp.placed, key, g)
+			collections.set(&gp.placed, key, g)
 		}
 	}
 	grid_reset(gp, g)
@@ -842,7 +842,7 @@ grid_reset :: proc(gp: ^Grid_Pass, g: ^Grid) {
 	}
 	for &it in g.items[:g.n_real] {
 		if it.sub == nil { continue }
-		collections.map_alloc_set(&gp.subs, it.box, it.sub)
+		collections.set(&gp.subs, it.box, it.sub)
 		grid_reset(gp, it.sub)
 	}
 }
@@ -869,7 +869,7 @@ layout_grid :: proc(c: ^Ctx, bi: i32, cw, ch_def, cb_h: f32) -> f32 {
 	b := &c.l.boxes.data[bi]
 	cs := b.cs
 	g := grid_prepare(c, bi, {cw, ch_def}, false)
-	collections.map_alloc_set(&grid_pass(c).last, bi, g)
+	collections.set(&grid_pass(c).last, bi, g)
 	b = &c.l.boxes.data[bi]
 	cx, cy := content_x(b), content_y(b)
 	for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next {
@@ -1104,7 +1104,7 @@ grid_baseline_shims :: proc(c: ^Ctx, g: ^Grid) {
 		h := grid_item_height(c, g, &it)
 		k = &c.l.boxes.data[it.box]
 		it.baseline = it.m[0] + k.pre_h + (k.baseline >= 0 ? k.baseline : h)
-		if best == nil { best = memory.allocator_make_slice(context.temp_allocator, f32, int(nrows)) }
+		if best == nil { best = (memory.make_slice(f32, int(nrows), context.temp_allocator) or_else nil) }
 		r := it.area[1][0]
 		best[r] = max(best[r], it.baseline)
 	}
@@ -1269,7 +1269,7 @@ grid_container_baselines :: proc(c: ^Ctx, g: ^Grid) {
 @(private)
 grid_abs :: proc(c: ^Ctx, cbi: i32) {
 	gp := grid_pass(c)
-	g, ok := collections.map_alloc_get(&gp.last, cbi)
+	g, ok := collections.get(&gp.last, cbi)
 	if !ok { layout_abs_list(c, cbi); return }
 	cb := &c.l.boxes.data[cbi]
 	_, pad := abs_containing_rect(c, cbi)
@@ -1306,7 +1306,7 @@ grid_abs :: proc(c: ^Ctx, cbi: i32) {
 		if anchored {
 			// laid out later, in this area (kept: a pass that finds the grid in its cache does not come here)
 			c.l.anchor_uses = true
-			collections.map_alloc_set(&c.l.anchor_grid_areas, a, r)
+			collections.set(&c.l.anchor_grid_areas, a, r)
 			continue
 		}
 		layout_abs(c, a, cbi, r)

@@ -56,34 +56,34 @@ ref_chain :: proc(m: ^Match_Ctx, el: base.Handle, c: ^css.Complex, idx: int) -> 
 
 @(private = "file")
 elements_of :: proc(doc: ^dom.Document) -> []base.Handle {
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, doc.root)
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.array_append(&stack, doc.root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
-		if n.kind == .Element { collections.array_alloc_append(&out, h) }
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+		if n.kind == .Element { collections.array_append(&out, h) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // A document of a few hundred elements, nested and side by side, with classes drawn from a fixed sequence.
 @(private = "file")
 mixed_doc :: proc() -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	seed := u32(12345)
 	next :: proc(s: ^u32) -> u32 { s^ = s^ * 1103515245 + 12345; return (s^ >> 16) & 0x7fff }
 	depth := 0
 	for _ in 0 ..< 400 {
 		r := next(&seed) % 4
-		if r == 0 && depth > 0 { strings.allocator_builder_append_string(&sb, "</div>"); depth -= 1; continue }
+		if r == 0 && depth > 0 { strings.builder_write_string(&sb, "</div>"); depth -= 1; continue }
 		classes := _odin2fm_lc_0_CLASSES
 		cls := classes[next(&seed) % len(classes)]
-		if r == 1 { fmt.printf_builder(&sb, `<p class="%s"></p>`, fmt.value(cls)) } else { fmt.printf_builder(&sb, `<div class="%s">`, fmt.value(cls)); depth += 1 }
+		if r == 1 { fmt.write(&sb, `<p class="{}"></p>`, cls) } else { fmt.write(&sb, `<div class="{}">`, cls); depth += 1 }
 	}
-	for ; depth > 0; depth -= 1 { strings.allocator_builder_append_string(&sb, "</div>") }
-	return strings.allocator_builder_to_string(&sb)
+	for ; depth > 0; depth -= 1 { strings.builder_write_string(&sb, "</div>") }
+	return strings.to_string(&sb)
 }
 
 // The design's day-one test: on every element of a mixed tree, every chain answers as the backtracking matcher does.
@@ -105,7 +105,7 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 				want := ref_chain(&m, el, &c, len(c.compounds) - 1)
 				got := matches_complex(&m, el, &c)
 				if want { matched += 1 }
-				testing.expectf(t, got == want, "%q on element %d: %v, backtracking %v", fmt.value(text), fmt.value(u64(el)), fmt.value(got), fmt.value(want))
+				testing.expectf(t, got == want, "{:q} on element {}: {}, backtracking {}", text, u64(el), got, want)
 			}
 		}
 	}
@@ -115,11 +115,11 @@ chain_matches_as_backtracking_does :: proc(t: ^testing.T) {
 // A chain of descendant compounds on a deep element costs the depth times the compounds, and the step budget stops the rest.
 @(test)
 chain_steps_are_bounded :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, `<div class=top>`)
-	for _ in 0 ..< DEEP { strings.allocator_builder_append_string(&sb, `<div class=x>`) }
-	strings.allocator_builder_append_string(&sb, `<i id=t class=d></i>`)
-	doc := doc_of(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, `<div class=top>`)
+	for _ in 0 ..< DEEP { strings.builder_write_string(&sb, `<div class=x>`) }
+	strings.builder_write_string(&sb, `<i id=t class=d></i>`)
+	doc := doc_of(strings.to_string(&sb))
 	defer dom.document_destroy(doc)
 	m: Match_Ctx
 	match_ctx_init(&m, doc, {}, context.temp_allocator)
@@ -129,8 +129,8 @@ chain_steps_are_bounded :: proc(t: ^testing.T) {
 		{".a .b .c .d", false}, {".x .x .x .d", true}, {".top .x .d", true}, {".x > .x > .d", true},
 		{".top > .x .d", true}, {".x + .d", false}, {".top > .d", false}, {".top .zz .x .d", false},
 	}) {
-		testing.expectf(t, matches_list(&m, el, sel(c.text)) == c.want, "%q", fmt.value(c.text))
-		testing.expectf(t, m.steps <= 4 * (DEEP + 4), "%q took %d steps", fmt.value(c.text), fmt.value(m.steps))
+		testing.expectf(t, matches_list(&m, el, sel(c.text)) == c.want, "{:q}", c.text)
+		testing.expectf(t, m.steps <= 4 * (DEEP + 4), "{:q} took {} steps", c.text, m.steps)
 	}
 	m.max_steps = 50
 	testing.expect(t, !matches_list(&m, el, sel(".top .x .d")), "past the budget: no match")
@@ -151,7 +151,7 @@ has_stays_under_its_anchor :: proc(t: ^testing.T) {
 		{"#o:has(.a .b)", true}, {"#o:has(> .b)", true}, {"#o:has(> .a > .b)", true}, {"#o:has(.o .b)", false},
 		{"#o:has(.s .b)", false}, {"#o:has(+ .a)", true}, {"#o:has(~ .a)", true}, {"#o:has(.a ~ .b)", true}, {"#o:has(> .b ~ .a)", false},
 	}) {
-		testing.expectf(t, matches_list(&m, o, sel(c.text)) == c.want, "%q", fmt.value(c.text))
+		testing.expectf(t, matches_list(&m, o, sel(c.text)) == c.want, "{:q}", c.text)
 	}
 }
 
@@ -163,7 +163,7 @@ hints_compiled_once_and_shared :: proc(t: ^testing.T) {
 	c1, c2, c3 := style_of(f.st, dom.find_by_id(f.doc, "c1")), style_of(f.st, dom.find_by_id(f.doc, "c2")), style_of(f.st, dom.find_by_id(f.doc, "c3"))
 	testing.expect(t, c1 != nil && c1 == c2, "the same hints: one record")
 	testing.expect(t, c3 != c1, "other hints: another record")
-	testing.expect(t, collections.map_alloc_has(&f.st.hint_rules, "text-align:-webkit-center;"), "kept by text")
+	testing.expect(t, collections.map_has(&f.st.hint_rules, "text-align:-webkit-center;"), "kept by text")
 	plain := dom.find_by_id(f.doc, "plain")
 	testing.expect_value(t, hint_text(f.doc, plain, dom.get(f.doc, plain)), "")
 }
@@ -184,8 +184,8 @@ var_parsed_texts_change_nothing :: proc(t: ^testing.T) {
 	defer fixture_unload(dropped)
 	for id in ([3]string{"a", "b", "c"}) {
 		k := style_of(kept.st, dom.find_by_id(kept.doc, id))
-		testing.expectf(t, computed_equal(k, style_of(plain.st, dom.find_by_id(plain.doc, id))), "#%s as parsed at every var()", fmt.value(id))
-		testing.expectf(t, computed_equal(k, style_of(dropped.st, dom.find_by_id(dropped.doc, id))), "#%s with the table dropped", fmt.value(id))
+		testing.expectf(t, computed_equal(k, style_of(plain.st, dom.find_by_id(plain.doc, id))), "#{} as parsed at every var()", id)
+		testing.expectf(t, computed_equal(k, style_of(dropped.st, dom.find_by_id(dropped.doc, id))), "#{} with the table dropped", id)
 	}
 }
 

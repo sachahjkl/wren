@@ -66,7 +66,7 @@ normalize_text :: proc(s: string, allocator: Allocator = context.temp_allocator)
 	need := false
 	for i in 0 ..< len(s) { if s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f' { need = true; break } }
 	if !need { return s }
-	b := transmute([]u8)strings.clone_or_empty(allocator, s)
+	b := transmute([]u8)(strings.clone(s, allocator) or_else "")
 	for &ch in b { if ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' { ch = ' ' } }
 	return string(b)
 }
@@ -90,7 +90,7 @@ lay_out_text :: proc(c: ^Context, text: string) -> (lo: Laid_Out, ok: bool) {
 	if c.opts.text_bytes > 0 && len(text) > c.opts.text_bytes { text = text[:c.opts.text_bytes] }
 	rtl := c.state.direction == .Rtl || (c.state.direction == .Inherit && c.inherit.rtl)
 	lo.size = size
-	lo.glyphs = collections.array_alloc_make(context.temp_allocator, Placed_Glyph, 0)
+	lo.glyphs = collections.array_make(Placed_Glyph, 0, context.temp_allocator)
 	lo.width = e.shape(e.user, f, size, normalize_text(text), rtl, f32(c.state.letter_spacing), f32(c.state.word_spacing), &lo.glyphs)
 	if e.metrics != nil { lo.metrics = e.metrics(e.user, f, size) }
 	return lo, true
@@ -129,7 +129,7 @@ text_origin :: proc(c: ^Context, x, y: f64, width: f64, m: Font_Metrics) -> (ox,
 @(private)
 text_path :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, out: ^Path) {
 	e := &c.text
-	for g in collections.array_alloc_slice(&lo.glyphs) {
+	for g in collections.to_slice(&lo.glyphs) {
 		o := e.outline(e.user, g.face, g.gid)
 		if o == nil || path_is_empty(o) { continue }
 		// em units (y up) to user space (y down), at the glyph's pen position
@@ -187,7 +187,7 @@ draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 	if e.color_glyph == nil { return }
 	fg := c.state.fill.kind == .Solid ? c.state.fill.color : [4]f32{0, 0, 0, 1}
 	kept := 0
-	for g in collections.array_alloc_slice(&lo.glyphs) {
+	for g in collections.to_slice(&lo.glyphs) {
 		cg, is_color := e.color_glyph(e.user, g.face, g.gid, lo.size, fg)
 		if !is_color || cg.w <= 0 || cg.h <= 0 || len(cg.px) < cg.w * cg.h * 4 {
 			lo.glyphs.data[kept] = g
@@ -196,7 +196,7 @@ draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 		}
 		draw_color_glyph(c, &cg, ox + f64(g.x) * k, oy + f64(g.y))
 	}
-	for lo.glyphs.count > kept { collections.array_alloc_pop_or_zero(&lo.glyphs) }
+	for lo.glyphs.count > kept { (collections.pop(&lo.glyphs) or_else {}) }
 }
 
 // One color glyph: a temporary premultiplied bitmap of its pixels drawn into the destination rectangle (its top-left
@@ -205,7 +205,7 @@ draw_color_glyphs :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64) {
 @(private)
 draw_color_glyph :: proc(c: ^Context, cg: ^Color_Glyph, pen_x, pen_y: f64) {
 	// (the bitmap's own storage, not this frame's stack slot: a drawing recorded for the GPU may name it until it is flushed)
-	tmp := memory.allocator_new(context.temp_allocator, Bitmap)
+	tmp := (memory.new(Bitmap, context.temp_allocator) or_else nil)
 	ok: bool
 	tmp^, ok = bitmap_create(cg.w, cg.h, max(int), context.temp_allocator)
 	if !ok { return }
@@ -231,7 +231,7 @@ ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bo
 	// the glyph boxes, from their outlines
 	x0, y0, x1, y1 := math.INF_F64, math.INF_F64, -math.INF_F64, -math.INF_F64
 	e := &c.text
-	for g in collections.array_alloc_slice(&lo.glyphs) {
+	for g in collections.to_slice(&lo.glyphs) {
 		// a color glyph (emoji) has no outline: its ink box is its bitmap's rectangle around the pen
 		if e.color_glyph != nil {
 			if cg, is_color := e.color_glyph(e.user, g.face, g.gid, lo.size, {0, 0, 0, 1}); is_color && cg.w > 0 && cg.h > 0 {
@@ -247,7 +247,7 @@ ctx_measure_text :: proc(c: ^Context, text: string) -> (tm: Text_Metrics, ok: bo
 		// the curves themselves (a quadratic's control point lies outside it): flattened to 1/500 em
 		flat_clear(&c.flat)
 		path_flatten(o, IDENTITY, 0.002, &c.flat)
-		for p in collections.array_alloc_slice(&c.flat.pts) {
+		for p in collections.to_slice(&c.flat.pts) {
 			px := ox + f64(g.x) + p.x * f64(lo.size)
 			py := oy + f64(g.y) - p.y * f64(lo.size)
 			x0, x1 = min(x0, px), max(x1, px)

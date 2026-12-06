@@ -40,16 +40,16 @@ License_Settings :: struct {
 
 license_settings_from_prefs :: proc(p: ^config.Prefs) -> License_Settings {
 	return {
-		path = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "browser.license.path"))),
-		public_key = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "browser.license.public_key"))),
-		support_url = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "browser.license.support_url"))),
+		path = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.path")), context.allocator) or_else ""),
+		public_key = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.public_key")), context.allocator) or_else ""),
+		support_url = (strings.clone(strings.trim_space(config.string_of(p, "browser.license.support_url")), context.allocator) or_else ""),
 	}
 }
 
 license_settings_destroy :: proc(s: ^License_Settings) {
-	memory.allocator_free_string(context.allocator, s.path)
-	memory.allocator_free_string(context.allocator, s.public_key)
-	memory.allocator_free_string(context.allocator, s.support_url)
+	memory.free(s.path, context.allocator)
+	memory.free(s.public_key, context.allocator)
+	memory.free(s.support_url, context.allocator)
 	s^ = {}
 }
 
@@ -74,7 +74,7 @@ license_support_url :: proc(app: ^App) -> string {
 license_path :: proc(app: ^App) -> string {
 	if app.license_cfg.path != "" { return app.license_cfg.path }
 	if !app.cfg.persist_profile || app.profile_dir == "" { return "" }
-	return (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/license", license.WREN.file_extension}) or_else "")
+	return (strings.concatenate([]string{app.profile_dir, "/license", license.WREN.file_extension}, context.temp_allocator) or_else "")
 }
 
 // The store and its first read, once the first window's toolkit state exists (app_ui_init): the page's tasks answer in
@@ -93,7 +93,7 @@ licence_start :: proc(app: ^App) {
 		name = APP_NAME,
 		// (the page keeps the address and never copies it, and the preference's string goes when it changes: a copy of the
 		// start's, freed by licence_stop)
-		pricing_url = strings.clone_or_empty(base.process_allocator(), license_support_url(app)),
+		pricing_url = (strings.clone(license_support_url(app), base.process_allocator()) or_else ""),
 		owner = w.win,
 		logo = APP_LOGO_PNG,
 		vendor = "Froment Software",
@@ -106,7 +106,7 @@ licence_stop :: proc(app: ^App) {
 	if app.licence.store == nil { return }
 	pricing := app.licence.options.pricing_url
 	prefs_page.licence_end(&app.licence)
-	memory.allocator_free_string(base.process_allocator(), pricing)
+	memory.free(pricing, base.process_allocator())
 }
 
 // Retargets app.licence away from a window that is closing, before its ui.State and platform.Window are freed.

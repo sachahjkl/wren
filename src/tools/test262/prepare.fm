@@ -25,18 +25,18 @@ JIT_ERRORS_FILE :: "wasm_jit_errors.txt"
 // Fetches and builds what is missing. False: said on standard error.
 prepare :: proc() -> bool {
 	// (the toolkit's pins: its native runner and this one judge the same suite against the same reference)
-	if why := toolbox.test262_fetch(RUN_DIR); why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: %s\n", fmt.value(why))); return false }
+	if why := toolbox.test262_fetch(RUN_DIR); why != "" { _ = os.write_standard_error(fmt.to_string("test262: {}\n", why)); return false }
 	return tooling.build_js_engine({out = TEST_IMAGE_DIR, test262 = true})
 }
 
 // A file copied, as bytes.
 copy_file :: proc(from, to: string) -> bool {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, from)
+	data, err := os.read_entire_file(from, context.temp_allocator)
 	if err != .None { return false }
-	return os.write_entire_file(to, data)
+	return os.write_entire_file(to, data) == .None
 }
 
 abs_of :: proc(path: string) -> string {
 	root := tooling.repo_root(context.temp_allocator)
-	return (strings.concatenate(context.allocator, []string{root, "/", path}) or_else "")
+	return (strings.concatenate([]string{root, "/", path}, context.allocator) or_else "")
 }

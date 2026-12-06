@@ -12,6 +12,7 @@
 #import "std:text/utf8"
 uni :: #import "../unicode"
 #import "std:collections"
+#import "std:memory"
 #import "std:os"
 
 Compiler :: struct {
@@ -30,10 +31,9 @@ Compiler :: struct {
 compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.allocator) -> (re: Regexp, err: Error) {
 	// The syntax tree lives as long as the compilation, in an arena of its own; the program and the group names are
 	// `allocator`'s.
-	tree: os.Growing_Arena
-	if !os.growing_arena_init(&tree) { return {}, Error{message = "out of memory"} }
-	defer os.growing_arena_destroy(&tree)
-	tree_allocator := os.growing_arena_allocator(&tree)
+	tree := memory.growing_arena_make(os.page_allocator())
+	defer memory.destroy(&tree)
+	tree_allocator := memory.allocator(&tree)
 	p := Parser{src = pattern, flags = flags, allocator = tree_allocator}
 	root: ^Node
 	; {
@@ -45,10 +45,10 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	}
 
 	c := Compiler{flags = flags, allocator = allocator}
-	c.code = collections.array_alloc_make(allocator, u8, 0)
-	c.ranges = collections.array_alloc_make(allocator, uni.Char_Range, 0)
-	c.group_names = collections.array_alloc_slice(&p.group_names)
-	c.group_indices = collections.array_alloc_slice(&p.group_indices)
+	c.code = collections.array_make(u8, 0, allocator)
+	c.ranges = collections.array_make(uni.Char_Range, 0, allocator)
+	c.group_names = collections.to_slice(&p.group_names)
+	c.group_indices = collections.to_slice(&p.group_indices)
 
 	// Whole-match capture is group 0.
 	emit_op(&c, .Save_Start)
@@ -59,9 +59,9 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	emit_op(&c, .Match)
 
 	if c.err != "" {
-		for &r in collections.array_alloc_slice(&c.ranges) { uni.cr_destroy(&r) }
-		collections.array_alloc_destroy(&c.ranges)
-		collections.array_alloc_destroy(&c.code)
+		for &r in collections.to_slice(&c.ranges) { uni.cr_destroy(&r) }
+		collections.destroy(&c.ranges)
+		collections.destroy(&c.code)
 		return {}, Error{message = c.err, pos = c.err_pos}
 	}
 
@@ -71,10 +71,10 @@ compile :: proc(pattern: string, flags: Flags, allocator: Allocator = context.al
 	re.allocator = allocator
 	re.ranges = c.ranges
 	// The named-group tables, out of the tree's arena.
-	re.group_names = collections.array_alloc_make(allocator, string, p.group_names.count)
-	re.group_indices = collections.array_alloc_make(allocator, int, p.group_indices.count)
-	for name in collections.array_alloc_slice(&p.group_names) { collections.array_alloc_append(&re.group_names, strings.clone_or_empty(allocator, name)) }
-	collections.array_alloc_append_slice(&re.group_indices, collections.array_alloc_slice(&p.group_indices))
+	re.group_names = collections.array_make(string, p.group_names.count, allocator)
+	re.group_indices = collections.array_make(int, p.group_indices.count, allocator)
+	for name in collections.to_slice(&p.group_names) { collections.append(&re.group_names, (strings.clone(name, allocator) or_else "")) }
+	collections.append_slice(&re.group_indices, collections.to_slice(&p.group_indices))
 	return
 }
 
@@ -97,9 +97,9 @@ compile_node :: proc(c: ^Compiler, n: ^Node) {
 		compile_class(c, n.class)
 	case .Concat:
 		if c.reverse {
-			#reverse for child in collections.array_alloc_slice(&n.children) { compile_node(c, child) }
+			#reverse for child in collections.to_slice(&n.children) { compile_node(c, child) }
 		} else {
-			for child in collections.array_alloc_slice(&n.children) { compile_node(c, child) }
+			for child in collections.to_slice(&n.children) { compile_node(c, child) }
 		}
 	case .Alt:
 		compile_alt(c, n)
@@ -144,23 +144,23 @@ compile_alt :: proc(c: ^Compiler, n: ^Node) {
 	// a | b | c lowers to a chain of Split_Next, each preferring the fall-through (the current branch) and
 	// deferring to its `off` operand (the rest):
 	//     Split_Next L1 ; <a> ; Goto END ; L1: Split_Next L2 ; <b> ; Goto END ; L2: <c> ; END:
-	end_jumps := collections.array_alloc_make(c.allocator, int, 0)
-	defer collections.array_alloc_destroy(&end_jumps)
-	for child, i in collections.array_alloc_slice(&n.children) {
+	end_jumps := collections.array_make(int, 0, c.allocator)
+	defer collections.destroy(&end_jumps)
+	for child, i in collections.to_slice(&n.children) {
 		last := i == n.children.count - 1
 		if !last {
 			emit_op(c, .Split_Next)
 			split_at := emit_jump_placeholder(c)
 			compile_node(c, child)
 			emit_op(c, .Goto)
-			collections.array_alloc_append(&end_jumps, emit_jump_placeholder(c))
+			collections.append(&end_jumps, emit_jump_placeholder(c))
 			// The deferred branch (off) is the code that follows: the next alternative.
 			patch_jump_to_here(c, split_at)
 		} else {
 			compile_node(c, child)
 		}
 	}
-	for at in collections.array_alloc_slice(&end_jumps) {
+	for at in collections.to_slice(&end_jumps) {
 		patch_jump_to_here(c, at)
 	}
 }

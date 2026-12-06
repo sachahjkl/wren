@@ -38,14 +38,14 @@ Demos_Settings :: struct {
 
 demos_settings_from_prefs :: proc(p: ^config.Prefs) -> Demos_Settings {
 	return {
-		path = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "browser.demos.path"))),
-		server_url = strings.clone_or_empty(context.allocator, strings.trim_space(config.string_of(p, "browser.demos.server_url"))),
+		path = (strings.clone(strings.trim_space(config.string_of(p, "browser.demos.path")), context.allocator) or_else ""),
+		server_url = (strings.clone(strings.trim_space(config.string_of(p, "browser.demos.server_url")), context.allocator) or_else ""),
 	}
 }
 
 demos_settings_destroy :: proc(s: ^Demos_Settings) {
-	memory.allocator_free_string(context.allocator, s.path)
-	memory.allocator_free_string(context.allocator, s.server_url)
+	memory.free(s.path, context.allocator)
+	memory.free(s.server_url, context.allocator)
 	s^ = {}
 }
 
@@ -308,7 +308,7 @@ demos_base :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> 
 			return file_url_of_dir(jpath(repo, "examples", "site"), allocator), .Repository
 		}
 	}
-	return (strings.concatenate(allocator, []string{server, "site/"}) or_else ""), .Server
+	return (strings.concatenate([]string{server, "site/"}, allocator) or_else ""), .Server
 }
 
 @(private = "file")
@@ -320,7 +320,7 @@ demos_server :: proc(app: ^App) -> string {
 
 @(private = "file")
 with_slash :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	return strings.has_suffix(s, "/") ? strings.clone_or_empty(allocator, s) : (strings.concatenate(allocator, []string{s, "/"}) or_else "")
+	return strings.has_suffix(s, "/") ? (strings.clone(s, allocator) or_else "") : (strings.concatenate([]string{s, "/"}, allocator) or_else "")
 }
 
 // The folder of the running executable (no trailing separator), from process.executable_path (neutral:
@@ -335,7 +335,7 @@ exe_directory :: proc() -> string {
 // does not fail, so only the path is kept).
 @(private = "file")
 jpath :: proc(parts: ..string) -> string {
-	p, _ := strings.join(context.temp_allocator, parts, "/")
+	p, _ := strings.join(parts, "/", context.temp_allocator)
 	return p
 }
 
@@ -376,11 +376,11 @@ demo_href :: proc(app: ^App, d: Demo, base_url: string, allocator: Allocator = c
 		perf_dir := jpath(repo, "build", "perf")
 		file := jpath(perf_dir, d.path)
 		if !is_file(file) { return "" }
-		return (strings.concatenate(allocator, []string{file_url_of_dir(perf_dir, context.temp_allocator), d.path}) or_else "")
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate(allocator, []string{strings.trim_right(server, "/"), d.path}) or_else "")
-	case d.server: return (strings.concatenate(allocator, []string{server, "site/", d.path}) or_else "")
+		return (strings.concatenate([]string{file_url_of_dir(perf_dir, context.temp_allocator), d.path}, allocator) or_else "")
+	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string{strings.trim_right(server, "/"), d.path}, allocator) or_else "")
+	case d.server: return (strings.concatenate([]string{server, "site/", d.path}, allocator) or_else "")
 	}
-	return (strings.concatenate(allocator, []string{base_url, d.path}) or_else "")
+	return (strings.concatenate([]string{base_url, d.path}, allocator) or_else "")
 }
 
 @(private)
@@ -435,67 +435,67 @@ DEMOS_STYLE :: `
 demos_html :: proc(app: ^App) -> string {
 	base_url, source := demos_base(app)
 	server := demos_server(app)
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
-	strings.allocator_builder_append_string(&sb, DEMOS_STYLE)
-	strings.allocator_builder_append_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
-	strings.allocator_builder_append_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Demos and tests</title>\n<style>")
+	strings.builder_write_string(&sb, DEMOS_STYLE)
+	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
+	strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. Pages marked <span class=\"badge srv\">test server</span> fetch from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, server, {.Quote})
-	strings.allocator_builder_append_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
+	strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository).</p>\n<p class=\"from\">Pages from <code>")
 	base.write_escaped(&sb, base_url, {.Quote})
 	switch source {
-	case .Preference: strings.allocator_builder_append_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
-	case .Package:    strings.allocator_builder_append_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
-	case .Repository: strings.allocator_builder_append_string(&sb, "</code> (the repository the browser was built in).")
-	case .Server:     strings.allocator_builder_append_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
+	case .Preference: strings.builder_write_string(&sb, "</code> (preference <code>browser.demos.path</code>).")
+	case .Package:    strings.builder_write_string(&sb, "</code> (the <code>demos</code> folder next to the browser).")
+	case .Repository: strings.builder_write_string(&sb, "</code> (the repository the browser was built in).")
+	case .Server:     strings.builder_write_string(&sb, "</code>: no <code>demos</code> folder next to the browser, every page needs the test server. <code>browser.demos.path</code> in about:config points to another folder.")
 	}
-	strings.allocator_builder_append_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
+	strings.builder_write_string(&sb, "</p>\n</div>\n<div class=\"main\">\n")
 	for theme in Demo_Theme {
-		strings.allocator_builder_append_string(&sb, "<h2>")
-		strings.allocator_builder_append_string(&sb, DEMO_THEME_TITLES[theme])
-		strings.allocator_builder_append_string(&sb, "</h2>\n")
+		strings.builder_write_string(&sb, "<h2>")
+		strings.builder_write_string(&sb, DEMO_THEME_TITLES[theme])
+		strings.builder_write_string(&sb, "</h2>\n")
 		if theme == .E2e {
-			strings.allocator_builder_append_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
+			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
 		for d in DEMOS {
 			if d.theme != theme { continue }
 			href := demo_href(app, d, base_url)
-			strings.allocator_builder_append_string(&sb, "<div class=\"demo\"><h3>")
+			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
-				strings.allocator_builder_append_string(&sb, "<a href=\"")
+				strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.allocator_builder_append_string(&sb, "\">")
+				strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</a>")
+				strings.builder_write_string(&sb, "</a>")
 			} else {
-				strings.allocator_builder_append_string(&sb, "<span class=\"off\">")
+				strings.builder_write_string(&sb, "<span class=\"off\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</span>")
+				strings.builder_write_string(&sb, "</span>")
 			}
-			if d.server { strings.allocator_builder_append_string(&sb, "<span class=\"badge srv\">test server</span>") }
-			if d.tool != "" { fmt.printf_builder(&sb, "<span class=\"badge tool\">%s</span>", fmt.value(d.tool)) }
-			strings.allocator_builder_append_string(&sb, "</h3><p>")
-			strings.allocator_builder_append_string(&sb, d.about)   // (our own HTML)
-			strings.allocator_builder_append_string(&sb, "</p>")
+			if d.server { strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
+			if d.tool != "" { fmt.write(&sb, "<span class=\"badge tool\">{}</span>", d.tool) }
+			strings.builder_write_string(&sb, "</h3><p>")
+			strings.builder_write_string(&sb, d.about)   // (our own HTML)
+			strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
-				strings.allocator_builder_append_string(&sb, "<p class=\"where\">page: <a href=\"")
+				strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.allocator_builder_append_string(&sb, "\">")
+				strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.path, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</a></p>")
+				strings.builder_write_string(&sb, "</a></p>")
 			case d.perf && href == "":
-				strings.allocator_builder_append_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
+				strings.builder_write_string(&sb, "<p class=\"where\">not generated yet: run <code>wrentool bench perf</code> from the repository</p>")
 			case href != "":
-				strings.allocator_builder_append_string(&sb, "<p class=\"where\">")
+				strings.builder_write_string(&sb, "<p class=\"where\">")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</p>")
+				strings.builder_write_string(&sb, "</p>")
 			}
-			strings.allocator_builder_append_string(&sb, "</div>\n")
+			strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
-	fmt.printf_builder(&sb, "</div>\n<p class=\"foot\"><b>%s</b> %s &middot; <a href=\"%s\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", fmt.value(APP_NAME), fmt.value(APP_VERSION), fmt.value(HOME_URL))
-	return strings.allocator_builder_to_string(&sb)
+	fmt.write(&sb, "</div>\n<p class=\"foot\"><b>{}</b> {} &middot; <a href=\"{}\" style=\"color: var(--weak)\">home</a></p>\n</body>\n</html>\n", APP_NAME, APP_VERSION, HOME_URL)
+	return strings.to_string(&sb)
 }
 
 // Built like the start page: an ordinary document styled by the engine; its links open the pages as if typed in the
@@ -507,8 +507,8 @@ show_demos :: proc(app: ^App, t: ^Tab) {
 	t.scroll = 0
 	console_reset(t)
 	page.load_html(t.page, transmute([]byte)demos_html(app))
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, DEMOS_URL)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "Demos and tests")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(DEMOS_URL, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("Demos and tests", context.allocator) or_else "")
 	set_status(t, DEMOS_URL)
 }
 

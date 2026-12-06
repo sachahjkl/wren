@@ -28,7 +28,7 @@ tab_scale_follow :: proc(app: ^App, t: ^Tab) {
 		k := now / t.scroll_dpi
 		t.scroll *= k
 		lay.set_doc_scroll_x(&t.layout, t.layout.doc_scroll_x * k)
-		collections.array_alloc_clear(&t.smooth.anims)   // (an animation's ends were in the old pixels)
+		collections.clear(&t.smooth.anims)   // (an animation's ends were in the old pixels)
 		if g := gesture_of(app); g.owner == .Thumb && g.tab == t { gesture_cancel(app) }   // (so were the thumb's)
 		request_frames(app, 2)
 	}
@@ -41,7 +41,7 @@ zoom_step :: proc(app: ^App, t: ^Tab, dir: int) {
 	next := cur
 	if dir > 0 {
 		next = app.ix.zoom_max
-		for z in collections.array_alloc_slice(&app.ix.zoom_levels) { if z > cur + 0.001 { next = z; break } }
+		for z in collections.to_slice(&app.ix.zoom_levels) { if z > cur + 0.001 { next = z; break } }
 	} else {
 		next = app.ix.zoom_min
 		for i := app.ix.zoom_levels.count - 1; i >= 0; i -= 1 { if app.ix.zoom_levels.data[i] < cur - 0.001 { next = app.ix.zoom_levels.data[i]; break } }

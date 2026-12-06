@@ -48,7 +48,8 @@ pool_insert :: proc(p: ^Pool($T), value: T) -> (h: Handle, ptr: ^T) {
 	} else {
 		index = p.used
 		if int(index >> POOL_CHUNK_SHIFT) == p.chunks.count {
-			collections.array_alloc_append(&p.chunks, memory.allocator_new(context.allocator, [POOL_CHUNK_SIZE]Slot(T)))
+			chunk, _ := memory.new([POOL_CHUNK_SIZE]Slot(T), context.allocator)
+			collections.append(&p.chunks, chunk)
 		}
 		p.used += 1
 	}
@@ -126,8 +127,8 @@ pool_next :: proc(p: ^Pool($T), it: ^u32) -> (h: Handle, value: ^T, ok: bool) {
 }
 
 pool_destroy :: proc(p: ^Pool($T)) {
-	for c in collections.array_alloc_slice(&p.chunks) { memory.allocator_free_ptr(context.allocator, c) }
-	collections.array_alloc_destroy(&p.chunks)
+	for c in collections.to_slice(&p.chunks) { memory.free(c, context.allocator) }
+	collections.destroy(&p.chunks)
 	p^ = {}
 }
 

@@ -142,12 +142,12 @@ w_sleb :: proc(b: ^Wbuf, v: i64) {
 
 w_name :: proc(b: ^Wbuf, s: string) {
 	w_uleb(b, u64(len(s)))
-	for i in 0 ..< len(s) {collections.array_alloc_append(b, s[i])}
+	for i in 0 ..< len(s) {collections.append(b, s[i])}
 }
 
 w_section :: proc(m: ^Wbuf, id: u8, body: ^Wbuf) {
-	collections.array_alloc_append(m, id)
+	collections.append(m, id)
 	w_uleb(m, u64(body.count))
-	for x in collections.array_alloc_slice(body) {collections.array_alloc_append(m, x)}
-	collections.array_alloc_clear(body)
+	for x in collections.to_slice(body) {collections.append(m, x)}
+	collections.clear(body)
 }

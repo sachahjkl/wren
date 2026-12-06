@@ -60,15 +60,15 @@ Notification_ask :: proc(c: ^Call) -> u64 {
 		promise_resolve(p, pr, i64(state))   // (no prompt without a user gesture: the state stays what it is)
 		return pr
 	}
-	req := memory.allocator_new(context.allocator, Notification_Ask)
-	req^ = {page = page_id(p), promise = pr, origin = strings.clone_or_empty(context.allocator, page_origin(p))}
+	req := (memory.new(Notification_Ask, context.allocator) or_else nil)
+	req^ = {page = page_id(p), promise = pr, origin = (strings.clone(page_origin(p), context.allocator) or_else "")}
 	e.ask(e.user, p, req)
 	return pr
 }
 
 // The user's answer to req (the embedder keeps it for the origin before calling this).
 notification_ask_done :: proc(req: ^Notification_Ask, granted: bool) {
-	defer { memory.allocator_free_string(context.allocator, req.origin); memory.allocator_free_ptr(context.allocator, req) }
+	defer { memory.free_string(req.origin, context.allocator); memory.free_ptr(req, context.allocator) }
 	if p := page_by_id(req.page); p != nil && !p.closed { promise_resolve(p, req.promise, granted ? 1 : 2) }
 }
 
@@ -77,11 +77,11 @@ Notification_show :: proc(c: ^Call, title: string, body: string, tag: string, si
 	if e.show == nil || notification_state(c.page) != 1 { return 0 }
 	id := e.show(e.user, c.page, title, body, tag, silent)
 	if id != 0 {
-		if (the_pages.notification_waits.entries == nil) { the_pages.notification_waits = collections.map_alloc_make(context.allocator, u64, ^Notification_Wait, 0) }
-		w := memory.allocator_new(context.allocator, Notification_Wait)
+		if (the_pages.notification_waits.entries == nil) { the_pages.notification_waits = collections.map_make(u64, ^Notification_Wait, 0, context.allocator) }
+		w := (memory.new(Notification_Wait, context.allocator) or_else nil)
 		w.page = page_id(c.page)
-		collections.array_alloc_append(&w.queued, NOTIFICATION_SHOWN)
-		collections.map_alloc_set(&the_pages.notification_waits, id, w)
+		collections.array_append(&w.queued, NOTIFICATION_SHOWN)
+		collections.map_set(&the_pages.notification_waits, id, w)
 	}
 	return id
 }
@@ -89,11 +89,11 @@ Notification_show :: proc(c: ^Call, title: string, body: string, tag: string, si
 Notification_next :: proc(c: ^Call, id: u64) -> u64 {
 	p := c.page
 	pr := promise_create(p, c.owner)
-	w, ok := collections.map_alloc_get(&the_pages.notification_waits, id)
+	w, ok := collections.map_get(&the_pages.notification_waits, id)
 	if !ok { promise_resolve(p, pr, NOTIFICATION_GONE); return pr }
 	if w.queued.count > 0 {
 		ev := w.queued.data[0]
-		collections.array_alloc_ordered_remove(&w.queued, 0)
+		collections.ordered_remove(&w.queued, 0)
 		promise_resolve(p, pr, ev)
 		if ev == NOTIFICATION_GONE { notification_forget(id) }
 		return pr
@@ -104,17 +104,17 @@ Notification_next :: proc(c: ^Call, id: u64) -> u64 {
 
 Notification_close :: proc(c: ^Call, id: u64) {
 	e := &the_pages.notification_embedder
-	if _, ok := collections.map_alloc_get(&the_pages.notification_waits, id); ok && e.close != nil { e.close(e.user, id) }
+	if _, ok := collections.map_get(&the_pages.notification_waits, id); ok && e.close != nil { e.close(e.user, id) }
 }
 
 // What happened to notification `id` (NOTIFICATION_CLICK, NOTIFICATION_GONE): from the embedder, on the loop's thread.
 notification_event :: proc(id: u64, ev: i64) {
-	w, ok := collections.map_alloc_get(&the_pages.notification_waits, id)
+	w, ok := collections.map_get(&the_pages.notification_waits, id)
 	if !ok { return }
 	p := page_by_id(w.page)
 	if p == nil || p.closed { notification_forget(id); return }
 	if w.promise == 0 {
-		collections.array_alloc_append(&w.queued, ev)
+		collections.array_append(&w.queued, ev)
 		return
 	}
 	pr := w.promise
@@ -125,21 +125,21 @@ notification_event :: proc(id: u64, ev: i64) {
 
 // The page of a shown notification (0: none, or gone): the embedder brings its tab up at a click.
 notification_page :: proc(id: u64) -> u64 {
-	w, ok := collections.map_alloc_get(&the_pages.notification_waits, id)
+	w, ok := collections.map_get(&the_pages.notification_waits, id)
 	return ok ? w.page : 0
 }
 
 @(private = "file")
 notification_forget :: proc(id: u64) {
-	w, ok := collections.map_alloc_get(&the_pages.notification_waits, id)
+	w, ok := collections.map_get(&the_pages.notification_waits, id)
 	if !ok { return }
-	collections.array_alloc_destroy(&w.queued)
-	memory.allocator_free_ptr(context.allocator, w)
-	collections.map_alloc_delete_key(&the_pages.notification_waits, id)
+	collections.array_destroy(&w.queued)
+	memory.free_ptr(w, context.allocator)
+	collections.map_remove(&the_pages.notification_waits, id)
 }
 
 notifications_shutdown :: proc() {
-	for _me0 in the_pages.notification_waits.entries { if _me0.state != .Occupied do continue; w := _me0.value; collections.array_alloc_destroy(&w.queued); memory.allocator_free_ptr(context.allocator, w) }
-	collections.map_alloc_destroy(&the_pages.notification_waits)
+	for _me0 in the_pages.notification_waits.entries { if _me0.state != .Occupied do continue; w := _me0.value; collections.array_destroy(&w.queued); memory.free_ptr(w, context.allocator) }
+	collections.map_destroy(&the_pages.notification_waits)
 	the_pages.notification_waits = nil
 }

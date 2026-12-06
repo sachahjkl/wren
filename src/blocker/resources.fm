@@ -139,61 +139,61 @@ resource_bytes :: proc(s: ^Stand_In, dest: fetch.Destination) -> Resource_Data {
 // Generated once, kept for the life of the process (a few hundred bytes each).
 @(private)
 generated :: proc(name: string, kind: Resource_Kind, w, h: int) -> []byte {
-	if b, ok := collections.map_alloc_get(&resource_cache, name); ok { return b }
-	if (resource_cache.entries == nil) { resource_cache = collections.map_alloc_make(context.allocator, string, []byte, 0) }
+	if b, ok := collections.get(&resource_cache, name); ok { return b }
+	if (resource_cache.entries == nil) { resource_cache = collections.map_make(string, []byte, 0, context.allocator) }
 	out: []byte
 	switch kind {
 	case .Gif:
-		d, _ := (proc(allocator: Allocator, text: string) -> ([]u8, base64.Encoding_Error) { n, n_err := base64.base64_decoded_len(transmute([]u8)text); if n_err != .None do return nil, n_err; buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return nil, .Buffer_Too_Small; return base64.base64_decode(buf, text) })(context.allocator, "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+		d, _ := base64.base64_decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", true, context.allocator)
 		out = d
 	case .Png: out = make_png(w, h)
 	case .Mp3: out = make_silent_mp3(5)
 	case .Mp4: out = make_empty_mp4()
 	case .Js, .Css, .Html, .Text, .Empty:
 	}
-	collections.map_alloc_set(&resource_cache, strings.clone_or_empty(context.allocator, name), out)
+	collections.set(&resource_cache, (strings.clone(name, context.allocator) or_else ""), out)
 	return out
 }
 
 // A fully transparent RGBA PNG (stored deflate blocks: no compressor needed).
 @(private)
 make_png :: proc(w, h: int) -> []byte {
-	raw := memory.allocator_make_slice(context.temp_allocator, byte, h * (1 + w * 4))   // each row: filter 0 + RGBA zeros
-	out := collections.array_alloc_make(context.allocator, byte, 0)
-	collections.array_alloc_append_slice(&out, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	raw := (memory.make_slice(byte, h * (1 + w * 4), context.temp_allocator) or_else nil)   // each row: filter 0 + RGBA zeros
+	out := collections.array_make(byte, 0, context.allocator)
+	collections.append_slice(&out, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
 	chunk :: proc(out: ^collections.Array(byte), kind: string, data: []byte) {
 		n := u32(len(data))
-		collections.array_alloc_append_slice(out, []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
+		collections.append_slice(out, []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)})
 		start := out.count
-		collections.array_alloc_append_slice(out, transmute([]u8)(kind))
-		collections.array_alloc_append_slice(out, data)
-		crc := hash.crc32(collections.array_alloc_slice(out)[start:])
-		collections.array_alloc_append_slice(out, []byte{byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
+		collections.append_slice(out, transmute([]u8)(kind))
+		collections.append_slice(out, data)
+		crc := hash.crc32(collections.to_slice(out)[start:])
+		collections.append_slice(out, []byte{byte(crc >> 24), byte(crc >> 16), byte(crc >> 8), byte(crc)})
 	}
 	ihdr := []byte{byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w), byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, 6, 0, 0, 0}
 	chunk(&out, "IHDR", ihdr)
-	z := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	collections.array_alloc_append_slice(&z, []byte{0x78, 0x01})
+	z := collections.array_make(byte, 0, context.temp_allocator)
+	collections.append_slice(&z, []byte{0x78, 0x01})
 	rest := raw
 	for len(rest) > 0 || z.count == 2 {
 		n := min(len(rest), 65535)
 		final: byte = n == len(rest) ? 1 : 0
-		collections.array_alloc_append_slice(&z, []byte{final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
-		collections.array_alloc_append_slice(&z, rest[:n])
+		collections.append_slice(&z, []byte{final, byte(n), byte(n >> 8), byte(~n), byte(~n >> 8)})
+		collections.append_slice(&z, rest[:n])
 		rest = rest[n:]
 		if final == 1 { break }
 	}
 	a := hash.adler32(raw)
-	collections.array_alloc_append_slice(&z, []byte{byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
-	chunk(&out, "IDAT", collections.array_alloc_slice(&z))
+	collections.append_slice(&z, []byte{byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)})
+	chunk(&out, "IDAT", collections.to_slice(&z))
 	chunk(&out, "IEND", nil)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // MPEG-1 Layer III, 44.1 kHz, 128 kbit/s, stereo frames of zeros: silence.
 @(private)
 make_silent_mp3 :: proc(frames: int) -> []byte {
-	out := memory.allocator_make_slice(context.allocator, byte, frames * 417)
+	out := (memory.make_slice(byte, frames * 417, context.allocator) or_else nil)
 	for i in 0 ..< frames {
 		o := i * 417
 		out[o], out[o + 1], out[o + 2], out[o + 3] = 0xff, 0xfb, 0x90, 0x04
@@ -205,7 +205,7 @@ make_silent_mp3 :: proc(frames: int) -> []byte {
 @(private)
 make_empty_mp4 :: proc() -> []byte {
 	ftyp := []byte{0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '1'}
-	mvhd := memory.allocator_make_slice(context.temp_allocator, byte, 108)
+	mvhd := (memory.make_slice(byte, 108, context.temp_allocator) or_else nil)
 	mvhd[3] = 108
 	copy(mvhd[4:8], "mvhd")
 	mvhd[20], mvhd[21], mvhd[22], mvhd[23] = 0, 0, 0x03, 0xe8   // timescale 1000
@@ -213,18 +213,18 @@ make_empty_mp4 :: proc() -> []byte {
 	mvhd[36] = 0x01                                              // volume 1.0
 	mvhd[40], mvhd[56], mvhd[72] = 0x00, 0x00, 0x00
 	mvhd[44], mvhd[60], mvhd[76], mvhd[92] = 0x01, 0x01, 0x40, 0x00
-	moov := memory.allocator_make_slice(context.temp_allocator, byte, 8 + len(mvhd))
+	moov := (memory.make_slice(byte, 8 + len(mvhd), context.temp_allocator) or_else nil)
 	moov[3] = byte(len(moov))
 	copy(moov[4:8], "moov")
 	copy(moov[8:], mvhd)
-	out := collections.array_alloc_make(context.allocator, byte, len(ftyp) + len(moov))
-	collections.array_alloc_append_slice(&out, ftyp)
-	collections.array_alloc_append_slice(&out, moov)
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(byte, len(ftyp) + len(moov), context.allocator)
+	collections.append_slice(&out, ftyp)
+	collections.append_slice(&out, moov)
+	return collections.to_slice(&out)
 }
 
 resources_destroy :: proc() {
-	for _me0 in resource_cache.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.allocator_free_string(context.allocator, k); memory.allocator_free_slice(context.allocator, v) }
-	collections.map_alloc_destroy(&resource_cache)
+	for _me0 in resource_cache.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; memory.free(k, context.allocator); memory.free(v, context.allocator) }
+	collections.destroy(&resource_cache)
 	resource_cache = nil
 }

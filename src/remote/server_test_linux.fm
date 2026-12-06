@@ -2,6 +2,7 @@
 #module remote
 
 #import "std:strings"
+#import "base:intrinsics"
 #import "std:sync"
 #import "std:sys/linux"
 #import "std:testing"
@@ -24,7 +25,7 @@ NO_CLIENT :: i32(-1)
 open_client :: proc(name: string) -> Test_Client {
 	for _ in 0 ..< 100 {
 		if s := unix_connect(pipe_path(name)); s >= 0 { return s }
-		threads.sleep_milliseconds(i64(5 * time.Millisecond) / 1_000_000)
+		threads.sleep(5 * time.Millisecond)
 	}
 	return -1
 }
@@ -42,7 +43,7 @@ read_text :: proc(s: Test_Client) -> string {
 	if n, _ := linux.poll(fds, 2000); n <= 0 { return "" }
 	n, err := linux.recv(s, buf[:], {})
 	if err != .NONE || n <= 0 { return "" }
-	return strings.clone_or_empty(context.temp_allocator, string(buf[:n]))
+	return (strings.clone(string(buf[:n]), context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -58,7 +59,7 @@ a_live_socket_is_kept_and_a_dead_one_replaced :: proc(t: ^testing.T) {
 	testing.expect(t, safe, "the socket folder is the user's alone")
 	path := pipe_path("unit-live")
 	addr, _ := unix_address(path)
-	cpath := strings.clone_to_cstring(context.temp_allocator, path)
+	cpath := (strings.clone_to_cstring(path, context.temp_allocator) or_else nil)
 	linux.unlink(cpath)
 	other, _ := linux.socket(.UNIX, .STREAM, {.CLOEXEC}, .HOPOPT)
 	testing.expect(t, linux.bind(other, &addr) == .NONE && linux.listen(other, 1) == .NONE)
@@ -120,17 +121,17 @@ tcp_server_round_trip_and_close :: proc(t: ^testing.T) {
 	}
 	st := State{echo = true}
 	defer {
-		for s in collections.array_alloc_slice(&st.got) { memory.allocator_free_string(context.allocator, s) }
-		collections.array_alloc_destroy(&st.got)
-		collections.array_alloc_destroy(&st.closed)
+		for s in collections.array_to_slice(&st.got) { memory.free_string(s, context.allocator) }
+		collections.array_destroy(&st.got)
+		collections.array_destroy(&st.closed)
 	}
 	on_data :: proc(user: rawptr, conn: u64, data: []byte) {
 		s := (^State)(user)
-		collections.array_alloc_append(&s.got, strings.clone_or_empty(context.allocator, string(data)))
+		collections.array_append(&s.got, (strings.clone(string(data), context.allocator) or_else ""))
 		if s.echo { tcp_send(conn, data) }
 		if s.close_after { tcp_close_client(conn) }
 	}
-	on_close :: proc(user: rawptr, conn: u64) { collections.array_alloc_append(&(^State)(user).closed, conn) }
+	on_close :: proc(user: rawptr, conn: u64) { collections.array_append(&(^State)(user).closed, conn) }
 
 	testing.expect_value(t, tcp_start((^host.Loop)(rawptr(&loop)), 0, 4, on_data, on_close, rawptr(&st)), "")
 	testing.expect(t, tcp_running(), "tcp server is running")
@@ -141,8 +142,8 @@ tcp_server_round_trip_and_close :: proc(t: ^testing.T) {
 	c := tcp_open_ipv4(port)
 	testing.expect(t, c >= 0, "connected over 127.0.0.1")
 	testing.expect(t, write_text(c, "hello-cdp"))
-	deadline := time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-	for st.got.count == 0 && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	deadline := time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for st.got.count == 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 	testing.expect_value(t, st.got.count, 1)
 	if st.got.count == 1 { testing.expect_value(t, st.got.data[0], "hello-cdp") }
 	testing.expect_value(t, read_text(c), "hello-cdp")
@@ -151,8 +152,8 @@ tcp_server_round_trip_and_close :: proc(t: ^testing.T) {
 	// Server-initiated close flushes queued reply before closing.
 	st.close_after = true
 	testing.expect(t, write_text(c, "bye"))
-	deadline = time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-	for st.closed.count == 0 && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for st.closed.count == 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 	testing.expect_value(t, read_text(c), "bye")
 	testing.expect_value(t, st.closed.count, 1)
 	linux.close(c)
@@ -164,12 +165,12 @@ tcp_server_round_trip_and_close :: proc(t: ^testing.T) {
 		testing.expect(t, c6 >= 0, "connected over ::1")
 		if c6 >= 0 {
 			testing.expect(t, write_text(c6, "v6"))
-			deadline = time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-			for st.got.count < 3 && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+			deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+			for st.got.count < 3 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 			testing.expect_value(t, read_text(c6), "v6")
 			linux.close(c6)
-			deadline = time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-			for st.closed.count < 2 && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+			deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+			for st.closed.count < 2 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 			testing.expect_value(t, st.closed.count, 2)
 		}
 	}
@@ -184,21 +185,21 @@ a_socket_client_is_not_turned_away_by_clients_that_have_gone :: proc(t: ^testing
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	served := memory.allocator_new(context.allocator, int)
-	defer memory.allocator_free_ptr(context.allocator, served)
-	sync.atomic_store(&tcp_held_started, 0)
+	served := (memory.new(int, context.allocator) or_else nil)
+	defer memory.free_ptr(served, context.allocator)
+	intrinsics.atomic_store(&tcp_held_started, 0)
 	testing.expect_value(t, tcp_start((^host.Loop)(rawptr(&loop)), 0, TCP_HELD_CLIENTS, proc(user: rawptr, conn: u64, data: []byte) { (^int)(user)^ += 1 }, nil, served), "")
-	t_srv.client_hold = proc() { if sync.atomic_add(&tcp_held_started, 1) < TCP_HELD_CLIENTS { sync.sema_wait(&tcp_held_release) } }
+	t_srv.client_hold = proc() { if intrinsics.atomic_add(&tcp_held_started, 1) < TCP_HELD_CLIENTS { sync.sema_wait(&tcp_held_release) } }
 	gone: [TCP_HELD_CLIENTS]i32
 	for &s in gone { s = tcp_open_ipv4(tcp_port()) }
-	deadline := time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-	for tcp_client_count() < TCP_HELD_CLIENTS && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	deadline := time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for tcp_client_count() < TCP_HELD_CLIENTS && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 	for s in gone { linux.close(s) }
 	c := tcp_open_ipv4(tcp_port())
 	testing.expect(t, c >= 0)
 	_ = write_text(c, "x")
-	deadline = time.tick_add(os.tick_now(), TCP_PUMP_DEADLINE)
-	for served^ == 0 && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
+	deadline = time.monotonic_advance(time.monotonic_now(), TCP_PUMP_DEADLINE)
+	for served^ == 0 && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, TCP_PUMP_WAIT_MS) }
 	testing.expect_value(t, served^, 1)
 	sync.sema_post(&tcp_held_release, TCP_HELD_CLIENTS)
 	linux.close(c)

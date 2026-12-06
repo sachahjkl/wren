@@ -37,7 +37,7 @@ fmt :: #import "std:format"
 // The pointer over element `id`, at this fraction of its box; the page has what it asked for (its images) and the frames have seen it.
 @(private = "file")
 over :: proc(s: ^e2e.Session, id: string, fx: f64 = 0.5, fy: f64 = 0.5, loc := #caller_location) -> e2e.Cursor_Shown {
-	b := e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `(() => { const e = document.getElementById(%q); e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(); return (r.left + r.width * %v) + "," + (r.top + r.height * %v); })()`, fmt.value(id), fmt.value(fx), fmt.value(fy)), loc = loc)
+	b := e2e.eval(s, fmt.temp(`(() => {{ const e = document.getElementById({:q}); e.scrollIntoView({{block: "center"}}); const r = e.getBoundingClientRect(); return (r.left + r.width * {}) + "," + (r.top + r.height * {}); }})()`, id, fx, fy), loc = loc)
 	e2e.wait_frames(s, loc = loc)
 	comma := strings.index_byte(b, ',')
 	x, _ := strconv.parse_f64(b[:comma])
@@ -51,7 +51,7 @@ over :: proc(s: ^e2e.Session, id: string, fx: f64 = 0.5, fy: f64 = 0.5, loc := #
 @(private = "file")
 expect_cursor :: proc(t: ^testing.T, s: ^e2e.Session, id, name: string, source: string = "system", fx: f64 = 0.5, fy: f64 = 0.5, loc := #caller_location) {
 	c := over(s, id, fx, fy, loc)
-	testing.expectf(t, c.name == name && c.source == source && !c.custom, "over #%s: the %s cursor %s, got name=%s source=%s custom=%v", fmt.value(id), fmt.value(source), fmt.value(name), fmt.value(c.name), fmt.value(c.source), fmt.value(c.custom), loc = loc)
+	testing.expectf(t, c.name == name && c.source == source && !c.custom, "over #{}: the {} cursor {}, got name={} source={} custom={}", id, source, name, c.name, c.source, c.custom, loc = loc)
 }
 
 @(private = "file")
@@ -61,10 +61,10 @@ expect_image :: proc(t: ^testing.T, s: ^e2e.Session, id: string, hotspot: [2]f64
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return e2e.stats(s).cursor.custom }, "the image to be the cursor", loc = loc)
 	c := e2e.stats(s, loc).cursor
 	px := int(math.round(IMAGE_CSS_PX * CURSOR_SCALE))
-	testing.expectf(t, c.custom && c.size == {px, px}, "over #%s: the image at the window's scale (%d px), got custom=%v size=[%d,%d]", fmt.value(id), fmt.value(px), fmt.value(c.custom), fmt.value(c.size[0]), fmt.value(c.size[1]), loc = loc)
+	testing.expectf(t, c.custom && c.size == {px, px}, "over #{}: the image at the window's scale ({} px), got custom={} size=[{},{}]", id, px, c.custom, c.size[0], c.size[1], loc = loc)
 	if hotspot != {} {
 		want := hotspot * CURSOR_SCALE
-		testing.expectf(t, math.absolute(f64(c.hotspot.x) - want.x) <= HOTSPOT_WITHIN && math.absolute(f64(c.hotspot.y) - want.y) <= HOTSPOT_WITHIN, "over #%s: the hotspot at [%v, %v], got [%v, %v]", fmt.value(id), fmt.value(want[0]), fmt.value(want[1]), fmt.value(c.hotspot.x), fmt.value(c.hotspot.y), loc = loc)
+		testing.expectf(t, math.absolute(f64(c.hotspot.x) - want.x) <= HOTSPOT_WITHIN && math.absolute(f64(c.hotspot.y) - want.y) <= HOTSPOT_WITHIN, "over #{}: the hotspot at [{}, {}], got [{}, {}]", id, want[0], want[1], c.hotspot.x, c.hotspot.y, loc = loc)
 	}
 }
 
@@ -74,8 +74,8 @@ page_cursors :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = CURSOR_SIZE, dpi = CURSOR_DPI, url = e2e.url(server, "/site/cursors.html")})
 	e2e.wait_chrome_still(s)
 
-	for name in SYSTEM_KEYWORDS { expect_cursor(t, s, fmt.printf_alloc(context.temp_allocator, "k-%s", fmt.value(name)), name) }
-	for name in DRAWN_KEYWORDS { expect_cursor(t, s, fmt.printf_alloc(context.temp_allocator, "k-%s", fmt.value(name)), name, DRAWN_SOURCE) }
+	for name in SYSTEM_KEYWORDS { expect_cursor(t, s, fmt.temp("k-{}", name), name) }
+	for name in DRAWN_KEYWORDS { expect_cursor(t, s, fmt.temp("k-{}", name), name, DRAWN_SOURCE) }
 	expect_cursor(t, s, "k-auto", "default")              // (a cell's text cannot be selected: auto is the arrow)
 	expect_cursor(t, s, "k-none", "none", "hidden")
 

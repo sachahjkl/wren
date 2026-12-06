@@ -23,6 +23,7 @@
 // the thread is joined when it reports its exit.
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:strings"
 #import "std:sync"
 #import "wb:base"
@@ -85,12 +86,12 @@ Worker_Msg :: struct {
 msg_free :: proc(m: ^Worker_Msg) {
 	if m.kind == .Child_Create && m.id != 0 { link_release((^Worker_Link)(uintptr(m.id))) }   // never delivered
 	if (m.kind == .Mse_Command || m.kind == .Mse_Event) && m.id != 0 { mse_channel_release((^Mse_Channel)(uintptr(m.id))) }   // its reference
-	memory.allocator_free_string(context.allocator, m.text); memory.allocator_free_string(context.allocator, m.text2); memory.allocator_free_string(context.allocator, m.text3); memory.allocator_free_slice(context.allocator, m.bytes)
-	for b in collections.array_alloc_slice(&m.buffers) { collections.array_alloc_destroy(&b) }
-	collections.array_alloc_destroy(&m.buffers)
+	memory.free_string(m.text, context.allocator); memory.free_string(m.text2, context.allocator); memory.free_string(m.text3, context.allocator); memory.free_slice(m.bytes, context.allocator)
+	for b in collections.array_to_slice(&m.buffers) { collections.array_destroy(&b) }
+	collections.array_destroy(&m.buffers)
 	for x in m.ports { port_close_end(x) }
-	memory.allocator_free_slice(context.allocator, m.ports)
-	memory.allocator_free_ptr(context.allocator, m)
+	memory.free_slice(m.ports, context.allocator)
+	memory.free_ptr(m, context.allocator)
 }
 
 Worker_Link :: struct {
@@ -110,7 +111,7 @@ Worker_Link :: struct {
 
 @(private)
 link_make :: proc(ui_loop: ^host.Loop, max_pending: int) -> ^Worker_Link {
-	l := memory.allocator_new(context.allocator, Worker_Link)
+	l := (memory.new(Worker_Link, context.allocator) or_else nil)
 	l.refs = 1
 	l.ui_loop = ui_loop
 	l.max_pending = max_pending
@@ -119,26 +120,26 @@ link_make :: proc(ui_loop: ^host.Loop, max_pending: int) -> ^Worker_Link {
 }
 
 @(private)
-link_retain :: proc(l: ^Worker_Link) { sync.atomic_add(&l.refs, 1) }
+link_retain :: proc(l: ^Worker_Link) { intrinsics.atomic_add(&l.refs, 1) }
 
 @(private)
 link_release :: proc(l: ^Worker_Link) {
-	if sync.atomic_sub(&l.refs, 1) != 1 { return }
-	for m in collections.array_alloc_slice(&l.to_worker) { msg_free(m) }
-	for m in collections.array_alloc_slice(&l.to_page) { msg_free(m) }
-	collections.array_alloc_destroy(&l.to_worker)
-	collections.array_alloc_destroy(&l.to_page)
+	if intrinsics.atomic_sub(&l.refs, 1) != 1 { return }
+	for m in collections.array_to_slice(&l.to_worker) { msg_free(m) }
+	for m in collections.array_to_slice(&l.to_page) { msg_free(m) }
+	collections.array_destroy(&l.to_worker)
+	collections.array_destroy(&l.to_page)
 	discard_page_tasks(&l.loop)   // a realm's tasks the worker's loop never ran (it stopped first) free their data
 	host.loop_destroy(&l.loop)
-	memory.allocator_free_ptr(context.allocator, l)
+	memory.free_ptr(l, context.allocator)
 }
 
 @(private)
-link_stopping :: #force_inline proc "contextless" (l: ^Worker_Link) -> bool { return bool(sync.atomic_load(&l.stop)) }
+link_stopping :: #force_inline proc "contextless" (l: ^Worker_Link) -> bool { return bool(intrinsics.atomic_load(&l.stop)) }
 
 @(private)
 link_halt :: proc(l: ^Worker_Link) {
-	sync.atomic_store(&l.stop, true)
+	intrinsics.atomic_store(&l.stop, true)
 	host.signal(&l.loop)
 }
 
@@ -152,9 +153,9 @@ link_send :: proc(l: ^Worker_Link, to_worker: bool, m: ^Worker_Msg, limited: boo
 	if limited && pending^ + m.size > l.max_pending { sync.mutex_unlock(&l.mu); return false }
 	pending^ += m.size
 	if to_worker {
-		collections.array_alloc_append(&l.to_worker, m)
+		collections.array_append(&l.to_worker, m)
 	} else {
-		collections.array_alloc_append(&l.to_page, m)
+		collections.array_append(&l.to_page, m)
 		if !l.page_wake { l.page_wake, post = true, true; link_retain(l) }
 	}
 	sync.mutex_unlock(&l.mu)
@@ -251,13 +252,13 @@ worker_vt := Object_VTable{
 }
 
 // Workers holding a slot in the whole process (started or starting, not yet joined).
-workers_running :: proc() -> int { return int(sync.atomic_load(&worker_total)) }
+workers_running :: proc() -> int { return int(intrinsics.atomic_load(&worker_total)) }
 
 // Workers this page runs (not yet stopped).
 @(private)
 page_worker_count :: proc(p: ^Page) -> int {
 	n := 0
-	for h in collections.array_alloc_slice(&p.workers.hosts) { if !h.terminated && h.state != .Exited { n += 1 } }
+	for h in collections.array_to_slice(&p.workers.hosts) { if !h.terminated && h.state != .Exited { n += 1 } }
 	return n
 }
 
@@ -271,15 +272,15 @@ worker_create :: proc(p: ^Page, src: string, name: string, owner: u32, javascrip
 	ws := &p.settings.workers
 	if why := worker_refused(p, javascript); why != "" { log(p, .Error, why); return 0 }
 	u, ok := url.parse(src, &p.env.location, context.temp_allocator)
-	if !ok { log(p, .Error, fmt.printf_alloc(context.temp_allocator, "Worker: invalid URL %q", fmt.value(src))); return 0 }
+	if !ok { log(p, .Error, fmt.temp("Worker: invalid URL {:q}", src)); return 0 }
 	if u.scheme != "data" && worklet == nil {
 		o := fetch.url_origin(u, context.temp_allocator)
 		if !url.same_origin(o, p.env.origin) {
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "Worker: %s is not same-origin with the document (SecurityError)", fmt.value(u.href))); return 0
+			log(p, .Error, fmt.temp("Worker: {} is not same-origin with the document (SecurityError)", u.href)); return 0
 		}
 	}
 	if !worker_take_slot(ws) {
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "Worker: the browser already runs %d workers (workers.max_total)", fmt.value(ws.max_total))); return 0
+		log(p, .Error, fmt.temp("Worker: the browser already runs {} workers (workers.max_total)", ws.max_total)); return 0
 	}
 	if sw == nil && shared == nil { page_cluster(p) }   // (a dedicated worker is of its document's agent cluster)
 	h := worker_host_new(p, u, name, javascript, module, link_make(p.loop, ws.max_pending_bytes), &p.env)
@@ -295,10 +296,10 @@ worker_create :: proc(p: ^Page, src: string, name: string, owner: u32, javascrip
 		h.env.origin = url.origin_clone(p.env.origin)
 		h.env.embedder_policy, h.env.cross_origin_isolated, h.env.agent_cluster = p.env.embedder_policy, p.env.cross_origin_isolated, p.env.agent_cluster
 		h.env.on_violation, h.env.violation_user = worker_csp_violation, h
-		for pol in collections.array_alloc_slice(&p.env.policies.policies) { collections.array_alloc_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
+		for pol in collections.array_to_slice(&p.env.policies.policies) { collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
 	}
-	if shared != nil { h.storage_key = strings.clone_or_empty(context.allocator, shared.key) }   // (a shared worker's realm: its documents' storage key)
-	if sw != nil { h.storage_key = strings.clone_or_empty(context.allocator, sw.reg.origin) }    // (a service worker's: its registration's storage key)
+	if shared != nil { h.storage_key = (strings.clone(shared.key, context.allocator) or_else "") }   // (a shared worker's realm: its documents' storage key)
+	if sw != nil { h.storage_key = (strings.clone(sw.reg.origin, context.allocator) or_else "") }    // (a service worker's: its registration's storage key)
 	h.self = object_create(p, &worker_vt, h, owner)
 	worker_host_load(h, image, &p.env)
 	return h.self
@@ -311,14 +312,14 @@ worker_refused :: proc(p: ^Page, javascript: bool) -> string {
 	if p.loader == nil { return "Worker: this page cannot load anything" }
 	if !ws.enabled { return "Worker: workers are disabled (workers.enabled)" }
 	if javascript && !p.settings.js.workers { return "Worker: JavaScript workers are disabled (javascript.workers.enabled)" }
-	if page_worker_count(p) >= ws.max_per_page { return fmt.printf_alloc(context.temp_allocator, "Worker: this page already runs %d workers (workers.max_per_page)", fmt.value(ws.max_per_page)) }
+	if page_worker_count(p) >= ws.max_per_page { return fmt.temp("Worker: this page already runs {} workers (workers.max_per_page)", ws.max_per_page) }
 	return ""
 }
 
 // A slot of workers.max_total (false: none left).
 @(private)
 worker_take_slot :: proc(ws: ^Worker_Settings) -> bool {
-	if int(sync.atomic_add(&worker_total, 1)) >= ws.max_total { sync.atomic_sub(&worker_total, 1); return false }
+	if int(intrinsics.atomic_add(&worker_total, 1)) >= ws.max_total { intrinsics.atomic_sub(&worker_total, 1); return false }
 	return true
 }
 
@@ -326,9 +327,9 @@ worker_take_slot :: proc(ws: ^Worker_Settings) -> bool {
 // `creator`: the environment of whoever made it (a data: worker inherits its policies).
 @(private)
 worker_host_new :: proc(p: ^Page, u: url.URL, name: string, javascript, module: bool, link: ^Worker_Link, creator: ^fetch.Environment) -> ^Worker_Host {
-	h := memory.allocator_new(context.allocator, Worker_Host)
+	h := (memory.new(Worker_Host, context.allocator) or_else nil)
 	h.page, h.counted, h.javascript, h.module, h.depth = p, true, javascript, javascript && module, 1
-	h.url, h.name = strings.clone_or_empty(context.allocator, u.href), strings.clone_or_empty(context.allocator, name)
+	h.url, h.name = (strings.clone(u.href, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else "")
 	worker_client_next += 1
 	h.client_id = SW_WORKER_CLIENT_BASE + worker_client_next
 	h.link = link
@@ -346,10 +347,10 @@ worker_host_new :: proc(p: ^Page, u: url.URL, name: string, javascript, module: 
 	}
 	if u.scheme == "data" {
 		// a data: worker has an opaque origin and inherits the policies of its creator
-		for pol in collections.array_alloc_slice(&creator.policies.policies) { collections.array_alloc_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
+		for pol in collections.array_to_slice(&creator.policies.policies) { collections.array_append(&h.env.policies.policies, csp.parse_policy(pol.raw, pol.disposition)) }
 	}
-	h.relays = collections.map_alloc_make(context.allocator, u64, ^Relay, 0)
-	collections.array_alloc_append(&p.workers.hosts, h)
+	h.relays = collections.map_make(u64, ^Relay, 0, context.allocator)
+	collections.array_append(&p.workers.hosts, h)
 	return h
 }
 
@@ -386,7 +387,7 @@ worker_script_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Response:
 		r := ev.response
 		h.status = r.status
-		if r.url != "" && r.url != h.url { memory.allocator_free_string(context.allocator, h.url); h.url = strings.clone_or_empty(context.allocator, r.url) }
+		if r.url != "" && r.url != h.url { memory.free_string(h.url, context.allocator); h.url = (strings.clone(r.url, context.allocator) or_else "") }
 		if !h.env.origin.opaque && csp_on(p) {
 			// the worker's own policy comes from its script's response (HTML: "initialize worker policy container")
 			for v in http.get_all(r.headers, "content-security-policy") { csp.parse_header(&h.env.policies, v, .Enforce) }
@@ -394,10 +395,10 @@ worker_script_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		}
 	case .Failed:
 		h.script = base.NIL_HANDLE
-		worker_failed(h, fmt.printf_alloc(context.temp_allocator, "Worker: %s: %s", fmt.value(h.url), fmt.value(ev.detail)))
+		worker_failed(h, fmt.temp("Worker: {}: {}", h.url, ev.detail))
 	case .Done:
 		h.script = base.NIL_HANDLE
-		if h.status < 200 || h.status >= 300 { worker_failed(h, fmt.printf_alloc(context.temp_allocator, "Worker: %s: HTTP %d", fmt.value(h.url), fmt.value(h.status))); return }
+		if h.status < 200 || h.status >= 300 { worker_failed(h, fmt.temp("Worker: {}: HTTP {}", h.url, h.status)); return }
 		worker_spawn(h, ev.data)
 	}
 	_ = p
@@ -416,13 +417,13 @@ worker_failed :: proc(h: ^Worker_Host, message: string) {
 
 @(private)
 worker_uncount :: proc(h: ^Worker_Host) {
-	if h.counted { h.counted = false; sync.atomic_sub(&worker_total, 1) }
+	if h.counted { h.counted = false; intrinsics.atomic_sub(&worker_total, 1) }
 }
 
 @(private)
 worker_spawn :: proc(h: ^Worker_Host, image: []byte) {
 	p := h.page
-	g := memory.allocator_new(context.allocator, Worker_Global)
+	g := (memory.new(Worker_Global, context.allocator) or_else nil)
 	g.pages = the_pages
 	g.link = h.link
 	g.settings = p.settings^
@@ -430,15 +431,15 @@ worker_spawn :: proc(h: ^Worker_Host, image: []byte) {
 	g.settings.wasm = p.settings.workers.wasm
 	g.javascript = h.javascript
 	g.storage = p.web.embedder.storage
-	g.storage_key = strings.clone_or_empty(context.allocator, h.storage_key != "" ? h.storage_key : storage_origin_key(p))
+	g.storage_key = (strings.clone(h.storage_key != "" ? h.storage_key : storage_origin_key(p), context.allocator) or_else "")
 	// the JavaScript settings' lists are the shell's, changed under the worker's feet: a copy of its own
 	if g.javascript { g.settings.js = js.settings_clone(p.settings.js) } else { g.settings.js = {} }
 	// the other strings the shell owns (freed when its preferences change): copies, or nothing a worker reads
-	g.settings.js_web.platform = strings.clone_or_empty(context.allocator, p.settings.js_web.platform)
-	g.settings.js_web.vendor = strings.clone_or_empty(context.allocator, p.settings.js_web.vendor)
+	g.settings.js_web.platform = (strings.clone(p.settings.js_web.platform, context.allocator) or_else "")
+	g.settings.js_web.vendor = (strings.clone(p.settings.js_web.vendor, context.allocator) or_else "")
 	g.settings.forms.password_mask = ""
 	g.settings.sw.fs_permission = ""
-	g.url, g.name = strings.clone_or_empty(context.allocator, h.url), strings.clone_or_empty(context.allocator, h.name)
+	g.url, g.name = (strings.clone(h.url, context.allocator) or_else ""), (strings.clone(h.name, context.allocator) or_else "")
 	g.module, g.shared, g.depth = h.module, h.shared != nil, h.depth
 	g.can_block = h.sw == nil
 	g.worklet = h.worklet
@@ -449,7 +450,7 @@ worker_spawn :: proc(h: ^Worker_Host, image: []byte) {
 	g.agent_cluster = h.env.agent_cluster
 	// service_worker.odin: a service worker's instance, or another worker's view as a client of its document's controller
 	if h.sw != nil { sw_global_init(&g.sw, h.sw) } else { sw_client_init(g, p) }
-	g.image = memory.allocator_make_slice(context.allocator, byte, len(image))
+	g.image = (memory.make_slice(byte, len(image), context.allocator) or_else nil)
 	copy(g.image, image)
 	link_retain(h.link)
 	h.state = .Running
@@ -477,9 +478,9 @@ worker_terminate :: proc(h: ^Worker_Host) {
 relays_cancel :: proc(h: ^Worker_Host) {
 	for _me0 in h.relays.entries { if _me0.state != .Occupied do continue; r := _me0.value;
 		if r.task != base.NIL_HANDLE { fetch.cancel(h.page.loader, r.task) }
-		memory.allocator_free_ptr(context.allocator, r)
+		memory.free_ptr(r, context.allocator)
 	}
-	collections.map_alloc_clear(&h.relays)
+	collections.map_clear(&h.relays)
 }
 
 // Frees the host once nothing refers to it: the guest released the object and the thread (if any) was joined.
@@ -492,34 +493,34 @@ worker_maybe_free :: proc(h: ^Worker_Host) {
 @(private)
 worker_free :: proc(h: ^Worker_Host) {
 	p := h.page
-	for x, i in collections.array_alloc_slice(&p.workers.hosts) { if x == h { collections.array_alloc_ordered_remove(&p.workers.hosts, i); break } }
+	for x, i in collections.array_to_slice(&p.workers.hosts) { if x == h { collections.ordered_remove(&p.workers.hosts, i); break } }
 	nested_orphan(h)   // its children lose their parent (nested_workers.odin)
 	if h.script != base.NIL_HANDLE { fetch.cancel(p.loader, h.script) }
 	relays_cancel(h)
-	collections.map_alloc_destroy(&h.relays)
+	collections.map_destroy(&h.relays)
 	worker_uncount(h)
 	fetch.environment_destroy(&h.env)
 	webaudio.worklet_release(h.worklet)   // (a thread that never started)
-	memory.allocator_free_string(context.allocator, h.url)
-	memory.allocator_free_string(context.allocator, h.name)
-	memory.allocator_free_string(context.allocator, h.storage_key)
+	memory.free_string(h.url, context.allocator)
+	memory.free_string(h.name, context.allocator)
+	memory.free_string(h.storage_key, context.allocator)
 	h.link.host = nil
 	link_release(h.link)
-	memory.allocator_free_ptr(context.allocator, h)
+	memory.free_ptr(h, context.allocator)
 }
 
 // Page closing: every worker stops, every thread is joined, nothing is left behind.
 @(private)
 workers_destroy :: proc(p: ^Page) {
-	for h in collections.array_alloc_slice(&p.workers.hosts) { worker_terminate(h) }
+	for h in collections.array_to_slice(&p.workers.hosts) { worker_terminate(h) }
 	for p.workers.hosts.count > 0 {
 		h := p.workers.hosts.data[p.workers.hosts.count - 1]
 		if h.thread != nil { host.thread_join(h.thread); h.thread = nil }
 		h.state = .Exited
 		worker_free(h)
 	}
-	collections.array_alloc_destroy(&p.workers.hosts)
-	collections.array_alloc_destroy(&p.workers.deliveries)
+	collections.array_destroy(&p.workers.hosts)
+	collections.array_destroy(&p.workers.deliveries)
 }
 
 // UI loop: what the worker sent.
@@ -527,9 +528,9 @@ workers_destroy :: proc(p: ^Page) {
 link_page_drain :: proc(data: rawptr) {
 	l := (^Worker_Link)(data)
 	batch: collections.Array(^Worker_Msg)   // swapped with the queue: its storage becomes the link's, so not temporary memory
-	defer collections.array_alloc_destroy(&batch)
+	defer collections.array_destroy(&batch)
 	link_take(l, false, &batch)
-	for m in collections.array_alloc_slice(&batch) {
+	for m in collections.array_to_slice(&batch) {
 		// pinned while its message is handled: a listener or the JavaScript collector may release the Worker object
 		if h := l.host; h != nil {
 			h.pins += 1
@@ -555,10 +556,10 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 		if h.ref_id != 0 { nested_forward(h, m, NESTED_ERROR); return }
 		if h.sw != nil { sw_instance_error(h, m.text); return }   // service_worker.odin
 		if h.shared != nil && m.code == 1 { shared_failed(h, m.text); return }   // its script does not parse
-		if h.shared != nil { log(p, .Error, fmt.printf_alloc(context.temp_allocator, "uncaught error: %s", fmt.value(m.text))); return }   // its clients' consoles
+		if h.shared != nil { log(p, .Error, fmt.temp("uncaught error: {}", m.text)); return }   // its clients' consoles
 		worker_fire_error(h, m.text, m.text2)
 	case .Console:
-		log(p, Log_Level(m.code), fmt.printf_alloc(context.temp_allocator, "[worker %s] %s", fmt.value(worker_label(h)), fmt.value(m.text)))
+		log(p, Log_Level(m.code), fmt.temp("[worker {}] {}", worker_label(h), m.text))
 	case .Closed:
 		h.state = .Closed
 		if h.shared != nil { shared_gone(h) }   // shared_worker.odin: a new SharedWorker() starts another one
@@ -576,10 +577,10 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 		if h.terminated || h.state != .Running { return }
 		relay_start(h, m)
 	case .Fetch_Cancel:
-		if r, ok := collections.map_alloc_get(&h.relays, m.id); ok {
+		if r, ok := collections.map_get(&h.relays, m.id); ok {
 			if r.task != base.NIL_HANDLE { fetch.cancel(p.loader, r.task) }
-			collections.map_alloc_delete_key(&h.relays, m.id)
-			memory.allocator_free_ptr(context.allocator, r)
+			collections.map_remove(&h.relays, m.id)
+			memory.free_ptr(r, context.allocator)
 		}
 	case .Sw_Reply:
 		if !h.terminated { sw_page_reply(h, m) }   // service_worker.odin
@@ -599,7 +600,7 @@ page_receive :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 @(private)
 worker_label :: proc(h: ^Worker_Host) -> string {
 	if h.name != "" { return h.name }
-	return len(h.url) <= WORKER_LABEL_MAX ? h.url : fmt.printf_alloc(context.temp_allocator, "%s...", fmt.value(h.url[:WORKER_LABEL_MAX - len("...")]))
+	return len(h.url) <= WORKER_LABEL_MAX ? h.url : fmt.temp("{}...", h.url[:WORKER_LABEL_MAX - len("...")])
 }
 
 @(private)
@@ -615,11 +616,11 @@ worker_fire_error :: proc(h: ^Worker_Host, message, file: string) {
 		// the Worker's error)
 		runtime := strings.has_prefix(message, "Uncaught") && !strings.has_prefix(message, "Uncaught SyntaxError")
 		if r := p.js; h.javascript && runtime && r != nil && !r.failed && r.inst != nil && !r.inst.dead {
-			worker_error_text = fmt.printf_alloc(context.temp_allocator, "%s\t%s", fmt.value(message), fmt.value(file))
+			worker_error_text = fmt.temp("{}\t{}", message, file)
 			js_call(p, r.inst, "wj_worker_error_to_global", nil)
 			worker_error_text = ""
 		} else {
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "[worker %s] uncaught error: %s", fmt.value(worker_label(h)), fmt.value(message)))
+			log(p, .Error, fmt.temp("[worker {}] uncaught error: {}", worker_label(h), message))
 		}
 	}
 	h.pins -= 1
@@ -629,10 +630,10 @@ worker_fire_error :: proc(h: ^Worker_Host, message, file: string) {
 // A request of the worker, made here with the worker's environment; every event goes back to the worker.
 @(private)
 relay_start :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
-	r := memory.allocator_new(context.allocator, Relay)
+	r := (memory.new(Relay, context.allocator) or_else nil)
 	r.host, r.id = h, m.id
 	r.internal = u32(m.code) & FETCH_OPTION_CLASSIC_SCRIPT != 0
-	collections.map_alloc_set(&h.relays, m.id, r)
+	collections.map_set(&h.relays, m.id, r)
 	r.task = fetch.start(h.page.loader, {
 		request = guest_request(m.text, m.text2, m.text3, m.bytes, u32(m.code), &h.env),
 		on_event = relay_event, user = r, scope = h.page.scope, collect = false,
@@ -643,19 +644,19 @@ relay_start :: proc(h: ^Worker_Host, m: ^Worker_Msg) {
 relay_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	r := (^Relay)(user)
 	h := r.host
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id, m.code = .Fetch_Event, r.id, i64(ev.kind)
 	switch ev.kind {
 	case .Response:
 		res := ev.response
 		m.code2 = i64(res.status) | i64(res.type) << 32 | (res.redirected ? 1 << 40 : 0) | (res.body_usable || r.internal ? 1 << 41 : 0)
-		m.text = strings.clone_or_empty(context.allocator, res.url)
-		m.text2 = (strings.concatenate(context.allocator, []string{res.status_text, "\r\n", serialize_headers(collections.array_alloc_slice(&res.headers.list))}) or_else "")   // (the message first: Fetch_Event)
+		m.text = (strings.clone(res.url, context.allocator) or_else "")
+		m.text2 = (strings.concatenate([]string{res.status_text, "\r\n", serialize_headers(collections.array_to_slice(&res.headers.list))}, context.allocator) or_else "")   // (the message first: Fetch_Event)
 	case .Data, .Done:
-		if len(ev.data) > 0 { m.bytes = memory.allocator_make_slice(context.allocator, byte, len(ev.data)); copy(m.bytes, ev.data) }
+		if len(ev.data) > 0 { m.bytes = (memory.make_slice(byte, len(ev.data), context.allocator) or_else nil); copy(m.bytes, ev.data) }
 	case .Failed:
 		m.code2 = i64(ev.error)
-		m.text = strings.clone_or_empty(context.allocator, ev.detail)
+		m.text = (strings.clone(ev.detail, context.allocator) or_else "")
 	}
 	m.size = len(m.bytes)
 	finished := ev.kind == .Done || ev.kind == .Failed
@@ -663,15 +664,15 @@ relay_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		// the worker does not keep up: stop the request rather than queue without bound
 		msg_free(m)
 		fetch.cancel(h.page.loader, r.task)
-		fail := memory.allocator_new(context.allocator, Worker_Msg)
+		fail := (memory.new(Worker_Msg, context.allocator) or_else nil)
 		fail.kind, fail.id, fail.code, fail.code2 = .Fetch_Event, r.id, i64(fetch.Event_Kind.Failed), i64(fetch.Error_Kind.Body_Too_Large)
-		fail.text = strings.clone_or_empty(context.allocator, "the worker is not reading its responses fast enough (workers.max_pending_bytes)")
+		fail.text = (strings.clone("the worker is not reading its responses fast enough (workers.max_pending_bytes)", context.allocator) or_else "")
 		link_send(h.link, true, fail)
 		finished = true
 	}
 	if finished {
-		collections.map_alloc_delete_key(&h.relays, r.id)
-		memory.allocator_free_ptr(context.allocator, r)
+		collections.map_remove(&h.relays, r.id)
+		memory.free_ptr(r, context.allocator)
 	}
 }
 
@@ -691,12 +692,12 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 		size += b.bytes.count
 	}
 	if size > p.settings.workers.max_message_bytes {
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "postMessage: %d bytes exceed workers.max_message_bytes", fmt.value(size)))
+		log(p, .Error, fmt.temp("postMessage: {} bytes exceed workers.max_message_bytes", size))
 		return .Invalid_Argument
 	}
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.size = .Message, size
-	m.text = strings.clone_or_empty(context.allocator, text)
+	m.text = (strings.clone(text, context.allocator) or_else "")
 	sync.mutex_lock(&l.mu)
 	pending := to_worker ? l.worker_bytes : l.page_bytes
 	sync.mutex_unlock(&l.mu)
@@ -707,9 +708,9 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 	}
 	for h in transfer {
 		bytes, _ := buffer_detach(p, h)
-		collections.array_alloc_append(&m.buffers, bytes)
+		collections.array_append(&m.buffers, bytes)
 	}
-	if len(ports) > 0 { m.ports = memory.allocator_make_slice(context.allocator, u64, len(ports)); copy(m.ports, ports) }
+	if len(ports) > 0 { m.ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil); copy(m.ports, ports) }
 	link_send(l, to_worker, m)   // the check above stands in for the limit: the transfer cannot be undone any more
 	return .None
 }
@@ -720,28 +721,28 @@ post_message :: proc(p: ^Page, l: ^Worker_Link, to_worker: bool, text: string, t
 @(private)
 deliver_message :: proc(p: ^Page, target: u64, m: ^Worker_Msg, owner: u32) {
 	total := 0
-	for b in collections.array_alloc_slice(&m.buffers) { total += b.count }
+	for b in collections.array_to_slice(&m.buffers) { total += b.count }
 	if p.held + total > p.settings.max_fetch_bytes {
 		object_dispatch(p, target, dom.Event{type = "messageerror", data = m.text})
 		return
 	}
-	handles := memory.allocator_make_slice(context.temp_allocator, u64, m.buffers.count)
-	for b, i in collections.array_alloc_slice(&m.buffers) { handles[i] = buffer_adopt(p, b, owner) }
-	collections.array_alloc_clear(&m.buffers)   // moved
+	handles := (memory.make_slice(u64, m.buffers.count, context.temp_allocator) or_else nil)
+	for b, i in collections.array_to_slice(&m.buffers) { handles[i] = buffer_adopt(p, b, owner) }
+	collections.array_clear(&m.buffers)   // moved
 	first := len(handles) > 0 ? handles[0] : 0
 	listened := object_has_listener(p, target, "message")
-	collections.array_alloc_append(&p.workers.deliveries, Delivery{first = first, buffers = handles, ports = m.ports})
+	collections.array_append(&p.workers.deliveries, Delivery{first = first, buffers = handles, ports = m.ports})
 	ports := m.ports
 	m.ports = nil   // moved: the engine binds them (MessageEvent_portEnds), else they are closed below
 	object_dispatch(p, target, dom.Event{type = "message", data = m.text, object = first, code = i64(len(handles))})
-	for d, i in collections.array_alloc_slice(&p.workers.deliveries) {
+	for d, i in collections.array_to_slice(&p.workers.deliveries) {
 		if d.first == first && raw_data(d.buffers) == raw_data(handles) {
 			if !d.ports_taken { for x in d.ports { port_close_end(x) } }
-			collections.array_alloc_ordered_remove(&p.workers.deliveries, i)
+			collections.ordered_remove(&p.workers.deliveries, i)
 			break
 		}
 	}
-	memory.allocator_free_slice(context.allocator, ports)
+	memory.free_slice(ports, context.allocator)
 	if !listened { for h in handles { object_release(p, h) } }
 }
 
@@ -834,21 +835,21 @@ worker_global_free :: proc(g: ^Worker_Global) {
 	if g.javascript { js.settings_destroy(&g.settings.js) }
 	js_web_settings_destroy(&g.settings.js_web)
 	webaudio.worklet_release(g.worklet)
-	memory.allocator_free_string(context.allocator, g.url); memory.allocator_free_string(context.allocator, g.name); memory.allocator_free_slice(context.allocator, g.image); memory.allocator_free_string(context.allocator, g.storage_key)
+	memory.free_string(g.url, context.allocator); memory.free_string(g.name, context.allocator); memory.free_slice(g.image, context.allocator); memory.free_string(g.storage_key, context.allocator)
 	url.origin_destroy(&g.origin)
 	sw_global_free(&g.sw)
-	memory.allocator_free_string(context.allocator, g.client_sw)
-	for m in collections.array_alloc_slice(&g.client_inbox) { memory.allocator_free_slice(context.allocator, m) }
-	collections.array_alloc_destroy(&g.client_inbox)
-	collections.array_alloc_destroy(&g.children)   // (their objects went with the realm)
+	memory.free_string(g.client_sw, context.allocator)
+	for m in collections.array_to_slice(&g.client_inbox) { memory.free_slice(m, context.allocator) }
+	collections.array_destroy(&g.client_inbox)
+	collections.array_destroy(&g.children)   // (their objects went with the realm)
 	wasm.user_cluster_release(g.agent_cluster)
-	for e in collections.array_alloc_slice(&g.connects) { port_close_end(e) }
-	collections.array_alloc_destroy(&g.connects)
-	for m in collections.array_alloc_slice(&g.inbox) { msg_free(m) }
-	collections.array_alloc_destroy(&g.inbox)
-	for m in collections.array_alloc_slice(&g.held) { msg_free(m) }
-	collections.array_alloc_destroy(&g.held)
-	memory.allocator_free_ptr(context.allocator, g)
+	for e in collections.array_to_slice(&g.connects) { port_close_end(e) }
+	collections.array_destroy(&g.connects)
+	for m in collections.array_to_slice(&g.inbox) { msg_free(m) }
+	collections.array_destroy(&g.inbox)
+	for m in collections.array_to_slice(&g.held) { msg_free(m) }
+	collections.array_destroy(&g.held)
+	memory.free_ptr(g, context.allocator)
 }
 
 // True when the realm is a worker that must run nothing more.
@@ -864,7 +865,7 @@ worker_main :: proc(data: rawptr) {
 	l := g.link
 	defer {
 		if g.worklet != nil { webaudio.worklet_realm_gone(g.worklet) }
-		m := memory.allocator_new(context.allocator, Worker_Msg)
+		m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 		m.kind = .Exited
 		link_send(l, false, m)
 		ports_link_closed(l)   // the MessagePort ends of its realm (ports.odin)
@@ -884,11 +885,11 @@ worker_main :: proc(data: rawptr) {
 			_, ok, err = instantiate(p, g.image, g.url, g.settings.wasm, worker_import_filter)
 			if err != "" {
 				if !realm_halted(p) { worker_send_error(g, err) }
-				memory.allocator_free_string(context.allocator, err)
+				memory.free_string(err, context.allocator)
 			}
 		}
 	}
-	memory.allocator_free_slice(context.allocator, g.image)
+	memory.free_slice(g.image, context.allocator)
 	g.image = nil
 	if ok || p.instances.count > 0 {
 		// a module whose wb_main trapped keeps running: what it registered before the error still works
@@ -896,10 +897,10 @@ worker_main :: proc(data: rawptr) {
 			worker_run_inbox(g)
 			if link_stopping(l) { break }
 			if g.worklet != nil { worklet_realm_poll(p, g) }   // the render thread's requests, after what the page said first (bindings_webaudio.odin)
-			if sync.atomic_exchange(&g.idb_wake, false) { idb_worker_wake(p) }   // IndexedDB events (idb_host.odin)
+			if intrinsics.atomic_exchange(&g.idb_wake, false) { idb_worker_wake(p) }   // IndexedDB events (idb_host.odin)
 			canvas_worker_tick(p)   // frames of its WebGL contexts, what goes to a placeholder (canvas_offscreen.odin)
 			host.loop_wait(&l.loop)
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 	}
 	page_close(p)
@@ -907,7 +908,7 @@ worker_main :: proc(data: rawptr) {
 
 @(private)
 worker_realm_create :: proc(g: ^Worker_Global) -> ^Page {
-	p := memory.allocator_new(context.allocator, Page)
+	p := (memory.new(Page, context.allocator) or_else nil)
 	p.scope = base.scope_make("worker")
 	p.tag = base.tag_new()
 	p.loop = &g.link.loop
@@ -938,10 +939,10 @@ worker_run_inbox :: proc(g: ^Worker_Global) {
 	l := g.link
 	p := g.page
 	link_take(l, true, &g.inbox)
-	for m, i in collections.array_alloc_slice(&g.inbox) {
+	for m, i in collections.array_to_slice(&g.inbox) {
 		if g.waiting && (m.kind == .Message || m.kind == .Connect) {
 			// HTML: a module worker's port message queue is enabled once its graph ran
-			collections.array_alloc_append(&g.held, m)
+			collections.array_append(&g.held, m)
 			g.inbox.data[i] = nil
 			continue
 		}
@@ -960,9 +961,9 @@ worker_run_inbox :: proc(g: ^Worker_Global) {
 		}
 		msg_free(m)
 		g.inbox.data[i] = nil
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
-	collections.array_alloc_clear(&g.inbox)
+	collections.array_clear(&g.inbox)
 }
 
 // A module worker's graph ran (or failed): the messages held meanwhile are delivered, in order, from a task.
@@ -972,29 +973,29 @@ worker_release_held :: proc(p: ^Page) {
 	g.waiting = false
 	if g.held.count == 0 { return }
 	sync.mutex_lock(&g.link.mu)
-	rest := collections.array_alloc_make(context.allocator, ^Worker_Msg, g.held.count + g.link.to_worker.count)
-	collections.array_alloc_append_slice(&rest, collections.array_alloc_slice(&g.held))
-	collections.array_alloc_append_slice(&rest, collections.array_alloc_slice(&g.link.to_worker))
-	collections.array_alloc_destroy(&g.link.to_worker)
+	rest := collections.array_make(^Worker_Msg, g.held.count + g.link.to_worker.count, context.allocator)
+	collections.append_slice(&rest, collections.array_to_slice(&g.held))
+	collections.append_slice(&rest, collections.array_to_slice(&g.link.to_worker))
+	collections.array_destroy(&g.link.to_worker)
 	g.link.to_worker = rest
 	sync.mutex_unlock(&g.link.mu)
-	collections.array_alloc_clear(&g.held)
+	collections.array_clear(&g.held)
 	host.signal(&g.link.loop)
 }
 
 @(private)
 worker_console :: proc(user: rawptr, level: Log_Level, message: string) {
 	g := (^Worker_Global)(user)
-	m := memory.allocator_new(context.allocator, Worker_Msg)
-	m.kind, m.code, m.text = .Console, i64(level), strings.clone_or_empty(context.allocator, message)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
+	m.kind, m.code, m.text = .Console, i64(level), (strings.clone(message, context.allocator) or_else "")
 	link_send(g.link, false, m)
 }
 
 @(private)
 // `code` 1: its script could not start (not fetched, not parsed): a shared worker's SharedWorker objects get an error
 worker_send_error :: proc(g: ^Worker_Global, message: string, code: int = 0) {
-	m := memory.allocator_new(context.allocator, Worker_Msg)
-	m.kind, m.code, m.text, m.text2 = .Error, i64(code), strings.clone_or_empty(context.allocator, message), strings.clone_or_empty(context.allocator, g.url)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
+	m.kind, m.code, m.text, m.text2 = .Error, i64(code), (strings.clone(message, context.allocator) or_else ""), (strings.clone(g.url, context.allocator) or_else "")
 	link_send(g.link, false, m)
 }
 
@@ -1010,10 +1011,10 @@ worker_close :: proc(p: ^Page) {
 	g := p.worker
 	if g == nil || g.closing { return }
 	g.closing = true
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind = .Closed
 	link_send(g.link, false, m)
-	sync.atomic_store(&g.link.stop, true)
+	intrinsics.atomic_store(&g.link.stop, true)
 }
 
 worker_post_to_page :: proc(p: ^Page, text: string, transfer: []u64) -> dom.Error {
@@ -1024,17 +1025,17 @@ worker_post_to_page :: proc(p: ^Page, text: string, transfer: []u64) -> dom.Erro
 
 @(private)
 worker_fetch_start :: proc(p: ^Page, f: ^Fetch, abs, method, headers: string, body: []byte, options: u32) {
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id, m.code = .Fetch_Start, u64(f.self), i64(options)
-	m.text, m.text2, m.text3 = strings.clone_or_empty(context.allocator, abs), strings.clone_or_empty(context.allocator, method), strings.clone_or_empty(context.allocator, headers)
-	if len(body) > 0 { m.bytes = memory.allocator_make_slice(context.allocator, byte, len(body)); copy(m.bytes, body) }
+	m.text, m.text2, m.text3 = (strings.clone(abs, context.allocator) or_else ""), (strings.clone(method, context.allocator) or_else ""), (strings.clone(headers, context.allocator) or_else "")
+	if len(body) > 0 { m.bytes = (memory.make_slice(byte, len(body), context.allocator) or_else nil); copy(m.bytes, body) }
 	f.task = f.self   // in flight; the record's own handle names the request on both sides
 	link_send(p.worker.link, false, m)
 }
 
 @(private)
 worker_fetch_cancel :: proc(p: ^Page, f: ^Fetch) {
-	m := memory.allocator_new(context.allocator, Worker_Msg)
+	m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 	m.kind, m.id = .Fetch_Cancel, u64(f.self)
 	link_send(p.worker.link, false, m)
 }

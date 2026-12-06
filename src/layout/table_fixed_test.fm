@@ -26,7 +26,7 @@ table_fixed_width_ignores_content :: proc(t: ^testing.T) {
 	for c in ([]Want{{"t", 0, 700}, {"h0", 0, 280}, {"h1", 280, 284}, {"h2", 564, 136}, {"a", 0, 280}, {"b", 280, 284}, {"c", 564, 136}, {"m", 280, 284}}) {
 		r, ok := box_of(&f.l, dom.find_by_id(f.doc, c.id), f.vp, 0)
 		got := r.border
-		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.max.x - got.min.x - c.w) < 0.02, "%s: x %v w %v, want x %v w %v", fmt.value(c.id), fmt.value(got.min.x), fmt.value(got.max.x - got.min.x), fmt.value(c.x), fmt.value(c.w))
+		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.max.x - got.min.x - c.w) < 0.02, "{}: x {} w {}, want x {} w {}", c.id, got.min.x, got.max.x - got.min.x, c.x, c.w)
 	}
 }
 
@@ -41,6 +41,6 @@ table_fixed_min_width_border_box :: proc(t: ^testing.T) {
 	for c in ([]Want{{"t", 0, 958}, {"h0", 0, 200}, {"h1", 200, 128}, {"h2", 328, 128}, {"h5", 456, 502}, {"d0", 0, 200}, {"d5", 456, 502}}) {
 		r, ok := box_of(&f.l, dom.find_by_id(f.doc, c.id), f.vp, 0)
 		got := r.border
-		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.max.x - got.min.x - c.w) < 0.02, "%s: x %v w %v, want x %v w %v", fmt.value(c.id), fmt.value(got.min.x), fmt.value(got.max.x - got.min.x), fmt.value(c.x), fmt.value(c.w))
+		testing.expectf(t, ok && math.absolute(got.min.x - c.x) < 0.02 && math.absolute(got.max.x - got.min.x - c.w) < 0.02, "{}: x {} w {}, want x {} w {}", c.id, got.min.x, got.max.x - got.min.x, c.x, c.w)
 	}
 }

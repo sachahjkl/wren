@@ -29,7 +29,7 @@ bfcache_hit_refusal_and_miss :: proc(t: ^testing.T) {
 	e2e.navigate(s, e2e.url(server, SECOND_PAGE))
 	back_to(s, 1)
 	b := e2e.stats(s).bfcache
-	testing.expectf(t, b.traversals >= 1 && b.restores >= 1 && b.misses == 0, "going back finds the page in the cache (a hit): got traversals=%d restores=%d misses=%d", fmt.value(b.traversals), fmt.value(b.restores), fmt.value(b.misses))
+	testing.expectf(t, b.traversals >= 1 && b.restores >= 1 && b.misses == 0, "going back finds the page in the cache (a hit): got traversals={} restores={} misses={}", b.traversals, b.restores, b.misses)
 
 	// a page with an unload handler may not be kept
 	e2e.eval(s, `addEventListener("unload", () => {}); 1`)
@@ -38,6 +38,6 @@ bfcache_hit_refusal_and_miss :: proc(t: ^testing.T) {
 	b = e2e.stats(s).bfcache
 	unload := 0
 	for r in b.reasons { if strings.contains(r.reason, "Unload") { unload = r.count } }
-	testing.expect(t, b.refusals >= 1 && unload >= 1, fmt.printf_alloc(context.temp_allocator, "a page with an unload handler is refused, its reason counted: got refusals=%d unload=%d", fmt.value(b.refusals), fmt.value(unload)))
-	testing.expect(t, b.misses >= 1 && b.traversals >= 2, fmt.printf_alloc(context.temp_allocator, "going back to it is a miss: got misses=%d traversals=%d", fmt.value(b.misses), fmt.value(b.traversals)))
+	testing.expect(t, b.refusals >= 1 && unload >= 1, fmt.temp("a page with an unload handler is refused, its reason counted: got refusals={} unload={}", b.refusals, unload))
+	testing.expect(t, b.misses >= 1 && b.traversals >= 2, fmt.temp("going back to it is a miss: got misses={} traversals={}", b.misses, b.traversals))
 }

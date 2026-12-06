@@ -44,16 +44,16 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 	e2e.wait_idle(s)
 	e2e.wait_js(s, `document.getElementById("v1").currentTime > 1 && document.getElementById("v2").currentTime > 1`)
 	n := CAPTURES
-	shots := memory.allocator_make_slice(context.temp_allocator, e2e.Image, int(n))
+	shots := (memory.make_slice(e2e.Image, int(n), context.temp_allocator) or_else nil)
 	for i in 0 ..< n { shots[i] = e2e.capture(s, {target = .Page, has_settle = true, settle = 0}) }
 
 	at :: proc(i: e2e.Image, p: [2]int) -> e2e.Color { return e2e.pixel(i, p.x, p.y) }
 	moved := 0
 	for shot, i in shots {
 		c, d, b := at(shot, CORNER), at(shot, DIALOG), at(shot, BAR)
-		testing.expectf(t, c.r > CORNER_GREY_MIN && c.r < CORNER_GREY_MAX && abs(int(c.r) - int(c.g)) < GREY_WITHIN && abs(int(c.r) - int(c.b)) < GREY_WITHIN, "capture %d: the box's corner is rounded: (%d,%d,%d,%d)", fmt.value(i), fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))
-		testing.expectf(t, d.r > DIALOG_RED_MIN && d.g < DIALOG_OTHER_MAX && d.b < DIALOG_OTHER_MAX, "capture %d: the dialog is above the video: (%d,%d,%d,%d)", fmt.value(i), fmt.value(d[0]), fmt.value(d[1]), fmt.value(d[2]), fmt.value(d[3]))
-		testing.expectf(t, b.b > BAR_BLUE_MIN && b.r < BAR_RED_MAX && b.g < BAR_GREEN_MAX, "capture %d: the bar is above the video: (%d,%d,%d,%d)", fmt.value(i), fmt.value(b[0]), fmt.value(b[1]), fmt.value(b[2]), fmt.value(b[3]))
+		testing.expectf(t, c.r > CORNER_GREY_MIN && c.r < CORNER_GREY_MAX && abs(int(c.r) - int(c.g)) < GREY_WITHIN && abs(int(c.r) - int(c.b)) < GREY_WITHIN, "capture {}: the box's corner is rounded: ({},{},{},{})", i, c[0], c[1], c[2], c[3])
+		testing.expectf(t, d.r > DIALOG_RED_MIN && d.g < DIALOG_OTHER_MAX && d.b < DIALOG_OTHER_MAX, "capture {}: the dialog is above the video: ({},{},{},{})", i, d[0], d[1], d[2], d[3])
+		testing.expectf(t, b.b > BAR_BLUE_MIN && b.r < BAR_RED_MAX && b.g < BAR_GREEN_MAX, "capture {}: the bar is above the video: ({},{},{},{})", i, b[0], b[1], b[2], b[3])
 		if i == 0 { continue }
 		before := shots[i - 1]
 		for r in STILL_REGIONS {
@@ -63,9 +63,9 @@ a_playing_video_is_a_plane_of_the_pages_paint_order :: proc(t: ^testing.T) {
 					if e2e.pixel(before, x, y) != e2e.pixel(shot, x, y) { same = false; break }
 				}
 			}
-			testing.expectf(t, same, "capture %d: nothing but the video changes: the region %v did", fmt.value(i), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]), fmt.value(r[3]))))
+			testing.expectf(t, same, "capture {}: nothing but the video changes: the region {} did", i, fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 		}
 		if at(before, VIDEO_A) != at(shot, VIDEO_A) || at(before, VIDEO_B) != at(shot, VIDEO_B) { moved += 1 }
 	}
-	testing.expectf(t, moved > min(MOVING_AT_LEAST, (n - 1) / MOVING_PART), "the video plays: %d of %d captures differ in it", fmt.value(moved), fmt.value(n - 1))
+	testing.expectf(t, moved > min(MOVING_AT_LEAST, (n - 1) / MOVING_PART), "the video plays: {} of {} captures differ in it", moved, n - 1)
 }

@@ -383,7 +383,7 @@ jit_getter :: proc(f: ^Frame, getter: ^Object, o: ^Object, dest: int, at: int, a
 		return true
 	}
 	f.stack[dest] = v
-	if f.ctx.rt.temp_roots.count > f.root_base {_ = collections.array_alloc_resize(&f.ctx.rt.temp_roots, f.root_base)}
+	if f.ctx.rt.temp_roots.count > f.root_base {_ = collections.resize(&f.ctx.rt.temp_roots, f.root_base)}
 	return false
 }
 
@@ -396,7 +396,7 @@ jit_setter :: proc(f: ^Frame, setter: ^Object, o: ^Object, at: int, a: Atom, pc:
 		jit_thrower_at(f, at, a)
 		return true
 	}
-	if f.ctx.rt.temp_roots.count > f.root_base {_ = collections.array_alloc_resize(&f.ctx.rt.temp_roots, f.root_base)}
+	if f.ctx.rt.temp_roots.count > f.root_base {_ = collections.resize(&f.ctx.rt.temp_roots, f.root_base)}
 	return false
 }
 
@@ -615,7 +615,7 @@ jit_back_edge :: proc(ctx: ^_Pkg_Context, f: ^Frame, b: ^Function_Bytecode, targ
 	} else {
 		rt := ctx.rt
 		if !rt.jit_cfg.enabled || b.func_kind != .normal || len(b.code) > rt.jit_cfg.max_code_bytes {return .none, 0, 0}
-		if b.jit == nil {b.jit = memory.allocator_new(rt_allocator(rt), Jit_Info)}
+		if b.jit == nil {b.jit = (memory.new(Jit_Info, rt_allocator(rt)) or_else nil)}
 		info := b.jit
 		if r := f.recording; r != nil {
 			// (a loop in a run being recorded: that run goes on for a while, then at full speed)
@@ -667,7 +667,7 @@ jit_fn_enter :: proc(ctx: ^_Pkg_Context, f: ^Frame) -> (res: Jit_Resume, pc: int
 			return .none, 0, 0
 		}
 		if rt.jit_depth >= JIT_MAX_NEST || gc_should_run(rt) {return .none, 0, 0}
-		if b.jit == nil {b.jit = memory.allocator_new(rt_allocator(rt), Jit_Info)}
+		if b.jit == nil {b.jit = (memory.new(Jit_Info, rt_allocator(rt)) or_else nil)}
 		jl := &b.jit.fn
 		if jl.region_end == 0 {jl^ = Jit_Loop{region_end = len(b.code), whole = true, rt = rt}}
 		if jl.state == .fresh && jl.recorded < JIT_RECORD_RUNS {
@@ -690,7 +690,7 @@ jit_fn_enter :: proc(ctx: ^_Pkg_Context, f: ^Frame) -> (res: Jit_Resume, pc: int
 jit_record :: #force_no_inline proc(f: ^Frame, op: Opcode, pc: int, sp: int) {
 	if f.recording == &f.ctx.rt.jit_stepping {return}
 	jl := f.recording
-	if jl.hit == nil {jl.hit = memory.allocator_make_slice(rt_allocator(jl.rt), u8, int(len(f.bc.code) / JIT_HIT_BITS + 1))}
+	if jl.hit == nil {jl.hit = (memory.make_slice(u8, int(len(f.bc.code) / JIT_HIT_BITS + 1), rt_allocator(jl.rt)) or_else nil)}
 	jl.hit[pc / JIT_HIT_BITS] |= 1 << uint(pc % JIT_HIT_BITS)
 	#partial switch op {
 	case .get_field, .get_field2, .get_length, .put_field, .get_var_ref, .get_var_ref0, .get_var_ref1, .get_var_ref2, .get_var_ref3,
@@ -876,7 +876,7 @@ jit_exit :: proc(f: ^Frame, b: ^Function_Bytecode, jl: ^Jit_Loop, index: u32, r:
 		jl.colds = 0
 		jl.learns += 1
 		if jl.learns > JIT_MAX_LEARNS {
-			memory.allocator_free_slice(rt_allocator(jl.rt), jl.hit)
+			memory.free(jl.hit, rt_allocator(jl.rt))
 			jl.hit = nil
 			jl.learns = 0
 		}
@@ -1013,7 +1013,7 @@ jit_slot_value :: proc(f: ^Frame, slot: int) -> Value {
 jit_mark :: proc(rt: ^Runtime, info: ^Jit_Info) {
 	mark :: proc(rt: ^Runtime, jl: ^Jit_Loop) {
 		for k in 0 ..< jl.n_keep {mark_cell(rt, jl.keep[k])}
-		for site in collections.array_alloc_slice(&jl.sites) {
+		for site in collections.to_slice(&jl.sites) {
 			for k in 0 ..< site.n {mark_cell(rt, site.shapes[k])}
 			if site.callee != nil {mark_cell(rt, site.callee)}
 			for k in 0 ..< site.n_callees {mark_cell(rt, site.callees[k])}
@@ -1034,24 +1034,24 @@ jit_site_of :: proc(jl: ^Jit_Loop, pc: int, add: bool) -> ^Jit_Site {
 	if lo < jl.sites.count && jl.sites.data[lo].pc == pc {return jl.sites.data[lo]}
 	if !add || jl.sites.count >= JIT_MAX_SITES {return nil}
 	a := rt_allocator(jl.rt)
-	if (jl.sites.data == nil) {jl.sites = collections.array_alloc_make(a, ^Jit_Site, int(JIT_SITES_FIRST))}
-	site := memory.allocator_new(a, Jit_Site)
+	if (jl.sites.data == nil) {jl.sites = collections.array_make(^Jit_Site, int(JIT_SITES_FIRST), a)}
+	site := (memory.new(Jit_Site, a) or_else nil)
 	site.pc = pc
-	collections.array_alloc_inject_at(&jl.sites, lo, site)
+	collections.insert(&jl.sites, lo, site)
 	return site
 }
 
 // What a function keeps for the JIT, freed with it.
 jit_free :: proc(info: ^Jit_Info, a: Allocator) {
 	drop :: proc(jl: ^Jit_Loop, a: Allocator) {
-		for site in collections.array_alloc_slice(&jl.sites) {memory.allocator_free_ptr(a, site)}
-		collections.array_alloc_destroy(&jl.sites)
-		memory.allocator_free_slice(a, jl.hit)
-		if jl.why != "" {memory.allocator_free_string(a, jl.why)}
+		for site in collections.to_slice(&jl.sites) {memory.free(site, a)}
+		collections.destroy(&jl.sites)
+		memory.free(jl.hit, a)
+		if jl.why != "" {memory.free(jl.why, a)}
 	}
 	for i in 0 ..< info.n {drop(&info.loops[i], a)}
 	drop(&info.fn, a)
-	memory.allocator_free_ptr(a, info)
+	memory.free(info, a)
 }
 
 // The type a value is taken for, widened by what the site saw before.
@@ -1533,7 +1533,7 @@ jit_insn_or_slow :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 		c.st.v[d] = c.undo.v[d]
 		c.st.k[d] = c.undo.k[d]
 	}
-	_ = collections.array_alloc_resize(&c.out, mark)
+	_ = collections.resize(&c.out, mark)
 	if c.rt.jit_cfg.trace {jit_trace(c.rt, cat(c.ctx, "jit: left to the interpreter's code: ", why))}
 	if jit_steppable(op) {return j_slow_op(c, op, pc)}
 	j_stub(c, pc, .leave, 0)
@@ -1678,20 +1678,20 @@ j_lset :: proc(c: ^Jc, i: u32) {
 
 @(private = "file")
 j_i32 :: proc(c: ^Jc, v: i32) {
-	collections.array_alloc_append(&c.out, W_I32_CONST)
+	collections.append(&c.out, W_I32_CONST)
 	w_sleb(&c.out, i64(v))
 }
 
 @(private = "file")
 j_f64 :: proc(c: ^Jc, v: f64) {
-	collections.array_alloc_append(&c.out, W_F64_CONST)
+	collections.append(&c.out, W_F64_CONST)
 	bits := transmute(u64)v
-	for i in 0 ..< 8 {collections.array_alloc_append(&c.out, u8(bits >> (8 * uint(i))))}
+	for i in 0 ..< 8 {collections.append(&c.out, u8(bits >> (8 * uint(i))))}
 }
 
 @(private = "file")
 j_mem :: proc(c: ^Jc, op: u8, align: u64, off: u32) {
-	collections.array_alloc_append(&c.out, op)
+	collections.append(&c.out, op)
 	w_uleb(&c.out, align)
 	w_uleb(&c.out, u64(off))
 }
@@ -2862,7 +2862,7 @@ jit_put_field :: proc(c: ^Jc, a: Atom, pc: int) -> bool {
 	if shadow := c.st.v[n - 2]; shadow.tag == .object {
 		// (the object the translation sees takes the property: a write that follows is compiled for its next shape)
 		sh := j_shadow_shape(c, as_obj(shadow))
-		for t in collections.array_alloc_slice(&sh.transitions) {
+		for t in collections.to_slice(&sh.transitions) {
 			if t.atom == a && t.flags == CWE && t.kind == .data {j_shadow_took(c, as_obj(shadow), t.to)}
 		}
 	}
@@ -3614,7 +3614,7 @@ j_direct_ok :: proc(c: ^Jc, fo: ^Object) -> bool {
 	if fo.class != .bytecode_function {return false}
 	nb := fo.data.(Func_Data).bc
 	if (nb.realm != nil && nb.realm != c.ctx) || nb.var_ref_count != 0 || !jit_fn_compilable(c.rt, nb) {return false}
-	if nb.jit == nil {nb.jit = memory.allocator_new(rt_allocator(c.rt), Jit_Info)}
+	if nb.jit == nil {nb.jit = (memory.new(Jit_Info, rt_allocator(c.rt)) or_else nil)}
 	return j_keep(c, nb)
 }
 
@@ -4169,7 +4169,7 @@ j_inline :: proc(c: ^Jc, f: ^Frame, fo: ^Object, op: Opcode, argc: int, kind: Ji
 	c.helpers, c.table = helpers, table   // (what the module imports: what any code emitted calls)
 	if !ok {
 		// back to the translation of before the call
-		_ = collections.array_alloc_resize(&c.out, saved_out)
+		_ = collections.resize(&c.out, saved_out)
 		c.restart = restart
 		return restart
 	}
@@ -4222,13 +4222,13 @@ j_inline_poly :: proc(c: ^Jc, f: ^Frame, site: ^Jit_Site, op: Opcode, argc: int,
 			arms += 1
 		} else {
 			if c.fail || c.restart {return}
-			_ = collections.array_alloc_resize(&c.out, at)
+			_ = collections.resize(&c.out, at)
 		}
 		c.nest -= 1
 		c.st = st
 	}
 	if arms == 0 {
-		_ = collections.array_alloc_resize(&c.out, start)
+		_ = collections.resize(&c.out, start)
 		c.nest -= 1
 		return
 	}
@@ -4707,7 +4707,7 @@ jit_build :: proc(ctx: ^_Pkg_Context, f: ^Frame, b: ^Function_Bytecode, jl: ^Jit
 			rt.jit_stats.refused += 1
 			jl.state = .never
 			if rt.jit_cfg.trace {
-				jl.why = strings.clone_or_empty(rt_allocator(rt), c.why)
+				jl.why = (strings.clone(c.why, rt_allocator(rt)) or_else "")
 				jit_trace(rt, cat(ctx, "jit: refused ", atom_utf8(rt, b.func_name), " loop at ", int_str(jl.header), ": ", c.why))
 			}
 			return
@@ -4765,7 +4765,7 @@ int_str :: proc(n: int) -> string {
 		i -= 1
 		buf[i] = '-'
 	}
-	return string(slice.clone_or_nil(context.allocator, buf[i:]))
+	return string((slice.clone(buf[i:], context.allocator) or_else nil))
 }
 
 @(private = "file")
@@ -4783,15 +4783,15 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 		return .refuse
 	}
 	c.ss = min(max(int(b.stack_size), 1) + 6, JIT_STACK_MAX)   // (+ room for the temporaries of stack shuffles)
-	c.skind = memory.allocator_make_slice(context.allocator, Jit_Slot_Kind, c.nslots)
-	c.ref = memory.allocator_make_slice(context.allocator, bool, c.nslots)
-	c.written = memory.allocator_make_slice(context.allocator, bool, c.nslots)
-	c.wl = memory.allocator_make_slice(context.allocator, u32, c.nslots)
-	c.lidx = memory.allocator_make_slice(context.allocator, i32, c.rend - c.header + 1)
+	c.skind = (memory.make_slice(Jit_Slot_Kind, c.nslots, context.allocator) or_else nil)
+	c.ref = (memory.make_slice(bool, c.nslots, context.allocator) or_else nil)
+	c.written = (memory.make_slice(bool, c.nslots, context.allocator) or_else nil)
+	c.wl = (memory.make_slice(u32, c.nslots, context.allocator) or_else nil)
+	c.lidx = (memory.make_slice(i32, c.rend - c.header + 1, context.allocator) or_else nil)
 	for i in 0 ..< len(c.lidx) {c.lidx[i] = -1}
 
 	// pass 1: the region's instructions, the slots they use, the leaders
-	leader := memory.allocator_make_slice(context.allocator, bool, c.rend - c.header + 1)
+	leader := (memory.make_slice(bool, c.rend - c.header + 1, context.allocator) or_else nil)
 	leader[0] = true
 	pc := c.header
 	for pc < c.rend {
@@ -4842,7 +4842,7 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 	for i in 0 ..< c.rend - c.header {
 		if leader[i] {n += 1}
 	}
-	c.lpcs = memory.allocator_make_slice(context.allocator, int, int(n))
+	c.lpcs = (memory.make_slice(int, int(n), context.allocator) or_else nil)
 	n = 0
 	for i in 0 ..< c.rend - c.header {
 		if leader[i] {
@@ -4853,14 +4853,14 @@ jit_translate :: proc(c: ^Jc, f: ^Frame) -> Jit_Outcome {
 	}
 	c.nleaders = n
 	c.nblocks = n - 1
-	c.lstate = memory.allocator_make_slice(context.allocator, Jit_State, int(n))
-	c.lvalid = memory.allocator_make_slice(context.allocator, bool, int(n))
+	c.lstate = (memory.make_slice(Jit_State, int(n), context.allocator) or_else nil)
+	c.lvalid = (memory.make_slice(bool, int(n), context.allocator) or_else nil)
 
 	// the speculated type of each slot the region uses; a loop that calls leaves to the frame's memory the locals a
 	// closure may reach (captured ones, the arguments of a function with a mapped arguments object)
 	mapped := c.calls && jit_has_mapped_arguments(b)
 	n_i, n_f: u32
-	c.arr_ord = memory.allocator_make_slice(context.allocator, int, c.nslots)
+	c.arr_ord = (memory.make_slice(int, c.nslots, context.allocator) or_else nil)
 	c.jl.n_arr = 0
 	for s in 0 ..< c.nslots {
 		c.arr_ord[s] = -1
@@ -5119,7 +5119,7 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 	// -- the module around the function (after its code: what the code calls is known then)
 	m: Wbuf
 	sec: Wbuf
-	collections.array_alloc_append_slice(&m, []u8{0, 'a', 's', 'm', 1, 0, 0, 0})
+	collections.append_slice(&m, []u8{0, 'a', 's', 'm', 1, 0, 0, 0})
 	// types: 0 = (args, locals, stack, arrays, refs, frame: i32) -> i64, then the helpers' (Jit_Helper)
 	w_uleb(&sec, 1 + len(Jit_Helper))
 	w_u8(&sec, 0x60)
@@ -5181,10 +5181,10 @@ jit_emit :: proc(c: ^Jc, f: ^Frame) {
 	w_u8(&body, W_I64)
 	w_uleb(&body, u64(c.nf))
 	w_u8(&body, W_F64)
-	for x in collections.array_alloc_slice(&c.out) {collections.array_alloc_append(&body, x)}
+	for x in collections.to_slice(&c.out) {collections.append(&body, x)}
 	w_uleb(&sec, 1)
 	w_uleb(&sec, u64(body.count))
-	for x in collections.array_alloc_slice(&body) {collections.array_alloc_append(&sec, x)}
+	for x in collections.to_slice(&body) {collections.append(&sec, x)}
 	w_section(&m, 10, &sec)
 	c.out = m
 }
@@ -5402,7 +5402,7 @@ jit_insn :: proc(c: ^Jc, f: ^Frame, op: Opcode, pc: int) -> bool {
 		for i in max(0, n - int(opcode_info[op].n_pop)) ..< n {
 			t := c.st.t[i]
 			if t == .O || t == .P || t == .V {
-				j_fail(c, (strings.concatenate(context.allocator, []string{"object used as a number by ", (proc "contextless" (_v: Opcode) -> string { #partial switch _v { case .invalid: return "invalid"; case .push_i32: return "push_i32"; case .push_const: return "push_const"; case .fclosure: return "fclosure"; case .push_atom_value: return "push_atom_value"; case .private_symbol: return "private_symbol"; case .undefined: return "undefined"; case .null: return "null"; case .push_this: return "push_this"; case .push_false: return "push_false"; case .push_true: return "push_true"; case .object: return "object"; case .special_object: return "special_object"; case .rest: return "rest"; case .drop: return "drop"; case .nip: return "nip"; case .nip1: return "nip1"; case .dup: return "dup"; case .dup1: return "dup1"; case .dup2: return "dup2"; case .dup3: return "dup3"; case .insert2: return "insert2"; case .insert3: return "insert3"; case .insert4: return "insert4"; case .perm3: return "perm3"; case .perm4: return "perm4"; case .perm5: return "perm5"; case .swap: return "swap"; case .swap2: return "swap2"; case .rot3l: return "rot3l"; case .rot3r: return "rot3r"; case .rot4l: return "rot4l"; case .rot5l: return "rot5l"; case .call_constructor: return "call_constructor"; case .call: return "call"; case .tail_call: return "tail_call"; case .call_method: return "call_method"; case .tail_call_method: return "tail_call_method"; case .array_from: return "array_from"; case .apply: return "apply"; case .op_return: return "op_return"; case .return_undef: return "return_undef"; case .check_ctor_return: return "check_ctor_return"; case .check_ctor: return "check_ctor"; case .init_ctor: return "init_ctor"; case .check_brand: return "check_brand"; case .add_brand: return "add_brand"; case .return_async: return "return_async"; case .op_throw: return "op_throw"; case .throw_error: return "throw_error"; case .eval: return "eval"; case .apply_eval: return "apply_eval"; case .regexp: return "regexp"; case .get_super: return "get_super"; case .op_import: return "op_import"; case .get_var_undef: return "get_var_undef"; case .get_var: return "get_var"; case .put_var: return "put_var"; case .put_var_init: return "put_var_init"; case .get_ref_value: return "get_ref_value"; case .put_ref_value: return "put_ref_value"; case .define_var: return "define_var"; case .check_define_var: return "check_define_var"; case .define_func: return "define_func"; case .get_field: return "get_field"; case .get_field2: return "get_field2"; case .put_field: return "put_field"; case .get_private_field: return "get_private_field"; case .put_private_field: return "put_private_field"; case .define_private_field: return "define_private_field"; case .get_array_el: return "get_array_el"; case .get_array_el2: return "get_array_el2"; case .put_array_el: return "put_array_el"; case .get_super_value: return "get_super_value"; case .put_super_value: return "put_super_value"; case .define_field: return "define_field"; case .set_name: return "set_name"; case .set_name_computed: return "set_name_computed"; case .set_proto: return "set_proto"; case .set_home_object: return "set_home_object"; case .define_array_el: return "define_array_el"; case .append: return "append"; case .copy_data_properties: return "copy_data_properties"; case .define_method: return "define_method"; case .define_method_computed: return "define_method_computed"; case .define_class: return "define_class"; case .define_class_computed: return "define_class_computed"; case .get_loc: return "get_loc"; case .put_loc: return "put_loc"; case .set_loc: return "set_loc"; case .get_arg: return "get_arg"; case .put_arg: return "put_arg"; case .set_arg: return "set_arg"; case .get_var_ref: return "get_var_ref"; case .put_var_ref: return "put_var_ref"; case .set_var_ref: return "set_var_ref"; case .set_loc_uninitialized: return "set_loc_uninitialized"; case .get_loc_check: return "get_loc_check"; case .put_loc_check: return "put_loc_check"; case .put_loc_check_init: return "put_loc_check_init"; case .get_var_ref_check: return "get_var_ref_check"; case .put_var_ref_check: return "put_var_ref_check"; case .put_var_ref_check_init: return "put_var_ref_check_init"; case .close_loc: return "close_loc"; case .if_false: return "if_false"; case .if_true: return "if_true"; case .goto: return "goto"; case .op_catch: return "op_catch"; case .gosub: return "gosub"; case .ret: return "ret"; case .nip_catch: return "nip_catch"; case .check_object: return "check_object"; case .to_object: return "to_object"; case .to_propkey: return "to_propkey"; case .to_propkey2: return "to_propkey2"; case .with_get_var: return "with_get_var"; case .with_put_var: return "with_put_var"; case .with_delete_var: return "with_delete_var"; case .with_make_ref: return "with_make_ref"; case .with_get_ref: return "with_get_ref"; case .with_get_ref_undef: return "with_get_ref_undef"; case .make_loc_ref: return "make_loc_ref"; case .make_arg_ref: return "make_arg_ref"; case .make_var_ref_ref: return "make_var_ref_ref"; case .make_var_ref: return "make_var_ref"; case .for_in_start: return "for_in_start"; case .for_of_start: return "for_of_start"; case .for_await_of_start: return "for_await_of_start"; case .for_in_next: return "for_in_next"; case .for_of_next: return "for_of_next"; case .iterator_get_value_done: return "iterator_get_value_done"; case .iterator_close: return "iterator_close"; case .iterator_next: return "iterator_next"; case .iterator_call: return "iterator_call"; case .initial_yield: return "initial_yield"; case .yield: return "yield"; case .yield_star: return "yield_star"; case .async_yield_star: return "async_yield_star"; case .await: return "await"; case .neg: return "neg"; case .plus: return "plus"; case .dec: return "dec"; case .inc: return "inc"; case .post_dec: return "post_dec"; case .post_inc: return "post_inc"; case .dec_loc: return "dec_loc"; case .inc_loc: return "inc_loc"; case .add_loc: return "add_loc"; case .op_not: return "op_not"; case .lnot: return "lnot"; case .op_typeof: return "op_typeof"; case .delete: return "delete"; case .delete_var: return "delete_var"; case .mul: return "mul"; case .div: return "div"; case .mod: return "mod"; case .add: return "add"; case .sub: return "sub"; case .shl: return "shl"; case .sar: return "sar"; case .shr: return "shr"; case .op_and: return "op_and"; case .xor: return "xor"; case .op_or: return "op_or"; case .pow: return "pow"; case .lt: return "lt"; case .lte: return "lte"; case .gt: return "gt"; case .gte: return "gte"; case .instanceof: return "instanceof"; case .op_in: return "op_in"; case .eq: return "eq"; case .neq: return "neq"; case .strict_eq: return "strict_eq"; case .strict_neq: return "strict_neq"; case .is_undefined_or_null: return "is_undefined_or_null"; case .private_in: return "private_in"; case .push_bigint_i32: return "push_bigint_i32"; case .using_dispose_init: return "using_dispose_init"; case .using_dispose: return "using_dispose"; case .using_dispose_async: return "using_dispose_async"; case .using_dispose_merge: return "using_dispose_merge"; case .using_dispose_end: return "using_dispose_end"; case .using_check: return "using_check"; case .op_nop: return "op_nop"; case .push_minus1: return "push_minus1"; case .push_0: return "push_0"; case .push_1: return "push_1"; case .push_2: return "push_2"; case .push_3: return "push_3"; case .push_4: return "push_4"; case .push_5: return "push_5"; case .push_6: return "push_6"; case .push_7: return "push_7"; case .push_i8: return "push_i8"; case .push_i16: return "push_i16"; case .push_const8: return "push_const8"; case .fclosure8: return "fclosure8"; case .push_empty_string: return "push_empty_string"; case .get_loc8: return "get_loc8"; case .put_loc8: return "put_loc8"; case .set_loc8: return "set_loc8"; case .get_loc0_loc1: return "get_loc0_loc1"; case .get_loc0: return "get_loc0"; case .get_loc1: return "get_loc1"; case .get_loc2: return "get_loc2"; case .get_loc3: return "get_loc3"; case .put_loc0: return "put_loc0"; case .put_loc1: return "put_loc1"; case .put_loc2: return "put_loc2"; case .put_loc3: return "put_loc3"; case .set_loc0: return "set_loc0"; case .set_loc1: return "set_loc1"; case .set_loc2: return "set_loc2"; case .set_loc3: return "set_loc3"; case .get_arg0: return "get_arg0"; case .get_arg1: return "get_arg1"; case .get_arg2: return "get_arg2"; case .get_arg3: return "get_arg3"; case .put_arg0: return "put_arg0"; case .put_arg1: return "put_arg1"; case .put_arg2: return "put_arg2"; case .put_arg3: return "put_arg3"; case .set_arg0: return "set_arg0"; case .set_arg1: return "set_arg1"; case .set_arg2: return "set_arg2"; case .set_arg3: return "set_arg3"; case .get_var_ref0: return "get_var_ref0"; case .get_var_ref1: return "get_var_ref1"; case .get_var_ref2: return "get_var_ref2"; case .get_var_ref3: return "get_var_ref3"; case .put_var_ref0: return "put_var_ref0"; case .put_var_ref1: return "put_var_ref1"; case .put_var_ref2: return "put_var_ref2"; case .put_var_ref3: return "put_var_ref3"; case .set_var_ref0: return "set_var_ref0"; case .set_var_ref1: return "set_var_ref1"; case .set_var_ref2: return "set_var_ref2"; case .set_var_ref3: return "set_var_ref3"; case .get_length: return "get_length"; case .if_false8: return "if_false8"; case .if_true8: return "if_true8"; case .goto8: return "goto8"; case .goto16: return "goto16"; case .call0: return "call0"; case .call1: return "call1"; case .call2: return "call2"; case .call3: return "call3"; case .is_undefined: return "is_undefined"; case .is_null: return "is_null"; case .typeof_is_undefined: return "typeof_is_undefined"; case .typeof_is_function: return "typeof_is_function"; case .lazy_body: return "lazy_body"; }; return "" })(op)}) or_else ""))
+				j_fail(c, (strings.concatenate([]string{"object used as a number by ", (proc "contextless" (_v: Opcode) -> string { #partial switch _v { case .invalid: return "invalid"; case .push_i32: return "push_i32"; case .push_const: return "push_const"; case .fclosure: return "fclosure"; case .push_atom_value: return "push_atom_value"; case .private_symbol: return "private_symbol"; case .undefined: return "undefined"; case .null: return "null"; case .push_this: return "push_this"; case .push_false: return "push_false"; case .push_true: return "push_true"; case .object: return "object"; case .special_object: return "special_object"; case .rest: return "rest"; case .drop: return "drop"; case .nip: return "nip"; case .nip1: return "nip1"; case .dup: return "dup"; case .dup1: return "dup1"; case .dup2: return "dup2"; case .dup3: return "dup3"; case .insert2: return "insert2"; case .insert3: return "insert3"; case .insert4: return "insert4"; case .perm3: return "perm3"; case .perm4: return "perm4"; case .perm5: return "perm5"; case .swap: return "swap"; case .swap2: return "swap2"; case .rot3l: return "rot3l"; case .rot3r: return "rot3r"; case .rot4l: return "rot4l"; case .rot5l: return "rot5l"; case .call_constructor: return "call_constructor"; case .call: return "call"; case .tail_call: return "tail_call"; case .call_method: return "call_method"; case .tail_call_method: return "tail_call_method"; case .array_from: return "array_from"; case .apply: return "apply"; case .op_return: return "op_return"; case .return_undef: return "return_undef"; case .check_ctor_return: return "check_ctor_return"; case .check_ctor: return "check_ctor"; case .init_ctor: return "init_ctor"; case .check_brand: return "check_brand"; case .add_brand: return "add_brand"; case .return_async: return "return_async"; case .op_throw: return "op_throw"; case .throw_error: return "throw_error"; case .eval: return "eval"; case .apply_eval: return "apply_eval"; case .regexp: return "regexp"; case .get_super: return "get_super"; case .op_import: return "op_import"; case .get_var_undef: return "get_var_undef"; case .get_var: return "get_var"; case .put_var: return "put_var"; case .put_var_init: return "put_var_init"; case .get_ref_value: return "get_ref_value"; case .put_ref_value: return "put_ref_value"; case .define_var: return "define_var"; case .check_define_var: return "check_define_var"; case .define_func: return "define_func"; case .get_field: return "get_field"; case .get_field2: return "get_field2"; case .put_field: return "put_field"; case .get_private_field: return "get_private_field"; case .put_private_field: return "put_private_field"; case .define_private_field: return "define_private_field"; case .get_array_el: return "get_array_el"; case .get_array_el2: return "get_array_el2"; case .put_array_el: return "put_array_el"; case .get_super_value: return "get_super_value"; case .put_super_value: return "put_super_value"; case .define_field: return "define_field"; case .set_name: return "set_name"; case .set_name_computed: return "set_name_computed"; case .set_proto: return "set_proto"; case .set_home_object: return "set_home_object"; case .define_array_el: return "define_array_el"; case .append: return "append"; case .copy_data_properties: return "copy_data_properties"; case .define_method: return "define_method"; case .define_method_computed: return "define_method_computed"; case .define_class: return "define_class"; case .define_class_computed: return "define_class_computed"; case .get_loc: return "get_loc"; case .put_loc: return "put_loc"; case .set_loc: return "set_loc"; case .get_arg: return "get_arg"; case .put_arg: return "put_arg"; case .set_arg: return "set_arg"; case .get_var_ref: return "get_var_ref"; case .put_var_ref: return "put_var_ref"; case .set_var_ref: return "set_var_ref"; case .set_loc_uninitialized: return "set_loc_uninitialized"; case .get_loc_check: return "get_loc_check"; case .put_loc_check: return "put_loc_check"; case .put_loc_check_init: return "put_loc_check_init"; case .get_var_ref_check: return "get_var_ref_check"; case .put_var_ref_check: return "put_var_ref_check"; case .put_var_ref_check_init: return "put_var_ref_check_init"; case .close_loc: return "close_loc"; case .if_false: return "if_false"; case .if_true: return "if_true"; case .goto: return "goto"; case .op_catch: return "op_catch"; case .gosub: return "gosub"; case .ret: return "ret"; case .nip_catch: return "nip_catch"; case .check_object: return "check_object"; case .to_object: return "to_object"; case .to_propkey: return "to_propkey"; case .to_propkey2: return "to_propkey2"; case .with_get_var: return "with_get_var"; case .with_put_var: return "with_put_var"; case .with_delete_var: return "with_delete_var"; case .with_make_ref: return "with_make_ref"; case .with_get_ref: return "with_get_ref"; case .with_get_ref_undef: return "with_get_ref_undef"; case .make_loc_ref: return "make_loc_ref"; case .make_arg_ref: return "make_arg_ref"; case .make_var_ref_ref: return "make_var_ref_ref"; case .make_var_ref: return "make_var_ref"; case .for_in_start: return "for_in_start"; case .for_of_start: return "for_of_start"; case .for_await_of_start: return "for_await_of_start"; case .for_in_next: return "for_in_next"; case .for_of_next: return "for_of_next"; case .iterator_get_value_done: return "iterator_get_value_done"; case .iterator_close: return "iterator_close"; case .iterator_next: return "iterator_next"; case .iterator_call: return "iterator_call"; case .initial_yield: return "initial_yield"; case .yield: return "yield"; case .yield_star: return "yield_star"; case .async_yield_star: return "async_yield_star"; case .await: return "await"; case .neg: return "neg"; case .plus: return "plus"; case .dec: return "dec"; case .inc: return "inc"; case .post_dec: return "post_dec"; case .post_inc: return "post_inc"; case .dec_loc: return "dec_loc"; case .inc_loc: return "inc_loc"; case .add_loc: return "add_loc"; case .op_not: return "op_not"; case .lnot: return "lnot"; case .op_typeof: return "op_typeof"; case .delete: return "delete"; case .delete_var: return "delete_var"; case .mul: return "mul"; case .div: return "div"; case .mod: return "mod"; case .add: return "add"; case .sub: return "sub"; case .shl: return "shl"; case .sar: return "sar"; case .shr: return "shr"; case .op_and: return "op_and"; case .xor: return "xor"; case .op_or: return "op_or"; case .pow: return "pow"; case .lt: return "lt"; case .lte: return "lte"; case .gt: return "gt"; case .gte: return "gte"; case .instanceof: return "instanceof"; case .op_in: return "op_in"; case .eq: return "eq"; case .neq: return "neq"; case .strict_eq: return "strict_eq"; case .strict_neq: return "strict_neq"; case .is_undefined_or_null: return "is_undefined_or_null"; case .private_in: return "private_in"; case .push_bigint_i32: return "push_bigint_i32"; case .using_dispose_init: return "using_dispose_init"; case .using_dispose: return "using_dispose"; case .using_dispose_async: return "using_dispose_async"; case .using_dispose_merge: return "using_dispose_merge"; case .using_dispose_end: return "using_dispose_end"; case .using_check: return "using_check"; case .op_nop: return "op_nop"; case .push_minus1: return "push_minus1"; case .push_0: return "push_0"; case .push_1: return "push_1"; case .push_2: return "push_2"; case .push_3: return "push_3"; case .push_4: return "push_4"; case .push_5: return "push_5"; case .push_6: return "push_6"; case .push_7: return "push_7"; case .push_i8: return "push_i8"; case .push_i16: return "push_i16"; case .push_const8: return "push_const8"; case .fclosure8: return "fclosure8"; case .push_empty_string: return "push_empty_string"; case .get_loc8: return "get_loc8"; case .put_loc8: return "put_loc8"; case .set_loc8: return "set_loc8"; case .get_loc0_loc1: return "get_loc0_loc1"; case .get_loc0: return "get_loc0"; case .get_loc1: return "get_loc1"; case .get_loc2: return "get_loc2"; case .get_loc3: return "get_loc3"; case .put_loc0: return "put_loc0"; case .put_loc1: return "put_loc1"; case .put_loc2: return "put_loc2"; case .put_loc3: return "put_loc3"; case .set_loc0: return "set_loc0"; case .set_loc1: return "set_loc1"; case .set_loc2: return "set_loc2"; case .set_loc3: return "set_loc3"; case .get_arg0: return "get_arg0"; case .get_arg1: return "get_arg1"; case .get_arg2: return "get_arg2"; case .get_arg3: return "get_arg3"; case .put_arg0: return "put_arg0"; case .put_arg1: return "put_arg1"; case .put_arg2: return "put_arg2"; case .put_arg3: return "put_arg3"; case .set_arg0: return "set_arg0"; case .set_arg1: return "set_arg1"; case .set_arg2: return "set_arg2"; case .set_arg3: return "set_arg3"; case .get_var_ref0: return "get_var_ref0"; case .get_var_ref1: return "get_var_ref1"; case .get_var_ref2: return "get_var_ref2"; case .get_var_ref3: return "get_var_ref3"; case .put_var_ref0: return "put_var_ref0"; case .put_var_ref1: return "put_var_ref1"; case .put_var_ref2: return "put_var_ref2"; case .put_var_ref3: return "put_var_ref3"; case .set_var_ref0: return "set_var_ref0"; case .set_var_ref1: return "set_var_ref1"; case .set_var_ref2: return "set_var_ref2"; case .set_var_ref3: return "set_var_ref3"; case .get_length: return "get_length"; case .if_false8: return "if_false8"; case .if_true8: return "if_true8"; case .goto8: return "goto8"; case .goto16: return "goto16"; case .call0: return "call0"; case .call1: return "call1"; case .call2: return "call2"; case .call3: return "call3"; case .is_undefined: return "is_undefined"; case .is_null: return "is_null"; case .typeof_is_undefined: return "typeof_is_undefined"; case .typeof_is_function: return "typeof_is_function"; case .lazy_body: return "lazy_body"; }; return "" })(op)}, context.allocator) or_else ""))
 				return false
 			}
 		}

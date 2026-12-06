@@ -3,7 +3,6 @@
 #import "std:math"
 #import "std:testing"
 #import "std:memory"
-fmt :: #import "std:format"
 
 // The planned FFT against the definition, the vector multiply-add against its scalar reference, and the staged
 // convolver against a direct convolution, with impulses long enough to reach every stage.
@@ -26,11 +25,13 @@ the_planned_fft_is_the_dft :: proc(t: ^testing.T) {
 		plan := fft_plan_make(n)
 		defer fft_plan_destroy(&plan)
 		for inverse in ([2]bool{false, true}) {
-			xr, xi := memory.allocator_make_slice(context.allocator, f64, int(n)), memory.allocator_make_slice(context.allocator, f64, int(n))
-			defer { memory.allocator_free_slice(context.allocator, xr); memory.allocator_free_slice(context.allocator, xi) }
+			xr, _ := memory.make_slice(f64, int(n), context.allocator)
+			xi, _ := memory.make_slice(f64, int(n), context.allocator)
+			defer { memory.free(xr, context.allocator); memory.free(xi, context.allocator) }
 			for i in 0 ..< n { xr[i], xi[i] = f64(next(&r)), f64(next(&r)) }
-			re, im := memory.allocator_make_slice(context.allocator, f64, int(n)), memory.allocator_make_slice(context.allocator, f64, int(n))
-			defer { memory.allocator_free_slice(context.allocator, re); memory.allocator_free_slice(context.allocator, im) }
+			re, _ := memory.make_slice(f64, int(n), context.allocator)
+			im, _ := memory.make_slice(f64, int(n), context.allocator)
+			defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
 			copy(re, xr)
 			copy(im, xi)
 			fft_planned(&plan, re, im, inverse)
@@ -46,7 +47,7 @@ the_planned_fft_is_the_dft :: proc(t: ^testing.T) {
 				}
 				worst = max(worst, abs(sr - re[k]), abs(si - im[k]))
 			}
-			testing.expectf(t, worst < 1e-9 * f64(n), "n %d, inverse %v: off by %v", fmt.value(n), fmt.value(inverse), fmt.value(worst))
+			testing.expectf(t, worst < 1e-9 * f64(n), "n {}, inverse {}: off by {}", n, inverse, worst)
 		}
 	}
 }
@@ -56,8 +57,8 @@ the_vector_multiply_add_is_the_scalar_one :: proc(t: ^testing.T) {
 	r := Rng{4242}
 	for n in 1 ..= 33 {
 		for off in 0 ..< 4 {
-			buf := memory.allocator_make_slice(context.allocator, f32, int(8 * (n + off)))
-			defer memory.allocator_free_slice(context.allocator, buf)
+			buf, _ := memory.make_slice(f32, int(8 * (n + off)), context.allocator)
+			defer memory.free(buf, context.allocator)
 			for &v in buf { v = next(&r) * 100 }
 			part :: proc(buf: []f32, k, n, off: int) -> []f32 { return buf[k * (len(buf) / 8) + off:][:n] }
 			ar, ai := part(buf, 0, n, off), part(buf, 1, n, off)
@@ -72,7 +73,7 @@ the_vector_multiply_add_is_the_scalar_one :: proc(t: ^testing.T) {
 				// (the same operations in the same order; the slack is for a compiler that fuses a multiply-add)
 				if abs(ar[i] - br[i]) > 1e-2 || abs(ai[i] - bi[i]) > 1e-2 { same = false }
 			}
-			testing.expectf(t, same, "width %d, offset %d", fmt.value(n), fmt.value(off))
+			testing.expectf(t, same, "width {}, offset {}", n, off)
 		}
 	}
 }
@@ -135,7 +136,7 @@ a_long_impulse_convolves_through_every_stage :: proc(t: ^testing.T) {
 					want = direct(pcm_channel(input, 0), pcm_channel(ir, oc), n) + direct(pcm_channel(input, 1), pcm_channel(ir, 2 + oc), n)
 				}
 				if abs(f64(o[n]) - want) > 2e-3 {
-					testing.expectf(t, false, "%d impulse channels, output %d, frame %d: %v, want %v", fmt.value(channels), fmt.value(oc), fmt.value(n), fmt.value(o[n]), fmt.value(want))
+					testing.expectf(t, false, "{} impulse channels, output {}, frame {}: {}, want {}", channels, oc, n, o[n], want)
 					break
 				}
 			}
@@ -158,7 +159,7 @@ the_impulse_is_cut_at_max_seconds :: proc(t: ^testing.T) {
 	for i in 0 ..< 1024 {
 		want := i < 200 ? x[i] : 0
 		if abs(o[i] - want) > 1e-4 {
-			testing.expectf(t, false, "frame %d: %v, want %v", fmt.value(i), fmt.value(o[i]), fmt.value(want))
+			testing.expectf(t, false, "frame {}: {}, want {}", i, o[i], want)
 			break
 		}
 	}

@@ -107,7 +107,7 @@ destroy :: proc(e: ^Env) {
 @(private)
 console_sink :: proc(user: rawptr, level: page.Log_Level, message: string) {
 	d := (^Doc)(user)
-	collections.array_alloc_append(&d.console, Message{level, strings.clone_or_empty(context.allocator, message)})
+	collections.append(&d.console, Message{level, (strings.clone(message, context.allocator) or_else "")})
 	if d.on_console != nil { d.on_console(d, level, message) }
 }
 
@@ -115,7 +115,7 @@ console_sink :: proc(user: rawptr, level: page.Log_Level, message: string) {
 @(private)
 navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 	d := (^Doc)(user)
-	collections.array_alloc_append(&d.navigations, fmt.printf_alloc(context.allocator, "%d %s", fmt.value(int(req.kind)), fmt.value(req.url)))
+	collections.append(&d.navigations, fmt.to_string("{} {}", int(req.kind), req.url))
 	if d.root == nil || d.page != p { return }
 	sh := &d.session
 	#partial switch req.kind {
@@ -130,7 +130,7 @@ navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 		navigation_start(d, req.url, &p.env)
 	case .Reload:
 		if req.has_nav_state { page.session_set_nav_state(sh, req.nav_state, true) }
-		navigation_start(d, strings.clone_or_empty(context.temp_allocator, p.env.location.href), &p.env)
+		navigation_start(d, (strings.clone(p.env.location.href, context.temp_allocator) or_else ""), &p.env)
 	case .Traverse:
 		// an entry of the document: popstate there; another document's: the window loads it again (no back/forward cache here)
 		e := page.session_peek(sh, req.delta)
@@ -141,7 +141,7 @@ navigate_hook :: proc(user: rawptr, p: ^page.Page, req: page.Navigate_Request) {
 		if d.page != p || p.closed { return }
 		page.session_goto(sh, e)
 		if bfcache_start(d, e.id) { return }
-		navigation_start(d, strings.clone_or_empty(context.temp_allocator, e.url), &p.env)
+		navigation_start(d, (strings.clone(e.url, context.temp_allocator) or_else ""), &p.env)
 	}
 }
 
@@ -151,11 +151,11 @@ open_hook :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) -> ^page.
 	opener := (^Doc)(user)
 	root := opener.root != nil ? opener.root : opener
 	e := opener.env
-	d := memory.allocator_new(context.allocator, Doc)
+	d := (memory.new(Doc, context.allocator) or_else nil)
 	d.env = e
 	d.root = root
 	d.on_console, d.user = root.on_console, root.user   // (the caller tells them apart by Doc.root)
-	d.url = strings.clone_or_empty(context.allocator, req.url)
+	d.url = (strings.clone(req.url, context.allocator) or_else "")
 	d.created_ns = host.now_ns(&e.loop)
 	d.scope = base.scope_make("window", e.process)
 	d.top = page.navigable_top_new()
@@ -164,7 +164,7 @@ open_hook :: proc(user: rawptr, p: ^page.Page, req: page.Open_Request) -> ^page.
 	page.session_push(&d.session, req.url, 0, max_entries = e.settings.web.history_max_entries)
 	connect(d)
 	d.parsed = true
-	collections.array_alloc_append(&root.popups, d)
+	collections.append(&root.popups, d)
 	if !page.open_is_blank(req.url) { navigation_start(d, req.url, &req.source.env, req.noreferrer) }
 	return d.top
 }
@@ -175,8 +175,8 @@ close_hook :: proc(user: rawptr, p: ^page.Page) {
 	d := (^Doc)(user)
 	root := d.root
 	if root == nil || d.page != p { return }
-	for x, i in collections.array_alloc_slice(&root.popups) {
-		if x == d { collections.array_alloc_ordered_remove(&root.popups, i); break }
+	for x, i in collections.to_slice(&root.popups) {
+		if x == d { collections.ordered_remove(&root.popups, i); break }
 	}
 	doc_free(d)
 }
@@ -186,12 +186,12 @@ close_hook :: proc(user: rawptr, p: ^page.Page) {
 connect :: proc(d: ^Doc) {
 	e := d.env
 	page.navigable_attach(d.top, d.page)
-	page.set_embedder(d.page, {navigate = navigate_hook, user = d, session = d.root != nil ? &d.session : nil, tab_key = fmt.printf_alloc(context.temp_allocator, "window-%p", fmt.value(d)), storage = embed.world_storage(&e.world), open = open_hook, close = close_hook})
+	page.set_embedder(d.page, {navigate = navigate_hook, user = d, session = d.root != nil ? &d.session : nil, tab_key = fmt.temp("window-{:p}", d), storage = embed.world_storage(&e.world), open = open_hook, close = close_hook})
 }
 
 // Navigates a new document to `url`. Follow it with `pump`; `close` frees it.
 open :: proc(e: ^Env, url: string, on_console: proc(d: ^Doc, level: page.Log_Level, text: string) = nil, user: rawptr = nil) -> ^Doc {
-	d := memory.allocator_new(context.allocator, Doc)
+	d := (memory.new(Doc, context.allocator) or_else nil)
 	d.env = e
 	d.on_console = on_console
 	d.user = user
@@ -211,8 +211,8 @@ navigation_start :: proc(d: ^Doc, url: string, initiator: ^fetch.Environment, no
 	if d.has_initiator { fetch.environment_destroy(&d.initiator); d.has_initiator = false }
 	if initiator != nil { d.initiator, d.has_initiator = fetch.environment_clone(initiator^), true }
 	if d.url != url {
-		memory.allocator_free_string(context.allocator, d.url)
-		d.url = strings.clone_or_empty(context.allocator, url)
+		memory.free(d.url, context.allocator)
+		d.url = (strings.clone(url, context.allocator) or_else "")
 	}
 	d.loading = base.scope_make("navigation", d.scope)
 	d.task = fetch.start(&e.loader, {
@@ -236,14 +236,14 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			leave(d)
 			d.shown, d.loading = d.loading, nil
 		}
-		memory.allocator_free_string(context.allocator, d.final_url); memory.allocator_free_string(context.allocator, d.charset); memory.allocator_free_string(context.allocator, d.mime)
+		memory.free(d.final_url, context.allocator); memory.free(d.charset, context.allocator); memory.free(d.mime, context.allocator)
 		d.final_url, d.charset, d.mime = "", "", ""
 		d.parsed = false
 		d.status = r.status
-		d.final_url = strings.clone_or_empty(context.allocator, r.url)
+		d.final_url = (strings.clone(r.url, context.allocator) or_else "")
 		if r.has_mime {
-			if cs, ok := http.mime_param(r.mime, "charset"); ok { d.charset = strings.clone_or_empty(context.allocator, cs) }
-			d.mime = strings.clone_or_empty(context.allocator, http.mime_essence(r.mime))
+			if cs, ok := http.mime_param(r.mime, "charset"); ok { d.charset = (strings.clone(cs, context.allocator) or_else "") }
+			d.mime = (strings.clone(http.mime_essence(r.mime), context.allocator) or_else "")
 		}
 		// a redirect: the window's entry is the final address (a response has no fragment: the entry's stays)
 		if cur := page.session_current(&d.session); d.root != nil && cur != nil && !same_but_fragment(cur.url, r.url) { page.session_replace(&d.session, r.url, set_state = false) }
@@ -256,12 +256,12 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		page.apply_isolation_headers(d.page, r.headers)
 	case .Done:
 		d.task = base.NIL_HANDLE
-		if d.page == nil { d.failed = strings.clone_or_empty(context.allocator, "no response"); return }
+		if d.page == nil { d.failed = (strings.clone("no response", context.allocator) or_else ""); return }
 		page.parse_document(d.page, ev.data, d.charset, document_parsed, d, d.by_type ? d.mime : "")
 	case .Failed:
 		d.task = base.NIL_HANDLE
 		if d.page != nil && d.root != nil { return }   // (a window's next document did not come: it keeps the one it shows)
-		d.failed = strings.clone_or_empty(context.allocator, ev.detail != "" ? ev.detail : "the request failed")
+		d.failed = (strings.clone(ev.detail != "" ? ev.detail : "the request failed", context.allocator) or_else "")
 	}
 }
 
@@ -276,7 +276,7 @@ leave :: proc(d: ^Doc) {
 	defer d.shown = nil
 	if d.root == nil || p == nil || p.closed || page.bfcache_blockers(p) != {} { base.scope_close(d.shown); return }
 	entry: u64
-	for x in collections.array_alloc_slice(&d.session.entries) { if x.doc == page.page_id(p) { entry = x.id } }
+	for x in collections.to_slice(&d.session.entries) { if x.doc == page.page_id(p) { entry = x.id } }
 	if entry == 0 || entry == page.session_current_id(&d.session) { base.scope_close(d.shown); return }
 	page.page_freeze(p)
 	if p.closed { base.scope_close(d.shown); return }
@@ -284,12 +284,12 @@ leave :: proc(d: ^Doc) {
 	for i := d.cached.count - 1; i >= 0; i -= 1 {
 		c := d.cached.data[i]
 		if c.entry == entry || page.session_find(&d.session, c.entry) == nil || c.page.closed {
-			collections.array_alloc_ordered_remove(&d.cached, i)
+			collections.ordered_remove(&d.cached, i)
 			base.scope_close(c.scope)
 		}
 	}
-	collections.array_alloc_append(&d.cached, Cached_Page{entry = entry, scope = d.shown, page = p})
-	for d.cached.count > BFCACHE_MAX_PAGES { base.scope_close(collections.array_alloc_pop_front_or_zero(&d.cached).scope) }
+	collections.append(&d.cached, Cached_Page{entry = entry, scope = d.shown, page = p})
+	for d.cached.count > BFCACHE_MAX_PAGES { s := d.cached.data[0].scope; collections.ordered_remove(&d.cached, 0); base.scope_close(s) }
 }
 
 // A traversal to `entry` (now the session's current one) whose document is in the cache: it comes back in a task of the window's
@@ -297,7 +297,7 @@ leave :: proc(d: ^Doc) {
 @(private)
 bfcache_start :: proc(d: ^Doc, entry: u64) -> bool {
 	found := false
-	for c in collections.array_alloc_slice(&d.cached) { if c.entry == entry && !c.page.closed { found = true } }
+	for c in collections.to_slice(&d.cached) { if c.entry == entry && !c.page.closed { found = true } }
 	if !found { return false }
 	if d.loading != nil { base.scope_close(d.loading) }
 	d.loading, d.task, d.restoring = base.scope_make("navigation", d.scope), base.NIL_HANDLE, entry
@@ -310,15 +310,15 @@ bfcache_start :: proc(d: ^Doc, entry: u64) -> bool {
 @(private)
 bfcache_restore :: proc(d: ^Doc) {
 	at := -1
-	for c, i in collections.array_alloc_slice(&d.cached) { if c.entry == d.restoring && !c.page.closed { at = i; break } }
+	for c, i in collections.to_slice(&d.cached) { if c.entry == d.restoring && !c.page.closed { at = i; break } }
 	d.restoring = 0
 	if at < 0 { return }
 	c := d.cached.data[at]
-	collections.array_alloc_ordered_remove(&d.cached, at)
+	collections.ordered_remove(&d.cached, at)
 	leave(d)
 	d.page, d.shown = c.page, c.scope
-	memory.allocator_free_string(context.allocator, d.final_url)
-	d.final_url = strings.clone_or_empty(context.allocator, c.page.env.location.href)
+	memory.free(d.final_url, context.allocator)
+	d.final_url = (strings.clone(c.page.env.location.href, context.allocator) or_else "")
 	d.parsed = true
 	page.navigable_attach(d.top, d.page)   // (its embedder and its entry are still its own)
 	page.page_thaw(d.page)
@@ -334,7 +334,7 @@ same_but_fragment :: proc(a, b: string) -> bool {
 @(private)
 document_parsed :: proc(p: ^page.Page, user: rawptr, pd: ^page.Parsed_Document) {
 	d := (^Doc)(user)
-	if !pd.decoded { d.failed = strings.clone_or_empty(context.allocator, "the document could not be decoded"); return }
+	if !pd.decoded { d.failed = (strings.clone("the document could not be decoded", context.allocator) or_else ""); return }
 	page.adopt_document(p, pd)
 	if !p.render.adopted { page.render_begin(p) }
 	d.parsed = true
@@ -346,13 +346,13 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, pd: ^page.Parsed_Document) 
 // while it asks for them (in the windows it opened too). True when `until` became true.
 pump :: proc(d: ^Doc, ms: f64, until: proc(d: ^Doc) -> bool = nil) -> bool {
 	e := d.env
-	start := os.tick_now()
+	start := time.monotonic_now()
 	for {
 		if until != nil && until(d) { return true }
-		if time.duration_milliseconds(os.tick_since(start)) >= ms { return until != nil && until(d) }
+		if time.duration_milliseconds(time.monotonic_since(start)) >= ms { return until != nil && until(d) }
 		wait := 5
 		wait = min(wait, run_frames(d))
-		for w in collections.array_alloc_slice(&d.popups) { wait = min(wait, run_frames(w)) }
+		for w in collections.to_slice(&d.popups) { wait = min(wait, run_frames(w)) }
 		host.loop_wait(&e.loop, wait)
 	}
 }
@@ -383,8 +383,8 @@ loaded :: proc(d: ^Doc) -> bool {
 // Closes the document, the windows it opened, and frees them.
 close :: proc(d: ^Doc) {
 	if d == nil { return }
-	for d.popups.count > 0 { doc_free(collections.array_alloc_pop_or_zero(&d.popups)) }
-	collections.array_alloc_destroy(&d.popups)
+	for d.popups.count > 0 { doc_free((collections.pop(&d.popups) or_else {})) }
+	collections.destroy(&d.popups)
 	doc_free(d)
 }
 
@@ -393,12 +393,12 @@ doc_free :: proc(d: ^Doc) {
 	base.scope_close(d.scope)
 	page.navigable_top_free(d.top)
 	page.session_destroy(&d.session)
-	collections.array_alloc_destroy(&d.cached)   // (their scopes are the window's)
+	collections.destroy(&d.cached)   // (their scopes are the window's)
 	if d.has_initiator { fetch.environment_destroy(&d.initiator) }
-	for m in collections.array_alloc_slice(&d.console) { memory.allocator_free_string(context.allocator, m.text) }
-	collections.array_alloc_destroy(&d.console)
-	for n in collections.array_alloc_slice(&d.navigations) { memory.allocator_free_string(context.allocator, n) }
-	collections.array_alloc_destroy(&d.navigations)
-	memory.allocator_free_string(context.allocator, d.url); memory.allocator_free_string(context.allocator, d.final_url); memory.allocator_free_string(context.allocator, d.charset); memory.allocator_free_string(context.allocator, d.failed); memory.allocator_free_string(context.allocator, d.mime)
-	memory.allocator_free_ptr(context.allocator, d)
+	for m in collections.to_slice(&d.console) { memory.free(m.text, context.allocator) }
+	collections.destroy(&d.console)
+	for n in collections.to_slice(&d.navigations) { memory.free(n, context.allocator) }
+	collections.destroy(&d.navigations)
+	memory.free(d.url, context.allocator); memory.free(d.final_url, context.allocator); memory.free(d.charset, context.allocator); memory.free(d.failed, context.allocator); memory.free(d.mime, context.allocator)
+	memory.free(d, context.allocator)
 }

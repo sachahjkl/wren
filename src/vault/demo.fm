@@ -30,7 +30,7 @@ vault_demo :: proc(v: ^Vault, email: string, items: []Demo_Item, unlocked: bool,
 	v.setup_gen += 1
 	v.demo, v.demo_items = true, items
 	string_wipe(&v.email)
-	v.email = strings.clone_or_empty(base.process_allocator(), email)
+	v.email = (strings.clone(email, base.process_allocator()) or_else "")
 	v.pin, v.passkey = pin, false
 	v.remember_refused = true   // (no keyring is asked: an unlock shows its dialog at once)
 	string_wipe(&v.message)
@@ -43,9 +43,9 @@ vault_demo :: proc(v: ^Vault, email: string, items: []Demo_Item, unlocked: bool,
 // The logins of `site` among the items (the Page and Frame sets): the rows that Wren's check keeps (row_matches).
 @(private)
 demo_logins :: proc(v: ^Vault, set: ^Row_Set, site: Site) {
-	set.rows = collections.array_alloc_make(base.process_allocator(), Row, 0)
+	set.rows = collections.array_make(Row, 0, base.process_allocator())
 	for it, i in v.demo_items {
-		if it.kind == .Login && row_matches(site, it.uri, .Domain) { collections.array_alloc_append(&set.rows, demo_row(it, i)) }
+		if it.kind == .Login && row_matches(site, it.uri, .Domain) { collections.append(&set.rows, demo_row(it, i)) }
 	}
 	set.total = set.rows.count
 	set.state = .Ready
@@ -56,14 +56,14 @@ demo_logins :: proc(v: ^Vault, set: ^Row_Set, site: Site) {
 @(private)
 demo_search :: proc(v: ^Vault, set: ^Row_Set) {
 	rows_free(&set.rows)
-	set.rows = collections.array_alloc_make(base.process_allocator(), Row, 0)
-	words := strings.fields_alloc(context.temp_allocator, base.ascii_lower(set.key, context.temp_allocator))
+	set.rows = collections.array_make(Row, 0, base.process_allocator())
+	words := (strings.fields(base.ascii_lower(set.key, context.temp_allocator), context.temp_allocator) or_else nil)
 	items: for it, i in v.demo_items {
 		if set.kinds != {} && it.kind not_in set.kinds { continue }
 		for w in words {
 			if !demo_holds(it.name, w) && !demo_holds(it.username, w) && !demo_holds(it.uri, w) { continue items }
 		}
-		collections.array_alloc_append(&set.rows, demo_row(it, i))
+		collections.append(&set.rows, demo_row(it, i))
 	}
 	set.total = set.rows.count
 	set.state = .Ready
@@ -78,6 +78,6 @@ demo_holds :: proc(text, lower_word: string) -> bool {
 @(private = "file")
 demo_row :: proc(it: Demo_Item, i: int) -> Row {
 	a := base.process_allocator()
-	own :: proc(s: string) -> string { return s == "" ? "" : strings.clone_or_empty(base.process_allocator(), s) }
-	return {id = fmt.printf_alloc(a, "demo-%d", fmt.value(i)), name = own(it.name), username = own(it.username), uri = own(it.uri), kind = it.kind, match = .Domain, has_totp = it.has_totp}
+	own :: proc(s: string) -> string { return s == "" ? "" : (strings.clone(s, base.process_allocator()) or_else "") }
+	return {id = fmt.to_string("demo-{}", i, allocator = a), name = own(it.name), username = own(it.username), uri = own(it.uri), kind = it.kind, match = .Domain, has_totp = it.has_totp}
 }

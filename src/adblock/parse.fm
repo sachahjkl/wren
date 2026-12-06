@@ -164,7 +164,7 @@ parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool 
 		if len(item) > len(buf) { return false }
 		lower_into(buf[:], item)
 		h := entity ? hash_entity(string(buf[:len(item)])) : hash_str(string(buf[:len(item)]))
-		if neg { collections.array_alloc_append(&spec.exc, h) } else { collections.array_alloc_append(&spec.inc, h) }
+		if neg { collections.append(&spec.exc, h) } else { collections.append(&spec.inc, h) }
 	}
 	return spec.inc.count + spec.exc.count > 0
 }
@@ -173,10 +173,10 @@ parse_domain_spec :: proc(s: string, sep: u8, spec: ^Domain_Spec, all_exc: bool 
 spec_normalize :: proc(s: ^Domain_Spec) {
 	norm :: proc(a: ^collections.Array(u32)) {
 		if a.count < 2 { return }
-		slice.sort(collections.array_alloc_slice(a))
+		slice.sort(collections.to_slice(a))
 		w := 1
 		for i in 1 ..< a.count { if a.data[i] != a.data[w - 1] { a.data[w] = a.data[i]; w += 1 } }
-		_ = collections.array_alloc_resize(a, w)
+		_ = collections.resize(a, w)
 	}
 	norm(&s.inc); norm(&s.exc)
 }
@@ -284,7 +284,7 @@ parse_network :: proc(line: string, d: ^Net_Draft) -> bool {
 				if !has_value { return false }
 				ms: Method_Set
 				mneg: Method_Set
-				for m in strings.split_alloc(context.temp_allocator, value, "|") {
+				for m in (strings.split(value, "|", context.temp_allocator) or_else nil) {
 					mm := m
 					isneg := false
 					if strings.has_prefix(mm, "~") { isneg = true; mm = mm[1:] }
@@ -423,13 +423,13 @@ finish_net :: proc(d: ^Net_Draft) {
 	mix(&h, 0xff)
 	for i in 0 ..< len(d.arg) { mix(&h, u64(d.arg[i])) }
 	mix(&h, 0xfe)
-	for v in collections.array_alloc_slice(&d.src.inc) { mix(&h, u64(v)) }
+	for v in collections.to_slice(&d.src.inc) { mix(&h, u64(v)) }
 	mix(&h, 0xfd)
-	for v in collections.array_alloc_slice(&d.src.exc) { mix(&h, u64(v)) }
+	for v in collections.to_slice(&d.src.exc) { mix(&h, u64(v)) }
 	mix(&h, 0xfc)
-	for v in collections.array_alloc_slice(&d.to.inc) { mix(&h, u64(v)) }
+	for v in collections.to_slice(&d.to.inc) { mix(&h, u64(v)) }
 	mix(&h, 0xfb)
-	for v in collections.array_alloc_slice(&d.to.exc) { mix(&h, u64(v)) }
+	for v in collections.to_slice(&d.to.exc) { mix(&h, u64(v)) }
 	d.key = h
 }
 
@@ -600,7 +600,7 @@ parse_cosmetic :: proc(line: string, list: u8, text_off: u32) -> (c: Cos_Draft, 
 // `'ubo-set-constant.js', 'a', 'b'` -> `set-constant, a, b`
 @(private)
 adguard_scriptlet :: proc(inner: string) -> string {
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	rest := inner
 	for len(rest) > 0 {
 		rest = strings.trim_left_space(rest)
@@ -610,7 +610,7 @@ adguard_scriptlet :: proc(inner: string) -> string {
 		end := 1
 		for end < len(rest) && rest[end] != q { if rest[end] == '\\' { end += 1 }; end += 1 }
 		if end >= len(rest) { return "" }
-		collections.array_alloc_append(&parts, rest[1:end])
+		collections.append(&parts, rest[1:end])
 		rest = strings.trim_left_space(rest[end + 1:])
 		if len(rest) > 0 { if rest[0] != ',' { return "" }; rest = rest[1:] }
 	}
@@ -618,8 +618,8 @@ adguard_scriptlet :: proc(inner: string) -> string {
 	name := parts.data[0]
 	for pre in ([]string{"ubo-", "abp-"}) { if strings.has_prefix(name, pre) { name = name[len(pre):] } }
 	name = strings.trim_suffix(name, ".js")
-	sb := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_string(&sb, name)
-	for a in collections.array_alloc_slice(&parts)[1:] { strings.allocator_builder_append_string(&sb, ", "); strings.allocator_builder_append_string(&sb, a) }
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.allocator)
+	strings.builder_write_string(&sb, name)
+	for a in collections.to_slice(&parts)[1:] { strings.builder_write_string(&sb, ", "); strings.builder_write_string(&sb, a) }
+	return strings.to_string(&sb)
 }

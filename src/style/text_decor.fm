@@ -110,7 +110,7 @@ parse_emphasis_style :: proc(cx: ^Cx, vs: []css.Value, dst: ^Text_Emphasis_Style
 	st: Text_Emphasis_Style
 	items := split_items(vs)
 	if len(items) == 1 && tok_is(items[0], .String) {
-		dst^ = {shape = .String, text = strings.clone_or_empty(cx.alloc, items[0].tok.text)}
+		dst^ = {shape = .String, text = (strings.clone(items[0].tok.text, cx.alloc) or_else "")}
 		return true
 	}
 	if len(items) == 0 || len(items) > 2 { return false }
@@ -293,13 +293,13 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 		return false
 	}
 	join :: proc(items: []css.Value, words: []string, alloc: Allocator) -> string {
-		b := strings.allocator_builder_make(alloc)
+		b := strings.builder_make(0, alloc)
 		for w in words {
 			if !has(items, w) { continue }
-			if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-			strings.allocator_builder_append_string(&b, w)
+			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+			strings.builder_write_string(&b, w)
 		}
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	}
 	#partial switch p {
 	case .Text_Decoration_Line:
@@ -318,8 +318,8 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 			texts[i] = css.serialize_values(items[i:i + 1], context.temp_allocator)
 			if texts[i] == "0" { texts[i] = "0px" }
 		}
-		if len(items) == 1 || texts[0] == texts[1] { return strings.clone_or_empty(alloc, texts[0]) }
-		return (strings.concatenate(alloc, []string{texts[0], " ", texts[1]}) or_else "")
+		if len(items) == 1 || texts[0] == texts[1] { return (strings.clone(texts[0], alloc) or_else "") }
+		return (strings.concatenate([]string{texts[0], " ", texts[1]}, alloc) or_else "")
 	}
 	return ""
 }
@@ -327,10 +327,10 @@ text_decor_canonical :: proc(p: Prop, vs: []css.Value, alloc: Allocator) -> stri
 // The value of `text-decoration` as written by its longhands: the shortest that says it.
 text_decoration_canonical :: proc(line, color, line_style, thickness: string, alloc: Allocator) -> string {
 	initial :: proc(v, kw: string) -> bool { return v == "initial" || base.ascii_equal_fold(v, kw) }
-	parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-	if !initial(line, "none") { collections.array_alloc_append(&parts, line) }
-	if !initial(thickness, "auto") { collections.array_alloc_append(&parts, thickness) }
-	if !initial(line_style, "solid") { collections.array_alloc_append(&parts, line_style) }
-	if !initial(color, "currentcolor") { collections.array_alloc_append(&parts, color) }
-	return parts.count == 0 ? "none" : (strings.join(alloc, collections.array_alloc_slice(&parts), " ") or_else "")
+	parts := collections.array_make(string, 4, context.temp_allocator)
+	if !initial(line, "none") { collections.array_append(&parts, line) }
+	if !initial(thickness, "auto") { collections.array_append(&parts, thickness) }
+	if !initial(line_style, "solid") { collections.array_append(&parts, line_style) }
+	if !initial(color, "currentcolor") { collections.array_append(&parts, color) }
+	return parts.count == 0 ? "none" : (strings.join(collections.array_to_slice(&parts), " ", alloc) or_else "")
 }

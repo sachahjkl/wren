@@ -467,7 +467,7 @@ calc_function_of :: proc(n: ^Calc) -> (name: string, args: [3]^Calc, count: int)
 
 @(private)
 calc_node :: proc(alloc: Arena_Alloc, op: Calc_Op, a: ^Calc, b: ^Calc = nil, c: ^Calc = nil) -> ^Calc {
-	n := memory.allocator_new(alloc, Calc)
+	n := (memory.new(Calc, alloc) or_else nil)
 	n.op, n.a, n.b, n.c = op, a, b, c
 	return n
 }
@@ -539,7 +539,7 @@ parse_anchor_function :: proc(f: Value, alloc: Arena_Alloc, size_fn: bool) -> ^C
 		if v.kind == .Token && v.tok.kind == .Ident {
 			if strings.has_prefix(v.tok.text, "--") {
 				if name != "" { return nil }
-				name = strings.clone_or_empty(alloc, v.tok.text)
+				name = (strings.clone(v.tok.text, alloc) or_else "")
 				continue
 			}
 			k, ok := anchor_keyword(base.ascii_lower(v.tok.text), size_fn)
@@ -552,7 +552,7 @@ parse_anchor_function :: proc(f: Value, alloc: Arena_Alloc, size_fn: bool) -> ^C
 		#partial switch v.kind {
 		case .Token:
 			if v.tok.kind != .Percentage { return nil }
-			pct = memory.allocator_new(alloc, Calc)
+			pct = (memory.new(Calc, alloc) or_else nil)
 			pct.op, pct.num, pct.unit = .Dimension, v.tok.num, .Percent
 		case .Function:
 			pct = parse_calc_tree(v, alloc)
@@ -582,9 +582,9 @@ parse_anchor_function :: proc(f: Value, alloc: Arena_Alloc, size_fn: bool) -> ^C
 
 @(private)
 calc_anchor_node :: proc(alloc: Arena_Alloc, op: Calc_Op, name: string, key: Anchor_Keyword) -> ^Calc {
-	n := memory.allocator_new(alloc, Calc)
+	n := (memory.new(Calc, alloc) or_else nil)
 	n.op = op
-	n.anchor = memory.allocator_new(alloc, Anchor_Ref)
+	n.anchor = (memory.new(Anchor_Ref, alloc) or_else nil)
 	n.anchor^ = Anchor_Ref{name = name, side = key}
 	return n
 }
@@ -625,7 +625,7 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 	args :: proc(f: Value, alloc: Arena_Alloc, lo, hi: int) -> ([]^Calc, bool) {
 		parts := split_commas(f.children, context.temp_allocator)
 		if len(parts) < lo || len(parts) > hi { return nil, false }
-		out := memory.allocator_make_slice(context.temp_allocator, ^Calc, len(parts))
+		out := (memory.make_slice(^Calc, len(parts), context.temp_allocator) or_else nil)
 		for p, i in parts {
 			out[i] = calc_sum(trim_values(p), alloc, 0)
 			if out[i] == nil { return nil, false }
@@ -667,7 +667,7 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 		if !ok { return nil }
 		x := xs[0]
 		if calc_has_angle(x) {   // degrees -> radians
-			k := memory.allocator_new(alloc, Calc); k.op, k.num = .Number, 3.14159265358979323846 / 180
+			k := (memory.new(Calc, alloc) or_else nil); k.op, k.num = .Number, 3.14159265358979323846 / 180
 			x = calc_node(alloc, .Mul, x, k)
 		}
 		return calc_node(alloc, name == "sin" ? .Sin : name == "cos" ? .Cos : .Tan, x)
@@ -695,7 +695,7 @@ parse_calc_tree :: proc(f: Value, alloc: Arena_Alloc) -> ^Calc {
 			b = calc_sum(trim_values(parts[1]), alloc, 0)
 			if b == nil { return nil }
 		} else {
-			b = memory.allocator_new(alloc, Calc); b.op, b.num = .Number, 1
+			b = (memory.new(Calc, alloc) or_else nil); b.op, b.num = .Number, 1
 		}
 		n := calc_node(alloc, .Round, a, b)
 		n.strategy = strategy
@@ -715,12 +715,12 @@ CALC_MAX_TREE_DEPTH :: 512
 @(private)
 calc_depth_ok :: proc(root: ^Calc) -> bool {
 	Item :: struct { n: ^Calc, d: int }
-	stack := collections.array_alloc_make(context.temp_allocator, Item, 32)
-	collections.array_alloc_append(&stack, Item{root, 1})
+	stack := collections.array_make(Item, 32, context.temp_allocator)
+	collections.append(&stack, Item{root, 1})
 	for stack.count > 0 {
-		it := collections.array_alloc_pop_or_zero(&stack)
+		it := (collections.pop(&stack) or_else {})
 		if it.d > CALC_MAX_TREE_DEPTH { return false }
-		for k in ([3]^Calc{it.n.a, it.n.b, it.n.c}) { if k != nil { collections.array_alloc_append(&stack, Item{k, it.d + 1}) } }
+		for k in ([3]^Calc{it.n.a, it.n.b, it.n.c}) { if k != nil { collections.append(&stack, Item{k, it.d + 1}) } }
 	}
 	return true
 }
@@ -729,16 +729,16 @@ calc_depth_ok :: proc(root: ^Calc) -> bool {
 calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 	if depth > CALC_MAX_DEPTH || len(vs) == 0 { return nil }
 	// split into terms at top-level + and -  (they must be surrounded by whitespace; a sign glued to a number is part of it)
-	terms := collections.array_alloc_make(context.temp_allocator, ^Calc, 0)
-	signs := collections.array_alloc_make(context.temp_allocator, bool, 0)   // true = subtract
-	cur := collections.array_alloc_make(context.temp_allocator, Value, 0)
+	terms := collections.array_make(^Calc, 0, context.temp_allocator)
+	signs := collections.array_make(bool, 0, context.temp_allocator)   // true = subtract
+	cur := collections.array_make(Value, 0, context.temp_allocator)
 	next_neg := false
 	flush :: proc(cur: ^collections.Array(Value), terms: ^collections.Array(^Calc), signs: ^collections.Array(bool), neg: bool, alloc: Arena_Alloc, depth: int) -> bool {
-		t := calc_product(trim_values(collections.array_alloc_slice(cur)), alloc, depth)
-		collections.array_alloc_clear(cur)
+		t := calc_product(trim_values(collections.to_slice(cur)), alloc, depth)
+		collections.clear(cur)
 		if t == nil { return false }
-		collections.array_alloc_append(terms, t)
-		collections.array_alloc_append(signs, neg)
+		collections.append(terms, t)
+		collections.append(signs, neg)
 		return true
 	}
 	for v in vs {
@@ -747,13 +747,13 @@ calc_sum :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 			next_neg = v.tok.text == "-"
 			continue
 		}
-		collections.array_alloc_append(&cur, v)
+		collections.append(&cur, v)
 	}
 	if !flush(&cur, &terms, &signs, next_neg, alloc, depth) { return nil }
 	acc := terms.data[0]
-	if signs.data[0] { n := memory.allocator_new(alloc, Calc); n.op, n.a = .Neg, acc; acc = n }
+	if signs.data[0] { n := (memory.new(Calc, alloc) or_else nil); n.op, n.a = .Neg, acc; acc = n }
 	for i in 1 ..< terms.count {
-		n := memory.allocator_new(alloc, Calc)
+		n := (memory.new(Calc, alloc) or_else nil)
 		n.op = signs.data[i] ? .Sub : .Add
 		n.a, n.b = acc, terms.data[i]
 		acc = n
@@ -780,7 +780,7 @@ calc_product :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 		if leaf == nil { return nil }
 		expect_operand = false
 		if acc == nil { acc = leaf; continue }
-		n := memory.allocator_new(alloc, Calc)
+		n := (memory.new(Calc, alloc) or_else nil)
 		n.op, n.a, n.b = op, acc, leaf
 		acc = n
 	}
@@ -790,7 +790,7 @@ calc_product :: proc(vs: []Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
 
 @(private)
 calc_leaf :: proc(v: Value, alloc: Arena_Alloc, depth: int) -> ^Calc {
-	n := memory.allocator_new(alloc, Calc)
+	n := (memory.new(Calc, alloc) or_else nil)
 	switch v.kind {
 	case .Token:
 		t := v.tok
@@ -1006,56 +1006,56 @@ ident_of :: proc(input: []Value) -> string {
 
 // Serialises component values back to CSS text (custom properties, var() fallbacks, diagnostics).
 serialize_values :: proc(vs: []Value, allocator: Allocator = context.allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	write_values(&sb, vs)
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private)
-write_values :: proc(sb: ^strings.Allocator_Builder, vs: []Value) {
+write_values :: proc(sb: ^strings.Builder, vs: []Value) {
 	for v in vs {
 		switch v.kind {
 		case .Token: write_token(sb, v.tok)
 		case .Function:
-			strings.allocator_builder_append_string(sb, v.tok.text)
-			strings.allocator_builder_append_byte(sb, '(')
+			strings.builder_write_string(sb, v.tok.text)
+			strings.builder_write_byte(sb, '(')
 			write_values(sb, v.children)
-			strings.allocator_builder_append_byte(sb, ')')
+			strings.builder_write_byte(sb, ')')
 		case .Block:
 			open, close := byte('('), byte(')')
 			#partial switch v.tok.kind {
 			case .Open_Square: open, close = '[', ']'
 			case .Open_Curly: open, close = '{', '}'
 			}
-			strings.allocator_builder_append_byte(sb, open)
+			strings.builder_write_byte(sb, open)
 			write_values(sb, v.children)
-			strings.allocator_builder_append_byte(sb, close)
+			strings.builder_write_byte(sb, close)
 		}
 	}
 }
 
 @(private)
-write_token :: proc(sb: ^strings.Allocator_Builder, t: Token) {
-	fmt_num :: proc(sb: ^strings.Allocator_Builder, t: Token) {
-		if t.is_int { fmt.printf_builder(sb, "%d", fmt.value(int(t.num))) } else if !write_short_decimal(sb, t.num) { fmt.printf_builder(sb, "%v", fmt.value(t.num)) }
+write_token :: proc(sb: ^strings.Builder, t: Token) {
+	fmt_num :: proc(sb: ^strings.Builder, t: Token) {
+		if t.is_int { fmt.write(sb, "{}", int(t.num)) } else if !write_short_decimal(sb, t.num) { fmt.write(sb, "{}", t.num) }
 	}
 	#partial switch t.kind {
-	case .Ident: strings.allocator_builder_append_string(sb, t.text)
-	case .At_Keyword: strings.allocator_builder_append_byte(sb, '@'); strings.allocator_builder_append_string(sb, t.text)
-	case .Hash: strings.allocator_builder_append_byte(sb, '#'); strings.allocator_builder_append_string(sb, t.text)
+	case .Ident: strings.builder_write_string(sb, t.text)
+	case .At_Keyword: strings.builder_write_byte(sb, '@'); strings.builder_write_string(sb, t.text)
+	case .Hash: strings.builder_write_byte(sb, '#'); strings.builder_write_string(sb, t.text)
 	case .String:
-		strings.allocator_builder_append_byte(sb, '"')
-		for c in transmute([]u8)t.text { if c == '"' || c == '\\' { strings.allocator_builder_append_byte(sb, '\\') }; strings.allocator_builder_append_byte(sb, c) }
-		strings.allocator_builder_append_byte(sb, '"')
-	case .Url: strings.allocator_builder_append_string(sb, "url("); strings.allocator_builder_append_string(sb, t.text); strings.allocator_builder_append_byte(sb, ')')
-	case .Delim: strings.allocator_builder_append_string(sb, t.text)
+		strings.builder_write_byte(sb, '"')
+		for c in transmute([]u8)t.text { if c == '"' || c == '\\' { strings.builder_write_byte(sb, '\\') }; strings.builder_write_byte(sb, c) }
+		strings.builder_write_byte(sb, '"')
+	case .Url: strings.builder_write_string(sb, "url("); strings.builder_write_string(sb, t.text); strings.builder_write_byte(sb, ')')
+	case .Delim: strings.builder_write_string(sb, t.text)
 	case .Number: fmt_num(sb, t)
-	case .Percentage: fmt_num(sb, t); strings.allocator_builder_append_byte(sb, '%')
-	case .Dimension: fmt_num(sb, t); strings.allocator_builder_append_string(sb, t.text)
-	case .Whitespace: strings.allocator_builder_append_byte(sb, ' ')
-	case .Colon: strings.allocator_builder_append_byte(sb, ':')
-	case .Semicolon: strings.allocator_builder_append_byte(sb, ';')
-	case .Comma: strings.allocator_builder_append_byte(sb, ',')
+	case .Percentage: fmt_num(sb, t); strings.builder_write_byte(sb, '%')
+	case .Dimension: fmt_num(sb, t); strings.builder_write_string(sb, t.text)
+	case .Whitespace: strings.builder_write_byte(sb, ' ')
+	case .Colon: strings.builder_write_byte(sb, ':')
+	case .Semicolon: strings.builder_write_byte(sb, ';')
+	case .Comma: strings.builder_write_byte(sb, ',')
 	}
 }
 
@@ -1063,7 +1063,7 @@ write_token :: proc(sb: ^strings.Allocator_Builder, t: Token) {
 // (shortest round trip) without its slow general path: 123.4 is 1234 / 10, and parsing "123.4" gives that very double.
 // False (nothing written) outside 1e-4 <= |v| < 1e6, where %g writes an exponent, or past 6 decimals.
 @(private)
-write_short_decimal :: proc(sb: ^strings.Allocator_Builder, v: f64) -> bool {
+write_short_decimal :: proc(sb: ^strings.Builder, v: f64) -> bool {
 	POW10 := [7]f64{1, 10, 100, 1000, 10000, 100000, 1000000}
 	a := abs(v)
 	if !(a >= 1e-4 && a < 1e6) { return false }   // %g's exponent starts outside
@@ -1072,7 +1072,7 @@ write_short_decimal :: proc(sb: ^strings.Allocator_Builder, v: f64) -> bool {
 		scaled := a * pow[k]
 		m := u64(scaled + 0.5)
 		if f64(m) / pow[k] != a { continue }
-		if v < 0 { strings.allocator_builder_append_byte(sb, '-') }
+		if v < 0 { strings.builder_write_byte(sb, '-') }
 		buf: [24]u8
 		n := len(buf)
 		for i := 0; i == 0 || m > 0 || i <= k; i += 1 {
@@ -1081,7 +1081,7 @@ write_short_decimal :: proc(sb: ^strings.Allocator_Builder, v: f64) -> bool {
 			buf[n] = u8('0' + m % 10)
 			m /= 10
 		}
-		strings.allocator_builder_append_string(sb, string(buf[n:]))
+		strings.builder_write_string(sb, string(buf[n:]))
 		return true
 	}
 	return false

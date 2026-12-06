@@ -32,9 +32,9 @@ time :: #import "std:temporal"
 // What the loop kept of its last frames, to say who drew.
 @(private = "file")
 reasons :: proc(s: ^e2e.Session) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for r in e2e.stats(s).loop.reasons { fmt.printf_builder(&b, "\n  %.0f ms: %s, %s", fmt.value(r.at_ms), fmt.value(r.causes), fmt.value(r.by)) }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	for r in e2e.stats(s).loop.reasons { fmt.write(&b, "\n  {:.0f} ms: {}, {}", r.at_ms, r.causes, r.by) }
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -47,8 +47,8 @@ draws_nothing :: proc(t: ^testing.T, url: string, prefs: []string = nil, loc := 
 	before := e2e.stats(s).loop
 	e2e.rest_turns(s, REST_TURNS)
 	after := e2e.stats(s).loop
-	testing.expectf(t, after.frames == before.frames, "%s: %d frames over %d turns at rest:%s", fmt.value(url), fmt.value(after.frames - before.frames), fmt.value(REST_TURNS), fmt.value(reasons(s)), loc = loc)
-	testing.expectf(t, after.sleeps - before.sleeps >= REST_TURNS, "%s: the loop slept at each turn: %d of %d", fmt.value(url), fmt.value(after.sleeps - before.sleeps), fmt.value(REST_TURNS), loc = loc)
+	testing.expectf(t, after.frames == before.frames, "{}: {} frames over {} turns at rest:{}", url, after.frames - before.frames, REST_TURNS, reasons(s), loc = loc)
+	testing.expectf(t, after.sleeps - before.sleeps >= REST_TURNS, "{}: the loop slept at each turn: {} of {}", url, after.sleeps - before.sleeps, REST_TURNS, loc = loc)
 }
 
 @(test)
@@ -69,7 +69,7 @@ a_timer_that_changes_nothing_draws_nothing_at_rest :: proc(t: ^testing.T) {
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
-	testing.expectf(t, frames == 0, "%d frames over %d turns:%s", fmt.value(frames), fmt.value(REST_TURNS), fmt.value(reasons(s)))
+	testing.expectf(t, frames == 0, "{} frames over {} turns:{}", frames, REST_TURNS, reasons(s))
 	testing.expectf(t, e2e.eval_f64(s, "window.ticks") - ticks >= TICKS_AT_LEAST, "its timer ran meanwhile")
 }
 
@@ -94,13 +94,13 @@ caret_draws_its_own_pixels :: proc(t: ^testing.T, hidden: bool = false, software
 	first := e2e.stats(s).loop
 	e2e.rest_until_frames(s, first.frames + MOVING_FRAMES)
 	last := e2e.stats(s).loop
-	testing.expectf(t, last.causes[.Asked] - first.causes[.Asked] == last.frames - first.frames, "only the caret asks: %d of %d:%s", fmt.value(last.causes[.Asked] - first.causes[.Asked]), fmt.value(last.frames - first.frames), fmt.value(reasons(s)))
+	testing.expectf(t, last.causes[.Asked] - first.causes[.Asked] == last.frames - first.frames, "only the caret asks: {} of {}:{}", last.causes[.Asked] - first.causes[.Asked], last.frames - first.frames, reasons(s))
 	watched_from := first.reasons[len(first.reasons) - 1].at_ms   // (what the loop keeps goes back before the watch)
 	for r in last.reasons {
-		if r.at_ms > watched_from && r.causes != "wake, no frame" { testing.expectf(t, strings.contains(r.by, "forms_shell.odin"), "who drew: %s, %s", fmt.value(r.causes), fmt.value(r.by)) }
+		if r.at_ms > watched_from && r.causes != "wake, no frame" { testing.expectf(t, strings.contains(r.by, "forms_shell.odin"), "who drew: {}, {}", r.causes, r.by) }
 	}
 	_, _, region, whole, partial := render.damage_stats(&s.app.r)
-	testing.expectf(t, partial && region * 100 < whole * CARET_PERCENT_OF_THE_WINDOW, "the caret's pixels alone: %d of %d (%v)", fmt.value(region), fmt.value(whole), fmt.value(partial))
+	testing.expectf(t, partial && region * 100 < whole * CARET_PERCENT_OF_THE_WINDOW, "the caret's pixels alone: {} of {} ({})", region, whole, partial)
 	testing.expect_value(t, render.damage_verify_differences(&s.app.r), 0)
 }
 
@@ -118,12 +118,12 @@ the_address_bars_caret_draws_at_its_flips :: proc(t: ^testing.T) {
 	e2e.wait_at_rest(s)   // (what a start still has to draw is not the caret's)
 	e2e.address_bar_open(s)
 	e2e.wait_at_rest(s, moving_ok = true)
-	began := os.tick_now()
+	began := time.monotonic_now()
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
-	flips := (int(time.duration_milliseconds(os.tick_since(began))) + INTERFACE_CARET_FLIP_MS - 1) / INTERFACE_CARET_FLIP_MS   // (what began counts: 2.1 s holds a fourth flip)
-	testing.expectf(t, frames <= flips + 1, "%d frames for %d flips:%s", fmt.value(frames), fmt.value(flips), fmt.value(reasons(s)))
+	flips := (int(time.duration_milliseconds(time.monotonic_since(began))) + INTERFACE_CARET_FLIP_MS - 1) / INTERFACE_CARET_FLIP_MS   // (what began counts: 2.1 s holds a fourth flip)
+	testing.expectf(t, frames <= flips + 1, "{} frames for {} flips:{}", frames, flips, reasons(s))
 }
 
 // The comparison: a page that moves does draw, and says why.
@@ -134,7 +134,7 @@ a_running_animation_draws :: proc(t: ^testing.T) {
 	first := e2e.stats(s).loop
 	e2e.rest_until_frames(s, first.frames + MOVING_FRAMES)
 	last := e2e.stats(s).loop
-	testing.expectf(t, last.causes[.Page] > first.causes[.Page], "its frames are the page's: %d, then %d:%s", fmt.value(first.causes[.Page]), fmt.value(last.causes[.Page]), fmt.value(reasons(s)))
+	testing.expectf(t, last.causes[.Page] > first.causes[.Page], "its frames are the page's: {}, then {}:{}", first.causes[.Page], last.causes[.Page], reasons(s))
 }
 
 // An animation nobody can see asks for no frame of its own. Under display: none it does not run at all (CSS Animations 1: the style timeline ends it,
@@ -159,12 +159,12 @@ an_animation_far_below_the_fold_draws_nothing_at_rest_and_draws_once_scrolled_to
 	e2e.wait_at_rest(s)
 	at_rest := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
-	testing.expectf(t, e2e.stats(s).loop.frames == at_rest, "%d frames over %d turns at rest:%s", fmt.value(e2e.stats(s).loop.frames - at_rest), fmt.value(REST_TURNS), fmt.value(reasons(s)))
+	testing.expectf(t, e2e.stats(s).loop.frames == at_rest, "{} frames over {} turns at rest:{}", e2e.stats(s).loop.frames - at_rest, REST_TURNS, reasons(s))
 	e2e.eval(s, "document.getElementById('s').scrollIntoView(); 1")
 	first := e2e.stats(s).loop
 	e2e.rest_until_frames(s, first.frames + MOVING_FRAMES)
 	last := e2e.stats(s).loop
-	testing.expectf(t, last.causes[.Page] - first.causes[.Page] >= MOVING_FRAMES - 1, "seen, it draws at every frame: %d, then %d:%s", fmt.value(first.causes[.Page]), fmt.value(last.causes[.Page]), fmt.value(reasons(s)))
+	testing.expectf(t, last.causes[.Page] - first.causes[.Page] >= MOVING_FRAMES - 1, "seen, it draws at every frame: {}, then {}:{}", first.causes[.Page], last.causes[.Page], reasons(s))
 }
 
 @(test)
@@ -174,7 +174,7 @@ an_animation_of_a_size_far_below_the_fold_draws :: proc(t: ^testing.T) {
 	first := e2e.stats(s).loop
 	e2e.rest_until_frames(s, first.frames + MOVING_FRAMES)
 	last := e2e.stats(s).loop
-	testing.expectf(t, last.causes[.Page] > first.causes[.Page], "its frames are the page's: %d, then %d:%s", fmt.value(first.causes[.Page]), fmt.value(last.causes[.Page]), fmt.value(reasons(s)))
+	testing.expectf(t, last.causes[.Page] > first.causes[.Page], "its frames are the page's: {}, then {}:{}", first.causes[.Page], last.causes[.Page], reasons(s))
 }
 
 // A document held for its render-blocking sheet (a gate of the test server) shows the loading bar (first_paint.odin loading_bar). The bar moves at the loading
@@ -196,19 +196,19 @@ held_for_its_sheet :: proc(s: ^e2e.Session) -> bool {
 @(test)
 the_loading_bar_moves_at_the_loading_indicators_rate :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	sheet := e2e.url(server, fmt.printf_alloc(context.temp_allocator, "/firstpaint/f/slow.css?gate=%s", fmt.value(SHEET_GATE)))
-	url := e2e.file_page(e2e.temp_folder(t), "held.html", fmt.printf_alloc(context.temp_allocator, `<!doctype html><meta charset="utf-8"><title>held</title><link rel="stylesheet" href="%s"><p>Held for its sheet.</p>`, fmt.value(sheet)))
+	sheet := e2e.url(server, fmt.temp("/firstpaint/f/slow.css?gate={}", SHEET_GATE))
+	url := e2e.file_page(e2e.temp_folder(t), "held.html", fmt.temp(`<!doctype html><meta charset="utf-8"><title>held</title><link rel="stylesheet" href="{}"><p>Held for its sheet.</p>`, sheet))
 	s := e2e.start(t, {url = "about:blank", prefs = LOADING_PREFS})
 	e2e.wait_idle(s)
 	e2e.navigate_begin(s, url)
 	e2e.wait_until(s, held_for_its_sheet, "the document, held for its sheet")
-	began := os.tick_now()
+	began := time.monotonic_now()
 	before := e2e.stats(s).loop.frames
 	e2e.rest_turns(s, REST_TURNS)
 	frames := e2e.stats(s).loop.frames - before
-	turns := (int(time.duration_milliseconds(os.tick_since(began))) * LOADING_FPS + 999) / 1000
+	turns := (int(time.duration_milliseconds(time.monotonic_since(began))) * LOADING_FPS + 999) / 1000
 	testing.expect(t, held_for_its_sheet(s), "still held")
-	testing.expectf(t, frames <= FRAMES_A_TURN * turns + FRAMES_ASKED_BEFORE, "%d frames for %d turns of the bar:%s", fmt.value(frames), fmt.value(turns), fmt.value(reasons(s)))
+	testing.expectf(t, frames <= FRAMES_A_TURN * turns + FRAMES_ASKED_BEFORE, "{} frames for {} turns of the bar:{}", frames, turns, reasons(s))
 	e2e.open_gate(server, SHEET_GATE)
 	e2e.wait_load(s)
 }

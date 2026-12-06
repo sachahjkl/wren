@@ -251,9 +251,9 @@ Ceremony :: struct {
 }
 
 ceremony_make :: proc(kind: Ceremony_Kind) -> ^Ceremony {
-	c := memory.allocator_new(context.allocator, Ceremony)
+	c, _ := memory.new(Ceremony, context.allocator)
 	c.kind = kind
-	if !base.arena_init_growing(&c.arena) { memory.allocator_free_ptr(context.allocator, c); return nil }
+	if !base.arena_init_growing(&c.arena) { memory.free(c, context.allocator); return nil }
 	return c
 }
 
@@ -263,5 +263,5 @@ ceremony_destroy :: proc(c: ^Ceremony) {
 	if c == nil { return }
 	if c.cancel.cleanup != nil { c.cancel.cleanup(&c.cancel) }
 	base.arena_destroy(&c.arena)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c, context.allocator)
 }

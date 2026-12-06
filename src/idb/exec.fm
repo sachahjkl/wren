@@ -30,7 +30,7 @@ emit :: proc(x: ^Exec, op: Op) -> Error {
 	mark := x.redo.data.count
 	vp := op_encode(x.redo, o)
 	if e := apply(x.d, o, x.undo); e != .None {
-		_ = collections.array_alloc_resize(&x.redo.data, mark)
+		_ = collections.resize(&x.redo.data, mark)
 		return e
 	}
 	x.changed = true
@@ -38,7 +38,7 @@ emit :: proc(x: ^Exec, op: Op) -> Error {
 		if s := find_store(x.db, o.store); s != nil {
 			if cur, found := ordered_get(&s.records, o.key); found {
 				rec := (^Record)(cur)
-				if rec.value != nil { collections.array_alloc_append(x.values, Value_Ref{store = o.store, key = slice.clone_or_nil(x.d.allocator, o.key), ptr = raw_data(rec.value), rel = vp, len = rec.vlen}) }
+				if rec.value != nil { collections.append(x.values, Value_Ref{store = o.store, key = (slice.clone(o.key, x.d.allocator) or_else nil), ptr = raw_data(rec.value), rel = vp, len = rec.vlen}) }
 			}
 		}
 	}
@@ -53,7 +53,7 @@ exec_generate_key :: proc(x: ^Exec, store_id: u32, allocator: Allocator = contex
 	if !s.auto_increment { return nil, .Data }
 	if s.gen > KEY_GEN_LIMIT { return nil, .Constraint }
 	k := key_of_number(s.gen, allocator)
-	if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = s.gen + 1}); e != .None { memory.allocator_free_slice(allocator, k); return nil, e }
+	if e := emit(x, Op{kind = .Key_Gen, store = s.id, gen = s.gen + 1}); e != .None { memory.free(k, allocator); return nil, e }
 	return k, .None
 }
 
@@ -69,7 +69,7 @@ exec_put :: proc(x: ^Exec, store_id: u32, key: []byte, value: []byte, ikeys: []I
 	if len(value) > x.settings.max_value_bytes { return nil, .Too_Large }
 	k := key
 	generated: []byte
-	defer memory.allocator_free_slice(x.d.allocator, generated)
+	defer memory.free(generated, x.d.allocator)
 	if k == nil {
 		if !s.auto_increment { return nil, .Data }
 		if s.gen > KEY_GEN_LIMIT { return nil, .Constraint }
@@ -128,13 +128,13 @@ exec_delete_range :: proc(x: ^Exec, store_id: u32, r: Range) -> Error {
 	s := find_store(x.db, store_id)
 	if s == nil { return .Not_Found }
 	src := Source{store = s}
-	doomed := collections.array_alloc_make(context.temp_allocator, []byte, 0)
+	doomed := collections.array_make([]byte, 0, context.temp_allocator)
 	scan(src, r, false, -1, proc(user: rawptr, key, pk: []byte, rec: ^Record) -> bool {
 		list := (^collections.Array([]byte))(user)
-		collections.array_alloc_append(list, pk)
+		collections.append(list, pk)
 		return true
 	}, &doomed)
-	for k in collections.array_alloc_slice(&doomed) {
+	for k in collections.to_slice(&doomed) {
 		if e := emit(x, Op{kind = .Delete, store = s.id, key = k}); e != .None { return e }
 	}
 	return .None
@@ -154,7 +154,7 @@ exec_index_put :: proc(x: ^Exec, store_id, index_id: u32, pk: []byte, ikeys: [][
 	ix := find_index(s, index_id)
 	if ix == nil { return .Not_Found }
 	if len(ikeys) == 0 { return .None }
-	list := memory.allocator_make_slice(context.temp_allocator, Index_Key, len(ikeys))
+	list := (memory.make_slice(Index_Key, len(ikeys), context.temp_allocator) or_else nil)
 	delta: i64
 	for k, i in ikeys {
 		if !key_valid(k) || len(k) > x.settings.max_key_bytes { return .Data }
@@ -169,7 +169,7 @@ exec_index_put :: proc(x: ^Exec, store_id, index_id: u32, pk: []byte, ikeys: [][
 // Schema changes (versionchange transactions only; the caller checks).
 
 exec_create_store :: proc(x: ^Exec, name: string, key_path: []byte, auto_increment: bool) -> (id: u32, err: Error) {
-	for s in collections.array_alloc_slice(&x.db.stores) { if s.name == name { return 0, .Constraint } }
+	for s in collections.to_slice(&x.db.stores) { if s.name == name { return 0, .Constraint } }
 	if x.db.stores.count >= x.settings.max_objects { return 0, .Quota }
 	id = x.db.next_store_id
 	e := emit(x, Op{kind = .Store_Create, store = id, name = name, key_path = key_path, flags = 1 if auto_increment else 0})
@@ -179,14 +179,14 @@ exec_create_store :: proc(x: ^Exec, name: string, key_path: []byte, auto_increme
 exec_delete_store :: proc(x: ^Exec, id: u32) -> Error { return emit(x, Op{kind = .Store_Delete, store = id}) }
 
 exec_rename_store :: proc(x: ^Exec, id: u32, name: string) -> Error {
-	for s in collections.array_alloc_slice(&x.db.stores) { if s.name == name && s.id != id { return .Constraint } }
+	for s in collections.to_slice(&x.db.stores) { if s.name == name && s.id != id { return .Constraint } }
 	return emit(x, Op{kind = .Store_Rename, store = id, name = name})
 }
 
 exec_create_index :: proc(x: ^Exec, store_id: u32, name: string, key_path: []byte, unique, multi: bool) -> (id: u32, err: Error) {
 	s := find_store(x.db, store_id)
 	if s == nil { return 0, .Not_Found }
-	for ix in collections.array_alloc_slice(&s.indexes) { if ix.name == name { return 0, .Constraint } }
+	for ix in collections.to_slice(&s.indexes) { if ix.name == name { return 0, .Constraint } }
 	if s.indexes.count >= x.settings.max_objects { return 0, .Quota }
 	id = x.db.next_index_id
 	flags: u8 = (1 if unique else 0) | (2 if multi else 0)
@@ -201,7 +201,7 @@ exec_delete_index :: proc(x: ^Exec, store_id, index_id: u32) -> Error {
 exec_rename_index :: proc(x: ^Exec, store_id, index_id: u32, name: string) -> Error {
 	s := find_store(x.db, store_id)
 	if s == nil { return .Not_Found }
-	for ix in collections.array_alloc_slice(&s.indexes) { if ix.name == name && ix.id != index_id { return .Constraint } }
+	for ix in collections.to_slice(&s.indexes) { if ix.name == name && ix.id != index_id { return .Constraint } }
 	return emit(x, Op{kind = .Index_Rename, store = store_id, index = index_id, name = name})
 }
 
@@ -247,7 +247,7 @@ entry_key :: proc(s: Source, composite: []byte, rec: ^Record) -> []byte {
 seek_after_key :: proc(s: Source, key: []byte) -> Pos {
 	o := source_entries(s)
 	if s.index == nil { return ordered_seek(o, key, true) }
-	tmp := memory.allocator_make_slice(context.temp_allocator, byte, len(key) + 1)
+	tmp := (memory.make_slice(byte, len(key) + 1, context.temp_allocator) or_else nil)
 	copy(tmp, key)
 	tmp[len(key)] = 0xFF   // above the first byte of any primary key (a tag, 0x50 at most)
 	return ordered_seek(o, tmp)

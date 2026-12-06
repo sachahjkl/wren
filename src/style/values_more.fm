@@ -104,7 +104,7 @@ length_of :: proc(cx: ^Cx, v: css.Value, flags: Len_Flags) -> (Length, bool) {
 // A Length as a calc() leaf or tree (allocated in `a`).
 length_to_calc :: proc(l: Length, a: Allocator = context.allocator) -> ^css.Calc {
 	if (l.kind == .Calc || l.kind == .Anchor) && l.calc != nil { return l.calc }
-	n := memory.allocator_new(a, css.Calc)
+	n := (memory.new(css.Calc, a) or_else nil)
 	switch l.kind {
 	case .Percent: n^ = css.Calc{op = .Dimension, num = f64(l.v), unit = .Percent}
 	case .Px, .Calc, .Auto, .None, .Normal, .Min_Content, .Max_Content, .Fit_Content, .Anchor: n^ = css.Calc{op = .Dimension, num = f64(l.v), unit = .Px}
@@ -116,9 +116,9 @@ length_to_calc :: proc(l: Length, a: Allocator = context.allocator) -> ^css.Calc
 @(private)
 from_far_edge :: proc(cx: ^Cx, l: Length) -> Length {
 	if l.kind == .Percent { return Length{kind = .Percent, v = 100 - l.v} }
-	hundred := memory.allocator_new(cx.alloc, css.Calc)
+	hundred := (memory.new(css.Calc, cx.alloc) or_else nil)
 	hundred^ = css.Calc{op = .Dimension, num = 100, unit = .Percent}
-	n := memory.allocator_new(cx.alloc, css.Calc)
+	n := (memory.new(css.Calc, cx.alloc) or_else nil)
 	n^ = css.Calc{op = .Sub, a = hundred, b = length_to_calc(l, cx.alloc)}
 	return Length{kind = .Calc, calc = n}
 }
@@ -244,7 +244,7 @@ parse_bg_size :: proc(cx: ^Cx, input: []css.Value) -> (Bg_Size, bool) {
 @(private)
 parse_box_list :: proc(cx: ^Cx, vs: []css.Value, allow_text: bool) -> ([]Box_Area, bool) {
 	parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-	out := memory.allocator_make_slice(cx.alloc, Box_Area, len(parts))
+	out := (memory.make_slice(Box_Area, len(parts), cx.alloc) or_else nil)
 	for part, i in parts {
 		b, ok := parse_enum(part, Box_Area)
 		if !ok || (b == .Text && !allow_text) { return nil, false }
@@ -257,7 +257,7 @@ parse_box_list :: proc(cx: ^Cx, vs: []css.Value, allow_text: bool) -> ([]Box_Are
 // number of images; shorter lists repeat, longer ones are cut. Layer 0 is on top.
 background_layers :: proc(c: ^Computed, allocator: Allocator = context.temp_allocator) -> []Bg_Layer {
 	n := max(len(c.background_images), 1)
-	out := memory.allocator_make_slice(allocator, Bg_Layer, int(n))
+	out := (memory.make_slice(Bg_Layer, int(n), allocator) or_else nil)
 	pick :: proc(list: []$T, i: int, fallback: T) -> T { return len(list) == 0 ? fallback : list[i % len(list)] }
 	for i in 0 ..< n {
 		out[i] = Bg_Layer{
@@ -283,7 +283,7 @@ parse_image :: proc(cx: ^Cx, input: []css.Value) -> (Image, bool) {
 	if v.kind == .Token {
 		#partial switch v.tok.kind {
 		case .Ident: if base.ascii_equal_fold(v.tok.text, "none") { return Image{}, true }
-		case .Url: return Image{kind = .Url, url = strings.clone_or_empty(cx.alloc, v.tok.text)}, true
+		case .Url: return Image{kind = .Url, url = (strings.clone(v.tok.text, cx.alloc) or_else "")}, true
 		}
 		return {}, false
 	}
@@ -291,13 +291,13 @@ parse_image :: proc(cx: ^Cx, input: []css.Value) -> (Image, bool) {
 	name := base.ascii_lower(v.tok.text)
 	switch name {
 	case "url", "src":
-		for a in v.children { if tok_is(a, .String) { return Image{kind = .Url, url = strings.clone_or_empty(cx.alloc, a.tok.text)}, true } }
+		for a in v.children { if tok_is(a, .String) { return Image{kind = .Url, url = (strings.clone(a.tok.text, cx.alloc) or_else "")}, true } }
 	case "image", "image-set", "-webkit-image-set":
 		// the first usable image: url, string or gradient (resolution selection is the loader's business)
 		for part in css.split_commas(v.children, context.temp_allocator) {
 			items := split_items(part)
 			if len(items) == 0 { continue }
-			if tok_is(items[0], .String) { return Image{kind = .Url, url = strings.clone_or_empty(cx.alloc, items[0].tok.text)}, true }
+			if tok_is(items[0], .String) { return Image{kind = .Url, url = (strings.clone(items[0].tok.text, cx.alloc) or_else "")}, true }
 			o := single(items[0])
 			if img, ok := parse_image(cx, o[:]); ok && img.kind != .None { return img, true }
 		}
@@ -352,7 +352,7 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		name = name[strings.index_byte(name[1:], '-') + 2:]
 		legacy = true
 	}
-	g := memory.allocator_new(cx.alloc, Gradient)
+	g := (memory.new(Gradient, cx.alloc) or_else nil)
 	if strings.has_prefix(name, "repeating-") { g.repeating = true; name = name[len("repeating-"):] }
 	switch name {
 	case "linear-gradient": g.kind = .Linear
@@ -370,16 +370,16 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	} else if is_head {
 		first = 1
 	}
-	stops := collections.array_alloc_make(cx.alloc, Color_Stop, 0)
+	stops := collections.array_make(Color_Stop, 0, cx.alloc)
 	angular := g.kind == .Conic
 	for part in parts[first:] {
 		items := split_items(part)
 		if len(items) == 0 || len(items) > 3 { return nil, false }
 		col: css.Color
 		have_col := false
-		positions := collections.array_alloc_make(context.temp_allocator, Length, 0)
+		positions := collections.array_make(Length, 0, context.temp_allocator)
 		for it in items {
-			if p, ok := stop_position(cx, it, angular); ok { collections.array_alloc_append(&positions, p); continue }
+			if p, ok := stop_position(cx, it, angular); ok { collections.array_append(&positions, p); continue }
 			o := single(it)
 			c, ok := parse_color(cx, o[:])
 			if !ok || have_col { return nil, false }
@@ -388,16 +388,16 @@ parse_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		if !have_col {
 			// a color hint: one position, between two color stops
 			if positions.count != 1 || stops.count == 0 || stops.data[stops.count - 1].hint { return nil, false }
-			collections.array_alloc_append(&stops, Color_Stop{pos = positions.data[0], hint = true})
+			collections.array_append(&stops, Color_Stop{pos = positions.data[0], hint = true})
 			continue
 		}
 		if positions.count > 2 { return nil, false }
-		if positions.count == 0 { collections.array_alloc_append(&stops, Color_Stop{color = col, pos = auto_length}) }
-		for p in collections.array_alloc_slice(&positions) { collections.array_alloc_append(&stops, Color_Stop{color = col, pos = p}) }
+		if positions.count == 0 { collections.array_append(&stops, Color_Stop{color = col, pos = auto_length}) }
+		for p in collections.array_to_slice(&positions) { collections.array_append(&stops, Color_Stop{color = col, pos = p}) }
 	}
 	if stops.count == 0 || stops.data[stops.count - 1].hint { return nil, false }
-	if stops.count == 1 { collections.array_alloc_append(&stops, stops.data[0]) }   // one stop paints a solid color
-	g.stops = collections.array_alloc_slice(&stops)
+	if stops.count == 1 { collections.array_append(&stops, stops.data[0]) }   // one stop paints a solid color
+	g.stops = collections.array_to_slice(&stops)
 	return g, true
 }
 
@@ -411,7 +411,7 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	if len(parts) < 3 { return nil, false }
 	kind := split_items(parts[0])
 	if len(kind) != 1 { return nil, false }
-	g := memory.allocator_new(cx.alloc, Gradient)
+	g := (memory.new(Gradient, cx.alloc) or_else nil)
 	g.position = {pct(50), pct(50)}
 	first := 0
 	inner, outer: f32   // radial: the smaller and the larger radius, in px
@@ -443,7 +443,7 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 	case: return nil, false
 	}
 	Webkit_Stop :: struct { at: f32, color: css.Color }   // at: 0 = from(), 1 = to()
-	stops := collections.array_alloc_make(context.temp_allocator, Webkit_Stop, 0)
+	stops := collections.array_make(Webkit_Stop, 0, context.temp_allocator)
 	for part in parts[first:] {
 		items := split_items(part)
 		if len(items) != 1 || items[0].kind != .Function { return nil, false }
@@ -472,18 +472,18 @@ parse_webkit_gradient :: proc(cx: ^Cx, f: css.Value) -> (^Gradient, bool) {
 		s.color = c
 		// WebKit sorts the stops by position; an insertion keeps the order of equal ones
 		i := stops.count
-		collections.array_alloc_append(&stops, s)
+		collections.array_append(&stops, s)
 		for i > 0 && stops.data[i - 1].at > s.at { stops.data[i] = stops.data[i - 1]; i -= 1 }
 		stops.data[i] = s
 	}
 	switch stops.count {
 	case 0:
 		// no stop paints nothing
-		collections.array_alloc_append_slice(&stops, []Webkit_Stop{Webkit_Stop{0, {}}, Webkit_Stop{1, {}}})
+		collections.append_slice(&stops, []Webkit_Stop{Webkit_Stop{0, {}}, Webkit_Stop{1, {}}})
 	case 1:
-		collections.array_alloc_append(&stops, stops.data[0])
+		collections.array_append(&stops, stops.data[0])
 	}
-	out := memory.allocator_make_slice(cx.alloc, Color_Stop, stops.count)
+	out := (memory.make_slice(Color_Stop, stops.count, cx.alloc) or_else nil)
 	for i in 0 ..< stops.count {
 		s := stops.data[reverse ? stops.count - 1 - i : i]
 		at := reverse ? 1 - s.at : s.at
@@ -719,8 +719,8 @@ Resolved_Stop :: struct {
 // evenly. Hints stay as positions between their neighbours.
 gradient_stops :: proc(g: ^Gradient, line: f32, allocator: Allocator = context.temp_allocator) -> []Resolved_Stop {
 	if g == nil { return nil }
-	out := memory.allocator_make_slice(allocator, Resolved_Stop, len(g.stops))
-	known := memory.allocator_make_slice(context.temp_allocator, bool, len(g.stops))
+	out := (memory.make_slice(Resolved_Stop, len(g.stops), allocator) or_else nil)
+	known := (memory.make_slice(bool, len(g.stops), context.temp_allocator) or_else nil)
 	for s, i in g.stops {
 		out[i] = Resolved_Stop{color = s.color, hint = s.hint}
 		if s.pos.kind != .Auto { out[i].pos = resolve(s.pos, line); known[i] = true }
@@ -758,19 +758,19 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 		case "none": return Content{kind = .None}, true
 		}
 	}
-	parts := collections.array_alloc_make(cx.alloc, Content_Part, 0)
+	parts := collections.array_make(Content_Part, 0, cx.alloc)
 	for it in split_items(vs) {
 		switch it.kind {
 		case .Token:
 			#partial switch it.tok.kind {
-			case .String: collections.array_alloc_append(&parts, Content_Part{kind = .Text, text = strings.clone_or_empty(cx.alloc, it.tok.text)})
-			case .Url: collections.array_alloc_append(&parts, Content_Part{kind = .Url, text = strings.clone_or_empty(cx.alloc, it.tok.text)})
+			case .String: collections.array_append(&parts, Content_Part{kind = .Text, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
+			case .Url: collections.array_append(&parts, Content_Part{kind = .Url, text = (strings.clone(it.tok.text, cx.alloc) or_else "")})
 			case .Ident:
 				switch base.ascii_lower(it.tok.text) {
-				case "open-quote": collections.array_alloc_append(&parts, Content_Part{kind = .Open_Quote})
-				case "close-quote": collections.array_alloc_append(&parts, Content_Part{kind = .Close_Quote})
-				case "no-open-quote": collections.array_alloc_append(&parts, Content_Part{kind = .No_Open_Quote})
-				case "no-close-quote": collections.array_alloc_append(&parts, Content_Part{kind = .No_Close_Quote})
+				case "open-quote": collections.array_append(&parts, Content_Part{kind = .Open_Quote})
+				case "close-quote": collections.array_append(&parts, Content_Part{kind = .Close_Quote})
+				case "no-open-quote": collections.array_append(&parts, Content_Part{kind = .No_Open_Quote})
+				case "no-close-quote": collections.array_append(&parts, Content_Part{kind = .No_Close_Quote})
 				case: return {}, false
 				}
 			case .Delim:
@@ -788,34 +788,34 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 				part := Content_Part{kind = .Attr, text = base.ascii_lower_clone(head[0].tok.text, cx.alloc)}
 				if len(args) > 1 {
 					fb := split_items(args[1])
-					if len(fb) == 1 && tok_is(fb[0], .String) { part.sep = strings.clone_or_empty(cx.alloc, fb[0].tok.text) }
+					if len(fb) == 1 && tok_is(fb[0], .String) { part.sep = (strings.clone(fb[0].tok.text, cx.alloc) or_else "") }
 				}
-				collections.array_alloc_append(&parts, part)
+				collections.array_append(&parts, part)
 			case "counter":
 				if len(args) < 1 || len(args) > 2 { return {}, false }
 				name := split_items(args[0])
 				if len(name) != 1 || !tok_is(name[0], .Ident) { return {}, false }
-				part := Content_Part{kind = .Counter, text = strings.clone_or_empty(cx.alloc, name[0].tok.text), style = {style = .Decimal}}
+				part := Content_Part{kind = .Counter, text = (strings.clone(name[0].tok.text, cx.alloc) or_else ""), style = {style = .Decimal}}
 				if len(args) == 2 {
 					st, ok := parse_list_marker_style(cx, args[1])
 					if !ok { return {}, false }
 					part.style = st
 				}
-				collections.array_alloc_append(&parts, part)
+				collections.array_append(&parts, part)
 			case "counters":
 				if len(args) < 2 || len(args) > 3 { return {}, false }
 				name := split_items(args[0])
 				sep := split_items(args[1])
 				if len(name) != 1 || !tok_is(name[0], .Ident) || len(sep) != 1 || !tok_is(sep[0], .String) { return {}, false }
-				part := Content_Part{kind = .Counters, text = strings.clone_or_empty(cx.alloc, name[0].tok.text), sep = strings.clone_or_empty(cx.alloc, sep[0].tok.text), style = {style = .Decimal}}
+				part := Content_Part{kind = .Counters, text = (strings.clone(name[0].tok.text, cx.alloc) or_else ""), sep = (strings.clone(sep[0].tok.text, cx.alloc) or_else ""), style = {style = .Decimal}}
 				if len(args) == 3 {
 					st, ok := parse_list_marker_style(cx, args[2])
 					if !ok { return {}, false }
 					part.style = st
 				}
-				collections.array_alloc_append(&parts, part)
+				collections.array_append(&parts, part)
 			case "url":
-				for a in it.children { if tok_is(a, .String) { collections.array_alloc_append(&parts, Content_Part{kind = .Url, text = strings.clone_or_empty(cx.alloc, a.tok.text)}); break } }
+				for a in it.children { if tok_is(a, .String) { collections.array_append(&parts, Content_Part{kind = .Url, text = (strings.clone(a.tok.text, cx.alloc) or_else "")}); break } }
 			case: return {}, false
 			}
 		case .Block: return {}, false
@@ -827,14 +827,14 @@ parse_content :: proc(cx: ^Cx, input: []css.Value) -> (Content, bool) {
 @(private)
 finish_content :: proc(parts: collections.Array(Content_Part)) -> (Content, bool) {
 	if parts.count == 0 { return Content{kind = .None}, true }
-	return Content{kind = .Items, parts = collections.array_alloc_slice(&parts)}, true
+	return Content{kind = .Items, parts = collections.array_to_slice(&parts)}, true
 }
 
 parse_list_marker_style :: proc(cx: ^Cx, input: []css.Value) -> (List_Marker_Style, bool) {
 	vs := css.trim_values(input)
 	if len(vs) != 1 { return {}, false }
 	v := vs[0]
-	if tok_is(v, .String) { return List_Marker_Style{style = .String, text = strings.clone_or_empty(cx.alloc, v.tok.text)}, true }
+	if tok_is(v, .String) { return List_Marker_Style{style = .String, text = (strings.clone(v.tok.text, cx.alloc) or_else "")}, true }
 	if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "symbols") { return List_Marker_Style{style = .Decimal}, true }
 	if !tok_is(v, .Ident) { return {}, false }
 	id := base.ascii_lower(v.tok.text)
@@ -874,7 +874,7 @@ legacy_list_style :: proc(s: Counter_Style) -> List_Style_Type {
 parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_reversed: bool) -> ([]Counter_Op, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
-	out := collections.array_alloc_make(cx.alloc, Counter_Op, 0)
+	out := collections.array_make(Counter_Op, 0, cx.alloc)
 	i := 0
 	for i < len(items) {
 		it := items[i]
@@ -882,10 +882,10 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 		if it.kind == .Function && base.ascii_equal_fold(it.tok.text, "reversed") && allow_reversed {
 			inner := split_items(it.children)
 			if len(inner) != 1 || !tok_is(inner[0], .Ident) { return nil, false }
-			op.name, op.reversed = strings.clone_or_empty(cx.alloc, inner[0].tok.text), true
+			op.name, op.reversed = (strings.clone(inner[0].tok.text, cx.alloc) or_else ""), true
 		} else if tok_is(it, .Ident) {
 			switch ident_lower(it) { case "none", "initial", "inherit", "unset", "default": return nil, false }
-			op.name = strings.clone_or_empty(cx.alloc, it.tok.text)
+			op.name = (strings.clone(it.tok.text, cx.alloc) or_else "")
 		} else { return nil, false }
 		i += 1
 		op.value = default_value
@@ -895,12 +895,12 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 			op.has_value = true
 			i += 1
 		}
-		collections.array_alloc_append(&out, op)
+		collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
 		if out.count > cx.settings.counters_max_ops { return nil, false }
 	}
 	if out.count == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 ////////////////////////////////
@@ -910,9 +910,9 @@ parse_counter_ops :: proc(cx: ^Cx, vs: []css.Value, default_value: i32, allow_re
 parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
-	out := collections.array_alloc_make(cx.alloc, Filter_Op, 0)
+	out := collections.array_make(Filter_Op, 0, cx.alloc)
 	for it in items {
-		if tok_is(it, .Url) { collections.array_alloc_append(&out, Filter_Op{kind = .Url, url = strings.clone_or_empty(cx.alloc, it.tok.text)}); continue }
+		if tok_is(it, .Url) { collections.array_append(&out, Filter_Op{kind = .Url, url = (strings.clone(it.tok.text, cx.alloc) or_else "")}); continue }
 		if it.kind != .Function { return nil, false }
 		name := base.ascii_lower(it.tok.text)
 		args := split_items(it.children)
@@ -920,7 +920,7 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 		switch name {
 		case "url":
 			if len(args) != 1 || !tok_is(args[0], .String) { return nil, false }
-			op = Filter_Op{kind = .Url, url = strings.clone_or_empty(cx.alloc, args[0].tok.text)}
+			op = Filter_Op{kind = .Url, url = (strings.clone(args[0].tok.text, cx.alloc) or_else "")}
 		case "blur":
 			op.kind = .Blur
 			if len(args) > 1 { return nil, false }
@@ -964,12 +964,12 @@ parse_filters :: proc(cx: ^Cx, vs: []css.Value) -> ([]Filter_Op, bool) {
 			}
 		case: return nil, false
 		}
-		collections.array_alloc_append(&out, op)
+		collections.array_append(&out, op)
 		// a hostile list of thousands of names, on every element, made every counter operation scan them all
 		if out.count > cx.settings.counters_max_ops { return nil, false }
 	}
 	if out.count == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 // clip: auto | rect(<top>, <right>, <bottom>, <left>) (CSS Masking 1 §6.1): lengths or auto, separated by commas or,
@@ -983,7 +983,7 @@ parse_clip_rect :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 	parts := css.split_commas(items[0].children, context.temp_allocator)
 	args := split_items(items[0].children)
 	if len(parts) == len(Side) {
-		args = memory.allocator_make_slice(context.temp_allocator, css.Value, len(Side))
+		args = (memory.make_slice(css.Value, len(Side), context.temp_allocator) or_else nil)
 		for part, k in parts {
 			one := split_items(part)
 			if len(one) != 1 { return {}, false }
@@ -1010,7 +1010,7 @@ has_clip_rect :: proc(c: ^Computed) -> bool {
 parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 	items := split_items(css.trim_values(vs))
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return Clip_Path{}, true }
-	if len(items) == 1 && tok_is(items[0], .Url) { return Clip_Path{kind = .Url, url = strings.clone_or_empty(cx.alloc, items[0].tok.text)}, true }
+	if len(items) == 1 && tok_is(items[0], .Url) { return Clip_Path{kind = .Url, url = (strings.clone(items[0].tok.text, cx.alloc) or_else "")}, true }
 	cp: Clip_Path
 	have_box, have_shape := false, false
 	for it in items {
@@ -1027,7 +1027,7 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 		switch base.ascii_lower(it.tok.text) {
 		case "url":
 			if len(args) != 1 || !tok_is(args[0], .String) { return {}, false }
-			return Clip_Path{kind = .Url, url = strings.clone_or_empty(cx.alloc, args[0].tok.text)}, true
+			return Clip_Path{kind = .Url, url = (strings.clone(args[0].tok.text, cx.alloc) or_else "")}, true
 		case "inset":
 			cp.kind = .Inset
 			round := -1
@@ -1090,7 +1090,7 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 		case "polygon":
 			cp.kind = .Polygon
 			parts := css.split_commas(it.children, context.temp_allocator)
-			pts := collections.array_alloc_make(cx.alloc, [2]Length, 0)
+			pts := collections.array_make([2]Length, 0, cx.alloc)
 			for part, k in parts {
 				xy := split_items(part)
 				if k == 0 && len(xy) == 1 {
@@ -1103,10 +1103,10 @@ parse_clip_path :: proc(cx: ^Cx, vs: []css.Value) -> (Clip_Path, bool) {
 				x, ok1 := length_of(cx, xy[0], {.Percent, .Negative})
 				y, ok2 := length_of(cx, xy[1], {.Percent, .Negative})
 				if !ok1 || !ok2 { return {}, false }
-				collections.array_alloc_append(&pts, [2]Length{x, y})
+				collections.array_append(&pts, [2]Length{x, y})
 			}
 			if pts.count < 1 { return {}, false }
-			cp.points = collections.array_alloc_slice(&pts)
+			cp.points = collections.array_to_slice(&pts)
 		case: return {}, false
 		}
 	}
@@ -1199,7 +1199,7 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_clips = l
 	case .Background_Attachment:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		out := memory.allocator_make_slice(cx.alloc, Bg_Attachment, len(parts))
+		out := (memory.make_slice(Bg_Attachment, len(parts), cx.alloc) or_else nil)
 		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
 		c.background_attachments = out
 	case .Transform:
@@ -1261,10 +1261,10 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		items := split_items(css.trim_values(vs))
 		if len(items) == 0 || len(items) % 2 != 0 { return false }
-		pairs := memory.allocator_make_slice(cx.alloc, [2]string, len(items) / 2)
+		pairs := (memory.make_slice([2]string, len(items) / 2, cx.alloc) or_else nil)
 		for it, i in items {
 			if !tok_is(it, .String) { return false }
-			pairs[i / 2][i % 2] = strings.clone_or_empty(cx.alloc, it.tok.text)
+			pairs[i / 2][i % 2] = (strings.clone(it.tok.text, cx.alloc) or_else "")
 		}
 		c.quotes = Quotes{kind = .List, pairs = pairs}
 	case .Filter, .Backdrop_Filter:
@@ -1275,23 +1275,23 @@ apply_prop_more :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		cp, ok := parse_clip_path(cx, vs)
 		if !ok { return false }
 		if cp.kind == .None { c.clip_path = nil; return true }
-		c.clip_path = (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := memory.allocator_new(_alloc, Clip_Path); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
+		c.clip_path = (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := (memory.new(Clip_Path, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
 	case .Clip:
 		cp, ok := parse_clip_rect(cx, vs)
 		if !ok { return false }
-		c.clip = cp.kind == .None ? nil : (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := memory.allocator_new(_alloc, Clip_Path); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
+		c.clip = cp.kind == .None ? nil : (proc(_alloc: Allocator, _val: Clip_Path) -> ^Clip_Path { _p := (memory.new(Clip_Path, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(cx.alloc, cp)
 	case .Isolation: return set_enum(vs, &c.isolation)
 	case .Mix_Blend_Mode: return set_enum(vs, &c.mix_blend_mode)
 	case .Will_Change:
 		if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "auto") { c.will_change = nil; return true }
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		out := memory.allocator_make_slice(cx.alloc, string, len(parts))
+		out := (memory.make_slice(string, len(parts), cx.alloc) or_else nil)
 		for part, i in parts {
 			id, ok := ident_raw(part)
 			if !ok { return false }
 			lid := base.ascii_lower(id)
 			switch lid { case "auto", "will-change", "none", "all", "initial", "inherit", "unset", "default": return false }
-			out[i] = strings.clone_or_empty(cx.alloc, lid)
+			out[i] = (strings.clone(lid, cx.alloc) or_else "")
 		}
 		c.will_change = out
 	case .Contain:

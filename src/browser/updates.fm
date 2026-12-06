@@ -46,7 +46,7 @@ updates_frame :: proc(app: ^App) {
 // way a person gets a new version.
 updates_check_now :: proc(app: ^App) {
 	if app.updates.updater == nil {
-		announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "%s does not update itself here: a new version is on its release page.", fmt.value(APP_NAME)))
+		announce(app, .Info, fmt.temp("{} does not update itself here: a new version is on its release page.", APP_NAME))
 		tab_open(app, "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest", origin = .User)
 		return
 	}
@@ -82,8 +82,8 @@ updates_restart :: proc(user: rawptr) {
 	app := (^App)(user)
 	if u := app.updates.updater; u != nil {
 		// (the updater's thread found the path before it put the new program there: Installed was read under its lock)
-		memory.allocator_free_string(context.allocator, app.relaunch)
-		app.relaunch = strings.clone_or_empty(context.allocator, u.options.exe)
+		memory.free(app.relaunch, context.allocator)
+		app.relaunch = (strings.clone(u.options.exe, context.allocator) or_else "")
 	}
 	app.quitting = true
 	platform.request_close(active_window(app).win)

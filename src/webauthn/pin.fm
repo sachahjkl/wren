@@ -91,7 +91,7 @@ pin_dismiss :: proc() {
 
 // Frees the strings owned by a Pin_Question returned by pin_question.
 pin_question_destroy :: proc(q: ^Pin_Question, allocator: Allocator = context.allocator) {
-	memory.allocator_free_string(allocator, q.rp_id)
+	memory.free(q.rp_id, allocator)
 	q^ = {}
 }
 
@@ -102,7 +102,7 @@ pin_question :: proc(allocator: Allocator = context.allocator) -> Pin_Question {
 	defer sync.mutex_unlock(&pin_slot.mu)
 	if pin_slot.answered || pin_slot.question.number == 0 { return {} }
 	q := pin_slot.question
-	q.rp_id = strings.clone_or_empty(allocator, q.rp_id)
+	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q
 }
 
@@ -155,7 +155,7 @@ pin_ask :: proc(token: ^Cancel_Token, rp_id: string, retries: int, wrong: bool, 
 			sync.mutex_unlock(&pin_slot.mu)
 			return 0, false
 		}
-		threads.sleep_milliseconds(i64(50 * time.Millisecond) / 1_000_000)
+		threads.sleep(50 * time.Millisecond)
 	}
 }
 
@@ -207,12 +207,12 @@ utf8_cut :: proc(s: string, max: int) -> string {
 
 // Frees the strings and slice owned by a Choose_Question returned by choose_question.
 choose_question_destroy :: proc(q: ^Choose_Question, allocator: Allocator = context.allocator) {
-	memory.allocator_free_string(allocator, q.rp_id)
+	memory.free(q.rp_id, allocator)
 	for a in q.accounts {
-		memory.allocator_free_string(allocator, a.name)
-		memory.allocator_free_string(allocator, a.display_name)
+		memory.free(a.name, allocator)
+		memory.free(a.display_name, allocator)
 	}
-	memory.allocator_free_slice(allocator, q.accounts)
+	memory.free(q.accounts, allocator)
 	q^ = {}
 }
 
@@ -225,14 +225,14 @@ choose_question :: proc(allocator: Allocator = context.allocator) -> Choose_Ques
 	src := choose_slot.question
 	q := Choose_Question{
 		number = src.number,
-		rp_id  = strings.clone_or_empty(allocator, src.rp_id),
+		rp_id  = strings.clone(src.rp_id, allocator) or_else "",
 	}
 	if len(src.accounts) > 0 {
-		q.accounts = memory.allocator_make_slice(allocator, Choose_Account, len(src.accounts))
+		q.accounts, _ = memory.make_slice(Choose_Account, len(src.accounts), allocator)
 		for a, i in src.accounts {
 			q.accounts[i] = {
-				name         = strings.clone_or_empty(allocator, a.name),
-				display_name = strings.clone_or_empty(allocator, a.display_name),
+				name         = strings.clone(a.name, allocator) or_else "",
+				display_name = strings.clone(a.display_name, allocator) or_else "",
 			}
 		}
 	}
@@ -286,7 +286,7 @@ choose_ask :: proc(token: ^Cancel_Token, rp_id: string, accounts: []Choose_Accou
 			sync.mutex_unlock(&choose_slot.mu)
 			return 0, false
 		}
-		threads.sleep_milliseconds(i64(50 * time.Millisecond) / 1_000_000)
+		threads.sleep(50 * time.Millisecond)
 	}
 }
 
@@ -331,7 +331,7 @@ touch_end :: proc() {
 
 // Frees the strings owned by a Touch_Question returned by touch_question.
 touch_question_destroy :: proc(q: ^Touch_Question, allocator: Allocator = context.allocator) {
-	memory.allocator_free_string(allocator, q.rp_id)
+	memory.free(q.rp_id, allocator)
 	q^ = {}
 }
 
@@ -342,7 +342,7 @@ touch_question :: proc(allocator: Allocator = context.allocator) -> Touch_Questi
 	defer sync.mutex_unlock(&touch_slot.mu)
 	if touch_slot.question.number == 0 { return {} }
 	q := touch_slot.question
-	q.rp_id = strings.clone_or_empty(allocator, q.rp_id)
+	q.rp_id = strings.clone(q.rp_id, allocator) or_else ""
 	return q
 }
 

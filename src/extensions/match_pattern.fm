@@ -98,7 +98,7 @@ pattern_matches :: proc(p: Pattern, u: url.URL) -> bool {
 		if p.port >= 0 && url.effective_port(u) != p.port { return false }
 	}
 	path := u.path
-	if u.has_query { path = (strings.concatenate(context.temp_allocator, []string{u.path, "?", u.query}) or_else "") }
+	if u.has_query { path = (strings.concatenate([]string{u.path, "?", u.query}, context.temp_allocator) or_else "") }
 	if path == "" { path = "/" }
 	return glob_match(p.path, path)
 }

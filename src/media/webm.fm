@@ -82,10 +82,10 @@ webm_init :: proc(d: ^Webm_Demuxer, sink: Demux_Sink, limits := WEBM_LIMITS_DEFA
 }
 
 webm_destroy :: proc(d: ^Webm_Demuxer) {
-	for &t in collections.array_alloc_slice(&d.tracks) { track_destroy(&t.info) }
-	collections.array_alloc_destroy(&d.tracks)
-	collections.array_alloc_destroy(&d.buf)
-	memory.allocator_free_slice(base.process_allocator(), d.group.data)
+	for &t in collections.to_slice(&d.tracks) { track_destroy(&t.info) }
+	collections.destroy(&d.tracks)
+	collections.destroy(&d.buf)
+	memory.free(d.group.data, base.process_allocator())
 	d^ = {}
 }
 
@@ -93,8 +93,8 @@ webm_destroy :: proc(d: ^Webm_Demuxer) {
 webm_reset_parser :: proc(d: ^Webm_Demuxer) {
 	d.state = .Header
 	d.hdr_len = 0
-	collections.array_alloc_clear(&d.buf)
-	memory.allocator_free_slice(base.process_allocator(), d.group.data)
+	collections.clear(&d.buf)
+	memory.free(d.group.data, base.process_allocator())
 	d.group = {}
 	d.group_end = 0
 	d.error = .None
@@ -181,12 +181,12 @@ webm_feed :: proc(d: ^Webm_Demuxer, data: []u8) -> Parse_Error {
 		case .Collect:
 			want := int(d.size) - d.buf.count
 			n := min(len(rest), want)
-			collections.array_alloc_append_slice(&d.buf, rest[:n])
+			collections.append_slice(&d.buf, rest[:n])
 			rest = rest[n:]
 			d.pos += u64(n)
 			if d.buf.count == int(d.size) {
 				webm_collected(d)
-				collections.array_alloc_clear(&d.buf)
+				collections.clear(&d.buf)
 				d.state = .Header
 				webm_check_group_end(d)
 			}
@@ -214,7 +214,7 @@ webm_element :: proc(d: ^Webm_Demuxer) {
 		if d.size == max(u64) || d.size > u64(d.limits.max_element_bytes) { d.error = .Too_Large; return }
 		if d.size == 0 { webm_collected(d); return }
 		d.state = .Collect
-		collections.array_alloc_clear(&d.buf)
+		collections.clear(&d.buf)
 		return
 	}
 	if d.size == max(u64) { d.error = .Unsupported; return }   // an unknown-size element we cannot enter
@@ -249,7 +249,7 @@ read_sint :: proc(b: []u8) -> i64 {
 
 @(private = "file")
 webm_collected :: proc(d: ^Webm_Demuxer) {
-	b := collections.array_alloc_slice(&d.buf)
+	b := collections.to_slice(&d.buf)
 	#partial switch EBML_ID(d.id) {
 	case .Info: webm_info(d, b)
 	case .Tracks: webm_tracks(d, b)
@@ -261,8 +261,8 @@ webm_collected :: proc(d: ^Webm_Demuxer) {
 		webm_block(d, b, key, d.cluster_tc, -1, false, 0)
 	case .Block:
 		// the rest of the group (duration, references) follows: emitted when the group ends
-		memory.allocator_free_slice(base.process_allocator(), d.group.data)
-		d.group = Block_Pending{active = true, data = slice.clone_or_nil(base.process_allocator(), b), cluster_tc = d.cluster_tc, duration = -1}
+		memory.free(d.group.data, base.process_allocator())
+		d.group = Block_Pending{active = true, data = (slice.clone(b, base.process_allocator()) or_else nil), cluster_tc = d.cluster_tc, duration = -1}
 	case .Block_Duration: if d.group.active { d.group.duration = i64(read_uint(b)) }
 	case .Reference_Block: if d.group.active { d.group.has_ref = true }
 	case .Discard_Padding: if d.group.active { d.group.discard = read_sint(b) }
@@ -282,7 +282,7 @@ webm_emit_group :: proc(d: ^Webm_Demuxer) {
 	d.group_end = 0
 	if g.data != nil {
 		webm_block(d, g.data, !g.has_ref, g.cluster_tc, g.duration, true, g.discard)
-		memory.allocator_free_slice(base.process_allocator(), g.data)
+		memory.free(g.data, base.process_allocator())
 	}
 }
 
@@ -319,8 +319,8 @@ element_at :: proc(b: []u8, pos: int) -> (id: u32, size: u64, hdr: int, ok: bool
 
 @(private = "file")
 webm_tracks :: proc(d: ^Webm_Demuxer, b: []u8) {
-	for &t in collections.array_alloc_slice(&d.tracks) { track_destroy(&t.info) }
-	collections.array_alloc_clear(&d.tracks)
+	for &t in collections.to_slice(&d.tracks) { track_destroy(&t.info) }
+	collections.clear(&d.tracks)
 	d.config += 1
 	pos := 0
 	for pos < len(b) {
@@ -329,13 +329,13 @@ webm_tracks :: proc(d: ^Webm_Demuxer, b: []u8) {
 		if EBML_ID(id) == .Track_Entry {
 			t: Webm_Track
 			t.info.timescale = 1_000_000_000
-			if webm_track_entry(d, b[pos + n:][:size], &t) { collections.array_alloc_append(&d.tracks, t) } else { track_destroy(&t.info) }
+			if webm_track_entry(d, b[pos + n:][:size], &t) { collections.append(&d.tracks, t) } else { track_destroy(&t.info) }
 		}
 		pos += n + int(size)
 	}
 	d.tracks_seen = true
-	infos := memory.allocator_make_slice(context.temp_allocator, Track, d.tracks.count)
-	for &t, i in collections.array_alloc_slice(&d.tracks) { infos[i] = t.info }
+	infos := (memory.make_slice(Track, d.tracks.count, context.temp_allocator) or_else nil)
+	for &t, i in collections.to_slice(&d.tracks) { infos[i] = t.info }
 	if d.sink.tracks != nil { d.sink.tracks(d.sink.user, infos, d.duration) }
 }
 
@@ -353,12 +353,12 @@ webm_track_entry :: proc(d: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
 		#partial switch EBML_ID(id) {
 		case .Track_Number: t.number = read_uint(p)
 		case .Track_Type: ttype = read_uint(p)
-		case .Codec_Id: codec_id = strings.clone_or_empty(context.temp_allocator, string(p))
-		case .Codec_Private: info.config = slice.clone_or_nil(heap, p)
+		case .Codec_Id: codec_id = (strings.clone(string(p), context.temp_allocator) or_else "")
+		case .Codec_Private: info.config = (slice.clone(p, heap) or_else nil)
 		case .Codec_Delay: info.codec_delay = Time(read_uint(p))
 		case .Seek_Pre_Roll: info.seek_preroll = Time(read_uint(p))
 		case .Default_Duration: info.default_duration = Time(read_uint(p))
-		case .Language: info.language = strings.clone_or_empty(heap, string(p))
+		case .Language: info.language = (strings.clone(string(p), heap) or_else "")
 		case .Content_Encodings: return false   // compression or encryption: unsupported
 		case .Video:
 			info.kind = .Video
@@ -375,30 +375,30 @@ webm_track_entry :: proc(d: ^Webm_Demuxer, b: []u8, t: ^Webm_Track) -> bool {
 	case: info.kind = .Other
 	}
 	switch codec_id {
-	case "V_VP8": info.codec, info.codec_string = .VP8, strings.clone_or_empty(heap, "vp8")
-	case "V_VP9": info.codec, info.codec_string = .VP9, strings.clone_or_empty(heap, "vp09")
-	case "V_AV1": info.codec, info.codec_string = .AV1, strings.clone_or_empty(heap, "av01")
+	case "V_VP8": info.codec, info.codec_string = .VP8, (strings.clone("vp8", heap) or_else "")
+	case "V_VP9": info.codec, info.codec_string = .VP9, (strings.clone("vp09", heap) or_else "")
+	case "V_AV1": info.codec, info.codec_string = .AV1, (strings.clone("av01", heap) or_else "")
 	case "V_MPEG4/ISO/AVC":
 		info.codec = .H264
-		info.codec_string = strings.clone_or_empty(heap, "avc1")
+		info.codec_string = (strings.clone("avc1", heap) or_else "")
 		if len(info.config) >= 5 { info.nal_length_size = int(info.config[4] & 3) + 1 }
 	case "V_MPEGH/ISO/HEVC":
 		info.codec = .HEVC
-		info.codec_string = strings.clone_or_empty(heap, "hvc1")
+		info.codec_string = (strings.clone("hvc1", heap) or_else "")
 		if len(info.config) >= 22 { info.nal_length_size = int(info.config[21] & 3) + 1 }
 	case "A_OPUS":
-		info.codec, info.codec_string = .Opus, strings.clone_or_empty(heap, "opus")
+		info.codec, info.codec_string = .Opus, (strings.clone("opus", heap) or_else "")
 		// OpusHead: version, channels, pre-skip, input rate
 		if len(info.config) >= 12 && string(info.config[:8]) == "OpusHead" {
 			if info.channels == 0 { info.channels = int(info.config[9]) }
 			if info.codec_delay == 0 { info.codec_delay = time_from_ticks(i64(le16(info.config, 10)), 48000) }
 		}
 		info.sample_rate = 48000
-	case "A_VORBIS": info.codec, info.codec_string = .Vorbis, strings.clone_or_empty(heap, "vorbis")
-	case "A_FLAC": info.codec, info.codec_string = .FLAC, strings.clone_or_empty(heap, "flac")
-	case "A_MPEG/L3", "A_MPEG/L2": info.codec, info.codec_string = .MP3, strings.clone_or_empty(heap, "mp3")
-	case "A_AAC", "A_AAC/MPEG4/LC", "A_AAC/MPEG2/LC": info.codec, info.codec_string = .AAC, strings.clone_or_empty(heap, "mp4a.40.2")
-	case "A_PCM/INT/LIT": info.codec, info.codec_string = .PCM, strings.clone_or_empty(heap, "pcm")
+	case "A_VORBIS": info.codec, info.codec_string = .Vorbis, (strings.clone("vorbis", heap) or_else "")
+	case "A_FLAC": info.codec, info.codec_string = .FLAC, (strings.clone("flac", heap) or_else "")
+	case "A_MPEG/L3", "A_MPEG/L2": info.codec, info.codec_string = .MP3, (strings.clone("mp3", heap) or_else "")
+	case "A_AAC", "A_AAC/MPEG4/LC", "A_AAC/MPEG2/LC": info.codec, info.codec_string = .AAC, (strings.clone("mp4a.40.2", heap) or_else "")
+	case "A_PCM/INT/LIT": info.codec, info.codec_string = .PCM, (strings.clone("pcm", heap) or_else "")
 	}
 	if info.display_width == 0 { info.display_width, info.display_height = info.width, info.height }
 	return t.number != 0
@@ -481,7 +481,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 	number, nl, _ := read_size(b)
 	if nl == 0 || len(b) < nl + 3 { return }
 	ti := -1
-	for &t, i in collections.array_alloc_slice(&d.tracks) { if t.number == number { ti = i; break } }
+	for &t, i in collections.to_slice(&d.tracks) { if t.number == number { ti = i; break } }
 	if ti < 0 || d.tracks.data[ti].info.kind == .Other { return }
 	tr := &d.tracks.data[ti]
 	rel := i64(i16(u16(b[nl]) << 8 | u16(b[nl + 1])))
@@ -492,14 +492,14 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 	if duration >= 0 { dur = Time(duration * d.scale) }
 	lacing := (flags >> 1) & 3
 	frames: collections.Array([]u8)
-	defer collections.array_alloc_destroy(&frames)
+	defer collections.destroy(&frames)
 	if lacing == 0 {
-		collections.array_alloc_append(&frames, body)
+		collections.append(&frames, body)
 	} else {
 		if len(body) < 1 { return }
 		count := int(body[0]) + 1
 		p := 1
-		sizes := memory.allocator_make_slice(context.temp_allocator, int, int(count))
+		sizes := (memory.make_slice(int, int(count), context.temp_allocator) or_else nil)
 		switch lacing {
 		case 1:   // Xiph
 			total := 0
@@ -536,17 +536,17 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 		}
 		for s in sizes {
 			if s < 0 || p + s > len(body) { return }
-			collections.array_alloc_append(&frames, body[p:p + s])
+			collections.append(&frames, body[p:p + s])
 			p += s
 		}
 	}
 	each_dur := dur
 	if frames.count > 1 && duration >= 0 { each_dur = dur / Time(frames.count) }
 	t := pts
-	for f, i in collections.array_alloc_slice(&frames) {
+	for f, i in collections.to_slice(&frames) {
 		if len(f) == 0 { continue }
 		heap := base.process_allocator()
-		data := memory.allocator_make_slice(heap, u8, len(f))
+		data := (memory.make_slice(u8, len(f), heap) or_else nil)
 		copy(data, f)
 		// a laced block of frames with no duration given: Opus says how long each packet is, so they do not share one time
 		fd := each_dur
@@ -555,7 +555,7 @@ webm_block :: proc(d: ^Webm_Demuxer, b: []u8, keyframe: bool, cluster_tc: i64, d
 		if keyframe && i == 0 || tr.info.kind == .Audio { s.flags += {.Keyframe} }
 		if t + fd <= 0 && fd > 0 { s.flags += {.Pre_Roll} }
 		if i == frames.count - 1 && discard_ns > 0 { s.discard_end = Time(discard_ns) }
-		if d.sink.sample != nil { d.sink.sample(d.sink.user, ti, s) } else { memory.allocator_free_slice(heap, data) }
+		if d.sink.sample != nil { d.sink.sample(d.sink.user, ti, s) } else { memory.free(data, heap) }
 		t += fd
 	}
 	_ = is_group

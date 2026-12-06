@@ -46,14 +46,12 @@ Wren_Page :: struct {
 }
 
 @(private = "file")
-hex_of :: proc(c: u32) -> string { return fmt.printf_alloc(context.temp_allocator, "#%06x", fmt.value(c >> 8)) }
+hex_of :: proc(c: u32) -> string { return fmt.temp("#{:06x}", c >> 8) }
 
 @(private)
 build_date_text :: proc() -> string {
-	t := time.now()
-	y, mo, d := time.time_date(t)
-	h, mi, _ := time.time_clock(t)
-	return fmt.printf_alloc(context.temp_allocator, "%04d-%02d-%02d %02d:%02d UTC", fmt.value(y), fmt.value(int(mo)), fmt.value(d), fmt.value(h), fmt.value(mi))
+	dt := time.plain_date_time_from_instant_utc(time.instant_now())
+	return fmt.temp("{:04d}-{:02d}-{:02d} {:02d}:{:02d} UTC", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute)
 }
 
 @(private = "file")
@@ -63,7 +61,8 @@ odin_version_text :: proc() -> string { return strings.trim_space(ODIN_VERSION_F
 channel_name :: proc() -> string { return IS_DEV_BUILD ? "development" : "release" }
 
 png_url :: proc(png: []byte) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{"data:image/png;base64,", (proc(allocator: Allocator, src: []u8) -> string { n := base64.base64_encoded_len(len(src), true); buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return ""; written, err := base64.base64_encode(buf, src); if err != .None do return ""; return transmute(string)written })(context.temp_allocator, png)}) or_else "")
+	enc, _ := base64.base64_encode(png, true, context.temp_allocator)
+	return (strings.concatenate([]string{"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -106,7 +105,7 @@ WREN_STYLE :: `
 theme_css :: proc(p: ui.Palette) -> string {
 	s := WREN_STYLE
 	r :: proc(s: string, token: string, with: string) -> string {
-		out, _ := strings.replace_all(context.temp_allocator, s, token, with)
+		out, _ := strings.replace_all(s, token, with, context.temp_allocator)
 		return out
 	}
 	out := r(s, "$ACCENT_TEXT$", hex_of(p.accent_text))   // (before $ACCENT$: the longer token first)
@@ -124,52 +123,52 @@ theme_css :: proc(p: ui.Palette) -> string {
 }
 
 @(private = "file")
-esc :: proc(sb: ^strings.Allocator_Builder, s: string) { strings.allocator_builder_append_string(sb, escape_html(s)) }
+esc :: proc(sb: ^strings.Builder, s: string) { strings.builder_write_string(sb, escape_html(s)) }
 
 @(private = "file")
-row :: proc(sb: ^strings.Allocator_Builder, key, value: string) {
-	strings.allocator_builder_append_string(sb, "<tr><td class=\"k\">")
+row :: proc(sb: ^strings.Builder, key, value: string) {
+	strings.builder_write_string(sb, "<tr><td class=\"k\">")
 	esc(sb, key)
-	strings.allocator_builder_append_string(sb, "</td><td class=\"v\">")
+	strings.builder_write_string(sb, "</td><td class=\"v\">")
 	esc(sb, value)
-	strings.allocator_builder_append_string(sb, "</td></tr>\n")
+	strings.builder_write_string(sb, "</td></tr>\n")
 }
 
 @(private = "file")
-page_head :: proc(sb: ^strings.Allocator_Builder, title: string, p: ui.Palette) {
-	strings.allocator_builder_append_string(sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
+page_head :: proc(sb: ^strings.Builder, title: string, p: ui.Palette) {
+	strings.builder_write_string(sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
 	esc(sb, title)
-	strings.allocator_builder_append_string(sb, "</title>\n<style>")
-	strings.allocator_builder_append_string(sb, theme_css(p))
-	strings.allocator_builder_append_string(sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")
+	strings.builder_write_string(sb, "</title>\n<style>")
+	strings.builder_write_string(sb, theme_css(p))
+	strings.builder_write_string(sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n")
 }
 
 // The licence line: whether Wren is registered, and the way to the settings' Licence page, where its card, its key and
 // its file are (license_shell.odin). Nothing more of the licence is said here: the page says it once.
 @(private = "file")
-licence_section :: proc(sb: ^strings.Allocator_Builder, d: Wren_Page) {
-	strings.allocator_builder_append_string(sb, "<h2>License</h2>\n")
+licence_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
+	strings.builder_write_string(sb, "<h2>License</h2>\n")
 	s := d.state
 	if s.registered {
-		strings.allocator_builder_append_string(sb, "<p class=\"status\"><b>Registered to ")
+		strings.builder_write_string(sb, "<p class=\"status\"><b>Registered to ")
 		esc(sb, s.licence.name)
-		fmt.printf_builder(sb, "</b> &middot; %s license</p>\n", fmt.value(escape_html(licence.edition_title(license.WREN, s.licence.edition))))
+		fmt.write(sb, "</b> &middot; {} license</p>\n", escape_html(licence.edition_title(license.WREN, s.licence.edition)))
 	} else if d.checking {
-		strings.allocator_builder_append_string(sb, "<p class=\"status weak\">Reading the license\u2026</p>\n")
+		strings.builder_write_string(sb, "<p class=\"status weak\">Reading the license\u2026</p>\n")
 	} else {
-		strings.allocator_builder_append_string(sb, "<p class=\"status weak\">Unregistered &mdash; free during the beta &middot; <a href=\"")
+		strings.builder_write_string(sb, "<p class=\"status weak\">Unregistered &mdash; free during the beta &middot; <a href=\"")
 		esc(sb, d.support_url)
-		strings.allocator_builder_append_string(sb, "\">Support Wren</a></p>\n")
+		strings.builder_write_string(sb, "\">Support Wren</a></p>\n")
 	}
-	fmt.printf_builder(sb, "<p><a href=\"%s\">Manage the license</a></p>\n", fmt.value(SETTINGS_LICENCE_URL))
+	fmt.write(sb, "<p><a href=\"{}\">Manage the license</a></p>\n", SETTINGS_LICENCE_URL)
 }
 
 @(private = "file")
-build_section :: proc(sb: ^strings.Allocator_Builder, d: Wren_Page) {
-	strings.allocator_builder_append_string(sb, "<h2>Build</h2>\n<table>\n")
+build_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
+	strings.builder_write_string(sb, "<h2>Build</h2>\n<table>\n")
 	row(sb, "Version", APP_VERSION_SHOWN)
 	row(sb, "Channel", channel_name())
-	row(sb, "Commit", APP_COMMIT_DATE != "" ? fmt.printf_alloc(context.temp_allocator, "%s (%s)", fmt.value(app_commit()), fmt.value(APP_COMMIT_DATE)) : app_commit())
+	row(sb, "Commit", APP_COMMIT_DATE != "" ? fmt.temp("{} ({})", app_commit(), APP_COMMIT_DATE) : app_commit())
 	row(sb, "Build", build_description())
 	row(sb, "Built", build_date_text())
 	row(sb, "gui_toolkit", ui.VERSION)
@@ -177,25 +176,25 @@ build_section :: proc(sb: ^strings.Allocator_Builder, d: Wren_Page) {
 	row(sb, "Wasmtime", wasm.WASMTIME_VERSION)
 	row(sb, "JavaScript engine", "Wren's own, in Odin (after QuickJS-ng " + QUICKJS_VERSION + ")")
 	if d.profile_dir != "" { row(sb, "Profile", d.profile_dir) }
-	strings.allocator_builder_append_string(sb, "</table>\n")
+	strings.builder_write_string(sb, "</table>\n")
 }
 
 // The settings' pages that say what changed, the updates and the installation: links, their state is theirs.
 @(private = "file")
-settings_links :: proc(sb: ^strings.Allocator_Builder) {
-	fmt.printf_builder(sb, "<p><a href=\"%s\">What's new</a>", fmt.value(SETTINGS_WHATS_NEW_URL))
+settings_links :: proc(sb: ^strings.Builder) {
+	fmt.write(sb, "<p><a href=\"{}\">What's new</a>", SETTINGS_WHATS_NEW_URL)
 	// (no Updates line where Wren does not update itself: updates_other.odin)
-	if UPDATES_SELF { fmt.printf_builder(sb, " &middot; <a href=\"%s\">Updates</a>", fmt.value(SETTINGS_UPDATES_URL)) }
-	fmt.printf_builder(sb, " &middot; <a href=\"%s\">Installation</a></p>\n", fmt.value(SETTINGS_INSTALL_URL))
+	if UPDATES_SELF { fmt.write(sb, " &middot; <a href=\"{}\">Updates</a>", SETTINGS_UPDATES_URL) }
+	fmt.write(sb, " &middot; <a href=\"{}\">Installation</a></p>\n", SETTINGS_INSTALL_URL)
 }
 
 // The people and projects Wren owes its design or its code to: one link each, to the official site (the official X account
 // when there is none). The libraries are named by four of their links; about:licenses has every component.
 @(private = "file")
-thanks_section :: proc(sb: ^strings.Allocator_Builder) {
-	strings.allocator_builder_append_string(sb, "<h2>")
+thanks_section :: proc(sb: ^strings.Builder) {
+	strings.builder_write_string(sb, "<h2>")
 	esc(sb, i18n.tr("Thanks"))
-	strings.allocator_builder_append_string(sb, "</h2>\n<table>\n")
+	strings.builder_write_string(sb, "</h2>\n<table>\n")
 	thanks_row(sb, "Casey Muratori", "https://caseymuratori.com", i18n.tr("Handmade Hero, Molly Rocket, and the immediate-mode GUI he popularised."))
 	thanks_row(sb, "Jonathan Blow", "https://x.com/Jonathan_Blow", i18n.tr("Braid and The Witness."))
 	thanks_row(sb, "United States Graphics Company", "https://usgraphics.com", i18n.tr("Engineering graphics, and the Berkeley Mono typeface."))
@@ -206,111 +205,111 @@ thanks_section :: proc(sb: ^strings.Allocator_Builder) {
 	thanks_row(sb, "Ryan Fleury", "https://rfleury.com", i18n.tr("RAD Debugger, whose immediate-mode interface inspired Wren's."))
 	thanks_row(sb, "Fabrice Bellard", "https://bellard.org", i18n.tr("QuickJS, the JavaScript engine that QuickJS-ng is a fork of."))
 	thanks_row(sb, "Alexander Borisov", "https://lexbor.com", i18n.tr("Lexbor, the HTML parser."))
-	strings.allocator_builder_append_string(sb, "<tr><td class=\"k\">")
+	strings.builder_write_string(sb, "<tr><td class=\"k\">")
 	esc(sb, i18n.tr("Libraries"))
-	strings.allocator_builder_append_string(sb, "</td><td>")
+	strings.builder_write_string(sb, "</td><td>")
 	thanks_link(sb, "https://github.com/EricLengyel/Slug", "Slug")
-	strings.allocator_builder_append_string(sb, " (Eric Lengyel), ")
+	strings.builder_write_string(sb, " (Eric Lengyel), ")
 	thanks_link(sb, "https://github.com/bytecodealliance/wasmtime", "Wasmtime")
-	strings.allocator_builder_append_string(sb, ", ")
+	strings.builder_write_string(sb, ", ")
 	thanks_link(sb, "https://github.com/quickjs-ng/quickjs", "QuickJS-ng")
-	strings.allocator_builder_append_string(sb, ", ")
+	strings.builder_write_string(sb, ", ")
 	thanks_link(sb, "https://github.com/linebender/resvg", "resvg")
-	strings.allocator_builder_append_string(sb, ", ")
-	fmt.printf_builder(sb, "<a href=\"%s\">%s</a>.", fmt.value(LICENSES_URL), fmt.value(escape_html(i18n.tr("the other components and their licenses"))))
-	strings.allocator_builder_append_string(sb, "</td></tr>\n</table>\n")
+	strings.builder_write_string(sb, ", ")
+	fmt.write(sb, "<a href=\"{}\">{}</a>.", LICENSES_URL, escape_html(i18n.tr("the other components and their licenses")))
+	strings.builder_write_string(sb, "</td></tr>\n</table>\n")
 }
 
 @(private = "file")
-thanks_row :: proc(sb: ^strings.Allocator_Builder, name, url, why: string) {
-	strings.allocator_builder_append_string(sb, "<tr><td class=\"k\">")
+thanks_row :: proc(sb: ^strings.Builder, name, url, why: string) {
+	strings.builder_write_string(sb, "<tr><td class=\"k\">")
 	thanks_link(sb, url, name)
-	strings.allocator_builder_append_string(sb, "</td><td>")
+	strings.builder_write_string(sb, "</td><td>")
 	esc(sb, why)
-	strings.allocator_builder_append_string(sb, "</td></tr>\n")
+	strings.builder_write_string(sb, "</td></tr>\n")
 }
 
 @(private = "file")
-thanks_link :: proc(sb: ^strings.Allocator_Builder, url, text: string) {
-	strings.allocator_builder_append_string(sb, "<a href=\"")
+thanks_link :: proc(sb: ^strings.Builder, url, text: string) {
+	strings.builder_write_string(sb, "<a href=\"")
 	esc(sb, url)
-	strings.allocator_builder_append_string(sb, "\">")
+	strings.builder_write_string(sb, "\">")
 	esc(sb, text)
-	strings.allocator_builder_append_string(sb, "</a>")
+	strings.builder_write_string(sb, "</a>")
 }
 
 // The components, one row each: name (a link), version, license, and a link to the license text when it is embedded.
 @(private = "file")
-third_party_table :: proc(sb: ^strings.Allocator_Builder, with_text_links: bool) {
-	strings.allocator_builder_append_string(sb, "<table>\n<tr><th>Component</th><th>Version</th><th>License</th>")
-	if with_text_links { strings.allocator_builder_append_string(sb, "<th>Text</th>") }
-	strings.allocator_builder_append_string(sb, "</tr>\n")
+third_party_table :: proc(sb: ^strings.Builder, with_text_links: bool) {
+	strings.builder_write_string(sb, "<table>\n<tr><th>Component</th><th>Version</th><th>License</th>")
+	if with_text_links { strings.builder_write_string(sb, "<th>Text</th>") }
+	strings.builder_write_string(sb, "</tr>\n")
 	for tp in third_party_list() {
-		strings.allocator_builder_append_string(sb, "<tr><td>")
+		strings.builder_write_string(sb, "<tr><td>")
 		if tp.url != "" {
-			strings.allocator_builder_append_string(sb, "<a href=\"")
+			strings.builder_write_string(sb, "<a href=\"")
 			esc(sb, tp.url)
-			strings.allocator_builder_append_string(sb, "\">")
+			strings.builder_write_string(sb, "\">")
 			esc(sb, tp.name)
-			strings.allocator_builder_append_string(sb, "</a>")
+			strings.builder_write_string(sb, "</a>")
 		} else {
 			esc(sb, tp.name)
 		}
-		strings.allocator_builder_append_string(sb, "</td><td>")
+		strings.builder_write_string(sb, "</td><td>")
 		esc(sb, tp.version)
-		strings.allocator_builder_append_string(sb, "</td><td>")
+		strings.builder_write_string(sb, "</td><td>")
 		esc(sb, tp.license)
-		strings.allocator_builder_append_string(sb, "</td>")
+		strings.builder_write_string(sb, "</td>")
 		if with_text_links {
-			strings.allocator_builder_append_string(sb, "<td>")
+			strings.builder_write_string(sb, "<td>")
 			for lt in license_texts() {
 				if !strings.contains(lt.of, tp.name) && !strings.contains(tp.name, lt.of) { continue }
-				fmt.printf_builder(sb, "<a href=\"%s#%s\">%s</a> ", fmt.value(LICENSES_URL), fmt.value(lt.id), fmt.value(escape_html(lt.title)))
+				fmt.write(sb, "<a href=\"{}#{}\">{}</a> ", LICENSES_URL, lt.id, escape_html(lt.title))
 				break
 			}
-			strings.allocator_builder_append_string(sb, "</td>")
+			strings.builder_write_string(sb, "</td>")
 		}
-		strings.allocator_builder_append_string(sb, "</tr>\n")
+		strings.builder_write_string(sb, "</tr>\n")
 	}
-	strings.allocator_builder_append_string(sb, "</table>\n")
+	strings.builder_write_string(sb, "</table>\n")
 }
 
 wren_page_html :: proc(d: Wren_Page) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	page_head(&sb, "About Wren", d.palette)
 	// the name, the version, and the maker's signature as the last, small line of the header
-	fmt.printf_builder(&sb, "<div class=\"id\"><img class=\"mark\" src=\"%s\" width=\"96\" height=\"96\" alt=\"\"><div class=\"text\"><h1>%s</h1><p>Version %s%s</p>", fmt.value(app_logo_url()), fmt.value(APP_NAME), fmt.value(APP_VERSION_SHOWN), fmt.value(IS_DEV_BUILD ? " (development build)" : ""))
-	fmt.printf_builder(&sb, "<p class=\"sig\">by<img src=\"%s\" width=\"16\" height=\"16\" alt=\"\"><a href=\"%s\">Froment Software</a></p></div></div>\n", fmt.value(png_url(FROMENT_LOGO_PNG)), fmt.value(FROMENT_URL))
-	strings.allocator_builder_append_string(&sb, "<p class=\"beta\"><b>Wren is a beta under development.</b> Every version is free; a license only supports development.</p>\n")
+	fmt.write(&sb, "<div class=\"id\"><img class=\"mark\" src=\"{}\" width=\"96\" height=\"96\" alt=\"\"><div class=\"text\"><h1>{}</h1><p>Version {}{}</p>", app_logo_url(), APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ? " (development build)" : "")
+	fmt.write(&sb, "<p class=\"sig\">by<img src=\"{}\" width=\"16\" height=\"16\" alt=\"\"><a href=\"{}\">Froment Software</a></p></div></div>\n", png_url(FROMENT_LOGO_PNG), FROMENT_URL)
+	strings.builder_write_string(&sb, "<p class=\"beta\"><b>Wren is a beta under development.</b> Every version is free; a license only supports development.</p>\n")
 	licence_section(&sb, d)
 	build_section(&sb, d)
 	settings_links(&sb)
 	thanks_section(&sb)
-	strings.allocator_builder_append_string(&sb, "<h2>Third-party software</h2>\n<p>Wren's own code is under the PolyForm Strict License 1.0.0 (its source is public). It is built from the components below, whose licenses require this notice; the full texts are in <a href=\"about:licenses\">about:licenses</a>.</p>\n<p>Text rendering can use the Slug algorithm and shaders by Eric Lengyel (MIT license), credited as its license requires.</p>\n")
+	strings.builder_write_string(&sb, "<h2>Third-party software</h2>\n<p>Wren's own code is under the PolyForm Strict License 1.0.0 (its source is public). It is built from the components below, whose licenses require this notice; the full texts are in <a href=\"about:licenses\">about:licenses</a>.</p>\n<p>Text rendering can use the Slug algorithm and shaders by Eric Lengyel (MIT license), credited as its license requires.</p>\n")
 	third_party_table(&sb, false)
-	strings.allocator_builder_append_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">The Rust libraries linked into the image decoders are listed with their licenses in <a href=\"about:licenses#rust-crates\">about:licenses</a>.</p>\n")
-	fmt.printf_builder(&sb, "<p class=\"foot\">&copy; 2026 Sacha Froment (<a href=\"%s\">Froment Software</a>) &middot; <a href=\"about:licenses\">Licenses</a> &middot; <a href=\"about:about\">Built-in pages</a></p>\n", fmt.value(FROMENT_URL))
-	strings.allocator_builder_append_string(&sb, "</div>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">The Rust libraries linked into the image decoders are listed with their licenses in <a href=\"about:licenses#rust-crates\">about:licenses</a>.</p>\n")
+	fmt.write(&sb, "<p class=\"foot\">&copy; 2026 Sacha Froment (<a href=\"{}\">Froment Software</a>) &middot; <a href=\"about:licenses\">Licenses</a> &middot; <a href=\"about:about\">Built-in pages</a></p>\n", FROMENT_URL)
+	strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 licenses_page_html :: proc(d: Wren_Page) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	page_head(&sb, "Licenses", d.palette)
-	strings.allocator_builder_append_string(&sb, "<h1>Licenses</h1>\n<p class=\"weak\">The software Wren is built from, and the full text of each license. <a href=\"about:wren\">Back to About Wren</a>.</p>\n")
-	strings.allocator_builder_append_string(&sb, "<h2>Components</h2>\n")
+	strings.builder_write_string(&sb, "<h1>Licenses</h1>\n<p class=\"weak\">The software Wren is built from, and the full text of each license. <a href=\"about:wren\">Back to About Wren</a>.</p>\n")
+	strings.builder_write_string(&sb, "<h2>Components</h2>\n")
 	third_party_table(&sb, true)
-	strings.allocator_builder_append_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">Rust libraries of the image decoders (resvg, image-webp, rav1d…): each one's license is listed in <a href=\"#rust-crates\">the text below</a>. The public suffix list is published under the MPL-2.0 by <a href=\"https://publicsuffix.org\">publicsuffix.org</a>.</p>\n")
-	strings.allocator_builder_append_string(&sb, "<h2>Texts</h2>\n<div class=\"text\">\n")
+	strings.builder_write_string(&sb, "<p class=\"weak\" style=\"margin-top: 10px\">Rust libraries of the image decoders (resvg, image-webp, rav1d…): each one's license is listed in <a href=\"#rust-crates\">the text below</a>. The public suffix list is published under the MPL-2.0 by <a href=\"https://publicsuffix.org\">publicsuffix.org</a>.</p>\n")
+	strings.builder_write_string(&sb, "<h2>Texts</h2>\n<div class=\"text\">\n")
 	for lt in license_texts() {
-		fmt.printf_builder(&sb, "<h3 id=\"%s\">%s</h3>\n", fmt.value(lt.id), fmt.value(escape_html(lt.title)))
-		if lt.note != "" { fmt.printf_builder(&sb, "<p class=\"weak\" style=\"margin: 0\">%s</p>\n", fmt.value(escape_html(lt.note))) }
-		strings.allocator_builder_append_string(&sb, "<pre>")
+		fmt.write(&sb, "<h3 id=\"{}\">{}</h3>\n", lt.id, escape_html(lt.title))
+		if lt.note != "" { fmt.write(&sb, "<p class=\"weak\" style=\"margin: 0\">{}</p>\n", escape_html(lt.note)) }
+		strings.builder_write_string(&sb, "<pre>")
 		esc(&sb, strings.trim_space(lt.text))
-		strings.allocator_builder_append_string(&sb, "</pre>\n")
+		strings.builder_write_string(&sb, "</pre>\n")
 	}
-	strings.allocator_builder_append_string(&sb, "</div>\n</div>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</div>\n</div>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -341,7 +340,7 @@ show_wren_page :: proc(app: ^App, t: ^Tab, address: string) {
 		page.session_replace(&t.session, shown)
 		sync_history(app, t)
 	}
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, shown)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, strings.has_prefix(shown, LICENSES_URL) ? "Licenses" : "About Wren")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(strings.has_prefix(shown, LICENSES_URL) ? "Licenses" : "About Wren", context.allocator) or_else "")
 	set_status(t, shown)
 }

@@ -404,8 +404,8 @@ set_date :: proc(rt: ^Runtime, o: ^Object, t: f64) {
 shape_new :: proc(rt: ^Runtime, proto: ^Object) -> ^Shape {
 	sh := cell_new(rt, Shape, .shape)
 	sh.proto = proto
-	sh.props = collections.array_alloc_make(rt_allocator(rt), Shape_Prop, 0)
-	sh.transitions = collections.array_alloc_make(rt_allocator(rt), Transition, 0)
+	sh.props = collections.array_make(Shape_Prop, 0, rt_allocator(rt))
+	sh.transitions = collections.array_make(Transition, 0, rt_allocator(rt))
 	return sh
 }
 
@@ -417,18 +417,18 @@ shape_finalize :: proc(rt: ^Runtime, sh: ^Shape) {
 		if b.refs == 0 {mem_free(rt, b, props_block_size(int(b.cap), int(b.hash_len)))}
 		sh.block = nil
 	} else {
-		collections.array_alloc_destroy(&sh.props)
-		if sh.hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.hash)}
+		collections.destroy(&sh.props)
+		if sh.hash != nil {memory.free(sh.hash, rt_allocator(rt))}
 	}
-	collections.array_alloc_destroy(&sh.transitions)
-	if sh.transition_hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.transition_hash)}
+	collections.destroy(&sh.transitions)
+	if sh.transition_hash != nil {memory.free(sh.transition_hash, rt_allocator(rt))}
 }
 
 // The shared empty shape for objects created with `proto`.
 shape_root_for :: proc(rt: ^Runtime, proto: ^Object) -> ^Shape {
-	if sh, ok := collections.map_alloc_get(&rt.shape_root, proto); ok {return sh}
+	if sh, ok := collections.get(&rt.shape_root, proto); ok {return sh}
 	sh := shape_new(rt, proto)
-	collections.map_alloc_set(&rt.shape_root, proto, sh)
+	collections.set(&rt.shape_root, proto, sh)
 	return sh
 }
 
@@ -436,19 +436,19 @@ shape_root_for :: proc(rt: ^Runtime, proto: ^Object) -> ^Shape {
 shape_build_hash :: proc(rt: ^Runtime, sh: ^Shape) {
 	n := sh.props.count
 	if n <= SHAPE_LINEAR_MAX {
-		if sh.hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.hash); sh.hash = nil}
+		if sh.hash != nil {memory.free(sh.hash, rt_allocator(rt)); sh.hash = nil}
 		return
 	}
 	size := 16
 	for size < n * 2 {size *= 2}
 	if sh.hash == nil || len(sh.hash) != size {
-		if sh.hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.hash)}
-		sh.hash = memory.allocator_make_slice(rt_allocator(rt), u32, int(size))
+		if sh.hash != nil {memory.free(sh.hash, rt_allocator(rt))}
+		sh.hash = (memory.make_slice(u32, int(size), rt_allocator(rt)) or_else nil)
 	} else {
 		for i in 0 ..< size {sh.hash[i] = 0}
 	}
 	mask := u32(size - 1)
-	for p, idx in collections.array_alloc_slice(&sh.props) {
+	for p, idx in collections.to_slice(&sh.props) {
 		h := atom_mix(p.atom) & mask
 		for sh.hash[h] != 0 {h = (h + 1) & mask}
 		sh.hash[h] = u32(idx + 1)
@@ -496,7 +496,7 @@ shape_find :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 // shape_find in a shape whose members are defined (not lazy): calls nothing.
 shape_lookup :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 	if sh.hash == nil {
-		for p, i in collections.array_alloc_slice(&sh.props) {
+		for p, i in collections.to_slice(&sh.props) {
 			if p.atom == a {return i}
 		}
 		return -1
@@ -516,8 +516,8 @@ shape_lookup :: #force_inline proc "contextless" (sh: ^Shape, a: Atom) -> int {
 @(private = "file")
 shape_clone_dict :: proc(rt: ^Runtime, src: ^Shape) -> ^Shape {
 	sh := shape_new(rt, src.proto)
-	collections.array_alloc_reserve(&sh.props, src.props.count + 1)
-	collections.array_alloc_append_slice(&sh.props, collections.array_alloc_slice(&src.props))
+	collections.reserve(&sh.props, src.props.count + 1)
+	collections.append_slice(&sh.props, collections.to_slice(&src.props))
 	sh.is_dict = true
 	shape_build_hash(rt, sh)
 	return sh
@@ -568,7 +568,7 @@ shape_extend :: proc(rt: ^Runtime, sh: ^Shape, p: Shape_Prop) -> ^Shape {
 		tip := b == nil || b.used == u32(n)
 		room := tip ? min(max(2 * (n + 1), 4), SHAPE_SHARED_MAX) : n + 1
 		b = props_block_new(rt, room)
-		for q in collections.array_alloc_slice(&sh.props) {props_block_push(b, q)}
+		for q in collections.to_slice(&sh.props) {props_block_push(b, q)}
 	}
 	props_block_push(b, p)
 	b.refs += 1
@@ -580,7 +580,7 @@ shape_extend :: proc(rt: ^Runtime, sh: ^Shape, p: Shape_Prop) -> ^Shape {
 	raw.data = props_block_entries(b)
 	raw.count = n + 1
 	raw.capacity = n + 1
-	raw.allocator = Allocator{procedure = transmute(rawptr)(proc(_: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int) -> ([]u8, bool) { assert(false, "panic allocator"); return nil, false })}
+	raw.allocator = Allocator{procedure = transmute(rawptr)(proc(_: rawptr, _: memory.Allocator_Mode, _: int, _: int, _: rawptr, _: int) -> ([]u8, memory.Allocator_Error) { assert(false, "panic allocator"); return nil, .Out_Of_Memory })}
 	if n + 1 > SHAPE_LINEAR_MAX {next.hash = props_block_hash(b)}
 	return next
 }
@@ -619,7 +619,7 @@ add_property :: proc(rt: ^Runtime, o: ^Object, a: Atom, flags: Prop_Flags, kind:
 	shape_ensure(o.shape)
 	sh := o.shape
 	if sh.is_dict {
-		collections.array_alloc_append(&sh.props, Shape_Prop{a, flags, kind})
+		collections.append(&sh.props, Shape_Prop{a, flags, kind})
 		sh.version += 1
 		n := sh.props.count
 		if n > SHAPE_LINEAR_MAX {
@@ -655,12 +655,12 @@ shape_transition :: #force_inline proc(rt: ^Runtime, sh: ^Shape, a: Atom, flags:
 shape_transition_new :: proc(rt: ^Runtime, sh: ^Shape, a: Atom, flags: Prop_Flags, kind: Prop_Kind) -> ^Shape {
 	if sh.props.count >= SHAPE_SHARED_MAX {
 		next := shape_clone_dict(rt, sh)
-		collections.array_alloc_append(&next.props, Shape_Prop{a, flags, kind})
+		collections.append(&next.props, Shape_Prop{a, flags, kind})
 		shape_build_hash(rt, next)
 		return next
 	}
 	next := shape_extend(rt, sh, Shape_Prop{a, flags, kind})
-	collections.array_alloc_append(&sh.transitions, Transition{atom = a, flags = flags, kind = kind, to = next})
+	collections.append(&sh.transitions, Transition{atom = a, flags = flags, kind = kind, to = next})
 	shape_hash_transitions(rt, sh)
 	return next
 }
@@ -673,7 +673,7 @@ shape_next :: #force_inline proc "contextless" (sh: ^Shape, a: Atom, flags: Prop
 
 shape_transition_of :: #force_inline proc "contextless" (sh: ^Shape, a: Atom, flags: Prop_Flags, kind: Prop_Kind) -> ^Transition {
 	if sh.transition_hash == nil {
-		for &t in collections.array_alloc_slice(&sh.transitions) {
+		for &t in collections.to_slice(&sh.transitions) {
 			if t.atom == a && t.flags == flags && t.kind == kind {return &t}
 		}
 		return nil
@@ -718,15 +718,15 @@ chain_walked :: proc(rt: ^Runtime, from: ^Shape, a: Atom) {
 shape_hash_transitions :: proc(rt: ^Runtime, sh: ^Shape, rebuild: bool = false) {
 	n := sh.transitions.count
 	if n <= TRANSITIONS_LINEAR_MAX {
-		if sh.transition_hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.transition_hash); sh.transition_hash = nil}
+		if sh.transition_hash != nil {memory.free(sh.transition_hash, rt_allocator(rt)); sh.transition_hash = nil}
 		return
 	}
 	first := n - 1
 	if rebuild || n * 2 > len(sh.transition_hash) {
-		if sh.transition_hash != nil {memory.allocator_free_slice(rt_allocator(rt), sh.transition_hash)}
+		if sh.transition_hash != nil {memory.free(sh.transition_hash, rt_allocator(rt))}
 		size := 16
 		for size < n * 4 {size *= 2}
-		sh.transition_hash = memory.allocator_make_slice(rt_allocator(rt), u32, int(size))
+		sh.transition_hash = (memory.make_slice(u32, int(size), rt_allocator(rt)) or_else nil)
 		first = 0
 	}
 	mask := u32(len(sh.transition_hash) - 1)
@@ -762,7 +762,7 @@ remove_property_at :: proc(rt: ^Runtime, o: ^Object, idx: int) {
 	// The key leaves the hash in place (no rehash of every key): the last property, the usual delete, costs its probe.
 	keep_hash := sh.hash != nil && n - 1 > SHAPE_LINEAR_MAX
 	if keep_hash {shape_hash_remove(sh, idx)}
-	collections.array_alloc_ordered_remove(&sh.props, idx)
+	collections.ordered_remove(&sh.props, idx)
 	sh.version += 1
 	for i in idx ..< n - 1 {o.slots[i] = o.slots[i + 1]}
 	o.slots[n - 1] = {}
@@ -986,7 +986,7 @@ object_finalize :: proc(rt: ^Runtime, o: ^Object) {
 	case Native_Data:
 		native_data_free(rt, &o.data.(Native_Data))
 	case ^Bound_Data:
-		memory.allocator_free_slice(rt_allocator(rt), d.args)
+		memory.free(d.args, rt_allocator(rt))
 		mem_delete(rt, d)
 	case ^Prim_Data:
 		mem_free(rt, d, size_of(Prim_Data))
@@ -995,25 +995,25 @@ object_finalize :: proc(rt: ^Runtime, o: ^Object) {
 	case ^RegExp_Data:
 		regexp_data_free(rt, d)
 	case ^Map_State:
-		collections.array_alloc_destroy(&d.entries)
-		if d.index != nil {memory.allocator_free_slice(rt_allocator(rt), d.index)}
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		collections.destroy(&d.entries)
+		if d.index != nil {memory.free(d.index, rt_allocator(rt))}
+		memory.free(d, rt_allocator(rt))
 	case ^Weak_Ref_Data:
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		memory.free(d, rt_allocator(rt))
 	case ^Fin_Rec_Data:
-		collections.array_alloc_destroy(&d.cells)
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		collections.destroy(&d.cells)
+		memory.free(d, rt_allocator(rt))
 	case ^Array_Buffer:
 		buffer_release_data(rt, d)
 		if d.host != nil {buffer_host_release(rt, d)}
-		collections.array_alloc_destroy(&d.views)
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		collections.destroy(&d.views)
+		memory.free(d, rt_allocator(rt))
 	case ^Typed_Array:
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		memory.free(d, rt_allocator(rt))
 	case ^Proxy_Data:
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		memory.free(d, rt_allocator(rt))
 	case ^Promise_Data:
-		collections.array_alloc_destroy(&d.reactions)
+		collections.destroy(&d.reactions)
 		mem_delete(rt, d)
 	case ^Coro:
 		coro_free(rt, d)
@@ -1021,8 +1021,8 @@ object_finalize :: proc(rt: ^Runtime, o: ^Object) {
 		iter_state_free(rt, d) // (in the object's cell)
 	case ^Module:
 	case ^Disposable_Data:
-		collections.array_alloc_destroy(&d.stack)
-		memory.allocator_free_ptr(rt_allocator(rt), d)
+		collections.destroy(&d.stack)
+		memory.free(d, rt_allocator(rt))
 	case ^Host_Object:
 		host_object_free(rt, o, d)
 	case Internal_Data:
@@ -1036,7 +1036,7 @@ object_finalize :: proc(rt: ^Runtime, o: ^Object) {
 object_trace :: proc(rt: ^Runtime, o: ^Object) {
 	sh := o.shape
 	mark_cell(rt, sh)
-	for p, i in collections.array_alloc_slice(&sh.props) {
+	for p, i in collections.to_slice(&sh.props) {
 		s := &o.slots[i]
 		switch p.kind {
 		case .data:
@@ -1073,14 +1073,14 @@ object_trace :: proc(rt: ^Runtime, o: ^Object) {
 		mark_cell(rt, d.source)
 	case ^Map_State:
 		if !d.is_weak {
-			for &e in collections.array_alloc_slice(&d.entries) {
+			for &e in collections.to_slice(&d.entries) {
 				if !e.deleted {mark_value(rt, e.key); mark_value(rt, e.value)}
 			}
 		}
 	case ^Weak_Ref_Data:
 	case ^Fin_Rec_Data:
 		mark_value(rt, d.callback)
-		for c in collections.array_alloc_slice(&d.cells) {mark_value(rt, c.held)}
+		for c in collections.to_slice(&d.cells) {mark_value(rt, c.held)}
 	case ^Array_Buffer:
 	case ^Typed_Array:
 		mark_cell(rt, d.buffer)
@@ -1089,7 +1089,7 @@ object_trace :: proc(rt: ^Runtime, o: ^Object) {
 		mark_value(rt, d.handler)
 	case ^Promise_Data:
 		mark_value(rt, d.result)
-		for &r in collections.array_alloc_slice(&d.reactions) {
+		for &r in collections.to_slice(&d.reactions) {
 			mark_value(rt, r.handler)
 			mark_value(rt, r.resolve)
 			mark_value(rt, r.reject)
@@ -1102,7 +1102,7 @@ object_trace :: proc(rt: ^Runtime, o: ^Object) {
 	case ^Module:
 		mark_cell(rt, d)
 	case ^Disposable_Data:
-		mark_values(rt, collections.array_alloc_slice(&d.stack))
+		mark_values(rt, collections.to_slice(&d.stack))
 	case ^Host_Object:
 		host_object_trace(rt, o, d)
 	case Internal_Data:

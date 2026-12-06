@@ -22,7 +22,7 @@ time :: #import "std:temporal"
 
 Stats :: struct {
 	url:     string,
-	started: time.Tick,
+	started: time.Monotonic_Instant,
 	bytes:   int,
 	unslept: int,
 	chunks:  int,
@@ -40,7 +40,7 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	switch ev.kind {
 	case .Response:
 		s.status = ev.response.status
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] %d  final=%s\n", fmt.value(s.url), fmt.value(ev.response.status), fmt.value(ev.response.url)))
+		_ = os.write_standard_output(fmt.to_string("[{}] {}  final={}\n", s.url, ev.response.status, ev.response.url))
 	case .Data:
 		s.bytes += len(ev.data)
 		s.chunks += 1
@@ -48,25 +48,25 @@ on_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		s.unslept += len(ev.data)
 		if opts.slow_ms > 0 && s.unslept >= 256 << 10 {
 			s.unslept = 0
-			threads.sleep_milliseconds(i64(time.Duration(opts.slow_ms) * time.Millisecond) / 1_000_000)
+			threads.sleep(time.Duration(i64(time.Duration(opts.slow_ms) * time.Millisecond) / 1_000_000) * time.Millisecond)
 		}
 	case .Done:
 		if opts.collect { s.bytes = len(ev.data) }
-		if opts.print { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s\n", fmt.value(string(ev.data[:min(len(ev.data), 300)])))) }
+		if opts.print { _ = os.write_standard_output(fmt.to_string("{}\n", string(ev.data[:min(len(ev.data), 300)]))) }
 		s.done = true
 		pending -= 1
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] done: %d bytes in %d chunks, %.0f ms\n", fmt.value(s.url), fmt.value(s.bytes), fmt.value(s.chunks), fmt.value(time.duration_milliseconds(os.tick_since(s.started)))))
+		_ = os.write_standard_output(fmt.to_string("[{}] done: {} bytes in {} chunks, {:.0f} ms\n", s.url, s.bytes, s.chunks, time.duration_milliseconds(time.monotonic_since(s.started))))
 	case .Failed:
 		pending -= 1
 		failures += 1
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[%s] FAILED: %s (%d)\n", fmt.value(s.url), fmt.value(ev.detail), fmt.value(int(ev.error))))
+		_ = os.write_standard_output(fmt.to_string("[{}] FAILED: {} ({})\n", s.url, ev.detail, int(ev.error)))
 	}
 }
 
 cancel_task :: proc(data: rawptr) {
 	h := (^base.Handle)(data)^
 	ok := fetch.cancel(&world.loader, h)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "cancel -> %v, in flight now: %d\n", fmt.value(ok), fmt.value(fetch.in_flight(&world.loader))))
+	_ = os.write_standard_output(fmt.to_string("cancel -> {}, in flight now: {}\n", ok, fetch.in_flight(&world.loader)))
 	if ok { pending -= 1 }
 }
 
@@ -85,52 +85,52 @@ main :: proc() {
 		case "--method":    i += 1; opts.method = args[i]
 		case "--body":      i += 1; opts.body = args[i]
 		case "--header":    i += 1; opts.header = args[i]
-		case:               collections.array_alloc_append(&urls, args[i])
+		case:               collections.append(&urls, args[i])
 		}
 	}
-	if urls.count == 0 { _ = os.write_standard_error("usage: fetch [--collect] [--many N] [--cancel-ms MS] [--slow-ms MS] [--max-body B] [--print] [--method M] [--body T] [--header \"N: v\"] URL...\n"); os.exit_process(2) }
+	if urls.count == 0 { _ = os.write_standard_error("usage: fetch [--collect] [--many N] [--cancel-ms MS] [--slow-ms MS] [--max-body B] [--print] [--method M] [--body T] [--header \"N: v\"] URL...\n"); os.exit(2) }
 
 	if !embed.world_init(&world, {network_only = true, blocking_threads = 2}) {
 		_ = os.write_standard_error("world_init failed\n")
-		os.exit_process(1)
+		os.exit(1)
 	}
 
 	pairs: collections.Array(fetch.Header_Pair)
 	if opts.header != "" {
 		if colon := strings.index_byte(opts.header, ':'); colon > 0 {
-			collections.array_alloc_append(&pairs, fetch.Header_Pair{strings.trim_space(opts.header[:colon]), strings.trim_space(opts.header[colon + 1:])})
+			collections.append(&pairs, fetch.Header_Pair{strings.trim_space(opts.header[:colon]), strings.trim_space(opts.header[colon + 1:])})
 		}
 	}
 
 	scope := base.scope_make("session", world.process)
 	handles: collections.Array(base.Handle)
-	for u in collections.array_alloc_slice(&urls) {
+	for u in collections.to_slice(&urls) {
 		for _ in 0 ..< opts.many {
-			s := memory.allocator_new(context.allocator, Stats)
+			s := (memory.new(Stats, context.allocator) or_else nil)
 			s.url = u
-			s.started = os.tick_now()
+			s.started = time.monotonic_now()
 			h := fetch.start(&world.loader, {
 				request = {
-					url = u, method = opts.method, headers = collections.array_alloc_slice(&pairs), body = transmute([]byte)opts.body,
+					url = u, method = opts.method, headers = collections.to_slice(&pairs), body = transmute([]byte)opts.body,
 					mode = .Navigate, credentials = .Include, destination = .Document, max_body = opts.max_body,
 				},
 				on_event = on_event, user = s, collect = opts.collect, scope = scope,
 			})
-			collections.array_alloc_append(&handles, h)
+			collections.append(&handles, h)
 			pending += 1
 		}
 	}
 	if opts.cancel_ms > 0 {
-		for &h in collections.array_alloc_slice(&handles) { host.set_timer(&world.loop, opts.cancel_ms, 0, cancel_task, &h) }
+		for &h in collections.to_slice(&handles) { host.set_timer(&world.loop, opts.cancel_ms, 0, cancel_task, &h) }
 	}
 
-	deadline := os.tick_now()
-	for pending > 0 && time.duration_seconds(os.tick_since(deadline)) < 120 { host.loop_wait(&world.loop, 100) }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "pending=%d in_flight=%d failures=%d\n", fmt.value(pending), fmt.value(fetch.in_flight(&world.loader)), fmt.value(failures)))
+	deadline := time.monotonic_now()
+	for pending > 0 && time.duration_seconds(time.monotonic_since(deadline)) < 120 { host.loop_wait(&world.loop, 100) }
+	_ = os.write_standard_output(fmt.to_string("pending={} in_flight={} failures={}\n", pending, fetch.in_flight(&world.loader), failures))
 
 	// Closing the scope must leave nothing behind, even for requests that are still running.
 	base.scope_close(scope)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "after scope close: in_flight=%d\n", fmt.value(fetch.in_flight(&world.loader))))
+	_ = os.write_standard_output(fmt.to_string("after scope close: in_flight={}\n", fetch.in_flight(&world.loader)))
 	embed.world_destroy(&world)
-	os.exit_process(failures > 0 ? 1 : 0)
+	os.exit(failures > 0 ? 1 : 0)
 }

@@ -41,7 +41,7 @@ call_failed :: proc(s: ^Session, e: Error, what: string, loc: Source_Place) {
 // A request's parameters on their way.
 @(private)
 Params :: struct {
-	b:          strings.Allocator_Builder,
+	b:          strings.Builder,
 	timeout_ms: int,   // this call's limit, when it has one of its own
 	loc:        Source_Place,   // who called
 }
@@ -49,22 +49,22 @@ Params :: struct {
 @(private)
 params :: proc(loc: Source_Place) -> Params {
 	p := Params{loc = loc}
-	p.b = strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&p.b, '{')
+	p.b = strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&p.b, '{')
 	return p
 }
 
 @(private)
 p_key :: proc(p: ^Params, name: string) {
-	if strings.builder_len(p.b) > 1 { strings.allocator_builder_append_byte(&p.b, ',') }
+	if strings.builder_len(&p.b) > 1 { strings.builder_write_byte(&p.b, ',') }
 	base.write_json_string(&p.b, name)
-	strings.allocator_builder_append_byte(&p.b, ':')
+	strings.builder_write_byte(&p.b, ':')
 }
 @(private) p_str :: proc(p: ^Params, name, v: string) { p_key(p, name); base.write_json_string(&p.b, v) }
-@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); fmt.printf_builder(&p.b, "%d", fmt.value(v)) }
-@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); fmt.printf_builder(&p.b, "%v", fmt.value(v)) }
-@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); strings.allocator_builder_append_string(&p.b, v ? "true" : "false") }
-@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); strings.allocator_builder_append_string(&p.b, v) }
+@(private) p_int :: proc(p: ^Params, name: string, v: int) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_num :: proc(p: ^Params, name: string, v: f64) { p_key(p, name); fmt.write(&p.b, "{}", v) }
+@(private) p_bool :: proc(p: ^Params, name: string, v: bool) { p_key(p, name); strings.builder_write_string(&p.b, v ? "true" : "false") }
+@(private) p_raw :: proc(p: ^Params, name, v: string) { p_key(p, name); strings.builder_write_string(&p.b, v) }
 @(private) p_tab :: proc(p: ^Params, s: ^Session) { if s.tab != 0 { p_int(p, "tabId", s.tab) } }
 @(private) p_limit :: proc(p: ^Params, limit: time.Duration) {
 	if limit > 0 {
@@ -83,8 +83,8 @@ request :: proc(s: ^Session, method: string, p: ^Params) -> (json.Object, Error)
 	}
 	if s.window != 0 { p_int(p, "windowId", s.window) }
 	if s.idle_ms != 0 { p_int(p, "idleMs", s.idle_ms) }
-	strings.allocator_builder_append_byte(&p.b, '}')
-	o, e := call_raw(s, method, strings.allocator_builder_to_string(&p.b), limit)
+	strings.builder_write_byte(&p.b, '}')
+	o, e := call_raw(s, method, strings.to_string(&p.b), limit)
 	if e != .None { call_failed(s, e, method, p.loc) }
 	return o, e
 }
@@ -94,7 +94,7 @@ call_raw :: proc(s: ^Session, method, params_json: string, limit_ms: int = 0) ->
 	s.result = ""
 	if !s.connected {
 		if s.name == "" || !connect(&s.conn, s.name, s.connect_wait_ms) {
-			set_failure(fmt.printf_alloc(context.temp_allocator, "no Wren answers on %s", fmt.value(remote.pipe_path(s.name))))
+			set_failure(fmt.temp("no Wren answers on {}", remote.pipe_path(s.name)))
 			return {}, .No_Server
 		}
 		s.connected = true
@@ -106,14 +106,14 @@ call_raw :: proc(s: ^Session, method, params_json: string, limit_ms: int = 0) ->
 		set_failure(r.message, r.data, r.code)
 		return {}, r.code == remote.ERR_TIMEOUT ? .Timeout : .Server
 	case .Timeout:
-		set_failure(fmt.printf_alloc(context.temp_allocator, "%s: no answer in time", fmt.value(method)))
+		set_failure(fmt.temp("{}: no answer in time", method))
 		return {}, .Timeout
 	case .Closed, .No_Server, .Script, .Bad_Answer:
-		set_failure(fmt.printf_alloc(context.temp_allocator, "%s: the connection to Wren ended", fmt.value(method)))
+		set_failure(fmt.temp("{}: the connection to Wren ended", method))
 		return {}, .Closed
 	}
 	s.result = r.result
-	v, perr := json.parse_value(context.temp_allocator, transmute([]byte)r.result)
+	v, perr := json.parse(transmute([]byte)r.result, {}, context.temp_allocator)
 	o, is_object := v.(json.Object)
 	if perr.kind != .None || !is_object { return {}, .None }   // (an answer that is not an object: `result` has it)
 	return o, .None
@@ -135,7 +135,8 @@ center :: proc(r: Rect) -> Point { return {f64(int(r.x + r.w / 2)), f64(int(r.y 
 @(private)
 rect_of :: proc(o: json.Object, name: string) -> (r: Rect, ok: bool) {
 	a, has := remote.param_array(o, name)
-	if !has || len(a) != 4 { return }
+	items := json.array_slice(&a)
+	if !has || len(items) != 4 { return }
 	num :: proc(v: json.Value) -> f64 {
 		#partial switch x in v {
 		case json.Integer: return f64(x)
@@ -143,12 +144,12 @@ rect_of :: proc(o: json.Object, name: string) -> (r: Rect, ok: bool) {
 		}
 		return 0
 	}
-	return {num(a.data[0]), num(a.data[1]), num(a.data[2]), num(a.data[3])}, true
+	return {num(items[0]), num(items[1]), num(items[2]), num(items[3])}, true
 }
 
 // A field of the last answer, for a client that prints it.
 answer_string :: proc(s: ^Session, name: string, loc := #caller_location) -> (string, bool) {
-	v, perr := json.parse_value(context.temp_allocator, transmute([]byte)s.result)
+	v, perr := json.parse(transmute([]byte)s.result, {}, context.temp_allocator)
 	o, is_object := v.(json.Object)
 	if perr.kind != .None || !is_object { return "", false }
 	return remote.param_string(o, name)
@@ -205,7 +206,7 @@ quit :: proc(s: ^Session, exit_code: int = 0, limit := time.Duration(QUIT_WAIT_M
 	if !ended {
 		// (what it was doing, read while it still hangs: the failure of an intermittent run is the only look anyone gets)
 		stuck, _ := process_stacks(who.pid)
-		set_failure(fmt.printf_alloc(context.temp_allocator, "Wren did not end within %dms", fmt.value(i64(limit) / 1_000_000)), stuck)
+		set_failure(fmt.temp("Wren did not end within {}ms", i64(limit) / 1_000_000), stuck)
 		call_failed(s, .Timeout, "quit", loc)
 		return 0, .Timeout
 	}
@@ -343,7 +344,7 @@ eval_value :: proc(s: ^Session, expression: string, await: bool = false, deadlin
 	case "string": v.text = s_of(res, "value")
 	case:
 		val, _ := json.object_get(&res, "value")
-		t, _ := json.marshal_value(val, context.temp_allocator)
+		t, _ := json.marshal(val, {}, context.temp_allocator)
 		v.text = string(t)
 	}
 	return v, .None
@@ -360,7 +361,7 @@ eval_f64 :: proc(s: ^Session, expression: string, loc := #caller_location) -> (f
 	t, e := eval(s, expression, loc = loc)
 	if e != .None { return 0, e }
 	f, ok := strconv.parse_f64(t)
-	if !ok { set_failure(fmt.printf_alloc(context.temp_allocator, "%s gave %q, not a number", fmt.value(expression), fmt.value(t)))
+	if !ok { set_failure(fmt.temp("{} gave {:q}, not a number", expression, t))
 		call_failed(s, .Bad_Answer, expression, loc)
 		return 0, .Bad_Answer }
 	return f, .None
@@ -396,8 +397,8 @@ query_all :: proc(s: ^Session, selector: string, limit: int = 0, loc := #caller_
 	o := request(s, "DOM.querySelectorAll", &p) or_return
 	a, _ := remote.param_array(o, "nodes")
 	r.count = i_of(o, "count")
-	r.nodes = memory.allocator_make_slice(context.temp_allocator, Query_Node, a.count)
-	for item, i in a.data[:a.count] {
+	r.nodes = (memory.make_slice(Query_Node, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		box, has := rect_of(x, "box")
 		r.nodes[i] = {s_of(x, "outerHTML"), box, has}
@@ -432,15 +433,15 @@ computed_style :: proc(s: ^Session, selector: string, properties: []string = nil
 		p_raw(&p, "properties", "null")
 	} else {
 		p_key(&p, "properties")
-		strings.allocator_builder_append_byte(&p.b, '[')
-		for name, i in properties { if i > 0 { strings.allocator_builder_append_byte(&p.b, ',') }; base.write_json_string(&p.b, name) }
-		strings.allocator_builder_append_byte(&p.b, ']')
+		strings.builder_write_byte(&p.b, '[')
+		for name, i in properties { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, name) }
+		strings.builder_write_byte(&p.b, ']')
 	}
 	o := request(s, "CSS.getComputedStyleForNode", &p) or_return
 	style, _ := remote.param_object(o, "computedStyle")
-	list := collections.array_alloc_make(context.temp_allocator, Style_Property, style.count)
-	for _me in style.entries { if _me.state != .Occupied do continue; name := _me.key; collections.array_alloc_append(&list, Style_Property{name, s_of(style, name)}) }
-	return collections.array_alloc_slice(&list), .None
+	list := collections.array_make(Style_Property, json.object_len(&style), context.temp_allocator)
+	for _me in json.object_entries(&style) { if _me.state != .Occupied do continue; name := _me.key; collections.array_append(&list, Style_Property{name, s_of(style, name)}) }
+	return collections.array_to_slice(&list), .None
 }
 
 // The value of a property, from what computed_style gave ("": it has none).
@@ -525,12 +526,12 @@ drag :: proc(s: ^Session, from, to: Point, o: Drag_Options = Drag_Options{}, loc
 	p_num(&p, "toX", to.x)
 	p_num(&p, "toY", to.y)
 	p_key(&p, "via")
-	strings.allocator_builder_append_byte(&p.b, '[')
+	strings.builder_write_byte(&p.b, '[')
 	for v, i in o.via {
-		if i > 0 { strings.allocator_builder_append_byte(&p.b, ',') }
-		fmt.printf_builder(&p.b, "[%v,%v]", fmt.value(v.x), fmt.value(v.y))
+		if i > 0 { strings.builder_write_byte(&p.b, ',') }
+		fmt.write(&p.b, "[{},{}]", v.x, v.y)
 	}
-	strings.allocator_builder_append_byte(&p.b, ']')
+	strings.builder_write_byte(&p.b, ']')
 	p_int(&p, "steps", o.steps > 0 ? o.steps : DRAG_STEPS)
 	p_str(&p, "space", SPACE_NAMES[o.space])
 	p_bool(&p, "hold", o.hold)
@@ -552,9 +553,9 @@ drop :: proc(s: ^Session, at: Point, data: Drop_Data, space: Space = Space.Page,
 	p_num(&p, "y", at.y)
 	p_str(&p, "space", SPACE_NAMES[space])
 	p_key(&p, "files")
-	strings.allocator_builder_append_byte(&p.b, '[')
-	for f, i in data.files { if i > 0 { strings.allocator_builder_append_byte(&p.b, ',') }; base.write_json_string(&p.b, f) }
-	strings.allocator_builder_append_byte(&p.b, ']')
+	strings.builder_write_byte(&p.b, '[')
+	for f, i in data.files { if i > 0 { strings.builder_write_byte(&p.b, ',') }; base.write_json_string(&p.b, f) }
+	strings.builder_write_byte(&p.b, ']')
 	p_str(&p, "text", data.text)
 	p_str(&p, "url", data.url)
 	p_str(&p, "html", data.html)
@@ -604,7 +605,7 @@ p_shot :: proc(p: ^Params, o: Shot_Options) {
 	case .Rect:
 		p_str(p, "target", "rect")
 		p_key(p, "clip")
-		fmt.printf_builder(&p.b, `{"x":%v,"y":%v,"width":%v,"height":%v}`, fmt.value(o.rect.x), fmt.value(o.rect.y), fmt.value(o.rect.w), fmt.value(o.rect.h))
+		fmt.write(&p.b, `{{"x":{},"y":{},"width":{},"height":{}}}`, o.rect.x, o.rect.y, o.rect.w, o.rect.h)
 	case .Selector:
 		p_str(p, "target", "selector")
 		p_str(p, "selector", o.selector)
@@ -646,8 +647,8 @@ console :: proc(s: ^Session, since: int = 0, clear: bool = false, loc := #caller
 	p_bool(&p, "clear", clear)
 	o := request(s, "Wren.console", &p) or_return
 	a, _ := remote.param_array(o, "lines")
-	lines = memory.allocator_make_slice(context.temp_allocator, Console_Line, a.count)
-	for item, i in a.data[:a.count] {
+	lines = (memory.make_slice(Console_Line, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		l, _ := item.(json.Object)
 		lines[i] = {s_of(l, "level"), s_of(l, "text"), i_of(l, "n")}
 	}
@@ -687,8 +688,8 @@ network :: proc(s: ^Session, clear: bool = false, loc := #caller_location) -> (r
 	a, _ := remote.param_array(o, "requests")
 	r.bytes = i_of(o, "bytes")
 	r.doc = {f_of(o, "interactive"), f_of(o, "dcl"), f_of(o, "load"), f_of(o, "paint"), f_of(o, "contentful"), f_of(o, "loadCycles"), f_of(o, "loadGuest")}
-	r.requests = memory.allocator_make_slice(context.temp_allocator, Net_Request, a.count)
-	for item, i in a.data[:a.count] {
+	r.requests = (memory.make_slice(Net_Request, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		ms, has_ms := remote.param_float(x, "ms")
 		r.requests[i] = {
@@ -895,10 +896,11 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 	o := request(s, "Wren.stats", &p) or_return
 	g, _ := remote.param_object(o, "frameGate")
 	drag_samples, has_samples := remote.param_array(o, "dragSamples")
-	samples := memory.allocator_make_slice(context.temp_allocator, Drag_Sample, drag_samples.count)
-	for item, i in drag_samples.data[:drag_samples.count] {
+	samples := (memory.make_slice(Drag_Sample, json.array_len(&drag_samples), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&drag_samples) {
 		x, _ := item.(json.Array)
-		if x.count != DRAG_SAMPLE_COLUMNS { continue }
+		xs := json.array_slice(&x)
+		if len(xs) != DRAG_SAMPLE_COLUMNS { continue }
 		num :: proc(v: json.Value) -> f64 {
 			#partial switch n in v {
 			case json.Integer: return f64(n)
@@ -907,8 +909,8 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 			return 0
 		}
 		samples[i] = {
-			read_us = i64(num(x.data[0])), shown_us = i64(num(x.data[1])), pointer = num(x.data[2]), edge = num(x.data[3]), dt = num(x.data[4]), moves = int(num(x.data[5])), done_us = i64(num(x.data[6])),
-			waited_ms = num(x.data[7]), page_width = num(x.data[8]), area_width = num(x.data[9]),
+			read_us = i64(num(xs[0])), shown_us = i64(num(xs[1])), pointer = num(xs[2]), edge = num(xs[3]), dt = num(xs[4]), moves = int(num(xs[5])), done_us = i64(num(xs[6])),
+			waited_ms = num(xs[7]), page_width = num(xs[8]), area_width = num(xs[9]),
 		}
 	}
 	la, has_latency := remote.param_object(o, "latency")
@@ -919,25 +921,26 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 	bf, _ := remote.param_object(o, "bfcache")
 	mem, _ := remote.param_object(o, "memory")
 	why, _ := remote.param_object(bf, "reasons")
-	reasons := collections.array_alloc_make(context.temp_allocator, Bfcache_Reason, why.count)
-	for _me in why.entries { if _me.state != .Occupied do continue; k := _me.key; collections.array_alloc_append(&reasons, Bfcache_Reason{k, i_of(why, k)}) }
+	reasons := collections.array_make(Bfcache_Reason, json.object_len(&why), context.temp_allocator)
+	for _me in json.object_entries(&why) { if _me.state != .Occupied do continue; k := _me.key; collections.array_append(&reasons, Bfcache_Reason{k, i_of(why, k)}) }
 	cur, _ := remote.param_object(o, "cursor")
 	lo, _ := remote.param_object(o, "loop")
 	lc, _ := remote.param_object(lo, "causes")
 	loop := Loop_Stats{turns = i_of(lo, "turns"), sleeps = i_of(lo, "sleeps"), barren = i_of(lo, "barren"), frames = i_of(lo, "frames")}
-	for c in Frame_Cause { loop.causes[c] = i_of(lc, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Task: return "Task"; case .Page: return "Page"; case .Asked: return "Asked"; case .Interface_Animation: return "Interface_Animation"; case .Interface_Wake: return "Interface_Wake"; case .Repaint: return "Repaint"; }; return "" })(c)))) }
+	for c in Frame_Cause { loop.causes[c] = i_of(lc, fmt.temp("{}", (proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Task: return "Task"; case .Page: return "Page"; case .Asked: return "Asked"; case .Interface_Animation: return "Interface_Animation"; case .Interface_Wake: return "Interface_Wake"; case .Repaint: return "Repaint"; }; return "" })(c))) }
 	if kept, ok := remote.param_array(lo, "reasons"); ok {
-		list := memory.allocator_make_slice(context.temp_allocator, Loop_Reason, kept.count)
-		for k, i in kept.data[:kept.count] {
+		list := (memory.make_slice(Loop_Reason, json.array_len(&kept), context.temp_allocator) or_else nil)
+		for k, i in json.array_slice(&kept) {
 			e, _ := k.(json.Object)
 			list[i] = {at_ms = f_of(e, "atMs"), causes = s_of(e, "causes"), by = s_of(e, "by")}
 		}
 		loop.reasons = list
 	}
 	size_in :: proc(o: json.Object, name: string) -> (v: [2]int) {
-		if a, ok := remote.param_array(o, name); ok && a.count == 2 {
-			x, _ := a.data[0].(json.Integer)
-			y, _ := a.data[1].(json.Integer)
+		if a, ok := remote.param_array(o, name); ok && json.array_len(&a) == 2 {
+			items := json.array_slice(&a)
+			x, _ := items[0].(json.Integer)
+			y, _ := items[1].(json.Integer)
 			v = {int(x), int(y)}
 		}
 		return
@@ -966,7 +969,7 @@ stats :: proc(s: ^Session, reset_latency: bool = false, reset_frames: bool = fal
 		},
 		bfcache = {
 			cached = i_of(bf, "cached"), stores = i_of(bf, "stores"), restores = i_of(bf, "restores"), evictions = i_of(bf, "evictions"),
-			refusals = i_of(bf, "refusals"), traversals = i_of(bf, "traversals"), misses = i_of(bf, "misses"), reasons = collections.array_alloc_slice(&reasons),
+			refusals = i_of(bf, "refusals"), traversals = i_of(bf, "traversals"), misses = i_of(bf, "misses"), reasons = collections.array_to_slice(&reasons),
 		},
 		workers_running = i_of(o, "workersRunning"), shared_workers = i_of(o, "sharedWorkers"), history_restoring = b_of(o, "historyRestoring"),
 		gpu_process_id = i_of(o, "gpuProcessId"), gpu_process_starts = i_of(o, "gpuProcessStarts"), chrome_frames = i_of(o, "chromeFrames"), full_frames = i_of(o, "fullFrames"),
@@ -1055,8 +1058,8 @@ pref_list :: proc(s: ^Session, prefix: string = "", loc := #caller_location) -> 
 	p_str(&p, "prefix", prefix)
 	o := request(s, "Wren.listPrefs", &p) or_return
 	a, _ := remote.param_array(o, "prefs")
-	prefs = memory.allocator_make_slice(context.temp_allocator, Pref, a.count)
-	for item, i in a.data[:a.count] {
+	prefs = (memory.make_slice(Pref, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		v: Pref_Value
 		#partial switch y in (json.object_get(&x, "value") or_else nil) {
@@ -1098,8 +1101,8 @@ targets :: proc(s: ^Session, loc := #caller_location) -> (r: Targets, e: Error) 
 	p := params(loc)
 	o := request(s, "Target.getTargets", &p) or_return
 	infos, _ := remote.param_array(o, "targetInfos")
-	r.tabs = memory.allocator_make_slice(context.temp_allocator, Tab, infos.count)
-	for item, i in infos.data[:infos.count] {
+	r.tabs = (memory.make_slice(Tab, json.array_len(&infos), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&infos) {
 		x, _ := item.(json.Object)
 		rect, has_rect := rect_of(x, "rect")
 		r.tabs[i] = {
@@ -1109,8 +1112,8 @@ targets :: proc(s: ^Session, loc := #caller_location) -> (r: Targets, e: Error) 
 		}
 	}
 	groups, _ := remote.param_array(o, "tabGroups")
-	r.groups = memory.allocator_make_slice(context.temp_allocator, Tab_Group, groups.count)
-	for item, i in groups.data[:groups.count] {
+	r.groups = (memory.make_slice(Tab_Group, json.array_len(&groups), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&groups) {
 		x, _ := item.(json.Object)
 		rect, has_rect := rect_of(x, "rect")
 		r.groups[i] = {id = i_of(x, "id"), window = i_of(x, "windowId"), name = s_of(x, "name"), color = s_of(x, "color"), collapsed = b_of(x, "collapsed"), rect = rect, has_rect = has_rect}
@@ -1197,8 +1200,8 @@ windows :: proc(s: ^Session, loc := #caller_location) -> (r: []Window, e: Error)
 	p := params(loc)
 	o := request(s, "Browser.getWindows", &p) or_return
 	a, _ := remote.param_array(o, "windows")
-	r = memory.allocator_make_slice(context.temp_allocator, Window, a.count)
-	for item, i in a.data[:a.count] {
+	r = (memory.make_slice(Window, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		d, _ := remote.param_object(x, "devtools")
 		_, own := json.object_get(&d, "hwnd")
@@ -1352,8 +1355,8 @@ checkpoint_list :: proc(s: ^Session, loc := #caller_location) -> (r: []Checkpoin
 	p_str(&p, "action", "list")
 	o := request(s, "Wren.checkpoint", &p) or_return
 	a, _ := remote.param_array(o, "checkpoints")
-	r = memory.allocator_make_slice(context.temp_allocator, Checkpoint, a.count)
-	for item, i in a.data[:a.count] {
+	r = (memory.make_slice(Checkpoint, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		r[i] = {s_of(x, "name"), i_of(x, "tabs"), i_of(x, "cookies"), i_of(x, "storageOrigins")}
 	}
@@ -1369,8 +1372,8 @@ commands :: proc(s: ^Session, loc := #caller_location) -> (r: []Command, e: Erro
 	p := params(loc)
 	o := request(s, "Wren.listCommands", &p) or_return
 	a, _ := remote.param_array(o, "commands")
-	r = memory.allocator_make_slice(context.temp_allocator, Command, a.count)
-	for item, i in a.data[:a.count] {
+	r = (memory.make_slice(Command, json.array_len(&a), context.temp_allocator) or_else nil)
+	for item, i in json.array_slice(&a) {
 		x, _ := item.(json.Object)
 		r[i] = {s_of(x, "name"), s_of(x, "title"), s_of(x, "category"), s_of(x, "shortcut"), b_of(x, "enabled")}
 	}

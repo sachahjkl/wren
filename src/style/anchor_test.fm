@@ -27,7 +27,7 @@ anchor_properties_supported :: proc(t: ^testing.T) {
 		{"position-try", "most-height --x, flip-inline"}, {"position-visibility", "anchor-visible no-overflow"}, {"position-visibility", "always"},
 		{"align-self", "anchor-center"}, {"justify-self", "anchor-center"},
 	}
-	for x in yes { testing.expectf(t, supports_declaration(e, x[0], x[1], opt), "%s: %s", fmt.value(x[0]), fmt.value(x[1])) }
+	for x in yes { testing.expectf(t, supports_declaration(e, x[0], x[1], opt), "{}: {}", x[0], x[1]) }
 	no := [][2]string{
 		{"anchor-name", "a"}, {"anchor-name", "--a --b"}, {"anchor-scope", "--a none"}, {"position-anchor", "--a, --b"}, {"position-anchor", "a"},
 		{"width", "anchor(top)"}, {"margin-top", "anchor(top)"}, {"padding-top", "anchor-size(width)"}, {"font-size", "anchor-size(width)"}, {"border-top-width", "anchor(top)"},
@@ -36,7 +36,7 @@ anchor_properties_supported :: proc(t: ^testing.T) {
 		{"position-try-order", "flip-block"}, {"position-try", "flip-block most-height"}, {"position-visibility", "always no-overflow"}, {"position-visibility", "no-overflow no-overflow"},
 		{"justify-content", "anchor-center"},
 	}
-	for x in no { testing.expectf(t, !supports_declaration(e, x[0], x[1], opt), "%s: %s", fmt.value(x[0]), fmt.value(x[1])) }
+	for x in no { testing.expectf(t, !supports_declaration(e, x[0], x[1], opt), "{}: {}", x[0], x[1]) }
 }
 
 @(test)
@@ -95,8 +95,8 @@ anchored_lengths_wait_for_layout :: proc(t: ^testing.T) {
 anchor_changes_are_layout_changes :: proc(t: ^testing.T) {
 	d := fixture_load(`<!doctype html><style>#a { position: absolute; anchor-name: --a } #b { position: absolute; anchor-name: --b; position-area: top left; }</style><div id=a></div><div id=b></div>`)
 	defer fixture_unload(d)
-	a, b := memory.allocator_new(context.allocator, Computed), memory.allocator_new(context.allocator, Computed)
-	defer { memory.allocator_free_ptr(context.allocator, a); memory.allocator_free_ptr(context.allocator, b) }
+	a, b := (memory.new(Computed, context.allocator) or_else nil), (memory.new(Computed, context.allocator) or_else nil)
+	defer { memory.free_ptr(a, context.allocator); memory.free_ptr(b, context.allocator) }
 	a^, b^ = at(d, "a")^, at(d, "a")^
 	prop_take(b, .Anchor_Name, context.temp_allocator)   // (a's group otherwise: the two would change together)
 	b.anchor_name = {"--z"}
@@ -127,7 +127,7 @@ position_area_tracks :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		x, y := area_tracks(c.a, c.rtl, c.rtl)
-		testing.expectf(t, x == c.x && y == c.y, "%v rtl %v: x %v y %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "{a=%v, b=%v}", fmt.value(int(c.a.a)), fmt.value(int(c.a.b)))), fmt.value(c.rtl), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(x[0]), fmt.value(x[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(y[0]), fmt.value(y[1]))))
+		testing.expectf(t, x == c.x && y == c.y, "{} rtl {}: x {} y {}", fmt.temp("{{a={}, b={}}}", int(c.a.a), int(c.a.b)), c.rtl, fmt.temp("[{}, {}]", x[0], x[1]), fmt.temp("[{}, {}]", y[0], y[1]))
 	}
 }
 

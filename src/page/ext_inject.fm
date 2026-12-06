@@ -50,12 +50,12 @@ Ext_Doc :: struct {
 // The record of `p`, made on first need; it goes with the page.
 ext_doc_of :: proc(p: ^Page) -> ^Ext_Doc {
 	if p.ext_doc != nil { return p.ext_doc }
-	d := memory.allocator_new(context.allocator, Ext_Doc)
+	d := (memory.new(Ext_Doc, context.allocator) or_else nil)
 	bytes: [16]u8
 	wasm.random_bytes(bytes[:])
-	b := strings.allocator_builder_make(context.allocator)
-	for x in bytes { fmt.printf_builder(&b, "%02X", fmt.value(x)) }
-	d.document_id = strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.allocator)
+	for x in bytes { fmt.write(&b, "{:02X}", x) }
+	d.document_id = strings.to_string(&b)
 	p.ext_doc = d
 	base.on_close(p.scope, proc(data: rawptr) {
 		p := (^Page)(data)
@@ -63,10 +63,10 @@ ext_doc_of :: proc(p: ^Page) -> ^Ext_Doc {
 		if d == nil { return }
 		p.ext_doc = nil
 		if d.idle_timer != base.NIL_HANDLE { host.clear_timer(p.loop, d.idle_timer) }
-		for s in collections.array_alloc_slice(&d.sheets) { memory.allocator_free_string(context.allocator, s.ext); memory.allocator_free_string(context.allocator, s.key) }   // (the sheets go with the page's style engine)
-		collections.array_alloc_destroy(&d.sheets)
-		memory.allocator_free_string(context.allocator, d.document_id)
-		memory.allocator_free_ptr(context.allocator, d)
+		for s in collections.array_to_slice(&d.sheets) { memory.free_string(s.ext, context.allocator); memory.free_string(s.key, context.allocator) }   // (the sheets go with the page's style engine)
+		collections.array_destroy(&d.sheets)
+		memory.free_string(d.document_id, context.allocator)
+		memory.free_ptr(d, context.allocator)
 	}, p)
 	return d
 }
@@ -163,21 +163,21 @@ ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 	target, ok := ext_target_of(p)
 	if !ok { return }
 	reg := ext_registry()
-	list := collections.array_alloc_make(context.temp_allocator, ^extensions.Extension, len(reg.list))
-	for e in collections.array_alloc_slice(&reg.list) {
-		if e.enabled && e.image != nil && e.image.ok && extensions.extension_host_allowed(reg, e, target.href) { collections.array_alloc_append(&list, e) }
+	list := collections.array_make(^extensions.Extension, len(reg.list), context.temp_allocator)
+	for e in collections.array_to_slice(&reg.list) {
+		if e.enabled && e.image != nil && e.image.ok && extensions.extension_host_allowed(reg, e, target.href) { collections.array_append(&list, e) }
 	}
-	for e in collections.array_alloc_slice(&list) {
+	for e in collections.array_to_slice(&list) {
 		if p.closed { return }
 		if extensions.registry_find(reg, e.id) != e { continue }   // (removed by what ran before)
 		im := extensions.image_retain(e.image)   // (a reload in between keeps this one alive until the end)
 		defer extensions.image_release(im)
-		found := collections.array_alloc_make(context.temp_allocator, int, 4)
+		found := collections.array_make(int, 4, context.temp_allocator)
 		extensions.scripts_matching(&im.script_index, im.manifest.content_scripts, target, &found)
-		for i in collections.array_alloc_slice(&found) { ext_inject_entry(p, e, im.manifest.content_scripts[i], at) }
-		collections.array_alloc_clear(&found)
+		for i in collections.array_to_slice(&found) { ext_inject_entry(p, e, im.manifest.content_scripts[i], at) }
+		collections.array_clear(&found)
 		extensions.scripts_matching(&e.registered.index, e.registered.list, target, &found)
-		for i in collections.array_alloc_slice(&found) {
+		for i in collections.array_to_slice(&found) {
 			if p.closed || extensions.registry_find(reg, e.id) != e { break }
 			if i < len(e.registered.list) { ext_inject_entry(p, e, e.registered.list[i], at) }
 		}
@@ -205,7 +205,7 @@ ext_inject_entry :: proc(p: ^Page, e: ^extensions.Extension, cs: extensions.Cont
 		if p.closed { return }
 		src := extensions.extension_source(e, rel)
 		if src == nil {
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "the content script %s of %s is not read yet: it did not run here", fmt.value(rel), fmt.value(e.id)))
+			log(p, .Warn, fmt.temp("the content script {} of {} is not read yet: it did not run here", rel, e.id))
 			continue
 		}
 		ext_run_script(p, e, src, extensions.image_url(e.image, rel), cs.world)
@@ -229,7 +229,7 @@ ext_run_script :: proc(p: ^Page, e: ^extensions.Extension, source: []byte, scrip
 
 // What removeCSS finds a sheet by: its text, or its file.
 ext_css_key :: proc(text, file: string) -> string {
-	return file != "" ? (strings.concatenate(context.temp_allocator, []string{"file:", file}) or_else "") : (strings.concatenate(context.temp_allocator, []string{"css:", text}) or_else "")
+	return file != "" ? (strings.concatenate([]string{"file:", file}, context.temp_allocator) or_else "") : (strings.concatenate([]string{"css:", text}, context.temp_allocator) or_else "")
 }
 
 // Adds a sheet of extension `ext` to the document (`author`: the author origin, else the user origin).
@@ -238,7 +238,7 @@ ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
 	s := style.engine_add_injected_sheet(p.engine, text, author)
 	if s == nil { return false }
 	d := ext_doc_of(p)
-	collections.array_alloc_append(&d.sheets, Ext_Sheet{ext = strings.clone_or_empty(context.allocator, ext), key = strings.clone_or_empty(context.allocator, key), sheet = s})
+	collections.array_append(&d.sheets, Ext_Sheet{ext = (strings.clone(ext, context.allocator) or_else ""), key = (strings.clone(key, context.allocator) or_else ""), sheet = s})
 	p.style_stale = true
 	return true
 }
@@ -247,11 +247,11 @@ ext_css_add :: proc(p: ^Page, ext, key, text: string, author: bool) -> bool {
 ext_css_remove :: proc(p: ^Page, ext, key: string) -> bool {
 	d := p.ext_doc
 	if d == nil || p.engine == nil { return false }
-	for s, i in collections.array_alloc_slice(&d.sheets) {
+	for s, i in collections.array_to_slice(&d.sheets) {
 		if s.ext != ext || s.key != key { continue }
 		style.engine_remove_sheet(p.engine, s.sheet)
-		memory.allocator_free_string(context.allocator, s.ext); memory.allocator_free_string(context.allocator, s.key)
-		collections.array_alloc_ordered_remove(&d.sheets, i)
+		memory.free_string(s.ext, context.allocator); memory.free_string(s.key, context.allocator)
+		collections.ordered_remove(&d.sheets, i)
 		p.style_stale = true
 		return true
 	}

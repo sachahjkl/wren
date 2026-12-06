@@ -94,7 +94,7 @@ navigation_user_reload :: proc(p: ^Page) -> bool {
 	if p == nil || p.closed || p.web == nil { return false }
 	cur := session_current(p.web.session) if p.web.session != nil else nil
 	pend := Nav_Pending{type = .Reload, url = p.env.location.href, user_initiated = true, can_intercept = true, cancelable = true}
-	if cur != nil { pend.state, pend.has_state = strings.clone_or_empty(context.temp_allocator, cur.nav_state), cur.has_nav_state }
+	if cur != nil { pend.state, pend.has_state = (strings.clone(cur.nav_state, context.temp_allocator) or_else ""), cur.has_nav_state }
 	switch navigation_fire(p, &pend) {
 	case .Proceed: return false
 	case .Canceled: return true
@@ -116,7 +116,7 @@ Navigation_activation :: proc(c: ^Call) -> string {
 	// a frame's document: its navigable says how it came (none: it is the initial about:blank)
 	if n := frame_navigable_of(p); n != nil {
 		if !n.activated { return "" }
-		return fmt.printf_alloc(context.temp_allocator, "%d %d", fmt.value(int(n.activated_by)), fmt.value(n.activated_from))
+		return fmt.temp("{} {}", int(n.activated_by), n.activated_from)
 	}
 	if t == nil || !t.nav_known { return "" }
 	type := Nav_Type.Push
@@ -130,7 +130,7 @@ Navigation_activation :: proc(c: ^Call) -> string {
 		from = list[cur].id
 	case .Traverse:
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%d %d", fmt.value(int(type)), fmt.value(from))
+	return fmt.temp("{} {}", int(type), from)
 }
 
 // event.sourceElement and the form of event.formData of the navigation being fired.
@@ -237,11 +237,11 @@ navigation_follow_script_link :: proc(p: ^Page, link: base.Handle) {
 	if p == nil || p.closed || p.web == nil { return }
 	href, ok := dom.get_attribute(p.doc, link, "href")
 	if !ok { return }
-	u, uok := resolve_link(p, strings.clone_or_empty(context.temp_allocator, href), link)
+	u, uok := resolve_link(p, (strings.clone(href, context.temp_allocator) or_else ""), link)
 	if !uok { return }
 	if dl, is_dl := dom.get_attribute(p.doc, link, "download"); is_dl {
 		if p.web.unloading > 0 { return }
-		pend := Nav_Pending{type = .Push, url = u.href, cancelable = true, can_intercept = can_rewrite_url(p.env.location, u), source = link, download = strings.clone_or_empty(context.temp_allocator, dl)}
+		pend := Nav_Pending{type = .Push, url = u.href, cancelable = true, can_intercept = can_rewrite_url(p.env.location, u), source = link, download = (strings.clone(dl, context.temp_allocator) or_else "")}
 		if navigation_fire(p, &pend) == .Intercepted {
 			navigation_commit_url(p, u.href, false, {})
 			navigation_committed(p, .Push, true)
@@ -249,7 +249,7 @@ navigation_follow_script_link :: proc(p: ^Page, link: base.Handle) {
 		return
 	}
 	if target, has := dom.get_attribute(p.doc, link, "target"); has && target != "" && !base.ascii_equal_fold(target, "_self") {
-		name := strings.trim_space(strings.clone_or_empty(context.temp_allocator, target))
+		name := strings.trim_space((strings.clone(target, context.temp_allocator) or_else ""))
 		rel, _ := dom.get_attribute(p.doc, link, "rel")
 		feat := link_open_features(rel, name)
 		n := frames_find_target(p, name, feat.noopener)
@@ -270,7 +270,7 @@ navigation_reload :: proc(p: ^Page, opts: Nav_Options) {
 	sh := p.web.session
 	cur := session_current(sh)
 	state, has_state := opts.state, opts.has_state
-	if !has_state && cur != nil { state, has_state = strings.clone_or_empty(context.temp_allocator, cur.nav_state), cur.has_nav_state }
+	if !has_state && cur != nil { state, has_state = (strings.clone(cur.nav_state, context.temp_allocator) or_else ""), cur.has_nav_state }
 	pend := Nav_Pending{type = .Reload, url = p.env.location.href, can_intercept = true, cancelable = true, state = state, has_state = has_state}
 	switch navigation_fire(p, &pend) {
 	case .Canceled: return
@@ -299,7 +299,7 @@ nav_entries :: proc(p: ^Page) -> (list: []^History_Entry, current: int) {
 	lo, hi := sh.index, sh.index
 	for lo > 0 && same(p, sh.entries.data[lo - 1]) { lo -= 1 }
 	for hi + 1 < sh.entries.count && same(p, sh.entries.data[hi + 1]) { hi += 1 }
-	return collections.array_alloc_slice(&sh.entries)[lo:hi + 1], sh.index - lo
+	return collections.array_to_slice(&sh.entries)[lo:hi + 1], sh.index - lo
 }
 
 @(private)
@@ -317,10 +317,10 @@ nav_index_of :: proc(p: ^Page, e: ^History_Entry) -> int {
 Navigation_entries :: proc(c: ^Call) -> string {
 	p := c.page
 	list, cur := nav_entries(p)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "%d\n", fmt.value(cur))
-	for e in list { fmt.printf_builder(&b, "%d %d %d %s\n", fmt.value(e.id), fmt.value(e.nav_id), fmt.value(e.doc != 0 && e.doc == p.web.id ? 1 : 0), fmt.value(e.url)) }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "{}\n", cur)
+	for e in list { fmt.write(&b, "{} {} {} {}\n", e.id, e.nav_id, e.doc != 0 && e.doc == p.web.id ? 1 : 0, e.url) }
+	return strings.to_string(&b)
 }
 
 // Bumped by every change of the session history: the engine reads the entries again only then.
@@ -373,7 +373,7 @@ Navigation_navigate :: proc(c: ^Call, target: string, state: Maybe(string), hist
 	// "auto" replaces the entry when it goes to the URL the document already has
 	replace := Nav_History(history) == .Replace || Nav_History(history) == .Auto && u.href == p.env.location.href
 	// (copied out of the guest's memory: the navigate listeners may grow it)
-	location_navigate(p, u, replace, opts = Nav_Options{state = strings.clone_or_empty(context.temp_allocator, st), has_state = has_state})
+	location_navigate(p, u, replace, opts = Nav_Options{state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
 	return .None
 }
 
@@ -383,7 +383,7 @@ Navigation_reload :: proc(c: ^Call, state: Maybe(string)) -> Api_Error {
 	st, has_state := state.?
 	if has_state && len(st) > p.settings.web.history_max_state_bytes { return fail(c, .Data_Clone, "DataCloneError: the state is over history.max_state_bytes") }
 	if p.web.unloading > 0 { return fail(c, .Invalid_State, NAV_WHILE_UNLOADING) }
-	navigation_reload(p, Nav_Options{state = strings.clone_or_empty(context.temp_allocator, st), has_state = has_state})
+	navigation_reload(p, Nav_Options{state = (strings.clone(st, context.temp_allocator) or_else ""), has_state = has_state})
 	return .None
 }
 
@@ -425,10 +425,10 @@ Navigation_pending :: proc(c: ^Call) -> (string, Api_Error) {
 	if n.can_intercept { flags |= 8 }
 	if n.cancelable { flags |= 16 }
 	if n.has_state { flags |= 32 }
-	if dl, is_dl := n.download.?; is_dl { return fmt.printf_alloc(context.temp_allocator, "%d %d %d %d %d %s\n%s", fmt.value(int(n.type)), fmt.value(flags | 64), fmt.value(0), fmt.value(0), fmt.value(-1), fmt.value(n.url), fmt.value(dl)), .None }
+	if dl, is_dl := n.download.?; is_dl { return fmt.temp("{} {} {} {} {} {}\n{}", int(n.type), flags | 64, 0, 0, -1, n.url, dl), .None }
 	key, id, index: i64 = 0, 0, -1
 	if n.dest != nil { key, id, index = i64(n.dest.id), i64(n.dest.nav_id), i64(nav_index_of(p, n.dest)) }
-	return fmt.printf_alloc(context.temp_allocator, "%d %d %d %d %d %s", fmt.value(int(n.type)), fmt.value(flags), fmt.value(key), fmt.value(id), fmt.value(index), fmt.value(n.url)), .None
+	return fmt.temp("{} {} {} {} {} {}", int(n.type), flags, key, id, index, n.url), .None
 }
 
 // destination.getState() of the navigation being fired: Not_Found when it has none.

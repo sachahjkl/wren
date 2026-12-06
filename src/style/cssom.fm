@@ -49,10 +49,10 @@ Rule_Edit_Error :: enum u8 {
 cssom_list_free :: proc(s: ^Sheet) {
 	l := s.cssom
 	if l == nil { return }
-	for t in collections.array_alloc_slice(&l.texts) { memory.allocator_free_string(context.allocator, t) }
-	collections.array_alloc_destroy(&l.texts)
-	collections.array_alloc_destroy(&l.rules)
-	memory.allocator_free_ptr(context.allocator, l)
+	for t in collections.array_to_slice(&l.texts) { memory.free_string(t, context.allocator) }
+	collections.array_destroy(&l.texts)
+	collections.array_destroy(&l.rules)
+	memory.free_ptr(l, context.allocator)
 	s.cssom = nil
 }
 
@@ -68,11 +68,11 @@ is_import_text :: proc(r: string) -> bool { return len(r) >= 7 && base.ascii_equ
 @(private)
 cssom_list :: proc(e: ^Engine, s: ^Sheet) -> ^Cssom_List {
 	if s.cssom != nil { return s.cssom }
-	l := memory.allocator_new(context.allocator, Cssom_List)
-	collections.array_alloc_append_slice(&l.rules, s.sheet.rules)
-	for t in css.stylesheet_rule_texts(s.sheet, context.temp_allocator) { collections.array_alloc_append(&l.texts, strings.clone_or_empty(context.allocator, t)) }
-	for r in collections.array_alloc_slice(&l.rules) { rule_number(e, r) }
-	s.sheet.rules = collections.array_alloc_slice(&l.rules)
+	l := (memory.new(Cssom_List, context.allocator) or_else nil)
+	collections.append_slice(&l.rules, s.sheet.rules)
+	for t in css.stylesheet_rule_texts(s.sheet, context.temp_allocator) { collections.array_append(&l.texts, (strings.clone(t, context.allocator) or_else "")) }
+	for r in collections.array_to_slice(&l.rules) { rule_number(e, r) }
+	s.sheet.rules = collections.array_to_slice(&l.rules)
 	s.cssom = l
 	return l
 }
@@ -82,7 +82,7 @@ cssom_list :: proc(e: ^Engine, s: ^Sheet) -> ^Cssom_List {
 sheet_rules_text :: proc(s: ^Sheet, allocator: Allocator = context.temp_allocator) -> string {
 	if s.sheet == nil { return "" }
 	if s.cssom == nil { return s.sheet.source }
-	return (strings.join(allocator, collections.array_alloc_slice(&s.cssom.texts), "\n") or_else "")
+	return (strings.join(collections.array_to_slice(&s.cssom.texts), "\n", allocator) or_else "")
 }
 
 @(private)
@@ -123,13 +123,13 @@ rule_number :: proc(e: ^Engine, r: ^css.Rule) {
 @(private)
 rule_place :: proc(l: ^Cssom_List, rule_id: u32) -> (Rule_Place, bool) {
 	if rule_id == 0 { return {}, false }
-	stack := collections.array_alloc_make(context.temp_allocator, Rule_Place, 0)
-	for r, i in collections.array_alloc_slice(&l.rules) { collections.array_alloc_append(&stack, Rule_Place{r, i, nil}) }
+	stack := collections.array_make(Rule_Place, 0, context.temp_allocator)
+	for r, i in collections.array_to_slice(&l.rules) { collections.array_append(&stack, Rule_Place{r, i, nil}) }
 	for stack.count > 0 {
-		at := collections.array_alloc_pop_or_zero(&stack)
+		at := (collections.array_pop(&stack) or_else {})
 		if at.rule.id == rule_id { return at, true }
 		nest := at.rule.kind == .Style ? at.rule : at.nest
-		for k in css.rule_children(at.rule) { if k.id != 0 { collections.array_alloc_append(&stack, Rule_Place{k, at.top, nest}) } }
+		for k in css.rule_children(at.rule) { if k.id != 0 { collections.array_append(&stack, Rule_Place{k, at.top, nest}) } }
 	}
 	return {}, false
 }
@@ -188,17 +188,17 @@ engine_sheet_insert_rule :: proc(e: ^Engine, id: u64, text: string, index: int) 
 	if l.rules.count >= opt.max_rules { return .Too_Many }
 	r, why := css.parse_rule_into(s.sheet, t, opt)
 	if r == nil {
-		css.stylesheet_add_error(s.sheet, (strings.concatenate(context.temp_allocator, []string{"insertRule: ", why}) or_else ""), opt)   // (for the console, with the sheet's own)
+		css.stylesheet_add_error(s.sheet, (strings.concatenate([]string{"insertRule: ", why}, context.temp_allocator) or_else ""), opt)   // (for the console, with the sheet's own)
 		return .Syntax
 	}
 	if r.kind == .Import && s.constructed { return .Syntax }
-	if err := placement_error(collections.array_alloc_slice(&l.rules), r.kind, index); err != .None { return err }
+	if err := placement_error(collections.array_to_slice(&l.rules), r.kind, index); err != .None { return err }
 	if r.kind == .Import { return .Import }
 	at_end := index == l.rules.count
-	collections.array_alloc_inject_at(&l.rules, index, r)
-	collections.array_alloc_inject_at(&l.texts, index, strings.clone_or_empty(context.allocator, t))
+	collections.insert(&l.rules, index, r)
+	collections.insert(&l.texts, index, (strings.clone(t, context.allocator) or_else ""))
 	rule_number(e, r)
-	s.sheet.rules = collections.array_alloc_slice(&l.rules)
+	s.sheet.rules = collections.array_to_slice(&l.rules)
 	if !rule_arrived(e, s, r, at_end) { rules_changed(e, s) }
 	return .None
 }
@@ -243,12 +243,12 @@ engine_rule_insert :: proc(e: ^Engine, id: u64, rule_id: u32, text: string, inde
 		if nest != nil && split_rules(t).count == 1 {
 			if top_rule, _ := css.parse_rule_into(s.sheet, t, opt); top_rule != nil { return -1, .Hierarchy }
 		}
-		css.stylesheet_add_error(s.sheet, (strings.concatenate(context.temp_allocator, []string{"insertRule: ", why}) or_else ""), opt)
+		css.stylesheet_add_error(s.sheet, (strings.concatenate([]string{"insertRule: ", why}, context.temp_allocator) or_else ""), opt)
 		return -1, .Syntax
 	}
 	if r.kind == .Import || r.kind == .Namespace { return -1, .Hierarchy }
 	if r.selector_text == "" && r.kind == .Style && !any_known_property(r.declarations) { return -1, .Syntax }   // (csswg-drafts#10520)
-	grown := memory.allocator_make_slice(s.sheet.alloc, ^css.Rule, len(kids) + 1)
+	grown := (memory.make_slice(^css.Rule, len(kids) + 1, s.sheet.alloc) or_else nil)
 	copy(grown, kids[:index])
 	grown[index] = r
 	copy(grown[index + 1:], kids[index:])
@@ -276,7 +276,7 @@ engine_rule_delete :: proc(e: ^Engine, id: u64, rule_id: u32, index: int) -> (to
 	if !ok || !css.rule_is_group(at.rule) { return -1, .No_Rule }
 	kids := css.rule_children(at.rule)
 	if index < 0 || index >= len(kids) { return -1, .Index }
-	kept := memory.allocator_make_slice(s.sheet.alloc, ^css.Rule, len(kids) - 1)
+	kept := (memory.make_slice(^css.Rule, len(kids) - 1, s.sheet.alloc) or_else nil)
 	copy(kept, kids[:index])
 	copy(kept[index:], kids[index + 1:])
 	css.rule_children_set(at.rule, kept)
@@ -335,8 +335,8 @@ engine_sheet_set_declarations :: proc(e: ^Engine, id: u64, rule_id: u32, text: s
 engine_sheet_set_rule_text :: proc(e: ^Engine, id: u64, top: int, text: string) {
 	s := cssom_sheet(e, id)
 	if s == nil || s.cssom == nil || top < 0 || top >= s.cssom.texts.count { return }
-	memory.allocator_free_string(context.allocator, s.cssom.texts.data[top])
-	s.cssom.texts.data[top] = strings.clone_or_empty(context.allocator, text)
+	memory.free_string(s.cssom.texts.data[top], context.allocator)
+	s.cssom.texts.data[top] = (strings.clone(text, context.allocator) or_else "")
 }
 
 // sheet.disabled = v, for any sheet a script holds (an element's sheet stops applying while its element stays).
@@ -355,12 +355,12 @@ engine_sheet_delete_rule :: proc(e: ^Engine, id: u64, index: int) -> Rule_Edit_E
 	if index < 0 || index >= l.rules.count { return .Index }
 	if l.rules.data[index].kind == .Import && s.imports.count > 0 { return .Import }
 	if l.rules.data[index].kind == .Namespace {
-		for r in collections.array_alloc_slice(&l.rules) { if r.kind != .Import && r.kind != .Namespace { return .Invalid_State } }
+		for r in collections.array_to_slice(&l.rules) { if r.kind != .Import && r.kind != .Namespace { return .Invalid_State } }
 	}
-	memory.allocator_free_string(context.allocator, l.texts.data[index])
-	collections.array_alloc_ordered_remove(&l.texts, index)
-	collections.array_alloc_ordered_remove(&l.rules, index)
-	s.sheet.rules = collections.array_alloc_slice(&l.rules)
+	memory.free_string(l.texts.data[index], context.allocator)
+	collections.ordered_remove(&l.texts, index)
+	collections.ordered_remove(&l.rules, index)
+	s.sheet.rules = collections.array_to_slice(&l.rules)
 	rules_changed(e, s)
 	return .None
 }
@@ -391,16 +391,16 @@ engine_style_element_sheet :: proc(e: ^Engine, doc: ^dom.Document, el: base.Hand
 // <style> and <link> elements in tree order, not those of shadow trees inside it (document.styleSheets). <style>
 // sheets are brought up to date first (engine_style_element_sheet).
 engine_tree_sheets :: proc(e: ^Engine, doc: ^dom.Document, root: base.Handle, base_url: string, allocator: Allocator = context.temp_allocator) -> []u64 {
-	out := collections.array_alloc_make(allocator, u64, 0)
+	out := collections.array_make(u64, 0, allocator)
 	for h := root; h != base.NIL_HANDLE; h = dom.next_in_tree(doc, h, root) {
 		n := dom.get(doc, h)
 		if n.kind != .Element { continue }
 		switch n.name {
 		case "style":
-			if s := engine_style_element_sheet(e, doc, h, base_url); s != nil { collections.array_alloc_append(&out, s.id) }
+			if s := engine_style_element_sheet(e, doc, h, base_url); s != nil { collections.array_append(&out, s.id) }
 		case "link":
-			if s := engine_sheet_of_owner(e, h); s != nil && s.from_link { collections.array_alloc_append(&out, s.id) }
+			if s := engine_sheet_of_owner(e, h); s != nil && s.from_link { collections.array_append(&out, s.id) }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }

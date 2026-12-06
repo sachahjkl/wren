@@ -74,28 +74,28 @@ hooks_unmute :: proc(d: ^Document) {
 		case .Inserted: if d.hooks.inserted != nil { d.hooks.inserted(d.hooks.user, d, ev.node) }
 		case .Attribute: if d.hooks.attribute != nil { d.hooks.attribute(d.hooks.user, d, ev.node, ev.name, ev.change) }
 		}
-		memory.allocator_free_string(context.allocator, ev.name)
+		memory.free(ev.name, context.allocator)
 	}
-	collections.array_alloc_destroy(&q)
+	collections.destroy(&q)
 }
 
 @(private)
 hooks_free :: proc(d: ^Document) {
-	for ev in collections.array_alloc_slice(&d.hooks.queued) { memory.allocator_free_string(context.allocator, ev.name) }
-	collections.array_alloc_destroy(&d.hooks.queued)
+	for ev in collections.to_slice(&d.hooks.queued) { memory.free(ev.name, context.allocator) }
+	collections.destroy(&d.hooks.queued)
 	d.hooks.queued = nil
 }
 
 @(private)
 notify_inserted :: proc(d: ^Document, node: base.Handle) {
 	if d.hooks.inserted == nil { return }
-	if d.hooks.muted > 0 { collections.array_alloc_append(&d.hooks.queued, Hook_Event{kind = .Inserted, node = node}); return }
+	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event{kind = .Inserted, node = node}); return }
 	d.hooks.inserted(d.hooks.user, d, node)
 }
 
 @(private)
 notify_attribute :: proc(d: ^Document, element: base.Handle, name: string, change: Attr_Change) {
 	if d.hooks.attribute == nil { return }
-	if d.hooks.muted > 0 { collections.array_alloc_append(&d.hooks.queued, Hook_Event{kind = .Attribute, node = element, name = heap_str(name), change = change}); return }
+	if d.hooks.muted > 0 { collections.append(&d.hooks.queued, Hook_Event{kind = .Attribute, node = element, name = heap_str(name), change = change}); return }
 	d.hooks.attribute(d.hooks.user, d, element, name, change)
 }

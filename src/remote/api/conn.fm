@@ -26,10 +26,10 @@ Reply :: struct {
 // The next complete line of `pending` (without its newline), removed from it.
 @(private)
 take_line :: proc(pending: ^collections.Array(byte)) -> (string, bool) {
-	for b, i in collections.array_alloc_slice(pending) {
+	for b, i in collections.array_to_slice(pending) {
 		if b == '\n' {
-			l := strings.clone_or_empty(context.temp_allocator, string(collections.array_alloc_slice(pending)[:i]))
-			collections.array_alloc_remove_range(pending, 0, i + 1)
+			l := (strings.clone(string(collections.array_to_slice(pending)[:i]), context.temp_allocator) or_else "")
+			collections.remove_range(pending, 0, i + 1)
 			return l, true
 		}
 	}
@@ -41,13 +41,13 @@ take_line :: proc(pending: ^collections.Array(byte)) -> (string, bool) {
 call :: proc(c: ^Conn, method, params: string, timeout_ms: int) -> (Reply, Error) {
 	c.next_id += 1
 	id := c.next_id
-	req := fmt.printf_alloc(context.temp_allocator, `{"id":%d,"method":%s,"params":%s}`, fmt.value(id), fmt.value(base.json_quote(method)), fmt.value(params == "" ? "{}" : params))
+	req := fmt.temp(`{{"id":{},"method":{},"params":{}}}`, id, base.json_quote(method), params == "" ? "{}" : params)
 	if e := write_line(c, req, timeout_ms); e != .None { return {}, e }
-	deadline := time.tick_add(os.tick_now(), time.Duration(timeout_ms) * time.Millisecond)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(timeout_ms) * time.Millisecond)
 	for {
 		line, e := read_line(c, deadline)
 		if e != .None { return {}, e }
-		v, perr := json.parse_value(context.temp_allocator, transmute([]byte)line)
+		v, perr := json.parse(transmute([]byte)line, {}, context.temp_allocator)
 		obj, ok := v.(json.Object)
 		if perr.kind != .None || !ok { continue }
 		if got, has := remote.param_int(obj, "id"); !has || got != id { continue }
@@ -61,8 +61,8 @@ call :: proc(c: ^Conn, method, params: string, timeout_ms: int) -> (Reply, Error
 		// the result as the server wrote it (re-writing it would change its numbers): from "result": to the closing brace
 		if at := strings.index_string(line, `"result":`); at >= 0 && strings.has_suffix(line, "}") { return Reply{result = line[at + len(`"result":`):len(line) - 1]}, .None }
 		res, _ := json.object_get(&obj, "result")
-		s, merr := json.marshal_value(res, context.temp_allocator)
-		if merr.kind != .None { return {}, .Closed }
+		s, merr := json.marshal(res, {}, context.temp_allocator)
+		if merr != .None { return {}, .Closed }
 		return Reply{result = string(s)}, .None
 	}
 }

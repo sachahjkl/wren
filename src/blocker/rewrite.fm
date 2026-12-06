@@ -65,54 +65,54 @@ Host_Rules :: struct {
 }
 
 host_rules_destroy :: proc(h: ^Host_Rules) {
-	for &r in collections.array_alloc_slice(&h.prune) {
-		for p in r.paths { for s in p { memory.allocator_free_string(context.allocator, s) }; memory.allocator_free_slice(context.allocator, p) }
-		for p in r.required { for s in p { memory.allocator_free_string(context.allocator, s) }; memory.allocator_free_slice(context.allocator, p) }
-		memory.allocator_free_slice(context.allocator, r.paths); memory.allocator_free_slice(context.allocator, r.required)
-		for k in r.keys { memory.allocator_free_string(context.allocator, k) }
-		memory.allocator_free_slice(context.allocator, r.keys)
+	for &r in collections.to_slice(&h.prune) {
+		for p in r.paths { for s in p { memory.free(s, context.allocator) }; memory.free(p, context.allocator) }
+		for p in r.required { for s in p { memory.free(s, context.allocator) }; memory.free(p, context.allocator) }
+		memory.free(r.paths, context.allocator); memory.free(r.required, context.allocator)
+		for k in r.keys { memory.free(k, context.allocator) }
+		memory.free(r.keys, context.allocator)
 		needle_destroy(&r.url)
 	}
-	collections.array_alloc_destroy(&h.prune)
-	for &r in collections.array_alloc_slice(&h.replace) { needle_destroy(&r.url); memory.allocator_free_string(context.allocator, r.method); jsre_destroy(r.pat); memory.allocator_free_string(context.allocator, r.repl) }
-	collections.array_alloc_destroy(&h.replace)
-	for &r in collections.array_alloc_slice(&h.xml) { needle_destroy(&r.url); memory.allocator_free_string(context.allocator, r.selector); memory.allocator_free_string(context.allocator, r.check) }
-	collections.array_alloc_destroy(&h.xml)
-	for &r in collections.array_alloc_slice(&h.embed) { embed_destroy(&r) }
-	collections.array_alloc_destroy(&h.embed)
-	for &r in collections.array_alloc_slice(&h.html) { html_rule_destroy(&r) }
-	collections.array_alloc_destroy(&h.html)
-	memory.allocator_free_ptr(context.allocator, h)
+	collections.destroy(&h.prune)
+	for &r in collections.to_slice(&h.replace) { needle_destroy(&r.url); memory.free(r.method, context.allocator); jsre_destroy(r.pat); memory.free(r.repl, context.allocator) }
+	collections.destroy(&h.replace)
+	for &r in collections.to_slice(&h.xml) { needle_destroy(&r.url); memory.free(r.selector, context.allocator); memory.free(r.check, context.allocator) }
+	collections.destroy(&h.xml)
+	for &r in collections.to_slice(&h.embed) { embed_destroy(&r) }
+	collections.destroy(&h.embed)
+	for &r in collections.to_slice(&h.html) { html_rule_destroy(&r) }
+	collections.destroy(&h.html)
+	memory.free(h, context.allocator)
 }
 
 @(private = "file")
 embed_destroy :: proc(r: ^Embed_Rule) {
-	memory.allocator_free_string(context.allocator, r.var)
-	for s in r.path { memory.allocator_free_string(context.allocator, s) }
-	memory.allocator_free_slice(context.allocator, r.path)
-	memory.allocator_free_string(context.allocator, r.value)
+	memory.free(r.var, context.allocator)
+	for s in r.path { memory.free(s, context.allocator) }
+	memory.free(r.path, context.allocator)
+	memory.free(r.value, context.allocator)
 }
 
 @(private = "file")
 embed_clone :: proc(r: Embed_Rule) -> Embed_Rule {
 	c := r
-	c.var = strings.clone_or_empty(context.allocator, r.var)
-	c.path = memory.allocator_make_slice(context.allocator, string, len(r.path))
-	for s, i in r.path { c.path[i] = strings.clone_or_empty(context.allocator, s) }
-	c.value = strings.clone_or_empty(context.allocator, r.value)
+	c.var = (strings.clone(r.var, context.allocator) or_else "")
+	c.path = (memory.make_slice(string, len(r.path), context.allocator) or_else nil)
+	for s, i in r.path { c.path[i] = (strings.clone(s, context.allocator) or_else "") }
+	c.value = (strings.clone(r.value, context.allocator) or_else "")
 	return c
 }
 
 // A list of paths: `a.b.c d.*.e`, each token a key, or `*` / `[]` / `[-]` for every key or element.
 parse_paths :: proc(text: string) -> [][]string {
-	out := collections.array_alloc_make(context.allocator, []string, 0)
-	for word in strings.fields_alloc(context.temp_allocator, text) {
-		toks := strings.split_alloc(context.temp_allocator, word, ".")
-		path := memory.allocator_make_slice(context.allocator, string, len(toks))
-		for t, i in toks { path[i] = strings.clone_or_empty(context.allocator, t) }
-		collections.array_alloc_append(&out, path)
+	out := collections.array_make([]string, 0, context.allocator)
+	for word in (strings.fields(text, context.temp_allocator) or_else nil) {
+		toks := (strings.split(word, ".", context.temp_allocator) or_else nil)
+		path := (memory.make_slice(string, len(toks), context.allocator) or_else nil)
+		for t, i in toks { path[i] = (strings.clone(t, context.allocator) or_else "") }
+		collections.append(&out, path)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
@@ -134,7 +134,7 @@ constant_json :: proc(v: string) -> (text: string, ok: bool) {
 	case "NaN", "Infinity", "-Infinity", "noopFunc", "trueFunc", "falseFunc", "throwFunc", "noopPromiseResolve", "noopPromiseReject": return "", false
 	}
 	if len(v) > 0 && (v[0] == '-' || (v[0] >= '0' && v[0] <= '9')) { return v, true }
-	if v == "yes" || v == "no" { return (strings.concatenate(context.temp_allocator, []string{"\"", v, "\""}) or_else ""), true }
+	if v == "yes" || v == "no" { return (strings.concatenate([]string{"\"", v, "\""}, context.temp_allocator) or_else ""), true }
 	return "", false
 }
 
@@ -142,15 +142,15 @@ constant_json :: proc(v: string) -> (text: string, ok: bool) {
 @(private)
 host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Host_Rules {
 	if b.engine == nil { return nil }
-	if h, ok := collections.map_alloc_get(&b.net_rules, host); ok && h.generation == b.generation { return h }
-	if old, ok := collections.map_alloc_get(&b.net_rules, host); ok { net_rules_drop(b, host, old) }
+	if h, ok := collections.get(&b.net_rules, host); ok && h.generation == b.generation { return h }
+	if old, ok := collections.get(&b.net_rules, host); ok { net_rules_drop(b, host, old) }
 	e := b.engine.engine
 	cos := adblock.cosmetic_for_host(e, host, pf)
 	defer adblock.cosmetic_destroy(&cos)
-	h := memory.allocator_new(context.allocator, Host_Rules)
+	h := (memory.new(Host_Rules, context.allocator) or_else nil)
 	h.generation = b.generation
 	if !cos.no_scriptlets {
-		for id in collections.array_alloc_slice(&cos.active) {
+		for id in collections.to_slice(&cos.active) {
 			v := adblock.cosmetic_filter(e, id)
 			if .Scriptlet not_in v.flags { continue }
 			args := split_args(v.selector)
@@ -161,76 +161,76 @@ host_rules_for :: proc(b: ^Blocker, host: string, pf: adblock.Page_Flags) -> ^Ho
 			case "json-prune", "json-prune-fetch-response", "json-prune-xhr-response":
 				r := Prune_Rule{paths = parse_paths(a(args, 1)), required = parse_paths(a(args, 2))}
 				if canon != "json-prune" { r.url = needle_make(url_part(a(args, 3))) } else { r.url = needle_make("") }
-				if len(r.paths) == 0 { memory.allocator_free_slice(context.allocator, r.paths); memory.allocator_free_slice(context.allocator, r.required); continue }
-				r.keys = memory.allocator_make_slice(context.allocator, string, len(r.paths))
-				for p, i in r.paths { r.keys[i] = strings.clone_or_empty(context.allocator, p[len(p) - 1]) }
-				collections.array_alloc_append(&h.prune, r)
+				if len(r.paths) == 0 { memory.free(r.paths, context.allocator); memory.free(r.required, context.allocator); continue }
+				r.keys = (memory.make_slice(string, len(r.paths), context.allocator) or_else nil)
+				for p, i in r.paths { r.keys[i] = (strings.clone(p[len(p) - 1], context.allocator) or_else "") }
+				collections.append(&h.prune, r)
 			case "replace-fetch-response", "replace-xhr-response":
 				re := pattern_regex(a(args, 1), "g")
 				if re == nil { continue }
-				r := Replace_Rule{pat = re, repl = strings.clone_or_empty(context.allocator, a(args, 2))}
+				r := Replace_Rule{pat = re, repl = (strings.clone(a(args, 2), context.allocator) or_else "")}
 				urlp := ""
 				props := strings.trim_space(a(args, 3))
 				if strings.has_prefix(props, "url:") || strings.has_prefix(props, "method:") {
-					for word in strings.fields_alloc(context.temp_allocator, props) {
-						if strings.has_prefix(word, "url:") { urlp = word[4:] } else if strings.has_prefix(word, "method:") { r.method = strings.clone_or_empty(context.allocator, word[7:]) }
+					for word in (strings.fields(props, context.temp_allocator) or_else nil) {
+						if strings.has_prefix(word, "url:") { urlp = word[4:] } else if strings.has_prefix(word, "method:") { r.method = (strings.clone(word[7:], context.allocator) or_else "") }
 					}
 				} else {
 					urlp = props   // a bare pattern is the URL's (a /regex/ may hold colons and spaces)
 				}
 				r.url = needle_make(urlp)
-				collections.array_alloc_append(&h.replace, r)
+				collections.append(&h.replace, r)
 			case "xml-prune":
 				if a(args, 1) == "" { continue }
-				collections.array_alloc_append(&h.xml, Xml_Rule{selector = strings.clone_or_empty(context.allocator, a(args, 1)), check = strings.clone_or_empty(context.allocator, a(args, 2)), url = needle_make(url_part(a(args, 3)))})
+				collections.append(&h.xml, Xml_Rule{selector = (strings.clone(a(args, 1), context.allocator) or_else ""), check = (strings.clone(a(args, 2), context.allocator) or_else ""), url = needle_make(url_part(a(args, 3)))})
 			case "set-constant":
-				chain := strings.split_alloc(context.temp_allocator, a(args, 1), ".")
+				chain := (strings.split(a(args, 1), ".", context.temp_allocator) or_else nil)
 				if len(chain) < 2 { continue }
 				text, ok := constant_json(a(args, 2))
 				if !ok { continue }
-				er := Embed_Rule{var = strings.clone_or_empty(context.allocator, chain[0]), action = text == "" ? .Delete : .Set, value = strings.clone_or_empty(context.allocator, text)}
-				er.path = memory.allocator_make_slice(context.allocator, string, len(chain) - 1)
-				for s, i in chain[1:] { er.path[i] = strings.clone_or_empty(context.allocator, s) }
+				er := Embed_Rule{var = (strings.clone(chain[0], context.allocator) or_else ""), action = text == "" ? .Delete : .Set, value = (strings.clone(text, context.allocator) or_else "")}
+				er.path = (memory.make_slice(string, len(chain) - 1, context.allocator) or_else nil)
+				for s, i in chain[1:] { er.path[i] = (strings.clone(s, context.allocator) or_else "") }
 				// `ytInitialPlayerResponse` in the page is what `/youtubei/v1/player` answers to the page's own requests (the next video
 				// of the same page, a reload by script): the property removed from the variable is removed from those answers too
 				if er.action == .Delete && er.var == "ytInitialPlayerResponse" {
 					pr := Prune_Rule{url = needle_make("/youtubei/v1/player")}
-					pr.paths = memory.allocator_make_slice(context.allocator, []string, 1)
-					pr.paths[0] = memory.allocator_make_slice(context.allocator, string, len(er.path))
-					for s, i in er.path { pr.paths[0][i] = strings.clone_or_empty(context.allocator, s) }
-					pr.keys = memory.allocator_make_slice(context.allocator, string, 1)
-					pr.keys[0] = strings.clone_or_empty(context.allocator, er.path[len(er.path) - 1])
-					collections.array_alloc_append(&h.prune, pr)
+					pr.paths = (memory.make_slice([]string, 1, context.allocator) or_else nil)
+					pr.paths[0] = (memory.make_slice(string, len(er.path), context.allocator) or_else nil)
+					for s, i in er.path { pr.paths[0][i] = (strings.clone(s, context.allocator) or_else "") }
+					pr.keys = (memory.make_slice(string, 1, context.allocator) or_else nil)
+					pr.keys[0] = (strings.clone(er.path[len(er.path) - 1], context.allocator) or_else "")
+					collections.append(&h.prune, pr)
 				}
-				collections.array_alloc_append(&h.embed, er)
+				collections.append(&h.embed, er)
 			}
 		}
 	}
 	// `##^` HTML filters of the host (deleted from the document's markup, html_filter.odin). Gated by `no_html` (the
 	// `#@#^` exceptions), independent of the scriptlets switch.
 	if !cos.no_html && b.cfg.html_filters {
-		for id in collections.array_alloc_slice(&cos.active) {
+		for id in collections.to_slice(&cos.active) {
 			v := adblock.cosmetic_filter(e, id)
 			if .Html not_in v.flags { continue }
-			if r, ok := html_rule_parse(v.selector); ok { collections.array_alloc_append(&h.html, r) }
+			if r, ok := html_rule_parse(v.selector); ok { collections.append(&h.html, r) }
 		}
 	}
-	if (b.net_rules.entries == nil) { b.net_rules = collections.map_alloc_make(context.allocator, string, ^Host_Rules, 0) }
-	collections.map_alloc_set(&b.net_rules, strings.clone_or_empty(context.allocator, host), h)
+	if (b.net_rules.entries == nil) { b.net_rules = collections.map_make(string, ^Host_Rules, 0, context.allocator) }
+	collections.set(&b.net_rules, (strings.clone(host, context.allocator) or_else ""), h)
 	return h
 }
 
 net_rules_drop :: proc(b: ^Blocker, host: string, h: ^Host_Rules) {
-	for _me0 in b.net_rules.entries { if _me0.state != .Occupied do continue; k := _me0.key; if k == host { key := k; collections.map_alloc_delete_key(&b.net_rules, host); memory.allocator_free_string(context.allocator, key); break } }
+	for _me0 in b.net_rules.entries { if _me0.state != .Occupied do continue; k := _me0.key; if k == host { key := k; collections.remove(&b.net_rules, host); memory.free(key, context.allocator); break } }
 	if h.refs > 0 { h.dead = true } else { host_rules_destroy(h) }
 }
 
 net_rules_clear :: proc(b: ^Blocker) {
 	for _me0 in b.net_rules.entries { if _me0.state != .Occupied do continue; k := _me0.key; h := _me0.value;
 		if h.refs > 0 { h.dead = true } else { host_rules_destroy(h) }
-		memory.allocator_free_string(context.allocator, k)
+		memory.free(k, context.allocator)
 	}
-	collections.map_alloc_clear(&b.net_rules)
+	collections.clear(&b.net_rules)
 }
 
 ////////////////////////////////
@@ -249,47 +249,18 @@ index_of :: proc(s: string) -> (int, bool) {
 
 @(private = "file")
 json_object_set :: proc(obj: ^json.Object, key: string, value: json.Value) {
-	for &e in obj.entries {
-		if e.state == .Occupied && e.key == key {
-			e.value = value
-			return
-		}
-	}
-	// Grow entries slice linearly if inserting a brand-new key (rare: path_set on new leaf).
-	alloc := obj.allocator.procedure != nil ? obj.allocator : context.temp_allocator
-	old_len := len(obj.entries)
-	for &e in obj.entries {
-		if e.state != .Occupied {
-			e = json.Object_Entry{state = .Occupied, key = key, value = value}
-			obj.count += 1
-			return
-		}
-	}
-	new_cap := old_len > 0 ? old_len * 2 : 8
-	buf := memory.allocator_make_slice(alloc, json.Object_Entry, new_cap)
-	for i in 0 ..< old_len { buf[i] = obj.entries[i] }
-	buf[old_len] = json.Object_Entry{state = .Occupied, key = key, value = value}
-	obj.entries = buf
-	obj.count += 1
-	obj.used += 1
+	if obj.allocator.procedure == nil { obj.allocator = context.temp_allocator }
+	_ = json.object_set(obj, key, value)
 }
 
 @(private = "file")
 json_object_delete :: proc(obj: ^json.Object, key: string) {
-	for &e in obj.entries {
-		if e.state == .Occupied && e.key == key {
-			e.state = .Tombstone
-			obj.count -= 1
-			return
-		}
-	}
+	_ = json.object_delete(obj, key)
 }
 
 @(private = "file")
 json_array_ordered_remove :: proc(arr: ^json.Array, idx: int) {
-	if idx < 0 || idx >= arr.count { return }
-	for j in idx ..< arr.count - 1 { arr.data[j] = arr.data[j + 1] }
-	arr.count -= 1
+	_ = collections.ordered_remove(&arr.items, idx)
 }
 
 // Does the path exist in the value, and with `del`, remove what it names. Wildcards walk every key or element.
@@ -301,38 +272,38 @@ path_walk :: proc(v: ^json.Value, path: []string, del: bool) -> bool {
 	#partial switch &val in v {
 	case json.Object:
 		if is_wild(key) {
-			keys := collections.array_alloc_make(context.temp_allocator, string, 0)
-			for _me0 in val.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&keys, k) }
+			keys := collections.array_make(string, 0, context.temp_allocator)
+			for _me0 in json.object_entries(&val) { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&keys, k) }
 			hit := false
-			for k in collections.array_alloc_slice(&keys) {
+			for k in collections.to_slice(&keys) {
 				if last { hit = true; if del { json_object_delete(&val, k) } } else {
-					child := (json.object_get(&val, k) or_else nil)
-					if path_walk(&child, path[1:], del) { hit = true; json_object_set(&val, k, child) }
+					if child := json.object_get_ptr(&val, k); child != nil {
+						if path_walk(child, path[1:], del) { hit = true }
+					}
 				}
 			}
 			return hit
 		}
-		if _, ok := json.object_get(&val, key); !ok { return false }
+		child := json.object_get_ptr(&val, key)
+		if child == nil { return false }
 		if last { if del { json_object_delete(&val, key) }; return true }
-		child := (json.object_get(&val, key) or_else nil)
-		if path_walk(&child, path[1:], del) { json_object_set(&val, key, child); return true }
-		return false
+		return path_walk(child, path[1:], del)
 	case json.Array:
 		if is_wild(key) {
 			hit := false
 			if last {
-				if val.count > 0 { hit = true; if del { val.count = 0 } }
+				if val.items.count > 0 { hit = true; if del { collections.clear(&val.items) } }
 				return hit
 			}
-			for i in 0 ..< val.count {
-				if path_walk(&val.data[i], path[1:], del) { hit = true }
+			for i in 0 ..< val.items.count {
+				if path_walk(&val.items.data[i], path[1:], del) { hit = true }
 			}
 			return hit
 		}
 		i, ok := index_of(key)
-		if !ok || i >= val.count { return false }
+		if !ok || i >= val.items.count { return false }
 		if last { if del { json_array_ordered_remove(&val, i) }; return true }
-		return path_walk(&val.data[i], path[1:], del)
+		return path_walk(&val.items.data[i], path[1:], del)
 	}
 	return false
 }
@@ -344,13 +315,13 @@ path_set :: proc(v: ^json.Value, path: []string, value: json.Value) -> bool {
 	key := path[0]
 	#partial switch &val in v {
 	case json.Object:
-		if len(path) == 1 { json_object_set(&val, strings.clone_or_empty(context.temp_allocator, key), value); return true }
-		if child, ok := json.object_get(&val, key); ok { c := child; if path_set(&c, path[1:], value) { json_object_set(&val, key, c); return true } }
+		if len(path) == 1 { json_object_set(&val, (strings.clone(key, context.temp_allocator) or_else ""), value); return true }
+		if child := json.object_get_ptr(&val, key); child != nil { return path_set(child, path[1:], value) }
 	case json.Array:
 		i, ok := index_of(key)
-		if !ok || i >= val.count { return false }
-		if len(path) == 1 { val.data[i] = value; return true }
-		return path_set(&val.data[i], path[1:], value)
+		if !ok || i >= val.items.count { return false }
+		if len(path) == 1 { val.items.data[i] = value; return true }
+		return path_set(&val.items.data[i], path[1:], value)
 	}
 	return false
 }
@@ -367,7 +338,7 @@ prune_json_text :: proc(text: string, rules: []^Prune_Rule) -> (out: string, cha
 	any := false
 	for r in rules { for k in r.keys { if k == "" || is_wild(k) || strings.contains(text, k) { any = true } else if _, num := index_of(k); num { any = true } } }
 	if !any { return text, false }
-	val, err := json.parse_value(context.temp_allocator, transmute([]byte)text)
+	val, err := json.parse(text, {}, context.temp_allocator)
 	if err.kind != .None { return text, false }
 	hit := false
 	for r in rules {
@@ -377,8 +348,8 @@ prune_json_text :: proc(text: string, rules: []^Prune_Rule) -> (out: string, cha
 		for p in r.paths { if path_walk(&val, p, true) { hit = true } }
 	}
 	if !hit { return text, false }
-	data, merr := json.marshal_value(val, context.temp_allocator)
-	if merr.kind != .None { return text, false }
+	data, merr := json.marshal(val, {}, context.temp_allocator)
+	if merr != .None { return text, false }
 	return string(data), true
 }
 
@@ -396,8 +367,8 @@ Xml_El :: struct {
 
 @(private = "file")
 xml_scan :: proc(text: string) -> []Xml_El {
-	els := collections.array_alloc_make(context.temp_allocator, Xml_El, 0)
-	stack := collections.array_alloc_make(context.temp_allocator, int, 0)
+	els := collections.array_make(Xml_El, 0, context.temp_allocator)
+	stack := collections.array_make(int, 0, context.temp_allocator)
 	i := 0
 	for i < len(text) {
 		lt := strings.index_byte(text[i:], '<')
@@ -406,20 +377,20 @@ xml_scan :: proc(text: string) -> []Xml_El {
 		switch {
 		case strings.has_prefix(text[i:], "<!--"):
 			e := strings.index_string(text[i:], "-->")
-			if e < 0 { return collections.array_alloc_slice(&els) }
+			if e < 0 { return collections.to_slice(&els) }
 			i += e + 3
 		case strings.has_prefix(text[i:], "<![CDATA["):
 			e := strings.index_string(text[i:], "]]>")
-			if e < 0 { return collections.array_alloc_slice(&els) }
+			if e < 0 { return collections.to_slice(&els) }
 			i += e + 3
 		case strings.has_prefix(text[i:], "<?") || strings.has_prefix(text[i:], "<!"):
 			e := strings.index_byte(text[i:], '>')
-			if e < 0 { return collections.array_alloc_slice(&els) }
+			if e < 0 { return collections.to_slice(&els) }
 			i += e + 1
 		case strings.has_prefix(text[i:], "</"):
 			e := strings.index_byte(text[i:], '>')
-			if e < 0 { return collections.array_alloc_slice(&els) }
-			if stack.count > 0 { els.data[collections.array_alloc_pop_or_zero(&stack)].end = i + e + 1 }
+			if e < 0 { return collections.to_slice(&els) }
+			if stack.count > 0 { els.data[(collections.pop(&stack) or_else {})].end = i + e + 1 }
 			i += e + 1
 		case:
 			// a start tag: find its `>` outside quotes
@@ -430,19 +401,19 @@ xml_scan :: proc(text: string) -> []Xml_El {
 				if quote != 0 { if c == quote { quote = 0 } } else if c == '"' || c == '\'' { quote = c } else if c == '>' { break }
 				j += 1
 			}
-			if j >= len(text) { return collections.array_alloc_slice(&els) }
+			if j >= len(text) { return collections.to_slice(&els) }
 			inner := text[i + 1:j]
 			self_closing := strings.has_suffix(inner, "/")
 			if self_closing { inner = inner[:len(inner) - 1] }
 			sp := 0
 			for sp < len(inner) && inner[sp] != ' ' && inner[sp] != '\t' && inner[sp] != '\n' && inner[sp] != '\r' { sp += 1 }
 			el := Xml_El{name = inner[:sp], attrs = inner[sp:], start = i, end = j + 1, parent = stack.count > 0 ? stack.data[stack.count - 1] : -1}
-			collections.array_alloc_append(&els, el)
-			if !self_closing { collections.array_alloc_append(&stack, els.count - 1) }
+			collections.append(&els, el)
+			if !self_closing { collections.append(&stack, els.count - 1) }
 			i = j + 1
 		}
 	}
-	return collections.array_alloc_slice(&els)
+	return collections.to_slice(&els)
 }
 
 @(private = "file")
@@ -481,7 +452,7 @@ xml_compound :: proc(el: ^Xml_El, comp: string) -> bool {
 		for cand in ([]string{"*=", "^=", "$=", "~=", "="}) { if i := strings.index_string(test, cand); i >= 0 && (opi < 0 || i < opi) { op, opi = cand, i } }
 		if opi < 0 { if _, has := xml_attr(el.attrs, test); !has { return false }; continue }
 		name := strings.trim_space(test[:opi])
-		want := strings.trim_cutset(strings.trim_space(test[opi + len(op):]), "\"'")
+		want := strings.trim(strings.trim_space(test[opi + len(op):]), "\"'")
 		got, has := xml_attr(el.attrs, name)
 		if !has { return false }
 		switch op {
@@ -497,7 +468,7 @@ xml_compound :: proc(el: ^Xml_El, comp: string) -> bool {
 
 @(private)
 contains_word :: proc(s, w: string) -> bool {
-	for part in strings.fields_alloc(context.temp_allocator, s) { if part == w { return true } }
+	for part in (strings.fields(s, context.temp_allocator) or_else nil) { if part == w { return true } }
 	return false
 }
 
@@ -505,31 +476,31 @@ contains_word :: proc(s, w: string) -> bool {
 @(private = "file")
 xml_matches :: proc(els: []Xml_El, i: int, sel: string) -> bool {
 	// split into compounds and combinators
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
-	combs := collections.array_alloc_make(context.temp_allocator, u8, 0)   // the combinator before parts[k] (0 for the first)
-	cur := strings.allocator_builder_make(context.temp_allocator)
+	parts := collections.array_make(string, 0, context.temp_allocator)
+	combs := collections.array_make(u8, 0, context.temp_allocator)   // the combinator before parts[k] (0 for the first)
+	cur := strings.builder_make(0, context.temp_allocator)
 	pending: u8 = 0
 	depth := 0
-	flush :: proc(parts: ^collections.Array(string), combs: ^collections.Array(u8), cur: ^strings.Allocator_Builder, pending: ^u8) {
-		if strings.builder_len(cur^) == 0 { return }
-		collections.array_alloc_append(parts, strings.clone_or_empty(context.temp_allocator, strings.allocator_builder_to_string(cur)))
-		collections.array_alloc_append(combs, pending^)
-		strings.allocator_builder_clear(cur)
+	flush :: proc(parts: ^collections.Array(string), combs: ^collections.Array(u8), cur: ^strings.Builder, pending: ^u8) {
+		if strings.builder_len(cur) == 0 { return }
+		collections.append(parts, (strings.clone(strings.to_string(cur), context.temp_allocator) or_else ""))
+		collections.append(combs, pending^)
+		strings.clear(cur)
 		pending^ = ' '
 	}
 	for c in transmute([]u8)sel {
 		switch {
-		case c == '[': depth += 1; strings.allocator_builder_append_byte(&cur, c)
-		case c == ']': depth -= 1; strings.allocator_builder_append_byte(&cur, c)
+		case c == '[': depth += 1; strings.builder_write_byte(&cur, c)
+		case c == ']': depth -= 1; strings.builder_write_byte(&cur, c)
 		case depth == 0 && (c == ' ' || c == '\t'): flush(&parts, &combs, &cur, &pending)
 		case depth == 0 && c == '>': flush(&parts, &combs, &cur, &pending); pending = '>'
-		case: strings.allocator_builder_append_byte(&cur, c)
+		case: strings.builder_write_byte(&cur, c)
 		}
 	}
 	flush(&parts, &combs, &cur, &pending)
 	if parts.count == 0 { return false }
 	combs.data[0] = 0
-	return xml_match_from(els, i, collections.array_alloc_slice(&parts), collections.array_alloc_slice(&combs), parts.count - 1)
+	return xml_match_from(els, i, collections.to_slice(&parts), collections.to_slice(&combs), parts.count - 1)
 }
 
 @(private = "file")
@@ -547,29 +518,29 @@ xml_match_from :: proc(els: []Xml_El, i: int, parts: []string, combs: []u8, k: i
 xml_prune_text :: proc(text: string, rules: []^Xml_Rule) -> (out: string, changed: bool) {
 	els := xml_scan(text)
 	if len(els) == 0 { return text, false }
-	drop := memory.allocator_make_slice(context.temp_allocator, bool, len(els))
+	drop := (memory.make_slice(bool, len(els), context.temp_allocator) or_else nil)
 	any := false
 	for r in rules {
 		if r.check != "" {
 			found := false
-			for sel in strings.split_alloc(context.temp_allocator, r.check, ",") { for i in 0 ..< len(els) { if xml_matches(els, i, strings.trim_space(sel)) { found = true; break } }; if found { break } }
+			for sel in (strings.split(r.check, ",", context.temp_allocator) or_else nil) { for i in 0 ..< len(els) { if xml_matches(els, i, strings.trim_space(sel)) { found = true; break } }; if found { break } }
 			if !found { continue }
 		}
-		for sel in strings.split_alloc(context.temp_allocator, r.selector, ",") {
+		for sel in (strings.split(r.selector, ",", context.temp_allocator) or_else nil) {
 			s := strings.trim_space(sel)
 			for i in 0 ..< len(els) { if !drop[i] && xml_matches(els, i, s) { drop[i] = true; any = true } }
 		}
 	}
 	if !any { return text, false }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	at := 0
 	for el, i in els {
 		if !drop[i] || el.start < at { continue }
-		strings.allocator_builder_append_string(&sb, text[at:el.start])
+		strings.builder_write_string(&sb, text[at:el.start])
 		at = max(el.end, el.start)
 	}
-	strings.allocator_builder_append_string(&sb, text[at:])
-	return strings.allocator_builder_to_string(&sb), true
+	strings.builder_write_string(&sb, text[at:])
+	return strings.to_string(&sb), true
 }
 
 ////////////////////////////////
@@ -592,12 +563,12 @@ Buf_Filter :: struct {
 @(private = "file")
 buf_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	f := (^Buf_Filter)(user)
-	if f.through { collections.array_alloc_append_slice(out, chunk); return }
-	collections.array_alloc_append_slice(&f.hold, chunk)
+	if f.through { collections.append_slice(out, chunk); return }
+	collections.append_slice(&f.hold, chunk)
 	if f.hold.count > REWRITE_MAX_BODY {
 		f.through = true
-		collections.array_alloc_append_slice(out, collections.array_alloc_slice(&f.hold))
-		collections.array_alloc_clear(&f.hold)
+		collections.append_slice(out, collections.to_slice(&f.hold))
+		collections.clear(&f.hold)
 	}
 }
 
@@ -606,30 +577,30 @@ buf_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	f := (^Buf_Filter)(user)
 
 	if f.through || f.hold.count == 0 { return }
-	text := string(collections.array_alloc_slice(&f.hold))
+	text := string(collections.to_slice(&f.hold))
 	changed := false
 	switch first_byte(text) {
 	case '{', '[':
-		if f.prune.count > 0 { text, changed = prune_json_text(text, collections.array_alloc_slice(&f.prune)) }
+		if f.prune.count > 0 { text, changed = prune_json_text(text, collections.to_slice(&f.prune)) }
 	case '<':
-		if f.xml.count > 0 { text, changed = xml_prune_text(text, collections.array_alloc_slice(&f.xml)) }
+		if f.xml.count > 0 { text, changed = xml_prune_text(text, collections.to_slice(&f.xml)) }
 	}
-	for r in collections.array_alloc_slice(&f.replace) {
+	for r in collections.to_slice(&f.replace) {
 		if out2, n := jsre_replace(r.pat, text, r.repl, 0, context.temp_allocator); n > 0 && out2 != text { text, changed = out2, true }
 	}
-	collections.array_alloc_append_slice(out, transmute([]byte)text)
+	collections.append_slice(out, transmute([]byte)text)
 	_ = changed
-	collections.array_alloc_clear(&f.hold)
+	collections.clear(&f.hold)
 }
 
 @(private = "file")
 buf_destroy :: proc(user: rawptr) {
 	f := (^Buf_Filter)(user)
-	collections.array_alloc_destroy(&f.prune); collections.array_alloc_destroy(&f.replace); collections.array_alloc_destroy(&f.xml); collections.array_alloc_destroy(&f.hold)
-	for r in collections.array_alloc_slice(&f.own) { needle_destroy(&r.url); memory.allocator_free_string(context.allocator, r.method); jsre_destroy(r.pat); memory.allocator_free_string(context.allocator, r.repl); memory.allocator_free_ptr(context.allocator, r) }
-	collections.array_alloc_destroy(&f.own)
+	collections.destroy(&f.prune); collections.destroy(&f.replace); collections.destroy(&f.xml); collections.destroy(&f.hold)
+	for r in collections.to_slice(&f.own) { needle_destroy(&r.url); memory.free(r.method, context.allocator); jsre_destroy(r.pat); memory.free(r.repl, context.allocator); memory.free(r, context.allocator) }
+	collections.destroy(&f.own)
 	engine_ref_drop_rules(f)
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free(f, context.allocator)
 }
 
 // The rules a filter points at belong to a host entry that an engine change destroys: the filter works on copies of nothing, so the entry
@@ -652,9 +623,9 @@ Html_Filter :: struct {
 @(private = "file")
 html_destroy :: proc(user: rawptr) {
 	f := (^Html_Filter)(user)
-	for &r in collections.array_alloc_slice(&f.rules) { embed_destroy(&r) }
-	collections.array_alloc_destroy(&f.rules); collections.array_alloc_destroy(&f.vars); collections.array_alloc_destroy(&f.pending)
-	memory.allocator_free_ptr(context.allocator, f)
+	for &r in collections.to_slice(&f.rules) { embed_destroy(&r) }
+	collections.destroy(&f.rules); collections.destroy(&f.vars); collections.destroy(&f.pending)
+	memory.free(f, context.allocator)
 }
 
 @(private = "file")
@@ -706,33 +677,33 @@ literal_end :: proc(buf: []byte, start: int) -> (end: int, complete: bool) {
 
 @(private = "file")
 embed_rewrite :: proc(f: ^Html_Filter, var: string, literal: []byte) -> (out: []byte, changed: bool) {
-	val, err := json.parse_value(context.temp_allocator, literal)
+	val, err := json.parse(literal, {}, context.temp_allocator)
 	if err.kind != .None { return literal, false }
 	hit := false
-	for &r in collections.array_alloc_slice(&f.rules) {
+	for &r in collections.to_slice(&f.rules) {
 		if r.var != var { continue }
 		switch r.action {
 		case .Delete: if path_walk(&val, r.path, true) { hit = true }
 		case .Set:
-			nv, e := json.parse_value(context.temp_allocator, transmute([]byte)r.value)
+			nv, e := json.parse(r.value, {}, context.temp_allocator)
 			if e.kind == .None && path_set(&val, r.path, nv) { hit = true }
 		}
 	}
 	if !hit { return literal, false }
-	data, merr := json.marshal_value(val, context.temp_allocator)
-	if merr.kind != .None { return literal, false }
+	data, merr := json.marshal(val, {}, context.temp_allocator)
+	if merr != .None { return literal, false }
 	return data, true
 }
 
 @(private = "file")
 html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
-	buf := collections.array_alloc_slice(&f.pending)
+	buf := collections.to_slice(&f.pending)
 	emitted := 0
 	from := 0
 	for {
 		best, bvar := -1, ""
 		text := string(buf[from:])
-		for v in collections.array_alloc_slice(&f.vars) {
+		for v in collections.to_slice(&f.vars) {
 			if i := strings.index_string(text, v); i >= 0 && (best < 0 || i < best) { best, bvar = i, v }
 		}
 		if best < 0 { break }
@@ -743,7 +714,7 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 		if state == 0 { from = after; continue }
 		if state == 2 {
 			if final { break }
-			collections.array_alloc_append_slice(out, buf[emitted:at])
+			collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from = len(buf) + 1
 			break
@@ -751,31 +722,31 @@ html_scan :: proc(f: ^Html_Filter, out: ^collections.Array(byte), final: bool) {
 		end, complete := literal_end(buf, start)
 		if !complete {
 			if final { break }
-			collections.array_alloc_append_slice(out, buf[emitted:at])
+			collections.append_slice(out, buf[emitted:at])
 			emitted = at
 			from = len(buf) + 1
 			break
 		}
 		nl, changed := embed_rewrite(f, bvar, buf[start:end + 1])
-		collections.array_alloc_append_slice(out, buf[emitted:start])
-		if changed { collections.array_alloc_append_slice(out, nl) } else { collections.array_alloc_append_slice(out, buf[start:end + 1]) }
+		collections.append_slice(out, buf[emitted:start])
+		if changed { collections.append_slice(out, nl) } else { collections.append_slice(out, buf[start:end + 1]) }
 		emitted = end + 1
 		from = emitted
 	}
 	// nothing more is pending: everything but the last few bytes (a name cut by the chunk) goes out
 	if from <= len(buf) {
 		safe := final ? len(buf) : max(emitted, len(buf) - f.hold)
-		collections.array_alloc_append_slice(out, buf[emitted:safe])
+		collections.append_slice(out, buf[emitted:safe])
 		emitted = safe
 	}
-	n := copy(collections.array_alloc_slice(&f.pending), buf[emitted:])
-	_ = collections.array_alloc_resize(&f.pending, n)
+	n := copy(collections.to_slice(&f.pending), buf[emitted:])
+	_ = collections.resize(&f.pending, n)
 }
 
 @(private = "file")
 html_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	f := (^Html_Filter)(user)
-	collections.array_alloc_append_slice(&f.pending, chunk)
+	collections.append_slice(&f.pending, chunk)
 	html_scan(f, out, false)
 }
 
@@ -808,14 +779,14 @@ replace_filter_make :: proc(args: []string) -> fetch.Body_Filter {
 		if !ok { continue }
 		re := jsre_compile(search, flags)
 		if re == nil { continue }
-		r := memory.allocator_new(context.allocator, Replace_Rule)
+		r := (memory.new(Replace_Rule, context.allocator) or_else nil)
 		r.pat = re
-		unescaped, _ := strings.replace_all(context.temp_allocator, repl, "\\/", "/")
-		unescaped, _ = strings.replace_all(context.temp_allocator, unescaped, "\\,", ",")
-		r.repl = strings.clone_or_empty(context.allocator, unescaped)
-		if f == nil { f = memory.allocator_new(context.allocator, Buf_Filter) }
-		collections.array_alloc_append(&f.own, r)
-		collections.array_alloc_append(&f.replace, r)
+		unescaped, _ := strings.replace_all(repl, "\\/", "/", context.temp_allocator)
+		unescaped, _ = strings.replace_all(unescaped, "\\,", ",", context.temp_allocator)
+		r.repl = (strings.clone(unescaped, context.allocator) or_else "")
+		if f == nil { f = (memory.new(Buf_Filter, context.allocator) or_else nil) }
+		collections.append(&f.own, r)
+		collections.append(&f.replace, r)
 	}
 	if f == nil { return {} }
 	return fetch.Body_Filter{user = f, push = buf_push, finish = buf_finish, destroy = buf_destroy}
@@ -827,17 +798,17 @@ Chain_Filter :: struct { a, b: fetch.Body_Filter, mid: collections.Array(byte) }
 @(private = "file")
 chain_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	c := (^Chain_Filter)(user)
-	collections.array_alloc_clear(&c.mid)
+	collections.clear(&c.mid)
 	c.a.push(c.a.user, chunk, &c.mid)
-	if c.mid.count > 0 { c.b.push(c.b.user, collections.array_alloc_slice(&c.mid), out) }
+	if c.mid.count > 0 { c.b.push(c.b.user, collections.to_slice(&c.mid), out) }
 }
 
 @(private = "file")
 chain_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	c := (^Chain_Filter)(user)
-	collections.array_alloc_clear(&c.mid)
+	collections.clear(&c.mid)
 	if c.a.finish != nil { c.a.finish(c.a.user, &c.mid) }
-	if c.mid.count > 0 { c.b.push(c.b.user, collections.array_alloc_slice(&c.mid), out) }
+	if c.mid.count > 0 { c.b.push(c.b.user, collections.to_slice(&c.mid), out) }
 	if c.b.finish != nil { c.b.finish(c.b.user, out) }
 }
 
@@ -846,26 +817,26 @@ chain_destroy :: proc(user: rawptr) {
 	c := (^Chain_Filter)(user)
 	if c.a.destroy != nil { c.a.destroy(c.a.user) }
 	if c.b.destroy != nil { c.b.destroy(c.b.user) }
-	collections.array_alloc_destroy(&c.mid)
-	memory.allocator_free_ptr(context.allocator, c)
+	collections.destroy(&c.mid)
+	memory.free(c, context.allocator)
 }
 
 chain_make :: proc(a, b: fetch.Body_Filter) -> fetch.Body_Filter {
 	if a.push == nil { return b }
 	if b.push == nil { return a }
-	c := memory.allocator_new(context.allocator, Chain_Filter)
+	c := (memory.new(Chain_Filter, context.allocator) or_else nil)
 	c.a, c.b = a, b
 	return fetch.Body_Filter{user = c, push = chain_push, finish = chain_finish, destroy = chain_destroy}
 }
 
 // A filter for a page's markup: the JSON literals the rules name are rewritten as they pass.
 html_filter_make :: proc(rules: []Embed_Rule) -> fetch.Body_Filter {
-	f := memory.allocator_new(context.allocator, Html_Filter)
-	for r in rules { collections.array_alloc_append(&f.rules, embed_clone(r)) }
-	for &r in collections.array_alloc_slice(&f.rules) {
+	f := (memory.new(Html_Filter, context.allocator) or_else nil)
+	for r in rules { collections.append(&f.rules, embed_clone(r)) }
+	for &r in collections.to_slice(&f.rules) {
 		seen := false
-		for v in collections.array_alloc_slice(&f.vars) { if v == r.var { seen = true } }
-		if !seen { collections.array_alloc_append(&f.vars, r.var); f.hold = max(f.hold, len(r.var) + 16) }
+		for v in collections.to_slice(&f.vars) { if v == r.var { seen = true } }
+		if !seen { collections.append(&f.vars, r.var); f.hold = max(f.hold, len(r.var) + 16) }
 	}
 	return fetch.Body_Filter{user = f, push = html_push, finish = html_finish, destroy = html_destroy}
 }
@@ -885,15 +856,15 @@ rewrite_filter :: proc(b: ^Blocker, q: ^fetch.Intercept_Query, host: string, pf:
 			switch {
 			case scriptlets && q.destination == .Empty && !q.ping:
 				if h.prune.count + h.replace.count + h.xml.count > 0 {
-					f := memory.allocator_new(context.allocator, Buf_Filter)
-					for &r in collections.array_alloc_slice(&h.prune) { if needle_test(&r.url, q.url) { collections.array_alloc_append(&f.prune, &r) } }
-					for &r in collections.array_alloc_slice(&h.replace) {
+					f := (memory.new(Buf_Filter, context.allocator) or_else nil)
+					for &r in collections.to_slice(&h.prune) { if needle_test(&r.url, q.url) { collections.append(&f.prune, &r) } }
+					for &r in collections.to_slice(&h.replace) {
 						if !needle_test(&r.url, q.url) { continue }
 						if r.method != "" && !base.ascii_equal_fold(r.method, q.method) { continue }
-						collections.array_alloc_append(&f.replace, &r)
+						collections.append(&f.replace, &r)
 					}
-					for &r in collections.array_alloc_slice(&h.xml) { if needle_test(&r.url, q.url) { collections.array_alloc_append(&f.xml, &r) } }
-					if f.prune.count + f.replace.count + f.xml.count == 0 { memory.allocator_free_ptr(context.allocator, f) } else {
+					for &r in collections.to_slice(&h.xml) { if needle_test(&r.url, q.url) { collections.append(&f.xml, &r) } }
+					if f.prune.count + f.replace.count + f.xml.count == 0 { memory.free(f, context.allocator) } else {
 						f.h, f.b = h, b
 						h.refs += 1
 						second = fetch.Body_Filter{user = f, push = buf_push, finish = buf_finish, destroy = buf_destroy}
@@ -905,10 +876,10 @@ rewrite_filter :: proc(b: ^Blocker, q: ^fetch.Intercept_Query, host: string, pf:
 				is_html := strings.contains(ct, "html") || (ct == "" && q.destination == .Document)
 				if is_html {
 					embed_f: fetch.Body_Filter
-					if scriptlets && h.embed.count > 0 { embed_f = html_filter_make(collections.array_alloc_slice(&h.embed)) }
+					if scriptlets && h.embed.count > 0 { embed_f = html_filter_make(collections.to_slice(&h.embed)) }
 					html_f: fetch.Body_Filter
 					if b.cfg.html_filters && h.html.count > 0 {
-						html_f = html_doc_filter_make(collections.array_alloc_slice(&h.html), b.cfg.html_max_body, q.url, html_hit_cb, b)
+						html_f = html_doc_filter_make(collections.to_slice(&h.html), b.cfg.html_max_body, q.url, html_hit_cb, b)
 					}
 					// the embed rewrite (JSON literals) before the HTML element removal: removing an element never changes a
 					// JSON literal, and the embed scan only holds a few bytes while the HTML filter holds the whole body

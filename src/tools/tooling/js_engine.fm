@@ -40,7 +40,7 @@ Js_Options :: struct {
 }
 
 collect_inputs :: proc(dir: string, recursive: bool, suffixes: []string, out: ^collections.Array(string)) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
 		if e.type == .Directory {
@@ -48,7 +48,7 @@ collect_inputs :: proc(dir: string, recursive: bool, suffixes: []string, out: ^c
 			continue
 		}
 		for s in suffixes {
-			if strings.has_suffix(e.name, s) { collections.array_alloc_append(out, strings.clone_or_empty(context.temp_allocator, e.fullpath)); break }
+			if strings.has_suffix(e.name, s) { collections.append(out, (strings.clone(e.fullpath, context.temp_allocator) or_else "")); break }
 		}
 	}
 }
@@ -73,35 +73,35 @@ quoted_after :: proc(line, prefix: string) -> (string, bool) {
 
 @(private = "file")
 glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^collections.Array(string)) {
-	clean, _ := (proc(_p: string, _a: Allocator) -> (string, memory.Allocator_Error) { _buf := memory.allocator_make_slice(_a, u8, len(_p) + 64); _ar := memory.arena_make(_buf); _s, _ok := filepath.normalize(&_ar, _p); if !_ok do return "", .Out_Of_Memory; return _s, .None })(dir, context.temp_allocator)
-	key, _ := strings.replace_all(context.temp_allocator, clean, "\\", "/")
-	if collections.map_alloc_has(seen, key) { return }
-	collections.map_alloc_set(seen, key, true)
-	entries, err := os.read_directory_entries_err(context.temp_allocator, key)
+	clean := filepath.normalize(dir, context.temp_allocator)
+	key, _ := strings.replace_all(clean, "\\", "/", context.temp_allocator)
+	if collections.has(seen, key) { return }
+	collections.set(seen, key, true)
+	entries, err := os.read_directory(key, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
 		is_src := strings.has_suffix(e.name, ".odin") && !strings.has_suffix(e.name, "_test.odin") ||
 		          strings.has_suffix(e.name, ".fm") && !strings.has_suffix(e.name, "_test.fm")
 		if e.type == .Directory || !is_src { continue }
-		path := strings.clone_or_empty(context.temp_allocator, e.fullpath)
-		collections.array_alloc_append(out, path)
-		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
-		for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		path := (strings.clone(e.fullpath, context.temp_allocator) or_else "")
+		collections.append(out, path)
+		data, _ := os.read_entire_file(path, context.temp_allocator)
+		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			l := strings.trim_space(line)
 			if strings.has_prefix(l, "import ") || strings.contains(l, "#import ") {
 				target, ok := quoted_after(l, "import")
 				if !ok || strings.has_prefix(target, "base:") || strings.has_prefix(target, "core:") || strings.has_prefix(target, "std:") || strings.has_prefix(target, "vendor:") { continue }
 				switch {
-				case strings.has_prefix(target, "wb:"): glue_inputs(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(WB_COLLECTION), fmt.value(target[3:])), seen, out)
-				case strings.has_prefix(target, "trame:"): glue_inputs(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TOOLKIT_COLLECTION), fmt.value(target[6:])), seen, out)
-				case strings.has_prefix(target, "toolkit:"): glue_inputs(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TOOLKIT_COLLECTION), fmt.value(target[8:])), seen, out)
-				case: glue_inputs(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(key), fmt.value(target)), seen, out)
+				case strings.has_prefix(target, "wb:"): glue_inputs(fmt.temp("{}/{}", WB_COLLECTION, target[3:]), seen, out)
+				case strings.has_prefix(target, "trame:"): glue_inputs(fmt.temp("{}/{}", TOOLKIT_COLLECTION, target[6:]), seen, out)
+				case strings.has_prefix(target, "toolkit:"): glue_inputs(fmt.temp("{}/{}", TOOLKIT_COLLECTION, target[8:]), seen, out)
+				case: glue_inputs(fmt.temp("{}/{}", key, target), seen, out)
 				}
 			}
 			if loaded, ok := quoted_after(l, "#load_directory("); ok {
-				collect_inputs(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(key), fmt.value(loaded)), false, {""}, out)
+				collect_inputs(fmt.temp("{}/{}", key, loaded), false, {""}, out)
 			} else if loaded, ok = quoted_after(l, "#load("); ok {
-				collections.array_alloc_append(out, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(key), fmt.value(loaded)))
+				collections.append(out, fmt.temp("{}/{}", key, loaded))
 			}
 		}
 	}
@@ -109,33 +109,33 @@ glue_inputs :: proc(dir: string, seen: ^collections.Map(string, bool), out: ^col
 
 // What the engine is made of: change any of it and it is built again. The glue's packages (glue_inputs); the snapshot tool and the runtime it runs the engine on, tests aside.
 js_stamp :: proc(o: Js_Options) -> string {
-	files := collections.array_alloc_make(context.temp_allocator, string, 0)
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	files := collections.array_make(string, 0, context.temp_allocator)
+	seen := collections.map_make(string, bool, 0, context.temp_allocator)
 	glue_inputs(GLUE_PACKAGE, &seen, &files)
 	for dir in ([]string{"src/wasm", "src/tools/jsengine"}) {
 		start := files.count
 		collect_inputs(dir, false, {".fm"}, &files)
 		kept := start
-		for f in collections.array_alloc_slice(&files)[start:] { if !strings.has_suffix(f, "_test.fm") { files.data[kept] = f; kept += 1 } }
-		_ = collections.array_alloc_resize(&files, kept)
+		for f in collections.to_slice(&files)[start:] { if !strings.has_suffix(f, "_test.fm") { files.data[kept] = f; kept += 1 } }
+		_ = collections.resize(&files, kept)
 	}
-	collections.array_alloc_append(&files, THIS_FILE)
-	slice.sort(collections.array_alloc_slice(&files))
-	all := strings.allocator_builder_make(context.temp_allocator)
-	for f in collections.array_alloc_slice(&files) {
-		name, _ := strings.replace_all(context.temp_allocator, f, "\\", "/")
-		strings.allocator_builder_append_string(&all, name)
-		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, f)
-		strings.allocator_builder_append_bytes(&all, data)
+	collections.append(&files, THIS_FILE)
+	slice.sort(collections.to_slice(&files))
+	all := strings.builder_make(0, context.temp_allocator)
+	for f in collections.to_slice(&files) {
+		name, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
+		strings.builder_write_string(&all, name)
+		data, _ := os.read_entire_file(f, context.temp_allocator)
+		strings.builder_write_bytes(&all, data)
 	}
-	fmt.printf_builder(&all, "%v|%s|%v|%v", fmt.value(o.test262), fmt.value(o.odin_opt), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o.odin_flags)))), fmt.value(o.names))
-	return toolbox.sha256_hex(strings.allocator_builder_to_bytes(&all))
+	fmt.write(&all, "{}|{}|{}|{}", o.test262, o.odin_opt, fmt.temp("[len={}]", len(o.odin_flags)), o.names)
+	return toolbox.sha256_hex(transmute([]u8)strings.to_string(&all))
 }
 
 // src/tools/jsengine, in <out>: the host tool (Formula) that pre-initializes the image and compiles it.
 @(private = "file")
 build_jsengine_tool :: proc(o: Js_Options) -> (exe: string, ok: bool) {
-	exe = fmt.printf_alloc(context.temp_allocator, "%s/jsengine%s", fmt.value(o.out), fmt.value(EXE_SUFFIX))
+	exe = fmt.temp("{}/jsengine{}", o.out, EXE_SUFFIX)
 	if !formula_build_exe({
 		pkg         = "src/tools/jsengine",
 		out         = exe,
@@ -154,14 +154,14 @@ build_jsengine_tool :: proc(o: Js_Options) -> (exe: string, ok: bool) {
 build_js_code :: proc(options: Js_Options) -> bool {
 	o := options
 	if o.out == "" { o.out = JS_OUT_DEFAULT }
-	final := fmt.printf_alloc(context.temp_allocator, "%s/wren_js.wasm", fmt.value(o.out))
-	if !os.path_exists(final) { say(o.log, fmt.printf_alloc(context.temp_allocator, "%s is missing\n", fmt.value(final))); return false }
-	packed := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.out), fmt.value(JS_PACKED_NAME))
-	code := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.out), fmt.value(JS_CODE_NAME))
+	final := fmt.temp("{}/wren_js.wasm", o.out)
+	if !os.exists(final) { say(o.log, fmt.temp("{} is missing\n", final)); return false }
+	packed := fmt.temp("{}/{}", o.out, JS_PACKED_NAME)
+	code := fmt.temp("{}/{}", o.out, JS_CODE_NAME)
 	// (the empty file test_all leaves where no image was built: no engine in the program, no code for it)
 	if info, err := os.stat(final, context.temp_allocator); err == .None && info.size == 0 {
 		_ = os.remove(packed)
-		return os.write_entire_file(code, transmute([]u8)(""))
+		return os.write_entire_file(code, transmute([]u8)("")) == .None
 	}
 	exe := build_jsengine_tool(o) or_return
 	if run({command = {exe, "pack", final, packed}, log = o.log}) != 0 { return false }
@@ -173,66 +173,66 @@ build_js_engine :: proc(options: Js_Options) -> bool {
 	o := options
 	if o.out == "" { o.out = JS_OUT_DEFAULT }
 	if o.odin_opt == "" { o.odin_opt = "speed" }
-	raw := fmt.printf_alloc(context.temp_allocator, "%s/wren_js_raw.wasm", fmt.value(o.out))
-	final := fmt.printf_alloc(context.temp_allocator, "%s/wren_js.wasm", fmt.value(o.out))
-	packed := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.out), fmt.value(JS_PACKED_NAME))
-	code := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(o.out), fmt.value(JS_CODE_NAME))
-	stamp_file := fmt.printf_alloc(context.temp_allocator, "%s/STAMP", fmt.value(o.out))
+	raw := fmt.temp("{}/wren_js_raw.wasm", o.out)
+	final := fmt.temp("{}/wren_js.wasm", o.out)
+	packed := fmt.temp("{}/{}", o.out, JS_PACKED_NAME)
+	code := fmt.temp("{}/{}", o.out, JS_CODE_NAME)
+	stamp_file := fmt.temp("{}/STAMP", o.out)
 	stamp := js_stamp(o)
-	if !o.force && os.path_exists(final) && (o.test262 || (os.path_exists(packed) && os.path_exists(code))) {
-		known, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, stamp_file)
+	if !o.force && os.exists(final) && (o.test262 || (os.exists(packed) && os.exists(code))) {
+		known, err := os.read_entire_file(stamp_file, context.temp_allocator)
 		if err == .None && strings.trim_space(string(known)) == stamp {
-			say(o.log, fmt.printf_alloc(context.temp_allocator, "wren_js up to date in %s\n", fmt.value(o.out)))
+			say(o.log, fmt.temp("wren_js up to date in {}\n", o.out))
 			return true
 		}
 	}
 	root_text, root_code := capture({odin_program(), "root"})
 	if root_code != 0 { say(o.log, "`odin root` failed\n"); return false }
-	wasm_ld, _ := strings.join(context.temp_allocator, []string{strings.trim_space(root_text), "bin", (strings.concatenate(context.allocator, []string{"wasm-ld", EXE_SUFFIX}) or_else "")}, "/")
+	wasm_ld, _ := strings.join([]string{strings.trim_space(root_text), "bin", (strings.concatenate([]string{"wasm-ld", EXE_SUFFIX}, context.allocator) or_else "")}, "/", context.temp_allocator)
 	// (Odin's Windows release ships it; its Linux release does not, and the system's lld does: wasm-ld from the PATH)
-	if !os.path_exists(wasm_ld) {
+	if !os.exists(wasm_ld) {
 		_, found := capture({"wasm-ld", "--version"})
-		if found != 0 { say(o.log, fmt.printf_alloc(context.temp_allocator, "%s not found, nor wasm-ld on the PATH (Odin's Windows release ships it; on Linux, lld)\n", fmt.value(wasm_ld))); return false }
+		if found != 0 { say(o.log, fmt.temp("{} not found, nor wasm-ld on the PATH (Odin's Windows release ships it; on Linux, lld)\n", wasm_ld)); return false }
 		wasm_ld = "wasm-ld"
 	}
-	_ = os.make_directory_all_err(o.out)
+	_ = os.make_directory_all(o.out)
 
 	// The glue and engine to one freestanding wasm32 object, no Odin runtime start-up (wj_preinit runs it). -o:speed: the natives gain more than the interpreter loses on a page (round 34 of docs/performance.md).
-	object := fmt.printf_alloc(context.temp_allocator, "%s/odin_glue.o", fmt.value(o.out))
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
+	object := fmt.temp("{}/odin_glue.o", o.out)
+	cmd := collections.array_make(string, 0, context.temp_allocator)
 	// -target-features:simd128: core:simd's #simd[16]u8 becomes Wasm SIMD128 (the engine's scans of strings, jsrt string_scan.odin), not
 	// the scalar code LLVM makes of it without the feature. Wasmtime always has SIMD on (wasm/settings.odin).
-	collections.array_alloc_append_slice(&cmd, []string{odin_program(), "build", "native/js/odin", "-build-mode:obj", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.printf_alloc(context.temp_allocator, "-o:%s", fmt.value(o.odin_opt))})
-	collections.array_alloc_append_slice(&cmd, o.odin_flags)
-	collections.array_alloc_append_slice(&cmd, []string{"-collection:wb=native/js/odin_deps", "-collection:toolkit=native/js/odin_deps", "-define:JSCAPI_EXPORT=true"})
-	if o.test262 { collections.array_alloc_append(&cmd, "-define:WREN_TEST262=true") }
-	collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "-out:%s", fmt.value(object)))
-	if run({command = collections.array_alloc_slice(&cmd), log = o.log}) != 0 { say(o.log, "the odin build of native/js/odin failed\n"); return false }
+	collections.append_slice(&cmd, []string{odin_program(), "build", "native/js/odin", "-build-mode:obj", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-vet", "-target-features:simd128", fmt.temp("-o:{}", o.odin_opt)})
+	collections.append_slice(&cmd, o.odin_flags)
+	collections.append_slice(&cmd, []string{"-collection:wb=native/js/odin_deps", "-collection:toolkit=native/js/odin_deps", "-define:JSCAPI_EXPORT=true"})
+	if o.test262 { collections.append(&cmd, "-define:WREN_TEST262=true") }
+	collections.append(&cmd, fmt.temp("-out:{}", object))
+	if run({command = collections.to_slice(&cmd), log = o.log}) != 0 { say(o.log, "the odin build of native/js/odin failed\n"); return false }
 
-	link := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&link, []string{wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.printf_alloc(context.temp_allocator, "stack-size=%d", fmt.value(WASM_STACK_BYTES))})
-	if !o.names { collections.array_alloc_append(&link, "--strip-debug") }
-	collections.array_alloc_append_slice(&link, []string{object, "-o", raw})
-	if run({command = collections.array_alloc_slice(&link), log = o.log}) != 0 { say(o.log, "wasm-ld failed\n"); return false }
+	link := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&link, []string{wasm_ld, "--no-entry", "--gc-sections", "--stack-first", "--export=__stack_pointer", "--extra-features=mutable-globals", "-z", fmt.temp("stack-size={}", WASM_STACK_BYTES)})
+	if !o.names { collections.append(&link, "--strip-debug") }
+	collections.append_slice(&link, []string{object, "-o", raw})
+	if run({command = collections.to_slice(&link), log = o.log}) != 0 { say(o.log, "wasm-ld failed\n"); return false }
 	if o.no_snapshot { return true }
 
 	// Pre-initialize (src/tools/jsengine: runs wj_preinit under Wasmtime and writes the snapshot). Wasm calls run on the main thread: room for wasm.wasmtime.max_stack_bytes.
 	// (in <out>: the test image of test262 is built beside the browser's engine, at the same time)
 	exe := build_jsengine_tool(o) or_return
-	snap := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&snap, []string{exe, "snapshot", raw, final})
-	if !o.names && !o.test262 { collections.array_alloc_append(&snap, "-strip-names") }
-	if run({command = collections.array_alloc_slice(&snap), log = o.log}) != 0 { say(o.log, "the pre-initialization of the engine failed\n"); return false }
+	snap := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&snap, []string{exe, "snapshot", raw, final})
+	if !o.names && !o.test262 { collections.append(&snap, "-strip-names") }
+	if run({command = collections.to_slice(&snap), log = o.log}) != 0 { say(o.log, "the pre-initialization of the engine failed\n"); return false }
 	if !o.test262 {
-		pack_cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append_slice(&pack_cmd, []string{exe, "pack", final, packed})
-		if o.odin_opt == "minimal" { collections.array_alloc_append(&pack_cmd, "-fast") }
-		if run({command = collections.array_alloc_slice(&pack_cmd), log = o.log}) != 0 { say(o.log, "compressing the engine image failed\n"); return false }
+		pack_cmd := collections.array_make(string, 0, context.temp_allocator)
+		collections.append_slice(&pack_cmd, []string{exe, "pack", final, packed})
+		if o.odin_opt == "minimal" { collections.append(&pack_cmd, "-fast") }
+		if run({command = collections.to_slice(&pack_cmd), log = o.log}) != 0 { say(o.log, "compressing the engine image failed\n"); return false }
 		if run({command = {exe, "precompile", final, code, "-packed", packed}, log = o.log}) != 0 { say(o.log, "the engine's machine code could not be made\n"); return false }
 	}
-	if !os.write_entire_file(stamp_file, transmute([]u8)(stamp)) { return false }
+	if os.write_entire_file(stamp_file, transmute([]u8)(stamp)) != .None { return false }
 	if fi, err := os.stat(final, context.temp_allocator); err == .None {
-		say(o.log, fmt.printf_alloc(context.temp_allocator, "built %s (%d KiB)\n", fmt.value(final), fmt.value(fi.size / BYTES_PER_KIB)))
+		say(o.log, fmt.temp("built {} ({} KiB)\n", final, fi.size / BYTES_PER_KIB))
 	}
 	return true
 }

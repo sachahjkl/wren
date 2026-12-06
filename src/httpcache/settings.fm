@@ -65,7 +65,7 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s.memory_max_bytes = config.int_of(p, "network.cache.memory.max_bytes")
 	s.disk_enabled = config.bool_of(p, "network.cache.disk.enabled")
 	s.disk_max_bytes = config.int_of(p, "network.cache.disk.max_bytes")
-	s.directory = strings.clone_or_empty(context.allocator, config.string_of(p, "network.cache.disk.directory"))
+	s.directory = (strings.clone(config.string_of(p, "network.cache.disk.directory"), context.allocator) or_else "")
 	s.index_flush_ms = int(config.int_of(p, "network.cache.disk.index_flush_ms"))
 	s.read_threads = int(config.int_of(p, "network.cache.disk.read_threads"))
 	s.max_entry_bytes = config.int_of(p, "network.cache.max_entry_bytes")
@@ -89,11 +89,11 @@ settings_default :: proc() -> Settings {
 
 settings_clone :: proc(s: Settings) -> Settings {
 	r := s
-	r.directory = strings.clone_or_empty(context.allocator, s.directory)
+	r.directory = (strings.clone(s.directory, context.allocator) or_else "")
 	return r
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.directory)
+	memory.free(s.directory, context.allocator)
 	s^ = {}
 }

@@ -14,15 +14,15 @@ fmt :: #import "std:format"
 @(test)
 sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 	for size in ([]int{1, 2, 31, 32, 33, 34, 65, 100}) {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&sb, "<div id=p>")
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&sb, "<div id=p>")
 		for i in 0 ..< size {
-			strings.allocator_builder_append_string(&sb, i % 3 == 0 ? "<b>x</b> " : "<i></i><!--c-->")
+			strings.builder_write_string(&sb, i % 3 == 0 ? "<b>x</b> " : "<i></i><!--c-->")
 		}
-		strings.allocator_builder_append_string(&sb, "</div>")
+		strings.builder_write_string(&sb, "</div>")
 		doc := dom.document_create(nil)
 		defer dom.document_destroy(doc)
-		html.parse_into(doc, doc.root, transmute([]byte)strings.allocator_builder_to_string(&sb), 2_000_000)
+		html.parse_into(doc, doc.root, transmute([]byte)strings.to_string(&sb), 2_000_000)
 		parent := dom.find_by_id(doc, "p")
 		direct, indexed: Match_Ctx
 		match_ctx_init(&direct, doc, {}, context.temp_allocator)
@@ -31,8 +31,8 @@ sibling_info_direct_matches_index :: proc(t: ^testing.T) {
 		for ch := dom.get(doc, parent).first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next {
 			if dom.get(doc, ch).kind != .Element { continue }
 			// (the index itself: sibling_info counts a small family directly whether or not it is indexed)
-			a, b := sibling_info(&direct, ch), collections.map_alloc_get_or_zero(&indexed.sibs, ch)
-			testing.expectf(t, a == b, "family of %d: %v, indexed %v", fmt.value(size), fmt.value(fmt.printf_alloc(context.temp_allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(a.index), fmt.value(a.index_last), fmt.value(a.type_index), fmt.value(a.type_index_last))), fmt.value(fmt.printf_alloc(context.temp_allocator, "{index=%v, index_last=%v, type_index=%v, type_index_last=%v}", fmt.value(b.index), fmt.value(b.index_last), fmt.value(b.type_index), fmt.value(b.type_index_last))))
+			a, b := sibling_info(&direct, ch), (collections.map_get(&indexed.sibs, ch) or_else {})
+			testing.expectf(t, a == b, "family of {}: {}, indexed {}", size, fmt.temp("{{index={}, index_last={}, type_index={}, type_index_last={}}}", a.index, a.index_last, a.type_index, a.type_index_last), fmt.temp("{{index={}, index_last={}, type_index={}, type_index_last={}}}", b.index, b.index_last, b.type_index, b.type_index_last))
 		}
 	}
 }

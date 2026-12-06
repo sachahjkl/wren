@@ -9,7 +9,7 @@
 hdrs :: proc(block: string) -> http.Headers { return http.parse_header_block(block, context.temp_allocator) }
 
 @(private = "file")
-dated :: proc(t: i64, rest: string) -> string { return (strings.concatenate(context.temp_allocator, []string{"Date: ", format_http_date(t), rest}) or_else "") }
+dated :: proc(t: i64, rest: string) -> string { return (strings.concatenate([]string{"Date: ", format_http_date(t), rest}, context.temp_allocator) or_else "") }
 
 @(private = "file")
 FS :: Freshness_Settings{heuristic_fraction = 0.1, heuristic_max_s = 7 * 86400}

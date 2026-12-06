@@ -15,53 +15,53 @@ Version_Watch :: struct {
 
 // `parent`'s children are watched (one more watcher): child_version moves on each insertion or removal among them.
 child_watch :: proc(d: ^Document, parent: base.Handle) {
-	w := collections.map_alloc_get_or_zero(&d.child_versions, parent)
+	w := (collections.get(&d.child_versions, parent) or_else {})
 	w.watchers += 1
-	collections.map_alloc_set(&d.child_versions, parent, w)
+	collections.set(&d.child_versions, parent, w)
 }
 
 child_unwatch :: proc(d: ^Document, parent: base.Handle) {
-	w, ok := collections.map_alloc_get_ptr(&d.child_versions, parent)
+	w := collections.get_ptr(&d.child_versions, parent); ok := w != nil
 	if !ok { return }
 	w.watchers -= 1
-	if w.watchers == 0 { collections.map_alloc_delete_key(&d.child_versions, parent) }
+	if w.watchers == 0 { collections.remove(&d.child_versions, parent) }
 }
 
 // The counter of `parent`'s children (0 when nobody watches them).
-child_version :: proc(d: ^Document, parent: base.Handle) -> u64 { return collections.map_alloc_get_or_zero(&d.child_versions, parent).version }
+child_version :: proc(d: ^Document, parent: base.Handle) -> u64 { return (collections.get(&d.child_versions, parent) or_else {}).version }
 
 @(private)
 child_changed :: #force_inline proc(d: ^Document, parent: base.Handle) {
 	if d.child_versions.count == 0 { return }
-	if w, ok := collections.map_alloc_get_ptr(&d.child_versions, parent); ok { w.version += 1 }
+	if w := collections.get_ptr(&d.child_versions, parent); w != nil { w.version += 1 }
 }
 
 // Attributes named `name` are watched: attr_name_version moves on each change of one (any element, any namespace:
 // its local name). `name` is kept as the key: a string of the program (a literal), never one that is freed.
 attr_watch :: proc(d: ^Document, name: string) {
-	w := collections.map_alloc_get_or_zero(&d.attr_versions, name)
+	w := (collections.get(&d.attr_versions, name) or_else {})
 	w.watchers += 1
-	collections.map_alloc_set(&d.attr_versions, name, w)
+	collections.set(&d.attr_versions, name, w)
 }
 
 attr_unwatch :: proc(d: ^Document, name: string) {
-	w, ok := collections.map_alloc_get_ptr(&d.attr_versions, name)
+	w := collections.get_ptr(&d.attr_versions, name); ok := w != nil
 	if !ok { return }
 	w.watchers -= 1
-	if w.watchers == 0 { collections.map_alloc_delete_key(&d.attr_versions, name) }
+	if w.watchers == 0 { collections.remove(&d.attr_versions, name) }
 }
 
 // The counter of the attributes named `name` (0 when nobody watches them).
-attr_name_version :: proc(d: ^Document, name: string) -> u64 { return collections.map_alloc_get_or_zero(&d.attr_versions, name).version }
+attr_name_version :: proc(d: ^Document, name: string) -> u64 { return (collections.get(&d.attr_versions, name) or_else {}).version }
 
 @(private)
 attr_name_changed :: #force_inline proc(d: ^Document, name: string) {
 	if d.attr_versions.count == 0 { return }
-	if w, ok := collections.map_alloc_get_ptr(&d.attr_versions, name); ok { w.version += 1 }
+	if w := collections.get_ptr(&d.attr_versions, name); w != nil { w.version += 1 }
 }
 
 @(private)
 versions_free :: proc(d: ^Document) {
-	collections.map_alloc_destroy(&d.child_versions)
-	collections.map_alloc_destroy(&d.attr_versions)
+	collections.destroy(&d.child_versions)
+	collections.destroy(&d.attr_versions)
 }

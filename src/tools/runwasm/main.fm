@@ -17,7 +17,7 @@ log_native :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uin
 	n := wasm.addr(&f, a[1])
 	p, ok := wasm.span(&f, wasm.addr(&f, a[0]), n)
 	if !ok { return wasm.trap_bounds(&f, "console.console_log", "message") }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "[guest] %s\n", fmt.value(string(p[:n]))))
+	_ = os.write_standard_output(fmt.to_string("[guest] {}\n", string(p[:n])))
 	return nil
 }
 
@@ -26,29 +26,29 @@ IMPORTS := [1]wasm.Import{
 }
 
 main :: proc() {
-	if len(os.args) < 2 { _ = os.write_standard_error("usage: runwasm module.wasm\n"); os.exit_process(2) }
-	image, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, os.args[1])
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v %v\n", fmt.value("cannot read"), fmt.value(os.args[1]))); os.exit_process(2) }
+	if len(os.args) < 2 { _ = os.write_standard_error("usage: runwasm module.wasm\n"); os.exit(2) }
+	image, err := os.read_entire_file(os.args[1], context.allocator)
+	if err != .None { _ = os.write_standard_error(fmt.to_string("{} {}\n", "cannot read", os.args[1])); os.exit(2) }
 
-	if !wasm.runtime_init() { _ = os.write_standard_error("runtime init failed\n"); os.exit_process(1) }
-	if !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("register failed\n"); os.exit_process(1) }
+	if !wasm.runtime_init() { _ = os.write_standard_error("runtime init failed\n"); os.exit(1) }
+	if !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("register failed\n"); os.exit(1) }
 
 	opts := wasm.options_default()
 	opts.max_call_ms = 100
 	doc := base.scope_make("document")
 	inst, e := wasm.instance_create(image, nil, doc, opts)
-	if inst == nil { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(e))); os.exit_process(1) }
+	if inst == nil { _ = os.write_standard_error(fmt.to_string("{}\n", e)); os.exit(1) }
 
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %d\n", fmt.value("wb_main  ->"), fmt.value(int(wasm.call_raw(inst, "wb_main")))))
+	_ = os.write_standard_output(fmt.to_string("{} {}\n", "wb_main  ->", int(wasm.call_raw(inst, "wb_main"))))
 	r, res := wasm.call_i32(inst, "add", 40, 2)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %d\n", fmt.value("add(40,2) ->"), fmt.value(r), fmt.value(int(res))))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %d\n", fmt.value("missing  ->"), fmt.value(int(wasm.call_raw(inst, "nope")))))
+	_ = os.write_standard_output(fmt.to_string("{} {} {}\n", "add(40,2) ->", r, int(res)))
+	_ = os.write_standard_output(fmt.to_string("{} {}\n", "missing  ->", int(wasm.call_raw(inst, "nope"))))
 
-	started := os.tick_now()
+	started := time.monotonic_now()
 	res = wasm.call_raw(inst, "spin")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "spin (deadline) -> %d after %.0f ms: %s\n", fmt.value(int(res)), fmt.value(time.duration_milliseconds(os.tick_since(started))), fmt.value(inst.last_error)))
+	_ = os.write_standard_output(fmt.to_string("spin (deadline) -> {} after {:.0f} ms: {}\n", int(res), time.duration_milliseconds(time.monotonic_since(started)), inst.last_error))
 	r, res = wasm.call_i32(inst, "add", 1, 2)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v %v %d\n", fmt.value("instance still usable: add(1,2) ->"), fmt.value(r), fmt.value(int(res))))
+	_ = os.write_standard_output(fmt.to_string("{} {} {}\n", "instance still usable: add(1,2) ->", r, int(res)))
 
 	base.scope_close(doc)   // frees the instance
 	wasm.runtime_destroy()

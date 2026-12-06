@@ -28,7 +28,7 @@ program_log_install :: proc(profile_dir: string) -> (Logger, bool) {
 	sync.mutex_lock(&program_log_lock)
 	defer sync.mutex_unlock(&program_log_lock)
 	if logger, ok := base.process_logger(); ok { return logger, true }
-	dir, _ := strings.join(context.temp_allocator, []string{profile_dir, "logs"}, "/")
+	dir, _ := strings.join([]string{profile_dir, "logs"}, "/", context.temp_allocator)
 	// (permanent: the leak report of a check build runs before the main closes it)
 	logger := tk_log.install({program = APP_NAME, dir = dir, echo = IS_DEV_BUILD}, base.permanent_allocator())
 	base.process_logger_set(logger)

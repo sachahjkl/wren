@@ -80,9 +80,9 @@ demo_licence_registered :: proc(user: rawptr) {
 	a := os.heap_allocator()   // memcheck: what prefs_page.Licence frees its status with (licence_end, a task's answer)
 	licence.status_destroy(&l.status, a)
 	l.status = {stored = true, registered = true, covered = true, licence = {
-		product = strings.clone_or_empty(a, license.WREN.name), edition = strings.clone_or_empty(a, "supporter"),
-		name = strings.clone_or_empty(a, "Ada Example"), email = strings.clone_or_empty(a, DEMO_EMAIL),
-		date = strings.clone_or_empty(a, "2026-10-22"), order = strings.clone_or_empty(a, "DEMO-0001"),
+		product = (strings.clone(license.WREN.name, a) or_else ""), edition = (strings.clone("supporter", a) or_else ""),
+		name = (strings.clone("Ada Example", a) or_else ""), email = (strings.clone(DEMO_EMAIL, a) or_else ""),
+		date = (strings.clone("2026-10-22", a) or_else ""), order = (strings.clone("DEMO-0001", a) or_else ""),
 	}}
 	l.read = true
 	tab_open(app, SETTINGS_LICENCE_URL, origin = .User)

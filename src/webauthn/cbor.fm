@@ -108,29 +108,29 @@ cbor_raw_item :: proc(r: ^Cbor_Reader) -> ([]byte, bool) {
 ////////////////////////////////
 // Writing
 
-cbor_write_head :: proc(b: ^strings.Allocator_Builder, major: Cbor_Major, arg: u64) {
+cbor_write_head :: proc(b: ^strings.Builder, major: Cbor_Major, arg: u64) {
 	m := u8(major) << 5
 	switch {
-	case arg < 24: strings.allocator_builder_append_byte(b, m | u8(arg))
-	case arg <= 0xff: strings.allocator_builder_append_byte(b, m | 24); strings.allocator_builder_append_byte(b, u8(arg))
-	case arg <= 0xffff: strings.allocator_builder_append_byte(b, m | 25); for i := 1; i >= 0; i -= 1 { strings.allocator_builder_append_byte(b, u8(arg >> uint(i * 8))) }
-	case arg <= 0xffff_ffff: strings.allocator_builder_append_byte(b, m | 26); for i := 3; i >= 0; i -= 1 { strings.allocator_builder_append_byte(b, u8(arg >> uint(i * 8))) }
-	case: strings.allocator_builder_append_byte(b, m | 27); for i := 7; i >= 0; i -= 1 { strings.allocator_builder_append_byte(b, u8(arg >> uint(i * 8))) }
+	case arg < 24: strings.builder_write_byte(b, m | u8(arg))
+	case arg <= 0xff: strings.builder_write_byte(b, m | 24); strings.builder_write_byte(b, u8(arg))
+	case arg <= 0xffff: strings.builder_write_byte(b, m | 25); for i := 1; i >= 0; i -= 1 { strings.builder_write_byte(b, u8(arg >> uint(i * 8))) }
+	case arg <= 0xffff_ffff: strings.builder_write_byte(b, m | 26); for i := 3; i >= 0; i -= 1 { strings.builder_write_byte(b, u8(arg >> uint(i * 8))) }
+	case: strings.builder_write_byte(b, m | 27); for i := 7; i >= 0; i -= 1 { strings.builder_write_byte(b, u8(arg >> uint(i * 8))) }
 	}
 }
 
-cbor_write_int :: proc(b: ^strings.Allocator_Builder, v: i64) {
+cbor_write_int :: proc(b: ^strings.Builder, v: i64) {
 	if v >= 0 { cbor_write_head(b, .Unsigned, u64(v)) } else { cbor_write_head(b, .Negative, u64(-1 - v)) }
 }
 
-cbor_write_bytes :: proc(b: ^strings.Allocator_Builder, data: []byte) {
+cbor_write_bytes :: proc(b: ^strings.Builder, data: []byte) {
 	cbor_write_head(b, .Bytes, u64(len(data)))
-	strings.allocator_builder_append_bytes(b, data)
+	strings.builder_write_bytes(b, data)
 }
 
-cbor_write_text :: proc(b: ^strings.Allocator_Builder, s: string) {
+cbor_write_text :: proc(b: ^strings.Builder, s: string) {
 	cbor_write_head(b, .Text, u64(len(s)))
-	strings.allocator_builder_append_string(b, s)
+	strings.builder_write_string(b, s)
 }
 
-cbor_write_bool :: proc(b: ^strings.Allocator_Builder, v: bool) { strings.allocator_builder_append_byte(b, v ? 0xf5 : 0xf4) }
+cbor_write_bool :: proc(b: ^strings.Builder, v: bool) { strings.builder_write_byte(b, v ? 0xf5 : 0xf4) }

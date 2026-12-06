@@ -23,8 +23,8 @@ RegExp_Data :: struct {
 }
 
 regexp_data_free :: proc(rt: ^Runtime, d: ^RegExp_Data) {
-	if d.bytecode != nil {mem.allocator_free_slice(rt_allocator(rt), d.bytecode)}
-	mem.allocator_free_ptr(rt_allocator(rt), d)
+	if d.bytecode != nil {mem.free(d.bytecode, rt_allocator(rt))}
+	mem.free(d, rt_allocator(rt))
 }
 
 @(private = "file")
@@ -54,7 +54,7 @@ regexp_alloc :: proc(ctx: ^_Pkg_Context, nt: Value) -> ^Object {
 regexp_pattern_bytes :: proc(rt: ^Runtime, s: ^JS_String, cesu8: bool) -> []u8 {
 	f := str_flat(rt, s)
 	n := int(f.len)
-	out := collections.array_alloc_make(tmp(rt), u8, int(n + 8))
+	out := collections.array_make(u8, int(n + 8), tmp(rt))
 	for i := 0; i < n; {
 		cp: u32
 		if cesu8 {
@@ -67,16 +67,16 @@ regexp_pattern_bytes :: proc(rt: ^Runtime, s: ^JS_String, cesu8: bool) -> []u8 {
 		}
 		switch {
 		case cp < 0x80:
-			collections.array_alloc_append(&out, u8(cp))
+			collections.append(&out, u8(cp))
 		case cp < 0x800:
-			collections.array_alloc_append_slice(&out, []u8{u8(0xc0 | cp >> 6), u8(0x80 | cp & 0x3f)})
+			collections.append_slice(&out, []u8{u8(0xc0 | cp >> 6), u8(0x80 | cp & 0x3f)})
 		case cp < 0x10000:
-			collections.array_alloc_append_slice(&out, []u8{u8(0xe0 | cp >> 12), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
+			collections.append_slice(&out, []u8{u8(0xe0 | cp >> 12), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
 		case:
-			collections.array_alloc_append_slice(&out, []u8{u8(0xf0 | cp >> 18), u8(0x80 | (cp >> 12) & 0x3f), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
+			collections.append_slice(&out, []u8{u8(0xf0 | cp >> 18), u8(0x80 | (cp >> 12) & 0x3f), u8(0x80 | (cp >> 6) & 0x3f), u8(0x80 | cp & 0x3f)})
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The flags string of a set of LRE_FLAG_* bits, in the canonical "dgimsuvy" order.
@@ -96,12 +96,12 @@ regexp_set_data :: proc(ctx: ^_Pkg_Context, o: ^Object, bc: []u8, source, flags_
 	rt := ctx.rt
 	d, has := o.data.(^RegExp_Data)
 	if has && d != nil {
-		if d.bytecode != nil {mem.allocator_free_slice(rt_allocator(rt), d.bytecode)}
+		if d.bytecode != nil {mem.free(d.bytecode, rt_allocator(rt))}
 	} else {
-		d = mem.allocator_new(rt_allocator(rt), RegExp_Data)
+		d = (mem.new(RegExp_Data, rt_allocator(rt)) or_else nil)
 		o.data = d
 	}
-	d.bytecode = mem.allocator_make_slice(rt_allocator(rt), u8, len(bc))
+	d.bytecode = (mem.make_slice(u8, len(bc), rt_allocator(rt)) or_else nil)
 	copy(d.bytecode, bc)
 	d.source = source
 	d.flags_text = flags_text
@@ -145,10 +145,9 @@ regexp_initialize :: proc(ctx: ^_Pkg_Context, o: ^Object, pattern: Value, flags:
 	}
 	unicode := re_flags & (fe.LRE_FLAG_UNICODE | fe.LRE_FLAG_UNICODE_SETS) != 0
 	src := regexp_pattern_bytes(rt, p, !unicode)
-	arena: os.Growing_Arena
-	os.growing_arena_init(&arena, RE_COMPILE_BLOCK_BYTES) // (a block is cleared when taken: most patterns are small)
-	defer os.growing_arena_destroy(&arena)
-	bc, err := fe.lre_compile(src, re_flags, os.growing_arena_allocator(&arena), fe.stack_guard_here(RE_COMPILE_STACK_BYTES))
+	arena := mem.growing_arena_make(rt.allocator, RE_COMPILE_BLOCK_BYTES) // (a block is cleared when taken: most patterns are small)
+	defer mem.destroy(&arena)
+	bc, err := fe.lre_compile(src, re_flags, mem.allocator(&arena), fe.stack_guard_here(RE_COMPILE_STACK_BYTES))
 	if bc == nil {
 		if err == "stack overflow" {return throw_range_error(ctx, "Maximum call stack size exceeded")}
 		return throw_syntax_error(ctx, err)
@@ -164,9 +163,9 @@ regexp_create_literal :: #force_no_inline proc(ctx: ^_Pkg_Context, pattern, byte
 	bs := str_flat(rt, as_str(bytecode))
 	if bs.is_wide {return throw_internal_error(ctx, "corrupted bytecode in regexp literal")}
 	bc := str_u8(bs)[:bs.len]
-	scratch := os.growing_arena_allocator(&rt.regexp_arena)
+	scratch := mem.allocator(&rt.regexp_arena)
 	ok := lre_verify(bc, scratch)
-	os.growing_arena_free_all(&rt.regexp_arena)
+	mem.clear(&rt.regexp_arena)
 	if !ok {return throw_internal_error(ctx, "corrupted bytecode in regexp literal")}
 	o := object_new_proto(ctx, ctx.class_proto[.regexp], .regexp)
 	s := add_property(rt, o, pa(.A_lastIndex), {.writable})
@@ -239,9 +238,9 @@ regexp_builtin_exec :: proc(ctx: ^_Pkg_Context, rv: Value, s: ^JS_String, want_r
 		return NULL
 	}
 	arena := &rt.regexp_arena
-	defer os.growing_arena_free_all(arena)
-	scratch := os.growing_arena_allocator(arena)
-	capture := mem.allocator_make_slice(scratch, int, max(lre_alloc_count(bc), 2))
+	defer mem.clear(arena)
+	scratch := mem.allocator(arena)
+	capture := (mem.make_slice(int, max(lre_alloc_count(bc), 2), scratch) or_else nil)
 	st := lre_exec(ctx, capture, bc, s, int(last_index), scratch)
 	switch st {
 	case .match:
@@ -659,12 +658,12 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		unicode = u || v
 		if set(ctx, this, pa(.A_lastIndex), mk_int(0), true) < 0 {return EXCEPTION}
 	}
-	results := collections.array_alloc_make(tmp(rt), Value, 4)
+	results := collections.array_make(Value, 4, tmp(rt))
 	for {
 		r := regexp_exec(ctx, this, s)
 		if is_exception(r) {return EXCEPTION}
 		if is_null(r) {break}
-		collections.array_alloc_append(&results, r)
+		collections.append(&results, r)
 		if !global {break}
 		ms: ^JS_String
 		if mad, _, fast := match_view(ctx, r); fast {
@@ -685,7 +684,7 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 	}
 	sb := sb_init(rt, int(s.len))
 	next_pos := 0
-	for r in collections.array_alloc_slice(&results) {
+	for r in collections.to_slice(&results) {
 		if mad, mo, fast := match_view(ctx, r); fast {
 			// one of our own results (see match_array_new): its parts are read in place
 			matched := as_str(mad.values[0])
@@ -694,13 +693,13 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 			named := mo.slots[3].value
 			repl: ^JS_String
 			if functional {
-				fargs := collections.array_alloc_make(tmp(rt), Value, len(caps) + 4)
-				collections.array_alloc_append(&fargs, mk_str(matched))
-				collections.array_alloc_append_slice(&fargs, caps)
-				collections.array_alloc_append(&fargs, mk_int(i32(position)))
-				collections.array_alloc_append(&fargs, mk_str(s))
-				if !is_undefined(named) {collections.array_alloc_append(&fargs, named)}
-				rv := call(ctx, replace, UNDEFINED, collections.array_alloc_slice(&fargs))
+				fargs := collections.array_make(Value, len(caps) + 4, tmp(rt))
+				collections.append(&fargs, mk_str(matched))
+				collections.append_slice(&fargs, caps)
+				collections.append(&fargs, mk_int(i32(position)))
+				collections.append(&fargs, mk_str(s))
+				if !is_undefined(named) {collections.append(&fargs, named)}
+				rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 				if is_exception(rv) {sb_destroy(&sb); return EXCEPTION}
 				repl = to_str(ctx, rv)
 				if repl == nil {sb_destroy(&sb); return EXCEPTION}
@@ -728,7 +727,7 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		pd, ok6 := to_integer(ctx, pv)
 		if !ok6 {sb_destroy(&sb); return EXCEPTION}
 		position := int(clamp(pd, 0, f64(s.len)))
-		caps := mem.allocator_make_slice(tmp(rt), Value, int(ncap))
+		caps := (mem.make_slice(Value, int(ncap), tmp(rt)) or_else nil)
 		for k in 1 ..= ncap {
 			cv := get_index(ctx, r, k)
 			if is_exception(cv) {sb_destroy(&sb); return EXCEPTION}
@@ -743,13 +742,13 @@ rp_replace :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		if is_exception(named) {sb_destroy(&sb); return EXCEPTION}
 		repl: ^JS_String
 		if functional {
-			fargs := collections.array_alloc_make(tmp(rt), Value, int(ncap + 4))
-			collections.array_alloc_append(&fargs, mk_str(matched))
-			collections.array_alloc_append_slice(&fargs, caps)
-			collections.array_alloc_append(&fargs, mk_int(i32(position)))
-			collections.array_alloc_append(&fargs, mk_str(s))
-			if !is_undefined(named) {collections.array_alloc_append(&fargs, named)}
-			rv := call(ctx, replace, UNDEFINED, collections.array_alloc_slice(&fargs))
+			fargs := collections.array_make(Value, int(ncap + 4), tmp(rt))
+			collections.append(&fargs, mk_str(matched))
+			collections.append_slice(&fargs, caps)
+			collections.append(&fargs, mk_int(i32(position)))
+			collections.append(&fargs, mk_str(s))
+			if !is_undefined(named) {collections.append(&fargs, named)}
+			rv := call(ctx, replace, UNDEFINED, collections.to_slice(&fargs))
 			if is_exception(rv) {sb_destroy(&sb); return EXCEPTION}
 			repl = to_str(ctx, rv)
 			if repl == nil {sb_destroy(&sb); return EXCEPTION}

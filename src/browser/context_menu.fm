@@ -64,7 +64,7 @@ CTX_MENU_ID :: "###page_context_menu"
 
 @(private = "file")
 request_free :: proc(r: ^Context_Request) {
-	memory.allocator_free_string(context.allocator, r.link); memory.allocator_free_string(context.allocator, r.link_text); memory.allocator_free_string(context.allocator, r.image); memory.allocator_free_string(context.allocator, r.selection)
+	memory.free(r.link, context.allocator); memory.free(r.link_text, context.allocator); memory.free(r.image, context.allocator); memory.free(r.selection, context.allocator)
 	r^ = {}
 }
 
@@ -106,13 +106,13 @@ page_request :: proc(app: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, keybo
 		if n.kind == .Element {
 			if n.name == "a" && r.link == "" {
 				if href, ok := dom.get_attribute(d, cur, "href"); ok {
-					r.link = strings.clone_or_empty(context.allocator, resolve(p, href))
-					r.link_text = strings.clone_or_empty(context.allocator, strings.trim_space(forms.collapse_ws(dom.text_content(d, cur))))
+					r.link = (strings.clone(resolve(p, href), context.allocator) or_else "")
+					r.link_text = (strings.clone(strings.trim_space(forms.collapse_ws(dom.text_content(d, cur))), context.allocator) or_else "")
 				}
 			}
 			if n.name == "img" && r.image == "" {
 				if src, ok := dom.get_attribute(d, cur, "src"); ok && src != "" {
-					r.image = strings.clone_or_empty(context.allocator, resolve(p, src))
+					r.image = (strings.clone(resolve(p, src), context.allocator) or_else "")
 					r.image_node = cur
 				}
 			}
@@ -123,7 +123,7 @@ page_request :: proc(app: ^App, t: ^Tab, target: base.Handle, pos: [2]f32, keybo
 		f := page.page_forms(p)
 		if forms.is_text_field(f, f.focus) && (target == base.NIL_HANDLE || dom.is_ancestor_or_self(d, f.focus, target) || keyboard) { r.editable = f.focus }
 	}
-	if page.selection_active(p) { r.selection = strings.clone_or_empty(context.allocator, page.selection_text(p)) }
+	if page.selection_active(p) { r.selection = (strings.clone(page.selection_text(p), context.allocator) or_else "") }
 	return r
 }
 
@@ -205,7 +205,7 @@ short :: proc(s: string, n: int) -> string {
 	if strings.count(t, "") <= n { return t }
 	i, count := 0, 0
 	for _, b in t { if count == n { i = b; break }; count += 1 }
-	return (strings.concatenate(context.temp_allocator, []string{t[:i], "…"}) or_else "")
+	return (strings.concatenate([]string{t[:i], "…"}, context.temp_allocator) or_else "")
 }
 
 // Builds the open context menu (call once per frame, after the chrome and the page area).
@@ -267,7 +267,7 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 	}
 	if r.link != "" {
 		sep(&groups)
-		if ui.menu_item("Open link", icon = lucide.LINK).clicked { navigate(app, t, strings.clone_or_empty(context.temp_allocator, r.link), p, user_activation = true) ; return }
+		if ui.menu_item("Open link", icon = lucide.LINK).clicked { navigate(app, t, (strings.clone(r.link, context.temp_allocator) or_else ""), p, user_activation = true) ; return }
 		if ui.menu_item("Open link in new tab", icon = lucide.EXTERNAL_LINK).clicked { open_in_new_tab(app, r.link, p) }
 		ui.menu_separator()
 		if ui.menu_item("Copy link address", icon = lucide.COPY).clicked { clip_set(r.link) }
@@ -290,15 +290,15 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		sep(&groups)
 		if ui.menu_item("Copy", "Ctrl+C", icon = lucide.COPY).clicked { copy_selection(app, t) }
 		words := strings.trim_space(r.selection)
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "Search %s for “%s”###ctx_search", fmt.value(search_engine_name(app)), fmt.value(short(words, 28))), icon = lucide.SEARCH).clicked {
+		if ui.menu_item(fmt.temp("Search {} for “{}”###ctx_search", search_engine_name(app), short(words, 28)), icon = lucide.SEARCH).clicked {
 			open_in_new_tab(app, search_url(app, words), origin = .User)
 		}
 		if len(app.sengines.list) > 1 {
-			if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###ctx_search_with", fmt.value(i18n.tr("Search with"))), icon = lucide.SEARCH) {
+			if ui.menu_submenu(fmt.temp("{}###ctx_search_with", i18n.tr("Search with")), icon = lucide.SEARCH) {
 				def := search_default_index(app)
-				for e, i in collections.array_alloc_slice(&app.sengines.list) {
+				for e, i in collections.to_slice(&app.sengines.list) {
 					if i == def { continue }
-					if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###ctx_sw_%d", fmt.value(e.name), fmt.value(i)), icon = lucide.GLOBE).clicked { open_in_new_tab(app, search_url(app, words, i), origin = .User) }
+					if ui.menu_item(fmt.temp("{}###ctx_sw_{}", e.name, i), icon = lucide.GLOBE).clicked { open_in_new_tab(app, search_url(app, words, i), origin = .User) }
 				}
 			}
 		}
@@ -353,16 +353,16 @@ tab_menu_items :: proc(app: ^App, r: ^Context_Request) {
 	menu_command(app, t, "tab.move_to_new_window")
 	if app.windows.count > 1 {
 		target: ^Browser_Window
-		if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###move_to_window_sub", fmt.value(i18n.tr("Move to window"))), icon = lucide.APP_WINDOW) {
-			for w in collections.array_alloc_slice(&app.windows) {
+		if ui.menu_submenu(fmt.temp("{}###move_to_window_sub", i18n.tr("Move to window")), icon = lucide.APP_WINDOW) {
+			for w in collections.to_slice(&app.windows) {
 				if w == app.active { continue }
-				if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###mv_%d", fmt.value(window_label(app, w)), fmt.value(w.id)), icon = lucide.APP_WINDOW).clicked { target = w }
+				if ui.menu_item(fmt.temp("{}###mv_{}", window_label(app, w), w.id), icon = lucide.APP_WINDOW).clicked { target = w }
 			}
 		}
 		if target != nil { tab_move(app, t, target); ui.menu_close(); return }
 	}
 	ui.menu_separator()
-	if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###tabbar_sub", fmt.value(i18n.tr("Tab bar"))), icon = lucide.COLUMNS_2) {   // tab_sidebar.odin
+	if ui.menu_submenu(fmt.temp("{}###tabbar_sub", i18n.tr("Tab bar")), icon = lucide.COLUMNS_2) {   // tab_sidebar.odin
 		cur := current_tab(app)
 		menu_command(app, cur, "view.tabs_position.top")
 		menu_command(app, cur, "view.tabs_position.left")
@@ -394,7 +394,7 @@ address_menu_items :: proc(app: ^App) {
 @(private = "file")
 context_menu_pastes :: proc(app: ^App, cm: ^Context_Menu_State) {
 	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_GO_ID)); ok {
-		target := strings.clone_or_empty(context.temp_allocator, strings.trim_space(a.text))
+		target := (strings.clone(strings.trim_space(a.text), context.temp_allocator) or_else "")
 		if t := current_tab(app); t != nil && target != "" { navigate(app, t, address_or_search(app, target), origin = .User) }
 	}
 	if a, ok := ui.paste_answer(ui.key_from_string(0, PASTE_PAGE_ID)); ok {
@@ -402,7 +402,7 @@ context_menu_pastes :: proc(app: ^App, cm: ^Context_Menu_State) {
 		cm.paste_page, cm.paste_field = nil, base.NIL_HANDLE
 		t := current_tab(app)
 		if t == nil || p == nil || t.page != p || p.formctl == nil || dom.get(p.doc, h) == nil || !forms.is_mutable(page.page_forms(p), h) { return }
-		data := strings.clone_or_empty(context.temp_allocator, a.text)
+		data := (strings.clone(a.text, context.temp_allocator) or_else "")
 		if page.dispatch_event(p, h, dom.Event{type = "paste", bubbles = true, cancelable = true, data = data}) { forms.paste(page.page_forms(p), h, data) }
 	}
 }
@@ -446,7 +446,7 @@ follow_link :: proc(app: ^App, t: ^Tab, href: string, link: base.Handle) {
 	p := t.page
 	if p == nil { return }
 	resolved, ok := page.resolve_link(p, href, link)
-	if !ok { tab_log(t, .Error, fmt.printf_alloc(context.temp_allocator, "invalid link %q", fmt.value(href))); return }
+	if !ok { tab_log(t, .Error, fmt.temp("invalid link {:q}", href)); return }
 	if page.follow_fragment_link(p, resolved) { return }
 	if page.navigation_link(p, resolved) { return }   // the document's navigate listener took it (Navigation API)
 	navigate(app, t, resolved.href, p, user_activation = true)
@@ -454,7 +454,7 @@ follow_link :: proc(app: ^App, t: ^Tab, href: string, link: base.Handle) {
 
 // `origin` and `from` as in navigate: the default is a document's choice, which gets no privilege (nav_trust.odin).
 open_in_new_tab :: proc(app: ^App, address: string, from: ^page.Page = nil, origin: Nav_Origin = Nav_Origin.Page) {
-	keep := strings.clone_or_empty(context.temp_allocator, address)
+	keep := (strings.clone(address, context.temp_allocator) or_else "")
 	tab_open(app, keep, from, origin)
 }
 
@@ -464,7 +464,7 @@ close_other_tabs :: proc(app: ^App, keep: int) {
 	for i := wnd.tabs.count - 1; i >= 0; i -= 1 {
 		if wnd.tabs.data[i] != t { tab_close(app, i) }
 	}
-	for x, i in collections.array_alloc_slice(&wnd.tabs) { if x == t { wnd.current = i } }
+	for x, i in collections.to_slice(&wnd.tabs) { if x == t { wnd.current = i } }
 }
 
 ////////////////////////////////
@@ -501,7 +501,7 @@ savable :: proc(t: ^Tab) -> bool {
 save_page :: proc(app: ^App, t: ^Tab) {
 	if !savable(t) { return }
 	name := t.title != "" ? t.title : "page"
-	save_as(app, t.url, (strings.concatenate(context.temp_allocator, []string{clean_file_name(name), ".html"}) or_else ""))
+	save_as(app, t.url, (strings.concatenate([]string{clean_file_name(name), ".html"}, context.temp_allocator) or_else ""))
 }
 
 // A file name from the last segment of a URL's path (or `fallback`).
@@ -515,34 +515,34 @@ suggested_name :: proc(address, fallback: string) -> string {
 
 @(private = "file")
 clean_file_name :: proc(s: string) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for r in s {
 		switch r {
-		case '\\', '/', ':', '*', '?', '"', '<', '>', '|': strings.allocator_builder_append_rune(&sb, u32('_'))
-		case: if r >= 32 { strings.allocator_builder_append_rune(&sb, u32(r)) }
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|': strings.builder_write_rune(&sb, rune(u32('_')))
+		case: if r >= 32 { strings.builder_write_rune(&sb, rune(u32(r))) }
 		}
 	}
-	out := strings.trim_space(strings.allocator_builder_to_string(&sb))
+	out := strings.trim_space(strings.to_string(&sb))
 	if len(out) > 120 { out = out[:120] }
 	return out == "" ? "download" : out
 }
 
 // Asks where to save `address` (the system's Save dialog, on a thread of its own), then downloads it there.
 save_as :: proc(app: ^App, address, suggested: string) {
-	job := memory.allocator_new(context.allocator, Save_Job)
+	job := (memory.new(Save_Job, context.allocator) or_else nil)
 	job.app = app
-	job.url = strings.clone_or_empty(context.allocator, address)
-	job.suggested = strings.clone_or_empty(context.allocator, suggested)
+	job.url = (strings.clone(address, context.allocator) or_else "")
+	job.suggested = (strings.clone(suggested, context.allocator) or_else "")
 	save_dialog_start(app, job)
 }
 
 // Asks where to save `data` (the system's Save dialog, on a thread of its own), then writes it there: what the browser
 // already holds (a network log as HAR, a response body), with no download.
 save_data_as :: proc(app: ^App, suggested: string, data: []byte) {
-	job := memory.allocator_new(context.allocator, Save_Job)
+	job := (memory.new(Save_Job, context.allocator) or_else nil)
 	job.app = app
-	job.suggested = strings.clone_or_empty(context.allocator, suggested)
-	job.bytes = memory.allocator_make_slice(context.allocator, byte, len(data))
+	job.suggested = (strings.clone(suggested, context.allocator) or_else "")
+	job.bytes = (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(job.bytes, data)
 	save_dialog_start(app, job)
 }
@@ -558,8 +558,8 @@ save_dialog_start :: proc(app: ^App, job: ^Save_Job) {
 
 @(private = "file")
 save_job_free :: proc(job: ^Save_Job) {
-	memory.allocator_free_string(context.allocator, job.url); memory.allocator_free_string(context.allocator, job.suggested); memory.allocator_free_string(context.allocator, job.path); memory.allocator_free_slice(context.allocator, job.bytes); memory.allocator_free_string(context.allocator, job.message)
-	memory.allocator_free_ptr(context.allocator, job)
+	memory.free(job.url, context.allocator); memory.free(job.suggested, context.allocator); memory.free(job.path, context.allocator); memory.free(job.bytes, context.allocator); memory.free(job.message, context.allocator)
+	memory.free(job, context.allocator)
 }
 
 @(private = "file")
@@ -576,15 +576,15 @@ save_dialog_work :: proc(data: rawptr) {
 	filters: [1]platform.File_Filter
 	if len(ext) > 1 {
 		dlg.default_ext = ext[1:]
-		label := (strings.concatenate(context.temp_allocator, []string{strings.to_upper_alloc(context.temp_allocator, ext[1:]), " file"}) or_else "")
-		patterns := [1]string{(strings.concatenate(context.temp_allocator, []string{"*", ext}) or_else "")}
+		label := (strings.concatenate([]string{(strings.to_upper(ext[1:], context.temp_allocator) or_else ""), " file"}, context.temp_allocator) or_else "")
+		patterns := [1]string{(strings.concatenate([]string{"*", ext}, context.temp_allocator) or_else "")}
 		filters[0] = {name = label, patterns = patterns[:]}
 		dlg.filters = filters[:]
 	}
 	res := platform.save_file_dialog(dlg, context.allocator)
 	defer platform.dialog_result_destroy(&res, context.allocator)
-	if res.status == .Chosen && len(res.paths) > 0 { job.path = strings.clone_or_empty(context.allocator, res.paths[0]) }
-	memory.allocator_free_all(context.temp_allocator)
+	if res.status == .Chosen && len(res.paths) > 0 { job.path = (strings.clone(res.paths[0], context.allocator) or_else "") }
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -596,16 +596,16 @@ save_dialog_done :: proc(data: rawptr) {
 		// data the browser holds: written without a download
 		host.run_blocking(&app.blocking, proc(data: rawptr) {
 			j := (^Save_Job)(data)
-			j.ok = os.write_entire_file(j.path, j.bytes)
+			j.ok = os.write_entire_file(j.path, j.bytes) == .None
 		}, proc(data: rawptr) {
 			j := (^Save_Job)(data)
-			if j.ok { announce(j.app, .Good, fmt.printf_alloc(context.temp_allocator, "Saved %s", fmt.value(filepath.base_name(j.path)))) } else { announce(j.app, .Bad, fmt.printf_alloc(context.temp_allocator, "Could not write %s", fmt.value(j.path))) }
+			if j.ok { announce(j.app, .Good, fmt.temp("Saved {}", filepath.base_name(j.path))) } else { announce(j.app, .Bad, fmt.temp("Could not write {}", j.path)) }
 			request_frames(j.app, 3)
 			save_job_free(j)
 		}, job)
 		return
 	}
-	set_status_all(app, fmt.printf_alloc(context.temp_allocator, "Downloading %s…", fmt.value(job.url)))
+	set_status_all(app, fmt.temp("Downloading {}…", job.url))
 	job.task = fetch.start(&app.loader, {
 		request = {url = job.url, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = .Empty},
 		on_event = save_fetch_event, user = job, scope = app.process, collect = true,
@@ -619,19 +619,19 @@ save_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	if ev.kind == .Done || ev.kind == .Failed { base.forget_cleanup(job.app.process, job.cleanup) }
 	#partial switch ev.kind {
 	case .Done:
-		job.bytes = memory.allocator_make_slice(context.allocator, byte, len(ev.data))
+		job.bytes = (memory.make_slice(byte, len(ev.data), context.allocator) or_else nil)
 		copy(job.bytes, ev.data)
 		host.run_blocking(&job.app.blocking, proc(data: rawptr) {
 			j := (^Save_Job)(data)
-			j.ok = os.write_entire_file(j.path, j.bytes)
+			j.ok = os.write_entire_file(j.path, j.bytes) == .None
 		}, proc(data: rawptr) {
 			j := (^Save_Job)(data)
-			if j.ok { announce(j.app, .Good, fmt.printf_alloc(context.temp_allocator, "Saved %s", fmt.value(filepath.base_name(j.path)))) } else { announce(j.app, .Bad, fmt.printf_alloc(context.temp_allocator, "Could not write %s", fmt.value(j.path))) }
+			if j.ok { announce(j.app, .Good, fmt.temp("Saved {}", filepath.base_name(j.path))) } else { announce(j.app, .Bad, fmt.temp("Could not write {}", j.path)) }
 			request_frames(j.app, 3)
 			save_job_free(j)
 		}, job)
 	case .Failed:
-		announce(job.app, .Bad, fmt.printf_alloc(context.temp_allocator, "Download failed: %s", fmt.value(ev.detail)))
+		announce(job.app, .Bad, fmt.temp("Download failed: {}", ev.detail))
 		save_job_free(job)
 	}
 	request_frames(the_app, 3)

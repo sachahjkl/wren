@@ -183,7 +183,7 @@ vault_helper_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		app.vault.helper_status = int(ev.response.status)
 	case .Done:
 		if app.vault.helper_status != 200 {
-			vault.vault_helper_downloaded(&app.vault.v, nil, fmt.printf_alloc(context.temp_allocator, i18n.tr("the server answered %d"), fmt.value(app.vault.helper_status)))
+			vault.vault_helper_downloaded(&app.vault.v, nil, fmt.temp(i18n.tr("the server answered {}"), app.vault.helper_status))
 			return
 		}
 		vault.vault_helper_downloaded(&app.vault.v, ev.data, "")
@@ -204,8 +204,8 @@ vault_shell_destroy :: proc(app: ^App) {
 		ui.line_edit_wipe(f)
 		ui.line_edit_destroy(f)
 	}
-	memory.allocator_free_string(context.allocator, s.ask_item)
-	memory.allocator_free_string(context.allocator, s.ask_origin)
+	memory.free(s.ask_item, context.allocator)
+	memory.free(s.ask_origin, context.allocator)
 	ui.line_edit_destroy(&s.query)
 	ui.line_edit_destroy(&s.gen_text)
 	vault_save_destroy(app)   // vault_save.odin
@@ -270,7 +270,7 @@ vault_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	draw.rect(dc, {{c.x - kh, c.y + s * 0.14}, {c.x + kh, c.y + s * 0.32}}, ui.color("background"), kh)
 	if d.count > 0 {
 		// the page's logins, on a badge (the blocker's shield badge, blocker_ui.odin)
-		text := d.count > 99 ? "99+" : fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(d.count))
+		text := d.count > 99 ? "99+" : fmt.temp("{}", d.count)
 		size := ui.font_size() * 0.57
 		tw := font.text_width(&d.app.fonts, d.app.ui_font, size, text)
 		bhh := math.round(size * 1.22)
@@ -322,7 +322,7 @@ vault_button :: proc(app: ^App, t: ^Tab) {
 	ui.pop_tags()
 	sig := ui.signal(b)
 	app.vault.button_rect = b.rect
-	key := fmt.printf_alloc(context.temp_allocator, "vault_panel_%x", fmt.value(u64(b.parent.key)))
+	key := fmt.temp("vault_panel_{:x}", u64(b.parent.key))
 	// (logged out or locked, what there is to do is the login or the unlock: the dialog opens at once, no panel to read
 	// "Log in" in first)
 	to_dialog := vault_icon_opens_dialog(v.state)
@@ -346,9 +346,9 @@ vault_button :: proc(app: ^App, t: ^Tab) {
 	if !open && vault_usable(app) {
 		words := vault_state_words(v)
 		switch {
-		case count == 1: words = (strings.concatenate(ui.frame_allocator(), []string{words, "\n", i18n.tr("1 login for this page")}) or_else "")
-		case count > 1:  words = (strings.concatenate(ui.frame_allocator(), []string{words, "\n", fmt.printf_alloc(context.temp_allocator, i18n.tr("%d logins for this page"), fmt.value(count))}) or_else "")
-		case waits:      words = (strings.concatenate(ui.frame_allocator(), []string{words, "\n", i18n.tr("Unlock the Vault to fill this form")}) or_else "")
+		case count == 1: words = (strings.concatenate([]string{words, "\n", i18n.tr("1 login for this page")}, ui.frame_allocator()) or_else "")
+		case count > 1:  words = (strings.concatenate([]string{words, "\n", fmt.temp(i18n.tr("{} logins for this page"), count)}, ui.frame_allocator()) or_else "")
+		case waits:      words = (strings.concatenate([]string{words, "\n", i18n.tr("Unlock the Vault to fill this form")}, ui.frame_allocator()) or_else "")
 		}
 		tip(sig, words)
 	}
@@ -395,7 +395,7 @@ panel_line :: proc(text: string, id: string, weak: bool = false) {
 	ui.next({width = ui.px(em * (VAULT_PANEL_W_EM - 2 * ui.CARD_PAD)), height = ui.text_size()})
 	if weak { ui.push_tags("weak") }
 	// (a sync's or a search's failure says the server's reason: long, it goes on to more lines, never cut)
-	ui.build_box({.Draw_Text, .Text_Wrap, .No_Text_Trunc}, (strings.concatenate(ui.frame_allocator(), []string{text, "###", id}) or_else ""))
+	ui.build_box({.Draw_Text, .Text_Wrap, .No_Text_Trunc}, (strings.concatenate([]string{text, "###", id}, ui.frame_allocator()) or_else ""))
 	if weak { ui.pop_tags() }
 }
 
@@ -429,7 +429,7 @@ vault_panel_body :: proc(app: ^App, t: ^Tab) {
 			case .Installing:
 				// (what comes, under which licence, and where its source is: a separate GPL program, vault-helper-delivery.md)
 				version := v.helper_options.pin.version
-				panel_line(fmt.printf_alloc(context.temp_allocator, i18n.tr("wren-vault %s, a separate program under the GPL-3.0. Its source: %s"), fmt.value(version), fmt.value(vault_pin.source_url(version, context.temp_allocator))), "vp_installing", weak = true)
+				panel_line(fmt.temp(i18n.tr("wren-vault {}, a separate program under the GPL-3.0. Its source: {}"), version, vault_pin.source_url(version, context.temp_allocator)), "vp_installing", weak = true)
 			case .Logged_Out, .Locked, .Failed, .Need_Two_Factor, .Need_Device_Code, .Waiting_Device, .Passkey:
 				label := v.state == .Locked || (v.state == .Failed && vault.vault_has_account(v)) ? i18n.tr("Unlock…") : i18n.tr("Log in…")
 				ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -547,7 +547,7 @@ vault_search_rows :: proc(app: ^App, query: string) {
 		panel_line(i18n.tr("Nothing in the Vault holds these words."), "vp_search_none", weak = true)
 	case:
 		total := vault.vault_search_total(v)
-		panel_line(total == 1 ? i18n.tr("1 item") : fmt.printf_alloc(context.temp_allocator, i18n.tr("%d items"), fmt.value(total)), "vp_search_count", weak = true)
+		panel_line(total == 1 ? i18n.tr("1 item") : fmt.temp(i18n.tr("{} items"), total), "vp_search_count", weak = true)
 		ui.space(ui.LINE_GAP)
 		vault_row_list(app, rows, "vs", paged = true)
 	}
@@ -572,7 +572,7 @@ vault_glyph :: proc(app: ^App, glyph, id: string, side: f32) {
 		ui.next({width = ui.px(side), height = ui.px(side)})
 		d := ui.frame_new(Glyph_Draw)
 		d^ = {app = app, glyph = glyph}
-		ui.custom((strings.concatenate(ui.frame_allocator(), []string{"###", id}) or_else ""), proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+		ui.custom((strings.concatenate([]string{"###", id}, ui.frame_allocator()) or_else ""), proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			d := (^Glyph_Draw)(user)
 			size := (b.rect.max.y - b.rect.min.y) * 0.62
 			w := font.text_width(&d.app.fonts, d.app.lucide, size, d.glyph)
@@ -598,12 +598,12 @@ vault_row_list :: proc(app: ^App, rows: []vault.Row, prefix: string, paged: bool
 	last_built := -1
 	stop := false
 	ui.next({width = ui.fill(), height = ui.px(list_h)})
-	if ui.scroll_y((strings.concatenate(ui.frame_allocator(), []string{"###", prefix, "_rows"}) or_else "")) {
+	if ui.scroll_y((strings.concatenate([]string{"###", prefix, "_rows"}, ui.frame_allocator()) or_else "")) {
 		ui.next({width = ui.fill(), height = ui.children_sum()})
-		if ui.column(.Start, {}, (strings.concatenate(ui.frame_allocator(), []string{"###", prefix, "_lazy"}) or_else "")) {
+		if ui.column(.Start, {}, (strings.concatenate([]string{"###", prefix, "_lazy"}, ui.frame_allocator()) or_else "")) {
 			lz := ui.lazy_begin()
 			for r, i in rows {
-				if ui.lazy_item(lz, (strings.concatenate(ui.frame_allocator(), []string{"###", pid(prefix, "item", i)}) or_else "")) {
+				if ui.lazy_item(lz, (strings.concatenate([]string{"###", pid(prefix, "item", i)}, ui.frame_allocator()) or_else "")) {
 					last_built = i
 					stop = vault_row_item(app, r, prefix, i, rh, gutter)
 				}
@@ -621,28 +621,28 @@ vault_row_item :: proc(app: ^App, r: vault.Row, prefix: string, i: int, rh, gutt
 	v := &app.vault.v
 	em := ui.font_size()
 	ui.next({width = ui.fill(), height = ui.px(rh)})
-	if ui.row(.Center, {}, (strings.concatenate(ui.frame_allocator(), []string{"###", pid(prefix, "row", i)}) or_else "")) {
+	if ui.row(.Center, {}, (strings.concatenate([]string{"###", pid(prefix, "row", i)}, ui.frame_allocator()) or_else "")) {
 		// (a login's site icon once it is ready, its kind's glyph meanwhile)
 		if tex, has := vault_row_favicon(app, r); has {
-			favicon_box(tex, (strings.concatenate(ui.frame_allocator(), []string{"###", pid(prefix, "kind", i)}) or_else ""), em * 1.6)
+			favicon_box(tex, (strings.concatenate([]string{"###", pid(prefix, "kind", i)}, ui.frame_allocator()) or_else ""), em * 1.6)
 		} else {
 			vault_glyph(app, vault_kind_glyph(r.kind), pid(prefix, "kind", i), em * 1.6)
 		}
 		ui.space(ui.ICON_GAP)
 		ui.next({width = ui.fill(), height = ui.children_sum()})
-		if ui.column(.Start, {}, (strings.concatenate(ui.frame_allocator(), []string{"###", pid(prefix, "text", i)}) or_else "")) {
+		if ui.column(.Start, {}, (strings.concatenate([]string{"###", pid(prefix, "text", i)}, ui.frame_allocator()) or_else "")) {
 			ui.next({width = ui.fill(), height = ui.px(em * 1.35)})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###%s", fmt.value(r.name != "" ? r.name : r.uri), fmt.value(pid(prefix, "name", i))))
+			ui.label(fmt.to_string("{}###{}", r.name != "" ? r.name : r.uri, pid(prefix, "name", i), allocator = ui.frame_allocator()))
 			if r.username != "" {
 				ui.next({width = ui.fill(), height = ui.px(em * 1.35)})
 				ui.push_tags("weak")
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###%s", fmt.value(r.username), fmt.value(pid(prefix, "user", i))))
+				ui.label(fmt.to_string("{}###{}", r.username, pid(prefix, "user", i), allocator = ui.frame_allocator()))
 				ui.pop_tags()
 			}
 		}
 		ui.space(ui.CONTROL_GAP)
 		// the copies: a click of the user, the value goes to the clipboard when it comes (vault_copied)
-		id := strings.clone_or_empty(context.temp_allocator, r.id)   // (the rows may change with a copy's answer)
+		id := (strings.clone(r.id, context.temp_allocator) or_else "")   // (the rows may change with a copy's answer)
 		square := ui.Style_Mod{width = ui.px(ui.dense(em * 2.1)), height = ui.px(ui.dense(em * 2.1))}   // (four side by side, where words do not fit)
 		switch r.kind {
 		case .Login:
@@ -683,10 +683,10 @@ vault_row_item :: proc(app: ^App, r: vault.Row, prefix: string, i: int, rh, gutt
 }
 
 @(private = "file")
-pid :: proc(prefix, what: string, i: int) -> string { return fmt.printf_alloc(ui.frame_allocator(), "%s_%s_%d", fmt.value(prefix), fmt.value(what), fmt.value(i)) }
+pid :: proc(prefix, what: string, i: int) -> string { return fmt.to_string("{}_{}_{}", prefix, what, i, allocator = ui.frame_allocator()) }
 
 @(private = "file")
-fmt_id :: proc(prefix: string, i: int) -> string { return fmt.printf_alloc(ui.frame_allocator(), "%s_%d", fmt.value(prefix), fmt.value(i)) }
+fmt_id :: proc(prefix: string, i: int) -> string { return fmt.to_string("{}_{}", prefix, i, allocator = ui.frame_allocator()) }
 
 ////////////////////////////////
 // The fill
@@ -734,7 +734,7 @@ vault_dialog_open :: proc(app: ^App) {
 	}
 	fields := vault_fields(s)
 	for f in fields {
-		if f.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(f); collections.array_alloc_reserve(&f.buf, VAULT_SECRET_RESERVE) }
+		if f.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(f); collections.reserve(&f.buf, VAULT_SECRET_RESERVE) }
 	}
 	if s.v.email != "" && ui.line_edit_string(&s.email) == "" { ui.line_edit_set(&s.email, s.v.email) }
 	// (the last email that logged in, vault.login.remember_email: a logout keeps it for the next login)
@@ -758,7 +758,7 @@ vault_dialog_close :: proc(app: ^App) {
 vault_pin_open :: proc(app: ^App) {
 	s := &app.vault
 	if !vault_usable(app) { return }
-	if s.pin.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(&s.pin); collections.array_alloc_reserve(&s.pin.buf, VAULT_SECRET_RESERVE) }
+	if s.pin.buf.capacity < VAULT_SECRET_RESERVE { ui.line_edit_wipe(&s.pin); collections.reserve(&s.pin.buf, VAULT_SECRET_RESERVE) }
 	s.pin_dialog, s.focus = true, true
 	request_frames(app, 2)
 }
@@ -797,7 +797,7 @@ vault_dialogs_build :: proc(app: ^App) {
 		// (remote control came: nothing of the Vault stays on screen, nothing typed stays in memory)
 		if s.dialog { vault_dialog_close(app) }
 		if s.pin_dialog { vault_pin_close(app) }
-		if s.ask_open { s.ask_open = false; memory.allocator_free_string(context.allocator, s.ask_item); s.ask_item = "" }
+		if s.ask_open { s.ask_open = false; memory.free(s.ask_item, context.allocator); s.ask_item = "" }
 		s.logout_ask = false
 		vault_fill_frame(app)   // vault_fill.odin: releases the rows
 		vault_save_frame(app, false)   // vault_save.odin: the offer and the generator go
@@ -913,18 +913,18 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 						ui.next({width = ui.fill(), height = field_h})
 						r := ui.line_edit("###vd_server", &s.server, {placeholder = i18n.tr("https://vault.example.org")})
 						submit, cancel = submit || r.committed, cancel || r.cancelled
-						if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("A server with a certificate of a private authority needs that authority in the system's certificate store."), "###vd_server_ca"}) or_else "")) }
+						if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("A server with a certificate of a private authority needs that authority in the system's certificate store."), "###vd_server_ca"}, ui.frame_allocator()) or_else "")) }
 					}
 					ui.space(ui.LINE_GAP)
 				} else {
 					identity, _ := vault.server_urls(v.settings)
-					if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{(strings.concatenate(ui.frame_allocator(), []string{i18n.tr("Bitwarden® account on "), url_host(identity)}) or_else ""), "###vd_server"}) or_else "")) }
+					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{(strings.concatenate([]string{i18n.tr("Bitwarden® account on "), url_host(identity)}, ui.frame_allocator()) or_else ""), "###vd_server"}, ui.frame_allocator()) or_else "")) }
 					ui.space(ui.ITEM_GAP)
 				}
 				switch {
 				case two_factor:
 					hint := v.factor == .Email ? (v.email_sent ? i18n.tr("Type the code that was mailed to you.") : i18n.tr("Ask for a code by email, then type it.")) : i18n.tr("Type the code of your authenticator app.")
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{hint, "###vd_code_hint"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{hint, "###vd_code_hint"}, ui.frame_allocator()) or_else ""))
 					ui.space(ui.LINE_GAP)
 					ui.next({width = ui.fill(), height = field_h})
 					r := ui.line_edit("###vd_code", &s.code, {placeholder = i18n.tr("Code"), kind = .Secret, reveal = &s.reveal, own_menu = true})
@@ -945,13 +945,13 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 					ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.8))})
 					ui.checkbox("###vd_remember_2fa", i18n.tr("Remember me on this device"), &s.remember_2fa)
 				case approval:
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("Open Bitwarden on a device where you are logged in and approve this login. Check that it shows this phrase:"), "###vd_approval_hint"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{i18n.tr("Open Bitwarden on a device where you are logged in and approve this login. Check that it shows this phrase:"), "###vd_approval_hint"}, ui.frame_allocator()) or_else ""))
 					ui.space(ui.LINE_GAP)
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{v.fingerprint, "###vd_fingerprint"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{v.fingerprint, "###vd_fingerprint"}, ui.frame_allocator()) or_else ""))
 				case passkey:
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("Follow the prompt of your computer or security key to use your passkey."), "###vd_passkey_hint"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{i18n.tr("Follow the prompt of your computer or security key to use your passkey."), "###vd_passkey_hint"}, ui.frame_allocator()) or_else ""))
 				case device:
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("Your account does not know this device yet. Type the code that the server mailed to you."), "###vd_device_hint"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{i18n.tr("Your account does not know this device yet. Type the code that the server mailed to you."), "###vd_device_hint"}, ui.frame_allocator()) or_else ""))
 					ui.space(ui.LINE_GAP)
 					ui.next({width = ui.fill(), height = field_h})
 					r := ui.line_edit("###vd_device_code", &s.code, {placeholder = i18n.tr("Code"), kind = .Secret, reveal = &s.reveal, own_menu = true})
@@ -959,17 +959,17 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 					ui.space(ui.LINE_GAP)
 					if !busy && ui.button("###vd_send_device", i18n.tr("Send a new code"), lucide.SEND_HORIZONAL, {width = ui.fill()}).clicked { vault.vault_send_code(v) }
 				case unlock:
-					ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{v.email, "###vd_email_shown"}) or_else ""))
+					ui.paragraph((strings.concatenate([]string{v.email, "###vd_email_shown"}, ui.frame_allocator()) or_else ""))
 					ui.space(ui.ITEM_GAP)
 					// (what the field takes stays said above it: a placeholder goes with the first character)
-					if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{use_pin ? i18n.tr("Your PIN") : i18n.tr("Your master password"), "###vd_secret_label"}) or_else "")) }
+					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{use_pin ? i18n.tr("Your PIN") : i18n.tr("Your master password"), "###vd_secret_label"}, ui.frame_allocator()) or_else "")) }
 					ui.space(ui.LINE_GAP)
 					ui.next({width = ui.fill(), height = field_h})
 					r := ui.line_edit("###vd_password", &s.password, {placeholder = use_pin ? i18n.tr("PIN") : i18n.tr("Master password"), kind = .Secret, reveal = &s.reveal, own_menu = true})
 					submit, cancel, first = submit || r.committed, cancel || r.cancelled, r.box
 					if !v.pin {
 						ui.space(ui.LINE_GAP)
-						if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("No PIN is set: a new login removes it. Once unlocked, set one from the Vault panel."), "###vd_no_pin"}) or_else "")) }
+						if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("No PIN is set: a new login removes it. Once unlocked, set one from the Vault panel."), "###vd_no_pin"}, ui.frame_allocator()) or_else "")) }
 					}
 					// the other ways in, side by side, sharing the row (one alone: across it)
 					if (v.passkey && !busy) || v.pin {
@@ -1041,7 +1041,7 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 				if s.focus && first != nil { s.focus = false; ui.set_focus(first.key) }
 				if v.message != "" {
 					ui.space(ui.LINE_GAP)
-					if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{v.message, "###vd_message"}) or_else "")) }
+					if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{v.message, "###vd_message"}, ui.frame_allocator()) or_else "")) }
 				}
 				// (what it waits for, in the body: its words wrap there; in the row of the buttons they were cut)
 				if busy || waiting {
@@ -1057,7 +1057,7 @@ vault_login_view :: proc(view: ^ui.View, app: ^App) {
 					if ui.row(.Center, {}, "###vd_wait") {
 						ui.spinner("###vd_spinner", em * 1.3)
 						ui.space(ui.ICON_GAP)
-						if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{words, "###vd_busy"}) or_else "")) }
+						if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{words, "###vd_busy"}, ui.frame_allocator()) or_else "")) }
 					}
 				}
 				ui.space(ui.LINE_GAP)
@@ -1122,7 +1122,7 @@ vault_pin_view :: proc(view: ^ui.View, app: ^App) {
 			ui.next({width = ui.fill(), height = ui.children_sum()})
 			if ui.column(.Start, {}, "###vpin_col") {
 				ui.spacer(ui.px(em * 0.9))
-				if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("The PIN unlocks the Vault in this profile. After 5 wrong PINs, only the master password unlocks it."), "###vpin_hint"}) or_else "")) }
+				if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("The PIN unlocks the Vault in this profile. After 5 wrong PINs, only the master password unlocks it."), "###vpin_hint"}, ui.frame_allocator()) or_else "")) }
 				ui.space(ui.LINE_GAP)
 				// (Enter sets, Escape cancels; a secret: the eye, no edit menu)
 				ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
@@ -1159,10 +1159,10 @@ vault_pin_view :: proc(view: ^ui.View, app: ^App) {
 vault_insecure_options :: proc(app: ^App) -> ui.Confirm_Options {
 	s := &app.vault
 	if !s.ask_open { return {} }
-	parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-	if s.ask_frame { collections.array_alloc_append_slice(&parts, []string{i18n.tr("This form is in a frame of another site than the tab's: "), s.ask_origin, ". "}) }
-	if s.ask_insecure { collections.array_alloc_append_slice(&parts, []string{i18n.tr("This page is not secure: what you fill can be read on the network. "), s.ask_origin}) }
-	note := (strings.concatenate(context.temp_allocator, collections.array_alloc_slice(&parts)) or_else "")
+	parts := collections.array_make(string, 4, context.temp_allocator)
+	if s.ask_frame { collections.append_slice(&parts, []string{i18n.tr("This form is in a frame of another site than the tab's: "), s.ask_origin, ". "}) }
+	if s.ask_insecure { collections.append_slice(&parts, []string{i18n.tr("This page is not secure: what you fill can be read on the network. "), s.ask_origin}) }
+	note := (strings.concatenate(collections.to_slice(&parts), context.temp_allocator) or_else "")
 	return {title = s.ask_frame ? i18n.tr("Fill this frame?") : i18n.tr("Fill this page?"), note = note, act = i18n.tr("Fill")}
 }
 
@@ -1184,7 +1184,7 @@ vault_insecure_answer :: proc(app: ^App) {
 		}
 	}
 	s.ask_open = false
-	memory.allocator_free_string(context.allocator, s.ask_item)
+	memory.free(s.ask_item, context.allocator)
 	s.ask_item = ""
 	request_frames(app, 2)
 }

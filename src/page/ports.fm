@@ -49,18 +49,18 @@ Port_Router :: struct {
 // (locked)
 @(private)
 port_close_locked :: proc(id: u64) {
-	e, ok := collections.map_alloc_get(&the_pages.router.ends, id)
+	e, ok := collections.map_get(&the_pages.router.ends, id)
 	if !ok { return }
-	if pe, pok := collections.map_alloc_get(&the_pages.router.ends, e.peer); pok { pe.peer = 0 }
-	collections.map_alloc_delete_key(&the_pages.router.ends, id)
-	for m in collections.array_alloc_slice(&e.queue) {
-		memory.allocator_free_slice(context.allocator, m.data)
+	if pe, pok := collections.map_get(&the_pages.router.ends, e.peer); pok { pe.peer = 0 }
+	collections.map_remove(&the_pages.router.ends, id)
+	for m in collections.array_to_slice(&e.queue) {
+		memory.free_slice(m.data, context.allocator)
 		for x in m.ports { port_close_locked(x) }
-		memory.allocator_free_slice(context.allocator, m.ports)
+		memory.free_slice(m.ports, context.allocator)
 	}
-	collections.array_alloc_destroy(&e.queue)
-	memory.allocator_free_string(context.allocator, e.channel)
-	memory.allocator_free_ptr(context.allocator, e)
+	collections.array_destroy(&e.queue)
+	memory.free_string(e.channel, context.allocator)
+	memory.free_ptr(e, context.allocator)
 }
 
 port_close_end :: proc(id: u64) {
@@ -76,9 +76,9 @@ ports_page_closed :: proc(p: ^Page) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	if the_pages.router.ends.count == 0 { return }
-	dead := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.page == id { collections.array_alloc_append(&dead, k) } }
-	for k in collections.array_alloc_slice(&dead) { port_close_locked(k) }
+	dead := collections.array_make(u64, 0, context.temp_allocator)
+	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.page == id { collections.array_append(&dead, k) } }
+	for k in collections.array_to_slice(&dead) { port_close_locked(k) }
 }
 
 // A worker's thread ends: the ends its realm owns go.
@@ -86,9 +86,9 @@ ports_link_closed :: proc(l: ^Worker_Link) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	if the_pages.router.ends.count == 0 { return }
-	dead := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.link == l { collections.array_alloc_append(&dead, k) } }
-	for k in collections.array_alloc_slice(&dead) { port_close_locked(k) }
+	dead := collections.array_make(u64, 0, context.temp_allocator)
+	for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.link == l { collections.array_append(&dead, k) } }
+	for k in collections.array_to_slice(&dead) { port_close_locked(k) }
 }
 
 // The browser ends (a next one in this process has a loop of its own: a wake posted to this one would be lost, or worse).
@@ -97,7 +97,7 @@ ports_shutdown :: proc() {
 	for the_pages.router.ends.count > 0 {
 		for _me0 in the_pages.router.ends.entries { if _me0.state != .Occupied do continue; k := _me0.key; port_close_locked(k); break }
 	}
-	collections.map_alloc_destroy(&the_pages.router.ends)
+	collections.map_destroy(&the_pages.router.ends)
 	the_pages.router.ends = nil
 	the_pages.router.ui_loop = nil
 	sync.mutex_unlock(&the_pages.router.mu)
@@ -111,11 +111,11 @@ Port_Wake :: struct { end: u64 }
 port_wake_locked :: proc(e: ^Port_End) {
 	switch {
 	case e.page != 0 && the_pages.router.ui_loop != nil:
-		w := memory.allocator_new(context.allocator, Port_Wake)
+		w := (memory.new(Port_Wake, context.allocator) or_else nil)
 		w.end = e.id
 		host.post(the_pages.router.ui_loop, port_wake_page, w)
 	case e.link != nil:
-		m := memory.allocator_new(context.allocator, Worker_Msg)
+		m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 		m.kind, m.id = .Port_Wake, e.id
 		link_send(e.link, true, m)
 	}
@@ -126,40 +126,40 @@ port_wake_locked :: proc(e: ^Port_End) {
 port_wake_page :: proc(data: rawptr) {
 	w := (^Port_Wake)(data)
 	end := w.end
-	memory.allocator_free_ptr(context.allocator, w)
+	memory.free_ptr(w, context.allocator)
 	sync.mutex_lock(&the_pages.router.mu)
-	e, ok := collections.map_alloc_get(&the_pages.router.ends, end)
+	e, ok := collections.map_get(&the_pages.router.ends, end)
 	if !ok || e.page == 0 || e.queue.count == 0 { sync.mutex_unlock(&the_pages.router.mu); return }
 	p := page_by_id(e.page)
 	if p == nil || p.closed { sync.mutex_unlock(&the_pages.router.mu); return }
 	if p.web.frozen {
 		// in the back/forward cache: delivered when it is shown again (its tasks wait the same way)
 		sync.mutex_unlock(&the_pages.router.mu)
-		w2 := memory.allocator_new(context.allocator, Port_Wake)
+		w2 := (memory.new(Port_Wake, context.allocator) or_else nil)
 		w2.end = end
-		post_page_task(p, proc(pg: ^Page, d: rawptr) { if pg == nil { memory.allocator_free_ptr(context.allocator, (^u8)(d)); return }; port_wake_page(d) }, w2)
+		post_page_task(p, proc(pg: ^Page, d: rawptr) { if pg == nil { memory.free_ptr((^u8)(d), context.allocator); return }; port_wake_page(d) }, w2)
 		return
 	}
 	m := e.queue.data[0]
-	collections.array_alloc_ordered_remove(&e.queue, 0)
+	collections.ordered_remove(&e.queue, 0)
 	world := e.world
 	sync.mutex_unlock(&the_pages.router.mu)
 	js_port_deliver(p, end, m, world)
-	memory.allocator_free_slice(context.allocator, m.data)
-	memory.allocator_free_slice(context.allocator, m.ports)
+	memory.free_slice(m.data, context.allocator)
+	memory.free_slice(m.ports, context.allocator)
 }
 
 // A worker's thread: the same for an end its realm owns.
 ports_wake_worker :: proc(p: ^Page, end: u64) {
 	sync.mutex_lock(&the_pages.router.mu)
-	e, ok := collections.map_alloc_get(&the_pages.router.ends, end)
+	e, ok := collections.map_get(&the_pages.router.ends, end)
 	if !ok || p.worker == nil || e.link != p.worker.link || e.queue.count == 0 { sync.mutex_unlock(&the_pages.router.mu); return }
 	m := e.queue.data[0]
-	collections.array_alloc_ordered_remove(&e.queue, 0)
+	collections.ordered_remove(&e.queue, 0)
 	sync.mutex_unlock(&the_pages.router.mu)
 	js_port_deliver(p, end, m)
-	memory.allocator_free_slice(context.allocator, m.data)
-	memory.allocator_free_slice(context.allocator, m.ports)
+	memory.free_slice(m.data, context.allocator)
+	memory.free_slice(m.ports, context.allocator)
 }
 
 @(private)
@@ -180,13 +180,13 @@ port_pair :: proc(p: ^Page) -> u64 {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	ports_note_loop(p)
-	if (the_pages.router.ends.entries == nil) { the_pages.router.ends = collections.map_alloc_make(context.allocator, u64, ^Port_End, 0) }
-	a, b := memory.allocator_new(context.allocator, Port_End), memory.allocator_new(context.allocator, Port_End)
+	if (the_pages.router.ends.entries == nil) { the_pages.router.ends = collections.map_make(u64, ^Port_End, 0, context.allocator) }
+	a, b := (memory.new(Port_End, context.allocator) or_else nil), (memory.new(Port_End, context.allocator) or_else nil)
 	the_pages.router.next += 2
 	a.id, b.id = the_pages.router.next - 1, the_pages.router.next
 	a.peer, b.peer = b.id, a.id
-	collections.map_alloc_set(&the_pages.router.ends, a.id, a)
-	collections.map_alloc_set(&the_pages.router.ends, b.id, b)
+	collections.map_set(&the_pages.router.ends, a.id, a)
+	collections.map_set(&the_pages.router.ends, b.id, b)
 	return a.id
 }
 
@@ -196,17 +196,17 @@ Port_bind :: proc(c: ^Call, end: u64) -> Api_Error {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
 	ports_note_loop(p)
-	e, ok := collections.map_alloc_get(&the_pages.router.ends, end)
+	e, ok := collections.map_get(&the_pages.router.ends, end)
 	if !ok || e.page != 0 || e.link != nil { return fail(c, .Invalid_Argument, "no such port end") }
 	if p.worker != nil { e.link = p.worker.link } else { e.page, e.world = page_id(p), world_tag_of(p, c.inst) }
-	for _ in collections.array_alloc_slice(&e.queue) { port_wake_locked(e) }
+	for _ in collections.array_to_slice(&e.queue) { port_wake_locked(e) }
 	return .None
 }
 
 Port_ship :: proc(c: ^Call, end: u64) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
-	if e, ok := collections.map_alloc_get(&the_pages.router.ends, end); ok && port_owned_by(e, c.page) { e.page, e.world, e.link = 0, 0, nil }
+	if e, ok := collections.map_get(&the_pages.router.ends, end); ok && port_owned_by(e, c.page) { e.page, e.world, e.link = 0, 0, nil }
 }
 
 Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
@@ -217,18 +217,18 @@ Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
 	}
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
-	e, ok := collections.map_alloc_get(&the_pages.router.ends, end)
+	e, ok := collections.map_get(&the_pages.router.ends, end)
 	pe: ^Port_End
 	pok := false
-	if ok && port_owned_by(e, c.page) { pe, pok = collections.map_alloc_get(&the_pages.router.ends, e.peer) }
+	if ok && port_owned_by(e, c.page) { pe, pok = collections.map_get(&the_pages.router.ends, e.peer) }
 	if !pok {
 		for x in ports { port_close_locked(x) }   // a closed port: nothing happens
 		return .None
 	}
-	m := Port_Msg{data = memory.allocator_make_slice(context.allocator, byte, len(data)), ports = memory.allocator_make_slice(context.allocator, u64, len(ports))}
+	m := Port_Msg{data = (memory.make_slice(byte, len(data), context.allocator) or_else nil), ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil)}
 	copy(m.data, data)
 	copy(m.ports, ports)
-	collections.array_alloc_append(&pe.queue, m)
+	collections.array_append(&pe.queue, m)
 	port_wake_locked(pe)
 	return .None
 }
@@ -236,7 +236,7 @@ Port_post :: proc(c: ^Call, end: u64, data: []u8, ports: []u64) -> Api_Error {
 Port_close :: proc(c: ^Call, end: u64) {
 	sync.mutex_lock(&the_pages.router.mu)
 	defer sync.mutex_unlock(&the_pages.router.mu)
-	if e, ok := collections.map_alloc_get(&the_pages.router.ends, end); ok && (port_owned_by(e, c.page) || (e.page == 0 && e.link == nil)) { port_close_locked(end) }
+	if e, ok := collections.map_get(&the_pages.router.ends, end); ok && (port_owned_by(e, c.page) || (e.page == 0 && e.link == nil)) { port_close_locked(end) }
 }
 
 // The engine of `p` receives a message for its port bound to `end`: the ports that came with it are bound there.

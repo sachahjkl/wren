@@ -57,7 +57,7 @@ r_range :: proc(r: ^Reader) -> Range {
 @(private)
 in_scope :: proc(tx: ^Tx, store: u32) -> bool {
 	if tx.mode == .Version_Change { return true }
-	for s in collections.array_alloc_slice(&tx.scope) { if s == store { return true } }
+	for s in collections.to_slice(&tx.scope) { if s == store { return true } }
 	return false
 }
 
@@ -66,17 +66,17 @@ tx_exec :: proc(c: ^Client, id: u64, req: []byte, reply: ^Writer) -> Error {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	tx, ok := collections.map_alloc_get(&m.txs, id)
+	tx, ok := collections.get(&m.txs, id)
 	if !ok || tx.client != c || tx.state != .Active { return .Invalid_State }
 	undo_mark, redo_mark, reply_mark, changed := tx.undo.entries.count, tx.redo.data.count, reply.data.count, tx.x.changed
 	values_mark := tx.values.count
 	err := exec_request(tx, req, reply)
 	if err != .None {
 		if tx.undo.entries.count > undo_mark { undo_rollback(tx.x.d, &tx.undo, undo_mark) }
-		_ = collections.array_alloc_resize(&tx.redo.data, redo_mark)
-		for v in collections.array_alloc_slice(&tx.values)[values_mark:] { memory.allocator_free_slice(tx.x.d.allocator, v.key) }
-		_ = collections.array_alloc_resize(&tx.values, values_mark)
-		_ = collections.array_alloc_resize(&reply.data, reply_mark)
+		_ = collections.resize(&tx.redo.data, redo_mark)
+		for v in collections.to_slice(&tx.values)[values_mark:] { memory.free(v.key, tx.x.d.allocator) }
+		_ = collections.resize(&tx.values, values_mark)
+		_ = collections.resize(&reply.data, reply_mark)
 		tx.x.changed = changed
 	}
 	return err
@@ -180,7 +180,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		}
 		if ctx.err != .None { return ctx.err }
 		w_uv(reply, u64(ctx.n))
-		collections.array_alloc_append_slice(&reply.data, collections.array_alloc_slice(&body.data))
+		collections.append_slice(&reply.data, collections.to_slice(&body.data))
 		if ctx.stopped && (limit <= 0 || ctx.n < limit) {
 			w_u8(reply, 1); w_bytes(reply, ctx.last_key); w_bytes(reply, ctx.last_pk)
 		} else {
@@ -217,7 +217,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		value := r_bytes(&r)
 		n := int(r_uv(&r))
 		if r.bad || n > len(req) { return .Data }
-		ikeys := memory.allocator_make_slice(context.temp_allocator, Index_Key, int(n))
+		ikeys := (memory.make_slice(Index_Key, int(n), context.temp_allocator) or_else nil)
 		for i in 0 ..< n {
 			ikeys[i].index = u32(r_uv(&r))
 			ikeys[i].key = r_bytes(&r)
@@ -246,7 +246,7 @@ exec_request :: proc(tx: ^Tx, req: []byte, reply: ^Writer) -> Error {
 		pk := r_bytes(&r)
 		n := int(r_uv(&r))
 		if r.bad || n > len(req) { return .Data }
-		keys := memory.allocator_make_slice(context.temp_allocator, []byte, int(n))
+		keys := (memory.make_slice([]byte, int(n), context.temp_allocator) or_else nil)
 		for i in 0 ..< n { keys[i] = r_bytes(&r) }
 		if r.bad { return .Data }
 		return exec_index_put(x, store_id, index, pk, keys)

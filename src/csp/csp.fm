@@ -54,21 +54,21 @@ Policy_List :: struct {
 }
 
 list_destroy :: proc(l: ^Policy_List) {
-	for &p in collections.array_alloc_slice(&l.policies) { policy_destroy(&p) }
-	collections.array_alloc_destroy(&l.policies)
+	for &p in collections.to_slice(&l.policies) { policy_destroy(&p) }
+	collections.destroy(&l.policies)
 	l^ = {}
 }
 
 policy_destroy :: proc(p: ^Policy) {
-	for &d in collections.array_alloc_slice(&p.directives) {
-		memory.allocator_free_string(context.allocator, d.name); memory.allocator_free_string(context.allocator, d.raw)
-		for s in collections.array_alloc_slice(&d.sources) { memory.allocator_free_string(context.allocator, s.scheme); memory.allocator_free_string(context.allocator, s.host); memory.allocator_free_string(context.allocator, s.port); memory.allocator_free_string(context.allocator, s.path); memory.allocator_free_string(context.allocator, s.value); memory.allocator_free_string(context.allocator, s.algo) }
-		collections.array_alloc_destroy(&d.sources)
+	for &d in collections.to_slice(&p.directives) {
+		memory.free(d.name, context.allocator); memory.free(d.raw, context.allocator)
+		for s in collections.to_slice(&d.sources) { memory.free(s.scheme, context.allocator); memory.free(s.host, context.allocator); memory.free(s.port, context.allocator); memory.free(s.path, context.allocator); memory.free(s.value, context.allocator); memory.free(s.algo, context.allocator) }
+		collections.destroy(&d.sources)
 	}
-	collections.array_alloc_destroy(&p.directives)
-	for w in collections.array_alloc_slice(&p.warnings) { memory.allocator_free_string(context.allocator, w) }
-	collections.array_alloc_destroy(&p.warnings)
-	memory.allocator_free_string(context.allocator, p.raw)
+	collections.destroy(&p.directives)
+	for w in collections.to_slice(&p.warnings) { memory.free(w, context.allocator) }
+	collections.destroy(&p.warnings)
+	memory.free(p.raw, context.allocator)
 	p^ = {}
 }
 
@@ -78,44 +78,44 @@ policy_destroy :: proc(p: ^Policy) {
 is_ascii_ws :: proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
 
 split_ws :: proc(s: string, allocator: Allocator = context.temp_allocator) -> []string {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	i := 0
 	for i < len(s) {
 		for i < len(s) && is_ascii_ws(s[i]) { i += 1 }
 		start := i
 		for i < len(s) && !is_ascii_ws(s[i]) { i += 1 }
-		if i > start { collections.array_alloc_append(&out, s[start:i]) }
+		if i > start { collections.append(&out, s[start:i]) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 parse_policy :: proc(text: string, disposition: Disposition) -> Policy {
-	p := Policy{disposition = disposition, raw = strings.clone_or_empty(context.allocator, text)}
-	for raw_dir in strings.split_alloc(context.temp_allocator, text, ";") {
+	p := Policy{disposition = disposition, raw = (strings.clone(text, context.allocator) or_else "")}
+	for raw_dir in (strings.split(text, ";", context.temp_allocator) or_else nil) {
 		tokens := split_ws(raw_dir)
 		if len(tokens) == 0 { continue }
 		name := base.ascii_lower(tokens[0])
 		dup := false
-		for d in collections.array_alloc_slice(&p.directives) { if d.name == name { dup = true; break } }
+		for d in collections.to_slice(&p.directives) { if d.name == name { dup = true; break } }
 		if dup { continue }   // only the first occurrence counts
-		d := Directive{name = strings.clone_or_empty(context.allocator, name), raw = strings.clone_or_empty(context.allocator, (strings.join(context.temp_allocator, tokens[1:], " ") or_else ""))}
+		d := Directive{name = (strings.clone(name, context.allocator) or_else ""), raw = (strings.clone((strings.join(tokens[1:], " ", context.temp_allocator) or_else ""), context.allocator) or_else "")}
 		for tok in tokens[1:] {
 			if src, ok := parse_source(tok); ok {
-				collections.array_alloc_append(&d.sources, src)
+				collections.append(&d.sources, src)
 			} else {
-				collections.array_alloc_append(&p.warnings, strings.clone_or_empty(context.allocator, (strings.concatenate(context.temp_allocator, []string{"ignored invalid source ", tok, " in ", name}) or_else "")))
+				collections.append(&p.warnings, (strings.clone((strings.concatenate([]string{"ignored invalid source ", tok, " in ", name}, context.temp_allocator) or_else ""), context.allocator) or_else ""))
 			}
 		}
-		collections.array_alloc_append(&p.directives, d)
+		collections.append(&p.directives, d)
 	}
 	return p
 }
 
 // Parses a header value that may be a comma separated list of policies.
 parse_header :: proc(l: ^Policy_List, value: string, disposition: Disposition) {
-	for part in strings.split_alloc(context.temp_allocator, value, ",") {
-		t := strings.trim_cutset(part, " \t\r\n")
-		if t != "" { collections.array_alloc_append(&l.policies, parse_policy(t, disposition)) }
+	for part in (strings.split(value, ",", context.temp_allocator) or_else nil) {
+		t := strings.trim(part, " \t\r\n")
+		if t != "" { collections.append(&l.policies, parse_policy(t, disposition)) }
 	}
 }
 
@@ -135,11 +135,11 @@ parse_source :: proc(tok: string) -> (s: Source, ok: bool) {
 		case "report-sample":    return Source{kind = .Keyword, keyword = .Report_Sample}, true
 		}
 		if strings.has_prefix(lower, "nonce-") && is_base64_value(inner[6:]) {
-			return Source{kind = .Nonce, value = strings.clone_or_empty(context.allocator, inner[6:])}, true
+			return Source{kind = .Nonce, value = (strings.clone(inner[6:], context.allocator) or_else "")}, true
 		}
 		for algo in ([]string{"sha256", "sha384", "sha512"}) {
-			if strings.has_prefix(lower, (strings.concatenate(context.temp_allocator, []string{algo, "-"}) or_else "")) && is_base64_value(inner[len(algo) + 1:]) {
-				return Source{kind = .Hash, algo = strings.clone_or_empty(context.allocator, algo), value = strings.clone_or_empty(context.allocator, inner[len(algo) + 1:])}, true
+			if strings.has_prefix(lower, (strings.concatenate([]string{algo, "-"}, context.temp_allocator) or_else "")) && is_base64_value(inner[len(algo) + 1:]) {
+				return Source{kind = .Hash, algo = (strings.clone(algo, context.allocator) or_else ""), value = (strings.clone(inner[len(algo) + 1:], context.allocator) or_else "")}, true
 			}
 		}
 		return {}, false
@@ -205,10 +205,10 @@ parse_host_source :: proc(tok: string) -> (s: Source, ok: bool) {
 		}
 	}
 	// clone strings (slices of `tok` so far)
-	s.scheme = strings.clone_or_empty(context.allocator, s.scheme)
+	s.scheme = (strings.clone(s.scheme, context.allocator) or_else "")
 	s.host = base.ascii_lower_clone(host)
-	s.port = strings.clone_or_empty(context.allocator, s.port)
-	s.path = strings.clone_or_empty(context.allocator, s.path)
+	s.port = (strings.clone(s.port, context.allocator) or_else "")
+	s.path = (strings.clone(s.path, context.allocator) or_else "")
 	return s, true
 }
 
@@ -262,7 +262,7 @@ effective :: proc(p: ^Policy, k: Directive_Kind) -> (d: ^Directive, name: string
 	}
 	for c in chain {
 		n := directive_name(c)
-		for &dir in collections.array_alloc_slice(&p.directives) { if dir.name == n { return &dir, n } }
+		for &dir in collections.to_slice(&p.directives) { if dir.name == n { return &dir, n } }
 	}
 	return nil, ""
 }
@@ -370,12 +370,12 @@ Verdict :: struct {
 
 // May a request for `u` of kind `k` proceed? `self` is the protected document's origin.
 check_request :: proc(l: ^Policy_List, k: Directive_Kind, u: url.URL, self: url.Origin, redirected: bool = false, nonce: string = "") -> Verdict {
-	v := Verdict{allowed = true, violations = collections.array_alloc_make(context.temp_allocator, Violation, 0)}
-	for &p in collections.array_alloc_slice(&l.policies) {
+	v := Verdict{allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
+	for &p in collections.to_slice(&l.policies) {
 		d, name := effective(&p, k)
 		if d == nil { continue }   // the policy says nothing about this kind of request
 		if directive_allows(d, self, u, redirected, nonce) { continue }
-		collections.array_alloc_append(&v.violations, Violation{directive = name, original = p.raw, blocked = u.href, enforced = p.disposition == .Enforce})
+		collections.append(&v.violations, Violation{directive = name, original = p.raw, blocked = u.href, enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
 	return v
@@ -385,7 +385,7 @@ check_request :: proc(l: ^Policy_List, k: Directive_Kind, u: url.URL, self: url.
 directive_allows :: proc(d: ^Directive, self: url.Origin, u: url.URL, redirected: bool, nonce: string) -> bool {
 	if d.sources.count == 0 { return false }   // an empty list is equivalent to 'none'
 	has_none := false
-	for s in collections.array_alloc_slice(&d.sources) {
+	for s in collections.to_slice(&d.sources) {
 		if s.kind == .Keyword && s.keyword == .None { has_none = true; continue }
 		if s.kind == .Nonce && nonce != "" && s.value == nonce { return true }
 		if source_matches_url(s, self, u, redirected) { return true }
@@ -396,14 +396,14 @@ directive_allows :: proc(d: ^Directive, self: url.Origin, u: url.URL, redirected
 
 // Does a nonce (from the element's nonce attribute) satisfy the policies for kind `k`?
 check_nonce :: proc(l: ^Policy_List, k: Directive_Kind, nonce: string) -> Verdict {
-	v := Verdict{allowed = true, violations = collections.array_alloc_make(context.temp_allocator, Violation, 0)}
-	for &p in collections.array_alloc_slice(&l.policies) {
+	v := Verdict{allowed = true, violations = collections.array_make(Violation, 0, context.temp_allocator)}
+	for &p in collections.to_slice(&l.policies) {
 		d, name := effective(&p, k)
 		if d == nil { continue }
 		ok := false
-		for s in collections.array_alloc_slice(&d.sources) { if s.kind == .Nonce && nonce != "" && s.value == nonce { ok = true } }
+		for s in collections.to_slice(&d.sources) { if s.kind == .Nonce && nonce != "" && s.value == nonce { ok = true } }
 		if ok { continue }
-		collections.array_alloc_append(&v.violations, Violation{directive = name, original = p.raw, blocked = "nonce", enforced = p.disposition == .Enforce})
+		collections.append(&v.violations, Violation{directive = name, original = p.raw, blocked = "nonce", enforced = p.disposition == .Enforce})
 		if p.disposition == .Enforce { v.allowed = false }
 	}
 	return v
@@ -411,9 +411,9 @@ check_nonce :: proc(l: ^Policy_List, k: Directive_Kind, nonce: string) -> Verdic
 
 // Does any enforced policy contain this directive (upgrade-insecure-requests, block-all-mixed-content)?
 has_directive :: proc(l: ^Policy_List, name: string) -> bool {
-	for &p in collections.array_alloc_slice(&l.policies) {
+	for &p in collections.to_slice(&l.policies) {
 		if p.disposition != .Enforce { continue }
-		for d in collections.array_alloc_slice(&p.directives) { if d.name == name { return true } }
+		for d in collections.to_slice(&p.directives) { if d.name == name { return true } }
 	}
 	return false
 }

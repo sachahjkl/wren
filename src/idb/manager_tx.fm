@@ -15,10 +15,10 @@
 encode_metadata :: proc(w: ^Writer, db: ^Database) {
 	w_uv(w, db.version)
 	w_uv(w, u64(db.stores.count))
-	for s in collections.array_alloc_slice(&db.stores) {
+	for s in collections.to_slice(&db.stores) {
 		w_uv(w, u64(s.id)); w_str(w, s.name); w_bytes(w, s.key_path); w_u8(w, 1 if s.auto_increment else 0)
 		w_uv(w, u64(s.indexes.count))
-		for ix in collections.array_alloc_slice(&s.indexes) {
+		for ix in collections.to_slice(&s.indexes) {
 			w_uv(w, u64(ix.id)); w_str(w, ix.name); w_bytes(w, ix.key_path)
 			w_u8(w, (1 if ix.unique else 0) | (2 if ix.multi else 0))
 		}
@@ -30,7 +30,7 @@ metadata_bytes :: proc(m: ^Manager, db: ^Database) -> []byte {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
 	w: Writer
 	encode_metadata(&w, db)
-	return collections.array_alloc_slice(&w.data)
+	return collections.to_slice(&w.data)
 }
 
 // The databases databases() lists: those that exist at the last commit (one being created by a running upgrade is not there yet,
@@ -38,16 +38,16 @@ metadata_bytes :: proc(m: ^Manager, db: ^Database) -> []byte {
 @(private)
 encode_list :: proc(w: ^Writer, o: ^Origin) {
 	n := 0
-	for db in collections.array_alloc_slice(&o.data.dbs) { if _, ok := committed_version(o, db); ok { n += 1 } }
+	for db in collections.to_slice(&o.data.dbs) { if _, ok := committed_version(o, db); ok { n += 1 } }
 	w_uv(w, u64(n))
-	for db in collections.array_alloc_slice(&o.data.dbs) {
+	for db in collections.to_slice(&o.data.dbs) {
 		if v, ok := committed_version(o, db); ok { w_str(w, db.name); w_uv(w, v) }
 	}
 }
 
 @(private)
 committed_version :: proc(o: ^Origin, db: ^Database) -> (u64, bool) {
-	if ds, ok := collections.map_alloc_get(&o.dbs, db.name); ok && ds.active != nil && ds.active.kind == .Open && ds.active.tx != nil {
+	if ds, ok := collections.get(&o.dbs, db.name); ok && ds.active != nil && ds.active.kind == .Open && ds.active.tx != nil {
 		return ds.active.old_version, ds.active.old_version != 0
 	}
 	return db.version, true
@@ -57,14 +57,14 @@ committed_version :: proc(o: ^Origin, db: ^Database) -> (u64, bool) {
 answer_lists :: proc(o: ^Origin) {
 	m := o.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	for wait in collections.array_alloc_slice(&o.list_waits) {
-		c, ok := collections.map_alloc_get(&m.clients, wait.client_id)
+	for wait in collections.to_slice(&o.list_waits) {
+		c, ok := collections.get(&m.clients, wait.client_id)
 		if !ok { continue }
 		w: Writer
 		encode_list(&w, o)
-		push_event(c, Event{kind = .List, req = wait.req, data = collections.array_alloc_slice(&w.data)})
+		push_event(c, Event{kind = .List, req = wait.req, data = collections.to_slice(&w.data)})
 	}
-	collections.array_alloc_clear(&o.list_waits)
+	collections.clear(&o.list_waits)
 }
 
 ////////////////////////////////
@@ -73,21 +73,21 @@ answer_lists :: proc(o: ^Origin) {
 @(private)
 conn_new :: proc(m: ^Manager, c: ^Client, o: ^Origin, ds: ^Db_State, version: u64) -> ^Connection {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	conn := memory.allocator_new(context.allocator, Connection)
+	conn := (memory.new(Connection, context.allocator) or_else nil)
 	m.next_id += 1
 	conn.id = m.next_id
 	conn.client, conn.o, conn.ds, conn.version = c, o, ds, version
 	conn.refs = 1
-	collections.array_alloc_append(&ds.conns, conn)
-	collections.array_alloc_append(&c.conns, conn)
-	collections.map_alloc_set(&m.conns, conn.id, conn)
+	collections.append(&ds.conns, conn)
+	collections.append(&c.conns, conn)
+	collections.set(&m.conns, conn.id, conn)
 	return conn
 }
 
 @(private)
 conn_unref :: proc(conn: ^Connection) {
 	conn.refs -= 1
-	if conn.refs <= 0 { memory.allocator_free_ptr(context.allocator, conn) }
+	if conn.refs <= 0 { memory.free(conn, context.allocator) }
 }
 
 // Closes a connection that asked to be closed once its transactions are over.
@@ -96,11 +96,11 @@ conn_try_close :: proc(m: ^Manager, conn: ^Connection) {
 	if conn.closed || !conn.close_pending || conn.live_txs > 0 { return }
 	conn.closed = true
 	ds := conn.ds
-	for x, i in collections.array_alloc_slice(&ds.conns) { if x == conn { collections.array_alloc_ordered_remove(&ds.conns, i); break } }
+	for x, i in collections.to_slice(&ds.conns) { if x == conn { collections.ordered_remove(&ds.conns, i); break } }
 	if c := conn.client; c != nil {
-		for x, i in collections.array_alloc_slice(&c.conns) { if x == conn { collections.array_alloc_ordered_remove(&c.conns, i); break } }
+		for x, i in collections.to_slice(&c.conns) { if x == conn { collections.ordered_remove(&c.conns, i); break } }
 	}
-	collections.map_alloc_delete_key(&m.conns, conn.id)
+	collections.remove(&m.conns, conn.id)
 	conn_unref(conn)
 }
 
@@ -109,7 +109,7 @@ close_connection :: proc(c: ^Client, id: u64) -> Error {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	conn, ok := collections.map_alloc_get(&m.conns, id)
+	conn, ok := collections.get(&m.conns, id)
 	if !ok || conn.client != c { return .Not_Found }
 	o, ds := conn.o, conn.ds   // (conn_try_close may free it)
 	conn.close_pending = true
@@ -123,12 +123,12 @@ versionchange_done :: proc(c: ^Client, id: u64) {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	conn, ok := collections.map_alloc_get(&m.conns, id)
+	conn, ok := collections.get(&m.conns, id)
 	if !ok || conn.client != c { return }
 	ds := conn.ds
 	if req := ds.active; req != nil {
-		for x, i in collections.array_alloc_slice(&req.waiting_ack) {
-			if x == conn { collections.array_alloc_ordered_remove(&req.waiting_ack, i); conn_unref(conn); break }
+		for x, i in collections.to_slice(&req.waiting_ack) {
+			if x == conn { collections.ordered_remove(&req.waiting_ack, i); conn_unref(conn); break }
 		}
 	}
 	db_pump(conn.o, ds)
@@ -146,8 +146,8 @@ fail_request :: proc(o: ^Origin, ds: ^Db_State, req: ^Request, err: Error) {
 
 @(private)
 request_done :: proc(ds: ^Db_State, req: ^Request) {
-	for conn in collections.array_alloc_slice(&req.waiting_ack) { conn_unref(conn) }
-	collections.array_alloc_clear(&req.waiting_ack)
+	for conn in collections.to_slice(&req.waiting_ack) { conn_unref(conn) }
+	collections.clear(&req.waiting_ack)
 	if req.conn != nil { conn_unref(req.conn); req.conn = nil }
 	if ds.active == req { ds.active = nil }
 	request_free(req)
@@ -175,11 +175,11 @@ start_open :: proc(o: ^Origin, ds: ^Db_State, req: ^Request) {
 @(private)
 send_versionchange :: proc(m: ^Manager, ds: ^Db_State, req: ^Request, old, new: u64) {
 	req.waiting = true
-	for conn in collections.array_alloc_slice(&ds.conns) {
+	for conn in collections.to_slice(&ds.conns) {
 		if conn.closed || conn.close_pending { continue }
 		push_event(conn.client, Event{kind = .Version_Change, conn = conn.id, v1 = old, v2 = new})
 		conn.refs += 1
-		collections.array_alloc_append(&req.waiting_ack, conn)
+		collections.append(&req.waiting_ack, conn)
 	}
 }
 
@@ -196,7 +196,7 @@ check_active :: proc(o: ^Origin, ds: ^Db_State) {
 	for i := req.waiting_ack.count - 1; i >= 0; i -= 1 {
 		if req.waiting_ack.data[i].closed {
 			conn_unref(req.waiting_ack.data[i])
-			collections.array_alloc_ordered_remove(&req.waiting_ack, i)
+			collections.ordered_remove(&req.waiting_ack, i)
 		}
 	}
 	if req.waiting_ack.count > 0 { return }
@@ -292,14 +292,14 @@ finish_delete :: proc(o: ^Origin, ds: ^Db_State, req: ^Request) {
 @(private)
 tx_new :: proc(m: ^Manager, conn: ^Connection, mode: Tx_Mode, scope: []u32, strict: bool) -> ^Tx {
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	tx := memory.allocator_new(context.allocator, Tx)
+	tx := (memory.new(Tx, context.allocator) or_else nil)
 	m.next_id += 1
 	tx.id = m.next_id
 	tx.conn = conn
 	tx.mode = mode
 	tx.strict = strict
-	tx.scope = collections.array_alloc_make(context.allocator, u32, 0)
-	collections.array_alloc_append_slice(&tx.scope, scope)
+	tx.scope = collections.array_make(u32, 0, context.allocator)
+	collections.append_slice(&tx.scope, scope)
 	undo_log_init(&tx.undo)
 	if conn != nil {
 		tx.ds = conn.ds
@@ -308,34 +308,34 @@ tx_new :: proc(m: ^Manager, conn: ^Connection, mode: Tx_Mode, scope: []u32, stri
 		o := conn.o
 		tx.x = Exec{d = &o.data, db = find_db(&o.data, conn.ds.name), undo = &tx.undo, redo = &tx.redo, settings = &m.settings, quota = m.settings.quota_bytes}
 		if m.dir != "" && !o.alien { tx.x.values = &tx.values }
-		collections.array_alloc_append(&conn.ds.txs, tx)
+		collections.append(&conn.ds.txs, tx)
 	}
-	collections.map_alloc_set(&m.txs, tx.id, tx)
+	collections.set(&m.txs, tx.id, tx)
 	return tx
 }
 
 @(private)
 tx_free :: proc(tx: ^Tx) {
-	if tx.x.d != nil { for v in collections.array_alloc_slice(&tx.values) { memory.allocator_free_slice(tx.x.d.allocator, v.key) } }
-	collections.array_alloc_destroy(&tx.values)
-	collections.array_alloc_destroy(&tx.scope)
+	if tx.x.d != nil { for v in collections.to_slice(&tx.values) { memory.free(v.key, tx.x.d.allocator) } }
+	collections.destroy(&tx.values)
+	collections.destroy(&tx.scope)
 	writer_destroy(&tx.redo)
-	collections.array_alloc_destroy(&tx.undo.entries)
-	memory.allocator_free_ptr(context.allocator, tx)
+	collections.destroy(&tx.undo.entries)
+	memory.free(tx, context.allocator)
 }
 
 @(private)
 tx_conflicts :: proc(a, b: ^Tx) -> bool {
 	if a.mode == .Read_Only && b.mode == .Read_Only { return false }
 	if a.mode == .Version_Change || b.mode == .Version_Change { return true }
-	for x in collections.array_alloc_slice(&a.scope) { for y in collections.array_alloc_slice(&b.scope) { if x == y { return true } } }
+	for x in collections.to_slice(&a.scope) { for y in collections.to_slice(&b.scope) { if x == y { return true } } }
 	return false
 }
 
 // Starts, in creation order, the pending transactions that no earlier one holds up.
 @(private)
 schedule :: proc(ds: ^Db_State) {
-	for tx, i in collections.array_alloc_slice(&ds.txs) {
+	for tx, i in collections.to_slice(&ds.txs) {
 		if tx.state != .Pending { continue }
 		blocked := false
 		for j in 0 ..< i {
@@ -354,7 +354,7 @@ begin_transaction :: proc(c: ^Client, conn_id: u64, scope: []u32, mode: Tx_Mode,
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	conn, ok := collections.map_alloc_get(&m.conns, conn_id)
+	conn, ok := collections.get(&m.conns, conn_id)
 	if !ok || conn.client != c { return 0, false, .Not_Found }
 	if conn.closed || conn.close_pending || mode == .Version_Change { return 0, false, .Invalid_State }
 	db := find_db(&conn.o.data, conn.ds.name)
@@ -386,8 +386,8 @@ tx_finish :: proc(m: ^Manager, tx: ^Tx, committed: bool, err: Error) {
 			push_event(tx.client, Event{kind = .Tx_Complete if committed else .Tx_Aborted, tx = tx.id, err = err})
 		}
 	}
-	for x, i in collections.array_alloc_slice(&ds.txs) { if x == tx { collections.array_alloc_ordered_remove(&ds.txs, i); break } }
-	collections.map_alloc_delete_key(&m.txs, tx.id)
+	for x, i in collections.to_slice(&ds.txs) { if x == tx { collections.ordered_remove(&ds.txs, i); break } }
+	collections.remove(&m.txs, tx.id)
 	conn := tx.conn
 	if conn != nil { conn.refs += 1 }   // (an upgrade that failed drops the request's: the connection goes)
 	if req := tx.upgrade; req != nil { upgrade_done(o, ds, req, committed) }
@@ -418,7 +418,7 @@ tx_abort :: proc(c: ^Client, id: u64, err: Error) -> Error {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	tx, ok := collections.map_alloc_get(&m.txs, id)
+	tx, ok := collections.get(&m.txs, id)
 	if !ok || tx.client != c { return .Not_Found }
 	if tx.state == .Committing || tx.state == .Finished { return .Invalid_State }
 	tx_finish(m, tx, false, err)
@@ -430,7 +430,7 @@ tx_commit :: proc(c: ^Client, id: u64) -> Error {
 	recursive_mutex_lock(&c.m.mu); defer recursive_mutex_unlock(&c.m.mu)
 	m := c.m
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	tx, ok := collections.map_alloc_get(&m.txs, id)
+	tx, ok := collections.get(&m.txs, id)
 	if !ok || tx.client != c { return .Not_Found }
 	if tx.state != .Active { return .Invalid_State }
 	tx_commit_internal(m, tx)
@@ -445,10 +445,10 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 		tx_finish(m, tx, true, .None)
 		return
 	}
-	data := collections.array_alloc_make(context.allocator, byte, int(tx.redo.data.count + FRAME_HEADER + 1))
-	frame_payload(&data, collections.array_alloc_slice(&tx.redo.data))
+	data := collections.array_make(byte, int(tx.redo.data.count + FRAME_HEADER + 1), context.allocator)
+	frame_payload(&data, collections.to_slice(&tx.redo.data))
 	tx.state = .Committing
-	collections.array_alloc_append(&o.wq, Write_Item{tx = tx, data = collections.array_alloc_slice(&data), strict = tx.strict})
+	collections.append(&o.wq, Write_Item{tx = tx, data = collections.to_slice(&data), strict = tx.strict})
 	request_flush(m, o)
 }
 
@@ -460,7 +460,7 @@ tx_commit_internal :: proc(m: ^Manager, tx: ^Tx) {
 manager_clear_origin :: proc(m: ^Manager, key: string) {
 	recursive_mutex_lock(&m.mu); defer recursive_mutex_unlock(&m.mu)
 	_ctx_0 := context; _ctx_0.allocator = m.allocator; context = _ctx_0
-	o, loaded := collections.map_alloc_get(&m.origins, key)
+	o, loaded := collections.get(&m.origins, key)
 	if !loaded {
 		// not in memory: only its files go
 		if m.dir != "" {
@@ -471,7 +471,7 @@ manager_clear_origin :: proc(m: ^Manager, key: string) {
 				rest := n[len(name):]
 				_, is_j := generation_of(rest, ".widb")
 				_, is_c := generation_of(rest, ".widx")
-				if is_j || is_c || strings.has_suffix(rest, ".tmp") { file_delete((strings.concatenate(context.temp_allocator, []string{dir, SEP, n}) or_else "")) }
+				if is_j || is_c || strings.has_suffix(rest, ".tmp") { file_delete((strings.concatenate([]string{dir, SEP, n}, context.temp_allocator) or_else "")) }
 			}
 		}
 		return
@@ -482,11 +482,11 @@ manager_clear_origin :: proc(m: ^Manager, key: string) {
 		return
 	}
 	for _me0 in o.dbs.entries { if _me0.state != .Occupied do continue; ds := _me0.value;
-		txs := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&ds.txs))
+		txs := (slice.clone(collections.to_slice(&ds.txs), context.temp_allocator) or_else nil)
 		for tx in txs {
 			if tx.state == .Committing { tx.stale = true } else if tx.state != .Finished { tx_finish(m, tx, false, .Aborted) }
 		}
-		conns := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&ds.conns))
+		conns := (slice.clone(collections.to_slice(&ds.conns), context.temp_allocator) or_else nil)
 		for conn in conns {
 			push_event(conn.client, Event{kind = .Conn_Closed, conn = conn.id})
 			conn.close_pending = true
@@ -495,8 +495,8 @@ manager_clear_origin :: proc(m: ^Manager, key: string) {
 		if req := ds.active; req != nil && req.tx == nil {
 			fail_request(o, ds, req, .Aborted)
 		}
-		for req in collections.array_alloc_slice(&ds.queue) { push_event(req.client, Event{kind = .Open_Error if req.kind == .Open else .Delete_Error, req = req.id, err = .Aborted}); request_free(req) }
-		collections.array_alloc_clear(&ds.queue)
+		for req in collections.to_slice(&ds.queue) { push_event(req.client, Event{kind = .Open_Error if req.kind == .Open else .Delete_Error, req = req.id, err = .Aborted}); request_free(req) }
+		collections.clear(&ds.queue)
 	}
 	if m.dir != "" && !o.alien { origin_wipe(m, o) } else { data_destroy(&o.data); data_init(&o.data, m.allocator) }
 }

@@ -68,23 +68,23 @@ canvas_shell_init :: proc(app: ^App) {
 			sh := font.shape(the_app.page_render.fonts.state, font.Font_Id(face), size, text, font.Shape_Options{
 				direction = rtl ? .Rtl : .Ltr, letter_spacing = letter_spacing, word_spacing = word_spacing,
 			}, context.temp_allocator)
-			for g in sh.glyphs { collections.array_alloc_append(glyphs, canvas2d.Placed_Glyph{face = u64(g.face), gid = g.id, x = g.x, y = g.y}) }
+			for g in sh.glyphs { collections.append(glyphs, canvas2d.Placed_Glyph{face = u64(g.face), gid = g.id, x = g.x, y = g.y}) }
 			return sh.width
 		},
 		outline = proc(user: rawptr, face: u64, gid: u16) -> ^canvas2d.Path {
 			if the_app == nil { return nil }
 			key := face << 16 | u64(gid)
-			if p, ok := collections.map_alloc_get(&the_app.outline_cache, key); ok { return p }
+			if p, ok := collections.get(&the_app.outline_cache, key); ok { return p }
 			limit := the_app.page_settings.canvas.glyph_cache_entries
 			if the_app.outline_cache.count >= limit { canvas_outlines_clear() }
 			o: font.Outline
 			defer font.outline_destroy(&o)
 			var_path: ^canvas2d.Path
 			if font.glyph_outline(the_app.page_render.fonts.state, font.Font_Id(face), gid, 0.0005, &o) && o.quads.count > 0 {
-				var_path = memory.allocator_new(context.allocator, canvas2d.Path)
+				var_path = (memory.new(canvas2d.Path, context.allocator) or_else nil)
 				start := 0
-				for end in collections.array_alloc_slice(&o.ends) {
-					quads := collections.array_alloc_slice(&o.quads)[start:end]
+				for end in collections.to_slice(&o.ends) {
+					quads := collections.to_slice(&o.quads)[start:end]
 					start = end
 					if len(quads) == 0 { continue }
 					canvas2d.path_move_to(var_path, canvas2d.IDENTITY, f64(quads[0].p[0].x), f64(quads[0].p[0].y))
@@ -98,8 +98,8 @@ canvas_shell_init :: proc(app: ^App) {
 					canvas2d.path_close(var_path)
 				}
 			}
-			if (the_app.outline_cache.entries == nil) { the_app.outline_cache = collections.map_alloc_make(context.allocator, u64, ^canvas2d.Path, 0) }
-			collections.map_alloc_set(&the_app.outline_cache, key, var_path)   // (nil: a glyph with no outline, a space)
+			if (the_app.outline_cache.entries == nil) { the_app.outline_cache = collections.map_make(u64, ^canvas2d.Path, 0, context.allocator) }
+			collections.set(&the_app.outline_cache, key, var_path)   // (nil: a glyph with no outline, a space)
 			return var_path
 		},
 		metrics = proc(user: rawptr, face: u64, size: f32) -> canvas2d.Font_Metrics {
@@ -119,23 +119,23 @@ canvas_shell_init :: proc(app: ^App) {
 				size  = u32(clamp(size, 0, 1 << 24) * 16 + 0.5),
 				color = u32(srgb[0]) << 16 | u32(srgb[1]) << 8 | u32(srgb[2]),
 			}
-			if e := collections.map_alloc_get_or_zero(&color_glyph_cache, key); e != nil {
+			if e := (collections.get(&color_glyph_cache, key) or_else {}); e != nil {
 				if !e.ok { return {}, false }
 				return canvas2d.Color_Glyph{px = e.px, w = e.w, h = e.h, ox = e.ox, oy = e.oy, uid = e.uid}, true
 			}
 			limit := the_app.page_settings.canvas.glyph_cache_entries
 			if color_glyph_cache.count >= limit { canvas_color_glyphs_clear() }
 			cg, ok := font.color_glyph_rgba(the_app.page_render.fonts.state, font.Font_Id(face), gid, size, srgb)
-			e := memory.allocator_new(context.allocator, Color_Glyph_Entry)
+			e := (memory.new(Color_Glyph_Entry, context.allocator) or_else nil)
 			if ok {
 				// own a copy of the pixels: the rasterizer's buffer is only valid until the next call
-				e.px = memory.allocator_make_slice(context.allocator, u8, len(cg.px))
+				e.px = (memory.make_slice(u8, len(cg.px), context.allocator) or_else nil)
 				copy(e.px, cg.px)
 				color_glyph_next_uid += 1
 				e^ = Color_Glyph_Entry{px = e.px, w = cg.w, h = cg.h, ox = cg.ox, oy = cg.oy, uid = color_glyph_next_uid | CANVAS_COLOR_GLYPH_BIT, ok = true}
 			}
-			if (color_glyph_cache.entries == nil) { color_glyph_cache = collections.map_alloc_make(context.allocator, Color_Glyph_Key, ^Color_Glyph_Entry, 0) }
-			collections.map_alloc_set(&color_glyph_cache, key, e)
+			if (color_glyph_cache.entries == nil) { color_glyph_cache = collections.map_make(Color_Glyph_Key, ^Color_Glyph_Entry, 0, context.allocator) }
+			collections.set(&color_glyph_cache, key, e)
 			if !e.ok { return {}, false }
 			return canvas2d.Color_Glyph{px = e.px, w = e.w, h = e.h, ox = e.ox, oy = e.oy, uid = e.uid}, true
 		},
@@ -145,9 +145,9 @@ canvas_shell_init :: proc(app: ^App) {
 // Outlines are keyed by font id: any change to the fonts (a web face registered or dropped) starts them over.
 canvas_outlines_clear :: proc() {
 	for _me0 in the_app.outline_cache.entries { if _me0.state != .Occupied do continue; p := _me0.value;
-		if p != nil { canvas2d.path_destroy(p); memory.allocator_free_ptr(context.allocator, p) }
+		if p != nil { canvas2d.path_destroy(p); memory.free(p, context.allocator) }
 	}
-	collections.map_alloc_clear(&the_app.outline_cache)
+	collections.clear(&the_app.outline_cache)
 }
 
 // Color-glyph bitmaps, cleared when the fonts change (same reason as outlines) or the cache is full. The GPU source
@@ -155,18 +155,18 @@ canvas_outlines_clear :: proc() {
 canvas_color_glyphs_clear :: proc() {
 	for _me0 in color_glyph_cache.entries { if _me0.state != .Occupied do continue; e := _me0.value;
 		if e != nil {
-			if e.px != nil { memory.allocator_free_slice(context.allocator, e.px) }
-			memory.allocator_free_ptr(context.allocator, e)
+			if e.px != nil { memory.free(e.px, context.allocator) }
+			memory.free(e, context.allocator)
 		}
 	}
-	collections.map_alloc_clear(&color_glyph_cache)
+	collections.clear(&color_glyph_cache)
 }
 
 canvas_shell_destroy :: proc(app: ^App) {
 	canvas_outlines_clear()
-	collections.map_alloc_destroy(&app.outline_cache)
+	collections.destroy(&app.outline_cache)
 	app.outline_cache = nil
 	canvas_color_glyphs_clear()
-	collections.map_alloc_destroy(&color_glyph_cache)
+	collections.destroy(&color_glyph_cache)
 	color_glyph_cache = nil
 }

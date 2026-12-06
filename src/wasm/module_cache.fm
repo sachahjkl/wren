@@ -21,9 +21,9 @@ fmt :: #import "std:format"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:host"
+#import "base:intrinsics"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private) DISK_MAGIC :: "WRENWTC1"
 @(private) DISK_EXT :: ".wtc"
@@ -100,8 +100,8 @@ cache: Cache
 @(private)
 cache_start :: proc(rs: Runtime_Settings) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	cache.entries = collections.map_alloc_make(context.allocator, Digest, ^Cached, 0)
-	cache.inflight = collections.map_alloc_make(context.allocator, Digest, ^Inflight_Compile, 0)
+	cache.entries = collections.map_make(Digest, ^Cached, 0, context.allocator)
+	cache.inflight = collections.map_make(Digest, ^Inflight_Compile, 0, context.allocator)
 	cache.max_bytes = rs.cache_memory_bytes
 	cache.files = {magic = DISK_MAGIC, ext = DISK_EXT, max_bytes = rs.cache_disk_max_bytes, stop_budget = DISK_STOP_BUDGET, warn = "wasm: compiled-code disk cache"}
 	cache.disk = rs.cache_dir != "" && disk_start(&cache.files, rs.cache_dir)
@@ -113,8 +113,8 @@ cache_stop :: proc() {
 	disk_stop(&cache.files)
 	host.shutdown_step("wasm.runtime_destroy: compiled modules")
 	for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; c := _me0.value; cached_free(c) }
-	collections.map_alloc_destroy(&cache.entries)
-	collections.map_alloc_destroy(&cache.inflight)
+	collections.destroy(&cache.entries)
+	collections.destroy(&cache.inflight)
 	cache = {}
 }
 
@@ -123,12 +123,12 @@ cache_stats :: proc() -> Cache_Stats {
 	defer sync.mutex_unlock(&cache.lock)
 	s := cache.stats
 	s.entries, s.code_bytes = cache.entries.count, cache.total - cache.entries.count * MODULE_BYTES
-	s.disk_writes, s.disk_rejects, s.disk_evictions = sync.atomic_load(&cache.files.writes), sync.atomic_load(&cache.files.rejects), sync.atomic_load(&cache.files.evictions)
+	s.disk_writes, s.disk_rejects, s.disk_evictions = intrinsics.atomic_load(&cache.files.writes), intrinsics.atomic_load(&cache.files.rejects), intrinsics.atomic_load(&cache.files.evictions)
 	return s
 }
 
 // Module instances alive now (every store).
-instances_alive :: proc() -> int { return sync.atomic_load(&live_instances) }
+instances_alive :: proc() -> int { return intrinsics.atomic_load(&live_instances) }
 
 // Drops every compiled module kept in memory (the disk cache stays). For measurements and tests.
 cache_clear_memory :: proc() {
@@ -138,7 +138,7 @@ cache_clear_memory :: proc() {
 	for _me0 in cache.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value;
 		if c.users > 0 { continue }
 		cache.total -= c.code_bytes + MODULE_BYTES
-		collections.map_alloc_delete_key(&cache.entries, k)
+		collections.remove(&cache.entries, k)
 		cached_free(c)
 	}
 }
@@ -151,26 +151,26 @@ cached_free :: proc(c: ^Cached) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	if c.pre != nil { wasmtime_instance_pre_delete(c.pre) }
 	if c.module != nil { wasmtime_module_delete(c.module) }
-	for im in c.imports { memory.allocator_free_string(context.allocator, im.module); memory.allocator_free_string(context.allocator, im.name) }
-	memory.allocator_free_slice(context.allocator, c.imports)
-	memory.allocator_free_string(context.allocator, c.link_error)
-	memory.allocator_free_string(context.allocator, c.memory_export)
-	memory.allocator_free_string(context.allocator, c.table_export)
-	memory.allocator_free_ptr(context.allocator, c)
+	for im in c.imports { memory.free(im.module, context.allocator); memory.free(im.name, context.allocator) }
+	memory.free(c.imports, context.allocator)
+	memory.free(c.link_error, context.allocator)
+	memory.free(c.memory_export, context.allocator)
+	memory.free(c.table_export, context.allocator)
+	memory.free(c, context.allocator)
 }
 
 // Under cache.lock. Publishes the outcome of an in-flight compile and wakes waiting threads.
 @(private = "file")
 cache_inflight_finish :: proc(key: Digest, inf: ^Inflight_Compile, c: ^Cached, err_text: string) {
-	collections.map_alloc_delete_key(&cache.inflight, key)
+	collections.remove(&cache.inflight, key)
 	if inf.waiters > 0 {
 		if c != nil { c.users += 1 }   // pinned until the last waiter takes its own reference
 		inf.result = c
-		if err_text != "" { inf.err = strings.clone_or_empty(base.process_allocator(), err_text) }
+		if err_text != "" { inf.err = strings.clone(err_text, base.process_allocator()) or_else "" }
 		inf.done = true
 		sync.cond_broadcast(&inf.cond)
 	} else {
-		memory.allocator_free_ptr(base.process_allocator(), inf)
+		memory.free(inf, base.process_allocator())
 	}
 }
 
@@ -187,7 +187,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	} else {
 		hashed: bool
 		key, hashed = sha256(image)
-		if !hashed { return nil, strings.clone_or_empty(caller, "cannot hash the module") }
+		if !hashed { return nil, strings.clone("cannot hash the module", caller) or_else "" }
 	}
 	image_key := key
 	if polled {
@@ -196,7 +196,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 
 	sync.mutex_lock(&cache.lock)
 	for {
-		if found, ok := collections.map_alloc_get(&cache.entries, key); ok {
+		if found, ok := collections.get(&cache.entries, key); ok {
 			found.users += 1
 			cache.clock += 1
 			found.last_use = cache.clock
@@ -205,11 +205,11 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 			sync.mutex_unlock(&cache.lock)
 			return found, ""
 		}
-		if inf, ok := collections.map_alloc_get(&cache.inflight, key); ok {
+		if inf, ok := collections.get(&cache.inflight, key); ok {
 			inf.waiters += 1
 			for !inf.done { sync.cond_wait(&inf.cond, &cache.lock) }
 			res := inf.result
-			wait_err := inf.err != "" ? strings.clone_or_empty(caller, inf.err) : ""
+			wait_err := inf.err != "" ? (strings.clone(inf.err, caller) or_else "") : ""
 			inf.waiters -= 1
 			last := inf.waiters == 0
 			if res != nil {
@@ -224,8 +224,8 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 					res.users -= 1
 					if !res.in_map && res.users == 0 { cached_free(res) }
 				}
-				memory.allocator_free_string(base.process_allocator(), inf.err)
-				memory.allocator_free_ptr(base.process_allocator(), inf)
+				memory.free(inf.err, base.process_allocator())
+				memory.free(inf, base.process_allocator())
 			}
 			if res != nil || wait_err != "" {
 				sync.mutex_unlock(&cache.lock)
@@ -244,8 +244,8 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 		sync.mutex_unlock(&cache.lock)
 		return nil, ""
 	}
-	inf := memory.allocator_new(context.allocator, Inflight_Compile)
-	collections.map_alloc_set(&cache.inflight, key, inf)
+	inf, _ := memory.new(Inflight_Compile, context.allocator)
+	collections.set(&cache.inflight, key, inf)
 	sync.mutex_unlock(&cache.lock)
 
 	finished := false
@@ -257,7 +257,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 
 	filekey: Digest
 	path: string
-	defer memory.allocator_free_string(context.allocator, path)
+	defer memory.free(path, context.allocator)
 	module, meta := shipped_load(image_key, polled)
 	from_shipped := module != nil
 	from_disk := false
@@ -265,7 +265,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	has_meta := from_shipped
 	if !has_meta && packed {
 		_, pmeta, pok := packed_header_parse(image)
-		if !pok { return nil, strings.clone_or_empty(caller, "malformed compressed Wasm image") }
+		if !pok { return nil, strings.clone("malformed compressed Wasm image", caller) or_else "" }
 		meta = pmeta
 		has_meta = true
 	}
@@ -273,7 +273,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	if !has_meta {
 		aerr: string
 		info, aerr = analyze_image(image)
-		if aerr != "" { return nil, strings.clone_or_empty(caller, aerr) }
+		if aerr != "" { return nil, strings.clone(aerr, caller) or_else "" }
 		meta = Shipped_Meta{memory_export = info.memory_export, table_export = info.table_export, memory64 = info.memory64}
 		has_meta = true
 	}
@@ -286,35 +286,35 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	}
 	if module == nil && no_compile { return nil, "" }
 	unpacked: []byte
-	defer memory.allocator_free_slice(context.allocator, unpacked)
+	defer memory.free(unpacked, context.allocator)
 	if module == nil {
 		raw := image
 		if packed {
 			uerr: string
 			unpacked, uerr = unpack_image(image)
-			if uerr != "" { return nil, strings.clone_or_empty(caller, uerr) }
+			if uerr != "" { return nil, strings.clone(uerr, caller) or_else "" }
 			raw = unpacked
 			aerr: string
 			info, aerr = analyze_image(raw)
-			if aerr != "" { return nil, strings.clone_or_empty(caller, aerr) }
+			if aerr != "" { return nil, strings.clone(aerr, caller) or_else "" }
 			meta = Shipped_Meta{memory_export = info.memory_export, table_export = info.table_export, memory64 = info.memory64}
 		}
 		patched, copied := patch_image(raw, info)
 		e := wasmtime_module_new(engine, raw_data(patched), uint(len(patched)), &module)
-		if copied { memory.allocator_free_slice(context.allocator, patched) }
+		if copied { memory.free(patched, context.allocator) }
 		if e != nil {
 			text := wt_error_text(e, context.temp_allocator)
 			wasmtime_error_delete(e)
-			return nil, fmt.printf_alloc(caller, "compile failed: %s", fmt.value(text))
+			return nil, fmt.to_string("compile failed: {}", text, allocator = caller)
 		}
 		if cache.disk { disk_queue_module(path, filekey, module) }
 	}
 
-	c = memory.allocator_new(context.allocator, Cached)
+	c, _ = memory.new(Cached, context.allocator)
 	c.key = key
 	c.module = module
-	c.memory_export = strings.clone_or_empty(context.allocator, meta.memory_export)
-	c.table_export = strings.clone_or_empty(context.allocator, meta.table_export)
+	c.memory_export = strings.clone(meta.memory_export, context.allocator) or_else ""
+	c.table_export = strings.clone(meta.table_export, context.allocator) or_else ""
 	c.memory64 = meta.memory64
 	c.polled = polled
 	start, end: rawptr
@@ -330,7 +330,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	case from_disk:    cache.stats.disk_hits += 1
 	case:              cache.stats.compiles += 1
 	}
-	if found, ok := collections.map_alloc_get(&cache.entries, key); ok {   // compiled by another thread meanwhile
+	if found, ok := collections.get(&cache.entries, key); ok {   // compiled by another thread meanwhile
 		cached_free(c)
 		found.users += 1
 		ensure_pre(found)
@@ -343,7 +343,7 @@ cache_acquire :: proc(image: []byte, known: ^Digest = nil, no_compile: bool = fa
 	ensure_pre(c)
 	if cache.max_bytes > 0 {
 		c.in_map = true
-		collections.map_alloc_set(&cache.entries, key, c)
+		collections.set(&cache.entries, key, c)
 		cache.total += c.code_bytes + MODULE_BYTES
 		evict_memory()
 	}
@@ -361,7 +361,7 @@ read_ahead :: proc(image: []byte, known: ^Digest = nil, opt: Options = {}) -> bo
 	if cache.max_bytes <= 0 { return false }
 	_, polled := polled_image(image, opt)
 	c, err := cache_acquire(image, known, no_compile = len(shipped_code) == 0, polled = polled)
-	memory.allocator_free_string(context.allocator, err)
+	memory.free(err, context.allocator)
 	if c == nil { return false }
 	cache_release(c)
 	return true
@@ -386,7 +386,7 @@ evict_memory :: proc() {
 			if victim == nil || e.last_use < victim.last_use { victim = e }
 		}
 		if victim == nil { return }
-		collections.map_alloc_delete_key(&cache.entries, victim.key)
+		collections.remove(&cache.entries, victim.key)
 		cache.total -= victim.code_bytes + MODULE_BYTES
 		cache.stats.memory_evictions += 1
 		cached_free(victim)
@@ -399,14 +399,14 @@ read_imports :: proc(c: ^Cached) {
 	v: wt_ptr_vec
 	wasmtime_module_imports(c.module, &v)
 	defer wasm_importtype_vec_delete(&v)
-	list := memory.allocator_make_slice(context.allocator, Cached_Import, int(v.size))
+	list, _ := memory.make_slice(Cached_Import, int(v.size), context.allocator)
 	for i in 0 ..< int(v.size) {
 		it := wt_importtype(v.data[i])
 		m := wasm_importtype_module(it)
 		n := wasm_importtype_name(it)
 		list[i] = Cached_Import{
-			module = strings.clone_or_empty(context.allocator, string(m.data[:m.size])),
-			name = strings.clone_or_empty(context.allocator, string(n.data[:n.size])),
+			module = strings.clone(string(m.data[:m.size]), context.allocator) or_else "",
+			name = strings.clone(string(n.data[:n.size]), context.allocator) or_else "",
 			kind = wasm_externtype_kind(wasm_importtype_type(it)),
 		}
 	}
@@ -423,7 +423,7 @@ ensure_pre :: proc(c: ^Cached) {
 	if c.pre != nil && c.pre_gen == wt.linker_gen { return }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	if c.pre != nil { wasmtime_instance_pre_delete(c.pre); c.pre = nil }
-	memory.allocator_free_string(context.allocator, c.link_error)
+	memory.free(c.link_error, context.allocator)
 	c.link_error = ""
 	c.pre_gen = wt.linker_gen
 
@@ -447,7 +447,7 @@ ensure_pre :: proc(c: ^Cached) {
 		kind := wasm_externtype_kind(et)
 		if kind != WT_EXTERN_FUNC {
 			what := kind == WT_EXTERN_MEMORY ? "memory" : kind == WT_EXTERN_TABLE ? "table" : kind == WT_EXTERN_GLOBAL ? "global" : "item"
-			c.link_error = fmt.printf_alloc(context.allocator, "imports the %s %s.%s, which the browser does not provide", fmt.value(what), fmt.value(mod), fmt.value(name))
+			c.link_error = fmt.to_string("imports the {} {}.{}, which the browser does not provide", what, mod, name, allocator = context.allocator)
 			return
 		}
 		im := registry_find(mod, name)
@@ -457,21 +457,21 @@ ensure_pre :: proc(c: ^Cached) {
 			if !wide { continue }
 			shadow(&clone, &l, c.polled ? wt.polled_linker : wt.linker)
 			if !define_import(clone, im, true) {
-				c.link_error = fmt.printf_alloc(context.allocator, "cannot link %s.%s with 64-bit addresses", fmt.value(mod), fmt.value(name))
+				c.link_error = fmt.to_string("cannot link {}.{} with 64-bit addresses", mod, name, allocator = context.allocator)
 				wasmtime_linker_delete(clone)
 				return
 			}
 			continue
 		}
 		shadow(&clone, &l, c.polled ? wt.polled_linker : wt.linker)
-		s := memory.allocator_new(context.allocator, Stub)
+		s, _ := memory.new(Stub, context.allocator)
 		if im == nil {
-			s.message = fmt.printf_alloc(context.allocator, "call to the import %s.%s, which the browser does not provide", fmt.value(mod), fmt.value(name))
+			s.message = fmt.to_string("call to the import {}.{}, which the browser does not provide", mod, name, allocator = context.allocator)
 		} else {
-			s.message = fmt.printf_alloc(context.allocator, "call to the import %s.%s with a type that does not match the browser's%s", fmt.value(mod), fmt.value(name), fmt.value(wide ? " (64-bit addresses for a memory64 module)" : ""))
+			s.message = fmt.to_string("call to the import {}.{} with a type that does not match the browser's{}", mod, name, wide ? " (64-bit addresses for a memory64 module)" : "", allocator = context.allocator)
 		}
 		if e := wasmtime_linker_define_func_unchecked(clone, raw_data(mod), uint(len(mod)), raw_data(name), uint(len(name)), ty, wt_stub_call, s, wt_stub_free); e != nil {
-			c.link_error = fmt.printf_alloc(context.allocator, "cannot link %s.%s: %s", fmt.value(mod), fmt.value(name), fmt.value(wt_error_text(e, context.temp_allocator)))
+			c.link_error = fmt.to_string("cannot link {}.{}: {}", mod, name, wt_error_text(e, context.temp_allocator), allocator = context.allocator)
 			wasmtime_error_delete(e)
 			wasmtime_linker_delete(clone)
 			return
@@ -480,7 +480,7 @@ ensure_pre :: proc(c: ^Cached) {
 	e := wasmtime_linker_instantiate_pre(l, c.module, &c.pre)
 	if clone != nil { wasmtime_linker_delete(clone) }   // the InstancePre keeps what it needs
 	if e != nil {
-		c.link_error = fmt.printf_alloc(context.allocator, "cannot link: %s", fmt.value(wt_error_text(e, context.temp_allocator)))
+		c.link_error = fmt.to_string("cannot link: {}", wt_error_text(e, context.temp_allocator), allocator = context.allocator)
 		wasmtime_error_delete(e)
 		c.pre = nil
 	}
@@ -494,7 +494,7 @@ ensure_pre :: proc(c: ^Cached) {
 disk_load :: proc(path: string, filekey: Digest, engine: wt_engine) -> wt_module {
 	data, payload := disk_read(&cache.files, path, filekey)
 	if data == nil { return nil }
-	defer memory.allocator_free_slice(base.process_allocator(), data)
+	defer memory.free(data, base.process_allocator())
 	m: wt_module
 	if e := wasmtime_module_deserialize(engine, raw_data(payload), uint(len(payload)), &m); e != nil {
 		wasmtime_error_delete(e)
@@ -508,7 +508,7 @@ disk_load :: proc(path: string, filekey: Digest, engine: wt_engine) -> wt_module
 disk_queue_module :: proc(path: string, filekey: Digest, m: wt_module) {
 	v: wt_byte_vec
 	if e := wasmtime_module_serialize(m, &v); e != nil { wasmtime_error_delete(e); return }
-	payload := memory.allocator_make_slice(base.process_allocator(), byte, int(v.size))
+	payload, _ := memory.make_slice(byte, int(v.size), base.process_allocator())
 	copy(payload, v.data[:v.size])
 	wasm_byte_vec_delete(&v)
 	disk_queue(&cache.files, path, filekey, payload)

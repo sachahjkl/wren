@@ -128,7 +128,7 @@ page_view_paint :: proc(app: ^App, dc: ^draw.Context, pv: ^Page_View, content: d
 	if t.page == nil || !t.layout.valid { return }
 	pv.rect = content
 	pv.painted = app.chrome_frames.frame_no
-	collections.array_alloc_append(&app.paint_stack, t.page)
+	collections.append(&app.paint_stack, t.page)
 	saved := images_shell_page_swap(t.page)
 	parent_highlights := app.spaint   // (its own selection and highlights)
 	selection_paint_begin(app, t)
@@ -137,7 +137,7 @@ page_view_paint :: proc(app: ^App, dc: ^draw.Context, pv: ^Page_View, content: d
 	draw.pop_clip(dc)
 	app.spaint = parent_highlights
 	images_shell_page_swap(saved)
-	collections.array_alloc_pop_or_zero(&app.paint_stack)
+	(collections.pop(&app.paint_stack) or_else {})
 }
 
 ////////////////////////////////

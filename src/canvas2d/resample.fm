@@ -32,11 +32,11 @@ mip_build :: proc(src: ^Bitmap, x0, y0, x1, y1: int, max_levels: int, allocator:
 	for (w0 >> uint(n - 1)) > 1 || (h0 >> uint(n - 1)) > 1 { n += 1 }
 	n = min(n, max(max_levels, 1))
 
-	levels := memory.allocator_make_slice(allocator, []u8, int(n))
-	sizes := memory.allocator_make_slice(allocator, [2]int, int(n))
+	levels := (memory.make_slice([]u8, int(n), allocator) or_else nil)
+	sizes := (memory.make_slice([2]int, int(n), allocator) or_else nil)
 
 	// level 0: a tight copy of the rectangle so later levels read it with a simple stride
-	l0 := memory.allocator_make_slice(allocator, u8, int(w0 * h0 * 4))
+	l0 := (memory.make_slice(u8, int(w0 * h0 * 4), allocator) or_else nil)
 	if l0 == nil { return }
 	for row in 0 ..< h0 {
 		copy(l0[row * w0 * 4:][:w0 * 4], src.pix[((y0 + row) * src.w + x0) * 4:][:w0 * 4])
@@ -47,7 +47,7 @@ mip_build :: proc(src: ^Bitmap, x0, y0, x1, y1: int, max_levels: int, allocator:
 	prev := l0
 	for i in 1 ..< n {
 		nw, nh := max((pw + 1) / 2, 1), max((ph + 1) / 2, 1)
-		dst := memory.allocator_make_slice(allocator, u8, int(nw * nh * 4))
+		dst := (memory.make_slice(u8, int(nw * nh * 4), allocator) or_else nil)
 		if dst == nil { break }
 		mip_downsample(prev, pw, ph, dst, nw, nh)
 		levels[i], sizes[i] = dst, {nw, nh}

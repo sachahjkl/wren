@@ -23,11 +23,11 @@ Sync_Stack :: struct {
 // The loader of the waiting requests of `l`, with what `l` observes and blocks today. nil when the client cannot start.
 sync_loader :: proc(l: ^Loader) -> ^Loader {
 	if l.sync == nil {
-		s := memory.allocator_new(context.allocator, Sync_Stack)
+		s := (memory.new(Sync_Stack, context.allocator) or_else nil)
 		host.loop_init(&s.loop)
 		if !net.client_init(&s.client, &s.loop, l.net.settings) {
 			host.loop_destroy(&s.loop)
-			memory.allocator_free_ptr(context.allocator, s)
+			memory.free(s, context.allocator)
 			return nil
 		}
 		host.blocking_init(&s.blocking, &s.loop, SYNC_BLOCKING_WORKERS)
@@ -52,6 +52,6 @@ sync_destroy :: proc(l: ^Loader) {
 	net.client_destroy(&s.client)
 	host.loop_drain(&s.loop)
 	host.loop_destroy(&s.loop)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free(s, context.allocator)
 	l.sync = nil
 }

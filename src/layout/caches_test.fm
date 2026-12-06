@@ -48,7 +48,7 @@ lines_of :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, id))
 	if bi == NONE { return nil }
 	b := &f.l.boxes.data[bi]
-	return collections.array_alloc_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
+	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }
 
 @(private = "file")
@@ -61,7 +61,7 @@ text_frag :: proc(f: ^Fixture, ln: Line) -> ^Frag {
 // or below it: they answer as a scan of every float does, at any height.
 @(test)
 float_queries_match_a_scan_of_every_float :: proc(t: ^testing.T) {
-	defer memory.allocator_free_all(context.temp_allocator)
+	defer memory.free_all(context.temp_allocator)
 	r := rand.random_from_seed(7)
 	_odin2fm_rng := (&r)
 	bfc := bfc_make()
@@ -77,18 +77,18 @@ float_queries_match_a_scan_of_every_float :: proc(t: ^testing.T) {
 			// what the queries were: every float scanned
 			l, rr := f32(0), f32(400)
 			nb: f32 = math.F32_MAX
-			for &g in collections.array_alloc_slice(&bfc.floats) {
+			for &g in collections.to_slice(&bfc.floats) {
 				if g.r.max.y <= y || g.r.min.y >= max(y + h, y + FLOAT_PROBE_MIN_H) { continue }
 				if g.left { l = max(l, g.r.max.x) } else { rr = min(rr, g.r.min.x) }
 			}
-			for &g in collections.array_alloc_slice(&bfc.floats) { if g.r.max.y > y + 0.01 && g.r.min.y <= y + 0.01 { nb = min(nb, g.r.max.y) } }
-			if nb == math.F32_MAX { for &g in collections.array_alloc_slice(&bfc.floats) { if g.r.min.y > y { nb = min(nb, g.r.min.y) } } }
+			for &g in collections.to_slice(&bfc.floats) { if g.r.max.y > y + 0.01 && g.r.min.y <= y + 0.01 { nb = min(nb, g.r.max.y) } }
+			if nb == math.F32_MAX { for &g in collections.to_slice(&bfc.floats) { if g.r.min.y > y { nb = min(nb, g.r.min.y) } } }
 			gl, gr := bfc_band(&bfc, y, y + h, 0, 400)
-			testing.expectf(t, gl == l && gr == rr, "band at %v: %v %v, want %v %v", fmt.value(y), fmt.value(gl), fmt.value(gr), fmt.value(l), fmt.value(rr))
+			testing.expectf(t, gl == l && gr == rr, "band at {}: {} {}, want {} {}", y, gl, gr, l, rr)
 			testing.expect_value(t, bfc_next_bottom(&bfc, y), nb)
 		}
 		lb, rb, all: f32 = -math.F32_MAX, -math.F32_MAX, -math.F32_MAX
-		for &g in collections.array_alloc_slice(&bfc.floats) {
+		for &g in collections.to_slice(&bfc.floats) {
 			if g.left { lb = max(lb, g.r.max.y) } else { rb = max(rb, g.r.max.y) }
 			all = max(all, g.r.max.y)
 		}
@@ -122,7 +122,7 @@ balance_probes_measure_words_once :: proc(t: ^testing.T) {
 		o = {text = counting(&n)})
 	defer fixture_unload(f)
 	testing.expect_value(t, len(lines_of(f, "b")), 2)
-	testing.expectf(t, u64(n.words) == 6 * f.l.passes[.Full], "6 words measured per pass: %d in %d passes", fmt.value(n.words), fmt.value(f.l.passes[.Full]))
+	testing.expectf(t, u64(n.words) == 6 * f.l.passes[.Full], "6 words measured per pass: {} in {} passes", n.words, f.l.passes[.Full])
 }
 
 // The limits of text-wrap: balance are preferences: a paragraph of more lines than layout.text.balance_max_lines is
@@ -146,7 +146,7 @@ select_options_measured_once_per_pass :: proc(t: ^testing.T) {
 	f := fixture_load(`<body style="margin:0;font-size:10px"><div style="float:left"><select id=s><option>alpha<option>be</select></div></body>`,
 		o = {text = counting(&n)})
 	defer fixture_unload(f)
-	testing.expectf(t, u64(n.label) == f.l.passes[.Full], "\"alpha\" measured once per pass: %d in %d passes", fmt.value(n.label), fmt.value(f.l.passes[.Full]))
+	testing.expectf(t, u64(n.label) == f.l.passes[.Full], "\"alpha\" measured once per pass: {} in {} passes", n.label, f.l.passes[.Full])
 	r, ok := box_of(&f.l, dom.find_by_id(f.doc, "s"), f.vp, 0)
 	testing.expect(t, ok && r.border.max.x - r.border.min.x >= 25, "as wide as its widest label")
 }
@@ -167,14 +167,14 @@ char_widths_break_the_same_lines :: proc(t: ^testing.T) {
 	testing.expect(t, fast.words < plain.words, "fewer calls to `width`")
 	for id in ([]string{"a", "e", "m"}) {
 		l0, l1 := lines_of(f0, id), lines_of(f1, id)
-		testing.expectf(t, len(l0) == len(l1), "%s: %d lines, want %d", fmt.value(id), fmt.value(len(l1)), fmt.value(len(l0)))
+		testing.expectf(t, len(l0) == len(l1), "{}: {} lines, want {}", id, len(l1), len(l0))
 		if len(l0) != len(l1) { continue }
 		for ln, i in l0 {
-			testing.expectf(t, ln.frags[1] - ln.frags[0] == l1[i].frags[1] - l1[i].frags[0], "%s line %d: fragments", fmt.value(id), fmt.value(i))
+			testing.expectf(t, ln.frags[1] - ln.frags[0] == l1[i].frags[1] - l1[i].frags[0], "{} line {}: fragments", id, i)
 			if ln.frags[1] - ln.frags[0] != l1[i].frags[1] - l1[i].frags[0] { continue }
 			for k in 0 ..< ln.frags[1] - ln.frags[0] {
 				a, b := &f0.l.frags.data[ln.frags[0] + k], &f1.l.frags.data[l1[i].frags[0] + k]
-				testing.expectf(t, a.x == b.x && a.w == b.w && a.text == b.text, "%s line %d: %v %v %q, want %v %v %q", fmt.value(id), fmt.value(i), fmt.value(b.x), fmt.value(b.w), fmt.value(b.text), fmt.value(a.x), fmt.value(a.w), fmt.value(a.text))
+				testing.expectf(t, a.x == b.x && a.w == b.w && a.text == b.text, "{} line {}: {} {} {:q}, want {} {} {:q}", id, i, b.x, b.w, b.text, a.x, a.w, a.text)
 			}
 		}
 	}

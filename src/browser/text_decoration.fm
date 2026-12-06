@@ -261,15 +261,15 @@ deco_stroke :: proc(dc: ^draw.Context, lo, hi, line_lo, line_hi, origin, at: f32
 	case .Dotted: deco_dots(dc, line_lo, line_hi, lo, hi, at, t, column, d.color)
 	case .Dashed: deco_dashes(dc, lo, hi, origin, at, t * DECO_DASH, t * DECO_DASH_GAP, t, column, d.color)
 	case .Wavy:
-		points := collections.array_alloc_make(context.temp_allocator, draw.Vec2, int((hi - lo) / (t * DECO_WAVE_LENGTH) * DECO_WAVE_POINTS) + 2)
+		points := collections.array_make(draw.Vec2, int((hi - lo) / (t * DECO_WAVE_LENGTH) * DECO_WAVE_POINTS) + 2, context.temp_allocator)
 		step := t * DECO_WAVE_LENGTH / DECO_WAVE_POINTS
 		for a := lo; ; a += step {
 			along := min(a, hi)
 			across := at + t * 0.5 + deco_wave(along - origin, t)
-			collections.array_alloc_append(&points, column ? draw.Vec2{across, along} : draw.Vec2{along, across})
+			collections.append(&points, column ? draw.Vec2{across, along} : draw.Vec2{along, across})
 			if a >= hi { break }
 		}
-		draw.polyline(dc, collections.array_alloc_slice(&points), t, d.color)
+		draw.polyline(dc, collections.to_slice(&points), t, d.color)
 	}
 }
 
@@ -365,18 +365,18 @@ deco_ink_glyphs :: proc(text: string, glyphs: []font.Glyph_Pos, skip: style.Text
 	ascii := true
 	for i in 0 ..< len(text) { if text[i] >= 0x80 { ascii = false; break } }
 	if ascii { return glyphs }
-	out := collections.array_alloc_make(context.temp_allocator, font.Glyph_Pos, len(glyphs))
+	out := collections.array_make(font.Glyph_Pos, len(glyphs), context.temp_allocator)
 	for g in glyphs {
 		r, _ := utf8.decode_rune_in_string(text[min(int(g.cluster), len(text)):])
-		if !is_cjk(r) { collections.array_alloc_append(&out, g) }
+		if !is_cjk(r) { collections.append(&out, g) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Where a line across `c0` to `c1` of a column meets ink, as spans of its length.
 @(private = "file")
 deco_column_spans :: proc(tp: ^Text_Paint, d: ^Deco_Line, c0, c1, gap: f32) -> [][2]f32 {
-	out := collections.array_alloc_make(context.temp_allocator, [2]f32, 8)
+	out := collections.array_make([2]f32, 8, context.temp_allocator)
 	w := vertical_walk(tp.l, tp.dc, tp.it, tp.fi, tp.baseline, tp.r.min.y, tp.r.max.y, tp.opts)
 	size := tp.fi.size
 	for {
@@ -387,24 +387,24 @@ deco_column_spans :: proc(tp: ^Text_Paint, d: ^Deco_Line, c0, c1, gap: f32) -> [
 			for g in glyphs {
 				x := p.x + g.x
 				a, b, hit := font.glyph_ink_extent(tp.dc.fonts, g.face, g.id, (c0 - x) / size, (c1 - x) / size, true)
-				if hit { collections.array_alloc_append(&out, [2]f32{p.y - b * size - gap, p.y - a * size + gap}) }
+				if hit { collections.append(&out, [2]f32{p.y - b * size - gap, p.y - a * size + gap}) }
 			}
 			continue
 		}
 		// turned a quarter: y down in the run is away from the right of the column, or to it when read upwards
 		top, bottom := tp.ccw ? c0 - p.x : p.x - c1, tp.ccw ? c1 - p.x : p.x - c0
 		for s in font.run_ink_spans(tp.dc.fonts, glyphs, size, top, bottom, gap) {
-			collections.array_alloc_append(&out, tp.ccw ? [2]f32{p.y - s[1], p.y - s[0]} : [2]f32{p.y + s[0], p.y + s[1]})
+			collections.append(&out, tp.ccw ? [2]f32{p.y - s[1], p.y - s[0]} : [2]f32{p.y + s[0], p.y + s[1]})
 		}
 	}
-	slice.sort_by(collections.array_alloc_slice(&out), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
-	return collections.array_alloc_slice(&out)
+	slice.sort_by(collections.to_slice(&out), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
+	return collections.to_slice(&out)
 }
 
 // The pieces of a line, its near edge at `at`, left by its gaps.
 @(private = "file")
 deco_pieces :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, at: f32) -> [][2]f32 {
-	whole := collections.array_alloc_make(context.temp_allocator, [2]f32, 8)
+	whole := collections.array_make([2]f32, 8, context.temp_allocator)
 	spans: [][2]f32
 	if d.skip != .None && line != .Line_Through {
 		gap := min(d.thick * DECO_SKIP_GAP, DECO_SKIP_GAP_MAX)
@@ -420,41 +420,41 @@ deco_pieces :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, at: 
 	lo := d.lo
 	for s in spans {
 		if lo >= d.hi { break }
-		if end := min(s[0], d.hi); end - lo >= DECO_PIECE_MIN { collections.array_alloc_append(&whole, [2]f32{lo, end}) }
+		if end := min(s[0], d.hi); end - lo >= DECO_PIECE_MIN { collections.append(&whole, [2]f32{lo, end}) }
 		lo = max(lo, s[1])
 	}
-	if d.hi - lo >= DECO_PIECE_MIN || len(spans) == 0 { collections.array_alloc_append(&whole, [2]f32{lo, d.hi}) }
-	return collections.array_alloc_slice(&whole)
+	if d.hi - lo >= DECO_PIECE_MIN || len(spans) == 0 { collections.append(&whole, [2]f32{lo, d.hi}) }
+	return collections.to_slice(&whole)
 }
 
 // With `text-decoration-skip-spaces: all`: the pieces without the spaces inside the item.
 @(private = "file")
 deco_without_spaces :: proc(tp: ^Text_Paint, pieces: [][2]f32) -> [][2]f32 {
 	text := tp.it.text
-	out := collections.array_alloc_make(context.temp_allocator, [2]f32, len(pieces) + 4)
+	out := collections.array_make([2]f32, len(pieces) + 4, context.temp_allocator)
 	api := text_api(the_app)
 	at := tp.vertical ? tp.r.min.y : tp.r.min.x
-	gaps := collections.array_alloc_make(context.temp_allocator, [2]f32, 4)
+	gaps := collections.array_make([2]f32, 4, context.temp_allocator)
 	for i := 0; i < len(text); {
 		r, n := utf8.decode_rune_in_string(text[i:])
 		if style.is_spacer(r) {
 			a, b := lay.item_caret_x(tp.l, tp.it, i, api), lay.item_caret_x(tp.l, tp.it, i + n, api)
-			collections.array_alloc_append(&gaps, [2]f32{at + min(a, b), at + max(a, b)})
+			collections.append(&gaps, [2]f32{at + min(a, b), at + max(a, b)})
 		}
 		i += n
 	}
 	if gaps.count == 0 { return pieces }
-	slice.sort_by(collections.array_alloc_slice(&gaps), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
+	slice.sort_by(collections.to_slice(&gaps), proc(a, b: [2]f32) -> bool { return a[0] < b[0] })
 	for p in pieces {
 		lo := p[0]
-		for g in collections.array_alloc_slice(&gaps) {
+		for g in collections.to_slice(&gaps) {
 			if g[1] <= lo || g[0] >= p[1] { continue }
-			if g[0] > lo { collections.array_alloc_append(&out, [2]f32{lo, g[0]}) }
+			if g[0] > lo { collections.append(&out, [2]f32{lo, g[0]}) }
 			lo = max(lo, g[1])
 		}
-		if lo < p[1] { collections.array_alloc_append(&out, [2]f32{lo, p[1]}) }
+		if lo < p[1] { collections.append(&out, [2]f32{lo, p[1]}) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 ////////////////////////////////
@@ -480,7 +480,7 @@ deco_paint :: proc(tp: ^Text_Paint, d: ^Deco_Line, line: style.Decoration, shift
 deco_lines_of :: proc(tp: ^Text_Paint) -> []Deco_Line {
 	if tp.it.deco == {} { return nil }
 	boxes := lay.item_deco_boxes(tp.l, tp.it)
-	out := memory.allocator_make_slice(context.temp_allocator, Deco_Line, len(boxes))
+	out := (memory.make_slice(Deco_Line, len(boxes), context.temp_allocator) or_else nil)
 	for b, i in boxes { out[i] = deco_line_of_box(tp, b) }
 	return out
 }

@@ -86,7 +86,7 @@ link_bubble :: proc(app: ^App, t: ^Tab) {
 		ui.next({fixed_x = r.min.x, fixed_y = r.min.y, width = ui.px(w), height = ui.px(h)})
 		if ui.parent(ui.custom("###link_bubble", link_bubble_draw, d)) {
 			ui.next({width = ui.pct(1), height = ui.pct(1), font_size = fs, text_pad = pad})
-			ui.build_box({.Draw_Text}, fmt.printf_alloc(context.temp_allocator, "%s###link_bubble_text", fmt.value(link)))
+			ui.build_box({.Draw_Text}, fmt.temp("{}###link_bubble_text", link))
 		}
 	}
 }
@@ -132,7 +132,7 @@ page_state :: proc(t: ^Tab) -> Page_State {
 	load := t.load
 	if load != nil && load.task != base.NIL_HANDLE { return {t.page == nil ? "Connecting…" : "Loading…", "", t.status} }
 	if load != nil {
-		for s in collections.array_alloc_slice(&load.slots) { if s.state == .Pending { return {"Loading modules…", "", t.status} } }
+		for s in collections.to_slice(&load.slots) { if s.state == .Pending { return {"Loading modules…", "", t.status} } }
 	}
 	if t.page == nil { return {} }
 	if load != nil && load.failed != .None { return {"Error", "bad", t.status} }   // an error page (error_pages.odin)
@@ -142,7 +142,7 @@ page_state :: proc(t: ^Tab) -> Page_State {
 	}
 	if load != nil && load.status > 0 {
 		tone := load.status < 300 ? "good" : load.status < 400 ? "weak" : "bad"
-		return {fmt.printf_alloc(context.temp_allocator, "HTTP %d", fmt.value(load.status)), tone, t.status}
+		return {fmt.temp("HTTP {}", load.status), tone, t.status}
 	}
 	return {"Done", "weak", t.status}
 }
@@ -201,7 +201,7 @@ status_left_fit :: proc(items: []Status_Left_Item, avail, sep_w: f32, measure: p
 	}
 	for &it in items { it.shown, it.width, it.cut = true, measure(it.text), 0 }
 	if total(items, sep_w) <= avail { return }
-	order := memory.allocator_make_slice(context.temp_allocator, int, len(items))
+	order := (memory.make_slice(int, len(items), context.temp_allocator) or_else nil)
 	for i in 0 ..< len(items) { order[i] = i }
 	// lowest priority first; equal priorities: the later item first
 	for i in 1 ..< len(order) {
@@ -268,9 +268,9 @@ Cookie_Count :: struct {
 }
 
 status_cache_destroy :: proc(c: ^Status_Cache) {
-	collections.array_alloc_destroy(&c.items)
-	memory.allocator_free_slice(context.allocator, c.text)
-	memory.allocator_free_string(context.allocator, c.cookies.host)
+	collections.destroy(&c.items)
+	memory.free(c.text, context.allocator)
+	memory.free(c.cookies.host, context.allocator)
 	c^ = {}
 }
 
@@ -279,7 +279,7 @@ cookie_count :: proc(app: ^App, c: ^Cookie_Count, host: string) -> int {
 	now := ui.now_ms()
 	jar_len := len(app.profile.jar.cookies)
 	if host == c.host && jar_len == c.jar_len && now - c.at_ms < max(app.hud.cfg.refresh_ms, 1) { return c.n }
-	if host != c.host { memory.allocator_free_string(context.allocator, c.host); c.host = strings.clone_or_empty(context.allocator, host) }
+	if host != c.host { memory.free(c.host, context.allocator); c.host = (strings.clone(host, context.allocator) or_else "") }
 	c.jar_len, c.at_ms = jar_len, now
 	c.n = cookies.count_for_host(&app.profile.jar, host)
 	return c.n
@@ -290,8 +290,8 @@ cookie_count :: proc(app: ^App, c: ^Cookie_Count, host: string) -> int {
 status_cache_store :: proc(c: ^Status_Cache, items: []Status_Left_Item) {
 	n := 0
 	for it in items { n += len(it.text) + len(it.short) + len(it.tip) }
-	memory.allocator_free_slice(context.allocator, c.text)
-	c.text = memory.allocator_make_slice(context.allocator, u8, int(n))
+	memory.free(c.text, context.allocator)
+	c.text = (memory.make_slice(u8, int(n), context.allocator) or_else nil)
 	at := 0
 	keep :: proc(buf: []u8, at: ^int, s: string) -> string {
 		copy(buf[at^:], s)
@@ -299,11 +299,11 @@ status_cache_store :: proc(c: ^Status_Cache, items: []Status_Left_Item) {
 		at^ += len(s)
 		return r
 	}
-	collections.array_alloc_clear(&c.items)
+	collections.clear(&c.items)
 	for it in items {
 		x := it   // (id and tone are the program's own strings)
 		x.text, x.short, x.tip = keep(c.text, &at, it.text), keep(c.text, &at, it.short), keep(c.text, &at, it.tip)
-		collections.array_alloc_append(&c.items, x)
+		collections.append(&c.items, x)
 	}
 }
 
@@ -311,10 +311,10 @@ status_cache_store :: proc(c: ^Status_Cache, items: []Status_Left_Item) {
 @(private = "file")
 status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collections.Array(Status_Left_Item), state_at: int) {
 	p := t.page
-	items = collections.array_alloc_make(context.temp_allocator, Status_Left_Item, 8)
+	items = collections.array_make(Status_Left_Item, 8, context.temp_allocator)
 	state_at = -1
-	add :: proc(items: ^collections.Array(Status_Left_Item), it: Status_Left_Item) { collections.array_alloc_append(items, it) }
-	for item in collections.array_alloc_slice(&app.hud.cfg.items) {
+	add :: proc(items: ^collections.Array(Status_Left_Item), it: Status_Left_Item) { collections.append(items, it) }
+	for item in collections.to_slice(&app.hud.cfg.items) {
 		switch item {
 		case .State:
 			if state_at < 0 { state_at = items.count }
@@ -331,17 +331,17 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 			// the tab's own log (what the Network tab lists): its requests, sockets and streams, and those still going
 			n, pending := t.net.entries.count, t.net.pending
 			word := n == 1 ? "request" : "requests"
-			text := pending > 0 ? fmt.printf_alloc(context.temp_allocator, "%s %s, %d pending", fmt.value(fmt_count(n)), fmt.value(word), fmt.value(pending)) : fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(fmt_count(n)), fmt.value(word))
-			add(&items, {kind = item, text = text, short = fmt.printf_alloc(context.temp_allocator, "%s req.", fmt.value(fmt_count(n))),
+			text := pending > 0 ? fmt.temp("{} {}, {} pending", fmt_count(n), word, pending) : fmt.temp("{} {}", fmt_count(n), word)
+			add(&items, {kind = item, text = text, short = fmt.temp("{} req.", fmt_count(n)),
 				id = "###sb_req", tone = pending > 0 ? "" : "weak", tip = cache_requests_tip(t), priority = 60})
 		case .Cookies:
 			if p == nil || p.env.location.host == "" { continue }
 			n := cookie_n
-			add(&items, {kind = item, text = fmt.printf_alloc(context.temp_allocator, "%s cookie%s", fmt.value(fmt_count(n)), fmt.value(n == 1 ? "" : "s")), short = fmt.printf_alloc(context.temp_allocator, "%s ck.", fmt.value(fmt_count(n))),
-				id = "###sb_cookies", tone = "weak", tip = fmt.printf_alloc(context.temp_allocator, "Cookies of %s", fmt.value(p.env.location.host)), priority = 30})
+			add(&items, {kind = item, text = fmt.temp("{} cookie{}", fmt_count(n), n == 1 ? "" : "s"), short = fmt.temp("{} ck.", fmt_count(n)),
+				id = "###sb_cookies", tone = "weak", tip = fmt.temp("Cookies of {}", p.env.location.host), priority = 30})
 		case .Nodes:
 			if p == nil { continue }
-			add(&items, {kind = item, text = fmt.printf_alloc(context.temp_allocator, "%s nodes", fmt.value(fmt_count(p.doc.nodes.count))), short = fmt.printf_alloc(context.temp_allocator, "%s n.", fmt.value(fmt_count(p.doc.nodes.count))),
+			add(&items, {kind = item, text = fmt.temp("{} nodes", fmt_count(p.doc.nodes.count)), short = fmt.temp("{} n.", fmt_count(p.doc.nodes.count)),
 				id = "###sb_nodes", tone = "weak", tip = "Nodes of the document", priority = 40})
 		case .Modules:
 			if p == nil || len(p.instances) == 0 { continue }
@@ -355,11 +355,11 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 					tip = p.js.failed ? "The page's JavaScript engine stopped (see the console)" : "This page runs JavaScript (in WebAssembly)", priority = 20})
 			}
 			if mods == 0 { continue }
-			add(&items, {kind = item, text = fmt.printf_alloc(context.temp_allocator, "%d module%s", fmt.value(mods), fmt.value(mods == 1 ? "" : "s")), short = fmt.printf_alloc(context.temp_allocator, "%d mod.", fmt.value(mods)),
+			add(&items, {kind = item, text = fmt.temp("{} module{}", mods, mods == 1 ? "" : "s"), short = fmt.temp("{} mod.", mods),
 				id = "###sb_mods", tone = "weak", tip = "WebAssembly modules of the page", priority = 20})
 		case .Zoom:
 			if zoom_percent(t) == 100 { continue }
-			add(&items, {kind = item, text = fmt.printf_alloc(context.temp_allocator, "%d %%", fmt.value(zoom_percent(t))), id = "###sb_zoom", tone = "", tip = "Page zoom: click to reset (Ctrl+0)", priority = 90})
+			add(&items, {kind = item, text = fmt.temp("{} %", zoom_percent(t)), id = "###sb_zoom", tone = "", tip = "Page zoom: click to reset (Ctrl+0)", priority = 90})
 		}
 	}
 	return
@@ -378,28 +378,28 @@ status_left :: proc(app: ^App, t: ^Tab, avail: f32) {
 	}
 	if !c.valid || key != c.key {
 		made, state_at := status_items_make(app, t, key.cookies)
-		status_cache_store(c, collections.array_alloc_slice(&made))
+		status_cache_store(c, collections.to_slice(&made))
 		c.key, c.valid, c.state_at = key, true, state_at
 	}
-	items := collections.array_alloc_make(context.temp_allocator, Status_Left_Item, c.items.count + 1)
-	collections.array_alloc_append_slice(&items, collections.array_alloc_slice(&c.items))
+	items := collections.array_make(Status_Left_Item, c.items.count + 1, context.temp_allocator)
+	collections.append_slice(&items, collections.to_slice(&c.items))
 	if c.state_at >= 0 {
 		if st := page_state(t); st.text != "" {
-			collections.array_alloc_inject_at(&items, c.state_at, Status_Left_Item{kind = .State, text = st.text, id = "###sb_state", tone = st.tone, tip = st.detail != st.text ? st.detail : "", priority = 100})
+			collections.insert(&items, c.state_at, Status_Left_Item{kind = .State, text = st.text, id = "###sb_state", tone = st.tone, tip = st.detail != st.text ? st.detail : "", priority = 100})
 		}
 	}
 	em := ui.font_size()
 	// as the bar lays its items out (ui.status_item): text plus 2 * (text_pad 0.35 em + padding 0.15 em), rounded up; a
 	// separator 0.5 em + 1 px
 	measure :: proc(text: string) -> f32 { size := ui.font_size(); return ui.text_width(ui.top_style().font, size, text) + size + 1 }
-	status_left_fit(collections.array_alloc_slice(&items), avail, em * 0.5 + max(1, ui.scale()), measure)
+	status_left_fit(collections.to_slice(&items), avail, em * 0.5 + max(1, ui.scale()), measure)
 	first := true
-	for it in collections.array_alloc_slice(&items) {
+	for it in collections.to_slice(&items) {
 		if !it.shown { continue }
 		if !first { ui.status_separator() }
 		first = false
 		width: Maybe(ui.Size) = it.cut > 0 ? ui.px(it.cut) : nil
-		sig := ui.status_item(fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(it.text), fmt.value(it.id)), tone = it.tone, clickable = it.kind == .Zoom, width = width)
+		sig := ui.status_item(fmt.temp("{}{}", it.text, it.id), tone = it.tone, clickable = it.kind == .Zoom, width = width)
 		if it.tip != "" { tip(sig, it.text != it.tip ? it.tip : it.text) }
 		if it.kind == .Zoom && sig.clicked { zoom_set(app, t, 1) }
 	}
@@ -413,10 +413,10 @@ status_right :: proc(app: ^App) -> (graph_box: ^ui.Box) {
 	n := &app.hud.nums
 	c := app.hud.cfg.comma
 	if remote_indicator() {
-		tip(ui.status_item(fmt.printf_alloc(context.temp_allocator, "%s###sb_remote", fmt.value(remote_indicator_text())), tone = "warn"), remote_indicator_tip())
+		tip(ui.status_item(fmt.temp("{}###sb_remote", remote_indicator_text()), tone = "warn"), remote_indicator_tip())
 		ui.space(ui.TOOL_GAP)
 	}
-	for m in collections.array_alloc_slice(&app.hud.cfg.metrics) {
+	for m in collections.to_slice(&app.hud.cfg.metrics) {
 		switch m {
 		case .Graph:
 			colors := hud_series_colors()
@@ -433,19 +433,19 @@ status_right :: proc(app: ^App) -> (graph_box: ^ui.Box) {
 			if res.hovered >= 0 { graph_tooltip(app, res.hovered, colors) } else { tip(res.sig, "Time of the recent frames by phase: click for details (Ctrl+Shift+F)") }
 			ui.space(ui.TOOL_GAP)
 		case .Fps:
-			tip(ui.status_item(fmt.printf_alloc(context.temp_allocator, "%.0f fps###sb_fps", fmt.value(n.fps)), mono = true), fmt.printf_alloc(context.temp_allocator, "Frames drawn per second (last %.0f ms). Nothing changes: no frames. The screen this window is on: %s Hz%s (frames aim for %s Hz).", fmt.value(app.hud.cfg.window_ms), fmt.value(fmt_hz(pacer.display.hz, c)), fmt.value(pacer.display.max_hz > pacer.display.hz * 1.05 ? fmt.printf_alloc(context.temp_allocator, ", up to %s Hz%s", fmt.value(fmt_hz(pacer.display.max_hz, c)), fmt.value(pacer.variable ? ": variable refresh, frames timed by the browser" : "")) : ""), fmt.value(fmt_hz(pacer.hz, c))))
+			tip(ui.status_item(fmt.temp("{:.0f} fps###sb_fps", n.fps), mono = true), fmt.temp("Frames drawn per second (last {:.0f} ms). Nothing changes: no frames. The screen this window is on: {} Hz{} (frames aim for {} Hz).", app.hud.cfg.window_ms, fmt_hz(pacer.display.hz, c), pacer.display.max_hz > pacer.display.hz * 1.05 ? fmt.temp(", up to {} Hz{}", fmt_hz(pacer.display.max_hz, c), pacer.variable ? ": variable refresh, frames timed by the browser" : "") : "", fmt_hz(pacer.hz, c)))
 		case .Cpu:
-			text := n.frames > 0 ? fmt.printf_alloc(context.temp_allocator, "CPU %s ms###sb_cpu", fmt.value(fmt_ms(n.cpu_mean, c))) : "CPU -- ms###sb_cpu"
+			text := n.frames > 0 ? fmt.temp("CPU {} ms###sb_cpu", fmt_ms(n.cpu_mean, c)) : "CPU -- ms###sb_cpu"
 			tone := "weak"
 			if bad := hud_bad(app); bad > 0 && n.cpu_mean > bad { tone = "bad" } else if warn := hud_warn(app); warn > 0 && n.cpu_mean > warn { tone = "warn" }
-			tip(ui.status_item(text, tone = tone, mono = true), fmt.printf_alloc(context.temp_allocator, "Work of the browser per frame, mean (waiting for the screen not counted). Budget %s ms (%s Hz)", fmt.value(fmt_ms(hud_budget(app), c)), fmt.value(fmt_hz(pacer.hz, c))))
+			tip(ui.status_item(text, tone = tone, mono = true), fmt.temp("Work of the browser per frame, mean (waiting for the screen not counted). Budget {} ms ({} Hz)", fmt_ms(hud_budget(app), c), fmt_hz(pacer.hz, c)))
 		case .Gpu:
 			text := "GPU n/a###sb_gpu"
-			if render.gpu_timing_enabled(&app.r) { text = n.gpu_n > 0 ? fmt.printf_alloc(context.temp_allocator, "GPU %s ms###sb_gpu", fmt.value(fmt_ms(n.gpu_mean, c))) : "GPU -- ms###sb_gpu" }
+			if render.gpu_timing_enabled(&app.r) { text = n.gpu_n > 0 ? fmt.temp("GPU {} ms###sb_gpu", fmt_ms(n.gpu_mean, c)) : "GPU -- ms###sb_gpu" }
 			tip(ui.status_item(text, mono = true), render.gpu_timing_enabled(&app.r) ? "GPU time of the frame's drawing, mean" : "GPU time not measured (browser.status_bar.gpu_timing)")
 		case .Memory:
 			if !n.mem_valid { continue }
-			tip(ui.status_item(fmt.printf_alloc(context.temp_allocator, "%s###sb_mem", fmt.value(fmt_bytes(n.working_set, c))), mono = true), fmt.printf_alloc(context.temp_allocator, "Memory of the process: working set (private %s)", fmt.value(fmt_bytes(n.private_bytes, c))))
+			tip(ui.status_item(fmt.temp("{}###sb_mem", fmt_bytes(n.working_set, c)), mono = true), fmt.temp("Memory of the process: working set (private {})", fmt_bytes(n.private_bytes, c)))
 		}
 	}
 	return
@@ -461,24 +461,24 @@ graph_tooltip :: proc(app: ^App, index: int, colors: [Hud_Series]draw.Color) {
 	w := em * 15
 	if ui.tooltip() {
 		ago := ui.now_ms() - s.t_ms
-		ui.stat_heading("tt_head", fmt.printf_alloc(context.temp_allocator, "Frame %d, %s s ago", fmt.value(s.tag), fmt.value(fmt_ms(f32(ago / 1000), c))), w)
+		ui.stat_heading("tt_head", fmt.temp("Frame {}, {} s ago", s.tag, fmt_ms(f32(ago / 1000), c)), w)
 		for k in Hud_Series {
 			v := s.v[k]
 			value := fmt_ms(v, c)
 			if k == .GPU && v <= 0 { value = "--" }
-			ui.stat_row(fmt.printf_alloc(context.temp_allocator, "tt_%d", fmt.value(int(k))), HUD_SERIES_NAMES[k], value, {width = ui.px(w), swatch = colors[k]})
+			ui.stat_row(fmt.temp("tt_{}", int(k)), HUD_SERIES_NAMES[k], value, {width = ui.px(w), swatch = colors[k]})
 		}
 		total := ui.sample_total(s, CPU_SERIES)
 		bad, warn := hud_bad(app), hud_warn(app)
 		tone := bad > 0 && total > bad ? "bad" : warn > 0 && total > warn ? "warn" : ""
-		ui.stat_row("tt_cpu", "CPU total", fmt.printf_alloc(context.temp_allocator, "%s ms", fmt.value(fmt_ms(total, c))), {width = ui.px(w), tone = tone})
+		ui.stat_row("tt_cpu", "CPU total", fmt.temp("{} ms", fmt_ms(total, c)), {width = ui.px(w), tone = tone})
 		// the three rows are always there ("--" when the frame had none): a row that came and went as the pointer crossed the bars of a
 		// graph where some frames restyle and others do not made the tooltip jump in height under it
 		restyle, lay_pass, wasm := "--", "--", "--"
 		if d := &app.hud.details[s.tag % u64(len(app.hud.details))]; d.serial == s.tag {
 			if d.restyle != .None { restyle = restyle_text(d) }
 			if d.lay_pass != .None { lay_pass = pass_name(d.lay_pass) }
-			if d.wasm_calls > 0 { wasm = fmt.printf_alloc(context.temp_allocator, "%s ms, %d calls", fmt.value(fmt_ms(d.wasm_ms, c)), fmt.value(d.wasm_calls)) }
+			if d.wasm_calls > 0 { wasm = fmt.temp("{} ms, {} calls", fmt_ms(d.wasm_ms, c), d.wasm_calls) }
 		}
 		ui.stat_row("tt_rs", "Restyle", restyle, {width = ui.px(w), proportional = true})
 		ui.stat_row("tt_lp", "Layout pass", lay_pass, {width = ui.px(w), proportional = true})
@@ -491,7 +491,7 @@ graph_tooltip :: proc(app: ^App, index: int, colors: [Hud_Series]draw.Color) {
 restyle_text :: proc(d: ^Frame_Detail) -> string {
 	kind := d.restyle == .Full ? "full" : "partial"
 	if d.restyled < 0 { return kind }
-	return fmt.printf_alloc(context.temp_allocator, "%s, %s element%s", fmt.value(kind), fmt.value(fmt_count(int(d.restyled))), fmt.value(d.restyled == 1 ? "" : "s"))
+	return fmt.temp("{}, {} element{}", kind, fmt_count(int(d.restyled)), d.restyled == 1 ? "" : "s")
 }
 
 @(private = "file")
@@ -617,8 +617,8 @@ frame_stats_panel :: proc(app: ^App, t: ^Tab, anchor: draw.Rect) {
 			if ui.row(.Center, {}, "###fs_head") {
 				ui.spacer(ui.px(em * 0.9))
 				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
-				what := n.frames > 0 ? fmt.printf_alloc(context.temp_allocator, "last %s s, %d frames", fmt.value(fmt_ms(f32(app.hud.cfg.window_ms / 1000), src.comma)), fmt.value(n.frames)) : "idle: no frames drawn lately"
-				ui.label(fmt.printf_alloc(context.temp_allocator, "Frame statistics, %s###fs_title", fmt.value(what)))
+				what := n.frames > 0 ? fmt.temp("last {} s, {} frames", fmt_ms(f32(app.hud.cfg.window_ms / 1000), src.comma), n.frames) : "idle: no frames drawn lately"
+				ui.label(fmt.temp("Frame statistics, {}###fs_title", what))
 				ui.next({width = ui.px(em * 1.9), height = ui.px(em * 1.9), radius = em * CHROME_BUTTON_RADIUS})
 				close := ui.button("###fs_close", icon = lucide.X)
 				tip(close, "Close (Ctrl+Shift+F)")
@@ -642,7 +642,7 @@ frame_stats_columns :: proc(src: ^Panel_Source, layout: [][]Panel_Section, col, 
 		for sections, i in layout {
 			if i > 0 { ui.spacer(ui.px(gap)) }
 			ui.next({width = ui.px(col), height = ui.children_sum()})
-			if ui.column(.Start, {}, fmt.printf_alloc(context.temp_allocator, "###fs_col%d", fmt.value(i))) {
+			if ui.column(.Start, {}, fmt.temp("###fs_col{}", i)) {
 				for s in sections {
 					for l in panel_lines(src, s) {
 						if l.heading { ui.stat_heading(l.id, l.label, col); continue }
@@ -657,10 +657,10 @@ frame_stats_columns :: proc(src: ^Panel_Source, layout: [][]Panel_Section, col, 
 
 // The lines of a section (temp): always the same ids in the same order for a section, whatever `src` holds.
 panel_lines :: proc(src: ^Panel_Source, section: Panel_Section) -> []Stat_Line {
-	out := collections.array_alloc_make(context.temp_allocator, Stat_Line, 0)
-	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { collections.array_alloc_append(out, Stat_Line{id = id, label = text, heading = true}) }
+	out := collections.array_make(Stat_Line, 0, context.temp_allocator)
+	head :: proc(out: ^collections.Array(Stat_Line), id, text: string) { collections.append(out, Stat_Line{id = id, label = text, heading = true}) }
 	row :: proc(out: ^collections.Array(Stat_Line), id, label, value: string, mono: bool = true, tone: string = "", swatch: draw.Color = draw.Color{}) {
-		collections.array_alloc_append(out, Stat_Line{id = id, label = label, value = value, mono = mono, tone = tone, swatch = swatch})
+		collections.append(out, Stat_Line{id = id, label = label, value = value, mono = mono, tone = tone, swatch = swatch})
 	}
 	n := &src.n
 	c := src.comma
@@ -669,18 +669,18 @@ panel_lines :: proc(src: ^Panel_Source, section: Panel_Section) -> []Stat_Line {
 	case .Frames:
 		budget := src.budget
 		head(&out, "frames", "FRAMES: MEAN / P95 / P99")
-		row(&out, "fps", "Per second", fmt.printf_alloc(context.temp_allocator, "%.0f of %s", fmt.value(n.fps), fmt.value(fmt_hz(pacer.hz, c))))
-		bt := fmt.printf_alloc(context.temp_allocator, "%.2f", fmt.value(budget))
+		row(&out, "fps", "Per second", fmt.temp("{:.0f} of {}", n.fps, fmt_hz(pacer.hz, c)))
+		bt := fmt.temp("{:.2f}", budget)
 		row(&out, "budget", "Budget ms", c ? decimal_comma(bt) : bt)
-		row(&out, "cpu", "CPU ms", n.frames > 0 ? fmt.printf_alloc(context.temp_allocator, "%s / %s / %s", fmt.value(fmt_ms(n.cpu_mean, c)), fmt.value(fmt_ms(n.cpu_p95, c)), fmt.value(fmt_ms(n.cpu_p99, c))) : STAT_NONE,
+		row(&out, "cpu", "CPU ms", n.frames > 0 ? fmt.temp("{} / {} / {}", fmt_ms(n.cpu_mean, c), fmt_ms(n.cpu_p95, c), fmt_ms(n.cpu_p99, c)) : STAT_NONE,
 			tone = n.frames > 0 && n.cpu_p99 > budget ? "warn" : "")
 		gpu := "not measured"
-		if src.gpu_timing { gpu = n.gpu_n > 0 ? fmt.printf_alloc(context.temp_allocator, "%s / %s / %s", fmt.value(fmt_ms(n.gpu_mean, c)), fmt.value(fmt_ms(n.gpu_p95, c)), fmt.value(fmt_ms(n.gpu_p99, c))) : STAT_NONE }
+		if src.gpu_timing { gpu = n.gpu_n > 0 ? fmt.temp("{} / {} / {}", fmt_ms(n.gpu_mean, c), fmt_ms(n.gpu_p95, c), fmt_ms(n.gpu_p99, c)) : STAT_NONE }
 		row(&out, "gpu", "GPU ms", gpu, tone = n.gpu_n > 0 && n.gpu_p99 > budget ? "warn" : "")
-		row(&out, "max", "Longest, CPU / GPU", n.frames > 0 ? fmt.printf_alloc(context.temp_allocator, "%s / %s", fmt.value(fmt_ms(n.cpu_max, c)), fmt.value(n.gpu_n > 0 ? fmt_ms(n.gpu_max, c) : STAT_NONE)) : STAT_NONE)
-		row(&out, "over", "Over budget", fmt.printf_alloc(context.temp_allocator, "%d + %d of %d", fmt.value(n.over), fmt.value(n.gpu_over), fmt.value(n.frames)), tone = n.over + n.gpu_over > 0 ? "warn" : "")
-		row(&out, "missed", "Missed refreshes", n.shown > 0 ? fmt.printf_alloc(context.temp_allocator, "%d of %d", fmt.value(n.missed), fmt.value(n.shown)) : STAT_NONE, tone = n.missed > 0 ? "bad" : "")
-		row(&out, "lat", "Input to screen", n.lat_n > 0 ? fmt.printf_alloc(context.temp_allocator, "%s / %s ms", fmt.value(fmt_ms(n.lat_mean, c)), fmt.value(fmt_ms(n.lat_p95, c))) : STAT_NONE)
+		row(&out, "max", "Longest, CPU / GPU", n.frames > 0 ? fmt.temp("{} / {}", fmt_ms(n.cpu_max, c), n.gpu_n > 0 ? fmt_ms(n.gpu_max, c) : STAT_NONE) : STAT_NONE)
+		row(&out, "over", "Over budget", fmt.temp("{} + {} of {}", n.over, n.gpu_over, n.frames), tone = n.over + n.gpu_over > 0 ? "warn" : "")
+		row(&out, "missed", "Missed refreshes", n.shown > 0 ? fmt.temp("{} of {}", n.missed, n.shown) : STAT_NONE, tone = n.missed > 0 ? "bad" : "")
+		row(&out, "lat", "Input to screen", n.lat_n > 0 ? fmt.temp("{} / {} ms", fmt_ms(n.lat_mean, c), fmt_ms(n.lat_p95, c)) : STAT_NONE)
 	case .Display:
 		head(&out, "display", "DISPLAY")
 		d := pacer.display
@@ -691,67 +691,67 @@ panel_lines :: proc(src: ^Panel_Source, section: Panel_Section) -> []Stat_Line {
 		case .Dwm:            src_name = "DWM"
 		case .Default:        src_name = "assumed"
 		}
-		row(&out, "d_hz", "Monitor", fmt.printf_alloc(context.temp_allocator, "%s Hz (%s)", fmt.value(fmt_hz(d.hz, c)), fmt.value(src_name)))
-		row(&out, "d_max", "Top mode", fmt.printf_alloc(context.temp_allocator, "%s Hz%s", fmt.value(fmt_hz(d.max_hz, c)), fmt.value(pacer.variable ? ", variable" : "")), mono = false)
-		row(&out, "d_live", "Compositor now", pacer.live_hz > 0 ? fmt.printf_alloc(context.temp_allocator, "%s Hz", fmt.value(fmt_hz(pacer.live_hz, c))) : STAT_NONE)
-		row(&out, "d_meas", "Measured vblanks", src.measured_hz > 0 ? fmt.printf_alloc(context.temp_allocator, "%s Hz", fmt.value(fmt_hz(src.measured_hz, c))) : STAT_NONE)
-		how := pacer.timed ? "timed" : pacer.interval > 1 ? fmt.printf_alloc(context.temp_allocator, "every %d refreshes", fmt.value(pacer.interval)) : "every refresh"
-		row(&out, "d_target", "Target", fmt.printf_alloc(context.temp_allocator, "%s Hz, %s", fmt.value(fmt_hz(pacer.hz, c)), fmt.value(how)), mono = false)
+		row(&out, "d_hz", "Monitor", fmt.temp("{} Hz ({})", fmt_hz(d.hz, c), src_name))
+		row(&out, "d_max", "Top mode", fmt.temp("{} Hz{}", fmt_hz(d.max_hz, c), pacer.variable ? ", variable" : ""), mono = false)
+		row(&out, "d_live", "Compositor now", pacer.live_hz > 0 ? fmt.temp("{} Hz", fmt_hz(pacer.live_hz, c)) : STAT_NONE)
+		row(&out, "d_meas", "Measured vblanks", src.measured_hz > 0 ? fmt.temp("{} Hz", fmt_hz(src.measured_hz, c)) : STAT_NONE)
+		how := pacer.timed ? "timed" : pacer.interval > 1 ? fmt.temp("every {} refreshes", pacer.interval) : "every refresh"
+		row(&out, "d_target", "Target", fmt.temp("{} Hz, {}", fmt_hz(pacer.hz, c), how), mono = false)
 		mode := pacer.tearing ? "tearing (variable refresh)" : "vsync"
 		if src.no_tearing { mode = "vsync (no tearing support)" }
 		row(&out, "d_mode", "Present", mode, mono = false)
-		row(&out, "d_tot", "Shown / missed, total", fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(src.shown_total), fmt.value(src.missed_total)))
+		row(&out, "d_tot", "Shown / missed, total", fmt.temp("{} / {}", src.shown_total, src.missed_total))
 	case .Phases:
 		head(&out, "phases", "PHASES, MEAN MS")
 		for k in Hud_Series {
-			row(&out, fmt.printf_alloc(context.temp_allocator, "ph_%d", fmt.value(int(k))), fmt.printf_alloc(context.temp_allocator, "%s (%s)", fmt.value(HUD_SERIES_NAMES[k]), fmt.value(HUD_SERIES_HELP[k])), fmt_ms(n.series[k], c), swatch = src.colors[k])
+			row(&out, fmt.temp("ph_{}", int(k)), fmt.temp("{} ({})", HUD_SERIES_NAMES[k], HUD_SERIES_HELP[k]), fmt_ms(n.series[k], c), swatch = src.colors[k])
 		}
 	case .Style:
 		head(&out, "style", "STYLE")
 		row(&out, "rs_last", "Last", src.has_restyle ? restyle_text(&src.restyle) : "none", mono = false)
-		row(&out, "rs_count", "Full / partial", fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(n.full_restyles), fmt.value(n.partial_restyles)))
+		row(&out, "rs_count", "Full / partial", fmt.temp("{} / {}", n.full_restyles, n.partial_restyles))
 	case .Layout:
 		head(&out, "layout", "LAYOUT")
 		d := &src.layout
 		total: f32
 		for s in d.lay_steps { total += s }
-		row(&out, "lp_last", src.has_layout ? fmt.printf_alloc(context.temp_allocator, "Last, %s", fmt.value(pass_name(d.lay_pass))) : "Last", src.has_layout ? fmt.printf_alloc(context.temp_allocator, "%s ms", fmt.value(fmt_ms(total, c))) : "none")
+		row(&out, "lp_last", src.has_layout ? fmt.temp("Last, {}", pass_name(d.lay_pass)) : "Last", src.has_layout ? fmt.temp("{} ms", fmt_ms(total, c)) : "none")
 		for name, i in ([5]string{"box tree", "layout", "finishing", "display list", "bands"}) {
-			row(&out, fmt.printf_alloc(context.temp_allocator, "lp_s%d", fmt.value(i)), fmt.printf_alloc(context.temp_allocator, "  %s", fmt.value(name)), src.has_layout && d.lay_steps[i] >= 0.01 ? fmt_ms(d.lay_steps[i], c) : STAT_NONE)
+			row(&out, fmt.temp("lp_s{}", i), fmt.temp("  {}", name), src.has_layout && d.lay_steps[i] >= 0.01 ? fmt_ms(d.lay_steps[i], c) : STAT_NONE)
 		}
-		row(&out, "lp_size", "Boxes / items", src.has_layout ? fmt.printf_alloc(context.temp_allocator, "%s / %s", fmt.value(fmt_count(int(d.lay_boxes))), fmt.value(fmt_count(int(d.lay_items)))) : STAT_NONE)
-		row(&out, "lp_pre", "Ahead / taken", src.has_layout && d.lay_pass == .Full ? fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(d.lay_pre[0]), fmt.value(d.lay_pre[1])) : STAT_NONE)
-		row(&out, "lp_count", "Full / incr. / refresh", fmt.printf_alloc(context.temp_allocator, "%d / %d / %d", fmt.value(n.passes[.Full]), fmt.value(n.passes[.Incremental]), fmt.value(n.passes[.Refresh])))
+		row(&out, "lp_size", "Boxes / items", src.has_layout ? fmt.temp("{} / {}", fmt_count(int(d.lay_boxes)), fmt_count(int(d.lay_items))) : STAT_NONE)
+		row(&out, "lp_pre", "Ahead / taken", src.has_layout && d.lay_pass == .Full ? fmt.temp("{} / {}", d.lay_pre[0], d.lay_pre[1]) : STAT_NONE)
+		row(&out, "lp_count", "Full / incr. / refresh", fmt.temp("{} / {} / {}", n.passes[.Full], n.passes[.Incremental], n.passes[.Refresh]))
 	case .Compositor:
 		head(&out, "comp", "COMPOSITOR, LAST FRAME")
 		cs := src.comp.comp
 		has := src.has_comp
-		row(&out, "cp_chunks", "Pictures / visible", has ? fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(cs.chunks), fmt.value(cs.visible)) : "page not drawn", mono = has)
-		row(&out, "cp_replay", "Replayed / recorded", has ? fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(cs.replayed), fmt.value(cs.recorded)) : STAT_NONE)
-		row(&out, "cp_slots", "Slots / direct items", has ? fmt.printf_alloc(context.temp_allocator, "%d / %d", fmt.value(cs.slots_set), fmt.value(cs.immediate_items)) : STAT_NONE)
+		row(&out, "cp_chunks", "Pictures / visible", has ? fmt.temp("{} / {}", cs.chunks, cs.visible) : "page not drawn", mono = has)
+		row(&out, "cp_replay", "Replayed / recorded", has ? fmt.temp("{} / {}", cs.replayed, cs.recorded) : STAT_NONE)
+		row(&out, "cp_slots", "Slots / direct items", has ? fmt.temp("{} / {}", cs.slots_set, cs.immediate_items) : STAT_NONE)
 	case .Gpu_Steps: panel_gpu_steps(&out, src)
 	case .Wasm:
 		head(&out, "wasm", "WEBASSEMBLY")
-		row(&out, "w_mods", "Modules", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(src.wasm_modules)))
+		row(&out, "w_mods", "Modules", fmt.temp("{}", src.wasm_modules))
 		row(&out, "w_time", "In calls, ms / frame", src.wasm_timing ? fmt_ms(n.wasm_mean, c) : "not measured")
-		row(&out, "w_engine", "Wasmtime", fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(wasm.WASMTIME_VERSION), fmt.value(src.wasm_compiler)), mono = false)
+		row(&out, "w_engine", "Wasmtime", fmt.temp("{}, {}", wasm.WASMTIME_VERSION, src.wasm_compiler), mono = false)
 	case .Memory:
 		head(&out, "mem", "MEMORY")
 		row(&out, "m_ws", "Working set", n.mem_valid ? fmt_bytes(n.working_set, c) : STAT_NONE)
 		row(&out, "m_priv", "Private", n.mem_valid ? fmt_bytes(n.private_bytes, c) : STAT_NONE)
 		row(&out, "m_tex", "GPU images", fmt_bytes(src.tex.images, c))
-		row(&out, "m_gly", "Glyphs, layers", fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(fmt_bytes(src.tex.glyphs, c)), fmt.value(fmt_bytes(src.tex.targets, c))))
-		row(&out, "m_pic", "Pictures", fmt.printf_alloc(context.temp_allocator, "%s of %s", fmt.value(fmt_bytes(src.pic_used, c)), fmt.value(fmt_bytes(src.pic_capacity, c))))
-		row(&out, "m_img", fmt.printf_alloc(context.temp_allocator, "Image cache (%d)", fmt.value(src.images.entries)), fmt.printf_alloc(context.temp_allocator, "%s of %s", fmt.value(fmt_bytes(src.images.bytes, c)), fmt.value(fmt_bytes(src.images.limit, c))))
+		row(&out, "m_gly", "Glyphs, layers", fmt.temp("{}, {}", fmt_bytes(src.tex.glyphs, c), fmt_bytes(src.tex.targets, c)))
+		row(&out, "m_pic", "Pictures", fmt.temp("{} of {}", fmt_bytes(src.pic_used, c), fmt_bytes(src.pic_capacity, c)))
+		row(&out, "m_img", fmt.temp("Image cache ({})", src.images.entries), fmt.temp("{} of {}", fmt_bytes(src.images.bytes, c), fmt_bytes(src.images.limit, c)))
 	case .Build:
 		head(&out, "build", "BUILD")
 		row(&out, "b_ver", "Version", APP_VERSION_SHOWN)
-		row(&out, "b_commit", "Commit", APP_COMMIT_DATE != "" ? fmt.printf_alloc(context.temp_allocator, "%s, %s", fmt.value(app_commit()), fmt.value(APP_COMMIT_DATE)) : app_commit())
+		row(&out, "b_commit", "Commit", APP_COMMIT_DATE != "" ? fmt.temp("{}, {}", app_commit(), APP_COMMIT_DATE) : app_commit())
 		row(&out, "b_kind", "Build", build_description(), mono = false)
 		row(&out, "b_tk", "Toolkit", ui.VERSION)
 		row(&out, "b_odin", "Odin", "formula-0.5")
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Ctrl+B / Ctrl+Shift+F, and the View menu.
@@ -767,13 +767,13 @@ toggle_frame_stats :: proc(app: ^App) {
 
 set_pref_bool :: proc(app: ^App, name: string, v: bool) {
 	if err := config.set_bool(&app.prefs, name, v); err != .None {
-		announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err))))
+		announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err)))
 	}
 }
 
 set_pref_int :: proc(app: ^App, name: string, v: int) {
 	if err := config.set_int(&app.prefs, name, i64(v)); err != .None {
-		announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err))))
+		announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err)))
 	}
 }
 

@@ -146,7 +146,7 @@ highlight_pseudo_parse :: proc(pseudo: string) -> (kind: Highlight_Kind, name: s
 highlight_computed :: proc(s: ^Styled, d: ^dom.Document, el: base.Handle, kind: Highlight_Kind, name: string, alloc: Allocator) -> ^Computed {
 	own := style_of(s, el)
 	if own == nil { return nil }
-	c := (proc(_alloc: Allocator, _val: Computed) -> ^Computed { _p := memory.allocator_new(_alloc, Computed); if _p != nil do _p^ = _val; return _p })(alloc, own^)
+	c := (proc(_alloc: Allocator, _val: Computed) -> ^Computed { _p := (memory.new(Computed, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(alloc, own^)
 	for g in Group { group_take(c, g, alloc) }
 	p := highlight_paint(s, d, el, kind, name)
 	if hs := highlight_style_at(own, kind, name); hs != nil { c.custom = hs.style.custom }

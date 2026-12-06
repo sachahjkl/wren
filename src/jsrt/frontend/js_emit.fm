@@ -102,19 +102,19 @@ js_is_live_code :: proc(s: ^Parse_State) -> bool {
 // append to a per-function table that most functions leave empty or short: the first room is for two entries, not the
 // eight a dynamic array starts with.
 append_small :: #force_inline proc(a: ^collections.Array($T), v: T) {
-	if a.capacity == 0 {collections.array_alloc_reserve(a, 2)}
-	collections.array_alloc_append(a, v)
+	if a.capacity == 0 {collections.reserve(a, 2)}
+	collections.append(a, v)
 }
 
-emit_u8 :: proc(s: ^Parse_State, v: u8) {collections.array_alloc_append(&s.cur_func.byte_code, v)}
-emit_u16 :: proc(s: ^Parse_State, v: u16) {collections.array_alloc_append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8)})}
-emit_u32 :: proc(s: ^Parse_State, v: u32) {collections.array_alloc_append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+emit_u8 :: proc(s: ^Parse_State, v: u8) {collections.append(&s.cur_func.byte_code, v)}
+emit_u16 :: proc(s: ^Parse_State, v: u16) {collections.append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8)})}
+emit_u32 :: proc(s: ^Parse_State, v: u32) {collections.append_slice(&s.cur_func.byte_code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
 
 emit_source_loc_at :: proc(s: ^Parse_State, line_num, col_num: int) {
 	bc := &s.cur_func.byte_code
-	collections.array_alloc_append(bc, u8(OP_source_loc))
-	v := u32(line_num); collections.array_alloc_append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
-	w := u32(col_num); collections.array_alloc_append_slice(bc, []u8{u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
+	collections.append(bc, u8(OP_source_loc))
+	v := u32(line_num); collections.append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	w := u32(col_num); collections.append_slice(bc, []u8{u8(w), u8(w >> 8), u8(w >> 16), u8(w >> 24)})
 }
 
 emit_source_loc :: proc(s: ^Parse_State) {
@@ -124,7 +124,7 @@ emit_source_loc :: proc(s: ^Parse_State) {
 emit_op :: proc(s: ^Parse_State, op: int) {
 	fd := s.cur_func
 	fd.last_opcode_pos = fd.byte_code.count
-	collections.array_alloc_append(&fd.byte_code, u8(op))
+	collections.append(&fd.byte_code, u8(op))
 }
 
 emit_atom :: proc(s: ^Parse_State, name: Atom) {emit_u32(s, u32(name))}
@@ -217,12 +217,12 @@ Name_Index :: struct {
 @(private = "file")
 var_index_update :: proc(fd: ^Func_Def) -> ^Name_Index {
 	ix := &fd.var_index
-	if (ix.names.entries == nil) {ix.names = collections.map_alloc_make(context.allocator, Atom, i32, fd.vars.count * 2)}
+	if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.vars.count * 2, context.allocator)}
 	for ; ix.upto < fd.vars.count; ix.upto += 1 {
 		vd := &fd.vars.data[ix.upto]
 		if vd.scope_level != 0 {continue}
-		if collections.map_alloc_has(&ix.names, vd.var_name) {ix.mixed = true}
-		collections.map_alloc_set(&ix.names, vd.var_name, i32(ix.upto))
+		if collections.has(&ix.names, vd.var_name) {ix.mixed = true}
+		collections.set(&ix.names, vd.var_name, i32(ix.upto))
 	}
 	return ix
 }
@@ -230,7 +230,7 @@ var_index_update :: proc(fd: ^Func_Def) -> ^Name_Index {
 // find_var: the function-scope ('var', scope_level 0) variable of that name, else the argument.
 find_var :: proc(fd: ^Func_Def, name: Atom) -> int {
 	if fd.vars.count >= NAME_INDEX_MIN_ENTRIES {
-		if i, ok := collections.map_alloc_get(&var_index_update(fd).names, name); ok {return int(i)}
+		if i, ok := collections.get(&var_index_update(fd).names, name); ok {return int(i)}
 	} else {
 		for i := fd.vars.count - 1; i >= 0; i -= 1 {
 			vd := &fd.vars.data[i]
@@ -262,7 +262,7 @@ find_var_in_child_scope :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> 
 		ix := var_index_update(fd)
 		// (a name given twice: this search answers the first that fits, the table knows the last)
 		if !ix.mixed {
-			i, ok := collections.map_alloc_get(&ix.names, name)
+			i, ok := collections.get(&ix.names, name)
 			if ok && is_child_scope(fd, fd.vars.data[i].scope_next, scope_level) {return int(i)}
 			return -1
 		}
@@ -279,15 +279,15 @@ find_var_in_child_scope :: proc(fd: ^Func_Def, name: Atom, scope_level: int) -> 
 find_global_var :: proc(fd: ^Func_Def, name: Atom) -> ^Global_Var {
 	if fd.global_vars.count >= NAME_INDEX_MIN_ENTRIES {
 		ix := &fd.global_index
-		if (ix.names.entries == nil) {ix.names = collections.map_alloc_make(context.allocator, Atom, i32, fd.global_vars.count * 2)}
+		if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.global_vars.count * 2, context.allocator)}
 		for ; ix.upto < fd.global_vars.count; ix.upto += 1 {
 			n := fd.global_vars.data[ix.upto].var_name
-			if !collections.map_alloc_has(&ix.names, n) {collections.map_alloc_set(&ix.names, n, i32(ix.upto))}
+			if !collections.has(&ix.names, n) {collections.set(&ix.names, n, i32(ix.upto))}
 		}
-		if i, ok := collections.map_alloc_get(&ix.names, name); ok {return &fd.global_vars.data[i]}
+		if i, ok := collections.get(&ix.names, name); ok {return &fd.global_vars.data[i]}
 		return nil
 	}
-	for &hf in collections.array_alloc_slice(&fd.global_vars) {
+	for &hf in collections.to_slice(&fd.global_vars) {
 		if hf.var_name == name {return &hf}
 	}
 	return nil
@@ -318,7 +318,7 @@ push_scope :: proc(s: ^Parse_State) -> int {
 	if s.cur_func != nil {
 		fd := s.cur_func
 		scope := fd.scopes.count
-		collections.array_alloc_append(&fd.scopes, Var_Scope{parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
+		collections.append(&fd.scopes, Var_Scope{parent = fd.scope_level, first = fd.scope_first, using_label_catch = -1, using_label_end = -1})
 		emit_op(s, OP_enter_scope)
 		emit_u16(s, u16(scope))
 		fd.scope_level = scope

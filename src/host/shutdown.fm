@@ -45,27 +45,27 @@ shutdown_on_force: proc()
 Shutdown :: struct {
 	mu:         sync.Mutex,
 	active:     bool,
-	stop:       bool,
-	start:      time.Tick,
+	stop:       Atomic(bool),
+	start:      time.Monotonic_Instant,
 	step:       [96]u8,
 	step_len:   int,
-	step_start: time.Tick,
+	step_start: time.Monotonic_Instant,
 	joining:    [64]u8,   // the thread the teardown is waiting for in thread_join ("" = none)
 	joining_len: int,
 	log_path:   string,
-	log:        strings.Allocator_Builder,
+	log:        strings.Builder,
 	warn_ms:    int,
 	force_ms:   int,
 	watchdog:   ^Thread,
 	tick:       time.Duration,
-	reports:    int,      // atomic: what the watchdog has written so far
+	reports:    Atomic(int),      // atomic: what the watchdog has written so far
 	wake:       sync.Sema,   // the teardown is over: the watchdog stops at once
 	done:       [160]Step_Time,   // the steps that ended, in order (the slowest are named when the teardown was slow)
 	done_count: int,
 	// phase(): the phases of a start and an end on stderr, with WREN_PHASES
 	phases_on, phases_looked: bool,
 	phase_name: string,
-	phase_at, phases_since: time.Tick,
+	phase_at, phases_since: time.Monotonic_Instant,
 }
 
 @(private = "file")
@@ -82,7 +82,7 @@ SLOW_SUMMARY_MS :: 1000
 sd: Shutdown
 // The teardowns under way (several Apps of a process end at once): the first starts the watchdog, the last stops it and frees `sd`.
 @(private = "file")
-sd_users: int
+sd_users: Atomic(int)
 
 @(private = "file")
 fixed_copy :: proc(dst: []u8, s: string) -> int {
@@ -93,13 +93,14 @@ fixed_copy :: proc(dst: []u8, s: string) -> int {
 
 // `log_path` "" = the program's log only. force_ms 0 = never force the exit. Call from the thread that tears down.
 shutdown_begin :: proc(log_path: string, warn_ms := SHUTDOWN_WARN_MS, force_ms := SHUTDOWN_FORCE_MS, tick := SHUTDOWN_WATCHDOG_TICK) {
-	if sync.atomic_add(&sd_users, 1) > 0 { return }
-	sd.active, sd.stop = true, false
-	sd.start = os.tick_now()
+	if sd_users.add(1, .Acq_Rel) > 0 { return }
+	sd.active = true
+	sd.stop.store(false, .Release)
+	sd.start = time.monotonic_now()
 	sd.step_start = sd.start
 	sd.step_len, sd.joining_len = 0, 0
-	sd.log_path = strings.clone_or_empty(context.allocator, log_path)
-	sd.log = strings.allocator_builder_make(context.allocator)
+	sd.log_path = (strings.clone(log_path, context.allocator) or_else "")
+	sd.log = strings.builder_make(0, context.allocator)
 	sd.warn_ms, sd.force_ms, sd.tick = warn_ms, force_ms, tick
 	// The process is ending and wants to be gone: it runs above normal priority from here on, so that every thread it has to wake
 	// (the ones it joins, the pipe's, the decoders', the compositor's helpers) is not made to queue behind other programs' busy
@@ -115,7 +116,7 @@ shutdown_step :: proc(name: string) {
 	sync.mutex_lock(&sd.mu)
 	step_finished()
 	sd.step_len = fixed_copy(sd.step[:], name)
-	sd.step_start = os.tick_now()
+	sd.step_start = time.monotonic_now()
 	sync.mutex_unlock(&sd.mu)
 }
 
@@ -125,47 +126,47 @@ step_finished :: proc() {
 	if sd.step_len == 0 || sd.done_count >= len(sd.done) { return }
 	d := &sd.done[sd.done_count]
 	d.len = fixed_copy(d.name[:], string(sd.step[:sd.step_len]))
-	d.ms = time.duration_milliseconds(os.tick_since(sd.step_start))
+	d.ms = time.duration_milliseconds(time.monotonic_since(sd.step_start))
 	sd.done_count += 1
 }
 
 // Stops the watchdog. Anything the teardown waited for beyond `warn_ms` has been reported by then.
 shutdown_end :: proc() {
-	users := sync.atomic_sub(&sd_users, 1)
-	if users <= 0 { sync.atomic_add(&sd_users, 1); return }   // (no teardown began)
+	users := sd_users.sub(1, .Acq_Rel)
+	if users <= 0 { _ = sd_users.add(1, .Acq_Rel); return }   // (no teardown began)
 	if users > 1 || !sd.active { return }
-	sync.atomic_store(&sd.stop, true)
+	sd.stop.store(true, .Release)
 	sync.sema_post(&sd.wake)   // (it sleeps until its next look otherwise: every browser that closed waited up to 200 ms for this, 100 on average)
 	thread_join(sd.watchdog)
-	elapsed := time.duration_milliseconds(os.tick_since(sd.start))
+	elapsed := time.duration_milliseconds(time.monotonic_since(sd.start))
 	sync.mutex_lock(&sd.mu)
 	step_finished()
 	sync.mutex_unlock(&sd.mu)
 	if int(elapsed) >= sd.warn_ms {
-		shutdown_line(fmt.printf_alloc(context.temp_allocator, "shutdown: finished after %.1f s", fmt.value(elapsed / 1000)), .Info)
+		shutdown_line(fmt.temp("shutdown: finished after {:.1f} s", elapsed / 1000), .Info)
 	}
 	if int(elapsed) >= SLOW_SUMMARY_MS {
 		// the three steps that took longest, longest first
-		order := collections.array_alloc_make(context.temp_allocator, int, 0)
-		for i in 0 ..< sd.done_count { collections.array_alloc_append(&order, i) }
+		order := collections.array_make(int, 0, context.temp_allocator)
+		for i in 0 ..< sd.done_count { collections.append(&order, i) }
 		for i in 1 ..< order.count {
 			for j := i; j > 0 && sd.done[order.data[j]].ms > sd.done[order.data[j - 1]].ms; j -= 1 { order.data[j], order.data[j - 1] = order.data[j - 1], order.data[j] }
 		}
-		b := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&b, "shutdown: %.2f s in all; slowest steps:", fmt.value(elapsed / 1000))
+		b := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&b, "shutdown: {:.2f} s in all; slowest steps:", elapsed / 1000)
 		for i in 0 ..< min(3, order.count) {
 			d := &sd.done[order.data[i]]
-			fmt.printf_builder(&b, "%s %q %.0f ms", fmt.value(i > 0 ? "," : ""), fmt.value(string(d.name[:d.len])), fmt.value(d.ms))
+			fmt.write(&b, "{} {:q} {:.0f} ms", i > 0 ? "," : "", string(d.name[:d.len]), d.ms)
 		}
-		shutdown_line(strings.allocator_builder_to_string(&b), .Info)
+		shutdown_line(strings.to_string(&b), .Info)
 	}
-	memory.allocator_free_string(context.allocator, sd.log_path)
-	strings.allocator_builder_destroy(&sd.log)
+	memory.free(sd.log_path, context.allocator)
+	strings.destroy(&sd.log)
 	sd = {}
 }
 
 // What the watchdog has reported of this teardown (a test waits for it).
-shutdown_reports :: proc() -> int { return sync.atomic_load(&sd.reports) }
+shutdown_reports :: proc() -> int { return sd.reports.load(.Acquire) }
 
 // thread_join is waiting for `name` ("" when it is done).
 @(private)
@@ -180,47 +181,47 @@ shutdown_joining :: proc(name: string) {
 shutdown_line :: proc(line: string, level: log.Level = log.Level.Warning) {
 	log.log(level, line)
 	if sd.log_path == "" { return }
-	strings.allocator_builder_append_string(&sd.log, line)
-	strings.allocator_builder_append_byte(&sd.log, '\n')
-	_ = os.write_entire_file(sd.log_path, transmute([]byte)strings.allocator_builder_to_string(&sd.log))
+	strings.builder_write_string(&sd.log, line)
+	strings.builder_write_byte(&sd.log, '\n')
+	_ = os.write_entire_file(sd.log_path, transmute([]byte)strings.to_string(&sd.log))
 }
 
 @(private = "file")
 shutdown_watchdog :: proc(_: rawptr) {
 	next_report := time.Duration(sd.warn_ms) * time.Millisecond
-	for !sync.atomic_load(&sd.stop) {
-		if (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&sd.wake, sd.tick) { break }   // (the real clock on purpose: it watches a process whose loop may be what is stuck)
-		elapsed := os.tick_since(sd.start)
-		if elapsed < next_report || sync.atomic_load(&sd.stop) { continue }
+	for !sd.stop.load(.Acquire) {
+		if (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&sd.wake, sd.tick) { break }   // (the real clock on purpose: it watches a process whose loop may be what is stuck)
+		elapsed := time.monotonic_since(sd.start)
+		if elapsed < next_report || sd.stop.load(.Acquire) { continue }
 		next_report = elapsed + time.Second
 		sync.mutex_lock(&sd.mu)
 		step := string(sd.step[:sd.step_len])
 		joining := string(sd.joining[:sd.joining_len])
-		in_step := time.duration_seconds(os.tick_since(sd.step_start))
+		in_step := time.duration_seconds(time.monotonic_since(sd.step_start))
 		sync.mutex_unlock(&sd.mu)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&b, "shutdown: %.1f s since the window closed; step %q for %.1f s", fmt.value(time.duration_seconds(elapsed)), fmt.value(step), fmt.value(in_step))
-		if joining != "" { fmt.printf_builder(&b, "; waiting for thread %q", fmt.value(joining)) }
-		fmt.printf_builder(&b, "%v", fmt.value("; threads still running:"))
-		for name in threads_running(context.temp_allocator) { fmt.printf_builder(&b, " %s", fmt.value(name)) }
-		shutdown_line(strings.allocator_builder_to_string(&b))
-		sync.atomic_add(&sd.reports, 1)
+		b := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&b, "shutdown: {:.1f} s since the window closed; step {:q} for {:.1f} s", time.duration_seconds(elapsed), step, in_step)
+		if joining != "" { fmt.write(&b, "; waiting for thread {:q}", joining) }
+		fmt.write(&b, "{}", "; threads still running:")
+		for name in threads_running(context.temp_allocator) { fmt.write(&b, " {}", name) }
+		shutdown_line(strings.to_string(&b))
+		_ = sd.reports.add(1, .Acq_Rel)
 		if sd.force_ms > 0 && int(time.duration_milliseconds(elapsed)) >= sd.force_ms {
 			if shutdown_stacks_program != "" && sd.log_path != "" {
-				stacks_path := (strings.concatenate(context.temp_allocator, []string{sd.log_path, SHUTDOWN_STACKS_SUFFIX}) or_else "")
-				shutdown_line(fmt.printf_alloc(context.temp_allocator, "shutdown: what the threads are doing: %s", fmt.value(stacks_path)))
+				stacks_path := (strings.concatenate([]string{sd.log_path, SHUTDOWN_STACKS_SUFFIX}, context.temp_allocator) or_else "")
+				shutdown_line(fmt.temp("shutdown: what the threads are doing: {}", stacks_path))
 				shutdown_read_stacks(shutdown_stacks_program, stacks_path, SHUTDOWN_STACKS_WAIT_MS)
 				// (in the program's log too, not only in the file: a test's profile goes with the test, what it leaves is its log)
-				if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, stacks_path); err == .None { log.warning(fmt.printf_alloc(context.temp_allocator, "shutdown: the threads' stacks:\n%s", fmt.value(string(data)))) } else { shutdown_line("shutdown: the stacks were not read in time") }
+				if data, err := os.read_entire_file(stacks_path, context.temp_allocator); err == .None { log.warn(fmt.temp("shutdown: the threads' stacks:\n{}", string(data))) } else { shutdown_line("shutdown: the stacks were not read in time") }
 			}
-			last := fmt.printf_alloc(context.temp_allocator, "shutdown: still in step %q after %d ms: ending the process (the profile was saved before the teardown)", fmt.value(step), fmt.value(sd.force_ms))
+			last := fmt.temp("shutdown: still in step {:q} after {} ms: ending the process (the profile was saved before the teardown)", step, sd.force_ms)
 			shutdown_line(last, .Error)
 			// (on standard error at once too: the logger may write later, on another thread, and the process ends now)
-			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(last)))
+			_ = os.write_standard_error(fmt.temp("{}\n", last))
 			if shutdown_on_force != nil { shutdown_on_force() }
 			shutdown_force_exit()
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
@@ -229,11 +230,11 @@ shutdown_watchdog :: proc(_: rawptr) {
 phase :: proc(name: string) {
 	if !sd.phases_looked {
 		sd.phases_looked = true
-		_, sd.phases_on = os.lookup_env(context.temp_allocator, "WREN_PHASES")
-		sd.phases_since = os.tick_now()
+		_, sd.phases_on = os.lookup_env("WREN_PHASES", context.temp_allocator)
+		sd.phases_since = time.monotonic_now()
 	}
 	if !sd.phases_on { return }
-	now := os.tick_now()
-	if sd.phase_name != "" { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "phase %8.1f ms  %-34s (at %.1f ms)\n", fmt.value(time.duration_milliseconds(os.tick_diff(sd.phase_at, now))), fmt.value(sd.phase_name), fmt.value(time.duration_milliseconds(os.tick_diff(sd.phases_since, now))))) }
+	now := time.monotonic_now()
+	if sd.phase_name != "" { _ = os.write_standard_error(fmt.temp("phase {:8.1f} ms  {:<34} (at {:.1f} ms)\n", time.duration_milliseconds(time.monotonic_diff(sd.phase_at, now)), sd.phase_name, time.duration_milliseconds(time.monotonic_diff(sd.phases_since, now)))) }
 	sd.phase_name, sd.phase_at = name, now
 }

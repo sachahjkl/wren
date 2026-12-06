@@ -48,8 +48,8 @@ passkey_choice_offer :: proc(app: ^App, rq: ^page.Webauthn_Provider_Request) -> 
 	t := vault.vault_passkeys_for(v, rq.rp_id, rq.allow, passkey_rows_came, app)
 	if t == 0 { return false }
 	c.state, c.page_id, c.ticket, c.vault_ticket, c.sel = .Asking, rq.page_id, rq.ticket, t, 0
-	c.rp_id = strings.clone_or_empty(base.process_allocator(), rq.rp_id)
-	c.hash = strings.clone_or_empty(base.process_allocator(), rq.client_data_hash)
+	c.rp_id = (strings.clone(rq.rp_id, base.process_allocator()) or_else "")
+	c.hash = (strings.clone(rq.client_data_hash, base.process_allocator()) or_else "")
 	return true
 }
 
@@ -63,11 +63,11 @@ Choice_End :: enum u8 { Platform, Refuse }
 passkey_choice_end_later :: proc(app: ^App, how: Choice_End) {
 	c := &app.passkey_choice
 	J :: struct { page_id, ticket: u64, how: Choice_End }
-	j := memory.allocator_new(base.process_allocator(), J)
+	j := (memory.new(J, base.process_allocator()) or_else nil)
 	j^ = {c.page_id, c.ticket, how}
 	host.post(&app.loop, proc(data: rawptr) {
 		j := (^J)(data)
-		defer memory.allocator_free_ptr(base.process_allocator(), j)
+		defer memory.free(j, base.process_allocator())
 		switch j.how {
 		case .Platform: page.webauthn_provider_platform(j.page_id, j.ticket)
 		case .Refuse:   page.webauthn_provider_refuse(j.page_id, j.ticket)
@@ -99,13 +99,13 @@ passkey_rows_came :: proc(user: rawptr, ticket: u64, a: ^vault.Passkey_Answer) {
 		passkey_choice_reset(app)
 		return
 	}
-	c.rows = collections.array_alloc_make(base.process_allocator(), vault.Passkey_Row, len(a.rows))
+	c.rows = collections.array_make(vault.Passkey_Row, len(a.rows), base.process_allocator())
 	for r in a.rows {
-		collections.array_alloc_append(&c.rows, vault.Passkey_Row{
-			item = strings.clone_or_empty(base.process_allocator(), r.item), name = strings.clone_or_empty(base.process_allocator(), r.name),
-			username = strings.clone_or_empty(base.process_allocator(), r.username),
-			credential_id = strings.clone_or_empty(base.process_allocator(), r.credential_id),
-			user_handle = strings.clone_or_empty(base.process_allocator(), r.user_handle),
+		collections.append(&c.rows, vault.Passkey_Row{
+			item = (strings.clone(r.item, base.process_allocator()) or_else ""), name = (strings.clone(r.name, base.process_allocator()) or_else ""),
+			username = (strings.clone(r.username, base.process_allocator()) or_else ""),
+			credential_id = (strings.clone(r.credential_id, base.process_allocator()) or_else ""),
+			user_handle = (strings.clone(r.user_handle, base.process_allocator()) or_else ""),
 		})
 	}
 	c.sel = 0
@@ -202,7 +202,7 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 			ui.next({width = ui.fill(), height = ui.children_sum()})
 			if ui.column(.Start, {}, "###pc_col") {
 				ui.spacer(ui.px(em * 0.9))
-				if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s asks for a passkey. Use one of the Vault, or a security key or this device."), fmt.value(c.rp_id)), "###pc_hint"}) or_else "")) }
+				if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} asks for a passkey. Use one of the Vault, or a security key or this device."), c.rp_id), "###pc_hint"}, ui.frame_allocator()) or_else "")) }
 				ui.space(ui.LINE_GAP)
 				if signing {
 					ui.next({width = ui.fill(), height = ui.children_sum()})
@@ -210,17 +210,17 @@ passkey_choice_view :: proc(v: ^ui.View, app: ^App) {
 						ui.spinner("###vd_spinner", em * 1.3)
 						ui.space(ui.ICON_GAP)
 						ui.next({width = ui.fill(), height = ui.text_size()})
-						ui.label((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("The Vault signs in with the passkey."), "###pc_wait_text"}) or_else ""))
+						ui.label((strings.concatenate([]string{i18n.tr("The Vault signs in with the passkey."), "###pc_wait_text"}, ui.frame_allocator()) or_else ""))
 					}
 				} else {
-					for r, i in collections.array_alloc_slice(&c.rows) {
+					for r, i in collections.to_slice(&c.rows) {
 						title, detail := r.name, r.username
 						if title == "" { title, detail = r.username, "" }
 						if title == "" { title = i18n.tr("Passkey without a name") }
-						if ui.choice_row(fmt.printf_alloc(context.temp_allocator, "pc_row_%d", fmt.value(i)), i, &c.sel, title, detail, lucide.KEY_ROUND, app.lucide) { chosen = i }
+						if ui.choice_row(fmt.temp("pc_row_{}", i), i, &c.sel, title, detail, lucide.KEY_ROUND, app.lucide) { chosen = i }
 					}
 					last := c.rows.count
-					if ui.choice_row(fmt.printf_alloc(context.temp_allocator, "pc_row_%d", fmt.value(last)), last, &c.sel, i18n.tr("Use a security key or this device"), "", lucide.USB, app.lucide) { chosen = last }
+					if ui.choice_row(fmt.temp("pc_row_{}", last), last, &c.sel, i18n.tr("Use a security key or this device"), "", lucide.USB, app.lucide) { chosen = last }
 				}
 				ui.space(ui.LINE_GAP)
 			}

@@ -34,15 +34,15 @@ first_child_named :: proc(d: ^dom.Document, h: base.Handle, name: string) -> bas
 // tbody children in tree order, then the rows of its tfoot children.
 @(private)
 table_rows :: proc(d: ^dom.Document, table: base.Handle) -> collections.Array(base.Handle) {
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
+	out := collections.array_make(base.Handle, 16, context.temp_allocator)
 	for pass in 0 ..< 3 {
 		for ch := dom.get(d, table).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 			cn := dom.get(d, ch)
-			if pass == 1 && html_named(cn, "tr") { collections.array_alloc_append(&out, ch); continue }
+			if pass == 1 && html_named(cn, "tr") { collections.array_append(&out, ch); continue }
 			want := pass == 0 ? html_named(cn, "thead") : pass == 2 ? html_named(cn, "tfoot") : html_named(cn, "tbody")
 			if !want { continue }
 			for r := cn.first_child; r != base.NIL_HANDLE; r = dom.get(d, r).next {
-				if html_named(dom.get(d, r), "tr") { collections.array_alloc_append(&out, r) }
+				if html_named(dom.get(d, r), "tr") { collections.array_append(&out, r) }
 			}
 		}
 	}
@@ -52,10 +52,10 @@ table_rows :: proc(d: ^dom.Document, table: base.Handle) -> collections.Array(ba
 // The tr children of `h` (a section's rows), or its td / th children (a row's cells).
 @(private)
 children_named :: proc(d: ^dom.Document, h: base.Handle, cells: bool) -> collections.Array(base.Handle) {
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
+	out := collections.array_make(base.Handle, 16, context.temp_allocator)
 	for ch := dom.get(d, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		cn := dom.get(d, ch)
-		if cells ? (html_named(cn, "td") || html_named(cn, "th")) : html_named(cn, "tr") { collections.array_alloc_append(&out, ch) }
+		if cells ? (html_named(cn, "td") || html_named(cn, "th")) : html_named(cn, "tr") { collections.array_append(&out, ch) }
 	}
 	return out
 }
@@ -230,9 +230,9 @@ HTMLTableRowElement_rowIndex :: proc(c: ^Call, row: Api_Element) -> i32 {
 	d := c.page.doc
 	parent := row.data.parent
 	pn := jd_node(d, parent)
-	if html_named(pn, "table") { rows := table_rows(d, parent); return index_of_handle(collections.array_alloc_slice(&rows), H(row.handle)) }
+	if html_named(pn, "table") { rows := table_rows(d, parent); return index_of_handle(collections.array_to_slice(&rows), H(row.handle)) }
 	if is_table_section(pn) {
-		if gp := pn.parent; html_named(jd_node(d, gp), "table") { rows := table_rows(d, gp); return index_of_handle(collections.array_alloc_slice(&rows), H(row.handle)) }
+		if gp := pn.parent; html_named(jd_node(d, gp), "table") { rows := table_rows(d, gp); return index_of_handle(collections.array_to_slice(&rows), H(row.handle)) }
 	}
 	return -1
 }
@@ -242,8 +242,8 @@ HTMLTableRowElement_sectionRowIndex :: proc(c: ^Call, row: Api_Element) -> i32 {
 	d := c.page.doc
 	parent := row.data.parent
 	pn := jd_node(d, parent)
-	if html_named(pn, "table") { rows := table_rows(d, parent); return index_of_handle(collections.array_alloc_slice(&rows), H(row.handle)) }
-	if is_table_section(pn) { rows := children_named(d, parent, false); return index_of_handle(collections.array_alloc_slice(&rows), H(row.handle)) }
+	if html_named(pn, "table") { rows := table_rows(d, parent); return index_of_handle(collections.array_to_slice(&rows), H(row.handle)) }
+	if is_table_section(pn) { rows := children_named(d, parent, false); return index_of_handle(collections.array_to_slice(&rows), H(row.handle)) }
 	return -1
 }
 
@@ -253,7 +253,7 @@ HTMLTableCellElement_cellIndex :: proc(c: ^Call, cell: Api_Element) -> i32 {
 	parent := cell.data.parent
 	if !html_named(jd_node(d, parent), "tr") { return -1 }
 	cells := children_named(d, parent, true)
-	return index_of_handle(collections.array_alloc_slice(&cells), H(cell.handle))
+	return index_of_handle(collections.array_to_slice(&cells), H(cell.handle))
 }
 
 ////////////////////////////////
@@ -262,11 +262,11 @@ HTMLTableCellElement_cellIndex :: proc(c: ^Call, cell: Api_Element) -> i32 {
 // The concatenation of the data of the element's Text children.
 @(private)
 child_text_content :: proc(d: ^dom.Document, h: base.Handle) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for ch := dom.get(d, h).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
-		if n := dom.get(d, ch); n.kind == .Text { strings.allocator_builder_append_string(&b, n.text) }
+		if n := dom.get(d, ch); n.kind == .Text { strings.builder_write_string(&b, n.text) }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 HTMLTitleElement_text :: proc(c: ^Call, element: Api_Element) -> string { return child_text_content(c.page.doc, H(element.handle)) }

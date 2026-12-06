@@ -38,7 +38,7 @@ Posted :: struct {
 
 // Any thread. Hands an answer (owned by the loop from here on) or the end of the helper to the loop.
 transport_post :: proc(t: ^Transport, answer: ^Answer, exited: bool = false, broken: bool = false) {
-	p := memory.allocator_new(base.process_allocator(), Posted)
+	p, _ := memory.new(Posted, base.process_allocator())
 	p^ = {t = t, answer = answer, exited = exited, broken = broken}
 	host.post(t.loop, transport_posted, p)
 }
@@ -46,7 +46,7 @@ transport_post :: proc(t: ^Transport, answer: ^Answer, exited: bool = false, bro
 @(private)
 transport_posted :: proc(data: rawptr) {
 	p := (^Posted)(data)
-	defer memory.allocator_free_ptr(base.process_allocator(), p)
+	defer memory.free(p, base.process_allocator())
 	vault_deliver(p.t.vault, p.t, p.answer, p.exited, p.broken)
 }
 
@@ -55,5 +55,5 @@ transport_posted :: proc(data: rawptr) {
 transport_discard :: proc(data: rawptr) {
 	p := (^Posted)(data)
 	answer_free(p.answer)
-	memory.allocator_free_ptr(base.process_allocator(), p)
+	memory.free(p, base.process_allocator())
 }

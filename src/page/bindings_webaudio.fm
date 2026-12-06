@@ -4,6 +4,7 @@
 // page's thread. A graph is a host object: it goes (its thread joined) with its realm's reference, or with the page.
 
 mem :: #import "std:memory"
+#import "base:intrinsics"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "wb:base"
@@ -45,19 +46,19 @@ graph_vt := Object_VTable{
 		// (its Worker object lives on until the thread reports its exit; a page closing stops them all: workers_destroy)
 		if !p.closed { worklet_realm_stop(p, a) }
 		if p.media != nil {
-			for o, i in collections.array_alloc_slice(&p.media.audio_graphs) {
-				if o == a { collections.array_alloc_unordered_remove(&p.media.audio_graphs, i); break }
+			for o, i in collections.array_to_slice(&p.media.audio_graphs) {
+				if o == a { collections.unordered_remove(&p.media.audio_graphs, i); break }
 			}
 			// the players that send it their sound stop first
 			for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value;
 				if el.capture == nil || el.capture.graph != a.g { continue }
 				if el.player != nil { media.player_set_capture(el.player, nil, nil) }
-				mem.allocator_free_ptr(base.process_allocator(), el.capture)
+				mem.free_ptr(el.capture, base.process_allocator())
 				el.capture = nil
 			}
 		}
 		webaudio.graph_destroy(a.g)
-		mem.allocator_free_ptr(context.allocator, a)
+		mem.free_ptr(a, context.allocator)
 	},
 }
 
@@ -68,7 +69,7 @@ pcm_vt := Object_VTable{
 		b := (^Web_Audio_Pcm)(data)
 		p.held -= webaudio.pcm_bytes(b.pcm.channels, b.pcm.length)
 		webaudio.pcm_release(b.pcm)
-		mem.allocator_free_ptr(context.allocator, b)
+		mem.free_ptr(b, context.allocator)
 	},
 }
 
@@ -91,7 +92,7 @@ floats :: proc(b: []u8) -> []f32 { return ([^]f32)(raw_data(b))[:len(b) / size_o
 @(private)
 web_audio_activated :: proc(p: ^Page) {
 	if p.media == nil { return }
-	for a in collections.array_alloc_slice(&p.media.audio_graphs) {
+	for a in collections.array_to_slice(&p.media.audio_graphs) {
 		if a.wants_run { webaudio.graph_resume(a.g, a.latency) }
 	}
 }
@@ -108,13 +109,13 @@ allowed_to_start :: proc(p: ^Page) -> bool {
 // The tab's mute (the browser's side): the page is not told.
 web_audio_set_muted :: proc(p: ^Page, on: bool) {
 	if p.media == nil { return }
-	for a in collections.array_alloc_slice(&p.media.audio_graphs) { webaudio.graph_set_muted(a.g, on) }
+	for a in collections.array_to_slice(&p.media.audio_graphs) { webaudio.graph_set_muted(a.g, on) }
 }
 
 // A context of the page gives sound now (the speaker on its tab).
 web_audio_audible :: proc(p: ^Page) -> bool {
 	if p.media == nil { return false }
-	for a in collections.array_alloc_slice(&p.media.audio_graphs) {
+	for a in collections.array_to_slice(&p.media.audio_graphs) {
 		if webaudio.graph_audible(a.g) { return true }
 	}
 	return false
@@ -124,7 +125,7 @@ web_audio_audible :: proc(p: ^Page) -> bool {
 @(private = "file")
 graph_notify :: proc(user: rawptr) {
 	tok := (^Web_Audio_Token)(user)
-	t := (proc(_alloc: Allocator, _val: Web_Audio_Token) -> ^Web_Audio_Token { _p := mem.allocator_new(_alloc, Web_Audio_Token); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), tok^)
+	t := (proc(_alloc: Allocator, _val: Web_Audio_Token) -> ^Web_Audio_Token { _p := (mem.new(Web_Audio_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), tok^)
 	host.post(t.loop, graph_pump, t)
 }
 
@@ -132,7 +133,7 @@ graph_notify :: proc(user: rawptr) {
 graph_pump :: proc(data: rawptr) {
 	t := (^Web_Audio_Token)(data)
 	id, self := t.page_id, t.self
-	mem.allocator_free_ptr(base.process_allocator(), t)
+	mem.free_ptr(t, base.process_allocator())
 	p := page_by_id(id)
 	if p == nil || p.closed { return }
 	a := (^Web_Audio_Graph)(object_data(p, self, &graph_vt))
@@ -162,7 +163,7 @@ WebAudio_create :: proc(c: ^Call, rate: f64, channels, offline_frames: u32, late
 	if webaudio.pcm_bytes(int(channels), int(offline_frames)) > p.settings.webaudio.max_buffer_bytes { return 0 }
 	pm := media_pm(p)
 	if offline_frames == 0 && pm.audio_graphs.count >= p.settings.webaudio.max_contexts { return 0 }
-	a := mem.allocator_new(context.allocator, Web_Audio_Graph)
+	a := (mem.new(Web_Audio_Graph, context.allocator) or_else nil)
 	a.page, a.callback, a.user, a.owner = p, notify, u32(user), c.owner
 	a.offline = offline_frames > 0
 	a.latency = int((latency > 0 ? latency : p.settings.webaudio.latency_ms / 1000) * rate)
@@ -170,7 +171,7 @@ WebAudio_create :: proc(c: ^Call, rate: f64, channels, offline_frames: u32, late
 	a.self = object_create(p, &graph_vt, a, c.owner)
 	a.token = Web_Audio_Token{p.loop, page_id(p), a.self}
 	a.g.notify, a.g.notify_user = graph_notify, &a.token
-	if !a.offline { collections.array_alloc_append(&pm.audio_graphs, a) }
+	if !a.offline { collections.array_append(&pm.audio_graphs, a) }
 	return a.self
 }
 
@@ -197,8 +198,8 @@ WebAudio_close :: proc(c: ^Call, graph: u64) {
 	webaudio.graph_close(a.g)
 	// (the place among the running ones is free)
 	if c.page.media != nil {
-		for o, i in collections.array_alloc_slice(&c.page.media.audio_graphs) {
-			if o == a { collections.array_alloc_unordered_remove(&c.page.media.audio_graphs, i); break }
+		for o, i in collections.array_to_slice(&c.page.media.audio_graphs) {
+			if o == a { collections.unordered_remove(&c.page.media.audio_graphs, i); break }
 		}
 	}
 }
@@ -234,7 +235,7 @@ pcm_object :: proc(p: ^Page, pcm: ^webaudio.Pcm, owner: u32) -> u64 {
 		return 0
 	}
 	p.held += bytes
-	b := mem.allocator_new(context.allocator, Web_Audio_Pcm)
+	b := (mem.new(Web_Audio_Pcm, context.allocator) or_else nil)
 	b.pcm = pcm
 	return object_create(p, &pcm_vt, b, owner)
 }
@@ -409,9 +410,9 @@ WebAudio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64 {
 	if !(rate >= webaudio.MIN_SAMPLE_RATE && rate <= webaudio.MAX_SAMPLE_RATE) { return 0 }
 	p := c.page
 	pr := promise_create(p, c.owner)
-	j := mem.allocator_new(base.process_allocator(), Decode_Job)
+	j := (mem.new(Decode_Job, base.process_allocator()) or_else nil)
 	j^ = Decode_Job{page_id = page_id(p), promise = pr, owner = c.owner, rate = rate, max_bytes = p.settings.webaudio.max_buffer_bytes}
-	j.data = mem.allocator_make_slice(base.process_allocator(), u8, len(data))
+	j.data = (mem.make_slice(u8, len(data), base.process_allocator()) or_else nil)
 	copy(j.data, data)
 	work :: proc(d: rawptr) {
 		j := (^Decode_Job)(d)
@@ -430,8 +431,8 @@ WebAudio_decode :: proc(c: ^Call, data: []u8, rate: f64) -> u64 {
 @(private = "file")
 decode_done :: proc(j: ^Decode_Job) {
 	defer {
-		mem.allocator_free_slice(base.process_allocator(), j.data)
-		mem.allocator_free_ptr(base.process_allocator(), j)
+		mem.free_slice(j.data, base.process_allocator())
+		mem.free_ptr(j, base.process_allocator())
 	}
 	p := page_by_id(j.page_id)
 	if p == nil || p.closed { webaudio.pcm_release(j.result); return }
@@ -452,7 +453,7 @@ WebAudio_captureElement :: proc(c: ^Call, graph: u64, node: i32, element: Api_El
 	p := c.page
 	a := (^Web_Audio_Graph)(object_data(p, graph, &graph_vt))
 	if a == nil || p.media == nil { return false }
-	el := collections.map_alloc_get_or_zero(&p.media.elements, base.Handle(element.handle))
+	el := (collections.map_get(&p.media.elements, base.Handle(element.handle)) or_else {})
 	if el == nil { return false }
 	web_audio_capture(el, a, node)
 	return true
@@ -472,9 +473,9 @@ capture_sink :: proc(user: rawptr, samples: []f32, rate: int) {
 
 @(private)
 web_audio_capture :: proc(el: ^Media_Element, a: ^Web_Audio_Graph, node: i32) {
-	cap := mem.allocator_new(base.process_allocator(), Web_Audio_Capture)
+	cap := (mem.new(Web_Audio_Capture, base.process_allocator()) or_else nil)
 	cap^ = Web_Audio_Capture{a.g, node}
-	if el.capture != nil { mem.allocator_free_ptr(base.process_allocator(), el.capture) }
+	if el.capture != nil { mem.free_ptr(el.capture, base.process_allocator()) }
 	el.capture = cap
 	media_capture_apply(el)
 }
@@ -568,7 +569,7 @@ worklet_realm_poll :: proc(p: ^Page, g: ^Worker_Global) {
 	w := g.worklet
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead {
-		sync.atomic_store(&g.link.stop, true)
+		intrinsics.atomic_store(&g.link.stop, true)
 		return
 	}
 	for {
@@ -583,10 +584,10 @@ worklet_realm_poll :: proc(p: ^Page, g: ^Worker_Global) {
 		p.objects.draining = false
 		webaudio.worklet_finish(w, .Failed)   // (no answer from JavaScript: it did not get that far)
 		if res != .Ok {
-			sync.atomic_store(&g.link.stop, true)
+			intrinsics.atomic_store(&g.link.stop, true)
 			return
 		}
-		mem.allocator_free_all(context.temp_allocator)
+		mem.free_all(context.temp_allocator)
 	}
 }
 
@@ -604,6 +605,6 @@ WebAudio_iirResponse :: proc(c: ^Call, graph: u64, node: i32, frequencies, magni
 web_audio_live_nodes :: proc(p: ^Page) -> int {
 	if p.media == nil { return 0 }
 	n := 0
-	for a in collections.array_alloc_slice(&p.media.audio_graphs) { n += webaudio.live_nodes(a.g) }
+	for a in collections.array_to_slice(&p.media.audio_graphs) { n += webaudio.live_nodes(a.g) }
 	return n
 }

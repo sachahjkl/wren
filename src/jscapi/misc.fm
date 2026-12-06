@@ -109,7 +109,7 @@ adopted_free :: proc(data: [^]u8, user: rawptr) {
 	a := cast(^Adopted)user
 	a.fn(wrt(a.rt), a.opaque, rawptr(data), 0)
 	context = api_context
-	mem.allocator_free_ptr(host_allocator, a)
+	mem.free(a, host_allocator)
 }
 
 @(private)
@@ -126,13 +126,13 @@ new_buffer :: proc(ctx: ^js._Pkg_Context, buf: [^]u8, len: uint, max_len: uint, 
 		ab.byte_length = int(len)
 		ab.external = true
 		if realloc_func != nil {
-			a := mem.allocator_new(host_allocator, Adopted)
+			a := (mem.new(Adopted, host_allocator) or_else nil)
 			a.fn, a.opaque, a.rt = realloc_func, opaque, ctx.rt
 			ab.free_proc = adopted_free
 			ab.free_user = a
 		}
 	} else if len > 0 {
-		mem.copy_mem(ab.data, buf, int(len))
+		mem.bytes_copy(([^]u8)(ab.data)[:int(len)], ([^]u8)(buf)[:int(len)])
 	}
 	return o
 }
@@ -282,7 +282,7 @@ JS_AddModuleExport :: proc "c" (c: ^_Pkg_Context, mdef: ^Module_Def, name: cstri
 	ctx := jctx(c)
 	mod := mod_of(mdef)
 	a := js.atom_from_utf8(ctx.rt, string(name))
-	collections.array_alloc_append(&mod.exports, js.Export_Entry{kind = 0, var_idx = -1, local_name = a, export_name = a, var_ref = js.var_ref_new_detached(ctx.rt, js.UNDEFINED)})
+	collections.append(&mod.exports, js.Export_Entry{kind = 0, var_idx = -1, local_name = a, export_name = a, var_ref = js.var_ref_new_detached(ctx.rt, js.UNDEFINED)})
 	return 0
 }
 
@@ -291,7 +291,7 @@ JS_SetModuleExport :: proc "c" (c: ^_Pkg_Context, mdef: ^Module_Def, name: cstri
 	ctx := jctx(c)
 	mod := mod_of(mdef)
 	a := js.atom_from_utf8(ctx.rt, string(name))
-	for &e in collections.array_alloc_slice(&mod.exports) {
+	for &e in collections.to_slice(&mod.exports) {
 		if e.export_name == a && e.var_ref != nil {
 			e.var_ref.value = dec(val)
 			disown(val)
@@ -363,7 +363,7 @@ JS_SetModuleLoaderFunc2 :: proc "c" (r: ^Runtime, normalize: Module_Normalize, l
 
 @(private)
 cstr_tmp :: proc(rt: ^js.Runtime, s: string) -> cstring {
-	b := mem.allocator_make_slice(js.tmp(rt), u8, len(s) + 1)
+	b := (mem.make_slice(u8, len(s) + 1, js.tmp(rt)) or_else nil)
 	copy(b, s)
 	return cstring(raw_data(b))
 }

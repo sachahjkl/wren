@@ -41,12 +41,12 @@ mql_vt := Object_VTable{
 	name = "MediaQueryList",
 	destroy = proc(p: ^Page, data: rawptr) {
 		m := (^Media_Query_List)(data)
-		if mp, ok := collections.map_alloc_get(&media_pages, p); ok {
-			for h, i in collections.array_alloc_slice(&mp.lists) { if h == m.self { collections.array_alloc_unordered_remove(&mp.lists, i); break } }
+		if mp, ok := collections.map_get(&media_pages, p); ok {
+			for h, i in collections.array_to_slice(&mp.lists) { if h == m.self { collections.unordered_remove(&mp.lists, i); break } }
 		}
 		base.arena_destroy(&m.arena)
-		memory.allocator_free_string(context.allocator, m.media)
-		memory.allocator_free_ptr(context.allocator, m)
+		memory.free_string(m.media, context.allocator)
+		memory.free_ptr(m, context.allocator)
 	},
 }
 
@@ -55,16 +55,16 @@ lookup_MediaQueryList :: proc(c: ^Call, h: u64) -> ^Media_Query_List { return mq
 
 @(private)
 media_page :: proc(p: ^Page) -> ^Media_Page {
-	if mp, ok := collections.map_alloc_get(&media_pages, p); ok { return mp }
-	mp := memory.allocator_new(context.allocator, Media_Page)
-	collections.map_alloc_set(&media_pages, p, mp)
+	if mp, ok := collections.map_get(&media_pages, p); ok { return mp }
+	mp := (memory.new(Media_Page, context.allocator) or_else nil)
+	collections.map_set(&media_pages, p, mp)
 	cleanup :: proc(data: rawptr) {
 		pg := (^Page)(data)
-		if mp, ok := collections.map_alloc_get(&media_pages, pg); ok {
-			collections.array_alloc_destroy(&mp.lists)
-			memory.allocator_free_ptr(context.allocator, mp)
-			collections.map_alloc_delete_key(&media_pages, pg)
-			if media_pages.count == 0 { collections.map_alloc_destroy(&media_pages); media_pages = nil }   // made again by the next page
+		if mp, ok := collections.map_get(&media_pages, pg); ok {
+			collections.array_destroy(&mp.lists)
+			memory.free_ptr(mp, context.allocator)
+			collections.map_remove(&media_pages, pg)
+			if media_pages.count == 0 { collections.map_destroy(&media_pages); media_pages = nil }   // made again by the next page
 		}
 	}
 	// runs before page_cleanup destroys the objects (registered after it): the destructor tolerates the missing entry
@@ -84,7 +84,7 @@ page_media_env :: proc(e: ^style.Engine, viewport_w, viewport_h, dppx: f64) -> c
 // the list would report a change nothing made.
 @(private)
 media_env :: proc(p: ^Page) -> css.Media_Env {
-	if mp, ok := collections.map_alloc_get(&media_pages, p); ok && mp.has_env { return mp.env }
+	if mp, ok := collections.map_get(&media_pages, p); ok && mp.has_env { return mp.env }
 	if p.engine == nil { return css.Media_Env{type = .Screen, dppx = 1, color_bits = 24} }
 	if p.styled == nil && p.worker == nil {
 		if s := js_dom_state(p); s.layout.has {
@@ -103,23 +103,23 @@ mql_eval :: proc(m: ^Media_Query_List, env: css.Media_Env) -> bool {
 
 // "change" for every list whose result differs in `env` (called by the page's style computation: styles.odin).
 media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
-	mp, ok := collections.map_alloc_get(&media_pages, p)
+	mp, ok := collections.map_get(&media_pages, p)
 	if !ok { return }
 	if mp.has_env && mp.env == env { return }
 	mp.env, mp.has_env = env, true
 	changed := false
-	for h in collections.array_alloc_slice(&mp.lists) {
+	for h in collections.array_to_slice(&mp.lists) {
 		m := mql_get(p, h)
 		if m != nil && mql_eval(m, env) != m.matches { changed = true; break }
 	}
 	if !changed { return }
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		if pg == nil { return }
-		mp, ok := collections.map_alloc_get(&media_pages, pg)
+		mp, ok := collections.map_get(&media_pages, pg)
 		if !ok { return }
 		// the lists in creation order, each one reporting its new result
-		lists := memory.allocator_make_slice(context.temp_allocator, u64, mp.lists.count)
-		copy(lists, collections.array_alloc_slice(&mp.lists))
+		lists := (memory.make_slice(u64, mp.lists.count, context.temp_allocator) or_else nil)
+		copy(lists, collections.array_to_slice(&mp.lists))
 		for h in lists {
 			m := mql_get(pg, h)
 			if m == nil { continue }
@@ -137,40 +137,40 @@ media_queries_update :: proc(p: ^Page, env: css.Media_Env) {
 // serialization, which would need the parsed form written back).
 @(private)
 media_text :: proc(query: string, list: css.Media_Query_List) -> string {
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	depth, start := 0, 0
 	for i in 0 ..< len(query) {
 		switch query[i] {
 		case '(': depth += 1
 		case ')': depth = max(depth - 1, 0)
-		case ',': if depth == 0 { collections.array_alloc_append(&parts, query[start:i]); start = i + 1 }
+		case ',': if depth == 0 { collections.array_append(&parts, query[start:i]); start = i + 1 }
 		}
 	}
-	collections.array_alloc_append(&parts, query[start:])
-	b := strings.allocator_builder_make(context.allocator)
-	for part, k in collections.array_alloc_slice(&parts) {
-		if k > 0 { strings.allocator_builder_append_string(&b, ", ") }
+	collections.array_append(&parts, query[start:])
+	b := strings.builder_make(0, context.allocator)
+	for part, k in collections.array_to_slice(&parts) {
+		if k > 0 { strings.builder_write_string(&b, ", ") }
 		// the parser's mark of an invalid query: "not all" with no condition
 		if k < len(list) && list[k].negated && list[k].type == .All && list[k].condition == nil {
-			strings.allocator_builder_append_string(&b, "not all")
+			strings.builder_write_string(&b, "not all")
 			continue
 		}
 		space := false
 		for r in strings.trim_space(part) {
 			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' { space = true; continue }
-			last := strings.builder_len(b) > 0 ? b.data[b.length - 1] : ' '
-			if space && last != '(' && last != ' ' && r != ')' && r != ':' { strings.allocator_builder_append_byte(&b, ' ') }
+			last := strings.builder_len(&b) > 0 ? b.buffer[b.length - 1] : ' '
+			if space && last != '(' && last != ' ' && r != ')' && r != ':' { strings.builder_write_byte(&b, ' ') }
 			space = false
-			strings.allocator_builder_append_rune(&b, u32(r >= 'A' && r <= 'Z' ? r + 32 : r))
+			strings.builder_write_rune(&b, rune(r >= 'A' && r <= 'Z' ? r + 32 : r))
 			if r == ':' { space = true }
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 MediaQueryList_create :: proc(c: ^Call, query: string) -> u64 {
 	p := c.page
-	m := memory.allocator_new(context.allocator, Media_Query_List)
+	m := (memory.new(Media_Query_List, context.allocator) or_else nil)
 	m.page = p
 	alloc := base.arena_allocator(&m.arena)
 	opt := p.engine != nil ? style.parse_options(&p.engine.settings) : css.Parse_Options{}
@@ -181,11 +181,11 @@ MediaQueryList_create :: proc(c: ^Call, query: string) -> u64 {
 		m.list = css.parse_media_query_list(vals, alloc)
 		m.invalid = len(m.list) == 0
 	}
-	m.media = m.invalid ? strings.clone_or_empty(context.allocator, "not all") : media_text(query, m.list)
+	m.media = m.invalid ? (strings.clone("not all", context.allocator) or_else "") : media_text(query, m.list)
 	m.matches = mql_eval(m, media_env(p))
 	m.self = object_create(p, &mql_vt, m, c.owner)
 	mp := media_page(p)
-	collections.array_alloc_append(&mp.lists, m.self)
+	collections.array_append(&mp.lists, m.self)
 	return m.self
 }
 

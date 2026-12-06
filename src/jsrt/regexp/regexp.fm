@@ -67,22 +67,22 @@ Captures :: struct {
 }
 
 captures_destroy :: proc(c: ^Captures) {
-	collections.array_alloc_destroy(&c.groups)
+	collections.destroy(&c.groups)
 	c.groups = nil
 }
 
 destroy :: proc(re: ^Regexp) {
-	collections.array_alloc_destroy(&re.bytecode)
-	for &r in collections.array_alloc_slice(&re.ranges) { uni.cr_destroy(&r) }
-	collections.array_alloc_destroy(&re.ranges)
-	for n in collections.array_alloc_slice(&re.group_names) { memory.allocator_free_string(re.allocator, n) }
-	collections.array_alloc_destroy(&re.group_names)
-	collections.array_alloc_destroy(&re.group_indices)
+	collections.destroy(&re.bytecode)
+	for &r in collections.to_slice(&re.ranges) { uni.cr_destroy(&r) }
+	collections.destroy(&re.ranges)
+	for n in collections.to_slice(&re.group_names) { memory.free(n, re.allocator) }
+	collections.destroy(&re.group_names)
+	collections.destroy(&re.group_indices)
 	re^ = {}
 }
 
 named_group_index :: proc(re: ^Regexp, name: string) -> (int, bool) {
-	for n, i in collections.array_alloc_slice(&re.group_names) {
+	for n, i in collections.to_slice(&re.group_names) {
 		if n == name { return re.group_indices.data[i], true }
 	}
 	return 0, false
@@ -113,17 +113,17 @@ parse_flags :: proc(s: string) -> (flags: Flags, ok: bool) {
 }
 
 flags_to_string :: proc(flags: Flags, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	// Canonical order per spec: d g i m s u v y.
-	if .Indices in flags      { strings.allocator_builder_append_byte(&b, 'd') }
-	if .Global in flags       { strings.allocator_builder_append_byte(&b, 'g') }
-	if .Ignore_Case in flags  { strings.allocator_builder_append_byte(&b, 'i') }
-	if .Multiline in flags    { strings.allocator_builder_append_byte(&b, 'm') }
-	if .Dot_All in flags      { strings.allocator_builder_append_byte(&b, 's') }
-	if .Unicode in flags      { strings.allocator_builder_append_byte(&b, 'u') }
-	if .Unicode_Sets in flags { strings.allocator_builder_append_byte(&b, 'v') }
-	if .Sticky in flags       { strings.allocator_builder_append_byte(&b, 'y') }
-	return strings.allocator_builder_to_string(&b)
+	if .Indices in flags      { strings.builder_write_byte(&b, 'd') }
+	if .Global in flags       { strings.builder_write_byte(&b, 'g') }
+	if .Ignore_Case in flags  { strings.builder_write_byte(&b, 'i') }
+	if .Multiline in flags    { strings.builder_write_byte(&b, 'm') }
+	if .Dot_All in flags      { strings.builder_write_byte(&b, 's') }
+	if .Unicode in flags      { strings.builder_write_byte(&b, 'u') }
+	if .Unicode_Sets in flags { strings.builder_write_byte(&b, 'v') }
+	if .Sticky in flags       { strings.builder_write_byte(&b, 'y') }
+	return strings.to_string(&b)
 }
 
 unicode_mode :: proc(flags: Flags) -> bool {

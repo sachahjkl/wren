@@ -108,7 +108,7 @@ Cache_Writer :: struct {
 	queue:         collections.Array(Cache_Disk_Op),
 	head:          int,
 	dirty_pending: bool,
-	dirty_since:   time.Tick,
+	dirty_since:   time.Monotonic_Instant,
 	flush_req:     u64,
 	done_seq:      u64,
 	stopping:      bool,
@@ -120,48 +120,48 @@ cache_alloc :: #force_inline proc() -> Allocator { return base.process_allocator
 
 @(private)
 cached_free :: proc(e: ^Cached_Response) {
-	memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.method); memory.allocator_free_string(context.allocator, e.status_text); memory.allocator_free_string(context.allocator, e.response_url); memory.allocator_free_string(context.allocator, e.headers); memory.allocator_free_string(context.allocator, e.req_headers); memory.allocator_free_slice(context.allocator, e.body)
+	memory.free_string(e.url, context.allocator); memory.free_string(e.method, context.allocator); memory.free_string(e.status_text, context.allocator); memory.free_string(e.response_url, context.allocator); memory.free_string(e.headers, context.allocator); memory.free_string(e.req_headers, context.allocator); memory.free_slice(e.body, context.allocator)
 }
 
 @(private = "file")
 id_bucket_add :: proc(m: ^collections.Map(string, collections.Array(u64)), key: string, id: u64) {
-	if list, ok := collections.map_alloc_get_ptr(m, key); ok {
-		collections.array_alloc_append(list, id)
+	if list := collections.get_ptr(m, key); list != nil {
+		collections.array_append(list, id)
 		return
 	}
-	list := collections.array_alloc_make(context.allocator, u64, 2)
-	collections.array_alloc_append(&list, id)
-	collections.map_alloc_set(m, strings.clone_or_empty(context.allocator, key), list)
+	list := collections.array_make(u64, 2, context.allocator)
+	collections.array_append(&list, id)
+	collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), list)
 }
 
 @(private = "file")
 id_bucket_remove :: proc(m: ^collections.Map(string, collections.Array(u64)), key: string, id: u64) {
-	list, ok := collections.map_alloc_get_ptr(m, key)
-	if !ok { return }
-	for x, i in collections.array_alloc_slice(list) {
+	list := collections.get_ptr(m, key)
+	if list == nil { return }
+	for x, i in collections.array_to_slice(list) {
 		if x == id {
-			collections.array_alloc_ordered_remove(list, i)
+			collections.ordered_remove(list, i)
 			break
 		}
 	}
 	if list.count == 0 {
-		collections.array_alloc_destroy(list)
-		k, _ := collections.map_alloc_delete_key_kv(m, key)
-		memory.allocator_free_string(context.allocator, k)
+		collections.array_destroy(list)
+		k, _, _ := collections.remove_kv(m, key)
+		memory.free_string(k, context.allocator)
 	}
 }
 
 @(private = "file")
 named_index_add :: proc(c: ^Named_Cache, idx: int) {
 	e := &c.entries.data[idx]
-	collections.map_alloc_set(&c.by_id, e.id, idx)
+	collections.map_set(&c.by_id, e.id, idx)
 	id_bucket_add(&c.by_url, cache_url_key(e.url, false), e.id)
 	id_bucket_add(&c.by_base_url, cache_url_key(e.url, true), e.id)
 }
 
 @(private = "file")
 named_index_remove :: proc(c: ^Named_Cache, e: ^Cached_Response) {
-	collections.map_alloc_delete_key(&c.by_id, e.id)
+	collections.map_remove(&c.by_id, e.id)
 	id_bucket_remove(&c.by_url, cache_url_key(e.url, false), e.id)
 	id_bucket_remove(&c.by_base_url, cache_url_key(e.url, true), e.id)
 }
@@ -185,33 +185,33 @@ named_remove_indices :: proc(c: ^Named_Cache, indices: []int) {
 		if write_at != read_at {
 			c.entries.data[write_at] = c.entries.data[read_at]
 		}
-		collections.map_alloc_set(&c.by_id, c.entries.data[write_at].id, write_at)
+		collections.map_set(&c.by_id, c.entries.data[write_at].id, write_at)
 		write_at += 1
 	}
-	_ = collections.array_alloc_resize(&c.entries, write_at)
+	_ = collections.array_resize(&c.entries, write_at)
 }
 
 @(private)
 named_free :: proc(c: ^Named_Cache) {
-	for &e in collections.array_alloc_slice(&c.entries) { cached_free(&e) }
-	collections.array_alloc_destroy(&c.entries)
-	collections.map_alloc_destroy(&c.by_id)
-	for _me0 in c.by_url.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_destroy(&v); memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&c.by_url)
-	for _me1 in c.by_base_url.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.array_alloc_destroy(&v); memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&c.by_base_url)
-	memory.allocator_free_string(context.allocator, c.name)
-	memory.allocator_free_ptr(context.allocator, c)
+	for &e in collections.array_to_slice(&c.entries) { cached_free(&e) }
+	collections.array_destroy(&c.entries)
+	collections.map_destroy(&c.by_id)
+	for _me0 in c.by_url.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_destroy(&v); memory.free_string(k, context.allocator) }
+	collections.map_destroy(&c.by_url)
+	for _me1 in c.by_base_url.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.array_destroy(&v); memory.free_string(k, context.allocator) }
+	collections.map_destroy(&c.by_base_url)
+	memory.free_string(c.name, context.allocator)
+	memory.free_ptr(c, context.allocator)
 }
 
 @(private = "file")
 origin_free :: proc(oc: ^Origin_Caches) {
-	for c in collections.array_alloc_slice(&oc.caches) { named_free(c) }
-	collections.array_alloc_destroy(&oc.caches)
-	collections.map_alloc_destroy(&oc.by_name)
-	memory.allocator_free_string(context.allocator, oc.origin)
-	memory.allocator_free_string(context.allocator, oc.dir)
-	memory.allocator_free_ptr(context.allocator, oc)
+	for c in collections.array_to_slice(&oc.caches) { named_free(c) }
+	collections.array_destroy(&oc.caches)
+	collections.map_destroy(&oc.by_name)
+	memory.free_string(oc.origin, context.allocator)
+	memory.free_string(oc.dir, context.allocator)
+	memory.free_ptr(oc, context.allocator)
 }
 
 ////////////////////////////////
@@ -220,11 +220,11 @@ origin_free :: proc(oc: ^Origin_Caches) {
 @(private = "file")
 cache_disk_op_free :: proc(op: ^Cache_Disk_Op) {
 	pa := cache_alloc()
-	memory.allocator_free_string(pa, op.origin_key)
-	memory.allocator_free_string(pa, op.cache_name)
-	memory.allocator_free_string(pa, op.dir)
-	memory.allocator_free_string(pa, op.path)
-	memory.allocator_free_slice(pa, op.body)
+	memory.free_string(op.origin_key, pa)
+	memory.free_string(op.cache_name, pa)
+	memory.free_string(op.dir, pa)
+	memory.free_string(op.path, pa)
+	memory.free_slice(op.body, pa)
 	op^ = {}
 }
 
@@ -233,16 +233,16 @@ cache_disk_op_free :: proc(op: ^Cache_Disk_Op) {
 cache_writer_ensure_locked :: proc(store: ^Cache_Store) -> ^Cache_Writer {
 	if store.writer != nil { return store.writer }
 	pa := cache_alloc()
-	w := memory.allocator_new(pa, Cache_Writer)
+	w := (memory.new(Cache_Writer, pa) or_else nil)
 	w.store = store
-	w.queue = collections.array_alloc_make(pa, Cache_Disk_Op, 0)
+	w.queue = collections.array_make(Cache_Disk_Op, 0, pa)
 	prev_alloc := context.allocator
 	_ctx_0 := context; _ctx_0.allocator = pa; context = _ctx_0
 	w.thread = host.thread_start(cache_writer_main, w, priority = .Below_Normal, name = "wren-cache-writer")
 	_ctx_1 := context; _ctx_1.allocator = prev_alloc; context = _ctx_1
 	if w.thread == nil {
-		collections.array_alloc_destroy(&w.queue)
-		memory.allocator_free_ptr(pa, w)
+		collections.array_destroy(&w.queue)
+		memory.free_ptr(w, pa)
 		return nil
 	}
 	store.writer = w
@@ -255,11 +255,11 @@ cache_writer_push_locked :: proc(store: ^Cache_Store, op: Cache_Disk_Op, mark_di
 	w := cache_writer_ensure_locked(store)
 	if w == nil { return false }
 	sync.mutex_lock(&w.mu)
-	collections.array_alloc_append(&w.queue, op)
+	collections.array_append(&w.queue, op)
 	if mark_dirty {
 		if !w.dirty_pending {
 			w.dirty_pending = true
-			w.dirty_since = os.tick_now()
+			w.dirty_since = time.monotonic_now()
 		}
 	}
 	sync.cond_signal(&w.cond)
@@ -278,7 +278,7 @@ cache_writer_mark_dirty_locked :: proc(store: ^Cache_Store, oc: ^Origin_Caches) 
 	sync.mutex_lock(&w.mu)
 	if !w.dirty_pending {
 		w.dirty_pending = true
-		w.dirty_since = os.tick_now()
+		w.dirty_since = time.monotonic_now()
 		sync.cond_signal(&w.cond)
 	}
 	sync.mutex_unlock(&w.mu)
@@ -290,17 +290,17 @@ cache_writer_mark_dirty_locked :: proc(store: ^Cache_Store, oc: ^Origin_Caches) 
 cache_writer_exec :: proc(store: ^Cache_Store, op: ^Cache_Disk_Op) {
 	switch op.kind {
 	case .Write_Body:
-		if op.dir != "" && !os.path_exists(op.dir) { _ = os.make_directory_all_err(op.dir) }
+		if op.dir != "" && !os.exists(op.dir) { _ = os.make_directory_all(op.dir) }
 		err := os.write_entire_file(op.path, op.body)
-		if err {
+		if err == .None {
 			// Body is now durable on disk; release its in-memory write-behind copy if this entry is still live.
 			sync.mutex_lock(&store.mu)
-			if oc, ok := collections.map_alloc_get(&store.origins, op.origin_key); ok && oc.dir != "" {
-				if c, cok := collections.map_alloc_get(&oc.by_name, op.cache_name); cok {
-					if idx, iok := collections.map_alloc_get(&c.by_id, op.id); iok {
+			if oc, ok := collections.map_get(&store.origins, op.origin_key); ok && oc.dir != "" {
+				if c, cok := collections.map_get(&oc.by_name, op.cache_name); cok {
+					if idx, iok := collections.map_get(&c.by_id, op.id); iok {
 						e := &c.entries.data[idx]
 						if e.body_resident {
-							memory.allocator_free_slice(cache_alloc(), e.body)
+							memory.free_slice(e.body, cache_alloc())
 							e.body = nil
 							e.body_resident = false
 						}
@@ -325,33 +325,33 @@ Index_Snapshot :: struct {
 @(private = "file")
 cache_writer_flush_dirty :: proc(store: ^Cache_Store) {
 	pa := cache_alloc()
-	snaps := collections.array_alloc_make(pa, Index_Snapshot, 0)
-	defer collections.array_alloc_destroy(&snaps)
+	snaps := collections.array_make(Index_Snapshot, 0, pa)
+	defer collections.array_destroy(&snaps)
 
 	sync.mutex_lock(&store.mu)
 	for _me0 in store.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; oc := _me0.value;
 		if !oc.dirty || oc.dir == "" { continue }
-		collections.array_alloc_append(&snaps, Index_Snapshot{
-			key  = strings.clone_or_empty(pa, k),
-			dir  = strings.clone_or_empty(pa, oc.dir),
+		collections.array_append(&snaps, Index_Snapshot{
+			key  = (strings.clone(k, pa) or_else ""),
+			dir  = (strings.clone(oc.dir, pa) or_else ""),
 			data = cache_index_serialize(oc, pa),
 		})
 		oc.dirty = false
 	}
 	sync.mutex_unlock(&store.mu)
 
-	for s in collections.array_alloc_slice(&snaps) {
-		_ = os.make_directory_all_err(s.dir)
-		path := (strings.concatenate(context.temp_allocator, []string{s.dir, "/index.wcs"}) or_else "")
+	for s in collections.array_to_slice(&snaps) {
+		_ = os.make_directory_all(s.dir)
+		path := (strings.concatenate([]string{s.dir, "/index.wcs"}, context.temp_allocator) or_else "")
 		if !base.file_write_atomic(path, s.data) {
 			// Restore dirty flag so a later flush or shutdown retries.
 			sync.mutex_lock(&store.mu)
-			if oc, ok := collections.map_alloc_get(&store.origins, s.key); ok { oc.dirty = true }
+			if oc, ok := collections.map_get(&store.origins, s.key); ok { oc.dirty = true }
 			sync.mutex_unlock(&store.mu)
 		}
-		memory.allocator_free_string(pa, s.key)
-		memory.allocator_free_string(pa, s.dir)
-		memory.allocator_free_slice(pa, s.data)
+		memory.free_string(s.key, pa)
+		memory.free_string(s.dir, pa)
+		memory.free_slice(s.data, pa)
 	}
 }
 
@@ -368,7 +368,7 @@ cache_writer_main :: proc(data: rawptr) {
 			if w.stopping { break }
 			if w.flush_req > w.done_seq { break }
 			if w.dirty_pending {
-				elapsed := os.tick_since(w.dirty_since)
+				elapsed := time.monotonic_since(w.dirty_since)
 				if elapsed >= debounce { break }
 				sync.cond_wait_with_timeout(&w.cond, &w.mu, debounce - elapsed)
 				continue
@@ -381,23 +381,23 @@ cache_writer_main :: proc(data: rawptr) {
 			w.queue.data[w.head] = {}
 			w.head += 1
 			if w.head == w.queue.count {
-				collections.array_alloc_clear(&w.queue)
+				collections.array_clear(&w.queue)
 				w.head = 0
 			} else if w.head >= 64 && w.head * 2 >= w.queue.count {
-				n := copy(collections.array_alloc_slice(&w.queue), collections.array_alloc_slice(&w.queue)[w.head:])
-				_ = collections.array_alloc_resize(&w.queue, n)
+				n := copy(collections.array_to_slice(&w.queue), collections.array_to_slice(&w.queue)[w.head:])
+				_ = collections.array_resize(&w.queue, n)
 				w.head = 0
 			}
 			sync.mutex_unlock(&w.mu)
 			cache_writer_exec(w.store, &op)
 			cache_disk_op_free(&op)
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 			continue
 		}
 
 		stopping := w.stopping
 		target_flush := w.flush_req
-		do_flush := stopping || target_flush > w.done_seq || (w.dirty_pending && os.tick_since(w.dirty_since) >= debounce)
+		do_flush := stopping || target_flush > w.done_seq || (w.dirty_pending && time.monotonic_since(w.dirty_since) >= debounce)
 		if do_flush {
 			w.dirty_pending = false
 		}
@@ -405,7 +405,7 @@ cache_writer_main :: proc(data: rawptr) {
 
 		if do_flush {
 			cache_writer_flush_dirty(w.store)
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 
 		sync.mutex_lock(&w.mu)
@@ -461,9 +461,9 @@ cache_store_shutdown :: proc() {
 		sync.cond_broadcast(&w.cond)
 		sync.mutex_unlock(&w.mu)
 		host.thread_join(w.thread)
-		for &op in collections.array_alloc_slice(&w.queue)[w.head:] { cache_disk_op_free(&op) }
-		collections.array_alloc_destroy(&w.queue)
-		memory.allocator_free_ptr(cache_alloc(), w)
+		for &op in collections.array_to_slice(&w.queue)[w.head:] { cache_disk_op_free(&op) }
+		collections.array_destroy(&w.queue)
+		memory.free_ptr(w, cache_alloc())
 	} else {
 		cache_writer_flush_dirty(store)
 	}
@@ -472,9 +472,9 @@ cache_store_shutdown :: proc() {
 	defer sync.mutex_unlock(&store.mu)
 	for _me0 in store.origins.entries { if _me0.state != .Occupied do continue; k := _me0.key; oc := _me0.value;
 		origin_free(oc)
-		memory.allocator_free_string(context.allocator, k)
+		memory.free_string(k, context.allocator)
 	}
-	collections.map_alloc_destroy(&store.origins)
+	collections.map_destroy(&store.origins)
 	store.origins = nil
 }
 
@@ -482,11 +482,11 @@ cache_store_shutdown :: proc() {
 @(private)
 cache_origin_dir :: proc(profile_dir, origin: string, allocator: Allocator = context.allocator) -> string {
 	if profile_dir == "" { return "" }
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&b, profile_dir)
-	strings.allocator_builder_append_string(&b, "/caches/")
+	b := strings.builder_make(0, allocator)
+	strings.builder_write_string(&b, profile_dir)
+	strings.builder_write_string(&b, "/caches/")
 	base.write_file_stem(&b, origin)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 CACHE_MAGIC :: "WCS2"       // (WCS1: entries without their request's headers, still read)
@@ -495,12 +495,12 @@ CACHE_MAGIC_1 :: "WCS1"
 @(private)
 wcs_put_str :: proc(b: ^collections.Array(byte), s: string) {
 	n := u32(len(s))
-	collections.array_alloc_append_slice(b, []byte{u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
-	collections.array_alloc_append_slice(b, transmute([]byte)s)
+	collections.append_slice(b, []byte{u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
+	collections.append_slice(b, transmute([]byte)s)
 }
 
 @(private)
-wcs_put_u64 :: proc(b: ^collections.Array(byte), v: u64) { for i in 0 ..< 8 { collections.array_alloc_append(b, u8(v >> (8 * uint(i)))) } }
+wcs_put_u64 :: proc(b: ^collections.Array(byte), v: u64) { for i in 0 ..< 8 { collections.array_append(b, u8(v >> (8 * uint(i)))) } }
 
 @(private)
 Wcs_Reader :: struct { data: []byte, at: int, bad: bool }
@@ -520,28 +520,28 @@ wcs_get_str :: proc(r: ^Wcs_Reader) -> string {
 	n := int(u32(r.data[r.at]) | u32(r.data[r.at + 1]) << 8 | u32(r.data[r.at + 2]) << 16 | u32(r.data[r.at + 3]) << 24)
 	r.at += 4
 	if n > len(r.data) - r.at { r.bad = true; return "" }
-	s := strings.clone_or_empty(context.allocator, string(r.data[r.at:r.at + n]))
+	s := (strings.clone(string(r.data[r.at:r.at + n]), context.allocator) or_else "")
 	r.at += n
 	return s
 }
 
 // The index of an origin's caches as bytes (pure: tests).
 cache_index_serialize :: proc(oc: ^Origin_Caches, allocator: Allocator = context.allocator) -> []byte {
-	b := collections.array_alloc_make(allocator, byte, 0)
-	collections.array_alloc_append_slice(&b, transmute([]byte)string(CACHE_MAGIC))
+	b := collections.array_make(byte, 0, allocator)
+	collections.append_slice(&b, transmute([]byte)string(CACHE_MAGIC))
 	wcs_put_u64(&b, oc.next)
 	wcs_put_u64(&b, u64(oc.caches.count))
-	for c in collections.array_alloc_slice(&oc.caches) {
+	for c in collections.array_to_slice(&oc.caches) {
 		wcs_put_str(&b, c.name)
 		wcs_put_u64(&b, u64(c.entries.count))
-		for e in collections.array_alloc_slice(&c.entries) {
+		for e in collections.array_to_slice(&c.entries) {
 			wcs_put_u64(&b, e.id)
 			wcs_put_str(&b, e.url); wcs_put_str(&b, e.method); wcs_put_u64(&b, u64(e.status)); wcs_put_str(&b, e.status_text)
 			wcs_put_str(&b, e.response_url); wcs_put_str(&b, e.headers); wcs_put_u64(&b, u64(e.size))
 			wcs_put_str(&b, e.req_headers)
 		}
 	}
-	return collections.array_alloc_slice(&b)
+	return collections.array_to_slice(&b)
 }
 
 // Reads an index into `oc` (empty); false (and nothing kept) when it is not one.
@@ -552,7 +552,7 @@ cache_index_parse :: proc(oc: ^Origin_Caches, data: []byte) -> bool {
 	oc.next = wcs_get_u64(&r)
 	n := wcs_get_u64(&r)
 	for i: u64 = 0; i < n && !r.bad; i += 1 {
-		c := memory.allocator_new(context.allocator, Named_Cache)
+		c := (memory.new(Named_Cache, context.allocator) or_else nil)
 		c.name = wcs_get_str(&r)
 		ne := wcs_get_u64(&r)
 		for j: u64 = 0; j < ne && !r.bad; j += 1 {
@@ -560,15 +560,15 @@ cache_index_parse :: proc(oc: ^Origin_Caches, data: []byte) -> bool {
 			e.url = wcs_get_str(&r); e.method = wcs_get_str(&r); e.status = int(wcs_get_u64(&r)); e.status_text = wcs_get_str(&r)
 			e.response_url = wcs_get_str(&r); e.headers = wcs_get_str(&r); e.size = i64(wcs_get_u64(&r))
 			if v2 { e.req_headers = wcs_get_str(&r) }
-			collections.array_alloc_append(&c.entries, e)
+			collections.array_append(&c.entries, e)
 			named_index_add(c, c.entries.count - 1)
 			oc.bytes += e.size
 		}
-		collections.array_alloc_append(&oc.caches, c)
+		collections.array_append(&oc.caches, c)
 	}
 	if r.bad {
-		for c in collections.array_alloc_slice(&oc.caches) { named_free(c) }
-		collections.array_alloc_clear(&oc.caches)
+		for c in collections.array_to_slice(&oc.caches) { named_free(c) }
+		collections.array_clear(&oc.caches)
 		oc.bytes, oc.next = 0, 0
 		return false
 	}
@@ -579,9 +579,9 @@ cache_index_parse :: proc(oc: ^Origin_Caches, data: []byte) -> bool {
 // Caller MUST unlock `store.mu`. Also returns `origin_key` (temp_allocator).
 @(private = "file")
 origin_caches_lock :: proc(store: ^Cache_Store, dir, origin: string) -> (oc: ^Origin_Caches, key: string) {
-	key = (strings.concatenate(context.temp_allocator, []string{dir, "\x00", origin}) or_else "")
+	key = (strings.concatenate([]string{dir, "\x00", origin}, context.temp_allocator) or_else "")
 	sync.mutex_lock(&store.mu)
-	if existing, ok := collections.map_alloc_get(&store.origins, key); ok { return existing, key }
+	if existing, ok := collections.map_get(&store.origins, key); ok { return existing, key }
 	sync.mutex_unlock(&store.mu)
 
 	// Load and parse index.wcs completely outside `store.mu` so no other realm stalls on disk I/O.
@@ -590,42 +590,42 @@ origin_caches_lock :: proc(store: ^Cache_Store, dir, origin: string) -> (oc: ^Or
 	_ctx_0 := context; _ctx_0.allocator = pa; context = _ctx_0
 	defer { _ctx_1 := context; _ctx_1.allocator = prev_alloc; context = _ctx_1 }
 
-	fresh := memory.allocator_new(context.allocator, Origin_Caches)
-	fresh.origin = strings.clone_or_empty(context.allocator, origin)
+	fresh := (memory.new(Origin_Caches, context.allocator) or_else nil)
+	fresh.origin = (strings.clone(origin, context.allocator) or_else "")
 	fresh.dir = cache_origin_dir(dir, origin)
 	if fresh.dir != "" {
-		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{fresh.dir, "/index.wcs"}) or_else "")); err == .None {
+		if data, err := os.read_entire_file((strings.concatenate([]string{fresh.dir, "/index.wcs"}, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
 			cache_index_parse(fresh, data)
 		}
 	}
-	for c in collections.array_alloc_slice(&fresh.caches) { collections.map_alloc_set(&fresh.by_name, c.name, c) }
+	for c in collections.array_to_slice(&fresh.caches) { collections.map_set(&fresh.by_name, c.name, c) }
 
 	sync.mutex_lock(&store.mu)
-	if existing, ok := collections.map_alloc_get(&store.origins, key); ok {
+	if existing, ok := collections.map_get(&store.origins, key); ok {
 		origin_free(fresh)
 		return existing, key
 	}
-	if (store.origins.entries == nil) { store.origins = collections.map_alloc_make(context.allocator, string, ^Origin_Caches, 0) }
-	collections.map_alloc_set(&store.origins, strings.clone_or_empty(context.allocator, key), fresh)
+	if (store.origins.entries == nil) { store.origins = collections.map_make(string, ^Origin_Caches, 0, context.allocator) }
+	collections.map_set(&store.origins, (strings.clone(key, context.allocator) or_else ""), fresh)
 	return fresh, key
 }
 
 @(private)
 body_path :: proc(oc: ^Origin_Caches, id: u64, allocator: Allocator = context.temp_allocator) -> string {
-	return fmt.printf_alloc(allocator, "%s/%d.body", fmt.value(oc.dir), fmt.value(id))
+	return fmt.to_string("{}/{}.body", oc.dir, id, allocator = allocator)
 }
 
 @(private)
 find_cache :: proc(oc: ^Origin_Caches, name: string) -> (^Named_Cache, int) {
-	if c, ok := collections.map_alloc_get(&oc.by_name, name); ok {
-		for x, i in collections.array_alloc_slice(&oc.caches) { if x == c { return c, i } }
+	if c, ok := collections.map_get(&oc.by_name, name); ok {
+		for x, i in collections.array_to_slice(&oc.caches) { if x == c { return c, i } }
 	}
 	return nil, -1
 }
 
 @(private = "file")
 find_cache_fast :: proc(oc: ^Origin_Caches, name: string) -> ^Named_Cache {
-	return collections.map_alloc_get(&oc.by_name, name) or_else nil
+	return collections.map_get(&oc.by_name, name) or_else nil
 }
 
 // URL without its fragment (and its query with ignore_search): what matching compares.
@@ -661,18 +661,18 @@ cache_vary_matches :: proc(response_headers, stored_request, request: string) ->
 // Every value of header `name` in "Name: value" lines, joined with ", " ("" when absent).
 @(private)
 header_combined :: proc(lines: string, name: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	text := lines
 	n := 0
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		l := strings.trim_right(line, "\r")
 		colon := strings.index_byte(l, ':')
 		if colon <= 0 || !base.ascii_equal_fold(strings.trim_space(l[:colon]), name) { continue }
-		if n > 0 { strings.allocator_builder_append_string(&b, ", ") }
-		strings.allocator_builder_append_string(&b, strings.trim_space(l[colon + 1:]))
+		if n > 0 { strings.builder_write_string(&b, ", ") }
+		strings.builder_write_string(&b, strings.trim_space(l[colon + 1:]))
 		n += 1
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 ////////////////////////////////
@@ -685,10 +685,10 @@ cache_open :: proc(dir, origin, name: string) {
 	_ctx_0 := context; _ctx_0.allocator = cache_alloc(); context = _ctx_0
 	flush_sync := false
 	if find_cache_fast(oc, name) == nil {
-		c := memory.allocator_new(context.allocator, Named_Cache)
-		c.name = strings.clone_or_empty(context.allocator, name)
-		collections.array_alloc_append(&oc.caches, c)
-		collections.map_alloc_set(&oc.by_name, c.name, c)
+		c := (memory.new(Named_Cache, context.allocator) or_else nil)
+		c.name = (strings.clone(name, context.allocator) or_else "")
+		collections.array_append(&oc.caches, c)
+		collections.map_set(&oc.by_name, c.name, c)
 		flush_sync = !cache_writer_mark_dirty_locked(store, oc)
 	}
 	_ctx_1 := context; _ctx_1.allocator = prev_alloc; context = _ctx_1
@@ -714,22 +714,22 @@ cache_delete_named :: proc(dir, origin, name: string) -> bool {
 		sync.mutex_unlock(&store.mu)
 		return false
 	}
-	sync_ops := collections.array_alloc_make(context.temp_allocator, Cache_Disk_Op, 0)
-	for e in collections.array_alloc_slice(&c.entries) {
+	sync_ops := collections.array_make(Cache_Disk_Op, 0, context.temp_allocator)
+	for e in collections.array_to_slice(&c.entries) {
 		oc.bytes -= e.size
 		if oc.dir != "" {
 			op := Cache_Disk_Op{kind = .Delete_Body, path = body_path(oc, e.id, cache_alloc())}
-			if !cache_writer_push_locked(store, op, false) { collections.array_alloc_append(&sync_ops, op) }
+			if !cache_writer_push_locked(store, op, false) { collections.array_append(&sync_ops, op) }
 		}
 	}
-	collections.map_alloc_delete_key(&oc.by_name, c.name)
-	collections.array_alloc_ordered_remove(&oc.caches, i)
+	collections.map_remove(&oc.by_name, c.name)
+	collections.ordered_remove(&oc.caches, i)
 	named_free(c)
 	flush_sync := !cache_writer_mark_dirty_locked(store, oc)
 	_ctx_2 := context; _ctx_2.allocator = prev_alloc; context = _ctx_2
 	sync.mutex_unlock(&store.mu)
 
-	for &op in collections.array_alloc_slice(&sync_ops) {
+	for &op in collections.array_to_slice(&sync_ops) {
 		cache_writer_exec(store, &op)
 		cache_disk_op_free(&op)
 	}
@@ -742,9 +742,9 @@ cache_names :: proc(dir, origin: string) -> string {
 	store := &the_pages.cache_store
 	oc, _ := origin_caches_lock(store, dir, origin)
 	defer sync.mutex_unlock(&store.mu)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for c, i in collections.array_alloc_slice(&oc.caches) { if i > 0 { strings.allocator_builder_append_byte(&b, '\n') }; strings.allocator_builder_append_string(&b, c.name) }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	for c, i in collections.array_to_slice(&oc.caches) { if i > 0 { strings.builder_write_byte(&b, '\n') }; strings.builder_write_string(&b, c.name) }
+	return strings.to_string(&b)
 }
 
 // The ids of the entries of cache `name` matching (all of them with url = ""), in insertion order (temporary).
@@ -755,23 +755,23 @@ cache_match_ids :: proc(dir, origin, name, url, method: string, q: Cache_Query, 
 	defer sync.mutex_unlock(&store.mu)
 	c := find_cache_fast(oc, name)
 	if c == nil { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, u64, 0)
+	out := collections.array_make(u64, 0, context.temp_allocator)
 	if url == "" {
-		for &e in collections.array_alloc_slice(&c.entries) { collections.array_alloc_append(&out, e.id) }
-		return collections.array_alloc_slice(&out)
+		for &e in collections.array_to_slice(&c.entries) { collections.array_append(&out, e.id) }
+		return collections.array_to_slice(&out)
 	}
 	candidates: []u64
 	if q.ignore_search {
-		if list, ok := collections.map_alloc_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_to_slice(&list) }
 	} else {
-		if list, ok := collections.map_alloc_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_to_slice(&list) }
 	}
 	for id in candidates {
-		idx, ok := collections.map_alloc_get(&c.by_id, id)
+		idx, ok := collections.map_get(&c.by_id, id)
 		if !ok { continue }
-		if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_alloc_append(&out, id) }
+		if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_append(&out, id) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // The header lines of an entry's request (temporary); ok = false when it is gone.
@@ -781,9 +781,9 @@ cache_entry_request_headers :: proc(dir, origin, name: string, id: u64) -> (stri
 	defer sync.mutex_unlock(&store.mu)
 	c := find_cache_fast(oc, name)
 	if c == nil { return "", false }
-	idx, ok := collections.map_alloc_get(&c.by_id, id)
+	idx, ok := collections.map_get(&c.by_id, id)
 	if !ok { return "", false }
-	return strings.clone_or_empty(context.temp_allocator, c.entries.data[idx].req_headers), true
+	return (strings.clone(c.entries.data[idx].req_headers, context.temp_allocator) or_else ""), true
 }
 
 // An entry's request and response head (copies in the temporary allocator); ok = false when it is gone.
@@ -793,12 +793,12 @@ cache_entry_head :: proc(dir, origin, name: string, id: u64) -> (e: Cached_Respo
 	defer sync.mutex_unlock(&store.mu)
 	c := find_cache_fast(oc, name)
 	if c == nil { return }
-	idx, found := collections.map_alloc_get(&c.by_id, id)
+	idx, found := collections.map_get(&c.by_id, id)
 	if !found { return }
 	x := &c.entries.data[idx]
 	t := context.temp_allocator
-	return Cached_Response{id = x.id, url = strings.clone_or_empty(t, x.url), method = strings.clone_or_empty(t, x.method), status = x.status,
-		status_text = strings.clone_or_empty(t, x.status_text), response_url = strings.clone_or_empty(t, x.response_url), headers = strings.clone_or_empty(t, x.headers), size = x.size}, true
+	return Cached_Response{id = x.id, url = (strings.clone(x.url, t) or_else ""), method = (strings.clone(x.method, t) or_else ""), status = x.status,
+		status_text = (strings.clone(x.status_text, t) or_else ""), response_url = (strings.clone(x.response_url, t) or_else ""), headers = (strings.clone(x.headers, t) or_else ""), size = x.size}, true
 }
 
 // An entry's body (allocated with `allocator`); ok = false when it is gone or unreadable.
@@ -812,21 +812,21 @@ cache_entry_body :: proc(dir, origin, name: string, id: u64, allocator: Allocato
 		sync.mutex_unlock(&store.mu)
 		return
 	}
-	idx, found := collections.map_alloc_get(&c.by_id, id)
+	idx, found := collections.map_get(&c.by_id, id)
 	if !found {
 		sync.mutex_unlock(&store.mu)
 		return
 	}
 	x := &c.entries.data[idx]
 	if x.body_resident || oc.dir == "" {
-		out := memory.allocator_make_slice(out_alloc, byte, len(x.body))
+		out := (memory.make_slice(byte, len(x.body), out_alloc) or_else nil)
 		copy(out, x.body)
 		sync.mutex_unlock(&store.mu)
 		return out, true
 	}
 	path := body_path(oc, id, context.temp_allocator)
 	sync.mutex_unlock(&store.mu)
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(out_alloc, path)
+	data, err := os.read_entire_file(path, out_alloc)
 	return data, err == .None
 }
 
@@ -843,22 +843,22 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 
 	c := find_cache_fast(oc, name)
 	if c == nil {
-		c = memory.allocator_new(context.allocator, Named_Cache)
-		c.name = strings.clone_or_empty(context.allocator, name)
-		collections.array_alloc_append(&oc.caches, c)
-		collections.map_alloc_set(&oc.by_name, c.name, c)
+		c = (memory.new(Named_Cache, context.allocator) or_else nil)
+		c.name = (strings.clone(name, context.allocator) or_else "")
+		collections.array_append(&oc.caches, c)
+		collections.map_set(&oc.by_name, c.name, c)
 	}
 
 	url_key := cache_url_key(e.url, false)
-	matched_indices := collections.array_alloc_make(context.temp_allocator, int, 0)
+	matched_indices := collections.array_make(int, 0, context.temp_allocator)
 	freed: i64
-	if list, ok := collections.map_alloc_get(&c.by_url, url_key); ok {
-		for id in collections.array_alloc_slice(&list) {
-			idx, iok := collections.map_alloc_get(&c.by_id, id)
+	if list, ok := collections.map_get(&c.by_url, url_key); ok {
+		for id in collections.array_to_slice(&list) {
+			idx, iok := collections.map_get(&c.by_id, id)
 			if !iok { continue }
 			if cache_entry_matches(&c.entries.data[idx], e.url, "GET", {}, e.req_headers) {
 				freed += c.entries.data[idx].size
-				collections.array_alloc_append(&matched_indices, idx)
+				collections.array_append(&matched_indices, idx)
 			}
 		}
 	}
@@ -868,38 +868,38 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 		return .Quota
 	}
 
-	sync_ops := collections.array_alloc_make(context.temp_allocator, Cache_Disk_Op, 0)
+	sync_ops := collections.array_make(Cache_Disk_Op, 0, context.temp_allocator)
 	if matched_indices.count > 0 {
-		slice.sort(collections.array_alloc_slice(&matched_indices))
-		for idx in collections.array_alloc_slice(&matched_indices) {
+		slice.sort(collections.array_to_slice(&matched_indices))
+		for idx in collections.array_to_slice(&matched_indices) {
 			x := &c.entries.data[idx]
 			oc.bytes -= x.size
 			if oc.dir != "" {
 				op := Cache_Disk_Op{kind = .Delete_Body, path = body_path(oc, x.id, pa)}
-				if !cache_writer_push_locked(store, op, false) { collections.array_alloc_append(&sync_ops, op) }
+				if !cache_writer_push_locked(store, op, false) { collections.array_append(&sync_ops, op) }
 			}
 		}
-		named_remove_indices(c, collections.array_alloc_slice(&matched_indices))
+		named_remove_indices(c, collections.array_to_slice(&matched_indices))
 	}
 
 	oc.next += 1
 	ne := Cached_Response{
 		id            = oc.next,
-		url           = strings.clone_or_empty(context.allocator, url_key),
-		method        = strings.clone_or_empty(context.allocator, "GET"),
+		url           = (strings.clone(url_key, context.allocator) or_else ""),
+		method        = (strings.clone("GET", context.allocator) or_else ""),
 		status        = e.status,
-		status_text   = strings.clone_or_empty(context.allocator, e.status_text),
-		response_url  = strings.clone_or_empty(context.allocator, e.response_url),
-		headers       = strings.clone_or_empty(context.allocator, e.headers),
+		status_text   = (strings.clone(e.status_text, context.allocator) or_else ""),
+		response_url  = (strings.clone(e.response_url, context.allocator) or_else ""),
+		headers       = (strings.clone(e.headers, context.allocator) or_else ""),
 		size          = i64(len(body)),
-		req_headers   = strings.clone_or_empty(context.allocator, e.req_headers),
+		req_headers   = (strings.clone(e.req_headers, context.allocator) or_else ""),
 		body_resident = true,
 	}
 	if len(body) > 0 {
-		ne.body = memory.allocator_make_slice(context.allocator, byte, len(body))
+		ne.body = (memory.make_slice(byte, len(body), context.allocator) or_else nil)
 		copy(ne.body, body)
 	}
-	collections.array_alloc_append(&c.entries, ne)
+	collections.array_append(&c.entries, ne)
 	named_index_add(c, c.entries.count - 1)
 	oc.bytes += ne.size
 
@@ -909,20 +909,20 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 		oc.dirty_gen += 1
 		body_copy: []byte
 		if len(body) > 0 {
-			body_copy = memory.allocator_make_slice(pa, byte, len(body))
+			body_copy = (memory.make_slice(byte, len(body), pa) or_else nil)
 			copy(body_copy, body)
 		}
 		wop := Cache_Disk_Op{
 			kind       = .Write_Body,
-			origin_key = strings.clone_or_empty(pa, origin_key),
-			cache_name = strings.clone_or_empty(pa, name),
-			dir        = strings.clone_or_empty(pa, oc.dir),
+			origin_key = (strings.clone(origin_key, pa) or_else ""),
+			cache_name = (strings.clone(name, pa) or_else ""),
+			dir        = (strings.clone(oc.dir, pa) or_else ""),
 			path       = body_path(oc, ne.id, pa),
 			id         = ne.id,
 			body       = body_copy,
 		}
 		if !cache_writer_push_locked(store, wop, true) {
-			collections.array_alloc_append(&sync_ops, wop)
+			collections.array_append(&sync_ops, wop)
 			flush_sync = true
 		}
 	}
@@ -930,7 +930,7 @@ cache_put :: proc(dir, origin, name: string, e: Cached_Response, body: []byte, m
 	_ctx_2 := context; _ctx_2.allocator = prev_alloc; context = _ctx_2
 	sync.mutex_unlock(&store.mu)
 
-	for &op in collections.array_alloc_slice(&sync_ops) {
+	for &op in collections.array_to_slice(&sync_ops) {
 		cache_writer_exec(store, &op)
 		cache_disk_op_free(&op)
 	}
@@ -954,22 +954,22 @@ cache_delete_entries :: proc(dir, origin, name, url, method: string, q: Cache_Qu
 		return false
 	}
 
-	matched_indices := collections.array_alloc_make(context.temp_allocator, int, 0)
+	matched_indices := collections.array_make(int, 0, context.temp_allocator)
 	if url == "" {
-		for &x, i in collections.array_alloc_slice(&c.entries) {
-			if cache_entry_matches(&x, url, method, q, req_headers) { collections.array_alloc_append(&matched_indices, i) }
+		for &x, i in collections.array_to_slice(&c.entries) {
+			if cache_entry_matches(&x, url, method, q, req_headers) { collections.array_append(&matched_indices, i) }
 		}
 	} else {
 		candidates: []u64
 		if q.ignore_search {
-			if list, ok := collections.map_alloc_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_alloc_slice(&list) }
+			if list, ok := collections.map_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_to_slice(&list) }
 		} else {
-			if list, ok := collections.map_alloc_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_alloc_slice(&list) }
+			if list, ok := collections.map_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_to_slice(&list) }
 		}
 		for id in candidates {
-			idx, ok := collections.map_alloc_get(&c.by_id, id)
+			idx, ok := collections.map_get(&c.by_id, id)
 			if !ok { continue }
-			if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_alloc_append(&matched_indices, idx) }
+			if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_append(&matched_indices, idx) }
 		}
 	}
 
@@ -979,23 +979,23 @@ cache_delete_entries :: proc(dir, origin, name, url, method: string, q: Cache_Qu
 		return false
 	}
 
-	slice.sort(collections.array_alloc_slice(&matched_indices))
-	sync_ops := collections.array_alloc_make(context.temp_allocator, Cache_Disk_Op, 0)
-	for idx in collections.array_alloc_slice(&matched_indices) {
+	slice.sort(collections.array_to_slice(&matched_indices))
+	sync_ops := collections.array_make(Cache_Disk_Op, 0, context.temp_allocator)
+	for idx in collections.array_to_slice(&matched_indices) {
 		x := &c.entries.data[idx]
 		oc.bytes -= x.size
 		if oc.dir != "" {
 			op := Cache_Disk_Op{kind = .Delete_Body, path = body_path(oc, x.id, pa)}
-			if !cache_writer_push_locked(store, op, false) { collections.array_alloc_append(&sync_ops, op) }
+			if !cache_writer_push_locked(store, op, false) { collections.array_append(&sync_ops, op) }
 		}
 	}
-	named_remove_indices(c, collections.array_alloc_slice(&matched_indices))
+	named_remove_indices(c, collections.array_to_slice(&matched_indices))
 	flush_sync := !cache_writer_mark_dirty_locked(store, oc)
 
 	_ctx_3 := context; _ctx_3.allocator = prev_alloc; context = _ctx_3
 	sync.mutex_unlock(&store.mu)
 
-	for &op in collections.array_alloc_slice(&sync_ops) {
+	for &op in collections.array_to_slice(&sync_ops) {
 		cache_writer_exec(store, &op)
 		cache_disk_op_free(&op)
 	}
@@ -1005,18 +1005,18 @@ cache_delete_entries :: proc(dir, origin, name, url, method: string, q: Cache_Qu
 
 // Every cache of a storage key removed ("Clear site data").
 cache_clear_key :: proc(dir, key: string) {
-	names := strings.split_alloc(context.temp_allocator, cache_names(dir, key), "\n")
+	names := (strings.split(cache_names(dir, key), "\n", context.temp_allocator) or_else nil)
 	for n in names { if n != "" { cache_delete_named(dir, key, n) } }
 }
 
 // The storage keys that have caches on the disk (temporary), from the folder names (cache_origin_dir's escaping).
 cache_keys :: proc(dir: string) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	if dir == "" { return nil }
-	if dirs, err := os.read_directory_entries_err(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{dir, "/caches"}) or_else "")); err == .None {
-		for d in dirs { if d.type == .Directory { if k, ok := key_of_file(d.name, ""); ok { collections.array_alloc_append(&out, k) } } }
+	if dirs, err := os.read_directory((strings.concatenate([]string{dir, "/caches"}, context.temp_allocator) or_else ""), context.temp_allocator); err == .None {
+		for d in dirs { if d.type == .Directory { if k, ok := key_of_file(d.name, ""); ok { collections.array_append(&out, k) } } }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // Bytes the Cache API keeps for an origin (StorageManager.estimate).
@@ -1034,9 +1034,9 @@ cache_usage :: proc(dir, origin: string) -> i64 {
 cache_origin_loaded :: proc(dir, origin: string) -> bool {
 	if dir == "" { return true }
 	store := &the_pages.cache_store
-	key := (strings.concatenate(context.temp_allocator, []string{dir, "\x00", origin}) or_else "")
+	key := (strings.concatenate([]string{dir, "\x00", origin}, context.temp_allocator) or_else "")
 	sync.mutex_lock(&store.mu)
-	_, ok := collections.map_alloc_get(&store.origins, key)
+	_, ok := collections.map_get(&store.origins, key)
 	sync.mutex_unlock(&store.mu)
 	return ok
 }
@@ -1045,18 +1045,18 @@ cache_origin_loaded :: proc(dir, origin: string) -> bool {
 // When `ok` is true, caller MUST unlock `store.mu`. When `ok` is false, `store.mu` is NOT held.
 @(private = "file")
 origin_caches_try_lock :: proc(store: ^Cache_Store, dir, origin: string) -> (oc: ^Origin_Caches, key: string, ok: bool) {
-	key = (strings.concatenate(context.temp_allocator, []string{dir, "\x00", origin}) or_else "")
+	key = (strings.concatenate([]string{dir, "\x00", origin}, context.temp_allocator) or_else "")
 	sync.mutex_lock(&store.mu)
-	if existing, found := collections.map_alloc_get(&store.origins, key); found { return existing, key, true }
+	if existing, found := collections.map_get(&store.origins, key); found { return existing, key, true }
 	if dir != "" {
 		sync.mutex_unlock(&store.mu)
 		return nil, "", false
 	}
 	pa := cache_alloc()
-	fresh := memory.allocator_new(pa, Origin_Caches)
-	fresh.origin = strings.clone_or_empty(pa, origin)
-	if (store.origins.entries == nil) { store.origins = collections.map_alloc_make(pa, string, ^Origin_Caches, 0) }
-	collections.map_alloc_set(&store.origins, strings.clone_or_empty(pa, key), fresh)
+	fresh := (memory.new(Origin_Caches, pa) or_else nil)
+	fresh.origin = (strings.clone(origin, pa) or_else "")
+	if (store.origins.entries == nil) { store.origins = collections.map_make(string, ^Origin_Caches, 0, pa) }
+	collections.map_set(&store.origins, (strings.clone(key, pa) or_else ""), fresh)
 	return fresh, key, true
 }
 
@@ -1070,13 +1070,13 @@ cache_null_body_status :: proc(status: int) -> bool {
 
 @(private = "file")
 pack_u32 :: proc(b: ^collections.Array(byte), v: u32) {
-	collections.array_alloc_append_slice(b, []byte{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+	collections.append_slice(b, []byte{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
 }
 
 @(private = "file")
 pack_str :: proc(b: ^collections.Array(byte), s: string) {
 	pack_u32(b, u32(len(s)))
-	if len(s) > 0 { collections.array_alloc_append_slice(b, transmute([]byte)s) }
+	if len(s) > 0 { collections.append_slice(b, transmute([]byte)s) }
 }
 
 @(private = "file")
@@ -1094,7 +1094,7 @@ Cache_Matched_Entry :: struct {
 cache_collect_matches_locked :: proc(oc: ^Origin_Caches, c: ^Named_Cache, url, method: string, q: Cache_Query, req_headers: string, multiple, allow_disk: bool, out: ^collections.Array(Cache_Matched_Entry)) -> (need_disk: bool) {
 	t := context.temp_allocator
 	if url == "" {
-		for &e in collections.array_alloc_slice(&c.entries) {
+		for &e in collections.array_to_slice(&c.entries) {
 			if cache_append_match(oc, &e, allow_disk, out) { return true }
 			if !multiple { return false }
 		}
@@ -1102,12 +1102,12 @@ cache_collect_matches_locked :: proc(oc: ^Origin_Caches, c: ^Named_Cache, url, m
 	}
 	candidates: []u64
 	if q.ignore_search {
-		if list, ok := collections.map_alloc_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_to_slice(&list) }
 	} else {
-		if list, ok := collections.map_alloc_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_to_slice(&list) }
 	}
 	for id in candidates {
-		idx, ok := collections.map_alloc_get(&c.by_id, id)
+		idx, ok := collections.map_get(&c.by_id, id)
 		if !ok { continue }
 		e := &c.entries.data[idx]
 		if !cache_entry_matches(e, url, method, q, req_headers) { continue }
@@ -1124,15 +1124,15 @@ cache_append_match :: proc(oc: ^Origin_Caches, e: ^Cached_Response, allow_disk: 
 	null_body := cache_null_body_status(e.status)
 	item := Cache_Matched_Entry{
 		status       = e.status,
-		status_text  = strings.clone_or_empty(t, e.status_text),
-		response_url = strings.clone_or_empty(t, e.response_url),
-		headers      = strings.clone_or_empty(t, e.headers),
+		status_text  = (strings.clone(e.status_text, t) or_else ""),
+		response_url = (strings.clone(e.response_url, t) or_else ""),
+		headers      = (strings.clone(e.headers, t) or_else ""),
 	}
 	if !null_body {
 		if e.body_resident || oc.dir == "" {
 			item.has_body = true
 			if len(e.body) > 0 {
-				item.body = memory.allocator_make_slice(t, byte, len(e.body))
+				item.body = (memory.make_slice(byte, len(e.body), t) or_else nil)
 				copy(item.body, e.body)
 			}
 		} else {
@@ -1140,7 +1140,7 @@ cache_append_match :: proc(oc: ^Origin_Caches, e: ^Cached_Response, allow_disk: 
 			item.disk_path = body_path(oc, e.id, t)
 		}
 	}
-	collections.array_alloc_append(out, item)
+	collections.array_append(out, item)
 	return false
 }
 
@@ -1170,9 +1170,9 @@ cache_match_pack :: proc(
 		if !ok { return nil, false, true }
 	}
 
-	matched := collections.array_alloc_make(context.temp_allocator, Cache_Matched_Entry, 0)
+	matched := collections.array_make(Cache_Matched_Entry, 0, context.temp_allocator)
 	if all_caches {
-		for c in collections.array_alloc_slice(&oc.caches) {
+		for c in collections.array_to_slice(&oc.caches) {
 			if cache_collect_matches_locked(oc, c, url, method, q, req_headers, false, allow_disk, &matched) {
 				sync.mutex_unlock(&store.mu)
 				return nil, false, true
@@ -1190,25 +1190,25 @@ cache_match_pack :: proc(
 	if matched.count == 0 { return nil, false, false }
 
 	// Cold disk body reads happen completely outside `store.mu` (and only when `allow_disk == true`).
-	for &item in collections.array_alloc_slice(&matched) {
+	for &item in collections.array_to_slice(&matched) {
 		if item.disk_path != "" {
-			if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, item.disk_path); err == .None {
+			if data, err := os.read_entire_file(item.disk_path, context.temp_allocator); err == .None {
 				item.has_body = true
 				item.body = data
 			}
 		}
 	}
 
-	packed = collections.array_alloc_make(allocator, byte, 64)
+	packed = collections.array_make(byte, 64, allocator)
 	pack_u32(&packed, u32(matched.count))
-	for item in collections.array_alloc_slice(&matched) {
+	for item in collections.array_to_slice(&matched) {
 		pack_u32(&packed, u32(i32(item.status)))
 		pack_str(&packed, item.status_text)
 		pack_str(&packed, item.response_url)
 		pack_str(&packed, item.headers)
-		collections.array_alloc_append(&packed, item.has_body ? 1 : 0)
+		collections.array_append(&packed, item.has_body ? 1 : 0)
 		pack_u32(&packed, u32(len(item.body)))
-		if len(item.body) > 0 { collections.array_alloc_append_slice(&packed, item.body) }
+		if len(item.body) > 0 { collections.append_slice(&packed, item.body) }
 	}
 	return packed, true, false
 }
@@ -1243,9 +1243,9 @@ cache_keys_pack :: proc(
 	if url == "" {
 		count = u32(c.entries.count)
 		if count == 0 { return nil, false, false }
-		packed = collections.array_alloc_make(allocator, byte, 64)
+		packed = collections.array_make(byte, 64, allocator)
 		pack_u32(&packed, count)
-		for &e in collections.array_alloc_slice(&c.entries) {
+		for &e in collections.array_to_slice(&c.entries) {
 			pack_str(&packed, e.url)
 			pack_str(&packed, e.req_headers)
 		}
@@ -1254,20 +1254,20 @@ cache_keys_pack :: proc(
 
 	candidates: []u64
 	if q.ignore_search {
-		if list, ok := collections.map_alloc_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_base_url, cache_url_key(url, true)); ok { candidates = collections.array_to_slice(&list) }
 	} else {
-		if list, ok := collections.map_alloc_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_alloc_slice(&list) }
+		if list, ok := collections.map_get(&c.by_url, cache_url_key(url, false)); ok { candidates = collections.array_to_slice(&list) }
 	}
-	matched := collections.array_alloc_make(context.temp_allocator, int, 0)
+	matched := collections.array_make(int, 0, context.temp_allocator)
 	for id in candidates {
-		idx, ok := collections.map_alloc_get(&c.by_id, id)
+		idx, ok := collections.map_get(&c.by_id, id)
 		if !ok { continue }
-		if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_alloc_append(&matched, idx) }
+		if cache_entry_matches(&c.entries.data[idx], url, method, q, req_headers) { collections.array_append(&matched, idx) }
 	}
 	if matched.count == 0 { return nil, false, false }
-	packed = collections.array_alloc_make(allocator, byte, 64)
+	packed = collections.array_make(byte, 64, allocator)
 	pack_u32(&packed, u32(matched.count))
-	for idx in collections.array_alloc_slice(&matched) {
+	for idx in collections.array_to_slice(&matched) {
 		e := &c.entries.data[idx]
 		pack_str(&packed, e.url)
 		pack_str(&packed, e.req_headers)

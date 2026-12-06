@@ -55,12 +55,12 @@ Wasm_Compile_Job :: struct {
 @(private = "file")
 wasm_cache_partition :: proc(p: ^Page) -> string {
 	s := p.env.top_level_site
-	return s.opaque ? fmt.printf_alloc(context.temp_allocator, "opaque %d", fmt.value(s.nonce)) : fmt.printf_alloc(context.temp_allocator, "%s://%s", fmt.value(s.scheme), fmt.value(s.domain))
+	return s.opaque ? fmt.temp("opaque {}", s.nonce) : fmt.temp("{}://{}", s.scheme, s.domain)
 }
 
 @(private = "file")
 wasm_compile_settle :: proc(pg: ^Page, j: ^Wasm_Compile_Job) {
-	defer { fm_memory.allocator_free_slice(context.allocator, j.image); fm_memory.allocator_free_string(context.allocator, j.partition); fm_memory.allocator_free_ptr(context.allocator, j) }
+	defer { fm_memory.free_slice(j.image, context.allocator); fm_memory.free_string(j.partition, context.allocator); fm_memory.free_ptr(j, context.allocator) }
 	m, err := wasm.user_module_finish(j.compiled, j.image)
 	if pg == nil {
 		if m != nil { wasm.user_module_delete(m) }
@@ -78,8 +78,8 @@ WebAssembly_compileAsync :: proc(c: ^Call, module: []u8) -> u64 {
 		promise_reject(p, pr, i64(Api_Error.Security), WASM_CSP_REFUSED)
 		return pr
 	}
-	j := fm_memory.allocator_new(context.allocator, Wasm_Compile_Job)
-	j^ = Wasm_Compile_Job{page = p.web != nil ? p.web.id : 0, promise = pr, owner = c.owner, image = fm_memory.allocator_make_slice(context.allocator, byte, len(module)), partition = strings.clone_or_empty(context.allocator, wasm_cache_partition(p))}
+	j := (fm_memory.new(Wasm_Compile_Job, context.allocator) or_else nil)
+	j^ = Wasm_Compile_Job{page = p.web != nil ? p.web.id : 0, promise = pr, owner = c.owner, image = (fm_memory.make_slice(byte, len(module), context.allocator) or_else nil), partition = (strings.clone(wasm_cache_partition(p), context.allocator) or_else "")}
 	copy(j.image, module)
 	work := proc(data: rawptr) {
 		j := (^Wasm_Compile_Job)(data)
@@ -306,7 +306,7 @@ WebAssembly_Global_type :: proc(c: ^Call, global: i32) -> string {
 	if s == nil { return "" }
 	letter, mutable := wasm.user_global_type(s, global)
 	if letter == 0 { return "" }
-	return fmt.printf_alloc(context.temp_allocator, "%c%s", fmt.value(rune(letter)), fmt.value(mutable ? "m" : ""))
+	return fmt.temp("{:c}{}", rune(letter), mutable ? "m" : "")
 }
 
 WebAssembly_Global_get :: proc(c: ^Call, global: i32) -> i64 {
@@ -339,12 +339,12 @@ WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
 	fn := wasm.user_func(s, func)
 	if fn == nil { return NO_STORE }
 	// (the cells are in the engine's memory, which an import may move during the call: a copy)
-	cargs := fm_memory.allocator_make_slice(context.temp_allocator, u64, len(args) / 8)
+	cargs := (fm_memory.make_slice(u64, len(args) / 8, context.temp_allocator) or_else nil)
 	copy(([^]u8)(raw_data(cargs))[:len(args)], args)
-	cres := fm_memory.allocator_make_slice(context.temp_allocator, u64, int(fn.nresults))
+	cres := (fm_memory.make_slice(u64, int(fn.nresults), context.temp_allocator) or_else nil)
 	if f := wasm.user_func_call(s, func, cargs, cres); f != .None { return -i32(f) }
-	collections.array_alloc_clear(&s.call_results)
-	collections.array_alloc_append_slice(&s.call_results, cres)
+	collections.array_clear(&s.call_results)
+	collections.append_slice(&s.call_results, cres)
 	return 0
 }
 
@@ -378,7 +378,7 @@ WebAssembly_Module_linkInfo :: proc(c: ^Call, module: Api_WebAssemblyModule) -> 
 WebAssembly_Tag_create :: proc(c: ^Call, parameters: string) -> i32 {
 	s := wasm_store(c)
 	if s == nil { return NO_STORE }
-	return wasm_status(wasm.user_tag_new(s, fmt.printf_alloc(context.temp_allocator, "%s:", fmt.value(parameters))))
+	return wasm_status(wasm.user_tag_new(s, fmt.temp("{}:", parameters)))
 }
 
 WebAssembly_Tag_sig :: proc(c: ^Call, tag: i32) -> string {
@@ -394,8 +394,8 @@ WebAssembly_exception_tag :: proc(c: ^Call) -> i32 {
 WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 	s := wasm_store(c)
 	if s == nil { return }
-	collections.array_alloc_clear(&s.call_results)
-	_ = collections.array_alloc_resize(&s.call_results, len(values) / 8)
+	collections.array_clear(&s.call_results)
+	_ = collections.array_resize(&s.call_results, len(values) / 8)
 	if len(values) >= 8 { copy(([^]u8)(raw_data(s.call_results))[:len(values) &~ 7], values) }
 	s.exn_tag = tag
 	s.import_throw = true
@@ -404,13 +404,13 @@ WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 WebAssembly_extern_released :: proc(c: ^Call) -> i32 {
 	s := wasm_store(c)
 	if s == nil || len(s.extern_released) == 0 { return 0 }
-	return i32(collections.array_alloc_pop_or_zero(&s.extern_released))
+	return i32((collections.array_pop(&s.extern_released) or_else {}))
 }
 
 WebAssembly_Instance_create :: proc(c: ^Call, module: Api_WebAssemblyModule, externs: []u8) -> i32 {
 	s := wasm_store(c)
 	if s == nil || len(externs) % 4 != 0 { return NO_STORE }
-	ids := fm_memory.allocator_make_slice(context.temp_allocator, u32, len(externs) / 4)
+	ids := (fm_memory.make_slice(u32, len(externs) / 4, context.temp_allocator) or_else nil)
 	if len(ids) > 0 { copy(([^]u8)(raw_data(ids))[:len(externs)], externs) }
 	return wasm_status(wasm.user_instance_new(s, module.data, ids))
 }

@@ -93,35 +93,35 @@ try_allowed :: proc(p: Prop) -> bool {
 @(private)
 try_rule_add :: proc(e: ^Engine, r: ^css.Rule, layer: u32) {
 	decls, _ := compile_declarations(e, r.declarations, e.alloc)
-	kept := collections.array_alloc_make(e.alloc, Pre_Decl, len(decls))
-	for d in decls { if try_allowed(d.prop) && !d.important { collections.array_alloc_append(&kept, d) } }
+	kept := collections.array_make(Pre_Decl, len(decls), e.alloc)
+	for d in decls { if try_allowed(d.prop) && !d.important { collections.array_append(&kept, d) } }
 	rs := e.cur
-	if old, had := collections.map_alloc_get(&rs.try_rules, r.name); had && old.layer > layer { return }
-	t := memory.allocator_new(e.alloc, Try_Rule)
-	t^ = Try_Rule{decls = collections.array_alloc_slice(&kept), layer = layer}
-	if (rs.try_rules.entries == nil) { rs.try_rules = collections.map_alloc_make(context.allocator, string, ^Try_Rule, 0) }
-	collections.map_alloc_set(&rs.try_rules, strings.clone_or_empty(e.alloc, r.name), t)
+	if old, had := collections.map_get(&rs.try_rules, r.name); had && old.layer > layer { return }
+	t := (memory.new(Try_Rule, e.alloc) or_else nil)
+	t^ = Try_Rule{decls = collections.array_to_slice(&kept), layer = layer}
+	if (rs.try_rules.entries == nil) { rs.try_rules = collections.map_make(string, ^Try_Rule, 0, context.allocator) }
+	collections.map_set(&rs.try_rules, (strings.clone(r.name, e.alloc) or_else ""), t)
 }
 
 // A rule's cssText: the declarations it may have, in the order written.
 try_rule_text :: proc(e: ^Engine, r: ^css.Rule) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "@position-try ")
-	strings.allocator_builder_append_string(&sb, r.name)
-	strings.allocator_builder_append_string(&sb, " { ")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "@position-try ")
+	strings.builder_write_string(&sb, r.name)
+	strings.builder_write_string(&sb, " { ")
 	for &d in r.declarations {
 		one := [1]css.Declaration{d}
 		decls, _ := compile_declarations(e, one[:], context.temp_allocator)
 		allowed := len(decls) > 0
 		for x in decls { if !try_allowed(x.prop) { allowed = false } }
 		if !allowed || d.important { continue }
-		strings.allocator_builder_append_string(&sb, d.name)
-		strings.allocator_builder_append_string(&sb, ": ")
-		strings.allocator_builder_append_string(&sb, strings.trim_space(css.serialize_values(d.value, context.temp_allocator)))
-		strings.allocator_builder_append_string(&sb, "; ")
+		strings.builder_write_string(&sb, d.name)
+		strings.builder_write_string(&sb, ": ")
+		strings.builder_write_string(&sb, strings.trim_space(css.serialize_values(d.value, context.temp_allocator)))
+		strings.builder_write_string(&sb, "; ")
 	}
-	strings.allocator_builder_append_byte(&sb, '}')
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_byte(&sb, '}')
+	return strings.to_string(&sb)
 }
 
 // The rule called `name` for element `h`: in the sheets of its tree, then those of the trees around it.
@@ -132,14 +132,14 @@ try_rule_of :: proc(e: ^Engine, doc: ^dom.Document, h: base.Handle, name: string
 		if n == nil { break }
 		if .Is_Shadow in n.flags {
 			if rs := shadow_set_of(e, cur); rs != nil {
-				if t, ok := collections.map_alloc_get(&rs.try_rules, name); ok { return t }
+				if t, ok := collections.map_get(&rs.try_rules, name); ok { return t }
 			}
 			cur = n.shadow
 			continue
 		}
 		cur = n.parent
 	}
-	if t, ok := collections.map_alloc_get(&e.rules.try_rules, name); ok { return t }
+	if t, ok := collections.map_get(&e.rules.try_rules, name); ok { return t }
 	return nil
 }
 
@@ -148,7 +148,7 @@ try_rule_of :: proc(e: ^Engine, doc: ^dom.Document, h: base.Handle, name: string
 try_options_resolve :: proc(cx: ^Cx, env: ^Var_Env, e: ^Engine, doc: ^dom.Document, h: base.Handle) {
 	c := cx.c
 	cx_take(cx, .Position_Try_Fallbacks)
-	opts := memory.allocator_make_slice(cx.alloc, Try_Option, len(c.position_try_fallbacks))
+	opts := (memory.make_slice(Try_Option, len(c.position_try_fallbacks), cx.alloc) or_else nil)
 	copy(opts, c.position_try_fallbacks)
 	c.position_try_fallbacks = opts
 	for &o, i in opts {
@@ -157,7 +157,7 @@ try_options_resolve :: proc(cx: ^Cx, env: ^Var_Env, e: ^Engine, doc: ^dom.Docume
 		if i >= TRY_OPTIONS_MAX { o.missing = true; continue }   // (layout tries no more)
 		rule := try_rule_of(e, doc, h, o.name)
 		if rule == nil { o.missing = true; continue }
-		tmp := memory.allocator_new(context.temp_allocator, Computed)
+		tmp := (memory.new(Computed, context.temp_allocator) or_else nil)
 		tmp^ = c^
 		sub := cx^
 		sub.c, sub.owned = tmp, {}   // (tmp shares the element's groups: its own copies on write)
@@ -185,7 +185,7 @@ try_options_resolve :: proc(cx: ^Cx, env: ^Var_Env, e: ^Engine, doc: ^dom.Docume
 			case .None: apply_prop(&sub, prop, vals)
 			}
 		}
-		s := memory.allocator_new(cx.alloc, Try_Style)
+		s := (memory.new(Try_Style, cx.alloc) or_else nil)
 		s^ = try_style_of(tmp)
 		o.rule = s
 	}
@@ -219,13 +219,13 @@ dashed_ident :: proc(v: css.Value) -> (string, bool) {
 @(private)
 dashed_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]string, bool) {
 	parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-	names := memory.allocator_make_slice(cx.alloc, string, len(parts))
+	names := (memory.make_slice(string, len(parts), cx.alloc) or_else nil)
 	for part, i in parts {
 		items := split_items(part)
 		if len(items) != 1 { return nil, false }
 		name, ok := dashed_ident(items[0])
 		if !ok { return nil, false }
-		names[i] = strings.clone_or_empty(cx.alloc, name)
+		names[i] = (strings.clone(name, cx.alloc) or_else "")
 	}
 	return names, len(names) > 0
 }
@@ -307,7 +307,7 @@ parse_try_option :: proc(cx: ^Cx, part: []css.Value) -> (o: Try_Option, ok: bool
 	for it in items {
 		if name, named := dashed_ident(it); named {
 			if o.name != "" { return {}, false }
-			o.name = strings.clone_or_empty(cx.alloc, name)
+			o.name = (strings.clone(name, cx.alloc) or_else "")
 			continue
 		}
 		if it.kind != .Token || it.tok.kind != .Ident { return {}, false }
@@ -334,7 +334,7 @@ parse_try_fallbacks :: proc(cx: ^Cx, vs: []css.Value) -> ([]Try_Option, bool) {
 	if id, ok := ident_raw(trimmed); ok && base.ascii_equal_fold(id, "none") { return nil, true }
 	parts := css.split_commas(trimmed, context.temp_allocator)
 	if len(parts) == 0 { return nil, false }
-	opts := memory.allocator_make_slice(cx.alloc, Try_Option, len(parts))
+	opts := (memory.make_slice(Try_Option, len(parts), cx.alloc) or_else nil)
 	for part, i in parts {
 		o, ok := parse_try_option(cx, part)
 		if !ok { return nil, false }
@@ -374,7 +374,7 @@ apply_anchor_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		if len(trimmed) != 1 { return false }
 		name, ok := dashed_ident(trimmed[0])
 		if !ok { return false }
-		c.position_anchor = {kind = .Name, name = strings.clone_or_empty(cx.alloc, name)}
+		c.position_anchor = {kind = .Name, name = (strings.clone(name, cx.alloc) or_else "")}
 	case .Position_Area:
 		if lid == "none" { c.position_area = {}; return true }
 		a, ok := parse_position_area(split_items(trimmed))
@@ -432,7 +432,7 @@ anchor_length :: proc(cx: ^Cx, tree: ^css.Calc, flags: Len_Flags) -> (Length, bo
 calc_without_anchors :: proc(n: ^css.Calc, a: Allocator = context.allocator) -> ^css.Calc {
 	if n == nil { return nil }
 	if n.op == .Anchor || n.op == .Anchor_Size { return n.a != nil ? calc_without_anchors(n.a, a) : nil }
-	out := memory.allocator_new(a, css.Calc)
+	out := (memory.new(css.Calc, a) or_else nil)
 	out^ = n^
 	if n.a != nil { out.a = calc_without_anchors(n.a, a); if out.a == nil { return nil } }
 	if n.b != nil { out.b = calc_without_anchors(n.b, a); if out.b == nil { return nil } }
@@ -514,11 +514,11 @@ area_tracks :: proc(area: Position_Area, rtl, self_rtl: bool) -> (x, y: [2]i8) {
 @(private)
 tree_flip :: proc(n: ^css.Calc, t: Try_Tactic, axis_x: bool, a: Allocator = context.allocator) -> ^css.Calc {
 	if n == nil { return nil }
-	out := memory.allocator_new(a, css.Calc)
+	out := (memory.new(css.Calc, a) or_else nil)
 	out^ = n^
 	out.a, out.b, out.c = tree_flip(n.a, t, axis_x, a), n.op == .Anchor ? n.b : tree_flip(n.b, t, axis_x, a), tree_flip(n.c, t, axis_x, a)
 	if n.op != .Anchor && n.op != .Anchor_Size { return out }
-	r := memory.allocator_new(a, css.Anchor_Ref)
+	r := (memory.new(css.Anchor_Ref, a) or_else nil)
 	r^ = n.anchor^
 	out.anchor = r
 	mirror := (t == .Flip_Block || t == .Flip_Y) && !axis_x || (t == .Flip_Inline || t == .Flip_X) && axis_x
@@ -555,9 +555,9 @@ tree_flip :: proc(n: ^css.Calc, t: Try_Tactic, axis_x: bool, a: Allocator = cont
 	case .Self_Start: r.side = .Self_End
 	case .Self_End: r.side = .Self_Start
 	case .Percent:
-		hundred := memory.allocator_new(a, css.Calc)
+		hundred := (memory.new(css.Calc, a) or_else nil)
 		hundred^ = css.Calc{op = .Dimension, num = 100, unit = .Percent}
-		sub := memory.allocator_new(a, css.Calc)
+		sub := (memory.new(css.Calc, a) or_else nil)
 		sub^ = css.Calc{op = .Sub, a = hundred, b = n.b}
 		out.b = sub
 	}
@@ -629,31 +629,31 @@ try_tactic_apply :: proc(c: ^Computed, t: Try_Tactic, a: Allocator = context.all
 
 @(private)
 area_keyword_text :: proc(k: Area_Keyword, a: Allocator = context.temp_allocator) -> string {
-	return base.ascii_lower_clone((strings.join(context.temp_allocator, strings.split_alloc(context.temp_allocator, (proc "contextless" (_v: Area_Keyword) -> string { #partial switch _v { case .None: return "None"; case .Center: return "Center"; case .Span_All: return "Span_All"; case .Left: return "Left"; case .Right: return "Right"; case .Span_Left: return "Span_Left"; case .Span_Right: return "Span_Right"; case .X_Start: return "X_Start"; case .X_End: return "X_End"; case .Span_X_Start: return "Span_X_Start"; case .Span_X_End: return "Span_X_End"; case .Self_X_Start: return "Self_X_Start"; case .Self_X_End: return "Self_X_End"; case .Span_Self_X_Start: return "Span_Self_X_Start"; case .Span_Self_X_End: return "Span_Self_X_End"; case .Top: return "Top"; case .Bottom: return "Bottom"; case .Span_Top: return "Span_Top"; case .Span_Bottom: return "Span_Bottom"; case .Y_Start: return "Y_Start"; case .Y_End: return "Y_End"; case .Span_Y_Start: return "Span_Y_Start"; case .Span_Y_End: return "Span_Y_End"; case .Self_Y_Start: return "Self_Y_Start"; case .Self_Y_End: return "Self_Y_End"; case .Span_Self_Y_Start: return "Span_Self_Y_Start"; case .Span_Self_Y_End: return "Span_Self_Y_End"; case .Block_Start: return "Block_Start"; case .Block_End: return "Block_End"; case .Span_Block_Start: return "Span_Block_Start"; case .Span_Block_End: return "Span_Block_End"; case .Inline_Start: return "Inline_Start"; case .Inline_End: return "Inline_End"; case .Span_Inline_Start: return "Span_Inline_Start"; case .Span_Inline_End: return "Span_Inline_End"; case .Self_Block_Start: return "Self_Block_Start"; case .Self_Block_End: return "Self_Block_End"; case .Span_Self_Block_Start: return "Span_Self_Block_Start"; case .Span_Self_Block_End: return "Span_Self_Block_End"; case .Self_Inline_Start: return "Self_Inline_Start"; case .Self_Inline_End: return "Self_Inline_End"; case .Span_Self_Inline_Start: return "Span_Self_Inline_Start"; case .Span_Self_Inline_End: return "Span_Self_Inline_End"; case .Start: return "Start"; case .End: return "End"; case .Span_Start: return "Span_Start"; case .Span_End: return "Span_End"; case .Self_Start: return "Self_Start"; case .Self_End: return "Self_End"; case .Span_Self_Start: return "Span_Self_Start"; case .Span_Self_End: return "Span_Self_End"; }; return "" })(k), "_"), "-") or_else ""), a)
+	return base.ascii_lower_clone((strings.join((strings.split((proc "contextless" (_v: Area_Keyword) -> string { #partial switch _v { case .None: return "None"; case .Center: return "Center"; case .Span_All: return "Span_All"; case .Left: return "Left"; case .Right: return "Right"; case .Span_Left: return "Span_Left"; case .Span_Right: return "Span_Right"; case .X_Start: return "X_Start"; case .X_End: return "X_End"; case .Span_X_Start: return "Span_X_Start"; case .Span_X_End: return "Span_X_End"; case .Self_X_Start: return "Self_X_Start"; case .Self_X_End: return "Self_X_End"; case .Span_Self_X_Start: return "Span_Self_X_Start"; case .Span_Self_X_End: return "Span_Self_X_End"; case .Top: return "Top"; case .Bottom: return "Bottom"; case .Span_Top: return "Span_Top"; case .Span_Bottom: return "Span_Bottom"; case .Y_Start: return "Y_Start"; case .Y_End: return "Y_End"; case .Span_Y_Start: return "Span_Y_Start"; case .Span_Y_End: return "Span_Y_End"; case .Self_Y_Start: return "Self_Y_Start"; case .Self_Y_End: return "Self_Y_End"; case .Span_Self_Y_Start: return "Span_Self_Y_Start"; case .Span_Self_Y_End: return "Span_Self_Y_End"; case .Block_Start: return "Block_Start"; case .Block_End: return "Block_End"; case .Span_Block_Start: return "Span_Block_Start"; case .Span_Block_End: return "Span_Block_End"; case .Inline_Start: return "Inline_Start"; case .Inline_End: return "Inline_End"; case .Span_Inline_Start: return "Span_Inline_Start"; case .Span_Inline_End: return "Span_Inline_End"; case .Self_Block_Start: return "Self_Block_Start"; case .Self_Block_End: return "Self_Block_End"; case .Span_Self_Block_Start: return "Span_Self_Block_Start"; case .Span_Self_Block_End: return "Span_Self_Block_End"; case .Self_Inline_Start: return "Self_Inline_Start"; case .Self_Inline_End: return "Self_Inline_End"; case .Span_Self_Inline_Start: return "Span_Self_Inline_Start"; case .Span_Self_Inline_End: return "Span_Self_Inline_End"; case .Start: return "Start"; case .End: return "End"; case .Span_Start: return "Span_Start"; case .Span_End: return "Span_End"; case .Self_Start: return "Self_Start"; case .Self_End: return "Self_End"; case .Span_Self_Start: return "Span_Self_Start"; case .Span_Self_End: return "Span_Self_End"; }; return "" })(k), "_", context.temp_allocator) or_else nil), "-", context.temp_allocator) or_else ""), a)
 }
 
 @(private)
 area_text :: proc(p: Position_Area) -> string {
 	if p.a == .None { return "none" }
 	if p.b == .None { return area_keyword_text(p.a) }
-	return (strings.concatenate(context.temp_allocator, []string{area_keyword_text(p.a), " ", area_keyword_text(p.b)}) or_else "")
+	return (strings.concatenate([]string{area_keyword_text(p.a), " ", area_keyword_text(p.b)}, context.temp_allocator) or_else "")
 }
 
 @(private)
 option_text :: proc(o: Try_Option) -> string {
 	if o.area.a != .None { return area_text(o.area) }
-	parts := collections.array_alloc_make(context.temp_allocator, string, 4)
-	if o.name != "" { collections.array_alloc_append(&parts, o.name) }
+	parts := collections.array_make(string, 4, context.temp_allocator)
+	if o.name != "" { collections.array_append(&parts, o.name) }
 	for i in 0 ..< int(o.n_tactics) {
 		switch o.tactics[i] {
-		case .Flip_Block: collections.array_alloc_append(&parts, "flip-block")
-		case .Flip_Inline: collections.array_alloc_append(&parts, "flip-inline")
-		case .Flip_Start: collections.array_alloc_append(&parts, "flip-start")
-		case .Flip_X: collections.array_alloc_append(&parts, "flip-x")
-		case .Flip_Y: collections.array_alloc_append(&parts, "flip-y")
+		case .Flip_Block: collections.array_append(&parts, "flip-block")
+		case .Flip_Inline: collections.array_append(&parts, "flip-inline")
+		case .Flip_Start: collections.array_append(&parts, "flip-start")
+		case .Flip_X: collections.array_append(&parts, "flip-x")
+		case .Flip_Y: collections.array_append(&parts, "flip-y")
 		}
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+	return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 }
 
 // A declared value, as CSSOM serializes it, when it differs from its tokens: the keywords of position-area and the options of
@@ -672,9 +672,9 @@ canonical_declared :: proc(p: Prop, vs: []css.Value, alloc: Allocator = context.
 	case .Top, .Right, .Bottom, .Left, .Margin_Top, .Margin_Right, .Margin_Bottom, .Margin_Left,
 	     .Width, .Height, .Min_Width, .Min_Height, .Max_Width, .Max_Height:
 		if has_anchor_function(vs) {
-			sb := strings.allocator_builder_make(alloc)
+			sb := strings.builder_make(0, alloc)
 			write_canonical(&sb, css.trim_values(vs))
-			return strings.allocator_builder_to_string(&sb)
+			return strings.to_string(&sb)
 		}
 	case: return text_decor_canonical(p, vs, alloc)
 	}
@@ -692,7 +692,7 @@ has_anchor_function :: proc(vs: []css.Value) -> bool {
 }
 
 @(private)
-write_canonical :: proc(sb: ^strings.Allocator_Builder, vs: []css.Value) {
+write_canonical :: proc(sb: ^strings.Builder, vs: []css.Value) {
 	for v in vs {
 		if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "calc") && has_anchor_function(v.children) {
 			// calc() of one function is that function
@@ -701,8 +701,8 @@ write_canonical :: proc(sb: ^strings.Allocator_Builder, vs: []css.Value) {
 		}
 		if v.kind == .Function && (base.ascii_equal_fold(v.tok.text, "anchor") || base.ascii_equal_fold(v.tok.text, "anchor-size")) {
 			parts := css.split_commas(v.children, context.temp_allocator)
-			strings.allocator_builder_append_string(sb, base.ascii_lower(v.tok.text))
-			strings.allocator_builder_append_byte(sb, '(')
+			strings.builder_write_string(sb, base.ascii_lower(v.tok.text))
+			strings.builder_write_byte(sb, '(')
 			if len(parts) > 0 {
 				items := split_items(parts[0])
 				// the name, then the side or size
@@ -710,27 +710,27 @@ write_canonical :: proc(sb: ^strings.Allocator_Builder, vs: []css.Value) {
 				first := true
 				for it in items {
 					if _, named := dashed_ident(it); named { continue }
-					if !first || len(items) > 1 { strings.allocator_builder_append_byte(sb, ' ') }
+					if !first || len(items) > 1 { strings.builder_write_byte(sb, ' ') }
 					write_canonical(sb, {it})
 					first = false
 				}
 			}
 			if len(parts) > 1 {
-				strings.allocator_builder_append_string(sb, ", ")
+				strings.builder_write_string(sb, ", ")
 				f := css.trim_values(parts[1])
-				if len(f) == 1 && f[0].kind == .Token && f[0].tok.kind == .Number && f[0].tok.num == 0 { strings.allocator_builder_append_string(sb, "0px") } else { write_canonical(sb, f) }
+				if len(f) == 1 && f[0].kind == .Token && f[0].tok.kind == .Number && f[0].tok.num == 0 { strings.builder_write_string(sb, "0px") } else { write_canonical(sb, f) }
 			}
-			strings.allocator_builder_append_byte(sb, ')')
+			strings.builder_write_byte(sb, ')')
 			continue
 		}
 		if v.kind == .Function {
-			strings.allocator_builder_append_string(sb, css.serialize_values({css.Value{kind = .Token, tok = {kind = .Ident, text = v.tok.text}}}, context.temp_allocator))
-			strings.allocator_builder_append_byte(sb, '(')
+			strings.builder_write_string(sb, css.serialize_values({css.Value{kind = .Token, tok = {kind = .Ident, text = v.tok.text}}}, context.temp_allocator))
+			strings.builder_write_byte(sb, '(')
 			write_canonical(sb, css.trim_values(v.children))
-			strings.allocator_builder_append_byte(sb, ')')
+			strings.builder_write_byte(sb, ')')
 			continue
 		}
-		strings.allocator_builder_append_string(sb, css.serialize_values({v}, context.temp_allocator))
+		strings.builder_write_string(sb, css.serialize_values({v}, context.temp_allocator))
 	}
 }
 
@@ -739,11 +739,11 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 	switch name {
 	case "anchor-name":
 		if len(c.anchor_name) == 0 { return "none" }
-		return (strings.join(context.temp_allocator, c.anchor_name, ", ") or_else "")
+		return (strings.join(c.anchor_name, ", ", context.temp_allocator) or_else "")
 	case "anchor-scope":
 		if c.anchor_scope.all { return "all" }
 		if len(c.anchor_scope.names) == 0 { return "none" }
-		return (strings.join(context.temp_allocator, c.anchor_scope.names, ", ") or_else "")
+		return (strings.join(c.anchor_scope.names, ", ", context.temp_allocator) or_else "")
 	case "position-anchor":
 		switch c.position_anchor.kind {
 		case .Normal: return "normal"
@@ -793,14 +793,14 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 	case "position-try":
 		f := try_fallbacks_text(c)
 		if c.position_try_order == .Normal { return f }
-		return (strings.concatenate(context.temp_allocator, []string{try_order_text(c), " ", f}) or_else "")
+		return (strings.concatenate([]string{try_order_text(c), " ", f}, context.temp_allocator) or_else "")
 	case "position-visibility":
 		if c.position_visibility == {} { return "always" }
-		parts := collections.array_alloc_make(context.temp_allocator, string, 3)
-		if .Anchor_Valid in c.position_visibility { collections.array_alloc_append(&parts, "anchor-valid") }
-		if .Anchor_Visible in c.position_visibility { collections.array_alloc_append(&parts, "anchor-visible") }
-		if .No_Overflow in c.position_visibility { collections.array_alloc_append(&parts, "no-overflow") }
-		return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else "")
+		parts := collections.array_make(string, 3, context.temp_allocator)
+		if .Anchor_Valid in c.position_visibility { collections.array_append(&parts, "anchor-valid") }
+		if .Anchor_Visible in c.position_visibility { collections.array_append(&parts, "anchor-visible") }
+		if .No_Overflow in c.position_visibility { collections.array_append(&parts, "no-overflow") }
+		return (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else "")
 	}
 	return ""
 }
@@ -808,9 +808,9 @@ anchor_prop_text :: proc(c: ^Computed, name: string) -> string {
 @(private)
 try_fallbacks_text :: proc(c: ^Computed) -> string {
 	if len(c.position_try_fallbacks) == 0 { return "none" }
-	parts := memory.allocator_make_slice(context.temp_allocator, string, len(c.position_try_fallbacks))
+	parts := (memory.make_slice(string, len(c.position_try_fallbacks), context.temp_allocator) or_else nil)
 	for o, i in c.position_try_fallbacks { parts[i] = option_text(o) }
-	return (strings.join(context.temp_allocator, parts, ", ") or_else "")
+	return (strings.join(parts, ", ", context.temp_allocator) or_else "")
 }
 
 @(private)

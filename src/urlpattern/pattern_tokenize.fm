@@ -59,18 +59,18 @@ Tokenizer :: struct {
 // Decodes `input` into code points and their byte offsets (len+1 entries, the last one past the end).
 @(private = "file")
 decode_points :: proc(input: string, allocator: Allocator = context.temp_allocator) -> (runes: []rune, offsets: []int) {
-	rs := collections.array_alloc_make(allocator, rune, len(input))
-	off := collections.array_alloc_make(allocator, int, len(input) + 1)
+	rs := collections.array_make(rune, len(input), allocator)
+	off := collections.array_make(int, len(input) + 1, allocator)
 	i := 0
 	for i < len(input) {
 		r, w := utf8.decode_rune_in_string(input[i:])
 		if w == 0 { w = 1 }
-		collections.array_alloc_append(&rs, r)
-		collections.array_alloc_append(&off, i)
+		collections.append(&rs, r)
+		collections.append(&off, i)
 		i += w
 	}
-	collections.array_alloc_append(&off, len(input))
-	return collections.array_alloc_slice(&rs), collections.array_alloc_slice(&off)
+	collections.append(&off, len(input))
+	return collections.to_slice(&rs), collections.to_slice(&off)
 }
 
 // The code-point substring [from, to) of the tokenizer's input, as a slice (no allocation).
@@ -95,7 +95,7 @@ seek :: proc(t: ^Tokenizer, index: int) {
 
 @(private = "file")
 add_token :: proc(t: ^Tokenizer, kind: Token_Kind, next_pos, value_pos, value_len: int) {
-	collections.array_alloc_append(&t.tokens, Token{kind = kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
+	collections.append(&t.tokens, Token{kind = kind, index = t.index, value = cp_substr(t, value_pos, value_pos + value_len)})
 	t.index = next_pos
 }
 
@@ -133,7 +133,7 @@ tokenize :: proc(input: string, policy: Tokenize_Policy, allocator: Allocator = 
 	t.input = input
 	t.runes, t.byte_offset = decode_points(input)
 	t.policy = policy
-	t.tokens = collections.array_alloc_make(allocator, Token, 0)
+	t.tokens = collections.array_make(Token, 0, allocator)
 	t.ok = true
 
 	n := len(t.runes)
@@ -262,8 +262,8 @@ Part :: struct {
 }
 
 part_list_destroy :: proc(parts: []Part) {
-	for p in parts { memory.allocator_free_string(context.allocator, p.value); memory.allocator_free_string(context.allocator, p.name); memory.allocator_free_string(context.allocator, p.prefix); memory.allocator_free_string(context.allocator, p.suffix) }
-	memory.allocator_free_slice(context.allocator, parts)
+	for p in parts { memory.free(p.value, context.allocator); memory.free(p.name, context.allocator); memory.free(p.prefix, context.allocator); memory.free(p.suffix, context.allocator) }
+	memory.free(parts, context.allocator)
 }
 
 // The encoding callback (§3.1): validates and encodes a fixed text piece for a given component kind. Returns the
@@ -276,7 +276,7 @@ Pattern_Parser :: struct {
 	encoding:      Encoding,
 	seg_wildcard:  string,    // generated segment wildcard regexp, e.g. "[^/]+?"
 	parts:         collections.Array(Part),
-	pending:       strings.Allocator_Builder,   // pending fixed value
+	pending:       strings.Builder,   // pending fixed value
 	index:         int,
 	next_numeric:  int,
 	prefix_cp:     string,    // options' prefix code point ("" or one ASCII char)
@@ -288,11 +288,11 @@ FULL_WILDCARD_REGEXP :: ".*"
 // §2.1.5 "generate a segment wildcard regexp".
 @(private)
 segment_wildcard_regexp :: proc(delimiter: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&b, "[^")
+	b := strings.builder_make(allocator = allocator)
+	strings.builder_write_string(&b, "[^")
 	escape_regexp_string(&b, delimiter)
-	strings.allocator_builder_append_string(&b, "]+?")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "]+?")
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -326,31 +326,31 @@ pp_consume_required :: proc(p: ^Pattern_Parser, kind: Token_Kind) -> bool {
 
 @(private = "file")
 pp_consume_text :: proc(p: ^Pattern_Parser, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(allocator = allocator)
 	for {
 		tok, ok := pp_try_consume(p, .Char)
 		if !ok { tok, ok = pp_try_consume(p, .Escaped_Char) }
 		if !ok { break }
-		strings.allocator_builder_append_string(&b, tok.value)
+		strings.builder_write_string(&b, tok.value)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
 pp_duplicate_name :: proc(p: ^Pattern_Parser, name: string) -> bool {
-	for part in collections.array_alloc_slice(&p.parts) { if part.name == name { return true } }
+	for part in collections.to_slice(&p.parts) { if part.name == name { return true } }
 	return false
 }
 
 // §2.1.5 "maybe add a part from the pending fixed value".
 @(private = "file")
 pp_maybe_add_fixed :: proc(p: ^Pattern_Parser) {
-	s := strings.allocator_builder_to_string(&p.pending)
+	s := strings.to_string(&p.pending)
 	if s == "" { return }
 	encoded, ok := encode_part(p.encoding, s)
-	strings.allocator_builder_clear(&p.pending)
+	strings.clear(&p.pending)
 	if !ok { p.ok = false; return }
-	collections.array_alloc_append(&p.parts, Part{kind = .Fixed_Text, value = encoded, modifier = .None})
+	collections.append(&p.parts, Part{kind = .Fixed_Text, value = encoded, modifier = .None})
 }
 
 // §2.1.5 "add a part".
@@ -367,7 +367,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	_, has_name := name_tok.?
 	_, has_rx := rx_tok.?
 	if !has_name && !has_rx && modifier == .None {
-		strings.allocator_builder_append_string(&p.pending, prefix)
+		strings.builder_write_string(&p.pending, prefix)
 		return
 	}
 	pp_maybe_add_fixed(p)
@@ -377,7 +377,7 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 		if prefix == "" { return }
 		encoded, ok := encode_part(p.encoding, prefix)
 		if !ok { p.ok = false; return }
-		collections.array_alloc_append(&p.parts, Part{kind = .Fixed_Text, value = encoded, modifier = modifier})
+		collections.append(&p.parts, Part{kind = .Fixed_Text, value = encoded, modifier = modifier})
 		return
 	}
 	// convert the regexp-or-wildcard token to a regexp value and a part kind
@@ -410,10 +410,10 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 	enc_prefix, ok1 := encode_part(p.encoding, prefix)
 	if !ok1 { p.ok = false; return }
 	enc_suffix, ok2 := encode_part(p.encoding, suffix)
-	if !ok2 { memory.allocator_free_string(context.allocator, enc_prefix); p.ok = false; return }
-	collections.array_alloc_append(&p.parts, Part{
-		kind = kind, value = strings.clone_or_empty(context.allocator, rx_value), modifier = modifier,
-		name = strings.clone_or_empty(context.allocator, name), prefix = enc_prefix, suffix = enc_suffix,
+	if !ok2 { memory.free(enc_prefix, context.allocator); p.ok = false; return }
+	collections.append(&p.parts, Part{
+		kind = kind, value = (strings.clone(rx_value, context.allocator) or_else ""), modifier = modifier,
+		name = (strings.clone(name, context.allocator) or_else ""), prefix = enc_prefix, suffix = enc_suffix,
 	})
 }
 
@@ -423,11 +423,11 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 	toks, tok_ok := tokenize(input, .Strict, context.temp_allocator)
 	if !tok_ok { return nil, false }
 	p: Pattern_Parser
-	p.tokens = collections.array_alloc_slice(&toks)
+	p.tokens = collections.to_slice(&toks)
 	p.encoding = encoding
 	p.seg_wildcard = segment_wildcard_regexp(delimiter)
-	p.parts = collections.array_alloc_make(allocator, Part, 0)
-	p.pending = strings.allocator_builder_make(context.temp_allocator)
+	p.parts = collections.array_make(Part, 0, allocator)
+	p.pending = strings.builder_make(allocator = context.temp_allocator)
 	p.prefix_cp = prefix_cp
 	p.ok = true
 
@@ -438,7 +438,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		if has_name || has_rx {
 			prefix := has_char ? char_tok.value : ""
 			if prefix != "" && prefix != p.prefix_cp {
-				strings.allocator_builder_append_string(&p.pending, prefix)
+				strings.builder_write_string(&p.pending, prefix)
 				prefix = ""
 			}
 			pp_maybe_add_fixed(&p)
@@ -452,7 +452,7 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		has_fixed := has_char
 		if !has_fixed { fixed_tok, has_fixed = pp_try_consume(&p, .Escaped_Char) }
 		if has_fixed {
-			strings.allocator_builder_append_string(&p.pending, fixed_tok.value)
+			strings.builder_write_string(&p.pending, fixed_tok.value)
 			continue
 		}
 		open_tok, has_open := pp_try_consume(&p, .Open)
@@ -473,20 +473,20 @@ parse_pattern :: proc(input: string, encoding: Encoding, delimiter, prefix_cp: s
 		if !pp_consume_required(&p, .End) { break }
 	}
 	if !p.ok {
-		part_list_destroy(collections.array_alloc_slice(&p.parts))
+		part_list_destroy(collections.to_slice(&p.parts))
 		return nil, false
 	}
-	return collections.array_alloc_slice(&p.parts), true
+	return collections.to_slice(&p.parts), true
 }
 
 // §2.2 "escape a regexp string" (used when generating the pattern string / regexp source).
-escape_regexp_string :: proc(b: ^strings.Allocator_Builder, input: string) {
+escape_regexp_string :: proc(b: ^strings.Builder, input: string) {
 	for i in 0 ..< len(input) {
 		c := input[i]
 		switch c {
 		case '.', '+', '*', '?', '^', '$', '{', '}', '(', ')', '[', ']', '|', '/', '\\':
-			strings.allocator_builder_append_byte(b, '\\')
+			strings.builder_write_byte(b, '\\')
 		}
-		strings.allocator_builder_append_byte(b, c)
+		strings.builder_write_byte(b, c)
 	}
 }

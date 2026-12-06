@@ -134,7 +134,7 @@ mf_video_create :: proc(track: Track, use_gpu: bool = true) -> ^Video_Decoder {
 		if hr_ok(acts[i].ActivateObject(acts[i], &IID_IMFTransform, (^rawptr)(&mft))) && mft != nil { break }
 	}
 	if mft == nil { return nil }
-	v := mem.allocator_new(wbbase.process_allocator(), MF_Video)
+	v := (mem.new(MF_Video, wbbase.process_allocator()) or_else nil)
 	v.mft = mft
 	v.track = track_clone(track)
 	v.nal_len = track.nal_length_size
@@ -168,7 +168,7 @@ mf_video_create :: proc(track: Track, use_gpu: bool = true) -> ^Video_Decoder {
 	}
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-	d := mem.allocator_new(wbbase.process_allocator(), Video_Decoder)
+	d := (mem.new(Video_Decoder, wbbase.process_allocator()) or_else nil)
 	d.impl = v
 	d.hardware = v.gpu
 	d.name = "Media Foundation"
@@ -284,11 +284,11 @@ mf_video_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	v := (^MF_Video)(d.impl)
 	data := s.data
 	if v.annexb {
-		collections.array_alloc_clear(&v.scratch)
+		collections.clear(&v.scratch)
 		prefix: []u8
 		if .Keyframe in s.flags || v.discont { prefix = v.header }
 		if !length_to_annexb(s.data, v.nal_len, prefix, &v.scratch) { return true }   // a broken sample is skipped
-		data = collections.array_alloc_slice(&v.scratch)
+		data = collections.to_slice(&v.scratch)
 	}
 	if len(data) == 0 { return true }
 	buf: ^IMFMediaBuffer
@@ -296,7 +296,7 @@ mf_video_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	defer com_release(buf)
 	dst: [^]u8
 	if !hr_ok(buf.Lock(buf, &dst, nil, nil)) { return true }
-	mem.copy_mem(dst, raw_data(data), len(data))
+	mem.bytes_copy(([^]u8)(dst)[:len(data)], ([^]u8)(raw_data(data))[:len(data)])
 	buf.Unlock(buf)
 	buf.SetCurrentLength(buf, u32(len(data)))
 	sample: ^IMFSample
@@ -388,7 +388,7 @@ mf_video_frame :: proc(v: ^MF_Video, sample: ^IMFSample, out: ^Video_Frame) -> b
 		idx: u32
 		if hr_ok(dxgi.GetResource(dxgi, &IID_ID3D11Texture2D, (^rawptr)(&tex))) && tex != nil {
 			dxgi.GetSubresourceIndex(dxgi, &idx)
-			f := mem.allocator_new(wbbase.process_allocator(), MF_Frame)
+			f := (mem.new(MF_Frame, wbbase.process_allocator()) or_else nil)
 			f.sample, f.tex = sample, tex
 			out.gpu_texture, out.gpu_index = tex, idx
 			out.backend = f
@@ -414,18 +414,18 @@ mf_video_frame :: proc(v: ^MF_Video, sample: ^IMFSample, out: ^Video_Frame) -> b
 	w, h := v.visible[0], v.visible[1]
 	row_bytes := w * bpp
 	heap := wbbase.process_allocator()
-	luma := mem.allocator_make_slice(heap, u8, int(row_bytes * h))
+	luma := (mem.make_slice(u8, int(row_bytes * h), heap) or_else nil)
 	chroma_h := (h + 1) / 2
-	chroma := mem.allocator_make_slice(heap, u8, int(((w + 1) / 2 * 2) * bpp * chroma_h))
+	chroma := (mem.make_slice(u8, int(((w + 1) / 2 * 2) * bpp * chroma_h), heap) or_else nil)
 	uv_base := base[pitch * v.surface[1]:]
 	for y in 0 ..< h {
 		src := base[pitch * (y + v.crop[1]) + v.crop[0] * bpp:]
-		mem.copy_mem(raw_data(luma[y * row_bytes:]), src, row_bytes)
+		mem.bytes_copy(([^]u8)(raw_data(luma[y * row_bytes:]))[:row_bytes], ([^]u8)(src)[:row_bytes])
 	}
 	crow := ((w + 1) / 2 * 2) * bpp
 	for y in 0 ..< chroma_h {
 		src := uv_base[pitch * (y + v.crop[1] / 2) + (v.crop[0] / 2 * 2) * bpp:]
-		mem.copy_mem(raw_data(chroma[y * crow:]), src, crow)
+		mem.bytes_copy(([^]u8)(raw_data(chroma[y * crow:]))[:crow], ([^]u8)(src)[:crow])
 	}
 	if locked2d { b2d.Unlock2D(b2d) } else { buf.Unlock(buf) }
 	com_release(b2d)
@@ -446,13 +446,13 @@ mf_frame_release :: proc(f: ^Video_Frame) {
 	if m == nil { return }
 	com_release(m.tex)
 	com_release(m.sample)
-	mem.allocator_free_ptr(wbbase.process_allocator(), m)
+	mem.free(m, wbbase.process_allocator())
 }
 
 @(private)
 mf_frame_release_cpu :: proc(f: ^Video_Frame) {
-	mem.allocator_free_slice(wbbase.process_allocator(), f.planes[0])
-	mem.allocator_free_slice(wbbase.process_allocator(), f.planes[1])
+	mem.free(f.planes[0], wbbase.process_allocator())
+	mem.free(f.planes[1], wbbase.process_allocator())
 }
 
 @(private)
@@ -476,13 +476,13 @@ mf_video_free :: proc(v: ^MF_Video) {
 		com_release(v.mft)
 	}
 	track_destroy(&v.track)
-	mem.allocator_free_slice(wbbase.process_allocator(), v.header)
-	collections.array_alloc_destroy(&v.scratch)
-	mem.allocator_free_ptr(wbbase.process_allocator(), v)
+	mem.free(v.header, wbbase.process_allocator())
+	collections.destroy(&v.scratch)
+	mem.free(v, wbbase.process_allocator())
 }
 
 @(private)
 mf_video_destroy :: proc(d: ^Video_Decoder) {
 	mf_video_free((^MF_Video)(d.impl))
-	mem.allocator_free_ptr(wbbase.process_allocator(), d)
+	mem.free(d, wbbase.process_allocator())
 }

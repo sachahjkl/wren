@@ -86,9 +86,9 @@ notify_focus :: proc(f: ^Forms) {
 // The first element with `autofocus` that can take the focus (called once the document is loaded).
 run_autofocus :: proc(f: ^Forms) -> bool {
 	if !f.settings.autofocus || f.focus != base.NIL_HANDLE { return false }
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	for h in collections.array_alloc_slice(&all) {
+	for h in collections.to_slice(&all) {
 		if has_attr(element(f, h), "autofocus") && is_focusable(f, h) { return focus(f, h) }
 	}
 	return false
@@ -499,9 +499,9 @@ key_down :: proc(f: ^Forms, key: Key, mods: Mods) -> bool {
 choose_option :: proc(f: ^Forms, sel, opt: base.Handle, extend: bool = false, toggle: bool = false) {
 	if is_disabled(f, sel) || is_disabled(f, opt) { return }
 	multiple := has_attr(element(f, sel), "multiple")
-	before := collections.array_alloc_make(context.temp_allocator, bool, 0)
+	before := collections.array_make(bool, 0, context.temp_allocator)
 	opts := select_options_synced(f, sel)
-	for o in opts { collections.array_alloc_append(&before, control_of(f, o).selected) }
+	for o in opts { collections.append(&before, control_of(f, o).selected) }
 	if multiple && toggle {
 		set_option_selected(f, opt, !option_selected(f, opt))
 	} else if multiple && extend {
@@ -554,8 +554,8 @@ reset_control :: proc(f: ^Forms, h: base.Handle) {
 		c.checked_attr = present
 		c.checked_init = true
 		if present { c.checked_seq = next_seq(f) }
-		for &fl in collections.array_alloc_slice(&c.files) { file_destroy(&fl) }
-		collections.array_alloc_clear(&c.files)
+		for &fl in collections.to_slice(&c.files) { file_destroy(&fl) }
+		collections.clear(&c.files)
 		undo_clear(&c.undo); undo_clear(&c.redo)
 		v := value(f, h)
 		c.sel_start, c.sel_end, c.sel_dir = len(v), len(v), .None

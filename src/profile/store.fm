@@ -17,7 +17,7 @@ Store_Host :: struct {
 	user:      rawptr,               // passed to `on_change`
 }
 
-now_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+now_ms :: proc() -> i64 { return i64(time.instant_to_unix_nanoseconds(time.instant_now()) / 1_000_000) }
 
 @(private)
 store_notify :: proc(h: Store_Host) {

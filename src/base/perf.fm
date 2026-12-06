@@ -18,16 +18,16 @@ perf_decide :: proc(wren_perf, ci: string) -> bool {
 }
 
 perf_enabled :: proc() -> bool {
-	return perf_decide(os.get_env(context.temp_allocator, "WREN_PERF"), os.get_env(context.temp_allocator, "CI"))
+	return perf_decide(os.get_env("WREN_PERF", context.temp_allocator), os.get_env("CI", context.temp_allocator))
 }
 
 // True (after saying so) when the performance tests are off: the caller skips what measures time.
 perf_skip :: proc(what: string) -> bool {
 	if perf_enabled() { return false }
-	if os.get_env(context.temp_allocator, "CI") != "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "perf: skipped on the CI (the CI variable is set): %s\n", fmt.value(what)))
+	if os.get_env("CI", context.temp_allocator) != "" {
+		_ = os.write_standard_output(fmt.temp("perf: skipped on the CI (the CI variable is set): {}\n", what))
 	} else {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "perf: skipped, run with -Perf (src\\tools\\test_all -Perf, or WREN_PERF=1): %s\n", fmt.value(what)))
+		_ = os.write_standard_output(fmt.temp("perf: skipped, run with -Perf (src\\tools\\test_all -Perf, or WREN_PERF=1): {}\n", what))
 	}
 	return true
 }

@@ -3,7 +3,6 @@
 #import "base:target"
 #import "std:sync"
 time :: #import "std:temporal"
-#import "std:os"
 
 // Far beyond what any state of a test takes to be reached, even under AddressSanitizer on a loaded runner: a limit that
 // only ends a failing run.
@@ -34,9 +33,9 @@ await_give_way :: proc() {
 // the code under test has no signal of its own. It looks again every AWAIT_LOOK, and its end is the state, not a time.
 // False when the limit passed (the caller's check then fails).
 await :: proc(data: ^$T, ready: proc(data: ^T) -> bool, limit := AWAIT_LIMIT) -> bool {
-	start := os.tick_now()
+	start := time.monotonic_now()
 	for !ready(data) {
-		if os.tick_since(start) > limit { return false }
+		if time.monotonic_since(start) > limit { return false }
 		await_give_way()
 	}
 	return true

@@ -59,16 +59,16 @@ Atom_Table :: struct {
 
 atom_table_init :: proc(t: ^Atom_Table, allocator: Allocator) {
 	t.allocator = allocator
-	t.runtime = collections.array_alloc_make(allocator, Interned_String, 0)
-	t.index = collections.map_alloc_make(allocator, string, Atom, 512)
-	t.windex = collections.map_alloc_make(allocator, string, Atom, 16)
+	t.runtime = collections.array_make(Interned_String, 0, allocator)
+	t.index = collections.map_make(string, Atom, 512, allocator)
+	t.windex = collections.map_make(string, Atom, 16, allocator)
 	for name, i in PREDEFINED_ATOMS {
-		if collections.map_alloc_has(&t.index, name) {
+		if collections.has(&t.index, name) {
 			// The second "<brand>" is Private_brand: it and everything after it are symbols, not strings.
 			if name == "<brand>" {break}
 			continue
 		}
-		collections.map_alloc_set(&t.index, name, Atom(i + 1))
+		collections.set(&t.index, name, Atom(i + 1))
 	}
 }
 
@@ -101,21 +101,21 @@ atom_from_string :: proc(t: ^Atom_Table, sv: String_Value) -> Atom {
 			return atom_from_uint32(n)
 		}
 		key := string(sv.latin1)
-		if a, ok := collections.map_alloc_get(&t.index, key); ok {return a}
-		owned := memory.allocator_make_slice(t.allocator, u8, len(sv.latin1))
+		if a, ok := collections.get(&t.index, key); ok {return a}
+		owned := (memory.make_slice(u8, len(sv.latin1), t.allocator) or_else nil)
 		copy(owned, sv.latin1)
 		a := Atom(u32(JS_ATOM_END) + u32(t.runtime.count))
-		collections.array_alloc_append(&t.runtime, String_Value{latin1 = owned})
-		collections.map_alloc_set(&t.index, string(owned), a)
+		collections.append(&t.runtime, String_Value{latin1 = owned})
+		collections.set(&t.index, string(owned), a)
 		return a
 	}
 	key := units_as_bytes(sv.units)
-	if a, ok := collections.map_alloc_get(&t.windex, key); ok {return a}
-	owned := memory.allocator_make_slice(t.allocator, u16, len(sv.units))
+	if a, ok := collections.get(&t.windex, key); ok {return a}
+	owned := (memory.make_slice(u16, len(sv.units), t.allocator) or_else nil)
 	copy(owned, sv.units)
 	a := Atom(u32(JS_ATOM_END) + u32(t.runtime.count))
-	collections.array_alloc_append(&t.runtime, String_Value{units = owned, is_wide = true})
-	collections.map_alloc_set(&t.windex, units_as_bytes(owned), a)
+	collections.append(&t.runtime, String_Value{units = owned, is_wide = true})
+	collections.set(&t.windex, units_as_bytes(owned), a)
 	return a
 }
 
@@ -147,7 +147,7 @@ atom_to_string :: proc(t: ^Atom_Table, a: Atom) -> String_Value {
 			n /= 10
 			if n == 0 {break}
 		}
-		out := memory.allocator_make_slice(t.allocator, u8, int(len(buf) - i))
+		out := (memory.make_slice(u8, int(len(buf) - i), t.allocator) or_else nil)
 		copy(out, buf[i:])
 		return String_Value{latin1 = out}
 	}
@@ -161,10 +161,10 @@ atom_to_string :: proc(t: ^Atom_Table, a: Atom) -> String_Value {
 // atom_concat appends an ASCII suffix to an atom's string (js_atom_concat_str).
 atom_concat :: proc(t: ^Atom_Table, a: Atom, suffix: string) -> Atom {
 	s := atom_to_string(t, a)
-	units := collections.array_alloc_make(t.allocator, u16, string_len(s) + len(suffix))
-	for i in 0 ..< string_len(s) {collections.array_alloc_append(&units, string_at(s, i))}
-	for c in transmute([]u8)suffix {collections.array_alloc_append(&units, u16(c))}
-	return atom_from_string(t, string_from_units(collections.array_alloc_slice(&units), t.allocator))
+	units := collections.array_make(u16, string_len(s) + len(suffix), t.allocator)
+	for i in 0 ..< string_len(s) {collections.append(&units, string_at(s, i))}
+	for c in transmute([]u8)suffix {collections.append(&units, u16(c))}
+	return atom_from_string(t, string_from_units(collections.to_slice(&units), t.allocator))
 }
 
 // atom_concat_num appends a decimal number (js_atom_concat_num).

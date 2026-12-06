@@ -19,25 +19,25 @@ Mime :: struct {
 
 mime_destroy :: proc(m: ^Mime) {
 	a := m.allocator
-	memory.allocator_free_string(a, m.type); memory.allocator_free_string(a, m.subtype)
-	for p in collections.array_alloc_slice(&m.params) { memory.allocator_free_string(a, p.name); memory.allocator_free_string(a, p.value) }
-	collections.array_alloc_destroy(&m.params)
+	memory.free(m.type, a); memory.free(m.subtype, a)
+	for p in collections.to_slice(&m.params) { memory.free(p.name, a); memory.free(p.value, a) }
+	collections.destroy(&m.params)
 	m^ = {}
 }
 
 mime_clone :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
-	c := Mime{type = strings.clone_or_empty(allocator, m.type), subtype = strings.clone_or_empty(allocator, m.subtype), allocator = allocator}
-	c.params = collections.array_alloc_make(allocator, Mime_Param, m.params.count)
-	for p in collections.array_alloc_slice(&m.params) { collections.array_alloc_append(&c.params, Mime_Param{strings.clone_or_empty(allocator, p.name), strings.clone_or_empty(allocator, p.value)}) }
+	c := Mime{type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else ""), allocator = allocator}
+	c.params = collections.array_make(Mime_Param, m.params.count, allocator)
+	for p in collections.to_slice(&m.params) { collections.append(&c.params, Mime_Param{(strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "")}) }
 	return c
 }
 
 mime_essence :: proc(m: Mime, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate(allocator, []string{m.type, "/", m.subtype}) or_else "")
+	return (strings.concatenate([]string{m.type, "/", m.subtype}, allocator) or_else "")
 }
 
 mime_param :: proc(m: Mime, name: string) -> (string, bool) {
-	for p in collections.array_alloc_slice(&m.params) { if p.name == name { return p.value, true } }
+	for p in collections.to_slice(&m.params) { if p.name == name { return p.value, true } }
 	return "", false
 }
 
@@ -60,7 +60,7 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 	if sub == "" || !is_token(sub) { return {}, false }
 
 	m.allocator = allocator
-	m.params = collections.array_alloc_make(allocator, Mime_Param, 0)
+	m.params = collections.array_make(Mime_Param, 0, allocator)
 	m.type = base.ascii_lower_clone(typ, allocator)
 	m.subtype = base.ascii_lower_clone(sub, allocator)
 
@@ -78,16 +78,16 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 		value: string
 		if len(p) > 0 && p[0] == '"' {
 			// quoted-string: collect until the closing quote, honouring backslash escapes
-			sb := strings.allocator_builder_make(context.temp_allocator)
+			sb := strings.builder_make(0, context.temp_allocator)
 			i := 1
 			for i < len(p) {
 				c := p[i]
-				if c == '\\' && i + 1 < len(p) { strings.allocator_builder_append_byte(&sb, p[i + 1]); i += 2; continue }
+				if c == '\\' && i + 1 < len(p) { strings.builder_write_byte(&sb, p[i + 1]); i += 2; continue }
 				if c == '"' { i += 1; break }
-				strings.allocator_builder_append_byte(&sb, c)
+				strings.builder_write_byte(&sb, c)
 				i += 1
 			}
-			value = strings.allocator_builder_to_string(&sb)
+			value = strings.to_string(&sb)
 			p = p[i:]
 			// ignore anything up to the next ';'
 			if j := strings.index_byte(p, ';'); j >= 0 { p = p[j + 1:] } else { p = "" }
@@ -103,9 +103,9 @@ parse_mime :: proc(input: string, allocator: Allocator = context.allocator) -> (
 		for c in transmute([]u8)value { if !is_quoted_string_token_char(c) { valid = false; break } }
 		if !valid { continue }
 		dup := false
-		for e in collections.array_alloc_slice(&m.params) { if e.name == lname { dup = true; break } }
+		for e in collections.to_slice(&m.params) { if e.name == lname { dup = true; break } }
 		if dup { continue }
-		collections.array_alloc_append(&m.params, Mime_Param{strings.clone_or_empty(allocator, lname), strings.clone_or_empty(allocator, value)})
+		collections.append(&m.params, Mime_Param{(strings.clone(lname, allocator) or_else ""), (strings.clone(value, allocator) or_else "")})
 	}
 	return m, true
 }
@@ -117,7 +117,7 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 	previous := ""
 	for raw in get_all(h, "content-type") {
 		// each header value may itself be a comma separated list
-		for part in strings.split_alloc(context.temp_allocator, raw, ",") {
+		for part in (strings.split(raw, ",", context.temp_allocator) or_else nil) {
 			cand, good := parse_mime(part, context.temp_allocator)
 			if !good || (cand.type == "*" && cand.subtype == "*") { continue }
 			if ok { mime_destroy(&m) }
@@ -127,12 +127,12 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 			cs, has := mime_param(m, "charset")
 			switch {
 			case essence != previous:
-				previous = strings.clone_or_empty(context.temp_allocator, essence)
-				charset = has ? strings.clone_or_empty(context.temp_allocator, cs) : ""
+				previous = (strings.clone(essence, context.temp_allocator) or_else "")
+				charset = has ? (strings.clone(cs, context.temp_allocator) or_else "") : ""
 			case !has && charset != "":
-				collections.array_alloc_append(&m.params, Mime_Param{strings.clone_or_empty(allocator, "charset"), strings.clone_or_empty(allocator, charset)})
+				collections.append(&m.params, Mime_Param{(strings.clone("charset", allocator) or_else ""), (strings.clone(charset, allocator) or_else "")})
 			case has:
-				charset = strings.clone_or_empty(context.temp_allocator, cs)
+				charset = (strings.clone(cs, context.temp_allocator) or_else "")
 			}
 		}
 	}
@@ -140,9 +140,9 @@ extract_mime :: proc(h: Headers, allocator: Allocator = context.allocator) -> (m
 }
 @(private)
 clone_mime :: proc(m: Mime, allocator: Allocator = context.allocator) -> Mime {
-	r := Mime{allocator = allocator, type = strings.clone_or_empty(allocator, m.type), subtype = strings.clone_or_empty(allocator, m.subtype)}
-	r.params = collections.array_alloc_make(allocator, Mime_Param, 0)
-	for p in collections.array_alloc_slice(&m.params) { collections.array_alloc_append(&r.params, Mime_Param{strings.clone_or_empty(allocator, p.name), strings.clone_or_empty(allocator, p.value)}) }
+	r := Mime{allocator = allocator, type = (strings.clone(m.type, allocator) or_else ""), subtype = (strings.clone(m.subtype, allocator) or_else "")}
+	r.params = collections.array_make(Mime_Param, 0, allocator)
+	for p in collections.to_slice(&m.params) { collections.append(&r.params, Mime_Param{(strings.clone(p.name, allocator) or_else ""), (strings.clone(p.value, allocator) or_else "")}) }
 	return r
 }
 

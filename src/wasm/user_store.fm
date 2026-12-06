@@ -12,13 +12,11 @@
 // embedder's number (never 0); 0 is a null reference. A signature is one letter per value, "params:results": i I f F, V
 // (v128, which JavaScript cannot pass), r (funcref), e (externref).
 
-#import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The largest memory a script can ask for, in pages of 64 KiB: what the 32-bit address space holds (the JS API's limit).
 USER_MEMORY_MAX_PAGES :: 65536
@@ -78,7 +76,7 @@ User_Store :: struct {
 
 user_store_new :: proc(inst: ^Instance, on_import: User_Import_Proc, user: rawptr) -> ^User_Store {
 	if wt.engine == nil { return nil }
-	s := memory.allocator_new(context.allocator, User_Store)
+	s, _ := memory.new(User_Store, context.allocator)
 	s.on_import, s.user, s.inst = on_import, user, inst
 	s.store = wasmtime_store_new(wt.engine, inst, nil)
 	s.ctx = wasmtime_store_context(s.store)
@@ -90,30 +88,30 @@ user_store_new :: proc(inst: ^Instance, on_import: User_Import_Proc, user: rawpt
 
 user_store_delete :: proc(s: ^User_Store) {
 	wasmtime_store_delete(s.store)
-	collections.array_alloc_destroy(&s.memories)
+	collections.destroy(&s.memories)
 	user_store_delete_shared(s)
-	collections.array_alloc_destroy(&s.tables)
-	collections.array_alloc_destroy(&s.globals)
-	collections.map_alloc_destroy(&s.global_ids)
-	collections.array_alloc_destroy(&s.instances)
-	for &f in collections.array_alloc_slice(&s.instance_funcs) { collections.array_alloc_destroy(&f) }
-	collections.array_alloc_destroy(&s.instance_funcs)
-	collections.array_alloc_destroy(&s.tags)
-	for &f in collections.array_alloc_slice(&s.funcs) { memory.allocator_free_string(context.allocator, f.sig) }
-	collections.array_alloc_destroy(&s.funcs)
-	collections.map_alloc_destroy(&s.func_ids)
-	for i in collections.array_alloc_slice(&s.imports) { memory.allocator_free_ptr(context.allocator, i) }
-	collections.array_alloc_destroy(&s.imports)
-	collections.array_alloc_destroy(&s.call_results)
-	collections.map_alloc_destroy(&s.extern_counts)
-	collections.array_alloc_destroy(&s.extern_released)
-	memory.allocator_free_string(context.allocator, s.error)
-	memory.allocator_free_ptr(context.allocator, s)
+	collections.destroy(&s.tables)
+	collections.destroy(&s.globals)
+	collections.destroy(&s.global_ids)
+	collections.destroy(&s.instances)
+	for &f in collections.to_slice(&s.instance_funcs) { collections.destroy(&f) }
+	collections.destroy(&s.instance_funcs)
+	collections.destroy(&s.tags)
+	for &f in collections.to_slice(&s.funcs) { memory.free(f.sig, context.allocator) }
+	collections.destroy(&s.funcs)
+	collections.destroy(&s.func_ids)
+	for i in collections.to_slice(&s.imports) { memory.free(i, context.allocator) }
+	collections.destroy(&s.imports)
+	collections.destroy(&s.call_results)
+	collections.destroy(&s.extern_counts)
+	collections.destroy(&s.extern_released)
+	memory.free(s.error, context.allocator)
+	memory.free(s, context.allocator)
 }
 
 user_set_error :: proc(s: ^User_Store, message: string) {
-	memory.allocator_free_string(context.allocator, s.error)
-	s.error = strings.clone_or_empty(context.allocator, message)
+	memory.free(s.error, context.allocator)
+	s.error = strings.clone(message, context.allocator) or_else ""
 }
 
 @(private)
@@ -143,11 +141,11 @@ fail_call :: proc(s: ^User_Store, e: wt_error, t: wt_trap) -> User_Failure {
 		if te := wasmtime_exnref_tag(s.ctx, &exn, &tag); te != nil { return fail_error(s, .Trap, te) }
 		s.exn_tag = table_id(&s.tags, tag)
 		sig := user_tag_sig(s, s.exn_tag, context.temp_allocator)
-		collections.array_alloc_clear(&s.call_results)
+		collections.clear(&s.call_results)
 		for i in 0 ..< int(wasmtime_exnref_field_count(s.ctx, &exn)) {
 			v: wt_val
 			if fe := wasmtime_exnref_field(s.ctx, &exn, uint(i), &v); fe != nil { return fail_error(s, .Trap, fe) }
-			collections.array_alloc_append(&s.call_results, i < len(sig) ? cell_of_val(s, sig[i], &v) : 0)
+			collections.append(&s.call_results, i < len(sig) ? cell_of_val(s, sig[i], &v) : 0)
 			wasmtime_val_unroot(&v)
 		}
 		return .Exception
@@ -202,12 +200,12 @@ kind_of_letter :: proc(letter: u8) -> u8 {
 
 @(private = "file")
 sig_of_functype :: proc(t: wt_functype, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(allocator = allocator)
 	ps, rs := wasm_functype_params(t), wasm_functype_results(t)
-	for i in 0 ..< int(ps.size) { strings.allocator_builder_append_byte(&b, letter_of(wt_valtype(ps.data[i]))) }
-	strings.allocator_builder_append_byte(&b, ':')
-	for i in 0 ..< int(rs.size) { strings.allocator_builder_append_byte(&b, letter_of(wt_valtype(rs.data[i]))) }
-	return strings.allocator_builder_to_string(&b)
+	for i in 0 ..< int(ps.size) { strings.builder_write_byte(&b, letter_of(wt_valtype(ps.data[i]))) }
+	strings.builder_write_byte(&b, ':')
+	for i in 0 ..< int(rs.size) { strings.builder_write_byte(&b, letter_of(wt_valtype(rs.data[i]))) }
+	return strings.to_string(&b)
 }
 
 // "iI:f" as a function type (the caller's), nil when it is not one.
@@ -216,7 +214,7 @@ functype_of_sig :: proc(sig: string) -> wt_functype {
 	colon := strings.index_byte(sig, ':')
 	if colon < 0 { return nil }
 	vec :: proc(letters: string) -> (v: wt_ptr_vec, ok: bool) {
-		kinds := memory.allocator_make_slice(context.temp_allocator, rawptr, max(len(letters), 1))
+		kinds, _ := memory.make_slice(rawptr, max(len(letters), 1), context.temp_allocator)
 		for c, i in transmute([]u8)letters {
 			k := kind_of_letter(c)
 			if k == 4 { return {}, false }
@@ -234,13 +232,13 @@ functype_of_sig :: proc(sig: string) -> wt_functype {
 // The number of a function, made on first sight.
 @(private = "file")
 func_id :: proc(s: ^User_Store, f: wt_func) -> i32 {
-	if id, ok := collections.map_alloc_get(&s.func_ids, f.private); ok { return id }
+	if id, ok := collections.get(&s.func_ids, f.private); ok { return id }
 	f := f
 	ty := wasmtime_func_type(s.ctx, &f)
 	defer wasm_functype_delete(ty)
 	id := i32(s.funcs.count)
-	collections.array_alloc_append(&s.funcs, User_Func{func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
-	collections.map_alloc_set(&s.func_ids, f.private, id)
+	collections.append(&s.funcs, User_Func{func = f, sig = sig_of_functype(ty), nargs = int(wasm_functype_params(ty).size), nresults = int(wasm_functype_results(ty).size)})
+	collections.set(&s.func_ids, f.private, id)
 	return id
 }
 
@@ -257,14 +255,15 @@ user_extern_finalizer :: proc "c" (data: rawptr) {
 	context = base.process_context()
 	x := (^User_Extern)(data)
 	s := x.store
-	n := collections.map_alloc_get_or_zero(&s.extern_counts, x.id) - 1
+	prev, _ := collections.get(&s.extern_counts, x.id)
+	n := prev - 1
 	if n > 0 {
-		collections.map_alloc_set(&s.extern_counts, x.id, n)
+		collections.set(&s.extern_counts, x.id, n)
 	} else {
-		collections.map_alloc_delete_key(&s.extern_counts, x.id)
-		collections.array_alloc_append(&s.extern_released, x.id)
+		collections.remove(&s.extern_counts, x.id)
+		collections.append(&s.extern_released, x.id)
 	}
-	memory.allocator_free_ptr(base.process_allocator(), x)
+	memory.free(x, base.process_allocator())
 }
 
 @(private = "file")
@@ -288,13 +287,14 @@ val_of_cell :: proc(s: ^User_Store, letter: u8, cell: u64, v: ^wt_val) -> Valid 
 	case 'e':
 		v.kind = WT_VAL_EXTERNREF
 		if cell != 0 {
-			x := memory.allocator_new(base.process_allocator(), User_Extern)
+			x, _ := memory.new(User_Extern, base.process_allocator())
 			x.store, x.id = s, u32(cell)
 			if !wasmtime_externref_new(s.ctx, x, user_extern_finalizer, &v.of.raw) {
-				memory.allocator_free_ptr(base.process_allocator(), x)
+				memory.free(x, base.process_allocator())
 				return .Bad_Type
 			}
-			_mk_0 := (x.id); _ = collections.map_alloc_set(&s.extern_counts, _mk_0, collections.map_alloc_get_or_zero(&s.extern_counts, _mk_0) + (1))
+			prev, _ := collections.get(&s.extern_counts, x.id)
+			_ = collections.set(&s.extern_counts, x.id, prev + 1)
 		}
 	case: return .Bad_Type
 	}
@@ -328,7 +328,7 @@ user_memory_new :: proc(s: ^User_Store, initial, maximum: i64) -> (id: i32, f: U
 	defer wasm_memorytype_delete(ty)
 	m: wt_memory
 	if e := wasmtime_memory_new(s.ctx, ty, &m); e != nil { return 0, fail_error(s, .Range, e) }
-	collections.array_alloc_append(&s.memories, m)
+	collections.append(&s.memories, m)
 	return i32(s.memories.count - 1), .None
 }
 
@@ -390,7 +390,7 @@ user_table_new :: proc(s: ^User_Store, letter: u8, initial, maximum: i64, init: 
 	defer if letter == 'e' { wasmtime_val_unroot(&v) }
 	t: wt_table
 	if e := wasmtime_table_new(s.ctx, ty, &v, &t); e != nil { return 0, fail_error(s, .Range, e) }
-	collections.array_alloc_append(&s.tables, t)
+	collections.append(&s.tables, t)
 	return i32(s.tables.count - 1), .None
 }
 
@@ -509,8 +509,10 @@ user_import_callback :: proc "c" (env: rawptr, caller: wt_caller, args: [^]wt_va
 	im := (^User_Import)(env)
 	s := im.store
 	small_args, small_results: [SMALL_VALUES]u64
-	cargs := nargs <= SMALL_VALUES ? small_args[:nargs] : memory.allocator_make_slice(context.temp_allocator, u64, int(nargs))
-	cres := nresults <= SMALL_VALUES ? small_results[:nresults] : memory.allocator_make_slice(context.temp_allocator, u64, int(nresults))
+	cargs: []u64
+	if nargs <= SMALL_VALUES { cargs = small_args[:nargs] } else { cargs, _ = memory.make_slice(u64, int(nargs), context.temp_allocator) }
+	cres: []u64
+	if nresults <= SMALL_VALUES { cres = small_results[:nresults] } else { cres, _ = memory.make_slice(u64, int(nresults), context.temp_allocator) }
 	colon := strings.index_byte(im.sig, ':')
 	for i in 0 ..< int(nargs) { cargs[i] = cell_of_val(s, im.sig[i], &args[i]) }
 	saved_args, saved_results := s.import_args, s.import_results
@@ -542,7 +544,7 @@ user_tag_new :: proc(s: ^User_Store, sig: string) -> (id: i32, f: User_Failure) 
 	defer wasm_tagtype_delete(tt)
 	t: wt_tag
 	if e := wasmtime_tag_new(s.ctx, tt, &t); e != nil { return 0, fail_error(s, .Type, e) }
-	collections.array_alloc_append(&s.tags, t)
+	collections.append(&s.tags, t)
 	return i32(s.tags.count - 1), .None
 }
 
@@ -564,7 +566,7 @@ throw_exception :: proc(s: ^User_Store) -> wt_trap {
 		user_set_error(s, "not an exception of this tag")
 		return nil
 	}
-	fields := memory.allocator_make_slice(context.temp_allocator, wt_val, max(len(sig), 1))
+	fields, _ := memory.make_slice(wt_val, max(len(sig), 1), context.temp_allocator)
 	for i in 0 ..< len(sig) {
 		if val_of_cell(s, sig[i], s.call_results.data[i], &fields[i]) != .Ok {
 			user_set_error(s, "not a value of the tag's type")
@@ -586,9 +588,9 @@ user_func_import :: proc(s: ^User_Store, slot: i32, sig: string) -> (id: i32, f:
 	ty := functype_of_sig(sig)
 	if ty == nil { return 0, fail(s, .Link, "the function's type has a v128 value, which JavaScript cannot pass") }
 	defer wasm_functype_delete(ty)
-	im := memory.allocator_new(context.allocator, User_Import)
+	im, _ := memory.new(User_Import, context.allocator)
 	im.store, im.slot = s, slot
-	collections.array_alloc_append(&s.imports, im)
+	collections.append(&s.imports, im)
 	fn: wt_func
 	wasmtime_func_new(s.ctx, ty, user_import_callback, im, nil, &fn)
 	id = func_id(s, fn)
@@ -607,8 +609,10 @@ user_func_call :: proc(s: ^User_Store, id: i32, args: []u64, results: []u64) -> 
 	here := uintptr(&low)
 	if here < low || here - low < uintptr(wt.rs.max_stack_bytes + wt.rs.host_stack_reserve) { return fail(s, .Range, "Maximum call stack size exceeded") }
 	small_args, small_results: [SMALL_VALUES]wt_val
-	vargs := len(args) <= SMALL_VALUES ? small_args[:len(args)] : memory.allocator_make_slice(context.temp_allocator, wt_val, len(args))
-	vres := len(results) <= SMALL_VALUES ? small_results[:len(results)] : memory.allocator_make_slice(context.temp_allocator, wt_val, len(results))
+	vargs: []wt_val
+	if len(args) <= SMALL_VALUES { vargs = small_args[:len(args)] } else { vargs, _ = memory.make_slice(wt_val, len(args), context.temp_allocator) }
+	vres: []wt_val
+	if len(results) <= SMALL_VALUES { vres = small_results[:len(results)] } else { vres, _ = memory.make_slice(wt_val, len(results), context.temp_allocator) }
 	sig := fn.sig
 	for i in 0 ..< len(args) {
 		if val_of_cell(s, sig[i], args[i], &vargs[i]) != .Ok { return fail(s, .Type, "not a value of the function's type") }
@@ -638,7 +642,7 @@ user_module_link_info :: proc(m: ^User_Module, allocator: Allocator = context.al
 	vec: wt_ptr_vec
 	wasmtime_module_imports(m.module, &vec)
 	defer wasm_importtype_vec_delete(&vec)
-	entries := memory.allocator_make_slice(context.temp_allocator, Entry, int(vec.size))
+	entries, _ := memory.make_slice(Entry, int(vec.size), context.temp_allocator)
 	vec_name :: proc(v: ^wt_byte_vec) -> string { return string(v.data[:v.size]) }
 	for i in 0 ..< int(vec.size) {
 		it := wt_importtype(vec.data[i])
@@ -654,31 +658,31 @@ user_module_link_info :: proc(m: ^User_Module, allocator: Allocator = context.al
 			g := wasm_externtype_as_globaltype_const(ty)
 			c := letter_of(wasm_globaltype_content(g))
 			cb := [1]u8{c}
-			e.value = strings.clone_or_empty(context.temp_allocator, string(cb[:]))
+			e.value = strings.clone(string(cb[:]), context.temp_allocator) or_else ""
 			e.mutable = wasm_globaltype_mutability(g) == WT_VAR
 		case WT_EXTERN_TABLE: e.kind = "table"
 		case WT_EXTERN_MEMORY: e.kind = "memory"
 		case: e.kind = "tag"
 		}
 	}
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&b, '[')
+	b := strings.builder_make(allocator = allocator)
+	strings.builder_write_byte(&b, '[')
 	for e, i in entries {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		strings.allocator_builder_append_string(&b, `{"module":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.module))
-		strings.allocator_builder_append_string(&b, `,"name":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.name))
-		strings.allocator_builder_append_string(&b, `,"kind":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.kind))
-		strings.allocator_builder_append_string(&b, `,"sig":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.sig))
-		strings.allocator_builder_append_string(&b, `,"value":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.value))
-		strings.allocator_builder_append_string(&b, e.mutable ? `,"mutable":true}` : `,"mutable":false}`)
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		strings.builder_write_string(&b, `{"module":`)
+		strings.builder_write_string(&b, base.json_quote(e.module))
+		strings.builder_write_string(&b, `,"name":`)
+		strings.builder_write_string(&b, base.json_quote(e.name))
+		strings.builder_write_string(&b, `,"kind":`)
+		strings.builder_write_string(&b, base.json_quote(e.kind))
+		strings.builder_write_string(&b, `,"sig":`)
+		strings.builder_write_string(&b, base.json_quote(e.sig))
+		strings.builder_write_string(&b, `,"value":`)
+		strings.builder_write_string(&b, base.json_quote(e.value))
+		strings.builder_write_string(&b, e.mutable ? `,"mutable":true}` : `,"mutable":false}`)
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 // An instance of `m`, with `externs` for its imports: the number of a thing of the right kind for each.
@@ -687,7 +691,7 @@ user_instance_new :: proc(s: ^User_Store, m: ^User_Module, externs: []u32) -> (i
 	wasmtime_module_imports(m.module, &vec)
 	defer wasm_importtype_vec_delete(&vec)
 	if len(externs) != int(vec.size) { return 0, fail(s, .Link, "the number of imports does not match the module") }
-	items := memory.allocator_make_slice(context.temp_allocator, wt_extern, max(len(externs), 1))
+	items, _ := memory.make_slice(wt_extern, max(len(externs), 1), context.temp_allocator)
 	for i in 0 ..< len(externs) {
 		kind := wasm_externtype_kind(wasm_importtype_type(wt_importtype(vec.data[i])))
 		at := i32(externs[i])
@@ -704,7 +708,7 @@ user_instance_new :: proc(s: ^User_Store, m: ^User_Module, externs: []u32) -> (i
 		case 4:   // (a tag, among the kinds of wasm.h; its wasmtime_extern_t kind is another number)
 			if at >= 0 && int(at) < s.tags.count { items[i].kind = WT_EXTERN_TAG; items[i].of.tag = s.tags.data[at]; ok = true }
 		}
-		if !ok { return 0, fail(s, .Link, fmt.printf_alloc(context.temp_allocator, "import #%d is not of the kind the module asks for", fmt.value(i))) }
+		if !ok { return 0, fail(s, .Link, fmt.temp("import #{} is not of the kind the module asks for", i)) }
 	}
 	// (the start function runs here)
 	wasmtime_context_set_epoch_deadline(s.ctx, 1)
@@ -717,13 +721,13 @@ user_instance_new :: proc(s: ^User_Store, m: ^User_Module, externs: []u32) -> (i
 		if wasmtime_context_take_exception(s.ctx, &exn) { wasmtime_exnref_unroot(&exn) }
 		return 0, fail_error(s, .Link, e)
 	}
-	collections.array_alloc_append(&s.instances, inst)
+	collections.append(&s.instances, inst)
 	// (an export that is a function it imported must be that function: Wasmtime gives another handle of it)
-	funcs := collections.array_alloc_make(context.allocator, i32, 0)
+	funcs := collections.array_make(i32, 0, context.allocator)
 	for i in 0 ..< len(externs) {
-		if wasm_externtype_kind(wasm_importtype_type(wt_importtype(vec.data[i]))) == WT_EXTERN_FUNC { collections.array_alloc_append(&funcs, i32(externs[i])) }
+		if wasm_externtype_kind(wasm_importtype_type(wt_importtype(vec.data[i]))) == WT_EXTERN_FUNC { collections.append(&funcs, i32(externs[i])) }
 	}
-	collections.array_alloc_append(&s.instance_funcs, funcs)
+	collections.append(&s.instance_funcs, funcs)
 	return i32(s.instances.count - 1), .None
 }
 
@@ -734,9 +738,9 @@ user_instance_exports :: proc(s: ^User_Store, id: i32, m: ^User_Module, allocato
 		name, kind: string,
 		id, index: i64,
 	}
-	if id < 0 || int(id) >= s.instances.count { return strings.clone_or_empty(allocator, "[]") }
-	if m == nil { return strings.clone_or_empty(allocator, "[]") }
-	entries := collections.array_alloc_make(context.temp_allocator, Entry, len(m.export_names))
+	if id < 0 || int(id) >= s.instances.count { return strings.clone("[]", allocator) or_else "" }
+	if m == nil { return strings.clone("[]", allocator) or_else "" }
+	entries := collections.array_make(Entry, len(m.export_names), context.temp_allocator)
 	// (by name: wasmtime_instance_export_nth walks the exports from the first, which a module with thousands of them feels)
 	for name, i in m.export_names {
 		ext: wt_extern
@@ -754,34 +758,34 @@ user_instance_exports :: proc(s: ^User_Store, id: i32, m: ^User_Module, allocato
 		case WT_EXTERN_TAG: e.kind, e.id = "tag", i64(table_id(&s.tags, ext.of.tag))
 		case: e.kind = "other"
 		}
-		collections.array_alloc_append(&entries, e)
+		collections.append(&entries, e)
 	}
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&b, '[')
-	for e, i in collections.array_alloc_slice(&entries) {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		strings.allocator_builder_append_string(&b, `{"name":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.name))
-		strings.allocator_builder_append_string(&b, `,"kind":`)
-		strings.allocator_builder_append_string(&b, base.json_quote(e.kind))
-		strings.allocator_builder_append_string(&b, `,"id":`)
-		strings.allocator_builder_append_int(&b, e.id)
-		strings.allocator_builder_append_string(&b, `,"index":`)
-		strings.allocator_builder_append_int(&b, e.index)
-		strings.allocator_builder_append_byte(&b, '}')
+	b := strings.builder_make(allocator = allocator)
+	strings.builder_write_byte(&b, '[')
+	for e, i in collections.to_slice(&entries) {
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		strings.builder_write_string(&b, `{"name":`)
+		strings.builder_write_string(&b, base.json_quote(e.name))
+		strings.builder_write_string(&b, `,"kind":`)
+		strings.builder_write_string(&b, base.json_quote(e.kind))
+		strings.builder_write_string(&b, `,"id":`)
+		strings.builder_write_i64(&b, e.id)
+		strings.builder_write_string(&b, `,"index":`)
+		strings.builder_write_i64(&b, e.index)
+		strings.builder_write_byte(&b, '}')
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 // The number of something seen before (an imported memory is the object JavaScript gave), or a new one. Field by field:
 // the padding of these structs holds anything. (A memory has the layout of a table.)
 @(private = "file")
 table_id :: proc(list: ^collections.Array(wt_table), item: wt_table) -> i32 {
-	for &x, i in collections.array_alloc_slice(list) {
+	for &x, i in collections.to_slice(list) {
 		if x.store_id == item.store_id && x.private1 == item.private1 && x.private2 == item.private2 { return i32(i) }
 	}
-	collections.array_alloc_append(list, item)
+	collections.append(list, item)
 	return i32(list.count - 1)
 }
 
@@ -789,10 +793,10 @@ table_id :: proc(list: ^collections.Array(wt_table), item: wt_table) -> i32 {
 @(private = "file")
 global_id :: proc(s: ^User_Store, item: wt_global) -> i32 {
 	key := global_key(item)
-	if id, ok := collections.map_alloc_get(&s.global_ids, key); ok { return id }
-	collections.array_alloc_append(&s.globals, item)
+	if id, ok := collections.get(&s.global_ids, key); ok { return id }
+	collections.append(&s.globals, item)
 	id := i32(s.globals.count - 1)
-	collections.map_alloc_set(&s.global_ids, key, id)
+	collections.set(&s.global_ids, key, id)
 	return id
 }
 

@@ -6,7 +6,6 @@ hex :: #import "std:encoding/base"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "std:memory"
-#import "std:os"
 #import "base:target"
 #import "base:intrinsics"
 #import "std:sys/linux"
@@ -63,14 +62,14 @@ choose_job_run :: proc(data: rawptr) {
 @(test)
 pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 	// (the wake is the interface's signal: the test waits on it, bounded, not on a time)
-	opened := memory.allocator_new(context.allocator, sync.Sema)
-	defer memory.allocator_free_ptr(context.allocator, opened)
+	opened, _ := memory.new(sync.Sema, context.allocator)
+	defer memory.free(opened, context.allocator)
 	pin_wake_set(proc "contextless" (user: rawptr) { sync.sema_post((^sync.Sema)(user)) }, opened)
 	defer pin_wake_set(nil, nil)
 
 	j: Pin_Job
 	th := thread.create_and_start_with_data(rawptr(&j), pin_job_run)
-	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(opened, PIN_TEST_DEADLINE), "the question opens")
+	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(opened, PIN_TEST_DEADLINE), "the question opens")
 	q := pin_question()
 	defer pin_question_destroy(&q)
 	testing.expect_value(t, q.rp_id, "example.com")
@@ -82,7 +81,7 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, j.ok, "the PIN came back")
 	testing.expect_value(t, string(j.buf[:j.n]), "1234")
 	testing.expect_value(t, pin_question().number, 0)
-	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(opened, PIN_TEST_DEADLINE), "the interface is woken when the question closes")
+	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(opened, PIN_TEST_DEADLINE), "the interface is woken when the question closes")
 
 	// A second PIN question with a different RP ID must not overwrite the owned snapshot of the first question.
 	Wake_Gate :: struct {
@@ -100,16 +99,16 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 	gate_wait :: proc(g: ^Wake_Gate, want: int) -> bool {
 		sync.mutex_lock(&g.mu)
 		defer sync.mutex_unlock(&g.mu)
-		deadline := time.tick_add(os.tick_now(), PIN_TEST_DEADLINE)
+		deadline := time.monotonic_advance(time.monotonic_now(), PIN_TEST_DEADLINE)
 		for g.count < want {
-			left := os.tick_diff(os.tick_now(), deadline)
+			left := time.monotonic_diff(time.monotonic_now(), deadline)
 			if left <= 0 || !sync.cond_wait_with_timeout(&g.cond, &g.mu, left) { return false }
 		}
 		return true
 	}
 
-	gate := memory.allocator_new(context.allocator, Wake_Gate)
-	defer memory.allocator_free_ptr(context.allocator, gate)
+	gate, _ := memory.new(Wake_Gate, context.allocator)
+	defer memory.free(gate, context.allocator)
 	pin_wake_set(gate_signal, gate)
 
 	j2 := Pin_Job{rp_id = "second.example"}
@@ -133,8 +132,8 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 
 	// the wait for the touch: the interface sees it, its Cancel cancels that ceremony, a Cancel of an older wait does not
 	// (heap-allocated so the compiler sees no stack address stored in the package's touch slot)
-	token := memory.allocator_new(context.allocator, Cancel_Token)
-	defer memory.allocator_free_ptr(context.allocator, token)
+	token, _ := memory.new(Cancel_Token, context.allocator)
+	defer memory.free(token, context.allocator)
 	touch_begin(nil, token, "example.com")
 	w := touch_question()
 	defer touch_question_destroy(&w)
@@ -157,12 +156,12 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 
 	// the account to use: the interface sees the accounts, an older question's answer and an index out of the list
 	// are dropped, the chosen index comes back; then a cancelled ceremony stops waiting
-	choose_opened := memory.allocator_new(context.allocator, sync.Sema)
-	defer memory.allocator_free_ptr(context.allocator, choose_opened)
+	choose_opened, _ := memory.new(sync.Sema, context.allocator)
+	defer memory.free(choose_opened, context.allocator)
 	pin_wake_set(proc "contextless" (user: rawptr) { sync.sema_post((^sync.Sema)(user)) }, choose_opened)
 	cj: Choose_Job
 	th = thread.create_and_start_with_data(rawptr(&cj), choose_job_run)
-	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(choose_opened, PIN_TEST_DEADLINE), "the account question opens")
+	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(choose_opened, PIN_TEST_DEADLINE), "the account question opens")
 	cq := choose_question()
 	defer choose_question_destroy(&cq)
 	testing.expect_value(t, cq.rp_id, "example.com")
@@ -183,11 +182,11 @@ pin_question_answer_and_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, cj.ok, "an account was chosen")
 	testing.expect_value(t, cj.index, 1)
 	testing.expect_value(t, choose_question().number, 0)
-	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(choose_opened, PIN_TEST_DEADLINE), "the interface is woken when the account question closes")
+	testing.expect(t, (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(choose_opened, PIN_TEST_DEADLINE), "the interface is woken when the account question closes")
 
 	// Start a second choose question with different data; verify the earlier cq snapshot stays intact and pin_dismiss unblocks it.
-	gate2 := memory.allocator_new(context.allocator, Wake_Gate)
-	defer memory.allocator_free_ptr(context.allocator, gate2)
+	gate2, _ := memory.new(Wake_Gate, context.allocator)
+	defer memory.free(gate2, context.allocator)
 	pin_wake_set(gate_signal, gate2)
 	alt_accounts := [1]Choose_Account{{name = "zoe@other.test", display_name = "Zoe"}}
 	cj2 := Choose_Job{rp_id = "other.test", accounts = alt_accounts[:]}
@@ -243,10 +242,10 @@ prf_salt_vectors :: proc(t: ^testing.T) {
 	salt: [64]u8
 	n := prf_salt({first = transmute([]u8)string("abc")}, &salt)
 	testing.expect_value(t, n, 32)
-	want, _ := (proc(_src: []u8, _alloc: Allocator) -> ([]u8, bool) { _n, _lerr := hex.hex_decoded_len(len(_src)); if _lerr != .None do return nil, false; _dst, _ok := memory.allocator_allocate_bytes_non_zeroed(_alloc, _n, 1); if !_ok do return nil, false; _out, _err := hex.hex_decode(_dst, _src); if _err != .None { memory.allocator_free_bytes(_alloc, _dst); return nil, false }; return _out, true })(transmute([]u8)string("425507dfa7404b2fc3743ff9673c78e7b3c2f9d298b533ae2d8277203f73f4b7"), context.temp_allocator)
+	want, _ := hex.hex_decode("425507dfa7404b2fc3743ff9673c78e7b3c2f9d298b533ae2d8277203f73f4b7", context.temp_allocator)
 	testing.expect_value(t, string(salt[:32]), string(want))
 	n = prf_salt({first = transmute([]u8)string("abc"), second = nil, has_second = true}, &salt)
 	testing.expect_value(t, n, 64)
-	empty, _ := (proc(_src: []u8, _alloc: Allocator) -> ([]u8, bool) { _n, _lerr := hex.hex_decoded_len(len(_src)); if _lerr != .None do return nil, false; _dst, _ok := memory.allocator_allocate_bytes_non_zeroed(_alloc, _n, 1); if !_ok do return nil, false; _out, _err := hex.hex_decode(_dst, _src); if _err != .None { memory.allocator_free_bytes(_alloc, _dst); return nil, false }; return _out, true })(transmute([]u8)string("6a7e64b2aa34c92736143a062fa149aff1bd8bb3f7ee6f346885481f9414a3d3"), context.temp_allocator)
+	empty, _ := hex.hex_decode("6a7e64b2aa34c92736143a062fa149aff1bd8bb3f7ee6f346885481f9414a3d3", context.temp_allocator)
 	testing.expect_value(t, string(salt[32:]), string(empty))
 }

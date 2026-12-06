@@ -98,15 +98,15 @@ observers_refresh :: proc(p: ^Page) {
 	w := p.web
 	if w == nil { return }
 	w.ro_active, w.io_active = false, false
-	for ro in collections.array_alloc_slice(&w.observers.resize) { if ro.targets.count > 0 { w.ro_active = true; break } }
-	for io in collections.array_alloc_slice(&w.observers.intersection) { if io.targets.count > 0 { w.io_active = true; break } }
+	for ro in collections.array_to_slice(&w.observers.resize) { if ro.targets.count > 0 { w.ro_active = true; break } }
+	for io in collections.array_to_slice(&w.observers.intersection) { if io.targets.count > 0 { w.io_active = true; break } }
 	if !w.ro_active { w.ro_pending = false; w.observers.ro_has_key = false }
 	if !w.io_active { w.io_pending = false; w.observers.io_has_key = false }
 }
 
 @(private)
 layout_observers_destroy :: proc(w: ^Web_State) {
-	collections.array_alloc_destroy(&w.observers.resize)
-	collections.array_alloc_destroy(&w.observers.intersection)
+	collections.array_destroy(&w.observers.resize)
+	collections.array_destroy(&w.observers.intersection)
 	w.observers = {}
 }

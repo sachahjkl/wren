@@ -31,9 +31,9 @@ time :: #import "std:temporal"
 // How long an App waits at a meeting for the other (it only ends a run that fails: the other stopped).
 @(private = "file") MEET_LIMIT :: 60 * time.Second
 // (the page's style is put in whole: fmt reads a brace as its own)
-@(private = "file") PAGE :: `<!doctype html><meta charset="utf-8"><title>App %s</title><style>%s</style><p>%s`
+@(private = "file") PAGE :: `<!doctype html><meta charset="utf-8"><title>App {}</title><style>{}</style><p>{}`
 @(private = "file") LISTEN :: `window.got = ""; new BroadcastChannel("wren").onmessage = e => { window.got += e.data }; "listening"`
-@(private = "file") POST :: `new BroadcastChannel("wren").postMessage("%s"); "posted"`
+@(private = "file") POST :: `new BroadcastChannel("wren").postMessage("{}"); "posted"`
 
 // Where the two threads wait for each other: a count of arrivals, one round after another; between them both run at once (the toolkit's interface state is the thread's).
 @(private = "file")
@@ -41,15 +41,15 @@ Meeting :: struct { arrived: sync.Futex }
 
 @(private = "file")
 meet :: proc(m: ^Meeting, round: u32) -> bool {
-	sync.atomic_add(&m.arrived, 1)
-	want := sync.Futex(round * APPS)
-	since := os.tick_now()
+	_ = m.arrived.add(1, .Acq_Rel)
+	want := round * APPS
+	since := time.monotonic_now()
 	for {
-		now := sync.atomic_load(&m.arrived)
+		now := m.arrived.load(.Acquire)
 		if now >= want { sync.futex_broadcast(&m.arrived); return true }
-		left := MEET_LIMIT - os.tick_since(since)
+		left := MEET_LIMIT - time.monotonic_since(since)
 		if left <= 0 { return false }
-		_ = sync.futex_wait_with_timeout(&m.arrived, u32(now), left)
+		_ = sync.futex_wait_with_timeout(&m.arrived, now, left)
 	}
 }
 
@@ -84,27 +84,27 @@ app_run :: proc(data: rawptr) {
 	e2e.wait_load(s)
 	r.met = meet(m, 1)   // both have their two tabs
 	r.users = e2e.process_share_users()
-	r.value = strings.clone_or_empty(context.allocator, e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `document.title + " " + (6 * 7) + " %s"`, fmt.value(letter))))
+	r.value = (strings.clone(e2e.eval(s, fmt.temp(`document.title + " " + (6 * 7) + " {}"`, letter)), context.allocator) or_else "")
 	; {
 		s.tab = first
 		defer s.tab = 0
 		_ = e2e.eval(s, LISTEN)
-		_ = e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `localStorage.setItem("k", "%s"); "stored"`, fmt.value(letter)))
+		_ = e2e.eval(s, fmt.temp(`localStorage.setItem("k", "{}"); "stored"`, letter))
 	}
 	r.met = r.met && meet(m, 2)   // both listen, both stored
-	_ = e2e.eval(s, fmt.printf_alloc(context.temp_allocator, POST, fmt.value(letter)))
+	_ = e2e.eval(s, fmt.temp(POST, letter))
 	r.met = r.met && meet(m, 3)   // both posted
 	; {
 		s.tab = first
 		defer s.tab = 0
 		e2e.wait_js(s, `window.got.length > 0`)
 		e2e.wait_frames(s, SETTLE_FRAMES)
-		r.got = strings.clone_or_empty(context.allocator, e2e.eval(s, "window.got"))
-		r.stored = strings.clone_or_empty(context.allocator, e2e.eval(s, `localStorage.getItem("k")`))
+		r.got = (strings.clone(e2e.eval(s, "window.got"), context.allocator) or_else "")
+		r.stored = (strings.clone(e2e.eval(s, `localStorage.getItem("k")`), context.allocator) or_else "")
 	}
 	page := e2e.capture(s, {target = .Page})   // (its current tab: the second)
 	r.centre = e2e.pixel(page, page.width / 2, page.height / 2)
-	for tab in e2e.targets(s).tabs { collections.array_alloc_append(&r.tabs, strings.clone_or_empty(context.allocator, tab.title)) }
+	for tab in e2e.targets(s).tabs { collections.append(&r.tabs, (strings.clone(tab.title, context.allocator) or_else "")) }
 	r.met = r.met && meet(m, 4)   // both looked: each stops its own
 	e2e.stop(s)
 }
@@ -123,25 +123,25 @@ two_apps_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 	threads: [APPS]^thread.Thread
 	for i in 0 ..< APPS {
 		c := COLOURS[i]
-		css := (strings.concatenate(context.temp_allocator, []string{"html, body { margin: 0; height: 100%; background: ", fmt.printf_alloc(context.temp_allocator, "rgb(%d, %d, %d)", fmt.value(c.r), fmt.value(c.g), fmt.value(c.b)), " }"}) or_else "")
-		html := fmt.printf_alloc(context.temp_allocator, PAGE, fmt.value(LETTERS[i]), fmt.value(css), fmt.value(LETTERS[i]))
-		runs[i] = {t = t, logger = context.logger, index = i, url = e2e.url(server, fmt.printf_alloc(context.temp_allocator, "/frames/doc?body=%s", fmt.value(url.percent_encoded(html, url.UNRESERVED)))), profile = e2e.temp_profile(t), meeting = &meeting}
+		css := (strings.concatenate([]string{"html, body { margin: 0; height: 100%; background: ", fmt.temp("rgb({}, {}, {})", c.r, c.g, c.b), " }"}, context.temp_allocator) or_else "")
+		html := fmt.temp(PAGE, LETTERS[i], css, LETTERS[i])
+		runs[i] = {t = t, logger = context.logger, index = i, url = e2e.url(server, fmt.temp("/frames/doc?body={}", url.percent_encoded(html, url.UNRESERVED))), profile = e2e.temp_profile(t), meeting = &meeting}
 		threads[i] = thread.create_and_start_with_data(rawptr(&runs[i]), app_run)
 	}
 	for th in threads { thread.join(th); thread.destroy(th) }
 	for &r, i in runs {
 		letter := LETTERS[i]
-		own := fmt.printf_alloc(context.temp_allocator, "App %s", fmt.value(letter))
-		testing.expectf(t, r.met, "App %s: the other App was there at each meeting", fmt.value(letter))
-		testing.expectf(t, r.users == APPS, "App %s: %d Apps use what the process shares while both run, not %d", fmt.value(letter), fmt.value(r.users), fmt.value(APPS))
-		testing.expectf(t, r.tabs.count == 2 && r.tabs.data[0] == own && r.tabs.data[1] == own, "App %s: its own two tabs only: %v", fmt.value(letter), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(r.tabs.count))))
-		testing.expect_value(t, r.value, fmt.printf_alloc(context.temp_allocator, "%s 42 %s", fmt.value(own), fmt.value(letter)))
-		testing.expectf(t, r.stored == letter, "App %s: its profile's localStorage holds %q, not the other's (%q)", fmt.value(letter), fmt.value(letter), fmt.value(r.stored))
-		testing.expectf(t, r.got == letter, "App %s: its channel received its own message only: %q", fmt.value(letter), fmt.value(r.got))
-		testing.expectf(t, near_colour(r.centre, COLOURS[i]), "App %s: its frame shows its page: (%d,%d,%d,%d), not (%d,%d,%d,%d)", fmt.value(letter), fmt.value(r.centre[0]), fmt.value(r.centre[1]), fmt.value(r.centre[2]), fmt.value(r.centre[3]), fmt.value(COLOURS[i][0]), fmt.value(COLOURS[i][1]), fmt.value(COLOURS[i][2]), fmt.value(COLOURS[i][3]))
+		own := fmt.temp("App {}", letter)
+		testing.expectf(t, r.met, "App {}: the other App was there at each meeting", letter)
+		testing.expectf(t, r.users == APPS, "App {}: {} Apps use what the process shares while both run, not {}", letter, r.users, APPS)
+		testing.expectf(t, r.tabs.count == 2 && r.tabs.data[0] == own && r.tabs.data[1] == own, "App {}: its own two tabs only: {}", letter, fmt.temp("[len={}]", r.tabs.count))
+		testing.expect_value(t, r.value, fmt.temp("{} 42 {}", own, letter))
+		testing.expectf(t, r.stored == letter, "App {}: its profile's localStorage holds {:q}, not the other's ({:q})", letter, letter, r.stored)
+		testing.expectf(t, r.got == letter, "App {}: its channel received its own message only: {:q}", letter, r.got)
+		testing.expectf(t, near_colour(r.centre, COLOURS[i]), "App {}: its frame shows its page: ({},{},{},{}), not ({},{},{},{})", letter, r.centre[0], r.centre[1], r.centre[2], r.centre[3], COLOURS[i][0], COLOURS[i][1], COLOURS[i][2], COLOURS[i][3])
 		_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0   // (what its thread kept)
-		for tab in collections.array_alloc_slice(&r.tabs) { memory.allocator_free_string(context.allocator, tab) }
-		collections.array_alloc_destroy(&r.tabs); memory.allocator_free_string(context.allocator, r.value); memory.allocator_free_string(context.allocator, r.stored); memory.allocator_free_string(context.allocator, r.got)
+		for tab in collections.to_slice(&r.tabs) { memory.free(tab, context.allocator) }
+		collections.destroy(&r.tabs); memory.free(r.value, context.allocator); memory.free(r.stored, context.allocator); memory.free(r.got, context.allocator)
 	}
 	testing.expect_value(t, e2e.process_share_users(), 0)
 	// (the test program is built with every allocation tracked: once both have stopped, nothing of either may be left)

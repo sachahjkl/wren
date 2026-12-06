@@ -13,42 +13,42 @@ fmt :: #import "std:format"
 #import "std:memory"
 
 main :: proc() {
-	files := collections.array_alloc_make(context.allocator, string, 0)
+	files := collections.array_make(string, 0, context.allocator)
 	all := false
 	for a in os.args[1:] {
-		if a == "-all" { all = true } else { collections.array_alloc_append(&files, a) }
+		if a == "-all" { all = true } else { collections.append(&files, a) }
 	}
 	if files.count == 0 {
 		_ = os.write_standard_error("usage: cssaudit sheet.css [more.css ...] [-all]\n")
-		os.exit_process(2)
+		os.exit(2)
 	}
 	settings := style.settings_default()
 	e := style.engine_make(settings)
 	defer style.engine_destroy(e)
 	counts: [style.Audit_Kind]collections.Map(string, int)
-	for &m in counts { m = collections.map_alloc_make(context.allocator, string, int, 0) }
-	for f in collections.array_alloc_slice(&files) {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, f)
-		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: cannot read\n", fmt.value(f))); continue }
+	for &m in counts { m = collections.map_make(string, int, 0, context.allocator) }
+	for f in collections.to_slice(&files) {
+		data, err := os.read_entire_file(f, context.allocator)
+		if err != .None { _ = os.write_standard_error(fmt.to_string("{}: cannot read\n", f)); continue }
 		sheet := css.parse_stylesheet(string(data), style.parse_options(&e.settings))
-		entries := collections.array_alloc_make(context.allocator, style.Audit_Entry, 0)
+		entries := collections.array_make(style.Audit_Entry, 0, context.allocator)
 		style.audit_sheet(e, sheet, &entries)
-		for en in collections.array_alloc_slice(&entries) { _mk_0 := (en.text); _ = collections.map_alloc_set(&counts[en.kind], _mk_0, collections.map_alloc_get_or_zero(&counts[en.kind], _mk_0) + (1)) }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %d bytes, %d top-level rules, %d entries\n", fmt.value(f), fmt.value(len(data)), fmt.value(len(sheet.rules)), fmt.value(entries.count)))
-		css.stylesheet_destroy(sheet); memory.allocator_free_ptr(context.allocator, sheet)
+		for en in collections.to_slice(&entries) { _mk_0 := (en.text); _ = collections.set(&counts[en.kind], _mk_0, (collections.get(&counts[en.kind], _mk_0) or_else {}) + (1)) }
+		_ = os.write_standard_output(fmt.to_string("{}: {} bytes, {} top-level rules, {} entries\n", f, len(data), len(sheet.rules), entries.count))
+		css.stylesheet_destroy(sheet); memory.free(sheet, context.allocator)
 	}
 	for kind in style.Audit_Kind {
 		m := counts[kind]
 		if m.count == 0 { continue }
 		Row :: struct { text: string, n: int }
-		rows := collections.array_alloc_make(context.allocator, Row, 0)
+		rows := collections.array_make(Row, 0, context.allocator)
 		total := 0
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_append(&rows, Row{k, v}); total += v }
-		slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.n != b.n ? a.n > b.n : a.text < b.text })
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\n== %d: %d distinct, %d total\n", fmt.value(int(kind)), fmt.value(rows.count), fmt.value(total)))
-		for r, i in collections.array_alloc_slice(&rows) {
-			if !all && i >= 60 { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  ... %d more\n", fmt.value(rows.count - i))); break }
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %5d  %s\n", fmt.value(r.n), fmt.value(r.text)))
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row{k, v}); total += v }
+		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.n != b.n ? a.n > b.n : a.text < b.text })
+		_ = os.write_standard_output(fmt.to_string("\n== {}: {} distinct, {} total\n", int(kind), rows.count, total))
+		for r, i in collections.to_slice(&rows) {
+			if !all && i >= 60 { _ = os.write_standard_output(fmt.to_string("  ... {} more\n", rows.count - i)); break }
+			_ = os.write_standard_output(fmt.to_string("  {:5d}  {}\n", r.n, r.text))
 		}
 	}
 }

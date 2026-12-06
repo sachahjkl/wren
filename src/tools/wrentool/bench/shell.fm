@@ -58,8 +58,8 @@ bench_shell :: proc(o: ^Options) -> int {
 	if on_desktop(o.window != .Headless, &code) { return code }
 	exe, has := program(o, WREN_PROF_EXE)
 	if !has { return 1 }
-	_ = os.make_directory_all_err(SHELL_DIR)
-	_ = os.make_directory_all_err(PERF_DIR)
+	_ = os.make_directory_all(SHELL_DIR)
+	_ = os.make_directory_all(PERF_DIR)
 	r := report_begin("shell", "scenario", "inputs", "p50_ms", "p95_ms", "max_ms", "frames", "over", "gap_ms", "chrome", "tab_p95", "address_p95", "menu_p95", "wheel_p95", "resize_p95")
 	for s in SHELL_SCENARIOS {
 		if !chosen(o, s.name) { continue }
@@ -73,28 +73,28 @@ bench_shell :: proc(o: ^Options) -> int {
 shell_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Shell_Scenario) -> bool {
 	url, ok := page_url(s.page)
 	if !ok { return false }
-	prefix := fmt.printf_alloc(context.temp_allocator, "%s/%s%s", fmt.value(SHELL_DIR), fmt.value(s.name), fmt.value(o.tag))
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	env := []string{fmt.printf_alloc(context.temp_allocator, "WREN_PROF=%s/%s", fmt.value(cwd), fmt.value(prefix)), "WREN_SAMPLE=0"}
-	notes := collections.array_alloc_make(context.temp_allocator, Shell_Note, 0)
+	prefix := fmt.temp("{}/{}{}", SHELL_DIR, s.name, o.tag)
+	cwd, _ := os.working_directory(context.temp_allocator)
+	env := []string{fmt.temp("WREN_PROF={}/{}", cwd, prefix), "WREN_SAMPLE=0"}
+	notes := collections.array_make(Shell_Note, 0, context.temp_allocator)
 	w: Wren
 	if !start(&w, {exe = exe, window = o.window, prefs = o.prefs, env = env, url = url}) { return false }
 	first := shell_interact(&w, &notes)
 	stop(&w)
-	return shell_analyze(r, s.name, prefix, collections.array_alloc_slice(&notes), first)
+	return shell_analyze(r, s.name, prefix, collections.to_slice(&notes), first)
 }
 
 // About as long as the loads it is made to meet: the pointer over the tab strip, the address bar typed in, the menu, the wheel, the window's width.
 @(private)
 shell_interact :: proc(w: ^Wren, notes: ^collections.Array(Shell_Note)) -> (first: i64) {
 	ses := &w.session
-	note :: proc(notes: ^collections.Array(Shell_Note), kind: string, width: int = 0) { collections.array_alloc_append(notes, Shell_Note{qpc_now(), kind, width}) }
+	note :: proc(notes: ^collections.Array(Shell_Note), kind: string, width: int = 0) { collections.append(notes, Shell_Note{qpc_now(), kind, width}) }
 	b, _ := api.window_bounds(ses)
 	width, height := b.width, b.height
 	first = qpc_now()
-	begin := os.tick_now()
-	for os.tick_since(begin) < TAB_HOVER_TIME {
-		t := time.duration_seconds(os.tick_since(begin))
+	begin := time.monotonic_now()
+	for time.monotonic_since(begin) < TAB_HOVER_TIME {
+		t := time.duration_seconds(time.monotonic_since(begin))
 		note(notes, "tab")
 		_ = api.hover(ses, {TAB_X + TAB_SWING * (0.5 + 0.5 * math.sin(t * TAB_RATE)), TAB_Y}, .Window)
 		pace(w, TAB_PERIOD_MS)
@@ -103,7 +103,7 @@ shell_interact :: proc(w: ^Wren, notes: ^collections.Array(Shell_Note)) -> (firs
 	_ = api.click_at(ses, {f64(width) / 2, ADDRESS_Y}, .Window)
 	for c in SHELL_TEXT {
 		note(notes, "address")
-		_ = api.type_text(ses, fmt.printf_alloc(context.temp_allocator, "%c", fmt.value(c)))
+		_ = api.type_text(ses, fmt.temp("{:c}", c))
 		pace(w, TYPING_MS)
 	}
 	for _ in 0 ..< 2 { note(notes, "address"); _ = api.key(ses, "Escape") }
@@ -134,26 +134,26 @@ shell_interact :: proc(w: ^Wren, notes: ^collections.Array(Shell_Note)) -> (firs
 // freq on the first line, a header, then polled,presented,events,width,?,kind per frame.
 @(private)
 shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, first: i64) -> bool {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s.latency.txt", fmt.value(prefix)))
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s.latency.txt is missing: is this the profile build?\n", fmt.value(prefix))); return false }
-	lines := strings.split_lines_alloc(context.temp_allocator, string(data))
-	head := strings.split_alloc(context.temp_allocator, lines[0], ",")
+	data, err := os.read_entire_file(fmt.temp("{}.latency.txt", prefix), context.temp_allocator)
+	if err != .None { _ = os.write_standard_error(fmt.to_string("{}.latency.txt is missing: is this the profile build?\n", prefix)); return false }
+	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
+	head := (strings.split(lines[0], ",", context.temp_allocator) or_else nil)
 	freq, _ := strconv.parse_f64(strings.trim_space(head[len(head) - 1]))
 	Frame :: struct { polled, presented: i64, width, kind: int }
-	frames := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	frames := collections.array_make(Frame, 0, context.temp_allocator)
 	for l in lines[min(2, len(lines)):] {
-		f := strings.split_alloc(context.temp_allocator, strings.trim_space(l), ",")
+		f := (strings.split(strings.trim_space(l), ",", context.temp_allocator) or_else nil)
 		if len(f) < 6 { continue }
 		polled, _ := strconv.parse_i64(f[0])
 		presented, _ := strconv.parse_i64(f[1])
 		w, _ := strconv.parse_int(f[3])
 		kind, _ := strconv.parse_int(f[5])
-		collections.array_alloc_append(&frames, Frame{polled, presented, w, kind})
+		collections.append(&frames, Frame{polled, presented, w, kind})
 	}
 	ms_of :: proc(ticks: i64, freq: f64) -> f64 { return f64(ticks) * 1000 / freq }
-	all := collections.array_alloc_make(context.temp_allocator, f64, 0)
+	all := collections.array_make(f64, 0, context.temp_allocator)
 	KINDS := []string{"tab", "address", "menu", "wheel", "resize"}
-	by_kind := memory.allocator_make_slice(context.temp_allocator, collections.Array(f64), len(KINDS))
+	by_kind := (memory.make_slice(collections.Array(f64), len(KINDS), context.temp_allocator) or_else nil)
 	j := 0
 	for n in notes {
 		for j < frames.count && frames.data[j].polled < n.at { j += 1 }
@@ -161,13 +161,13 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 		if n.kind == "resize" { for k < frames.count && frames.data[k].width != n.width { k += 1 } }
 		if k >= frames.count { continue }
 		ms := ms_of(frames.data[k].presented - n.at, freq)
-		collections.array_alloc_append(&all, ms)
-		for name_, i in KINDS { if name_ == n.kind { collections.array_alloc_append(&by_kind[i], ms) } }
+		collections.append(&all, ms)
+		for name_, i in KINDS { if name_ == n.kind { collections.append(&by_kind[i], ms) } }
 	}
 	last := notes[len(notes) - 1].at
 	over, count, chrome_only := 0, 0, 0
 	gap, previous := 0.0, i64(0)
-	for f in collections.array_alloc_slice(&frames) {
+	for f in collections.to_slice(&frames) {
 		if f.polled < first || f.polled > last { continue }
 		count += 1
 		if ms_of(f.presented - f.polled, freq) > FRAME_BUDGET_MS { over += 1 }
@@ -175,7 +175,7 @@ shell_analyze :: proc(r: ^Report, name, prefix: string, notes: []Shell_Note, fir
 		previous = f.presented
 		if f.kind == 1 { chrome_only += 1 }
 	}
-	report_row(r, name, all.count, percentile(collections.array_alloc_slice(&all), 50), percentile(collections.array_alloc_slice(&all), 95), percentile(collections.array_alloc_slice(&all), 100), count, over, gap, chrome_only,
-		percentile(collections.array_alloc_slice(&by_kind[0]), 95), percentile(collections.array_alloc_slice(&by_kind[1]), 95), percentile(collections.array_alloc_slice(&by_kind[2]), 95), percentile(collections.array_alloc_slice(&by_kind[3]), 95), percentile(collections.array_alloc_slice(&by_kind[4]), 95))
+	report_row(r, name, all.count, percentile(collections.to_slice(&all), 50), percentile(collections.to_slice(&all), 95), percentile(collections.to_slice(&all), 100), count, over, gap, chrome_only,
+		percentile(collections.to_slice(&by_kind[0]), 95), percentile(collections.to_slice(&by_kind[1]), 95), percentile(collections.to_slice(&by_kind[2]), 95), percentile(collections.to_slice(&by_kind[3]), 95), percentile(collections.to_slice(&by_kind[4]), 95))
 	return true
 }

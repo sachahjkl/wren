@@ -17,8 +17,8 @@ Data_URL :: struct {
 }
 
 data_url_destroy :: proc(d: ^Data_URL) {
-	memory.allocator_free_string(context.allocator, d.mime)
-	memory.allocator_free_slice(context.allocator, d.body)
+	memory.free(d.mime, context.allocator)
+	memory.free(d.body, context.allocator)
 	d^ = {}
 }
 
@@ -42,17 +42,17 @@ b64_table := [256]u8{
 // "forgiving-base64 decode" (WHATWG Infra): ASCII whitespace is removed, padding is optional. One pass over the input
 // (a data: URL may be megabytes): whitespace skipped, four digits give three bytes, written into one allocation.
 forgiving_base64_decode :: proc(input: []byte, allocator: Allocator = context.allocator) -> (out: []byte, ok: bool) {
-	res := memory.allocator_make_slice(allocator, byte, len(input) / 4 * 3 + 3)
+	res := (memory.make_slice(byte, len(input) / 4 * 3 + 3, allocator) or_else nil)
 	w, digits, quad, pad := 0, 0, 0, 0
 	acc: u32
 	for c in input {
 		v := b64_table[c]
 		switch v {
-		case 0:         memory.allocator_free_slice(allocator, res); return nil, false
+		case 0:         memory.free(res, allocator); return nil, false
 		case B64_SPACE: continue
 		case B64_PAD:   pad += 1; continue
 		}
-		if pad > 0 { memory.allocator_free_slice(allocator, res); return nil, false }   // a digit after '='
+		if pad > 0 { memory.free(res, allocator); return nil, false }   // a digit after '='
 		acc = acc << 6 | u32(v - 1)
 		digits += 1
 		quad += 1
@@ -63,9 +63,9 @@ forgiving_base64_decode :: proc(input: []byte, allocator: Allocator = context.al
 		}
 	}
 	// '=' only as the padding of a length that is a multiple of 4: one or two of them, at the end
-	if pad > 0 && ((digits + pad) % 4 != 0 || pad > 2) { memory.allocator_free_slice(allocator, res); return nil, false }
+	if pad > 0 && ((digits + pad) % 4 != 0 || pad > 2) { memory.free(res, allocator); return nil, false }
 	switch quad {
-	case 1: memory.allocator_free_slice(allocator, res); return nil, false
+	case 1: memory.free(res, allocator); return nil, false
 	case 2: res[w] = u8(acc >> 4); w += 1
 	case 3: res[w], res[w + 1] = u8(acc >> 10), u8(acc >> 2); w += 2
 	}
@@ -79,7 +79,7 @@ process_data_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -
 	if i := strings.index_byte(input, '#'); i >= 0 { input = input[:i] }
 	comma := strings.index_byte(input, ',')
 	if comma < 0 { return {}, false }
-	header := strings.trim_cutset(input[:comma], "\t\n\r\f ")
+	header := strings.trim(input[:comma], "\t\n\r\f ")
 	body := transmute([]byte)url.percent_decode(input[comma + 1:])
 
 	is_base64 := false
@@ -89,19 +89,19 @@ process_data_url :: proc(u: url.URL, allocator: Allocator = context.allocator) -
 		header = strings.trim_right(header[:len(header) - len(";base64")], " ")
 	}
 	mime_str := header
-	if strings.has_prefix(mime_str, ";") { mime_str = (strings.concatenate(context.temp_allocator, []string{"text/plain", mime_str}) or_else "") }
+	if strings.has_prefix(mime_str, ";") { mime_str = (strings.concatenate([]string{"text/plain", mime_str}, context.temp_allocator) or_else "") }
 	m, mok := http.parse_mime(mime_str, context.temp_allocator)
 	if mok {
-		essence := (strings.concatenate(context.temp_allocator, []string{m.type, "/", m.subtype}) or_else "")
-		if cs, has := http.mime_param(m, "charset"); has { d.mime = (strings.concatenate(allocator, []string{essence, ";charset=", cs}) or_else "") } else { d.mime = strings.clone_or_empty(allocator, essence) }
-	} else { d.mime = strings.clone_or_empty(allocator, "text/plain;charset=US-ASCII") }
+		essence := (strings.concatenate([]string{m.type, "/", m.subtype}, context.temp_allocator) or_else "")
+		if cs, has := http.mime_param(m, "charset"); has { d.mime = (strings.concatenate([]string{essence, ";charset=", cs}, allocator) or_else "") } else { d.mime = (strings.clone(essence, allocator) or_else "") }
+	} else { d.mime = (strings.clone("text/plain;charset=US-ASCII", allocator) or_else "") }
 
 	if is_base64 {
 		decoded, good := forgiving_base64_decode(body, allocator)
-		if !good { memory.allocator_free_string(allocator, d.mime); return {}, false }
+		if !good { memory.free(d.mime, allocator); return {}, false }
 		d.body = decoded
 	} else {
-		d.body = memory.allocator_make_slice(allocator, byte, len(body))
+		d.body = (memory.make_slice(byte, len(body), allocator) or_else nil)
 		copy(d.body, body)
 	}
 	return d, true
@@ -128,14 +128,13 @@ file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator)
 		if u.host != "" && u.host != "localhost" { return "", false }
 		if p == "" { p = "/" }
 		if !file_path_safe(p) { return "", false }
-		return strings.clone_or_empty(allocator, p), true
+		return (strings.clone(p, allocator) or_else ""), true
 	} else {
 		// "/C:/x" -> "C:/x"
 		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z')) { p = p[1:] }
-		if u.host != "" && u.host != "localhost" { p = (strings.concatenate(context.temp_allocator, []string{"//", u.host, p}) or_else "") }
+		if u.host != "" && u.host != "localhost" { p = (strings.concatenate([]string{"//", u.host, p}, context.temp_allocator) or_else "") }
 		if !file_path_safe(p) { return "", false }
-		out, allocated := strings.replace_all(allocator, p, "/", "\\")
-		if !allocated { out = strings.clone_or_empty(allocator, out) }   // ("C:" has no '/': the result would be the temporary decoding)
+		out := (strings.replace_all(p, "/", "\\", allocator) or_else "")
 		return out, true
 	}
 }
@@ -151,7 +150,7 @@ file_path_from_url :: proc(u: url.URL, allocator: Allocator = context.allocator)
 file_path_safe :: proc(p: string) -> bool {
 	#if target.OS != .Windows {
 		for c in transmute([]u8)p { if c < 0x20 || c == 0x7f { return false } }
-		for seg in strings.split_alloc(context.temp_allocator, p, "/") { if seg == "." || seg == ".." { return false } }
+		for seg in (strings.split(p, "/", context.temp_allocator) or_else nil) { if seg == "." || seg == ".." { return false } }
 		return true
 	}
 	for c, i in transmute([]u8)p {
@@ -196,8 +195,8 @@ is_device_name :: proc(seg: string) -> bool {
 file_directory :: proc(u: url.URL, allocator: Allocator = context.allocator) -> string {
 	p, ok := file_path_from_url(u, context.temp_allocator)
 	if !ok { return "" }
-	if i := strings.last_index_byte(p, FILE_SEP); i >= 0 { return strings.clone_or_empty(allocator, p[:i]) }
-	return strings.clone_or_empty(allocator, p)
+	if i := strings.last_index_byte(p, FILE_SEP); i >= 0 { return (strings.clone(p[:i], allocator) or_else "") }
+	return (strings.clone(p, allocator) or_else "")
 }
 
 // Is `path` inside the directory tree `root` (on a separator boundary; case-insensitive where the file system is,

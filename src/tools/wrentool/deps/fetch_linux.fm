@@ -9,30 +9,30 @@ fmt :: #import "std:format"
 // this step only copies its license file where src/browser/third_party.fm embeds it.
 fetch_wasmtime :: proc(o: Options) -> bool {
 	dest := "build/wasmtime/LICENSE"
-	if !o.force && os.path_exists(dest) {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wasmtime %s license already in %s\n", fmt.value(WASMTIME_VERSION), fmt.value(dest)))
+	if !o.force && os.exists(dest) {
+		tooling.say(o.log, fmt.temp("wasmtime {} license already in {}\n", WASMTIME_VERSION, dest))
 		return true
 	}
-	_ = os.make_directory_all_err("build/wasmtime")
-	if os.copy_file(dest, "native/wasmtime_capi/LICENSE") != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "wasmtime %s license copied to %s (runtime built into libwren_native.a)\n", fmt.value(WASMTIME_VERSION), fmt.value(dest)))
+	_ = os.make_directory_all("build/wasmtime")
+	if os.copy_file("native/wasmtime_capi/LICENSE", dest) != .None { return fail(o, "the Wasmtime license cannot be copied from native/wasmtime_capi/LICENSE") }
+	tooling.say(o.log, fmt.temp("wasmtime {} license copied to {} (runtime built into libwren_native.a)\n", WASMTIME_VERSION, dest))
 	return true
 }
 
 fetch_openh264 :: proc(o: Options) -> bool {
 	out := "build/openh264-linux"
-	so := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(out), fmt.value(OPENH264_SONAME))
-	stamp := fmt.printf_alloc(context.temp_allocator, "%s/VERSION", fmt.value(out))
-	if !o.force && os.path_exists(so) && read_stamp(stamp) == OPENH264_VERSION {
-		tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "openh264 %s already in %s\n", fmt.value(OPENH264_VERSION), fmt.value(out)))
+	so := fmt.temp("{}/{}", out, OPENH264_SONAME)
+	stamp := fmt.temp("{}/VERSION", out)
+	if !o.force && os.exists(so) && read_stamp(stamp) == OPENH264_VERSION {
+		tooling.say(o.log, fmt.temp("openh264 {} already in {}\n", OPENH264_VERSION, out))
 		return true
 	}
-	asset := fmt.printf_alloc(context.temp_allocator, "libopenh264-%s-%s.7.so.bz2", fmt.value(OPENH264_VERSION), fmt.value(OPENH264_ARCH))
-	if len(OPENH264_SHA256) == 0 { return fail(o, fmt.printf_alloc(context.temp_allocator, "set the SHA-256 of %s in src/tools/wrentool/deps/fetch.fm before fetching", fmt.value(asset))) }
-	file := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(TEMP_DIR), fmt.value(asset))
-	if !tooling.download_pinned(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(OPENH264_URL), fmt.value(asset)), file, OPENH264_SHA256, o.log) { return false }
-	_ = os.make_directory_all_err(out)
-	if tooling.run({command = {"sh", "-c", fmt.printf_alloc(context.temp_allocator, `bunzip2 -c '%s' > '%s' && chmod 0644 '%s' && ln -sf %s '%s/libopenh264.so'`, fmt.value(file), fmt.value(so), fmt.value(so), fmt.value(OPENH264_SONAME), fmt.value(out))}, log = o.log}) != 0 { return fail(o, "the OpenH264 file cannot be unpacked") }
-	tooling.say(o.log, fmt.printf_alloc(context.temp_allocator, "openh264 %s in %s (set media.h264.openh264_path to %s, or add %s to the library path)\n", fmt.value(OPENH264_VERSION), fmt.value(out), fmt.value(so), fmt.value(out)))
+	asset := fmt.temp("libopenh264-{}-{}.7.so.bz2", OPENH264_VERSION, OPENH264_ARCH)
+	if len(OPENH264_SHA256) == 0 { return fail(o, fmt.temp("set the SHA-256 of {} in src/tools/wrentool/deps/fetch.fm before fetching", asset)) }
+	file := fmt.temp("{}/{}", TEMP_DIR, asset)
+	if !tooling.download_pinned(fmt.temp("{}/{}", OPENH264_URL, asset), file, OPENH264_SHA256, o.log) { return false }
+	_ = os.make_directory_all(out)
+	if tooling.run({command = {"sh", "-c", fmt.temp(`bunzip2 -c '{}' > '{}' && chmod 0644 '{}' && ln -sf {} '{}/libopenh264.so'`, file, so, so, OPENH264_SONAME, out)}, log = o.log}) != 0 { return fail(o, "the OpenH264 file cannot be unpacked") }
+	tooling.say(o.log, fmt.temp("openh264 {} in {} (set media.h264.openh264_path to {}, or add {} to the library path)\n", OPENH264_VERSION, out, so, out))
 	return write_stamp(stamp, OPENH264_VERSION)
 }

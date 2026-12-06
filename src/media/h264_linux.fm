@@ -34,7 +34,7 @@ h264_openh264_path_len: int
 @(private)
 h264_path_mu: sync.Mutex
 
-set_h264_backend :: proc(b: H264_Backend) { sync.atomic_store((^u8)(&h264_backend), u8(b)) }
+set_h264_backend :: proc(b: H264_Backend) { (^Atomic(u8))(rawptr(&h264_backend)).store(u8(b), .Release) }
 
 set_h264_openh264_path :: proc(path: string) {
 	sync.mutex_lock(&h264_path_mu)
@@ -65,7 +65,7 @@ apply_h264_prefs :: proc(backend: string, openh264_path: string) {
 }
 
 h264_supported :: proc() -> Decoder_Support {
-	switch H264_Backend(sync.atomic_load((^u8)(&h264_backend))) {
+	switch H264_Backend((^Atomic(u8))(rawptr(&h264_backend)).load(.Acquire)) {
 	case .Off:      return {}
 	case .Openh264: return {supported = openh264_available()}
 	case .Vaapi:    return {supported = vaapi_available(), hardware = true}
@@ -77,7 +77,7 @@ h264_supported :: proc() -> Decoder_Support {
 }
 
 h264_create :: proc(track: Track, prefer_gpu: bool) -> ^Video_Decoder {
-	b := H264_Backend(sync.atomic_load((^u8)(&h264_backend)))
+	b := H264_Backend((^Atomic(u8))(rawptr(&h264_backend)).load(.Acquire))
 	if b == .Off { return nil }
 	try_vaapi := prefer_gpu && (b == .Auto || b == .Vaapi)
 	if try_vaapi {
@@ -186,7 +186,7 @@ OPENH264_SONAMES :: [6]string{
 openh264_load :: proc() {
 	flags := posix.RTLD_LOCAL + {.NOW}
 	try_open :: proc(name: string, flags: posix.RTLD_Flags) -> posix.Symbol_Table {
-		c := memory.allocator_make_slice(context.temp_allocator, u8, len(name) + 1)
+		c := (memory.make_slice(u8, len(name) + 1, context.temp_allocator) or_else nil)
 		copy(c, name)
 		c[len(name)] = 0
 		return posix.dlopen(cstring(raw_data(c)), flags)
@@ -242,13 +242,13 @@ openh264_create :: proc(track: Track) -> ^Video_Decoder {
 	if openh264_lib.create(&dec) != 0 || dec == nil { return nil }
 	// ISVCDecoder* points at its vtable pointer (C++ ABI).
 	vt := (^^Openh264_Vtable)(dec)^
-	o := memory.allocator_new(base.process_allocator(), Openh264_Decoder)
+	o := (memory.new(Openh264_Decoder, base.process_allocator()) or_else nil)
 	o.dec = dec
 	o.vt = vt
 	o.track = track_clone(track)
-	o.prefix = collections.array_alloc_make(base.process_allocator(), u8, 64)
-	collections.array_alloc_append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator))   // (copied: the prefix is the decoder's own)
-	o.scratch = collections.array_alloc_make(base.process_allocator(), u8, 4096)
+	o.prefix = collections.array_make(u8, 64, base.process_allocator())
+	collections.append_slice(&o.prefix, avcc_annexb_header(track.config, context.temp_allocator))   // (copied: the prefix is the decoder's own)
+	o.scratch = collections.array_make(u8, 4096, base.process_allocator())
 	param := SDecodingParam{
 		uiTargetDqLayer = 0xff,
 		eEcActiveIdc = ERROR_CON_SLICE_COPY_CROSS_IDR_FREEZE_RES_CHANGE,
@@ -257,11 +257,11 @@ openh264_create :: proc(track: Track) -> ^Video_Decoder {
 	if o.vt.Initialize(o.dec, &param) != 0 {
 		openh264_lib.destroy(o.dec)
 		track_destroy(&o.track)
-		collections.array_alloc_destroy(&o.prefix); collections.array_alloc_destroy(&o.scratch)
-		memory.allocator_free_ptr(base.process_allocator(), o)
+		collections.destroy(&o.prefix); collections.destroy(&o.scratch)
+		memory.free(o, base.process_allocator())
 		return nil
 	}
-	d := memory.allocator_new(base.process_allocator(), Video_Decoder)
+	d := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
 	d.impl = o
 	d.name = "H.264 (openh264)"
 	d.push = openh264_push
@@ -306,12 +306,12 @@ openh264_push :: proc(d: ^Video_Decoder, s: ^Sample) -> bool {
 	o := (^Openh264_Decoder)(d.impl)
 	if o.has_pic { return false }   // take the picture first
 	if len(s.data) == 0 { return true }
-	collections.array_alloc_clear(&o.scratch)
+	collections.clear(&o.scratch)
 	key := .Keyframe in s.flags || h264_has_idr(s.data, max(o.track.nal_length_size, 1))
-	if !length_to_annexb(s.data, max(o.track.nal_length_size, 1), key ? collections.array_alloc_slice(&o.prefix) : nil, &o.scratch) {
+	if !length_to_annexb(s.data, max(o.track.nal_length_size, 1), key ? collections.to_slice(&o.prefix) : nil, &o.scratch) {
 		return true   // corrupt sample dropped; the next keyframe recovers
 	}
-	openh264_feed(o, collections.array_alloc_slice(&o.scratch), i64(s.pts))
+	openh264_feed(o, collections.to_slice(&o.scratch), i64(s.pts))
 	return true
 }
 
@@ -339,12 +339,12 @@ openh264_clone_frame :: proc(src: Video_Frame) -> Video_Frame {
 	u_size := src.strides[1] * ch
 	v_size := src.strides[2] * ch
 	total := y_size + u_size + v_size
-	buf := memory.allocator_make_slice(base.process_allocator(), u8, int(total))
+	buf := (memory.make_slice(u8, int(total), base.process_allocator()) or_else nil)
 	copy(buf[:y_size], src.planes[0][:y_size])
 	copy(buf[y_size:y_size + u_size], src.planes[1][:u_size])
 	copy(buf[y_size + u_size:], src.planes[2][:v_size])
 	f.planes = {buf[:y_size], buf[y_size:y_size + u_size], buf[y_size + u_size:]}
-	owner := memory.allocator_new(base.process_allocator(), Openh264_Frame_Owner)
+	owner := (memory.new(Openh264_Frame_Owner, base.process_allocator()) or_else nil)
 	owner.data = buf
 	f.backend = owner
 	f.release = openh264_frame_release
@@ -355,8 +355,8 @@ openh264_clone_frame :: proc(src: Video_Frame) -> Video_Frame {
 openh264_frame_release :: proc(f: ^Video_Frame) {
 	owner := (^Openh264_Frame_Owner)(f.backend)
 	if owner == nil { return }
-	memory.allocator_free_slice(base.process_allocator(), owner.data)
-	memory.allocator_free_ptr(base.process_allocator(), owner)
+	memory.free(owner.data, base.process_allocator())
+	memory.free(owner, base.process_allocator())
 }
 
 @(private)
@@ -386,8 +386,8 @@ openh264_destroy :: proc(d: ^Video_Decoder) {
 	o.vt.Uninitialize(o.dec)
 	openh264_lib.destroy(o.dec)
 	track_destroy(&o.track)
-	collections.array_alloc_destroy(&o.prefix)
-	collections.array_alloc_destroy(&o.scratch)
-	memory.allocator_free_ptr(base.process_allocator(), o)
-	memory.allocator_free_ptr(base.process_allocator(), d)
+	collections.destroy(&o.prefix)
+	collections.destroy(&o.scratch)
+	memory.free(o, base.process_allocator())
+	memory.free(d, base.process_allocator())
 }

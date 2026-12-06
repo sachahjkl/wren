@@ -68,24 +68,24 @@ sb_fire_buffered_change :: proc(sb: ^Source_Buffer_Object) {
 	p := sb.page
 	if sb.ms == nil { return }
 	now := sb_ranges(sb)   // temp-allocated (start, end) seconds pairs
-	added, removed := ranges_diff(collections.array_alloc_slice(&sb.last_ranges), now)
+	added, removed := ranges_diff(collections.array_to_slice(&sb.last_ranges), now)
 	// remember the new ranges for the next diff
-	collections.array_alloc_clear(&sb.last_ranges)
-	for r in now { collections.array_alloc_append(&sb.last_ranges, r) }
+	collections.array_clear(&sb.last_ranges)
+	for r in now { collections.array_append(&sb.last_ranges, r) }
 	if len(added) == 0 && len(removed) == 0 { return }
 	if !object_has_listener(p, sb.self, "bufferedchange") { return }
 	// the two range lists ride in the event payload as their little-endian byte blobs (the engine reads them back)
 	ev := Managed_Buffered_Event{
 		handle = sb.self,
-		added  = strings.clone_or_empty(context.allocator, string(ranges_bytes(added))),
-		removed = strings.clone_or_empty(context.allocator, string(ranges_bytes(removed))),
+		added  = (strings.clone(string(ranges_bytes(added)), context.allocator) or_else ""),
+		removed = (strings.clone(string(ranges_bytes(removed)), context.allocator) or_else ""),
 	}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		e := (^Managed_Buffered_Event)(data)
-		defer { memory.allocator_free_string(context.allocator, e.added); memory.allocator_free_string(context.allocator, e.removed); memory.allocator_free_ptr(context.allocator, e) }
+		defer { memory.free_string(e.added, context.allocator); memory.free_string(e.removed, context.allocator); memory.free_ptr(e, context.allocator) }
 		if pg == nil || pg.closed { return }
 		object_dispatch(pg, e.handle, dom.Event{type = "bufferedchange", data = e.added, text = e.removed})
-	}, (proc(_alloc: Allocator, _val: Managed_Buffered_Event) -> ^Managed_Buffered_Event { _p := memory.allocator_new(_alloc, Managed_Buffered_Event); if _p != nil do _p^ = _val; return _p })(context.allocator, ev))
+	}, (proc(_alloc: Allocator, _val: Managed_Buffered_Event) -> ^Managed_Buffered_Event { _p := (memory.new(Managed_Buffered_Event, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, ev))
 }
 
 @(private)
@@ -100,13 +100,13 @@ Managed_Buffered_Event :: struct {
 // what a bufferedchange listener uses (the spec allows reporting at range granularity).
 @(private)
 ranges_diff :: proc(old, now: [][2]f64) -> (added, removed: [][2]f64) {
-	a := collections.array_alloc_make(context.temp_allocator, [2]f64, 0)
-	r := collections.array_alloc_make(context.temp_allocator, [2]f64, 0)
-	for n in now { if !range_in(old, n) { collections.array_alloc_append(&a, n) } }
-	for o in old { if !range_in(now, o) { collections.array_alloc_append(&r, o) } }
-	slice.sort_by(collections.array_alloc_slice(&a), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
-	slice.sort_by(collections.array_alloc_slice(&r), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
-	return collections.array_alloc_slice(&a), collections.array_alloc_slice(&r)
+	a := collections.array_make([2]f64, 0, context.temp_allocator)
+	r := collections.array_make([2]f64, 0, context.temp_allocator)
+	for n in now { if !range_in(old, n) { collections.array_append(&a, n) } }
+	for o in old { if !range_in(now, o) { collections.array_append(&r, o) } }
+	slice.sort_by(collections.array_to_slice(&a), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
+	slice.sort_by(collections.array_to_slice(&r), proc(x, y: [2]f64) -> bool { return x[0] < y[0] })
+	return collections.array_to_slice(&a), collections.array_to_slice(&r)
 }
 
 @(private)

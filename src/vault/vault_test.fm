@@ -62,7 +62,7 @@ the_script: ^Script
 
 @(private = "file")
 fake_spawn :: proc(v: ^Vault, path: string) -> ^Transport {
-	f := memory.allocator_new(base.process_allocator(), Fake)
+	f, _ := memory.new(Fake, base.process_allocator())
 	f.send, f.close, f.destroy = fake_send, fake_close, fake_destroy
 	f.vault, f.loop, f.script = v, v.loop, the_script
 	f.script.spawned += 1
@@ -74,52 +74,52 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 	f := (^Fake)(t)
 	defer frame_free(frame)
 	if f.dead { return }
-	v, err := json.parse_value(base.process_allocator(), frame[FRAME_HEAD:])
-	defer json_wipe(v)
+	v, err := json.parse(frame[FRAME_HEAD:], allocator = base.process_allocator())
+	defer json_wipe(&v)
 	if err.kind != .None { return }
 	o := v.(json.Object)
 	id := (json.object_get(&o, "id") or_else nil).(json.Integer)
-	op := strings.clone_or_empty(context.allocator, (json.object_get(&o, "op") or_else nil).(json.String))   // (kept in ops until the end: also the key of `used`)
-	collections.array_alloc_append(&f.script.ops, op)
+	op := (strings.clone((json.object_get(&o, "op") or_else nil).(json.String), context.allocator) or_else "")   // (kept in ops until the end: also the key of `used`)
+	collections.append(&f.script.ops, op)
 	for key in ([]string{"password", "code", "pin", "client_secret"}) {
-		if _, has := json.object_get(&o, key); has { collections.array_alloc_append(&f.script.secrets, (strings.concatenate(context.allocator, []string{op, ":", key}) or_else "")) }
+		if _, has := json.object_get(&o, key); has { collections.append(&f.script.secrets, (strings.concatenate([]string{op, ":", key}, context.allocator) or_else "")) }
 	}
-	if p, has := (json.object_get(&o, "provider") or_else nil).(json.String); has { collections.array_alloc_append(&f.script.notes, (strings.concatenate(context.allocator, []string{"provider=", p}) or_else "")) }
-	if r, has := (json.object_get(&o, "resend") or_else nil).(json.Boolean); has && bool(r) { collections.array_alloc_append(&f.script.notes, strings.clone_or_empty(context.allocator, "resend")) }
-	if k, has := (json.object_get(&o, "keep_pin") or_else nil).(json.Boolean); has && bool(k) { collections.array_alloc_append(&f.script.notes, strings.clone_or_empty(context.allocator, "keep_pin")) }
-	if k, has := (json.object_get(&o, "remembered") or_else nil).(json.Boolean); has && bool(k) { collections.array_alloc_append(&f.script.notes, strings.clone_or_empty(context.allocator, "remembered")) }
-	if m, has := (json.object_get(&o, "mode") or_else nil).(json.String); has { collections.array_alloc_append(&f.script.notes, (strings.concatenate(context.allocator, []string{"mode=", m}) or_else "")) }
+	if p, has := (json.object_get(&o, "provider") or_else nil).(json.String); has { collections.append(&f.script.notes, (strings.concatenate([]string{"provider=", p}, context.allocator) or_else "")) }
+	if r, has := (json.object_get(&o, "resend") or_else nil).(json.Boolean); has && bool(r) { collections.append(&f.script.notes, (strings.clone("resend", context.allocator) or_else "")) }
+	if k, has := (json.object_get(&o, "keep_pin") or_else nil).(json.Boolean); has && bool(k) { collections.append(&f.script.notes, (strings.clone("keep_pin", context.allocator) or_else "")) }
+	if k, has := (json.object_get(&o, "remembered") or_else nil).(json.Boolean); has && bool(k) { collections.append(&f.script.notes, (strings.clone("remembered", context.allocator) or_else "")) }
+	if m, has := (json.object_get(&o, "mode") or_else nil).(json.String); has { collections.append(&f.script.notes, (strings.concatenate([]string{"mode=", m}, context.allocator) or_else "")) }
 	if idle, has := (json.object_get(&o, "idle_seconds") or_else nil).(json.Integer); has { f.script.hello_idle = i64(idle) }
 	if op == "search" {
 		off, _ := (json.object_get(&o, "offset") or_else nil).(json.Integer)
 		lim, _ := (json.object_get(&o, "limit") or_else nil).(json.Integer)
-		kinds := collections.array_alloc_make(context.temp_allocator, string, 3)
-		if list, has := (json.object_get(&o, "kinds") or_else nil).(json.Array); has { for k in json.array_slice(&list) { collections.array_alloc_append(&kinds, string(k.(json.String))) } }
-		collections.array_alloc_append(&f.script.notes, fmt.printf_alloc(context.allocator, "search=%d+%d:%s", fmt.value(off), fmt.value(lim), fmt.value((strings.join(context.temp_allocator, collections.array_alloc_slice(&kinds), ",") or_else ""))))
+		kinds := collections.array_make(string, 3, context.temp_allocator)
+		if list, has := (json.object_get(&o, "kinds") or_else nil).(json.Array); has { for k in json.array_slice(&list) { collections.append(&kinds, string(k.(json.String))) } }
+		collections.append(&f.script.notes, fmt.to_string("search={}+{}:{}", off, lim, (strings.join(collections.to_slice(&kinds), ",", context.temp_allocator) or_else ""), allocator = context.allocator))
 	}
 	if list, has := (json.object_get(&o, "allow") or_else nil).(json.Array); has {
-		ids := collections.array_alloc_make(context.temp_allocator, string, list.count)
-		for n in json.array_slice(&list) { collections.array_alloc_append(&ids, string(n.(json.String))) }
+		ids := collections.array_make(string, json.array_len(&list), context.temp_allocator)
+		for n in json.array_slice(&list) { collections.append(&ids, string(n.(json.String))) }
 		rp, _ := (json.object_get(&o, "rp_id") or_else nil).(json.String)
-		collections.array_alloc_append(&f.script.notes, (strings.concatenate(context.allocator, []string{"passkeys=", string(rp), ":", (strings.join(context.temp_allocator, collections.array_alloc_slice(&ids), ",") or_else "")}) or_else ""))
+		collections.append(&f.script.notes, (strings.concatenate([]string{"passkeys=", string(rp), ":", (strings.join(collections.to_slice(&ids), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	if op == "passkey_assert" {
-		parts := collections.array_alloc_make(context.temp_allocator, string, 4)
+		parts := collections.array_make(string, 4, context.temp_allocator)
 		for key in ([]string{"item", "credential_id", "rp_id", "client_data_hash"}) {
 			s, _ := (json.object_get(&o, key) or_else nil).(json.String)
-			collections.array_alloc_append(&parts, string(s))
+			collections.append(&parts, string(s))
 		}
-		collections.array_alloc_append(&f.script.notes, (strings.concatenate(context.allocator, []string{"assert=", (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), ",") or_else "")}) or_else ""))
+		collections.append(&f.script.notes, (strings.concatenate([]string{"assert=", (strings.join(collections.to_slice(&parts), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
 	if list, has := (json.object_get(&o, "fields") or_else nil).(json.Array); has {
-		names := collections.array_alloc_make(context.temp_allocator, string, list.count)
-		for n in json.array_slice(&list) { collections.array_alloc_append(&names, string(n.(json.String))) }
-		collections.array_alloc_append(&f.script.notes, (strings.concatenate(context.allocator, []string{"fields=", (strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ",") or_else "")}) or_else ""))
+		names := collections.array_make(string, json.array_len(&list), context.temp_allocator)
+		for n in json.array_slice(&list) { collections.append(&names, string(n.(json.String))) }
+		collections.append(&f.script.notes, (strings.concatenate([]string{"fields=", (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else "")}, context.allocator) or_else ""))
 	}
-	list, found := collections.map_alloc_get(&f.script.answers, op)
+	list, found := collections.get(&f.script.answers, op)
 	if !found || list.count == 0 { return }
-	n := collections.map_alloc_get_or_zero(&f.script.used, op)
-	collections.map_alloc_set(&f.script.used, op, n + 1)
+	n, _ := collections.get(&f.script.used, op)
+	collections.set(&f.script.used, op, n + 1)
 	fields := list.data[min(n, list.count - 1)]
 	switch fields {
 	case "": return
@@ -135,7 +135,7 @@ fake_send :: proc(t: ^Transport, frame: []u8) {
 		transport_post(t, nil, exited = true)
 		return
 	}
-	text := (strings.concatenate(context.temp_allocator, []string{`{"id":`, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(id)), ",", fields, "}"}) or_else "")
+	text := (strings.concatenate([]string{`{"id":`, fmt.temp("{}", id), ",", fields, "}"}, context.temp_allocator) or_else "")
 	a, ok := answer_decode(transmute([]u8)text)
 	// (a script the protocol cannot read is the test's own mistake: say it rather than drop the answer)
 	assert(ok, "the fake helper's answer does not decode")
@@ -153,25 +153,25 @@ fake_close :: proc(t: ^Transport) {
 }
 
 @(private = "file")
-fake_destroy :: proc(t: ^Transport) { memory.allocator_free_ptr(base.process_allocator(), (^Fake)(t)) }
+fake_destroy :: proc(t: ^Transport) { memory.free((^Fake)(t), base.process_allocator()) }
 
 // `profile`: the Vault gets a temporary profile folder (the account file is written there). `helper`: where the helper
 // comes from (nil: the test executable, a file that exists: what the fake "starts"). `download`: Hooks.download.
 @(private = "file")
 fx_make :: proc(enabled: bool = true, virtual_clock: bool = false, profile: bool = false, helper: Maybe(Helper_Options) = nil, download: proc(user: rawptr, url: string, size: i64) = nil) -> ^Fx {
-	x := memory.allocator_new(context.allocator, Fx)
+	x, _ := memory.new(Fx, context.allocator)
 	host.loop_init(&x.loop)
 	if virtual_clock { host.clock_virtual(&x.loop, &x.clock) }
 	host.blocking_init(&x.pool, &x.loop, 1)
 	x.prefs = config.prefs_make()
 	register_prefs(&x.prefs)
-	exe, _ := os.get_executable_path(context.temp_allocator)
+	exe, _ := os.executable_path(context.temp_allocator)
 	options := helper.? or_else Helper_Options{path = exe}
 	_ = config.set_from_string(&x.prefs, "vault.request.timeout_ms", "1000", .User)
 	if enabled { _ = config.set_from_string(&x.prefs, "vault.enabled", "true", .User) }
 	if profile {
-		x.profile = (strings.concatenate(context.allocator, []string{base.temp_dir(context.temp_allocator), "/wren-vault-test-", base.unique_name(context.temp_allocator)}) or_else "")
-		_ = os.make_directory_all_err(x.profile)
+		x.profile = (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/wren-vault-test-", base.unique_name(context.temp_allocator)}, context.allocator) or_else "")
+		_ = os.make_directory_all(x.profile)
 	}
 	the_script = &x.script
 	hooks := Hooks{
@@ -182,11 +182,11 @@ fx_make :: proc(enabled: bool = true, virtual_clock: bool = false, profile: bool
 			if x.refuse { return false }
 			switch {
 			case values.has & CARD_FIELDS != {}:
-				collections.array_alloc_append(&x.filled, (strings.concatenate(context.allocator, []string{"card:", values.values[.Number], ":", values.values[.Exp_Month], "/", values.values[.Exp_Year]}) or_else ""))
+				collections.append(&x.filled, (strings.concatenate([]string{"card:", values.values[.Number], ":", values.values[.Exp_Month], "/", values.values[.Exp_Year]}, context.allocator) or_else ""))
 			case .Totp in values.has:
-				collections.array_alloc_append(&x.filled, (strings.concatenate(context.allocator, []string{values.values[.Username], ":", values.values[.Password], ":", values.values[.Totp]}) or_else ""))
+				collections.append(&x.filled, (strings.concatenate([]string{values.values[.Username], ":", values.values[.Password], ":", values.values[.Totp]}, context.allocator) or_else ""))
 			case:
-				collections.array_alloc_append(&x.filled, (strings.concatenate(context.allocator, []string{values.values[.Username], ":", values.values[.Password]}) or_else ""))
+				collections.append(&x.filled, (strings.concatenate([]string{values.values[.Username], ":", values.values[.Password]}, context.allocator) or_else ""))
 			}
 			return true
 		},
@@ -194,9 +194,9 @@ fx_make :: proc(enabled: bool = true, virtual_clock: bool = false, profile: bool
 			x := (^Fx)(user)
 			names := [Copy_What]string{.Username = "username", .Password = "password", .Totp = "totp", .Number = "number", .Code = "code", .Email = "email"}
 			if what == .Totp {
-				collections.array_alloc_append(&x.copied, (strings.concatenate(context.allocator, []string{names[what], ":", value, ":", fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(seconds_left))}) or_else ""))
+				collections.append(&x.copied, (strings.concatenate([]string{names[what], ":", value, ":", fmt.temp("{}", seconds_left)}, context.allocator) or_else ""))
 			} else {
-				collections.array_alloc_append(&x.copied, (strings.concatenate(context.allocator, []string{names[what], ":", value}) or_else ""))
+				collections.append(&x.copied, (strings.concatenate([]string{names[what], ":", value}, context.allocator) or_else ""))
 			}
 		},
 	}
@@ -213,34 +213,35 @@ fx_destroy :: proc(x: ^Fx) {
 	host.loop_destroy(&x.loop)
 	config.prefs_destroy(&x.prefs)
 	for _me0 in x.script.answers.entries { if _me0.state != .Occupied do continue; list := _me0.value;
-		for s in collections.array_alloc_slice(&list) { memory.allocator_free_string(context.allocator, s) }
-		collections.array_alloc_destroy(&list)
+		for s in collections.to_slice(&list) { memory.free(s, context.allocator) }
+		collections.destroy(&list)
 	}
-	collections.map_alloc_destroy(&x.script.answers)
-	collections.map_alloc_destroy(&x.script.used)
+	collections.destroy(&x.script.answers)
+	collections.destroy(&x.script.used)
 	for list in ([]collections.Array(string){x.script.ops, x.script.secrets, x.script.notes}) {
-		for s in collections.array_alloc_slice(&list) { memory.allocator_free_string(context.allocator, s) }
-		collections.array_alloc_destroy(&list)
+		l := list
+		for s in collections.to_slice(&l) { memory.free(s, context.allocator) }
+		collections.destroy(&l)
 	}
-	for s in collections.array_alloc_slice(&x.filled) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&x.filled)
-	for s in collections.array_alloc_slice(&x.copied) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&x.copied)
-	memory.allocator_free_string(context.allocator, x.download_url)
+	for s in collections.to_slice(&x.filled) { memory.free(s, context.allocator) }
+	collections.destroy(&x.filled)
+	for s in collections.to_slice(&x.copied) { memory.free(s, context.allocator) }
+	collections.destroy(&x.copied)
+	memory.free(x.download_url, context.allocator)
 	if x.profile != "" {
 		_ = base.remove_tree(x.profile)
-		memory.allocator_free_string(context.allocator, x.profile)
+		memory.free(x.profile, context.allocator)
 	}
 	the_script = nil
-	memory.allocator_free_ptr(context.allocator, x)
+	memory.free(x, context.allocator)
 }
 
 // What the helper answers to `op`, in order of the requests.
 @(private = "file")
 answer :: proc(x: ^Fx, op: string, fields: ..string) {
-	list := collections.map_alloc_get_or_zero(&x.script.answers, op)
-	for f in fields { collections.array_alloc_append(&list, strings.clone_or_empty(context.allocator, f)) }
-	collections.map_alloc_set(&x.script.answers, op, list)
+	list, _ := collections.get(&x.script.answers, op)
+	for f in fields { collections.append(&list, (strings.clone(f, context.allocator) or_else "")) }
+	collections.set(&x.script.answers, op, list)
 }
 
 // Runs the loop and the pool until neither has work (bounded: blocking_settle's rounds).
@@ -259,7 +260,7 @@ last_op :: proc(x: ^Fx) -> string { return x.script.ops.data[x.script.ops.count 
 
 @(private = "file")
 count_op :: proc(x: ^Fx, op: string) -> (n: int) {
-	for o in collections.array_alloc_slice(&x.script.ops) { if o == op { n += 1 } }
+	for o in collections.to_slice(&x.script.ops) { if o == op { n += 1 } }
 	return
 }
 
@@ -322,8 +323,8 @@ Delivery :: struct {
 
 @(private = "file")
 delivery_make :: proc(name: string) -> (d: Delivery) {
-	d.dir = (strings.concatenate(context.temp_allocator, []string{base.temp_dir(context.temp_allocator), "/wren-vault-delivery-", name, "-", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(d.dir)
+	d.dir = (strings.concatenate([]string{base.temp_dir(context.temp_allocator), "/wren-vault-delivery-", name, "-", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(d.dir)
 	d.program = fake_program(7)
 	d.pin.version = "0.5.0"
 	d.pin.assets[0] = {platform = update.PLATFORM, size = i64(len(d.program)), sha256 = update.sha256_hex(d.program, context.temp_allocator)}
@@ -332,7 +333,7 @@ delivery_make :: proc(name: string) -> (d: Delivery) {
 
 @(private = "file")
 fake_program :: proc(mark: u8) -> []byte {
-	data := memory.allocator_make_slice(context.temp_allocator, byte, int(update.MIN_BINARY + 5))
+	data, _ := memory.make_slice(byte, int(update.MIN_BINARY + 5), context.temp_allocator)
 	copy(data, update.PLATFORM == update.PLATFORM_WINDOWS_X64 ? "MZ" : "\x7fELF")
 	data[len(data) - 1] = mark
 	return data
@@ -345,8 +346,8 @@ beside :: proc(d: Delivery) -> string { return join_path({d.dir, HELPER_NAME}) }
 download_asked :: proc(user: rawptr, url: string, size: i64) {
 	x := (^Fx)(user)
 	x.downloads += 1
-	memory.allocator_free_string(context.allocator, x.download_url)
-	x.download_url = strings.clone_or_empty(context.allocator, url)
+	memory.free(x.download_url, context.allocator)
+	x.download_url = (strings.clone(url, context.allocator) or_else "")
 	x.download_size = size
 }
 
@@ -360,13 +361,13 @@ a_release_downloads_its_pinned_helper_beside_it :: proc(t: ^testing.T) {
 	defer fx_destroy(x)
 	testing.expect_value(t, x.v.state, State.Installing)
 	testing.expect_value(t, x.downloads, 1)
-	testing.expect_value(t, x.download_url, (strings.concatenate(context.temp_allocator, []string{vault_pin.release_folder("0.5.0", context.temp_allocator), vault_pin.file_name("0.5.0", update.PLATFORM, context.temp_allocator)}) or_else ""))
+	testing.expect_value(t, x.download_url, (strings.concatenate([]string{vault_pin.release_folder("0.5.0", context.temp_allocator), vault_pin.file_name("0.5.0", update.PLATFORM, context.temp_allocator)}, context.temp_allocator) or_else ""))
 	testing.expect_value(t, x.download_size, i64(len(d.program)))
 	vault_helper_downloaded(&x.v, d.program, "")
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Logged_Out)
 	testing.expect_value(t, x.v.helper, beside(d))
-	placed, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, beside(d))
+	placed, _ := os.read_entire_file(beside(d), context.temp_allocator)
 	testing.expect(t, slice.equal(placed, d.program), "the pinned bytes are beside the browser")
 	set_pref(x, "vault.enabled", "false")
 	set_pref(x, "vault.enabled", "true")
@@ -390,7 +391,7 @@ another_helper_is_replaced_by_the_pinned_one :: proc(t: ^testing.T) {
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Helper_Missing)
 	testing.expect(t, x.v.message != "", "why is said")
-	kept, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, beside(d))
+	kept, _ := os.read_entire_file(beside(d), context.temp_allocator)
 	testing.expect(t, slice.equal(kept, old), "the helper there is untouched")
 	vault_retry(&x.v)
 	settle(x)
@@ -399,7 +400,7 @@ another_helper_is_replaced_by_the_pinned_one :: proc(t: ^testing.T) {
 	vault_helper_downloaded(&x.v, d.program, "")
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Logged_Out)
-	placed, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, beside(d))
+	placed, _ := os.read_entire_file(beside(d), context.temp_allocator)
 	testing.expect(t, slice.equal(placed, d.program), "the pinned bytes replaced the old ones")
 }
 
@@ -413,7 +414,7 @@ a_failed_download_is_said :: proc(t: ^testing.T) {
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Helper_Missing)
 	testing.expect(t, strings.contains(x.v.message, "no network"), x.v.message)
-	testing.expect(t, !os.path_exists(beside(d)))
+	testing.expect(t, !os.exists(beside(d)))
 }
 
 // A development build runs its own build of the helper as it is, and downloads nothing; without one it says how to make it.
@@ -426,7 +427,7 @@ a_development_build_runs_its_own_helper :: proc(t: ^testing.T) {
 	testing.expect_value(t, x.v.state, State.Helper_Missing)
 	testing.expect(t, strings.contains(x.v.message, "wrentool build vault"), x.v.message)
 	fx_destroy(x)
-	_ = os.make_directory_all_err(join_path({d.dir, "vault"}))
+	_ = os.make_directory_all(join_path({d.dir, "vault"}))
 	_ = os.write_entire_file(join_path({d.dir, "vault", HELPER_NAME}), fake_program(3))
 	y := fx_make(helper = Helper_Options{development = true, pin = d.pin, dir = d.dir}, download = download_asked)
 	testing.expect_value(t, y.v.state, State.Logged_Out)
@@ -568,8 +569,8 @@ server_addresses_follow_the_region :: proc(t: ^testing.T) {
 	s.region = .Self
 	identity, api = server_urls(s)
 	testing.expect_value(t, identity, "")
-	memory.allocator_free_string(context.allocator, s.server_url)
-	s.server_url = strings.clone_or_empty(context.allocator, "https://vault.example.org/")
+	memory.free(s.server_url, context.allocator)
+	s.server_url = (strings.clone("https://vault.example.org/", context.allocator) or_else "")
 	identity, api = server_urls(s)
 	testing.expect_value(t, identity, "https://vault.example.org/identity")
 	testing.expect_value(t, api, "https://vault.example.org/api")
@@ -599,7 +600,7 @@ an_account_of_another_server_is_not_remembered :: proc(t: ^testing.T) {
 	x := fx_make(enabled = false, profile = true)
 	defer fx_destroy(x)
 	dir := join_path({x.profile, "vault"})
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	_ = os.write_entire_file(join_path({dir, ACCOUNT_FILE}), transmute([]byte)account_text({email = "me@example.com", identity = US_IDENTITY_URL}))
 	set_pref(x, "vault.server.region", "eu")
 	set_pref(x, "vault.enabled", "true")
@@ -616,7 +617,7 @@ the_keyring_unlocks_the_vault_at_the_start :: proc(t: ^testing.T) {
 	x := fx_make(enabled = false, profile = true)
 	defer fx_destroy(x)
 	dir := join_path({x.profile, "vault"})
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	_ = os.write_entire_file(join_path({dir, ACCOUNT_FILE}), transmute([]byte)account_text({email = "me@example.com", identity = US_IDENTITY_URL}))
 	answer(x, "hello", `"ok":true,"account":"locked","email":"me@example.com"`)
 	answer(x, "unlock", `"ok":true`)
@@ -625,12 +626,12 @@ the_keyring_unlocks_the_vault_at_the_start :: proc(t: ^testing.T) {
 	set_pref(x, "vault.unlock.remember", "session")
 	set_pref(x, "vault.enabled", "true")
 	testing.expect_value(t, x.v.state, State.Unlocked)
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "remembered"), "the keyring's unlock")
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "remembered"), "the keyring's unlock")
 	testing.expect_value(t, x.script.secrets.count, 0)   // (no password crossed)
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "mode=session"), "kept again for this boot")
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "mode=session"), "kept again for this boot")
 	testing.expect(t, vault_unlock_remembered_now(&x.v))
 	set_pref(x, "vault.unlock.remember", "never")
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "mode=never"), "forgotten with the setting")
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "mode=never"), "forgotten with the setting")
 	testing.expect(t, !vault_unlock_remembered_now(&x.v))
 }
 
@@ -641,7 +642,7 @@ a_refused_keyring_unlock_asks_the_password :: proc(t: ^testing.T) {
 	x := fx_make(enabled = false, profile = true)
 	defer fx_destroy(x)
 	dir := join_path({x.profile, "vault"})
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	_ = os.write_entire_file(join_path({dir, ACCOUNT_FILE}), transmute([]byte)account_text({email = "me@example.com", identity = US_IDENTITY_URL}))
 	answer(x, "hello", `"ok":true,"account":"locked","email":"me@example.com"`)
 	answer(x, "unlock", `"ok":false,"error":"not_remembered","message":"The system's keyring holds no unlock of this vault."`, `"ok":true`)
@@ -657,10 +658,10 @@ a_refused_keyring_unlock_asks_the_password :: proc(t: ^testing.T) {
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Unlocked)
 	testing.expect(t, !x.v.remember_refused)
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "mode=always"), "kept again")
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "mode=always"), "kept again")
 	// "Ask for the password next time": forgotten, and the next lock's Unlock does not try the keyring
 	testing.expect(t, vault_forget_unlock(&x.v))
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "mode=never"))
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "mode=never"))
 	vault_lock(&x.v)
 	settle(x)
 	testing.expect(t, !vault_unlock_remembered(&x.v))
@@ -1027,7 +1028,7 @@ a_session_the_server_ended_logs_out :: proc(t: ^testing.T) {
 	testing.expect_value(t, x.v.state, State.Logged_Out)
 	testing.expect_value(t, x.v.message, "The server ended this session. Log in again with the master password.")
 	testing.expect_value(t, last_op(x), "logout")
-	testing.expect(t, slice.contains(collections.array_alloc_slice(&x.script.notes), "keep_pin"), "the PIN is kept")
+	testing.expect(t, slice.contains(collections.to_slice(&x.script.notes), "keep_pin"), "the PIN is kept")
 	answer(x, "hello", `"ok":true,"account":"none","email":""`)
 	answer(x, "login", `"ok":true,"result":"ok","pin":true`)
 	testing.expect(t, vault_login(&x.v, "me@example.com", "master"))
@@ -1044,7 +1045,7 @@ a_logout_asked_for_removes_the_pin :: proc(t: ^testing.T) {
 	testing.expect(t, vault_logout(&x.v))
 	settle(x)
 	testing.expect_value(t, last_op(x), "logout")
-	testing.expect(t, !slice.contains(collections.array_alloc_slice(&x.script.notes), "keep_pin"))
+	testing.expect(t, !slice.contains(collections.to_slice(&x.script.notes), "keep_pin"))
 	testing.expect(t, !x.v.pin)
 }
 
@@ -1061,7 +1062,7 @@ a_pin_unlocks_and_too_many_wrong_ones_remove_it :: proc(t: ^testing.T) {
 	settle(x)
 	// the account file says so: the next start offers the PIN without starting the helper
 	file := join_path({x.profile, "vault", ACCOUNT_FILE})
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	bytes, err := os.read_entire_file(file, context.temp_allocator)
 	testing.expect(t, err == .None)
 	testing.expect(t, account_parse(string(bytes)).pin)
 
@@ -1076,7 +1077,7 @@ a_pin_unlocks_and_too_many_wrong_ones_remove_it :: proc(t: ^testing.T) {
 	settle(x)
 	testing.expect(t, !x.v.pin)
 	testing.expect(t, !vault_unlock(&x.v, "1234", pin = true))   // (no PIN any more: the master password only)
-	bytes, err = (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	bytes, err = os.read_entire_file(file, context.temp_allocator)
 	testing.expect(t, !account_parse(string(bytes)).pin)
 	testing.expect_value(t, x.script.secrets.data[x.script.secrets.count - 1], "unlock:pin")
 }
@@ -1088,7 +1089,7 @@ pin_unlock_opens_and_syncs_and_hello_persists_pin :: proc(t: ^testing.T) {
 	defer fx_destroy(x)
 	dir := join_path({x.profile, "vault"})
 	file := join_path({dir, ACCOUNT_FILE})
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	_ = os.write_entire_file(file, transmute([]byte)account_text({email = "me@example.com", identity = US_IDENTITY_URL, pin = false}))
 	set_pref(x, "vault.enabled", "true")
 	testing.expect_value(t, x.v.state, State.Locked)
@@ -1102,7 +1103,7 @@ pin_unlock_opens_and_syncs_and_hello_persists_pin :: proc(t: ^testing.T) {
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Unlocked)
 	testing.expect(t, x.v.pin)
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	bytes, err := os.read_entire_file(file, context.temp_allocator)
 	testing.expect(t, err == .None)
 	testing.expect(t, account_parse(string(bytes)).pin)
 
@@ -1135,14 +1136,14 @@ logout_forgets_the_account :: proc(t: ^testing.T) {
 	x := unlocked_fx(t, profile = true)
 	defer fx_destroy(x)
 	file := join_path({x.profile, "vault", ACCOUNT_FILE})
-	testing.expect(t, os.path_exists(file))
+	testing.expect(t, os.exists(file))
 	testing.expect(t, vault_logout(&x.v))
 	settle(x)
 	testing.expect_value(t, x.v.state, State.Logged_Out)
 	testing.expect_value(t, x.v.email, "")
 	testing.expect_value(t, last_op(x), "logout")
 	// the account goes; the last email that logged in stays for the next login dialog (vault.login.remember_email)
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
+	bytes, err := os.read_entire_file(file, context.temp_allocator)
 	testing.expect(t, err == .None)
 	f := account_parse(string(bytes))
 	testing.expect(t, f.email == "" && f.identity == "" && !f.pin && !f.passkey)
@@ -1293,13 +1294,13 @@ never_for_this_site_is_remembered :: proc(t: ^testing.T) {
 	testing.expect_value(t, x.v.offer.state, Offer_State.None)
 	testing.expect(t, vault_never_has(&x.v, "EXAMPLE.com"))
 	testing.expect(t, !vault_offer_capture(&x.v, "https://example.com/login", "other", "pw"))
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, join_path({x.profile, "vault", NEVER_FILE}))
+	bytes, err := os.read_entire_file(join_path({x.profile, "vault", NEVER_FILE}), context.temp_allocator)
 	testing.expect(t, err == .None)
 	testing.expect_value(t, string(bytes), "example.com\n")
 	// a new start reads it
 	set_pref(x, "vault.enabled", "false")
 	strings_free(&x.v.never)
-	x.v.never = collections.array_alloc_make(base.process_allocator(), string, 0)
+	x.v.never = collections.array_make(string, 0, base.process_allocator())
 	set_pref(x, "vault.enabled", "true")
 	testing.expect(t, vault_never_has(&x.v, "example.com"))
 }
@@ -1310,7 +1311,7 @@ the_never_list_is_one_host_a_line :: proc(t: ^testing.T) {
 	defer strings_free(&hosts)
 	testing.expect_value(t, hosts.count, 2)
 	testing.expect_value(t, hosts.data[1], "b.example")
-	testing.expect_value(t, never_text(collections.array_alloc_slice(&hosts)), "a.example\nb.example\n")
+	testing.expect_value(t, never_text(collections.to_slice(&hosts)), "a.example\nb.example\n")
 }
 
 // The generator: the value comes once, to the taker; a lock zeroes one not taken.
@@ -1388,17 +1389,17 @@ the_items_set_is_apart_from_the_search :: proc(t: ^testing.T) {
 // Rows of one search page, with the helper's count: `n` rows named from `first`.
 @(private = "file")
 page_rows :: proc(first, n, total: int) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `"ok":true,"total":`)
-	strings.allocator_builder_append_string(&b, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(total)))
-	strings.allocator_builder_append_string(&b, `,"rows":[`)
+	b := strings.builder_make(allocator = context.temp_allocator)
+	strings.builder_write_string(&b, `"ok":true,"total":`)
+	strings.builder_write_string(&b, fmt.temp("{}", total))
+	strings.builder_write_string(&b, `,"rows":[`)
 	for i in 0 ..< n {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		id := fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(first + i))
-		strings.allocator_builder_append_string(&b, (strings.concatenate(context.temp_allocator, []string{`{"id":"`, id, `","kind":"login","name":"Item `, id, `","username":"u","uri":""}`}) or_else ""))
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		id := fmt.temp("{}", first + i)
+		strings.builder_write_string(&b, (strings.concatenate([]string{`{"id":"`, id, `","kind":"login","name":"Item `, id, `","username":"u","uri":""}`}, context.temp_allocator) or_else ""))
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 // A search comes page by page: each next page is asked at its offset and appended, one at a time, until the count.
@@ -1533,24 +1534,24 @@ heard_passkey :: proc(user: rawptr, ticket: u64, a: ^Passkey_Answer) {
 	h := (^Heard)(user)
 	h.calls += 1
 	h.ticket, h.ok = ticket, a.ok
-	memory.allocator_free_string(context.allocator, h.error)
-	h.error = strings.clone_or_empty(context.allocator, a.error)
+	memory.free(h.error, context.allocator)
+	h.error = (strings.clone(a.error, context.allocator) or_else "")
 	for r in a.rows {
-		collections.array_alloc_append(&h.rows, (strings.concatenate(context.allocator, []string{r.item, ":", r.name, ":", r.username, ":", r.credential_id, ":", r.user_handle}) or_else ""))
+		collections.append(&h.rows, (strings.concatenate([]string{r.item, ":", r.name, ":", r.username, ":", r.credential_id, ":", r.user_handle}, context.allocator) or_else ""))
 	}
 	s := a.signed
 	if s.signature != "" {
-		memory.allocator_free_string(context.allocator, h.signed)
-		h.signed = (strings.concatenate(context.allocator, []string{s.authenticator_data, ":", s.signature, ":", s.user_handle, ":", s.credential_id}) or_else "")
+		memory.free(h.signed, context.allocator)
+		h.signed = (strings.concatenate([]string{s.authenticator_data, ":", s.signature, ":", s.user_handle, ":", s.credential_id}, context.allocator) or_else "")
 	}
 }
 
 @(private = "file")
 heard_free :: proc(h: ^Heard) {
-	memory.allocator_free_string(context.allocator, h.error)
-	for r in collections.array_alloc_slice(&h.rows) { memory.allocator_free_string(context.allocator, r) }
-	collections.array_alloc_destroy(&h.rows)
-	memory.allocator_free_string(context.allocator, h.signed)
+	memory.free(h.error, context.allocator)
+	for r in collections.to_slice(&h.rows) { memory.free(r, context.allocator) }
+	collections.destroy(&h.rows)
+	memory.free(h.signed, context.allocator)
 }
 
 @(test)

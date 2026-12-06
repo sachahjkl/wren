@@ -64,7 +64,7 @@ space_offset_matches_view_make_and_scroll_digest_tracks_changes :: proc(t: ^test
 	for s in 0 ..< f.l.spaces.count {
 		got := space_offset(&f.l, i32(s), f.vp, 120)
 		want := v.offsets[s]
-		testing.expectf(t, near_f32(got.x, want.x) && near_f32(got.y, want.y), "space %d offset %v != %v", fmt.value(s), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(got[0]), fmt.value(got[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(want[0]), fmt.value(want[1]))))
+		testing.expectf(t, near_f32(got.x, want.x) && near_f32(got.y, want.y), "space {} offset {} != {}", s, fmt.temp("[{}, {}]", got[0], got[1]), fmt.temp("[{}, {}]", want[0], want[1]))
 	}
 }
 
@@ -150,11 +150,11 @@ view_update_matches_view_make_and_reuses_buffers_without_allocs :: proc(t: ^test
 	for scroll_y in ([]f32{0, 50, 140, 320, 80}) {
 		view_update(&v, &f.l, f.vp, scroll_y, cull = false, allocator = alloc)
 		ref_nc := view_make(&f.l, f.vp, scroll_y, cull = false)
-		testing.expectf(t, views_bit_identical(&v, &ref_nc), "view_update(cull=false) differs at scroll=%v", fmt.value(scroll_y))
+		testing.expectf(t, views_bit_identical(&v, &ref_nc), "view_update(cull=false) differs at scroll={}", scroll_y)
 
 		view_update(&v, &f.l, f.vp, scroll_y, cull = true, allocator = alloc)
 		ref_c := view_make(&f.l, f.vp, scroll_y, cull = true)
-		testing.expectf(t, views_bit_identical(&v, &ref_c), "view_update(cull=true) differs at scroll=%v", fmt.value(scroll_y))
+		testing.expectf(t, views_bit_identical(&v, &ref_c), "view_update(cull=true) differs at scroll={}", scroll_y)
 	}
 
 	_, _ = set_scroll(&f.l, sc, {15, 65})
@@ -221,16 +221,16 @@ _Odin2fm_Tracking_Allocator :: struct {
 _odin2fm_tracking_allocator_init :: proc(t: ^_Odin2fm_Tracking_Allocator, backing: Allocator) {
 	internals := context.allocator.procedure != nil ? context.allocator : backing
 	t.backing_allocator = backing
-	t.allocation_map = collections.map_alloc_make(internals, rawptr, int, 0)
-	t.bad_free_array = collections.array_alloc_make(internals, rawptr, 0)
+	t.allocation_map = collections.map_make(rawptr, int, 0, internals)
+	t.bad_free_array = collections.array_make(rawptr, 0, internals)
 	t.total_allocation_count = 0
 	t.clear_on_free_all = true
 }
 
 @(private = "file")
 _odin2fm_tracking_allocator_destroy :: proc(t: ^_Odin2fm_Tracking_Allocator) {
-	collections.map_alloc_destroy(&t.allocation_map)
-	collections.array_alloc_destroy(&t.bad_free_array)
+	collections.destroy(&t.allocation_map)
+	collections.destroy(&t.bad_free_array)
 }
 
 @(private = "file")
@@ -241,47 +241,47 @@ _odin2fm_tracking_allocator_proc :: proc(
 	alignment:      int,
 	old_memory:     rawptr,
 	old_size:       int,
-) -> (data: []u8, ok: bool) {
+) -> (data: []u8, err: mem.Allocator_Error) {
 	t := (^_Odin2fm_Tracking_Allocator)(allocator_data)
-	if t == nil || t.backing_allocator.procedure == nil do return nil, false
+	if t == nil || t.backing_allocator.procedure == nil do return nil, .Invalid_Argument
 	cb := transmute(mem.Allocator_Proc)t.backing_allocator.procedure
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		data, ok = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
-		if ok && raw_data(data) != nil {
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		if err == .None && raw_data(data) != nil {
 			t.total_allocation_count += 1
-			_ = collections.map_alloc_set(&t.allocation_map, rawptr(raw_data(data)), size)
+			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
 		}
-		return data, ok
+		return data, err
 	case .Free:
 		if old_memory != nil {
-			if _, found := collections.map_alloc_get(&t.allocation_map, old_memory); found {
-				_ = collections.map_alloc_delete_key(&t.allocation_map, old_memory)
+			if _, found := collections.get(&t.allocation_map, old_memory); found {
+				_ = collections.remove(&t.allocation_map, old_memory)
 			} else {
-				_ = collections.array_alloc_append(&t.bad_free_array, old_memory)
+				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	case .Free_All:
-		if t.clear_on_free_all { collections.map_alloc_clear(&t.allocation_map) }
+		if t.clear_on_free_all { collections.clear(&t.allocation_map) }
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory != nil {
-			if _, found := collections.map_alloc_get(&t.allocation_map, old_memory); found {
-				_ = collections.map_alloc_delete_key(&t.allocation_map, old_memory)
+			if _, found := collections.get(&t.allocation_map, old_memory); found {
+				_ = collections.remove(&t.allocation_map, old_memory)
 			} else {
-				_ = collections.array_alloc_append(&t.bad_free_array, old_memory)
+				_ = collections.append(&t.bad_free_array, old_memory)
 			}
 		}
-		data, ok = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
-		if ok && raw_data(data) != nil {
-			_ = collections.map_alloc_set(&t.allocation_map, rawptr(raw_data(data)), size)
+		data, err = cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
+		if err == .None && raw_data(data) != nil {
+			_ = collections.set(&t.allocation_map, rawptr(raw_data(data)), size)
 		}
-		return data, ok
+		return data, err
 	case .Query_Features, .Query_Info:
 		return cb(t.backing_allocator.data, mode, size, alignment, old_memory, old_size)
 	}
-	return nil, false
+	return nil, .Mode_Not_Implemented
 }
 
 @(private = "file")

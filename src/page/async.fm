@@ -35,14 +35,14 @@ promise_vt := Object_VTable{
 	name = "Promise",
 	destroy = proc(p: ^Page, data: rawptr) {
 		pr := (^Promise)(data)
-		memory.allocator_free_string(context.allocator, pr.text)
-		collections.array_alloc_destroy(&pr.reactions)
-		memory.allocator_free_ptr(context.allocator, pr)
+		memory.free(pr.text, context.allocator)
+		collections.destroy(&pr.reactions)
+		memory.free(pr, context.allocator)
 	},
 }
 
 promise_create :: proc(p: ^Page, owner: u32) -> u64 {
-	pr := memory.allocator_new(context.allocator, Promise)
+	pr := (memory.new(Promise, context.allocator) or_else nil)
 	return object_create(p, &promise_vt, pr, owner)
 }
 
@@ -53,9 +53,9 @@ promise_settle :: proc(p: ^Page, h: u64, state: Promise_State, value: i64, text:
 	pr := promise_get(p, h)
 	if pr == nil || pr.state != .Pending || state == .Pending { return false }
 	pr.state, pr.value = state, value
-	pr.text = strings.clone_or_empty(context.allocator, text)
-	for r in collections.array_alloc_slice(&pr.reactions) { queue_microtask(p, Microtask{instance = r.instance, callback = r.callback, user = r.user, promise = h, state = i32(state)}) }
-	collections.array_alloc_clear(&pr.reactions)
+	pr.text = (strings.clone(text, context.allocator) or_else "")
+	for r in collections.to_slice(&pr.reactions) { queue_microtask(p, Microtask{instance = r.instance, callback = r.callback, user = r.user, promise = h, state = i32(state)}) }
+	collections.clear(&pr.reactions)
 	host_reactions_run(p)
 	// settled by the browser outside any guest call (network, timers, decoders): the reactions run at a checkpoint of
 	// their own, after the task that settled it. Running them here would run guest code in the middle of that task, while
@@ -83,7 +83,7 @@ report_unhandled_rejections :: proc(p: ^Page) {
 		pr := (^Promise)(o.data)
 		if pr.state == .Rejected && !pr.handled && !pr.reported {
 			pr.reported = true
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "unhandled promise rejection: %s", fmt.value(pr.text != "" ? pr.text : fmt.printf_alloc(context.temp_allocator, "code %d", fmt.value(pr.value)))))
+			log(p, .Error, fmt.temp("unhandled promise rejection: {}", pr.text != "" ? pr.text : fmt.temp("code {}", pr.value)))
 		}
 	}
 }
@@ -114,17 +114,17 @@ buffer_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		b := (^Buffer)(data)
 		p.held -= b.bytes.count
-		collections.array_alloc_destroy(&b.bytes)
-		memory.allocator_free_ptr(context.allocator, b)
+		collections.destroy(&b.bytes)
+		memory.free(b, context.allocator)
 	},
 }
 
 // A buffer holding a copy of `bytes`. Counts against the page's memory ceiling; 0 when it would exceed it.
 buffer_create :: proc(p: ^Page, bytes: []byte, owner: u32) -> u64 {
 	if p.held + len(bytes) > p.settings.max_fetch_bytes { return 0 }
-	b := memory.allocator_new(context.allocator, Buffer)
-	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_alloc_make(_a, byte, _n); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(context.allocator, len(bytes))
-	copy(collections.array_alloc_slice(&b.bytes), bytes)
+	b := (memory.new(Buffer, context.allocator) or_else nil)
+	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_make(byte, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(context.allocator, len(bytes))
+	copy(collections.to_slice(&b.bytes), bytes)
 	p.held += len(bytes)
 	return object_create(p, &buffer_vt, b, owner)
 }
@@ -134,8 +134,8 @@ buffer_get :: proc(p: ^Page, h: u64) -> ^Buffer { return (^Buffer)(object_data(p
 // A buffer taking ownership of `bytes` (no copy): what a transfer delivers. 0 (and `bytes` freed) past the page's ceiling.
 buffer_adopt :: proc(p: ^Page, bytes: collections.Array(byte), owner: u32) -> u64 {
 	bytes := bytes
-	if p.held + bytes.count > p.settings.max_fetch_bytes { collections.array_alloc_destroy(&bytes); return 0 }
-	b := memory.allocator_new(context.allocator, Buffer)
+	if p.held + bytes.count > p.settings.max_fetch_bytes { collections.destroy(&bytes); return 0 }
+	b := (memory.new(Buffer, context.allocator) or_else nil)
 	b.bytes = bytes
 	p.held += bytes.count
 	return object_create(p, &buffer_vt, b, owner)
@@ -154,7 +154,7 @@ buffer_detach :: proc(p: ^Page, h: u64) -> (bytes: collections.Array(byte), ok: 
 
 // Contents of a buffer (valid until the buffer changes or is released).
 buffer_bytes :: proc(p: ^Page, h: u64) -> []byte {
-	if b := buffer_get(p, h); b != nil { return collections.array_alloc_slice(&b.bytes) }
+	if b := buffer_get(p, h); b != nil { return collections.to_slice(&b.bytes) }
 	return nil
 }
 
@@ -183,7 +183,7 @@ Promise_then :: proc(c: ^Call, promise: Api_Promise, callback: u32, user: i32) {
 	pr.handled = true
 	r := Reaction{c.owner, callback, u32(user)}
 	if pr.state == .Pending {
-		collections.array_alloc_append(&pr.reactions, r)
+		collections.append(&pr.reactions, r)
 	} else {
 		queue_microtask(c.page, Microtask{instance = r.instance, callback = r.callback, user = r.user, promise = promise.handle, state = i32(pr.state)})
 	}
@@ -198,7 +198,7 @@ Promise_text :: proc(c: ^Call, promise: Api_Promise) -> string { return promise.
 All_State :: struct { target: u64, remaining: int, done: bool }
 
 @(private)
-all_vt := Object_VTable{name = "PromiseAllState", destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^All_State)(data)) }}
+all_vt := Object_VTable{name = "PromiseAllState", destroy = proc(p: ^Page, data: rawptr) { memory.free((^All_State)(data), context.allocator) }}
 
 @(private)
 all_reaction :: proc(p: ^Page, state_h: u64, settled: u64) {
@@ -223,7 +223,7 @@ Promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
 	p := c.page
 	target := promise_create(p, c.owner)
 	if len(promises) == 0 { promise_resolve(p, target, 0); return target }
-	st := memory.allocator_new(context.allocator, All_State)
+	st := (memory.new(All_State, context.allocator) or_else nil)
 	st.target, st.remaining = target, len(promises)
 	sh := object_create(p, &all_vt, st, c.owner)
 	for h in promises {
@@ -234,7 +234,7 @@ Promise_all :: proc(c: ^Call, promises: []u64) -> u64 {
 			return target
 		}
 		pr.handled = true
-		collections.array_alloc_append(&p.host_reactions, Host_Reaction{h, sh})
+		collections.append(&p.host_reactions, Host_Reaction{h, sh})
 	}
 	host_reactions_run(p)
 	return target
@@ -248,7 +248,7 @@ host_reactions_run :: proc(p: ^Page) {
 		pr := promise_get(p, r.promise)
 		if pr == nil {
 			// released before it settled: the Promise.all can never be fulfilled, it is rejected (not left pending forever)
-			collections.array_alloc_ordered_remove(&p.host_reactions, i)
+			collections.ordered_remove(&p.host_reactions, i)
 			if st := (^All_State)(object_data(p, r.state, &all_vt)); st != nil && !st.done {
 				st.done = true
 				promise_reject(p, st.target, i64(Api_Error.Invalid_Handle), "Promise.all: a promise was released before it settled")
@@ -257,7 +257,7 @@ host_reactions_run :: proc(p: ^Page) {
 			continue
 		}
 		if pr.state == .Pending { i += 1; continue }
-		collections.array_alloc_ordered_remove(&p.host_reactions, i)
+		collections.ordered_remove(&p.host_reactions, i)
 		all_reaction(p, r.state, r.promise)
 	}
 }
@@ -281,8 +281,8 @@ Buffer_alloc :: proc(c: ^Call, length: i64) -> (u64, Api_Error) {
 	p := c.page
 	if length < 0 { return 0, fail(c, .Range, "RangeError: negative length") }
 	if int(length) > p.settings.max_fetch_bytes - p.held { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
-	b := memory.allocator_new(context.allocator, Buffer)
-	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_alloc_make(_a, byte, _n); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(context.allocator, int(length))
+	b := (memory.new(Buffer, context.allocator) or_else nil)
+	b.bytes = (proc(_a: Allocator, _n: int) -> collections.Array(byte) { _arr := collections.array_make(byte, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(context.allocator, int(length))
 	p.held += int(length)
 	return object_create(p, &buffer_vt, b, c.owner), .None
 }
@@ -292,13 +292,13 @@ Buffer_length :: proc(c: ^Call, buffer: Api_Buffer) -> i64 { return i64(buffer.d
 Buffer_read :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, destination: []u8) -> i32 {
 	b := buffer.data
 	if offset < 0 || offset >= i64(b.bytes.count) { return 0 }
-	return i32(copy(destination[:min(len(destination), int(max(i32)))], collections.array_alloc_slice(&b.bytes)[offset:]))   // the count must stay a positive i32
+	return i32(copy(destination[:min(len(destination), int(max(i32)))], collections.to_slice(&b.bytes)[offset:]))   // the count must stay a positive i32
 }
 
 Buffer_write :: proc(c: ^Call, buffer: Api_Buffer, offset: i64, source: []u8) -> i32 {
 	b := buffer.data
 	if offset < 0 || offset >= i64(b.bytes.count) { return 0 }
-	return i32(copy(collections.array_alloc_slice(&b.bytes)[offset:], source[:min(len(source), int(max(i32)))]))
+	return i32(copy(collections.to_slice(&b.bytes)[offset:], source[:min(len(source), int(max(i32)))]))
 }
 
 Buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start, end: i64) -> (u64, Api_Error) {
@@ -306,7 +306,7 @@ Buffer_slice :: proc(c: ^Call, buffer: Api_Buffer, start, end: i64) -> (u64, Api
 	n := i64(b.bytes.count)
 	s := clamp(start < 0 ? n + start : start, 0, n)
 	e := clamp(end < 0 ? n + end : end, s, n)
-	h := buffer_create(c.page, collections.array_alloc_slice(&b.bytes)[s:e], c.owner)
+	h := buffer_create(c.page, collections.to_slice(&b.bytes)[s:e], c.owner)
 	if h == 0 { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit") }
 	return h, .None
 }

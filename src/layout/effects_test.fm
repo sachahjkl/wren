@@ -24,7 +24,7 @@ bi_of :: proc(f: ^Fixture, id: string) -> i32 { return box_index(&f.l, el(f, id)
 group_of :: proc(f: ^Fixture, id: string) -> ^Group {
 	bi := bi_of(f, id)
 	if bi == NONE { return nil }
-	for &g in collections.array_alloc_slice(&f.l.groups) { if g.box == bi { return &g } }
+	for &g in collections.to_slice(&f.l.groups) { if g.box == bi { return &g } }
 	return nil
 }
 
@@ -85,8 +85,8 @@ filter_outsets_and_reach :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	go, gi := group_of(f, "o"), group_of(f, "i")
 	testing.expect(t, go != nil && gi != nil)
-	testing.expectf(t, go.reach == 15, "outer reach %v", fmt.value(go.reach))
-	testing.expectf(t, gi.reach == 15 + 6, "inner reach adds the outer one: %v", fmt.value(gi.reach))
+	testing.expectf(t, go.reach == 15, "outer reach {}", go.reach)
+	testing.expectf(t, gi.reach == 15 + 6, "inner reach adds the outer one: {}", gi.reach)
 	v := view_make(&f.l, f.vp, 0)
 	found := false
 	for idx in v.visible { if f.l.items.data[idx].node == el(f, "c") { found = true } }
@@ -106,14 +106,14 @@ transformed_rows_in_scrolled_container :: proc(t: ^testing.T) {
 <div id=wrap style="position:absolute;top:0;left:0;width:100%;transform:translateY(1000px)"><div id=row style="height:20px">row</div></div>
 <div style="height:100000px;width:1px"></div></div></body>`)
 	defer fixture_unload(f)
-	collections.map_alloc_set(&f.l.scroll, el(f, "vp"), {0, 1000})
+	collections.set(&f.l.scroll, el(f, "vp"), {0, 1000})
 	for pass in 0 ..< 2 {
 		v := view_make(&f.l, f.vp, 0)
 		found := false
 		for idx in v.visible { if f.l.items.data[idx].node == el(f, "row") || dom.get(f.doc, f.l.items.data[idx].node).parent == el(f, "row") { found = true } }
-		testing.expectf(t, found, "pass %d: the row moved into view by its transform is painted", fmt.value(pass))
+		testing.expectf(t, found, "pass {}: the row moved into view by its transform is painted", pass)
 		r, ok := box_of(&f.l, el(f, "row"), f.vp, 0)
-		testing.expectf(t, ok && near(r.bounds.min.y, 0), "pass %d: at the top of the viewport: %v", fmt.value(pass), fmt.value("<Rect>"))
+		testing.expectf(t, ok && near(r.bounds.min.y, 0), "pass {}: at the top of the viewport: {}", pass, "<Rect>")
 		fixture_run(f)   // (and the same after a layout pass)
 	}
 }
@@ -137,20 +137,20 @@ clip_path_geometry :: proc(t: ^testing.T) {
 	b := &f.l.boxes.data[bi_of(f, "in")]
 	s := clip_path_shape(&f.l, bi_of(f, "in"))
 	// border box 130 x 110 at y = 0; insets 10 / 26 / 5 / 0
-	testing.expectf(t, s.kind == .Rect && s.rect.min == b.abs + {0, 10} && s.rect.max == b.abs + {104, 105}, "inset rect %v", fmt.value("<Rect>"))
-	testing.expectf(t, s.radii == {8, 4, 4, 8}, "round 8px 4px: tl br = 8, tr bl = 4 (draw order tl bl tr br): %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(s.radii[0]), fmt.value(s.radii[1]), fmt.value(s.radii[2]), fmt.value(s.radii[3]))))
+	testing.expectf(t, s.kind == .Rect && s.rect.min == b.abs + {0, 10} && s.rect.max == b.abs + {104, 105}, "inset rect {}", "<Rect>")
+	testing.expectf(t, s.radii == {8, 4, 4, 8}, "round 8px 4px: tl br = 8, tr bl = 4 (draw order tl bl tr br): {}", fmt.temp("[{}, {}, {}, {}]", s.radii[0], s.radii[1], s.radii[2], s.radii[3]))
 
 	ci := clip_path_shape(&f.l, bi_of(f, "ci"))
 	cb := &f.l.boxes.data[bi_of(f, "ci")]
-	testing.expectf(t, ci.kind == .Ellipse && ci.center == cb.abs + {30, 30} && ci.radius == {30, 30}, "closest side at 30px: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ci.center[0]), fmt.value(ci.center[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ci.radius[0]), fmt.value(ci.radius[1]))))
+	testing.expectf(t, ci.kind == .Ellipse && ci.center == cb.abs + {30, 30} && ci.radius == {30, 30}, "closest side at 30px: {} {}", fmt.temp("[{}, {}]", ci.center[0], ci.center[1]), fmt.temp("[{}, {}]", ci.radius[0], ci.radius[1]))
 	cr := clip_path_shape(&f.l, bi_of(f, "cr"))
 	want := f32(50) * math.sqrt(f32(100 * 100 + 60 * 60)) / math.SQRT_TWO / 100
-	testing.expectf(t, near(cr.radius.x, want), "circle(50%%): of sqrt(w^2 + h^2) / sqrt 2: %v want %v", fmt.value(cr.radius.x), fmt.value(want))
+	testing.expectf(t, near(cr.radius.x, want), "circle(50%): of sqrt(w^2 + h^2) / sqrt 2: {} want {}", cr.radius.x, want)
 
 	eb := &f.l.boxes.data[bi_of(f, "el")]
 	e := clip_path_shape(&f.l, bi_of(f, "el"))
 	// content box 100 x 60 at (10, 10) of the border box
-	testing.expectf(t, e.center == eb.abs + {110, 10} && e.radius == {25, 24}, "ellipse in the content box: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(e.center[0]), fmt.value(e.center[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(e.radius[0]), fmt.value(e.radius[1]))))
+	testing.expectf(t, e.center == eb.abs + {110, 10} && e.radius == {25, 24}, "ellipse in the content box: {} {}", fmt.temp("[{}, {}]", e.center[0], e.center[1]), fmt.temp("[{}, {}]", e.radius[0], e.radius[1]))
 
 	p := clip_path_shape(&f.l, bi_of(f, "po"))
 	pb := &f.l.boxes.data[bi_of(f, "po")]
@@ -159,10 +159,10 @@ clip_path_geometry :: proc(t: ^testing.T) {
 
 	bo := clip_path_shape(&f.l, bi_of(f, "bo"))
 	bb := &f.l.boxes.data[bi_of(f, "bo")]
-	testing.expectf(t, bo.kind == .Rect && bo.rect.min == bb.abs + 10 && bo.radii == {10, 10, 10, 10}, "padding-box with inner radii: %v %v", fmt.value("<Rect>"), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(bo.radii[0]), fmt.value(bo.radii[1]), fmt.value(bo.radii[2]), fmt.value(bo.radii[3]))))
+	testing.expectf(t, bo.kind == .Rect && bo.rect.min == bb.abs + 10 && bo.radii == {10, 10, 10, 10}, "padding-box with inner radii: {} {}", "<Rect>", fmt.temp("[{}, {}, {}, {}]", bo.radii[0], bo.radii[1], bo.radii[2], bo.radii[3]))
 	ma := clip_path_shape(&f.l, bi_of(f, "ma"))
 	mb := &f.l.boxes.data[bi_of(f, "ma")]
-	testing.expectf(t, ma.rect.min == mb.abs - {7, 5} && ma.rect.max == {800, mb.abs.y + mb.size.y + 5}, "margin-box (the used right margin fills the line): %v", fmt.value("<Rect>"))
+	testing.expectf(t, ma.rect.min == mb.abs - {7, 5} && ma.rect.max == {800, mb.abs.y + mb.size.y + 5}, "margin-box (the used right margin fills the line): {}", "<Rect>")
 	testing.expect(t, clip_path_shape(&f.l, bi_of(f, "ur")).kind == .None, "url(): not a basic shape, no clip")
 
 	testing.expect(t, clip_shape_contains(p, pb.abs + {50, 10}) && !clip_shape_contains(p, pb.abs + {5, 40}), "inside / outside the triangle")
@@ -182,15 +182,15 @@ clip_rect_geometry :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	sk := clip_path_shape(&f.l, bi_of(f, "sk"))
 	kb := &f.l.boxes.data[bi_of(f, "sk")]
-	testing.expectf(t, sk.kind == .Rect && sk.rect.min == kb.abs + 1 && sk.rect.max == kb.abs + 1, "rect(1px, 1px, 1px, 1px): nothing left %v", fmt.value("<Rect>"))
+	testing.expectf(t, sk.kind == .Rect && sk.rect.min == kb.abs + 1 && sk.rect.max == kb.abs + 1, "rect(1px, 1px, 1px, 1px): nothing left {}", "<Rect>")
 	testing.expect(t, group_of(f, "sk") != nil && group_of(f, "sk").effects == {.Clip_Path}, "clipped through a clip group")
 	testing.expect(t, hit(f, 50, 30) != el(f, "sk"), "a clipped-away link is not hit")
 	ra := clip_path_shape(&f.l, bi_of(f, "ra"))
 	rb := &f.l.boxes.data[bi_of(f, "ra")]
-	testing.expectf(t, ra.rect.min == rb.abs + {30, 2} && ra.rect.max == rb.abs + rb.size, "auto: the border box edge %v", fmt.value("<Rect>"))
+	testing.expectf(t, ra.rect.min == rb.abs + {30, 2} && ra.rect.max == rb.abs + rb.size, "auto: the border box edge {}", "<Rect>")
 	bo := clip_path_shape(&f.l, bi_of(f, "both"))
 	bb := &f.l.boxes.data[bi_of(f, "both")]
-	testing.expectf(t, bo.rect.min == bb.abs + 10 && bo.rect.max == bb.abs + {50, 40}, "with an inset clip-path: their intersection %v", fmt.value("<Rect>"))
+	testing.expectf(t, bo.rect.min == bb.abs + 10 && bo.rect.max == bb.abs + {50, 40}, "with an inset clip-path: their intersection {}", "<Rect>")
 	testing.expect(t, group_of(f, "st") == nil && clip_path_shape(&f.l, bi_of(f, "st")).kind == .None, "not positioned: no clip")
 }
 
@@ -234,6 +234,6 @@ animated_clip_path_refreshes :: proc(t: ^testing.T) {
 	fulls := f.l.passes[.Full]
 	style.timeline_tick(f.tl, f.doc, f.st, 750)
 	fixture_run(f)
-	testing.expectf(t, f.l.passes[.Full] == fulls && f.l.last_pass == .Refresh, "an animated clip-path refreshes the layout: %v", fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass)))
+	testing.expectf(t, f.l.passes[.Full] == fulls && f.l.last_pass == .Refresh, "an animated clip-path refreshes the layout: {}", (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(f.l.last_pass))
 	testing.expect(t, hit(f, 50, 25) == a && hit(f, 50, 5) != a, "radius 40 at 3/4: the hit test follows")
 }

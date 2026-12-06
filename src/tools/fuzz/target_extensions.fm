@@ -79,7 +79,7 @@ ARCHIVE_TOKENS := []string{"PK\x03\x04", "PK\x01\x02", "PK\x05\x06", "Cr24", "\x
 target_ext_manifest :: proc(data: []u8) {
 	text := string(data)
 	settings := extensions.settings_default()
-	problems := collections.array_alloc_make(context.temp_allocator, extensions.Problem, 8)
+	problems := collections.array_make(extensions.Problem, 8, context.temp_allocator)
 	// (the browser parses a manifest into an arena of its own, as the tests do: what it allocates is not checked here)
 	_, _ = extensions.manifest_parse(text, nil, &settings, &problems, context.temp_allocator)
 	_, _ = extensions.pattern_parse(text)
@@ -96,7 +96,7 @@ target_ext_archive :: proc(data: []u8) {
 	for e, i in a.entries {
 		if i == ARCHIVE_MAX_READS { break }
 		bytes, _ := extensions.archive_read(&a, e)
-		memory.allocator_free_slice(context.allocator, bytes)
+		memory.free(bytes, context.allocator)
 	}
 }
 
@@ -108,50 +108,50 @@ archive_seeds :: proc(out: ^collections.Array([]u8)) {
 		{"popup/popup.html", "<p>popup</p>"},
 		{"empty.txt", ""},
 	}
-	zip := collections.array_alloc_make(context.allocator, u8, 0)
-	central := collections.array_alloc_make(context.temp_allocator, u8, 0)
+	zip := collections.array_make(u8, 0, context.allocator)
+	central := collections.array_make(u8, 0, context.temp_allocator)
 	for f in files {
 		name, body := f[0], transmute([]u8)f[1]
 		crc := hash.crc32(body)
 		offset := zip.count
 		put32(&zip, 0x04034b50); put16(&zip, 20); put16(&zip, 0); put16(&zip, 0); put16(&zip, 0); put16(&zip, 0)
 		put32(&zip, crc); put32(&zip, u32(len(body))); put32(&zip, u32(len(body))); put16(&zip, u16(len(name))); put16(&zip, 0)
-		collections.array_alloc_append_slice(&zip, transmute([]u8)(name))
-		collections.array_alloc_append_slice(&zip, body)
+		collections.append_slice(&zip, transmute([]u8)(name))
+		collections.append_slice(&zip, body)
 		put32(&central, 0x02014b50); put16(&central, 20); put16(&central, 20); put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0)
 		put32(&central, crc); put32(&central, u32(len(body))); put32(&central, u32(len(body))); put16(&central, u16(len(name)))
 		put16(&central, 0); put16(&central, 0); put16(&central, 0); put16(&central, 0); put32(&central, 0); put32(&central, u32(offset))
-		collections.array_alloc_append_slice(&central, transmute([]u8)(name))
+		collections.append_slice(&central, transmute([]u8)(name))
 	}
 	central_at := zip.count
-	collections.array_alloc_append_slice(&zip, collections.array_alloc_slice(&central))
+	collections.append_slice(&zip, collections.to_slice(&central))
 	put32(&zip, 0x06054b50); put16(&zip, 0); put16(&zip, 0); put16(&zip, u16(len(files))); put16(&zip, u16(len(files)))
 	put32(&zip, u32(central.count)); put32(&zip, u32(central_at)); put16(&zip, 0)
-	collections.array_alloc_append(out, collections.array_alloc_slice(&zip))
+	collections.append(out, collections.to_slice(&zip))
 
 	// CRX3: "Cr24", version 3, the header's size, then the header: field 2 (an RSA proof) holding field 1 (the key)
 	// and field 2 (the signature). The reader takes the key, it does not check the signature.
 	KEY :: "a public key of 32 bytes........"
 	SIGNATURE :: "a signature"
-	proof := collections.array_alloc_make(context.temp_allocator, u8, 0)
-	collections.array_alloc_append_slice(&proof, []u8{0x0a, u8(len(KEY))})
-	collections.array_alloc_append_slice(&proof, transmute([]u8)(KEY))
-	collections.array_alloc_append_slice(&proof, []u8{0x12, u8(len(SIGNATURE))})
-	collections.array_alloc_append_slice(&proof, transmute([]u8)(SIGNATURE))
-	header := collections.array_alloc_make(context.temp_allocator, u8, 0)
-	collections.array_alloc_append_slice(&header, []u8{0x12, u8(proof.count)})
-	collections.array_alloc_append_slice(&header, collections.array_alloc_slice(&proof))
-	crx := collections.array_alloc_make(context.allocator, u8, 0)
-	collections.array_alloc_append_slice(&crx, transmute([]u8)("Cr24"))
+	proof := collections.array_make(u8, 0, context.temp_allocator)
+	collections.append_slice(&proof, []u8{0x0a, u8(len(KEY))})
+	collections.append_slice(&proof, transmute([]u8)(KEY))
+	collections.append_slice(&proof, []u8{0x12, u8(len(SIGNATURE))})
+	collections.append_slice(&proof, transmute([]u8)(SIGNATURE))
+	header := collections.array_make(u8, 0, context.temp_allocator)
+	collections.append_slice(&header, []u8{0x12, u8(proof.count)})
+	collections.append_slice(&header, collections.to_slice(&proof))
+	crx := collections.array_make(u8, 0, context.allocator)
+	collections.append_slice(&crx, transmute([]u8)("Cr24"))
 	put32(&crx, 3)
 	put32(&crx, u32(header.count))
-	collections.array_alloc_append_slice(&crx, collections.array_alloc_slice(&header))
-	collections.array_alloc_append_slice(&crx, collections.array_alloc_slice(&zip))
-	collections.array_alloc_append(out, collections.array_alloc_slice(&crx))
+	collections.append_slice(&crx, collections.to_slice(&header))
+	collections.append_slice(&crx, collections.to_slice(&zip))
+	collections.append(out, collections.to_slice(&crx))
 }
 
 @(private = "file")
-put16 :: proc(b: ^collections.Array(u8), v: u16) { collections.array_alloc_append_slice(b, []u8{u8(v), u8(v >> 8)}) }
+put16 :: proc(b: ^collections.Array(u8), v: u16) { collections.append_slice(b, []u8{u8(v), u8(v >> 8)}) }
 
 @(private = "file")
-put32 :: proc(b: ^collections.Array(u8), v: u32) { collections.array_alloc_append_slice(b, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)}) }
+put32 :: proc(b: ^collections.Array(u8), v: u32) { collections.append_slice(b, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)}) }

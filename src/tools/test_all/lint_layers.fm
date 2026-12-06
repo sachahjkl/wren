@@ -21,19 +21,19 @@ Layer_Breach :: struct { path: string, line: int, import_path: string }
 
 // The imports of the .fm files under root/dirs that break a rule (paths from the repository's root).
 find_layer_breaches :: proc(root: string, dirs: []string, allocator: Allocator = context.allocator) -> []Layer_Breach {
-	found := collections.array_alloc_make(allocator, Layer_Breach, 0)
+	found := collections.array_make(Layer_Breach, 0, allocator)
 	for d in dirs { scan_layers(root, d, &found, allocator) }
-	return collections.array_alloc_slice(&found)
+	return collections.to_slice(&found)
 }
 
 @(private = "file")
 scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), allocator: Allocator = context.allocator) {
 	if rel == LAYERS_SKIP { return }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(rel)))
+	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
 	if err != .None { return }
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 	for e in entries {
-		path := (strings.concatenate(context.temp_allocator, []string{rel, "/", e.name}) or_else "")
+		path := (strings.concatenate([]string{rel, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_layers(root, path, found, allocator) }
 			continue
@@ -44,13 +44,13 @@ scan_layers :: proc(root, rel: string, found: ^collections.Array(Layer_Breach), 
 		windows_file := strings.has_suffix(e.name, "_windows.fm") || strings.has_suffix(e.name, "_windows_test.fm")
 		text := string(data)
 		n := 0
-		for line in strings.split_lines_iterator(&text) {
+		for line in strings.lines_iterator(&text) {
 			n += 1
 			imported := import_path_of(line)
 			if imported == "" { continue }
 			tool := strings.has_prefix(imported, "wb:tools/")
 			win32 := !windows_file && (imported == "std:sys/windows" || strings.has_prefix(imported, "std:sys/windows/") || imported == "core:sys/windows" || strings.has_prefix(imported, "core:sys/windows/"))
-			if tool || win32 { collections.array_alloc_append(found, Layer_Breach{strings.clone_or_empty(allocator, path), n, strings.clone_or_empty(allocator, imported)}) }
+			if tool || win32 { collections.append(found, Layer_Breach{(strings.clone(path, allocator) or_else ""), n, (strings.clone(imported, allocator) or_else "")}) }
 		}
 	}
 }
@@ -80,15 +80,15 @@ lint_layers :: proc(log: string = "") -> bool {
 	dirs := LAYERS_DIRS
 	breaches := find_layer_breaches(repo_root_dir(), dirs[:], context.temp_allocator)
 	if len(breaches) == 0 { return true }
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	for b in breaches {
 		if strings.has_prefix(b.import_path, "wb:tools/") {
-			fmt.printf_builder(&out, "%s:%d: imports %s: the product does not import a tool (move what both need into src)\n", fmt.value(b.path), fmt.value(b.line), fmt.value(b.import_path))
+			fmt.write(&out, "{}:{}: imports {}: the product does not import a tool (move what both need into src)\n", b.path, b.line, b.import_path)
 		} else {
-			fmt.printf_builder(&out, "%s:%d: imports %s in a file that is not *_windows.fm (move the use there, with an *_other.fm counterpart)\n", fmt.value(b.path), fmt.value(b.line), fmt.value(b.import_path))
+			fmt.write(&out, "{}:{}: imports {} in a file that is not *_windows.fm (move the use there, with an *_other.fm counterpart)\n", b.path, b.line, b.import_path)
 		}
 	}
-	tooling.say(log, strings.allocator_builder_to_string(&out))
+	tooling.say(log, strings.to_string(&out))
 	return false
 }
 

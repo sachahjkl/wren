@@ -140,36 +140,36 @@ Text_Clip_Cache :: struct {
 @(private)
 text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
 	key := [3]u64{l.passes[.Full] + l.passes[.Incremental], u64(len(l.items)), u64(l.inc.dl_gen)}
-	tc := collections.map_alloc_get_or_zero(&text_clip_caches, l)
+	tc := (collections.get(&text_clip_caches, l) or_else {})
 	if tc == nil {
-		tc = memory.allocator_new(context.allocator, Text_Clip_Cache)
-		collections.map_alloc_set(&text_clip_caches, l, tc)
+		tc = (memory.new(Text_Clip_Cache, context.allocator) or_else nil)
+		collections.set(&text_clip_caches, l, tc)
 	}
 	if tc.key != key {
-		for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.array_alloc_destroy(&list) }
-		collections.map_alloc_clear(&tc.boxes)
+		for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
+		collections.clear(&tc.boxes)
 		tc.key = key
 	}
-	if list, ok := collections.map_alloc_get(&tc.boxes, it.box); ok { return collections.array_alloc_slice(&list) }
-	list := collections.array_alloc_make(context.allocator, i32, 0)
-	for &ti, j in collections.array_alloc_slice(&l.items) {
+	if list, ok := collections.get(&tc.boxes, it.box); ok { return collections.to_slice(&list) }
+	list := collections.array_make(i32, 0, context.allocator)
+	for &ti, j in collections.to_slice(&l.items) {
 		if ti.kind != .Text { continue }
 		for p := ti.box; p != lay.NONE; p = l.boxes.data[p].parent {
-			if p == it.box { collections.array_alloc_append(&list, i32(j)); break }
+			if p == it.box { collections.append(&list, i32(j)); break }
 		}
 	}
-	collections.map_alloc_set(&tc.boxes, it.box, list)
-	return collections.array_alloc_slice(&list)
+	collections.set(&tc.boxes, it.box, list)
+	return collections.to_slice(&list)
 }
 
 // Frees what text_clip_items kept for a layout (layout_reset / layout_destroy).
 @(private)
 text_clip_forget :: proc(l: ^Layout) {
-	tc, ok := collections.map_alloc_get(&text_clip_caches, l)
+	tc, ok := collections.get(&text_clip_caches, l)
 	if !ok { return }
-	for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.array_alloc_destroy(&list) }
-	collections.map_alloc_destroy(&tc.boxes)
-	memory.allocator_free_ptr(context.allocator, tc)
-	collections.map_alloc_delete_key(&text_clip_caches, l)
-	if text_clip_caches.count == 0 { collections.map_alloc_destroy(&text_clip_caches); text_clip_caches = nil }
+	for _me0 in tc.boxes.entries { if _me0.state != .Occupied do continue; list := _me0.value; collections.destroy(&list) }
+	collections.destroy(&tc.boxes)
+	memory.free(tc, context.allocator)
+	collections.remove(&text_clip_caches, l)
+	if text_clip_caches.count == 0 { collections.destroy(&text_clip_caches); text_clip_caches = nil }
 }

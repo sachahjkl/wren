@@ -4,13 +4,12 @@
 // engine's own and the pages written in WebAssembly: compiled by the same Wasmtime engine, so with the same features
 // (wasm.features.*).
 
-#import "std:encoding/json"
+#import "base:intrinsics"
 #import "std:strings"
 #import "std:sync"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // A custom section of a module (Module.customSections). The name and the bytes are the module's own copies.
 User_Section :: struct {
@@ -73,12 +72,12 @@ validate :: proc(image: []byte) -> bool {
 // this reader does not know, not a bad module).
 @(private = "file")
 user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
-	imports := collections.array_alloc_make(context.temp_allocator, Import_Entry, 0)
-	exports := collections.array_alloc_make(context.temp_allocator, Export_Entry, 0)
-	sections := collections.array_alloc_make(context.allocator, User_Section, 0)
-	indexes := collections.array_alloc_make(context.allocator, u32, 0)
-	names := collections.array_alloc_make(context.allocator, string, 0)
-	defer { m.sections = collections.array_alloc_slice(&sections); m.export_index = collections.array_alloc_slice(&indexes); m.export_names = collections.array_alloc_slice(&names) }
+	imports := collections.array_make(Import_Entry, 0, context.temp_allocator)
+	exports := collections.array_make(Export_Entry, 0, context.temp_allocator)
+	sections := collections.array_make(User_Section, 0, context.allocator)
+	indexes := collections.array_make(u32, 0, context.allocator)
+	names := collections.array_make(string, 0, context.allocator)
+	defer { m.sections = collections.to_slice(&sections); m.export_index = collections.to_slice(&indexes); m.export_names = collections.to_slice(&names) }
 	r := Reader{b = image, pos = 8}
 	for r.pos < len(image) {
 		id := rd_byte(&r)
@@ -90,7 +89,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 		case 0:
 			name := rd_name(&body)
 			if !body.bad {
-				collections.array_alloc_append(&sections, User_Section{strings.clone_or_empty(context.allocator, name), transmute([]byte)strings.clone_or_empty(context.allocator, string(body.b[body.pos:]))})
+				collections.append(&sections, User_Section{strings.clone(name, context.allocator) or_else "", transmute([]byte)(strings.clone(string(body.b[body.pos:]), context.allocator) or_else "")})
 			}
 		case 2:
 			n := rd_leb(&body, 32)
@@ -107,7 +106,7 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 				case 4: rd_byte(&body); rd_leb(&body, 32)
 				case: body.bad = true
 				}
-				collections.array_alloc_append(&imports, Import_Entry{module, name, extern_kind_name(kind)})
+				collections.append(&imports, Import_Entry{module, name, extern_kind_name(kind)})
 			}
 		case 7:
 			n := rd_leb(&body, 32)
@@ -115,40 +114,40 @@ user_module_describe :: proc(m: ^User_Module, image: []byte) -> (err: string) {
 				if body.bad { break }
 				name := rd_name(&body)
 				kind := rd_byte(&body)
-				collections.array_alloc_append(&indexes, u32(rd_leb(&body, 32)))
-				collections.array_alloc_append(&names, strings.clone_or_empty(context.allocator, name))
+				collections.append(&indexes, u32(rd_leb(&body, 32)))
+				collections.append(&names, strings.clone(name, context.allocator) or_else "")
 				if extern_kind_name(kind) == "" { body.bad = true }
-				collections.array_alloc_append(&exports, Export_Entry{name, extern_kind_name(kind)})
+				collections.append(&exports, Export_Entry{name, extern_kind_name(kind)})
 			}
 		}
 		if body.bad { return "the module has a section this browser cannot read" }
 	}
-	ib := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_byte(&ib, '[')
-	for imp, i in collections.array_alloc_slice(&imports) {
-		if i > 0 { strings.allocator_builder_append_byte(&ib, ',') }
-		strings.allocator_builder_append_string(&ib, `{"module":`)
-		strings.allocator_builder_append_string(&ib, base.json_quote(imp.module))
-		strings.allocator_builder_append_string(&ib, `,"name":`)
-		strings.allocator_builder_append_string(&ib, base.json_quote(imp.name))
-		strings.allocator_builder_append_string(&ib, `,"kind":`)
-		strings.allocator_builder_append_string(&ib, base.json_quote(imp.kind))
-		strings.allocator_builder_append_byte(&ib, '}')
+	ib := strings.builder_make(allocator = context.allocator)
+	strings.builder_write_byte(&ib, '[')
+	for imp, i in collections.to_slice(&imports) {
+		if i > 0 { strings.builder_write_byte(&ib, ',') }
+		strings.builder_write_string(&ib, `{"module":`)
+		strings.builder_write_string(&ib, base.json_quote(imp.module))
+		strings.builder_write_string(&ib, `,"name":`)
+		strings.builder_write_string(&ib, base.json_quote(imp.name))
+		strings.builder_write_string(&ib, `,"kind":`)
+		strings.builder_write_string(&ib, base.json_quote(imp.kind))
+		strings.builder_write_byte(&ib, '}')
 	}
-	strings.allocator_builder_append_byte(&ib, ']')
-	eb := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_byte(&eb, '[')
-	for exp, i in collections.array_alloc_slice(&exports) {
-		if i > 0 { strings.allocator_builder_append_byte(&eb, ',') }
-		strings.allocator_builder_append_string(&eb, `{"name":`)
-		strings.allocator_builder_append_string(&eb, base.json_quote(exp.name))
-		strings.allocator_builder_append_string(&eb, `,"kind":`)
-		strings.allocator_builder_append_string(&eb, base.json_quote(exp.kind))
-		strings.allocator_builder_append_byte(&eb, '}')
+	strings.builder_write_byte(&ib, ']')
+	eb := strings.builder_make(allocator = context.allocator)
+	strings.builder_write_byte(&eb, '[')
+	for exp, i in collections.to_slice(&exports) {
+		if i > 0 { strings.builder_write_byte(&eb, ',') }
+		strings.builder_write_string(&eb, `{"name":`)
+		strings.builder_write_string(&eb, base.json_quote(exp.name))
+		strings.builder_write_string(&eb, `,"kind":`)
+		strings.builder_write_string(&eb, base.json_quote(exp.kind))
+		strings.builder_write_byte(&eb, '}')
 	}
-	strings.allocator_builder_append_byte(&eb, ']')
-	m.imports = strings.allocator_builder_to_string(&ib)
-	m.exports = strings.allocator_builder_to_string(&eb)
+	strings.builder_write_byte(&eb, ']')
+	m.imports = strings.to_string(&ib)
+	m.exports = strings.to_string(&eb)
 	return ""
 }
 
@@ -164,7 +163,7 @@ user_module_compile :: proc(image: []byte, partition: string = "") -> (c: User_C
 	if wt.engine == nil { return }
 	filekey: Digest
 	path: string
-	defer memory.allocator_free_string(base.process_allocator(), path)
+	defer memory.free(path, base.process_allocator())
 	if cache.disk {
 		// (a module's compiled form depends on the settings: the fingerprint)
 		filekey, _ = sha256(transmute([]byte)string("page module"), transmute([]byte)partition, image, wt.fingerprint[:])
@@ -178,7 +177,7 @@ user_module_compile :: proc(image: []byte, partition: string = "") -> (c: User_C
 	defer if cache.disk && c.error == nil && c.module != nil { disk_queue_module(path, filekey, c.module) }
 	// (a module with a shared memory: its waits can be stopped; the module as it came if that does not compile)
 	if waits := translate_shared_waits(image, base.process_allocator()); waits != nil {
-		defer memory.allocator_free_slice(base.process_allocator(), waits)
+		defer memory.free(waits, base.process_allocator())
 		c = compile_image(waits)
 		if c.error == nil { return }
 		wasmtime_error_delete(c.error)
@@ -194,7 +193,7 @@ compile_image :: proc(image: []byte) -> (c: User_Compiled) {
 	// the old form of exceptions? (only what changes the module changes the answer: the first error stands otherwise)
 	translated := translate_legacy_exceptions(image, base.process_allocator())
 	if translated == nil { return }
-	defer memory.allocator_free_slice(base.process_allocator(), translated)
+	defer memory.free(translated, base.process_allocator())
 	module: wt_module
 	if e := wasmtime_module_new(wt.engine, raw_data(translated), uint(len(translated)), &module); e != nil {
 		wasmtime_error_delete(e)
@@ -215,7 +214,7 @@ user_module_finish :: proc(c: User_Compiled, image: []byte) -> (m: ^User_Module,
 	if c.module == nil { return nil, "the WebAssembly engine is not running" }
 	// (the heap of the process: the last agent that has the module frees it, on its thread)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	m = memory.allocator_new(context.allocator, User_Module)
+	m, _ = memory.new(User_Module, context.allocator)
 	m.module, m.refs = c.module, 1
 	if err = user_module_describe(m, image); err != "" {
 		user_module_delete(m)
@@ -242,19 +241,19 @@ user_module_new :: proc(image: []byte, partition: string = "") -> (m: ^User_Modu
 
 // One who had it does not any more.
 user_module_delete :: proc(m: ^User_Module) {
-	if sync.atomic_sub(&m.refs, 1) != 1 { return }
+	if intrinsics.atomic_sub(&m.refs, 1) != 1 { return }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	wasmtime_module_delete(m.module)
-	memory.allocator_free_string(context.allocator, m.imports)
-	memory.allocator_free_string(context.allocator, m.exports)
-	memory.allocator_free_slice(context.allocator, m.export_index)
-	for n in m.export_names { memory.allocator_free_string(context.allocator, n) }
-	memory.allocator_free_slice(context.allocator, m.export_names)
-	memory.allocator_free_string(context.allocator, m.link_info)
+	memory.free(m.imports, context.allocator)
+	memory.free(m.exports, context.allocator)
+	memory.free(m.export_index, context.allocator)
+	for n in m.export_names { memory.free(n, context.allocator) }
+	memory.free(m.export_names, context.allocator)
+	memory.free(m.link_info, context.allocator)
 	for s in m.sections {
-		memory.allocator_free_string(context.allocator, s.name)
-		memory.allocator_free_slice(context.allocator, s.data)
+		memory.free(s.name, context.allocator)
+		memory.free(s.data, context.allocator)
 	}
-	memory.allocator_free_slice(context.allocator, m.sections)
-	memory.allocator_free_ptr(context.allocator, m)
+	memory.free(m.sections, context.allocator)
+	memory.free(m, context.allocator)
 }

@@ -74,12 +74,12 @@ EXT_JSON_KIND_NAMES := [Ext_Json_Kind]string{.Null = "null", .Bool = "boolean", 
 // one first taken, then left out). False: no assignment fits ("No matching signature").
 ext_match :: proc(args: json.Array, params: []Ext_Param_Spec, out: []json.Value) -> bool {
 	step :: proc(args: json.Array, ai: int, params: []Ext_Param_Spec, pi: int, out: []json.Value) -> bool {
-		if pi == len(params) { return ai == args.count }
+		if pi == len(params) { return ai == args.items.count }
 		p := params[pi]
-		if ai < args.count {
-			k := ext_json_kind(args.data[ai])
+		if ai < args.items.count {
+			k := ext_json_kind(args.items.data[ai])
 			if k in p.kinds {
-				out[pi] = args.data[ai]
+				out[pi] = args.items.data[ai]
 				if step(args, ai + 1, params, pi + 1, out) { return true }
 			} else if k == .Null && p.optional {
 				out[pi] = nil
@@ -95,32 +95,32 @@ ext_match :: proc(args: json.Array, params: []Ext_Param_Spec, out: []json.Value)
 }
 
 ext_signature_error :: proc(signature: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "Error in invocation of %s: No matching signature.", fmt.value(signature))
+	return fmt.temp("Error in invocation of {}: No matching signature.", signature)
 }
 
 ext_param_error :: proc(signature, param, err: string) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "Error in invocation of %s: Error at parameter '%s': %s", fmt.value(signature), fmt.value(param), fmt.value(err))
+	return fmt.temp("Error in invocation of {}: Error at parameter '{}': {}", signature, param, err)
 }
 
 ext_type_error :: proc(err: ^string, expected: string, v: json.Value) -> bool {
 	found := EXT_JSON_KIND_NAMES[ext_json_kind(v)]
 	if n, ok := ext_number(v); ok && n == math.truncate(n) && expected != "number" { found = "integer" }
-	err^ = fmt.printf_alloc(context.temp_allocator, "Invalid type: expected %s, found %s.", fmt.value(expected), fmt.value(found))
+	err^ = fmt.temp("Invalid type: expected {}, found {}.", expected, found)
 	return false
 }
 
 ext_at_property :: proc(err: ^string, name: string) -> bool {
-	err^ = fmt.printf_alloc(context.temp_allocator, "Error at property '%s': %s", fmt.value(name), fmt.value(err^))
+	err^ = fmt.temp("Error at property '{}': {}", name, err^)
 	return false
 }
 
 ext_at_index :: proc(err: ^string, i: int) -> bool {
-	err^ = fmt.printf_alloc(context.temp_allocator, "Error at index %d: %s", fmt.value(i), fmt.value(err^))
+	err^ = fmt.temp("Error at index {}: {}", i, err^)
 	return false
 }
 
 ext_missing_property :: proc(err: ^string, name: string) -> bool {
-	err^ = fmt.printf_alloc(context.temp_allocator, "Missing required property '%s'.", fmt.value(name))
+	err^ = fmt.temp("Missing required property '{}'.", name)
 	return false
 }
 
@@ -151,8 +151,8 @@ ext_dec_int :: proc(v: json.Value, out: ^i64, err: ^string) -> bool {
 
 ext_dec_int_in :: proc(v: json.Value, lo, hi: i64, out: ^i64, err: ^string) -> bool {
 	if !ext_dec_int(v, out, err) { return false }
-	if out^ < lo { err^ = fmt.printf_alloc(context.temp_allocator, "Value must be at least %d.", fmt.value(lo)); return false }
-	if out^ > hi { err^ = fmt.printf_alloc(context.temp_allocator, "Value must not be greater than %d.", fmt.value(hi)); return false }
+	if out^ < lo { err^ = fmt.temp("Value must be at least {}.", lo); return false }
+	if out^ > hi { err^ = fmt.temp("Value must not be greater than {}.", hi); return false }
 	return true
 }
 
@@ -165,8 +165,8 @@ ext_dec_f64 :: proc(v: json.Value, out: ^f64, err: ^string) -> bool {
 
 ext_dec_f64_in :: proc(v: json.Value, lo, hi: f64, out: ^f64, err: ^string) -> bool {
 	if !ext_dec_f64(v, out, err) { return false }
-	if out^ < lo { err^ = fmt.printf_alloc(context.temp_allocator, "Value must be at least %v.", fmt.value(lo)); return false }
-	if out^ > hi { err^ = fmt.printf_alloc(context.temp_allocator, "Value must not be greater than %v.", fmt.value(hi)); return false }
+	if out^ < lo { err^ = fmt.temp("Value must be at least {}.", lo); return false }
+	if out^ > hi { err^ = fmt.temp("Value must not be greater than {}.", hi); return false }
 	return true
 }
 
@@ -195,21 +195,21 @@ ext_dec_enum :: proc(v: json.Value, values: []string, out: ^string, err: ^string
 	for x in values {
 		if x == s { out^ = s; return true }
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for x, i in values {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-		strings.allocator_builder_append_byte(&b, '"')
-		strings.allocator_builder_append_string(&b, x)
-		strings.allocator_builder_append_byte(&b, '"')
+		if i > 0 { strings.builder_write_string(&b, ", ") }
+		strings.builder_write_byte(&b, '"')
+		strings.builder_write_string(&b, x)
+		strings.builder_write_byte(&b, '"')
 	}
-	err^ = fmt.printf_alloc(context.temp_allocator, "Value must be one of %s.", fmt.value(strings.allocator_builder_to_string(&b)))
+	err^ = fmt.temp("Value must be one of {}.", strings.to_string(&b))
 	return false
 }
 
 ext_dec_list :: proc(v: json.Value, out: ^[]$T, dec: proc(v: json.Value, out: ^T, err: ^string) -> bool, err: ^string) -> bool {
 	list, ok := v.(json.Array)
 	if !ok { return ext_type_error(err, "array", v) }
-	items := memory.allocator_make_slice(context.temp_allocator, T, list.count)
+	items := (memory.make_slice(T, json.array_len(&list), context.temp_allocator) or_else nil)
 	for e, i in json.array_slice(&list) {
 		if !dec(e, &items[i], err) { return ext_at_index(err, i) }
 	}

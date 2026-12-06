@@ -88,19 +88,21 @@ wasi_clock_res_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint)
 // clock_time_get(id, precision: i64, time_ptr): realtime (0) from the system clock, the others from the monotonic one.
 @(private)
 wasi_clock_time_get :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
-	f := frame(env, caller)
-	id := a[0].i32
-	if id < 0 || id > 3 { return wasi_ret(a, WASI_EINVAL) }
-	p, ok := wasi_mem(&f, a[2].i32, 8)
-	if !ok { return wasi_ret(a, WASI_EFAULT) }
-	ns: i64
-	if id == 0 {
-		ns = base.test_world.on ? i64(base.test_world_now_ms() * MS_TO_NS) : (time.now())._nsec
-	} else {
-		ns = i64(os.tick_now().nanoseconds)
+	push_context() {
+		f := frame(env, caller)
+		id := a[0].i32
+		if id < 0 || id > 3 { return wasi_ret(a, WASI_EINVAL) }
+		p, ok := wasi_mem(&f, a[2].i32, 8)
+		if !ok { return wasi_ret(a, WASI_EFAULT) }
+		ns: i64
+		if id == 0 {
+			ns = base.test_world.on ? i64(base.test_world_now_ms() * MS_TO_NS) : i64(time.instant_now())
+		} else {
+			ns = i64(time.monotonic_now())
+		}
+		wasi_put_u64(p, u64(ns))
+		return wasi_ret(a, WASI_ESUCCESS)
 	}
-	wasi_put_u64(p, u64(ns))
-	return wasi_ret(a, WASI_ESUCCESS)
 }
 
 // random_get(buf, len)
@@ -197,7 +199,7 @@ wasi_success :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Tr
 @(private)
 wasi_proc_exit :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap {
 	context = base.process_context()
-	msg := fmt.printf_alloc(context.temp_allocator, "the module called exit(%d)", fmt.value(a[0].i32))
+	msg := fmt.temp("the module called exit({})", a[0].i32)
 	return trap_new(msg)
 }
 

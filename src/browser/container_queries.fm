@@ -20,11 +20,11 @@ settle_container_queries :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size
 	for _ in 0 ..< e.settings.cq_max_rounds {
 		containers := style.engine_containers(e, st)
 		if len(containers) == 0 && e.container_sizes.count == 0 { break }
-		sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, len(containers))
+		sizes := collections.map_make(base.Handle, [2]f32, len(containers), context.temp_allocator)
 		for h in containers {
 			csz, ok := lay.content_size(&t.layout, h)
 			if !ok { continue }
-			collections.map_alloc_set(&sizes, h, {csz.x / scale, csz.y / scale})
+			collections.set(&sizes, h, {csz.x / scale, csz.y / scale})
 		}
 		if !style.engine_set_container_sizes(e, sizes) { break }
 		st = page.styles(t.page, size.x / scale, size.y / scale, f64(scale))

@@ -102,6 +102,6 @@ the_state_commands_are_documented :: proc(t: ^testing.T) {
 	for name in ([]string{"reset", "checkpoint", "pref", "wait", "stats", "shot"}) {
 		found := false
 		for e in HELP { if e.name == name { found = true } }
-		testing.expectf(t, found, "no help for %s", fmt.value(name))
+		testing.expectf(t, found, "no help for {}", name)
 	}
 }

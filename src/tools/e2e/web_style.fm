@@ -104,7 +104,7 @@ style_transitions_and_animations :: proc(t: ^testing.T) {
 	d := dom.find_by_id(p.doc, "d")
 	check(pr, !page.animations_active(p), "the delayed animation needs no frame yet")
 	next := page.animations_next_ms(p)
-	check(pr, next > NEXT_DEADLINE_ABOVE_MS && next <= ANIMATION_DELAY_MS, fmt.printf_alloc(context.temp_allocator, "its start is the next deadline (%v ms)", fmt.value(next)))
+	check(pr, next > NEXT_DEADLINE_ABOVE_MS && next <= ANIMATION_DELAY_MS, fmt.temp("its start is the next deadline ({} ms)", next))
 	check(pr, p.anim.wake_timer != base.NIL_HANDLE, "a wake-up timer is armed for it")
 
 	state := p.style_state
@@ -116,15 +116,15 @@ style_transitions_and_animations :: proc(t: ^testing.T) {
 	page.set_frame_time(p, FRAME_AT_MS)
 	st = styled(p)
 	op := style.style_of(st, tr).opacity
-	check(pr, math.absolute(op - OPACITY_AT_FRAME) < OPACITY_TOLERANCE, fmt.printf_alloc(context.temp_allocator, "45%% through the transition (opacity %v)", fmt.value(op)))
+	check(pr, math.absolute(op - OPACITY_AT_FRAME) < OPACITY_TOLERANCE, fmt.temp("45% through the transition (opacity {})", op))
 	w := style.style_of(st, d).width
-	check(pr, w.kind == .Px && math.absolute(w.v - WIDTH_AT_FRAME) < WIDTH_TOLERANCE, fmt.printf_alloc(context.temp_allocator, "halfway through the animation after its delay (width %v)", fmt.value(w.v)))
+	check(pr, w.kind == .Px && math.absolute(w.v - WIDTH_AT_FRAME) < WIDTH_TOLERANCE, fmt.temp("halfway through the animation after its delay (width {})", w.v))
 	page.set_frame_time(p, OVER_AT_MS)
 	st = styled(p)
 	check(pr, style.style_of(st, tr).opacity == 0 && style.style_of(st, d).width.kind == .Auto, "both are over: cascaded values")
 	check(pr, !page.animations_active(p) && page.animations_next_ms(p) < 0, "idle: no frame, no deadline")
 	kinds: [style.Anim_Event_Kind]int
-	for e in collections.array_alloc_slice(&p.anim.pending) { kinds[e.kind] += 1 }
+	for e in collections.to_slice(&p.anim.pending) { kinds[e.kind] += 1 }
 	check(pr, kinds[.Transition_Run] == 1 && kinds[.Transition_Start] == 1 && kinds[.Transition_End] == 1, "transitionrun, transitionstart, transitionend queued")
 	check(pr, kinds[.Animation_Start] == 1 && kinds[.Animation_End] == 1, "animationstart and animationend queued")
 	check(pr, p.anim.flush_timer != base.NIL_HANDLE, "they are dispatched on the next turn of the loop")

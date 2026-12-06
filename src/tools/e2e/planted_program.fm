@@ -15,26 +15,26 @@ crash :: #import "trame:crash"
 
 @(private = "file") PLANTED_SOURCE :: `package main
 import "core:os"
-main :: proc() {{ _ = os.write_entire_file(%q, transmute([]byte)string("ran")) }}
+main :: proc() {{ _ = os.write_entire_file({:q}, transmute([]byte)string("ran")) }}
 `
 
 @(test)
 a_program_of_the_working_folder_never_runs_in_place_of_the_systems :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
-	trap := fmt.printf_alloc(context.temp_allocator, "%s/trap", fmt.value(dir))
-	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(dir))
-	_ = os.make_directory_all_err(trap)
-	source := fmt.printf_alloc(context.temp_allocator, "%s/planted.odin", fmt.value(dir))
-	marker, _ := strings.replace_all(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/planted_ran.txt", fmt.value(dir)), `\`, "/")
-	planted := fmt.printf_alloc(context.temp_allocator, "%s/wevtutil.exe", fmt.value(trap))
-	e2e.write_text(source, fmt.printf_alloc(context.temp_allocator, PLANTED_SOURCE, fmt.value(marker)))
-	built := e2e.run(t, {"odin", "build", source, "-file", fmt.printf_alloc(context.temp_allocator, "-out:%s", fmt.value(planted))})
-	testing.expectf(t, built.code == 0 && os.path_exists(planted), "the planted program is built: %s %s", fmt.value(built.out), fmt.value(built.err))
+	trap := fmt.temp("{}/trap", dir)
+	profile := fmt.temp("{}/profile", dir)
+	_ = os.make_directory_all(trap)
+	source := fmt.temp("{}/planted.odin", dir)
+	marker, _ := strings.replace_all(fmt.temp("{}/planted_ran.txt", dir), `\`, "/", context.temp_allocator)
+	planted := fmt.temp("{}/wevtutil.exe", trap)
+	e2e.write_text(source, fmt.temp(PLANTED_SOURCE, marker))
+	built := e2e.run(t, {"odin", "build", source, "-file", fmt.temp("-out:{}", planted)})
+	testing.expectf(t, built.code == 0 && os.exists(planted), "the planted program is built: {} {}", built.out, built.err)
 
 	e2e.kill(e2e.launch(t, {profile = profile}))
 	next := e2e.launch(t, {profile = profile, start = {cwd = trap}})
-	crashes := fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(profile))
+	crashes := fmt.temp("{}/crashes", profile)
 	e2e.wait_for(t, crashes, proc(dir: string) -> bool { return len(e2e.files_with_prefix(dir, crash.UNCLEAN_PREFIX + "-", crash.REPORT_EXTENSION)) > 0 }, "the report of the session that ended without one")
-	testing.expect(t, !os.path_exists(marker), "the wevtutil.exe of the working folder did not run")
+	testing.expect(t, !os.exists(marker), "the wevtutil.exe of the working folder did not run")
 	e2e.quit(next)
 }

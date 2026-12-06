@@ -39,7 +39,7 @@ Dev_Rule :: struct {
 // The rules of every sheet (the document's, the user's, and the browser's when `ua`) that match `el`, strongest first.
 // Strings and the slice live in `allocator`.
 dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base.Handle, ua: bool, allocator: Allocator = context.temp_allocator) -> []Dev_Rule {
-	out := collections.array_alloc_make(allocator, Dev_Rule, 16)
+	out := collections.array_make(Dev_Rule, 16, allocator)
 	m: Match_Ctx
 	match_ctx_init(&m, doc, state, context.temp_allocator)
 	m.ignore_state = false
@@ -60,19 +60,19 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 					}
 				}
 				if hit {
-					d := memory.allocator_make_slice(allocator, Dev_Decl, len(r.declarations))
+					d := (memory.make_slice(Dev_Decl, len(r.declarations), allocator) or_else nil)
 					for decl, i in r.declarations {
 						d[i] = Dev_Decl{name = decl.name, value = css.serialize_values(decl.value, allocator), important = decl.important}
 					}
-					collections.array_alloc_append(out, Dev_Rule{rule = r, sheet = s, selector = strings.clone_or_empty(allocator, r.selector_text), spec = best, origin = s.origin, order = order^,
+					collections.array_append(out, Dev_Rule{rule = r, sheet = s, selector = (strings.clone(r.selector_text, allocator) or_else ""), spec = best, origin = s.origin, order = order^,
 						line = s.sheet != nil ? css.line_of(s.sheet, r.pos) : 0, url = s.base_url, owner = s.owner, media = media, layer = layer, decls = d})
 				}
 				if len(r.nested) > 0 { visit(e, m, out, s, r.nested, el, media, layer, order, allocator) }
 			case .Media:
 				if css.media_matches(r.media, e.env) {
-					text := (strings.concatenate(allocator, []string{"@media ", css.serialize_values(r.prelude, context.temp_allocator)}) or_else "")
+					text := (strings.concatenate([]string{"@media ", css.serialize_values(r.prelude, context.temp_allocator)}, allocator) or_else "")
 					if len(r.prelude) == 0 { text = "@media" }
-					visit(e, m, out, s, r.rules, el, media == "" ? text : (strings.concatenate(allocator, []string{media, " ", text}) or_else ""), layer, order, allocator)
+					visit(e, m, out, s, r.rules, el, media == "" ? text : (strings.concatenate([]string{media, " ", text}, allocator) or_else ""), layer, order, allocator)
 				}
 			case .Supports:
 				visit(e, m, out, s, r.rules, el, media, layer, order, allocator)
@@ -87,17 +87,17 @@ dev_matched_rules :: proc(e: ^Engine, doc: ^dom.Document, state: State, el: base
 		if s.sheet != nil && css.media_matches(s.media, e.env) {
 			visit(e, m, out, s, s.sheet.rules, el, "", s.layer, order, allocator)
 		}
-		for &slot in collections.array_alloc_slice(&s.imports) { if slot.child != nil { walk(e, m, out, slot.child, el, ua, order, allocator) } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil { walk(e, m, out, slot.child, el, ua, order, allocator) } }
 	}
-	for s in collections.array_alloc_slice(&e.sheets) { walk(e, &m, &out, s, el, ua, &order, allocator) }
+	for s in collections.array_to_slice(&e.sheets) { walk(e, &m, &out, s, el, ua, &order, allocator) }
 	match_ctx_destroy(&m)
 	// strongest first: later origin, then specificity, then later in the source
-	slice.stable_sort_by(collections.array_alloc_slice(&out), proc(a, b: Dev_Rule) -> bool {
+	slice.stable_sort_by(collections.array_to_slice(&out), proc(a, b: Dev_Rule) -> bool {
 		if a.origin != b.origin { return a.origin > b.origin }
 		if a.spec != b.spec { return css.specificity_less(b.spec, a.spec) }
 		return a.order > b.order
 	})
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // Replaces the declarations of `rule` (the pane's own copy of them, with the edits and without the ones switched off) and has
@@ -106,13 +106,13 @@ dev_set_rule_decls :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule, decls: []
 	if !dev_rule_stands(e, sheet, rule) { return }
 	a := sheet.sheet.alloc
 	opt := parse_options(&e.settings)
-	out := memory.allocator_make_slice(a, css.Declaration, len(decls))
+	out := (memory.make_slice(css.Declaration, len(decls), a) or_else nil)
 	n := 0
 	for d in decls {
 		vals := css.parse_component_values(d.value, opt, a)
 		vals = trim_ws(vals)
 		if len(vals) == 0 && !strings.has_prefix(d.name, "--") { continue }
-		name := strings.has_prefix(d.name, "--") ? strings.clone_or_empty(a, d.name) : base.ascii_lower_clone(d.name, a)
+		name := strings.has_prefix(d.name, "--") ? (strings.clone(d.name, a) or_else "") : base.ascii_lower_clone(d.name, a)
 		out[n] = css.Declaration{name = name, value = vals, important = d.important}
 		n += 1
 	}
@@ -133,10 +133,10 @@ dev_rule_stands :: proc(e: ^Engine, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 	}
 	in_sheet :: proc(s, sheet: ^Sheet, rule: ^css.Rule) -> bool {
 		if s == sheet { return s.sheet != nil && in_rules(s.sheet.rules, rule) }
-		for &slot in collections.array_alloc_slice(&s.imports) { if slot.child != nil && in_sheet(slot.child, sheet, rule) { return true } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && in_sheet(slot.child, sheet, rule) { return true } }
 		return false
 	}
-	for s in collections.array_alloc_slice(&e.sheets) { if in_sheet(s, sheet, rule) { return true } }
+	for s in collections.array_to_slice(&e.sheets) { if in_sheet(s, sheet, rule) { return true } }
 	return false
 }
 
@@ -152,7 +152,7 @@ trim_ws :: proc(vs: []css.Value) -> []css.Value {
 dev_parse_inline :: proc(e: ^Engine, text: string, allocator: Allocator = context.temp_allocator) -> []Dev_Decl {
 	opt := parse_options(&e.settings)
 	ds := css.parse_declarations(text, opt, allocator)
-	out := memory.allocator_make_slice(allocator, Dev_Decl, len(ds))
+	out := (memory.make_slice(Dev_Decl, len(ds), allocator) or_else nil)
 	for d, i in ds { out[i] = Dev_Decl{name = d.name, value = css.serialize_values(d.value, allocator), important = d.important} }
 	return out
 }
@@ -160,11 +160,11 @@ dev_parse_inline :: proc(e: ^Engine, text: string, allocator: Allocator = contex
 // Every property name the engine takes (its longhands and shorthands, not the aliases), sorted: what the Styles pane suggests.
 dev_property_names :: proc(allocator: Allocator = context.temp_allocator) -> []string {
 	tables_init()
-	out := collections.array_alloc_make(allocator, string, len(Prop) + short_by_name.count)
-	for p in Prop { collections.array_alloc_append(&out, prop_names[p]) }
-	for _me0 in short_by_name.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_alloc_append(&out, name) }
-	slice.sort(collections.array_alloc_slice(&out))
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(string, len(Prop) + short_by_name.count, allocator)
+	for p in Prop { collections.array_append(&out, prop_names[p]) }
+	for _me0 in short_by_name.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_append(&out, name) }
+	slice.sort(collections.array_to_slice(&out))
+	return collections.array_to_slice(&out)
 }
 
 // Whether a property is inherited by default (what the "Inherited from" sections list).

@@ -23,7 +23,7 @@ parse_class :: proc(p: ^Parser) -> ^Node {
 
 @(private)
 parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
-	spec := memory.allocator_new(p.allocator, Class_Spec)
+	spec := (memory.new(Class_Spec, p.allocator) or_else nil)
 	if p_eat(p, '^') { spec.negated = true }
 
 	for !p_eof(p) && p_peek_byte(p) != ']' {
@@ -35,7 +35,7 @@ parse_class_body :: proc(p: ^Parser) -> ^Class_Spec {
 			p.pos += 2
 			right := parse_class_body_until_op(p)
 			if p.err != "" { return nil }
-			collections.array_alloc_append(&spec.operands, right)
+			collections.append(&spec.operands, right)
 			continue
 		}
 		if spec.op != .None { p_fail(p, "a set operator expected in the class"); return nil }
@@ -60,7 +60,7 @@ class_set_operator :: proc(p: ^Parser) -> Set_Operator {
 // For the v-flag nested operand, parse a sub-class body that stops at the next operator or the closing ].
 @(private)
 parse_class_body_until_op :: proc(p: ^Parser) -> ^Class_Spec {
-	sub := memory.allocator_new(p.allocator, Class_Spec)
+	sub := (memory.new(Class_Spec, p.allocator) or_else nil)
 	for !p_eof(p) && p_peek_byte(p) != ']' && class_set_operator(p) == .None {
 		parse_class_member_into(p, sub)
 		if p.err != "" { return nil }
@@ -74,7 +74,7 @@ parse_class_member_into :: proc(p: ^Parser, spec: ^Class_Spec) {
 	if .Unicode_Sets in p.flags && p_peek_byte(p) == '[' {
 		p.pos += 1
 		sub := parse_class_body(p)
-		if p.err == "" { collections.array_alloc_append(&spec.nested, sub) }
+		if p.err == "" { collections.append(&spec.nested, sub) }
 		return
 	}
 	parse_class_atom_into(p, spec)
@@ -164,12 +164,12 @@ is_class_set_reserved_punctuator :: proc(b: u8) -> bool {
 
 @(private)
 append_char :: proc(spec: ^Class_Spec, r: rune) {
-	collections.array_alloc_append(&spec.items, Class_Item{kind = .Char, lo = r, hi = r})
+	collections.append(&spec.items, Class_Item{kind = .Char, lo = r, hi = r})
 }
 
 @(private)
 append_range :: proc(spec: ^Class_Spec, lo, hi: rune) {
-	collections.array_alloc_append(&spec.items, Class_Item{kind = .Range, lo = lo, hi = hi})
+	collections.append(&spec.items, Class_Item{kind = .Range, lo = lo, hi = hi})
 }
 
 @(private)
@@ -183,7 +183,7 @@ append_class_escape :: proc(spec: ^Class_Spec, e: u8) {
 	case 's': item.kind = .Space
 	case 'S': item.kind = .Not_Space
 	}
-	collections.array_alloc_append(&spec.items, item)
+	collections.append(&spec.items, item)
 }
 
 @(private)
@@ -195,7 +195,7 @@ append_prop :: proc(p: ^Parser, spec: ^Class_Spec, negated: bool) {
 	body := p.src[start:p.pos]
 	p.pos += 1
 	name, value := split_prop(body)
-	collections.array_alloc_append(&spec.items, Class_Item{
+	collections.append(&spec.items, Class_Item{
 		kind = negated ? .Not_Prop : .Prop,
 		prop_name = name,
 		prop_value = value,

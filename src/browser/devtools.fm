@@ -107,9 +107,9 @@ devtools_settings_from_prefs :: proc(p: ^config.Prefs) -> Devtools_Settings {
 		panel = panel,
 		font_pt = f32(config.float_of(p, "browser.devtools.font_size")),
 		density = config.string_of(p, "browser.devtools.density") == "comfortable" ? .Comfortable : .Compact,
-		layout = strings.clone_or_empty(context.allocator, config.string_of(p, DEV_LAYOUT_PREF)),
+		layout = (strings.clone(config.string_of(p, DEV_LAYOUT_PREF), context.allocator) or_else ""),
 		layout_default = config.is_default(p, config.ref_of(p, DEV_LAYOUT_PREF)),
-		elements_layout = strings.clone_or_empty(context.allocator, config.string_of(p, DEV_ELEMENTS_LAYOUT_PREF)),
+		elements_layout = (strings.clone(config.string_of(p, DEV_ELEMENTS_LAYOUT_PREF), context.allocator) or_else ""),
 		elements_layout_default = config.is_default(p, config.ref_of(p, DEV_ELEMENTS_LAYOUT_PREF)),
 		show_ua = config.bool_of(p, "browser.devtools.elements.show_ua"),
 		computed_all = config.bool_of(p, "browser.devtools.elements.computed_all"),
@@ -117,8 +117,8 @@ devtools_settings_from_prefs :: proc(p: ^config.Prefs) -> Devtools_Settings {
 }
 
 devtools_settings_destroy :: proc(s: ^Devtools_Settings) {
-	memory.allocator_free_string(context.allocator, s.layout)
-	memory.allocator_free_string(context.allocator, s.elements_layout)
+	memory.free(s.layout, context.allocator)
+	memory.free(s.elements_layout, context.allocator)
 	s^ = {}
 }
 
@@ -211,9 +211,9 @@ devtools_pref_changed :: proc(app: ^App, name: string, p: ^config.Prefs) {
 		if !d.visible { d.picking = false }
 	}
 	view_from_prefs(app, dev(), name)
-	for w in collections.array_alloc_slice(&app.windows) { if w != app.active { view_from_prefs(app, &w.own.devtools, "-") } }
+	for w in collections.to_slice(&app.windows) { if w != app.active { view_from_prefs(app, &w.own.devtools, "-") } }
 	console_arm_all(app)   // (the pages describe their console arguments while a panel is open)
-	for w in collections.array_alloc_slice(&app.windows) { window_invalidate(w, .Chrome) }
+	for w in collections.to_slice(&app.windows) { window_invalidate(w, .Chrome) }
 }
 
 // The developer tools of the active window give up what they hold (their window closes, or the browser ends). Their view
@@ -245,7 +245,7 @@ devtools_destroy :: proc(app: ^App) {
 devtools_any_visible :: proc(app: ^App) -> bool {
 	if app == nil { return dev_none.visible }
 	if app.windows.count == 0 { return app.bare.own.devtools.visible }
-	for w in collections.array_alloc_slice(&app.windows) { if w.own.devtools.visible { return true } }
+	for w in collections.to_slice(&app.windows) { if w.own.devtools.visible { return true } }
 	return false
 }
 
@@ -253,7 +253,7 @@ devtools_any_visible :: proc(app: ^App) -> bool {
 devtools_any_showing :: proc(app: ^App, panel: Dev_Panel) -> bool {
 	if app == nil { return dev_shows(&dev_none, panel) }
 	if app.windows.count == 0 { return dev_shows(&app.bare.own.devtools, panel) }
-	for w in collections.array_alloc_slice(&app.windows) { if dev_shows(&w.own.devtools, panel) { return true } }
+	for w in collections.to_slice(&app.windows) { if dev_shows(&w.own.devtools, panel) { return true } }
 	return false
 }
 
@@ -281,7 +281,7 @@ devtools_of_window_id :: proc(app: ^App, id: int) -> (^Browser_Window, ^Devtools
 // Frames for the windows whose developer tools show `panel` for `t` (its window's current tab), or for any tab when t is nil.
 devtools_request_showing :: proc(app: ^App, t: ^Tab, panel: Dev_Panel) {
 	if app == nil { return }
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		d := &w.own.devtools
 		if !dev_shows(d, panel) { continue }
 		if t != nil && window_current_tab(app, w) != t { continue }
@@ -298,14 +298,14 @@ devtools_save :: proc(app: ^App) {
 set_pref_string :: proc(app: ^App, name, value: string) {
 	if config.value_string(&app.prefs, config.ref_of(&app.prefs, name)) == value { return }   // (a Float preference too: string_of asserts on one)
 	if err := config.set_from_string(&app.prefs, name, value, .User); err != .None {
-		announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err))))
+		announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err)))
 	}
 }
 
 // A preference of any kind from its text (what a menu of the panel sets).
 dev_set_pref :: proc(app: ^App, name: string, value: string) {
 	if err := config.set_from_string(&app.prefs, name, value, .User); err != .None {
-		announce(app, .Warn, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(name), fmt.value(config.set_error_text(err))))
+		announce(app, .Warn, fmt.temp("{}: {}", name, config.set_error_text(err)))
 	}
 }
 
@@ -466,7 +466,7 @@ devtools_view :: proc(v: ^ui.View, bw: ^Browser_Window) {
 	if t == nil || t.kind != .Web {
 		// (a page of the browser's own has no document of the page's to show)
 		if ui.dialog_body("dt_none") {
-			if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{i18n.tr("The developer tools show a web page."), "###dt_none_text"}) or_else "")) }
+			if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{i18n.tr("The developer tools show a web page."), "###dt_none_text"}, ui.frame_allocator()) or_else "")) }
 		}
 		return
 	}
@@ -475,7 +475,7 @@ devtools_view :: proc(v: ^ui.View, bw: ^Browser_Window) {
 
 // The title of the developer tools' window of `bw`: its current tab's.
 devtools_window_title :: proc(app: ^App, bw: ^Browser_Window) -> string {
-	return fmt.printf_alloc(context.temp_allocator, i18n.tr("%s - Wren Developer Tools"), fmt.value(window_label(app, bw)))
+	return fmt.temp(i18n.tr("{} - Wren Developer Tools"), window_label(app, bw))
 }
 
 // The tab the developer tools of `src` were showing moved to `dest` (tab_move): they go with it when `dest` has none open
@@ -512,7 +512,7 @@ devtools_pick :: proc(app: ^App) {
 // Ctrl and + / - / 0: the text of the panel larger, smaller, as it was.
 devtools_zoom :: proc(app: ^App, step: f32) {
 	pt := step == 0 ? 12 : clamp(dev().font_pt + step, 8, 24)
-	dev_set_pref(app, "browser.devtools.font_size", fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(pt)))
+	dev_set_pref(app, "browser.devtools.font_size", fmt.temp("{:g}", pt))
 	app_invalidate(app, .Style)
 }
 
@@ -579,7 +579,7 @@ devtools_events :: proc(app: ^App, events: []platform.Event, s: ^ui.State) -> []
 	if dev().built_in != s { return events }   // (the panel's rectangle is of the State it was built in)
 	if !dev().visible || dev().rect.max.x <= dev().rect.min.x || ui.menu_any_open() { return events }
 	taken := false
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for e in events {
 		take := false
 		#partial switch e.kind {
@@ -597,15 +597,15 @@ devtools_events :: proc(app: ^App, events: []platform.Event, s: ^ui.State) -> []
 				}
 			}
 		}
-		if take { taken = true } else { collections.array_alloc_append(&out, e) }
+		if take { taken = true } else { collections.append(&out, e) }
 	}
-	return taken ? collections.array_alloc_slice(&out) : events
+	return taken ? collections.to_slice(&out) : events
 }
 
 devtools_settings_menu :: proc(app: ^App, t: ^Tab) {
 	if ui.menu_submenu("Text size###dt_m_size", icon = lucide.TYPE) {
 		for pt in ([7]f32{10, 11, 12, 13, 14, 16, 18}) {
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%g px###dt_m_pt%g", fmt.value(pt), fmt.value(pt)), checked = dev().font_pt == pt).clicked { dev_set_pref(app, "browser.devtools.font_size", fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(pt))) }
+			if ui.menu_item(fmt.temp("{:g} px###dt_m_pt{:g}", pt, pt), checked = dev().font_pt == pt).clicked { dev_set_pref(app, "browser.devtools.font_size", fmt.temp("{:g}", pt)) }
 		}
 		ui.menu_separator()
 		if ui.menu_item("Larger###dt_m_big", "Ctrl +", icon = lucide.ZOOM_IN).clicked { devtools_zoom(app, 1) }
@@ -618,8 +618,8 @@ devtools_settings_menu :: proc(app: ^App, t: ^Tab) {
 	}
 	if ui.menu_submenu("Theme###dt_m_theme", icon = lucide.PALETTE) {
 		ui.menu_heading("The panel follows the browser's theme")
-		for th, i in collections.array_alloc_slice(&app.themes_file.all) {
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###dt_m_th%d", fmt.value(th.name), fmt.value(i)), checked = base.ascii_equal_fold(app.cfg.look.theme, th.name)).clicked { dev_set_pref(app, prefs_page.THEME_PREF, th.name) }
+		for th, i in collections.to_slice(&app.themes_file.all) {
+			if ui.menu_item(fmt.temp("{}###dt_m_th{}", th.name, i), checked = base.ascii_equal_fold(app.cfg.look.theme, th.name)).clicked { dev_set_pref(app, prefs_page.THEME_PREF, th.name) }
 		}
 	}
 	ui.menu_separator()

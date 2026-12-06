@@ -1939,7 +1939,7 @@ build_arg_list :: proc(ctx: ^_Pkg_Context, a: Value) -> ([]Value, bool) {
 		throw_range_error(ctx, "too many arguments in function call")
 		return nil, false
 	}
-	list := memory.allocator_make_slice(tmp(rt), Value, int(n))
+	list := (memory.make_slice(Value, int(n), tmp(rt)) or_else nil)
 	o := as_obj(a)
 	if (o.class == .array || o.class == .arguments) && (((o.bits >> 2) & 1) != 0) && u32(n) == o.data.(Array_Data).count {
 		ad := &o.data.(Array_Data)
@@ -2022,7 +2022,7 @@ copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value
 		// the keys in the shape's order, the values from the slots: unless a setter of the target changes the source
 		sh := src.shape
 		root_cell(rt, sh) // (a setter that changes the source leaves this shape, and its keys, to nothing else)
-		for p, i in collections.array_alloc_slice(&sh.props) {
+		for p, i in collections.to_slice(&sh.props) {
 			v: Value
 			if src.shape == sh {
 				if .enumerable not_in p.flags {continue}
@@ -2044,9 +2044,9 @@ copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value
 		}
 		return true
 	}
-	keys := collections.array_alloc_make(tmp(rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(rt))
 	if !own_property_keys(ctx, src, &keys) {return false}
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		if excl != nil {
 			r := get_own_property(ctx, excl, k, nil)
 			if r < 0 {return false}
@@ -2072,7 +2072,7 @@ copy_data_properties :: proc(ctx: ^_Pkg_Context, target, source, excluded: Value
 copy_source_is_plain :: proc(rt: ^Runtime, src: ^Object) -> bool {
 	sh := src.shape
 	if src.class != .object || (((src.bits >> 7) & 1) != 0) || sh.is_dict || sh.lazy != nil {return false}
-	for p in collections.array_alloc_slice(&sh.props) {
+	for p in collections.to_slice(&sh.props) {
 		if p.kind != .data || atom_is_int(p.atom) || rt.atoms.data[p.atom].sym != nil {return false}
 	}
 	return true

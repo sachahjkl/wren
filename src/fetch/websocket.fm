@@ -73,8 +73,8 @@ websocket_parse_url :: proc(input: string, base_url: ^url.URL, allocator: Alloca
 	href := parsed.href
 	switch parsed.scheme {
 	case "ws", "wss":
-	case "http":  href = (strings.concatenate(context.temp_allocator, []string{"ws", href[len("http"):]}) or_else "")
-	case "https": href = (strings.concatenate(context.temp_allocator, []string{"wss", href[len("https"):]}) or_else "")
+	case "http":  href = (strings.concatenate([]string{"ws", href[len("http"):]}, context.temp_allocator) or_else "")
+	case "https": href = (strings.concatenate([]string{"wss", href[len("https"):]}, context.temp_allocator) or_else "")
 	case: return {}, false
 	}
 	if parsed.has_fragment { return {}, false }
@@ -93,7 +93,7 @@ websocket_protocols_valid :: proc(list: []string) -> bool {
 // The guest passes its protocol list as one comma-separated string (tokens cannot contain commas). "" = none.
 websocket_split_protocols :: proc(s: string, allocator: Allocator = context.temp_allocator) -> []string {
 	if s == "" { return nil }
-	return strings.split_alloc(allocator, s, ",")
+	return (strings.split(s, ",", allocator) or_else nil)
 }
 
 Close_Check :: enum u8 { Ok, Invalid_Access, Syntax }
@@ -141,7 +141,7 @@ Ws_Ctx :: struct {
 @(private)
 http_origin_of :: proc(u: url.URL, allocator: Allocator = context.temp_allocator) -> url.Origin {
 	scheme := u.scheme == "wss" ? "https" : u.scheme == "ws" ? "http" : u.scheme
-	return url.Origin{scheme = strings.clone_or_empty(allocator, scheme), host = strings.clone_or_empty(allocator, u.host), port = url.effective_port(u)}
+	return url.Origin{scheme = (strings.clone(scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = url.effective_port(u)}
 }
 
 // The checks made before anything is sent, in Fetch order. May upgrade `u` to wss. Exposed for tests.
@@ -159,22 +159,22 @@ websocket_policy_check :: proc(l: ^Loader, env: ^Environment, u: ^url.URL) -> (e
 		upgrade := csp_on && csp.has_directive(&env.policies, "upgrade-insecure-requests")
 		upgrade ||= p.settings.hsts && hsts_should_upgrade(&p.hsts, u.host, now_ms())
 		if upgrade {
-			next, ok := url.parse_absolute((strings.concatenate(context.temp_allocator, []string{"wss", u.href[len("ws"):]}) or_else ""))
+			next, ok := url.parse_absolute((strings.concatenate([]string{"wss", u.href[len("ws"):]}, context.temp_allocator) or_else ""))
 			if ok { url.destroy(u); u^ = next }
 		}
 	}
-	if port := url.effective_port(u^); is_bad_port(port, &p.settings) { return .Bad_Port, fmt.printf_alloc(context.temp_allocator, "port %d is blocked", fmt.value(port)) }
+	if port := url.effective_port(u^); is_bad_port(port, &p.settings) { return .Bad_Port, fmt.temp("port {} is blocked", port) }
 	if env != nil && prohibits_mixed_content(env) && !url.is_potentially_trustworthy(u^) {
 		if p.settings.block_active_mixed || (csp_on && csp.has_directive(&env.policies, "block-all-mixed-content")) {
-			return .Blocked_Mixed_Content, fmt.printf_alloc(context.temp_allocator, "blocked insecure WebSocket %s from a secure document", fmt.value(u.href))
+			return .Blocked_Mixed_Content, fmt.temp("blocked insecure WebSocket {} from a secure document", u.href)
 		}
 	}
 	if csp_on {
 		// Fetch makes the request for the http(s) form of the URL, and that is what CSP sees ('self', host sources
 		// without a scheme and the http->https upgrade then cover ws and wss the way CSP3 intends)
-		req, _ := url.parse_absolute((strings.concatenate(context.temp_allocator, []string{u.scheme == "wss" ? "https" : "http", u.href[len(u.scheme):]}) or_else ""), context.temp_allocator)
+		req, _ := url.parse_absolute((strings.concatenate([]string{u.scheme == "wss" ? "https" : "http", u.href[len(u.scheme):]}, context.temp_allocator) or_else ""), context.temp_allocator)
 		v := csp.check_request(&env.policies, .Connect_Src, req, env.origin)
-		for viol in collections.array_alloc_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } }
+		for viol in collections.to_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } }
 		if !v.allowed { return .Blocked_Csp, "blocked by Content-Security-Policy (connect-src)" }
 	}
 	return .None, ""
@@ -199,7 +199,7 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 	env := d.initiator
 	p := l.profile
 
-	ctx := memory.allocator_new(context.allocator, Ws_Ctx)
+	ctx := (memory.new(Ws_Ctx, context.allocator) or_else nil)
 	ctx.loader, ctx.env, ctx.target, ctx.on_event, ctx.user = l, env, u, d.on_event, d.user
 	if l.observer.event != nil {
 		l.next_obs += 1
@@ -207,8 +207,8 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 	}
 	ctx.link = link_of(l, d.scope)
 	if !net.link_active(ctx.link) { ctx.link = nil }
-	ctx.protocols = memory.allocator_make_slice(context.allocator, string, len(d.protocols))
-	for s, i in d.protocols { ctx.protocols[i] = strings.clone_or_empty(context.allocator, s) }
+	ctx.protocols = (memory.make_slice(string, len(d.protocols), context.allocator) or_else nil)
+	for s, i in d.protocols { ctx.protocols[i] = (strings.clone(s, context.allocator) or_else "") }
 
 	// credentials mode "include": the jar decides, the third-party policy may veto
 	ctx.with_cookies, ctx.site_ctx = true, .Same_Site
@@ -218,13 +218,13 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 			ctx.site_ctx = .Cross_Site
 			own := env.storage_access == .Active && url.same_site(site, env.site)   // (Storage Access API)
 			if p.settings.third_party_cookies == .Block && !own { ctx.with_cookies = false }
-			if p.settings.partitioned && !own { ctx.partition = strings.clone_or_empty(context.allocator, site_partition_text(env.top_level_site)) }
+			if p.settings.partitioned && !own { ctx.partition = (strings.clone(site_partition_text(env.top_level_site), context.allocator) or_else "") }
 		}
 	}
 
 	h := http.headers_make(context.temp_allocator)
 	http.append_header(&h, "Origin", env != nil ? url.origin_serialize(env.origin, context.temp_allocator) : "null")
-	if len(ctx.protocols) > 0 { http.append_header(&h, "Sec-WebSocket-Protocol", (strings.join(context.temp_allocator, ctx.protocols, ", ") or_else "")) }
+	if len(ctx.protocols) > 0 { http.append_header(&h, "Sec-WebSocket-Protocol", (strings.join(ctx.protocols, ", ", context.temp_allocator) or_else "")) }
 	http.append_header(&h, "Cache-Control", "no-cache")
 	http.append_header(&h, "Pragma", "no-cache")
 	if p.settings.accept_language != "" { http.append_header(&h, "Accept-Language", p.settings.accept_language) }
@@ -249,22 +249,22 @@ websocket_connect :: proc(l: ^Loader, d: Socket_Desc) -> (sock: base.Handle, err
 
 	if ctx.obs_id != 0 {
 		observe_id(l, ctx.obs_id, Observed{kind = .Ws_Started, method = "GET", url = u.href, scope = d.scope, destination = .Empty, initiator_url = env != nil ? env.location.href : "",
-			headers = join_headers(h), detail = (strings.join(context.temp_allocator, ctx.protocols, ", ") or_else "")})
+			headers = join_headers(h), detail = (strings.join(ctx.protocols, ", ", context.temp_allocator) or_else "")})
 	}
 	sock = net.websocket_open(l.net, {
 		url = u.href, headers = join_headers(h), on_event = ws_net_event, user = ctx, free_user = ws_ctx_free,
 		scope = d.scope, limits = d.limits,
 	})
 	ctx.sock = sock
-	if (l.ws_ctx.entries == nil) { l.ws_ctx = collections.map_alloc_make(context.allocator, base.Handle, ^Ws_Ctx, 0) }
-	collections.map_alloc_set(&l.ws_ctx, sock, ctx)
+	if (l.ws_ctx.entries == nil) { l.ws_ctx = collections.map_make(base.Handle, ^Ws_Ctx, 0, context.allocator) }
+	collections.set(&l.ws_ctx, sock, ctx)
 	return sock, .None, ""
 }
 
 @(private)
 ws_ctx_of :: proc(l: ^Loader, sock: base.Handle) -> ^Ws_Ctx {
 	if (l.ws_ctx.entries == nil) { return nil }
-	return collections.map_alloc_get_or_zero(&l.ws_ctx, sock)
+	return (collections.get(&l.ws_ctx, sock) or_else {})
 }
 
 @(private)
@@ -290,10 +290,10 @@ websocket_close :: proc(l: ^Loader, sock: base.Handle, code: u16, reason: string
 	ctx := ws_ctx_of(l, sock)
 	if ctx != nil && ctx.link != nil && ctx.last_out > ws_now(l) {
 		// after the messages still on their way up
-		ws_hold(ctx, Ws_Delayed{out = true, due = ctx.last_out, ev = Socket_Event{kind = .Closing, code = code, reason = strings.clone_or_empty(context.allocator, reason)}})
+		ws_hold(ctx, Ws_Delayed{out = true, due = ctx.last_out, ev = Socket_Event{kind = .Closing, code = code, reason = (strings.clone(reason, context.allocator) or_else "")}})
 		return true
 	}
-	if ctx != nil { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.printf_alloc(context.temp_allocator, "close %d %s", fmt.value(code), fmt.value(reason))}) }
+	if ctx != nil { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", code, reason)}) }
 	return net.websocket_close(l.net, sock, code, reason)
 }
 
@@ -301,21 +301,21 @@ websocket_abort :: proc(l: ^Loader, sock: base.Handle) -> bool { return net.webs
 
 websocket_buffered :: proc(l: ^Loader, sock: base.Handle) -> int {
 	n := net.websocket_buffered(l.net, sock)
-	if ctx := ws_ctx_of(l, sock); ctx != nil { for d in collections.array_alloc_slice(&ctx.queue) { if d.out { n += len(d.ev.data) } } }
+	if ctx := ws_ctx_of(l, sock); ctx != nil { for d in collections.to_slice(&ctx.queue) { if d.out { n += len(d.ev.data) } } }
 	return n
 }
 
 @(private)
 slice_clone :: proc(b: []byte) -> []byte {
 	if len(b) == 0 { return nil }
-	out := memory.allocator_make_slice(context.allocator, byte, len(b))
+	out := (memory.make_slice(byte, len(b), context.allocator) or_else nil)
 	copy(out, b)
 	return out
 }
 
 @(private)
 ws_delayed_free :: proc(d: ^Ws_Delayed) {
-	memory.allocator_free_slice(context.allocator, d.ev.data); memory.allocator_free_string(context.allocator, d.ev.protocol); memory.allocator_free_string(context.allocator, d.ev.reason); memory.allocator_free_string(context.allocator, d.ev.detail); memory.allocator_free_string(context.allocator, d.ev.extensions)
+	memory.free(d.ev.data, context.allocator); memory.free(d.ev.protocol, context.allocator); memory.free(d.ev.reason, context.allocator); memory.free(d.ev.detail, context.allocator); memory.free(d.ev.extensions, context.allocator)
 	d^ = {}
 }
 
@@ -324,7 +324,7 @@ ws_delayed_free :: proc(d: ^Ws_Delayed) {
 ws_hold :: proc(ctx: ^Ws_Ctx, d: Ws_Delayed) {
 	at := ctx.queue.count
 	for i in 0 ..< ctx.queue.count { if ctx.queue.data[i].due > d.due { at = i; break } }
-	collections.array_alloc_inject_at(&ctx.queue, at, d)
+	collections.insert(&ctx.queue, at, d)
 	ws_arm(ctx)
 }
 
@@ -342,7 +342,7 @@ ws_fire :: proc(data: rawptr) {
 	ctx.timer = base.NIL_HANDLE
 	if ctx.queue.count == 0 { return }
 	d := ctx.queue.data[0]
-	collections.array_alloc_ordered_remove(&ctx.queue, 0)
+	collections.ordered_remove(&ctx.queue, 0)
 	l, sock := ctx.loader, ctx.sock
 	ws_arm(ctx)   // before delivering: the page may drop the socket, and the record's release clears this timer
 	defer ws_delayed_free(&d)
@@ -352,7 +352,7 @@ ws_fire :: proc(data: rawptr) {
 			observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, data = d.ev.data, binary = d.ev.binary, outgoing = true})
 			net.websocket_send(l.net, sock, d.ev.data, d.ev.binary)
 		case .Closing:
-			observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.printf_alloc(context.temp_allocator, "close %d %s", fmt.value(d.ev.code), fmt.value(d.ev.reason))})
+			observe_id(l, ctx.obs_id, Observed{kind = .Ws_Frame, outgoing = true, detail = fmt.temp("close {} {}", d.ev.code, d.ev.reason)})
 			net.websocket_close(l.net, sock, d.ev.code, d.ev.reason)
 		}
 		return
@@ -366,15 +366,15 @@ ws_ctx_free :: proc(user: rawptr) {
 	ctx := (^Ws_Ctx)(user)
 	l := ctx.loader
 	if ctx.timer != base.NIL_HANDLE { host.clear_timer(l.loop, ctx.timer) }
-	for &d in collections.array_alloc_slice(&ctx.queue) { ws_delayed_free(&d) }
-	collections.array_alloc_destroy(&ctx.queue)
+	for &d in collections.to_slice(&ctx.queue) { ws_delayed_free(&d) }
+	collections.destroy(&ctx.queue)
 	if !ctx.ended { observe_id(l, ctx.obs_id, Observed{kind = .Ws_Closed, status = 1006, detail = "the connection was dropped"}) }
-	if (l.ws_ctx.entries != nil) { collections.map_alloc_delete_key(&l.ws_ctx, ctx.sock) }
+	if (l.ws_ctx.entries != nil) { collections.remove(&l.ws_ctx, ctx.sock) }
 	url.destroy(&ctx.target)
-	for s in ctx.protocols { memory.allocator_free_string(context.allocator, s) }
-	memory.allocator_free_slice(context.allocator, ctx.protocols)
-	memory.allocator_free_string(context.allocator, ctx.partition)
-	memory.allocator_free_ptr(context.allocator, ctx)
+	for s in ctx.protocols { memory.free(s, context.allocator) }
+	memory.free(ctx.protocols, context.allocator)
+	memory.free(ctx.partition, context.allocator)
+	memory.free(ctx, context.allocator)
 }
 
 Handshake_Verdict :: struct {
@@ -387,18 +387,18 @@ Handshake_Verdict :: struct {
 // Checks the server's answer to the upgrade request (WinHTTP has checked Upgrade, Connection and Sec-WebSocket-Accept).
 check_websocket_handshake :: proc(status: int, h: http.Headers, offered: []string) -> Handshake_Verdict {
 	v: Handshake_Verdict
-	if status != 101 { v.reason = fmt.printf_alloc(context.temp_allocator, "unexpected response code %d to the WebSocket handshake", fmt.value(status)); return v }
+	if status != 101 { v.reason = fmt.temp("unexpected response code {} to the WebSocket handshake", status); return v }
 	protos := http.get_all(h, "sec-websocket-protocol")
 	if len(protos) > 1 { v.reason = "several Sec-WebSocket-Protocol headers in the response"; return v }
 	if len(protos) == 1 {
 		p := http.trim_http_whitespace(protos[0])
 		found := false
 		for o in offered { if o == p { found = true; break } }
-		if !found { v.reason = fmt.printf_alloc(context.temp_allocator, "the server selected subprotocol %q which was not offered", fmt.value(p)); return v }
+		if !found { v.reason = fmt.temp("the server selected subprotocol {:q} which was not offered", p); return v }
 		v.protocol = p
 	}
 	for e in http.get_all(h, "sec-websocket-extensions") {
-		if http.trim_http_whitespace(e) != "" { v.reason = fmt.printf_alloc(context.temp_allocator, "the server selected extension %q which was not offered", fmt.value(e)); return v }
+		if http.trim_http_whitespace(e) != "" { v.reason = fmt.temp("the server selected extension {:q} which was not offered", e); return v }
 	}
 	v.ok = true
 	return v
@@ -423,7 +423,7 @@ ws_net_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 		observe_id(l, ctx.obs_id, Observed{kind = .Ws_Response, status = ev.status, headers = ev.headers, protocol = v.protocol})
 		if !v.ok {
 			on, u := ctx.on_event, ctx.user
-			reason := strings.clone_or_empty(context.temp_allocator, v.reason)
+			reason := (strings.clone(v.reason, context.temp_allocator) or_else "")
 			ctx.ended = true
 			observe_id(l, ctx.obs_id, Observed{kind = .Failed, error = .Transport, detail = reason})
 			net.websocket_abort(l.net, sock)   // frees ctx
@@ -431,7 +431,7 @@ ws_net_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 			if on != nil { on(u, sock, &out) }
 			return
 		}
-		protocol := strings.clone_or_empty(context.temp_allocator, v.protocol)
+		protocol := (strings.clone(v.protocol, context.temp_allocator) or_else "")
 		if !net.websocket_accept(l.net, sock) { return }   // a Failed event follows
 		out := Socket_Event{kind = .Open, protocol = protocol}
 		ctx_incoming(ctx, sock, &out)
@@ -469,7 +469,7 @@ ctx_incoming :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 		if due > now + 0.5 || ctx.queue.count > 0 {
 			ctx.last_in = due
 			d := Ws_Delayed{due = due, ev = ev^}
-			d.ev.data, d.ev.protocol, d.ev.reason, d.ev.detail, d.ev.extensions = slice_clone(ev.data), strings.clone_or_empty(context.allocator, ev.protocol), strings.clone_or_empty(context.allocator, ev.reason), strings.clone_or_empty(context.allocator, ev.detail), strings.clone_or_empty(context.allocator, ev.extensions)
+			d.ev.data, d.ev.protocol, d.ev.reason, d.ev.detail, d.ev.extensions = slice_clone(ev.data), (strings.clone(ev.protocol, context.allocator) or_else ""), (strings.clone(ev.reason, context.allocator) or_else ""), (strings.clone(ev.detail, context.allocator) or_else ""), (strings.clone(ev.extensions, context.allocator) or_else "")
 			ws_hold(ctx, d)
 			return
 		}
@@ -483,7 +483,7 @@ ctx_deliver_now :: proc(ctx: ^Ws_Ctx, sock: base.Handle, ev: ^Socket_Event) {
 	if id != 0 && l.observer.event != nil {
 		#partial switch ev.kind {
 		case .Message: observe_id(l, id, Observed{kind = .Ws_Frame, data = ev.data, binary = ev.binary})
-		case .Closing: observe_id(l, id, Observed{kind = .Ws_Frame, detail = fmt.printf_alloc(context.temp_allocator, "close %d %s", fmt.value(ev.code), fmt.value(ev.reason))})
+		case .Closing: observe_id(l, id, Observed{kind = .Ws_Frame, detail = fmt.temp("close {} {}", ev.code, ev.reason)})
 		case .Closed:
 			ctx.ended = true
 			observe_id(l, id, Observed{kind = .Ws_Closed, status = int(ev.code), detail = ev.reason, clean = ev.clean})

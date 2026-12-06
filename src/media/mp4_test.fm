@@ -9,7 +9,7 @@ fmt :: #import "std:format"
 // Files: examples/site/media/video (wrentool gen video-fixtures).
 @(private)
 fixture :: proc(name: string) -> []u8 {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "examples/site/media/video/%s", fmt.value(name)))
+	data, err := os.read_entire_file(fmt.temp("examples/site/media/video/{}", name), context.allocator)
 	if err != .None { return nil }
 	return data
 }
@@ -30,28 +30,28 @@ collector :: proc(c: ^Collected) -> Demux_Sink {
 			c := (^Collected)(user)
 			c.inits += 1
 			c.duration = duration
-			for &t in collections.array_alloc_slice(&c.tracks) { track_destroy(&t) }
-			collections.array_alloc_clear(&c.tracks)
-			for t in tracks { collections.array_alloc_append(&c.tracks, track_clone(t)) }
-			for c.samples.count < len(tracks) { collections.array_alloc_append(&c.samples, collections.array_alloc_make(context.allocator, Sample, 0)) }
+			for &t in collections.to_slice(&c.tracks) { track_destroy(&t) }
+			collections.clear(&c.tracks)
+			for t in tracks { collections.append(&c.tracks, track_clone(t)) }
+			for c.samples.count < len(tracks) { collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
 		},
 		sample = proc(user: rawptr, track: int, s: Sample) {
 			c := (^Collected)(user)
-			for c.samples.count <= track { collections.array_alloc_append(&c.samples, collections.array_alloc_make(context.allocator, Sample, 0)) }
-			collections.array_alloc_append(&c.samples.data[track], s)
+			for c.samples.count <= track { collections.append(&c.samples, collections.array_make(Sample, 0, context.allocator)) }
+			collections.append(&c.samples.data[track], s)
 		},
 	}
 }
 
 @(private)
 collected_free :: proc(c: ^Collected) {
-	for &t in collections.array_alloc_slice(&c.tracks) { track_destroy(&t) }
-	collections.array_alloc_destroy(&c.tracks)
-	for &l in collections.array_alloc_slice(&c.samples) {
-		for &s in collections.array_alloc_slice(&l) { sample_destroy(&s) }
-		collections.array_alloc_destroy(&l)
+	for &t in collections.to_slice(&c.tracks) { track_destroy(&t) }
+	collections.destroy(&c.tracks)
+	for &l in collections.to_slice(&c.samples) {
+		for &s in collections.to_slice(&l) { sample_destroy(&s) }
+		collections.destroy(&l)
 	}
-	collections.array_alloc_destroy(&c.samples)
+	collections.destroy(&c.samples)
 }
 
 // Feeds `data` in pieces of `step` bytes (0: whole).
@@ -70,7 +70,7 @@ parse_mp4 :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 @(test)
 mp4_progressive_tracks_and_samples :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
 	c: Collected
 	defer collected_free(&c)
@@ -98,7 +98,7 @@ mp4_progressive_tracks_and_samples :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.samples.data[0].data[0].pts, Time(0))
 	reordered := 0
 	keys := 0
-	for s in collections.array_alloc_slice(&c.samples.data[0]) {
+	for s in collections.to_slice(&c.samples.data[0]) {
 		if s.pts != s.dts { reordered += 1 }
 		if .Keyframe in s.flags { keys += 1 }
 		testing.expect(t, len(s.data) > 0, "payload")
@@ -117,7 +117,7 @@ mp4_progressive_tracks_and_samples :: proc(t: ^testing.T) {
 @(test)
 mp4_any_split_gives_the_same_samples :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
 	whole: Collected
 	defer collected_free(&whole)
@@ -132,7 +132,7 @@ mp4_any_split_gives_the_same_samples :: proc(t: ^testing.T) {
 			for i in 0 ..< whole.samples.data[tr].count {
 				a, b := whole.samples.data[tr].data[i], parts.samples.data[tr].data[i]
 				if a.pts != b.pts || a.dts != b.dts || string(a.data) != string(b.data) {
-					testing.expectf(t, false, "step %d track %d sample %d differs", fmt.value(step), fmt.value(tr), fmt.value(i))
+					testing.expectf(t, false, "step {} track {} sample {} differs", step, tr, i)
 					break
 				}
 			}
@@ -143,9 +143,9 @@ mp4_any_split_gives_the_same_samples :: proc(t: ^testing.T) {
 @(test)
 mp4_moov_at_the_end :: proc(t: ^testing.T) {
 	data := fixture("clip_moov_end.mp4")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	ref := fixture("clip.mp4")
-	defer memory.allocator_free_slice(context.allocator, ref)
+	defer memory.free(ref, context.allocator)
 	if !testing.expect(t, len(data) > 0 && len(ref) > 0, "fixtures missing") { return }
 	a, b: Collected
 	defer collected_free(&a)
@@ -161,7 +161,7 @@ mp4_moov_at_the_end :: proc(t: ^testing.T) {
 @(test)
 mp4_fragmented :: proc(t: ^testing.T) {
 	data := fixture("clip_frag.mp4")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip_frag.mp4 missing") { return }
 	for step in ([4]int{0, 1, 333, 8192}) {
 		c: Collected
@@ -181,7 +181,7 @@ mp4_fragmented :: proc(t: ^testing.T) {
 @(test)
 mp4_audio_only :: proc(t: ^testing.T) {
 	data := fixture("tone.m4a")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "tone.m4a missing") { return }
 	c: Collected
 	defer collected_free(&c)
@@ -194,12 +194,12 @@ mp4_audio_only :: proc(t: ^testing.T) {
 @(test)
 mp4_garbage_is_an_error_not_a_crash :: proc(t: ^testing.T) {
 	data := fixture("clip.mp4")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.mp4 missing") { return }
 	// every byte of the headers flipped in turn: never a crash (the result may be an error or odd samples)
 	for i := 0; i < min(len(data), 3000); i += 1 {
-		bad := memory.allocator_make_slice(context.allocator, u8, len(data))
-		defer memory.allocator_free_slice(context.allocator, bad)
+		bad := (memory.make_slice(u8, len(data), context.allocator) or_else nil)
+		defer memory.free(bad, context.allocator)
 		copy(bad, data)
 		bad[i] ~= 0xff
 		c: Collected
@@ -211,7 +211,7 @@ mp4_garbage_is_an_error_not_a_crash :: proc(t: ^testing.T) {
 // ---- trex defaults when the mvex comes before the traks (DASH segmenters), sizes from the trex ----
 
 @(private = "file")
-put_be32 :: proc(b: ^collections.Array(u8), v: u32) { collections.array_alloc_append_slice(b, []u8{u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)}) }
+put_be32 :: proc(b: ^collections.Array(u8), v: u32) { collections.append_slice(b, []u8{u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)}) }
 
 @(private = "file")
 box_end :: proc(d: []u8, pos: int) -> int {
@@ -221,7 +221,7 @@ box_end :: proc(d: []u8, pos: int) -> int {
 @(test)
 mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	src := fixture("clip_frag.mp4")
-	defer memory.allocator_free_slice(context.allocator, src)
+	defer memory.free(src, context.allocator)
 	if !testing.expect(t, len(src) > 0, "clip_frag.mp4 missing") { return }
 	// the top-level boxes: ftyp, moov
 	moov := -1
@@ -232,21 +232,21 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 	moov_end := box_end(src, moov)
 	// moov with its mvex moved right after the mvhd, and the audio track's trex defaults: 6-byte samples of 1024 ticks
 	var_children: collections.Array([]u8)
-	defer collections.array_alloc_destroy(&var_children)
+	defer collections.destroy(&var_children)
 	mvex: []u8
 	for p := moov + 8; p < moov_end; p = box_end(src, p) {
 		e := box_end(src, p)
-		if string(src[p + 4:p + 8]) == "mvex" { mvex = src[p:e] } else { collections.array_alloc_append(&var_children, src[p:e]) }
+		if string(src[p + 4:p + 8]) == "mvex" { mvex = src[p:e] } else { collections.append(&var_children, src[p:e]) }
 	}
 	if !testing.expect(t, len(mvex) > 0 && var_children.count > 1, "mvex and the other children") { return }
 	out: collections.Array(u8)
-	defer collections.array_alloc_destroy(&out)
-	collections.array_alloc_append_slice(&out, src[:moov])
+	defer collections.destroy(&out)
+	collections.append_slice(&out, src[:moov])
 	body: collections.Array(u8)
-	defer collections.array_alloc_destroy(&body)
-	collections.array_alloc_append_slice(&body, var_children.data[0])   // mvhd
-	mv := memory.allocator_make_slice(context.allocator, u8, len(mvex))
-	defer memory.allocator_free_slice(context.allocator, mv)
+	defer collections.destroy(&body)
+	collections.append_slice(&body, var_children.data[0])   // mvhd
+	mv := (memory.make_slice(u8, len(mvex), context.allocator) or_else nil)
+	defer memory.free(mv, context.allocator)
 	copy(mv, mvex)
 	for p := 8; p < len(mv); p = box_end(mv, p) {
 		if string(mv[p + 4:p + 8]) != "trex" { continue }
@@ -254,31 +254,31 @@ mp4_mvex_before_the_traks_and_default_sample_size :: proc(t: ^testing.T) {
 		mv[p + 20], mv[p + 21], mv[p + 22], mv[p + 23] = 0, 0, 0x04, 0x00   // default_sample_duration 1024
 		mv[p + 24], mv[p + 25], mv[p + 26], mv[p + 27] = 0, 0, 0, 6         // default_sample_size 6
 	}
-	collections.array_alloc_append_slice(&body, mv)
-	for c in collections.array_alloc_slice(&var_children)[1:] { collections.array_alloc_append_slice(&body, c) }
+	collections.append_slice(&body, mv)
+	for c in collections.to_slice(&var_children)[1:] { collections.append_slice(&body, c) }
 	put_be32(&out, u32(8 + body.count))
-	collections.array_alloc_append_slice(&out, []u8{'m', 'o', 'o', 'v'})
-	collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&body))
+	collections.append_slice(&out, []u8{'m', 'o', 'o', 'v'})
+	collections.append_slice(&out, collections.to_slice(&body))
 	// a fragment of the audio track alone: tfhd with default-base-is-moof only, a trun with a data offset only
 	moof: collections.Array(u8)
-	defer collections.array_alloc_destroy(&moof)
-	put_be32(&moof, 84); collections.array_alloc_append_slice(&moof, []u8{'m', 'o', 'o', 'f'})
-	put_be32(&moof, 16); collections.array_alloc_append_slice(&moof, []u8{'m', 'f', 'h', 'd'}); put_be32(&moof, 0); put_be32(&moof, 1)
-	put_be32(&moof, 60); collections.array_alloc_append_slice(&moof, []u8{'t', 'r', 'a', 'f'})
-	put_be32(&moof, 16); collections.array_alloc_append_slice(&moof, []u8{'t', 'f', 'h', 'd'}); put_be32(&moof, 0x020000); put_be32(&moof, 2)
-	put_be32(&moof, 16); collections.array_alloc_append_slice(&moof, []u8{'t', 'f', 'd', 't'}); put_be32(&moof, 0); put_be32(&moof, 0)
-	put_be32(&moof, 20); collections.array_alloc_append_slice(&moof, []u8{'t', 'r', 'u', 'n'}); put_be32(&moof, 1); put_be32(&moof, 3); put_be32(&moof, 92)
-	collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&moof))
-	put_be32(&out, 8 + 18); collections.array_alloc_append_slice(&out, []u8{'m', 'd', 'a', 't'})
-	for i in 0 ..< 18 { collections.array_alloc_append(&out, u8(i)) }
+	defer collections.destroy(&moof)
+	put_be32(&moof, 84); collections.append_slice(&moof, []u8{'m', 'o', 'o', 'f'})
+	put_be32(&moof, 16); collections.append_slice(&moof, []u8{'m', 'f', 'h', 'd'}); put_be32(&moof, 0); put_be32(&moof, 1)
+	put_be32(&moof, 60); collections.append_slice(&moof, []u8{'t', 'r', 'a', 'f'})
+	put_be32(&moof, 16); collections.append_slice(&moof, []u8{'t', 'f', 'h', 'd'}); put_be32(&moof, 0x020000); put_be32(&moof, 2)
+	put_be32(&moof, 16); collections.append_slice(&moof, []u8{'t', 'f', 'd', 't'}); put_be32(&moof, 0); put_be32(&moof, 0)
+	put_be32(&moof, 20); collections.append_slice(&moof, []u8{'t', 'r', 'u', 'n'}); put_be32(&moof, 1); put_be32(&moof, 3); put_be32(&moof, 92)
+	collections.append_slice(&out, collections.to_slice(&moof))
+	put_be32(&out, 8 + 18); collections.append_slice(&out, []u8{'m', 'd', 'a', 't'})
+	for i in 0 ..< 18 { collections.append(&out, u8(i)) }
 
 	c: Collected
 	defer collected_free(&c)
-	testing.expect_value(t, parse_mp4(collections.array_alloc_slice(&out), 0, &c), Parse_Error.None)
+	testing.expect_value(t, parse_mp4(collections.to_slice(&out), 0, &c), Parse_Error.None)
 	if !testing.expect_value(t, c.tracks.count, 2) { return }
 	ai := c.tracks.data[0].kind == .Audio ? 0 : 1
 	if !testing.expect_value(t, c.samples.data[ai].count, 3) { return }
-	for s, i in collections.array_alloc_slice(&c.samples.data[ai]) {
+	for s, i in collections.to_slice(&c.samples.data[ai]) {
 		testing.expect_value(t, len(s.data), 6)
 		testing.expect_value(t, s.data[0], u8(i * 6))
 		testing.expect_value(t, s.duration, time_from_ticks(1024, c.tracks.data[ai].timescale))

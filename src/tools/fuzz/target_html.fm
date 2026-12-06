@@ -69,7 +69,7 @@ target_html_scan :: proc(data: []u8) {
 	// (a cut anywhere: the scanner keeps its state between two calls, and a tag split in two is where it can go wrong)
 	scan(data, 1 + pick % 61, pick % 2 == 1)
 	decoded, _ := html.decode_document(data, HEADER_CHARSETS[pick % len(HEADER_CHARSETS)], "windows-1252", context.allocator)
-	memory.allocator_free_slice(context.allocator, decoded.text)
+	memory.free(decoded.text, context.allocator)
 }
 
 // The preload scanner fed `data` as a network delivers it: a longer prefix at each call.

@@ -19,47 +19,47 @@ fmt :: #import "std:format"
 // /json endpoints
 
 @(private)
-cdp_ws_base :: proc() -> string { return fmt.printf_alloc(context.temp_allocator, "ws://127.0.0.1:%d", fmt.value(the_cdp.port)) }
+cdp_ws_base :: proc() -> string { return fmt.temp("ws://127.0.0.1:{}", the_cdp.port) }
 
 @(private)
 cdp_version_json :: proc(app: ^App) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, `{"Browser":"Wren/%s","Protocol-Version":"1.3","User-Agent":%s,"V8-Version":"0","WebKit-Version":"0","webSocketDebuggerUrl":"%s/devtools/browser"}`, fmt.value(APP_VERSION), fmt.value(base.json_quote(fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION)))), fmt.value(cdp_ws_base()))
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, `{{"Browser":"Wren/{}","Protocol-Version":"1.3","User-Agent":{},"V8-Version":"0","WebKit-Version":"0","webSocketDebuggerUrl":"{}/devtools/browser"}}`, APP_VERSION, base.json_quote(fmt.temp("Wren/{}", APP_VERSION)), cdp_ws_base())
+	return strings.to_string(&b)
 }
 
 @(private)
 cdp_version_result :: proc(app: ^App) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `{"protocolVersion":"1.3","product":"Wren/%s","revision":%s,"userAgent":%s,"jsVersion":"0"}`, fmt.value(APP_VERSION), fmt.value(base.json_quote(app_commit())), fmt.value(base.json_quote(fmt.printf_alloc(context.temp_allocator, "Wren/%s", fmt.value(APP_VERSION)))))
+	return fmt.temp(`{{"protocolVersion":"1.3","product":"Wren/{}","revision":{},"userAgent":{},"jsVersion":"0"}}`, APP_VERSION, base.json_quote(app_commit()), base.json_quote(fmt.temp("Wren/{}", APP_VERSION)))
 }
 
 @(private)
 cdp_list_json :: proc(app: ^App) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '[')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '[')
 	first := true
 	for t in tabs_all(app) {
 		if t.view != nil { continue }   // only top-level tabs are targets
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		cdp_target_entry(&b, app, t)
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 @(private = "file")
-cdp_target_entry :: proc(b: ^strings.Allocator_Builder, app: ^App, t: ^Tab) {
-	id := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(t.id))
-	fmt.printf_builder(b, `{"id":"%s","type":"page","title":%s,"url":%s,"webSocketDebuggerUrl":"%s/devtools/page/%s","devtoolsFrontendUrl":""}`, fmt.value(id), fmt.value(base.json_quote(t.title)), fmt.value(base.json_quote(t.url)), fmt.value(cdp_ws_base()), fmt.value(id))
+cdp_target_entry :: proc(b: ^strings.Builder, app: ^App, t: ^Tab) {
+	id := fmt.temp("{}", t.id)
+	fmt.write(b, `{{"id":"{}","type":"page","title":{},"url":{},"webSocketDebuggerUrl":"{}/devtools/page/{}","devtoolsFrontendUrl":""}}`, id, base.json_quote(t.title), base.json_quote(t.url), cdp_ws_base(), id)
 }
 
 @(private)
 cdp_new_target :: proc(app: ^App, url: string) -> string {
 	t := tab_open(app, url, origin = .User)
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	cdp_target_entry(&b, app, t)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -79,9 +79,9 @@ cdp_activate_target :: proc(app: ^App, id: string) {
 cdp_attach :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: json_obj) {
 	target, _ := remote.param_string(params, "targetId")
 	// a flat session id: the target's id (CDP's sessionId is opaque; we reuse the target id)
-	memory.allocator_free_string(context.allocator, cl.session)
-	cl.session = strings.clone_or_empty(context.allocator, target)
-	cdp_send_result(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"sessionId":%s}`, fmt.value(base.json_quote(target))))
+	memory.free(cl.session, context.allocator)
+	cl.session = (strings.clone(target, context.allocator) or_else "")
+	cdp_send_result(cl, id_text, fmt.temp(`{{"sessionId":{}}}`, base.json_quote(target)))
 }
 
 @(private)
@@ -91,28 +91,28 @@ cdp_target_info :: proc(app: ^App, cl: ^Cdp_Client, id_text: string, params: jso
 	t := tab_by_id(app, n)
 	if t == nil { t = current_tab(app) }
 	if t == nil { cdp_send_error(cl, id_text, -32000, "no target", false); return }
-	cdp_send_result(cl, id_text, fmt.printf_alloc(context.temp_allocator, `{"targetInfo":%s}`, fmt.value(cdp_target_info_object(t))))
+	cdp_send_result(cl, id_text, fmt.temp(`{{"targetInfo":{}}}`, cdp_target_info_object(t)))
 }
 
 @(private)
 cdp_target_info_object :: proc(t: ^Tab) -> string {
-	return fmt.printf_alloc(context.temp_allocator, `{"targetId":"%d","type":"page","title":%s,"url":%s,"attached":true,"browserContextId":"default"}`, fmt.value(t.id), fmt.value(base.json_quote(t.title)), fmt.value(base.json_quote(t.url)))
+	return fmt.temp(`{{"targetId":"{}","type":"page","title":{},"url":{},"attached":true,"browserContextId":"default"}}`, t.id, base.json_quote(t.title), base.json_quote(t.url))
 }
 
 // Target.getTargets: reshape Wren's {targetInfos:[{targetId:<int>,...}]} into CDP's string-id form.
 @(private)
 cdp_targets_result :: proc(app: ^App, wren_result: json_obj) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `{"targetInfos":[`)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, `{"targetInfos":[`)
 	first := true
 	for t in tabs_all(app) {
 		if t.view != nil { continue }
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
-		strings.allocator_builder_append_string(&b, cdp_target_info_object(t))
+		strings.builder_write_string(&b, cdp_target_info_object(t))
 	}
-	strings.allocator_builder_append_string(&b, "]}")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "]}")
+	return strings.to_string(&b)
 }
 
 ////////////////////////////////
@@ -122,7 +122,7 @@ cdp_targets_result :: proc(app: ^App, wren_result: json_obj) -> string {
 // event name, `params` its JSON.
 cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
 	c := &the_cdp
-	cl := collections.map_alloc_get_or_zero(&c.clients, conn & ~CDP_CONN_TAG)
+	cl := (collections.get(&c.clients, conn & ~CDP_CONN_TAG) or_else {})
 	if cl == nil || !cl.upgraded { return }
 	params: json_obj
 	if root, err := json_parse(params_json); err { params, _ = root.(json_obj) }
@@ -134,22 +134,22 @@ cdp_on_wren_event :: proc(conn: u64, name, params_json: string) {
 	}
 	switch name {
 	case "Page.loadEventFired":
-		cdp_emit(cl, "Page.loadEventFired", fmt.printf_alloc(context.temp_allocator, `{"timestamp":0}`))
-		cdp_emit(cl, "Page.frameNavigated", fmt.printf_alloc(context.temp_allocator, `{"frame":{"id":"%d","url":%s,"loaderId":"0","securityOrigin":"","mimeType":"text/html"}}`, fmt.value(tab), fmt.value(base.json_quote(url))))
-		cdp_emit(cl, "Page.lifecycleEvent", fmt.printf_alloc(context.temp_allocator, `{"frameId":"%d","loaderId":"0","name":"load","timestamp":0}`, fmt.value(tab)))
+		cdp_emit(cl, "Page.loadEventFired", fmt.temp(`{{"timestamp":0}}`))
+		cdp_emit(cl, "Page.frameNavigated", fmt.temp(`{{"frame":{{"id":"{}","url":{},"loaderId":"0","securityOrigin":"","mimeType":"text/html"}}}}`, tab, base.json_quote(url)))
+		cdp_emit(cl, "Page.lifecycleEvent", fmt.temp(`{{"frameId":"{}","loaderId":"0","name":"load","timestamp":0}}`, tab))
 	case "Runtime.consoleAPICalled":
 		kind, _ := remote.param_string(params, "type")
 		text, _ := remote.param_string(params, "text")
-		cdp_emit(cl, "Runtime.consoleAPICalled", fmt.printf_alloc(context.temp_allocator, `{"type":%s,"args":[{"type":"string","value":%s}],"executionContextId":1,"timestamp":0}`, fmt.value(base.json_quote(kind == "" ? "log" : kind)), fmt.value(base.json_quote(text))))
+		cdp_emit(cl, "Runtime.consoleAPICalled", fmt.temp(`{{"type":{},"args":[{{"type":"string","value":{}}}],"executionContextId":1,"timestamp":0}}`, base.json_quote(kind == "" ? "log" : kind), base.json_quote(text)))
 	}
 }
 
 // A CDP event frame to one client (no sessionId: the flat session CDP tools accept for a single page).
 @(private)
 cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, `{"method":%s,"params":%s}`, fmt.value(base.json_quote(method)), fmt.value(params == "" ? "{}" : params))
-	cdp_frame_text(cl, strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, `{{"method":{},"params":{}}}`, base.json_quote(method), params == "" ? "{}" : params)
+	cdp_frame_text(cl, strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -157,13 +157,13 @@ cdp_emit :: proc(cl: ^Cdp_Client, method, params: string) {
 
 @(private)
 cdp_write_active_port :: proc(app: ^App) {
-	path := (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/DevToolsActivePort"}) or_else "")
-	body := fmt.printf_alloc(context.temp_allocator, "%d\n/devtools/browser\n", fmt.value(the_cdp.port))
+	path := (strings.concatenate([]string{app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
+	body := fmt.temp("{}\n/devtools/browser\n", the_cdp.port)
 	host.profile_write(&app.writer, path, body)   // (a failure is told in the log and a toast, and tried again)
 }
 
 @(private)
 cdp_remove_active_port :: proc(app: ^App) {
-	path := (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/DevToolsActivePort"}) or_else "")
+	path := (strings.concatenate([]string{app.profile_dir, "/DevToolsActivePort"}, context.temp_allocator) or_else "")
 	host.profile_remove(&app.writer, path)
 }

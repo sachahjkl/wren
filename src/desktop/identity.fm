@@ -65,8 +65,8 @@ identity :: proc(app_name: string, description: string, dev: bool, allocator: Al
 	id.scratch_roots = SCRATCH_ROOTS[:]
 	id.actions = DESKTOP_ACTIONS[:]
 	if dev {
-		id.name = (strings.concatenate(allocator, []string{app_name, " Dev"}) or_else "")
-		id.key = (strings.concatenate(allocator, []string{id.key, "Dev"}) or_else "")
+		id.name = (strings.concatenate([]string{app_name, " Dev"}, allocator) or_else "")
+		id.key = (strings.concatenate([]string{id.key, "Dev"}, allocator) or_else "")
 		id.slug = "wren-dev"
 		id.aumid = "FromentSoftware.Wren.Dev"
 		id.url_schemes = DEV_SCHEMES[:]

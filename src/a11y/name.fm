@@ -40,17 +40,17 @@ hidden_self :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> (gone, invisi
 
 // Whitespace collapsed to single spaces, trimmed.
 collapse :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	space := false
 	for r in s {
 		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == 0xA0 {
-			space = strings.builder_len(b) > 0
+			space = strings.builder_len(&b) > 0
 			continue
 		}
-		if space { strings.allocator_builder_append_byte(&b, ' '); space = false }
-		strings.allocator_builder_append_rune(&b, u32(r))
+		if space { strings.builder_write_byte(&b, ' '); space = false }
+		strings.builder_write_rune(&b, rune(u32(r)))
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The role of an element: its first known ARIA role token, else its implicit role.
@@ -58,7 +58,7 @@ role_of :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> Role {
 	if n.kind == .Text { return .Label }
 	if n.kind != .Element { return .Unknown }
 	if v, ok := attr(src, h, "role"); ok {
-		for tok in strings.fields_alloc(context.temp_allocator, base.ascii_lower(v)) {
+		for tok in (strings.fields(base.ascii_lower(v), context.temp_allocator) or_else nil) {
 			if r, known := aria_role(tok); known {
 				// none / presentation is ignored on focusable elements and on those with global ARIA (ARIA §9.3)
 				if r == .Unknown && (is_focusable(src, h, n) || has_global_aria(n)) { break }
@@ -130,7 +130,7 @@ control_value :: proc(src: ^Source, h: base.Handle, n: ^dom.Node) -> string {
 // The accessible name of `h` (whose role is `role`); `from_title`: it came from the title attribute (not then a
 // description too).
 name_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (name: string, from_title: bool) {
-	visited := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 16)
+	visited := collections.map_make(base.Handle, bool, 16, context.temp_allocator)
 	return text_alternative(src, h, role, false, false, &visited)
 }
 
@@ -139,8 +139,8 @@ name_of :: proc(src: ^Source, h: base.Handle, role: Role) -> (name: string, from
 @(private)
 text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, referenced: bool, visited: ^collections.Map(base.Handle, bool)) -> (string, bool) {
 	n := dom.get(src.doc, h)
-	if n == nil || collections.map_alloc_get_or_zero(visited, h) { return "", false }
-	collections.map_alloc_set(visited, h, true)
+	if n == nil || (collections.get(visited, h) or_else {}) { return "", false }
+	collections.set(visited, h, true)
 	if n.kind == .Text { return n.text, false }
 	if n.kind != .Element { return "", false }
 	// A: hidden, unless reached through a reference
@@ -148,8 +148,8 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 	// B: aria-labelledby (not followed again from a reference)
 	if !referenced {
 		if ids, ok := attr(src, h, "aria-labelledby"); ok {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for id in strings.fields_alloc(context.temp_allocator, ids) {
+			b := strings.builder_make(0, context.temp_allocator)
+			for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 				ref := dom.find_by_id(src.doc, id)
 				if ref == base.NIL_HANDLE { continue }
 				rn := dom.get(src.doc, ref)
@@ -157,10 +157,10 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, visited)
 				t = collapse(t)
 				if t == "" { continue }
-				if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-				strings.allocator_builder_append_string(&b, t)
+				if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+				strings.builder_write_string(&b, t)
 			}
-			if s := strings.allocator_builder_to_string(&b); s != "" { return s, false }
+			if s := strings.to_string(&b); s != "" { return s, false }
 		}
 	}
 	// C: an embedded control inside a name from content: its value
@@ -180,7 +180,7 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 	if s := native_name(src, h, n, visited); s != "" { return s, false }
 	// F: from its content
 	if role != .Unknown && name_from_content(role) || traversal {
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		for c := n.first_child; c != base.NIL_HANDLE; {
 			cn := dom.get(src.doc, c)
 			if cn == nil { break }
@@ -189,12 +189,12 @@ text_alternative :: proc(src: ^Source, h: base.Handle, role: Role, traversal, re
 				t = cn.text
 			} else if cn.kind == .Element {
 				t, _ = text_alternative(src, c, role_of(src, c, cn), true, referenced, visited)
-				if block_level(src, c) { t = (strings.concatenate(context.temp_allocator, []string{" ", t, " "}) or_else "") }
+				if block_level(src, c) { t = (strings.concatenate([]string{" ", t, " "}, context.temp_allocator) or_else "") }
 			}
-			strings.allocator_builder_append_string(&b, t)
+			strings.builder_write_string(&b, t)
 			c = cn.next
 		}
-		if s := collapse(strings.allocator_builder_to_string(&b)); s != "" { return s, false }
+		if s := collapse(strings.to_string(&b)); s != "" { return s, false }
 	}
 	// G: the tooltip
 	if v, ok := attr(src, h, "title"); ok && strings.trim_space(v) != "" { return strings.trim_space(v), true }
@@ -278,15 +278,15 @@ child_text :: proc(src: ^Source, n: ^dom.Node, tag: string, visited: ^collection
 // The labels of a labelable element: <label for=its id>, and the <label> around it.
 @(private)
 label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.Handle, bool)) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	add :: proc(src: ^Source, b: ^strings.Allocator_Builder, l: base.Handle, visited: ^collections.Map(base.Handle, bool)) {
+	b := strings.builder_make(0, context.temp_allocator)
+	add :: proc(src: ^Source, b: ^strings.Builder, l: base.Handle, visited: ^collections.Map(base.Handle, bool)) {
 		ln := dom.get(src.doc, l)
 		if ln == nil { return }
 		t, _ := text_alternative(src, l, .Label, true, false, visited)
 		t = collapse(t)
 		if t == "" { return }
-		if strings.builder_len(b^) > 0 { strings.allocator_builder_append_byte(b, ' ') }
-		strings.allocator_builder_append_string(b, t)
+		if strings.builder_len(b) > 0 { strings.builder_write_byte(b, ' ') }
+		strings.builder_write_string(b, t)
 	}
 	if id, ok := attr(src, h, "id"); ok && id != "" {
 		for cur := dom.next_in_tree(src.doc, src.doc.root, src.doc.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(src.doc, cur, src.doc.root) {
@@ -305,25 +305,25 @@ label_text :: proc(src: ^Source, h: base.Handle, visited: ^collections.Map(base.
 		}
 		n = pn
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The description of `h`: aria-describedby, aria-description, else its title when the name did not come from it.
 description_of :: proc(src: ^Source, h: base.Handle, name_from_title: bool) -> string {
 	if ids, ok := attr(src, h, "aria-describedby"); ok {
-		visited := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 8)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		for id in strings.fields_alloc(context.temp_allocator, ids) {
+		visited := collections.map_make(base.Handle, bool, 8, context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
+		for id in (strings.fields(ids, context.temp_allocator) or_else nil) {
 			ref := dom.find_by_id(src.doc, id)
 			rn := dom.get(src.doc, ref) if ref != base.NIL_HANDLE else nil
 			if rn == nil { continue }
 			t, _ := text_alternative(src, ref, role_of(src, ref, rn), true, true, &visited)
 			t = collapse(t)
 			if t == "" { continue }
-			if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-			strings.allocator_builder_append_string(&b, t)
+			if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+			strings.builder_write_string(&b, t)
 		}
-		if s := strings.allocator_builder_to_string(&b); s != "" { return s }
+		if s := strings.to_string(&b); s != "" { return s }
 	}
 	if v, ok := attr(src, h, "aria-description"); ok && strings.trim_space(v) != "" { return strings.trim_space(v) }
 	if !name_from_title {

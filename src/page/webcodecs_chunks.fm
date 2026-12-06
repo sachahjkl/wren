@@ -28,8 +28,8 @@ encoded_chunk_vt := Object_VTable{
 	name = "EncodedChunk",
 	destroy = proc(p: ^Page, data: rawptr) {
 		c := (^Encoded_Chunk_Obj)(data)
-		if c.data != nil { if !p.closed { p.held -= len(c.data) }; memory.allocator_free_slice(context.allocator, c.data) }
-		memory.allocator_free_ptr(context.allocator, c)
+		if c.data != nil { if !p.closed { p.held -= len(c.data) }; memory.free_slice(c.data, context.allocator) }
+		memory.free_ptr(c, context.allocator)
 	},
 }
 
@@ -48,14 +48,14 @@ encoded_chunk_of :: proc(p: ^Page, h: u64, is_video: bool) -> ^Encoded_Chunk_Obj
 encoded_chunk_new :: proc(c: ^Call, is_video: bool, key: bool, timestamp, duration: i64, has_duration: bool, data: []u8) -> (u64, Api_Error) {
 	p := c.page
 	if p.held + len(data) > p.settings.max_fetch_bytes { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit.") }
-	o := memory.allocator_new(context.allocator, Encoded_Chunk_Obj)
+	o := (memory.new(Encoded_Chunk_Obj, context.allocator) or_else nil)
 	o.page = p
 	o.is_video = is_video
 	o.key = key
 	o.timestamp = timestamp
 	o.duration = duration
 	o.has_duration = has_duration
-	o.data = memory.allocator_make_slice(context.allocator, u8, len(data))
+	o.data = (memory.make_slice(u8, len(data), context.allocator) or_else nil)
 	copy(o.data, data)
 	p.held += len(data)
 	o.self = object_create(p, &encoded_chunk_vt, o, c.owner)
@@ -137,8 +137,8 @@ audio_data_vt := Object_VTable{
 	name = "AudioData",
 	destroy = proc(p: ^Page, data: rawptr) {
 		a := (^Audio_Data_Obj)(data)
-		if a.data != nil { if !p.closed { p.held -= len(a.data) }; memory.allocator_free_slice(context.allocator, a.data) }
-		memory.allocator_free_ptr(context.allocator, a)
+		if a.data != nil { if !p.closed { p.held -= len(a.data) }; memory.free_slice(a.data, context.allocator) }
+		memory.free_ptr(a, context.allocator)
 	},
 }
 
@@ -150,14 +150,14 @@ audio_data_of :: proc(p: ^Page, h: u64) -> ^Audio_Data_Obj { return (^Audio_Data
 @(private)
 audio_data_new :: proc(p: ^Page, owner: u32, format: Audio_Sample_Format, rate: f32, frames, channels: int, timestamp: i64, bytes: []u8) -> (u64, bool) {
 	if p.held + len(bytes) > p.settings.max_fetch_bytes { return 0, false }
-	a := memory.allocator_new(context.allocator, Audio_Data_Obj)
+	a := (memory.new(Audio_Data_Obj, context.allocator) or_else nil)
 	a.page = p
 	a.format = format
 	a.sample_rate = rate
 	a.frames = frames
 	a.channels = channels
 	a.timestamp = timestamp
-	a.data = memory.allocator_make_slice(context.allocator, u8, len(bytes))
+	a.data = (memory.make_slice(u8, len(bytes), context.allocator) or_else nil)
 	copy(a.data, bytes)
 	p.held += len(bytes)
 	a.self = object_create(p, &audio_data_vt, a, owner)
@@ -254,7 +254,7 @@ AudioData_close :: proc(c: ^Call, a: Api_AudioData) {
 	ad := a.data
 	if ad == nil || ad.closed { return }
 	ad.closed = true
-	if ad.data != nil { c.page.held -= len(ad.data); memory.allocator_free_slice(context.allocator, ad.data); ad.data = nil }
+	if ad.data != nil { c.page.held -= len(ad.data); memory.free_slice(ad.data, context.allocator); ad.data = nil }
 }
 
 // Reads one sample (frame f, channel ch) as a normalized f32 in [-1, 1].
@@ -308,7 +308,7 @@ audio_write_sample :: proc(dst: []u8, format: Audio_Sample_Format, v: f32) {
 audio_data_from_block_f32 :: proc(p: ^Page, owner: u32, samples: []f32, frames, channels: int, rate: f32, timestamp: i64) -> (u64, bool) {
 	// store as f32 interleaved (the block's own layout), no conversion
 	bytes := frames * channels * 4
-	buf := memory.allocator_make_slice(context.temp_allocator, u8, int(bytes))
+	buf := (memory.make_slice(u8, int(bytes), context.temp_allocator) or_else nil)
 	for i in 0 ..< frames * channels {
 		u := transmute(u32)samples[i]
 		buf[i * 4] = u8(u); buf[i * 4 + 1] = u8(u >> 8); buf[i * 4 + 2] = u8(u >> 16); buf[i * 4 + 3] = u8(u >> 24)

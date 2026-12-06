@@ -296,7 +296,7 @@ grid_distribute :: proc(c: ^Ctx, g: ^Grid, axis: int, group: []i32, ph: Grid_Pha
 	ax := &g.ax[axis]
 	tr := ax.tracks
 	is_limit := ph >= .Intrinsic_Max
-	touched := collections.array_alloc_make(context.temp_allocator, i32, 16)
+	touched := collections.array_make(i32, 16, context.temp_allocator)
 	kind := 2
 	switch ph {
 	case .Intrinsic_Min: kind = 2
@@ -313,7 +313,7 @@ grid_distribute :: proc(c: ^Ctx, g: ^Grid, axis: int, group: []i32, ph: Grid_Pha
 			x.inc = 0
 			if !x.aff { continue }
 			naff += 1
-			if !x.touched { x.touched = true; x.planned = 0; collections.array_alloc_append(&touched, t) }
+			if !x.touched { x.touched = true; x.planned = 0; collections.append(&touched, t) }
 		}
 		if naff == 0 { continue }
 		size := (ph == .Intrinsic_Min && cons != .None) ? grid_limited_min(c, g, it, axis) : grid_contrib(c, g, it, axis, kind)
@@ -339,7 +339,7 @@ grid_distribute :: proc(c: ^Ctx, g: ^Grid, axis: int, group: []i32, ph: Grid_Pha
 			if x.aff && x.inc > x.planned { x.planned = x.inc }
 		}
 	}
-	for t in collections.array_alloc_slice(&touched) {
+	for t in collections.to_slice(&touched) {
 		x := &tr[t]
 		x.touched = false
 		switch {
@@ -412,8 +412,8 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 
 	// §11.5 step 2: items of span 1 not in a flexible track; collect the others
 	Spanning :: struct { span: i32, item: i32 }
-	multi := collections.array_alloc_make(context.temp_allocator, Spanning, 8)
-	flexy := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	multi := collections.array_make(Spanning, 8, context.temp_allocator)
+	flexy := collections.array_make(i32, 8, context.temp_allocator)
 	for &it, i in g.items {
 		if !it.placed { continue }
 		// a subgrid is sized through its items' proxies in its subgridded axes
@@ -421,8 +421,8 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 		a, e := it.area[axis][0], it.area[axis][1]
 		flex := false
 		for t in a ..< e { if tr[t].max_k == .Flex { flex = true; break } }
-		if flex { collections.array_alloc_append(&flexy, i32(i)); continue }
-		if e - a > 1 { collections.array_alloc_append(&multi, Spanning{e - a, i32(i)}); continue }
+		if flex { collections.append(&flexy, i32(i)); continue }
+		if e - a > 1 { collections.append(&multi, Spanning{e - a, i32(i)}); continue }
 		t := &tr[a]
 		switch t.min_k {
 		case .Fixed:
@@ -443,14 +443,14 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 
 	// step 3: spanning items, by increasing span
 	if multi.count > 0 {
-		slice.sort_by(collections.array_alloc_slice(&multi), proc(a, b: Spanning) -> bool { return a.span < b.span })
-		group := collections.array_alloc_make(context.temp_allocator, i32, multi.count)
+		slice.sort_by(collections.to_slice(&multi), proc(a, b: Spanning) -> bool { return a.span < b.span })
+		group := collections.array_make(i32, multi.count, context.temp_allocator)
 		for i := 0; i < multi.count; {
 			j := i
-			collections.array_alloc_clear(&group)
-			for j < multi.count && multi.data[j].span == multi.data[i].span { collections.array_alloc_append(&group, multi.data[j].item); j += 1 }
+			collections.clear(&group)
+			for j < multi.count && multi.data[j].span == multi.data[i].span { collections.append(&group, multi.data[j].item); j += 1 }
 			for ph in Grid_Phase {
-				grid_distribute(c, g, axis, collections.array_alloc_slice(&group), ph, cons, false)
+				grid_distribute(c, g, axis, collections.to_slice(&group), ph, cons, false)
 				if ph == .Max_Content_Min {
 					for &t in tr { if t.limit != GRID_INF && t.limit < t.base { t.limit = t.base } }
 				}
@@ -460,7 +460,7 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 	}
 	// step 4: items crossing flexible tracks, all together, into the flexible tracks only
 	if flexy.count > 0 {
-		for ph in ([3]Grid_Phase{.Intrinsic_Min, .Content_Min, .Max_Content_Min}) { grid_distribute(c, g, axis, collections.array_alloc_slice(&flexy), ph, cons, true) }
+		for ph in ([3]Grid_Phase{.Intrinsic_Min, .Content_Min, .Max_Content_Min}) { grid_distribute(c, g, axis, collections.to_slice(&flexy), ph, cons, true) }
 	}
 	// step 5
 	for &t in tr {
@@ -474,7 +474,7 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 		before := grid_tracks_total(ax)
 		saved: []f32
 		if max_avail >= 0 {
-			saved = memory.allocator_make_slice(context.temp_allocator, f32, len(tr))
+			saved = (memory.make_slice(f32, len(tr), context.temp_allocator) or_else nil)
 			for &t, i in tr { saved[i] = t.base }
 		}
 		for &t in tr { t.base = t.limit }
@@ -500,7 +500,7 @@ grid_size_axis :: proc(c: ^Ctx, g: ^Grid, axis: int, avail: f32, cons: Grid_Cons
 			for &t in tr {
 				if t.max_k == .Flex { fr = max(fr, t.max_v > 1 ? t.base / t.max_v : t.base) }
 			}
-			for ii in collections.array_alloc_slice(&flexy) {
+			for ii in collections.to_slice(&flexy) {
 				it := &g.items[ii]
 				a, e := it.area[axis][0], it.area[axis][1]
 				fr = max(fr, grid_find_fr(tr[a:e], grid_contrib(c, g, it, axis, 1) - ax.gap * f32(e - a - 1)))

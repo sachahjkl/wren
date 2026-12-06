@@ -13,7 +13,7 @@ remove_tree :: proc(path: string) -> (err: os.Error) {
 	kind := fsx.path_kind(path)
 	if kind == .Absent { return .None }   // gone already
 	if kind != .Directory { return os.remove(path) }
-	infos, rerr := os.read_directory_entries_err(context.temp_allocator, path)
+	infos, rerr := os.read_directory(path, context.temp_allocator)
 	if rerr != .None { return rerr }
 	for fi in infos {
 		if e := remove_tree(fi.fullpath); e != .None && err == .None { err = e }

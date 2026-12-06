@@ -33,29 +33,29 @@ ext_sample :: proc(p: Ext_Param) -> Ext_Arg {
 		elem := p
 		elem.type.seq = false
 		elem.min, elem.max = nil, nil
-		return {fmt.printf_alloc(context.temp_allocator, "[%s]", fmt.value(ext_sample(elem).text)), .Array}
+		return {fmt.temp("[{}]", ext_sample(elem).text), .Array}
 	}
 	switch t.kind {
 	case .Bool: return {"true", .Bool}
 	case .Integer, .Number:
 		n: i64 = 1
 		if lo, ok := p.min.?; ok { n = lo } else if hi, hok := p.max.?; hok && hi < 1 { n = hi }
-		return {fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(n)), .Number}
+		return {fmt.temp("{}", n), .Number}
 	case .String, .Any: return {`"a"`, .String}
-	case .Enum: return {fmt.printf_alloc(context.temp_allocator, "%q", fmt.value(t.item.values[0])), .String}
+	case .Enum: return {fmt.temp("{:q}", t.item.values[0]), .String}
 	case .Object: return {"{}", .Object}
 	case .Struct:
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_byte(&b, '{')
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_byte(&b, '{')
 		first := true
 		for f in t.item.fields {
 			if f.optional { continue }
-			if !first { strings.allocator_builder_append_byte(&b, ',') }
+			if !first { strings.builder_write_byte(&b, ',') }
 			first = false
-			fmt.printf_builder(&b, "%q:%s", fmt.value(f.name), fmt.value(ext_sample(f).text))
+			fmt.write(&b, "{:q}:{}", f.name, ext_sample(f).text)
 		}
-		strings.allocator_builder_append_byte(&b, '}')
-		return {strings.allocator_builder_to_string(&b), .Object}
+		strings.builder_write_byte(&b, '}')
+		return {strings.to_string(&b), .Object}
 	case .Union: return ext_sample(Ext_Param{type = t.item.members[0]})
 	case .Unresolved, .Void, .Function:
 	}
@@ -98,7 +98,7 @@ ext_simulate :: proc(args: []Ext_Arg, params: []Ext_Param, out: []int) -> bool {
 // Whether `args` (one per parameter in `which`, in order) go each to its own parameter.
 @(private)
 ext_lands :: proc(args: []Ext_Arg, params: []Ext_Param, which: []int) -> bool {
-	out := memory.allocator_make_slice(context.temp_allocator, int, len(params))
+	out := (memory.make_slice(int, len(params), context.temp_allocator) or_else nil)
 	if !ext_simulate(args, params, out) { return false }
 	for pi, ai in which { if out[pi] != ai { return false } }
 	return true
@@ -106,26 +106,26 @@ ext_lands :: proc(args: []Ext_Arg, params: []Ext_Param, which: []int) -> bool {
 
 @(private)
 ext_args_text :: proc(args: []Ext_Arg) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '[')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '[')
 	for a, i in args {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
-		strings.allocator_builder_append_string(&b, a.text)
+		if i > 0 { strings.builder_write_byte(&b, ',') }
+		strings.builder_write_string(&b, a.text)
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, ']')
+	return strings.to_string(&b)
 }
 
 @(private)
 ext_case :: proc(o: ^Out, name, args, want, what: string) {
-	wl(o, "\t{{name = %q, args = `%s`, want = .%s, what = %q}},", fmt.value(name), fmt.value(args), fmt.value(want), fmt.value(what))
+	wl(o, "\t{{name = {:q}, args = `{}`, want = .{}, what = {:q}}},", name, args, want, what)
 }
 
 // The struct `t` with `field` given `value` ("" : left out), the other required properties at their sample.
 @(private)
 ext_struct_with :: proc(t: Ext_Type, field: string, value: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '{')
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '{')
 	first := true
 	for f in t.item.fields {
 		text := ""
@@ -135,12 +135,12 @@ ext_struct_with :: proc(t: Ext_Type, field: string, value: string) -> string {
 			text = ext_sample(f).text
 		}
 		if text == "" { continue }
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.printf_builder(&b, "%q:%s", fmt.value(f.name), fmt.value(text))
+		fmt.write(&b, "{:q}:{}", f.name, text)
 	}
-	strings.allocator_builder_append_byte(&b, '}')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '}')
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -148,68 +148,68 @@ ext_method_cases :: proc(o: ^Out, it: ^Ext_Item) {
 	name := ext_qname(it)
 	params := it.params
 	// every argument at its sample: the base of the cases that change one of them
-	all := memory.allocator_make_slice(context.temp_allocator, Ext_Arg, len(params))
-	all_which := memory.allocator_make_slice(context.temp_allocator, int, len(params))
+	all := (memory.make_slice(Ext_Arg, len(params), context.temp_allocator) or_else nil)
+	all_which := (memory.make_slice(int, len(params), context.temp_allocator) or_else nil)
 	for p, i in params { all[i] = ext_sample(p); all_which[i] = i }
 	all_lands := ext_lands(all, params, all_which)
 	if all_lands { ext_case(o, name, ext_args_text(all), "Decodes", "every argument") }
 	// the required ones
-	req := collections.array_alloc_make(context.temp_allocator, Ext_Arg, 0)
-	req_which := collections.array_alloc_make(context.temp_allocator, int, 0)
+	req := collections.array_make(Ext_Arg, 0, context.temp_allocator)
+	req_which := collections.array_make(int, 0, context.temp_allocator)
 	for p, i in params {
 		if p.optional { continue }
-		collections.array_alloc_append(&req, ext_sample(p))
-		collections.array_alloc_append(&req_which, i)
+		collections.append(&req, ext_sample(p))
+		collections.append(&req_which, i)
 	}
-	if req.count < len(params) && ext_lands(collections.array_alloc_slice(&req), params, collections.array_alloc_slice(&req_which)) { ext_case(o, name, ext_args_text(collections.array_alloc_slice(&req)), "Decodes", "the required arguments") }
+	if req.count < len(params) && ext_lands(collections.to_slice(&req), params, collections.to_slice(&req_which)) { ext_case(o, name, ext_args_text(collections.to_slice(&req)), "Decodes", "the required arguments") }
 	if len(params) == 0 { ext_case(o, name, `[1]`, "Refused", "an argument it does not take") }
-	out := memory.allocator_make_slice(context.temp_allocator, int, len(params))
+	out := (memory.make_slice(int, len(params), context.temp_allocator) or_else nil)
 	for p, i in params {
 		// a required argument missing
 		if !p.optional {
-			fewer := collections.array_alloc_make(context.temp_allocator, Ext_Arg, 0)
-			for a, j in collections.array_alloc_slice(&req) { if req_which.data[j] != i { collections.array_alloc_append(&fewer, a) } }
-			if !ext_simulate(collections.array_alloc_slice(&fewer), params, out) { ext_case(o, name, ext_args_text(collections.array_alloc_slice(&fewer)), "Refused", fmt.printf_alloc(context.temp_allocator, "%s missing", fmt.value(p.name))) }
+			fewer := collections.array_make(Ext_Arg, 0, context.temp_allocator)
+			for a, j in collections.to_slice(&req) { if req_which.data[j] != i { collections.append(&fewer, a) } }
+			if !ext_simulate(collections.to_slice(&fewer), params, out) { ext_case(o, name, ext_args_text(collections.to_slice(&fewer)), "Refused", fmt.temp("{} missing", p.name)) }
 		}
 		if !all_lands { continue }
 		// a wrong kind in its place
 		if bad, ok := ext_wrong(p.type); ok {
-			args := memory.allocator_make_slice(context.temp_allocator, Ext_Arg, len(all))
+			args := (memory.make_slice(Ext_Arg, len(all), context.temp_allocator) or_else nil)
 			copy(args, all)
 			args[i] = bad
-			if !ext_simulate(args, params, out) { ext_case(o, name, ext_args_text(args), "Refused", fmt.printf_alloc(context.temp_allocator, "%s of a wrong type", fmt.value(p.name))) }
+			if !ext_simulate(args, params, out) { ext_case(o, name, ext_args_text(args), "Refused", fmt.temp("{} of a wrong type", p.name)) }
 		}
 		// bounds
 		if !p.type.seq && (p.type.kind == .Integer || p.type.kind == .Number) {
 			bound :: proc(o: ^Out, name: string, all: []Ext_Arg, i: int, v: i64, want, what: string) {
-				args := memory.allocator_make_slice(context.temp_allocator, Ext_Arg, len(all))
+				args := (memory.make_slice(Ext_Arg, len(all), context.temp_allocator) or_else nil)
 				copy(args, all)
-				args[i] = {fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(v)), .Number}
+				args[i] = {fmt.temp("{}", v), .Number}
 				ext_case(o, name, ext_args_text(args), want, what)
 			}
 			if lo, has := p.min.?; has {
-				bound(o, name, all, i, lo, "Decodes", fmt.printf_alloc(context.temp_allocator, "%s at [Min]", fmt.value(p.name)))
-				bound(o, name, all, i, lo - 1, "Refused", fmt.printf_alloc(context.temp_allocator, "%s below [Min]", fmt.value(p.name)))
+				bound(o, name, all, i, lo, "Decodes", fmt.temp("{} at [Min]", p.name))
+				bound(o, name, all, i, lo - 1, "Refused", fmt.temp("{} below [Min]", p.name))
 			}
 			if hi, has := p.max.?; has {
-				bound(o, name, all, i, hi, "Decodes", fmt.printf_alloc(context.temp_allocator, "%s at [Max]", fmt.value(p.name)))
-				bound(o, name, all, i, hi + 1, "Refused", fmt.printf_alloc(context.temp_allocator, "%s above [Max]", fmt.value(p.name)))
+				bound(o, name, all, i, hi, "Decodes", fmt.temp("{} at [Max]", p.name))
+				bound(o, name, all, i, hi + 1, "Refused", fmt.temp("{} above [Max]", p.name))
 			}
 		}
 		// the properties of a struct
 		if p.type.kind != .Struct || p.type.seq { continue }
 		for f in p.type.item.fields {
 			change :: proc(o: ^Out, name: string, all: []Ext_Arg, i: int, t: Ext_Type, field, value, want, what: string) {
-				args := memory.allocator_make_slice(context.temp_allocator, Ext_Arg, len(all))
+				args := (memory.make_slice(Ext_Arg, len(all), context.temp_allocator) or_else nil)
 				copy(args, all)
 				args[i] = {ext_struct_with(t, field, value), .Object}
 				ext_case(o, name, ext_args_text(args), want, what)
 			}
-			if !f.optional { change(o, name, all, i, p.type, f.name, "", "Refused", fmt.printf_alloc(context.temp_allocator, "%s.%s missing", fmt.value(p.name), fmt.value(f.name))) }
-			if bad, ok := ext_wrong(f.type); ok { change(o, name, all, i, p.type, f.name, bad.text, "Refused", fmt.printf_alloc(context.temp_allocator, "%s.%s of a wrong type", fmt.value(p.name), fmt.value(f.name))) }
+			if !f.optional { change(o, name, all, i, p.type, f.name, "", "Refused", fmt.temp("{}.{} missing", p.name, f.name)) }
+			if bad, ok := ext_wrong(f.type); ok { change(o, name, all, i, p.type, f.name, bad.text, "Refused", fmt.temp("{}.{} of a wrong type", p.name, f.name)) }
 			if !f.type.seq && (f.type.kind == .Integer || f.type.kind == .Number) {
-				if lo, has := f.min.?; has { change(o, name, all, i, p.type, f.name, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(lo - 1)), "Refused", fmt.printf_alloc(context.temp_allocator, "%s.%s below [Min]", fmt.value(p.name), fmt.value(f.name))) }
-				if hi, has := f.max.?; has { change(o, name, all, i, p.type, f.name, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(hi + 1)), "Refused", fmt.printf_alloc(context.temp_allocator, "%s.%s above [Max]", fmt.value(p.name), fmt.value(f.name))) }
+				if lo, has := f.min.?; has { change(o, name, all, i, p.type, f.name, fmt.temp("{}", lo - 1), "Refused", fmt.temp("{}.{} below [Min]", p.name, f.name)) }
+				if hi, has := f.max.?; has { change(o, name, all, i, p.type, f.name, fmt.temp("{}", hi + 1), "Refused", fmt.temp("{}.{} above [Max]", p.name, f.name)) }
 			}
 		}
 	}
@@ -221,17 +221,17 @@ ext_gate_cases :: proc(o: ^Out, it: ^Ext_Item, table: string) {
 	first: Ext_Context_Kind
 	for k in Ext_Context_Kind { if k in it.contexts { first = k; break } }
 	line :: proc(o: ^Out, table, name: string, kind: Ext_Context_Kind, permission: string, action: bool, want, what: string) {
-		w(o, "\t{{table = .%s, name = %q, kind = .%s", fmt.value(table), fmt.value(name), fmt.value(EXT_CONTEXT_NAMES[kind]))
-		if permission != "" { w(o, ", permission = %q", fmt.value(permission)) }
+		w(o, "\t{{table = .{}, name = {:q}, kind = .{}", table, name, EXT_CONTEXT_NAMES[kind])
+		if permission != "" { w(o, ", permission = {:q}", permission) }
 		if action { ws(o, ", action = true") }
-		wl(o, ", want = .%s, what = %q}},", fmt.value(want), fmt.value(what))
+		wl(o, ", want = .{}, what = {:q}}},", want, what)
 	}
 	line(o, table, name, first, it.permission, true, "Allowed", "with its permission")
-	if it.permission != "" { line(o, table, name, first, "", true, "Denied", fmt.printf_alloc(context.temp_allocator, "without the permission %s", fmt.value(it.permission))) }
+	if it.permission != "" { line(o, table, name, first, "", true, "Denied", fmt.temp("without the permission {}", it.permission)) }
 	if it.action { line(o, table, name, first, it.permission, false, "Denied", "without an action in the manifest") }
 	for k in Ext_Context_Kind {
 		if k in it.contexts { continue }
-		line(o, table, name, k, it.permission, true, "Denied", fmt.printf_alloc(context.temp_allocator, "in a %s context", fmt.value(EXT_CONTEXT_NAMES[k])))
+		line(o, table, name, k, it.permission, true, "Denied", fmt.temp("in a {} context", EXT_CONTEXT_NAMES[k]))
 	}
 }
 
@@ -246,11 +246,11 @@ emit_ext_cases :: proc(api: ^Api, package_name: string) -> string {
 	body_text := out_text(&body)
 	n_cases := strings.count(body_text, "\n")
 	o := out_make()
-	wl(&o, "// %s", fmt.value(GENERATED_BY))
+	wl(&o, "// {}", GENERATED_BY)
 	wl(&o, "// The conformance cases of the extension namespaces (src/tools/bindgen/idl/emit_ext_cases.odin), run by ext_api_test.odin.")
-	wl(&o, "#module %s", fmt.value(package_name))
+	wl(&o, "#module {}", package_name)
 	wl(&o, "")
-	wl(&o, "EXT_CASES := [%d]Ext_Case{{", fmt.value(n_cases))
+	wl(&o, "EXT_CASES := [{}]Ext_Case{{", n_cases)
 	ws(&o, body_text)
 	wl(&o, "}}")
 	return out_text(&o)

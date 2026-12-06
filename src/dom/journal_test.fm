@@ -77,12 +77,12 @@ journal_compaction_amortized :: proc(t: ^testing.T) {
 	long_a, long_b: [2000]u8
 	for i in 0 ..< len(long_a) { long_a[i] = 'a'; long_b[i] = 'b' }
 	for i in 0 ..< 2000 { set_attribute(d, e, "style", i % 2 == 0 ? string(long_a[:]) : string(long_b[:])) }
-	testing.expectf(t, d.journal.compactions < 100, "%d compactions for 2000 records", fmt.value(d.journal.compactions))
+	testing.expectf(t, d.journal.compactions < 100, "{} compactions for 2000 records", d.journal.compactions)
 	// what the entries hold is intact
 	es, ok := journal_since(d, d.mutations - 2)
 	testing.expect(t, ok && len(es) == 2 && es[1].name == "style" && len(es[1].old) == 2000)
 	live := 0
-	for x in collections.array_alloc_slice(&d.journal.entries) { live += len(x.name) + len(x.old) }
+	for x in collections.to_slice(&d.journal.entries) { live += len(x.name) + len(x.old) }
 	testing.expect_value(t, d.journal.live_bytes, live)
 }
 // Past the bits of a mask features share them: spread out, not all on the last one, which any subtree with one of them then answered for all.
@@ -93,10 +93,10 @@ watch_bits_are_spread_past_their_number :: proc(t: ^testing.T) {
 	seen: u64
 	last: u64
 	for i in 0 ..< 2 * WATCH_BITS {
-		last = watch_bit(d, .Class, fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(i)))
+		last = watch_bit(d, .Class, fmt.temp("k{}", i))
 		seen |= last
 	}
 	testing.expect_value(t, seen, (u64(1) << WATCH_BITS) - 1)
-	testing.expect(t, watch_bit(d, .Class, "k0") == watch_bit(d, .Class, fmt.printf_alloc(context.temp_allocator, "k%d", fmt.value(WATCH_BITS))), "they share the first")
+	testing.expect(t, watch_bit(d, .Class, "k0") == watch_bit(d, .Class, fmt.temp("k{}", WATCH_BITS)), "they share the first")
 	testing.expect(t, watch_bit(d, .Class, "k1") != watch_bit(d, .Class, "k0"), "and only by turn")
 }

@@ -28,8 +28,8 @@ Cursor_Image :: struct {
 
 // The keyword as CSS writes it.
 cursor_keyword_name :: proc(c: Cursor) -> string {
-	name := fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Cursor) -> string { #partial switch _v { case .Auto: return "Auto"; case .Default: return "Default"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Pointer: return "Pointer"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Text: return "Text"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .Move: return "Move"; case .No_Drop: return "No_Drop"; case .Not_Allowed: return "Not_Allowed"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .N_Resize: return "N_Resize"; case .E_Resize: return "E_Resize"; case .S_Resize: return "S_Resize"; case .W_Resize: return "W_Resize"; case .Ne_Resize: return "Ne_Resize"; case .Nw_Resize: return "Nw_Resize"; case .Se_Resize: return "Se_Resize"; case .Sw_Resize: return "Sw_Resize"; case .Ew_Resize: return "Ew_Resize"; case .Ns_Resize: return "Ns_Resize"; case .Nesw_Resize: return "Nesw_Resize"; case .Nwse_Resize: return "Nwse_Resize"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(c)))
-	b := memory.allocator_make_slice(context.temp_allocator, u8, len(name))
+	name := fmt.temp("{}", (proc "contextless" (_v: Cursor) -> string { #partial switch _v { case .Auto: return "Auto"; case .Default: return "Default"; case .None: return "None"; case .Context_Menu: return "Context_Menu"; case .Help: return "Help"; case .Pointer: return "Pointer"; case .Progress: return "Progress"; case .Wait: return "Wait"; case .Cell: return "Cell"; case .Crosshair: return "Crosshair"; case .Text: return "Text"; case .Vertical_Text: return "Vertical_Text"; case .Alias: return "Alias"; case .Copy: return "Copy"; case .Move: return "Move"; case .No_Drop: return "No_Drop"; case .Not_Allowed: return "Not_Allowed"; case .Grab: return "Grab"; case .Grabbing: return "Grabbing"; case .All_Scroll: return "All_Scroll"; case .Col_Resize: return "Col_Resize"; case .Row_Resize: return "Row_Resize"; case .N_Resize: return "N_Resize"; case .E_Resize: return "E_Resize"; case .S_Resize: return "S_Resize"; case .W_Resize: return "W_Resize"; case .Ne_Resize: return "Ne_Resize"; case .Nw_Resize: return "Nw_Resize"; case .Se_Resize: return "Se_Resize"; case .Sw_Resize: return "Sw_Resize"; case .Ew_Resize: return "Ew_Resize"; case .Ns_Resize: return "Ns_Resize"; case .Nesw_Resize: return "Nesw_Resize"; case .Nwse_Resize: return "Nwse_Resize"; case .Zoom_In: return "Zoom_In"; case .Zoom_Out: return "Zoom_Out"; }; return "" })(c))
+	b := (memory.make_slice(u8, len(name), context.temp_allocator) or_else nil)
 	for i in 0 ..< len(name) {
 		ch := name[i]
 		switch {
@@ -92,7 +92,7 @@ cursor_url_of :: proc(v: css.Value) -> (string, bool) {
 // An image-set(): its candidates `<url> | <string> [<resolution> || type(<string>)]?`.
 @(private)
 cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
-	out := collections.array_alloc_make(cx.alloc, Cursor_Image_Src, 2)
+	out := collections.array_make(Cursor_Image_Src, 2, cx.alloc)
 	for part in css.split_commas(v.children, context.temp_allocator) {
 		items := split_items(part)
 		if len(items) == 0 || len(items) > 3 { return nil, false }
@@ -119,10 +119,10 @@ cursor_image_set :: proc(cx: ^Cx, v: css.Value) -> ([]Cursor_Image_Src, bool) {
 				return nil, false
 			}
 		}
-		if supported { collections.array_alloc_append(&out, Cursor_Image_Src{url = strings.clone_or_empty(cx.alloc, url), density = density}) }
+		if supported { collections.array_append(&out, Cursor_Image_Src{url = (strings.clone(url, cx.alloc) or_else ""), density = density}) }
 	}
 	if out.count == 0 && len(css.split_commas(v.children, context.temp_allocator)) == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 // Parses `cursor` into c.cursor and c.cursor_images. false: the declaration is invalid (and ignored).
@@ -134,12 +134,12 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 	if len(last) != 1 { return false }
 	kw, ok := cursor_keyword(last[0])
 	if !ok { return false }
-	images := collections.array_alloc_make(cx.alloc, Cursor_Image, len(parts) - 1)
+	images := collections.array_make(Cursor_Image, len(parts) - 1, cx.alloc)
 	// url(), image-set(), or light-dark() of two of them (CSS Color 5: the branch of the element's used color scheme)
 	image_of :: proc(cx: ^Cx, v: css.Value, nested: bool = false) -> ([]Cursor_Image_Src, bool) {
 		if u, ok := cursor_url_of(v); ok {
-			srcs := memory.allocator_make_slice(cx.alloc, Cursor_Image_Src, 1)
-			srcs[0] = {url = strings.clone_or_empty(cx.alloc, u), density = 1}
+			srcs := (memory.make_slice(Cursor_Image_Src, 1, cx.alloc) or_else nil)
+			srcs[0] = {url = (strings.clone(u, cx.alloc) or_else ""), density = 1}
 			return srcs, true
 		}
 		if v.kind != .Function { return nil, false }
@@ -174,10 +174,10 @@ parse_cursor :: proc(cx: ^Cx, vs: []css.Value, c: ^Computed) -> bool {
 			img.hotspot = {f32(x), f32(y)}
 			img.has_hotspot = true
 		}
-		collections.array_alloc_append(&images, img)
+		collections.array_append(&images, img)
 	}
 	c.cursor = kw
-	c.cursor_images = images.count > 0 ? collections.array_alloc_slice(&images) : nil
+	c.cursor_images = images.count > 0 ? collections.array_to_slice(&images) : nil
 	return true
 }
 
@@ -198,31 +198,31 @@ cursor_image_pick :: proc(img: Cursor_Image, dppx: f32) -> (Cursor_Image_Src, bo
 
 // The computed value as getComputedStyle serializes it: `url("a.png") 4 4, image-set("b.png" 2x), pointer`.
 cursor_css_text :: proc(c: ^Computed, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	num :: proc(b: ^strings.Allocator_Builder, v: f32) {
-		if v == f32(int(v)) { fmt.printf_builder(b, "%d", fmt.value(int(v))) } else { fmt.printf_builder(b, "%v", fmt.value(v)) }
+	b := strings.builder_make(0, allocator)
+	num :: proc(b: ^strings.Builder, v: f32) {
+		if v == f32(int(v)) { fmt.write(b, "{}", int(v)) } else { fmt.write(b, "{}", v) }
 	}
 	for img in c.cursor_images {
 		if len(img.srcs) == 1 && img.srcs[0].density == 1 {
-			fmt.printf_builder(&b, "url(\"%s\")", fmt.value(img.srcs[0].url))
+			fmt.write(&b, "url(\"{}\")", img.srcs[0].url)
 		} else {
-			strings.allocator_builder_append_string(&b, "image-set(")
+			strings.builder_write_string(&b, "image-set(")
 			for s, i in img.srcs {
-				if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
-				fmt.printf_builder(&b, "url(\"%s\") ", fmt.value(s.url))
+				if i > 0 { strings.builder_write_string(&b, ", ") }
+				fmt.write(&b, "url(\"{}\") ", s.url)
 				num(&b, s.density)
-				strings.allocator_builder_append_string(&b, "x")
+				strings.builder_write_string(&b, "x")
 			}
-			strings.allocator_builder_append_string(&b, ")")
+			strings.builder_write_string(&b, ")")
 		}
 		if img.has_hotspot {
-			strings.allocator_builder_append_string(&b, " ")
+			strings.builder_write_string(&b, " ")
 			num(&b, img.hotspot.x)
-			strings.allocator_builder_append_string(&b, " ")
+			strings.builder_write_string(&b, " ")
 			num(&b, img.hotspot.y)
 		}
-		strings.allocator_builder_append_string(&b, ", ")
+		strings.builder_write_string(&b, ", ")
 	}
-	strings.allocator_builder_append_string(&b, cursor_keyword_name(c.cursor))
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, cursor_keyword_name(c.cursor))
+	return strings.to_string(&b)
 }

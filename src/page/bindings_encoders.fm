@@ -27,7 +27,7 @@ Encoder_Obj :: struct {
 
 encoder_vt := Object_VTable{
 	name = "Encoder",
-	destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Encoder_Obj)(data)) },
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Encoder_Obj)(data), context.allocator) },
 }
 
 lookup_VideoEncoder :: proc(c: ^Call, h: u64) -> ^Encoder_Obj { return encoder_of(c.page, h, .Video) }
@@ -44,7 +44,7 @@ encoder_of :: proc(p: ^Page, h: u64, kind: Encoder_Kind) -> ^Encoder_Obj {
 encoder_new :: proc(c: ^Call, kind: Encoder_Kind, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
 	p := c.page
 	if !p.settings.webcodecs.enabled { return 0, fail(c, .Not_Supported, "WebCodecs is disabled.") }
-	e := memory.allocator_new(context.allocator, Encoder_Obj)
+	e := (memory.new(Encoder_Obj, context.allocator) or_else nil)
 	e.page = p
 	e.kind = kind
 	e.owner = c.owner

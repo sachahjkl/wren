@@ -8,7 +8,7 @@
 // it later behind these two procedures; a key that cannot be read back only disables the cache, it is never fatal.
 @(private)
 protect :: proc(data: []byte, allocator: Allocator = context.allocator) -> (out: []byte, ok: bool) {
-	out = memory.allocator_make_slice(allocator, byte, len(data))
+	out, _ = memory.make_slice(byte, len(data), allocator)
 	copy(out, data)
 	return out, true
 }

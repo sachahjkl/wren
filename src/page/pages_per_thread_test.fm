@@ -83,21 +83,21 @@ two_apps_pages_on_two_threads_keep_to_their_own :: proc(t: ^testing.T) {
 	thread.join(tb); thread.destroy(tb)
 
 	for s, k in ([2]^Side{&a, &b}) {
-		testing.expectf(t, s.styled == SIDE_PAGES, "side %d: every page has its styles (%d)", fmt.value(k), fmt.value(s.styled))
-		testing.expectf(t, s.listed == SIDE_PAGES, "side %d: its thread lists its own %d pages, not the other's (%d)", fmt.value(k), fmt.value(SIDE_PAGES), fmt.value(s.listed))
-		testing.expectf(t, s.own_found == SIDE_PAGES && s.other_found == 0, "side %d: page_by_id finds its pages (%d) and none of the other's (%d)", fmt.value(k), fmt.value(s.own_found), fmt.value(s.other_found))
-		testing.expectf(t, s.own_navs == SIDE_PAGES && s.other_navs == 0, "side %d: navigable_by_id finds its navigables (%d) and none of the other's (%d)", fmt.value(k), fmt.value(s.own_navs), fmt.value(s.other_navs))
-		testing.expectf(t, s.listed_after == 0 && s.navs_after == 0, "side %d: closed, its registries are empty (%d pages, %d navigables)", fmt.value(k), fmt.value(s.listed_after), fmt.value(s.navs_after))
+		testing.expectf(t, s.styled == SIDE_PAGES, "side {}: every page has its styles ({})", k, s.styled)
+		testing.expectf(t, s.listed == SIDE_PAGES, "side {}: its thread lists its own {} pages, not the other's ({})", k, SIDE_PAGES, s.listed)
+		testing.expectf(t, s.own_found == SIDE_PAGES && s.other_found == 0, "side {}: page_by_id finds its pages ({}) and none of the other's ({})", k, s.own_found, s.other_found)
+		testing.expectf(t, s.own_navs == SIDE_PAGES && s.other_navs == 0, "side {}: navigable_by_id finds its navigables ({}) and none of the other's ({})", k, s.own_navs, s.other_navs)
+		testing.expectf(t, s.listed_after == 0 && s.navs_after == 0, "side {}: closed, its registries are empty ({} pages, {} navigables)", k, s.listed_after, s.navs_after)
 	}
 	seen: collections.Map(u64, bool)
-	defer collections.map_alloc_destroy(&seen)
+	defer collections.map_destroy(&seen)
 	navs: collections.Map(u64, bool)
-	defer collections.map_alloc_destroy(&navs)
+	defer collections.map_destroy(&navs)
 	for s in ([2]^Side{&a, &b}) {
-		for id in s.page_ids { collections.map_alloc_set(&seen, id, true) }
-		for id in s.nav_ids { collections.map_alloc_set(&navs, id, true) }
+		for id in s.page_ids { collections.map_set(&seen, id, true) }
+		for id in s.nav_ids { collections.map_set(&navs, id, true) }
 	}
-	testing.expectf(t, seen.count == 2 * SIDE_PAGES && navs.count == 2 * SIDE_PAGES, "every id is unique in the process: %d pages, %d navigables", fmt.value(seen.count), fmt.value(navs.count))
+	testing.expectf(t, seen.count == 2 * SIDE_PAGES && navs.count == 2 * SIDE_PAGES, "every id is unique in the process: {} pages, {} navigables", seen.count, navs.count)
 }
 
 @(private = "file")

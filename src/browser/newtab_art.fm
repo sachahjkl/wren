@@ -113,7 +113,7 @@ Art_Settings :: struct {
 art_settings_from_prefs :: proc(p: ^config.Prefs) -> Art_Settings {
 	return Art_Settings{
 		enabled = config.bool_of(p, "browser.newtab.art.enabled"),
-		sources = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.newtab.art.sources")),
+		sources = (strings.clone(config.string_of(p, "browser.newtab.art.sources"), context.allocator) or_else ""),
 		window = int(config.int_of(p, "browser.newtab.art.window")),
 		max_cache_bytes = config.int_of(p, "browser.newtab.art.max_cache_mb") * (1 << 20),
 		refresh_ms = config.float_of(p, "browser.newtab.art.refresh_hours") * 3_600_000,
@@ -130,7 +130,7 @@ art_settings_from_prefs :: proc(p: ^config.Prefs) -> Art_Settings {
 }
 
 art_settings_destroy :: proc(s: ^Art_Settings) {
-	memory.allocator_free_string(context.allocator, s.sources)
+	memory.free(s.sources, context.allocator)
 	s^ = {}
 }
 
@@ -157,8 +157,8 @@ Art_Item :: struct {
 }
 
 art_item_destroy :: proc(it: ^Art_Item) {
-	memory.allocator_free_string(context.allocator, it.id); memory.allocator_free_string(context.allocator, it.file); memory.allocator_free_string(context.allocator, it.source); memory.allocator_free_string(context.allocator, it.title); memory.allocator_free_string(context.allocator, it.artist)
-	memory.allocator_free_string(context.allocator, it.date); memory.allocator_free_string(context.allocator, it.museum); memory.allocator_free_string(context.allocator, it.record); memory.allocator_free_string(context.allocator, it.license)
+	memory.free(it.id, context.allocator); memory.free(it.file, context.allocator); memory.free(it.source, context.allocator); memory.free(it.title, context.allocator); memory.free(it.artist, context.allocator)
+	memory.free(it.date, context.allocator); memory.free(it.museum, context.allocator); memory.free(it.record, context.allocator); memory.free(it.license, context.allocator)
 	it^ = {}
 }
 
@@ -230,16 +230,16 @@ Art_Candidate :: struct {
 }
 
 art_candidate_destroy :: proc(c: ^Art_Candidate) {
-	memory.allocator_free_string(context.allocator, c.id); memory.allocator_free_string(context.allocator, c.image_url); memory.allocator_free_string(context.allocator, c.source); memory.allocator_free_string(context.allocator, c.title); memory.allocator_free_string(context.allocator, c.artist)
-	memory.allocator_free_string(context.allocator, c.date); memory.allocator_free_string(context.allocator, c.museum); memory.allocator_free_string(context.allocator, c.record); memory.allocator_free_string(context.allocator, c.license)
+	memory.free(c.id, context.allocator); memory.free(c.image_url, context.allocator); memory.free(c.source, context.allocator); memory.free(c.title, context.allocator); memory.free(c.artist, context.allocator)
+	memory.free(c.date, context.allocator); memory.free(c.museum, context.allocator); memory.free(c.record, context.allocator); memory.free(c.license, context.allocator)
 	c^ = {}
 }
 
 art_candidate_clone :: proc(c: Art_Candidate) -> Art_Candidate {
 	return Art_Candidate{
-		id = strings.clone_or_empty(context.allocator, c.id), image_url = strings.clone_or_empty(context.allocator, c.image_url), source = strings.clone_or_empty(context.allocator, c.source),
-		title = strings.clone_or_empty(context.allocator, c.title), artist = strings.clone_or_empty(context.allocator, c.artist), date = strings.clone_or_empty(context.allocator, c.date),
-		museum = strings.clone_or_empty(context.allocator, c.museum), record = strings.clone_or_empty(context.allocator, c.record), license = strings.clone_or_empty(context.allocator, c.license), size = c.size,
+		id = (strings.clone(c.id, context.allocator) or_else ""), image_url = (strings.clone(c.image_url, context.allocator) or_else ""), source = (strings.clone(c.source, context.allocator) or_else ""),
+		title = (strings.clone(c.title, context.allocator) or_else ""), artist = (strings.clone(c.artist, context.allocator) or_else ""), date = (strings.clone(c.date, context.allocator) or_else ""),
+		museum = (strings.clone(c.museum, context.allocator) or_else ""), record = (strings.clone(c.record, context.allocator) or_else ""), license = (strings.clone(c.license, context.allocator) or_else ""), size = c.size,
 	}
 }
 
@@ -249,9 +249,9 @@ art_candidate_clone :: proc(c: Art_Candidate) -> Art_Candidate {
 
 art_init :: proc(app: ^App) {
 	app.art.app = app
-	app.art.ready = collections.array_alloc_make(base.process_allocator(), ^Art_Item, 0)
-	app.art.recent = collections.array_alloc_make(base.process_allocator(), string, 0)
-	app.art.candidates = collections.array_alloc_make(base.process_allocator(), Art_Candidate, 0)
+	app.art.ready = collections.array_make(^Art_Item, 0, base.process_allocator())
+	app.art.recent = collections.array_make(string, 0, base.process_allocator())
+	app.art.candidates = collections.array_make(Art_Candidate, 0, base.process_allocator())
 	config.bind(&app.prefs, "browser.newtab.art.", &app.art.cfg, art_settings_from_prefs, destroy = art_settings_destroy, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
 		a := (^App)(user)
 		// turning the option off while it ran stops it at once and lets the next new tab be the plain start page again
@@ -289,15 +289,15 @@ art_destroy :: proc(app: ^App) {
 	// `current`, if it was consumed, is no longer in `ready`: it was shown, so it leaves the disk too. If it is still in `ready` it is freed with it.
 	if app.art.current != nil && !art_in_ready(app.art.current) { art_drop(app.art.current) }
 	if app.art.retired != nil { art_drop(app.art.retired) }
-	for it in collections.array_alloc_slice(&app.art.ready) { art_item_destroy(it); memory.allocator_free_ptr(context.allocator, it) }
-	collections.array_alloc_destroy(&app.art.ready)
-	for s in collections.array_alloc_slice(&app.art.recent) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&app.art.recent)
-	for &c in collections.array_alloc_slice(&app.art.candidates) { art_candidate_destroy(&c) }
-	collections.array_alloc_destroy(&app.art.candidates)
+	for it in collections.to_slice(&app.art.ready) { art_item_destroy(it); memory.free(it, context.allocator) }
+	collections.destroy(&app.art.ready)
+	for s in collections.to_slice(&app.art.recent) { memory.free(s, context.allocator) }
+	collections.destroy(&app.art.recent)
+	for &c in collections.to_slice(&app.art.candidates) { art_candidate_destroy(&c) }
+	collections.destroy(&app.art.candidates)
 	art_candidate_destroy(&app.art.dl)
 	art_settings_destroy(&app.art.cfg)
-	memory.allocator_free_string(context.allocator, app.art.dir)
+	memory.free(app.art.dir, context.allocator)
 	app.art = {}
 }
 
@@ -373,14 +373,14 @@ art_pump :: proc() {
 	if app.art.candidates.count > 0 {
 		if app.art.ready.count == 0 {
 			best := app.art.candidates.count - 1
-			for c, i in collections.array_alloc_slice(&app.art.candidates) { if c.size > 0 && (app.art.candidates.data[best].size <= 0 || c.size < app.art.candidates.data[best].size) { best = i } }
+			for c, i in collections.to_slice(&app.art.candidates) { if c.size > 0 && (app.art.candidates.data[best].size <= 0 || c.size < app.art.candidates.data[best].size) { best = i } }
 			c := app.art.candidates.data[best]
-			collections.array_alloc_ordered_remove(&app.art.candidates, best)
+			collections.ordered_remove(&app.art.candidates, best)
 			if art_have_id(c.id) { art_candidate_destroy(&c); art_pump(); return }
 			art_download(c)
 			return
 		}
-		c := collections.array_alloc_pop_or_zero(&app.art.candidates)
+		c := (collections.pop(&app.art.candidates) or_else {})
 		if art_have_id(c.id) { art_candidate_destroy(&c); art_pump(); return }   // already cached: skip, no request
 		art_download(c)
 		return
@@ -431,13 +431,13 @@ art_ok :: proc() { the_app.art.fails = 0 }
 @(private = "file")
 art_sources_list :: proc() -> []string {
 	s := the_app.art.cfg.sources
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for part in strings.split_alloc(context.temp_allocator, s, ",") {
+	out := collections.array_make(string, 0, context.temp_allocator)
+	for part in (strings.split(s, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(part)
-		if t == "cleveland" || t == "commons" { collections.array_alloc_append(&out, t) }
+		if t == "cleveland" || t == "commons" { collections.append(&out, t) }
 	}
-	if out.count == 0 { collections.array_alloc_append(&out, "cleveland") }
-	return collections.array_alloc_slice(&out)
+	if out.count == 0 { collections.append(&out, "cleveland") }
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
@@ -477,7 +477,7 @@ art_cleveland_list :: proc() {
 	the_app.art.phase = .Listing
 	// a random slice of the ~3900 CC0 paintings so the window is varied; the fields we need only
 	skip := int(rand.next_bounded_u64(&_odin2fm_default_rng, u64(3800)))
-	url := fmt.printf_alloc(context.temp_allocator, "%s?cc0=1&type=Painting&has_image=1&limit=%d&skip=%d&fields=id,title,creators,creation_date,images,url,department", fmt.value(CLEVELAND_API), fmt.value(max(the_app.art.cfg.window, 8)), fmt.value(skip))
+	url := fmt.temp("{}?cc0=1&type=Painting&has_image=1&limit={}&skip={}&fields=id,title,creators,creation_date,images,url,department", CLEVELAND_API, max(the_app.art.cfg.window, 8), skip)
 	art_get(url, 4 << 20, art_cleveland_event)
 }
 
@@ -499,7 +499,7 @@ art_cleveland_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 // Appends candidates from a Cleveland listing. Returns how many were added.
 @(private = "file")
 art_cleveland_parse :: proc(body: []byte) -> int {
-	v, err := json.parse_value(context.temp_allocator, body)
+	v, err := json.parse(body, {}, context.temp_allocator)
 	if err.kind != .None { return 0 }
 	obj, is_obj := v.(json.Object)
 	if !is_obj { return 0 }
@@ -514,18 +514,18 @@ art_cleveland_parse :: proc(body: []byte) -> int {
 		id := 0
 		if n, h := (json.object_get(&o, "id") or_else nil).(json.Float); h { id = int(n) }
 		c := Art_Candidate{
-			id = fmt.printf_alloc(context.allocator, "cleveland:%d", fmt.value(id)),
-			image_url = strings.clone_or_empty(context.allocator, img),
-			source = strings.clone_or_empty(context.allocator, "cleveland"),
+			id = fmt.to_string("cleveland:{}", id, allocator = context.allocator),
+			image_url = (strings.clone(img, context.allocator) or_else ""),
+			source = (strings.clone("cleveland", context.allocator) or_else ""),
 			title = art_json_str(o, "title"),
 			artist = art_cleveland_creator(o),
 			date = art_json_str(o, "creation_date"),
-			museum = strings.clone_or_empty(context.allocator, "Cleveland Museum of Art"),
+			museum = (strings.clone("Cleveland Museum of Art", context.allocator) or_else ""),
 			record = art_json_str(o, "url"),
-			license = strings.clone_or_empty(context.allocator, "CC0"),
+			license = (strings.clone("CC0", context.allocator) or_else ""),
 			size = size,
 		}
-		collections.array_alloc_append(&the_app.art.candidates, c)
+		collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 	return added
@@ -550,14 +550,15 @@ art_cleveland_image :: proc(o: json.Object) -> (url: string, size: i64) {
 @(private = "file")
 art_cleveland_creator :: proc(o: json.Object) -> string {
 	arr, has := (json.object_get(&o, "creators") or_else nil).(json.Array)
-	if !has || arr.count == 0 { return strings.clone_or_empty(context.allocator, "") }
-	first, ok := arr.data[0].(json.Object)
-	if !ok { return strings.clone_or_empty(context.allocator, "") }
+	creators := json.array_slice(&arr)
+	if !has || len(creators) == 0 { return (strings.clone("", context.allocator) or_else "") }
+	first, ok := creators[0].(json.Object)
+	if !ok { return (strings.clone("", context.allocator) or_else "") }
 	// "description" is "Artist (role)"; "Vincent van Gogh (Dutch, 1853–1890)". The name before the first parenthesis reads best.
 	if d, h := (json.object_get(&first, "description") or_else nil).(json.String); h && d != "" {
 		s := string(d)
 		if i := strings.index_byte(s, '('); i > 0 { s = strings.trim_space(s[:i]) }
-		return strings.clone_or_empty(context.allocator, s)
+		return (strings.clone(s, context.allocator) or_else "")
 	}
 	return art_json_str(first, "name")
 }
@@ -580,7 +581,7 @@ art_commons_list :: proc() {
 	cat := ART_COMMONS_CATEGORIES[int(rand.next_bounded_u64(&_odin2fm_default_rng, u64(len(ART_COMMONS_CATEGORIES))))]
 	width := max(1920, the_app.art.cfg.min_width_px)
 	// categorymembers as a generator, imageinfo for each: url at a bounded width, the mime, the size, the licence metadata
-	url := fmt.printf_alloc(context.temp_allocator, "%s?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=%d&gcmtitle=%s&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=%d", fmt.value(COMMONS_API), fmt.value(max(the_app.art.cfg.window, 8)), fmt.value(url.percent_encoded(cat, url.UNRESERVED)), fmt.value(width))
+	url := fmt.temp("{}?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit={}&gcmtitle={}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth={}", COMMONS_API, max(the_app.art.cfg.window, 8), url.percent_encoded(cat, url.UNRESERVED), width)
 	art_get(url, 6 << 20, art_commons_event)
 }
 
@@ -601,7 +602,7 @@ art_commons_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 
 @(private = "file")
 art_commons_parse :: proc(body: []byte) -> int {
-	v, err := json.parse_value(context.temp_allocator, body)
+	v, err := json.parse(body, {}, context.temp_allocator)
 	if err.kind != .None { return 0 }
 	obj, is_obj := v.(json.Object)
 	if !is_obj { return 0 }
@@ -615,8 +616,9 @@ art_commons_parse :: proc(body: []byte) -> int {
 		if !ok { continue }
 		title := art_json_str_borrow(o, "title")
 		ii, hii := (json.object_get(&o, "imageinfo") or_else nil).(json.Array)
-		if !hii || ii.count == 0 { continue }
-		info, iok := ii.data[0].(json.Object)
+		ii_slice := json.array_slice(&ii)
+		if !hii || len(ii_slice) == 0 { continue }
+		info, iok := ii_slice[0].(json.Object)
 		if !iok { continue }
 		mime := art_json_str_borrow(info, "mime")
 		if !strings.has_prefix(mime, "image/") { continue }
@@ -631,17 +633,17 @@ art_commons_parse :: proc(body: []byte) -> int {
 		obj_title := hmeta ? art_commons_strip_html(art_commons_meta(meta, "ObjectName")) : ""
 		if obj_title == "" { obj_title = art_commons_file_title(title) }
 		c := Art_Candidate{
-			id = (strings.concatenate(context.allocator, []string{"commons:", title}) or_else ""),
-			image_url = strings.clone_or_empty(context.allocator, img),
-			source = strings.clone_or_empty(context.allocator, "commons"),
-			title = strings.clone_or_empty(context.allocator, obj_title),
-			artist = strings.clone_or_empty(context.allocator, artist),
-			date = strings.clone_or_empty(context.allocator, date),
-			museum = strings.clone_or_empty(context.allocator, "Wikimedia Commons"),
-			record = (strings.concatenate(context.allocator, []string{"https://commons.wikimedia.org/wiki/", url.percent_encoded(title, url.UNRESERVED)}) or_else ""),
-			license = strings.clone_or_empty(context.allocator, license == "" ? "Public domain" : license),
+			id = (strings.concatenate([]string{"commons:", title}, context.allocator) or_else ""),
+			image_url = (strings.clone(img, context.allocator) or_else ""),
+			source = (strings.clone("commons", context.allocator) or_else ""),
+			title = (strings.clone(obj_title, context.allocator) or_else ""),
+			artist = (strings.clone(artist, context.allocator) or_else ""),
+			date = (strings.clone(date, context.allocator) or_else ""),
+			museum = (strings.clone("Wikimedia Commons", context.allocator) or_else ""),
+			record = (strings.concatenate([]string{"https://commons.wikimedia.org/wiki/", url.percent_encoded(title, url.UNRESERVED)}, context.allocator) or_else ""),
+			license = (strings.clone(license == "" ? "Public domain" : license, context.allocator) or_else ""),
 		}
-		collections.array_alloc_append(&the_app.art.candidates, c)
+		collections.append(&the_app.art.candidates, c)
 		added += 1
 	}
 	return added
@@ -659,7 +661,7 @@ art_commons_meta :: proc(meta: json.Object, key: string) -> string {
 // non-commercial, no-derivatives, fair-use or unknown is refused.
 @(private = "file")
 art_license_free :: proc(short, code: string) -> bool {
-	s := base.ascii_lower((strings.concatenate(context.temp_allocator, []string{short, " ", code}) or_else ""))
+	s := base.ascii_lower((strings.concatenate([]string{short, " ", code}, context.temp_allocator) or_else ""))
 	if strings.contains(s, "non-commercial") || strings.contains(s, "noncommercial") || strings.contains(s, "-nc") { return false }
 	if strings.contains(s, "no derivative") || strings.contains(s, "-nd") || strings.contains(s, "fair use") { return false }
 	if strings.contains(s, "public domain") || strings.contains(s, "pd-") || strings.contains(s, "cc0") { return true }
@@ -671,16 +673,16 @@ art_license_free :: proc(short, code: string) -> bool {
 @(private = "file")
 art_commons_strip_html :: proc(s: string) -> string {
 	if strings.index_byte(s, '<') < 0 { return s }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	in_tag := false
 	for c in s {
 		switch c {
 		case '<': in_tag = true
 		case '>': in_tag = false
-		case: if !in_tag { strings.allocator_builder_append_rune(&sb, u32(c)) }
+		case: if !in_tag { strings.builder_write_rune(&sb, rune(u32(c))) }
 		}
 	}
-	return strings.trim_space(strings.allocator_builder_to_string(&sb))
+	return strings.trim_space(strings.to_string(&sb))
 }
 
 // "File:Vincent van Gogh - Wheatfield.jpg" -> "Wheatfield" (a readable fallback when ObjectName is missing).
@@ -746,7 +748,7 @@ art_validate :: proc(data: []byte) {
 	}
 	if app.art.port == 0 { app.art.port = images.port_open(&app.loop, art_validated, nil) }
 	if app.art.port == 0 { art_continue(); return }
-	bytes := memory.allocator_make_slice(context.allocator, byte, len(data))
+	bytes := (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(bytes, data)
 	app.art.blob = images.blob_make(bytes)
 	lim := app.page_settings.images.limits
@@ -809,7 +811,7 @@ Art_Encode_Job :: struct {
 art_encode :: proc(blob: ^images.Blob, img: ^images.Image, w, h: int) {
 	app := the_app.art.app
 	if !art_ensure_dir() { images.blob_release(blob); images.image_destroy(img); art_candidate_destroy(&app.art.dl); art_continue(); return }
-	j := memory.allocator_new(context.allocator, Art_Encode_Job)
+	j := (memory.new(Art_Encode_Job, context.allocator) or_else nil)
 	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, quality = app.art.cfg.jpeg_quality, c = app.art.dl, blob = blob, image = img}
 	j.item.width, j.item.height = w, h
 	app.art.dl = {}   // ownership moved into the job
@@ -825,7 +827,7 @@ art_reencoded :: proc(source: []byte, img: ^images.Image, quality: f32, allocato
 	if !img.reduced && len(source) <= ART_KEEP_AS_IS_BYTES { return nil }
 	out, ok := images.encode_rgba(img.frames[0].pixels, img.width, img.height, .Jpeg, quality, false, allocator)
 	if !ok { return nil }
-	if len(out) >= len(source) { memory.allocator_free_slice(allocator, out); return nil }
+	if len(out) >= len(source) { memory.free(out, allocator); return nil }
 	return out
 }
 
@@ -844,14 +846,15 @@ art_encode_work :: proc(data: rawptr) {
 	j.image = nil
 	c := j.c
 	j.c = {}   // what it owns goes to the item, but for what the item has no use for
-	defer { memory.allocator_free_string(context.allocator, c.image_url) }
-	name := (strings.concatenate(context.temp_allocator, []string{art_safe_stem(c.id), ext}) or_else "")
+	defer { memory.free(c.image_url, context.allocator) }
+	name := (strings.concatenate([]string{art_safe_stem(c.id), ext}, context.temp_allocator) or_else "")
+	fetched_s, _ := time.instant_to_unix_seconds(time.instant_now())
 	j.item = Art_Item{
 		format = ART_CACHE_FORMAT, id = c.id, file = name, source = c.source, title = c.title, artist = c.artist, date = c.date, museum = c.museum, record = c.record,
-		license = c.license, width = w, height = h, bytes = i64(len(kept)), fetched = i64(time.time_unix_seconds(time.now())),
+		license = c.license, width = w, height = h, bytes = i64(len(kept)), fetched = fetched_s,
 	}
-	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.allocator_builder_make(_a); _q :: proc(_bb: ^strings.Allocator_Builder, _aa: Allocator, _s: string) { strings.allocator_builder_append_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.allocator_builder_append_string(_bb, "\\\""); case '\\': strings.allocator_builder_append_string(_bb, "\\\\"); case '\n': strings.allocator_builder_append_string(_bb, "\\n"); case '\r': strings.allocator_builder_append_string(_bb, "\\r"); case '\t': strings.allocator_builder_append_string(_bb, "\\t"); case: if _c < 0x20 { strings.allocator_builder_append_string(_bb, fmt.printf_alloc(_aa, "\\u%04x", fmt.value(int(_c)))) } else { strings.allocator_builder_append_byte(_bb, _c) } } }; strings.allocator_builder_append_byte(_bb, '"') }; strings.allocator_builder_append_byte(&_b, '{'); _q(&_b, _a, "format"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.format)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "id"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.id); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "file"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.file); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "source"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.source); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "title"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.title); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "artist"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.artist); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "date"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.date); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "museum"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.museum); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "record"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.record); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "license"); strings.allocator_builder_append_byte(&_b, ':'); _q(&_b, _a, _val.license); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "width"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.width)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "height"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.height)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "bytes"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.bytes)); strings.allocator_builder_append_byte(&_b, ','); _q(&_b, _a, "fetched"); strings.allocator_builder_append_byte(&_b, ':'); fmt.printf_builder(&_b, "%d", fmt.value(_val.fetched)); strings.allocator_builder_append_byte(&_b, '}'); return transmute([]u8)strings.allocator_builder_to_string(&_b), json.Parse_Error{} })(j.item, context.temp_allocator)   // (the image's name, not its path: the folder may move with the profile)
-	j.item.file = (strings.concatenate(context.allocator, []string{j.dir, "/", name}) or_else "")
+	meta, merr := (proc(_val: Art_Item, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.builder_make(0, _a); _q :: proc(_bb: ^strings.Builder, _aa: Allocator, _s: string) { strings.builder_write_byte(_bb, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.builder_write_string(_bb, "\\\""); case '\\': strings.builder_write_string(_bb, "\\\\"); case '\n': strings.builder_write_string(_bb, "\\n"); case '\r': strings.builder_write_string(_bb, "\\r"); case '\t': strings.builder_write_string(_bb, "\\t"); case: if _c < 0x20 { strings.builder_write_string(_bb, fmt.to_string("\\u{:04x}", int(_c), allocator = _aa)) } else { strings.builder_write_byte(_bb, _c) } } }; strings.builder_write_byte(_bb, '"') }; strings.builder_write_byte(&_b, '{'); _q(&_b, _a, "format"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.format); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "id"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.id); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "file"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.file); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "source"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.source); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "title"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.title); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "artist"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.artist); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "date"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.date); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "museum"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.museum); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "record"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.record); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "license"); strings.builder_write_byte(&_b, ':'); _q(&_b, _a, _val.license); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "width"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.width); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "height"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.height); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "bytes"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.bytes); strings.builder_write_byte(&_b, ','); _q(&_b, _a, "fetched"); strings.builder_write_byte(&_b, ':'); fmt.write(&_b, "{}", _val.fetched); strings.builder_write_byte(&_b, '}'); return transmute([]u8)strings.to_string(&_b), json.Parse_Error{} })(j.item, context.temp_allocator)   // (the image's name, not its path: the folder may move with the profile)
+	j.item.file = (strings.concatenate([]string{j.dir, "/", name}, context.allocator) or_else "")
 	if merr.kind != .None { return }
 	if !host.file_put(j.writer, j.item.file, kept) { return }
 	j.ok = host.file_put(j.writer, art_meta_path(j.item.file), meta)
@@ -860,7 +863,7 @@ art_encode_work :: proc(data: rawptr) {
 @(private = "file")
 art_encode_done :: proc(data: rawptr) {
 	j := (^Art_Encode_Job)(data)
-	defer memory.allocator_free_ptr(context.allocator, j)
+	defer memory.free(j, context.allocator)
 	app := the_app.art.app
 	app.art.jobs -= 1
 	images.blob_release(j.blob)
@@ -870,9 +873,9 @@ art_encode_done :: proc(data: rawptr) {
 		if j.gen == app.art.gen { art_continue() }
 		return
 	}
-	it := memory.allocator_new(context.allocator, Art_Item)
+	it := (memory.new(Art_Item, context.allocator) or_else nil)
 	it^ = j.item
-	collections.array_alloc_append(&app.art.ready, it)
+	collections.append(&app.art.ready, it)
 	art_fill_waiting(app)   // an art new tab that showed no painting yet shows this one
 	request_frames(app, 1)
 	art_continue()
@@ -895,7 +898,7 @@ Art_Scan_Job :: struct {
 @(private = "file")
 art_scan :: proc(app: ^App) {
 	if app.art.scan != .Not_Yet || !art_ensure_dir() { return }
-	j := memory.allocator_new(context.allocator, Art_Scan_Job)
+	j := (memory.new(Art_Scan_Job, context.allocator) or_else nil)
 	j^ = {alloc = context.allocator, writer = &app.writer, gen = app.art.gen, dir = app.art.dir, window = app.art.cfg.window, max_bytes = app.art.cfg.max_cache_bytes}
 	app.art.scan = .Running
 	app.art.jobs += 1
@@ -907,41 +910,41 @@ art_scan_work :: proc(data: rawptr) {
 	j := (^Art_Scan_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = j.alloc; context = _ctx_0
 	if !art_dir_make(j.dir) { return }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, j.dir)
+	entries, err := os.read_directory(j.dir, context.temp_allocator)
 	if err != .None { return }
-	found := collections.array_alloc_make(context.temp_allocator, ^Art_Item, 0)
+	found := collections.array_make(^Art_Item, 0, context.temp_allocator)
 	for e in entries {
 		if e.type == .Directory || !strings.has_suffix(e.name, ".json") { continue }
-		if it := art_item_read(j.dir, e.fullpath); it != nil { collections.array_alloc_append(&found, it) }
+		if it := art_item_read(j.dir, e.fullpath); it != nil { collections.append(&found, it) }
 	}
-	slice.sort_by(collections.array_alloc_slice(&found), proc(a, b: ^Art_Item) -> bool { return a.fetched > b.fetched })   // the newest stay
+	slice.sort_by(collections.to_slice(&found), proc(a, b: ^Art_Item) -> bool { return a.fetched > b.fetched })   // the newest stay
 	total: i64 = 0
-	for it in collections.array_alloc_slice(&found) {
+	for it in collections.to_slice(&found) {
 		if j.items.count < j.window && total + it.bytes <= j.max_bytes {
 			total += it.bytes
-			collections.array_alloc_append(&j.items, it)
+			collections.append(&j.items, it)
 		} else {
 			art_item_destroy(it)
-			memory.allocator_free_ptr(context.allocator, it)
+			memory.free(it, context.allocator)
 		}
 	}
-	for e in entries { if e.type != .Directory && !art_names_file(collections.array_alloc_slice(&j.items), e.name) { _ = host.file_drop(j.writer, e.fullpath) } }
+	for e in entries { if e.type != .Directory && !art_names_file(collections.to_slice(&j.items), e.name) { _ = host.file_drop(j.writer, e.fullpath) } }
 }
 
 // The painting a JSON file describes, nil when it is of another format or its image is not there.
 @(private = "file")
 art_item_read :: proc(dir, path: string) -> ^Art_Item {
-	text, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	text, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return nil }
-	it := memory.allocator_new(context.allocator, Art_Item)
-	val, perr := json.parse_value(context.temp_allocator, text)
+	it := (memory.new(Art_Item, context.allocator) or_else nil)
+	val, perr := json.parse(text, {}, context.temp_allocator)
 	obj, is_obj := val.(json.Object)
 	if perr.kind == .None && is_obj {
 		get_s :: proc(o: ^json.Object, k: string) -> string {
 			v, ok := json.object_get(o, k)
 			if !ok { return "" }
 			s, is_s := v.(json.String)
-			return is_s ? strings.clone_or_empty(context.allocator, string(s)) : ""
+			return is_s ? (strings.clone(string(s), context.allocator) or_else "") : ""
 		}
 		get_i :: proc(o: ^json.Object, k: string) -> i64 {
 			v, ok := json.object_get(o, k)
@@ -965,8 +968,8 @@ art_item_read :: proc(dir, path: string) -> ^Art_Item {
 		it.bytes   = get_i(&obj, "bytes")
 		it.fetched = get_i(&obj, "fetched")
 		if it.format == ART_CACHE_FORMAT && it.id != "" && it.file != "" && strings.index_any(it.file, "/\\") < 0 {
-			full := (strings.concatenate(context.allocator, []string{dir, "/", it.file}) or_else "")
-			memory.allocator_free_string(context.allocator, it.file)
+			full := (strings.concatenate([]string{dir, "/", it.file}, context.allocator) or_else "")
+			memory.free(it.file, context.allocator)
 			it.file = full
 			if info, serr := os.stat(full, context.temp_allocator); serr == .None && info.size > 0 {
 				it.bytes = info.size
@@ -975,7 +978,7 @@ art_item_read :: proc(dir, path: string) -> ^Art_Item {
 		}
 	}
 	art_item_destroy(it)
-	memory.allocator_free_ptr(context.allocator, it)
+	memory.free(it, context.allocator)
 	return nil
 }
 
@@ -993,15 +996,15 @@ art_names_file :: proc(items: []^Art_Item, name: string) -> bool {
 @(private = "file")
 art_scan_done :: proc(data: rawptr) {
 	j := (^Art_Scan_Job)(data)
-	defer memory.allocator_free_ptr(context.allocator, j)
+	defer memory.free(j, context.allocator)
 	app := the_app.art.app
 	app.art.jobs -= 1
 	app.art.scan = .Done
-	for it in collections.array_alloc_slice(&j.items) {
-		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.allocator_free_ptr(context.allocator, it) } else { collections.array_alloc_append(&app.art.ready, it) }
+	for it in collections.to_slice(&j.items) {
+		if j.gen != app.art.gen || art_have_id(it.id) { art_item_destroy(it); memory.free(it, context.allocator) } else { collections.append(&app.art.ready, it) }
 	}
 	has_items := j.items.count > 0 && j.gen == app.art.gen
-	collections.array_alloc_destroy(&j.items)
+	collections.destroy(&j.items)
 	if has_items {
 		art_fill_waiting(app)
 		request_frames(app, 1)
@@ -1016,22 +1019,22 @@ art_scan_done :: proc(data: rawptr) {
 // that write or read it make it (art_dir_make, on the blocking pool).
 @(private = "file")
 art_ensure_dir :: proc() -> bool {
-	if the_app.art.dir == "" { the_app.art.dir = (strings.concatenate(context.allocator, []string{the_app.art.app.profile_dir, "/tmp/newtab-art"}) or_else "") }
+	if the_app.art.dir == "" { the_app.art.dir = (strings.concatenate([]string{the_app.art.app.profile_dir, "/tmp/newtab-art"}, context.allocator) or_else "") }
 	return true
 }
 
 @(private = "file")
-art_dir_make :: proc(dir: string) -> bool { return os.make_directory_all_err(dir) == .None || os.is_dir(dir) }
+art_dir_make :: proc(dir: string) -> bool { return os.make_directory_all(dir) == .None || os.is_dir(dir) }
 
 @(private = "file")
 art_purge_over_cap :: proc() {
 	if the_app.art.dir == "" { return }
 	total: i64 = 0
-	for it in collections.array_alloc_slice(&the_app.art.ready) { total += it.bytes }
+	for it in collections.to_slice(&the_app.art.ready) { total += it.bytes }
 	// oldest ready items go first until under the cap (never the current pick: it may still be on screen)
 	for total > the_app.art.cfg.max_cache_bytes && the_app.art.ready.count > 1 {
 		oldest := -1
-		for it, i in collections.array_alloc_slice(&the_app.art.ready) {
+		for it, i in collections.to_slice(&the_app.art.ready) {
 			if the_app.art.current != nil && it.id == the_app.art.current.id { continue }
 			if oldest < 0 || the_app.art.ready.data[i].fetched < the_app.art.ready.data[oldest].fetched { oldest = i }
 		}
@@ -1040,8 +1043,8 @@ art_purge_over_cap :: proc() {
 		total -= it.bytes
 		art_delete_files(it)
 		art_item_destroy(it)
-		memory.allocator_free_ptr(context.allocator, it)
-		collections.array_alloc_ordered_remove(&the_app.art.ready, oldest)
+		memory.free(it, context.allocator)
+		collections.ordered_remove(&the_app.art.ready, oldest)
 	}
 }
 
@@ -1060,14 +1063,14 @@ art_stem :: proc(name: string) -> string {
 }
 
 @(private = "file")
-art_meta_path :: proc(file: string) -> string { return (strings.concatenate(context.temp_allocator, []string{art_stem(file), ".json"}) or_else "") }
+art_meta_path :: proc(file: string) -> string { return (strings.concatenate([]string{art_stem(file), ".json"}, context.temp_allocator) or_else "") }
 
 // The painting and everything of it.
 @(private = "file")
 art_drop :: proc(it: ^Art_Item) {
 	art_delete_files(it)
 	art_item_destroy(it)
-	memory.allocator_free_ptr(context.allocator, it)
+	memory.free(it, context.allocator)
 }
 
 // Cleared with "Clear browsing data" (site_data_ui.odin's cache kind): every cached painting and its metadata go, and the
@@ -1079,27 +1082,27 @@ art_clear_cache :: proc() {
 	the_app.art.current = nil
 	if the_app.art.retired != nil { art_drop(the_app.art.retired) }
 	the_app.art.retired = nil
-	for it in collections.array_alloc_slice(&the_app.art.ready) { art_drop(it) }
-	collections.array_alloc_clear(&the_app.art.ready)
-	for s in collections.array_alloc_slice(&the_app.art.recent) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_clear(&the_app.art.recent)
+	for it in collections.to_slice(&the_app.art.ready) { art_drop(it) }
+	collections.clear(&the_app.art.ready)
+	for s in collections.to_slice(&the_app.art.recent) { memory.free(s, context.allocator) }
+	collections.clear(&the_app.art.recent)
 	if the_app.art.dir != "" {
 		// remove any stray files the folder still holds (a crash between the image and its metadata): listed by the blocking
 		// pool, removed through the profile's writer
 		Art_Sweep :: struct { dir: string, files: collections.Array(string) }
-		j := memory.allocator_new(context.allocator, Art_Sweep)
-		j.dir = strings.clone_or_empty(context.allocator, the_app.art.dir)
-		drop :: proc(data: rawptr) { j := (^Art_Sweep)(data); for f in collections.array_alloc_slice(&j.files) { memory.allocator_free_string(context.allocator, f) }; collections.array_alloc_destroy(&j.files); memory.allocator_free_string(context.allocator, j.dir); memory.allocator_free_ptr(context.allocator, j) }
+		j := (memory.new(Art_Sweep, context.allocator) or_else nil)
+		j.dir = (strings.clone(the_app.art.dir, context.allocator) or_else "")
+		drop :: proc(data: rawptr) { j := (^Art_Sweep)(data); for f in collections.to_slice(&j.files) { memory.free(f, context.allocator) }; collections.destroy(&j.files); memory.free(j.dir, context.allocator); memory.free(j, context.allocator) }
 		host.run_blocking(&the_app.blocking, proc(data: rawptr) {
 			j := (^Art_Sweep)(data)
-			if entries, rerr := os.read_directory_entries_err(context.temp_allocator, j.dir); rerr == .None {
-				for e in entries { if e.type != .Directory { collections.array_alloc_append(&j.files, strings.clone_or_empty(context.allocator, e.fullpath)) } }
+			if entries, rerr := os.read_directory(j.dir, context.temp_allocator); rerr == .None {
+				for e in entries { if e.type != .Directory { collections.append(&j.files, (strings.clone(e.fullpath, context.allocator) or_else "")) } }
 			}
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}, proc(data: rawptr) {
 			j := (^Art_Sweep)(data)
 			defer drop(j)
-			for f in collections.array_alloc_slice(&j.files) { host.profile_remove(&the_app.writer, f) }
+			for f in collections.to_slice(&j.files) { host.profile_remove(&the_app.writer, f) }
 		}, j, drop)
 	}
 	if the_app.art.started { art_pump() }
@@ -1115,7 +1118,7 @@ art_pick :: proc(landscape: bool) -> ^Art_Item {
 	if the_app.art.ready.count == 0 { return nil }
 	best: ^Art_Item
 	best_score := min(int)
-	for it in collections.array_alloc_slice(&the_app.art.ready) {
+	for it in collections.to_slice(&the_app.art.ready) {
 		if art_recently_shown(it.id) { continue }
 		score := 0
 		it_landscape := it.width >= it.height
@@ -1123,11 +1126,11 @@ art_pick :: proc(landscape: bool) -> ^Art_Item {
 		if best == nil || score > best_score { best, best_score = it, score }
 	}
 	if best == nil {   // every ready one was shown lately: take the oldest by fetch time anyway
-		for it in collections.array_alloc_slice(&the_app.art.ready) { if best == nil || it.fetched < best.fetched { best = it } }
+		for it in collections.to_slice(&the_app.art.ready) { if best == nil || it.fetched < best.fetched { best = it } }
 	}
 	// remember the pick so it does not repeat at once; cap the ring at the window size
-	collections.array_alloc_append(&the_app.art.recent, strings.clone_or_empty(context.allocator, best.id))
-	for the_app.art.recent.count > max(the_app.art.cfg.window, 1) { memory.allocator_free_string(context.allocator, the_app.art.recent.data[0]); collections.array_alloc_ordered_remove(&the_app.art.recent, 0) }
+	collections.append(&the_app.art.recent, (strings.clone(best.id, context.allocator) or_else ""))
+	for the_app.art.recent.count > max(the_app.art.cfg.window, 1) { memory.free(the_app.art.recent.data[0], context.allocator); collections.ordered_remove(&the_app.art.recent, 0) }
 	// the previous current, if it was consumed (removed from `ready`), was seen: it leaves the disk, one pick later, for a page that has not read it yet
 	if the_app.art.current != nil && the_app.art.current != best && !art_in_ready(the_app.art.current) {
 		if the_app.art.retired != nil { art_drop(the_app.art.retired) }
@@ -1139,7 +1142,7 @@ art_pick :: proc(landscape: bool) -> ^Art_Item {
 
 @(private = "file")
 art_recently_shown :: proc(id: string) -> bool {
-	for s in collections.array_alloc_slice(&the_app.art.recent) { if s == id { return true } }
+	for s in collections.to_slice(&the_app.art.recent) { if s == id { return true } }
 	return false
 }
 
@@ -1149,8 +1152,8 @@ art_recently_shown :: proc(id: string) -> bool {
 art_consume :: proc() {
 	if the_app.art.current == nil { return }
 	// drop the current from `ready` so the window refills with a fresh painting; keep the Art_Item alive as `current`
-	for it, i in collections.array_alloc_slice(&the_app.art.ready) {
-		if it == the_app.art.current { collections.array_alloc_ordered_remove(&the_app.art.ready, i); break }
+	for it, i in collections.to_slice(&the_app.art.ready) {
+		if it == the_app.art.current { collections.ordered_remove(&the_app.art.ready, i); break }
 	}
 	if the_app.art.started { art_pump() }
 }
@@ -1163,21 +1166,21 @@ art_ready :: proc() -> bool { return the_app.art.ready.count > 0 || the_app.art.
 
 @(private = "file")
 art_have_id :: proc(id: string) -> bool {
-	for it in collections.array_alloc_slice(&the_app.art.ready) { if it.id == id { return true } }
+	for it in collections.to_slice(&the_app.art.ready) { if it.id == id { return true } }
 	if the_app.art.current != nil && the_app.art.current.id == id { return true }
 	return false
 }
 
 @(private = "file")
 art_in_ready :: proc(it: ^Art_Item) -> bool {
-	for r in collections.array_alloc_slice(&the_app.art.ready) { if r == it { return true } }
+	for r in collections.to_slice(&the_app.art.ready) { if r == it { return true } }
 	return false
 }
 
 @(private = "file")
 art_json_str :: proc(o: json.Object, key: string) -> string {
-	if v, h := (json.object_get(&o, key) or_else nil).(json.String); h { return strings.clone_or_empty(context.allocator, string(v)) }
-	return strings.clone_or_empty(context.allocator, "")
+	if v, h := (json.object_get(&o, key) or_else nil).(json.String); h { return (strings.clone(string(v), context.allocator) or_else "") }
+	return (strings.clone("", context.allocator) or_else "")
 }
 
 @(private = "file")
@@ -1199,7 +1202,7 @@ art_ext :: proc(u: string) -> string {
 	if i := strings.last_index_byte(s, '.'); i >= 0 {
 		ext := base.ascii_lower(s[i:])
 		switch ext {
-		case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp": return strings.clone_or_empty(context.temp_allocator, ext)
+		case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp": return (strings.clone(ext, context.temp_allocator) or_else "")
 		}
 	}
 	return ".jpg"
@@ -1208,15 +1211,15 @@ art_ext :: proc(u: string) -> string {
 // A filesystem-safe stem from a source-prefixed id (no \ / : * ? " < > | and bounded).
 @(private = "file")
 art_safe_stem :: proc(id: string) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for c in id {
 		switch c {
-		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '-', '_', '.': strings.allocator_builder_append_rune(&sb, u32(c))
-		case: strings.allocator_builder_append_byte(&sb, '_')
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '-', '_', '.': strings.builder_write_rune(&sb, rune(u32(c)))
+		case: strings.builder_write_byte(&sb, '_')
 		}
-		if strings.builder_len(sb) >= 120 { break }
+		if strings.builder_len(&sb) >= 120 { break }
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private = "file") _odin2fm_default_rng: rand.Generator

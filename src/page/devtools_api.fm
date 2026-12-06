@@ -91,12 +91,12 @@ dev_listeners :: proc(p: ^Page, h: base.Handle) -> []Dev_Listener {
 	n := dom.get(p.doc, h)
 	if n == nil { return nil }
 	listeners := dom.node_listeners(p.doc, h)
-	out := collections.array_alloc_make(context.temp_allocator, Dev_Listener, len(listeners))
+	out := collections.array_make(Dev_Listener, len(listeners), context.temp_allocator)
 	for l in listeners {
 		if l.removed { continue }
-		collections.array_alloc_append(&out, Dev_Listener{type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
+		collections.array_append(&out, Dev_Listener{type = l.type, capture = l.capture, once = l.once, passive = l.passive, callback = l.callback, on_node = h})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 ////////////////////////////////
@@ -185,8 +185,8 @@ dev_storage_items :: proc(p: ^Page, session: bool) -> (items: []Dev_Storage_Item
 	if p == nil || p.closed { return nil, false }
 	a, err := storage_area_of(p, session ? .Session : .Local)
 	if a == nil || err != 0 { return nil, false }
-	out := memory.allocator_make_slice(context.temp_allocator, Dev_Storage_Item, a.items.count)
-	for it, i in collections.array_alloc_slice(&a.items) { out[i] = {it.key, it.value} }
+	out := (memory.make_slice(Dev_Storage_Item, a.items.count, context.temp_allocator) or_else nil)
+	for it, i in collections.array_to_slice(&a.items) { out[i] = {it.key, it.value} }
 	return out, true
 }
 
@@ -203,14 +203,14 @@ dev_storage_clear :: proc(p: ^Page, session: bool) { _ = storage_clear(p, sessio
 // Turns the description of console arguments on (up to `max_bytes` per message) or off (0) in the page's realm, if it has one.
 dev_console_arm :: proc(p: ^Page, max_bytes: int) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
-	src := fmt.printf_alloc(context.temp_allocator, "{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) { s.on = %v; s.max = %d; if (!s.on) s.refs.clear(); } }", fmt.value(max_bytes > 0), fmt.value(max(max_bytes, DEV_CONSOLE_MIN_BYTES)))
+	src := fmt.temp("{{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) {{ s.on = {}; s.max = {}; if (!s.on) s.refs.clear(); }} }}", max_bytes > 0, max(max_bytes, DEV_CONSOLE_MIN_BYTES))
 	js_run(p, transmute([]byte)src, "devtools", 1)
 }
 
 // Asks the realm for the names an expression offers (they come back as a console line the shell recognizes).
 dev_console_complete :: proc(p: ^Page, path: string) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
-	src := (strings.concatenate(context.temp_allocator, []string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) s.complete(", base.json_quote(path), "); }"}) or_else "")
+	src := (strings.concatenate([]string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) s.complete(", base.json_quote(path), "); }"}, context.temp_allocator) or_else "")
 	js_run(p, transmute([]byte)src, "devtools", 1)
 }
 ////////////////////////////////
@@ -253,13 +253,13 @@ dev_force_state :: proc(p: ^Page, el: base.Handle, hover, active, focus, focus_w
 
 // The objects of console messages (kept by the realm under the id their description carries): stored under a global name
 // (temp1, temp2...) and shown, or sent back as JSON text (a line the shell takes for the clipboard).
-dev_console_store :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.printf_alloc(context.temp_allocator, "s.store(%d)", fmt.value(ref))) }
-dev_console_copy :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.printf_alloc(context.temp_allocator, "s.copy(%d)", fmt.value(ref))) }
+dev_console_store :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.temp("s.store({})", ref)) }
+dev_console_copy :: proc(p: ^Page, ref: int) { dev_console_call(p, fmt.temp("s.copy({})", ref)) }
 
 @(private)
 dev_console_call :: proc(p: ^Page, call: string) {
 	if p == nil || p.closed || p.js == nil || p.js.failed || p.worker != nil { return }
-	src := (strings.concatenate(context.temp_allocator, []string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) ", call, "; }"}) or_else "")
+	src := (strings.concatenate([]string{"{ const s = console[Symbol.for(\"wren.devtools\")]; if (s) ", call, "; }"}, context.temp_allocator) or_else "")
 	js_run(p, transmute([]byte)src, "devtools", 1)
 }
 
@@ -267,18 +267,18 @@ dev_console_call :: proc(p: ^Page, call: string) {
 // document. False when it is not in the document's own tree (a shadow tree, a detached node).
 dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
 	if p == nil || p.closed || p.doc == nil { return false }
-	path := collections.array_alloc_make(context.temp_allocator, int, 0)
+	path := collections.array_make(int, 0, context.temp_allocator)
 	for cur := h; cur != p.doc.root; {
 		n := dom.get(p.doc, cur)
 		if n == nil || n.parent == base.NIL_HANDLE { return false }
 		i := 0
 		for s := n.prev; s != base.NIL_HANDLE; { sn := dom.get(p.doc, s); if sn == nil { break }; i += 1; s = sn.prev }
-		collections.array_alloc_inject_at(&path, 0, i)
+		collections.insert(&path, 0, i)
 		cur = n.parent
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for v, i in collections.array_alloc_slice(&path) { fmt.printf_builder(&b, "%s%d", fmt.value(i > 0 ? "," : ""), fmt.value(v)) }
-	dev_console_call(p, fmt.printf_alloc(context.temp_allocator, "s.storeNode([%s])", fmt.value(strings.allocator_builder_to_string(&b))))
+	b := strings.builder_make(0, context.temp_allocator)
+	for v, i in collections.array_to_slice(&path) { fmt.write(&b, "{}{}", i > 0 ? "," : "", v) }
+	dev_console_call(p, fmt.temp("s.storeNode([{}])", strings.to_string(&b)))
 	return true
 }
 
@@ -286,17 +286,17 @@ dev_store_node :: proc(p: ^Page, h: base.Handle) -> bool {
 Dev_Frame :: struct { href: string, page: ^Page, depth: int }
 
 dev_frames :: proc(p: ^Page) -> []Dev_Frame {
-	out := collections.array_alloc_make(context.temp_allocator, Dev_Frame, 0)
+	out := collections.array_make(Dev_Frame, 0, context.temp_allocator)
 	dev_frames_walk(p, 1, &out)
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 @(private)
 dev_frames_walk :: proc(p: ^Page, depth: int, out: ^collections.Array(Dev_Frame)) {
 	if p == nil || p.closed || p.frames == nil || out.count >= DEV_FRAMES_MAX || depth > DEV_FRAMES_MAX_DEPTH { return }
-	for n in collections.array_alloc_slice(&p.frames.children) {
+	for n in collections.array_to_slice(&p.frames.children) {
 		if n == nil || n.page == nil || n.page.closed { continue }
-		collections.array_alloc_append(out, Dev_Frame{href = n.page.env.location.href, page = n.page, depth = depth})
+		collections.array_append(out, Dev_Frame{href = n.page.env.location.href, page = n.page, depth = depth})
 		dev_frames_walk(n.page, depth + 1, out)
 	}
 }

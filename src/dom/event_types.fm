@@ -144,7 +144,7 @@ event_type_string :: proc(atom: Event_Atom, type: string) -> string {
 // Frees a string event_type_string returned.
 @(private)
 event_type_free :: proc(atom: Event_Atom, type: string) {
-	if atom == .None { memory.allocator_free_string(context.allocator, type) }
+	if atom == .None { memory.free(type, context.allocator) }
 }
 
 // Whether a listener of (`l_atom`, `l_type`) listens for an event of (`atom`, `type`).

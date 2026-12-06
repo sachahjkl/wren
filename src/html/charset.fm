@@ -40,7 +40,7 @@ LABEL_WHITESPACE :: "\t\n\f\r "
 
 // The WHATWG name for a label ("latin1" -> "windows-1252"), or "" when unknown. Static: a document keeps it as is.
 canonical_encoding :: proc(label: string) -> string {
-	l := strings.trim_cutset(label, LABEL_WHITESPACE)
+	l := strings.trim(label, LABEL_WHITESPACE)
 	if l == "" { return "" }
 	return string(wb_encoding_name(raw_data(l), uint(len(l))))
 }
@@ -66,7 +66,7 @@ decode_document :: proc(data: []byte, header_charset: string, default_encoding: 
 			buf: [64]u8
 			n: uint
 			if prescan_meta { n = wb_html_prescan_charset(raw_data(data), uint(len(data)), raw_data(buf[:]), uint(len(buf))) }
-			if n > 0 { d.encoding, d.source = strings.clone_or_empty(context.temp_allocator, string(buf[:n])), .Meta } else { d.encoding, d.source = default_encoding, .Default }
+			if n > 0 { d.encoding, d.source = (strings.clone(string(buf[:n]), context.temp_allocator) or_else ""), .Meta } else { d.encoding, d.source = default_encoding, .Default }
 			// a <meta> found by the prescan is in ASCII bytes: the document cannot be UTF-16, whatever it says
 			// (HTML §13.2.3.2 "get an encoding"); x-user-defined means windows-1252 there
 			if d.source == .Meta {
@@ -80,9 +80,9 @@ decode_document :: proc(data: []byte, header_charset: string, default_encoding: 
 	// UTF-8 that is valid already (most of the web): decoding would give the same bytes, through code points and three
 	// copies. One check (ASCII runs a block at a time) and one copy instead; the decoder for the rest (U+FFFD).
 	if canonical_encoding(d.encoding) == "UTF-8" && base.utf8_valid(string(input)) {
-		d.text = memory.allocator_make_slice(allocator, byte, len(input))
+		d.text = (memory.make_slice(byte, len(input), allocator) or_else nil)
 		copy(d.text, input)
-		d.encoding = strings.clone_or_empty(context.temp_allocator, d.encoding)
+		d.encoding = (strings.clone(d.encoding, context.temp_allocator) or_else "")
 		return d, true
 	}
 	out: [^]u8
@@ -93,8 +93,8 @@ decode_document :: proc(data: []byte, header_charset: string, default_encoding: 
 	label := d.encoding
 	if wb_decode_to_utf8(in_ptr, uint(len(input)), raw_data(label), uint(len(label)), &out, &out_len) != 0 { return {}, false }
 	defer wb_free(out)
-	d.text = memory.allocator_make_slice(allocator, byte, int(out_len))
+	d.text = (memory.make_slice(byte, int(out_len), allocator) or_else nil)
 	copy(d.text, out[:out_len])
-	d.encoding = strings.clone_or_empty(context.temp_allocator, d.encoding)
+	d.encoding = (strings.clone(d.encoding, context.temp_allocator) or_else "")
 	return d, true
 }

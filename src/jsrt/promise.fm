@@ -7,9 +7,9 @@
 enqueue_job :: proc(ctx: ^_Pkg_Context, fn: proc(ctx: ^_Pkg_Context, args: []Value) -> Value, args: []Value) {
 	rt := ctx.rt
 	j := Job{ctx = ctx, kind = .native, fn = fn}
-	j.args = collections.array_alloc_make(rt.allocator, Value, len(args))
-	collections.array_alloc_append_slice(&j.args, args)
-	collections.array_alloc_append(&rt.jobs, j)
+	j.args = collections.array_make(Value, len(args), rt.allocator)
+	collections.append_slice(&j.args, args)
+	collections.append(&rt.jobs, j)
 }
 
 // Run one pending job. Returns 1 if a job ran, 0 if the queue is empty, -1 if the job threw (the
@@ -17,12 +17,12 @@ enqueue_job :: proc(ctx: ^_Pkg_Context, fn: proc(ctx: ^_Pkg_Context, args: []Val
 run_one_job :: proc(rt: ^Runtime) -> int {
 	if rt.jobs.count == 0 {return 0}
 	j := rt.jobs.data[0]
-	collections.array_alloc_ordered_remove(&rt.jobs, 0)
+	collections.ordered_remove(&rt.jobs, 0)
 	ctx := j.ctx
 	m := temp_mark(rt)
-	for v in collections.array_alloc_slice(&j.args) {root(rt, v)}
-	r := j.fn(ctx, collections.array_alloc_slice(&j.args))
-	collections.array_alloc_destroy(&j.args)
+	for v in collections.to_slice(&j.args) {root(rt, v)}
+	r := j.fn(ctx, collections.to_slice(&j.args))
+	collections.destroy(&j.args)
 	temp_reset(rt, m)
 	if is_exception(r) {return -1}
 	return 1
@@ -43,7 +43,7 @@ promise_new_raw :: proc(ctx: ^_Pkg_Context, proto: ^Object) -> ^Object {
 	o := object_new_proto(ctx, proto, .promise)
 	pd := mem_new(ctx.rt, Promise_Data)
 	pd.result = UNDEFINED
-	pd.reactions = collections.array_alloc_make(rt_allocator(ctx.rt), Promise_Reaction, 0)
+	pd.reactions = collections.array_make(Promise_Reaction, 0, rt_allocator(ctx.rt))
 	o.data = pd
 	return o
 }
@@ -51,12 +51,12 @@ promise_new_raw :: proc(ctx: ^_Pkg_Context, proto: ^Object) -> ^Object {
 @(private = "file")
 trigger_reactions :: proc(ctx: ^_Pkg_Context, pd: ^Promise_Data, reject: bool, arg: Value) {
 	reactions := pd.reactions
-	pd.reactions = collections.array_alloc_make(rt_allocator(ctx.rt), Promise_Reaction, 0)
-	for r in collections.array_alloc_slice(&reactions) {
+	pd.reactions = collections.array_make(Promise_Reaction, 0, rt_allocator(ctx.rt))
+	for r in collections.to_slice(&reactions) {
 		if r.is_reject != reject {continue}
 		enqueue_job(ctx, promise_reaction_job, {mk_bool(reject), r.handler, r.resolve, r.reject, arg})
 	}
-	collections.array_alloc_destroy(&reactions)
+	collections.destroy(&reactions)
 }
 
 fulfill_promise :: proc(ctx: ^_Pkg_Context, p: ^Object, v: Value) {
@@ -191,8 +191,8 @@ perform_promise_then :: proc(ctx: ^_Pkg_Context, p: ^Object, on_ful, on_rej: Val
 	r := is_callable(on_rej) ? on_rej : UNDEFINED
 	switch pd.state {
 	case .pending:
-		collections.array_alloc_append(&pd.reactions, Promise_Reaction{is_reject = false, handler = f, resolve = cres, reject = crej, promise = derived})
-		collections.array_alloc_append(&pd.reactions, Promise_Reaction{is_reject = true, handler = r, resolve = cres, reject = crej, promise = derived})
+		collections.append(&pd.reactions, Promise_Reaction{is_reject = false, handler = f, resolve = cres, reject = crej, promise = derived})
+		collections.append(&pd.reactions, Promise_Reaction{is_reject = true, handler = r, resolve = cres, reject = crej, promise = derived})
 	case .fulfilled:
 		enqueue_job(ctx, promise_reaction_job, {FALSE, f, cres, crej, pd.result})
 	case .rejected:

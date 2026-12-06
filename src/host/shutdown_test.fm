@@ -16,7 +16,7 @@ time :: #import "std:temporal"
 @(test)
 shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 	path := "build/shutdown_test.log"
-	_ = os.make_directory_all_err("build")
+	_ = os.make_directory_all("build")
 	_ = os.remove(path)
 	stop: sync.Sema
 	th := thread_start(proc(data: rawptr) { sync.sema_wait((^sync.Sema)(data)) }, &stop, name = "test-stuck-thread")
@@ -30,7 +30,7 @@ shutdown_watchdog_names_what_waits :: proc(t: ^testing.T) {
 	thread_join(th)
 	shutdown_end()
 
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err == .None, "the log file was written")
 	text := string(data)
 	testing.expect(t, strings.contains(text, `step "test step"`), text)

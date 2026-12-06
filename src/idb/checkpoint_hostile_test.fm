@@ -1,6 +1,6 @@
 #module idb
 
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 #import "std:hash"
 #import "std:os"
 #import "std:testing"
@@ -14,19 +14,19 @@ fmt :: #import "std:format"
 @(private = "file")
 hostile_checkpoint :: proc(journal_len: u64, section: [4]u64) -> []byte {
 	dir: Writer
-	dir.data = collections.array_alloc_make(context.temp_allocator, byte, 0)
+	dir.data = collections.array_make(byte, 0, context.temp_allocator)
 	w_bytes(&dir, nil)         // no schema operations
 	w_uv(&dir, 0)              // no next ids
 	w_uv(&dir, 1)              // one section
 	w_str(&dir, "d"); w_uv(&dir, 1)
 	for v in section { w_uv(&dir, v) }
-	head := memory.allocator_make_slice(context.temp_allocator, byte, int(CK_HEADER + dir.data.count))
+	head := (memory.make_slice(byte, int(CK_HEADER + dir.data.count), context.temp_allocator) or_else nil)
 	copy(head, CK_MAGIC)
 	endian.put_u32(head[4:], CK_FORMAT, .Little)
 	endian.put_u64(head[8:], journal_len, .Little)
 	endian.put_u32(head[16:], u32(dir.data.count), .Little)
-	endian.put_u32(head[20:], hash.crc32(collections.array_alloc_slice(&dir.data)), .Little)
-	copy(head[CK_HEADER:], collections.array_alloc_slice(&dir.data))
+	endian.put_u32(head[20:], hash.crc32(collections.to_slice(&dir.data)), .Little)
+	copy(head[CK_HEADER:], collections.to_slice(&dir.data))
 	return head
 }
 
@@ -34,9 +34,9 @@ hostile_checkpoint :: proc(journal_len: u64, section: [4]u64) -> []byte {
 reads_as :: proc(t: ^testing.T, name: string, data: []byte, journal_size: i64) -> bool {
 	path := temp_path("hostile.widx")
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, data))
+	testing.expect(t, os.write_entire_file(path, data) == .None)
 	f, ok := file_open(path, false, false)
-	testing.expectf(t, ok, "%s: file", fmt.value(name))
+	testing.expectf(t, ok, "{}: file", name)
 	defer file_close(&f)
 	dir, dok := ck_read_directory(f, journal_size, context.temp_allocator)
 	_ = dir
@@ -62,7 +62,7 @@ a_hostile_checkpoint_is_refused_not_trusted :: proc(t: ^testing.T) {
 		{top, 0, 0, 0}, {0, top, 0, 0}, {top, top, 0, 0}, {max(u64), 1, 0, 0}, {1, max(u64), 0, 0}, {max(u64) / 2, max(u64) / 2 + 2, 0, 0},
 		{0, 0, 1, 0}, {0, 4, 5, 0}, {0, 0, 0, top}, {0, 0, 0, max(u64)}, {1 << 40, 0, 0, 0}, {0, 1 << 40, 0, 0},
 	}) {
-		testing.expectf(t, !reads_as(t, "section", hostile_checkpoint(8, c), 100), "section %v is refused", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+		testing.expectf(t, !reads_as(t, "section", hostile_checkpoint(8, c), 100), "section {} is refused", fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 	}
 }
 
@@ -73,7 +73,7 @@ a_section_inside_the_file_is_kept :: proc(t: ^testing.T) {
 	data = append_bytes(data, {1, 2, 3, 4})
 	path := temp_path("hostile_ok.widx")
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, data))
+	testing.expect(t, os.write_entire_file(path, data) == .None)
 	f, ok := file_open(path, false, false)
 	testing.expect(t, ok)
 	defer file_close(&f)
@@ -88,7 +88,7 @@ a_section_inside_the_file_is_kept :: proc(t: ^testing.T) {
 
 @(private = "file")
 append_bytes :: proc(a: []byte, b: []byte) -> []byte {
-	out := memory.allocator_make_slice(context.temp_allocator, byte, len(a) + len(b))
+	out := (memory.make_slice(byte, len(a) + len(b), context.temp_allocator) or_else nil)
 	copy(out, a)
 	copy(out[len(a):], b)
 	return out

@@ -108,12 +108,12 @@ vaapi_probe_h264 :: proc(dpy: VADisplay) -> bool {
 	l := &vaapi_lib
 	max_p := int(l.MaxNumProfiles(dpy))
 	if max_p <= 0 || max_p > 256 { return false }
-	profiles := memory.allocator_make_slice(context.temp_allocator, VAProfile, int(max_p))
+	profiles := (memory.make_slice(VAProfile, int(max_p), context.temp_allocator) or_else nil)
 	np: i32
 	if l.QueryConfigProfiles(dpy, raw_data(profiles), &np) != VA_STATUS_SUCCESS { return false }
 	max_e := int(l.MaxNumEntrypoints(dpy))
 	if max_e <= 0 || max_e > 256 { return false }
-	eps := memory.allocator_make_slice(context.temp_allocator, VAEntrypoint, int(max_e))
+	eps := (memory.make_slice(VAEntrypoint, int(max_e), context.temp_allocator) or_else nil)
 	for i in 0 ..< int(np) {
 		p := profiles[i]
 		if p != VAProfileH264Main && p != VAProfileH264High && p != VAProfileH264ConstrainedBaseline { continue }

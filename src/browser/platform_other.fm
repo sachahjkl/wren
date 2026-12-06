@@ -79,7 +79,7 @@ console_launcher :: proc() -> []byte { return nil }
 
 current_pid :: proc() -> u32 {
 	#if target.OS == .Linux {
-		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/self/stat"); err == .None {
+		if data, err := os.read_entire_file("/proc/self/stat", context.temp_allocator); err == .None {
 			s := string(data)
 			if sp := strings.index_byte(s, ' '); sp > 0 {
 				if n, ok := strconv.parse_int(s[:sp]); ok { return u32(n) }
@@ -91,14 +91,14 @@ current_pid :: proc() -> u32 {
 
 process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 	#if target.OS == .Linux {
-		stat_path := fmt.printf_alloc(context.temp_allocator, "/proc/%d/stat", fmt.value(pid))
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, stat_path)
+		stat_path := fmt.temp("/proc/{}/stat", pid)
+		data, err := os.read_entire_file(stat_path, context.temp_allocator)
 		if err != .None { return 0, false }   // no such process
 		alive = true
 		s := string(data)
 		close := strings.last_index_byte(s, ')')   // the comm field may hold spaces inside parentheses
 		if close < 0 { return 0, true }
-		fields := strings.fields_alloc(context.temp_allocator, strings.trim_left_space(s[close + 1:]))
+		fields := (strings.fields(strings.trim_left_space(s[close + 1:]), context.temp_allocator) or_else nil)
 		// after the comm, field 22 (1-based) is starttime in ticks since boot: index 19 here (state is index 0)
 		if len(fields) <= 19 { return 0, true }
 		start_ticks, ok := strconv.parse_i64(fields[19])
@@ -121,10 +121,10 @@ process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 // for a crash: it opened its tabs again and took over its files.)
 @(private = "file")
 boot_time_unix_ns :: proc() -> (i64, bool) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/proc/stat")
+	data, err := os.read_entire_file("/proc/stat", context.temp_allocator)
 	if err != .None { return 0, false }
 	rest := string(data)
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		if !strings.has_prefix(line, BTIME_KEY) { continue }
 		s, ok := strconv.parse_i64(strings.trim_space(line[len(BTIME_KEY):]))
 		if !ok { return 0, false }
@@ -167,7 +167,7 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 		if i < 0 { return "" }
 		d, ok1 := format_date(v[:i], true)
 		tm, ok2 := format_time(v[i + 1:])
-		if ok1 && ok2 { return (strings.concatenate(context.temp_allocator, []string{d, " ", tm}) or_else "") }
+		if ok1 && ok2 { return (strings.concatenate([]string{d, " ", tm}, context.temp_allocator) or_else "") }
 	}
 	return ""   // (week: shown as it is, as on Windows, which has no week format)
 }
@@ -175,44 +175,44 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 // "2026-09-21" -> "21 Sep 2026"; with_day = false formats a month value "2026-09" -> "Sep 2026".
 @(private = "file")
 format_date :: proc(s: string, with_day: bool) -> (string, bool) {
-	parts := strings.split_alloc(context.temp_allocator, s, "-")
+	parts := (strings.split(s, "-", context.temp_allocator) or_else nil)
 	if len(parts) != (with_day ? 3 : 2) { return "", false }
 	y, ok1 := num(parts[0])
 	m, ok2 := num(parts[1])
 	if !ok1 || !ok2 || y < 1601 || y > 30827 || m < 1 || m > 12 { return "", false }   // same range Windows accepts (SYSTEMTIME)
 	month := MONTHS_ABBR[m - 1]
 	if !with_day {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&b, month); strings.allocator_builder_append_byte(&b, ' '); strings.allocator_builder_append_int(&b, i64(y))
-		return strings.allocator_builder_to_string(&b), true
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&b, month); strings.builder_write_byte(&b, ' '); strings.builder_write_i64(&b, i64(i64(y)))
+		return strings.to_string(&b), true
 	}
 	d, ok3 := num(parts[2])
 	if !ok3 || d < 1 || d > 31 { return "", false }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_int(&b, i64(d)); strings.allocator_builder_append_byte(&b, ' ')
-	strings.allocator_builder_append_string(&b, month); strings.allocator_builder_append_byte(&b, ' '); strings.allocator_builder_append_int(&b, i64(y))
-	return strings.allocator_builder_to_string(&b), true
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_i64(&b, i64(i64(d))); strings.builder_write_byte(&b, ' ')
+	strings.builder_write_string(&b, month); strings.builder_write_byte(&b, ' '); strings.builder_write_i64(&b, i64(i64(y)))
+	return strings.to_string(&b), true
 }
 
 // "14:30" or "14:30:05" -> the same, validated (24-hour; the HTML form is already how it reads).
 @(private = "file")
 format_time :: proc(s: string) -> (string, bool) {
-	hm := strings.split_alloc(context.temp_allocator, s, ":")
+	hm := (strings.split(s, ":", context.temp_allocator) or_else nil)
 	if len(hm) < 2 || len(hm) > 3 { return "", false }
 	h, ok1 := num(hm[0])
 	m, ok2 := num(hm[1])
 	if !ok1 || !ok2 || h > 23 || m > 59 { return "", false }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	write2 :: proc(b: ^strings.Allocator_Builder, n: int) { if n < 10 { strings.allocator_builder_append_byte(b, '0') }; strings.allocator_builder_append_int(b, i64(n)) }
-	write2(&b, h); strings.allocator_builder_append_byte(&b, ':'); write2(&b, m)
+	b := strings.builder_make(0, context.temp_allocator)
+	write2 :: proc(b: ^strings.Builder, n: int) { if n < 10 { strings.builder_write_byte(b, '0') }; strings.builder_write_i64(b, i64(i64(n))) }
+	write2(&b, h); strings.builder_write_byte(&b, ':'); write2(&b, m)
 	if len(hm) == 3 {
 		sec := hm[2]
 		if i := strings.index_byte(sec, '.'); i >= 0 { sec = sec[:i] }
 		sv, ok3 := num(sec)
 		if !ok3 || sv > 59 { return "", false }
-		strings.allocator_builder_append_byte(&b, ':'); write2(&b, sv)
+		strings.builder_write_byte(&b, ':'); write2(&b, sv)
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }
 
 // ======== desktop_icons_other.fm ========
@@ -282,8 +282,8 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 	// a different filesystem (or a destination directory a rename cannot reach): copy the bytes, then drop the source.
 	data, rok := base.file_read_all(from)
 	if !rok { return false, "cannot read the downloaded file" }
-	defer memory.allocator_free_slice(context.allocator, data)
-	if !base.file_write_atomic(to, data, {flush = true}) { return false, fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(to)) }
+	defer memory.free(data, context.allocator)
+	if !base.file_write_atomic(to, data, {flush = true}) { return false, fmt.temp("cannot write {}", to) }
 	os.remove(from)
 	return true, ""
 }
@@ -322,7 +322,7 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 	case s == "~" || strings.has_prefix(s, "~/"):
 		home := user_home()
 		if home == "" { return "", false }
-		s = (strings.concatenate(context.temp_allocator, []string{home, "/", s[min(2, len(s)):]}) or_else "")
+		s = (strings.concatenate([]string{home, "/", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
 		return "", false
 	}
@@ -343,11 +343,11 @@ command_line_address :: proc(arg: string) -> string {
 		slash := strings.index_byte(s, '/')
 		if slash < 0 || slash > i { return s }   // scheme: ... (no '/' before the ':')
 	}
-	if !os.path_exists(s) { return s }
+	if !os.exists(s) { return s }
 	full := s
 	if !strings.has_prefix(s, "/") {
-		cwd, _ := os.get_working_directory(context.temp_allocator)
-		if cwd != "" { full = (strings.concatenate(context.temp_allocator, []string{strings.trim_right(cwd, "/"), "/", s}) or_else "") }
+		cwd, _ := os.working_directory(context.temp_allocator)
+		if cwd != "" { full = (strings.concatenate([]string{strings.trim_right(cwd, "/"), "/", s}, context.temp_allocator) or_else "") }
 	}
 	return fetch.file_url_from_path(full, false, context.temp_allocator)
 }
@@ -355,7 +355,7 @@ command_line_address :: proc(arg: string) -> string {
 // $HOME, without a final separator ("" when unknown).
 @(private = "file")
 user_home :: proc() -> string {
-	h := os.get_env(context.temp_allocator, "HOME")
+	h := os.get_env("HOME", context.temp_allocator)
 	if h == "" { return "" }
 	return strings.trim_right(h, "/")
 }
@@ -404,7 +404,7 @@ pacer_timer_destroy :: proc(timer: rawptr) {}
 pacer_timer_arm :: proc(timer: rawptr, wait_ns: i64) -> bool { return true }
 
 pacer_timer_wait :: proc(w: ^platform.Window, timer: rawptr, wait_ns: i64) {
-	if wait_ns > 0 { threads.sleep_milliseconds(i64(time.Duration(wait_ns)) / 1_000_000) }
+	if wait_ns > 0 { threads.sleep(time.Duration(wait_ns)) }
 }
 
 // (a sleep is not woken: the loop's tasks wait for its end)
@@ -415,7 +415,7 @@ pacer_timer_fire :: proc(timer: rawptr) {}
 // profiler records the phases and the GPU; it has no sampler and no start-up times here.
 
 
-qpc :: proc "contextless" () -> i64 { return os.tick_now().nanoseconds }
+qpc :: proc "contextless" () -> i64 { return i64(time.monotonic_now()) }
 
 qpc_frequency :: proc "contextless" () -> f64 { return 1e9 }
 
@@ -423,9 +423,9 @@ qpc_frequency :: proc "contextless" () -> f64 { return 1e9 }
 
 process_cpu :: proc() -> (user, kernel: u64) { return 0, 0 }
 prof_sampling_start :: proc(app: ^App) {}
-report_samples :: proc(sb: ^strings.Allocator_Builder) {}
-report_threads :: proc(sb: ^strings.Allocator_Builder) {}
-report_startup :: proc(sb: ^strings.Allocator_Builder) {}
+report_samples :: proc(sb: ^strings.Builder) {}
+report_threads :: proc(sb: ^strings.Builder) {}
+report_startup :: proc(sb: ^strings.Builder) {}
 
 }
 
@@ -524,8 +524,8 @@ pointer_screen :: proc(fallback: draw.Vec2) -> draw.Vec2 { return fallback }
 keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) { return x, y }
 
 windows_by_z :: proc(app: ^App) -> []^Browser_Window {
-	out := memory.allocator_make_slice(context.temp_allocator, ^Browser_Window, app.windows.count)
-	copy(out, collections.array_alloc_slice(&app.windows))
+	out := (memory.make_slice(^Browser_Window, app.windows.count, context.temp_allocator) or_else nil)
+	copy(out, collections.to_slice(&app.windows))
 	return out
 }
 

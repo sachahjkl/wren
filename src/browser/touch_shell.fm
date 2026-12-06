@@ -55,7 +55,7 @@ Touch_Settings :: struct {
 touch_settings_from_prefs :: proc(p: ^config.Prefs) -> Touch_Settings {
 	expose := config.ref_of(p, "browser.touch.expose") != config.NO_REF ? config.string_of(p, "browser.touch.expose") : "auto"
 	return {
-		expose = strings.clone_or_empty(context.allocator, expose),
+		expose = (strings.clone(expose, context.allocator) or_else ""),
 		pan_slop_px = f32(config.float_of(p, "browser.touch.pan_slop_px")),
 		long_press_ms = f64(config.int_of(p, "browser.touch.long_press_ms")),
 		fling = config.bool_of(p, "browser.touch.fling"),
@@ -66,7 +66,7 @@ touch_settings_from_prefs :: proc(p: ^config.Prefs) -> Touch_Settings {
 }
 
 touch_settings_destroy :: proc(s: ^Touch_Settings) {
-	memory.allocator_free_string(context.allocator, s.expose)
+	memory.free(s.expose, context.allocator)
 	s^ = {}
 }
 
@@ -154,7 +154,7 @@ Touch_Shell :: struct {
 
 
 @(private = "file")
-now_ms :: proc() -> f64 { return f64(os.tick_now().nanoseconds) / 1e6 }
+now_ms :: proc() -> f64 { return f64(i64(time.monotonic_now())) / 1e6 }
 
 // A finger's event (route_device_pointer, after its pointer and touch events): `allowed` = its touch event was not
 // cancelled. True when the shell took it for a gesture.

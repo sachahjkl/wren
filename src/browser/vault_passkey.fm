@@ -27,7 +27,7 @@ Vault_Passkey_Op :: struct {
 	c:        ^webauthn.Ceremony,
 	platform: ^webauthn.Platform,
 	thread:   ^host.Thread,
-	done:     b32,   // atomic: worker finished (or failed to start)
+	done:     Atomic(bool),   // atomic: worker finished (or failed to start)
 }
 
 // Why a passkey cannot open the Vault on this computer ("": it can). Bitwarden's passkeys open the keys with the PRF
@@ -40,7 +40,7 @@ vault_passkey_unsupported :: proc(app: ^App) -> string {
 		// (Windows passes the PRF's salts to the authenticator from version 6 of its Web Authentication API: a system
 		// with an older one cannot give the secret that opens the keys, whatever the passkey. Say which one was found.)
 		if pl.name == "Windows" {
-			return fmt.printf_alloc(context.temp_allocator, i18n.tr("Logging in with a passkey needs the passkey's PRF extension, which Windows passes on from version 6 of its Web Authentication API (a recent Windows 11). This Windows has version %d. Use the master password, or update Windows."), fmt.value(pl.version))
+			return fmt.temp(i18n.tr("Logging in with a passkey needs the passkey's PRF extension, which Windows passes on from version 6 of its Web Authentication API (a recent Windows 11). This Windows has version {}. Use the master password, or update Windows."), pl.version)
 		}
 		return i18n.tr("Logging in with a passkey needs its PRF extension, which Wren does not support on this system yet. Use the master password or another device.")
 	}
@@ -77,18 +77,18 @@ vault_passkey_frame :: proc(app: ^App) {
 		webauthn.ceremony_destroy(cer)
 		return
 	}
-	op := memory.allocator_new(base.process_allocator(), Vault_Passkey_Op)
+	op := (memory.new(Vault_Passkey_Op, base.process_allocator()) or_else nil)
 	op^ = {app = app, c = cer, platform = pl}
 	s.passkey_op = op
 	op.thread = host.thread_start(proc(data: rawptr) {
 		op := (^Vault_Passkey_Op)(data)
 		webauthn.run(op.c, op.platform)
-		sync.atomic_store(&op.done, true)
+		op.done.store(true, .Release)
 		host.post(&op.app.loop, passkey_finished, op.app)
 	}, op, name = "wren-vault-passkey")
 	if op.thread == nil {
 		op.c.status = webauthn.fail(.Not_Allowed, "The passkey request could not start.")
-		sync.atomic_store(&op.done, true)
+		op.done.store(true, .Release)
 		host.post(&app.loop, passkey_finished, app)
 	}
 }
@@ -108,15 +108,15 @@ vault_passkey_destroy :: proc(app: ^App) {
 	webauthn.pin_dismiss()
 	webauthn.cancel(op.platform, &op.c.cancel, .Abort)
 	grace_ms := app.page_settings.authn.cancel_grace_ms
-	deadline := os.tick_now()
-	for !host.thread_finished(op.thread) && time.duration_milliseconds(os.tick_since(deadline)) < f64(grace_ms) {
-		threads.sleep_milliseconds(i64(page.WEBAUTHN_SHUTDOWN_POLL) / 1_000_000)
+	deadline := time.monotonic_now()
+	for !host.thread_finished(op.thread) && time.duration_milliseconds(time.monotonic_since(deadline)) < f64(grace_ms) {
+		threads.sleep(page.WEBAUTHN_SHUTDOWN_POLL)
 	}
 	app.vault.passkey_op = nil
 	if !host.thread_finished(op.thread) { return }
 	host.thread_join(op.thread)
 	webauthn.ceremony_destroy(op.c)
-	memory.allocator_free_ptr(base.process_allocator(), op)
+	memory.free(op, base.process_allocator())
 }
 
 @(private = "file")
@@ -124,12 +124,12 @@ passkey_finished :: proc(data: rawptr) {
 	app := (^App)(data)
 	if app == nil || !app.vault.started { return }
 	op := (^Vault_Passkey_Op)(app.vault.passkey_op)
-	if op == nil || !sync.atomic_load(&op.done) { return }
+	if op == nil || !op.done.load(.Acquire) { return }
 	host.thread_join(op.thread)
 	defer {
 		webauthn.ceremony_destroy(op.c)
 		if app.vault.passkey_op == op { app.vault.passkey_op = nil }
-		memory.allocator_free_ptr(base.process_allocator(), op)
+		memory.free(op, base.process_allocator())
 	}
 	v := &app.vault.v
 	st := op.c.status
@@ -152,6 +152,6 @@ passkey_finished :: proc(data: rawptr) {
 	}
 	vault.vault_passkey_done(v, a)
 	// (the PRF output and its text are secrets: gone from this process once the helper has them)
-	memory.set(raw_data(a.prf), 0, len(a.prf))
-	memory.set(raw_data(r.ext.prf_results.first), 0, len(r.ext.prf_results.first))
+	memory.zero_explicit(raw_data(a.prf), len(a.prf))
+	memory.zero_explicit(raw_data(r.ext.prf_results.first), len(r.ext.prf_results.first))
 }

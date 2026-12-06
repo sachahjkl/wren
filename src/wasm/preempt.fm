@@ -9,9 +9,9 @@
 //
 // The epoch ticker's sleep is in preempt_<os>.odin (its accuracy is both the interruption's and the preemption's).
 
+#import "base:intrinsics"
 #import "std:sync"
 time :: #import "std:temporal"
-#import "std:os"
 
 Preempt_Hook :: proc(user: rawptr)
 
@@ -33,7 +33,7 @@ preempt: Preempt
 set_preempt_hook :: proc(hook: Preempt_Hook, user: rawptr, tick_ms: int = 0) {
 	preempt.hook, preempt.user = hook, user
 	preempt.thread = sync.current_thread_id()
-	sync.atomic_store(&preempt.tick_ms, hook != nil ? max(tick_ms, 0) : 0)
+	intrinsics.atomic_store(&preempt.tick_ms, hook != nil ? max(tick_ms, 0) : 0)
 }
 
 // True while the hook runs (on its thread): no guest call may start.
@@ -54,7 +54,7 @@ preempt_count :: proc() -> u64 { return preempt.ran }
 @(private)
 preempt_tick :: proc(inst: ^Instance) {
 	if preempt.hook == nil || preempt.preempting || sync.current_thread_id() != preempt.thread { return }
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	preempt.preempting = true
 	outermost := guest_clock.depth == 1
 	guest_clock_leave()   // the hook's time is not the guest's
@@ -63,10 +63,10 @@ preempt_tick :: proc(inst: ^Instance) {
 	if outermost && guest_clock.calls > 0 { guest_clock.calls -= 1 }   // (one call, measured in two parts)
 	preempt.preempting = false
 	preempt.ran += 1
-	spent := os.tick_since(t0)
+	spent := time.monotonic_since(t0)
 	s := &inst.wt
-	if s.deadline != {} { s.deadline = time.tick_add(s.deadline, spent) }
-	if s.soft_deadline != {} { s.soft_deadline = time.tick_add(s.soft_deadline, spent) }
+	if s.deadline != 0 { s.deadline = time.monotonic_advance(s.deadline, spent) }
+	if s.soft_deadline != 0 { s.soft_deadline = time.monotonic_advance(s.soft_deadline, spent) }
 }
 
 // The thread waits in a host call of `inst` (a synchronous request): the hook takes its turn as at a tick, and the `spent` of the
@@ -74,14 +74,14 @@ preempt_tick :: proc(inst: ^Instance) {
 host_wait_tick :: proc(inst: ^Instance, spent: time.Duration) {
 	preempt_tick(inst)
 	s := &inst.wt
-	if s.deadline != {} { s.deadline = time.tick_add(s.deadline, spent) }
-	if s.soft_deadline != {} { s.soft_deadline = time.tick_add(s.soft_deadline, spent) }
+	if s.deadline != 0 { s.deadline = time.monotonic_advance(s.deadline, spent) }
+	if s.soft_deadline != 0 { s.soft_deadline = time.monotonic_advance(s.soft_deadline, spent) }
 }
 
 // The ticker's period (ms).
 @(private)
 ticker_period_ms :: proc() -> int {
 	p := max(wt.rs.epoch_tick_ms, 1)
-	if t := sync.atomic_load(&preempt.tick_ms); t > 0 && t < p { p = t }
+	if t := intrinsics.atomic_load(&preempt.tick_ms); t > 0 && t < p { p = t }
 	return p
 }

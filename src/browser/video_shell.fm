@@ -58,19 +58,19 @@ video_shell_init :: proc(app: ^App) {
 video_shell_destroy :: proc(app: ^App) {
 	for _me0 in app.vshell.targets.entries { if _me0.state != .Occupied do continue; t := _me0.value;
 		render.destroy_texture(&app.r, t.tex)
-		memory.allocator_free_ptr(context.allocator, t)
+		memory.free(t, context.allocator)
 	}
-	collections.map_alloc_destroy(&app.vshell.targets)
+	collections.destroy(&app.vshell.targets)
 	if app.vshell.wake != base.NIL_HANDLE { host.clear_timer(&app.loop, app.vshell.wake) }
-	collections.array_alloc_destroy(&app.vshell.stamps)
+	collections.destroy(&app.vshell.stamps)
 	app.vshell = {}
 }
 
 video_shell_begin_frame :: proc(app: ^App) {
 	if app.r.device_generation != app.vshell.generation {
 		app.vshell.generation = app.r.device_generation
-		for _me0 in app.vshell.targets.entries { if _me0.state != .Occupied do continue; t := _me0.value; memory.allocator_free_ptr(context.allocator, t) }
-		collections.map_alloc_clear(&app.vshell.targets)   // (the textures went with the device)
+		for _me0 in app.vshell.targets.entries { if _me0.state != .Occupied do continue; t := _me0.value; memory.free(t, context.allocator) }
+		collections.clear(&app.vshell.targets)   // (the textures went with the device)
 	}
 	app.vshell.epoch += 1
 	app.vshell.next_ns = -1
@@ -92,8 +92,8 @@ video_shell_after_paint :: proc(app: ^App) {
 	for _me0 in app.vshell.targets.entries { if _me0.state != .Occupied do continue; k := _me0.key; t := _me0.value;
 		if app.vshell.epoch - t.epoch > 120 {
 			render.destroy_texture(&app.r, t.tex)
-			memory.allocator_free_ptr(context.allocator, t)
-			collections.map_alloc_delete_key(&app.vshell.targets, k)
+			memory.free(t, context.allocator)
+			collections.remove(&app.vshell.targets, k)
 		}
 	}
 }
@@ -155,29 +155,29 @@ video_current :: proc(app: ^App, p: ^page.Page, node: base.Handle) -> (t: ^Video
 // picture the player chose (converted when it is a new one). nil: nothing to show yet.
 @(private = "file")
 video_update_target :: proc(app: ^App, key: Video_Key, view: ^page.Media_View) -> ^Video_Target {
-	t := collections.map_alloc_get_or_zero(&app.vshell.targets, key)
+	t := (collections.get(&app.vshell.targets, key) or_else {})
 	if view.frame != nil {
 		pic := picture_of(view.frame)
 		want := render.video_target_size(pic)
 		if t != nil && t.size != want {
 			render.destroy_texture(&app.r, t.tex)
-			memory.allocator_free_ptr(context.allocator, t)
-			collections.map_alloc_delete_key(&app.vshell.targets, key)
+			memory.free(t, context.allocator)
+			collections.remove(&app.vshell.targets, key)
 			t = nil
 		}
 		if t == nil && want.x > 0 && want.y > 0 {
 			tex := render.create_video_target(&app.r, want.x, want.y)
 			if tex != 0 {
-				t = memory.allocator_new(context.allocator, Video_Target)
+				t = (memory.new(Video_Target, context.allocator) or_else nil)
 				t.tex, t.size = tex, want
-				collections.map_alloc_set(&app.vshell.targets, key, t)
+				collections.set(&app.vshell.targets, key, t)
 			}
 		}
 		if t != nil && (view.changed || t.frames == 0) {
 			if render.video_convert(&app.r, t.tex, pic) {
 				t.frames += 1
 				app.vshell.converted += 1
-				#if PROFILE { collections.array_alloc_append(&app.vshell.stamps, qpc()) }
+				#if PROFILE { collections.append(&app.vshell.stamps, qpc()) }
 			}
 		}
 	}
@@ -191,7 +191,7 @@ video_update_target :: proc(app: ^App, key: Video_Key, view: ^page.Media_View) -
 screen_ahead_ns :: proc() -> i64 {
 	app := the_app
 	pacer := pacer_of(app)
-	now_ms := loop_ms(app, os.tick_now())
+	now_ms := loop_ms(app, time.monotonic_now())
 	show_ms := pacer.frame_ms + pacer.period_ms
 	return i64(clamp(show_ms - now_ms, 0, 2 * pacer.period_ms) * 1e6)
 }
@@ -246,9 +246,9 @@ video_paint_subtitles :: proc(dc: ^draw.Context, app: ^App, p: ^page.Page, node:
 	for ln in lines {
 		// the line's text, joined; bold / italic / underline of its runs are not reflected by the single UI font here,
 		// but the text itself is complete
-		b := strings.allocator_builder_make(context.temp_allocator)
-		for r in ln.runs { strings.allocator_builder_append_string(&b, r.text) }
-		text := strings.allocator_builder_to_string(&b)
+		b := strings.builder_make(0, context.temp_allocator)
+		for r in ln.runs { strings.builder_write_string(&b, r.text) }
+		text := strings.to_string(&b)
 		if text == "" { y += line_h; continue }
 		tw := font.text_width(&app.fonts, f, size, text)
 		x: f32
@@ -269,26 +269,26 @@ video_paint_subtitles :: proc(dc: ^draw.Context, app: ^App, p: ^page.Page, node:
 // Profile build: what the videos did, for the report (prof.odin). The cadence is the time between two pictures reaching
 // the screen's frame (converted into their texture) over the last seconds of the run: a 60 fps video at 60 Hz is a
 // picture every 16.7 ms, a stutter is an interval of 1.5 times the usual one or more.
-video_shell_report :: proc(sb: ^strings.Allocator_Builder, freq: f64) {
+video_shell_report :: proc(sb: ^strings.Builder, freq: f64) {
 	#if !PROFILE { return }
 	#if PROFILE {
-	fmt.printf_builder(sb, "\n-- video: %d pictures converted, %d painted | chrome frames made under scripts %d, skipped %d\n", fmt.value(the_app.vshell.converted), fmt.value(the_app.vshell.painted), fmt.value(the_app.chrome_frames.frames), fmt.value(the_app.chrome_frames.skipped))
+	fmt.write(sb, "\n-- video: {} pictures converted, {} painted | chrome frames made under scripts {}, skipped {}\n", the_app.vshell.converted, the_app.vshell.painted, the_app.chrome_frames.frames, the_app.chrome_frames.skipped)
 	for _me0 in the_app.vshell.targets.entries { if _me0.state != .Occupied do continue; key := _me0.key; t := _me0.value;
 		p := page.page_by_id(key.page)
 		view, ok := page.media_view(p, key.node, false)
 		if !ok { continue }
-		fmt.printf_builder(sb, "  %dx%d %s%s | decoded %d dropped %d | position %.1f s of %.1f | stalled %v\n", fmt.value(t.size.x), fmt.value(t.size.y), fmt.value(view.decoder), fmt.value(view.hardware ? " (GPU)" : " (CPU)"), fmt.value(view.decoded), fmt.value(view.dropped), fmt.value(view.position), fmt.value(view.duration), fmt.value(view.stalled))
-		fmt.printf_builder(sb, "    player: %s\n", fmt.value(page.media_debug(p, key.node)))
+		fmt.write(sb, "  {}x{} {}{} | decoded {} dropped {} | position {:.1f} s of {:.1f} | stalled {}\n", t.size.x, t.size.y, view.decoder, view.hardware ? " (GPU)" : " (CPU)", view.decoded, view.dropped, view.position, view.duration, view.stalled)
+		fmt.write(sb, "    player: {}\n", page.media_debug(p, key.node))
 	}
 	n := the_app.vshell.stamps.count
 	if n < 3 { return }
 	from := the_app.vshell.stamps.data[n - 1] - i64(10 * freq)
-	iv := collections.array_alloc_make(context.temp_allocator, f64, int(n))
-	for i in 1 ..< n { if the_app.vshell.stamps.data[i - 1] >= from { collections.array_alloc_append(&iv, f64(the_app.vshell.stamps.data[i] - the_app.vshell.stamps.data[i - 1]) * 1000 / freq) } }
+	iv := collections.array_make(f64, int(n), context.temp_allocator)
+	for i in 1 ..< n { if the_app.vshell.stamps.data[i - 1] >= from { collections.append(&iv, f64(the_app.vshell.stamps.data[i] - the_app.vshell.stamps.data[i - 1]) * 1000 / freq) } }
 	if iv.count == 0 { return }
-	s := stat_of(collections.array_alloc_slice(&iv))
+	s := stat_of(collections.to_slice(&iv))
 	late15, late25 := 0, 0
-	for v in collections.array_alloc_slice(&iv) { if v > s.p50 * 1.5 { late15 += 1 }; if v > s.p50 * 2.5 { late25 += 1 } }
-	fmt.printf_builder(sb, "  cadence over the last 10 s: %d pictures (%.1f /s), interval mean %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f ms | stutters (> 1.5 x p50) %d, (> 2.5 x p50) %d\n", fmt.value(iv.count + 1), fmt.value(f64(iv.count) * 1000 / max(s.sum, 1)), fmt.value(s.mean), fmt.value(s.p50), fmt.value(s.p95), fmt.value(s.p99), fmt.value(s.max), fmt.value(late15), fmt.value(late25))
+	for v in collections.to_slice(&iv) { if v > s.p50 * 1.5 { late15 += 1 }; if v > s.p50 * 2.5 { late25 += 1 } }
+	fmt.write(sb, "  cadence over the last 10 s: {} pictures ({:.1f} /s), interval mean {:.2f} p50 {:.2f} p95 {:.2f} p99 {:.2f} max {:.2f} ms | stutters (> 1.5 x p50) {}, (> 2.5 x p50) {}\n", iv.count + 1, f64(iv.count) * 1000 / max(s.sum, 1), s.mean, s.p50, s.p95, s.p99, s.max, late15, late25)
 	}
 }

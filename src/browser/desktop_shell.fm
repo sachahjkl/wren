@@ -70,7 +70,7 @@ desktop_settings_from_prefs :: proc(p: ^config.Prefs) -> Desktop_Settings {
 		add_to_path = config.bool_of(p, "browser.desktop_integration.add_to_path"),
 		register_browser = config.bool_of(p, "browser.desktop_integration.register_browser"),
 		on_first_run = config.bool_of(p, "browser.desktop_integration.on_first_run"),
-		file_types = strings.clone_or_empty(context.allocator, config.string_of(p, "browser.desktop_integration.file_types")),
+		file_types = (strings.clone(config.string_of(p, "browser.desktop_integration.file_types"), context.allocator) or_else ""),
 	}
 	#if UPDATES_SELF {
 		if config.ref_of(p, prefs_page.UPDATE_AUTO_PREF) != config.NO_REF {
@@ -81,7 +81,7 @@ desktop_settings_from_prefs :: proc(p: ^config.Prefs) -> Desktop_Settings {
 }
 
 desktop_settings_destroy :: proc(s: ^Desktop_Settings) {
-	memory.allocator_free_string(context.allocator, s.file_types)
+	memory.free(s.file_types, context.allocator)
 	s^ = {}
 }
 
@@ -108,7 +108,7 @@ desktop_early_init :: proc() {
 }
 
 env_lookup :: proc(name: string) -> string {
-	v, _ := os.lookup_env(context.temp_allocator, name)
+	v, _ := os.lookup_env(name, context.temp_allocator)
 	return v
 }
 
@@ -143,10 +143,10 @@ desktop_profile_purge :: proc(app: ^App) -> cli.Exit {
 	_ctx_0 := context; _ctx_0.logger = {}; context = _ctx_0
 	program_log_close()
 	if !base.remove_tree(app.profile_dir) {
-		process.console_write(fmt.printf_alloc(context.temp_allocator, "the profile could not be fully deleted: %s\n", fmt.value(app.profile_dir)))
+		process.console_write(fmt.temp("the profile could not be fully deleted: {}\n", app.profile_dir))
 		return .Failed
 	}
-	process.console_write(fmt.printf_alloc(context.temp_allocator, "profile deleted: %s\n", fmt.value(app.profile_dir)))
+	process.console_write(fmt.temp("profile deleted: {}\n", app.profile_dir))
 	return .Done
 }
 
@@ -168,10 +168,10 @@ Desktop_Job :: struct {
 Desktop_Shell :: struct {
 	status:          desktop.Status,   // the last one read (owned)
 	known:           bool,
-	read_at:         time.Tick,
+	read_at:         time.Monotonic_Instant,
 	jobs:            int,              // out in the pool
 	writes:          int,              // of those, the ones that change the integration (install / remove)
-	stale:           b32,              // atomic: the window came back, or the watcher saw a change on the disk
+	stale:           Atomic(bool),     // atomic: the window came back, or the watcher saw a change on the disk
 	watcher:         ^desktop.Watcher, // nil: no system watcher here, the periodic read below stays
 	failure:         string,           // the last failed change, shown under the box (owned)
 }
@@ -180,7 +180,7 @@ Desktop_Shell :: struct {
 desktop_shell_destroy :: proc() {
 	desktop.watch_stop(the_app.dsk.watcher)
 	desktop.status_destroy(&the_app.dsk.status)
-	memory.allocator_free_string(context.allocator, the_app.dsk.failure)
+	memory.free(the_app.dsk.failure, context.allocator)
 	the_app.dsk = {}
 }
 
@@ -198,7 +198,7 @@ desktop_shell_shutdown :: proc(app: ^App) {
 
 @(private = "file")
 desktop_job_start :: proc(app: ^App, kind: Desktop_Job_Kind, reason: Desktop_Reason) {
-	job := memory.allocator_new(context.allocator, Desktop_Job)
+	job := (memory.new(Desktop_Job, context.allocator) or_else nil)
 	job.app, job.kind, job.reason = app, kind, reason
 	job.opts = desktop.options_clone(desktop_options(app))
 	app.dsk.jobs += 1
@@ -214,7 +214,7 @@ desktop_job_work :: proc(data: rawptr) {
 	case .Install: job.result = desktop.install(&job.opts)
 	case .Remove:  job.result = desktop.remove(&job.opts)
 	}
-	job.result.detail = strings.clone_or_empty(context.allocator, job.result.detail)   // (the worker's temporary allocator is cleared after the job)
+	job.result.detail = (strings.clone(job.result.detail, context.allocator) or_else "")   // (the worker's temporary allocator is cleared after the job)
 	job.status = desktop.status(&job.opts)
 }
 
@@ -222,29 +222,29 @@ desktop_job_work :: proc(data: rawptr) {
 desktop_job_done :: proc(data: rawptr) {
 	job := (^Desktop_Job)(data)
 	defer {
-		memory.allocator_free_string(context.allocator, job.result.detail)
+		memory.free(job.result.detail, context.allocator)
 		desktop.options_destroy(&job.opts)
 		desktop.status_destroy(&job.status)
 		if job.kind != .Read { the_app.dsk.writes = max(the_app.dsk.writes - 1, 0) }
 		the_app.dsk.jobs -= 1
-		memory.allocator_free_ptr(context.allocator, job)   // (last: the lines above read it)
+		memory.free(job, context.allocator)   // (last: the lines above read it)
 	}
 	app := job.app
 	changed := !app.dsk.known || app.dsk.status.state != job.status.state || app.dsk.status.stale_exe != job.status.stale_exe || app.dsk.status.incomplete != job.status.incomplete
 	desktop.status_destroy(&app.dsk.status)
 	app.dsk.status, job.status = job.status, {}
 	app.dsk.known = true
-	app.dsk.read_at = os.tick_now()
+	app.dsk.read_at = time.monotonic_now()
 
 	if job.kind != .Read {
-		memory.allocator_free_string(context.allocator, app.dsk.failure)
+		memory.free(app.dsk.failure, context.allocator)
 		app.dsk.failure = ""
 		what := job.kind == .Install ? "install" : "remove"
 		if job.result.error != .None {
-			app.dsk.failure = fmt.printf_alloc(context.allocator, "Could not %s the desktop integration: %s (%s)", fmt.value(what), fmt.value(desktop.error_text(job.result.error)), fmt.value(job.result.detail))
+			app.dsk.failure = fmt.to_string("Could not {} the desktop integration: {} ({})", what, desktop.error_text(job.result.error), job.result.detail, allocator = context.allocator)
 			announce(app, .Warn, app.dsk.failure)
 		} else if job.reason == .User {
-			announce(app, .Info, fmt.printf_alloc(context.temp_allocator, job.kind == .Install ? "%s is integrated with the desktop (%s)" : "%s is no longer integrated with the desktop", fmt.value(APP_NAME), fmt.value(desktop.targets(browser = true))))
+			announce(app, .Info, job.kind == .Install ? fmt.temp("{} is integrated with the desktop ({})", APP_NAME, desktop.targets(browser = true)) : fmt.temp("{} is no longer integrated with the desktop", APP_NAME))
 		}
 		changed = true
 	}
@@ -254,7 +254,7 @@ desktop_job_done :: proc(data: rawptr) {
 // The integration of this channel as it is on the disk now, read again when older than the preference says. Called
 // while something shows it.
 // The window came back from another program: the integration may have changed there (read again when shown).
-desktop_note_activate :: proc() { sync.atomic_store(&the_app.dsk.stale, true) }
+desktop_note_activate :: proc() { the_app.dsk.stale.store(true, .Release) }
 
 // The watcher's thread: a place the integration lives changed on the disk.
 @(private = "file")
@@ -262,7 +262,7 @@ desktop_watch_wake :: proc(user: rawptr) {
 	context = base.process_context()   // (the watcher's thread runs with the default context)
 	app := (^App)(user)
 	if app == nil { return }
-	sync.atomic_store(&app.dsk.stale, true)
+	app.dsk.stale.store(true, .Release)
 	host.post(&app.loop, desktop_changed_on_loop, app)
 }
 
@@ -279,7 +279,7 @@ desktop_changed_on_loop :: proc(data: rawptr) {
 // (Settings > Apps, another Wren). Not for the runs that must not look at the desktop (the same ones Setup leaves alone).
 desktop_watch_begin :: proc(app: ^App, profile_explicit: bool) {
 	if !desktop.supported() || app.dsk.watcher != nil { return }
-	if v, ok := os.lookup_env(context.temp_allocator, "WREN_DESKTOP_INTEGRATION"); ok && v == "off" { return }   // src/e2e sets it for every test
+	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { return }   // src/e2e sets it for every test
 	// The watcher now runs for --profile and for disposable profiles too (the temporary folder): the Setup state and the
 	// menu's "installed" badge stay live in those runs as well, and the install folder is followed so an uninstall or a
 	// reinstall by another Wren is seen at once. It only reads the shared desktop (registry keys, folders) and never
@@ -296,11 +296,11 @@ desktop_watch_ensure :: proc(app: ^App) {
 
 desktop_status_poll :: proc(app: ^App) {
 	if app.dsk.jobs > 0 { return }
-	stale := sync.atomic_load(&app.dsk.stale)
+	stale := app.dsk.stale.load(.Acquire)
 	if app.dsk.known && !stale && app.dsk.watcher != nil { return }   // the system tells us: no periodic read at all
 	every := time.Duration(app.desktop_cfg.status_refresh_ms) * time.Millisecond
-	if app.dsk.known && !stale && os.tick_since(app.dsk.read_at) < every { return }
-	if stale { sync.atomic_store(&app.dsk.stale, false) }
+	if app.dsk.known && !stale && time.monotonic_since(app.dsk.read_at) < every { return }
+	if stale { app.dsk.stale.store(false, .Release) }
 	desktop_job_start(app, .Read, .Refresh)
 }
 
@@ -343,10 +343,10 @@ desktop_profile_is_disposable :: proc(app: ^App, explicit: bool) -> bool {
 	tmp, err := os.temp_directory(context.temp_allocator)
 	if err != .None || tmp == "" { return false }
 	norm :: proc(s: string) -> string {
-		r, _ := strings.replace_all(context.temp_allocator, strings.to_lower_alloc(context.temp_allocator, s), "\\", "/")
+		r, _ := strings.replace_all((strings.to_lower(s, context.temp_allocator) or_else ""), "\\", "/", context.temp_allocator)
 		return strings.trim_right(r, "/")
 	}
-	return strings.has_prefix(norm(app.profile_dir), (strings.concatenate(context.temp_allocator, []string{norm(tmp), "/"}) or_else ""))
+	return strings.has_prefix(norm(app.profile_dir), (strings.concatenate([]string{norm(tmp), "/"}, context.temp_allocator) or_else ""))
 }
 
 ////////////////////////////////
@@ -366,10 +366,10 @@ desktop_config_note :: proc() -> (note: string, tone: string) {
 	switch {
 	case the_app.dsk.failure != "": note, tone = the_app.dsk.failure, "bad"
 	case desktop_config_busy(): note = i18n.tr("Working\u2026")
-	case state == .Repair && the_app.dsk.status.stale_exe != "": note = fmt.printf_alloc(context.temp_allocator, i18n.tr("Points to %s \u2014 Update makes it run this copy of %s."), fmt.value(the_app.dsk.status.stale_exe), fmt.value(APP_NAME))
+	case state == .Repair && the_app.dsk.status.stale_exe != "": note = fmt.temp(i18n.tr("Points to {} \u2014 Update makes it run this copy of {}."), the_app.dsk.status.stale_exe, APP_NAME)
 	case state == .Repair:  note = i18n.tr("Some of its files are missing \u2014 Repair puts them back.")
-	case state == .Installed: note = fmt.printf_alloc(context.temp_allocator, i18n.tr("Installed. %s is listed as a program that can open web addresses; the default is yours to pick."), fmt.value(APP_NAME))
-	case: note = fmt.printf_alloc(context.temp_allocator, i18n.tr("Adds %s to the Start menu and to the programs that can open web addresses."), fmt.value(APP_NAME))
+	case state == .Installed: note = fmt.temp(i18n.tr("Installed. {} is listed as a program that can open web addresses; the default is yours to pick."), APP_NAME)
+	case: note = fmt.temp(i18n.tr("Adds {} to the Start menu and to the programs that can open web addresses."), APP_NAME)
 	}
 	return
 }

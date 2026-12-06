@@ -76,12 +76,12 @@ Media_Env :: struct {
 parse_media_query_list :: proc(list: []Value, a: Arena_Alloc) -> Media_Query_List {
 	vs := trim_values(list)
 	if len(vs) == 0 { return nil }   // an empty list is "all"
-	out := collections.array_alloc_make(a, Media_Query, 0)
+	out := collections.array_make(Media_Query, 0, a)
 	for item in split_commas(vs, a) {
 		q, ok := parse_media_query(trim_values(item), a)
-		if ok { collections.array_alloc_append(&out, q) } else { collections.array_alloc_append(&out, Media_Query{negated = true, type = .All}) }   // invalid: "not all"
+		if ok { collections.append(&out, q) } else { collections.append(&out, Media_Query{negated = true, type = .All}) }   // invalid: "not all"
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -134,11 +134,11 @@ parse_media_condition :: proc(cond: []Value, a: Arena_Alloc) -> (c: Media_Condit
 	if vs[0].kind == .Token && vs[0].tok.kind == .Ident && base.ascii_equal_fold(vs[0].tok.text, "not") {
 		inner, good := parse_media_in_parens(trim_values(vs[1:]), a)
 		if !good { return {}, false }
-		kids := memory.allocator_make_slice(a, Media_Condition, 1)
+		kids := (memory.make_slice(Media_Condition, 1, a) or_else nil)
 		kids[0] = inner
 		return Media_Condition{kind = .Not, children = kids}, true
 	}
-	kids := collections.array_alloc_make(a, Media_Condition, 0)
+	kids := collections.array_make(Media_Condition, 0, a)
 	op := Media_Condition{kind = .And}
 	saw_op := false   // and / or may not mix without parentheses (MQ4): such a condition is invalid
 	i := 0
@@ -148,7 +148,7 @@ parse_media_condition :: proc(cond: []Value, a: Arena_Alloc) -> (c: Media_Condit
 		// an in-parens group is one Block / Function value
 		inner, good := parse_media_in_parens(vs[i:i + 1], a)
 		if !good { return {}, false }
-		collections.array_alloc_append(&kids, inner)
+		collections.append(&kids, inner)
 		i += 1
 		for i < len(vs) && is_ws_value(vs[i]) { i += 1 }
 		if i < len(vs) {
@@ -162,7 +162,7 @@ parse_media_condition :: proc(cond: []Value, a: Arena_Alloc) -> (c: Media_Condit
 		}
 	}
 	if kids.count == 1 { return kids.data[0], true }
-	op.children = collections.array_alloc_slice(&kids)
+	op.children = collections.to_slice(&kids)
 	return op, true
 }
 
@@ -271,8 +271,8 @@ media_number :: proc(v: Value) -> (f64, bool) {
 parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Condition, ok: bool) {
 	c.kind = .Feature
 	// (feature) | (feature: value) | range forms
-	toks := collections.array_alloc_make(context.temp_allocator, Value, 0)
-	for v in inner { if !is_ws_value(v) { collections.array_alloc_append(&toks, v) } }
+	toks := collections.array_make(Value, 0, context.temp_allocator)
+	for v in inner { if !is_ws_value(v) { collections.append(&toks, v) } }
 	if toks.count == 0 { return {}, false }
 
 	if toks.count == 1 && toks.data[0].kind == .Token && toks.data[0].tok.kind == .Ident {
@@ -302,7 +302,7 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 	}
 	// range syntax: [value op] feature [op value]
 	idx := -1
-	for v, i in collections.array_alloc_slice(&toks) { if v.kind == .Token && v.tok.kind == .Ident { idx = i; break } }
+	for v, i in collections.to_slice(&toks) { if v.kind == .Token && v.tok.kind == .Ident { idx = i; break } }
 	if idx < 0 { return {}, false }
 	f, mm := feature_of(toks.data[idx].tok.text)
 	if f == .Unknown || mm != 0 { return Media_Condition{unknown = true}, true }
@@ -322,9 +322,9 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 	}
 	// the operator text on each side of the feature name, e.g. "<=" is two Delim tokens
 	op_text :: proc(toks: []Value, from, to: int) -> string {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		for k in from ..< to { strings.allocator_builder_append_string(&sb, toks[k].tok.text) }
-		return strings.allocator_builder_to_string(&sb)
+		sb := strings.builder_make(0, context.temp_allocator)
+		for k in from ..< to { strings.builder_write_string(&sb, toks[k].tok.text) }
+		return strings.to_string(&sb)
 	}
 	cmp_of :: proc(s: string) -> (Compare, bool) {
 		switch s {
@@ -341,7 +341,7 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 		j := idx - 1
 		for j >= 0 && is_delim(toks.data[j]) { j -= 1 }
 		if j != 0 { return {}, false }           // exactly one value before the operator
-		cmp, good := cmp_of(op_text(collections.array_alloc_slice(&toks), j + 1, idx))
+		cmp, good := cmp_of(op_text(collections.to_slice(&toks), j + 1, idx))
 		n, gn := media_number(toks.data[j])
 		if !good || !gn { return {}, false }
 		c.lo, c.has_lo, c.lo_cmp = n, true, cmp
@@ -350,7 +350,7 @@ parse_media_feature :: proc(inner: []Value, a: Arena_Alloc) -> (c: Media_Conditi
 		k := idx + 1
 		for k < toks.count && is_delim(toks.data[k]) { k += 1 }
 		if k != toks.count - 1 { return {}, false }
-		cmp, good := cmp_of(op_text(collections.array_alloc_slice(&toks), idx + 1, k))
+		cmp, good := cmp_of(op_text(collections.to_slice(&toks), idx + 1, k))
 		n, gn := media_number(toks.data[k])
 		if !good || !gn { return {}, false }
 		c.hi, c.has_hi, c.hi_cmp = n, true, cmp

@@ -105,18 +105,18 @@ Manifest_Parser :: struct {
 }
 
 @(private = "file")
-mf_err :: proc(p: ^Manifest_Parser, format: string, args: ..fmt.Value) {
-	collections.array_alloc_append(p.problems, Problem{error = true, text = fmt.printf_alloc(p.allocator, format, ..args)})
+mf_err :: proc(p: ^Manifest_Parser, format: string, args: ..any) {
+	collections.append(p.problems, Problem{error = true, text = fmt.to_string( format, ..args, allocator = p.allocator)})
 	p.failed = true
 }
 
 @(private = "file")
-mf_warn :: proc(p: ^Manifest_Parser, format: string, args: ..fmt.Value) {
-	collections.array_alloc_append(p.problems, Problem{error = false, text = fmt.printf_alloc(p.allocator, format, ..args)})
+mf_warn :: proc(p: ^Manifest_Parser, format: string, args: ..any) {
+	collections.append(p.problems, Problem{error = false, text = fmt.to_string( format, ..args, allocator = p.allocator)})
 }
 
 @(private = "file")
-mf_clone :: proc(p: ^Manifest_Parser, s: string) -> string { return strings.clone_or_empty(p.allocator, s) }
+mf_clone :: proc(p: ^Manifest_Parser, s: string) -> string { return (strings.clone(s, p.allocator) or_else "") }
 
 // A string member (absent: "", true). A wrong type is an error.
 @(private = "file")
@@ -124,7 +124,7 @@ mf_string :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: stri
 	v, ok := json.object_get(&o, key)
 	if !ok { return "" }
 	s, sok := v.(json.String)
-	if !sok { mf_err(p, "%s%s must be a string", fmt.value(where_), fmt.value(key)); return "" }
+	if !sok { mf_err(p, "{}{} must be a string", where_, key); return "" }
 	return mf_clone(p, s)
 }
 
@@ -133,7 +133,7 @@ mf_bool :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string
 	v, ok := json.object_get(&o, key)
 	if !ok { return false }
 	b, bok := v.(json.Boolean)
-	if !bok { mf_err(p, "%s%s must be true or false", fmt.value(where_), fmt.value(key)); return false }
+	if !bok { mf_err(p, "{}{} must be true or false", where_, key); return false }
 	return b
 }
 
@@ -143,11 +143,11 @@ mf_strings :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: str
 	v, ok := json.object_get(&o, key)
 	if !ok { return nil }
 	arr, aok := v.(json.Array)
-	if !aok { mf_err(p, "%s%s must be a list of strings", fmt.value(where_), fmt.value(key)); return nil }
-	out := memory.allocator_make_slice(p.allocator, string, arr.count)
+	if !aok { mf_err(p, "{}{} must be a list of strings", where_, key); return nil }
+	out := (memory.make_slice(string, json.array_len(&arr), p.allocator) or_else nil)
 	for e, i in json.array_slice(&arr) {
 		s, sok := e.(json.String)
-		if !sok { mf_err(p, "%s%s[%d] must be a string", fmt.value(where_), fmt.value(key), fmt.value(i)); return nil }
+		if !sok { mf_err(p, "{}{}[{}] must be a string", where_, key, i); return nil }
 		out[i] = mf_clone(p, s)
 	}
 	return out
@@ -156,13 +156,13 @@ mf_strings :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: str
 @(private = "file")
 mf_patterns :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: string = "") -> []Pattern {
 	list := mf_strings(p, o, key, where_)
-	out := collections.array_alloc_make(p.allocator, Pattern, len(list))
+	out := collections.array_make(Pattern, len(list), p.allocator)
 	for s in list {
 		pat, ok := pattern_parse(s)
-		if !ok { mf_warn(p, "%s%s: %q is not a match pattern; it is left out", fmt.value(where_), fmt.value(key), fmt.value(s)); continue }
-		collections.array_alloc_append(&out, pat)
+		if !ok { mf_warn(p, "{}{}: {:q} is not a match pattern; it is left out", where_, key, s); continue }
+		collections.append(&out, pat)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // A file the manifest names: normalised, and it must be in the package.
@@ -170,9 +170,9 @@ mf_patterns :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: st
 mf_file :: proc(p: ^Manifest_Parser, path, what: string) -> string {
 	if path == "" { return "" }
 	n, ok := package_path_normalize(path, p.allocator)
-	if !ok || n == "" { mf_err(p, "%s: %q leaves the package", fmt.value(what), fmt.value(path)); return "" }
+	if !ok || n == "" { mf_err(p, "{}: {:q} leaves the package", what, path); return "" }
 	if p.files != nil {
-		if _, found := collections.map_alloc_get(p.files, n); !found { mf_err(p, "%s: %q is not in the package", fmt.value(what), fmt.value(path)); return "" }
+		if _, found := collections.get(p.files, n); !found { mf_err(p, "{}: {:q} is not in the package", what, path); return "" }
 	}
 	return n
 }
@@ -186,31 +186,31 @@ mf_files :: proc(p: ^Manifest_Parser, list: []string, what: string) -> []string 
 // "icons" / "default_icon": {"16": "a.png", ...} or one path.
 @(private = "file")
 mf_icons :: proc(p: ^Manifest_Parser, v: json.Value, what: string) -> []Icon {
-	out := collections.array_alloc_make(p.allocator, Icon, 4)
+	out := collections.array_make(Icon, 4, p.allocator)
 	#partial switch x in v {
 	case json.String:
-		collections.array_alloc_append(&out, Icon{size = 0, path = mf_file(p, x, what)})
+		collections.append(&out, Icon{size = 0, path = mf_file(p, x, what)})
 	case json.Object:
-		for _me0 in x.entries { if _me0.state != .Occupied do continue; size_text := _me0.key; pv := _me0.value;
+		for _me0 in json.object_entries(&x) { if _me0.state != .Occupied do continue; size_text := _me0.key; pv := _me0.value;
 			ps, ok := pv.(json.String)
-			if !ok { mf_err(p, "%s[%q] must be a path", fmt.value(what), fmt.value(size_text)); continue }
+			if !ok { mf_err(p, "{}[{:q}] must be a path", what, size_text); continue }
 			n, nok := strconv.parse_int(size_text, 10)
-			if !nok || n <= 0 { mf_warn(p, "%s: %q is not a size; it is left out", fmt.value(what), fmt.value(size_text)); continue }
+			if !nok || n <= 0 { mf_warn(p, "{}: {:q} is not a size; it is left out", what, size_text); continue }
 			// (an icon that is absent does not stop the extension: Chrome shows a letter for it)
-			if np, okp := package_path_normalize(ps, p.allocator); okp && (p.files == nil || collections.map_alloc_has(p.files, np)) {
-				collections.array_alloc_append(&out, Icon{size = n, path = np})
+			if np, okp := package_path_normalize(ps, p.allocator); okp && (p.files == nil || collections.has(p.files, np)) {
+				collections.append(&out, Icon{size = n, path = np})
 			} else {
-				mf_warn(p, "%s: %q is not in the package", fmt.value(what), fmt.value(ps))
+				mf_warn(p, "{}: {:q} is not in the package", what, ps)
 			}
 		}
 	case:
-		mf_err(p, "%s must be a path or an object of paths by size", fmt.value(what))
+		mf_err(p, "{} must be a path or an object of paths by size", what)
 	}
 	// smallest first: the toolbar takes the first one at least as large as it needs
 	for i in 1 ..< out.count {
 		for k := i; k > 0 && out.data[k - 1].size > out.data[k].size; k -= 1 { out.data[k - 1], out.data[k] = out.data[k], out.data[k - 1] }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Parses `text` (comments allowed). `files`: the package's index, for the checks of the files named (nil: no check).
@@ -219,16 +219,16 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 	p := Manifest_Parser{problems = problems, files = files, allocator = allocator}
 	if len(text) > s.manifest_max_bytes { mf_err(&p, "manifest.json is larger than extensions.manifest.max_bytes"); return {}, false }
 	stripped := json_strip_comments(text, context.temp_allocator)
-	root, perr := json.parse_value(context.temp_allocator, transmute([]u8)(stripped))
-	if perr.kind != .None { mf_err(&p, "manifest.json is not valid JSON (%d)", fmt.value(int(perr.kind))); return {}, false }
+	root, perr := json.parse(transmute([]u8)(stripped), {}, context.temp_allocator)
+	if perr.kind != .None { mf_err(&p, "manifest.json is not valid JSON ({})", int(perr.kind)); return {}, false }
 	o, isobj := root.(json.Object)
 	if !isobj { mf_err(&p, "manifest.json must be a JSON object"); return {}, false }
 	m.text = mf_clone(&p, stripped)
 
-	for _me0 in o.entries { if _me0.state != .Occupied do continue; key := _me0.key;
+	for _me0 in json.object_entries(&o) { if _me0.state != .Occupied do continue; key := _me0.key;
 		known := false
 		for k in KNOWN_KEYS { if k == key { known = true; break } }
-		if !known { mf_warn(&p, "unknown key %q is ignored", fmt.value(key)) }
+		if !known { mf_warn(&p, "unknown key {:q} is ignored", key) }
 	}
 
 	if mv, has := json.object_get(&o, "manifest_version"); has {
@@ -304,22 +304,22 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 		switch {
 		case !aok:
 			mf_err(&p, "content_scripts must be a list")
-		case arr.count > s.content_scripts_max:
+		case json.array_len(&arr) > s.content_scripts_max:
 			mf_err(&p, "content_scripts has more entries than extensions.content_scripts.max_entries")
 		case:
-			list := collections.array_alloc_make(allocator, Content_Script, arr.count)
+			list := collections.array_make(Content_Script, json.array_len(&arr), allocator)
 			for e, i in json.array_slice(&arr) {
 				eo, eok := e.(json.Object)
-				if !eok { mf_err(&p, "content_scripts[%d] must be an object", fmt.value(i)); continue }
-				w := fmt.printf_alloc(context.temp_allocator, "content_scripts[%d].", fmt.value(i))
+				if !eok { mf_err(&p, "content_scripts[{}] must be an object", i); continue }
+				w := fmt.temp("content_scripts[{}].", i)
 				cs: Content_Script
 				cs.matches = mf_patterns(&p, eo, "matches", w)
-				if len(cs.matches) == 0 { mf_warn(&p, "%smatches is empty: the entry never runs", fmt.value(w)) }
+				if len(cs.matches) == 0 { mf_warn(&p, "{}matches is empty: the entry never runs", w) }
 				cs.exclude_matches = mf_patterns(&p, eo, "exclude_matches", w)
 				cs.include_globs = mf_strings(&p, eo, "include_globs", w)
 				cs.exclude_globs = mf_strings(&p, eo, "exclude_globs", w)
-				cs.js = mf_files(&p, mf_strings(&p, eo, "js", w), fmt.printf_alloc(context.temp_allocator, "%sjs", fmt.value(w)))
-				cs.css = mf_files(&p, mf_strings(&p, eo, "css", w), fmt.printf_alloc(context.temp_allocator, "%scss", fmt.value(w)))
+				cs.js = mf_files(&p, mf_strings(&p, eo, "js", w), fmt.temp("{}js", w))
+				cs.css = mf_files(&p, mf_strings(&p, eo, "css", w), fmt.temp("{}css", w))
 				cs.all_frames = mf_bool(&p, eo, "all_frames", w)
 				cs.match_about_blank = mf_bool(&p, eo, "match_about_blank", w)
 				cs.match_origin_as_fallback = mf_bool(&p, eo, "match_origin_as_fallback", w)
@@ -327,16 +327,16 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 				case "document_start": cs.run_at = .Document_Start
 				case "document_end":   cs.run_at = .Document_End
 				case "", "document_idle": cs.run_at = .Document_Idle
-				case: mf_err(&p, "%srun_at must be document_start, document_end or document_idle", fmt.value(w))
+				case: mf_err(&p, "{}run_at must be document_start, document_end or document_idle", w)
 				}
 				switch mf_string(&p, eo, "world", w) {
 				case "MAIN": cs.world = .Main
 				case "", "ISOLATED": cs.world = .Isolated
-				case: mf_err(&p, "%sworld must be ISOLATED or MAIN", fmt.value(w))
+				case: mf_err(&p, "{}world must be ISOLATED or MAIN", w)
 				}
-				collections.array_alloc_append(&list, cs)
+				collections.append(&list, cs)
 			}
-			m.content_scripts = collections.array_alloc_slice(&list)
+			m.content_scripts = collections.to_slice(&list)
 		}
 	}
 
@@ -345,7 +345,7 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 	for perm in m.permissions {
 		implemented := false
 		for k in IMPLEMENTED_PERMISSIONS { if k == perm { implemented = true; break } }
-		if !implemented { mf_warn(&p, "the permission %q is not implemented yet: its API is absent", fmt.value(perm)) }
+		if !implemented { mf_warn(&p, "the permission {:q} is not implemented yet: its API is absent", perm) }
 	}
 	m.host_permissions = mf_patterns(&p, o, "host_permissions")
 	m.optional_host_permissions = mf_patterns(&p, o, "optional_host_permissions")
@@ -361,7 +361,7 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 			mf_err(&p, "content_security_policy must be an object")
 		}
 		if m.csp_pages != "" {
-			if why := csp_refusal(m.csp_pages); why != "" { mf_err(&p, "content_security_policy.extension_pages: %s", fmt.value(why)) }
+			if why := csp_refusal(m.csp_pages); why != "" { mf_err(&p, "content_security_policy.extension_pages: {}", why) }
 		}
 	}
 
@@ -374,16 +374,16 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 		if !aok {
 			mf_err(&p, "web_accessible_resources must be a list")
 		} else {
-			list := collections.array_alloc_make(allocator, Web_Resource, arr.count)
+			list := collections.array_make(Web_Resource, json.array_len(&arr), allocator)
 			for e, i in json.array_slice(&arr) {
 				eo, eok := e.(json.Object)
-				if !eok { mf_err(&p, "web_accessible_resources[%d] must be an object (Manifest V3)", fmt.value(i)); continue }
-				w := fmt.printf_alloc(context.temp_allocator, "web_accessible_resources[%d].", fmt.value(i))
+				if !eok { mf_err(&p, "web_accessible_resources[{}] must be an object (Manifest V3)", i); continue }
+				w := fmt.temp("web_accessible_resources[{}].", i)
 				r := Web_Resource{resources = mf_strings(&p, eo, "resources", w), matches = mf_patterns(&p, eo, "matches", w), use_dynamic_url = mf_bool(&p, eo, "use_dynamic_url", w)}
 				for &res in r.resources { res = strings.trim_prefix(res, "/") }
-				collections.array_alloc_append(&list, r)
+				collections.append(&list, r)
 			}
-			m.web_accessible = collections.array_alloc_slice(&list)
+			m.web_accessible = collections.to_slice(&list)
 		}
 	}
 
@@ -392,10 +392,10 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 		if !cok {
 			mf_err(&p, "commands must be an object")
 		} else {
-			list := collections.array_alloc_make(allocator, Command, co.count)
-			for _me1 in co.entries { if _me1.state != .Occupied do continue; name := _me1.key; e := _me1.value;
+			list := collections.array_make(Command, json.object_len(&co), allocator)
+			for _me1 in json.object_entries(&co) { if _me1.state != .Occupied do continue; name := _me1.key; e := _me1.value;
 				eo, eok := e.(json.Object)
-				if !eok { mf_err(&p, "commands.%s must be an object", fmt.value(name)); continue }
+				if !eok { mf_err(&p, "commands.{} must be an object", name); continue }
 				c := Command{name = mf_clone(&p, name), description = mf_string(&p, eo, "description", "commands.")}
 				if kv, khas := json.object_get(&eo, "suggested_key"); khas {
 					#partial switch k in kv {
@@ -404,12 +404,12 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 						c.key = mf_string(&p, k, "default", "commands.suggested_key.")
 						#if target.OS == .Linux { if l := mf_string(&p, k, "linux", "commands.suggested_key."); l != "" { c.key = l } }
 						#if target.OS == .Windows { if wk := mf_string(&p, k, "windows", "commands.suggested_key."); wk != "" { c.key = wk } }
-					case: mf_err(&p, "commands.%s.suggested_key must be a string or an object", fmt.value(name))
+					case: mf_err(&p, "commands.{}.suggested_key must be a string or an object", name)
 					}
 				}
-				collections.array_alloc_append(&list, c)
+				collections.append(&list, c)
 			}
-			m.commands = collections.array_alloc_slice(&list)
+			m.commands = collections.to_slice(&list)
 		}
 	}
 
@@ -419,8 +419,8 @@ manifest_parse :: proc(text: string, files: ^collections.Map(string, File_Entry)
 	if m.options_page == "" { m.options_page = mf_file(&p, mf_string(&p, o, "options_page"), "options_page") }
 
 	if m.minimum_chrome_version != "" {
-		need, _ := strconv.parse_int(strings.split_alloc(context.temp_allocator, m.minimum_chrome_version, ".")[0], 10)
-		if need > CHROME_MAJOR { mf_err(&p, "it needs Chrome %s; Wren is compatible with Chrome %d", fmt.value(m.minimum_chrome_version), fmt.value(int(CHROME_MAJOR))) }
+		need, _ := strconv.parse_int((strings.split(m.minimum_chrome_version, ".", context.temp_allocator) or_else nil)[0], 10)
+		if need > CHROME_MAJOR { mf_err(&p, "it needs Chrome {}; Wren is compatible with Chrome {}", m.minimum_chrome_version, int(CHROME_MAJOR)) }
 	}
 	return m, !p.failed
 }
@@ -437,7 +437,7 @@ DEFAULT_PAGE_CSP :: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
 csp_refusal :: proc(policy: string) -> string {
 	rest := policy
 	for directive in strings.split_iterator(&rest, ";") {
-		words := strings.fields_alloc(context.temp_allocator, directive)
+		words := (strings.fields(directive, context.temp_allocator) or_else nil)
 		if len(words) == 0 { continue }
 		name := base.ascii_lower(words[0], context.temp_allocator)
 		if name != "script-src" && name != "script-src-elem" && name != "default-src" && name != "worker-src" { continue }
@@ -445,11 +445,11 @@ csp_refusal :: proc(policy: string) -> string {
 			lw := base.ascii_lower(w, context.temp_allocator)
 			switch {
 			case lw == "'unsafe-eval'", lw == "'unsafe-inline'":
-				return fmt.printf_alloc(context.temp_allocator, "%s allows %s", fmt.value(name), fmt.value(w))
+				return fmt.temp("{} allows {}", name, w)
 			case lw == "'self'", lw == "'none'", lw == "'wasm-unsafe-eval'", strings.has_prefix(lw, "'sha"), strings.has_prefix(lw, "'nonce-"):
 			case strings.has_prefix(lw, "http://localhost"), strings.has_prefix(lw, "http://127.0.0.1"):
 			case:
-				return fmt.printf_alloc(context.temp_allocator, "%s allows the remote source %s", fmt.value(name), fmt.value(w))
+				return fmt.temp("{} allows the remote source {}", name, w)
 			}
 		}
 	}

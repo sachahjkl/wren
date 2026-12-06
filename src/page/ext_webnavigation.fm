@@ -27,20 +27,20 @@ ext_tab_of_page :: proc(p: ^Page) -> (i64, bool) {
 
 // The documents of a tab, the top one first, then its frames in tree order (temp).
 ext_tab_documents :: proc(top: ^Page) -> []^Page {
-	out := collections.array_alloc_make(context.temp_allocator, ^Page, 4)
-	stack := collections.array_alloc_make(context.temp_allocator, ^Page, 4)
-	collections.array_alloc_append(&stack, top)
+	out := collections.array_make(^Page, 4, context.temp_allocator)
+	stack := collections.array_make(^Page, 4, context.temp_allocator)
+	collections.array_append(&stack, top)
 	for stack.count > 0 {
-		q := collections.array_alloc_pop_or_zero(&stack)
+		q := (collections.array_pop(&stack) or_else {})
 		if q == nil || q.closed { continue }
-		collections.array_alloc_append(&out, q)
+		collections.array_append(&out, q)
 		if q.frames == nil { continue }
 		// (pushed in reverse: popped in tree order)
 		for i := q.frames.children.count - 1; i >= 0; i -= 1 {
-			if c := q.frames.children.data[i].page; c != nil { collections.array_alloc_append(&stack, c) }
+			if c := q.frames.children.data[i].page; c != nil { collections.array_append(&stack, c) }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // The top document of tab `tab` (nil: none).
@@ -58,17 +58,17 @@ ext_parent_frame :: proc(p: ^Page) -> (^Page, i64) {
 
 // A frame's FrameDetails (the URL as the document has it now).
 @(private)
-ext_frame_json :: proc(b: ^strings.Allocator_Builder, p: ^Page) {
+ext_frame_json :: proc(b: ^strings.Builder, p: ^Page) {
 	parent, parent_frame := ext_parent_frame(p)
-	fmt.printf_builder(b, `{"errorOccurred":false,"url":%s,"frameId":%d,"parentFrameId":%d,"processId":0,"documentId":%s`, fmt.value(extensions.json_quote(p.env.location.href)), fmt.value(ext_frame_id(p)), fmt.value(parent_frame), fmt.value(extensions.json_quote(ext_document_id(p))))
-	if parent != nil { fmt.printf_builder(b, `,"parentDocumentId":%s`, fmt.value(extensions.json_quote(ext_document_id(parent)))) }
-	fmt.printf_builder(b, `,"documentLifecycle":"active","frameType":%s}`, fmt.value(parent == nil ? `"outermost_frame"` : `"sub_frame"`))
+	fmt.write(b, `{{"errorOccurred":false,"url":{},"frameId":{},"parentFrameId":{},"processId":0,"documentId":{}`, extensions.json_quote(p.env.location.href), ext_frame_id(p), parent_frame, extensions.json_quote(ext_document_id(p)))
+	if parent != nil { fmt.write(b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
+	fmt.write(b, `,"documentLifecycle":"active","frameType":{}}}`, parent == nil ? `"outermost_frame"` : `"sub_frame"`)
 }
 
 ext_web_navigation_get_frame :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_Frame_Args) {
 	d := a.details
 	top := ext_tab_top_page(d.tab_id)
-	if top == nil { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(d.tab_id))); return }
+	if top == nil { ext_fail(x, fmt.temp("No tab with id: {}.", d.tab_id)); return }
 	frame, has_frame := d.frame_id.?
 	doc, has_doc := d.document_id.?
 	if !has_frame && !has_doc { frame, has_frame = 0, true }
@@ -76,9 +76,9 @@ ext_web_navigation_get_frame :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_Fra
 		if has_frame && ext_frame_id(q) != frame { continue }
 		if has_doc && ext_document_id(q) != doc { continue }
 		if !ext_may_see(x, q.env.location.href) { break }
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		ext_frame_json(&b, q)
-		ext_ok(x, strings.allocator_builder_to_string(&b))
+		ext_ok(x, strings.to_string(&b))
 		return
 	}
 	ext_ok(x, "null")
@@ -86,18 +86,18 @@ ext_web_navigation_get_frame :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_Fra
 
 ext_web_navigation_get_all_frames :: proc(x: ^Ext_Call, a: Ext_Web_Navigation_Get_All_Frames_Args) {
 	top := ext_tab_top_page(a.details.tab_id)
-	if top == nil { ext_fail(x, fmt.printf_alloc(context.temp_allocator, "No tab with id: %d.", fmt.value(a.details.tab_id))); return }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '[')
+	if top == nil { ext_fail(x, fmt.temp("No tab with id: {}.", a.details.tab_id)); return }
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_byte(&b, '[')
 	first := true
 	for q in ext_tab_documents(top) {
 		if !ext_may_see(x, q.env.location.href) { continue }
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
 		ext_frame_json(&b, q)
 	}
-	strings.allocator_builder_append_byte(&b, ']')
-	ext_ok(x, strings.allocator_builder_to_string(&b))
+	strings.builder_write_byte(&b, ']')
+	ext_ok(x, strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -109,7 +109,7 @@ ext_webnav_emit :: proc(p: ^Page, event: string, committed: bool) {
 	reg := ext_registry()
 	tab := i64(-1)
 	ok, sent := false, false
-	for e in collections.array_alloc_slice(&reg.list) {
+	for e in collections.array_to_slice(&reg.list) {
 		if !e.enabled || e.image == nil || !e.image.ok || !extensions.manifest_has_permission(&e.image.manifest, "webNavigation") { continue }
 		listens := false
 		for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == e.id && c.kind != .Content && ext_listens(c, event) { listens = true; break } }
@@ -120,13 +120,13 @@ ext_webnav_emit :: proc(p: ^Page, event: string, committed: bool) {
 		}
 		if !ok { return }
 		parent, parent_frame := ext_parent_frame(p)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&b, `[{"tabId":%d,"frameId":%d,"parentFrameId":%d,"url":%s,"timeStamp":%.3f,"processId":0,"documentId":%s`, fmt.value(tab), fmt.value(ext_frame_id(p)), fmt.value(parent_frame), fmt.value(extensions.json_quote(p.env.location.href)), fmt.value(f64((time.now())._nsec) / 1e6), fmt.value(extensions.json_quote(ext_document_id(p))))
-		if parent != nil { fmt.printf_builder(&b, `,"parentDocumentId":%s`, fmt.value(extensions.json_quote(ext_document_id(parent)))) }
-		fmt.printf_builder(&b, `,"documentLifecycle":"active","frameType":%s`, fmt.value(parent == nil ? `"outermost_frame"` : `"sub_frame"`))
-		if committed { strings.allocator_builder_append_string(&b, `,"transitionType":"link","transitionQualifiers":[]`) }
-		strings.allocator_builder_append_string(&b, "}]")
-		ext_emit(e.id, event, strings.allocator_builder_to_string(&b))
+		b := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&b, `[{{"tabId":{},"frameId":{},"parentFrameId":{},"url":{},"timeStamp":{:.3f},"processId":0,"documentId":{}`, tab, ext_frame_id(p), parent_frame, extensions.json_quote(p.env.location.href), f64(i64(time.instant_to_unix_nanoseconds(time.instant_now()))) / 1e6, extensions.json_quote(ext_document_id(p)))
+		if parent != nil { fmt.write(&b, `,"parentDocumentId":{}`, extensions.json_quote(ext_document_id(parent))) }
+		fmt.write(&b, `,"documentLifecycle":"active","frameType":{}`, parent == nil ? `"outermost_frame"` : `"sub_frame"`)
+		if committed { strings.builder_write_string(&b, `,"transitionType":"link","transitionQualifiers":[]`) }
+		strings.builder_write_string(&b, "}]")
+		ext_emit(e.id, event, strings.to_string(&b))
 	}
 }
 

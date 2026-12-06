@@ -32,9 +32,9 @@ font_sig :: #force_inline proc(cs: ^style.Computed) -> Font_Sig {
 // The OpenType features and variation axes of a style, in `a`. `size` is the used font size (device px), for the
 // `opsz` axis of font-optical-sizing: auto.
 font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: []Font_Feature, vars: []Font_Variation) {
-	out := collections.array_alloc_make(context.temp_allocator, Font_Feature, 8)
+	out := collections.array_make(Font_Feature, 8, context.temp_allocator)
 	add :: proc(out: ^collections.Array(Font_Feature), tag: string, v: u32 = 1) {
-		collections.array_alloc_append(out, Font_Feature{{tag[0], tag[1], tag[2], tag[3]}, v})
+		collections.append(out, Font_Feature{{tag[0], tag[1], tag[2], tag[3]}, v})
 	}
 	// text-rendering: optimizeSpeed asks for speed over quality: a browser turns kerning and optional ligatures off,
 	// unless font-kerning / font-variant-ligatures ask for them back below (both lists go to the shaper in order)
@@ -81,10 +81,10 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	case .Sub: add(&out, "subs")
 	case .Super: add(&out, "sups")
 	}
-	for f in cs.font_feature_settings { collections.array_alloc_append(&out, Font_Feature{f.tag, f.value}) }
+	for f in cs.font_feature_settings { collections.append(&out, Font_Feature{f.tag, f.value}) }
 	if out.count > 0 {
-		feats = memory.allocator_make_slice(a, Font_Feature, out.count)
-		copy(feats, collections.array_alloc_slice(&out))
+		feats = (memory.make_slice(Font_Feature, out.count, a) or_else nil)
+		copy(feats, collections.to_slice(&out))
 	}
 	// variations: font-variation-settings, plus the `opsz` axis set to the font size for font-optical-sizing: auto
 	// (CSS Fonts 4 §11.5), unless the author already set `opsz` by hand (which wins)
@@ -94,7 +94,7 @@ font_features :: proc(cs: ^style.Computed, size: f32, a: Allocator) -> (feats: [
 	}
 	nv := len(cs.font_variation_settings) + (opsz ? 1 : 0)
 	if nv > 0 {
-		vars = memory.allocator_make_slice(a, Font_Variation, int(nv))
+		vars = (memory.make_slice(Font_Variation, int(nv), a) or_else nil)
 		for v, i in cs.font_variation_settings { vars[i] = {v.tag, v.value} }
 		if opsz { vars[nv - 1] = {{'o', 'p', 's', 'z'}, size} }
 	}

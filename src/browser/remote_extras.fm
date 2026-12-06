@@ -27,7 +27,7 @@ Remote_Recording :: struct {
 }
 
 remote_recording_destroy :: proc(r: ^Remote_Recording) {
-	collections.array_alloc_destroy(&r.events)
+	collections.destroy(&r.events)
 	r^ = {}
 }
 
@@ -39,7 +39,7 @@ remote_record_events :: proc(app: ^App, events: []platform.Event) {
 	for e in events {
 		#partial switch e.kind {
 		case .Mouse_Move, .Mouse_Press, .Mouse_Release, .Scroll, .Key_Press, .Key_Release, .Text:
-			collections.array_alloc_append(&r.events, Rec_Event{t_ms = f64(now - r.t0) / 1e6, ev = e})
+			collections.append(&r.events, Rec_Event{t_ms = f64(now - r.t0) / 1e6, ev = e})
 		}
 	}
 }
@@ -59,20 +59,20 @@ kind_name :: proc(k: platform.Event_Kind) -> string {
 }
 
 @(private = "file")
-event_json :: proc(b: ^strings.Allocator_Builder, re: Rec_Event) {
+event_json :: proc(b: ^strings.Builder, re: Rec_Event) {
 	e := re.ev
-	fmt.printf_builder(b, `{"t":%.2f,"kind":"%s"`, fmt.value(re.t_ms), fmt.value(kind_name(e.kind)))
+	fmt.write(b, `{{"t":{:.2f},"kind":"{}"`, re.t_ms, kind_name(e.kind))
 	switch e.kind {
-	case .Mouse_Move:  fmt.printf_builder(b, `,"x":%.1f,"y":%.1f`, fmt.value(e.pos.x), fmt.value(e.pos.y))
-	case .Mouse_Press, .Mouse_Release: fmt.printf_builder(b, `,"x":%.1f,"y":%.1f,"button":"%v"`, fmt.value(e.pos.x), fmt.value(e.pos.y), fmt.value((proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(e.button)))
-	case .Scroll:      fmt.printf_builder(b, `,"x":%.1f,"y":%.1f,"dx":%.3f,"dy":%.3f`, fmt.value(e.pos.x), fmt.value(e.pos.y), fmt.value(e.delta.x), fmt.value(e.delta.y))
-	case .Key_Press, .Key_Release: fmt.printf_builder(b, `,"key":"%v"`, fmt.value((proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(e.key)))
-	case .Text:        strings.allocator_builder_append_string(b, `,"text":`); base.write_json_string(b, fmt.printf_alloc(context.temp_allocator, "%c", fmt.value(e.text)))
-	case .Pointer_Down, .Pointer_Move, .Pointer_Up, .Pointer_Cancel, .Drop_Enter, .Drop_Over, .Drop: fmt.printf_builder(b, `,"x":%.1f,"y":%.1f`, fmt.value(e.pos.x), fmt.value(e.pos.y))
+	case .Mouse_Move:  fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
+	case .Mouse_Press, .Mouse_Release: fmt.write(b, `,"x":{:.1f},"y":{:.1f},"button":"{}"`, e.pos.x, e.pos.y, (proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(e.button))
+	case .Scroll:      fmt.write(b, `,"x":{:.1f},"y":{:.1f},"dx":{:.3f},"dy":{:.3f}`, e.pos.x, e.pos.y, e.delta.x, e.delta.y)
+	case .Key_Press, .Key_Release: fmt.write(b, `,"key":"{}"`, (proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(e.key))
+	case .Text:        strings.builder_write_string(b, `,"text":`); base.write_json_string(b, fmt.temp("{:c}", e.text))
+	case .Pointer_Down, .Pointer_Move, .Pointer_Up, .Pointer_Cancel, .Drop_Enter, .Drop_Over, .Drop: fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
 	case .None, .Mouse_Leave, .Close, .Activate, .Drop_Leave, .Accessibility, .Frame_Press, .Hotkey, .Notification_Click, .Notification_Action, .Notification_Closed, .Clipboard_Data:
 	}
-	if e.mods != {} { fmt.printf_builder(b, `,"mods":%d`, fmt.value((.Ctrl in e.mods ? 1 : 0) | (.Shift in e.mods ? 2 : 0) | (.Alt in e.mods ? 4 : 0))) }
-	strings.allocator_builder_append_byte(b, '}')
+	if e.mods != {} { fmt.write(b, `,"mods":{}`, (.Ctrl in e.mods ? 1 : 0) | (.Shift in e.mods ? 2 : 0) | (.Alt in e.mods ? 4 : 0)) }
+	strings.builder_write_byte(b, '}')
 }
 
 @(private = "file")
@@ -91,7 +91,7 @@ event_from_json :: proc(o: json.Object) -> (re: Rec_Event, ok: bool) {
 	case "mousePress", "mouseRelease":
 		e.kind = kind == "mousePress" ? .Mouse_Press : .Mouse_Release
 		name, _ := remote.param_string(o, "button", "Left")
-		for b in platform.Mouse_Button { if fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(b))) == name { e.button = b } }
+		for b in platform.Mouse_Button { if fmt.temp("{}", (proc "contextless" (_v: platform.Mouse_Button) -> string { #partial switch _v { case .Left: return "Left"; case .Right: return "Right"; case .Middle: return "Middle"; case .Back: return "Back"; case .Forward: return "Forward"; }; return "" })(b)) == name { e.button = b } }
 	case "scroll":
 		e.kind = .Scroll
 		dx, _ := remote.param_float(o, "dx"); dy, _ := remote.param_float(o, "dy")
@@ -100,7 +100,7 @@ event_from_json :: proc(o: json.Object) -> (re: Rec_Event, ok: bool) {
 		e.kind = kind == "keyPress" ? .Key_Press : .Key_Release
 		name, _ := remote.param_string(o, "key")
 		found := false
-		for k in platform.Key { if fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(k))) == name { e.key, found = k, true } }
+		for k in platform.Key { if fmt.temp("{}", (proc "contextless" (_v: platform.Key) -> string { #partial switch _v { case .None: return "None"; case .A: return "A"; case .B: return "B"; case .C: return "C"; case .D: return "D"; case .E: return "E"; case .F: return "F"; case .G: return "G"; case .H: return "H"; case .I: return "I"; case .J: return "J"; case .K: return "K"; case .L: return "L"; case .M: return "M"; case .N: return "N"; case .O: return "O"; case .P: return "P"; case .Q: return "Q"; case .R: return "R"; case .S: return "S"; case .T: return "T"; case .U: return "U"; case .V: return "V"; case .W: return "W"; case .X: return "X"; case .Y: return "Y"; case .Z: return "Z"; case .N0: return "N0"; case .N1: return "N1"; case .N2: return "N2"; case .N3: return "N3"; case .N4: return "N4"; case .N5: return "N5"; case .N6: return "N6"; case .N7: return "N7"; case .N8: return "N8"; case .N9: return "N9"; case .F1: return "F1"; case .F2: return "F2"; case .F3: return "F3"; case .F4: return "F4"; case .F5: return "F5"; case .F6: return "F6"; case .F7: return "F7"; case .F8: return "F8"; case .F9: return "F9"; case .F10: return "F10"; case .F11: return "F11"; case .F12: return "F12"; case .Escape: return "Escape"; case .Return: return "Return"; case .Tab: return "Tab"; case .Space: return "Space"; case .Backspace: return "Backspace"; case .Delete: return "Delete"; case .Insert: return "Insert"; case .Left: return "Left"; case .Right: return "Right"; case .Up: return "Up"; case .Down: return "Down"; case .Home: return "Home"; case .End: return "End"; case .Page_Up: return "Page_Up"; case .Page_Down: return "Page_Down"; case .Comma: return "Comma"; case .Period: return "Period"; case .Slash: return "Slash"; case .Minus: return "Minus"; case .Equal: return "Equal"; case .Shift: return "Shift"; case .Ctrl: return "Ctrl"; case .Alt: return "Alt"; case .Menu: return "Menu"; case .Num_Add: return "Num_Add"; case .Num_Subtract: return "Num_Subtract"; case .Print: return "Print"; }; return "" })(k)) == name { e.key, found = k, true } }
 		if !found { return {}, false }
 	case "text":
 		e.kind = .Text
@@ -121,17 +121,17 @@ m_record :: proc(app: ^App, c: ^Call) -> Reply {
 		return done(`{"recording":true}`)
 	case "status":
 		on, n := control_record_state()
-		return done(fmt.printf_alloc(context.temp_allocator, `{"recording":%v,"count":%d}`, fmt.value(on), fmt.value(n)))
+		return done(fmt.temp(`{{"recording":{},"count":{}}}`, on, n))
 	case "stop":
 		events := control_record_stop()
-		b := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&b, `{"recording":false,"count":%d,"events":[`, fmt.value(len(events)))
+		b := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&b, `{{"recording":false,"count":{},"events":[`, len(events))
 		for ev, i in events {
-			if i > 0 { strings.allocator_builder_append_byte(&b, ',') }
+			if i > 0 { strings.builder_write_byte(&b, ',') }
 			event_json(&b, ev)
 		}
-		strings.allocator_builder_append_string(&b, "]}")
-		return done(strings.allocator_builder_to_string(&b))
+		strings.builder_write_string(&b, "]}")
+		return done(strings.to_string(&b))
 	}
 	return fail(remote.ERR_PARAMS, "action: start, stop or status")
 }
@@ -142,13 +142,13 @@ m_replay :: proc(app: ^App, c: ^Call) -> Reply {
 	arr, ok := remote.param_array(c.params, "events")
 	if !ok { return fail(remote.ERR_PARAMS, "\"events\": the array Wren.recordInput returned") }
 	speed, _ := remote.param_float(c.params, "speed", 1)
-	events := collections.array_alloc_make(context.temp_allocator, Rec_Event, len(arr))
+	events := collections.array_make(Rec_Event, len(arr), context.temp_allocator)
 	for v in json.array_slice(&arr) {
 		o, is_o := v.(json.Object)
 		if !is_o { continue }
-		if re, good := event_from_json(o); good { collections.array_alloc_append(&events, re) }
+		if re, good := event_from_json(o); good { collections.append(&events, re) }
 	}
-	return control_replay(app, c, collections.array_alloc_slice(&events), speed, timeout_of(c))
+	return control_replay(app, c, collections.to_slice(&events), speed, timeout_of(c))
 }
 
 replay_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
@@ -160,7 +160,7 @@ replay_step :: proc(app: ^App, op: ^Remote_Op, now: i64) {
 	window_invalidate(active_window(app), .Remote)
 	if op.idx >= op.events.count {
 		if op.until == 0 { op.until = app.remote.frame_no + u64(max(app.remote.cfg.settle_frames, 1)) + 1 }
-		if app.remote.frame_no >= op.until { op_finish(op, done(fmt.printf_alloc(context.temp_allocator, `{"events":%d}`, fmt.value(op.events.count)))) }
+		if app.remote.frame_no >= op.until { op_finish(op, done(fmt.temp(`{{"events":{}}}`, op.events.count))) }
 	}
 }
 
@@ -175,10 +175,10 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 	wnd := active_window(app)
 	if t == nil || t.page == nil { return "" }
 	html := page.serialize_html(t.page.doc, t.page.doc.root, false)
-	if err := os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prefix, ".html"}) or_else ""), transmute([]byte)html); !err { return "cannot write the .html" }
+	if err := os.write_entire_file((strings.concatenate([]string{prefix, ".html"}, context.temp_allocator) or_else ""), transmute([]byte)html); err != .None { return "cannot write the .html" }
 	s := f64(page_scale(app))
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, `{"url":%s,"title":%s,"width":%d,"height":%d,"scale":%.3f,"scroll":%.1f,"elements":[`, fmt.value(base.json_quote(t.url)), fmt.value(base.json_quote(t.title)), fmt.value(int(wnd.page_rect.max.x - wnd.page_rect.min.x)), fmt.value(int(wnd.page_rect.max.y - wnd.page_rect.min.y)), fmt.value(s), fmt.value(f64(t.scroll) / s))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, `{{"url":{},"title":{},"width":{},"height":{},"scale":{:.3f},"scroll":{:.1f},"elements":[`, base.json_quote(t.url), base.json_quote(t.title), int(wnd.page_rect.max.x - wnd.page_rect.min.x), int(wnd.page_rect.max.y - wnd.page_rect.min.y), s, f64(t.scroll) / s)
 	hs, _ := page.query_all(t.page, "*", 5000)
 	first := true
 	for h in hs {
@@ -187,12 +187,12 @@ snapshot_files :: proc(app: ^App, t: ^Tab, prefix: string) -> string {
 		n := dom.get(t.page.doc, h)
 		if n == nil { continue }
 		id, _ := dom.get_attribute(t.page.doc, h, "id")
-		if !first { strings.allocator_builder_append_byte(&b, ',') }
+		if !first { strings.builder_write_byte(&b, ',') }
 		first = false
-		fmt.printf_builder(&b, `{"tag":%s,"id":%s,"x":%.1f,"y":%.1f,"w":%.1f,"h":%.1f}`, fmt.value(base.json_quote(n.name)), fmt.value(base.json_quote(id)), fmt.value(f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s), fmt.value(f64(r[1] - wnd.page_rect.min.y + t.scroll) / s), fmt.value(f64(r[2]) / s), fmt.value(f64(r[3]) / s))
+		fmt.write(&b, `{{"tag":{},"id":{},"x":{:.1f},"y":{:.1f},"w":{:.1f},"h":{:.1f}}}`, base.json_quote(n.name), base.json_quote(id), f64(r[0] - wnd.page_rect.min.x + doc_scroll_vec(t).x) / s, f64(r[1] - wnd.page_rect.min.y + t.scroll) / s, f64(r[2]) / s, f64(r[3]) / s)
 	}
-	strings.allocator_builder_append_string(&b, "]}\n")
-	if err := os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prefix, ".json"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&b)); !err { return "cannot write the .json" }
+	strings.builder_write_string(&b, "]}\n")
+	if err := os.write_entire_file((strings.concatenate([]string{prefix, ".json"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&b)); err != .None { return "cannot write the .json" }
 	return ""
 }
 

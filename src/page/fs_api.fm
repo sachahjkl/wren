@@ -14,6 +14,7 @@
 //     stay synchronous on the worker thread while Promise-returning methods settle cleanly on the worker realm.
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:os"
 #import "std:slice"
 #import "std:strings"
@@ -38,15 +39,15 @@ page_blocking_pool :: proc(p: ^Page) -> ^host.Blocking_Pool {
 fs_error_info :: proc(e: Fs_Error, what: string, allocator: Allocator = context.temp_allocator) -> (code: Api_Error, msg: string) {
 	switch e {
 	case .None:          return .None, ""
-	case .Not_Found:     return .Not_Found, fmt.printf_alloc(allocator, "%s: the entry does not exist", fmt.value(what))
-	case .Type_Mismatch: return .Invalid_State, fmt.printf_alloc(allocator, "TypeMismatchError: %s: the entry is of the other kind", fmt.value(what))
-	case .Invalid_Name:  return .Type, fmt.printf_alloc(allocator, "%s: the name is not a valid file name", fmt.value(what))
-	case .Not_Allowed:   return .Not_Allowed, fmt.printf_alloc(allocator, "%s: permission is not granted", fmt.value(what))
-	case .Locked:        return .No_Modification_Allowed, fmt.printf_alloc(allocator, "%s: the entry is in use", fmt.value(what))
-	case .Not_Empty:     return .Invalid_Modification, fmt.printf_alloc(allocator, "%s: the directory is not empty", fmt.value(what))
-	case .Quota:         return .Quota, fmt.printf_alloc(allocator, "%s: opfs.max_bytes_per_origin", fmt.value(what))
-	case .Io:            return .Invalid_State, fmt.printf_alloc(allocator, "%s: the file could not be accessed", fmt.value(what))
-	case .Security:      return .Security, fmt.printf_alloc(allocator, "SecurityError: %s", fmt.value(what))
+	case .Not_Found:     return .Not_Found, fmt.to_string("{}: the entry does not exist", what, allocator = allocator)
+	case .Type_Mismatch: return .Invalid_State, fmt.to_string("TypeMismatchError: {}: the entry is of the other kind", what, allocator = allocator)
+	case .Invalid_Name:  return .Type, fmt.to_string("{}: the name is not a valid file name", what, allocator = allocator)
+	case .Not_Allowed:   return .Not_Allowed, fmt.to_string("{}: permission is not granted", what, allocator = allocator)
+	case .Locked:        return .No_Modification_Allowed, fmt.to_string("{}: the entry is in use", what, allocator = allocator)
+	case .Not_Empty:     return .Invalid_Modification, fmt.to_string("{}: the directory is not empty", what, allocator = allocator)
+	case .Quota:         return .Quota, fmt.to_string("{}: opfs.max_bytes_per_origin", what, allocator = allocator)
+	case .Io:            return .Invalid_State, fmt.to_string("{}: the file could not be accessed", what, allocator = allocator)
+	case .Security:      return .Security, fmt.to_string("SecurityError: {}", what, allocator = allocator)
 	}
 	return .None, ""
 }
@@ -134,14 +135,14 @@ fs_close_detached_work :: proc(data: rawptr) {
 	_ = fs_close(sc.id, false, 0)
 	_ctx_1 := context; _ctx_1.allocator = prev_alloc; context = _ctx_1
 	the_pages = prev_pages
-	memory.allocator_free_ptr(pa, sc)
+	memory.free_ptr(sc, pa)
 }
 
 @(private = "file")
 fs_close_detached :: proc(pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
 	if id == 0 || !fs_open_exists(pages, id) { return }
 	pa := base.process_allocator()
-	sc := memory.allocator_new(pa, Fs_Scope_Close)
+	sc := (memory.new(Fs_Scope_Close, pa) or_else nil)
 	sc^ = {pages = pages, pool = pool, id = id}
 	if pool != nil {
 		host.run_blocking(pool, fs_close_detached_work, nil, sc, fs_close_detached_work)
@@ -153,12 +154,12 @@ fs_close_detached :: proc(pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
 @(private = "file")
 fs_register_open_cleanup :: proc(p: ^Page, pages: ^Pages, pool: ^host.Blocking_Pool, id: u64) {
 	pa := base.process_allocator()
-	sc := memory.allocator_new(pa, Fs_Scope_Close)
+	sc := (memory.new(Fs_Scope_Close, pa) or_else nil)
 	sc^ = {pages = pages, pool = pool, id = id}
 	base.on_close(p.scope, proc(data: rawptr) {
 		sc := (^Fs_Scope_Close)(data)
 		pa := base.process_allocator()
-		if !fs_open_exists(sc.pages, sc.id) { memory.allocator_free_ptr(pa, sc); return }
+		if !fs_open_exists(sc.pages, sc.id) { memory.free_ptr(sc, pa); return }
 		if sc.pool != nil {
 			host.run_blocking(sc.pool, fs_close_detached_work, nil, sc, fs_close_detached_work)
 		} else {
@@ -170,29 +171,29 @@ fs_register_open_cleanup :: proc(p: ^Page, pages: ^Pages, pool: ^host.Blocking_P
 @(private = "file")
 fs_api_job_free :: proc(j: ^Fs_Api_Job) {
 	pa := base.process_allocator()
-	memory.allocator_free_string(pa, j.dir)
-	memory.allocator_free_string(pa, j.key)
-	memory.allocator_free_string(pa, j.path)
-	memory.allocator_free_string(pa, j.name)
-	memory.allocator_free_slice(pa, j.data)
-	memory.allocator_free_string(pa, j.result_str)
-	memory.allocator_free_string(pa, j.file.path)
-	memory.allocator_free_string(pa, j.file.name)
-	memory.allocator_free_string(pa, j.file.mime)
-	memory.allocator_free_slice(pa, j.file.data)
-	memory.allocator_free_ptr(pa, j)
+	memory.free_string(j.dir, pa)
+	memory.free_string(j.key, pa)
+	memory.free_string(j.path, pa)
+	memory.free_string(j.name, pa)
+	memory.free_slice(j.data, pa)
+	memory.free_string(j.result_str, pa)
+	memory.free_string(j.file.path, pa)
+	memory.free_string(j.file.name, pa)
+	memory.free_string(j.file.mime, pa)
+	memory.free_slice(j.file.data, pa)
+	memory.free_ptr(j, pa)
 }
 
 @(private = "file")
 fs_api_job_cancel :: proc(data: rawptr) {
 	j := (^Fs_Api_Job)(data)
-	sync.atomic_store(&j.cancelled, true)
+	intrinsics.atomic_store(&j.cancelled, true)
 }
 
 @(private = "file")
 fs_api_job_work :: proc(data: rawptr) {
 	j := (^Fs_Api_Job)(data)
-	if sync.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) { return }
 	pa := base.process_allocator()
 	prev_pages := the_pages
 	the_pages = j.pages
@@ -210,13 +211,13 @@ fs_api_job_work :: proc(data: rawptr) {
 	case .Get_Entry:
 		child, e := fs_get_entry(j.root, j.path, j.name, j.flag1, j.flag2)
 		j.err = e
-		if e == .None { j.result_str = strings.clone_or_empty(pa, child) }
+		if e == .None { j.result_str = (strings.clone(child, pa) or_else "") }
 	case .Remove_Entry:
 		j.err = fs_remove_entry(j.root, j.path, j.name, j.flag1)
 	case .List:
 		s, e := fs_list(j.root, j.path)
 		j.err = e
-		if e == .None { j.result_str = strings.clone_or_empty(pa, s) }
+		if e == .None { j.result_str = (strings.clone(s, pa) or_else "") }
 	case .Get_File:
 		r, ok := fs_root(j.root)
 		if !ok { j.err = .Not_Found; return }
@@ -226,18 +227,18 @@ fs_api_job_work :: proc(data: rawptr) {
 		}
 		disk, e := fs_disk_path_safe(r, j.path)
 		if e != .None { j.err = e; return }
-		if r.kind == .Local && strings.trim_cutset(j.path, "/") != "" && fs_is_symlink(disk) { j.err = .Security; return }
+		if r.kind == .Local && strings.trim(j.path, "/") != "" && fs_is_symlink(disk) { j.err = .Security; return }
 		f, found := local_file_from_path(disk, pa)
 		if !found { j.err = .Not_Found; return }
 		// its name is the entry's (an origin private file system's file is stored under an encoded name)
 		if j.path != "" {
-			memory.allocator_free_string(pa, f.name)
-			f.name = strings.clone_or_empty(pa, j.path[strings.last_index_byte(j.path, '/') + 1:])
+			memory.free_string(f.name, pa)
+			f.name = (strings.clone(j.path[strings.last_index_byte(j.path, '/') + 1:], pa) or_else "")
 		}
 		j.file = f
 	case .Open:
 		id, e := fs_open(j.root, j.path, j.flag1, j.flag2)
-		if e == .None && sync.atomic_load(&j.cancelled) {
+		if e == .None && intrinsics.atomic_load(&j.cancelled) {
 			_ = fs_close(id, false, 0)
 			return
 		}
@@ -255,7 +256,7 @@ fs_api_job_work :: proc(data: rawptr) {
 @(private = "file")
 fs_api_job_settle :: proc(pg: ^Page, j: ^Fs_Api_Job) {
 	defer fs_api_job_free(j)
-	cancelled := sync.atomic_load(&j.cancelled)
+	cancelled := intrinsics.atomic_load(&j.cancelled)
 	if pg != nil && !pg.closed && !cancelled && j.has_cleanup {
 		base.forget_cleanup(pg.scope, j.cleanup)
 		j.has_cleanup = false
@@ -306,14 +307,14 @@ fs_api_job_settle :: proc(pg: ^Page, j: ^Fs_Api_Job) {
 @(private = "file")
 fs_api_job_done :: proc(data: rawptr) {
 	j := (^Fs_Api_Job)(data)
-	pg := sync.atomic_load(&j.cancelled) ? nil : page_by_id(j.page)
+	pg := intrinsics.atomic_load(&j.cancelled) ? nil : page_by_id(j.page)
 	fs_api_job_settle(pg, j)
 }
 
 @(private = "file")
 fs_api_job_discard :: proc(data: rawptr) {
 	j := (^Fs_Api_Job)(data)
-	if !sync.atomic_load(&j.cancelled) && j.has_cleanup {
+	if !intrinsics.atomic_load(&j.cancelled) && j.has_cleanup {
 		if pg := page_by_id(j.page); pg != nil && !pg.closed {
 			base.forget_cleanup(pg.scope, j.cleanup)
 		}
@@ -366,20 +367,20 @@ Fs_opfsRoot :: proc(c: ^Call, bucket: string) -> (u64, Api_Error) {
 	}
 	if dir == "" { return 0, fail(c, .Security, "SecurityError: this profile keeps no files (no profile folder)") }
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Opfs_Root
-	j.dir = strings.clone_or_empty(pa, dir)
-	j.key = strings.clone_or_empty(pa, key)
+	j.dir = (strings.clone(dir, pa) or_else "")
+	j.key = (strings.clone(key, pa) or_else "")
 	return fs_api_job_start(c, j), .None
 }
 
 Fs_getEntry :: proc(c: ^Call, root: u64, path, name: string, directory, create: bool) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Get_Entry
 	j.root = root
-	j.path = strings.clone_or_empty(pa, path)
-	j.name = strings.clone_or_empty(pa, name)
+	j.path = (strings.clone(path, pa) or_else "")
+	j.name = (strings.clone(name, pa) or_else "")
 	j.flag1 = directory
 	j.flag2 = create
 	return fs_api_job_start(c, j), .None
@@ -387,21 +388,21 @@ Fs_getEntry :: proc(c: ^Call, root: u64, path, name: string, directory, create: 
 
 Fs_removeEntry :: proc(c: ^Call, root: u64, path, name: string, recursive: bool) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Remove_Entry
 	j.root = root
-	j.path = strings.clone_or_empty(pa, path)
-	j.name = strings.clone_or_empty(pa, name)
+	j.path = (strings.clone(path, pa) or_else "")
+	j.name = (strings.clone(name, pa) or_else "")
 	j.flag1 = recursive
 	return fs_api_job_start(c, j), .None
 }
 
 Fs_list :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .List
 	j.root = root
-	j.path = strings.clone_or_empty(pa, path)
+	j.path = (strings.clone(path, pa) or_else "")
 	return fs_api_job_start(c, j), .None
 }
 
@@ -416,20 +417,20 @@ Fs_same :: proc(c: ^Call, root: u64, path: string, root2: u64, path2: string) ->
 // getFile(): a File of the entry as it is now (read when the page reads it; NotReadableError once it changed).
 Fs_getFile :: proc(c: ^Call, root: u64, path: string) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Get_File
 	j.root = root
-	j.path = strings.clone_or_empty(pa, path)
+	j.path = (strings.clone(path, pa) or_else "")
 	return fs_api_job_start(c, j), .None
 }
 
 // createWritable / createSyncAccessHandle: an open entry, closed when the realm goes if the page does not close it.
 Fs_open :: proc(c: ^Call, root: u64, path: string, keep, sync_handle: bool) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Open
 	j.root = root
-	j.path = strings.clone_or_empty(pa, path)
+	j.path = (strings.clone(path, pa) or_else "")
 	j.flag1 = keep
 	j.flag2 = sync_handle
 	return fs_api_job_start(c, j), .None
@@ -463,18 +464,18 @@ Fs_close :: proc(c: ^Call, id: u64, commit: bool) -> Api_Error { return fs_fail(
 // Asynchronous FileSystemWritableFileStream operations (off the UI thread).
 Fs_writeAsync :: proc(c: ^Call, id: u64, at: i64, data: []u8) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Write
 	j.open_id = id
 	j.offset = at
 	j.max_bytes = fs_max_bytes(c)
-	if len(data) > 0 { j.data = slice.clone_or_nil(pa, data) }
+	if len(data) > 0 { j.data = (slice.clone(data, pa) or_else nil) }
 	return fs_api_job_start(c, j), .None
 }
 
 Fs_truncateAsync :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Truncate
 	j.open_id = id
 	j.offset = size
@@ -484,7 +485,7 @@ Fs_truncateAsync :: proc(c: ^Call, id: u64, size: i64) -> (u64, Api_Error) {
 
 Fs_closeAsync :: proc(c: ^Call, id: u64, commit: bool) -> (u64, Api_Error) {
 	pa := base.process_allocator()
-	j := memory.allocator_new(pa, Fs_Api_Job)
+	j := (memory.new(Fs_Api_Job, pa) or_else nil)
 	j.kind = .Close
 	j.open_id = id
 	j.flag1 = commit
@@ -505,10 +506,10 @@ Fs_describe :: proc(c: ^Call, root: u64) -> string {
 	if !ok { return "" }
 	if r.kind == .Opfs {
 		// (a storage bucket's: its name follows; storage_buckets.odin bucket_key)
-		if i := strings.index_string(r.key, "\x00bucket="); i >= 0 { return fmt.printf_alloc(context.temp_allocator, "o\t%s", fmt.value(r.key[i + 8:])) }
+		if i := strings.index_string(r.key, "\x00bucket="); i >= 0 { return fmt.temp("o\t{}", r.key[i + 8:]) }
 		return "o"
 	}
-	return fmt.printf_alloc(context.temp_allocator, "l\t%s\t%s", fmt.value(r.key), fmt.value(r.dir))
+	return fmt.temp("l\t{}\t{}", r.key, r.dir)
 }
 
 // The root a description stands for in this realm: the realm's own origin private file system, or a folder of the
@@ -531,7 +532,7 @@ Fs_restore :: proc(c: ^Call, desc: string) -> (u64, Api_Error) {
 		if e != .None { return 0, fs_fail(c, e, "getDirectory") }
 		return id, .None
 	}
-	f := strings.split_alloc(context.temp_allocator, desc, "\t")
+	f := (strings.split(desc, "\t", context.temp_allocator) or_else nil)
 	if len(f) != 3 || f[0] != "l" { return 0, fail(c, .Data_Clone, "DataCloneError: not a file handle") }
 	origin := url.origin_serialize(c.page.env.origin, context.temp_allocator)
 	if f[1] != origin { return 0, fail(c, .Data_Clone, "DataCloneError: a handle of another origin") }
@@ -540,20 +541,20 @@ Fs_restore :: proc(c: ^Call, desc: string) -> (u64, Api_Error) {
 
 // A handle of a file or folder the user gave (a picker, a drop): "root TAB path TAB kind (f or d) TAB name".
 @(private)
-fs_given_handle :: proc(p: ^Page, disk_path: string, directory: bool, write: bool, b: ^strings.Allocator_Builder) {
+fs_given_handle :: proc(p: ^Page, disk_path: string, directory: bool, write: bool, b: ^strings.Builder) {
 	origin := url.origin_serialize(p.env.origin, context.temp_allocator)
-	clean, _ := strings.replace_all(context.temp_allocator, disk_path, "\\", "/")
+	clean, _ := strings.replace_all(disk_path, "\\", "/", context.temp_allocator)
 	clean = strings.trim_right(clean, "/")
 	if directory {
 		root := fs_local_root(origin, clean, .Granted, write ? .Granted : .Prompt)
 		name := clean[strings.last_index_byte(clean, '/') + 1:]
-		fmt.printf_builder(b, "%d\t\td\t%s\n", fmt.value(root), fmt.value(name))
+		fmt.write(b, "{}\t\td\t{}\n", root, name)
 		return
 	}
 	slash := strings.last_index_byte(clean, '/')
 	dir, name := clean[:max(slash, 0)], clean[slash + 1:]
 	root := fs_local_root(origin, dir, .Granted, write ? .Granted : .Prompt)
-	fmt.printf_builder(b, "%d\t%s\tf\t%s\n", fmt.value(root), fmt.value(name), fmt.value(name))
+	fmt.write(b, "{}\t{}\tf\t{}\n", root, name, name)
 }
 
 ////////////////////////////////
@@ -597,9 +598,9 @@ Fs_Embedder :: struct {
 @(private)
 fs_pick_free :: proc(r: ^Fs_Pick) {
 	pa := base.process_allocator()
-	for f in collections.array_alloc_slice(&r.filters) { memory.allocator_free_string(pa, f.name); for x in f.patterns { memory.allocator_free_string(pa, x) }; memory.allocator_free_slice(pa, f.patterns) }
-	collections.array_alloc_destroy(&r.filters); memory.allocator_free_string(pa, r.suggested); memory.allocator_free_string(pa, r.start_dir); memory.allocator_free_string(pa, r.start_known); memory.allocator_free_string(pa, r.id)
-	memory.allocator_free_ptr(pa, r)
+	for f in collections.array_to_slice(&r.filters) { memory.free_string(f.name, pa); for x in f.patterns { memory.free_string(x, pa) }; memory.free_slice(f.patterns, pa) }
+	collections.array_destroy(&r.filters); memory.free_string(r.suggested, pa); memory.free_string(r.start_dir, pa); memory.free_string(r.start_known, pa); memory.free_string(r.id, pa)
+	memory.free_ptr(r, pa)
 }
 
 @(private = "file")
@@ -617,14 +618,14 @@ Fs_Pick_Start_Job :: struct {
 fs_pick_start_job_free :: proc(j: ^Fs_Pick_Start_Job, free_req: bool) {
 	pa := base.process_allocator()
 	if free_req && j.req != nil { fs_pick_free(j.req) }
-	memory.allocator_free_string(pa, j.start_path)
-	memory.allocator_free_ptr(pa, j)
+	memory.free_string(j.start_path, pa)
+	memory.free_ptr(j, pa)
 }
 
 @(private = "file")
 fs_pick_start_work :: proc(data: rawptr) {
 	j := (^Fs_Pick_Start_Job)(data)
-	if sync.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) { return }
 	pa := base.process_allocator()
 	prev_pages := the_pages
 	the_pages = j.pages
@@ -635,12 +636,12 @@ fs_pick_start_work :: proc(data: rawptr) {
 		the_pages = prev_pages
 	}
 	if r, ok := fs_root(j.start_root); ok {
-		if d, e := fs_disk_path_safe(r, j.start_path); e == .None { j.req.start_dir = strings.clone_or_empty(pa, d) }
+		if d, e := fs_disk_path_safe(r, j.start_path); e == .None { j.req.start_dir = (strings.clone(d, pa) or_else "") }
 		if is_dir, e := fs_kind(j.start_root, j.start_path); e == .None && !is_dir && j.req.start_dir != "" {
 			// a file as startIn: its folder
 			d := j.req.start_dir
-			j.req.start_dir = strings.clone_or_empty(pa, d[:max(strings.last_index_byte(d, '/'), 0)])
-			memory.allocator_free_string(pa, d)
+			j.req.start_dir = (strings.clone(d[:max(strings.last_index_byte(d, '/'), 0)], pa) or_else "")
+			memory.free_string(d, pa)
 		}
 	}
 }
@@ -648,7 +649,7 @@ fs_pick_start_work :: proc(data: rawptr) {
 @(private = "file")
 fs_pick_start_done :: proc(data: rawptr) {
 	j := (^Fs_Pick_Start_Job)(data)
-	cancelled := sync.atomic_load(&j.cancelled)
+	cancelled := intrinsics.atomic_load(&j.cancelled)
 	p := cancelled ? nil : page_by_id(j.req.page)
 	if p != nil && !p.closed && j.has_cleanup {
 		base.forget_cleanup(p.scope, j.cleanup)
@@ -667,7 +668,7 @@ fs_pick_start_done :: proc(data: rawptr) {
 @(private = "file")
 fs_pick_start_discard :: proc(data: rawptr) {
 	j := (^Fs_Pick_Start_Job)(data)
-	if !sync.atomic_load(&j.cancelled) && j.has_cleanup {
+	if !intrinsics.atomic_load(&j.cancelled) && j.has_cleanup {
 		if p := page_by_id(j.req.page); p != nil && !p.closed {
 			base.forget_cleanup(p.scope, j.cleanup)
 		}
@@ -687,35 +688,35 @@ Fs_showPicker :: proc(c: ^Call, kind: i32, types: string, multiple, exclude_all:
 	age, had := activation_age_ns(p)
 	if !had || age > i64(p.settings.sw.fs_activation_ms) * 1_000_000 { return 0, fail(c, .Security, "SecurityError: a file picker needs a user gesture (transient activation)") }
 	pa := base.process_allocator()
-	req := memory.allocator_new(pa, Fs_Pick)
+	req := (memory.new(Fs_Pick, pa) or_else nil)
 	req.page, req.kind, req.multiple, req.all_files, req.readwrite = page_id(p), Fs_Picker_Kind(kind), multiple, !exclude_all, readwrite || kind == 1
-	req.suggested, req.start_known, req.id = strings.clone_or_empty(pa, suggested), strings.clone_or_empty(pa, start_in), strings.clone_or_empty(pa, id)
-	req.filters = collections.array_alloc_make(pa, Fs_Pick_Filter, 0)
+	req.suggested, req.start_known, req.id = (strings.clone(suggested, pa) or_else ""), (strings.clone(start_in, pa) or_else ""), (strings.clone(id, pa) or_else "")
+	req.filters = collections.array_make(Fs_Pick_Filter, 0, pa)
 	rest := types
-	for line in strings.split_lines_iterator(&rest) {
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+	for line in strings.lines_iterator(&rest) {
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) < 2 { continue }
-		pats := collections.array_alloc_make(pa, string, 0)
-		for x in f[1:] { if x != "" { collections.array_alloc_append(&pats, strings.clone_or_empty(pa, x)) } }
-		collections.array_alloc_append(&req.filters, Fs_Pick_Filter{name = strings.clone_or_empty(pa, f[0]), patterns = collections.array_alloc_slice(&pats)})
+		pats := collections.array_make(string, 0, pa)
+		for x in f[1:] { if x != "" { collections.array_append(&pats, (strings.clone(x, pa) or_else "")) } }
+		collections.array_append(&req.filters, Fs_Pick_Filter{name = (strings.clone(f[0], pa) or_else ""), patterns = collections.array_to_slice(&pats)})
 	}
 	req.promise = promise_create(p, c.owner)
 	pr := req.promise
 	if start_root != 0 {
 		if pool := page_blocking_pool(p); pool != nil && p.web != nil && p.web.id != 0 {
-			j := memory.allocator_new(pa, Fs_Pick_Start_Job)
-			j^ = {pages = the_pages, req = req, start_root = start_root, start_path = strings.clone_or_empty(pa, start_path)}
-			j.cleanup = base.on_close(p.scope, proc(d: rawptr) { sync.atomic_store(&(^Fs_Pick_Start_Job)(d).cancelled, true) }, j)
+			j := (memory.new(Fs_Pick_Start_Job, pa) or_else nil)
+			j^ = {pages = the_pages, req = req, start_root = start_root, start_path = (strings.clone(start_path, pa) or_else "")}
+			j.cleanup = base.on_close(p.scope, proc(d: rawptr) { intrinsics.atomic_store(&(^Fs_Pick_Start_Job)(d).cancelled, true) }, j)
 			j.has_cleanup = true
 			host.run_blocking(pool, fs_pick_start_work, fs_pick_start_done, j, fs_pick_start_discard)
 			return pr, .None
 		}
 		if r, ok := fs_root(start_root); ok {
-			if d, e := fs_disk_path_safe(r, start_path); e == .None { req.start_dir = strings.clone_or_empty(pa, d) }
+			if d, e := fs_disk_path_safe(r, start_path); e == .None { req.start_dir = (strings.clone(d, pa) or_else "") }
 			if is_dir, e := fs_kind(start_root, start_path); e == .None && !is_dir && req.start_dir != "" {
 				d := req.start_dir
-				req.start_dir = strings.clone_or_empty(pa, d[:max(strings.last_index_byte(d, '/'), 0)])
-				memory.allocator_free_string(pa, d)
+				req.start_dir = (strings.clone(d[:max(strings.last_index_byte(d, '/'), 0)], pa) or_else "")
+				memory.free_string(d, pa)
 			}
 		}
 	}
@@ -737,15 +738,15 @@ Fs_Save_Create_Job :: struct {
 @(private = "file")
 fs_save_create_job_free :: proc(j: ^Fs_Save_Create_Job) {
 	pa := base.process_allocator()
-	for s in j.paths { memory.allocator_free_string(pa, s) }
-	memory.allocator_free_slice(pa, j.paths)
-	memory.allocator_free_ptr(pa, j)
+	for s in j.paths { memory.free_string(s, pa) }
+	memory.free_slice(j.paths, pa)
+	memory.free_ptr(j, pa)
 }
 
 @(private = "file")
 fs_save_create_work :: proc(data: rawptr) {
 	j := (^Fs_Save_Create_Job)(data)
-	if sync.atomic_load(&j.cancelled) { return }
+	if intrinsics.atomic_load(&j.cancelled) { return }
 	for path in j.paths {
 		if !os_exists(path) { _ = os_write_empty(path) }
 	}
@@ -755,22 +756,22 @@ fs_save_create_work :: proc(data: rawptr) {
 fs_save_create_done :: proc(data: rawptr) {
 	j := (^Fs_Save_Create_Job)(data)
 	defer fs_save_create_job_free(j)
-	cancelled := sync.atomic_load(&j.cancelled)
+	cancelled := intrinsics.atomic_load(&j.cancelled)
 	p := cancelled ? nil : page_by_id(j.page)
 	if p != nil && !p.closed && j.has_cleanup {
 		base.forget_cleanup(p.scope, j.cleanup)
 		j.has_cleanup = false
 	}
 	if p == nil || p.closed || cancelled { return }
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for path in j.paths { fs_given_handle(p, path, false, j.readwrite, &b) }
-	promise_resolve(p, j.promise, i64(len(j.paths)), strings.allocator_builder_to_string(&b))
+	promise_resolve(p, j.promise, i64(len(j.paths)), strings.to_string(&b))
 }
 
 @(private = "file")
 fs_save_create_discard :: proc(data: rawptr) {
 	j := (^Fs_Save_Create_Job)(data)
-	if !sync.atomic_load(&j.cancelled) && j.has_cleanup {
+	if !intrinsics.atomic_load(&j.cancelled) && j.has_cleanup {
 		if p := page_by_id(j.page); p != nil && !p.closed {
 			base.forget_cleanup(p.scope, j.cleanup)
 		}
@@ -787,17 +788,17 @@ fs_pick_done :: proc(req: ^Fs_Pick, paths: []string) {
 	if req.kind == .Save {
 		if pool := page_blocking_pool(p); pool != nil {
 			pa := base.process_allocator()
-			j := memory.allocator_new(pa, Fs_Save_Create_Job)
+			j := (memory.new(Fs_Save_Create_Job, pa) or_else nil)
 			j.page, j.promise, j.readwrite = req.page, req.promise, req.readwrite
-			j.paths = memory.allocator_make_slice(pa, string, len(paths))
-			for s, i in paths { j.paths[i] = strings.clone_or_empty(pa, s) }
-			j.cleanup = base.on_close(p.scope, proc(d: rawptr) { sync.atomic_store(&(^Fs_Save_Create_Job)(d).cancelled, true) }, j)
+			j.paths = (memory.make_slice(string, len(paths), pa) or_else nil)
+			for s, i in paths { j.paths[i] = (strings.clone(s, pa) or_else "") }
+			j.cleanup = base.on_close(p.scope, proc(d: rawptr) { intrinsics.atomic_store(&(^Fs_Save_Create_Job)(d).cancelled, true) }, j)
 			j.has_cleanup = true
 			host.run_blocking(pool, fs_save_create_work, fs_save_create_done, j, fs_save_create_discard)
 			return
 		}
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for path in paths {
 		if req.kind == .Save {
 			// the file the user named exists from now on (empty when new: the page writes it)
@@ -805,7 +806,7 @@ fs_pick_done :: proc(req: ^Fs_Pick, paths: []string) {
 		}
 		fs_given_handle(p, path, req.kind == .Directory, req.readwrite, &b)
 	}
-	promise_resolve(p, req.promise, i64(len(paths)), strings.allocator_builder_to_string(&b))
+	promise_resolve(p, req.promise, i64(len(paths)), strings.to_string(&b))
 }
 
 // requestPermission({mode}): granted at once when it is, denied when it was, else the user is asked
@@ -828,14 +829,14 @@ Fs_requestPermission :: proc(c: ^Call, root: u64, write: bool) -> (u64, Api_Erro
 		promise_resolve(p, pr, i64(state))
 		return pr, .None
 	}
-	req := memory.allocator_new(context.allocator, Fs_Ask)
-	req^ = Fs_Ask{page = page_id(p), promise = pr, root = root, write = write, what = strings.clone_or_empty(context.allocator, r.dir), origin = strings.clone_or_empty(context.allocator, url.origin_serialize(p.env.origin, context.temp_allocator))}
+	req := (memory.new(Fs_Ask, context.allocator) or_else nil)
+	req^ = Fs_Ask{page = page_id(p), promise = pr, root = root, write = write, what = (strings.clone(r.dir, context.allocator) or_else ""), origin = (strings.clone(url.origin_serialize(p.env.origin, context.temp_allocator), context.allocator) or_else "")}
 	the_pages.fs_embedder.ask(the_pages.fs_embedder.user, p, req)
 	return pr, .None
 }
 
 fs_ask_done :: proc(req: ^Fs_Ask, granted: bool) {
-	defer { memory.allocator_free_string(context.allocator, req.what); memory.allocator_free_string(context.allocator, req.origin); memory.allocator_free_ptr(context.allocator, req) }
+	defer { memory.free_string(req.what, context.allocator); memory.free_string(req.origin, context.allocator); memory.free_ptr(req, context.allocator) }
 	fs_set_permission(req.root, req.write, granted ? .Granted : .Denied)
 	if p := page_by_id(req.page); p != nil && !p.closed { promise_resolve(p, req.promise, granted ? 0 : 2) }
 }
@@ -844,9 +845,9 @@ fs_ask_done :: proc(req: ^Fs_Ask, granted: bool) {
 page_origin :: proc(p: ^Page) -> string { return url.origin_serialize(p.env.origin, context.temp_allocator) }
 
 @(private)
-os_exists :: proc(path: string) -> bool { return os.path_exists(path) }
+os_exists :: proc(path: string) -> bool { return os.exists(path) }
 
 @(private)
-os_write_empty :: proc(path: string) -> bool { return os.write_entire_file(path, nil) }
+os_write_empty :: proc(path: string) -> bool { return os.write_entire_file(path, nil) == .None }
 
 _ :: forms.File

@@ -64,7 +64,7 @@ security_of :: proc(t: ^Tab) -> Security {
 	e := &t.page.env
 	switch {
 	case e.location.scheme == "about":
-		return {lucide.INFO, APP_NAME, .Weak, "Built-in page", fmt.printf_alloc(context.temp_allocator, "This page is part of %s. It has no network connection.", fmt.value(APP_NAME))}
+		return {lucide.INFO, APP_NAME, .Weak, "Built-in page", fmt.temp("This page is part of {}. It has no network connection.", APP_NAME)}
 	case e.location.scheme == "file":
 		return {lucide.FILE, "File", .Weak, "Local file", "Loaded from this computer. Scripts of the page can only read files in its own folder."}
 	case e.location.scheme == "https":
@@ -87,7 +87,7 @@ tip :: proc(sig: ui.Signal, text: string) {
 		if ui.tooltip() {
 			em := ui.font_size()
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 2))})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###tip", fmt.value(text)))
+			ui.label(fmt.to_string("{}###tip", text, allocator = ui.frame_allocator()))
 		}
 	}
 }
@@ -256,7 +256,7 @@ address_bar :: proc(app: ^App, t: ^Tab, width: ui.Size) {
 	}
 	urlbar_popup(app, t, res.box)
 	if res.committed && t != nil {
-		address := strings.clone_or_empty(context.temp_allocator, strings.trim_space(ui.line_edit_string(&wnd.address)))
+		address := (strings.clone(strings.trim_space(ui.line_edit_string(&wnd.address)), context.temp_allocator) or_else "")
 		if address != "" {
 			navigate(app, t, address_or_search(app, address), origin = .User)
 			forms_focus_from_chrome(app, t, 1)   // the page has the keyboard after a navigation from the address bar
@@ -301,7 +301,7 @@ zoom_overlay :: proc(app: ^App, t: ^Tab, field: ^ui.Box, bar_h: f32) {
 		}
 		ui.next({width = ui.px(label), height = ui.pct(1), radius = ph * 0.5, text_pad = 0})
 		if ui.tags("ghost_button") {
-			z := ui.button("zoom_chip", fmt.printf_alloc(context.temp_allocator, "%d %%", fmt.value(zoom_percent(t))))
+			z := ui.button("zoom_chip", fmt.temp("{} %", zoom_percent(t)))
 			tip(z, "Page zoom: click to reset (Ctrl+0)")
 			if z.clicked { zoom_set(app, t, 1) }
 		}
@@ -346,8 +346,8 @@ tab_move_current :: proc(app: ^App, delta: int) {
 	t := wnd.tabs.data[wnd.current]
 	if wnd.tabs.data[to].pinned != t.pinned { return }   // (pinned tabs stay among themselves: tab_groups.odin)
 	if !t.pinned { t.group = wnd.tabs.data[to].group }   // into the group it moves into, out of its own past its ends
-	tree_detach(collections.array_alloc_slice(&wnd.tabs), t)   // tab_tree.odin: moved by hand, out of its tree
-	wnd.current = list_move(collections.array_alloc_slice(&wnd.tabs), wnd.current, to, wnd.current)
+	tree_detach(collections.to_slice(&wnd.tabs), t)   // tab_tree.odin: moved by hand, out of its tree
+	wnd.current = list_move(collections.to_slice(&wnd.tabs), wnd.current, to, wnd.current)
 	tabs_fix(app, wnd)
 }
 
@@ -498,12 +498,12 @@ security_chip :: proc(app: ^App, t: ^Tab, inset: f32 = -1, height: f32 = 0, radi
 			ui.custom("###sec_icon", chip_icon_draw, app)
 			ui.space(ui.ICON_GAP)
 			ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###sec_label", fmt.value(sec.label)))
+			ui.label(fmt.to_string("{}###sec_label", sec.label, allocator = ui.frame_allocator()))
 		}
 		ui.spacer(ui.px(em * 0.65))
-		if window_asked(app, .Page_Info, ui.parent_box()) { sig.clicked = !ui.menu_is_open(fmt.printf_alloc(context.temp_allocator, "page_info_%x", fmt.value(u64(ui.parent_box().parent.key)))) }
+		if window_asked(app, .Page_Info, ui.parent_box()) { sig.clicked = !ui.menu_is_open(fmt.temp("page_info_{:x}", u64(ui.parent_box().parent.key))) }
 		if sig.clicked {
-			key := fmt.printf_alloc(context.temp_allocator, "page_info_%x", fmt.value(u64(ui.parent_box().parent.key)))
+			key := fmt.temp("page_info_{:x}", u64(ui.parent_box().parent.key))
 			if ui.menu_is_open(key) { ui.menu_close() } else {
 				ui.menu_open(key, ui.Vec2{b.rect.min.x, b.rect.max.y + 6}, b.key)
 			}
@@ -559,18 +559,18 @@ chip_icon_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 // Greedy word wrap on character count (the popup uses a proportional font, so this is an estimate that errs short).
 wrap_text :: proc(text: string, max_chars: int) -> []string {
-	lines := collections.array_alloc_make(context.temp_allocator, string, 0)
-	cur := strings.allocator_builder_make(context.temp_allocator)
-	for word in strings.split_alloc(context.temp_allocator, text, " ") {
-		if strings.builder_len(cur) > 0 && strings.builder_len(cur) + 1 + len(word) > max_chars {
-			collections.array_alloc_append(&lines, strings.clone_or_empty(context.temp_allocator, strings.allocator_builder_to_string(&cur)))
-			strings.allocator_builder_clear(&cur)
+	lines := collections.array_make(string, 0, context.temp_allocator)
+	cur := strings.builder_make(0, context.temp_allocator)
+	for word in (strings.split(text, " ", context.temp_allocator) or_else nil) {
+		if strings.builder_len(&cur) > 0 && strings.builder_len(&cur) + 1 + len(word) > max_chars {
+			collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else ""))
+			strings.clear(&cur)
 		}
-		if strings.builder_len(cur) > 0 { strings.allocator_builder_append_byte(&cur, ' ') }
-		strings.allocator_builder_append_string(&cur, word)
+		if strings.builder_len(&cur) > 0 { strings.builder_write_byte(&cur, ' ') }
+		strings.builder_write_string(&cur, word)
 	}
-	if strings.builder_len(cur) > 0 { collections.array_alloc_append(&lines, strings.clone_or_empty(context.temp_allocator, strings.allocator_builder_to_string(&cur))) }
-	return collections.array_alloc_slice(&lines)
+	if strings.builder_len(&cur) > 0 { collections.append(&lines, (strings.clone(strings.to_string(&cur), context.temp_allocator) or_else "")) }
+	return collections.to_slice(&lines)
 }
 
 @(private)
@@ -581,10 +581,10 @@ info_row :: proc(label, value, id: string, width: f32) {
 		ui.space(ui.CARD_PAD)
 		if ui.tags("weak") {
 			ui.next({width = ui.px(em * 8.5), height = ui.pct(1)})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###il_%s", fmt.value(label), fmt.value(id)))
+			ui.label(fmt.to_string("{}###il_{}", label, id, allocator = ui.frame_allocator()))
 		}
 		ui.next({width = ui.fill(), height = ui.pct(1)})
-		ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###iv_%s", fmt.value(value), fmt.value(id)))
+		ui.label(fmt.to_string("{}###iv_{}", value, id, allocator = ui.frame_allocator()))
 		ui.space(ui.CARD_PAD)
 	}
 }
@@ -602,13 +602,13 @@ enum_name :: proc(v: $E) -> string {
 
 enum_label :: proc(v: $E) -> string {
 	s := enum_name(v)
-	out, _ := strings.replace_all(context.temp_allocator, base.ascii_lower(s), "_", "-")
+	out, _ := strings.replace_all(base.ascii_lower(s), "_", "-", context.temp_allocator)
 	return out
 }
 
 page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 	em := ui.font_size()
-	key := fmt.printf_alloc(context.temp_allocator, "page_info_%x", fmt.value(u64(chip.parent.key)))
+	key := fmt.temp("page_info_{:x}", u64(chip.parent.key))
 	w := em * 25
 	if ui.menu(key, w) {
 		// header: what the connection is, in the tone of the chip
@@ -621,7 +621,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 				if sec.tone != .Weak { fg = ui.color("text") }
 				ui.icon(sec.glyph, em * 1.6, fg)
 				ui.next({width = ui.fill(), height = ui.pct(1)})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###pi_head", fmt.value(sec.headline)))
+				ui.label(fmt.to_string("{}###pi_head", sec.headline, allocator = ui.frame_allocator()))
 			}
 		}
 		if sec.detail != "" {
@@ -634,7 +634,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 					if ui.tags("weak") {
 						for line, i in lines {
 							ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.55))})
-							ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###pi_detail%d", fmt.value(line), fmt.value(i)))
+							ui.label(fmt.to_string("{}###pi_detail{}", line, i, allocator = ui.frame_allocator()))
 						}
 					}
 				}
@@ -647,7 +647,7 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 			p := t.page
 			e := &p.env
 			shown := t.url
-			if len(shown) > 38 { shown = (strings.concatenate(context.temp_allocator, []string{shown[:35], "…"}) or_else "") }
+			if len(shown) > 38 { shown = (strings.concatenate([]string{shown[:35], "…"}, context.temp_allocator) or_else "") }
 			info_row("Address", shown, "addr", w)
 			if e.location.scheme != "about" {
 				info_row("Origin", url.origin_serialize(e.origin, context.temp_allocator), "origin", w)
@@ -656,13 +656,13 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 				if host != "" {
 					n := cookies.count_for_host(&app.profile.jar, host)
 					third := app.profile.settings.third_party_cookies == .Block ? "third-party blocked" : "third-party allowed"
-					info_row("Cookies", fmt.printf_alloc(context.temp_allocator, "%d (%s)", fmt.value(n), fmt.value(third)), "cookies", w)
+					info_row("Cookies", fmt.temp("{} ({})", n, third), "cookies", w)
 				}
-				info_row("Content policy", len(e.policies.policies) > 0 ? fmt.printf_alloc(context.temp_allocator, "%d polic%s", fmt.value(len(e.policies.policies)), fmt.value(len(e.policies.policies) == 1 ? "y" : "ies")) : "none", "csp", w)
+				info_row("Content policy", len(e.policies.policies) > 0 ? fmt.temp("{} polic{}", len(e.policies.policies), len(e.policies.policies) == 1 ? "y" : "ies") : "none", "csp", w)
 				info_row("Referrer", e.referrer_policy == .Default ? enum_label(app.profile.settings.referrer_policy) : enum_label(e.referrer_policy), "ref", w)
 			}
-			info_row("WebAssembly", fmt.printf_alloc(context.temp_allocator, "%d module%s running", fmt.value(len(p.instances)), fmt.value(len(p.instances) == 1 ? "" : "s")), "wasm", w)
-			info_row("Page size", fmt.printf_alloc(context.temp_allocator, "%d DOM nodes", fmt.value(p.doc.nodes.count)), "dom", w)
+			info_row("WebAssembly", fmt.temp("{} module{} running", len(p.instances), len(p.instances) == 1 ? "" : "s"), "wasm", w)
+			info_row("Page size", fmt.temp("{} DOM nodes", p.doc.nodes.count), "dom", w)
 		}
 
 		ui.space(ui.LINE_GAP)
@@ -699,7 +699,7 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 	b := ui.custom("###burger", burger_draw, d, {.Clickable, .Draw_Background, .Draw_Hot_Effects})
 	ui.pop_tags()
 	sig := ui.signal(b)
-	key := fmt.printf_alloc(context.temp_allocator, "main_menu_%x", fmt.value(u64(b.parent.key)))
+	key := fmt.temp("main_menu_{:x}", u64(b.parent.key))
 	// Alt+F / Alt+E: opened from the keyboard, its first item active
 	if window_asked(app, .Main_Menu, b) && !ui.menu_is_open(key) { ui.menu_open(key, b.rect, b.key, from_keyboard = true) }
 	if sig.clicked {
@@ -727,7 +727,7 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 		menu_command(app, t, "view.bookmarks_bar")
 		menu_command(app, t, "browser.history_tree")
 		ui.menu_separator()
-		if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "Zoom (%d %%)###zoom_sub", fmt.value(zoom_percent(t))), icon = lucide.ZOOM_IN, disabled = !web) {
+		if ui.menu_submenu(fmt.temp("Zoom ({} %)###zoom_sub", zoom_percent(t)), icon = lucide.ZOOM_IN, disabled = !web) {
 			menu_command(app, t, "page.zoom_in")
 			menu_command(app, t, "page.zoom_out")
 			menu_command(app, t, "page.zoom_reset")
@@ -745,7 +745,7 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 			menu_command(app, t, "view.frame_statistics")
 			if ui.menu_submenu("Frame rate###frame_rate_sub", icon = lucide.GAUGE) {
 				rates := FRAME_RATE_CHOICES
-				for rate in rates { menu_command(app, t, fmt.printf_alloc(context.temp_allocator, "view.frame_rate.%s", fmt.value(rate))) }
+				for rate in rates { menu_command(app, t, fmt.temp("view.frame_rate.{}", rate)) }
 			}
 			menu_command(app, t, "view.title_statistics")
 			menu_command(app, t, "view.devtools")
@@ -772,7 +772,7 @@ main_menu_button :: proc(app: ^App, t: ^Tab) {
 		ui.next({width = ui.px(em * 14), height = ui.px(ui.dense(em * 1.8))})
 		if ui.row(.Center) {
 			ui.spacer(ui.px(em * 0.9))
-			if ui.tags("weak") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###about", fmt.value(app_identity()))) }
+			if ui.tags("weak") { ui.label(fmt.to_string("{}###about", app_identity(), allocator = ui.frame_allocator())) }
 		}
 	}
 }
@@ -820,7 +820,7 @@ stop_loading :: proc(app: ^App, t: ^Tab) {
 	if load == nil { return }
 	stopped := false
 	if load.task != base.NIL_HANDLE { fetch.cancel(&app.loader, load.task); load.task = base.NIL_HANDLE; stopped = true }
-	for s in collections.array_alloc_slice(&load.slots) { if s.state == .Pending { s.state = .Failed; stopped = true } }
+	for s in collections.to_slice(&load.slots) { if s.state == .Pending { s.state = .Failed; stopped = true } }
 	if stopped { set_status(t, "Stopped"); load.stopped = true }
 	if nav_pending(t) && !shell_defer({kind = .Stop, tab = t.id}) { nav_cancel(app, t, load, .Stopped) }   // nothing arrived: the tab goes back to what it showed
 	request_frames(app, 2)

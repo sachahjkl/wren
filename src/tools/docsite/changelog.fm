@@ -26,60 +26,60 @@ Release :: struct {
 // Every release note, newest first.
 read_releases :: proc() -> []Release {
 	dates := changelog_dates()
-	infos, derr := os.read_directory_entries_err(context.allocator, "docs/releases")
+	infos, derr := os.read_directory("docs/releases", context.allocator)
 	if derr != .None { return nil }
-	releases := collections.array_alloc_make(context.allocator, Release, 0)
+	releases := collections.array_make(Release, 0, context.allocator)
 	for fi in infos {
 		if fi.type == .Directory || !strings.has_prefix(fi.name, "v") || !strings.has_suffix(fi.name, ".md") { continue }
 		version := fi.name[1:len(fi.name) - 3]
-		data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fi.fullpath)
+		data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 		if rerr != .None { continue }
-		r := Release{version = version, date = collections.map_alloc_get(&dates, version) or_else ""}
+		r := Release{version = version, date = collections.get(&dates, version) or_else ""}
 		release_bullets(string(data), &r)
-		collections.array_alloc_append(&releases, r)
+		collections.append(&releases, r)
 	}
-	slice.sort_by(collections.array_alloc_slice(&releases), proc(a, b: Release) -> bool { return version_less(b.version, a.version) })
-	return collections.array_alloc_slice(&releases)
+	slice.sort_by(collections.to_slice(&releases), proc(a, b: Release) -> bool { return version_less(b.version, a.version) })
+	return collections.to_slice(&releases)
 }
 
 build_changelog_page :: proc(releases: []Release) {
-	page_bytes, perr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, CHANGELOG_PAGE)
+	page_bytes, perr := os.read_entire_file(CHANGELOG_PAGE, context.allocator)
 	if perr != .None { return }   // a checkout without the site
 	page := string(page_bytes)
 	b0 := strings.index_string(page, MARK_BEGIN)
 	b1 := strings.index_string(page, MARK_END)
 	if b0 < 0 || b1 < b0 { return }
 
-	out := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_string(&out, page[:b0 + len(MARK_BEGIN)])
-	strings.allocator_builder_append_string(&out, "\n")
+	out := strings.builder_make(0, context.allocator)
+	strings.builder_write_string(&out, page[:b0 + len(MARK_BEGIN)])
+	strings.builder_write_string(&out, "\n")
 	for r, i in releases { write_release(&out, r, i == 0) }
 	if len(releases) > 0 { stamp_latest_version("site/index.html", releases[0].version) }
-	strings.allocator_builder_append_string(&out, "    ")
-	strings.allocator_builder_append_string(&out, page[b1:])
-	emit(CHANGELOG_PAGE, strings.allocator_builder_to_string(&out))
+	strings.builder_write_string(&out, "    ")
+	strings.builder_write_string(&out, page[b1:])
+	emit(CHANGELOG_PAGE, strings.to_string(&out))
 }
 
 // "## [0.6.1] - 2026-10-29" (Keep a Changelog; "## [Unreleased]" has no date)
 changelog_dates :: proc() -> collections.Map(string, string) {
-	m := collections.map_alloc_make(context.allocator, string, string, 0)
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, "CHANGELOG.md")
+	m := collections.map_make(string, string, 0, context.allocator)
+	data, err := os.read_entire_file("CHANGELOG.md", context.allocator)
 	if err != .None { return m }
 	text := string(data)
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		if !strings.has_prefix(line, "## [") { continue }
 		rest := strings.trim_space(line[4:])
 		bracket := strings.index_string(rest, "] - ")
 		if bracket < 0 || len(rest) < bracket + 14 { continue }
 		date := rest[bracket + 4:bracket + 14]
-		if date[4] == '-' && date[7] == '-' { collections.map_alloc_set(&m, rest[:bracket], date) }
+		if date[4] == '-' && date[7] == '-' { collections.set(&m, rest[:bracket], date) }
 	}
 	return m
 }
 
 version_less :: proc(a, b: string) -> bool {
-	pa := strings.split_alloc(context.temp_allocator, a, ".")
-	pb := strings.split_alloc(context.temp_allocator, b, ".")
+	pa := (strings.split(a, ".", context.temp_allocator) or_else nil)
+	pb := (strings.split(b, ".", context.temp_allocator) or_else nil)
 	for i in 0 ..< max(len(pa), len(pb)) {
 		x, y := 0, 0
 		if i < len(pa) { x, _ = strconv.parse_int(pa[i]) }
@@ -95,9 +95,9 @@ release_bullets :: proc(md: string, r: ^Release) {
 	text := md
 	in_highlights := false
 	first_para := ""
-	lead := strings.allocator_builder_make(context.temp_allocator)
+	lead := strings.builder_make(0, context.temp_allocator)
 	lead_done := false
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		t := strings.trim_space(line)
 		if strings.has_prefix(t, "#") {
 			if strings.has_prefix(t, "### Highlights") { in_highlights = true } else if in_highlights { break }
@@ -105,26 +105,26 @@ release_bullets :: proc(md: string, r: ^Release) {
 		}
 		if !lead_done {
 			if t != "" {
-				if strings.builder_len(lead) > 0 { strings.allocator_builder_append_byte(&lead, ' ') }
-				strings.allocator_builder_append_string(&lead, t)
-			} else if strings.builder_len(lead) > 0 { lead_done = true }
+				if strings.builder_len(&lead) > 0 { strings.builder_write_byte(&lead, ' ') }
+				strings.builder_write_string(&lead, t)
+			} else if strings.builder_len(&lead) > 0 { lead_done = true }
 		}
 		if in_highlights {
 			// a bullet is whole: its first line and the indented lines that go on with it, joined
 			if strings.has_prefix(t, "- ") {
-				if r.bullets.count < RELEASE_BULLETS_MAX { collections.array_alloc_append(&r.bullets, strings.clone_or_empty(context.allocator, t[2:])) } else { in_highlights = false }
+				if r.bullets.count < RELEASE_BULLETS_MAX { collections.append(&r.bullets, (strings.clone(t[2:], context.allocator) or_else "")) } else { in_highlights = false }
 			} else if t != "" && line[0] == ' ' && r.bullets.count > 0 {
 				last := &r.bullets.data[r.bullets.count - 1]
-				last^ = (strings.concatenate(context.allocator, []string{last^, " ", t}) or_else "")
+				last^ = (strings.concatenate([]string{last^, " ", t}, context.allocator) or_else "")
 			}
 		} else if first_para == "" && t != "" {
 			first_para = t
 		}
 	}
-	if r.bullets.count == 0 && first_para != "" { collections.array_alloc_append(&r.bullets, short_sentence(first_para)) }
-	whole := strings.allocator_builder_to_string(&lead)
+	if r.bullets.count == 0 && first_para != "" { collections.append(&r.bullets, short_sentence(first_para)) }
+	whole := strings.to_string(&lead)
 	if strings.has_prefix(whole, "**") && strings.has_suffix(whole, "**") && strings.count(whole, "**") == 2 { whole = whole[2:len(whole) - 2] }
-	r.lead = strings.clone_or_empty(context.allocator, whole)
+	r.lead = (strings.clone(whole, context.allocator) or_else "")
 }
 
 // The bold lead and the sentence after it, at most 200 characters (cut at a space, with an ellipsis).
@@ -142,43 +142,43 @@ short_sentence :: proc(s: string) -> string {
 	out := s[:cut]
 	if len(out) > 200 {
 		sp := strings.last_index_byte(out[:200], ' ')
-		if sp > 40 { return (strings.concatenate(context.allocator, []string{out[:sp], "…"}) or_else "") }
+		if sp > 40 { return (strings.concatenate([]string{out[:sp], "…"}, context.allocator) or_else "") }
 	}
 	return out
 }
-write_release :: proc(b: ^strings.Allocator_Builder, r: Release, latest: bool) {
-	id, _ := strings.replace_all(context.temp_allocator, r.version, ".", "-")
-	strings.allocator_builder_append_string(b, latest ? "      <article class=\"release latest\" id=\"v" : "      <article class=\"release\" id=\"v")
-	strings.allocator_builder_append_string(b, id)
-	strings.allocator_builder_append_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
+write_release :: proc(b: ^strings.Builder, r: Release, latest: bool) {
+	id, _ := strings.replace_all(r.version, ".", "-", context.temp_allocator)
+	strings.builder_write_string(b, latest ? "      <article class=\"release latest\" id=\"v" : "      <article class=\"release\" id=\"v")
+	strings.builder_write_string(b, id)
+	strings.builder_write_string(b, "\">\n        <div class=\"rail\"><span class=\"dot\"></span></div>\n        <div class=\"release-body\">\n")
 	if r.date != "" {
-		strings.allocator_builder_append_string(b, "          <p class=\"release-date\"><time datetime=\"")
-		strings.allocator_builder_append_string(b, r.date)
-		strings.allocator_builder_append_string(b, "\">")
-		strings.allocator_builder_append_string(b, long_date(r.date))
-		strings.allocator_builder_append_string(b, "</time></p>\n")
+		strings.builder_write_string(b, "          <p class=\"release-date\"><time datetime=\"")
+		strings.builder_write_string(b, r.date)
+		strings.builder_write_string(b, "\">")
+		strings.builder_write_string(b, long_date(r.date))
+		strings.builder_write_string(b, "</time></p>\n")
 	}
-	strings.allocator_builder_append_string(b, "          <div class=\"release-title\"><h3>")
-	strings.allocator_builder_append_string(b, r.version)
-	strings.allocator_builder_append_string(b, "</h3>")
-	if latest { strings.allocator_builder_append_string(b, "<span class=\"badge\">Latest</span>") }
-	strings.allocator_builder_append_string(b, "</div>\n          <ul class=\"release-list\">\n")
-	for bl in collections.array_alloc_slice(&r.bullets) {
-		strings.allocator_builder_append_string(b, "            <li>")
+	strings.builder_write_string(b, "          <div class=\"release-title\"><h3>")
+	strings.builder_write_string(b, r.version)
+	strings.builder_write_string(b, "</h3>")
+	if latest { strings.builder_write_string(b, "<span class=\"badge\">Latest</span>") }
+	strings.builder_write_string(b, "</div>\n          <ul class=\"release-list\">\n")
+	for bl in collections.to_slice(&r.bullets) {
+		strings.builder_write_string(b, "            <li>")
 		write_inline(b, bl)
-		strings.allocator_builder_append_string(b, "</li>\n")
+		strings.builder_write_string(b, "</li>\n")
 	}
-	strings.allocator_builder_append_string(b, "          </ul>\n          <p class=\"release-links\"><a href=\"")
-	strings.allocator_builder_append_string(b, REPO_URL)
-	strings.allocator_builder_append_string(b, "/blob/")
-	strings.allocator_builder_append_string(b, REPO_BRANCH)
-	strings.allocator_builder_append_string(b, "/docs/releases/v")
-	strings.allocator_builder_append_string(b, r.version)
-	strings.allocator_builder_append_string(b, ".md\">Release notes</a> ·\n            <a href=\"")
-	strings.allocator_builder_append_string(b, REPO_URL)
-	strings.allocator_builder_append_string(b, "/releases/tag/v")
-	strings.allocator_builder_append_string(b, r.version)
-	strings.allocator_builder_append_string(b, "\">Download</a></p>\n        </div>\n      </article>\n")
+	strings.builder_write_string(b, "          </ul>\n          <p class=\"release-links\"><a href=\"")
+	strings.builder_write_string(b, REPO_URL)
+	strings.builder_write_string(b, "/blob/")
+	strings.builder_write_string(b, REPO_BRANCH)
+	strings.builder_write_string(b, "/docs/releases/v")
+	strings.builder_write_string(b, r.version)
+	strings.builder_write_string(b, ".md\">Release notes</a> ·\n            <a href=\"")
+	strings.builder_write_string(b, REPO_URL)
+	strings.builder_write_string(b, "/releases/tag/v")
+	strings.builder_write_string(b, r.version)
+	strings.builder_write_string(b, "\">Download</a></p>\n        </div>\n      </article>\n")
 }
 
 long_date :: proc(d: string) -> string {
@@ -187,23 +187,23 @@ long_date :: proc(d: string) -> string {
 	m, _ := strconv.parse_int(d[5:7])
 	day, _ := strconv.parse_int(d[8:10])
 	if m < 1 || m > 12 { return d }
-	return fmt.printf_alloc(context.allocator, "%s %d, %d", fmt.value(months[m - 1]), fmt.value(day), fmt.value(y))
+	return fmt.to_string("{} {}, {}", months[m - 1], day, y)
 }
 
 // **bold**, `code` and [text](url) (the text only) of a bullet; everything else is escaped text.
-write_inline :: proc(b: ^strings.Allocator_Builder, s: string) {
+write_inline :: proc(b: ^strings.Builder, s: string) {
 	bold, code := false, false
 	i := 0
 	for i < len(s) {
 		c := s[i]
 		switch {
 		case !code && c == '*' && i + 1 < len(s) && s[i + 1] == '*':
-			strings.allocator_builder_append_string(b, bold ? "</strong>" : "<strong>")
+			strings.builder_write_string(b, bold ? "</strong>" : "<strong>")
 			bold = !bold
 			i += 2
 			continue
 		case c == '`':
-			strings.allocator_builder_append_string(b, code ? "</code>" : "<code>")
+			strings.builder_write_string(b, code ? "</code>" : "<code>")
 			code = !code
 		case !code && c == '[':
 			if close := strings.index_byte(s[i:], ']'); close > 0 && i + close + 1 < len(s) && s[i + close + 1] == '(' {
@@ -213,21 +213,21 @@ write_inline :: proc(b: ^strings.Allocator_Builder, s: string) {
 					continue
 				}
 			}
-			strings.allocator_builder_append_byte(b, c)
-		case c == '&': strings.allocator_builder_append_string(b, "&amp;")
-		case c == '<': strings.allocator_builder_append_string(b, "&lt;")
-		case c == '>': strings.allocator_builder_append_string(b, "&gt;")
-		case: strings.allocator_builder_append_byte(b, c)
+			strings.builder_write_byte(b, c)
+		case c == '&': strings.builder_write_string(b, "&amp;")
+		case c == '<': strings.builder_write_string(b, "&lt;")
+		case c == '>': strings.builder_write_string(b, "&gt;")
+		case: strings.builder_write_byte(b, c)
 		}
 		i += 1
 	}
-	if code { strings.allocator_builder_append_string(b, "</code>") }
-	if bold { strings.allocator_builder_append_string(b, "</strong>") }
+	if code { strings.builder_write_string(b, "</code>") }
+	if bold { strings.builder_write_string(b, "</strong>") }
 }
 
 // A home page names the latest version between <!-- latest --> and <!-- /latest -->, and its download links are that version's files.
 stamp_latest_version :: proc(path, version: string) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { return }
 	emit(path, stamp_download_links(stamp(string(data), "<!-- latest -->", "<!-- /latest -->", version), version))
 }
@@ -239,27 +239,27 @@ DOWNLOAD_FILE_PREFIX :: "/wren-"
 // `page` with each link to a release's file (DOWNLOAD_PREFIX) made a link to that file of `version`: the download starts at once,
 // no releases page in between, and a release changes no hand-written page.
 stamp_download_links :: proc(page, version: string) -> string {
-	b := strings.allocator_builder_make(context.allocator)
+	b := strings.builder_make(0, context.allocator)
 	rest := page
 	for {
 		at := strings.index_string(rest, DOWNLOAD_PREFIX)
 		if at < 0 { break }
 		at += len(DOWNLOAD_PREFIX)
-		strings.allocator_builder_append_string(&b, rest[:at])
+		strings.builder_write_string(&b, rest[:at])
 		rest = rest[at:]
 		slash := strings.index_byte(rest, '/')
 		if slash < 0 { break }
 		old := rest[:slash]
-		file := (strings.concatenate(context.temp_allocator, []string{DOWNLOAD_FILE_PREFIX, old, "-"}) or_else "")
+		file := (strings.concatenate([]string{DOWNLOAD_FILE_PREFIX, old, "-"}, context.temp_allocator) or_else "")
 		if !strings.has_prefix(rest[slash:], file) { continue }   // not a file of ours: left as it is
-		strings.allocator_builder_append_string(&b, version)
-		strings.allocator_builder_append_string(&b, DOWNLOAD_FILE_PREFIX)
-		strings.allocator_builder_append_string(&b, version)
-		strings.allocator_builder_append_byte(&b, '-')
+		strings.builder_write_string(&b, version)
+		strings.builder_write_string(&b, DOWNLOAD_FILE_PREFIX)
+		strings.builder_write_string(&b, version)
+		strings.builder_write_byte(&b, '-')
 		rest = rest[slash + len(file):]
 	}
-	strings.allocator_builder_append_string(&b, rest)
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, rest)
+	return strings.to_string(&b)
 }
 
 // `page` with what is between the markers `begin` and `end` replaced by `content` (unchanged without them).
@@ -269,5 +269,5 @@ stamp :: proc(page, begin, end, content: string) -> string {
 	a += len(begin)
 	b := strings.index_string(page[a:], end)
 	if b < 0 { return page }
-	return (strings.concatenate(context.allocator, []string{page[:a], content, page[a + b:]}) or_else "")
+	return (strings.concatenate([]string{page[:a], content, page[a + b:]}, context.allocator) or_else "")
 }

@@ -26,8 +26,8 @@ Span_Scratch :: struct {
 }
 
 span_scratch_destroy :: proc(s: ^Span_Scratch) {
-	collections.array_alloc_destroy(&s.a)
-	collections.array_alloc_destroy(&s.src)
+	collections.destroy(&s.a)
+	collections.destroy(&s.src)
 	s^ = {}
 }
 
@@ -197,8 +197,8 @@ paint_row :: proc(p: ^Paint, x, y: int, a: []f32, buf: ^collections.Array(u8)) -
 				q := matrix_apply(p.inv, {f64(x) + 0.5, f64(y) + 0.5})
 				t := ((q.x - g.x0) * dx + (q.y - g.y0) * dy) / len2
 				dt := (p.inv.a * dx + p.inv.b * dy) / len2
-				_ = collections.array_alloc_resize(buf, n * 4)
-				out := collections.array_alloc_slice(buf)
+				_ = collections.resize(buf, n * 4)
+				out := collections.to_slice(buf)
 				for i in 0 ..< n {
 					ti := t
 					t += dt
@@ -210,8 +210,8 @@ paint_row :: proc(p: ^Paint, x, y: int, a: []f32, buf: ^collections.Array(u8)) -
 		}
 	case .Solid, .Pattern:
 	}
-	_ = collections.array_alloc_resize(buf, n * 4)
-	out := collections.array_alloc_slice(buf)
+	_ = collections.resize(buf, n * 4)
+	out := collections.to_slice(buf)
 	for i in 0 ..< n {
 		if a[i] <= 0 { continue }
 		f := paint_at(p, x + i, y)
@@ -235,8 +235,8 @@ image_row :: proc(s: ^Image_Source, inv: Matrix, x, y, n: int, buf: ^collections
 		line := b.pix[clamp(y + int(inv.f), s.y0, s.y1 - 1) * b.w * 4:][:b.w * 4]
 		bx := x + int(inv.e)
 		if bx >= s.x0 && bx + n <= s.x1 { return line[bx * 4:][:n * 4], true }
-		_ = collections.array_alloc_resize(buf, n * 4)
-		out := collections.array_alloc_slice(buf)
+		_ = collections.resize(buf, n * 4)
+		out := collections.to_slice(buf)
 		for i in 0 ..< n {
 			sx := clamp(bx + i, s.x0, s.x1 - 1)
 			copy(out[i * 4:][:4], line[sx * 4:][:4])
@@ -245,7 +245,7 @@ image_row :: proc(s: ^Image_Source, inv: Matrix, x, y, n: int, buf: ^collections
 	}
 	if !s.smooth { return nil, false }
 	image_row_bilinear(s, inv, x, y, n, buf)
-	return collections.array_alloc_slice(buf), true
+	return collections.to_slice(buf), true
 }
 
 // The bilinear half of image_row. Each (u, v) is computed from the row's first one, not accumulated, so a long row
@@ -253,8 +253,8 @@ image_row :: proc(s: ^Image_Source, inv: Matrix, x, y, n: int, buf: ^collections
 // across the row.
 @(private)
 image_row_bilinear :: proc(s: ^Image_Source, inv: Matrix, x, y, n: int, buf: ^collections.Array(u8)) #no_bounds_check {
-	_ = collections.array_alloc_resize(buf, n * 4)
-	out := collections.array_alloc_slice(buf)
+	_ = collections.resize(buf, n * 4)
+	out := collections.to_slice(buf)
 	b := s.bmp
 	q := matrix_apply(inv, {f64(x) + 0.5, f64(y) + 0.5})
 	bw := b.w

@@ -8,7 +8,7 @@
 // Parses a Referrer-Policy header / meta value: a comma separated list; the last recognised token wins.
 parse_referrer_policy :: proc(value: string) -> Referrer_Policy {
 	result := Referrer_Policy.Default
-	for tok in strings.split_alloc(context.temp_allocator, value, ",") {
+	for tok in (strings.split(value, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(tok)
 		switch {
 		case base.ascii_equal_fold(t, "no-referrer"):                       result = .No_Referrer
@@ -31,17 +31,17 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 	if source.host_kind == .None { return "", false }
 
 	// the referrer URL: no credentials, no fragment
-	stripped := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&stripped, source.scheme)
-	strings.allocator_builder_append_string(&stripped, "://")
-	strings.allocator_builder_append_string(&stripped, source.host)
-	if source.port >= 0 { strings.allocator_builder_append_byte(&stripped, ':'); strings.allocator_builder_append_int(&stripped, i64(source.port)) }
-	strings.allocator_builder_append_string(&stripped, source.path)
-	if source.has_query { strings.allocator_builder_append_byte(&stripped, '?'); strings.allocator_builder_append_string(&stripped, source.query) }
-	full := strings.allocator_builder_to_string(&stripped)
+	stripped := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&stripped, source.scheme)
+	strings.builder_write_string(&stripped, "://")
+	strings.builder_write_string(&stripped, source.host)
+	if source.port >= 0 { strings.builder_write_byte(&stripped, ':'); strings.builder_write_i64(&stripped, i64(i64(source.port))) }
+	strings.builder_write_string(&stripped, source.path)
+	if source.has_query { strings.builder_write_byte(&stripped, '?'); strings.builder_write_string(&stripped, source.query) }
+	full := strings.to_string(&stripped)
 
-	origin_only := (strings.concatenate(context.temp_allocator, []string{source.scheme, "://", source.host, source.port >= 0 ? ":" : "",
-		source.port >= 0 ? port_to_string(source.port) : "", "/"}) or_else "")
+	origin_only := (strings.concatenate([]string{source.scheme, "://", source.host, source.port >= 0 ? ":" : "",
+		source.port >= 0 ? port_to_string(source.port) : "", "/"}, context.temp_allocator) or_else "")
 	if len(full) > max_length { full = origin_only }
 
 	src_origin := url.origin_of(source, context.temp_allocator)
@@ -49,7 +49,7 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 	same := url.same_origin(src_origin, dst_origin)
 	downgrade := url.is_potentially_trustworthy(source) && !url.is_potentially_trustworthy(target)
 
-	pick :: proc(s: string, allocator: Allocator = context.allocator) -> (string, bool) { return strings.clone_or_empty(allocator, s), true }
+	pick :: proc(s: string, allocator: Allocator = context.allocator) -> (string, bool) { return (strings.clone(s, allocator) or_else ""), true }
 
 	eff := policy
 	if eff == .Default { eff = .Strict_Origin_When_Cross_Origin }
@@ -78,7 +78,7 @@ determine_referrer :: proc(source, target: url.URL, policy: Referrer_Policy, max
 
 @(private)
 port_to_string :: proc(p: int) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_int(&sb, i64(p))
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_i64(&sb, i64(i64(p)))
+	return strings.to_string(&sb)
 }

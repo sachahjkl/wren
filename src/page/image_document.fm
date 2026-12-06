@@ -39,7 +39,7 @@ Image_Document :: struct {
 	drag:          Image_Drag,
 	press_at:      [2]f32,
 	press_offset:  [2]f32,        // `offset` at the press
-	last_click:    time.Tick,     // the last click, for a double click
+	last_click:    time.Monotonic_Instant,     // the last click, for a double click
 	last_click_at: [2]f32,
 }
 
@@ -123,9 +123,9 @@ image_document_release :: proc(p: ^Page, at: [2]f32, double_click_ms: f64) {
 	was := d.drag
 	d.drag = .Idle
 	if was != .Pressed { apply(p); return }
-	now := os.tick_now()
+	now := time.monotonic_now()
 	near := at - d.last_click_at
-	if d.last_click != {} && time.duration_milliseconds(os.tick_diff(d.last_click, now)) <= double_click_ms && max(abs(near.x), abs(near.y)) < IMAGE_CLICK_SLOP_PX {
+	if d.last_click != {} && time.duration_milliseconds(time.monotonic_diff(d.last_click, now)) <= double_click_ms && max(abs(near.x), abs(near.y)) < IMAGE_CLICK_SLOP_PX {
 		d.last_click = {}
 		image_document_reset(p)
 		return
@@ -209,7 +209,7 @@ apply :: proc(p: ^Page) {
 	case d.fit && fit_zoom(d, nat) < 1: cursor = "zoom-in"
 	case !d.fit:              cursor = "zoom-out"
 	}
-	text := fmt.printf_alloc(context.temp_allocator, "position: absolute; left: 50%%; top: 50%%; display: block; margin: 0; margin-left: %.3fpx; margin-top: %.3fpx; width: %.3fpx; height: %.3fpx; max-width: none; max-height: none; transform: rotate(%ddeg) scale(%.5f); cursor: %s", fmt.value(d.offset.x - nat.x / 2), fmt.value(d.offset.y - nat.y / 2), fmt.value(nat.x), fmt.value(nat.y), fmt.value(d.turns * IMAGE_QUARTER_DEG), fmt.value(z), fmt.value(cursor))
+	text := fmt.temp("position: absolute; left: 50%; top: 50%; display: block; margin: 0; margin-left: {:.3f}px; margin-top: {:.3f}px; width: {:.3f}px; height: {:.3f}px; max-width: none; max-height: none; transform: rotate({}deg) scale({:.5f}); cursor: {}", d.offset.x - nat.x / 2, d.offset.y - nat.y / 2, nat.x, nat.y, d.turns * IMAGE_QUARTER_DEG, z, cursor)
 	if now, has := dom.get_attribute(p.doc, d.img, "style"); has && now == text { return }
 	dom.set_attribute(p.doc, d.img, "style", text)
 }

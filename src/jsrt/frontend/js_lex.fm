@@ -29,7 +29,7 @@ js_parse_error :: proc(s: ^Parse_State, msg: ..string) -> bool {
 		if s.token.ptr >= s.token.line_start {
 			col = s.token.ptr - s.token.line_start + 1
 		}
-		s.error = make_error((strings.concatenate(s.allocator, msg) or_else ""), Source_Pos{offset = u32(max(s.token.ptr, 0)), line = u32(s.token.line_num), col = u32(col)})
+		s.error = make_error((strings.concatenate(msg, s.allocator) or_else ""), Source_Pos{offset = u32(max(s.token.ptr, 0)), line = u32(s.token.line_num), col = u32(col)})
 	}
 	return true
 }
@@ -37,9 +37,9 @@ js_parse_error :: proc(s: ^Parse_State, msg: ..string) -> bool {
 atom_text :: proc(s: ^Parse_State, a: Atom) -> string {
 	sv := atom_to_string(s.atoms, a)
 	if !sv.is_wide {return string(sv.latin1)}
-	b := strings.allocator_builder_make(s.allocator)
-	for u in sv.units {strings.allocator_builder_append_rune(&b, u32(rune(u)))}
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, s.allocator)
+	for u in sv.units {strings.builder_write_rune(&b, rune(u))}
+	return strings.to_string(&b)
 }
 
 js_parse_expect :: proc(s: ^Parse_State, tok: int) -> bool {
@@ -588,25 +588,25 @@ js_atof_lex :: proc(s: ^Parse_State, p0: int) -> (JS_Value, int) {
 		}
 		if plain {return js_number(f64(v)), p}
 	}
-	clean := collections.array_alloc_make(s.allocator, u8, p - p_start)
+	clean := collections.array_make(u8, p - p_start, s.allocator)
 	for i in p_start ..< p {
-		if buf[i] != '_' {collections.array_alloc_append(&clean, buf[i])}
+		if buf[i] != '_' {collections.append(&clean, buf[i])}
 	}
 	if buf[p] == 'n' {
 		p += 1
 		if has_legacy_octal || is_float {return nil, p}
-		return bigint_from_digits(s, collections.array_alloc_slice(&clean), radix), p
+		return bigint_from_digits(s, collections.to_slice(&clean), radix), p
 	}
 	flags: numconv.Atod_Flags
 	if !is_float {flags = {.Int_Only}}
-	d, _, _ := numconv.atod(string(collections.array_alloc_slice(&clean)), radix, flags)
+	d, _, _ := numconv.atod(string(collections.to_slice(&clean)), radix, flags)
 	return js_number(d), p
 }
 
 // bigint_from_digits builds a normalized two's-complement limb array (js_bigint_from_string + normalize).
 bigint_from_digits :: proc(s: ^Parse_State, digits: []u8, radix: int) -> JS_Value {
-	limbs := collections.array_alloc_make(s.allocator, u32, 4)
-	collections.array_alloc_append(&limbs, 0)
+	limbs := collections.array_make(u32, 4, s.allocator)
+	collections.append(&limbs, 0)
 	for ch in digits {
 		d := u64(to_digit(ch))
 		carry := d
@@ -615,14 +615,14 @@ bigint_from_digits :: proc(s: ^Parse_State, digits: []u8, radix: int) -> JS_Valu
 			limbs.data[i] = u32(x)
 			carry = x >> 32
 		}
-		if carry != 0 {collections.array_alloc_append(&limbs, u32(carry))}
+		if carry != 0 {collections.append(&limbs, u32(carry))}
 	}
 	// positive value: keep a zero limb if the top bit is set, drop redundant zero limbs otherwise
 	for limbs.count > 1 && limbs.data[limbs.count - 1] == 0 && (limbs.data[limbs.count - 2] & 0x8000_0000) == 0 {
-		collections.array_alloc_pop_or_zero(&limbs)
+		(collections.pop(&limbs) or_else {})
 	}
-	if (limbs.data[limbs.count - 1] & 0x8000_0000) != 0 {collections.array_alloc_append(&limbs, 0)}
-	return Big_Int{limbs = collections.array_alloc_slice(&limbs)}
+	if (limbs.data[limbs.count - 1] & 0x8000_0000) != 0 {collections.append(&limbs, 0)}
+	return Big_Int{limbs = collections.to_slice(&limbs)}
 }
 
 // --- next_token ---------------------------------------------------------------------------------------------

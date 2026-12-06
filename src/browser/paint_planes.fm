@@ -81,7 +81,7 @@ plane_settings_from_prefs :: proc(p: ^config.Prefs) -> Plane_Settings {
 
 planes_init :: proc(app: ^App) {
 	config.bind(&app.prefs, "paint.planes.", &app.plane_settings, plane_settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		collections.map_alloc_clear(&plane_mem)
+		collections.clear(&plane_mem)
 		draw.layer_cache_clear(&(^App)(user).dc)   // kept planes were rasterized at the old scales
 	}, user = app)
 }
@@ -162,24 +162,24 @@ plane_visible_polygon :: proc(m: style.Matrix4, r: lay.Rect, screen: lay.Rect) -
 	}
 	Cut :: struct { a, b, c, d: f32 }   // a X + b Y + c W + d >= 0
 	cuts := [5]Cut{{0, 0, 1, -1e-4}, {1, 0, -screen.min.x, 0}, {-1, 0, screen.max.x, 0}, {0, 1, -screen.min.y, 0}, {0, -1, screen.max.y, 0}}
-	poly := collections.array_alloc_make(context.temp_allocator, Plane_Vert, 12)
-	for c in ([4]lay.Vec2{r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}}) { collections.array_alloc_append(&poly, Plane_Vert{c, h_of(m, c)}) }
+	poly := collections.array_make(Plane_Vert, 12, context.temp_allocator)
+	for c in ([4]lay.Vec2{r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}}) { collections.append(&poly, Plane_Vert{c, h_of(m, c)}) }
 	for cut in cuts {
 		if poly.count == 0 { break }
-		out := collections.array_alloc_make(context.temp_allocator, Plane_Vert, poly.count + 2)
+		out := collections.array_make(Plane_Vert, poly.count + 2, context.temp_allocator)
 		for i in 0 ..< poly.count {
 			a, b := poly.data[i], poly.data[(i + 1) % poly.count]
 			fa := cut.a * a.h[0] + cut.b * a.h[1] + cut.c * a.h[2] + cut.d
 			fb := cut.a * b.h[0] + cut.b * b.h[1] + cut.c * b.h[2] + cut.d
-			if fa >= 0 { collections.array_alloc_append(&out, a) }
+			if fa >= 0 { collections.append(&out, a) }
 			if (fa >= 0) != (fb >= 0) {
 				t := fa / (fa - fb)
-				collections.array_alloc_append(&out, Plane_Vert{a.p + (b.p - a.p) * t, {a.h[0] + (b.h[0] - a.h[0]) * t, a.h[1] + (b.h[1] - a.h[1]) * t, a.h[2] + (b.h[2] - a.h[2]) * t}})
+				collections.append(&out, Plane_Vert{a.p + (b.p - a.p) * t, {a.h[0] + (b.h[0] - a.h[0]) * t, a.h[1] + (b.h[1] - a.h[1]) * t, a.h[2] + (b.h[2] - a.h[2]) * t}})
 			}
 		}
 		poly = out
 	}
-	return collections.array_alloc_slice(&poly)
+	return collections.to_slice(&poly)
 }
 
 // Screen pixels per plane-frame unit at the point `v` of the plane through `m`: the larger singular value of the Jacobian of the
@@ -283,8 +283,8 @@ plane_plan :: proc(e: ^Effects, g, s: i32, bounds: lay.Rect) -> Plane_Plan {
 	key := u64(uintptr(e.l)) * 0x9E3779B97F4A7C15 + u64(g)
 	sig := matrix_signature(m)
 	now := frame_now_ms()
-	if plane_mem.allocator.procedure == nil { plane_mem = collections.map_alloc_make(base.permanent_allocator(), u64, Plane_Mem, 64) }   // (lives as long as the process)
-	mem, known := collections.map_alloc_get(&plane_mem, key)
+	if plane_mem.allocator.procedure == nil { plane_mem = collections.map_make(u64, Plane_Mem, 64, base.permanent_allocator()) }   // (lives as long as the process)
+	mem, known := collections.get(&plane_mem, key)
 	stale := false
 	moved := now
 	if known && now - mem.ms < 2000 && mem.scale > 0 {
@@ -297,9 +297,9 @@ plane_plan :: proc(e: ^Effects, g, s: i32, bounds: lay.Rect) -> Plane_Plan {
 		}
 	}
 	if plane_mem.count > 512 {
-		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if now - v.ms > 5000 { collections.map_alloc_delete_key(&plane_mem, k) } }
+		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if now - v.ms > 5000 { collections.remove(&plane_mem, k) } }
 	}
-	collections.map_alloc_set(&plane_mem, key, Plane_Mem{scale = scale, mat = sig, ms = now, moved = moved})
+	collections.set(&plane_mem, key, Plane_Mem{scale = scale, mat = sig, ms = now, moved = moved})
 	if stale { plane_arm_settle() }
 	plan.scale = scale
 	plan.mips = st.mips && plane_needs_mips(m, poly, scale, st.taps)
@@ -408,8 +408,8 @@ plane_pause :: proc(e: ^Effects, pi: int) {
 	if pg.layer_open {
 		pl := draw.pop_plane(e.dc)
 		s := e.l.groups.data[pg.g].space
-		if (pg.parts.data == nil) { pg.parts = collections.array_alloc_make(context.temp_allocator, draw.Plane_Part, 4) }
-		collections.array_alloc_append(&pg.parts, draw.Plane_Part{layer = pl, m = to_mat4(plane_matrix(e, s)), alpha = plane_alpha(e.l, &e.l.groups.data[pg.g]), o = draw.Plane_Draw{max_taps = the_app.plane_settings.taps}})
+		if (pg.parts.data == nil) { pg.parts = collections.array_make(draw.Plane_Part, 4, context.temp_allocator) }
+		collections.append(&pg.parts, draw.Plane_Part{layer = pl, m = to_mat4(plane_matrix(e, s)), alpha = plane_alpha(e.l, &e.l.groups.data[pg.g]), o = draw.Plane_Draw{max_taps = the_app.plane_settings.taps}})
 		pg.layer_open = false
 	}
 	if pg.skip { e.fxc.skip -= 1; pg.skip = false }
@@ -478,19 +478,19 @@ close_plane :: proc(e: ^Effects, og: ^Open_Group) {
 		mp := plane_matrix(e, l.groups.data[pg.g].space)
 		if len(og.backdrop) > 0 { o.shape = plane_shape(e, og.g, pl) }
 		o.cull_back = spl.back_hidden
-		collections.array_alloc_append(&pg.parts, draw.Plane_Part{layer = pl, m = to_mat4(style.m4_mul(mp, flatten4(m))), alpha = alpha, o = o})
+		collections.append(&pg.parts, draw.Plane_Part{layer = pl, m = to_mat4(style.m4_mul(mp, flatten4(m))), alpha = alpha, o = o})
 		return
 	}
 	if og.parts.count > 0 {
 		// a plane with children composited on their own: its segments and its children, in order
 		if og.layer_open {
-			collections.array_alloc_append(&og.parts, draw.Plane_Part{layer = pl, m = to_mat4(m), alpha = alpha, o = draw.Plane_Draw{max_taps = the_app.plane_settings.taps}})
+			collections.append(&og.parts, draw.Plane_Part{layer = pl, m = to_mat4(m), alpha = alpha, o = draw.Plane_Draw{max_taps = the_app.plane_settings.taps}})
 		}
 		// (the plane the parts lie on: its rect as its layers cover it)
 		sc := og.plan.scale
 		o0 := draw.Vec2{math.floor(og.plan.bounds.min.x * sc) / sc, math.floor(og.plan.bounds.min.y * sc) / sc}
 		geom := draw.Plane_Layer{origin = o0, scale = sc, size = {int(math.ceiling((og.plan.bounds.max.x - o0.x) * sc)), int(math.ceiling((og.plan.bounds.max.y - o0.y) * sc))}}
-		item := draw.Plane_Item{parts = collections.array_alloc_slice(&og.parts), geom = plane_geometry(geom), geom_m = to_mat4(m), skip = cull}
+		item := draw.Plane_Item{parts = collections.to_slice(&og.parts), geom = plane_geometry(geom), geom_m = to_mat4(m), skip = cull}
 		finish_plane_item(e, spl, s, item)
 		return
 	}
@@ -511,7 +511,7 @@ close_plane :: proc(e: ^Effects, og: ^Open_Group) {
 finish_plane_item :: proc(e: ^Effects, sp: ^lay.Space_Plane, s: i32, item: draw.Plane_Item) {
 	if sp.ctx != s {
 		// a member of a 3D context: drawn with its whole context, sorted
-		collections.array_alloc_append(&e.pending, Pending_Plane{item = item, ctx = sp.ctx})
+		collections.append(&e.pending, Pending_Plane{item = item, ctx = sp.ctx})
 		return
 	}
 	if sp.preserve {
@@ -565,12 +565,12 @@ plane_shape :: proc(e: ^Effects, c: i32, pl: draw.Plane_Layer) -> draw.Plane_Lay
 // splits those that cut through each other (a BSP, as Chromium does).
 @(private)
 flush_context :: proc(e: ^Effects, own: draw.Plane_Item, root: i32) {
-	list := collections.array_alloc_make(context.temp_allocator, draw.Plane_Item, 8)
+	list := collections.array_make(draw.Plane_Item, 8, context.temp_allocator)
 	keep := 0
-	for p in collections.array_alloc_slice(&e.pending) {
-		if p.ctx == root { collections.array_alloc_append(&list, p.item) } else { e.pending.data[keep] = p; keep += 1 }
+	for p in collections.to_slice(&e.pending) {
+		if p.ctx == root { collections.append(&list, p.item) } else { e.pending.data[keep] = p; keep += 1 }
 	}
-	_ = collections.array_alloc_resize(&e.pending, keep)
-	collections.array_alloc_append(&list, own)
-	draw.draw_planes(e.dc, collections.array_alloc_slice(&list))
+	_ = collections.resize(&e.pending, keep)
+	collections.append(&list, own)
+	draw.draw_planes(e.dc, collections.to_slice(&list))
 }

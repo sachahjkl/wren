@@ -51,7 +51,7 @@ timezone_name :: proc() -> string {
 		tz_name_len = len(name)
 		return true
 	}
-	if tz := os.get_env(context.temp_allocator, "TZ"); tz != "" {
+	if tz := os.get_env("TZ", context.temp_allocator); tz != "" {
 		tz = strings.trim_prefix(tz, ":")
 		if i := strings.index_string(tz, "zoneinfo/"); i >= 0 { tz = tz[i + len("zoneinfo/"):] }
 		// a zone name, not a POSIX rule ("CET-1CEST,M3.5.0,M10.5.0/3": the clock still follows it, the name is unknown)
@@ -62,7 +62,7 @@ timezone_name :: proc() -> string {
 		target := string(buf[:n])
 		if i := strings.index_string(target, "zoneinfo/"); i >= 0 && set(target[i + len("zoneinfo/"):]) { return string(tz_name_cache[:tz_name_len]) }
 	}
-	if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, "/etc/timezone"); err == .None && set(string(data)) {
+	if data, err := os.read_entire_file("/etc/timezone", context.temp_allocator); err == .None && set(string(data)) {
 		return string(tz_name_cache[:tz_name_len])
 	}
 	set("UTC")

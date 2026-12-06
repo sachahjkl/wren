@@ -31,7 +31,7 @@ Bit_Op :: enum {
 
 bit_op :: proc(a, b: Int, op: Bit_Op) -> Int {
 	width := max(len(a.mag), len(b.mag)) + 1
-	out := memory.allocator_make_slice(context.allocator, Limb, int(width))
+	out := (memory.make_slice(Limb, int(width), context.allocator) or_else nil)
 	ca: Limb = 1
 	cb: Limb = 1
 	for i in 0 ..< width {
@@ -82,14 +82,14 @@ from_tc :: proc(rneg: bool, tc: []Limb) -> Int {
 		return norm(false, tc)
 	}
 	// magnitude = ~tc + 1
-	mag := memory.allocator_make_slice(context.allocator, Limb, len(tc))
+	mag := (memory.make_slice(Limb, len(tc), context.allocator) or_else nil)
 	carry: Limb = 1
 	for i in 0 ..< len(tc) {
 		s := Dlimb(~tc[i]) + Dlimb(carry)
 		mag[i] = Limb(s)
 		carry = Limb(s >> LIMB_BITS)
 	}
-	memory.allocator_free_slice(context.allocator, tc)
+	memory.free(tc, context.allocator)
 	return norm(true, mag)
 }
 
@@ -99,7 +99,7 @@ as_uintn :: proc(bits: u64, a: Int) -> Int {
 		return Int{}
 	}
 	nlimbs := int((bits + LIMB_BITS - 1) / LIMB_BITS)
-	out := memory.allocator_make_slice(context.allocator, Limb, int(nlimbs))
+	out := (memory.make_slice(Limb, int(nlimbs), context.allocator) or_else nil)
 	ca: Limb = 1
 	for i in 0 ..< nlimbs {
 		out[i] = tc_limb(a, i, &ca)

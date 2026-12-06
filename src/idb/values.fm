@@ -59,12 +59,12 @@ cache_add :: proc(d: ^Data, r: ^Record) {
 	for d.cache_bytes > d.cache_limit && d.lru_tail != nil && d.lru_tail != r {
 		v := d.lru_tail
 		cache_unlink(d, v)
-		memory.allocator_free_slice(d.allocator, v.value)
+		memory.free(v.value, d.allocator)
 		v.value = nil
 	}
 	if d.cache_bytes > d.cache_limit && d.lru_tail == r {   // alone and too big: not kept
 		cache_unlink(d, r)
-		memory.allocator_free_slice(d.allocator, r.value)
+		memory.free(r.value, d.allocator)
 		r.value = nil
 	}
 }
@@ -82,7 +82,7 @@ cache_drop_all :: proc(d: ^Data) {
 	for d.lru_tail != nil {
 		v := d.lru_tail
 		cache_unlink(d, v)
-		memory.allocator_free_slice(d.allocator, v.value)
+		memory.free(v.value, d.allocator)
 		v.value = nil
 	}
 }
@@ -96,21 +96,21 @@ w_value :: proc(d: ^Data, w: ^Writer, r: ^Record) -> Error {
 	n := int(r.vlen)
 	if r.value != nil || n == 0 || d.vsrc == nil {
 		w_uv(w, u64(n))
-		if n > 0 { collections.array_alloc_append_slice(&w.data, r.value[:n]) }
+		if n > 0 { collections.append_slice(&w.data, r.value[:n]) }
 		if r.cached { cache_touch(d, r) }
 		return .None
 	}
 	mark := w.data.count
 	w_uv(w, u64(n))
 	start := w.data.count
-	_ = collections.array_alloc_resize(&w.data, start + n)
-	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, collections.array_alloc_slice(&w.data)[start:]) {
-		_ = collections.array_alloc_resize(&w.data, mark)
+	_ = collections.resize(&w.data, start + n)
+	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, collections.to_slice(&w.data)[start:]) {
+		_ = collections.resize(&w.data, mark)
 		return .Io
 	}
 	if i64(n) <= d.cache_limit / VALUE_CACHE_MAX_SHARE {
-		keep := memory.allocator_make_slice(d.allocator, byte, int(n))
-		copy(keep, collections.array_alloc_slice(&w.data)[start:])
+		keep := (memory.make_slice(byte, int(n), d.allocator) or_else nil)
+		copy(keep, collections.to_slice(&w.data)[start:])
 		r.value = keep
 		cache_add(d, r)
 	}
@@ -123,8 +123,8 @@ rec_value :: proc(d: ^Data, r: ^Record, allocator: Allocator = context.temp_allo
 	if r.value != nil { return r.value[:n], true }
 	if n == 0 { return nil, true }
 	if d.vsrc == nil { return nil, false }
-	buf := memory.allocator_make_slice(allocator, byte, int(n))
-	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, buf) { memory.allocator_free_slice(allocator, buf); return nil, false }
+	buf := (memory.make_slice(byte, int(n), allocator) or_else nil)
+	if !file_read_at(d.vsrc.files[r.gen & 1], r.voff, buf) { memory.free(buf, allocator); return nil, false }
 	return buf, true
 }
 

@@ -74,15 +74,15 @@ iter_state_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID, kind
 }
 
 iter_state_free :: proc(rt: ^Runtime, st: ^Iter_State) {
-	collections.array_alloc_destroy(&st.keys)
-	if st.extra != nil {collections.array_alloc_destroy(&st.buf)}
+	collections.destroy(&st.keys)
+	if st.extra != nil {collections.destroy(&st.buf)}
 }
 
 iter_state_trace :: proc(rt: ^Runtime, st: ^Iter_State) {
 	mark_value(rt, st.target)
-	for a in collections.array_alloc_slice(&st.keys) {mark_atom(rt, a)} // (a for-in's keys: the atoms are weak, and a key the loop deletes is still listed)
+	for a in collections.to_slice(&st.keys) {mark_atom(rt, a)} // (a for-in's keys: the atoms are weak, and a key the loop deletes is still listed)
 	if st.extra == nil {return}
-	for v in collections.array_alloc_slice(&st.buf) {mark_value(rt, v)}
+	for v in collections.to_slice(&st.buf) {mark_value(rt, v)}
 	mark_value(rt, st.a)
 	mark_value(rt, st.b)
 	mark_value(rt, st.c)
@@ -289,7 +289,7 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 	n_enum := 0
 	for p := o; p != nil; p = p.shape.proto {
 		if !plain_keys_object(p) {return false}
-		for pr in collections.array_alloc_slice(&p.shape.props) {
+		for pr in collections.to_slice(&p.shape.props) {
 			if atom_is_int(pr.atom) {return false}
 			e := &rt.atoms.data[pr.atom]
 			if e.kind != .string {continue}
@@ -304,19 +304,19 @@ for_in_collect_plain :: proc(ctx: ^_Pkg_Context, st: ^Iter_State, o: ^Object) ->
 		n += 1
 	}
 	if last_enum < 0 {return true}
-	collections.array_alloc_reserve(&st.keys, n_enum)
-	seen := collections.array_alloc_make(tmp(rt), Atom, 16)
+	collections.reserve(&st.keys, n_enum)
+	seen := collections.array_make(Atom, 16, tmp(rt))
 	i := 0
 	for p := o; p != nil && i <= last_enum; p = p.shape.proto {
-		for pr in collections.array_alloc_slice(&p.shape.props) {
+		for pr in collections.to_slice(&p.shape.props) {
 			if rt.atoms.data[pr.atom].kind != .string {continue}
 			shadowed := false
-			for s in collections.array_alloc_slice(&seen) {
+			for s in collections.to_slice(&seen) {
 				if s == pr.atom {shadowed = true; break}
 			}
 			if shadowed {continue}
-			if i < last_enum {collections.array_alloc_append(&seen, pr.atom)} // hidden keys shadow too
-			if .enumerable in pr.flags {collections.array_alloc_append(&st.keys, pr.atom)}
+			if i < last_enum {collections.append(&seen, pr.atom)} // hidden keys shadow too
+			if .enumerable in pr.flags {collections.append(&st.keys, pr.atom)}
 		}
 		i += 1
 	}
@@ -334,23 +334,23 @@ build_for_in_iterator :: #force_no_inline proc(ctx: ^_Pkg_Context, v: Value) -> 
 	}
 	it := iter_state_new(ctx, nil, .for_in_iterator, .for_in, obj)
 	st := it.data.(^Iter_State)
-	st.keys = collections.array_alloc_make(rt_allocator(rt), Atom, 0)
+	st.keys = collections.array_make(Atom, 0, rt_allocator(rt))
 	if obj.tag != .object {return mk_obj(it)}
 	if for_in_collect_plain(ctx, st, as_obj(obj)) {return mk_obj(it)}
-	seen := collections.map_alloc_make(tmp(rt), Atom, bool, 16)
+	seen := collections.map_make(Atom, bool, 16, tmp(rt))
 	o := as_obj(obj)
-	keys := collections.array_alloc_make(tmp(rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(rt))
 	depth := 0
 	for o != nil {
-		collections.array_alloc_clear(&keys)
+		collections.clear(&keys)
 		if !own_property_keys(ctx, o, &keys, {.strings}) {return EXCEPTION}
-		for k in collections.array_alloc_slice(&keys) {
-			if collections.map_alloc_get_or_zero(&seen, k) {continue}
-			collections.map_alloc_set(&seen, k, true)
+		for k in collections.to_slice(&keys) {
+			if (collections.get(&seen, k) or_else {}) {continue}
+			collections.set(&seen, k, true)
 			d: Prop_Desc
 			r := get_own_property(ctx, o, k, &d)
 			if r < 0 {return EXCEPTION}
-			if r == 1 && .enumerable in d.flags {collections.array_alloc_append(&st.keys, k)}
+			if r == 1 && .enumerable in d.flags {collections.append(&st.keys, k)}
 		}
 		pv := get_prototype_of(ctx, o)
 		if is_exception(pv) {return EXCEPTION}

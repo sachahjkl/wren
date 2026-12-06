@@ -117,8 +117,8 @@ PLACEHOLDER_TEXTURES :: Texture_Api{
 
 images_shell_init :: proc(app: ^App) {
 	app.images_shell.api = PLACEHOLDER_TEXTURES
-	app.images_shell.textures = collections.map_alloc_make(context.allocator, u64, ^Shell_Texture, 0)
-	app.images_shell.evicted = collections.array_alloc_make(context.allocator, u64, 0)
+	app.images_shell.textures = collections.map_make(u64, ^Shell_Texture, 0, context.allocator)
+	app.images_shell.evicted = collections.array_make(u64, 0, context.allocator)
 	app.images_shell.next_ms = -1
 	set_replaced_sizes(lay.Replaced_Api{user = app, intrinsic = shell_intrinsic, ratio = shell_ratio})
 	video_shell_init(app)
@@ -189,9 +189,9 @@ images_shell_destroy :: proc(app: ^App) {
 	video_fast_path_destroy(app)
 	video_shell_destroy(app)
 	release_all_textures()
-	collections.map_alloc_destroy(&app.images_shell.textures)
-	collections.array_alloc_destroy(&app.images_shell.evicted)
-	collections.array_alloc_destroy(&app.images_shell.canvas_scratch)
+	collections.destroy(&app.images_shell.textures)
+	collections.destroy(&app.images_shell.evicted)
+	collections.destroy(&app.images_shell.canvas_scratch)
 	if app.images_shell.wake != base.NIL_HANDLE { host.clear_timer(&app.loop, app.images_shell.wake) }
 	app.images_shell = {}
 }
@@ -200,30 +200,30 @@ images_shell_destroy :: proc(app: ^App) {
 release_all_textures :: proc() {
 	for _me0 in the_app.images_shell.textures.entries { if _me0.state != .Occupied do continue; st := _me0.value;
 		if the_app.images_shell.api.destroy != nil { the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex) }
-		memory.allocator_free_ptr(context.allocator, st)
+		memory.free(st, context.allocator)
 	}
-	collections.map_alloc_clear(&the_app.images_shell.textures)
+	collections.clear(&the_app.images_shell.textures)
 	the_app.images_shell.bytes = 0
 }
 
 @(private = "file")
 release_texture :: proc(id: u64) {
-	st, ok := collections.map_alloc_get(&the_app.images_shell.textures, id)
+	st, ok := collections.get(&the_app.images_shell.textures, id)
 	if !ok { return }
 	the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex)
 	the_app.images_shell.bytes -= st.bytes
-	collections.map_alloc_delete_key(&the_app.images_shell.textures, id)
-	memory.allocator_free_ptr(context.allocator, st)
+	collections.remove(&the_app.images_shell.textures, id)
+	memory.free(st, context.allocator)
 }
 
 // Once per frame, after the loop ran: every tab's images follow its document (downloads start in background tabs too),
 // textures of evicted images go.
 images_shell_frame :: proc(app: ^App) {
 	for tab in tabs_all(app) { if tab.page != nil && tab.kind == .Web { page.images_sync(tab.page); page.canvas_frame(tab.page) } }
-	collections.array_alloc_clear(&app.images_shell.evicted)
+	collections.clear(&app.images_shell.evicted)
 	page.images_drain_evicted(&app.images_shell.evicted)
 	page.canvas_drain_released(&app.images_shell.evicted)   // (canvases of closed pages and freed elements: their textures)
-	for id in collections.array_alloc_slice(&app.images_shell.evicted) { release_texture(id) }
+	for id in collections.to_slice(&app.images_shell.evicted) { release_texture(id) }
 }
 
 // The document whose images layout and painting read now (a frame's while it is laid out or painted: frames_shell.odin);
@@ -324,10 +324,10 @@ enforce_texture_budget :: proc(app: ^App) {
 	if app.images_shell.bytes <= limit { return }
 	// the textures not drawn this frame, oldest first (each one's epoch read once, not at every comparison)
 	Aged :: struct { id, epoch: u64 }
-	aged := collections.array_alloc_make(context.temp_allocator, Aged, app.images_shell.textures.count)
-	for _me0 in app.images_shell.textures.entries { if _me0.state != .Occupied do continue; id := _me0.key; st := _me0.value; if st.epoch != app.images_shell.epoch { collections.array_alloc_append(&aged, Aged{id, st.epoch}) } }
-	slice.sort_by(collections.array_alloc_slice(&aged), proc(a, b: Aged) -> bool { return a.epoch < b.epoch })
-	for a in collections.array_alloc_slice(&aged) {
+	aged := collections.array_make(Aged, app.images_shell.textures.count, context.temp_allocator)
+	for _me0 in app.images_shell.textures.entries { if _me0.state != .Occupied do continue; id := _me0.key; st := _me0.value; if st.epoch != app.images_shell.epoch { collections.append(&aged, Aged{id, st.epoch}) } }
+	slice.sort_by(collections.to_slice(&aged), proc(a, b: Aged) -> bool { return a.epoch < b.epoch })
+	for a in collections.to_slice(&aged) {
 		if app.images_shell.bytes <= limit { break }
 		release_texture(a.id)
 	}
@@ -336,19 +336,19 @@ enforce_texture_budget :: proc(app: ^App) {
 // The texture of entry `id` showing frame `fp`, made or refreshed as needed.
 @(private = "file")
 texture_for :: proc(id: u64, fp: page.Frame_Pixels) -> (Image_Texture, bool) {
-	st := collections.map_alloc_get_or_zero(&the_app.images_shell.textures, id)
+	st := (collections.get(&the_app.images_shell.textures, id) or_else {})
 	if st != nil && (st.w != fp.width || st.h != fp.height) { release_texture(id); st = nil }
 	if st == nil {
 		prof_begin(.Tex_Create)
 		tex := the_app.images_shell.api.create(the_app.images_shell.api.user, fp.width, fp.height, true)
 		prof_end(.Tex_Create)
 		if tex == 0 { return 0, false }
-		st = memory.allocator_new(context.allocator, Shell_Texture)
+		st = (memory.new(Shell_Texture, context.allocator) or_else nil)
 		st.tex, st.w, st.h = tex, fp.width, fp.height
 		st.bytes = fp.width * fp.height * 4 * 4 / 3   // with mipmaps
 		st.generation = ~u64(0)
 		the_app.images_shell.bytes += st.bytes
-		collections.map_alloc_set(&the_app.images_shell.textures, id, st)
+		collections.set(&the_app.images_shell.textures, id, st)
 	}
 	if st.generation != fp.generation || st.frame != fp.frame {
 		prof_begin(.Tex_Upload)
@@ -545,7 +545,7 @@ paint_canvas :: proc(dc: ^draw.Context, node: base.Handle, content, border: draw
 @(private)
 canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Texture, bool) {
 	bmp := v.bmp
-	st := collections.map_alloc_get_or_zero(&the_app.images_shell.textures, v.id)
+	st := (collections.get(&the_app.images_shell.textures, v.id) or_else {})
 	if st != nil && (st.w != bmp.w || st.h != bmp.h || (want_mips && !st.mips)) { release_texture(v.id); st = nil }
 	fresh := false
 	if st == nil {
@@ -563,24 +563,24 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 		}
 		prof_end(.Tex_Create)
 		if tex == 0 { return 0, false }
-		st = memory.allocator_new(context.allocator, Shell_Texture)
+		st = (memory.new(Shell_Texture, context.allocator) or_else nil)
 		st.tex, st.w, st.h, st.premultiplied, st.mips = tex, bmp.w, bmp.h, premultiplied, mips
 		st.bytes = mips ? bmp.w * bmp.h * 4 * 4 / 3 : bmp.w * bmp.h * 4
 		the_app.images_shell.bytes += st.bytes
-		collections.map_alloc_set(&the_app.images_shell.textures, v.id, st)
+		collections.set(&the_app.images_shell.textures, v.id, st)
 		fresh = true
 	}
 	if fresh || st.generation != bmp.version {
-		rects := collections.array_alloc_make(context.temp_allocator, [4]int, 16)
+		rects := collections.array_make([4]int, 16, context.temp_allocator)
 		if fresh || !canvas2d.bitmap_has_dirty(bmp) {
-			collections.array_alloc_append(&rects, [4]int{0, 0, bmp.w, bmp.h})
+			collections.append(&rects, [4]int{0, 0, bmp.w, bmp.h})
 		} else {
 			canvas2d.bitmap_dirty_rects(bmp, &rects)
 		}
 		if rects.count > 0 {
 			prof_begin(.Tex_Upload)
 			api := &the_app.images_shell.api
-			for r in collections.array_alloc_slice(&rects) {
+			for r in collections.to_slice(&rects) {
 				x0, y0, w, h := r[0], r[1], r[2] - r[0], r[3] - r[1]
 				if w <= 0 || h <= 0 { continue }
 				switch {
@@ -591,8 +591,8 @@ canvas_texture_for :: proc(v: page.Canvas_View, want_mips: bool) -> (Image_Textu
 					api.update(api.user, st.tex, x0, y0, w, h, bmp.pix[(y0 * bmp.w + x0) * 4:], bmp.w * 4)
 				case:
 					need := w * h * 4
-					if the_app.images_shell.canvas_scratch.count < need { _ = collections.array_alloc_resize(&the_app.images_shell.canvas_scratch, need) }
-					scratch := collections.array_alloc_slice(&the_app.images_shell.canvas_scratch)[:need]
+					if the_app.images_shell.canvas_scratch.count < need { _ = collections.resize(&the_app.images_shell.canvas_scratch, need) }
+					scratch := collections.to_slice(&the_app.images_shell.canvas_scratch)[:need]
 					canvas2d.bitmap_read_straight_fast(bmp, x0, y0, w, h, scratch)
 					api.update(api.user, st.tex, x0, y0, w, h, scratch, w * 4)
 				}

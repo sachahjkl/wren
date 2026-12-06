@@ -81,13 +81,13 @@ preview_release :: proc(app: ^App, pv: ^Preview_State) {
 		if pv.font_ok { font.unload(&app.fonts, pv.font_id) }
 	}
 	font_meta_free(&pv.font_meta)
-	memory.allocator_free_slice(context.allocator, pv.font_axes)
+	memory.free(pv.font_axes, context.allocator)
 	// The sfnt bytes are not freed here: font.load_from_memory takes ownership of them (it keeps its own copy and
 	// frees the one we pass, whether it loaded or not), and font.unload above frees the face's copy.
 	html_reader_free(&pv.html)
 	preview_render_free(&pv.render)
 	dt_list_destroy(&pv.list)
-	memory.allocator_free_string(context.allocator, pv.err)
+	memory.free(pv.err, context.allocator)
 	net_media_release(app)
 	pv^ = {}
 }
@@ -102,7 +102,7 @@ preview_ensure :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry, kind: Pv_Kind) 
 	pv.id, pv.kind, pv.len = e.id, kind, e.body.count
 	pv.fit, pv.unfit = keep_fit, keep_unfit
 	if !pv.unfit { pv.fit = true }
-	body := collections.array_alloc_slice(&e.body)
+	body := collections.to_slice(&e.body)
 	if len(body) == 0 { return }
 	switch kind {
 	case .Image:
@@ -110,7 +110,7 @@ preview_ensure :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry, kind: Pv_Kind) 
 		opts := images.Decode_Options{limits = lim, target_w = 4096, target_h = 4096, downscale_below = 0.99, first_frame_only = true, mime = net_mime_base(e.mime)}
 		img, info, err := images.decode_now(body, opts)
 		if err != .None || img == nil || len(img.frames) == 0 {
-			pv.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "The image could not be decoded (%s).", fmt.value(enum_name(err))))
+			pv.err = (strings.clone(fmt.temp("The image could not be decoded ({}).", enum_name(err)), context.allocator) or_else "")
 			if img != nil { images.image_destroy(img) }
 			return
 		}
@@ -239,15 +239,15 @@ image_bar :: proc(app: ^App, pv: ^Preview_State, e: ^Net_Entry) {
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_pi_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^)
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(image_info_text(pv, e))))
-		if dt_btn("###dt_pi_open", .Detach, tooltip = "Open the image in a new tab").clicked { open_in_new_tab(app, strings.clone_or_empty(context.temp_allocator, e.url), inspected_page(app)) }
+		}, (memory.new_clone(dt_frame_str(image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
+		if dt_btn("###dt_pi_open", .Detach, tooltip = "Open the image in a new tab").clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 		dt_gap(3)
 	}
 }
 @(private = "file")
 image_info_text :: proc(pv: ^Preview_State, e: ^Net_Entry) -> string {
-	anim := pv.frames > 1 ? fmt.printf_alloc(context.temp_allocator, ", %d frames (the first is shown)", fmt.value(pv.frames)) : ""
-	return fmt.printf_alloc(context.temp_allocator, "%d \u00d7 %d px, %s, %s%s", fmt.value(pv.nw), fmt.value(pv.nh), fmt.value(pv.format), fmt.value(dt_size_text(i64(e.body.count))), fmt.value(anim))
+	anim := pv.frames > 1 ? fmt.temp(", {} frames (the first is shown)", pv.frames) : ""
+	return fmt.temp("{} \u00d7 {} px, {}, {}{}", pv.nw, pv.nh, pv.format, dt_size_text(i64(e.body.count)), anim)
 }
 
 // The Response tab of an image: what it is, a thumbnail on a checkerboard, and the bytes under it.
@@ -259,7 +259,7 @@ response_image :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_ri_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.text, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(pv.err != "" ? pv.err : image_info_text(pv, e))))
+		}, (memory.new_clone(dt_frame_str(pv.err != "" ? pv.err : image_info_text(pv, e)), ui.frame_allocator()) or_else nil))
 		if dt_btn("###dt_ri_copy", .Copy, tooltip = "Copy the address of the image").clicked { clip_set(e.url) }
 		dt_gap(3)
 	}
@@ -282,7 +282,7 @@ font_prepare :: proc(app: ^App, pv: ^Preview_State, body: []byte) {
 	// that face is reachable: it shows as a single face.)
 	if pv.font_format == .Collection {
 		pv.font_faces = font_collection_count(body)
-		if pv.font_faces <= 0 { pv.err = strings.clone_or_empty(context.allocator, "This font collection is corrupt (its header does not list any face)."); return }
+		if pv.font_faces <= 0 { pv.err = (strings.clone("This font collection is corrupt (its header does not list any face).", context.allocator) or_else ""); return }
 	}
 	font_load_face(app, pv, body, 0, limit)
 }
@@ -295,13 +295,13 @@ font_prepare :: proc(app: ^App, pv: ^Preview_State, body: []byte) {
 font_load_face :: proc(app: ^App, pv: ^Preview_State, body: []byte, index, limit: int) {
 	sfnt, err := font_decode_face(body, pv.font_format, index, limit)
 	if err != .None {
-		pv.err = strings.clone_or_empty(context.allocator, font_decode_message(err))
+		pv.err = (strings.clone(font_decode_message(err), context.allocator) or_else "")
 		return
 	}
 	pv.font_meta = font_meta_read(sfnt)   // read before handing the bytes off (load_from_memory frees them)
 	id, ok := font.load_from_memory(&app.fonts, sfnt, 0)   // the sfnt already holds exactly one face
 	if !ok {
-		pv.err = strings.clone_or_empty(context.allocator, "This font could not be read (DirectWrite rejected it: the file may be corrupt or use an unsupported outline format).")
+		pv.err = (strings.clone("This font could not be read (DirectWrite rejected it: the file may be corrupt or use an unsupported outline format).", context.allocator) or_else "")
 		font_meta_free(&pv.font_meta)
 		return
 	}
@@ -357,8 +357,8 @@ font_select_face :: proc(app: ^App, pv: ^Preview_State, body: []byte, index: int
 	if index == pv.font_index || index < 0 || index >= pv.font_faces { return }
 	if pv.font_ok { font.unload(&app.fonts, pv.font_id); pv.font_ok = false }
 	font_meta_free(&pv.font_meta)
-	memory.allocator_free_slice(context.allocator, pv.font_axes); pv.font_axes = nil
-	memory.allocator_free_string(context.allocator, pv.err); pv.err = ""
+	memory.free(pv.font_axes, context.allocator); pv.font_axes = nil
+	memory.free(pv.err, context.allocator); pv.err = ""
 	font_load_face(app, pv, body, index, app.page_settings.style.webfont_max_bytes)
 }
 
@@ -425,7 +425,7 @@ preview_font :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		ui.custom("###dt_pf_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.min.x, (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(8))
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(font_bar_text(pv, e))))
+		}, (memory.new_clone(dt_frame_str(font_bar_text(pv, e)), ui.frame_allocator()) or_else nil))
 	}
 	// A collection whose chosen face failed: keep the selector above, show the message in the body.
 	if !pv.font_ok { dt_empty("###dt_pv_fonterr2", .File_Font, "This face could not be read", pv.err); return }
@@ -451,42 +451,42 @@ preview_font :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 @(private = "file")
 font_bar_text :: proc(pv: ^Preview_State, e: ^Net_Entry) -> string {
 	fmtn := FONT_FORMAT_NAMES[pv.font_format]
-	return fmt.printf_alloc(context.temp_allocator, "%s \u00b7 %s \u00b7 %s", fmt.value(net_name_of(e.url)), fmt.value(fmtn), fmt.value(dt_size_text(i64(e.body.count))))
+	return fmt.temp("{} \u00b7 {} \u00b7 {}", net_name_of(e.url), fmtn, dt_size_text(i64(e.body.count)))
 }
 
 // The face facts to show, each a short labelled line; absent facts are skipped. All frame-allocated.
 @(private = "file")
 font_info_lines :: proc(pv: ^Preview_State) -> []string {
-	out := collections.array_alloc_make(ui.frame_allocator(), string, 8)
+	out := collections.array_make(string, 8, ui.frame_allocator())
 	m := &pv.font_meta
-	if pv.font_faces > 1 { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "Face %d of %d in the collection", fmt.value(pv.font_index + 1), fmt.value(pv.font_faces))) }
+	if pv.font_faces > 1 { collections.append(&out, fmt.to_string("Face {} of {} in the collection", pv.font_index + 1, pv.font_faces, allocator = ui.frame_allocator())) }
 	if m.family != "" {
 		style := m.subfamily != "" ? m.subfamily : (m.full != "" ? m.full : "")
-		if style != "" { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "Family: %s \u2014 %s", fmt.value(m.family), fmt.value(style))) } else { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "Family: %s", fmt.value(m.family))) }
+		if style != "" { collections.append(&out, fmt.to_string("Family: {} \u2014 {}", m.family, style, allocator = ui.frame_allocator())) } else { collections.append(&out, fmt.to_string("Family: {}", m.family, allocator = ui.frame_allocator())) }
 	} else if m.full != "" {
-		collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "Name: %s", fmt.value(m.full)))
+		collections.append(&out, fmt.to_string("Name: {}", m.full, allocator = ui.frame_allocator()))
 	}
-	if m.version != "" { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "Version: %s", fmt.value(font_trim_line(m.version)))) }
-	if m.glyphs > 0 { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "%d glyphs", fmt.value(m.glyphs))) }
-	if len(pv.font_axes) > 0 { collections.array_alloc_append(&out, font_axes_line(pv.font_axes)) }
-	if m.license != "" { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "License: %s", fmt.value(font_trim_line(m.license)))) }
-	if m.license_url != "" { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "License URL: %s", fmt.value(font_trim_line(m.license_url)))) }
-	if m.copyright != "" { collections.array_alloc_append(&out, fmt.printf_alloc(ui.frame_allocator(), "%s", fmt.value(font_trim_line(m.copyright)))) }
-	return collections.array_alloc_slice(&out)
+	if m.version != "" { collections.append(&out, fmt.to_string("Version: {}", font_trim_line(m.version), allocator = ui.frame_allocator())) }
+	if m.glyphs > 0 { collections.append(&out, fmt.to_string("{} glyphs", m.glyphs, allocator = ui.frame_allocator())) }
+	if len(pv.font_axes) > 0 { collections.append(&out, font_axes_line(pv.font_axes)) }
+	if m.license != "" { collections.append(&out, fmt.to_string("License: {}", font_trim_line(m.license), allocator = ui.frame_allocator())) }
+	if m.license_url != "" { collections.append(&out, fmt.to_string("License URL: {}", font_trim_line(m.license_url), allocator = ui.frame_allocator())) }
+	if m.copyright != "" { collections.append(&out, fmt.to_string("{}", font_trim_line(m.copyright), allocator = ui.frame_allocator())) }
+	return collections.to_slice(&out)
 }
 
 // A one-line summary of a variable font's axes: "Variable: wght 100..900 (400), wdth 75..125 (100)".
 @(private = "file")
 font_axes_line :: proc(axes: []font.Axis) -> string {
-	b := strings.allocator_builder_make(ui.frame_allocator())
-	strings.allocator_builder_append_string(&b, "Variable: ")
+	b := strings.builder_make(0, ui.frame_allocator())
+	strings.builder_write_string(&b, "Variable: ")
 	for a, i in axes {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
+		if i > 0 { strings.builder_write_string(&b, ", ") }
 		tag := a.tag
-		strings.allocator_builder_append_string(&b, string(tag[:]))
-		fmt.printf_builder(&b, " %g..%g (%g)", fmt.value(a.min), fmt.value(a.max), fmt.value(a.default))
+		strings.builder_write_string(&b, string(tag[:]))
+		fmt.write(&b, " {:g}..{:g} ({:g})", a.min, a.max, a.default)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // A `name` string can be long or hold several lines; keep the first line and cap it so the facts stay tidy.
@@ -495,7 +495,7 @@ font_trim_line :: proc(s: string) -> string {
 	t := s
 	if i := strings.index_any(t, "\r\n"); i >= 0 { t = t[:i] }
 	t = strings.trim_space(t)
-	if len(t) > 120 { t = (strings.concatenate(ui.frame_allocator(), []string{t[:117], "\u2026"}) or_else "") }
+	if len(t) > 120 { t = (strings.concatenate([]string{t[:117], "\u2026"}, ui.frame_allocator()) or_else "") }
 	return t
 }
 
@@ -503,20 +503,20 @@ font_trim_line :: proc(s: string) -> string {
 // the specimen and the facts.
 @(private = "file")
 font_face_selector :: proc(app: ^App, e: ^Net_Entry, pv: ^Preview_State) {
-	body := collections.array_alloc_slice(&e.body)
+	body := collections.to_slice(&e.body)
 	if pv.font_faces <= 6 {
 		for i in 0 ..< pv.font_faces {
-			label := fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i + 1))
-			if dt_chip(fmt.printf_alloc(context.temp_allocator, "###dt_pf_face%d", fmt.value(i)), label, i == pv.font_index, fmt.printf_alloc(context.temp_allocator, "Face %d of %d", fmt.value(i + 1), fmt.value(pv.font_faces))).clicked {
+			label := fmt.temp("{}", i + 1)
+			if dt_chip(fmt.temp("###dt_pf_face{}", i), label, i == pv.font_index, fmt.temp("Face {} of {}", i + 1, pv.font_faces)).clicked {
 				font_select_face(app, pv, body, i)
 			}
 		}
 		return
 	}
-	key := dt_menu_btn("###dt_pf_facemenu", .File_Font, fmt.printf_alloc(context.temp_allocator, "Face %d / %d", fmt.value(pv.font_index + 1), fmt.value(pv.font_faces)), "Choose a face of the collection")
+	key := dt_menu_btn("###dt_pf_facemenu", .File_Font, fmt.temp("Face {} / {}", pv.font_index + 1, pv.font_faces), "Choose a face of the collection")
 	if ui.menu(key, ui.font_size() * 14) {
 		for i in 0 ..< pv.font_faces {
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "Face %d", fmt.value(i + 1)), checked = i == pv.font_index).clicked {
+			if ui.menu_item(fmt.temp("Face {}", i + 1), checked = i == pv.font_index).clicked {
 				font_select_face(app, pv, body, i)
 			}
 		}
@@ -553,10 +553,10 @@ Html_Reader :: struct {
 }
 
 html_reader_free :: proc(h: ^Html_Reader) {
-	for &b in collections.array_alloc_slice(&h.blocks) { for s in collections.array_alloc_slice(&b.text) { memory.allocator_free_string(context.allocator, s) }; collections.array_alloc_destroy(&b.text); collections.array_alloc_destroy(&b.runs) }
-	collections.array_alloc_destroy(&h.blocks)
-	for l in collections.array_alloc_slice(&h.lines) { memory.allocator_free_slice(context.allocator, l.runs) }
-	collections.array_alloc_destroy(&h.lines); collections.array_alloc_destroy(&h.offs); memory.allocator_free_string(context.allocator, h.title); memory.allocator_free_slice(context.allocator, h.raw)
+	for &b in collections.to_slice(&h.blocks) { for s in collections.to_slice(&b.text) { memory.free(s, context.allocator) }; collections.destroy(&b.text); collections.destroy(&b.runs) }
+	collections.destroy(&h.blocks)
+	for l in collections.to_slice(&h.lines) { memory.free(l.runs, context.allocator) }
+	collections.destroy(&h.lines); collections.destroy(&h.offs); memory.free(h.title, context.allocator); memory.free(h.raw, context.allocator)
 	h^ = {}
 }
 
@@ -568,7 +568,7 @@ rd_flush :: proc(c: ^Rd_Ctx) { c.cur = nil }
 
 @(private = "file")
 rd_block :: proc(c: ^Rd_Ctx, kind: Rd_Kind, level: int = 0) -> ^Rd_Block {
-	collections.array_alloc_append(&c.h.blocks, Rd_Block{kind = kind, level = level, indent = c.indent})
+	collections.append(&c.h.blocks, Rd_Block{kind = kind, level = level, indent = c.indent})
 	c.cur = &c.h.blocks.data[c.h.blocks.count - 1]
 	return c.cur
 }
@@ -579,18 +579,18 @@ rd_text :: proc(c: ^Rd_Ctx, s: string, pre: bool) {
 	t := s
 	if !pre {
 		// whitespace collapses: runs of it are one space, and a block does not start with one
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		space := c.cur == nil || c.cur.runs.count == 0
 		for r in t {
-			if r == ' ' || r == '\n' || r == '\t' || r == '\r' { if !space { strings.allocator_builder_append_byte(&b, ' '); space = true } } else { strings.allocator_builder_append_rune(&b, u32(r)); space = false }
+			if r == ' ' || r == '\n' || r == '\t' || r == '\r' { if !space { strings.builder_write_byte(&b, ' '); space = true } } else { strings.builder_write_rune(&b, rune(u32(r))); space = false }
 		}
-		t = strings.allocator_builder_to_string(&b)
+		t = strings.to_string(&b)
 		if t == "" { return }
 	}
 	if c.cur == nil { rd_block(c, .Text) }
-	own := strings.clone_or_empty(context.allocator, t)
-	collections.array_alloc_append(&c.cur.text, own)
-	collections.array_alloc_append(&c.cur.runs, Rd_Run{text = own, style = c.style})
+	own := (strings.clone(t, context.allocator) or_else "")
+	collections.append(&c.cur.text, own)
+	collections.append(&c.cur.runs, Rd_Run{text = own, style = c.style})
 	c.budget -= len(t)
 }
 
@@ -614,7 +614,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 	case "script", "style", "template", "noscript", "head", "svg", "canvas": 
 		if name == "head" {
 			// the title
-			for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; if cn.kind == .Element && cn.name == "title" && c.h.title == "" { c.h.title = strings.clone_or_empty(context.allocator, strings.trim_space(dom.text_content(c.d, ch))) }; ch = cn.next }
+			for ch := n.first_child; ch != base.NIL_HANDLE; { cn := dom.get(c.d, ch); if cn == nil { break }; if cn.kind == .Element && cn.name == "title" && c.h.title == "" { c.h.title = (strings.clone(strings.trim_space(dom.text_content(c.d, ch)), context.allocator) or_else "") }; ch = cn.next }
 		}
 		return
 	}
@@ -642,7 +642,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		alt, _ := dom.get_attribute(c.d, h, "alt")
 		src, _ := dom.get_attribute(c.d, h, "src")
 		old := c.style; c.style += {.Weak}
-		rd_text(c, alt != "" ? fmt.printf_alloc(context.temp_allocator, "[image: %s]", fmt.value(alt)) : fmt.printf_alloc(context.temp_allocator, "[image %s]", fmt.value(net_name_of(src))), true)
+		rd_text(c, alt != "" ? fmt.temp("[image: {}]", alt) : fmt.temp("[image {}]", net_name_of(src)), true)
 		c.style = old
 		return
 	case "input", "button", "select", "textarea":
@@ -650,7 +650,7 @@ rd_walk :: proc(c: ^Rd_Ctx, h: base.Handle) {
 		label, _ := dom.get_attribute(c.d, h, "value")
 		if label == "" { label, _ = dom.get_attribute(c.d, h, "placeholder") }
 		if label == "" { label = strings.trim_space(dom.text_content(c.d, h)) }
-		rd_text(c, fmt.printf_alloc(context.temp_allocator, "[ %s ]", fmt.value(label != "" ? label : name)), true)
+		rd_text(c, fmt.temp("[ {} ]", label != "" ? label : name), true)
 		c.style = old
 		return
 	}
@@ -666,8 +666,8 @@ html_reader_make :: proc(h: ^Html_Reader, body: []byte) {
 	h.nodes = res.nodes
 	c := Rd_Ctx{h = h, d = d, budget = NET_PREVIEW_HTML_MAX_TEXT}
 	rd_walk(&c, d.root)
-	if h.title == "" { h.title = strings.clone_or_empty(context.allocator, strings.trim_space(html.title(d))) }
-	h.raw = strings.split_lines_alloc(context.allocator, string(body))
+	if h.title == "" { h.title = (strings.clone(strings.trim_space(html.title(d)), context.allocator) or_else "") }
+	h.raw = (strings.split_lines(string(body), context.allocator) or_else nil)
 }
 
 @(private = "file") HEADING_SCALE := [6]f32{1.9, 1.7, 1.5, 1.3, 1.15, 1.05}
@@ -697,39 +697,39 @@ rd_color :: proc(kind: Rd_Kind, st: bit_set[Rd_Style; u8]) -> draw.Color {
 // The blocks as lines of the width `w`: words laid left to right, a line when the next word does not fit.
 @(private = "file")
 rd_wrap :: proc(h: ^Html_Reader, w: f32) {
-	for l in collections.array_alloc_slice(&h.lines) { memory.allocator_free_slice(context.allocator, l.runs) }
-	collections.array_alloc_clear(&h.lines); collections.array_alloc_clear(&h.offs)
+	for l in collections.to_slice(&h.lines) { memory.free(l.runs, context.allocator) }
+	collections.clear(&h.lines); collections.clear(&h.offs)
 	y: f32
-	for &b in collections.array_alloc_slice(&h.blocks) {
+	for &b in collections.to_slice(&h.blocks) {
 		indent := dt_px(18) * f32(b.indent) + (b.kind == .Item ? dt_px(14) : 0)
 		x0 := dt_px(14) + indent
 		avail := max(w - x0 - dt_px(14), dt_px(60))
 		gap_before := b.kind == .Heading ? dt_px(8) : 0
 		y += gap_before
 		if b.kind == .Rule {
-			collections.array_alloc_append(&h.lines, Rd_Line{kind = .Rule, h = dt_px(14), x = x0})
-			collections.array_alloc_append(&h.offs, y); y += dt_px(14)
+			collections.append(&h.lines, Rd_Line{kind = .Rule, h = dt_px(14), x = x0})
+			collections.append(&h.offs, y); y += dt_px(14)
 			continue
 		}
-		cur := collections.array_alloc_make(context.allocator, Rd_Run, 8)
+		cur := collections.array_make(Rd_Run, 8, context.allocator)
 		line_w: f32
 		_, base_size := rd_font(b.kind, b.level, {})
 		lh := math.round(base_size * 1.45)
 		first := true
 		flush :: proc(h: ^Html_Reader, b: ^Rd_Block, cur: ^collections.Array(Rd_Run), x0, lh: f32, y: ^f32, offs: ^collections.Array(f32), bullet: bool) {
-			runs := memory.allocator_make_slice(context.allocator, Rd_Run, cur.count)
-			copy(runs, collections.array_alloc_slice(cur))
-			collections.array_alloc_append(&h.lines, Rd_Line{runs = runs, kind = b.kind, level = b.level, indent = bullet ? 1 : 0, h = lh, x = x0})
-			collections.array_alloc_append(offs, y^)
+			runs := (memory.make_slice(Rd_Run, cur.count, context.allocator) or_else nil)
+			copy(runs, collections.to_slice(cur))
+			collections.append(&h.lines, Rd_Line{runs = runs, kind = b.kind, level = b.level, indent = bullet ? 1 : 0, h = lh, x = x0})
+			collections.append(offs, y^)
 			y^ += lh
-			collections.array_alloc_clear(cur)
+			collections.clear(cur)
 		}
-		for r in collections.array_alloc_slice(&b.runs) {
+		for r in collections.to_slice(&b.runs) {
 			id, size := rd_font(b.kind, b.level, r.style)
 			if b.kind == .Pre {
 				// code keeps its lines: each is a line (long ones are cut by the pane)
-				for ln in strings.split_lines_alloc(context.temp_allocator, r.text) {
-					collections.array_alloc_append(&cur, Rd_Run{text = ln, style = r.style})
+				for ln in (strings.split_lines(r.text, context.temp_allocator) or_else nil) {
+					collections.append(&cur, Rd_Run{text = ln, style = r.style})
 					flush(h, &b, &cur, x0, lh, &y, &h.offs, false)
 				}
 				continue
@@ -747,16 +747,16 @@ rd_wrap :: proc(h: ^Html_Reader, w: f32) {
 					word = strings.trim_left(word, " ")
 					ww = dt_w(id, size, word)
 				}
-				collections.array_alloc_append(&cur, Rd_Run{text = word, style = r.style})
+				collections.append(&cur, Rd_Run{text = word, style = r.style})
 				line_w += ww
 			}
 		}
 		if cur.count > 0 || b.runs.count == 0 { flush(h, &b, &cur, x0, lh, &y, &h.offs, first && b.kind == .Item) }
-		collections.array_alloc_destroy(&cur)
+		collections.destroy(&cur)
 		y += dt_px(5)
 		if b.kind == .Heading { y += dt_px(3) }
 	}
-	collections.array_alloc_append(&h.offs, y)
+	collections.append(&h.offs, y)
 	h.wrap_w = w
 }
 
@@ -800,8 +800,8 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		title := pv.render.title != "" ? pv.render.title : (hr.title != "" ? hr.title : net_name_of(e.url))
 		ui.custom("###dt_ph_info", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 			dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, b.rect.max.x - dt_px(8), (b.rect.min.y + b.rect.max.y) * 0.5, the_app.dtc.weak, (^string)(user)^, b.rect.max.x - b.rect.min.x - dt_px(120))
-		}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(title)))
-		if dt_btn("###dt_ph_open", .Detach, tooltip = "Open the page in a new tab (as the browser renders it)").clicked { open_in_new_tab(app, strings.clone_or_empty(context.temp_allocator, e.url), inspected_page(app)) }
+		}, (memory.new_clone(dt_frame_str(title), ui.frame_allocator()) or_else nil))
+		if dt_btn("###dt_ph_open", .Detach, tooltip = "Open the page in a new tab (as the browser renders it)").clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 		dt_gap(3)
 	}
 	if pv.html_mode == .Rendered {
@@ -817,7 +817,7 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 				if len(ln) > DEVTOOLS_PREVIEW_LINE_MAX { ln = ln[:DEVTOOLS_PREVIEW_LINE_MAX] }
 				ld.text, ld.n = dt_frame_str(ln), k + 1
 				ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Text})
-				rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###phs%d", fmt.value(k)))
+				rb := ui.build_box({}, fmt.temp("###phs{}", k))
 				rb.custom, rb.custom_user = src_paint, ld
 			}
 		}
@@ -829,14 +829,14 @@ preview_html :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if math.absolute(hr.wrap_w - w) > 1 || hr.offs.count == 0 { rd_wrap(hr, w) }
 	n := hr.lines.count
 	if n == 0 { dt_empty("###dt_ph_empty", .File_Doc, "Nothing to show", "The page has no text."); return }
-	if lst, ok := dt_list("###dt_ph_list", &pv.list, n, app.dtm.row, collections.array_alloc_slice(&hr.offs), ui.fill(), ui.fill()); ok {
+	if lst, ok := dt_list("###dt_ph_list", &pv.list, n, app.dtm.row, collections.to_slice(&hr.offs), ui.fill(), ui.fill()); ok {
 		pv.scroll = pv.list.key
 		for k in lst.first ..< lst.last {
 			l := &hr.lines.data[k]
 			rd := ui.frame_new(Rd_Draw)
 			rd.l = l
 			ui.next({width = ui.fill(), height = ui.px(l.h), cursor = .Arrow})
-			rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###phl%d", fmt.value(k)))
+			rb := ui.build_box({}, fmt.temp("###phl{}", k))
 			rb.custom, rb.custom_user = rd_paint, rd
 		}
 	}
@@ -852,6 +852,6 @@ src_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	cy := (r.min.y + r.max.y) * 0.5
 	gut := dt_px(46)
 	draw.rect(dc, {r.min, {r.min.x + gut, r.max.y}}, with_alpha(the_app.dtc.bar, 0.9))
-	dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, r.min.x + gut - dt_px(6), cy, the_app.dtc.faint, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(d.n)))
+	dt_text_r(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, r.min.x + gut - dt_px(6), cy, the_app.dtc.faint, fmt.temp("{}", d.n))
 	dt_runs(dc, the_app.dtm.mono, the_app.dtm.mono_fs, r.min.x + gut + dt_px(8), cy, syn_runs(d.text, .HTML), r.max.x - dt_px(4))
 }

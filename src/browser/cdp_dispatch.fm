@@ -20,7 +20,7 @@ fmt :: #import "std:format"
 // One text frame (CDP or BiDi JSON). Routes by the method's namespace: a BiDi module name (session, browsingContext,
 // script, input, network) makes it a BiDi message; otherwise it is CDP.
 cdp_message :: proc(app: ^App, cl: ^Cdp_Client, msg: []byte) {
-	root, err := json.parse_value(context.temp_allocator, msg)
+	root, err := json.parse(msg, {}, context.temp_allocator)
 	if err.kind != .None { cdp_send_error(cl, "null", -32700, "parse error", false); return }
 	obj, is_obj := root.(json.Object)
 	if !is_obj { cdp_send_error(cl, "null", -32600, "a message is a JSON object", false); return }
@@ -47,8 +47,8 @@ cdp_is_bidi_method :: proc(method: string) -> bool {
 @(private = "file")
 cdp_id_text :: proc(obj: json.Object) -> string {
 	#partial switch v in (json.object_get(&obj, "id") or_else nil) {
-	case json.Integer: return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i64(v)))
-	case json.Float:   return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i64(v)))
+	case json.Integer: return fmt.temp("{}", i64(v))
+	case json.Float:   return fmt.temp("{}", i64(v))
 	case json.String:  return base.json_quote(string(v))
 	}
 	return "null"
@@ -81,79 +81,79 @@ cdp_cdp_dispatch :: proc(app: ^App, cl: ^Cdp_Client, id_text, method: string, pa
 	}
 	// the rest go to the Wren engine with translated params; the reply is shaped when it comes (now or from an op)
 	wmethod, wparams, kind, ok := cdp_to_wren(app, method, params)
-	if !ok { cdp_send_error(cl, id_text, -32601, fmt.printf_alloc(context.temp_allocator, "method %s not supported by this adapter", fmt.value(method)), false); return }
+	if !ok { cdp_send_error(cl, id_text, -32601, fmt.temp("method {} not supported by this adapter", method), false); return }
 	cdp_run(app, cl, id_text, method, wmethod, wparams, kind, false)
 }
 
 // Translates a CDP method and its params to a Wren method and params (JSON text). `kind` says how to shape the reply.
 @(private = "file")
 cdp_to_wren :: proc(app: ^App, method: string, params: json.Object) -> (wmethod, wparams: string, kind: Cdp_Reply_Kind, ok: bool) {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	tab := cdp_target_tab(params)   // a CDP "targetId" or the session's: Wren's tabId
 	switch method {
 	case "Page.navigate":
 		url, _ := remote.param_string(params, "url")
-		fmt.printf_builder(&b, `{"url":%s,"wait":"load"%s}`, fmt.value(base.json_quote(url)), fmt.value(cdp_tab_param(tab)))
-		return "Page.navigate", strings.allocator_builder_to_string(&b), .Passthrough, true
+		fmt.write(&b, `{{"url":{},"wait":"load"{}}}`, base.json_quote(url), cdp_tab_param(tab))
+		return "Page.navigate", strings.to_string(&b), .Passthrough, true
 	case "Page.reload":
 		ignore, _ := remote.param_bool(params, "ignoreCache")
-		fmt.printf_builder(&b, `{"ignoreCache":%v,"wait":"load"%s}`, fmt.value(ignore), fmt.value(cdp_tab_param(tab)))
-		return "Page.reload", strings.allocator_builder_to_string(&b), .Passthrough, true
+		fmt.write(&b, `{{"ignoreCache":{},"wait":"load"{}}}`, ignore, cdp_tab_param(tab))
+		return "Page.reload", strings.to_string(&b), .Passthrough, true
 	case "Page.navigateToHistoryEntry":
 		return "", "", .Empty, false   // not offered
 	case "Page.getFrameTree":
 		return "Wren.stats", "{}", .Empty, true   // the frame tree is synthesized in cdp_frame_tree; use an empty passthrough
 	case "Page.captureScreenshot":
-		fmt.printf_builder(&b, `{"bytes":true,"target":"window"%s}`, fmt.value(cdp_tab_param(tab)))
-		return "Page.captureScreenshot", strings.allocator_builder_to_string(&b), .Screenshot, true
+		fmt.write(&b, `{{"bytes":true,"target":"window"{}}}`, cdp_tab_param(tab))
+		return "Page.captureScreenshot", strings.to_string(&b), .Screenshot, true
 	case "Page.stopLoading":
-		return "Page.stopLoading", fmt.printf_alloc(context.temp_allocator, "{%s}", fmt.value(cdp_tab_param_bare(tab))), .Empty, true
+		return "Page.stopLoading", fmt.temp("{{{}}}", cdp_tab_param_bare(tab)), .Empty, true
 	case "Runtime.evaluate", "Runtime.callFunctionOn":
 		expr, _ := remote.param_string(params, "expression")
 		if method == "Runtime.callFunctionOn" {
 			// a thin shim: call the function with no bound object; the declaration is in functionDeclaration
 			decl, _ := remote.param_string(params, "functionDeclaration")
-			expr = fmt.printf_alloc(context.temp_allocator, "(%s).call(globalThis)", fmt.value(decl))
+			expr = fmt.temp("({}).call(globalThis)", decl)
 		}
 		awaitp, _ := remote.param_bool(params, "awaitPromise")
-		fmt.printf_builder(&b, `{"expression":%s,"awaitPromise":%v%s}`, fmt.value(base.json_quote(expr)), fmt.value(awaitp), fmt.value(cdp_tab_param(tab)))
-		return "Runtime.evaluate", strings.allocator_builder_to_string(&b), .Passthrough, true
+		fmt.write(&b, `{{"expression":{},"awaitPromise":{}{}}}`, base.json_quote(expr), awaitp, cdp_tab_param(tab))
+		return "Runtime.evaluate", strings.to_string(&b), .Passthrough, true
 	case "DOM.getDocument":
-		return "DOM.getOuterHTML", fmt.printf_alloc(context.temp_allocator, `{"selector":"html"%s}`, fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "DOM.getOuterHTML", fmt.temp(`{{"selector":"html"{}}}`, cdp_tab_param(tab)), .Passthrough, true
 	case "DOM.getOuterHTML":
 		sel, _ := remote.param_string(params, "selector", "html")
-		return "DOM.getOuterHTML", fmt.printf_alloc(context.temp_allocator, `{"selector":%s%s}`, fmt.value(base.json_quote(sel)), fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "DOM.getOuterHTML", fmt.temp(`{{"selector":{}{}}}`, base.json_quote(sel), cdp_tab_param(tab)), .Passthrough, true
 	case "DOM.querySelectorAll":
 		sel, _ := remote.param_string(params, "selector")
-		return "DOM.querySelectorAll", fmt.printf_alloc(context.temp_allocator, `{"selector":%s%s}`, fmt.value(base.json_quote(sel)), fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "DOM.querySelectorAll", fmt.temp(`{{"selector":{}{}}}`, base.json_quote(sel), cdp_tab_param(tab)), .Passthrough, true
 	case "DOM.getBoxModel":
 		sel, _ := remote.param_string(params, "selector")
-		return "DOM.getBoxModel", fmt.printf_alloc(context.temp_allocator, `{"selector":%s%s}`, fmt.value(base.json_quote(sel)), fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "DOM.getBoxModel", fmt.temp(`{{"selector":{}{}}}`, base.json_quote(sel), cdp_tab_param(tab)), .Passthrough, true
 	case "CSS.getComputedStyleForNode":
 		sel, _ := remote.param_string(params, "selector")
-		return "CSS.getComputedStyleForNode", fmt.printf_alloc(context.temp_allocator, `{"selector":%s%s}`, fmt.value(base.json_quote(sel)), fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "CSS.getComputedStyleForNode", fmt.temp(`{{"selector":{}{}}}`, base.json_quote(sel), cdp_tab_param(tab)), .Passthrough, true
 	case "Input.dispatchMouseEvent":
 		return "Input.dispatchMouseEvent", cdp_reencode(params), .Passthrough, true
 	case "Input.dispatchKeyEvent":
 		return "Input.dispatchKeyEvent", cdp_reencode(params), .Passthrough, true
 	case "Input.insertText":
 		text, _ := remote.param_string(params, "text")
-		return "Input.insertText", fmt.printf_alloc(context.temp_allocator, `{"text":%s%s}`, fmt.value(base.json_quote(text)), fmt.value(cdp_tab_param(tab))), .Passthrough, true
+		return "Input.insertText", fmt.temp(`{{"text":{}{}}}`, base.json_quote(text), cdp_tab_param(tab)), .Passthrough, true
 	case "Emulation.setDeviceMetricsOverride":
 		w, _ := remote.param_int(params, "width")
 		h, _ := remote.param_int(params, "height")
 		scale, has_scale := remote.param_float(params, "deviceScaleFactor")
-		bb := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&bb, `{"width":%d,"height":%d`, fmt.value(w), fmt.value(h))
-		if has_scale && scale > 0 { fmt.printf_builder(&bb, `,"dpi":%d`, fmt.value(int(scale * 96 + 0.5))) }
-		strings.allocator_builder_append_string(&bb, "}")
-		return "Browser.setWindowBounds", strings.allocator_builder_to_string(&bb), .Empty, true
+		bb := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&bb, `{{"width":{},"height":{}`, w, h)
+		if has_scale && scale > 0 { fmt.write(&bb, `,"dpi":{}`, int(scale * 96 + 0.5)) }
+		strings.builder_write_string(&bb, "}")
+		return "Browser.setWindowBounds", strings.to_string(&bb), .Empty, true
 	case "Emulation.setUserAgentOverride":
 		ua, _ := remote.param_string(params, "userAgent")
-		return "Wren.setPref", fmt.printf_alloc(context.temp_allocator, `{"name":"net.user_agent.override","value":%s}`, fmt.value(base.json_quote(ua))), .Empty, true
+		return "Wren.setPref", fmt.temp(`{{"name":"net.user_agent.override","value":{}}}`, base.json_quote(ua)), .Empty, true
 	case "Security.setIgnoreCertificateErrors":
 		ignore, _ := remote.param_bool(params, "ignore")
-		return "Wren.setPref", fmt.printf_alloc(context.temp_allocator, `{"name":"net.tls.ignore_cert_errors","value":%v,"override":true}`, fmt.value(ignore)), .Empty, true
+		return "Wren.setPref", fmt.temp(`{{"name":"net.tls.ignore_cert_errors","value":{},"override":true}}`, ignore), .Empty, true
 	case "Browser.close":
 		return "Browser.close", "{}", .Empty, true
 	}
@@ -166,12 +166,12 @@ cdp_run :: proc(app: ^App, cl: ^Cdp_Client, id_text, cdp_method, wmethod, wparam
 	wid := cl.next_wren
 	params_obj: json.Object
 	if wparams != "" {
-		if root, err := json.parse_value(context.temp_allocator, transmute([]byte)wparams); err.kind == .None {
+		if root, err := json.parse(wparams, {}, context.temp_allocator); err.kind == .None {
 			params_obj, _ = root.(json.Object)
 		}
 	}
 	c := Call{conn = cl.conn, id = cdp_wid_text(wid), method = wmethod, params = params_obj}
-	collections.map_alloc_set(&cl.pending, wid, Cdp_Pending{kind = kind, msg_id = strings.clone_or_empty(context.allocator, id_text), method = strings.clone_or_empty(context.allocator, cdp_method), bidi = bidi})
+	collections.set(&cl.pending, wid, Cdp_Pending{kind = kind, msg_id = (strings.clone(id_text, context.allocator) or_else ""), method = (strings.clone(cdp_method, context.allocator) or_else ""), bidi = bidi})
 	if !remote_reads_only(wmethod) { request_frames(app, 2) }
 	rep := remote_dispatch(app, &c)
 	if rep.deferred { return }   // an op will answer through remote_send -> cdp_deliver
@@ -181,7 +181,7 @@ cdp_run :: proc(app: ^App, cl: ^Cdp_Client, id_text, cdp_method, wmethod, wparam
 }
 
 @(private = "file")
-cdp_wid_text :: proc(wid: u64) -> string { return fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(wid)) }
+cdp_wid_text :: proc(wid: u64) -> string { return fmt.temp("{}", wid) }
 
 ////////////////////////////////
 // Delivery: a Wren reply line (remote_send routed it here by the CDP_CONN_TAG) turned into a CDP / BiDi message.
@@ -189,16 +189,16 @@ cdp_wid_text :: proc(wid: u64) -> string { return fmt.printf_alloc(context.temp_
 cdp_deliver :: proc(conn: u64, line: string) {
 	c := &the_cdp
 	tcp_id := conn & ~CDP_CONN_TAG
-	cl := collections.map_alloc_get_or_zero(&c.clients, tcp_id)
+	cl := (collections.get(&c.clients, tcp_id) or_else {})
 	if cl == nil { return }
-	root, err := json.parse_value(context.temp_allocator, transmute([]byte)line)
+	root, err := json.parse(line, {}, context.temp_allocator)
 	if err.kind != .None { return }
 	obj, _ := root.(json.Object)
 	wid := cdp_parse_wid(obj)
-	p, ok := collections.map_alloc_get(&cl.pending, wid)
+	p, ok := collections.get(&cl.pending, wid)
 	if !ok { return }
-	collections.map_alloc_delete_key(&cl.pending, wid)
-	defer { memory.allocator_free_string(context.allocator, p.msg_id); memory.allocator_free_string(context.allocator, p.method) }
+	collections.remove(&cl.pending, wid)
+	defer { memory.free(p.msg_id, context.allocator); memory.free(p.method, context.allocator) }
 
 	if errobj, has_err := (json.object_get(&obj, "error") or_else nil).(json.Object); has_err {
 		code, _ := remote.param_int(errobj, "code")
@@ -231,19 +231,19 @@ cdp_shape_result :: proc(app: ^App, cl: ^Cdp_Client, p: Cdp_Pending, result: jso
 		return "{}"
 	case .Screenshot:
 		data, _ := remote.param_string(result, "data")
-		return fmt.printf_alloc(context.temp_allocator, `{"data":%s}`, fmt.value(base.json_quote(data)))
+		return fmt.temp(`{{"data":{}}}`, base.json_quote(data))
 	case .Targets:
 		return cdp_targets_result(app, result)
 	case .Bidi_Navigate:
 		url, _ := remote.param_string(result, "url")
-		return fmt.printf_alloc(context.temp_allocator, `{"navigation":null,"url":%s}`, fmt.value(base.json_quote(url)))
+		return fmt.temp(`{{"navigation":null,"url":{}}}`, base.json_quote(url))
 	case .Bidi_Evaluate:
 		return cdp_bidi_evaluate_result(result)
 	case .Bidi_Tree:
 		return cdp_bidi_tree_result(app)
 	case .Bidi_Screenshot:
 		data, _ := remote.param_string(result, "data")
-		return fmt.printf_alloc(context.temp_allocator, `{"data":%s}`, fmt.value(base.json_quote(data)))
+		return fmt.temp(`{{"data":{}}}`, base.json_quote(data))
 	case .Bidi_Empty:
 		return "{}"
 	}
@@ -258,27 +258,27 @@ cdp_send_result :: proc(cl: ^Cdp_Client, id_text, result: string) {
 }
 
 cdp_send_result_raw :: proc(cl: ^Cdp_Client, id_text, result: string, bidi: bool) {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	if bidi {
-		fmt.printf_builder(&b, `{"type":"success","id":%s,"result":%s}`, fmt.value(id_text), fmt.value(result == "" ? "{}" : result))
+		fmt.write(&b, `{{"type":"success","id":{},"result":{}}}`, id_text, result == "" ? "{}" : result)
 	} else {
-		fmt.printf_builder(&b, `{"id":%s,"result":%s}`, fmt.value(id_text), fmt.value(result == "" ? "{}" : result))
+		fmt.write(&b, `{{"id":{},"result":{}}}`, id_text, result == "" ? "{}" : result)
 	}
-	cdp_frame_text(cl, strings.allocator_builder_to_string(&b))
+	cdp_frame_text(cl, strings.to_string(&b))
 }
 
 cdp_send_error :: proc(cl: ^Cdp_Client, id_text: string, code: int, message: string, bidi: bool) {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	if bidi {
-		fmt.printf_builder(&b, `{"type":"error","id":%s,"error":"unknown error","message":`, fmt.value(id_text))
+		fmt.write(&b, `{{"type":"error","id":{},"error":"unknown error","message":`, id_text)
 		base.write_json_string(&b, message)
-		strings.allocator_builder_append_string(&b, "}")
+		strings.builder_write_string(&b, "}")
 	} else {
-		fmt.printf_builder(&b, `{"id":%s,"error":{"code":%d,"message":`, fmt.value(id_text), fmt.value(code))
+		fmt.write(&b, `{{"id":{},"error":{{"code":{},"message":`, id_text, code)
 		base.write_json_string(&b, message)
-		strings.allocator_builder_append_string(&b, "}}")
+		strings.builder_write_string(&b, "}}")
 	}
-	cdp_frame_text(cl, strings.allocator_builder_to_string(&b))
+	cdp_frame_text(cl, strings.to_string(&b))
 }
 
 ////////////////////////////////
@@ -287,16 +287,16 @@ cdp_send_error :: proc(cl: ^Cdp_Client, id_text: string, code: int, message: str
 // The JSON text of a parsed object (re-serialized; the engine's results are small).
 @(private = "file")
 cdp_object_text :: proc(obj: json.Object) -> string {
-	data, err := json.marshal_value(json.Value(obj), context.temp_allocator)
-	if err.kind != .None { return "{}" }
+	data, err := json.marshal(json.Value(obj), {}, context.temp_allocator)
+	if err != .None { return "{}" }
 	return string(data)
 }
 
 // Re-encode a params object as JSON text to pass through to Wren unchanged.
 @(private = "file")
 cdp_reencode :: proc(obj: json.Object) -> string {
-	data, err := json.marshal_value(json.Value(obj), context.temp_allocator)
-	if err.kind != .None { return "{}" }
+	data, err := json.marshal(json.Value(obj), {}, context.temp_allocator)
+	if err != .None { return "{}" }
 	return string(data)
 }
 
@@ -311,11 +311,11 @@ cdp_target_tab :: proc(params: json.Object) -> u64 {
 @(private = "file")
 cdp_tab_param :: proc(tab: u64) -> string {
 	if tab == 0 { return "" }
-	return fmt.printf_alloc(context.temp_allocator, `,"tabId":%d`, fmt.value(tab))
+	return fmt.temp(`,"tabId":{}`, tab)
 }
 
 @(private = "file")
 cdp_tab_param_bare :: proc(tab: u64) -> string {
 	if tab == 0 { return "" }
-	return fmt.printf_alloc(context.temp_allocator, `"tabId":%d`, fmt.value(tab))
+	return fmt.temp(`"tabId":{}`, tab)
 }

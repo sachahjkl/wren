@@ -86,34 +86,34 @@ exposed_attr :: proc(attrs: []Ext_Attr) -> (Exposures, bool) {
 }
 
 load :: proc(sources: []Source) -> ^Model {
-	m := memory.allocator_new(context.allocator, Model)
-	m.interfaces = collections.map_alloc_make(context.allocator, string, ^Interface, 0)
-	m.ordered = collections.array_alloc_make(context.allocator, ^Interface, 0)
-	m.dictionaries = collections.map_alloc_make(context.allocator, string, ^Dictionary, 0)
-	m.enums = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
-	m.callbacks = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
-	m.typedefs = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
-	m.mixins = collections.map_alloc_make(context.allocator, string, ^Definition, 0)
-	m.mixin_parts = collections.map_alloc_make(context.allocator, string, collections.Array(^Definition), 0)
-	m.diags = collections.array_alloc_make(context.allocator, Diag, 0)
-	defs := collections.array_alloc_make(context.allocator, ^Definition, 0)
-	dict_members := collections.map_alloc_make(context.allocator, ^Definition, collections.Array(Dict_Member), 0)
+	m := (memory.new(Model, context.allocator) or_else nil)
+	m.interfaces = collections.map_make(string, ^Interface, 0, context.allocator)
+	m.ordered = collections.array_make(^Interface, 0, context.allocator)
+	m.dictionaries = collections.map_make(string, ^Dictionary, 0, context.allocator)
+	m.enums = collections.map_make(string, ^Definition, 0, context.allocator)
+	m.callbacks = collections.map_make(string, ^Definition, 0, context.allocator)
+	m.typedefs = collections.map_make(string, ^Definition, 0, context.allocator)
+	m.mixins = collections.map_make(string, ^Definition, 0, context.allocator)
+	m.mixin_parts = collections.map_make(string, collections.Array(^Definition), 0, context.allocator)
+	m.diags = collections.array_make(Diag, 0, context.allocator)
+	defs := collections.array_make(^Definition, 0, context.allocator)
+	dict_members := collections.map_make(^Definition, collections.Array(Dict_Member), 0, context.allocator)
 	for s in sources { parse_file(s.name, s.text, &defs, &dict_members, &m.diags) }
 
 	get_iface :: proc(m: ^Model, name: string, kind: Def_Kind) -> ^Interface {
-		if it, ok := collections.map_alloc_get(&m.interfaces, name); ok { return it }
-		it := memory.allocator_new(context.allocator, Interface)
+		if it, ok := collections.get(&m.interfaces, name); ok { return it }
+		it := (memory.new(Interface, context.allocator) or_else nil)
 		it.name = name
 		it.kind = kind
-		it.children = collections.array_alloc_make(context.allocator, ^Interface, 0)
-		it.members = collections.array_alloc_make(context.allocator, ^Member, 0)
-		it.member_exposed = collections.map_alloc_make(context.allocator, ^Member, Exposures, 0)
-		collections.map_alloc_set(&m.interfaces, name, it)
+		it.children = collections.array_make(^Interface, 0, context.allocator)
+		it.members = collections.array_make(^Member, 0, context.allocator)
+		it.member_exposed = collections.map_make(^Member, Exposures, 0, context.allocator)
+		collections.set(&m.interfaces, name, it)
 		return it
 	}
 
 	// definitions by kind
-	for d in collections.array_alloc_slice(&defs) {
+	for d in collections.to_slice(&defs) {
 		switch d.kind {
 		case .Interface, .Namespace, .Callback_Interface:
 			it := get_iface(m, d.name, d.kind)
@@ -126,100 +126,100 @@ load :: proc(sources: []Source) -> ^Model {
 				it.exposed, _ = exposed_attr(d.attrs)
 			}
 		case .Interface_Mixin:
-			if !d.partial { collections.map_alloc_set(&m.mixins, d.name, d) }
-			if _, ok := collections.map_alloc_get(&m.mixin_parts, d.name); !ok { collections.map_alloc_set(&m.mixin_parts, d.name, collections.array_alloc_make(context.allocator, ^Definition, 0)) }
-			collections.array_alloc_append((collections.map_alloc_get_ptr(&m.mixin_parts, d.name) or_else nil), d)
+			if !d.partial { collections.set(&m.mixins, d.name, d) }
+			if _, ok := collections.get(&m.mixin_parts, d.name); !ok { collections.set(&m.mixin_parts, d.name, collections.array_make(^Definition, 0, context.allocator)) }
+			collections.append(collections.get_ptr(&m.mixin_parts, d.name), d)
 		case .Dictionary:
-			dd, ok := collections.map_alloc_get(&m.dictionaries, d.name)
+			dd, ok := collections.get(&m.dictionaries, d.name)
 			if !ok {
-				dd = memory.allocator_new(context.allocator, Dictionary)
+				dd = (memory.new(Dictionary, context.allocator) or_else nil)
 				dd.name = d.name
-				dd.members = collections.array_alloc_make(context.allocator, Dict_Member, 0)
-				collections.map_alloc_set(&m.dictionaries, d.name, dd)
+				dd.members = collections.array_make(Dict_Member, 0, context.allocator)
+				collections.set(&m.dictionaries, d.name, dd)
 			}
 			if !d.partial { dd.parent = d.parent; dd.file = d.pos.file }
-			for mb in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&dict_members, d)) { collections.array_alloc_append(&dd.members, mb) }
-		case .Enum: collections.map_alloc_set(&m.enums, d.name, d)
-		case .Callback: collections.map_alloc_set(&m.callbacks, d.name, d)
-		case .Typedef: collections.map_alloc_set(&m.typedefs, d.name, d)
+			for mb in collections.to_slice(&(collections.get(&dict_members, d) or_else {})) { collections.append(&dd.members, mb) }
+		case .Enum: collections.set(&m.enums, d.name, d)
+		case .Callback: collections.set(&m.callbacks, d.name, d)
+		case .Typedef: collections.set(&m.typedefs, d.name, d)
 		case .Includes:
 		}
 	}
 
 	// members: the interface's own and its partials' (with the partial's [Exposed] when the member has none)
-	for d in collections.array_alloc_slice(&defs) {
+	for d in collections.to_slice(&defs) {
 		if d.kind != .Interface && d.kind != .Namespace && d.kind != .Callback_Interface { continue }
-		it := collections.map_alloc_get_or_zero(&m.interfaces, d.name)
+		it := (collections.get(&m.interfaces, d.name) or_else {})
 		pe, has_pe := exposed_attr(d.attrs)
-		for mb in collections.array_alloc_slice(&d.members) {
-			collections.array_alloc_append(&it.members, mb)
+		for mb in collections.to_slice(&d.members) {
+			collections.append(&it.members, mb)
 			e, has := exposed_attr(mb.attrs)
 			if !has && has_pe && d.partial { e, has = pe, true }
-			if has { collections.map_alloc_set(&it.member_exposed, mb, e) }
+			if has { collections.set(&it.member_exposed, mb, e) }
 		}
 	}
 	// mixins: `A includes B` copies B's members into A, with B's exposure (and the member's own) applied
-	for d in collections.array_alloc_slice(&defs) {
+	for d in collections.to_slice(&defs) {
 		if d.kind != .Includes { continue }
-		it, ok := collections.map_alloc_get(&m.interfaces, d.name)
-		mx, ok2 := collections.map_alloc_get(&m.mixins, d.parent)
+		it, ok := collections.get(&m.interfaces, d.name)
+		mx, ok2 := collections.get(&m.mixins, d.parent)
 		if !ok || !ok2 {
-			collections.array_alloc_append(&m.diags, Diag{d.pos, fmt.printf_alloc(context.allocator, "%s includes %s: unknown interface or mixin", fmt.value(d.name), fmt.value(d.parent))})
+			collections.append(&m.diags, Diag{d.pos, fmt.to_string("{} includes {}: unknown interface or mixin", d.name, d.parent)})
 			continue
 		}
 		me, has_me := exposed_attr(mx.attrs)
-		for part in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&m.mixin_parts, d.parent)) {
+		for part in collections.to_slice(&(collections.get(&m.mixin_parts, d.parent) or_else {})) {
 			pe, has_pe := exposed_attr(part.attrs)
-			for mb in collections.array_alloc_slice(&part.members) {
-				c := memory.allocator_new(context.allocator, Member)
+			for mb in collections.to_slice(&part.members) {
+				c := (memory.new(Member, context.allocator) or_else nil)
 				c^ = mb^
 				c.from_mixin = mx.name
-				collections.array_alloc_append(&it.members, c)
+				collections.append(&it.members, c)
 				e, has := exposed_attr(mb.attrs)
 				if !has && has_pe { e, has = pe, true }
 				if !has && has_me { e, has = me, true }
-				if has { collections.map_alloc_set(&it.member_exposed, c, e) }
+				if has { collections.set(&it.member_exposed, c, e) }
 			}
 		}
 	}
 
 	// inheritance and pre-order numbering (roots sorted by name, children by name: stable output)
-	roots := collections.array_alloc_make(context.temp_allocator, ^Interface, 0)
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in m.interfaces.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.array_alloc_append(&names, name) }
-	slice.sort(collections.array_alloc_slice(&names))
-	for name in collections.array_alloc_slice(&names) {
-		it := collections.map_alloc_get_or_zero(&m.interfaces, name)
+	roots := collections.array_make(^Interface, 0, context.temp_allocator)
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in m.interfaces.entries { if _me0.state != .Occupied do continue; name := _me0.key; collections.append(&names, name) }
+	slice.sort(collections.to_slice(&names))
+	for name in collections.to_slice(&names) {
+		it := (collections.get(&m.interfaces, name) or_else {})
 		if !it.declared {
-			collections.array_alloc_append(&m.diags, Diag{Pos{"", 0}, fmt.printf_alloc(context.allocator, "interface %s has partial definitions only", fmt.value(name))})
+			collections.append(&m.diags, Diag{Pos{"", 0}, fmt.to_string("interface {} has partial definitions only", name)})
 			it.declared = true
 		}
 		if it.parent != "" {
-			p, ok := collections.map_alloc_get(&m.interfaces, it.parent)
-			if ok { it.parent_ref = p; collections.array_alloc_append(&p.children, it); continue }
-			collections.array_alloc_append(&m.diags, Diag{Pos{it.file, 0}, fmt.printf_alloc(context.allocator, "%s inherits from unknown %s", fmt.value(name), fmt.value(it.parent))})
+			p, ok := collections.get(&m.interfaces, it.parent)
+			if ok { it.parent_ref = p; collections.append(&p.children, it); continue }
+			collections.append(&m.diags, Diag{Pos{it.file, 0}, fmt.to_string("{} inherits from unknown {}", name, it.parent)})
 		}
-		collections.array_alloc_append(&roots, it)
+		collections.append(&roots, it)
 	}
 	number :: proc(m: ^Model, it: ^Interface) {
 		it.index = m.ordered.count
-		collections.array_alloc_append(&m.ordered, it)
-		slice.sort_by(collections.array_alloc_slice(&it.children), proc(a, b: ^Interface) -> bool { return a.name < b.name })
-		for c in collections.array_alloc_slice(&it.children) { number(m, c) }
+		collections.append(&m.ordered, it)
+		slice.sort_by(collections.to_slice(&it.children), proc(a, b: ^Interface) -> bool { return a.name < b.name })
+		for c in collections.to_slice(&it.children) { number(m, c) }
 		it.subtree_end = m.ordered.count
 	}
-	for r in collections.array_alloc_slice(&roots) { number(m, r) }
+	for r in collections.to_slice(&roots) { number(m, r) }
 
 	for _me1 in m.dictionaries.entries { if _me1.state != .Occupied do continue; dd := _me1.value;
-		if dd.parent != "" { dd.parent_ref = collections.map_alloc_get_or_zero(&m.dictionaries, dd.parent) }
-		slice.sort_by(collections.array_alloc_slice(&dd.members), proc(a, b: Dict_Member) -> bool { return a.name < b.name })
+		if dd.parent != "" { dd.parent_ref = (collections.get(&m.dictionaries, dd.parent) or_else {}) }
+		slice.sort_by(collections.to_slice(&dd.members), proc(a, b: Dict_Member) -> bool { return a.name < b.name })
 	}
 	return m
 }
 
 // The exposure of a member of `it` (its own [Exposed], its partial's or mixin's, within the interface's).
 member_exposure :: proc(it: ^Interface, mb: ^Member) -> Exposures {
-	if e, ok := collections.map_alloc_get(&it.member_exposed, mb); ok { return e & it.exposed }
+	if e, ok := collections.get(&it.member_exposed, mb); ok { return e & it.exposed }
 	return it.exposed
 }
 
@@ -227,9 +227,9 @@ member_exposure :: proc(it: ^Interface, mb: ^Member) -> Exposures {
 resolve :: proc(m: ^Model, t: ^Type) -> ^Type {
 	cur := t
 	for depth := 0; cur != nil && cur.kind == .Named && depth < 16; depth += 1 {
-		td, ok := collections.map_alloc_get(&m.typedefs, cur.name)
+		td, ok := collections.get(&m.typedefs, cur.name)
 		if !ok { break }
-		r := memory.allocator_new(context.allocator, Type)
+		r := (memory.new(Type, context.allocator) or_else nil)
 		r^ = td.type^
 		r.nullable = r.nullable || cur.nullable
 		if len(cur.attrs) > 0 { r.attrs = cur.attrs }
@@ -240,7 +240,7 @@ resolve :: proc(m: ^Model, t: ^Type) -> ^Type {
 
 // Whether `name` is `ancestor` or inherits from it.
 inherits :: proc(m: ^Model, name, ancestor: string) -> bool {
-	for it := collections.map_alloc_get_or_zero(&m.interfaces, name); it != nil; it = it.parent_ref {
+	for it := (collections.get(&m.interfaces, name) or_else {}); it != nil; it = it.parent_ref {
 		if it.name == ancestor { return true }
 	}
 	return false
@@ -248,19 +248,19 @@ inherits :: proc(m: ^Model, name, ancestor: string) -> bool {
 
 type_text :: proc(t: ^Type, allocator: Allocator = context.temp_allocator) -> string {
 	if t == nil { return "undefined" }
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	switch t.kind {
-	case .Named: strings.allocator_builder_append_string(&b, t.name)
+	case .Named: strings.builder_write_string(&b, t.name)
 	case .Union:
-		strings.allocator_builder_append_byte(&b, '(')
+		strings.builder_write_byte(&b, '(')
 		for a, i in t.args {
-			if i > 0 { strings.allocator_builder_append_string(&b, " or ") }
-			strings.allocator_builder_append_string(&b, type_text(a, allocator))
+			if i > 0 { strings.builder_write_string(&b, " or ") }
+			strings.builder_write_string(&b, type_text(a, allocator))
 		}
-		strings.allocator_builder_append_byte(&b, ')')
-	case .Record: fmt.printf_builder(&b, "record<%s, %s>", fmt.value(type_text(t.args[0], allocator)), fmt.value(type_text(t.args[1], allocator)))
-	case .Sequence, .Frozen_Array, .Observable_Array, .Promise: fmt.printf_builder(&b, "%s<%s>", fmt.value(t.name), fmt.value(type_text(t.args[0], allocator)))
+		strings.builder_write_byte(&b, ')')
+	case .Record: fmt.write(&b, "record<{}, {}>", type_text(t.args[0], allocator), type_text(t.args[1], allocator))
+	case .Sequence, .Frozen_Array, .Observable_Array, .Promise: fmt.write(&b, "{}<{}>", t.name, type_text(t.args[0], allocator))
 	}
-	if t.nullable { strings.allocator_builder_append_byte(&b, '?') }
-	return strings.allocator_builder_to_string(&b)
+	if t.nullable { strings.builder_write_byte(&b, '?') }
+	return strings.to_string(&b)
 }

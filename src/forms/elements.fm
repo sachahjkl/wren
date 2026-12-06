@@ -205,14 +205,14 @@ is_connected :: proc(f: ^Forms, h: base.Handle) -> bool { return dom.get(f.doc, 
 @(private)
 find_id_in_tree :: proc(f: ^Forms, root: base.Handle, id: string) -> base.Handle {
 	if id == "" { return base.NIL_HANDLE }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, root)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.append(&stack, root)
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, cur)
 		if n == nil { continue }
 		if n.kind == .Element { if v, ok := attr(n, "id"); ok && v == id { return cur } }
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.array_alloc_append(&stack, ch) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.append(&stack, ch) }
 	}
 	return base.NIL_HANDLE
 }
@@ -337,53 +337,53 @@ will_validate :: proc(f: ^Forms, h: base.Handle) -> bool { return !is_barred(f, 
 // Elements in tree order under `root` (iterative).
 @(private)
 walk_elements :: proc(f: ^Forms, root: base.Handle, out: ^collections.Array(base.Handle)) {
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, root)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.append(&stack, root)
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, cur)
 		if n == nil { continue }
-		if n.kind == .Element && cur != root { collections.array_alloc_append(out, cur) }
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.array_alloc_append(&stack, ch) }
+		if n.kind == .Element && cur != root { collections.append(out, cur) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).prev { collections.append(&stack, ch) }
 	}
 }
 
 // form.elements: listed elements owned by `form`, tree order, image buttons excluded. Owned elements may live anywhere in
 // the form's tree (the `form` attribute), so the whole tree is walked.
 form_elements :: proc(f: ^Forms, form: base.Handle, allocator: Allocator = context.temp_allocator) -> []base.Handle {
-	out := collections.array_alloc_make(allocator, base.Handle, 0)
-	if kind(f, form) != .Form { return collections.array_alloc_slice(&out) }
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, allocator)
+	if kind(f, form) != .Form { return collections.to_slice(&out) }
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, tree_root(f, form), &all)
-	for h in collections.array_alloc_slice(&all) {
+	for h in collections.to_slice(&all) {
 		n := element(f, h)
 		k := kind(f, h)
 		if !is_listed(k) { continue }
 		if k == .Input && input_type_of(n) == .Image { continue }
-		if form_owner(f, h) == form { collections.array_alloc_append(&out, h) }
+		if form_owner(f, h) == form { collections.append(&out, h) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Submittable elements owned by `form`, tree order, image buttons included (the form data set walks these).
 @(private)
 form_submittables :: proc(f: ^Forms, form: base.Handle) -> []base.Handle {
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, tree_root(f, form), &all)
-	for h in collections.array_alloc_slice(&all) {
-		if is_submittable(kind(f, h)) && form_owner(f, h) == form { collections.array_alloc_append(&out, h) }
+	for h in collections.to_slice(&all) {
+		if is_submittable(kind(f, h)) && form_owner(f, h) == form { collections.append(&out, h) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Fieldset.elements: listed descendants.
 fieldset_elements :: proc(f: ^Forms, fs: base.Handle, allocator: Allocator = context.temp_allocator) -> []base.Handle {
-	out := collections.array_alloc_make(allocator, base.Handle, 0)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, allocator)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, fs, &all)
-	for h in collections.array_alloc_slice(&all) { if is_listed(kind(f, h)) { collections.array_alloc_append(&out, h) } }
-	return collections.array_alloc_slice(&out)
+	for h in collections.to_slice(&all) { if is_listed(kind(f, h)) { collections.append(&out, h) } }
+	return collections.to_slice(&out)
 }
 
 // The default button of a form: its first submit button in tree order.
@@ -407,18 +407,18 @@ radio_group :: proc(f: ^Forms, h: base.Handle) -> []base.Handle {
 	owner := form_owner(f, h)
 	root := tree_root(f, h)
 	if root == f.doc.root {
-		if list, ok := collections.map_alloc_get(&f.radio_cache, Radio_Key{owner, name}); ok { return collections.array_alloc_slice(&list) }
+		if list, ok := collections.get(&f.radio_cache, Radio_Key{owner, name}); ok { return collections.to_slice(&list) }
 		return nil
 	}
 	// detached subtree: not cached
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, root, &all)
-	for o in collections.array_alloc_slice(&all) {
+	for o in collections.to_slice(&all) {
 		on := element(f, o)
-		if kind_of(on) == .Input && input_type_of(on) == .Radio && radio_name(on) == name && form_owner(f, o) == owner { collections.array_alloc_append(&out, o) }
+		if kind_of(on) == .Input && input_type_of(on) == .Radio && radio_name(on) == name && form_owner(f, o) == owner { collections.append(&out, o) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(private)
@@ -426,19 +426,19 @@ build_radio_cache :: proc(f: ^Forms) {
 	clear_radio_cache(f)
 	f.radio_cache_valid = true
 	f.radio_cache_at = f.doc.mutations
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
-	for h in collections.array_alloc_slice(&all) {
+	for h in collections.to_slice(&all) {
 		n := element(f, h)
 		if kind_of(n) != .Input || input_type_of(n) != .Radio { continue }
 		name := radio_name(n)
 		if name == "" { continue }
 		key := Radio_Key{form_owner(f, h), name}
-		if _, ok := collections.map_alloc_get(&f.radio_cache, key); !ok {
-			key.name = strings.clone_or_empty(context.allocator, name)
-			collections.map_alloc_set(&f.radio_cache, key, collections.array_alloc_make(context.allocator, base.Handle, 0))
+		if _, ok := collections.get(&f.radio_cache, key); !ok {
+			key.name = (strings.clone(name, context.allocator) or_else "")
+			collections.set(&f.radio_cache, key, collections.array_make(base.Handle, 0, context.allocator))
 		}
-		collections.array_alloc_append((collections.map_alloc_get_ptr(&f.radio_cache, key) or_else nil), h)
+		collections.append(collections.get_ptr(&f.radio_cache, key), h)
 	}
 }
 
@@ -451,9 +451,9 @@ labeled_control :: proc(f: ^Forms, label: base.Handle) -> base.Handle {
 		t := find_id_in_tree(f, tree_root(f, label), id)
 		return is_labelable(f, t) ? t : base.NIL_HANDLE
 	}
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, label, &all)
-	for h in collections.array_alloc_slice(&all) { if is_labelable(f, h) { return h } }
+	for h in collections.to_slice(&all) { if is_labelable(f, h) { return h } }
 	return base.NIL_HANDLE
 }
 
@@ -479,19 +479,19 @@ option_select :: proc(f: ^Forms, opt: base.Handle) -> base.Handle {
 
 // The list of options of a select: option children, and option children of optgroup children, tree order.
 select_options :: proc(f: ^Forms, sel: base.Handle, allocator: Allocator = context.temp_allocator) -> []base.Handle {
-	out := collections.array_alloc_make(allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, allocator)
 	n := dom.get(f.doc, sel)
-	if n == nil { return collections.array_alloc_slice(&out) }
+	if n == nil { return collections.to_slice(&out) }
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		k := kind(f, ch)
-		if k == .Option { collections.array_alloc_append(&out, ch) } else if k == .Optgroup {
+		if k == .Option { collections.append(&out, ch) } else if k == .Optgroup {
 			cn := dom.get(f.doc, ch)
 			for g := cn.first_child; g != base.NIL_HANDLE; g = dom.get(f.doc, g).next {
-				if kind(f, g) == .Option { collections.array_alloc_append(&out, g) }
+				if kind(f, g) == .Option { collections.append(&out, g) }
 			}
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // What can be focused: a focusable area, or a shadow host that delegates focus (shadow.odin).
@@ -538,21 +538,21 @@ tabindex :: proc(n: ^dom.Node) -> (int, bool) {
 // `visible` (optional) filters out what is not rendered.
 tab_order :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) -> bool = nil, user: rawptr = nil) -> []base.Handle {
 	if dom.has_shadow_trees(f.doc) {
-		scoped := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+		scoped := collections.array_make(base.Handle, 0, context.temp_allocator)
 		tab_order_scoped(f, visible, user, &scoped)
-		return collections.array_alloc_slice(&scoped)
+		return collections.to_slice(&scoped)
 	}
-	all := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	all := collections.array_make(base.Handle, 0, context.temp_allocator)
 	walk_elements(f, f.doc.root, &all)
 	Item :: struct { h: base.Handle, ti: int, order: int }
-	items := collections.array_alloc_make(context.temp_allocator, Item, 0)
-	for h, i in collections.array_alloc_slice(&all) {
+	items := collections.array_make(Item, 0, context.temp_allocator)
+	for h, i in collections.to_slice(&all) {
 		if !is_focusable(f, h) { continue }
 		if visible != nil && !visible(user, h) { continue }
 		ti, has := tabindex(element(f, h))
 		if !has { ti = 0 }
 		if ti < 0 { continue }
-		collections.array_alloc_append(&items, Item{h, ti, i})
+		collections.append(&items, Item{h, ti, i})
 	}
 	// stable: positive tabindex first by value, then the zeros in tree order
 	for i in 1 ..< items.count {
@@ -567,7 +567,7 @@ tab_order :: proc(f: ^Forms, visible: proc(user: rawptr, h: base.Handle) -> bool
 		for j >= 0 && less(x, items.data[j]) { items.data[j + 1] = items.data[j]; j -= 1 }
 		items.data[j + 1] = x
 	}
-	out := memory.allocator_make_slice(context.temp_allocator, base.Handle, items.count)
-	for it, i in collections.array_alloc_slice(&items) { out[i] = it.h }
+	out := (memory.make_slice(base.Handle, items.count, context.temp_allocator) or_else nil)
+	for it, i in collections.to_slice(&items) { out[i] = it.h }
 	return out
 }

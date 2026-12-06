@@ -75,10 +75,10 @@ plane_projection_and_hit_test :: proc(t: ^testing.T) {
 	bl, _ := plane_project(&f.l, &v, card.space, {0, 200})
 	br, _ := plane_project(&f.l, &v, card.space, {200, 200})
 	hl, hr := bl.y - tl.y, br.y - tr.y
-	testing.expectf(t, hr < hl - 20, "the edge turned away is shorter (%.1f vs %.1f)", fmt.value(hr), fmt.value(hl))
+	testing.expectf(t, hr < hl - 20, "the edge turned away is shorter ({:.1f} vs {:.1f})", hr, hl)
 	// by hand: rotateY(45deg) of (100, 0) about the middle: z = -70.7, w = 1 + 70.7 / 400
 	w := 1 + 100 * math.sin(f32(3.14159265358979323846 / 4)) / 400
-	testing.expectf(t, pnear(tr.x, 100 + 100 * math.cos(f32(3.14159265358979323846 / 4)) / w) && pnear(tr.y, 100 - 100 / w), "top right corner (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(tr[0]), fmt.value(tr[1]))))
+	testing.expectf(t, pnear(tr.x, 100 + 100 * math.cos(f32(3.14159265358979323846 / 4)) / w) && pnear(tr.y, 100 - 100 / w), "top right corner ({})", fmt.temp("[{}, {}]", tr[0], tr[1]))
 	// hit testing: inside the projection hits the card, the corner of the untransformed rect outside it does not
 	testing.expect(t, phit(f, 100, 100) == dom.find_by_id(f.doc, "card"), "the middle hits the card")
 	testing.expect(t, phit(f, 40, 100) == dom.find_by_id(f.doc, "card"))
@@ -114,8 +114,8 @@ box_point_to_local_is_exact_in_a_plane :: proc(t: ^testing.T) {
 		approx := mat_apply(r.inverse, screen)
 		affine_worst = max(affine_worst, math.absolute(approx.x - p.x), math.absolute(approx.y - p.y))
 	}
-	testing.expectf(t, worst < 0.05, "the round trip is exact (off by %.3f)", fmt.value(worst))
-	testing.expectf(t, affine_worst > 2, "(the affine fit alone is off by %.2f: the exact map is needed)", fmt.value(affine_worst))
+	testing.expectf(t, worst < 0.05, "the round trip is exact (off by {:.3f})", worst)
+	testing.expectf(t, affine_worst > 2, "(the affine fit alone is off by {:.2f}: the exact map is needed)", affine_worst)
 }
 @(test)
 preserve_3d_contexts :: proc(t: ^testing.T) {
@@ -170,10 +170,10 @@ backface_hidden_boxes_in_a_3d_context_are_planes :: proc(t: ^testing.T) {
 @(test)
 hit_inside_a_box_with_a_tilted_card :: proc(t: ^testing.T) {
 	for tilt in ([]string{"rotateX(11.20deg) rotateY(16.74deg)", "rotateX(-11deg) rotateY(16deg)", "rotateX(11deg) rotateY(-16deg)", "rotateX(0deg) rotateY(0deg)"}) {
-		src := fmt.printf_alloc(context.temp_allocator, `<body style="margin:0"><div id=box style="perspective:900px;width:440px;padding:12px 0;margin:40px"><div id=lic style="position:relative;width:100%%;aspect-ratio:1.586;transform-style:preserve-3d;transform:%s">
+		src := fmt.temp(`<body style="margin:0"><div id=box style="perspective:900px;width:440px;padding:12px 0;margin:40px"><div id=lic style="position:relative;width:100%;aspect-ratio:1.586;transform-style:preserve-3d;transform:{}">
 			<div id=base style="position:absolute;inset:0;border-radius:14px;overflow:hidden;background:#446"></div>
 			<div id=face style="position:absolute;inset:0;transform:translate3d(0,0,18px) scale(0.98)">Face text</div>
-			<div id=seal style="position:absolute;right:16px;bottom:14px;width:88px;height:88px;border-radius:50%%;background:#2a2;transform:translate3d(0,0,30px) scale(0.9667)"></div></div></div></body>`, fmt.value(tilt))
+			<div id=seal style="position:absolute;right:16px;bottom:14px;width:88px;height:88px;border-radius:50%;background:#2a2;transform:translate3d(0,0,30px) scale(0.9667)"></div></div></div></body>`, tilt)
 		f := pt_load(src)
 		defer fixture_unload(f)
 		box := dom.find_by_id(f.doc, "box")
@@ -188,18 +188,18 @@ hit_inside_a_box_with_a_tilted_card :: proc(t: ^testing.T) {
 				if !inside { if bad == 0 { first = {x, y} }; bad += 1 }
 			}
 		}
-		testing.expectf(t, bad == 0, "%s: %d points of the box hit something outside it (first at %v)", fmt.value(tilt), fmt.value(bad), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(first[0]), fmt.value(first[1]))))
+		testing.expectf(t, bad == 0, "{}: {} points of the box hit something outside it (first at {})", tilt, bad, fmt.temp("[{}, {}]", first[0], first[1]))
 	}
 }
 
 // Layout structs stay compact, 2D pages allocate no 3D plane tables or View.accs, and 3D pages populate planes sparsely.
 @(test)
 space_box_compact_and_sparse_planes :: proc(t: ^testing.T) {
-	testing.expectf(t, size_of(Space) <= 92, "layout.Space grew to %d bytes", fmt.value(size_of(Space)))
-	testing.expectf(t, size_of(Box) <= 208, "layout.Box grew to %d bytes", fmt.value(size_of(Box)))
-	testing.expectf(t, size_of(Box_Cold) <= 88, "layout.Box_Cold grew to %d bytes", fmt.value(size_of(Box_Cold)))
-	testing.expectf(t, size_of(Inline_Item) <= 64, "layout.Inline_Item grew to %d bytes", fmt.value(size_of(Inline_Item)))
-	testing.expectf(t, size_of(Frag) <= 64, "layout.Frag grew to %d bytes", fmt.value(size_of(Frag)))
+	testing.expectf(t, size_of(Space) <= 92, "layout.Space grew to {} bytes", size_of(Space))
+	testing.expectf(t, size_of(Box) <= 208, "layout.Box grew to {} bytes", size_of(Box))
+	testing.expectf(t, size_of(Box_Cold) <= 88, "layout.Box_Cold grew to {} bytes", size_of(Box_Cold))
+	testing.expectf(t, size_of(Inline_Item) <= 64, "layout.Inline_Item grew to {} bytes", size_of(Inline_Item))
+	testing.expectf(t, size_of(Frag) <= 64, "layout.Frag grew to {} bytes", size_of(Frag))
 
 	// Plain 2D page with 2D transform and flex sizing (exercises Box_Cache / alt_cache without 3D planes).
 	f2d := pt_load(`<body style="margin:0"><div style="display:flex;width:300px">
@@ -210,7 +210,7 @@ space_box_compact_and_sparse_planes :: proc(t: ^testing.T) {
 	testing.expect_value(t, f2d.l.planes.count, 0)
 	v2d := view_make(&f2d.l, f2d.vp, 0, cull = false)
 	testing.expect(t, v2d.accs == nil, "2D view allocates no 4x4 plane accumulators")
-	for &sp in collections.array_alloc_slice(&f2d.l.spaces) { testing.expect(t, !space_is_plane(&sp)) }
+	for &sp in collections.to_slice(&f2d.l.spaces) { testing.expect(t, !space_is_plane(&sp)) }
 	testing.expect(t, pnear(pbx(f2d, "f1").size.x, 100) && pnear(pbx(f2d, "f2").size.x, 200))
 
 	// 3D page: planes are stored sparsely and View.accs matches len(planes), not len(spaces).

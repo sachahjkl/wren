@@ -30,17 +30,17 @@ valid_name :: proc(name: string) -> bool {
 profile_name :: proc(profile_dir: string, allocator: Allocator = context.temp_allocator) -> string {
 	p := full_path(profile_dir)
 	#if target.OS == .Windows {
-		p, _ = strings.replace_all(context.temp_allocator, p, "/", "\\")
+		p, _ = strings.replace_all(p, "/", "\\", context.temp_allocator)
 		for len(p) > 3 && p[len(p) - 1] == '\\' { p = p[:len(p) - 1] }
-		p = strings.to_lower_alloc(context.temp_allocator, p)
+		p = (strings.to_lower(p, context.temp_allocator) or_else "")
 	} else {
 		for len(p) > 1 && p[len(p) - 1] == '/' { p = p[:len(p) - 1] }
 	}
 	h := u64(0xcbf29ce484222325)
 	for c in transmute([]byte)p { h = (h ~ u64(c)) * 0x100000001b3 }
-	return fmt.printf_alloc(allocator, "p%012x", fmt.value(h & 0xffff_ffff_ffff))
+	return fmt.to_string("p{:012x}", h & 0xffff_ffff_ffff, allocator = allocator)
 }
 
 info_path :: proc(profile_dir: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{profile_dir, "/remote.json"}) or_else "")
+	return (strings.concatenate([]string{profile_dir, "/remote.json"}, context.temp_allocator) or_else "")
 }

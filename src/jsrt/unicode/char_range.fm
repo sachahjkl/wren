@@ -27,16 +27,16 @@ CODE_POINT_MAX :: 0x110000
 
 cr_init :: proc(cr: ^Char_Range, allocator: Allocator = context.allocator) {
 	cr.allocator = allocator
-	cr.points = collections.array_alloc_make(allocator, u32, 8)
+	cr.points = collections.array_make(u32, 8, allocator)
 }
 
 cr_destroy :: proc(cr: ^Char_Range) {
-	collections.array_alloc_destroy(&cr.points)
+	collections.destroy(&cr.points)
 	cr.points = nil
 }
 
 cr_clear :: proc(cr: ^Char_Range) {
-	collections.array_alloc_clear(&cr.points)
+	collections.clear(&cr.points)
 }
 
 cr_len :: proc(cr: ^Char_Range) -> int {
@@ -45,20 +45,20 @@ cr_len :: proc(cr: ^Char_Range) -> int {
 
 // Append a raw boundary. Used by the table decoders that already emit sorted, well-formed runs.
 cr_add_point :: proc(cr: ^Char_Range, v: u32) {
-	collections.array_alloc_append(&cr.points, v)
+	collections.append(&cr.points, v)
 }
 
 // Append a half-open interval [c1, c2) without checking order. Follow with `cr_normalize` before use unless the
 // caller is appending strictly increasing, non-touching intervals (the common case for table decoders).
 cr_add_interval :: proc(cr: ^Char_Range, c1, c2: u32) {
 	if c1 >= c2 { return }
-	collections.array_alloc_append_slice(&cr.points, []u32{c1, c2})
+	collections.append_slice(&cr.points, []u32{c1, c2})
 }
 
 cr_copy :: proc(dst: ^Char_Range, src: ^Char_Range) {
-	collections.array_alloc_clear(&dst.points)
-	collections.array_alloc_reserve(&dst.points, src.points.count)
-	for v in collections.array_alloc_slice(&src.points) { collections.array_alloc_append(&dst.points, v) }
+	collections.clear(&dst.points)
+	collections.reserve(&dst.points, src.points.count)
+	for v in collections.to_slice(&src.points) { collections.append(&dst.points, v) }
 }
 
 cr_contains :: proc(cr: ^Char_Range, c: u32) -> bool {
@@ -103,7 +103,7 @@ cr_normalize :: proc(cr: ^Char_Range) {
 	cr.points.data[2 * w] = cur_lo
 	cr.points.data[2 * w + 1] = cur_hi
 	w += 1
-	_ = collections.array_alloc_resize(&cr.points, 2 * w)
+	_ = collections.resize(&cr.points, 2 * w)
 }
 
 @(private)
@@ -131,7 +131,7 @@ Set_Op :: enum u8 { Union, Inter, Xor, Sub }
 // sorted boundary lists, emitting a boundary whenever membership flips. This is the core the `v` flag set
 // notation builds on (union/intersection/difference), and what `invert` and `union_interval` reduce to.
 cr_op :: proc(dst, a, b: ^Char_Range, op: Set_Op) {
-	collections.array_alloc_clear(&dst.points)
+	collections.clear(&dst.points)
 	al := a.points.count
 	bl := b.points.count
 	a_idx, b_idx := 0, 0
@@ -161,7 +161,7 @@ cr_op :: proc(dst, a, b: ^Char_Range, op: Set_Op) {
 		case .Sub:   is_in = in_a && !in_b
 		}
 		if is_in != in_out {
-			collections.array_alloc_append(&dst.points, v)
+			collections.append(&dst.points, v)
 			in_out = is_in
 		}
 	}
@@ -179,22 +179,22 @@ cr_op_inplace :: proc(cr, other: ^Char_Range, op: Set_Op) {
 // Complement within [0, CODE_POINT_MAX).
 cr_invert :: proc(cr: ^Char_Range) {
 	n := cr.points.count
-	out := collections.array_alloc_make(cr.allocator, u32, int(n + 2))
+	out := collections.array_make(u32, int(n + 2), cr.allocator)
 	start: u32 = 0
 	i := 0
 	for i < n {
 		lo := cr.points.data[i]
 		hi := cr.points.data[i + 1]
 		if lo > start {
-			collections.array_alloc_append_slice(&out, []u32{start, lo})
+			collections.append_slice(&out, []u32{start, lo})
 		}
 		start = hi
 		i += 2
 	}
 	if start < CODE_POINT_MAX {
-		collections.array_alloc_append_slice(&out, []u32{start, CODE_POINT_MAX})
+		collections.append_slice(&out, []u32{start, CODE_POINT_MAX})
 	}
-	collections.array_alloc_destroy(&cr.points)
+	collections.destroy(&cr.points)
 	cr.points = out
 }
 

@@ -35,6 +35,7 @@
 // (history_joint.odin).
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:strings"
 #import "std:sync"
 #import "wb:base"
@@ -131,8 +132,8 @@ memory_held :: proc(p: ^Page) -> int {
 	n := p.held
 	if p.doc != nil { n += p.doc.nodes.count * NODE_BYTES }
 	if p.js != nil { n += int(wasm.memory_bytes(p.js.inst)) }
-	for inst in collections.array_alloc_slice(&p.instances) { n += int(wasm.memory_bytes(inst)) }
-	if p.frames != nil { for c in collections.array_alloc_slice(&p.frames.children) { if c.page != nil { n += memory_held(c.page) } } }
+	for inst in collections.array_to_slice(&p.instances) { n += int(wasm.memory_bytes(inst)) }
+	if p.frames != nil { for c in collections.array_to_slice(&p.frames.children) { if c.page != nil { n += memory_held(c.page) } } }
 	return n
 }
 
@@ -148,21 +149,21 @@ navigable_count: int
 frames_shutdown :: proc() {
 	shared_workers_shutdown()   // (lingering ones: extendedLifetime)
 	ports_shutdown()
-	collections.array_alloc_destroy(&frames_pending_closes)
+	collections.array_destroy(&frames_pending_closes)
 	frames_pending_closes = nil
-	collections.map_alloc_destroy(&navigables)
+	collections.map_destroy(&navigables)
 	navigables = nil
 }
 
 // The navigable with this id, nil once it is gone.
 navigable_by_id :: proc(id: u64) -> ^Navigable {
-	n, ok := collections.map_alloc_get(&navigables, id)
+	n, ok := collections.map_get(&navigables, id)
 	return ok ? n : nil
 }
 
 frames_of :: proc(p: ^Page) -> ^Page_Frames {
 	if p.frames != nil { return p.frames }
-	f := memory.allocator_new(context.allocator, Page_Frames)
+	f := (memory.new(Page_Frames, context.allocator) or_else nil)
 	p.frames = f
 	f.features = enabled_features({}, nil, p.env.origin)
 	base.on_close(p.scope, frames_cleanup, p)
@@ -185,28 +186,28 @@ page_navigable :: proc(p: ^Page) -> ^Navigable {
 
 @(private)
 navigable_new :: proc() -> ^Navigable {
-	if (navigables.entries == nil) { navigables = collections.map_alloc_make(context.allocator, u64, ^Navigable, 0) }
-	n := memory.allocator_new(context.allocator, Navigable)
-	n.id = sync.atomic_add(&next_navigable_id, 1) + 1
+	if (navigables.entries == nil) { navigables = collections.map_make(u64, ^Navigable, 0, context.allocator) }
+	n := (memory.new(Navigable, context.allocator) or_else nil)
+	n.id = intrinsics.atomic_add(&next_navigable_id, 1) + 1
 	n.distance = max(f32)
-	collections.map_alloc_set(&navigables, n.id, n)
+	collections.map_set(&navigables, n.id, n)
 	navigable_count += 1
 	return n
 }
 
 @(private)
 navigable_free :: proc(n: ^Navigable) {
-	collections.map_alloc_delete_key(&navigables, n.id)
+	collections.map_remove(&navigables, n.id)
 	navigable_count -= 1
-	memory.allocator_free_string(context.allocator, n.name)
-	memory.allocator_free_string(context.allocator, n.path)
-	memory.allocator_free_string(context.allocator, n.lazy_url)
-	memory.allocator_free_string(context.allocator, n.required_csp)
+	memory.free_string(n.name, context.allocator)
+	memory.free_string(n.path, context.allocator)
+	memory.free_string(n.lazy_url, context.allocator)
+	memory.free_string(n.required_csp, context.allocator)
 	permissions_policy_destroy(&n.allow)
 	url.origin_destroy(&n.src_origin)
 	url.origin_destroy(&n.coop_origin)
 	session_destroy(&n.session)
-	memory.allocator_free_ptr(context.allocator, n)
+	memory.free_ptr(n, context.allocator)
 }
 
 // The parent page's cleanup (its child pages are closed already: their scopes are children of its scope).
@@ -218,16 +219,16 @@ frames_cleanup :: proc(data: rawptr) {
 	ports_page_closed(p)   // the MessagePort ends it owns (ports.odin)
 	shared_workers_page_closed(p)   // the shared workers it connected to (shared_worker.odin)
 	for f.children.count > 0 { frame_destroy(f.children.data[f.children.count - 1]) }
-	collections.array_alloc_destroy(&f.children)
+	collections.array_destroy(&f.children)
 	if f.owns_nav && f.nav != nil {
 		navigable_free(f.nav)
 	} else if n := f.nav; n != nil && n.parent == nil && n.page == p {
 		n.page = nil   // (an embedder's navigable: it shows no document until the embedder gives it the next)
 	}
 	permissions_policy_destroy(&f.declared)
-	memory.allocator_free_string(context.allocator, f.fallback_base)
+	memory.free_string(f.fallback_base, context.allocator)
 	if f.ready_poll != base.NIL_HANDLE { host.clear_timer(p.loop, f.ready_poll) }
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free_ptr(f, context.allocator)
 	p.frames = nil
 }
 
@@ -268,7 +269,7 @@ storage_origin_key :: proc(p: ^Page) -> string {
 storage_key_of :: proc(origin: url.Origin, site, top: url.Site, framed, partitioned: bool, access: fetch.Storage_Access) -> string {
 	o := url.origin_serialize(origin, context.temp_allocator)
 	if !partitioned || !framed || url.same_site(site, top) || access == .Active { return o }
-	return (strings.concatenate(context.temp_allocator, []string{o, "^", site_text(top)}) or_else "")
+	return (strings.concatenate([]string{o, "^", site_text(top)}, context.temp_allocator) or_else "")
 }
 
 // A site as storage keys write it (temp).
@@ -305,11 +306,11 @@ frames_note_inserted :: proc(p: ^Page, node: base.Handle) {
 	if n == nil || (n.kind != .Element && n.kind != .Document && n.kind != .Fragment) { return }
 	if !dom.is_connected(d, node) { return }
 	// the subtree, shadow trees included, in tree order
-	found := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 	for cur := node; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, node) {
-		if _, ok := is_frame_container(dom.get(d, cur)); ok { collections.array_alloc_append(&found, cur) }
+		if _, ok := is_frame_container(dom.get(d, cur)); ok { collections.array_append(&found, cur) }
 	}
-	for el in collections.array_alloc_slice(&found) {
+	for el in collections.array_to_slice(&found) {
 		if p.closed { return }
 		if frame_of_element(p, el) != nil || !dom.is_connected(p.doc, el) { continue }
 		frame_create(p, el)
@@ -345,15 +346,15 @@ frames_note_attribute :: proc(p: ^Page, el: base.Handle, name: string) {
 		frame_process_attributes(n, initial = false)
 	case "name":
 		v, _ := dom.get_attribute(p.doc, el, "name")
-		memory.allocator_free_string(context.allocator, n.name)
-		n.name = strings.clone_or_empty(context.allocator, v)
+		memory.free_string(n.name, context.allocator)
+		n.name = (strings.clone(v, context.allocator) or_else "")
 	}
 }
 
 // The navigable of a frame element of this document (nil: none).
 frame_of_element :: proc(p: ^Page, el: base.Handle) -> ^Navigable {
 	if p.frames == nil { return nil }
-	for n in collections.array_alloc_slice(&p.frames.children) { if n.element == el { return n } }
+	for n in collections.array_to_slice(&p.frames.children) { if n.element == el { return n } }
 	return nil
 }
 
@@ -363,20 +364,20 @@ frames_children :: proc(p: ^Page) -> []^Navigable {
 	if f == nil { return nil }
 	frames_note_removed(p)
 	if f.order_version != p.doc.tree_version && f.children.count > 1 {
-		pos := collections.map_alloc_make(context.temp_allocator, base.Handle, int, f.children.count)
+		pos := collections.map_make(base.Handle, int, f.children.count, context.temp_allocator)
 		i := 0
 		for cur := p.doc.root; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(p.doc, cur, p.doc.root) {
-			if _, ok := is_frame_container(dom.get(p.doc, cur)); ok { collections.map_alloc_set(&pos, cur, i) }
+			if _, ok := is_frame_container(dom.get(p.doc, cur)); ok { collections.map_set(&pos, cur, i) }
 			i += 1
 		}
 		for a in 1 ..< f.children.count {
-			for b := a; b > 0 && collections.map_alloc_get_or_zero(&pos, f.children.data[b].element) < collections.map_alloc_get_or_zero(&pos, f.children.data[b - 1].element); b -= 1 {
+			for b := a; b > 0 && (collections.map_get(&pos, f.children.data[b].element) or_else {}) < (collections.map_get(&pos, f.children.data[b - 1].element) or_else {}); b -= 1 {
 				f.children.data[b], f.children.data[b - 1] = f.children.data[b - 1], f.children.data[b]
 			}
 		}
 	}
 	f.order_version = p.doc.tree_version
-	return collections.array_alloc_slice(&f.children)
+	return collections.array_to_slice(&f.children)
 }
 
 // HTML's "document-tree child navigables": those whose container is not in a shadow tree (window[i], window[name],
@@ -384,9 +385,9 @@ frames_children :: proc(p: ^Page) -> []^Navigable {
 frames_document_tree_children :: proc(p: ^Page) -> []^Navigable {
 	kids := frames_children(p)
 	if p.doc.shadow_roots.count == 0 { return kids }
-	out := collections.array_alloc_make(context.temp_allocator, ^Navigable, len(kids))
-	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { collections.array_alloc_append(&out, k) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(^Navigable, len(kids), context.temp_allocator)
+	for k in kids { if dom.containing_shadow_root(p.doc, k.element) == base.NIL_HANDLE { collections.array_append(&out, k) } }
+	return collections.array_to_slice(&out)
 }
 
 @(private)
@@ -406,9 +407,9 @@ frame_create :: proc(p: ^Page, el: base.Handle) {
 	n.parent = p
 	n.element = el
 	n.kind = kind
-	if v, ok := dom.get_attribute(p.doc, el, "name"); ok { n.name = strings.clone_or_empty(context.allocator, v) }
-	n.path = strings.clone_or_empty(context.allocator, element_path(p.doc, el))
-	collections.array_alloc_append(&f.children, n)
+	if v, ok := dom.get_attribute(p.doc, el, "name"); ok { n.name = (strings.clone(v, context.allocator) or_else "") }
+	n.path = (strings.clone(element_path(p.doc, el), context.allocator) or_else "")
+	collections.array_append(&f.children, n)
 	f.order_version = 0
 	frame_snapshot_container(n)
 	// the initial about:blank document, made at once: contentWindow exists as soon as the element is connected
@@ -425,7 +426,7 @@ frame_create :: proc(p: ^Page, el: base.Handle) {
 frame_destroy :: proc(n: ^Navigable) {
 	p := n.parent
 	if p != nil && p.frames != nil {
-		for c, i in collections.array_alloc_slice(&p.frames.children) { if c == n { collections.array_alloc_ordered_remove(&p.frames.children, i); break } }
+		for c, i in collections.array_to_slice(&p.frames.children) { if c == n { collections.ordered_remove(&p.frames.children, i); break } }
 	}
 	// its document leaves (not its container): the joint history keeps its entries for that document's return
 	if p != nil && p.scope.closing { joint_keep_frame(n) }
@@ -449,8 +450,8 @@ frame_snapshot_container :: proc(n: ^Navigable) {
 	required, has := dom.get_attribute(d, n.element, "csp")
 	required = frame_required_csp(n, required, has && n.kind == .Iframe)
 	if required != n.required_csp {
-		memory.allocator_free_string(context.allocator, n.required_csp)
-		n.required_csp = strings.clone_or_empty(context.allocator, required)
+		memory.free_string(n.required_csp, context.allocator)
+		n.required_csp = (strings.clone(required, context.allocator) or_else "")
 	}
 	permissions_policy_destroy(&n.allow)
 	if n.kind == .Iframe {
@@ -482,7 +483,7 @@ frame_process_attributes :: proc(n_in: ^Navigable, initial: bool) {
 	}
 	if n.kind == .Iframe {
 		if srcdoc, has := dom.get_attribute(d, el, "srcdoc"); has {
-			markup := strings.clone_or_empty(context.temp_allocator, srcdoc)
+			markup := (strings.clone(srcdoc, context.temp_allocator) or_else "")
 			if !initial {
 				proceed: bool
 				if n, proceed = go_on(n, FRAME_SRCDOC_URL); !proceed { return }
@@ -518,14 +519,14 @@ frame_process_attributes :: proc(n_in: ^Navigable, initial: bool) {
 	if initial && n.kind == .Iframe && the_pages.frame_hooks.attached != nil {
 		if v, has := dom.get_attribute(d, el, "loading"); has && base.ascii_equal_fold(strings.trim_space(v), "lazy") && n.distance > p.settings.frames.lazy_margin_px {
 			n.lazy_wait = true
-			memory.allocator_free_string(context.allocator, n.lazy_url)
-			n.lazy_url = strings.clone_or_empty(context.allocator, target.href)
+			memory.free_string(n.lazy_url, context.allocator)
+			n.lazy_url = (strings.clone(target.href, context.allocator) or_else "")
 			return
 		}
 	}
 	if !initial {
 		proceed: bool
-		if n, proceed = go_on(n, strings.clone_or_empty(context.temp_allocator, target.href)); !proceed { return }
+		if n, proceed = go_on(n, (strings.clone(target.href, context.temp_allocator) or_else "")); !proceed { return }
 	}
 	frame_navigate(n, target.href)
 }
@@ -545,7 +546,7 @@ frames_set_distance :: proc(p: ^Page, el: base.Handle, distance: f32) {
 	n.distance = distance
 	if n.lazy_wait && distance <= p.settings.frames.lazy_margin_px {
 		n.lazy_wait = false
-		u := strings.clone_or_empty(context.temp_allocator, n.lazy_url)
+		u := (strings.clone(n.lazy_url, context.temp_allocator) or_else "")
 		frame_navigate(n, u)
 	}
 }
@@ -573,8 +574,8 @@ Frame_Commit :: struct {
 
 @(private)
 frame_load_free :: proc(l: ^Frame_Load) {
-	memory.allocator_free_string(context.allocator, l.url); memory.allocator_free_string(context.allocator, l.final_url); memory.allocator_free_string(context.allocator, l.mime); memory.allocator_free_string(context.allocator, l.charset); memory.allocator_free_string(context.allocator, l.disposition); memory.allocator_free_string(context.allocator, l.commit.state)
-	memory.allocator_free_ptr(context.allocator, l)
+	memory.free_string(l.url, context.allocator); memory.free_string(l.final_url, context.allocator); memory.free_string(l.mime, context.allocator); memory.free_string(l.charset, context.allocator); memory.free_string(l.disposition, context.allocator); memory.free_string(l.commit.state, context.allocator)
+	memory.free_ptr(l, context.allocator)
 }
 
 @(private)
@@ -606,7 +607,7 @@ frame_navigate :: proc(n: ^Navigable, href: string, replace: bool = false, metho
 	}
 	if target.href == FRAME_SRCDOC_URL {   // (a reload of a srcdoc document, a traversal back to it: the attribute has the markup)
 		if srcdoc, has := dom.get_attribute(p.doc, n.element, "srcdoc"); has {
-			frame_navigate_srcdoc(n, strings.clone_or_empty(context.temp_allocator, srcdoc), commit)
+			frame_navigate_srcdoc(n, (strings.clone(srcdoc, context.temp_allocator) or_else ""), commit)
 			return
 		}
 	}
@@ -622,26 +623,26 @@ frame_navigate :: proc(n: ^Navigable, href: string, replace: bool = false, metho
 	// a document may not contain itself (HTML: an ancestor with the same URL, fragments aside)
 	for cur := p; cur != nil; {
 		if url.without_fragment(cur.env.location) == url.without_fragment(target) && target.scheme != "about" {
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "frames: %s is not loaded in a frame of itself (recursive frames)", fmt.value(target.href)))
+			log(p, .Warn, fmt.temp("frames: {} is not loaded in a frame of itself (recursive frames)", target.href))
 			return
 		}
 		cur = cur.frames != nil && cur.frames.nav != nil ? cur.frames.nav.parent : nil
 	}
-	l := memory.allocator_new(context.allocator, Frame_Load)
+	l := (memory.new(Frame_Load, context.allocator) or_else nil)
 	l.nav = n
-	l.url = strings.clone_or_empty(context.allocator, target.href)
+	l.url = (strings.clone(target.href, context.allocator) or_else "")
 	l.commit = commit
-	l.commit.state = strings.clone_or_empty(context.allocator, commit.state)
+	l.commit.state = (strings.clone(commit.state, context.allocator) or_else "")
 	n.load = l
 	n.delaying = true
 	rp := fetch.Referrer_Policy.Default
 	if v, has := dom.get_attribute(p.doc, n.element, "referrerpolicy"); has { rp = fetch.parse_referrer_policy(v) }
-	headers := collections.array_alloc_make(context.temp_allocator, fetch.Header_Pair, 2)
-	if content_type != "" { collections.array_alloc_append(&headers, fetch.Header_Pair{"Content-Type", content_type}) }
-	if n.required_csp != "" && (target.scheme == "http" || target.scheme == "https") { collections.array_alloc_append(&headers, fetch.Header_Pair{REQUIRED_CSP_HEADER, n.required_csp}) }
+	headers := collections.array_make(fetch.Header_Pair, 2, context.temp_allocator)
+	if content_type != "" { collections.array_append(&headers, fetch.Header_Pair{"Content-Type", content_type}) }
+	if n.required_csp != "" && (target.scheme == "http" || target.scheme == "https") { collections.array_append(&headers, fetch.Header_Pair{REQUIRED_CSP_HEADER, n.required_csp}) }
 	l.task = fetch.start(p.loader, {
 		request = {url = target.href, mode = .Navigate, credentials = .Include, redirect = .Follow, destination = n.kind == .Frame ? .Frame : .Iframe,
-			initiator = &p.env, referrer_policy = rp, method = method, body = body, headers = collections.array_alloc_slice(&headers)},
+			initiator = &p.env, referrer_policy = rp, method = method, body = body, headers = collections.array_to_slice(&headers)},
 		on_event = frame_fetch_event, user = l, scope = p.scope, collect = true, peek = true,
 	})
 }
@@ -658,12 +659,12 @@ frame_navigate_srcdoc :: proc(n: ^Navigable, markup: string, commit: Frame_Commi
 	n.delaying = true
 	url.origin_destroy(&n.src_origin)
 	n.src_origin = url.origin_clone(n.parent.env.origin)
-	t := memory.allocator_new(context.allocator, Srcdoc_Task)
-	t^ = Srcdoc_Task{nav = n.id, gen = n.navigations, html = strings.clone_or_empty(context.allocator, markup), commit = commit}
-	t.commit.state = strings.clone_or_empty(context.allocator, commit.state)
+	t := (memory.new(Srcdoc_Task, context.allocator) or_else nil)
+	t^ = Srcdoc_Task{nav = n.id, gen = n.navigations, html = (strings.clone(markup, context.allocator) or_else ""), commit = commit}
+	t.commit.state = (strings.clone(commit.state, context.allocator) or_else "")
 	post_page_task(n.parent, proc(pg: ^Page, data: rawptr) {
 		t := (^Srcdoc_Task)(data)
-		defer { memory.allocator_free_string(context.allocator, t.html); memory.allocator_free_string(context.allocator, t.commit.state); memory.allocator_free_ptr(context.allocator, t) }
+		defer { memory.free_string(t.html, context.allocator); memory.free_string(t.commit.state, context.allocator); memory.free_ptr(t, context.allocator) }
 		if pg == nil { return }
 		n := navigable_by_id(t.nav)
 		if n == nil || n.navigations != t.gen || n.parent != pg { return }
@@ -682,28 +683,28 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Response:
 		r := ev.response
 		l.status = r.status
-		l.final_url = strings.clone_or_empty(context.allocator, r.url)
+		l.final_url = (strings.clone(r.url, context.allocator) or_else "")
 		if r.has_mime {
-			l.mime = strings.clone_or_empty(context.allocator, http.mime_essence(r.mime))
-			if cs, ok := http.mime_param(r.mime, "charset"); ok { l.charset = strings.clone_or_empty(context.allocator, cs) }
+			l.mime = (strings.clone(http.mime_essence(r.mime), context.allocator) or_else "")
+			if cs, ok := http.mime_param(r.mime, "charset"); ok { l.charset = (strings.clone(cs, context.allocator) or_else "") }
 		}
-		if v, ok := http.get_header(r.headers, "content-disposition"); ok { l.disposition = strings.clone_or_empty(context.allocator, v) }
+		if v, ok := http.get_header(r.headers, "content-disposition"); ok { l.disposition = (strings.clone(v, context.allocator) or_else "") }
 		final, okf := url.parse(r.url, nil, context.temp_allocator)
 		if !okf { return }
 		if why, embeddable := frame_embedding_allowed(n, final, r.headers); !embeddable {
 			p := n.parent
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "Refused to display '%s' in a frame: %s", fmt.value(r.url), fmt.value(why)))
+			log(p, .Error, fmt.temp("Refused to display '{}' in a frame: {}", r.url, why))
 			fetch.cancel(p.loader, l.task)
 			l.task = base.NIL_HANDLE
 			host_name := final.host != "" ? final.host : r.url
-			frame_show_error(n, fmt.printf_alloc(context.temp_allocator, "%s refused to connect.", fmt.value(host_name)), why)
+			frame_show_error(n, fmt.temp("{} refused to connect.", host_name), why)
 			return
 		}
 		required := required_csp_verdict(n, final, r.headers)
 		if required == .Refused {
 			p := n.parent
 			why := "it does not take the Content-Security-Policy its frame requires (csp attribute): no Allow-CSP-From, no policy of its own as strict"
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "Refused to display '%s' in a frame: %s", fmt.value(r.url), fmt.value(why)))
+			log(p, .Error, fmt.temp("Refused to display '{}' in a frame: {}", r.url, why))
 			fetch.cancel(p.loader, l.task)
 			l.task = base.NIL_HANDLE
 			frame_show_error(n, "This content can't be shown.", why)
@@ -712,7 +713,7 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		// HTML "navigate": no document comes of these, the frame keeps the one it has
 		disposition := base.ascii_lower(strings.trim_space(l.disposition))
 		if r.status == HTTP_NO_CONTENT || r.status == HTTP_RESET_CONTENT || strings.has_prefix(disposition, "attachment") {
-			if strings.has_prefix(disposition, "attachment") { log(n.parent, .Warn, fmt.printf_alloc(context.temp_allocator, "frame %s: a download (Content-Disposition: attachment) is not shown in a frame", fmt.value(r.url))) }
+			if strings.has_prefix(disposition, "attachment") { log(n.parent, .Warn, fmt.temp("frame {}: a download (Content-Disposition: attachment) is not shown in a frame", r.url)) }
 			fetch.cancel(n.parent.loader, l.task)
 			l.task = base.NIL_HANDLE
 			frame_load_done(n)
@@ -722,7 +723,7 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		// (a response knows nothing of the fragment of the request)
 		href := r.url
 		if req, rok := url.parse(l.url, nil, context.temp_allocator); rok && req.has_fragment && !final.has_fragment {
-			href = (strings.concatenate(context.temp_allocator, []string{r.url, "#", req.fragment}) or_else "")
+			href = (strings.concatenate([]string{r.url, "#", req.fragment}, context.temp_allocator) or_else "")
 		}
 		c := frame_install_page(n, href, .Own, l.commit)
 		if c == nil { return }
@@ -748,11 +749,11 @@ frame_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		if ev.error == .Aborted { return }
 		p := n.parent
 		if ev.error == .Blocked_By_Client && the_pages.embedder.collapse_blocked {
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "frame %s: blocked (%s)", fmt.value(l.url), fmt.value(ev.detail)))
+			log(p, .Warn, fmt.temp("frame {}: blocked ({})", l.url, ev.detail))
 			frame_show_error(n, "", "", collapse = true)
 			return
 		}
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "frame %s: %s", fmt.value(l.url), fmt.value(ev.detail)))
+		log(p, .Error, fmt.temp("frame {}: {}", l.url, ev.detail))
 		frame_show_error(n, "This content can't be shown.", ev.detail)
 	}
 }
@@ -769,9 +770,9 @@ frame_embedding_allowed :: proc(n: ^Navigable, final: url.URL, headers: http.Hea
 		if parse_embedder_policy(coep) == .Unsafe_None { return "it has no Cross-Origin-Embedder-Policy, which its parent requires", false }
 		if refused := fetch.resource_policy_refuses(p.env.origin, final, p.env.embedder_policy, headers); refused != "" { return refused, false }
 	}
-	ancestors := collections.array_alloc_make(context.temp_allocator, url.Origin, 0)
+	ancestors := collections.array_make(url.Origin, 0, context.temp_allocator)
 	for cur := p; cur != nil; {
-		collections.array_alloc_append(&ancestors, cur.env.origin)
+		collections.array_append(&ancestors, cur.env.origin)
 		cur = cur.frames != nil && cur.frames.nav != nil ? cur.frames.nav.parent : nil
 	}
 	has_fa := false
@@ -781,15 +782,15 @@ frame_embedding_allowed :: proc(n: ^Navigable, final: url.URL, headers: http.Hea
 		for v in http.get_all(headers, "content-security-policy") { csp.parse_header(&list, v, .Enforce) }
 		for v in http.get_all(headers, "content-security-policy-report-only") { csp.parse_header(&list, v, .Report_Only) }
 		has_fa = csp.has_directive(&list, "frame-ancestors")
-		v := csp.check_frame_ancestors(&list, self, collections.array_alloc_slice(&ancestors))
-		for viol in collections.array_alloc_slice(&v.violations) { csp_violation(p, viol) }
+		v := csp.check_frame_ancestors(&list, self, collections.array_to_slice(&ancestors))
+		for viol in collections.array_to_slice(&v.violations) { csp_violation(p, viol) }
 		if !v.allowed { return "an ancestor violates the Content-Security-Policy directive frame-ancestors", false }
 	}
 	// an enforced frame-ancestors makes X-Frame-Options irrelevant (CSP 3 §6.4.2)
 	if s.x_frame_options && !has_fa {
-		if !xfo_allows(http.get_all(headers, "x-frame-options"), self, collections.array_alloc_slice(&ancestors)) {
+		if !xfo_allows(http.get_all(headers, "x-frame-options"), self, collections.array_to_slice(&ancestors)) {
 			v, _ := http.get_header(headers, "x-frame-options")
-			return fmt.printf_alloc(context.temp_allocator, "it set 'X-Frame-Options' to '%s'", fmt.value(base.ascii_lower(strings.trim_space(v)))), false
+			return fmt.temp("it set 'X-Frame-Options' to '{}'", base.ascii_lower(strings.trim_space(v))), false
 		}
 	}
 	return "", true
@@ -843,7 +844,7 @@ frame_document_body :: proc(n: ^Navigable, l: ^Frame_Load, data: []byte) {
 		frame_document_ready(c)
 		frame_load_done(n)
 	case:
-		log(n.parent, .Warn, fmt.printf_alloc(context.temp_allocator, "frame %s: a document of type %s is not shown in a frame", fmt.value(l.final_url), fmt.value(mime)))
+		log(n.parent, .Warn, fmt.temp("frame {}: a document of type {} is not shown in a frame", l.final_url, mime))
 		render_begin(c)
 		frame_document_ready(c)
 		frame_load_done(n)
@@ -925,7 +926,7 @@ frames_document_complete :: proc(c: ^Page) {
 frames_delay_load :: proc(p: ^Page) -> bool {
 	f := p.frames
 	if f == nil { return false }
-	for n in collections.array_alloc_slice(&f.children) {
+	for n in collections.array_to_slice(&f.children) {
 		if n.delaying && !n.lazy_wait && n.page != nil { return true }
 	}
 	return false
@@ -945,8 +946,8 @@ frame_show_error :: proc(n: ^Navigable, headline, detail: string, collapse: bool
 	if collapse && p.engine != nil { style.engine_set_hidden(p.engine, n.element, true) }
 	if p.settings.frames.error_pages && !collapse {
 		// (concatenated: fmt reads braces as its own)
-		html := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><html><head><meta charset="utf-8"><style>html{background:#f2f2f2;color:#5f6368;font:13px system-ui,sans-serif}body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}p{margin:8px 16px}.h{font-size:15px;color:#202124}</style></head><body><div><p class="h">`,
-			escape_text(headline), `</p><p>`, escape_text(detail), `</p></div></body></html>`}) or_else "")
+		html := (strings.concatenate([]string{`<!doctype html><html><head><meta charset="utf-8"><style>html{background:#f2f2f2;color:#5f6368;font:13px system-ui,sans-serif}body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center}p{margin:8px 16px}.h{font-size:15px;color:#202124}</style></head><body><div><p class="h">`,
+			escape_text(headline), `</p><p>`, escape_text(detail), `</p></div></body></html>`}, context.temp_allocator) or_else "")
 		load_html(c, transmute([]byte)html)
 	}
 	render_begin(c)
@@ -956,9 +957,9 @@ frame_show_error :: proc(n: ^Navigable, headline, detail: string, collapse: bool
 
 @(private)
 escape_text :: proc(s: string) -> string {
-	r, _ := strings.replace_all(context.temp_allocator, s, "&", "&amp;")
-	r, _ = strings.replace_all(context.temp_allocator, r, "<", "&lt;")
-	r, _ = strings.replace_all(context.temp_allocator, r, ">", "&gt;")
+	r, _ := strings.replace_all(s, "&", "&amp;", context.temp_allocator)
+	r, _ = strings.replace_all(r, "<", "&lt;", context.temp_allocator)
+	r, _ = strings.replace_all(r, ">", "&gt;", context.temp_allocator)
 	return r
 }
 
@@ -996,12 +997,12 @@ frame_session_commit :: proc(n: ^Navigable, href: string, commit: Frame_Commit, 
 		session_set_nav_state(sh, commit.state, commit.has_state)
 	case .Reload:
 		if prev == nil { session_push(sh, href, 0, dedupe = false, max_entries = max_entries); return }
-		if prev.url != href { memory.allocator_free_string(context.allocator, prev.url); prev.url = strings.clone_or_empty(context.allocator, href); sh.serial += 1 }   // (a redirect: the same entry, key and id)
+		if prev.url != href { memory.free_string(prev.url, context.allocator); prev.url = (strings.clone(href, context.allocator) or_else ""); sh.serial += 1 }   // (a redirect: the same entry, key and id)
 		if commit.has_state { session_set_nav_state(sh, commit.state, true) }
 	case .Traverse:
 		if e := session_find(sh, commit.entry); e != nil {
 			session_goto(sh, e)
-			if e.url != href { memory.allocator_free_string(context.allocator, e.url); e.url = strings.clone_or_empty(context.allocator, href); sh.serial += 1 }
+			if e.url != href { memory.free_string(e.url, context.allocator); e.url = (strings.clone(href, context.allocator) or_else ""); sh.serial += 1 }
 		}
 	}
 }
@@ -1012,9 +1013,9 @@ frame_session_commit :: proc(n: ^Navigable, href: string, commit: Frame_Commit, 
 frame_install_page :: proc(n_in: ^Navigable, href_in: string, mode: Origin_Mode, commit: Frame_Commit = {}) -> ^Page {
 	n := n_in
 	if n.parent == nil || n.parent.closed { return nil }
-	href := strings.clone_or_empty(context.temp_allocator, href_in)
+	href := (strings.clone(href_in, context.temp_allocator) or_else "")
 	commit := commit
-	commit.state = strings.clone_or_empty(context.temp_allocator, commit.state)   // (of the navigation, which that navigation would free)
+	commit.state = (strings.clone(commit.state, context.temp_allocator) or_else "")   // (of the navigation, which that navigation would free)
 	if leaving := n.page; leaving != nil && leaving.web != nil && leaving.web.unloading == 0 {
 		id, gen := n.id, n.navigations
 		page_unload(leaving)
@@ -1048,7 +1049,7 @@ frame_install_page :: proc(n_in: ^Navigable, href_in: string, mode: Origin_Mode,
 	c.env.secure_context = c.env.secure_context && p.env.secure_context
 	if mode == .Inherit {
 		c.env.referrer_policy = p.env.referrer_policy
-		cf.fallback_base = strings.clone_or_empty(context.allocator, document_base_url(p))
+		cf.fallback_base = (strings.clone(document_base_url(p), context.allocator) or_else "")
 	}
 	// Permissions Policy: what the container delegates
 	pf := frames_of(p)
@@ -1095,8 +1096,8 @@ frame_keep_window :: proc(n: ^Navigable, href: string, mode: Origin_Mode, commit
 	frame_session_commit(n, href, commit, p.settings.web.history_max_entries)
 	n.initial = false
 	cf := c.frames
-	memory.allocator_free_string(context.allocator, cf.fallback_base)
-	cf.fallback_base = mode == .Inherit ? strings.clone_or_empty(context.allocator, document_base_url(p)) : ""
+	memory.free_string(cf.fallback_base, context.allocator)
+	cf.fallback_base = mode == .Inherit ? (strings.clone(document_base_url(p), context.allocator) or_else "") : ""
 	c.origin_owner = mode == .Inherit ? origin_owner_of(p) : 0
 	cf.inherited_off = inherited_disabled(frames_of(p).features, p.env.origin, &n.allow, c.env.origin, n.src_origin)
 	cf.features = enabled_features(cf.inherited_off, nil, c.env.origin)
@@ -1135,7 +1136,7 @@ frame_console :: proc(user: rawptr, level: Log_Level, message: string) {
 	if p == nil || p.closed || p.console == nil { return }
 	from := n.page != nil ? n.page.env.location.href : "frame"
 	if len(from) > FRAME_CONSOLE_URL_MAX { from = from[:FRAME_CONSOLE_URL_MAX] }
-	p.console(p.console_user, level, (strings.concatenate(context.temp_allocator, []string{"[frame ", from, "] ", message}) or_else ""))
+	p.console(p.console_user, level, (strings.concatenate([]string{"[frame ", from, "] ", message}, context.temp_allocator) or_else ""))
 }
 
 @(private)
@@ -1157,7 +1158,7 @@ frame_navigate_hook :: proc(user: rawptr, p: ^Page, req: Navigate_Request) {
 	case .Replace: frame_navigate(n, req.url, replace = true, commit = commit)
 	case .Reload:
 		commit.type = .Reload
-		frame_navigate(n, strings.clone_or_empty(context.temp_allocator, p.env.location.href), commit = commit)
+		frame_navigate(n, (strings.clone(p.env.location.href, context.temp_allocator) or_else ""), commit = commit)
 	case .Traverse, .Url_Changed, .History_Changed:   // (a frame's traversals are the joint session history's: history_joint.odin)
 	}
 }
@@ -1227,7 +1228,7 @@ frames_navigate_from :: proc(src: ^Page, target_in: ^Navigable, href: string, re
 		if tp := target.page; tp != nil { location_navigate(tp, u, replace, opts = opts) }
 		return ""
 	}
-	h := strings.clone_or_empty(context.temp_allocator, u.href)
+	h := (strings.clone(u.href, context.temp_allocator) or_else "")
 	if cur := target.page; cur != nil {
 		// the navigate event, in the frame's document (a listener may remove the frame)
 		id := target.id
@@ -1298,21 +1299,21 @@ frames_post_message :: proc(src: ^Page, target: ^Navigable, data: []byte, target
 		if !ok { return .Syntax, "SyntaxError: Failed to execute 'postMessage' on 'Window': Invalid target origin." }
 		o := url.origin_of(u, context.temp_allocator)
 		if !url.same_origin(o, tp.env.origin) {
-			log(src, .Warn, fmt.printf_alloc(context.temp_allocator, "Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('%s') does not match the recipient window's origin ('%s').", fmt.value(target_origin), fmt.value(url.origin_serialize(tp.env.origin, context.temp_allocator))))
+			log(src, .Warn, fmt.temp("Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('{}') does not match the recipient window's origin ('{}').", target_origin, url.origin_serialize(tp.env.origin, context.temp_allocator)))
 			return .None, ""
 		}
 	}
 	sn := page_navigable(src)
-	t := memory.allocator_new(context.allocator, Message_Task)
+	t := (memory.new(Message_Task, context.allocator) or_else nil)
 	t^ = Message_Task{target = target.id, doc = page_id(tp), source = sn != nil ? sn.id : 0, origin = url.origin_serialize(src.env.origin)}
-	t.data = memory.allocator_make_slice(context.allocator, byte, len(data))
+	t.data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(t.data, data)
-	t.ports = memory.allocator_make_slice(context.allocator, u64, len(ports))
+	t.ports = (memory.make_slice(u64, len(ports), context.allocator) or_else nil)
 	copy(t.ports, ports)
 	sent = true
 	post_page_task(tp, proc(pg: ^Page, d: rawptr) {
 		t := (^Message_Task)(d)
-		defer { memory.allocator_free_string(context.allocator, t.origin); memory.allocator_free_slice(context.allocator, t.data); memory.allocator_free_slice(context.allocator, t.ports); memory.allocator_free_ptr(context.allocator, t) }
+		defer { memory.free_string(t.origin, context.allocator); memory.free_slice(t.data, context.allocator); memory.free_slice(t.ports, context.allocator); memory.free_ptr(t, context.allocator) }
 		if pg == nil || pg.closed || page_id(pg) != t.doc { for x in t.ports { port_close_end(x) }; return }
 		js_frames_deliver(pg, t.data, t.origin, t.source, t.ports)
 	}, t)

@@ -54,15 +54,15 @@ Instance_Message :: struct {
 // dropped: it cannot be one). The executable path is the identity, handled by the toolkit, not part of this.
 @(private = "file")
 encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_allocator) -> []byte {
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, "v1\n")
-	strings.allocator_builder_append_string(&sb, m.setup ? "setup=1\n" : "setup=0\n")
-	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { strings.allocator_builder_append_string(&sb, "token="); strings.allocator_builder_append_string(&sb, m.token); strings.allocator_builder_append_string(&sb, "\n") }
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, "v1\n")
+	strings.builder_write_string(&sb, m.setup ? "setup=1\n" : "setup=0\n")
+	if m.token != "" && !strings.contains_any(m.token, "\r\n\x00") { strings.builder_write_string(&sb, "token="); strings.builder_write_string(&sb, m.token); strings.builder_write_string(&sb, "\n") }
 	for a in m.addresses {
 		if a == "" || strings.contains_any(a, "\r\n\x00") { continue }
-		strings.allocator_builder_append_string(&sb, "addr="); strings.allocator_builder_append_string(&sb, a); strings.allocator_builder_append_string(&sb, "\n")
+		strings.builder_write_string(&sb, "addr="); strings.builder_write_string(&sb, a); strings.builder_write_string(&sb, "\n")
 	}
-	return transmute([]byte)strings.allocator_builder_to_string(&sb)
+	return transmute([]byte)strings.to_string(&sb)
 }
 
 // The message those bytes carry (the strings point into `data`; the addresses slice is in `allocator`). ok = false for
@@ -70,20 +70,20 @@ encode_message :: proc(m: Instance_Message, allocator: Allocator = context.temp_
 @(private = "file")
 decode_message :: proc(data: []byte, allocator: Allocator = context.temp_allocator) -> (m: Instance_Message, ok: bool) {
 	text := string(data)
-	lines := strings.split_lines_alloc(context.temp_allocator, text)
+	lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
 	if len(lines) == 0 || lines[0] != "v1" { return {}, false }
-	addresses := collections.array_alloc_make(allocator, string, 0)
+	addresses := collections.array_make(string, 0, allocator)
 	for l in lines[1:] {
 		switch {
 		case l == "setup=1":                 m.setup = true
 		case l == "setup=0":
-		case strings.has_prefix(l, "addr="): collections.array_alloc_append(&addresses, l[len("addr="):])
+		case strings.has_prefix(l, "addr="): collections.append(&addresses, l[len("addr="):])
 		case strings.has_prefix(l, "token="): m.token = l[len("token="):]
 		case l == "":
 		case: return {}, false
 		}
 	}
-	m.addresses = collections.array_alloc_slice(&addresses)
+	m.addresses = collections.to_slice(&addresses)
 	return m, true
 }
 
@@ -100,7 +100,7 @@ Instance_State :: struct {
 // The install's questions to the Wren that runs on this profile (setup.Setup_Options.running and quit: --status, --quit),
 // with the messages every program's instance takes (instance.MESSAGE_PING, MESSAGE_QUIT). `app` names the profile.
 instance_ask_of :: proc(app: ^App) {
-	inst.asked = strings.clone_or_empty(base.permanent_allocator(), instance_name(app))
+	inst.asked = (strings.clone(instance_name(app), base.permanent_allocator()) or_else "")
 }
 
 instance_running :: proc() -> bool { return instance_ask(instance.MESSAGE_PING) }
@@ -131,22 +131,22 @@ instance_wanted :: proc(pref, new_window, driven: bool, env: string, persisted: 
 // The single-instance name of this profile and channel: the same name the previous releases used ("Wren.<channel>.<hash>").
 @(private = "file")
 instance_name :: proc(app: ^App) -> string {
-	prefix := (strings.concatenate(context.temp_allocator, []string{"Wren.", channel_name()}) or_else "")
+	prefix := (strings.concatenate([]string{"Wren.", channel_name()}, context.temp_allocator) or_else "")
 	return instance.key(prefix, app.profile_dir)
 }
 
 // Before the window exists. May end the process (exit code 0) when the first Wren took the hand-over.
 instance_early :: proc(app: ^App, rest: []string, setup, new_window, driven: bool) {
-	env, _ := os.lookup_env(context.temp_allocator, "WREN_SINGLE_INSTANCE")
+	env, _ := os.lookup_env("WREN_SINGLE_INSTANCE", context.temp_allocator)
 	if !instance_wanted(app.cfg.single_instance, new_window, driven, env, app.cfg.persist_profile) { return }
 	exe := process.executable_path()
-	addresses := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for a in rest { if s := command_line_address(a); s != "" { collections.array_alloc_append(&addresses, s) } }
+	addresses := collections.array_make(string, 0, context.temp_allocator)
+	for a in rest { if s := command_line_address(a); s != "" { collections.append(&addresses, s) } }
 	// (the launcher's activation token: the first Wren comes forward with it, which a compositor honours)
-	message := encode_message({setup = setup, addresses = collections.array_alloc_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
+	message := encode_message({setup = setup, addresses = collections.to_slice(&addresses), token = platform.activation_token_from_env(context.temp_allocator)})
 	outcome, owner := instance.acquire({name = instance_name(app), identity = exe, wait_ms = INSTANCE_ACQUIRE_WAIT_MS}, message)
 	switch outcome {
-	case .Forwarded:       program_log_flush(); os.exit_process(0)   // (program_log.odin: what this start logged is in the file)
+	case .Forwarded:       program_log_flush(); os.exit(0)   // (program_log.odin: what this start logged is in the file)
 	case .First:           inst.owner, inst.mine = owner, true
 	case .Other_Instance:  // another executable owns the profile: this one opens its own window
 	case .Unresponsive:
@@ -177,7 +177,7 @@ instance_end :: proc(app: ^App) {
 // The very end: the profile is free.
 instance_release :: proc() {
 	if inst.mine { instance.owner_stop(&inst.owner); inst.mine = false }
-	collections.array_alloc_destroy(&inst.accepted)
+	collections.destroy(&inst.accepted)
 	inst.accepted = nil
 }
 
@@ -219,34 +219,34 @@ instance_handler :: proc(user: rawptr, message: []byte) {
 
 // A copy of the message, for the loop's next turn (or instance_end's, when that turn never comes).
 instance_accept :: proc(app: ^App, m: Instance_Message) {
-	d := memory.allocator_new(context.allocator, Instance_Open)
-	d.app, d.setup, d.token = app, m.setup, strings.clone_or_empty(context.allocator, m.token)
+	d := (memory.new(Instance_Open, context.allocator) or_else nil)
+	d.app, d.setup, d.token = app, m.setup, (strings.clone(m.token, context.allocator) or_else "")
 	for a, i in m.addresses {
 		if i >= 64 { break }   // (a message from a program that means harm is not a way to open a thousand tabs)
-		collections.array_alloc_append(&d.addresses, strings.clone_or_empty(context.allocator, a))
+		collections.append(&d.addresses, (strings.clone(a, context.allocator) or_else ""))
 	}
-	collections.array_alloc_append(&inst.accepted, d)
+	collections.append(&inst.accepted, d)
 	host.post(&app.loop, proc(data: rawptr) { instance_open_accepted((^App)(data), false) }, app)
 }
 
 @(private = "file")
 instance_open_accepted :: proc(app: ^App, closing: bool) {
-	for d in collections.array_alloc_slice(&inst.accepted) { instance_open(d, closing) }
-	collections.array_alloc_clear(&inst.accepted)
+	for d in collections.to_slice(&inst.accepted) { instance_open(d, closing) }
+	collections.clear(&inst.accepted)
 }
 
 @(private = "file")
 instance_open :: proc(d: ^Instance_Open, closing: bool) {
 	defer {
-		for a in collections.array_alloc_slice(&d.addresses) { memory.allocator_free_string(context.allocator, a) }
-		collections.array_alloc_destroy(&d.addresses)
-		memory.allocator_free_string(context.allocator, d.token)
-		memory.allocator_free_ptr(context.allocator, d)
+		for a in collections.to_slice(&d.addresses) { memory.free(a, context.allocator) }
+		collections.destroy(&d.addresses)
+		memory.free(d.token, context.allocator)
+		memory.free(d, context.allocator)
 	}
 	app := d.app
 	wnd := active_window(app)
 	first := -1
-	for a in collections.array_alloc_slice(&d.addresses) {
+	for a in collections.to_slice(&d.addresses) {
 		tab_open(app, a, origin = .User)
 		if first < 0 { first = wnd.current }
 	}

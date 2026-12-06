@@ -4,7 +4,6 @@
 
 #import "std:testing"
 #import "std:collections"
-#import "std:os"
 
 @(private = "file")
 PREINIT_WAT :: `(module
@@ -107,8 +106,8 @@ wasi_subset :: proc(t: ^testing.T) {
 	if werr != "" { testing.fail_now(t, werr) }
 	saved := wasi_output
 	defer wasi_output = saved
-	collections.array_alloc_clear(&wasi_captured)
-	wasi_output = proc(inst: ^Instance, fd: i32, text: []u8) { if fd == 1 { collections.array_alloc_append_slice(&wasi_captured, text) } }
+	collections.clear(&wasi_captured)
+	wasi_output = proc(inst: ^Instance, fd: i32, text: []u8) { if fd == 1 { collections.append_slice(&wasi_captured, text) } }
 	inst, err := instance_create(image, nil, nil, options_default(), "wasi")
 	if inst == nil { testing.fail_now(t, err) }
 	defer destroy(inst)
@@ -120,13 +119,13 @@ wasi_subset :: proc(t: ^testing.T) {
 	testing.expect_value(t, r, 1)
 	r, _ = call_i32(inst, "write_out")
 	testing.expect_value(t, r, 5)
-	testing.expect(t, string(collections.array_alloc_slice(&wasi_captured)) == "hello")
+	testing.expect(t, string(collections.to_slice(&wasi_captured)) == "hello")
 	r, _ = call_i32(inst, "write_file")
 	testing.expect_value(t, r, 8)    // EBADF: only the standard streams exist
 	r, _ = call_i32(inst, "open")
 	testing.expect_value(t, r, 76)   // ENOTCAPABLE: no file system
 	r, _ = call_i32(inst, "prestat")
 	testing.expect_value(t, r, 8)    // no preopened directory
-	collections.array_alloc_destroy(&wasi_captured)
-	wasi_captured = nil
+	collections.destroy(&wasi_captured)
+	wasi_captured = {}
 }

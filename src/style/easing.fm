@@ -74,7 +74,7 @@ parse_easing :: proc(cx: ^Cx, input: []css.Value) -> (Easing, bool) {
 @(private)
 parse_linear_points :: proc(cx: ^Cx, args: [][]css.Value) -> (Easing, bool) {
 	Raw :: struct { output: f32, input: f32, has_input: bool }
-	raw := collections.array_alloc_make(context.temp_allocator, Raw, 0)
+	raw := collections.array_make(Raw, 0, context.temp_allocator)
 	for a in args {
 		items := split_items(a)
 		output: f32
@@ -93,8 +93,8 @@ parse_linear_points :: proc(cx: ^Cx, args: [][]css.Value) -> (Easing, bool) {
 			output, have_out = f32(n), true
 		}
 		if !have_out { return {}, false }
-		if n_in == 0 { collections.array_alloc_append(&raw, Raw{output = output}) }
-		for k in 0 ..< n_in { collections.array_alloc_append(&raw, Raw{output = output, input = inputs[k], has_input = true}) }
+		if n_in == 0 { collections.array_append(&raw, Raw{output = output}) }
+		for k in 0 ..< n_in { collections.array_append(&raw, Raw{output = output, input = inputs[k], has_input = true}) }
 	}
 	if raw.count < 2 { return {}, false }
 	// CSS Easing 2 §3.1.1: first input 0, last 1, never decreasing, runs of missing inputs spread evenly
@@ -102,7 +102,7 @@ parse_linear_points :: proc(cx: ^Cx, args: [][]css.Value) -> (Easing, bool) {
 	last := raw.count - 1
 	if !raw.data[last].has_input { raw.data[last].input, raw.data[last].has_input = max(1, raw.data[0].input), true }
 	largest := raw.data[0].input
-	for &r in collections.array_alloc_slice(&raw) {
+	for &r in collections.array_to_slice(&raw) {
 		if !r.has_input { continue }
 		r.input = max(r.input, largest)
 		largest = r.input
@@ -116,8 +116,8 @@ parse_linear_points :: proc(cx: ^Cx, args: [][]css.Value) -> (Easing, bool) {
 		for k in i ..< j { raw.data[k].input = a + (b - a) * f32(k - i + 1) / f32(j - i + 1) }
 		i = j
 	}
-	pts := memory.allocator_make_slice(cx.alloc, Linear_Stop, raw.count)
-	for r, k in collections.array_alloc_slice(&raw) { pts[k] = Linear_Stop{input = r.input, output = r.output} }
+	pts := (memory.make_slice(Linear_Stop, raw.count, cx.alloc) or_else nil)
+	for r, k in collections.array_to_slice(&raw) { pts[k] = Linear_Stop{input = r.input, output = r.output} }
 	return Easing{kind = .Points, points = pts}, true
 }
 
@@ -222,7 +222,7 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	for part in parts { if len(css.trim_values(part)) == 0 { return false } }
 	#partial switch p {
 	case .Transition_Property:
-		out := memory.allocator_make_slice(cx.alloc, Transition_Prop, int(n))
+		out := (memory.make_slice(Transition_Prop, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			id, ok := ident_raw(part)
 			if !ok { return false }
@@ -240,12 +240,12 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			if pr, sh, known := lookup_property(lid); known {
 				out[i] = sh == .None ? Transition_Prop{kind = .Prop, prop = pr} : Transition_Prop{kind = .Short, short = sh}
 			} else {
-				out[i] = Transition_Prop{kind = .Unknown, name = strings.clone_or_empty(cx.alloc, id)}
+				out[i] = Transition_Prop{kind = .Unknown, name = (strings.clone(id, cx.alloc) or_else "")}
 			}
 		}
 		c.transition_property = out
 	case .Transition_Duration, .Transition_Delay, .Animation_Duration, .Animation_Delay:
-		out := memory.allocator_make_slice(cx.alloc, f32, int(n))
+		out := (memory.make_slice(f32, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			items := css.trim_values(part)
 			if len(items) != 1 { return false }
@@ -261,7 +261,7 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		case: c.animation_delay = out
 		}
 	case .Transition_Timing_Function, .Animation_Timing_Function:
-		out := memory.allocator_make_slice(cx.alloc, Easing, int(n))
+		out := (memory.make_slice(Easing, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			e, ok := parse_easing(cx, part)
 			if !ok { return false }
@@ -269,7 +269,7 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		if p == .Transition_Timing_Function { c.transition_timing = out } else { c.animation_timing = out }
 	case .Transition_Behavior:
-		out := memory.allocator_make_slice(cx.alloc, bool, int(n))
+		out := (memory.make_slice(bool, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			switch css.ident_of(part) {
 			case "normal": out[i] = false
@@ -279,21 +279,21 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		c.transition_behavior = out
 	case .Animation_Name:
-		out := memory.allocator_make_slice(cx.alloc, string, int(n))
+		out := (memory.make_slice(string, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			items := css.trim_values(part)
 			if len(items) != 1 { return false }
-			if tok_is(items[0], .String) { out[i] = strings.clone_or_empty(cx.alloc, items[0].tok.text); continue }
+			if tok_is(items[0], .String) { out[i] = (strings.clone(items[0].tok.text, cx.alloc) or_else ""); continue }
 			if !tok_is(items[0], .Ident) { return false }
 			switch ident_lower(items[0]) {
 			case "none": out[i] = ""
 			case "initial", "inherit", "unset", "default", "revert", "revert-layer": return false
-			case: out[i] = strings.clone_or_empty(cx.alloc, items[0].tok.text)
+			case: out[i] = (strings.clone(items[0].tok.text, cx.alloc) or_else "")
 			}
 		}
 		c.animation_name = out
 	case .Animation_Iteration_Count:
-		out := memory.allocator_make_slice(cx.alloc, f32, int(n))
+		out := (memory.make_slice(f32, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			if css.ident_of(part) == "infinite" { out[i] = math.INF_F32; continue }
 			v, ok := css.parse_number(part)
@@ -302,19 +302,19 @@ apply_animation_list :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		c.animation_iterations = out
 	case .Animation_Direction:
-		out := memory.allocator_make_slice(cx.alloc, Anim_Direction, int(n))
+		out := (memory.make_slice(Anim_Direction, int(n), cx.alloc) or_else nil)
 		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
 		c.animation_direction = out
 	case .Animation_Fill_Mode:
-		out := memory.allocator_make_slice(cx.alloc, Fill_Mode, int(n))
+		out := (memory.make_slice(Fill_Mode, int(n), cx.alloc) or_else nil)
 		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
 		c.animation_fill_mode = out
 	case .Animation_Play_State:
-		out := memory.allocator_make_slice(cx.alloc, Play_State, int(n))
+		out := (memory.make_slice(Play_State, int(n), cx.alloc) or_else nil)
 		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
 		c.animation_play_state = out
 	case .Animation_Composition:
-		out := memory.allocator_make_slice(cx.alloc, Composition, int(n))
+		out := (memory.make_slice(Composition, int(n), cx.alloc) or_else nil)
 		for part, i in parts { if !set_enum(part, &out[i]) { return false } }
 		c.animation_composition = out
 	case: return false

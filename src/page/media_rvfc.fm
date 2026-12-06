@@ -42,7 +42,7 @@ HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaEle
 	if el == nil || !el.is_video { return 0 }
 	if el.rvfc.count >= el.page.settings.media.max_video_frame_callbacks { return 0 }
 	el.rvfc_next_id += 1
-	collections.array_alloc_append(&el.rvfc, Rvfc_Callback{id = el.rvfc_next_id, instance = c.owner, callback = callback, user = user})
+	collections.array_append(&el.rvfc, Rvfc_Callback{id = el.rvfc_next_id, instance = c.owner, callback = callback, user = user})
 	// a registered callback wants the shell to keep drawing this video even if nothing else changed: the player's own
 	// present path drives it, but the element is kept busy so a headless embedder does not settle too early
 	el.viewed_ms = page_now_ms(el.page)
@@ -52,8 +52,8 @@ HTMLVideoElement_requestVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaEle
 HTMLVideoElement_cancelVideoFrameCallback :: proc(c: ^Call, e: Api_HTMLMediaElement, id: u64) {
 	el := e.data
 	if el == nil { return }
-	for cb, i in collections.array_alloc_slice(&el.rvfc) {
-		if cb.id == id { collections.array_alloc_ordered_remove(&el.rvfc, i); return }
+	for cb, i in collections.array_to_slice(&el.rvfc) {
+		if cb.id == id { collections.ordered_remove(&el.rvfc, i); return }
 	}
 }
 
@@ -63,7 +63,7 @@ HTMLVideoElement_videoFrameMetadata :: proc(c: ^Call, e: Api_HTMLMediaElement, i
 	el := e.data
 	if el == nil || el.rvfc_meta_id == 0 || el.rvfc_meta_id != id { return nil }
 	q := el.rvfc_meta
-	out := memory.allocator_make_slice(context.temp_allocator, u8, size_of(q))
+	out := (memory.make_slice(u8, size_of(q), context.temp_allocator) or_else nil)
 	(^Rvfc_Metadata)(raw_data(out))^ = q
 	return out
 }
@@ -89,10 +89,10 @@ media_rvfc_present :: proc(el: ^Media_Element, frame: ^media.Video_Frame, stats:
 	// the frame's visible size follows the element's rotation, as videoWidth/videoHeight do
 	if frame.rotation == 90 || frame.rotation == 270 { meta.width, meta.height = meta.height, meta.width }
 	batch := el.rvfc
-	el.rvfc = collections.array_alloc_make(context.allocator, Rvfc_Callback, 0)
+	el.rvfc = collections.array_make(Rvfc_Callback, 0, context.allocator)
 	el.rvfc_meta = meta
 	defer el.rvfc_meta_id = 0
-	for cb in collections.array_alloc_slice(&batch) {
+	for cb in collections.array_to_slice(&batch) {
 		if p.closed { break }
 		inst := instance_by_index(p, cb.instance)
 		if inst == nil { continue }
@@ -101,5 +101,5 @@ media_rvfc_present :: proc(el: ^Media_Element, frame: ^media.Video_Frame, stats:
 		argv := [3]u32{u32(cb.user), u32(bits), u32(bits >> 32)}   // (user: i32, now: f64)
 		call_guest(p, inst, cb.callback, argv[:])
 	}
-	collections.array_alloc_destroy(&batch)
+	collections.array_destroy(&batch)
 }

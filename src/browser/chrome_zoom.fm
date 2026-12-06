@@ -28,7 +28,7 @@ chrome_zoom_step :: proc(app: ^App, dir: int) {
 	next: f32 = 1
 	if dir != 0 { next = clamp(dir > 0 ? now * step : now / step, ui.ZOOM_MIN, ui.ZOOM_MAX) }
 	if next == now { return }
-	dev_set_pref(app, CHROME_ZOOM_PREF, fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(next)))
+	dev_set_pref(app, CHROME_ZOOM_PREF, fmt.temp("{:g}", next))
 	request_frames(app, CHROME_ZOOM_FRAMES)
 }
 
@@ -44,7 +44,7 @@ pointer_on_chrome :: proc(app: ^App, pos: [2]f32) -> bool {
 chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	if ui.menu_any_open() { return events }
 	taken := false
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for e in events {
 		take := false
 		#partial switch e.kind {
@@ -63,7 +63,7 @@ chrome_zoom_events :: proc(app: ^App, events: []platform.Event) -> []platform.Ev
 				}
 			}
 		}
-		if take { taken = true } else { collections.array_alloc_append(&out, e) }
+		if take { taken = true } else { collections.append(&out, e) }
 	}
-	return taken ? collections.array_alloc_slice(&out) : events
+	return taken ? collections.to_slice(&out) : events
 }

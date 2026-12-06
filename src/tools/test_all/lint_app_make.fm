@@ -31,18 +31,18 @@ App_Make_Use :: struct { path: string, line: int, name: string }   // name: the 
 
 // The lines of the .fm files under root/dir that allocate an App or a Tab with new() outside their owner, outside comments and strings.
 find_app_makes :: proc(root, dir: string, allocator: Allocator = context.allocator) -> []App_Make_Use {
-	found := collections.array_alloc_make(allocator, App_Make_Use, 0)
+	found := collections.array_make(App_Make_Use, 0, allocator)
 	scan_app_makes(root, dir, &found, allocator)
-	return collections.array_alloc_slice(&found)
+	return collections.to_slice(&found)
 }
 
 @(private = "file")
 scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use), allocator: Allocator = context.allocator) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(rel)))
+	entries, err := os.read_directory(fmt.temp("{}/{}", root, rel), context.temp_allocator)
 	if err != .None { return }
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
 	for e in entries {
-		path := (strings.concatenate(context.temp_allocator, []string{rel, "/", e.name}) or_else "")
+		path := (strings.concatenate([]string{rel, "/", e.name}, context.temp_allocator) or_else "")
 		if e.type == .Directory {
 			if !strings.has_prefix(e.name, ".") { scan_app_makes(root, path, found, allocator) }
 			continue
@@ -53,13 +53,13 @@ scan_app_makes :: proc(root, rel: string, found: ^collections.Array(App_Make_Use
 		text := string(data)
 		rules := app_make_rules
 		n := 0
-		for line in strings.split_lines_iterator(&text) {
+		for line in strings.lines_iterator(&text) {
 			n += 1
 			name := allocates_app_or_tab(line)
 			if name == "" { continue }
 			owned := false
 			for r in rules { if r.type == name && r.owner == path { owned = true } }
-			if !owned { collections.array_alloc_append(found, App_Make_Use{strings.clone_or_empty(allocator, path), n, name}) }
+			if !owned { collections.append(found, App_Make_Use{(strings.clone(path, allocator) or_else ""), n, name}) }
 		}
 	}
 }
@@ -101,13 +101,13 @@ lint_app_make :: proc(log: string = "") -> bool {
 	uses := find_app_makes(repo_root_dir(), APP_MAKE_DIR, context.temp_allocator)
 	if len(uses) == 0 { return true }
 	rules := app_make_rules
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	for u in uses {
 		use := ""
 		for r in rules { if r.type == u.name { use = r.use } }
-		fmt.printf_builder(&out, "%s:%d: new(%s): use %s (src/browser/app_make.fm): one built by hand misses the invariants of the browser's\n", fmt.value(u.path), fmt.value(u.line), fmt.value(u.name), fmt.value(use))
+		fmt.write(&out, "{}:{}: new({}): use {} (src/browser/app_make.fm): one built by hand misses the invariants of the browser's\n", u.path, u.line, u.name, use)
 	}
-	tooling.say(log, strings.allocator_builder_to_string(&out))
+	tooling.say(log, strings.to_string(&out))
 	return false
 }
 

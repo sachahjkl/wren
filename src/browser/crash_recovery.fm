@@ -69,7 +69,7 @@ Run_Marker :: struct {
 }
 
 marker_text :: proc(m: Run_Marker, allocator: Allocator = context.temp_allocator) -> string {
-	return fmt.printf_alloc(allocator, "%s\npid %d\ncreated %d\nrestoring %d\n", fmt.value(MARKER_HEADER), fmt.value(m.pid), fmt.value(m.created), fmt.value(m.restoring ? 1 : 0))
+	return fmt.to_string("{}\npid {}\ncreated {}\nrestoring {}\n", MARKER_HEADER, m.pid, m.created, m.restoring ? 1 : 0, allocator = allocator)
 }
 
 // Forgiving: unknown lines are skipped, a field that does not parse stays 0. `ok` false when it is not a marker at all.
@@ -77,7 +77,7 @@ marker_parse :: proc(text: string) -> (m: Run_Marker, ok: bool) {
 	if len(text) > MARKER_MAX_BYTES { return }
 	rest := text
 	first := true
-	for raw in strings.split_lines_iterator(&rest) {
+	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_space(raw)
 		if first {
 			if line != MARKER_HEADER { return {}, false }
@@ -127,8 +127,8 @@ Recovery_Plan :: struct {
 }
 
 recovery_plan_destroy :: proc(p: ^Recovery_Plan) {
-	memory.allocator_free_string(context.allocator, p.text)
-	memory.allocator_free_string(context.allocator, p.backup)
+	memory.free(p.text, context.allocator)
+	memory.free(p.backup, context.allocator)
 	p^ = {}
 }
 
@@ -137,7 +137,7 @@ recovery_plan_destroy :: proc(p: ^Recovery_Plan) {
 recovery_plan :: proc(dir: string, owns_profile: bool, alive: proc(pid: u32, created: u64) -> bool, limits: Recovery_Limits) -> (plan: Recovery_Plan) {
 	marker_path := profile_file(dir, MARKER_FILE)
 	snap_path := profile_file(dir, SNAPSHOT_FILE)
-	have := os.path_exists(marker_path)
+	have := os.exists(marker_path)
 	if have {
 		if text, ok := read_bounded(marker_path, MARKER_MAX_BYTES); ok { plan.prev, _ = marker_parse(text) }
 	}
@@ -156,13 +156,13 @@ recovery_plan :: proc(dir: string, owns_profile: bool, alive: proc(pid: u32, cre
 			plan.kind = .Crashed   // nothing worth keeping: a blank page twice is not a loop
 			_ = host.file_drop(nil, snap_path)
 		case plan.kind == .Crashed:
-			plan.text, plan.restoring = strings.clone_or_empty(context.allocator, text), true
+			plan.text, plan.restoring = (strings.clone(text, context.allocator) or_else ""), true
 		case:
 			stamp := limits.stamp != "" ? limits.stamp : local_stamp()
-			name := fmt.printf_alloc(context.temp_allocator, "%s%s.txt", fmt.value(BACKUP_PREFIX), fmt.value(stamp))
+			name := fmt.temp("{}{}.txt", BACKUP_PREFIX, stamp)
 			target := profile_file(dir, name)
 			if host.file_move(nil, snap_path, target) || (host.file_put(nil, target, transmute([]byte)text) && host.file_drop(nil, snap_path)) {
-				plan.backup = strings.clone_or_empty(context.allocator, target)
+				plan.backup = (strings.clone(target, context.allocator) or_else "")
 				backups_prune(dir, limits.keep_backups)
 			} else {
 				plan.kind, plan.tabs = .Crashed, 0
@@ -182,11 +182,11 @@ snapshot_tabs :: proc(text: string, limits: Recovery_Limits) -> (n: int) {
 
 // The backups beyond the newest `keep` are deleted (their names sort by date).
 backups_prune :: proc(dir: string, keep: int) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	entries, err := os.read_directory(dir, context.temp_allocator)
 	if err != .None { return }
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for e in entries { if e.type != .Directory && is_backup_name(e.name) { collections.array_alloc_append(&names, e.fullpath) } }
-	slice.sort(collections.array_alloc_slice(&names))
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for e in entries { if e.type != .Directory && is_backup_name(e.name) { collections.append(&names, e.fullpath) } }
+	slice.sort(collections.to_slice(&names))
 	for i in 0 ..< max(names.count - max(keep, 1), 0) { _ = host.file_drop(nil, names.data[i]) }
 }
 
@@ -198,7 +198,7 @@ recovery_mark :: proc(dir: string, m: Run_Marker) -> bool {
 }
 
 @(private = "file")
-profile_file :: proc(dir, name: string) -> string { return (strings.concatenate(context.temp_allocator, []string{dir, "/", name}) or_else "") }
+profile_file :: proc(dir, name: string) -> string { return (strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else "") }
 
 // A file read whole when it exists and is no larger than `max_bytes` (the text is the temporary allocator's). Shared for deletion
 // too: a Wren killed while it renamed its snapshot into place keeps that file open, with the right to delete it, until the system
@@ -211,8 +211,8 @@ read_bounded :: proc(path: string, max_bytes: int) -> (text: string, ok: bool) {
 // A local-time stamp for a backup's name, "2026-10-28 14-30-07". local_time (history_ui.odin) is neutral (the system's
 // time zone, from Win32 or the C library through js.timezone_offset).
 local_stamp :: proc() -> string {
-	lt := local_time((time.now())._nsec / 1_000_000)
-	return fmt.printf_alloc(context.temp_allocator, "%04d-%02d-%02d %02d-%02d-%02d", fmt.value(lt.year), fmt.value(lt.month), fmt.value(lt.day), fmt.value(lt.hour), fmt.value(lt.minute), fmt.value(lt.second))
+	lt := local_time(i64(i128(time.instant_now()) / 1_000_000))
+	return fmt.temp("{:04d}-{:02d}-{:02d} {:02d}-{:02d}-{:02d}", lt.year, lt.month, lt.day, lt.hour, lt.minute, lt.second)
 }
 
 
@@ -276,7 +276,7 @@ recovery_start :: proc(app: ^App) {
 	app.recovery.kind, app.recovery.prev = plan.kind, plan.prev
 	if plan.kind == .Live { return }
 	app.recovery.active = true
-	app.recovery.dir = strings.clone_or_empty(context.allocator, app.profile_dir)
+	app.recovery.dir = (strings.clone(app.profile_dir, context.allocator) or_else "")
 	pid := current_pid()
 	created, _ := process_created(pid)
 	app.recovery.self = {pid = pid, created = created, restoring = plan.restoring}
@@ -308,7 +308,7 @@ recovery_open :: proc(app: ^App, rest: []string) -> bool {
 		if len(rest) == 0 { tab_open(app, "about:blank", origin = .User); handled = true }
 	case .Clean, .Live:
 	}
-	memory.allocator_free_string(context.allocator, app.recovery.text)
+	memory.free(app.recovery.text, context.allocator)
 	app.recovery.text = ""
 	if app.recovery.self.restoring && app.recovery.stable_timer == base.NIL_HANDLE {
 		app.recovery.stable_timer = host.set_timer(&app.loop, f64(app.session_cfg.crash_stable_ms), 0, recovery_stable, app)
@@ -333,8 +333,8 @@ recovery_stable :: proc(data: rawptr) {
 	stable.restoring = false
 	// (not the writer's Profile_File: this run counts as stable only once the marker on the disk says so, and a refused
 	// write, a reader holding the file, is tried again soon rather than after the writer's growing delays)
-	job := memory.allocator_new(context.allocator, Marker_Job)
-	job^ = {app = app, writer = &app.writer, path = strings.clone_or_empty(context.allocator, profile_file(app.recovery.dir, MARKER_FILE)), text = marker_text(stable, context.allocator), marker = stable}
+	job := (memory.new(Marker_Job, context.allocator) or_else nil)
+	job^ = {app = app, writer = &app.writer, path = (strings.clone(profile_file(app.recovery.dir, MARKER_FILE), context.allocator) or_else ""), text = marker_text(stable, context.allocator), marker = stable}
 	app.recovery.marking = true
 	if profile_pool_ready(app) {
 		host.run_blocking(&app.blocking, marker_work, marker_done, job, marker_discard)
@@ -363,9 +363,9 @@ marker_work :: proc(data: rawptr) {
 marker_discard :: proc(data: rawptr) {
 	j := (^Marker_Job)(data)
 	j.app.recovery.marking = false
-	memory.allocator_free_string(context.allocator, j.path)
-	memory.allocator_free_string(context.allocator, j.text)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.path, context.allocator)
+	memory.free(j.text, context.allocator)
+	memory.free(j, context.allocator)
 }
 
 @(private = "file")
@@ -411,9 +411,9 @@ recovery_fire :: proc(data: rawptr) {
 	app.recovery.dirty = false
 	text := session_text(app)
 	if text == app.recovery.last || len(text) > SNAPSHOT_MAX_BYTES { return }
-	job := memory.allocator_new(context.allocator, Snapshot_Job)
-	job.path = strings.clone_or_empty(context.allocator, (strings.concatenate(context.temp_allocator, []string{app.recovery.dir, "/", SNAPSHOT_FILE}) or_else ""))
-	job.data = strings.clone_or_empty(context.allocator, text)
+	job := (memory.new(Snapshot_Job, context.allocator) or_else nil)
+	job.path = (strings.clone((strings.concatenate([]string{app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""), context.allocator) or_else "")
+	job.data = (strings.clone(text, context.allocator) or_else "")
 	job.writer = &app.writer
 	app.recovery.inflight = true
 	host.run_blocking(&app.blocking, snapshot_work, snapshot_done, job)
@@ -430,18 +430,18 @@ snapshot_done :: proc(data: rawptr) {
 	if the_app != nil { host.quiet_note(&the_app.loop) }
 	the_app.recovery.inflight = false
 	if j.ok {
-		memory.allocator_free_string(context.allocator, the_app.recovery.last)
+		memory.free(the_app.recovery.last, context.allocator)
 		the_app.recovery.last = j.data
 	} else {
-		memory.allocator_free_string(context.allocator, j.data)
+		memory.free(j.data, context.allocator)
 		// (nothing else asks for it again until the next change, and the tabs of this one would be lost in a crash)
 		the_app.recovery.dirty = true
 		if the_app.recovery.snap_timer == base.NIL_HANDLE && the_app.recovery.active && !the_app.recovery.closing {
 			the_app.recovery.snap_timer = host.set_timer(&the_app.loop, RECOVERY_WRITE_RETRY_MS, 0, recovery_fire, the_app)
 		}
 	}
-	memory.allocator_free_string(context.allocator, j.path)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.path, context.allocator)
+	memory.free(j, context.allocator)
 }
 
 // A normal end (and the exit of a driven Wren): the timers go, a write in flight finishes, then the marker and the snapshot are
@@ -453,17 +453,17 @@ recovery_end :: proc(app: ^App) {
 	if app.recovery.stable_timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.recovery.stable_timer); app.recovery.stable_timer = base.NIL_HANDLE }
 	for _ in 0 ..< 50 { if !app.recovery.inflight && !app.recovery.marking { break }; host.blocking_settle(&app.blocking) }
 	// (after profile_files_flush: the writer is closing, these are the exit's own writes on this thread)
-	_ = host.file_drop(&app.writer, (strings.concatenate(context.temp_allocator, []string{app.recovery.dir, "/", MARKER_FILE}) or_else ""))
-	_ = host.file_drop(&app.writer, (strings.concatenate(context.temp_allocator, []string{app.recovery.dir, "/", SNAPSHOT_FILE}) or_else ""))
+	_ = host.file_drop(&app.writer, (strings.concatenate([]string{app.recovery.dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
+	_ = host.file_drop(&app.writer, (strings.concatenate([]string{app.recovery.dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else ""))
 	app.recovery.active = false
 }
 
 recovery_destroy :: proc() {
-	memory.allocator_free_string(context.allocator, the_app.recovery.dir)
-	memory.allocator_free_string(context.allocator, the_app.recovery.text)
-	memory.allocator_free_string(context.allocator, the_app.recovery.backup)
-	memory.allocator_free_string(context.allocator, the_app.recovery.last)
-	memory.allocator_free_string(context.allocator, the_app.recovery.report)
+	memory.free(the_app.recovery.dir, context.allocator)
+	memory.free(the_app.recovery.text, context.allocator)
+	memory.free(the_app.recovery.backup, context.allocator)
+	memory.free(the_app.recovery.last, context.allocator)
+	memory.free(the_app.recovery.report, context.allocator)
 	profile_writes_destroy(&the_app.recovery.writes)
 	the_app.recovery = {}
 }
@@ -493,14 +493,14 @@ recovery_restore_backup :: proc(app: ^App) {
 	if app.recovery.backup == "" { return }
 	// (the file is read by the blocking pool: a slow disk never holds the interface)
 	Backup_Read :: struct { app: ^App, path, text: string, ok: bool }
-	j := memory.allocator_new(context.allocator, Backup_Read)
-	j^ = {app = app, path = strings.clone_or_empty(context.allocator, app.recovery.backup)}
-	drop :: proc(data: rawptr) { j := (^Backup_Read)(data); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_ptr(context.allocator, j) }
+	j := (memory.new(Backup_Read, context.allocator) or_else nil)
+	j^ = {app = app, path = (strings.clone(app.recovery.backup, context.allocator) or_else "")}
+	drop :: proc(data: rawptr) { j := (^Backup_Read)(data); memory.free(j.path, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator) }
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		j := (^Backup_Read)(data)
 		text, ok := read_bounded(j.path, SNAPSHOT_MAX_BYTES)
-		if ok { j.text, j.ok = strings.clone_or_empty(context.allocator, text), true }
-		memory.allocator_free_all(context.temp_allocator)
+		if ok { j.text, j.ok = (strings.clone(text, context.allocator) or_else ""), true }
+		memory.free_all(context.temp_allocator)
 	}, proc(data: rawptr) {
 		j := (^Backup_Read)(data)
 		defer drop(j)

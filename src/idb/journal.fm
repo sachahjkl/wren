@@ -1,7 +1,7 @@
 #module idb
 
 #import "base:runtime"
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 #import "std:hash"
 #import "std:slice"
 #import "std:text/strconv"
@@ -62,14 +62,14 @@ frame_payload :: proc(out: ^collections.Array(byte), ops: []byte) {
 	n := len(ops) + 1
 	var_len: [4]byte
 	endian.put_u32(var_len[:], u32(n), .Little)
-	crc_in := memory.allocator_make_slice(context.temp_allocator, byte, int(n))
+	crc_in := (memory.make_slice(byte, int(n), context.temp_allocator) or_else nil)
 	crc_in[0] = RECORD_BATCH
 	copy(crc_in[1:], ops)
 	var_crc: [4]byte
 	endian.put_u32(var_crc[:], hash.crc32(crc_in), .Little)
-	collections.array_alloc_append_slice(out, var_len[:])
-	collections.array_alloc_append_slice(out, var_crc[:])
-	collections.array_alloc_append_slice(out, crc_in)
+	collections.append_slice(out, var_len[:])
+	collections.append_slice(out, var_crc[:])
+	collections.append_slice(out, crc_in)
 }
 
 ////////////////////////////////
@@ -88,18 +88,18 @@ Frame_Reader :: struct {
 
 frame_reader_init :: proc(fr: ^Frame_Reader, f: File, size, from: i64, allocator: Allocator) {
 	fr^ = {f = f, size = size, base = from, end = from}
-	fr.buf = collections.array_alloc_make(allocator, byte, int(FRAME_READ_CHUNK_BYTES))
+	fr.buf = collections.array_make(byte, int(FRAME_READ_CHUNK_BYTES), allocator)
 }
 
-frame_reader_destroy :: proc(fr: ^Frame_Reader) { collections.array_alloc_destroy(&fr.buf) }
+frame_reader_destroy :: proc(fr: ^Frame_Reader) { collections.destroy(&fr.buf) }
 
 @(private)
 fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 	have := fr.buf.count - fr.pos
 	if have >= need { return true }
 	if fr.pos > 0 && (fr.pos >= fr.buf.count / 2 || fr.pos > FRAME_READ_CHUNK_BYTES) {
-		copy(collections.array_alloc_slice(&fr.buf), collections.array_alloc_slice(&fr.buf)[fr.pos:])
-		_ = collections.array_alloc_resize(&fr.buf, have)
+		copy(collections.to_slice(&fr.buf), collections.to_slice(&fr.buf)[fr.pos:])
+		_ = collections.resize(&fr.buf, have)
 		fr.base += i64(fr.pos)
 		fr.pos = 0
 	}
@@ -108,8 +108,8 @@ fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 	if left < i64(need - have) { return false }
 	n := int(min(left, i64(max(need - have, FRAME_READ_CHUNK_BYTES))))
 	old := fr.buf.count
-	_ = collections.array_alloc_resize(&fr.buf, old + n)
-	if !file_read_at(fr.f, at, collections.array_alloc_slice(&fr.buf)[old:]) { _ = collections.array_alloc_resize(&fr.buf, old); return false }
+	_ = collections.resize(&fr.buf, old + n)
+	if !file_read_at(fr.f, at, collections.to_slice(&fr.buf)[old:]) { _ = collections.resize(&fr.buf, old); return false }
 	return true
 }
 
@@ -117,13 +117,13 @@ fr_fill :: proc(fr: ^Frame_Reader, need: int) -> bool {
 // of the file or of the good records (a record cut short, or with a wrong checksum).
 frame_next :: proc(fr: ^Frame_Reader) -> (payload: []byte, payload_off: i64, ok: bool) {
 	if !fr_fill(fr, FRAME_HEADER) { return }
-	n, _ := endian.get_u32(collections.array_alloc_slice(&fr.buf)[fr.pos:], .Little)
-	crc, _ := endian.get_u32(collections.array_alloc_slice(&fr.buf)[fr.pos + 4:], .Little)
+	n, _ := endian.get_u32(collections.to_slice(&fr.buf)[fr.pos:], .Little)
+	crc, _ := endian.get_u32(collections.to_slice(&fr.buf)[fr.pos + 4:], .Little)
 	if n < 1 { return }
 	at := fr.base + i64(fr.pos)
 	if i64(n) > fr.size - at - FRAME_HEADER { return }
 	if !fr_fill(fr, FRAME_HEADER + int(n)) { return }
-	payload = collections.array_alloc_slice(&fr.buf)[fr.pos + FRAME_HEADER:][:n]
+	payload = collections.to_slice(&fr.buf)[fr.pos + FRAME_HEADER:][:n]
 	if hash.crc32(payload) != crc || payload[0] != RECORD_BATCH { return nil, 0, false }
 	payload_off = at + FRAME_HEADER
 	fr.pos += FRAME_HEADER + int(n)
@@ -162,7 +162,7 @@ replay_ops :: proc(d: ^Data, ops: []byte, ops_off: i64, mode: Replay_Mode, db: s
 		case .Store_Only:
 			if data_op && op.db == db && op.store == store { apply(d, op, nil) }
 		}
-		memory.allocator_free_slice(d.allocator, op.ikeys)
+		memory.free(op.ikeys, d.allocator)
 	}
 	return true
 }
@@ -225,7 +225,7 @@ replace_file :: proc(path: string, data: []byte, flush: bool) -> bool {
 
 @(private)
 join2 :: proc(a, b: string) -> string {
-	out := memory.allocator_make_slice(context.allocator, byte, len(a) + len(b))
+	out := (memory.make_slice(byte, len(a) + len(b), context.allocator) or_else nil)
 	copy(out, a)
 	copy(out[len(a):], b)
 	return string(out)
@@ -233,15 +233,15 @@ join2 :: proc(a, b: string) -> string {
 
 // The image of a fresh journal holding exactly `d` (every store in memory): header and records.
 snapshot_file :: proc(d: ^Data, allocator: Allocator) -> []byte {
-	out := collections.array_alloc_make(allocator, byte, 4096)
+	out := collections.array_make(byte, 4096, allocator)
 	h := file_header()
-	collections.array_alloc_append_slice(&out, h[:])
+	collections.append_slice(&out, h[:])
 	Ctx :: struct { out: ^collections.Array(byte) }
 	c := Ctx{&out}
 	snapshot_ops(d, SNAPSHOT_RECORD_BYTES, proc(user: rawptr, payload: []byte) {
 		frame_payload((^Ctx)(user).out, payload)
 	}, &c)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 ////////////////////////////////
@@ -249,14 +249,14 @@ snapshot_file :: proc(d: ^Data, allocator: Allocator) -> []byte {
 
 // `<stem>.widb` (generation 0) or `<stem>~N.widb`; the checkpoint's likewise with `.widx`.
 generation_name :: proc(stem: string, gen: u32, ext: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&b, stem)
+	b := strings.builder_make(0, allocator)
+	strings.builder_write_string(&b, stem)
 	if gen > 0 {
-		strings.allocator_builder_append_byte(&b, '~')
-		strings.allocator_builder_append_uint(&b, u64(u64(gen)))
+		strings.builder_write_byte(&b, '~')
+		strings.builder_write_u64(&b, u64(u64(u64(gen))))
 	}
-	strings.allocator_builder_append_string(&b, ext)
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, ext)
+	return strings.to_string(&b)
 }
 
 // The generation a file name of this origin stands for (after the stem: ".widb", or "~N.widb"; with ext ".widx" for the checkpoint).
@@ -292,30 +292,30 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 	data_init(&res.data, allocator)
 	res.data.replay_gen = 0
 	names := dir_files_with_prefix(dir, stem)
-	gens := collections.array_alloc_make(context.temp_allocator, u32, 0)
+	gens := collections.array_make(u32, 0, context.temp_allocator)
 	for n in names {
 		rest := n[len(stem):]
-		if g, ok := generation_of(rest, ".widb"); ok { collections.array_alloc_append(&gens, g) }
+		if g, ok := generation_of(rest, ".widb"); ok { collections.append(&gens, g) }
 		if strings.has_suffix(rest, ".tmp") && (strings.has_prefix(rest, ".wid") || strings.has_prefix(rest, "~")) {
-			file_delete((strings.concatenate(context.temp_allocator, []string{dir, SEP, n}) or_else ""))   // a write that never finished
+			file_delete((strings.concatenate([]string{dir, SEP, n}, context.temp_allocator) or_else ""))   // a write that never finished
 		}
 	}
 	if gens.count == 0 { return }
-	slice.sort_by(collections.array_alloc_slice(&gens), proc(a, b: u32) -> bool { return a > b })
+	slice.sort_by(collections.to_slice(&gens), proc(a, b: u32) -> bool { return a > b })
 	res.jgen = gens.data[0]
 	res.data.replay_gen = u8(res.jgen & 1)
 	// older generations: what a finished compaction left (or one that died: the highest generation is complete)
-	for g in collections.array_alloc_slice(&gens)[1:] {
-		file_delete((strings.concatenate(context.temp_allocator, []string{dir, SEP, generation_name(stem, g, ".widb", context.temp_allocator)}) or_else ""))
-		file_delete((strings.concatenate(context.temp_allocator, []string{dir, SEP, generation_name(stem, g, ".widx", context.temp_allocator)}) or_else ""))
+	for g in collections.to_slice(&gens)[1:] {
+		file_delete((strings.concatenate([]string{dir, SEP, generation_name(stem, g, ".widb", context.temp_allocator)}, context.temp_allocator) or_else ""))
+		file_delete((strings.concatenate([]string{dir, SEP, generation_name(stem, g, ".widx", context.temp_allocator)}, context.temp_allocator) or_else ""))
 	}
 	for n in names {
 		rest := n[len(stem):]
 		if g, ok := generation_of(rest, ".widx"); ok && g != res.jgen {
-			file_delete((strings.concatenate(context.temp_allocator, []string{dir, SEP, n}) or_else ""))
+			file_delete((strings.concatenate([]string{dir, SEP, n}, context.temp_allocator) or_else ""))
 		}
 	}
-	jpath := (strings.concatenate(context.temp_allocator, []string{dir, SEP, generation_name(stem, res.jgen, ".widb", context.temp_allocator)}) or_else "")
+	jpath := (strings.concatenate([]string{dir, SEP, generation_name(stem, res.jgen, ".widb", context.temp_allocator)}, context.temp_allocator) or_else "")
 	f, ok := file_open(jpath, true, false)
 	if !ok { return }
 	size, _ := file_size(f)
@@ -329,7 +329,7 @@ load_origin :: proc(dir, stem: string, allocator: Allocator) -> (res: Origin_Loa
 
 	// the checkpoint
 	from := i64(HEADER_SIZE)
-	ckpath := (strings.concatenate(context.temp_allocator, []string{dir, SEP, generation_name(stem, res.jgen, ".widx", context.temp_allocator)}) or_else "")
+	ckpath := (strings.concatenate([]string{dir, SEP, generation_name(stem, res.jgen, ".widx", context.temp_allocator)}, context.temp_allocator) or_else "")
 	if ckf, cok := file_open(ckpath, false, false); cok {
 		if cd, dok := ck_read_directory(ckf, size, context.temp_allocator); dok {
 			if ck_apply_directory(&res.data, &cd) {

@@ -72,20 +72,20 @@ Url_Match :: struct {
 
 url_index_destroy :: proc(x: ^Url_Index) {
 	url_index_clear(x)
-	collections.array_alloc_destroy(&x.entries)
-	collections.map_alloc_destroy(&x.by_url)
-	collections.array_alloc_destroy(&x.vis)
-	collections.array_alloc_destroy(&x.prev)
-	memory.allocator_free_string(context.allocator, x.prev_query)
+	collections.destroy(&x.entries)
+	collections.destroy(&x.by_url)
+	collections.destroy(&x.vis)
+	collections.destroy(&x.prev)
+	memory.free(x.prev_query, context.allocator)
 	x^ = {}
 }
 
 @(private = "file")
 url_index_clear :: proc(x: ^Url_Index) {
-	for e in collections.array_alloc_slice(&x.entries) { memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.title); memory.allocator_free_string(context.allocator, e.icon); memory.allocator_free_string(context.allocator, e.bare); memory.allocator_free_string(context.allocator, e.low_title) }
-	collections.array_alloc_clear(&x.entries)
-	collections.map_alloc_clear(&x.by_url)
-	collections.array_alloc_clear(&x.vis)
+	for e in collections.to_slice(&x.entries) { memory.free(e.url, context.allocator); memory.free(e.title, context.allocator); memory.free(e.icon, context.allocator); memory.free(e.bare, context.allocator); memory.free(e.low_title, context.allocator) }
+	collections.clear(&x.entries)
+	collections.clear(&x.by_url)
+	collections.clear(&x.vis)
 	x.prev_valid = false
 }
 
@@ -113,11 +113,11 @@ url_split :: proc(address: string, allocator: Allocator = context.allocator) -> 
 		rest = rest[j + 1:]
 		bare_at = j + 1
 	}
-	low := strings.to_lower_alloc(allocator, rest)
+	low := (strings.to_lower(rest, allocator) or_else "")
 	if strings.has_prefix(low, "www.") {
 		www = true
-		b := strings.clone_or_empty(allocator, low[4:])
-		memory.allocator_free_string(allocator, low)
+		b := (strings.clone(low[4:], allocator) or_else "")
+		memory.free(low, allocator)
 		low = b
 		bare_at += 4
 	}
@@ -128,36 +128,36 @@ url_split :: proc(address: string, allocator: Allocator = context.allocator) -> 
 
 @(private = "file")
 entry_title :: proc(e: ^Url_Entry, v: Visit) {
-	if v.title != "" && v.title != e.title { memory.allocator_free_string(context.allocator, e.title); memory.allocator_free_string(context.allocator, e.low_title); e.title = strings.clone_or_empty(context.allocator, v.title); e.low_title = strings.to_lower_alloc(context.allocator, v.title) }
-	if v.icon != e.icon { memory.allocator_free_string(context.allocator, e.icon); e.icon = strings.clone_or_empty(context.allocator, v.icon) }
+	if v.title != "" && v.title != e.title { memory.free(e.title, context.allocator); memory.free(e.low_title, context.allocator); e.title = (strings.clone(v.title, context.allocator) or_else ""); e.low_title = (strings.to_lower(v.title, context.allocator) or_else "") }
+	if v.icon != e.icon { memory.free(e.icon, context.allocator); e.icon = (strings.clone(v.icon, context.allocator) or_else "") }
 }
 
 @(private = "file")
 add_visit :: proc(x: ^Url_Index, v: Visit) {
 	w := visit_weight(x.now_ms - v.at_ms)
-	i, ok := collections.map_alloc_get(&x.by_url, v.url)
+	i, ok := collections.get(&x.by_url, v.url)
 	if ok {
 		e := &x.entries.data[i]
 		e.visits += 1
 		e.frecency += w
 		if v.at_ms >= e.last_ms { e.last_ms = v.at_ms; entry_title(e, v) }
 	} else {
-		e := Url_Entry{url = strings.clone_or_empty(context.allocator, v.url), title = strings.clone_or_empty(context.allocator, v.title), icon = strings.clone_or_empty(context.allocator, v.icon), low_title = strings.to_lower_alloc(context.allocator, v.title), visits = 1, last_ms = v.at_ms, frecency = w}
+		e := Url_Entry{url = (strings.clone(v.url, context.allocator) or_else ""), title = (strings.clone(v.title, context.allocator) or_else ""), icon = (strings.clone(v.icon, context.allocator) or_else ""), low_title = (strings.to_lower(v.title, context.allocator) or_else ""), visits = 1, last_ms = v.at_ms, frecency = w}
 		e.scheme, e.www, e.bare, e.host_len, e.bare_at = url_split(e.url)
-		collections.array_alloc_append(&x.entries, e)
+		collections.append(&x.entries, e)
 		i = x.entries.count - 1
-		collections.map_alloc_set(&x.by_url, e.url, i)
+		collections.set(&x.by_url, e.url, i)
 	}
-	collections.array_alloc_append(&x.vis, Indexed_Visit{id = v.id, entry = i32(i), weight = w})
+	collections.append(&x.vis, Indexed_Visit{id = v.id, entry = i32(i), weight = w})
 }
 
 // Builds the index from scratch.
 url_index_build :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64) {
 	url_index_clear(x)
 	x.now_ms = now_ms
-	collections.array_alloc_reserve(&x.entries, len(visits) / 2 + 16)
-	collections.map_alloc_reserve(&x.by_url, len(visits) / 2 + 16)
-	collections.array_alloc_reserve(&x.vis, len(visits))
+	collections.reserve(&x.entries, len(visits) / 2 + 16)
+	collections.reserve(&x.by_url, len(visits) / 2 + 16)
+	collections.reserve(&x.vis, len(visits))
 	for v in visits { add_visit(x, v) }
 	x.serial = serial
 	x.rebuilds += 1
@@ -173,7 +173,7 @@ url_index_sync :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64,
 	if x.serial == 0 || (age && now_ms - x.now_ms > URL_INDEX_MAX_AGE_MS) { url_index_build(x, visits, serial, now_ms); return }
 	j, k := 0, 0
 	changed := false
-	for iv in collections.array_alloc_slice(&x.vis) {
+	for iv in collections.to_slice(&x.vis) {
 		if j < len(visits) && visits[j].id == iv.id {
 			x.vis.data[k] = iv
 			k += 1
@@ -187,10 +187,10 @@ url_index_sync :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64,
 		e.frecency -= iv.weight
 		if e.visits <= 0 && !e.gone {
 			e.gone = true
-			if at, ok := collections.map_alloc_get(&x.by_url, e.url); ok && at == int(iv.entry) { collections.map_alloc_delete_key(&x.by_url, e.url) }
+			if at, ok := collections.get(&x.by_url, e.url); ok && at == int(iv.entry) { collections.remove(&x.by_url, e.url) }
 		}
 	}
-	_ = collections.array_alloc_resize(&x.vis, k)
+	_ = collections.resize(&x.vis, k)
 	last: u64 = k > 0 ? x.vis.data[k - 1].id : 0
 	for v in visits[j:] {
 		if v.id <= last { url_index_build(x, visits, serial, now_ms); return }   // not an append: rebuilt
@@ -200,7 +200,7 @@ url_index_sync :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64,
 	}
 	// titles and icons arrive after the visit (global_history_title): the latest visits' are followed
 	for v in visits[max(j - 64, 0):j] {
-		if i, ok := collections.map_alloc_get(&x.by_url, v.url); ok {
+		if i, ok := collections.get(&x.by_url, v.url); ok {
 			e := &x.entries.data[i]
 			if v.at_ms >= e.last_ms { entry_title(e, v) }
 		}
@@ -212,9 +212,9 @@ url_index_sync :: proc(x: ^Url_Index, visits: []Visit, serial: u64, now_ms: i64,
 // The address is no longer in the history (its visits were just removed): out of the results at once (the next
 // sync takes its visits off).
 url_index_forget :: proc(x: ^Url_Index, address: string) {
-	if i, ok := collections.map_alloc_get(&x.by_url, address); ok {
+	if i, ok := collections.get(&x.by_url, address); ok {
 		x.entries.data[i].gone = true
-		collections.map_alloc_delete_key(&x.by_url, address)
+		collections.remove(&x.by_url, address)
 	}
 	x.prev_valid = false
 }
@@ -232,9 +232,9 @@ entry_matches :: proc(e: ^Url_Entry, q, qbare, qscheme: string, terms: []string)
 
 // The best `max_n` matches of `query`, best first (allocated with `allocator`).
 url_index_query :: proc(x: ^Url_Index, query: string, max_n: int, allocator: Allocator = context.temp_allocator) -> []Url_Match {
-	q := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(query))
+	q := (strings.to_lower(strings.trim_space(query), context.temp_allocator) or_else "")
 	if q == "" || max_n <= 0 { return nil }
-	terms := strings.fields_alloc(context.temp_allocator, q)
+	terms := (strings.fields(q, context.temp_allocator) or_else nil)
 	qscheme, qbare: string
 	if !strings.contains(q, " ") {
 		if strings.contains(q, "://") {
@@ -248,8 +248,8 @@ url_index_query :: proc(x: ^Url_Index, query: string, max_n: int, allocator: All
 	// (not across a scheme or "www.": they change what is compared)
 	narrowing := x.prev_valid && x.prev_query != "" && strings.has_prefix(q, x.prev_query) && !strings.contains(q[len(x.prev_query):], " ") &&
 		!strings.contains(q, ":") && !strings.has_prefix(q, "www")
-	found := collections.array_alloc_make(context.allocator, int, narrowing ? x.prev.count : 64)
-	best := collections.array_alloc_make(context.temp_allocator, Url_Match, max_n + 1)
+	found := collections.array_make(int, narrowing ? x.prev.count : 64, context.allocator)
+	best := collections.array_make(Url_Match, max_n + 1, context.temp_allocator)
 	consider :: proc(x: ^Url_Index, best: ^collections.Array(Url_Match), max_n: int, m: Url_Match) {
 		better :: proc(x: ^Url_Index, a, b: Url_Match) -> bool {
 			if a.prefix != b.prefix { return a.prefix }
@@ -261,30 +261,30 @@ url_index_query :: proc(x: ^Url_Index, query: string, max_n: int, allocator: All
 		if best.count == max_n && !better(x, m, best.data[best.count - 1]) { return }
 		at := best.count
 		for at > 0 && better(x, m, best.data[at - 1]) { at -= 1 }
-		collections.array_alloc_inject_at(best, at, m)
-		if best.count > max_n { collections.array_alloc_pop_or_zero(best) }
+		collections.insert(best, at, m)
+		if best.count > max_n { (collections.pop(best) or_else {}) }
 	}
 	if narrowing {
-		for i in collections.array_alloc_slice(&x.prev) {
+		for i in collections.to_slice(&x.prev) {
 			ok, prefix := entry_matches(&x.entries.data[i], q, qbare, qscheme, terms)
 			if !ok { continue }
-			collections.array_alloc_append(&found, i)
+			collections.append(&found, i)
 			consider(x, &best, max_n, {i, prefix})
 		}
 	} else {
-		for &e, i in collections.array_alloc_slice(&x.entries) {
+		for &e, i in collections.to_slice(&x.entries) {
 			ok, prefix := entry_matches(&e, q, qbare, qscheme, terms)
 			if !ok { continue }
-			collections.array_alloc_append(&found, i)
+			collections.append(&found, i)
 			consider(x, &best, max_n, {i, prefix})
 		}
 	}
-	collections.array_alloc_destroy(&x.prev)
+	collections.destroy(&x.prev)
 	x.prev = found
-	memory.allocator_free_string(context.allocator, x.prev_query)
-	x.prev_query = strings.clone_or_empty(context.allocator, q)
+	memory.free(x.prev_query, context.allocator)
+	x.prev_query = (strings.clone(q, context.allocator) or_else "")
 	x.prev_valid = true
-	return slice.clone_or_nil(allocator, collections.array_alloc_slice(&best))
+	return (slice.clone(collections.to_slice(&best), allocator) or_else nil)
 }
 
 // Inline completion of `typed` (what the user typed, as typed): the best prefix match's host followed by "/" (or, when
@@ -293,13 +293,13 @@ url_index_query :: proc(x: ^Url_Index, query: string, max_n: int, allocator: All
 url_autofill :: proc(x: ^Url_Index, typed: string, matches: []Url_Match, allocator: Allocator = context.temp_allocator) -> (text, address: string, entry: int, ok: bool) {
 	if typed == "" || strings.contains(typed, " ") || len(matches) == 0 || !matches[0].prefix { return "", "", -1, false }
 	e := &x.entries.data[matches[0].entry]
-	low := strings.to_lower_alloc(context.temp_allocator, typed)
+	low := (strings.to_lower(typed, context.temp_allocator) or_else "")
 	// what was typed of the address: its bare form, or (typed with them) the scheme and www. too
 	shown := e.bare
 	head := ""
-	if strings.contains(low, "://") { head = (strings.concatenate(context.temp_allocator, []string{e.scheme, "://", e.www ? "www." : ""}) or_else "") }
+	if strings.contains(low, "://") { head = (strings.concatenate([]string{e.scheme, "://", e.www ? "www." : ""}, context.temp_allocator) or_else "") }
 	else if strings.has_prefix(low, "www.") && e.www { head = "www." }
-	full := (strings.concatenate(context.temp_allocator, []string{head, shown}) or_else "")
+	full := (strings.concatenate([]string{head, shown}, context.temp_allocator) or_else "")
 	if !strings.has_prefix(full, low) || len(low) >= len(full) { return "", "", -1, false }
 	end := len(head) + e.host_len
 	if len(low) >= end {
@@ -315,7 +315,7 @@ url_autofill :: proc(x: ^Url_Index, typed: string, matches: []Url_Match, allocat
 	cased := len(recorded) == len(e.bare)
 	from, to := len(low) - len(head), end - len(head)   // the completed part, in `bare`
 	completed := cased ? recorded[from:to] : e.bare[from:to]
-	text = (strings.concatenate(allocator, []string{typed, completed}) or_else "")
-	address = strings.clone_or_empty(allocator, e.url[:e.bare_at + to]) if cased else (strings.concatenate(allocator, []string{e.url[:e.bare_at], e.bare[:to]}) or_else "")
+	text = (strings.concatenate([]string{typed, completed}, allocator) or_else "")
+	address = (strings.clone(e.url[:e.bare_at + to], allocator) or_else "") if cased else (strings.concatenate([]string{e.url[:e.bare_at], e.bare[:to]}, allocator) or_else "")
 	return text, address, matches[0].entry, true
 }

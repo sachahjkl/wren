@@ -3,9 +3,7 @@
 #import "trame:flate"
 #import "std:os"
 #import "std:testing"
-#import "std:collections"
 #import "std:memory"
-fmt :: #import "std:format"
 
 // The tests build WOFF files from a real TrueType font, its tables compressed by core:compress/deflate.
 
@@ -24,7 +22,7 @@ make_woff :: proc(ttf: []byte, lie_about_size: bool = false) -> []byte {
 	assert(err == .None)
 	n := len(tables)
 	Packed :: struct { t: Table, bytes: []byte }
-	packed := memory.allocator_make_slice(context.temp_allocator, Packed, int(n))
+	packed, _ := memory.make_slice(Packed, int(n), context.temp_allocator)
 	size := WOFF_HEADER + WOFF_ENTRY * n
 	for t, i in tables {
 		raw := ttf[t.offset:][:t.length]
@@ -32,7 +30,7 @@ make_woff :: proc(ttf: []byte, lie_about_size: bool = false) -> []byte {
 		packed[i] = Packed{t, len(z) < len(raw) ? z : raw}
 		size += align4(len(packed[i].bytes))
 	}
-	out := memory.allocator_make_slice(context.allocator, byte, int(size))
+	out, _ := memory.make_slice(byte, int(size), context.allocator)
 	put32(out, 0, TAG_WOFF)
 	put32(out, 4, be32(ttf, 0))
 	put32(out, 8, u32(size))
@@ -58,20 +56,20 @@ make_woff :: proc(ttf: []byte, lie_about_size: bool = false) -> []byte {
 // decodes, and finds what decode_cached kept.
 @(test)
 decoded_lookup_finds_what_was_decoded :: proc(t: ^testing.T) {
-	ttf, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, FONT_PATH)
+	ttf, err := os.read_entire_file(FONT_PATH, context.allocator)
 	if err != .None { testing.fail_now(t, "test font missing") }
-	defer memory.allocator_free_slice(context.allocator, ttf)
+	defer memory.free(ttf, context.allocator)
 	defer decoded_cache_clear()
 	woff := make_woff(ttf)
-	defer memory.allocator_free_slice(context.allocator, woff)
+	defer memory.free(woff, context.allocator)
 	URL :: "https://fonts.test/decoded_lookup.woff"
 	_, _, hit := decoded_lookup(URL, woff, 1 << 26, 1 << 26)
 	testing.expect(t, !hit, "nothing decoded yet")
 	sfnt, format, derr, cached := decode_cached(URL, woff, 1 << 26, 1 << 26)
-	defer memory.allocator_free_slice(context.allocator, sfnt)
+	defer memory.free(sfnt, context.allocator)
 	testing.expect(t, derr == .None && format == .Woff && !cached)
 	again, aformat, ahit := decoded_lookup(URL, woff, 1 << 26, 1 << 26)
-	defer memory.allocator_free_slice(context.allocator, again)
+	defer memory.free(again, context.allocator)
 	testing.expect(t, ahit && aformat == .Woff && string(again) == string(sfnt))
 	_, _, other := decoded_lookup("https://fonts.test/other.woff", woff, 1 << 26, 1 << 26)
 	testing.expect(t, !other, "the URL is part of the key")
@@ -79,16 +77,16 @@ decoded_lookup_finds_what_was_decoded :: proc(t: ^testing.T) {
 
 @(test)
 truetype_passes_through :: proc(t: ^testing.T) {
-	ttf, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, FONT_PATH)
+	ttf, err := os.read_entire_file(FONT_PATH, context.allocator)
 	if err != .None { testing.fail_now(t, "test font missing") }
-	defer memory.allocator_free_slice(context.allocator, ttf)
+	defer memory.free(ttf, context.allocator)
 	testing.expect_value(t, sniff(ttf), Format.Truetype)
 	out, format, e := decode(ttf, 1 << 26)
-	defer memory.allocator_free_slice(context.allocator, out)
+	defer memory.free(out, context.allocator)
 	testing.expect(t, e == .None && format == .Truetype && len(out) == len(ttf))
 	_, _, e2 := decode(ttf, 1000)
 	testing.expect_value(t, e2, Error.Too_Large)
-	broken := memory.allocator_make_slice(context.temp_allocator, byte, len(ttf))
+	broken, _ := memory.make_slice(byte, len(ttf), context.temp_allocator)
 	copy(broken, ttf)
 	put32(broken, 12 + 8, u32(len(ttf)))   // first table points past the end
 	_, _, e3 := decode(broken, 1 << 26)
@@ -97,16 +95,16 @@ truetype_passes_through :: proc(t: ^testing.T) {
 
 @(test)
 woff_is_unpacked :: proc(t: ^testing.T) {
-	ttf, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, FONT_PATH)
+	ttf, err := os.read_entire_file(FONT_PATH, context.allocator)
 	if err != .None { testing.fail_now(t, "test font missing") }
-	defer memory.allocator_free_slice(context.allocator, ttf)
+	defer memory.free(ttf, context.allocator)
 	woff := make_woff(ttf)
-	defer memory.allocator_free_slice(context.allocator, woff)
+	defer memory.free(woff, context.allocator)
 	testing.expect(t, len(woff) < len(ttf), "the tables were really compressed")
 	testing.expect_value(t, sniff(woff), Format.Woff)
 	out, format, e := decode(woff, 1 << 26)
-	defer memory.allocator_free_slice(context.allocator, out)
-	testing.expectf(t, e == .None && format == .Woff, "decode: %v %v", fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Too_Small: return "Too_Small"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Woff2: return "Unsupported_Woff2"; case .Unsupported_Collection: return "Unsupported_Collection"; case .Unsupported_Eot: return "Unsupported_Eot"; case .Malformed: return "Malformed"; case .Too_Large: return "Too_Large"; case .Decompression_Failed: return "Decompression_Failed"; }; return "" })(e)), fmt.value((proc "contextless" (_v: Format) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Truetype: return "Truetype"; case .Opentype: return "Opentype"; case .Collection: return "Collection"; case .Woff: return "Woff"; case .Woff2: return "Woff2"; case .Eot: return "Eot"; }; return "" })(format)))
+	defer memory.free(out, context.allocator)
+	testing.expectf(t, e == .None && format == .Woff, "decode: {} {}", e, format)
 	// every table comes back byte for byte
 	a, _ := read_tables(ttf)
 	b, _ := read_tables(out)
@@ -128,10 +126,10 @@ woff_is_unpacked :: proc(t: ^testing.T) {
 	_, _, e3 := decode(woff, 4096)
 	testing.expect_value(t, e3, Error.Too_Large)
 	lie := make_woff(ttf, lie_about_size = true)
-	defer memory.allocator_free_slice(context.allocator, lie)
+	defer memory.free(lie, context.allocator)
 	_, _, e4 := decode(lie, 1 << 26)
 	testing.expect(t, e4 == .Decompression_Failed || e4 == .Malformed, "a table that inflates past its declared size is refused")
-	corrupt := memory.allocator_make_slice(context.temp_allocator, byte, len(woff))
+	corrupt, _ := memory.make_slice(byte, len(woff), context.temp_allocator)
 	copy(corrupt, woff)
 	for k in 0 ..< 64 { corrupt[len(corrupt) - 200 + k] ~= 0x5a }
 	_, _, e5 := decode(corrupt, 1 << 26)
@@ -146,15 +144,15 @@ FIXTURES :: "native/media/tests/fonts/"
 @(test)
 woff2_real_fonts :: proc(t: ^testing.T) {
 	for name in ([3]string{"firacode-var", "roboto", "notosansjp"}) {
-		w2, e1 := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, string_concat(FIXTURES, name, ".woff2"))
-		tt, e2 := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, string_concat(FIXTURES, name, ".ttf"))
+		w2, e1 := os.read_entire_file(string_concat(FIXTURES, name, ".woff2"), context.allocator)
+		tt, e2 := os.read_entire_file(string_concat(FIXTURES, name, ".ttf"), context.allocator)
 		if e1 != .None || e2 != .None { testing.fail_now(t, "fixture missing") }
-		defer memory.allocator_free_slice(context.allocator, w2)
-		defer memory.allocator_free_slice(context.allocator, tt)
+		defer memory.free(w2, context.allocator)
+		defer memory.free(tt, context.allocator)
 		testing.expect_value(t, sniff(w2), Format.Woff2)
 		out, format, e := decode(w2, 1 << 26)
-		defer memory.allocator_free_slice(context.allocator, out)
-		testing.expectf(t, e == .None && format == .Woff2, "%s: %v", fmt.value(name), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Too_Small: return "Too_Small"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Woff2: return "Unsupported_Woff2"; case .Unsupported_Collection: return "Unsupported_Collection"; case .Unsupported_Eot: return "Unsupported_Eot"; case .Malformed: return "Malformed"; case .Too_Large: return "Too_Large"; case .Decompression_Failed: return "Decompression_Failed"; }; return "" })(e)))
+		defer memory.free(out, context.allocator)
+		testing.expectf(t, e == .None && format == .Woff2, "{}: {}", name, e)
 		if e != .None { continue }
 		testing.expect_value(t, validate_sfnt(out), Error.None)
 		a, _ := read_tables(out)
@@ -163,14 +161,14 @@ woff2_real_fonts :: proc(t: ^testing.T) {
 		for tb in b {
 			found := false
 			for ta in a { if ta.tag == tb.tag { found = true } }
-			testing.expectf(t, found, "%s: table %x", fmt.value(name), fmt.value(tb.tag))
+			testing.expectf(t, found, "{}: table {:x}", name, tb.tag)
 		}
 		_, _, e3 := decode(w2, 2048)
 		testing.expect_value(t, e3, Error.Too_Large)
 		_, _, e4 := decode(w2[:len(w2) / 2], 1 << 26)
 		testing.expect(t, e4 == .Malformed || e4 == .Too_Large, "a truncated file is refused")
 		// many corruptions: always an error or a valid font, never a crash
-		bad := memory.allocator_make_slice(context.temp_allocator, byte, len(w2))
+		bad, _ := memory.make_slice(byte, len(w2), context.temp_allocator)
 		seed := u32(0x9e3779b9)
 		for _ in 0 ..< 300 {
 			copy(bad, w2)
@@ -178,7 +176,7 @@ woff2_real_fonts :: proc(t: ^testing.T) {
 				seed ~= seed << 13; seed ~= seed >> 17; seed ~= seed << 5
 				bad[int(seed % u32(len(bad)))] = u8(seed >> 24)
 			}
-			if o, _, err := decode(bad, 1 << 22); err == .None { memory.allocator_free_slice(context.allocator, o) }
+			if o, _, err := decode(bad, 1 << 22); err == .None { memory.free(o, context.allocator) }
 		}
 	}
 }
@@ -186,13 +184,13 @@ woff2_real_fonts :: proc(t: ^testing.T) {
 // A TrueType Collection gives its first face.
 @(test)
 collection_first_face :: proc(t: ^testing.T) {
-	ttf, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, FONT_PATH)
+	ttf, err := os.read_entire_file(FONT_PATH, context.allocator)
 	if err != .None { testing.fail_now(t, "test font missing") }
-	defer memory.allocator_free_slice(context.allocator, ttf)
+	defer memory.free(ttf, context.allocator)
 	// a collection of the same font twice, its tables shared
 	n := int(be16(ttf, 4))
 	head := 12 + 8
-	ttc := memory.allocator_make_slice(context.temp_allocator, byte, int(head + 2 * (12 + 16 * n) + len(ttf)))
+	ttc, _ := memory.make_slice(byte, int(head + 2 * (12 + 16 * n) + len(ttf)), context.temp_allocator)
 	put32(ttc, 0, TAG_TTCF); put32(ttc, 4, 0x00010000); put32(ttc, 8, 2)
 	data := head + 2 * (12 + 16 * n)
 	copy(ttc[data:], ttf)
@@ -204,7 +202,7 @@ collection_first_face :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, sniff(ttc), Format.Collection)
 	out, format, e := decode(ttc, 1 << 26)
-	defer memory.allocator_free_slice(context.allocator, out)
+	defer memory.free(out, context.allocator)
 	testing.expect(t, e == .None && format == .Collection)
 	a, _ := read_tables(ttf)
 	b, _ := read_tables(out)
@@ -224,7 +222,7 @@ collection_overlapping_tables_are_bounded :: proc(t: ^testing.T) {
 	COUNT :: 4096
 	TABLE :: 64 * 1024
 	dir := 12 + 4 + 12 + 16 * COUNT
-	ttc := memory.allocator_make_slice(context.temp_allocator, byte, int(dir + TABLE))
+	ttc, _ := memory.make_slice(byte, int(dir + TABLE), context.temp_allocator)
 	put32(ttc, 0, TAG_TTCF); put32(ttc, 4, 0x00010000); put32(ttc, 8, 1); put32(ttc, 12, 16)
 	put32(ttc, 16, 0x00010000); put16(ttc, 20, COUNT)
 	for i in 0 ..< COUNT {
@@ -240,7 +238,7 @@ collection_overlapping_tables_are_bounded :: proc(t: ^testing.T) {
 string_concat :: proc(parts: ..string) -> string {
 	n := 0
 	for p in parts { n += len(p) }
-	b := memory.allocator_make_slice(context.temp_allocator, byte, int(n))
+	b, _ := memory.make_slice(byte, int(n), context.temp_allocator)
 	i := 0
 	for p in parts { copy(b[i:], p); i += len(p) }
 	return string(b)

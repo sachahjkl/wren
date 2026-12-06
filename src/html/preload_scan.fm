@@ -70,7 +70,7 @@ Preload_Scanner :: struct {
 // Stops reading: what follows is left to the parser.
 scan_stop :: proc(s: ^Preload_Scanner) { s.state = .Done }
 
-scan_destroy :: proc(s: ^Preload_Scanner) { collections.array_alloc_destroy(&s.attrs) }
+scan_destroy :: proc(s: ^Preload_Scanner) { collections.destroy(&s.attrs) }
 
 @(private = "file")
 is_ws :: #force_inline proc(c: u8) -> bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
@@ -132,11 +132,11 @@ named_reference :: proc(name: string) -> (byte, bool) {
 decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 	first := strings.index_byte(raw, '&')
 	if first < 0 { return raw, true }
-	b := strings.allocator_builder_make(context.temp_allocator, len(raw))
-	strings.allocator_builder_append_string(&b, raw[:first])
+	b := strings.builder_make(len(raw), context.temp_allocator)
+	strings.builder_write_string(&b, raw[:first])
 	for i := first; i < len(raw); {
 		c := raw[i]
-		if c != '&' { strings.allocator_builder_append_byte(&b, c); i += 1; continue }
+		if c != '&' { strings.builder_write_byte(&b, c); i += 1; continue }
 		j := i + 1
 		if j < len(raw) && raw[j] == '#' {
 			j += 1
@@ -144,11 +144,11 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 			if hex { j += 1 }
 			start := j
 			for j < len(raw) && (hex ? is_hex(raw[j]) : (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
-			if j == start { strings.allocator_builder_append_byte(&b, '&'); i += 1; continue }
+			if j == start { strings.builder_write_byte(&b, '&'); i += 1; continue }
 			code, parsed := strconv.parse_uint(raw[start:j], hex ? 16 : 10)
 			if !parsed || code == 0 || code > SCAN_MAX_CODE_POINT { return "", false }
 			enc, n := utf8.encode_rune(rune(code))
-			strings.allocator_builder_append_string(&b, string(enc[:n]))
+			strings.builder_write_string(&b, string(enc[:n]))
 			if j < len(raw) && raw[j] == ';' { j += 1 }
 			i = j
 			continue
@@ -156,22 +156,22 @@ decode_value :: proc(raw: string) -> (value: string, ok: bool) {
 		for j < len(raw) && (is_letter(raw[j]) || (raw[j] >= '0' && raw[j] <= '9')) { j += 1 }
 		name := raw[i + 1:j]
 		semi := j < len(raw) && raw[j] == ';'
-		if name == "" { strings.allocator_builder_append_byte(&b, '&'); i += 1; continue }
+		if name == "" { strings.builder_write_byte(&b, '&'); i += 1; continue }
 		if semi {
 			r, known := named_reference(name)
 			if !known { return "", false }
-			strings.allocator_builder_append_byte(&b, r)
+			strings.builder_write_byte(&b, r)
 			i = j + 1
 			continue
 		}
 		// no `;`: before `=` it is text (`&copy=1`), and so is an alphanumeric run longer than any such name; a run that equals one
 		// is the reference, and only the markup's are decoded here
-		if j < len(raw) && raw[j] == '=' { strings.allocator_builder_append_string(&b, raw[i:j]); i = j; continue }
-		if r, known := named_reference(name); known && name != "apos" { strings.allocator_builder_append_byte(&b, r); i = j; continue }
-		if len(name) > SCAN_LEGACY_NAME_MAX { strings.allocator_builder_append_string(&b, raw[i:j]); i = j; continue }
+		if j < len(raw) && raw[j] == '=' { strings.builder_write_string(&b, raw[i:j]); i = j; continue }
+		if r, known := named_reference(name); known && name != "apos" { strings.builder_write_byte(&b, r); i = j; continue }
+		if len(name) > SCAN_LEGACY_NAME_MAX { strings.builder_write_string(&b, raw[i:j]); i = j; continue }
 		return "", false
 	}
-	return strings.allocator_builder_to_string(&b), true
+	return strings.to_string(&b), true
 }
 
 @(private = "file")
@@ -224,10 +224,10 @@ read_tag :: proc(data: []byte, at: int, attrs: ^collections.Array(Scan_Attr)) ->
 		if wanted && attrs.count < SCAN_MAX_ATTRS {
 			lower := base.ascii_lower(attr_name, context.temp_allocator)
 			dup := false
-			for &a in collections.array_alloc_slice(attrs) { if a.name == lower { dup = true; break } }
+			for &a in collections.to_slice(attrs) { if a.name == lower { dup = true; break } }
 			if !dup {
 				v, ok := decode_value(value)
-				collections.array_alloc_append(attrs, Scan_Attr{name = lower, value = v, bad = !ok})
+				collections.append(attrs, Scan_Attr{name = lower, value = v, bad = !ok})
 			}
 		}
 	}
@@ -422,7 +422,7 @@ scan_feed :: proc(s: ^Preload_Scanner, data: []byte) {
 					continue
 				}
 			}
-			collections.array_alloc_clear(&s.attrs)
+			collections.clear(&s.attrs)
 			name, self_closing, end := read_tag(data, from, &s.attrs)
 			if end < 0 {
 				s.pos = at
@@ -430,7 +430,7 @@ scan_feed :: proc(s: ^Preload_Scanner, data: []byte) {
 				return
 			}
 			s.pos = end
-			tag_seen(s, base.ascii_lower(name, context.temp_allocator), closing, self_closing, collections.array_alloc_slice(&s.attrs))
+			tag_seen(s, base.ascii_lower(name, context.temp_allocator), closing, self_closing, collections.to_slice(&s.attrs))
 		case:
 			s.pos = at + 1
 		}

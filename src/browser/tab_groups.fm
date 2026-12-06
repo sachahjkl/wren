@@ -63,8 +63,8 @@ Tab_Group :: struct {
 }
 
 tab_groups_destroy :: proc(groups: ^collections.Array(Tab_Group)) {
-	for g in collections.array_alloc_slice(groups) { memory.allocator_free_string(context.allocator, g.name) }
-	collections.array_alloc_destroy(groups)
+	for g in collections.to_slice(groups) { memory.free(g.name, context.allocator) }
+	collections.destroy(groups)
 	groups^ = nil
 }
 
@@ -101,30 +101,30 @@ tabs_normalize :: proc(tabs: []^Tab, current: int) -> int {
 	for t in tabs { if t.pinned { t.group = 0 } }
 	if tabs_in_order(tabs) { return current }
 	cur: ^Tab = current >= 0 && current < len(tabs) ? tabs[current] : nil
-	out := collections.array_alloc_make(context.temp_allocator, ^Tab, len(tabs))
-	for t in tabs { if t.pinned { collections.array_alloc_append(&out, t) } }
-	placed := collections.map_alloc_make(context.temp_allocator, u64, bool, 8)
+	out := collections.array_make(^Tab, len(tabs), context.temp_allocator)
+	for t in tabs { if t.pinned { collections.append(&out, t) } }
+	placed := collections.map_make(u64, bool, 8, context.temp_allocator)
 	for t, i in tabs {
 		if t.pinned { continue }
-		if t.group == 0 { collections.array_alloc_append(&out, t); continue }
-		if collections.map_alloc_has(&placed, t.group) { continue }
-		collections.map_alloc_set(&placed, t.group, true)
-		for u in tabs[i:] { if !u.pinned && u.group == t.group { collections.array_alloc_append(&out, u) } }
+		if t.group == 0 { collections.append(&out, t); continue }
+		if collections.has(&placed, t.group) { continue }
+		collections.set(&placed, t.group, true)
+		for u in tabs[i:] { if !u.pinned && u.group == t.group { collections.append(&out, u) } }
 	}
-	copy(tabs, collections.array_alloc_slice(&out))
+	copy(tabs, collections.to_slice(&out))
 	for t, i in tabs { if t == cur { return i } }
 	return current
 }
 
 // The groups without a tab go; a tab whose group is not one of the window's is in none.
 tab_groups_prune :: proc(tabs: []^Tab, groups: ^collections.Array(Tab_Group)) {
-	for t in tabs { if t.group != 0 && group_index(collections.array_alloc_slice(groups), t.group) < 0 { t.group = 0 } }
+	for t in tabs { if t.group != 0 && group_index(collections.to_slice(groups), t.group) < 0 { t.group = 0 } }
 	for i := groups.count - 1; i >= 0; i -= 1 {
 		used := false
 		for t in tabs { if t.group == groups.data[i].id { used = true; break } }
 		if !used {
-			memory.allocator_free_string(context.allocator, groups.data[i].name)
-			collections.array_alloc_ordered_remove(groups, i)
+			memory.free(groups.data[i].name, context.allocator)
+			collections.ordered_remove(groups, i)
 		}
 	}
 }
@@ -163,9 +163,9 @@ group_next_color :: proc(groups: []Tab_Group) -> Group_Color {
 tabs_fix :: proc(app: ^App, w: ^Browser_Window) {
 	tabs := window_tabs(app, w)
 	cur := window_current(app, w)
-	cur^ = tabs_normalize(collections.array_alloc_slice(tabs), cur^)
-	tab_groups_prune(collections.array_alloc_slice(tabs), &w.groups)
-	tree_repair(collections.array_alloc_slice(tabs))   // tab_tree.odin: a parent the order no longer allows goes
+	cur^ = tabs_normalize(collections.to_slice(tabs), cur^)
+	tab_groups_prune(collections.to_slice(tabs), &w.groups)
+	tree_repair(collections.to_slice(tabs))   // tab_tree.odin: a parent the order no longer allows goes
 	group_reveal_current(app, w)
 	window_request(app, w, 2)
 	recovery_touch(app)
@@ -175,7 +175,7 @@ tabs_fix :: proc(app: ^App, w: ^Browser_Window) {
 group_reveal_current :: proc(app: ^App, w: ^Browser_Window) {
 	t := window_current_tab(app, w)
 	if t == nil || t.group == 0 { return }
-	if gi := group_index(collections.array_alloc_slice(&w.groups), t.group); gi >= 0 && w.groups.data[gi].collapsed {
+	if gi := group_index(collections.to_slice(&w.groups), t.group); gi >= 0 && w.groups.data[gi].collapsed {
 		w.groups.data[gi].collapsed = false
 		window_request(app, w, 2)
 	}
@@ -185,10 +185,10 @@ tab_set_pinned :: proc(app: ^App, t: ^Tab, on: bool) {
 	w, i := window_of_tab(app, t)
 	if w == nil || t.pinned == on { return }
 	tabs := window_tabs(app, w)
-	others := pinned_count(collections.array_alloc_slice(tabs)) - (t.pinned ? 1 : 0)
+	others := pinned_count(collections.to_slice(tabs)) - (t.pinned ? 1 : 0)
 	t.pinned, t.group = on, 0
 	cur := window_current(app, w)
-	cur^ = list_move(collections.array_alloc_slice(tabs), i, clamp(others, 0, tabs.count - 1), cur^)   // (the end of the pinned tabs, or the start of the others)
+	cur^ = list_move(collections.to_slice(tabs), i, clamp(others, 0, tabs.count - 1), cur^)   // (the end of the pinned tabs, or the start of the others)
 	tabs_fix(app, w)
 }
 
@@ -198,8 +198,8 @@ tab_group_new :: proc(app: ^App, t: ^Tab, name: string = "") -> u64 {
 	if w == nil { return 0 }
 	if t.pinned { tab_set_pinned(app, t, false) }
 	id: u64 = 1
-	for g in collections.array_alloc_slice(&w.groups) { id = max(id, g.id + 1) }
-	collections.array_alloc_append(&w.groups, Tab_Group{id = id, name = group_name_clone(app, name), color = group_next_color(collections.array_alloc_slice(&w.groups))})
+	for g in collections.to_slice(&w.groups) { id = max(id, g.id + 1) }
+	collections.append(&w.groups, Tab_Group{id = id, name = group_name_clone(app, name), color = group_next_color(collections.to_slice(&w.groups))})
 	tab_group_add(app, t, id)
 	return id
 }
@@ -207,13 +207,13 @@ tab_group_new :: proc(app: ^App, t: ^Tab, name: string = "") -> u64 {
 // The tab joins group `id` of its window, after the group's last tab.
 tab_group_add :: proc(app: ^App, t: ^Tab, id: u64) {
 	w, i := window_of_tab(app, t)
-	if w == nil || group_index(collections.array_alloc_slice(&w.groups), id) < 0 { return }
+	if w == nil || group_index(collections.to_slice(&w.groups), id) < 0 { return }
 	tabs := window_tabs(app, w)
 	if t.pinned { t.pinned = false }
-	_, last := group_span(collections.array_alloc_slice(tabs), id, t)
+	_, last := group_span(collections.to_slice(tabs), id, t)
 	t.group = id
 	cur := window_current(app, w)
-	if last >= 0 { cur^ = list_move(collections.array_alloc_slice(tabs), i, i < last ? last : last + 1, cur^) }
+	if last >= 0 { cur^ = list_move(collections.to_slice(tabs), i, i < last ? last : last + 1, cur^) }
 	tabs_fix(app, w)
 }
 
@@ -222,22 +222,22 @@ tab_group_leave :: proc(app: ^App, t: ^Tab) {
 	w, i := window_of_tab(app, t)
 	if w == nil || t.group == 0 { return }
 	tabs := window_tabs(app, w)
-	_, last := group_span(collections.array_alloc_slice(tabs), t.group, t)
+	_, last := group_span(collections.to_slice(tabs), t.group, t)
 	t.group = 0
 	cur := window_current(app, w)
-	if last > i { cur^ = list_move(collections.array_alloc_slice(tabs), i, last, cur^) }
+	if last > i { cur^ = list_move(collections.to_slice(tabs), i, last, cur^) }
 	tabs_fix(app, w)
 }
 
 // Collapses or expands a group. Collapsing the group of the current tab selects the nearest tab outside it (none: it stays open).
 group_set_collapsed :: proc(app: ^App, w: ^Browser_Window, id: u64, on: bool) {
-	gi := group_index(collections.array_alloc_slice(&w.groups), id)
+	gi := group_index(collections.to_slice(&w.groups), id)
 	if gi < 0 || w.groups.data[gi].collapsed == on { return }
 	if on {
 		tabs := window_tabs(app, w)
 		cur := window_current(app, w)
 		if cur^ < tabs.count && tabs.data[cur^].group == id {
-			first, last := group_span(collections.array_alloc_slice(tabs), id)
+			first, last := group_span(collections.to_slice(tabs), id)
 			other := last + 1 < tabs.count ? last + 1 : first - 1
 			if other < 0 { return }
 			window_select(app, w, other)
@@ -249,16 +249,16 @@ group_set_collapsed :: proc(app: ^App, w: ^Browser_Window, id: u64, on: bool) {
 }
 
 group_rename :: proc(app: ^App, w: ^Browser_Window, id: u64, name: string) {
-	gi := group_index(collections.array_alloc_slice(&w.groups), id)
+	gi := group_index(collections.to_slice(&w.groups), id)
 	if gi < 0 { return }
-	memory.allocator_free_string(context.allocator, w.groups.data[gi].name)
+	memory.free(w.groups.data[gi].name, context.allocator)
 	w.groups.data[gi].name = group_name_clone(app, name)
 	window_request(app, w, 2)
 	recovery_touch(app)
 }
 
 group_set_color :: proc(app: ^App, w: ^Browser_Window, id: u64, c: Group_Color) {
-	gi := group_index(collections.array_alloc_slice(&w.groups), id)
+	gi := group_index(collections.to_slice(&w.groups), id)
 	if gi < 0 { return }
 	w.groups.data[gi].color = c
 	window_request(app, w, 2)
@@ -267,7 +267,7 @@ group_set_color :: proc(app: ^App, w: ^Browser_Window, id: u64, c: Group_Color) 
 
 // Its tabs stay where they are, in no group.
 group_ungroup :: proc(app: ^App, w: ^Browser_Window, id: u64) {
-	for t in collections.array_alloc_slice(window_tabs(app, w)) { if t.group == id { t.group = 0 } }
+	for t in collections.to_slice(window_tabs(app, w)) { if t.group == id { t.group = 0 } }
 	tabs_fix(app, w)
 }
 
@@ -288,7 +288,7 @@ group_name_clone :: proc(app: ^App, name: string) -> string {
 		if n == max_chars { cut = b; break }
 		n += 1
 	}
-	return strings.clone_or_empty(context.allocator, s[:cut])
+	return (strings.clone(s[:cut], context.allocator) or_else "")
 }
 
 // What a group is called where it has no name.
@@ -296,7 +296,7 @@ group_label :: proc(g: Tab_Group, tabs: []^Tab) -> string {
 	if g.name != "" { return g.name }
 	n := 0
 	for t in tabs { if t.group == g.id { n += 1 } }
-	return fmt.printf_alloc(context.temp_allocator, i18n.tr("%d tabs"), fmt.value(n))
+	return fmt.temp(i18n.tr("{} tabs"), n)
 }
 
 // The current tab of window `w` becomes the one at `i` (w active or not).
@@ -319,12 +319,12 @@ tab_menu_group_items :: proc(app: ^App, t: ^Tab) {
 	if ui.menu_item(t.pinned ? i18n.tr("Unpin tab") : i18n.tr("Pin tab"), icon = t.pinned ? lucide.PIN_OFF : command_icon("tab.pin")).clicked { tab_set_pinned(app, t, !t.pinned); ui.menu_close(); return }
 	if ui.menu_item(i18n.tr("Add tab to a new group"), icon = command_icon("tab.group_new")).clicked { _ = tab_group_new(app, t); ui.menu_close(); return }
 	others := 0
-	for g in collections.array_alloc_slice(&w.groups) { if g.id != t.group { others += 1 } }
+	for g in collections.to_slice(&w.groups) { if g.id != t.group { others += 1 } }
 	if others > 0 {
-		if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###add_to_group_sub", fmt.value(i18n.tr("Add tab to group"))), icon = lucide.LAYERS_2) {
-			for g in collections.array_alloc_slice(&w.groups) {
+		if ui.menu_submenu(fmt.temp("{}###add_to_group_sub", i18n.tr("Add tab to group")), icon = lucide.LAYERS_2) {
+			for g in collections.to_slice(&w.groups) {
 				if g.id == t.group { continue }
-				if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###grp_%d", fmt.value(group_label(g, collections.array_alloc_slice(window_tabs(app, w)))), fmt.value(g.id)), icon = lucide.LAYERS_2).clicked { tab_group_add(app, t, g.id); ui.menu_close(); return }
+				if ui.menu_item(fmt.temp("{}###grp_{}", group_label(g, collections.to_slice(window_tabs(app, w))), g.id), icon = lucide.LAYERS_2).clicked { tab_group_add(app, t, g.id); ui.menu_close(); return }
 			}
 		}
 	}
@@ -334,14 +334,14 @@ tab_menu_group_items :: proc(app: ^App, t: ^Tab) {
 // A group header's menu: rename, colour, a new tab in it, ungroup, close.
 group_menu_items :: proc(app: ^App, id: u64) {
 	w := active_window(app)
-	gi := group_index(collections.array_alloc_slice(&w.groups), id)
+	gi := group_index(collections.to_slice(&w.groups), id)
 	if gi < 0 { ui.menu_close(); return }
 	g := w.groups.data[gi]
 	if ui.menu_item(i18n.tr("Rename group"), icon = command_icon("tab.group_rename")).clicked { group_rename_begin(app, id); ui.menu_close(); return }
 	if ui.menu_item(g.collapsed ? i18n.tr("Expand group") : i18n.tr("Collapse group"), icon = g.collapsed ? lucide.CHEVRON_DOWN : lucide.CHEVRON_UP).clicked { group_set_collapsed(app, w, id, !g.collapsed) }
-	if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###group_color_sub", fmt.value(i18n.tr("Colour"))), icon = lucide.PALETTE) {
+	if ui.menu_submenu(fmt.temp("{}###group_color_sub", i18n.tr("Colour")), icon = lucide.PALETTE) {
 		for c in Group_Color {
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###gc_%s", fmt.value(i18n.tr(GROUP_COLOR_NAMES[c])), fmt.value(GROUP_COLOR_NAMES[c])), checked = g.color == c).clicked { group_set_color(app, w, id, c) }
+			if ui.menu_item(fmt.temp("{}###gc_{}", i18n.tr(GROUP_COLOR_NAMES[c]), GROUP_COLOR_NAMES[c]), checked = g.color == c).clicked { group_set_color(app, w, id, c) }
 		}
 	}
 	ui.menu_separator()

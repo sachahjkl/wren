@@ -99,9 +99,9 @@ row_gaps_in :: proc(img: e2e.Image, box: e2e.Rect, hue: Hue = Hue.Red) -> (gaps:
 open_page :: proc(t: ^testing.T, body: string, size := DECO_SIZE, url_tail: string = "", prefs: []string = nil, loc := #caller_location) -> ^e2e.Session {
 	s := e2e.start(t, {pixels = true, size = size, dpi = e2e.DPI_ONE, prefs = prefs}, loc)
 	dir := e2e.temp_folder(t)
-	e2e.copy_file(fmt.printf_alloc(context.temp_allocator, "%s/examples/site/fonts/roboto.ttf", fmt.value(e2e.repo_root())), fmt.printf_alloc(context.temp_allocator, "%s/roboto.ttf", fmt.value(dir)))
-	url := e2e.file_page(dir, "deco.html", (strings.concatenate(context.temp_allocator, []string{DECO_STYLE, body}) or_else ""))
-	e2e.navigate(s, (strings.concatenate(context.temp_allocator, []string{url, url_tail}) or_else ""))
+	e2e.copy_file(fmt.temp("{}/examples/site/fonts/roboto.ttf", e2e.repo_root()), fmt.temp("{}/roboto.ttf", dir))
+	url := e2e.file_page(dir, "deco.html", (strings.concatenate([]string{DECO_STYLE, body}, context.temp_allocator) or_else ""))
+	e2e.navigate(s, (strings.concatenate([]string{url, url_tail}, context.temp_allocator) or_else ""))
 	e2e.eval(s, "document.fonts.ready.then(() => 1)", await = true, loc = loc)
 	e2e.wait_frames(s, loc = loc)
 	return s
@@ -144,11 +144,11 @@ each_style_of_a_line_is_drawn_as_it_says :: proc(t: ^testing.T) {
 	dotted := ink_in(img, window_of(s, "#dotted"))
 	wavy := ink_in(img, window_of(s, "#wavy"))
 	far := ink_in(img, window_of(s, "#far"))
-	testing.expectf(t, solid.bands == 1 && solid.gaps == 0 && solid.rows == 2, "a solid line, 2 px: %v", fmt.value("<Ink>"))
-	testing.expectf(t, double.bands == 2 && double.gaps == 0, "a double line is two: %v", fmt.value("<Ink>"))
-	testing.expectf(t, dotted.bands == 1 && dotted.gaps > solid.columns / 8, "a dotted line has gaps: %v", fmt.value("<Ink>"))
-	testing.expectf(t, wavy.rows > solid.rows && wavy.gaps == 0, "a wave goes up and down, unbroken: %v", fmt.value("<Ink>"))
-	testing.expectf(t, far.top > solid.top - int(window_of(s, "#solid").y) + int(window_of(s, "#far").y), "text-underline-offset moves it down: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, solid.bands == 1 && solid.gaps == 0 && solid.rows == 2, "a solid line, 2 px: {}", "<Ink>")
+	testing.expectf(t, double.bands == 2 && double.gaps == 0, "a double line is two: {}", "<Ink>")
+	testing.expectf(t, dotted.bands == 1 && dotted.gaps > solid.columns / 8, "a dotted line has gaps: {}", "<Ink>")
+	testing.expectf(t, wavy.rows > solid.rows && wavy.gaps == 0, "a wave goes up and down, unbroken: {}", "<Ink>")
+	testing.expectf(t, far.top > solid.top - int(window_of(s, "#solid").y) + int(window_of(s, "#far").y), "text-underline-offset moves it down: {}, {}", "<Ink>", "<Ink>")
 }
 
 @(test)
@@ -156,8 +156,8 @@ a_highlight_draws_its_line_under_its_words_alone :: proc(t: ^testing.T) {
 	s := open_page(t, STYLES_PAGE)
 	box := window_of(s, "#marked")
 	marked := ink_in(e2e.capture(s), box)
-	testing.expectf(t, marked.rows > 2, "the wave of ::highlight(): %v", fmt.value("<Ink>"))
-	testing.expectf(t, marked.first_x > int(box.x) && marked.columns < int(box.w) / 3, "over its range only: %v of (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, marked.rows > 2, "the wave of ::highlight(): {}", "<Ink>")
+	testing.expectf(t, marked.first_x > int(box.x) && marked.columns < int(box.w) / 3, "over its range only: {} of ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 }
 
 @(test)
@@ -191,18 +191,18 @@ a_line_skips_the_ink_it_meets :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	auto := ink_in(img, window_of(s, "#auto"))
 	none := ink_in(img, window_of(s, "#none"))
-	testing.expectf(t, none.gaps == 0, "none: unbroken: %v", fmt.value("<Ink>"))
-	testing.expectf(t, auto.gaps >= 4 && auto.columns < none.columns - 8, "auto: around g, y, p, y, j, p, g: %v of %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, none.gaps == 0, "none: unbroken: {}", "<Ink>")
+	testing.expectf(t, auto.gaps >= 4 && auto.columns < none.columns - 8, "auto: around g, y, p, y, j, p, g: {} of {}", "<Ink>", "<Ink>")
 	wave := ink_in(img, window_of(s, "#wave"))
-	testing.expectf(t, wave.gaps >= 4, "a wave skips too: %v", fmt.value("<Ink>"))
+	testing.expectf(t, wave.gaps >= 4, "a wave skips too: {}", "<Ink>")
 	rtl := ink_in(img, window_of(s, "#rtl"))
-	testing.expectf(t, rtl.gaps >= 4, "right to left: %v", fmt.value("<Ink>"))
+	testing.expectf(t, rtl.gaps >= 4, "right to left: {}", "<Ink>")
 	through := ink_in(img, window_of(s, "#through"))
-	testing.expectf(t, through.gaps == 0, "a line-through is never cut: %v", fmt.value("<Ink>"))
+	testing.expectf(t, through.gaps == 0, "a line-through is never cut: {}", "<Ink>")
 	cjk_auto := ink_in(img, window_of(s, "#cjk-auto"))
 	cjk_all := ink_in(img, window_of(s, "#cjk-all"))
-	testing.expectf(t, cjk_auto.gaps == 0, "auto goes through ideographs: %v", fmt.value("<Ink>"))
-	testing.expectf(t, cjk_all.gaps > 0, "all does not: %v", fmt.value("<Ink>"))
+	testing.expectf(t, cjk_auto.gaps == 0, "auto goes through ideographs: {}", "<Ink>")
+	testing.expectf(t, cjk_all.gaps > 0, "all does not: {}", "<Ink>")
 }
 
 // The gap is of the line's thickness on each side of the ink: more ink out of a thick line.
@@ -212,7 +212,7 @@ the_gap_follows_the_thickness :: proc(t: ^testing.T) {
 <p id=thin>gypsy jpg</p><p id=thick>gypsy jpg</p>`)
 	img := e2e.capture(s)
 	thin, thick := ink_in(img, window_of(s, "#thin")), ink_in(img, window_of(s, "#thick"))
-	testing.expectf(t, thick.columns < thin.columns - 6, "%v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, thick.columns < thin.columns - 6, "{}, {}", "<Ink>", "<Ink>")
 }
 
 // Each box keeps its line, style, colour and thickness; the outer one is under the inner one.
@@ -231,17 +231,17 @@ each_decorating_box_keeps_its_line :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	box := window_of(s, "#nested")
 	red, blue, green := ink_in(img, box, .Red), ink_in(img, box, .Blue), ink_in(img, box, .Green)
-	testing.expectf(t, red.rows > 3 && red.gaps == 0, "the wave of <u>, 3 px, over all its text: %v", fmt.value("<Ink>"))
-	testing.expectf(t, blue.gaps > 8, "the dots of <s>, over all its text: %v", fmt.value("<Ink>"))
-	testing.expectf(t, abs(red.last_x - blue.last_x) < 8 && red.first_x == blue.first_x, "the same length: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
-	testing.expectf(t, red.top > blue.top, "under, through: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
-	testing.expectf(t, green.rows == 4 && green.columns < red.columns / 2 && green.top < blue.top, "the overline of the inner box, over it alone: %v", fmt.value("<Ink>"))
+	testing.expectf(t, red.rows > 3 && red.gaps == 0, "the wave of <u>, 3 px, over all its text: {}", "<Ink>")
+	testing.expectf(t, blue.gaps > 8, "the dots of <s>, over all its text: {}", "<Ink>")
+	testing.expectf(t, abs(red.last_x - blue.last_x) < 8 && red.first_x == blue.first_x, "the same length: {}, {}", "<Ink>", "<Ink>")
+	testing.expectf(t, red.top > blue.top, "under, through: {}, {}", "<Ink>", "<Ink>")
+	testing.expectf(t, green.rows == 4 && green.columns < red.columns / 2 && green.top < blue.top, "the overline of the inner box, over it alone: {}", "<Ink>")
 	// a box's line stays where its font and baseline put it, whatever its inner boxes are
 	sized := window_of(s, "#sized")
 	line := ink_in(img, sized)
-	testing.expectf(t, line.gaps == 0 && line.rows <= WAVE_ROWS, "one line over text of two sizes: %v", fmt.value("<Ink>"))
+	testing.expectf(t, line.gaps == 0 && line.rows <= WAVE_ROWS, "one line over text of two sizes: {}", "<Ink>")
 	raised := ink_in(img, window_of(s, "#raised"))
-	testing.expectf(t, raised.gaps == 0 && raised.rows <= WAVE_ROWS, "under text raised by vertical-align: %v", fmt.value("<Ink>"))
+	testing.expectf(t, raised.gaps == 0 && raised.rows <= WAVE_ROWS, "under text raised by vertical-align: {}", "<Ink>")
 }
 
 // Underline and overline under the text, line-through over it (§2.6).
@@ -254,8 +254,8 @@ lines_are_painted_in_their_order :: proc(t: ^testing.T) {
   </style><p id=under>HHH</p><p id=through>HHH</p>`)
 	img := e2e.capture(s)
 	under, through := ink_in(img, window_of(s, "#under")), ink_in(img, window_of(s, "#through"))
-	testing.expectf(t, under.gaps >= 2, "the glyphs are over an underline: %v", fmt.value("<Ink>"))
-	testing.expectf(t, through.gaps == 0, "a line-through is over them: %v", fmt.value("<Ink>"))
+	testing.expectf(t, under.gaps >= 2, "the glyphs are over an underline: {}", "<Ink>")
+	testing.expectf(t, through.gaps == 0, "a line-through is over them: {}", "<Ink>")
 }
 
 @(test)
@@ -268,7 +268,7 @@ a_shadow_has_the_lines_too :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	box := window_of(s, "#flat")
 	red, blue := ink_in(img, box, .Red), ink_in(img, {box.x, box.y + box.h - 20, box.w, 20}, .Blue)
-	testing.expectf(t, blue.columns >= red.columns - 2, "the shadow of the line: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, blue.columns >= red.columns - 2, "the shadow of the line: {}, {}", "<Ink>", "<Ink>")
 	box = window_of(s, "#blurred")
 	testing.expectf(t, ink_in(img, {box.x, box.y + box.h - 16, box.w, 16}, .Blue).columns > 40, "blurred, through a layer")
 }
@@ -297,8 +297,8 @@ a_line_is_placed_and_sized_as_it_says :: proc(t: ^testing.T) {
 	auto, _ := top_of(s, img, "#auto")
 	font_top, _ := top_of(s, img, "#font")
 	under, _ := top_of(s, img, "#under")
-	testing.expectf(t, font_top != auto, "from-font: %d, auto: %d", fmt.value(font_top), fmt.value(auto))
-	testing.expectf(t, under > auto && under > font_top, "under: below the descent: %d, %d", fmt.value(under), fmt.value(auto))
+	testing.expectf(t, font_top != auto, "from-font: {}, auto: {}", font_top, auto)
+	testing.expectf(t, under > auto && under > font_top, "under: below the descent: {}, {}", under, auto)
 	_, from := top_of(s, img, "#from")
 	testing.expect_value(t, from.rows, ROBOTO_UNDERLINE_ROWS)
 	_, percent := top_of(s, img, "#percent")
@@ -306,7 +306,7 @@ a_line_is_placed_and_sized_as_it_says :: proc(t: ^testing.T) {
 	offset, _ := top_of(s, img, "#offset")
 	inherited, _ := top_of(s, img, "#inherited")
 	// half an em from the baseline: 32 px of 64, and 16 px of 32 where the percentage inherited as one
-	testing.expectf(t, offset - auto > 20 && inherited < offset, "percentages of 1em: %d, %d, %d", fmt.value(offset), fmt.value(inherited), fmt.value(auto))
+	testing.expectf(t, offset - auto > 20 && inherited < offset, "percentages of 1em: {}, {}, {}", offset, inherited, auto)
 }
 
 @(test)
@@ -322,12 +322,12 @@ ends_of_a_line_are_as_it_says :: proc(t: ^testing.T) {
   </style><p id=default>   some   words   </p><p id=none>   some   words   </p><p id=all>   some   words</p><p id=plain>some words</p><p id=inset>some words</p><p id=rtl>some words</p>`)
 	img := e2e.capture(s)
 	dflt, none, all := ink_in(img, window_of(s, "#default")), ink_in(img, window_of(s, "#none")), ink_in(img, window_of(s, "#all"))
-	testing.expectf(t, dflt.columns < none.columns - 20 && dflt.gaps == 0, "by default the spaces at the ends of a line are out: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
-	testing.expectf(t, all.gaps == 1, "all: inside too: %v", fmt.value("<Ink>"))
+	testing.expectf(t, dflt.columns < none.columns - 20 && dflt.gaps == 0, "by default the spaces at the ends of a line are out: {}, {}", "<Ink>", "<Ink>")
+	testing.expectf(t, all.gaps == 1, "all: inside too: {}", "<Ink>")
 	plain, inset := ink_in(img, window_of(s, "#plain")), ink_in(img, window_of(s, "#inset"))
-	testing.expectf(t, inset.first_x == plain.first_x + 20 && inset.last_x == plain.last_x - 40, "text-decoration-inset: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, inset.first_x == plain.first_x + 20 && inset.last_x == plain.last_x - 40, "text-decoration-inset: {}, {}", "<Ink>", "<Ink>")
 	rtl := ink_in(img, window_of(s, "#rtl"))
-	testing.expectf(t, rtl.columns == inset.columns, "right to left, the start on the right: %v", fmt.value("<Ink>"))
+	testing.expectf(t, rtl.columns == inset.columns, "right to left, the start on the right: {}", "<Ink>")
 }
 
 @(test)
@@ -345,22 +345,22 @@ emphasis_marks_go_where_they_say :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	box := window_of(s, "#over")
 	over := ink_in(img, box)
-	testing.expectf(t, over.bands == 1 && over.gaps == 2 && over.top - int(box.y) < 40, "a mark over each letter: %v", fmt.value("<Ink>"))
+	testing.expectf(t, over.bands == 1 && over.gaps == 2 && over.top - int(box.y) < 40, "a mark over each letter: {}", "<Ink>")
 	box = window_of(s, "#under")
 	under := ink_in(img, box)
-	testing.expectf(t, under.bands == 1 && under.gaps == 2 && under.top - int(box.y) > 55, "under: %v", fmt.value("<Ink>"))
+	testing.expectf(t, under.bands == 1 && under.gaps == 2 && under.top - int(box.y) > 55, "under: {}", "<Ink>")
 	testing.expectf(t, ink_in(img, window_of(s, "#shorthand")).gaps >= 2, "the -webkit- shorthand and a string")
 	skipped := ink_in(img, window_of(s, "#skipped"))
-	testing.expectf(t, skipped.gaps == 1, "not over a space or a period: %v", fmt.value("<Ink>"))
+	testing.expectf(t, skipped.gaps == 1, "not over a space or a period: {}", "<Ink>")
 	rtl := ink_in(img, window_of(s, "#rtl"))
-	testing.expectf(t, rtl.gaps == 2 && rtl.first_x > 100, "right to left too: %v", fmt.value("<Ink>"))
+	testing.expectf(t, rtl.gaps == 2 && rtl.first_x > 100, "right to left too: {}", "<Ink>")
 	box = window_of(s, "#vertical")
 	vertical := ink_in(img, box)
-	testing.expectf(t, vertical.columns > 0 && vertical.first_x > int(box.x + box.w / 2) + 10, "right of a vertical line: %v in (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, vertical.columns > 0 && vertical.first_x > int(box.x + box.w / 2) + 10, "right of a vertical line: {} in ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 	testing.expectf(t, row_gaps_in(img, box) == 2, "one each")
 	box = window_of(s, "#left")
 	left := ink_in(img, box)
-	testing.expectf(t, left.columns > 0 && left.last_x < int(box.x + box.w / 2) - 10, "left: %v in (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, left.columns > 0 && left.last_x < int(box.x + box.w / 2) - 10, "left: {} in ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 }
 
 @(test)
@@ -372,7 +372,7 @@ glyphs_have_a_stroke_of_their_own :: proc(t: ^testing.T) {
   </style><p id=stroke>HO</p><p id=hollow>HO</p><p id=plain>HO</p>`)
 	img := e2e.capture(s)
 	stroke, black := ink_in(img, window_of(s, "#stroke")), ink_in(img, window_of(s, "#stroke"), .Black)
-	testing.expectf(t, stroke.columns > 40 && black.columns > 20, "a red edge around black: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, stroke.columns > 40 && black.columns > 20, "a red edge around black: {}, {}", "<Ink>", "<Ink>")
 	testing.expectf(t, ink_in(img, window_of(s, "#hollow"), .Black).columns == 0 && ink_in(img, window_of(s, "#hollow")).columns > 40, "only the edge")
 	testing.expect_value(t, ink_in(img, window_of(s, "#plain")).columns, 0)
 }
@@ -394,13 +394,13 @@ vertical_lines_skip_and_change_sides :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	box := window_of(s, "#left")
 	left := ink_in(img, box)
-	testing.expectf(t, left.last_x < int(box.x + box.w / 2), "left: %v of (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, left.last_x < int(box.x + box.w / 2), "left: {} of ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 	box = window_of(s, "#right")
 	right := ink_in(img, box)
-	testing.expectf(t, right.first_x > int(box.x + box.w / 2), "right: %v of (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, right.first_x > int(box.x + box.w / 2), "right: {} of ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 	box = window_of(s, "#over")
 	over := ink_in(img, box)
-	testing.expectf(t, over.last_x < int(box.x + box.w / 2), "an underline on the right sends the overline to the left: %v of (%v,%v,%v,%v)", fmt.value("<Ink>"), fmt.value(box.x), fmt.value(box.y), fmt.value(box.w), fmt.value(box.h))
+	testing.expectf(t, over.last_x < int(box.x + box.w / 2), "an underline on the right sends the overline to the left: {} of ({},{},{},{})", "<Ink>", box.x, box.y, box.w, box.h)
 	testing.expectf(t, row_gaps_in(img, window_of(s, "#ink")) >= 4, "skips ink down a column")
 	testing.expectf(t, row_gaps_in(img, window_of(s, "#plain")) == 0, "and not with none")
 	testing.expectf(t, row_gaps_in(img, window_of(s, "#ccw")) >= 4, "and read upwards")
@@ -440,7 +440,7 @@ overlapping_highlights_stack_by_priority :: proc(t: ^testing.T) {
 	e2e.wait_frames(s)
 	img = e2e.capture(s)
 	blue := ink_in(img, box, .Blue)
-	testing.expectf(t, blue.columns > 100 && ink_in(img, box, .Red).columns < 10, "with a higher priority high is over it: %v", fmt.value("<Ink>"))
+	testing.expectf(t, blue.columns > 100 && ink_in(img, box, .Red).columns < 10, "with a higher priority high is over it: {}", "<Ink>")
 	second := window_of(s, "#second")
 	testing.expectf(t, ink_in(img, second, .Green).rows >= 3, "a line of the highlight over the other's background")
 	e2e.eval(s, `select("sel"); 1`)
@@ -471,7 +471,7 @@ a_highlight_paints_what_it_says :: proc(t: ^testing.T) {
 	img = e2e.capture(s)
 	box = window_of(s, "#green")
 	testing.expectf(t, ink_in(img, box, .Blue).columns == 0 && ink_in(img, box, .Green).columns == 0, "the text and its lines take the highlight's color")
-	testing.expectf(t, ink_in(img, box, .Red).columns > 40, "%v", fmt.value("<Ink>"))
+	testing.expectf(t, ink_in(img, box, .Red).columns > 40, "{}", "<Ink>")
 }
 
 @(test)
@@ -492,12 +492,12 @@ a_highlight_cuts_the_text_it_is_over :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	ltr := window_of(s, "#ltr")
 	red, black := ink_in(img, ltr, .Red), ink_in(img, ltr, .Black)
-	testing.expectf(t, red.columns > 20 && black.first_x < red.first_x && black.last_x > red.last_x, "the two middle ones: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, red.columns > 20 && black.first_x < red.first_x && black.last_x > red.last_x, "the two middle ones: {}, {}", "<Ink>", "<Ink>")
 	rtl := window_of(s, "#rtl")
 	red, black = ink_in(img, rtl, .Red), ink_in(img, rtl, .Black)
-	testing.expectf(t, red.columns > 20 && black.first_x < red.first_x && black.last_x > red.last_x, "the two middle ones, the other way: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, red.columns > 20 && black.first_x < red.first_x && black.last_x > red.last_x, "the two middle ones, the other way: {}, {}", "<Ink>", "<Ink>")
 	line := ink_in(img, rtl, .Blue)
-	testing.expectf(t, line.first_x >= red.first_x - 8 && line.last_x <= red.last_x + 8 && line.columns > 20, "and its line over them alone: %v, %v", fmt.value("<Ink>"), fmt.value("<Ink>"))
+	testing.expectf(t, line.first_x >= red.first_x - 8 && line.last_x <= red.last_x + 8 && line.columns > 20, "and its line over them alone: {}, {}", "<Ink>", "<Ink>")
 	down := window_of(s, "#down")
 	testing.expectf(t, ink_in(img, down, .Red).rows > 20 && ink_in(img, down, .Red).top > ink_in(img, down, .Black).top, "and down a column")
 }
@@ -545,7 +545,7 @@ errors_have_their_lines :: proc(t: ^testing.T) {
 	img := e2e.capture(s)
 	box := window_of(s, "#spelt")
 	wave := ink_in(img, box)
-	testing.expectf(t, wave.rows > 2 && wave.first_x > int(box.x) + 20, "::spelling-error: a wave under its word: %v", fmt.value("<Ink>"))
+	testing.expectf(t, wave.rows > 2 && wave.first_x > int(box.x) + 20, "::spelling-error: a wave under its word: {}", "<Ink>")
 	e2e.mark_text(s, .Grammar_Error, "grammar", 5, 10)
 	e2e.wait_frames(s)
 	img = e2e.capture(s)
@@ -554,7 +554,7 @@ errors_have_their_lines :: proc(t: ^testing.T) {
 	e2e.wait_frames(s)
 	img = e2e.capture(s)
 	blue := ink_in(img, window_of(s, "#styled"), .Blue)
-	testing.expectf(t, blue.rows == 3 && blue.gaps == 0, "what the rule says: %v", fmt.value("<Ink>"))
+	testing.expectf(t, blue.rows == 3 && blue.gaps == 0, "what the rule says: {}", "<Ink>")
 }
 
 // Under a busy script a page is painted again from its last layout, with all of it: the wheel moves it, and every colour shows as it did.
@@ -594,8 +594,8 @@ all_of_it_shows_in_chrome_frames :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(shots), 1)
 	for hue in Hue {
 		a, b := ink_in(before, area, hue), ink_in(shots[0], area, hue)
-		testing.expectf(t, a.columns == b.columns && a.gaps == b.gaps && a.rows == b.rows, "%v: %v, then %v", fmt.value((proc "contextless" (_v: Hue) -> string { #partial switch _v { case .Red: return "Red"; case .Blue: return "Blue"; case .Green: return "Green"; case .Black: return "Black"; }; return "" })(hue)), fmt.value("<Ink>"), fmt.value("<Ink>"))
-		testing.expectf(t, a.top != b.top, "%v: the wheel moved it: %v, %v", fmt.value((proc "contextless" (_v: Hue) -> string { #partial switch _v { case .Red: return "Red"; case .Blue: return "Blue"; case .Green: return "Green"; case .Black: return "Black"; }; return "" })(hue)), fmt.value("<Ink>"), fmt.value("<Ink>"))
+		testing.expectf(t, a.columns == b.columns && a.gaps == b.gaps && a.rows == b.rows, "{}: {}, then {}", (proc "contextless" (_v: Hue) -> string { #partial switch _v { case .Red: return "Red"; case .Blue: return "Blue"; case .Green: return "Green"; case .Black: return "Black"; }; return "" })(hue), "<Ink>", "<Ink>")
+		testing.expectf(t, a.top != b.top, "{}: the wheel moved it: {}, {}", (proc "contextless" (_v: Hue) -> string { #partial switch _v { case .Red: return "Red"; case .Blue: return "Blue"; case .Green: return "Green"; case .Black: return "Black"; }; return "" })(hue), "<Ink>", "<Ink>")
 	}
 }
 
@@ -607,7 +607,7 @@ computed_values_read_back :: proc(t: ^testing.T) {
   #b { text-decoration: spelling-error; text-decoration-thickness: from-font; text-emphasis-style: "x"; text-underline-position: from-font; text-decoration-inset: auto; }
   #c { text-decoration-line: underline spelling-error; text-underline-offset: from-font; text-decoration-thickness: medium; }
   </style><p id=a>x</p><p id=b>x</p><p id=c>x</p>`)
-	value :: proc(s: ^e2e.Session, id, prop: string) -> string { return e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `getComputedStyle(document.getElementById("%s")).getPropertyValue("%s")`, fmt.value(id), fmt.value(prop))) }
+	value :: proc(s: ^e2e.Session, id, prop: string) -> string { return e2e.eval(s, fmt.temp(`getComputedStyle(document.getElementById("{}")).getPropertyValue("{}")`, id, prop)) }
 	testing.expect_value(t, value(s, "a", "text-decoration-thickness"), "25%")
 	testing.expect_value(t, value(s, "a", "text-underline-offset"), "50%")
 	testing.expect_value(t, value(s, "a", "text-underline-position"), "under left")

@@ -75,7 +75,7 @@ Semver :: [SEMVER_PARTS]int
 Tool :: struct {
 	root:     string,
 	repo:     string,   // the repository's URL in the link references (REPO_URL by default)
-	out:      ^strings.Allocator_Builder,
+	out:      ^strings.Builder,
 	errors:   collections.Array(string),
 	warnings: collections.Array(string),
 }
@@ -113,15 +113,15 @@ Changelog :: struct {
 
 // The subcommand: `wrentool changelog <flags>`. Its exit code.
 run :: proc(args: []string) -> int {
-	out := strings.allocator_builder_make(context.allocator)
+	out := strings.builder_make(0, context.allocator)
 	code := execute(args, &out)
-	_ = os.write_standard_output(strings.allocator_builder_to_string(&out))
-	memory.allocator_free_all(context.temp_allocator)
+	_ = os.write_standard_output(strings.to_string(&out))
+	memory.free_all(context.temp_allocator)
 	return code
 }
 
 // The same, saying what it says into `out`.
-execute :: proc(args: []string, out: ^strings.Allocator_Builder) -> int {
+execute :: proc(args: []string, out: ^strings.Builder) -> int {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	flags, ok := tooling.parse_flags(args, FLAG_SPEC)
 	if !ok { return 1 }
@@ -137,7 +137,7 @@ execute :: proc(args: []string, out: ^strings.Allocator_Builder) -> int {
 	case has(flags, "-Check"):    return command_check(&t, opt(flags, "-Release"))
 	case has(flags, "-Assemble"): return command_assemble(&t, opt(flags, "-Version"), opt(flags, "-Date"), opt(flags, "-DefaultType"), opt(flags, "-Out"))
 	}
-	fmt.printf_builder(out, "%v\n", fmt.value(USAGE))
+	fmt.write(out, "{}\n", USAGE)
 	return 1
 }
 
@@ -146,8 +146,8 @@ section :: proc(root, version: string, allocator: Allocator = context.allocator)
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	t := Tool{root = root}
 	text, found := section_text(&t, version)
-	if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "error: %s\n", fmt.value(t.errors.data[0]))); return "", false }
-	return strings.clone_or_empty(allocator, text), true
+	if !found { _ = os.write_standard_error(fmt.to_string("error: {}\n", t.errors.data[0])); return "", false }
+	return (strings.clone(text, allocator) or_else ""), true
 }
 
 // What the next version brings, fragments and entries of Unreleased (what -Assemble without -Version prints). Said on standard error when a fragment is not well formed.
@@ -155,39 +155,39 @@ fragments_body :: proc(root: string, allocator: Allocator = context.allocator) -
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	t := Tool{root = root}
 	text, good := preview_text(&t, "")
-	if !good { for e in collections.array_alloc_slice(&t.errors) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "error: %s\n", fmt.value(e))) }; return "", false }
-	return strings.clone_or_empty(allocator, text), true
+	if !good { for e in collections.to_slice(&t.errors) { _ = os.write_standard_error(fmt.to_string("error: {}\n", e)) }; return "", false }
+	return (strings.clone(text, allocator) or_else ""), true
 }
 
 // What `-Check -Release version` does, saying it on standard output: ready to tag `version`?
 check_release :: proc(root, version: string, repo := REPO_URL) -> bool {
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	t := Tool{root = root, repo = repo, out = &out}
 	code := command_check(&t, version)
-	_ = os.write_standard_output(strings.allocator_builder_to_string(&out))
+	_ = os.write_standard_output(strings.to_string(&out))
 	return code == 0
 }
 
 // ---------------------------------------------------------------------------------------------------------------- small helpers
 
-die :: proc(t: ^Tool, format: string, args: ..fmt.Value) -> int {
-	fmt.printf_builder(t.out, "error: %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, format, ..args)))
+die :: proc(t: ^Tool, format: string, args: ..any) -> int {
+	fmt.write(t.out, "error: {}\n", fmt.temp(format, ..args))
 	return 1
 }
 
-fail :: proc(t: ^Tool, format: string, args: ..fmt.Value) { collections.array_alloc_append(&t.errors, fmt.printf_alloc(context.allocator, format, ..args)) }
+fail :: proc(t: ^Tool, format: string, args: ..any) { collections.append(&t.errors, fmt.to_string(format, ..args)) }
 
-join_path :: proc(parts: ..string) -> string { return (strings.join(context.allocator, parts, "/") or_else "") }
+join_path :: proc(parts: ..string) -> string { return (strings.join(parts, "/", context.allocator) or_else "") }
 
 read_text :: proc(path: string) -> (text: string, ok: bool) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { return "", false }
 	return strings.trim_prefix(string(data), UTF8_BOM), true
 }
 
 split_lines :: proc(s: string) -> []string {
-	lines := strings.split_alloc(context.allocator, s, "\n")
+	lines := (strings.split(s, "\n", context.allocator) or_else nil)
 	for &l in lines { l = strings.trim_suffix(l, "\r") }
 	return lines
 }
@@ -199,7 +199,7 @@ all_digits :: proc(s: string) -> bool {
 	return len(s) > 0
 }
 
-type_list :: proc(separator: string) -> string { return (strings.join(context.allocator, TYPE_NAMES[:], separator) or_else "") }
+type_list :: proc(separator: string) -> string { return (strings.join(TYPE_NAMES[:], separator, context.allocator) or_else "") }
 
 canonical_type :: proc(name: string) -> string {
 	n := strings.trim_space(name)
@@ -208,33 +208,33 @@ canonical_type :: proc(name: string) -> string {
 }
 
 // What an entry is by, to find it among the released ones: its first line, the spaces made one.
-entry_key :: proc(first: string) -> string { return (strings.join(context.allocator, strings.fields_alloc(context.allocator, first), " ") or_else "") }
+entry_key :: proc(first: string) -> string { return (strings.join((strings.fields(first, context.allocator) or_else nil), " ", context.allocator) or_else "") }
 
 clip :: proc(s: string, runes: int) -> string {
 	n := 0
 	for _, i in s {
-		if n == runes { return (strings.concatenate(context.allocator, []string{s[:i], "..."}) or_else "") }
+		if n == runes { return (strings.concatenate([]string{s[:i], "..."}, context.allocator) or_else "") }
 		n += 1
 	}
 	return s
 }
 
 // The time as the clock reads it (UTC in Formula std:temporal).
-local_clock :: proc(t: time.Time) -> time.Time {
+local_clock :: proc(t: time.Instant) -> time.Instant {
 	return t
 }
 
-now_local :: proc() -> time.Time { return local_clock(time.now()) }
+now_local :: proc() -> time.Instant { return local_clock(time.instant_now()) }
 
-stamp_of :: proc(t: time.Time) -> string {
-	y, m, d := time.time_date(t)
-	hh, mm, ss := time.time_clock(t)
-	return fmt.printf_alloc(context.allocator, "%04d%02d%02d-%02d%02d%02d", fmt.value(y), fmt.value(int(m)), fmt.value(d), fmt.value(hh), fmt.value(mm), fmt.value(ss))
+stamp_of :: proc(t: time.Instant) -> string {
+	y, m, d := time.date(t)
+	hh, mm, ss := time.clock(t)
+	return fmt.to_string("{:04d}{:02d}{:02d}-{:02d}{:02d}{:02d}", y, int(m), d, hh, mm, ss)
 }
 
-date_of :: proc(t: time.Time) -> string {
-	y, m, d := time.time_date(t)
-	return fmt.printf_alloc(context.allocator, "%04d-%02d-%02d", fmt.value(y), fmt.value(int(m)), fmt.value(d))
+date_of :: proc(t: time.Instant) -> string {
+	y, m, d := time.date(t)
+	return fmt.to_string("{:04d}-{:02d}-{:02d}", y, int(m), d)
 }
 
 is_iso_date :: proc(s: string) -> bool {
@@ -351,7 +351,7 @@ find_version :: proc(text: string) -> (start, end: int, ok: bool) {
 source_version :: proc(t: ^Tool) -> (version: string, ok: bool) {
 	text, read := read_text(join_path(t.root, SOURCE_VERSION_FILE))
 	start, end, found := find_version(text)
-	if !read || !found { fail(t, "%s not found in %s", fmt.value(SOURCE_VERSION_NAME), fmt.value(SOURCE_VERSION_FILE)); return "", false }
+	if !read || !found { fail(t, "{} not found in {}", SOURCE_VERSION_NAME, SOURCE_VERSION_FILE); return "", false }
 	return text[start:end], true
 }
 
@@ -360,9 +360,9 @@ write_source_version :: proc(t: ^Tool, version: string) {
 	text, read := read_text(path)
 	start, end, found := find_version(text)
 	if !read || !found || text[start:end] == version { return }
-	changed := (strings.concatenate(context.allocator, []string{text[:start], version, text[end:]}) or_else "")
-	if os.write_entire_file(path, transmute([]u8)(changed)) {
-		fmt.printf_builder(t.out, "  %s: %s %s\n", fmt.value(SOURCE_VERSION_FILE), fmt.value(SOURCE_VERSION_NAME), fmt.value(version))
+	changed := (strings.concatenate([]string{text[:start], version, text[end:]}, context.allocator) or_else "")
+	if os.write_entire_file(path, transmute([]u8)(changed)) == .None {
+		fmt.write(t.out, "  {}: {} {}\n", SOURCE_VERSION_FILE, SOURCE_VERSION_NAME, version)
 	}
 }
 
@@ -389,25 +389,25 @@ parse_type_line :: proc(line: string) -> (word: string, ok: bool) {
 	if len(s) < len("type") || !strings.equal_fold(s[:len("type")], "type") { return "", false }
 	s = strings.trim_left_space(s[len("type"):])
 	if !strings.has_prefix(s, ":") { return "", false }
-	words := strings.fields_alloc(context.allocator, s[1:])
+	words := (strings.fields(s[1:], context.allocator) or_else nil)
 	if len(words) > 1 { return "", false }
 	return len(words) == 1 ? words[0] : "", true
 }
 
 read_fragment :: proc(path, name: string) -> Fragment {
 	f := Fragment{name = name, path = path}
-	problem :: proc(f: ^Fragment, text: string) { collections.array_alloc_append(&f.problems, text) }
-	if !valid_fragment_name(name) { problem(&f, fmt.printf_alloc(context.allocator, "its name is not %s (subject: a-z, 0-9 and -)", fmt.value(FRAGMENT_PATTERN))) }
+	problem :: proc(f: ^Fragment, text: string) { collections.append(&f.problems, text) }
+	if !valid_fragment_name(name) { problem(&f, fmt.to_string("its name is not {} (subject: a-z, 0-9 and -)", FRAGMENT_PATTERN)) }
 	text, _ := read_text(path)
 	lines := split_lines(text)
 	i := 0
 	for i < len(lines) && strings.trim_space(lines[i]) == "" { i += 1 }
 	if i >= len(lines) { problem(&f, "it is empty"); return f }
 	word, is_type := parse_type_line(lines[i])
-	if !is_type { problem(&f, fmt.printf_alloc(context.allocator, "its first line is not 'type: %s'", fmt.value(type_list("|")))); return f }
+	if !is_type { problem(&f, fmt.to_string("its first line is not 'type: {}'", type_list("|"))); return f }
 	f.type = canonical_type(word)
-	if f.type == "" { problem(&f, fmt.printf_alloc(context.allocator, "unknown type '%s' (%s)", fmt.value(word), fmt.value(type_list(", ")))) }
-	body := slice.clone_or_nil(context.allocator, lines[i + 1:])
+	if f.type == "" { problem(&f, fmt.to_string("unknown type '{}' ({})", word, type_list(", "))) }
+	body := (slice.clone(lines[i + 1:], context.allocator) or_else nil)
 	for &l in body { l = strings.trim_right_space(l) }
 	for len(body) > 0 && body[0] == "" { body = body[1:] }
 	for len(body) > 0 && body[len(body) - 1] == "" { body = body[:len(body) - 1] }
@@ -424,19 +424,19 @@ read_fragment :: proc(path, name: string) -> Fragment {
 }
 
 list_dir :: proc(dir: string) -> []os.File_Info {
-	entries, err := os.read_directory_entries_err(context.allocator, dir)
+	entries, err := os.read_directory(dir, context.allocator)
 	return err == .None ? entries : nil
 }
 
 // Newest first: a version lists its latest changes at the top.
 read_fragments :: proc(t: ^Tool) -> []Fragment {
 	dir := join_path(t.root, FRAGMENT_DIR)
-	names := collections.array_alloc_make(context.allocator, string, 0)
-	for e in list_dir(dir) { if e.type != .Directory && e.name != README_NAME { collections.array_alloc_append(&names, e.name) } }
-	slice.sort_by(collections.array_alloc_slice(&names), proc(a, b: string) -> bool { return a > b })
-	frags := collections.array_alloc_make(context.allocator, Fragment, 0)
-	for n in collections.array_alloc_slice(&names) { collections.array_alloc_append(&frags, read_fragment(join_path(dir, n), n)) }
-	return collections.array_alloc_slice(&frags)
+	names := collections.array_make(string, 0, context.allocator)
+	for e in list_dir(dir) { if e.type != .Directory && e.name != README_NAME { collections.append(&names, e.name) } }
+	slice.sort_by(collections.to_slice(&names), proc(a, b: string) -> bool { return a > b })
+	frags := collections.array_make(Fragment, 0, context.allocator)
+	for n in collections.to_slice(&names) { collections.append(&frags, read_fragment(join_path(dir, n), n)) }
+	return collections.to_slice(&frags)
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the CHANGELOG
@@ -465,39 +465,39 @@ read_changelog :: proc(t: ^Tool) -> (c: Changelog, ok: bool) {
 		if strings.has_prefix(l, "### ") && len(l) > len("### ") {
 			current = -1
 			type = canonical_type(l[len("### "):])
-			if type == "" { fail(t, "%s line %d: unknown subsection '%s' under %s", fmt.value(CHANGELOG_FILE), fmt.value(i + 1), fmt.value(l), fmt.value(UNRELEASED)) }
+			if type == "" { fail(t, "{} line {}: unknown subsection '{}' under {}", CHANGELOG_FILE, i + 1, l, UNRELEASED) }
 			continue
 		}
 		if strings.has_prefix(l, "- ") {
 			e := Entry{line = i + 1, type = type}
-			collections.array_alloc_append(&e.lines, l[2:])
-			collections.array_alloc_append(&c.entries, e)
+			collections.append(&e.lines, l[2:])
+			collections.append(&c.entries, e)
 			current = c.entries.count - 1
 			continue
 		}
 		if l == "" { current = -1; continue }
-		if current >= 0 { collections.array_alloc_append(&c.entries.data[current].lines, l) } else { fail(t, "%s line %d: text under %s that is not an entry ('- ...')", fmt.value(CHANGELOG_FILE), fmt.value(i + 1), fmt.value(UNRELEASED)) }
+		if current >= 0 { collections.append(&c.entries.data[current].lines, l) } else { fail(t, "{} line {}: text under {} that is not an entry ('- ...')", CHANGELOG_FILE, i + 1, UNRELEASED) }
 	}
 	return c, true
 }
 
 // The released versions named by these lines, newest first.
 versions_of :: proc(lines: []string) -> []string {
-	versions := collections.array_alloc_make(context.allocator, string, 0)
-	for l in lines { if v, ok := heading_version(l); ok { collections.array_alloc_append(&versions, v) } }
-	return collections.array_alloc_slice(&versions)
+	versions := collections.array_make(string, 0, context.allocator)
+	for l in lines { if v, ok := heading_version(l); ok { collections.append(&versions, v) } }
+	return collections.to_slice(&versions)
 }
 
 // The link references of these versions: each one compares with the version below it, the oldest has only its tag.
 link_lines :: proc(versions: []string, repo := REPO_URL) -> collections.Array(string) {
-	links := collections.array_alloc_make(context.allocator, string, 0)
+	links := collections.array_make(string, 0, context.allocator)
 	if len(versions) == 0 { return links }
-	collections.array_alloc_append(&links, fmt.printf_alloc(context.allocator, "[Unreleased]: %s/compare/v%s...HEAD", fmt.value(repo), fmt.value(versions[0])))
+	collections.append(&links, fmt.to_string("[Unreleased]: {}/compare/v{}...HEAD", repo, versions[0]))
 	for v, i in versions {
 		if i + 1 < len(versions) {
-			collections.array_alloc_append(&links, fmt.printf_alloc(context.allocator, "[%s]: %s/compare/v%s...v%s", fmt.value(v), fmt.value(repo), fmt.value(versions[i + 1]), fmt.value(v)))
+			collections.append(&links, fmt.to_string("[{}]: {}/compare/v{}...v{}", v, repo, versions[i + 1], v))
 		} else {
-			collections.array_alloc_append(&links, fmt.printf_alloc(context.allocator, "[%s]: %s/releases/tag/v%s", fmt.value(v), fmt.value(repo), fmt.value(v)))
+			collections.append(&links, fmt.to_string("[{}]: {}/releases/tag/v{}", v, repo, v))
 		}
 	}
 	return links
@@ -505,39 +505,39 @@ link_lines :: proc(versions: []string, repo := REPO_URL) -> collections.Array(st
 
 // The form of the file (Keep a Changelog 1.1.0). What is under "## [Unreleased]" is read_changelog's: it may be untyped until -Migrate.
 check_format :: proc(t: ^Tool, c: ^Changelog) {
-	if c.unreleased < 0 { fail(t, "%s has no heading '%s'", fmt.value(CHANGELOG_FILE), fmt.value(UNRELEASED)) }
+	if c.unreleased < 0 { fail(t, "{} has no heading '{}'", CHANGELOG_FILE, UNRELEASED) }
 	if c.unreleased >= 0 && c.first_release >= 0 && c.unreleased > c.first_release {
-		fail(t, "%s line %d: '%s' must come above the released versions", fmt.value(CHANGELOG_FILE), fmt.value(c.unreleased + 1), fmt.value(UNRELEASED))
+		fail(t, "{} line {}: '{}' must come above the released versions", CHANGELOG_FILE, c.unreleased + 1, UNRELEASED)
 	}
-	seen := collections.map_alloc_make(context.allocator, string, int, 0)
+	seen := collections.map_make(string, int, 0, context.allocator)
 	previous: Semver
 	has_previous := false
 	previous_date := ""
 	in_version, in_entry := false, false
 	sub := ""
-	subs := collections.map_alloc_make(context.allocator, string, bool, 0)
+	subs := collections.map_make(string, bool, 0, context.allocator)
 	last_order := -1
 	for i in 0 ..< c.link_start {
 		l := strings.trim_right_space(c.lines[i])
 		n := i + 1
 		if strings.has_prefix(l, "## ") {
 			in_version, in_entry, sub, last_order = false, false, "", -1
-			collections.map_alloc_clear(&subs)
+			collections.clear(&subs)
 			if l == UNRELEASED { continue }
 			h, ok := strict_heading(l)
-			if !ok { fail(t, "%s line %d: '%s' is not '%s'", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(l), fmt.value(HEADING_FORM)); continue }
+			if !ok { fail(t, "{} line {}: '{}' is not '{}'", CHANGELOG_FILE, n, l, HEADING_FORM); continue }
 			in_version = true
 			if !is_iso_date(h.date) {
-				fail(t, "%s line %d: '%s' is not an ISO date (yyyy-MM-dd)", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(h.date))
+				fail(t, "{} line {}: '{}' is not an ISO date (yyyy-MM-dd)", CHANGELOG_FILE, n, h.date)
 			} else {
 				if previous_date != "" && h.date > previous_date {
-					fail(t, "%s line %d: %s is dated %s, after the version above it (%s): the newest comes first", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(h.version), fmt.value(h.date), fmt.value(previous_date))
+					fail(t, "{} line {}: {} is dated {}, after the version above it ({}): the newest comes first", CHANGELOG_FILE, n, h.version, h.date, previous_date)
 				}
 				previous_date = h.date
 			}
-			if at, twice := collections.map_alloc_get(&seen, h.version); twice { fail(t, "%s line %d: version %s twice (line %d too)", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(h.version), fmt.value(at)) } else { collections.map_alloc_set(&seen, h.version, n) }
+			if at, twice := collections.get(&seen, h.version); twice { fail(t, "{} line {}: version {} twice (line {} too)", CHANGELOG_FILE, n, h.version, at) } else { collections.set(&seen, h.version, n) }
 			if has_previous && older(previous, h.number) {
-				fail(t, "%s line %d: %s comes below %d.%d.%d: the newest comes first", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(h.version), fmt.value(previous[0]), fmt.value(previous[1]), fmt.value(previous[2]))
+				fail(t, "{} line {}: {} comes below {}.{}.{}: the newest comes first", CHANGELOG_FILE, n, h.version, previous[0], previous[1], previous[2])
 			}
 			previous, has_previous = h.number, true
 			continue
@@ -547,53 +547,53 @@ check_format :: proc(t: ^Tool, c: ^Changelog) {
 			in_entry = false
 			sub = l[len("### "):]
 			order := slice.linear_search(TYPE_NAMES[:], sub) or_else -1   // exact: "### fixed" is no section
-			if order < 0 { fail(t, "%s line %d: unknown section '%s' (%s)", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(l), fmt.value(type_list(", "))); continue }
-			if collections.map_alloc_get_or_zero(&subs, sub) {
-				fail(t, "%s line %d: section '%s' twice in one version", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(sub))
+			if order < 0 { fail(t, "{} line {}: unknown section '{}' ({})", CHANGELOG_FILE, n, l, type_list(", ")); continue }
+			if (collections.get(&subs, sub) or_else {}) {
+				fail(t, "{} line {}: section '{}' twice in one version", CHANGELOG_FILE, n, sub)
 			} else if order < last_order {
-				fail(t, "%s line %d: section '%s' comes after '%s' (%s)", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(sub), fmt.value(TYPE_NAMES[last_order]), fmt.value(type_list(", ")))
+				fail(t, "{} line {}: section '{}' comes after '{}' ({})", CHANGELOG_FILE, n, sub, TYPE_NAMES[last_order], type_list(", "))
 			}
-			collections.map_alloc_set(&subs, sub, true)
+			collections.set(&subs, sub, true)
 			last_order = max(last_order, order)
 			continue
 		}
-		if strings.has_prefix(l, "#") { fail(t, "%s line %d: a heading that is neither a version nor a section: '%s'", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(l)); continue }
+		if strings.has_prefix(l, "#") { fail(t, "{} line {}: a heading that is neither a version nor a section: '{}'", CHANGELOG_FILE, n, l); continue }
 		if l == "" { in_entry = false; continue }
 		if strings.has_prefix(l, "- ") {
-			if sub == "" { fail(t, "%s line %d: an entry outside a '### Type' section", fmt.value(CHANGELOG_FILE), fmt.value(n)) }
+			if sub == "" { fail(t, "{} line {}: an entry outside a '### Type' section", CHANGELOG_FILE, n) }
 			in_entry = true
 			continue
 		}
 		// text before a version's first section introduces it; below a section, only an entry and what continues it
-		if sub != "" && !in_entry { fail(t, "%s line %d: text in section '%s' that is not an entry ('- ...')", fmt.value(CHANGELOG_FILE), fmt.value(n), fmt.value(sub)) }
+		if sub != "" && !in_entry { fail(t, "{} line {}: text in section '{}' that is not an entry ('- ...')", CHANGELOG_FILE, n, sub) }
 	}
 	expected := link_lines(versions_of(c.lines), t.repo)
-	actual := collections.array_alloc_make(context.allocator, string, 0)
-	for l in c.lines[c.link_start:] { if s := strings.trim_right_space(l); s != "" { collections.array_alloc_append(&actual, s) } }
+	actual := collections.array_make(string, 0, context.allocator)
+	for l in c.lines[c.link_start:] { if s := strings.trim_right_space(l); s != "" { collections.append(&actual, s) } }
 	wrong := 0
-	for e in collections.array_alloc_slice(&expected) {
-		if !slice.contains(collections.array_alloc_slice(&actual), e) { wrong += 1; fail(t, "%s: this link reference is missing at the end of the file: %s", fmt.value(CHANGELOG_FILE), fmt.value(e)) }
+	for e in collections.to_slice(&expected) {
+		if !slice.contains(collections.to_slice(&actual), e) { wrong += 1; fail(t, "{}: this link reference is missing at the end of the file: {}", CHANGELOG_FILE, e) }
 	}
-	for a in collections.array_alloc_slice(&actual) {
-		if !slice.contains(collections.array_alloc_slice(&expected), a) { wrong += 1; fail(t, "%s: this link reference names no version, or the wrong one: %s", fmt.value(CHANGELOG_FILE), fmt.value(a)) }
+	for a in collections.to_slice(&actual) {
+		if !slice.contains(collections.to_slice(&expected), a) { wrong += 1; fail(t, "{}: this link reference names no version, or the wrong one: {}", CHANGELOG_FILE, a) }
 	}
-	if wrong == 0 && (strings.join(context.allocator, collections.array_alloc_slice(&expected), "\n") or_else "") != (strings.join(context.allocator, collections.array_alloc_slice(&actual), "\n") or_else "") {
-		fail(t, "%s: the link references are not in the order of the versions", fmt.value(CHANGELOG_FILE))
+	if wrong == 0 && (strings.join(collections.to_slice(&expected), "\n", context.allocator) or_else "") != (strings.join(collections.to_slice(&actual), "\n", context.allocator) or_else "") {
+		fail(t, "{}: the link references are not in the order of the versions", CHANGELOG_FILE)
 	}
 }
 
 render_body :: proc(items: []Item) -> collections.Array(string) {
-	out := collections.array_alloc_make(context.allocator, string, 0)
+	out := collections.array_make(string, 0, context.allocator)
 	for type in TYPE_NAMES {
 		first_of_type := true
 		for item in items {
 			if item.type != type { continue }
 			if first_of_type {
-				if out.count > 0 { collections.array_alloc_append(&out, "") }
-				collections.array_alloc_append(&out, (strings.concatenate(context.allocator, []string{"### ", type}) or_else ""))
+				if out.count > 0 { collections.append(&out, "") }
+				collections.append(&out, (strings.concatenate([]string{"### ", type}, context.allocator) or_else ""))
 				first_of_type = false
 			}
-			for l, i in item.lines { collections.array_alloc_append(&out, i == 0 ? (strings.concatenate(context.allocator, []string{"- ", l}) or_else "") : l) }
+			for l, i in item.lines { collections.append(&out, i == 0 ? (strings.concatenate([]string{"- ", l}, context.allocator) or_else "") : l) }
 		}
 	}
 	return out
@@ -611,7 +611,7 @@ slug :: proc(subject: string) -> string {
 	if open := strings.index_string(s, "**"); open >= 0 && open + 3 <= len(s) {
 		if close := strings.index_string(s[open + 3:], "**"); close >= 0 { s = s[open + 2:open + 3 + close] }
 	}
-	b := strings.allocator_builder_make(context.allocator)
+	b := strings.builder_make(0, context.allocator)
 	for r in s {
 		lower := unicode.to_lower(r)
 		c: u8 = '-'
@@ -619,33 +619,33 @@ slug :: proc(subject: string) -> string {
 		case lower >= 'a' && lower <= 'z' || lower >= '0' && lower <= '9': c = u8(lower)
 		case fold_letter(lower) != 0:                                    c = fold_letter(lower)
 		}
-		if c == '-' && (strings.builder_len(b) == 0 || strings.allocator_builder_to_string(&b)[strings.builder_len(b) - 1] == '-') { continue }
-		strings.allocator_builder_append_byte(&b, c)
+		if c == '-' && (strings.builder_len(&b) == 0 || strings.to_string(&b)[strings.builder_len(&b) - 1] == '-') { continue }
+		strings.builder_write_byte(&b, c)
 	}
-	result := strings.trim_right(strings.allocator_builder_to_string(&b), "-")
+	result := strings.trim_right(strings.to_string(&b), "-")
 	if len(result) > SLUG_MAX {
 		cut := strings.last_index_byte(result[:SLUG_MAX + 1], '-')
-		result = strings.trim_cutset(result[:cut > SLUG_MIN_CUT ? cut : SLUG_MAX], "-")
+		result = strings.trim(result[:cut > SLUG_MIN_CUT ? cut : SLUG_MAX], "-")
 	}
 	return result == "" ? SLUG_DEFAULT : result
 }
 
-new_fragment_file :: proc(t: ^Tool, type: string, lines: []string, at: time.Time, subject, nl: string) -> string {
+new_fragment_file :: proc(t: ^Tool, type: string, lines: []string, at: time.Instant, subject, nl: string) -> string {
 	dir := join_path(t.root, FRAGMENT_DIR)
-	_ = os.make_directory_all_err(dir)
-	stem := fmt.printf_alloc(context.allocator, "%s-%s", fmt.value(stamp_of(at)), fmt.value(slug(subject)))
-	path := join_path(dir, (strings.concatenate(context.allocator, []string{stem, ".md"}) or_else ""))
-	for k := 2; os.path_exists(path); k += 1 { path = join_path(dir, fmt.printf_alloc(context.allocator, "%s-%d.md", fmt.value(stem), fmt.value(k))) }
-	content := collections.array_alloc_make(context.allocator, string, 0)
-	collections.array_alloc_append_slice(&content, []string{(strings.concatenate(context.allocator, []string{"type: ", type}) or_else ""), ""})
-	collections.array_alloc_append_slice(&content, lines)
-	_ = os.write_entire_file(path, transmute([]u8)((strings.concatenate(context.allocator, []string{(strings.join(context.allocator, collections.array_alloc_slice(&content), nl) or_else ""), nl}) or_else "")))
+	_ = os.make_directory_all(dir)
+	stem := fmt.to_string("{}-{}", stamp_of(at), slug(subject))
+	path := join_path(dir, (strings.concatenate([]string{stem, ".md"}, context.allocator) or_else ""))
+	for k := 2; os.exists(path); k += 1 { path = join_path(dir, fmt.to_string("{}-{}.md", stem, k)) }
+	content := collections.array_make(string, 0, context.allocator)
+	collections.append_slice(&content, []string{(strings.concatenate([]string{"type: ", type}, context.allocator) or_else ""), ""})
+	collections.append_slice(&content, lines)
+	_ = os.write_entire_file(path, transmute([]u8)((strings.concatenate([]string{(strings.join(collections.to_slice(&content), nl, context.allocator) or_else ""), nl}, context.allocator) or_else "")))
 	return path
 }
 
 command_new :: proc(t: ^Tool, type_name, subject, text: string) -> int {
 	type := canonical_type(type_name)
-	if type == "" { return die(t, "-Type is one of %s (got '%s')", fmt.value(type_list(", ")), fmt.value(type_name)) }
+	if type == "" { return die(t, "-Type is one of {} (got '{}')", type_list(", "), type_name) }
 	if strings.trim_space(text) == "" { return die(t, "-Text is the entry") }
 	nl := "\n"
 	if changelog, ok := read_text(join_path(t.root, CHANGELOG_FILE)); ok && strings.contains(changelog, "\r\n") { nl = "\r\n" }
@@ -654,9 +654,9 @@ command_new :: proc(t: ^Tool, type_name, subject, text: string) -> int {
 	f := read_fragment(path, filepath_base(path))
 	if f.problems.count > 0 {
 		_ = os.remove(path)
-		return die(t, "not a fragment: %s", fmt.value((strings.join(context.allocator, collections.array_alloc_slice(&f.problems), "; ") or_else "")))
+		return die(t, "not a fragment: {}", (strings.join(collections.to_slice(&f.problems), "; ", context.allocator) or_else ""))
 	}
-	fmt.printf_builder(t.out, "%v\n", fmt.value(path))
+	fmt.write(t.out, "{}\n", path)
 	return 0
 }
 
@@ -669,24 +669,24 @@ filepath_base :: proc(path: string) -> string {
 
 section_text :: proc(t: ^Tool, version: string) -> (body: string, ok: bool) {
 	c, read := read_changelog(t)
-	if !read { fail(t, "cannot read %s", fmt.value(CHANGELOG_FILE)); return "", false }
+	if !read { fail(t, "cannot read {}", CHANGELOG_FILE); return "", false }
 	start := -1
 	for l, i in c.lines { if v, is_heading := heading_version(l); is_heading && v == version { start = i; break } }
-	if start < 0 { fail(t, "%s has no section %s", fmt.value(CHANGELOG_FILE), fmt.value(version)); return "", false }
+	if start < 0 { fail(t, "{} has no section {}", CHANGELOG_FILE, version); return "", false }
 	end := c.link_start
 	for i in start + 1 ..< c.link_start { if strings.has_prefix(c.lines[i], "## ") { end = i; break } }
-	return (strings.concatenate(context.allocator, []string{strings.trim_space((strings.join(context.allocator, c.lines[start + 1:end], "\n") or_else "")), "\n"}) or_else ""), true
+	return (strings.concatenate([]string{strings.trim_space((strings.join(c.lines[start + 1:end], "\n", context.allocator) or_else "")), "\n"}, context.allocator) or_else ""), true
 }
 
 // Into the file `out_path` when it is said, onto the output otherwise.
 emit :: proc(t: ^Tool, text, out_path: string) {
-	if out_path != "" { _ = os.write_entire_file(out_path, transmute([]u8)(text)) } else { strings.allocator_builder_append_string(t.out, text) }
+	if out_path != "" { _ = os.write_entire_file(out_path, transmute([]u8)(text)) } else { strings.builder_write_string(t.out, text) }
 }
 
 command_section :: proc(t: ^Tool, version, out_path: string) -> int {
 	if version == "" { return die(t, "-Section needs -Version") }
 	body, ok := section_text(t, version)
-	if !ok { return die(t, "%s", fmt.value(t.errors.data[0])) }
+	if !ok { return die(t, "{}", t.errors.data[0]) }
 	emit(t, body, out_path)
 	return 0
 }
@@ -695,45 +695,45 @@ command_section :: proc(t: ^Tool, version, out_path: string) -> int {
 
 command_migrate :: proc(t: ^Tool, default_type, types: string, has_default: bool) -> int {
 	c, ok := read_changelog(t)
-	if !ok { return die(t, "cannot read %s", fmt.value(CHANGELOG_FILE)) }
-	if t.errors.count > 0 { for e in collections.array_alloc_slice(&t.errors) { fmt.printf_builder(t.out, "error: %s\n", fmt.value(e)) }; return 1 }
-	if c.unreleased < 0 || c.entries.count == 0 { fmt.printf_builder(t.out, "nothing under \"%s\"\n", fmt.value(UNRELEASED)); return 0 }
+	if !ok { return die(t, "cannot read {}", CHANGELOG_FILE) }
+	if t.errors.count > 0 { for e in collections.to_slice(&t.errors) { fmt.write(t.out, "error: {}\n", e) }; return 1 }
+	if c.unreleased < 0 || c.entries.count == 0 { fmt.write(t.out, "nothing under \"{}\"\n", UNRELEASED); return 0 }
 	def := has_default ? canonical_type(default_type) : ""
-	if has_default && def == "" { return die(t, "-DefaultType is one of %s (got '%s')", fmt.value(type_list(", ")), fmt.value(default_type)) }
-	by_line := collections.map_alloc_make(context.allocator, int, string, 0)
-	for pair in strings.split_alloc(context.allocator, types, ",") {
+	if has_default && def == "" { return die(t, "-DefaultType is one of {} (got '{}')", type_list(", "), default_type) }
+	by_line := collections.map_make(int, string, 0, context.allocator)
+	for pair in (strings.split(types, ",", context.allocator) or_else nil) {
 		if strings.trim_space(pair) == "" { continue }
 		key, _, value := strings.partition(pair, "=")
 		type := canonical_type(value)
 		line, numeric := strconv.parse_int(strings.trim_space(key))
 		if !strings.contains(pair, "=") || !all_digits(strings.trim_space(key)) || !numeric || type == "" {
-			return die(t, "-Types is 'line=Type,line=Type' (got '%s')", fmt.value(pair))
+			return die(t, "-Types is 'line=Type,line=Type' (got '{}')", pair)
 		}
-		collections.map_alloc_set(&by_line, line, type)
+		collections.set(&by_line, line, type)
 	}
-	for &e in collections.array_alloc_slice(&c.entries) {
-		if type, has := collections.map_alloc_get(&by_line, e.line); has { e.type = type } else if e.type == "" { e.type = def }
+	for &e in collections.to_slice(&c.entries) {
+		if type, has := collections.get(&by_line, e.line); has { e.type = type } else if e.type == "" { e.type = def }
 	}
 	untyped := false
-	for e in collections.array_alloc_slice(&c.entries) { if e.type == "" { untyped = true } }
+	for e in collections.to_slice(&c.entries) { if e.type == "" { untyped = true } }
 	if untyped {
-		fmt.printf_builder(t.out, "These entries are under no '### Type' heading: give -DefaultType, or -Types '<line>=Fixed,<line>=Changed' for some of them:\n")
-		for e in collections.array_alloc_slice(&c.entries) { if e.type == "" { fmt.printf_builder(t.out, "  line %d: %s\n", fmt.value(e.line), fmt.value(clip(e.lines.data[0], UNTYPED_CLIP))) } }
+		fmt.write(t.out, "These entries are under no '### Type' heading: give -DefaultType, or -Types '<line>=Fixed,<line>=Changed' for some of them:\n")
+		for e in collections.to_slice(&c.entries) { if e.type == "" { fmt.write(t.out, "  line {}: {}\n", e.line, clip(e.lines.data[0], UNTYPED_CLIP)) } }
 		return 1
 	}
 	// the first entry is the newest: it gets the latest time, one second apart, so that -Assemble lists them in the same order
 	now := now_local()
-	for e, k in collections.array_alloc_slice(&c.entries) { new_fragment_file(t, e.type, collections.array_alloc_slice(&e.lines), time.time_add(now, -time.Duration(k) * time.Second), e.lines.data[0], c.nl) }
-	kept := collections.array_alloc_make(context.allocator, string, 0)
-	collections.array_alloc_append_slice(&kept, c.lines[:c.unreleased + 1])
-	collections.array_alloc_append(&kept, "")
-	if c.unreleased_end < len(c.lines) { collections.array_alloc_append_slice(&kept, c.lines[c.unreleased_end:]) }
-	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join(context.allocator, collections.array_alloc_slice(&kept), c.nl) or_else "")))
-	fmt.printf_builder(t.out, "%d entries of %s are fragments in %s/ now\n", fmt.value(c.entries.count), fmt.value(UNRELEASED), fmt.value(FRAGMENT_DIR))
+	for e, k in collections.to_slice(&c.entries) { new_fragment_file(t, e.type, collections.to_slice(&e.lines), time.instant_add(now, -time.Duration(k) * time.Second), e.lines.data[0], c.nl) }
+	kept := collections.array_make(string, 0, context.allocator)
+	collections.append_slice(&kept, c.lines[:c.unreleased + 1])
+	collections.append(&kept, "")
+	if c.unreleased_end < len(c.lines) { collections.append_slice(&kept, c.lines[c.unreleased_end:]) }
+	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join(collections.to_slice(&kept), c.nl, context.allocator) or_else "")))
+	fmt.write(t.out, "{} entries of {} are fragments in {}/ now\n", c.entries.count, UNRELEASED, FRAGMENT_DIR)
 	for type in TYPE_NAMES {
 		n := 0
-		for e in collections.array_alloc_slice(&c.entries) { if e.type == type { n += 1 } }
-		if n > 0 { fmt.printf_builder(t.out, "  %s %d\n", fmt.value(type), fmt.value(n)) }
+		for e in collections.to_slice(&c.entries) { if e.type == type { n += 1 } }
+		if n > 0 { fmt.write(t.out, "  {} {}\n", type, n) }
 	}
 	return 0
 }
@@ -742,49 +742,49 @@ command_migrate :: proc(t: ^Tool, default_type, types: string, has_default: bool
 
 command_check :: proc(t: ^Tool, release: string) -> int {
 	c, ok := read_changelog(t)
-	if !ok { return die(t, "cannot read %s", fmt.value(CHANGELOG_FILE)) }
+	if !ok { return die(t, "cannot read {}", CHANGELOG_FILE) }
 	check_format(t, &c)
 	frags := read_fragments(t)
 	for e in list_dir(join_path(t.root, FRAGMENT_DIR)) {
-		if e.type == .Directory { fail(t, "%s/%s: a folder (fragments are files)", fmt.value(FRAGMENT_DIR), fmt.value(e.name)) }
+		if e.type == .Directory { fail(t, "{}/{}: a folder (fragments are files)", FRAGMENT_DIR, e.name) }
 	}
-	released := collections.map_alloc_make(context.allocator, string, bool, 0)
+	released := collections.map_make(string, bool, 0, context.allocator)
 	from := c.unreleased_end >= 0 ? c.unreleased_end : 0
-	for l in c.lines[from:] { if strings.has_prefix(l, "- ") && len(l) > 2 { collections.map_alloc_set(&released, entry_key(l[2:]), true) } }
-	seen := collections.map_alloc_make(context.allocator, string, string, 0)
+	for l in c.lines[from:] { if strings.has_prefix(l, "- ") && len(l) > 2 { collections.set(&released, entry_key(l[2:]), true) } }
+	seen := collections.map_make(string, string, 0, context.allocator)
 	for f in frags {
-		for p in collections.array_alloc_slice(&f.problems) { fail(t, "%s/%s: %s", fmt.value(FRAGMENT_DIR), fmt.value(f.name), fmt.value(p)) }
+		for p in collections.to_slice(&f.problems) { fail(t, "{}/{}: {}", FRAGMENT_DIR, f.name, p) }
 		if len(f.lines) == 0 { continue }
 		key := entry_key(f.lines[0])
-		if collections.map_alloc_has(&released, key) { fail(t, "%s/%s: already in a released section of %s (assembled but not deleted)", fmt.value(FRAGMENT_DIR), fmt.value(f.name), fmt.value(CHANGELOG_FILE)) }
-		if first, twice := collections.map_alloc_get(&seen, key); twice {
-			fail(t, "%s/%s: the same text as %s/%s", fmt.value(FRAGMENT_DIR), fmt.value(f.name), fmt.value(FRAGMENT_DIR), fmt.value(first))
+		if collections.has(&released, key) { fail(t, "{}/{}: already in a released section of {} (assembled but not deleted)", FRAGMENT_DIR, f.name, CHANGELOG_FILE) }
+		if first, twice := collections.get(&seen, key); twice {
+			fail(t, "{}/{}: the same text as {}/{}", FRAGMENT_DIR, f.name, FRAGMENT_DIR, first)
 		} else {
-			collections.map_alloc_set(&seen, key, f.name)
+			collections.set(&seen, key, f.name)
 		}
 	}
 	if c.entries.count > 0 {
-		collections.array_alloc_append(&t.warnings, fmt.printf_alloc(context.allocator, "%d entries under '%s' in %s: write fragments instead (wrentool changelog -Migrate turns them into fragments)", fmt.value(c.entries.count), fmt.value(UNRELEASED), fmt.value(CHANGELOG_FILE)))
+		collections.append(&t.warnings, fmt.to_string("{} entries under '{}' in {}: write fragments instead (wrentool changelog -Migrate turns them into fragments)", c.entries.count, UNRELEASED, CHANGELOG_FILE))
 	}
 	// (the planned work beside the changelog, in the form every program's roadmap has: the toolkit's check)
-	if text, read := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, join_path(t.root, tkc.ROADMAP_FILE)); read == .None {
-		_ra_0 := tkc.roadmap_errors(string(text)); for e in collections.array_alloc_slice(&_ra_0) { fail(t, "%s: %s", fmt.value(tkc.ROADMAP_FILE), fmt.value(e)) }
+	if text, read := os.read_entire_file(join_path(t.root, tkc.ROADMAP_FILE), context.temp_allocator); read == .None {
+		_ra_0 := tkc.roadmap_errors(string(text)); for e in collections.to_slice(&_ra_0) { fail(t, "{}: {}", tkc.ROADMAP_FILE, e) }
 	}
 	last := ""
 	if c.first_release >= 0 { last, _ = heading_version(c.lines[c.first_release]) }
 	if release != "" {
-		if len(frags) > 0 { fail(t, "%d fragments are not assembled: wrentool changelog -Assemble -Version %s", fmt.value(len(frags)), fmt.value(release)) }
-		if c.entries.count > 0 { fail(t, "entries are left under '%s'", fmt.value(UNRELEASED)) }
-		if last != release { fail(t, "the latest section of %s is '%s', not %s", fmt.value(CHANGELOG_FILE), fmt.value(last), fmt.value(release)) }
+		if len(frags) > 0 { fail(t, "{} fragments are not assembled: wrentool changelog -Assemble -Version {}", len(frags), release) }
+		if c.entries.count > 0 { fail(t, "entries are left under '{}'", UNRELEASED) }
+		if last != release { fail(t, "the latest section of {} is '{}', not {}", CHANGELOG_FILE, last, release) }
 		// (a checkout without Wren's version file, wren-vault's, says its version in Cargo.toml: wrentool vault checks that one)
-		if os.path_exists(join_path(t.root, SOURCE_VERSION_FILE)) {
-			if sv, found := source_version(t); found && sv != release { fail(t, "the sources say version %s, not %s", fmt.value(sv), fmt.value(release)) }
+		if os.exists(join_path(t.root, SOURCE_VERSION_FILE)) {
+			if sv, found := source_version(t); found && sv != release { fail(t, "the sources say version {}, not {}", sv, release) }
 		}
 	}
-	for w in collections.array_alloc_slice(&t.warnings) { fmt.printf_builder(t.out, "warning: %s\n", fmt.value(w)) }
-	for e in collections.array_alloc_slice(&t.errors) { fmt.printf_builder(t.out, "error: %s\n", fmt.value(e)) }
+	for w in collections.to_slice(&t.warnings) { fmt.write(t.out, "warning: {}\n", w) }
+	for e in collections.to_slice(&t.errors) { fmt.write(t.out, "error: {}\n", e) }
 	if t.errors.count > 0 { return 1 }
-	fmt.printf_builder(t.out, "changelog: %d fragments, well formed; %s in form%s\n", fmt.value(len(frags)), fmt.value(CHANGELOG_FILE), fmt.value(release != "" ? fmt.printf_alloc(context.allocator, "; ready to publish %s", fmt.value(release)) : ""))
+	fmt.write(t.out, "changelog: {} fragments, well formed; {} in form{}\n", len(frags), CHANGELOG_FILE, release != "" ? fmt.to_string("; ready to publish {}", release) : "")
 	return 0
 }
 
@@ -792,22 +792,22 @@ command_check :: proc(t: ^Tool, release: string) -> int {
 
 // What the fragments and the entries of Unreleased bring. `release`: an untyped entry is an error (a preview lists it with the additions).
 collect_items :: proc(t: ^Tool, c: ^Changelog, frags: []Fragment, default_type: string, release: bool) -> collections.Array(Item) {
-	for f in frags { for p in collections.array_alloc_slice(&f.problems) { fail(t, "%s/%s: %s", fmt.value(FRAGMENT_DIR), fmt.value(f.name), fmt.value(p)) } }
+	for f in frags { for p in collections.to_slice(&f.problems) { fail(t, "{}/{}: {}", FRAGMENT_DIR, f.name, p) } }
 	def := default_type != "" ? canonical_type(default_type) : ""
-	items := collections.array_alloc_make(context.allocator, Item, 0)
-	for f in frags { if f.type != "" && len(f.lines) > 0 { collections.array_alloc_append(&items, Item{f.type, f.lines}) } }
-	for &e in collections.array_alloc_slice(&c.entries) {
+	items := collections.array_make(Item, 0, context.allocator)
+	for f in frags { if f.type != "" && len(f.lines) > 0 { collections.append(&items, Item{f.type, f.lines}) } }
+	for &e in collections.to_slice(&c.entries) {
 		if e.type == "" {
 			if def != "" {
 				e.type = def
 			} else if release {
-				fail(t, "%s line %d: an entry under '%s' with no '### Type' (wrentool changelog -Migrate, or -DefaultType)", fmt.value(CHANGELOG_FILE), fmt.value(e.line), fmt.value(UNRELEASED))
+				fail(t, "{} line {}: an entry under '{}' with no '### Type' (wrentool changelog -Migrate, or -DefaultType)", CHANGELOG_FILE, e.line, UNRELEASED)
 				continue
 			} else {
 				e.type = TYPE_NAMES[0]
 			}
 		}
-		collections.array_alloc_append(&items, Item{e.type, collections.array_alloc_slice(&e.lines)})
+		collections.append(&items, Item{e.type, collections.to_slice(&e.lines)})
 	}
 	return items
 }
@@ -815,56 +815,56 @@ collect_items :: proc(t: ^Tool, c: ^Changelog, frags: []Fragment, default_type: 
 // The preview: the body of the next version.
 preview_text :: proc(t: ^Tool, default_type: string) -> (text: string, ok: bool) {
 	c, read := read_changelog(t)
-	if !read { fail(t, "cannot read %s", fmt.value(CHANGELOG_FILE)); return "", false }
+	if !read { fail(t, "cannot read {}", CHANGELOG_FILE); return "", false }
 	items := collect_items(t, &c, read_fragments(t), default_type, false)
 	if t.errors.count > 0 { return "", false }
-	body := render_body(collections.array_alloc_slice(&items))
+	body := render_body(collections.to_slice(&items))
 	if body.count == 0 { return "", true }
-	return (strings.concatenate(context.allocator, []string{(strings.join(context.allocator, collections.array_alloc_slice(&body), "\n") or_else ""), "\n"}) or_else ""), true
+	return (strings.concatenate([]string{(strings.join(collections.to_slice(&body), "\n", context.allocator) or_else ""), "\n"}, context.allocator) or_else ""), true
 }
 
 command_assemble :: proc(t: ^Tool, version, date, default_type, out_path: string) -> int {
 	c, ok := read_changelog(t)
-	if !ok { return die(t, "cannot read %s", fmt.value(CHANGELOG_FILE)) }
+	if !ok { return die(t, "cannot read {}", CHANGELOG_FILE) }
 	frags := read_fragments(t)
 	items := collect_items(t, &c, frags, default_type, version != "")
-	if t.errors.count > 0 { for e in collections.array_alloc_slice(&t.errors) { fmt.printf_builder(t.out, "error: %s\n", fmt.value(e)) }; return 1 }
-	body := render_body(collections.array_alloc_slice(&items))
+	if t.errors.count > 0 { for e in collections.to_slice(&t.errors) { fmt.write(t.out, "error: {}\n", e) }; return 1 }
+	body := render_body(collections.to_slice(&items))
 	if version == "" {
-		emit(t, body.count > 0 ? (strings.concatenate(context.allocator, []string{(strings.join(context.allocator, collections.array_alloc_slice(&body), "\n") or_else ""), "\n"}) or_else "") : "", out_path)
+		emit(t, body.count > 0 ? (strings.concatenate([]string{(strings.join(collections.to_slice(&body), "\n", context.allocator) or_else ""), "\n"}, context.allocator) or_else "") : "", out_path)
 		return 0
 	}
-	if _, valid := parse_version(version); !valid { return die(t, "-Version is x.y.z (got '%s')", fmt.value(version)) }
-	for l in c.lines { if v, is_heading := heading_version(l); is_heading && v == version { return die(t, "%s already has a section %s", fmt.value(CHANGELOG_FILE), fmt.value(version)) } }
-	if items.count == 0 { return die(t, "nothing to publish: no fragment in %s/ and nothing under '%s'", fmt.value(FRAGMENT_DIR), fmt.value(UNRELEASED)) }
+	if _, valid := parse_version(version); !valid { return die(t, "-Version is x.y.z (got '{}')", version) }
+	for l in c.lines { if v, is_heading := heading_version(l); is_heading && v == version { return die(t, "{} already has a section {}", CHANGELOG_FILE, version) } }
+	if items.count == 0 { return die(t, "nothing to publish: no fragment in {}/ and nothing under '{}'", FRAGMENT_DIR, UNRELEASED) }
 	day := date != "" ? date : date_of(now_local())
-	if !is_iso_date(day) { return die(t, "-Date is yyyy-MM-dd (got '%s')", fmt.value(day)) }
-	released := collections.array_alloc_make(context.allocator, string, 0)
-	collections.array_alloc_append_slice(&released, []string{fmt.printf_alloc(context.allocator, "## [%s] - %s", fmt.value(version), fmt.value(day)), ""})
-	collections.array_alloc_append_slice(&released, collections.array_alloc_slice(&body))
-	collections.array_alloc_append(&released, "")
+	if !is_iso_date(day) { return die(t, "-Date is yyyy-MM-dd (got '{}')", day) }
+	released := collections.array_make(string, 0, context.allocator)
+	collections.append_slice(&released, []string{fmt.to_string("## [{}] - {}", version, day), ""})
+	collections.append_slice(&released, collections.to_slice(&body))
+	collections.append(&released, "")
 	// the link references are written anew below, from the headings
 	content := c.lines[:c.link_start]
 	before, after: []string
 	switch {
 	case c.unreleased >= 0:
-		before = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := memory.allocator_make_slice(_a, string, _n); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{content[:c.unreleased + 1], {""}}, context.allocator)
+		before = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{content[:c.unreleased + 1], {""}}, context.allocator)
 		after = c.unreleased_end < len(content) ? content[c.unreleased_end:] : nil
 	case c.first_release >= 0:
 		before, after = content[:c.first_release], content[c.first_release:]
 	case:
 		trimmed := content
 		for len(trimmed) > 0 && trimmed[len(trimmed) - 1] == "" { trimmed = trimmed[:len(trimmed) - 1] }
-		before, after = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := memory.allocator_make_slice(_a, string, _n); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{trimmed, {""}}, context.allocator), {""}
+		before, after = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{trimmed, {""}}, context.allocator), {""}
 	}
-	all := (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := memory.allocator_make_slice(_a, string, _n); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{before, collections.array_alloc_slice(&released), after}, context.allocator)
+	all := (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{before, collections.to_slice(&released), after}, context.allocator)
 	for len(all) > 0 && all[len(all) - 1] == "" { all = all[:len(all) - 1] }
 	links := link_lines(versions_of(all), t.repo)
-	if links.count > 0 { all = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := memory.allocator_make_slice(_a, string, _n); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{all, {""}, collections.array_alloc_slice(&links)}, context.allocator) }
-	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join(context.allocator, (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := memory.allocator_make_slice(_a, string, _n); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{all, {""}}, context.allocator), c.nl) or_else "")))
-	fmt.printf_builder(t.out, "%s: section %s (%d entries)\n", fmt.value(CHANGELOG_FILE), fmt.value(version), fmt.value(items.count))
+	if links.count > 0 { all = (proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{all, {""}, collections.to_slice(&links)}, context.allocator) }
+	_ = os.write_entire_file(join_path(t.root, CHANGELOG_FILE), transmute([]u8)((strings.join((proc(_s: [][]string, _a: Allocator) -> []string { _n := 0; for _p in _s do _n += len(_p); _out := (memory.make_slice(string, _n, _a) or_else nil); _i := 0; for _p in _s { for _x in _p { _out[_i] = _x; _i += 1 } }; return _out })([][]string{all, {""}}, context.allocator), c.nl, context.allocator) or_else "")))
+	fmt.write(t.out, "{}: section {} ({} entries)\n", CHANGELOG_FILE, version, items.count)
 	write_source_version(t, version)
 	for f in frags { _ = os.remove(f.path) }
-	if len(frags) > 0 { fmt.printf_builder(t.out, "%s/: %d fragments deleted (commit the deletion with %s)\n", fmt.value(FRAGMENT_DIR), fmt.value(len(frags)), fmt.value(CHANGELOG_FILE)) }
+	if len(frags) > 0 { fmt.write(t.out, "{}/: {} fragments deleted (commit the deletion with {})\n", FRAGMENT_DIR, len(frags), CHANGELOG_FILE) }
 	return 0
 }

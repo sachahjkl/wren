@@ -22,12 +22,12 @@ fmt :: #import "std:format"
 stored :: proc(s: ^e2e.Session, loc := #caller_location) -> string { return e2e.eval(s, `String(localStorage.getItem("nav_trust"))`, loc = loc) }
 
 @(private = "file")
-store :: proc(s: ^e2e.Session, value: string, loc := #caller_location) { e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `localStorage.setItem("nav_trust", "%s"); 'ok'`, fmt.value(value)), loc = loc) }
+store :: proc(s: ^e2e.Session, value: string, loc := #caller_location) { e2e.eval(s, fmt.temp(`localStorage.setItem("nav_trust", "{}"); 'ok'`, value), loc = loc) }
 
 // The page asks for it by script, out of the call that gives the script.
 @(private = "file")
 page_asks_for :: proc(s: ^e2e.Session, address: string, loc := #caller_location) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `setTimeout(function () { location.href = "%s" }, 0); 'ok'`, fmt.value(address)), loc = loc)
+	e2e.eval(s, fmt.temp(`setTimeout(function () {{ location.href = "{}" }}, 0); 'ok'`, address), loc = loc)
 }
 
 @(private = "file")
@@ -44,7 +44,7 @@ press_f5 :: proc(s: ^e2e.Session, loc := #caller_location) {
 
 @(test)
 nav_trust_end_to_end :: proc(t: ^testing.T) {
-	secret := fmt.printf_alloc(context.temp_allocator, "%s/secret.html", fmt.value(e2e.temp_folder(t)))
+	secret := fmt.temp("{}/secret.html", e2e.temp_folder(t))
 	e2e.write_text(secret, SECRET_PAGE)
 	secret_url := e2e.file_url(secret)
 	page := e2e.url(e2e.test_server(t), TRUST_PAGE)
@@ -65,13 +65,13 @@ nav_trust_end_to_end :: proc(t: ^testing.T) {
 	testing.expect_value(t, stored(s), "kept")   // Back and Forward over it cleared nothing
 
 	// a page asks for a file of this computer, and for a share (the loopback admin share names this very file)
-	forward_slashes, _ := strings.replace_all(context.temp_allocator, secret, `\`, "/")
+	forward_slashes, _ := strings.replace_all(secret, `\`, "/", context.temp_allocator)
 	share, _ := strings.replace(forward_slashes, ":", "$", 1, context.temp_allocator)
-	for address in ([]string{secret_url, fmt.printf_alloc(context.temp_allocator, "file://127.0.0.1/%s", fmt.value(share))}) {
+	for address in ([]string{secret_url, fmt.temp("file://127.0.0.1/{}", share)}) {
 		e2e.console(s, clear = true)
 		page_asks_for(s, address)
 		e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return console_says(s, "Blocked") }, "the page's console to say it was refused")
-		testing.expectf(t, console_says(s, REFUSED), "a page asking for %s is refused in its console", fmt.value(address))
+		testing.expectf(t, console_says(s, REFUSED), "a page asking for {} is refused in its console", address)
 		testing.expect_value(t, e2e.location(s), page)   // the tab stays on the page
 		press_f5(s)
 		testing.expect_value(t, e2e.location(s), page)   // F5 does not open it

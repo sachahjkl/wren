@@ -54,20 +54,20 @@ this_pid :: proc() -> int { return int(posix.getpid()) }
 // The start of process `pid` after boot (clock ticks, /proc/<pid>/stat field 22) and its program (/proc/<pid>/exe).
 identity_of_pid :: proc(pid: int, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) {
 	if pid <= 0 { return {}, false }
-	stat, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{"/proc/", base.itoa(pid), "/stat"}) or_else ""))
+	stat, err := os.read_entire_file((strings.concatenate([]string{"/proc/", base.itoa(pid), "/stat"}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if err != .None { return {}, false }
 	// the name (field 2) is in parentheses and may hold anything: the fields after its last ')' start at field 3
 	s := string(stat)
 	close := strings.last_index_byte(s, ')')
 	if close < 0 { return {}, false }
-	fields := strings.fields_alloc(context.temp_allocator, s[close + 1:])
+	fields := (strings.fields(s[close + 1:], context.temp_allocator) or_else nil)
 	if len(fields) < 20 { return {}, false }
 	start, good := strconv.parse_u64(fields[19])
 	if !good || start == 0 { return {}, false }
 	buf: [4096]u8
-	n := posix.readlink(strings.clone_to_cstring(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{"/proc/", base.itoa(pid), "/exe"}) or_else "")), &buf[0], len(buf))
+	n := posix.readlink((strings.clone_to_cstring((strings.concatenate([]string{"/proc/", base.itoa(pid), "/exe"}, context.temp_allocator) or_else ""), context.temp_allocator) or_else nil), &buf[0], len(buf))
 	if n <= 0 || int(n) >= len(buf) { return {}, false }
-	return {created = start, image = strings.clone_or_empty(allocator, string(buf[:n]))}, true
+	return {created = start, image = (strings.clone(string(buf[:n]), allocator) or_else "")}, true
 }
 
 identity_of :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (id: Identity, ok: bool) { return identity_of_pid(int(p.pid), allocator) }
@@ -82,7 +82,7 @@ same_process :: proc(recorded, now: Identity) -> bool {
 gone :: proc(pid: posix.pid_t) -> bool {
 	// (a zombie is still there for kill: its state says it ended)
 	if posix.kill(pid, .NONE) != 0 { return true }
-	stat, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{"/proc/", base.itoa(int(pid)), "/stat"}) or_else ""))
+	stat, err := os.read_entire_file((strings.concatenate([]string{"/proc/", base.itoa(int(pid)), "/stat"}, context.temp_allocator) or_else ""), context.temp_allocator)
 	if err != .None { return true }
 	s := string(stat)
 	close := strings.last_index_byte(s, ')')
@@ -93,10 +93,10 @@ gone :: proc(pid: posix.pid_t) -> bool {
 // running after `ms`. Its exit code is its parent's to read: 0 here.
 wait_process_exit :: proc(pid: int, ms: int) -> (code: int, ended: bool) {
 	if pid <= 0 { return 0, true }
-	deadline := time.tick_add(os.tick_now(), time.Duration(ms) * time.Millisecond)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(ms) * time.Millisecond)
 	for !gone(posix.pid_t(pid)) {
-		if os.tick_diff(os.tick_now(), deadline) <= 0 { return 0, false }
-		threads.sleep_milliseconds(i64(10 * time.Millisecond) / 1_000_000)
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return 0, false }
+		threads.sleep(10 * time.Millisecond)
 	}
 	return 0, true
 }
@@ -107,13 +107,13 @@ process_stacks :: proc(pid: int, minidump: string = "") -> (text: string, ok: bo
 // Starts `args` (args[0] the program, a path) with this process's environment and `o.env` over it, in `o.cwd`, its outputs
 // where `o` says (as on Windows: an output left out of a redirected start goes nowhere). err "": started.
 process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p: Process, pid: int, err: string) {
-	argv := memory.allocator_make_slice(context.temp_allocator, cstring, len(args) + 1)
-	for a, i in args { argv[i] = strings.clone_to_cstring(context.temp_allocator, a) }
+	argv := (memory.make_slice(cstring, len(args) + 1, context.temp_allocator) or_else nil)
+	for a, i in args { argv[i] = (strings.clone_to_cstring(a, context.temp_allocator) or_else nil) }
 	redirected := o.stdout != {} || o.stderr != {} || o.merged
 	actions: Spawn_Actions
 	posix_spawn_file_actions_init(&actions)
 	defer posix_spawn_file_actions_destroy(&actions)
-	if o.cwd != "" { posix_spawn_file_actions_addchdir_np(&actions, strings.clone_to_cstring(context.temp_allocator, o.cwd)) }
+	if o.cwd != "" { posix_spawn_file_actions_addchdir_np(&actions, (strings.clone_to_cstring(o.cwd, context.temp_allocator) or_else nil)) }
 	// the ends the child writes to, closed here once it has them
 	given: [2]posix.FD = {-1, -1}
 	defer for fd in given { if fd >= 0 { posix.close(fd) } }
@@ -145,7 +145,7 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p:
 	child: posix.pid_t
 	if e := posix_spawn(&child, argv[0], &actions, nil, raw_data(argv), environment_with(o.env)); e != .NONE {
 		process_release(&p)
-		return {}, 0, fmt.printf_alloc(context.temp_allocator, "posix_spawn failed (errno %d)", fmt.value(i32(e)))
+		return {}, 0, fmt.temp("posix_spawn failed (errno {})", i32(e))
 	}
 	p.pid, p.child = child, true
 	return p, int(child), ""
@@ -157,7 +157,7 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p:
 output_for_child :: proc(o: Output) -> (write, read: posix.FD, ok: bool) {
 	read = -1
 	if o.file != "" {
-		write = posix.open(strings.clone_to_cstring(context.temp_allocator, o.file), {.WRONLY, .CREAT, .TRUNC, .CLOEXEC}, OUTPUT_FILE_MODE)
+		write = posix.open((strings.clone_to_cstring(o.file, context.temp_allocator) or_else nil), {.WRONLY, .CREAT, .TRUNC, .CLOEXEC}, OUTPUT_FILE_MODE)
 		return write, -1, write >= 0
 	}
 	if !o.pipe {
@@ -188,17 +188,17 @@ environment_with :: proc(over: []string) -> [^]cstring {
 	env := live_environ()
 	if len(over) == 0 { return env }
 	name_of :: proc(entry: string) -> string { k := strings.index_byte(entry, '='); return k < 0 ? entry : entry[:k] }
-	out := collections.array_alloc_make(context.temp_allocator, cstring, 0)
+	out := collections.array_make(cstring, 0, context.temp_allocator)
 	if env != nil {
 		for i := 0; env[i] != nil; i += 1 {
 			entry := string(env[i])
 			replaced := false
 			for e in over { if name_of(e) == name_of(entry) { replaced = true; break } }
-			if !replaced { collections.array_alloc_append(&out, env[i]) }
+			if !replaced { collections.array_append(&out, env[i]) }
 		}
 	}
-	for e in over { if !strings.has_suffix(e, "=") { collections.array_alloc_append(&out, strings.clone_to_cstring(context.temp_allocator, e)) } }
-	collections.array_alloc_append(&out, nil)
+	for e in over { if !strings.has_suffix(e, "=") { collections.array_append(&out, (strings.clone_to_cstring(e, context.temp_allocator) or_else nil)) } }
+	collections.array_append(&out, nil)
 	return out.data
 }
 
@@ -223,10 +223,10 @@ process_alive :: proc(p: ^Process) -> bool { return !reap(p, false) }
 
 // True once it has ended (within `ms`).
 process_wait :: proc(p: ^Process, ms: int) -> bool {
-	deadline := time.tick_add(os.tick_now(), time.Duration(ms) * time.Millisecond)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(ms) * time.Millisecond)
 	for !reap(p, false) {
-		if os.tick_diff(os.tick_now(), deadline) <= 0 { return false }
-		threads.sleep_milliseconds(i64(5 * time.Millisecond) / 1_000_000)
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return false }
+		threads.sleep(5 * time.Millisecond)
 	}
 	return true
 }
@@ -239,14 +239,14 @@ process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocato
 	drain :: proc(pipe: Maybe(posix.FD), allocator: Allocator) -> string {
 		fd, open := pipe.?
 		if !open { return "" }
-		b := strings.allocator_builder_make(allocator)
+		b := strings.builder_make(0, allocator)
 		chunk: [OUTPUT_CHUNK_BYTES]u8
 		for {
 			n := posix.read(fd, &chunk[0], len(chunk))
 			if n <= 0 { break }   // nothing more now (EAGAIN), or the end
-			strings.allocator_builder_append_bytes(&b, chunk[:n])
+			strings.builder_write_bytes(&b, chunk[:n])
 		}
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	}
 	return drain(p.out, allocator), drain(p.err, allocator)
 }

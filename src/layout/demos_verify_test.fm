@@ -49,7 +49,7 @@ demo_input :: proc(d: ^Demo) -> Input {
 			metrics = proc(user: rawptr, f: Font, size: f32) -> Font_Metrics { return {ascent = 0.8 * size, descent = 0.2 * size, x_height = 0.5 * size} },
 		},
 		replaced = Replaced_Api{user = d, intrinsic = proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool) {
-			s, found := collections.map_alloc_get(&(^Demo)(user).sizes, node)
+			s, found := collections.get(&(^Demo)(user).sizes, node)
 			return s.x, s.y, found
 		}},
 		viewport = d.vp, scale = 1.25, band_h = 128, images_generation = d.images_gen}
@@ -60,10 +60,10 @@ demo_sheets :: proc(d: ^Demo, dir: string) {
 	links := style.sync_document_sheets(d.eng, d.doc, "about:test")
 	for l in links {
 		have := false
-		for s in collections.array_alloc_slice(&d.eng.sheets) { if s.from_link && s.owner == l.owner { have = true; break } }
+		for s in collections.to_slice(&d.eng.sheets) { if s.from_link && s.owner == l.owner { have = true; break } }
 		if have || strings.contains(l.href, ":") || strings.has_prefix(l.href, "/") { continue }
-		path, _ := strings.join(context.temp_allocator, []string{dir, l.href}, "/")
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+		path, _ := strings.join([]string{dir, l.href}, "/", context.temp_allocator)
+		data, err := os.read_entire_file(path, context.temp_allocator)
 		if err != .None { continue }
 		style.engine_add_sheet(d.eng, string(data), l.owner, l.media, "about:test", from_link = true, scope = l.scope)
 	}
@@ -122,29 +122,29 @@ demo_frame :: proc(d: ^Demo, dir: string) -> (style_diff: string) {
 @(test)
 inc_demo_pages :: proc(t: ^testing.T) {
 	context = base.ensure_temp_allocator()
-	defer memory.allocator_free_all(context.temp_allocator)
+	defer memory.free_all(context.temp_allocator)
 	dir := "examples/site"
-	fis, err := os.read_directory_entries_err(context.allocator, dir)
+	fis, err := os.read_directory(dir, context.allocator)
 	if err != .None { return }   // not run from the repository root
-	defer os.file_info_slice_delete(fis, context.allocator)
+	defer os.file_info_slice_destroy(fis, context.allocator)
 	// WREN_DEMOS_SEED / WREN_DEMOS_STEPS: other random sequences, longer ones (to look for divergences; the default is
 	// what the suite runs)
 	seed := u64(20261020)
-	if s := os.get_env(context.temp_allocator, "WREN_DEMOS_SEED"); s != "" { seed = u64(parse_int(s, 0)) }
+	if s := os.get_env("WREN_DEMOS_SEED", context.temp_allocator); s != "" { seed = u64(parse_int(s, 0)) }
 	steps := 60
-	if s := os.get_env(context.temp_allocator, "WREN_DEMOS_STEPS"); s != "" { steps = max(parse_int(s, 60), 1) }
+	if s := os.get_env("WREN_DEMOS_STEPS", context.temp_allocator); s != "" { steps = max(parse_int(s, 60), 1) }
 	r := rand.random_from_seed(seed)
 	_odin2fm_rng := (&r)
 	pages := 0
 	// WREN_DEMOS_TRACE=<page name prefix>: each step of those pages is printed, and the document before it written to
 	// build\demos_<page>_<step>.html (a failing sequence can then be replayed and reduced from a document)
-	trace := os.get_env(context.allocator, "WREN_DEMOS_TRACE")
-	defer memory.allocator_free_string(context.allocator, trace)
+	trace := os.get_env("WREN_DEMOS_TRACE", context.allocator)
+	defer memory.free(trace, context.allocator)
 	for fi in fis {
 		if !strings.has_suffix(fi.name, ".html") || fi.name == "index.html" { continue }
-		src, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fi.fullpath)
+		src, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 		if rerr != .None { continue }
-		defer memory.allocator_free_slice(context.allocator, src)
+		defer memory.free(src, context.allocator)
 		pages += 1
 		// one sequence per page, from the seed and the page's name: a demo page added to examples/site must not change what
 		// the pages after it are asked to do. (With one sequence for all pages, adding the fullscreen demo re-rolled layout.html's
@@ -153,7 +153,7 @@ inc_demo_pages :: proc(t: ^testing.T) {
 		// a scroll container and that value is never read (verify_layout "overflow Rect{0} / Rect{...}"). finish.odin now
 		// leaves an inline box's overflow empty in both paths. WREN_DEMOS_SEED=<n> tries other sequences.)
 		r = rand.random_from_seed(seed ~ hash.fnv64a(transmute([]byte)fi.name))
-		d := memory.allocator_new(context.allocator, Demo)
+		d := (memory.new(Demo, context.allocator) or_else nil)
 		d.doc = dom.document_create(nil)
 		html.parse_into(d.doc, d.doc.root, src, 2_000_000)
 		ss := style.settings_default()
@@ -164,34 +164,34 @@ inc_demo_pages :: proc(t: ^testing.T) {
 		d.set = settings_default()
 		d.set.inc_verify = true
 		d.vp = {1000, 700}
-		d.sizes = collections.map_alloc_make(context.allocator, base.Handle, [2]f32, 0)
+		d.sizes = collections.map_make(base.Handle, [2]f32, 0, context.allocator)
 		// images decode: natural sizes for every <img>
 		for h := d.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d.doc, h, d.doc.root) {
-			if n := dom.get(d.doc, h); n.kind == .Element && n.name == "img" { collections.map_alloc_set(&d.sizes, h, {f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(200)))), f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(120))))}) }
+			if n := dom.get(d.doc, h); n.kind == .Element && n.name == "img" { collections.set(&d.sizes, h, {f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(200)))), f32(16 + int(rand.next_bounded_u64(_odin2fm_rng, u64(120))))}) }
 		}
 		demo_frame(d, dir)
 
 		elements :: proc(d: ^Demo) -> collections.Array(base.Handle) {
-			out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+			out := collections.array_make(base.Handle, 0, context.temp_allocator)
 			for h := d.doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d.doc, h, d.doc.root) {
 				n := dom.get(d.doc, h)
 				if n.kind != .Element { continue }
 				switch n.name {
 				case "html", "head", "body", "style", "link", "script", "meta", "title", "template": continue
 				}
-				collections.array_alloc_append(&out, h)
+				collections.append(&out, h)
 			}
 			return out
 		}
 		// the class tokens of the page: toggling them reaches what its rules say
-		classes := collections.array_alloc_make(context.allocator, string, 0)
-		defer { for c in collections.array_alloc_slice(&classes) { memory.allocator_free_string(context.allocator, c) }; collections.array_alloc_destroy(&classes) }
-		_ra_0 := elements(d); for h in collections.array_alloc_slice(&_ra_0) {
+		classes := collections.array_make(string, 0, context.allocator)
+		defer { for c in collections.to_slice(&classes) { memory.free(c, context.allocator) }; collections.destroy(&classes) }
+		_ra_0 := elements(d); for h in collections.to_slice(&_ra_0) {
 			if c, ok := dom.get_attribute(d.doc, h, "class"); ok {
-				for tok in strings.fields_alloc(context.temp_allocator, c) { collections.array_alloc_append(&classes, strings.clone_or_empty(context.allocator, tok)) }
+				for tok in (strings.fields(c, context.temp_allocator) or_else nil) { collections.append(&classes, (strings.clone(tok, context.allocator) or_else "")) }
 			}
 		}
-		collections.array_alloc_append(&classes, strings.clone_or_empty(context.allocator, ""))
+		collections.append(&classes, (strings.clone("", context.allocator) or_else ""))
 		styles := [15]string{"", "display:none", "width:40%", "font-size:22px", "padding:7px 3px", "position:relative;top:3px",
 			"float:left;width:90px", "display:inline-block", "display:flex", "display:grid;grid-template-columns:1fr 2fr",
 			"overflow:hidden;height:40px", "margin-top:-12px", "opacity:0.5", "transform:rotate(3deg)", "position:absolute;left:5px"}
@@ -206,16 +206,16 @@ inc_demo_pages :: proc(t: ^testing.T) {
 			case 0:
 				c := classes.data[int(rand.next_bounded_u64(_odin2fm_rng, u64(classes.count)))]
 				dom.set_attribute(d.doc, h, "class", c)
-				what = fmt.printf_alloc(context.temp_allocator, "class=%q", fmt.value(c))
+				what = fmt.temp("class={:q}", c)
 			case 1:
 				s := styles[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(styles))))]
 				dom.set_attribute(d.doc, h, "style", s)
-				what = fmt.printf_alloc(context.temp_allocator, "style=%q", fmt.value(s))
+				what = fmt.temp("style={:q}", s)
 			case 2:
 				// text of an element without element children
 				n := dom.get(d.doc, h)
 				if n.first_child != base.NIL_HANDLE && dom.get(d.doc, n.first_child).kind == .Element { continue }
-				dom.set_text_content(d.doc, h, (strings.join(context.temp_allocator, []string{words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))], words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]}, " ") or_else ""))
+				dom.set_text_content(d.doc, h, (strings.join([]string{words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))], words[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(words))))]}, " ", context.temp_allocator) or_else ""))
 				what = "text"
 			case 3:
 				e := dom.create_element(d.doc, int(rand.next_bounded_u64(_odin2fm_rng, u64(2))) == 0 ? "div" : "span")
@@ -242,40 +242,40 @@ inc_demo_pages :: proc(t: ^testing.T) {
 				n := dom.get(d.doc, h)
 				hid, _ := dom.get_attribute(d.doc, h, "id")
 				hcl, _ := dom.get_attribute(d.doc, h, "class")
-				what = fmt.printf_alloc(context.temp_allocator, "%s on <%s id=%q class=%q>", fmt.value(what), fmt.value(n != nil ? n.name : "?"), fmt.value(hid), fmt.value(hcl))
+				what = fmt.temp("{} on <{} id={:q} class={:q}>", what, n != nil ? n.name : "?", hid, hcl)
 			}
 			if trace != "" && strings.has_prefix(fi.name, trace) {
-				sb := strings.allocator_builder_make(context.temp_allocator)
+				sb := strings.builder_make(0, context.temp_allocator)
 				dump_html(d.doc, d.doc.root, &sb)
-				_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "build/demos_%s_%d.html", fmt.value(fi.name), fmt.value(iter)), transmute([]byte)strings.allocator_builder_to_string(&sb))
+				_ = os.write_entire_file(fmt.temp("build/demos_{}_{}.html", fi.name, iter), transmute([]byte)strings.to_string(&sb))
 			}
 			diff := demo_frame(d, dir)
-			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v %v %v\n", fmt.value("step"), fmt.value(iter), fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(d.vp[0]), fmt.value(d.vp[1]))), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))) }
-			testing.expectf(t, diff == "", "%s step %d (%s): styles: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(diff))
+			if trace != "" && strings.has_prefix(fi.name, trace) { _ = os.write_standard_output(fmt.temp("{} {} {} {} {} {}\n", "step", iter, what, fmt.temp("[{}, {}]", d.vp[0], d.vp[1]), (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass), d.l.inc.fallback)) }
+			testing.expectf(t, diff == "", "{} step {} ({}): styles: {}", fi.name, iter, what, diff)
 			lok := d.l.inc.verify_failures == 0
-			testing.expectf(t, lok, "%s step %d (%s): layout: %s", fmt.value(fi.name), fmt.value(iter), fmt.value(what), fmt.value(d.l.inc.verify_report))
+			testing.expectf(t, lok, "{} step {} ({}): layout: {}", fi.name, iter, what, d.l.inc.verify_report)
 			if diff != "" || !lok {
 				failures += 1
 				if failures >= 2 { break }
 				d.l.inc.verify_failures = 0
 			}
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 		destroy(&d.l)
 		style.timeline_destroy(d.tl, d.st)
 		style.styled_destroy(d.st)
 		style.engine_destroy(d.eng)
 		dom.document_destroy(d.doc)
-		collections.map_alloc_destroy(&d.sizes)
-		memory.allocator_free_ptr(context.allocator, d)
-		memory.allocator_free_all(context.temp_allocator)
+		collections.destroy(&d.sizes)
+		memory.free(d, context.allocator)
+		memory.free_all(context.temp_allocator)
 	}
-	testing.expectf(t, pages >= 20, "%d demo pages", fmt.value(pages))
+	testing.expectf(t, pages >= 20, "{} demo pages", pages)
 }
 
 @(private = "file")
 demo_load :: proc(src: string, dir: string = "examples/site") -> ^Demo {
-	d := memory.allocator_new(context.allocator, Demo)
+	d := (memory.new(Demo, context.allocator) or_else nil)
 	d.doc = dom.document_create(nil)
 	html.parse_into(d.doc, d.doc.root, transmute([]byte)src, 2_000_000)
 	ss := style.settings_default()
@@ -286,7 +286,7 @@ demo_load :: proc(src: string, dir: string = "examples/site") -> ^Demo {
 	d.set = settings_default()
 	d.set.inc_verify = true
 	d.vp = {1000, 700}
-	d.sizes = collections.map_alloc_make(context.allocator, base.Handle, [2]f32, 0)
+	d.sizes = collections.map_make(base.Handle, [2]f32, 0, context.allocator)
 	demo_frame(d, dir)
 	return d
 }
@@ -298,8 +298,8 @@ demo_unload :: proc(d: ^Demo) {
 	style.styled_destroy(d.st)
 	style.engine_destroy(d.eng)
 	dom.document_destroy(d.doc)
-	collections.map_alloc_destroy(&d.sizes)
-	memory.allocator_free_ptr(context.allocator, d)
+	collections.destroy(&d.sizes)
+	memory.free(d, context.allocator)
 }
 
 // A paint-only restyle (refresh pass) re-points the items of an unchanged element's ::before to the ::before's record,
@@ -336,8 +336,8 @@ inc_removed_element_without_box :: proc(t: ^testing.T) {
 		}
 		dom.remove_child(d.doc, dom.get(d.doc, x).parent, x)
 		demo_frame(d, "")
-		testing.expectf(t, d.l.inc.verify_failures == 0, "%s: %s", fmt.value(s), fmt.value(d.l.inc.verify_report))
-		testing.expectf(t, d.l.last_pass == .Incremental || d.l.inc.fallback == "too much changed", "%s: %v (%s)", fmt.value(s), fmt.value((proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass)), fmt.value(d.l.inc.fallback))
+		testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", s, d.l.inc.verify_report)
+		testing.expectf(t, d.l.last_pass == .Incremental || d.l.inc.fallback == "too much changed", "{}: {} ({})", s, (proc "contextless" (_v: Pass_Kind) -> string { #partial switch _v { case .None: return "None"; case .Full: return "Full"; case .Refresh: return "Refresh"; case .Incremental: return "Incremental"; }; return "" })(d.l.last_pass), d.l.inc.fallback)
 	}
 }
 // A state restyle that replaced the record of one root, then gave up on another (a counter is reached): the full pass after
@@ -360,23 +360,23 @@ ol { counter-reset: n } ol:hover { counter-reset: n 3 } li { counter-increment: 
 }
 // The document as markup (shadow roots as declarative templates), for WREN_DEMOS_TRACE.
 @(private = "file")
-dump_html :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Allocator_Builder) {
+dump_html :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 	n := dom.get(d, h)
 	switch n.kind {
-	case .Text: strings.allocator_builder_append_string(sb, n.text)
+	case .Text: strings.builder_write_string(sb, n.text)
 	case .Element:
-		fmt.printf_builder(sb, "<%s", fmt.value(n.name))
-		for a in n.attrs { fmt.printf_builder(sb, " %s=\"%s\"", fmt.value(a.name), fmt.value(a.value)) }
-		strings.allocator_builder_append_string(sb, ">")
+		fmt.write(sb, "<{}", n.name)
+		for a in n.attrs { fmt.write(sb, " {}=\"{}\"", a.name, a.value) }
+		strings.builder_write_string(sb, ">")
 		if n.shadow != base.NIL_HANDLE {
-			strings.allocator_builder_append_string(sb, "<template shadowrootmode=open>")
+			strings.builder_write_string(sb, "<template shadowrootmode=open>")
 			for ch := dom.get(d, n.shadow).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
-			strings.allocator_builder_append_string(sb, "</template>")
+			strings.builder_write_string(sb, "</template>")
 		}
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
-		fmt.printf_builder(sb, "</%s>", fmt.value(n.name))
+		fmt.write(sb, "</{}>", n.name)
 	case .Document, .Fragment:
-		strings.allocator_builder_append_string(sb, "<!doctype html>")
+		strings.builder_write_string(sb, "<!doctype html>")
 		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next { dump_html(d, ch, sb) }
 	case .Comment, .Doctype:
 	}
@@ -391,7 +391,7 @@ inc_subgrid_resize :: proc(t: ^testing.T) {
 	for w in ([]f32{1108, 700, 900}) {
 		d.vp = {w, 700}
 		demo_frame(d, "")
-		testing.expectf(t, d.l.inc.verify_failures == 0, "%v: %s", fmt.value(w), fmt.value(d.l.inc.verify_report))
+		testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", w, d.l.inc.verify_report)
 		testing.expect_value(t, d.l.last_pass, Pass_Kind.Incremental)
 	}
 }
@@ -407,7 +407,7 @@ inc_decoration_color_follows_restyles :: proc(t: ^testing.T) {
 	demo_frame(d, "")
 	testing.expect(t, d.l.inc.verify_failures == 0, d.l.inc.verify_report)
 	red := false
-	for &it in collections.array_alloc_slice(&d.l.items) { if it.kind == .Text && it.deco != {} { c := d.l.boxes.data[it.deco_box].cs.text_decoration_color; red = c.r > 0.9 && c.b < 0.1 } }
+	for &it in collections.to_slice(&d.l.items) { if it.kind == .Text && it.deco != {} { c := d.l.boxes.data[it.deco_box].cs.text_decoration_color; red = c.r > 0.9 && c.b < 0.1 } }
 	testing.expect(t, red, "the underline is red")
 }
 // A grid item in fixed tracks is not laid out by the track sizing: one whose content changed is laid out when placed
@@ -433,7 +433,7 @@ inc_boxless_element_hidden :: proc(t: ^testing.T) {
 		defer demo_unload(d)
 		dom.set_attribute(d.doc, dom.find_by_id(d.doc, "x"), "style", "display:none")
 		demo_frame(d, "")
-		testing.expectf(t, d.l.inc.verify_failures == 0, "%s: %s", fmt.value(s), fmt.value(d.l.inc.verify_report))
+		testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", s, d.l.inc.verify_report)
 	}
 }
 // A block inserted first among the children of a container with a ::before goes after what that generated: its box was placed
@@ -476,7 +476,7 @@ inc_element_without_box_gets_one :: proc(t: ^testing.T) {
 		}
 		dom.set_attribute(d.doc, x, "style", "display:grid")
 		demo_frame(d, "")
-		testing.expectf(t, d.l.inc.verify_failures == 0, "%s: %s", fmt.value(s), fmt.value(d.l.inc.verify_report))
+		testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", s, d.l.inc.verify_report)
 		testing.expect_value(t, d.l.last_pass, Pass_Kind.Incremental)
 	}
 }
@@ -523,7 +523,7 @@ inc_text_in_empty_neighbours :: proc(t: ^testing.T) {
 	for id in ([]string{"b", "a"}) {
 		dom.set_text_content(d.doc, dom.find_by_id(d.doc, id), "text")
 		demo_frame(d, "")
-		testing.expectf(t, d.l.inc.verify_failures == 0, "%s: %s", fmt.value(id), fmt.value(d.l.inc.verify_report))
+		testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", id, d.l.inc.verify_report)
 		testing.expect_value(t, d.l.last_pass, Pass_Kind.Incremental)
 	}
 }
@@ -573,8 +573,8 @@ inc_list_shown_after_display_none :: proc(t: ^testing.T) {
 @(test)
 inc_orthogonal_box_follows_the_viewport :: proc(t: ^testing.T) {
 	TEXT :: "a horizontal block in a vertical parent, long enough to be wrapped at every viewport"
-	across := fmt.printf_alloc(context.temp_allocator, `<div style="display:flex"><div style="writing-mode:vertical-rl;height:200px"><div id=o style="writing-mode:horizontal-tb">%s</div></div></div>`, fmt.value(TEXT))
-	along := fmt.printf_alloc(context.temp_allocator, `<div style="float:left"><div id=o style="writing-mode:vertical-rl">%s %s %s</div></div>`, fmt.value(TEXT), fmt.value(TEXT), fmt.value(TEXT))
+	across := fmt.temp(`<div style="display:flex"><div style="writing-mode:vertical-rl;height:200px"><div id=o style="writing-mode:horizontal-tb">{}</div></div></div>`, TEXT)
+	along := fmt.temp(`<div style="float:left"><div id=o style="writing-mode:vertical-rl">{} {} {}</div></div>`, TEXT, TEXT, TEXT)
 	for c in ([]struct{src: string, a, b: Vec2}{{across, {423, 700}, {383, 700}}, {along, {1000, 500}, {1000, 300}}}) {
 		d := demo_load(c.src)
 		defer demo_unload(d)
@@ -584,11 +584,11 @@ inc_orthogonal_box_follows_the_viewport :: proc(t: ^testing.T) {
 			d.vp = vp
 			incremental := d.l.passes[.Incremental]   // (the scroll bars that follow may end the frame with a full pass)
 			demo_frame(d, "")
-			testing.expectf(t, d.l.inc.verify_failures == 0, "%v: %s", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(vp[0]), fmt.value(vp[1]))), fmt.value(d.l.inc.verify_report))
+			testing.expectf(t, d.l.inc.verify_failures == 0, "{}: {}", fmt.temp("[{}, {}]", vp[0], vp[1]), d.l.inc.verify_report)
 			testing.expect(t, d.l.passes[.Incremental] > incremental, "an incremental pass was made")
 			sizes[i] = d.l.boxes.data[o].size
 		}
-		testing.expectf(t, sizes[0] != sizes[1], "the box follows the viewport: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(sizes[0][0]), fmt.value(sizes[0][1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(sizes[1][0]), fmt.value(sizes[1][1]))))))
+		testing.expectf(t, sizes[0] != sizes[1], "the box follows the viewport: {}", fmt.temp("[{}, {}]", fmt.temp("[{}, {}]", sizes[0][0], sizes[0][1]), fmt.temp("[{}, {}]", sizes[1][0], sizes[1][1])))
 	}
 }
 // The intrinsic size of an orthogonal box asked before its parent reached it: its padding counts in a first pass as in the

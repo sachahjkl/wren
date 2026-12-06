@@ -49,19 +49,19 @@ CONNECT_WAIT_MOST_MS :: 5000
 	"headless", "middle", "all", "timing", "reset-latency", "reset-frames", "leave", "front", "close", "hold", "resume"}
 
 out :: proc(s: string) { process.console_write(s) }
-outln :: proc(s: string) { process.console_write((strings.concatenate(context.temp_allocator, []string{s, "\n"}) or_else "")) }
-errln :: proc(s: string) { process.console_error((strings.concatenate(context.temp_allocator, []string{s, "\n"}) or_else "")) }
+outln :: proc(s: string) { process.console_write((strings.concatenate([]string{s, "\n"}, context.temp_allocator) or_else "")) }
+errln :: proc(s: string) { process.console_error((strings.concatenate([]string{s, "\n"}, context.temp_allocator) or_else "")) }
 
 parse_options :: proc(args: []string) -> (o: Options, err: string) {
-	o.vals = collections.map_alloc_make(context.temp_allocator, string, string, 8)
-	o.flags = collections.map_alloc_make(context.temp_allocator, string, bool, 8)
-	o.pos = collections.array_alloc_make(context.temp_allocator, string, 0)
-	o.prefs = collections.array_alloc_make(context.temp_allocator, string, 0)
+	o.vals = collections.map_make(string, string, 8, context.temp_allocator)
+	o.flags = collections.map_make(string, bool, 8, context.temp_allocator)
+	o.pos = collections.array_make(string, 0, context.temp_allocator)
+	o.prefs = collections.array_make(string, 0, context.temp_allocator)
 	only_positional := false
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
 		if !only_positional && a == "--" { only_positional = true; continue }
-		if only_positional || len(a) < 3 || !strings.has_prefix(a, "--") { collections.array_alloc_append(&o.pos, a); continue }
+		if only_positional || len(a) < 3 || !strings.has_prefix(a, "--") { collections.array_append(&o.pos, a); continue }
 		name, value, has_value := a[2:], "", false
 		if eq := strings.index_byte(a, '='); eq > 2 { name, value, has_value = a[2:eq], a[eq + 1:], true }
 		if name == "pref" {
@@ -70,18 +70,18 @@ parse_options :: proc(args: []string) -> (o: Options, err: string) {
 				i += 1
 				value = args[i]
 			}
-			collections.array_alloc_append(&o.prefs, value)
+			collections.array_append(&o.prefs, value)
 		} else if contains(VALUE_OPTIONS[:], name) {
 			if !has_value {
-				if i + 1 >= len(args) { return o, fmt.printf_alloc(context.temp_allocator, "--%s needs a value", fmt.value(name)) }
+				if i + 1 >= len(args) { return o, fmt.temp("--{} needs a value", name) }
 				i += 1
 				value = args[i]
 			}
-			collections.map_alloc_set(&o.vals, name, value)
+			collections.map_set(&o.vals, name, value)
 		} else if contains(BOOL_OPTIONS[:], name) {
-			collections.map_alloc_set(&o.flags, name, !has_value || value != "false")
+			collections.map_set(&o.flags, name, !has_value || value != "false")
 		} else {
-			return o, fmt.printf_alloc(context.temp_allocator, "unknown option --%s", fmt.value(name))
+			return o, fmt.temp("unknown option --{}", name)
 		}
 	}
 	return
@@ -93,11 +93,11 @@ contains :: proc(list: []string, s: string) -> bool {
 	return false
 }
 
-opt :: proc(o: ^Options, name: string, default: string = "") -> string { return collections.map_alloc_get(&o.vals, name) or_else default }
-flag :: proc(o: ^Options, name: string) -> bool { return collections.map_alloc_get_or_zero(&o.flags, name) }
+opt :: proc(o: ^Options, name: string, default: string = "") -> string { return collections.map_get(&o.vals, name) or_else default }
+flag :: proc(o: ^Options, name: string) -> bool { return (collections.map_get(&o.flags, name) or_else {}) }
 
 opt_int :: proc(o: ^Options, name: string, default: int) -> int {
-	s, ok := collections.map_alloc_get(&o.vals, name)
+	s, ok := collections.map_get(&o.vals, name)
 	if !ok { return default }
 	v, good := strconv.parse_int(s)
 	return good ? v : default
@@ -108,10 +108,10 @@ opt_int :: proc(o: ^Options, name: string, default: int) -> int {
 run :: proc(argv: []string, default_profile, exe: string) -> int {
 	if len(argv) == 0 { return help_main(nil) }
 	o, err := parse_options(argv)
-	if err != "" { errln(fmt.printf_alloc(context.temp_allocator, "wren ctl: %s (wren ctl help)", fmt.value(err))); return EXIT_USAGE }
+	if err != "" { errln(fmt.temp("wren ctl: {} (wren ctl help)", err)); return EXIT_USAGE }
 	if o.pos.count == 0 { return help_main(nil) }
 	cmd := o.pos.data[0]
-	args := collections.array_alloc_slice(&o.pos)[1:]
+	args := collections.array_to_slice(&o.pos)[1:]
 	if flag(&o, "help") || cmd == "help" {
 		if cmd == "help" { return help_main(args) }
 		return help_main({cmd})
@@ -130,7 +130,7 @@ run :: proc(argv: []string, default_profile, exe: string) -> int {
 // The name of the pipe to use: --remote, WREN_REMOTE, the folder given by --profile, else the default profile's.
 resolve_name :: proc(ctx: ^Context) -> string {
 	if n := opt(&ctx.o, "remote"); n != "" { return n }
-	if n, ok := os.lookup_env(context.temp_allocator, "WREN_REMOTE"); ok && n != "" { return n }
+	if n, ok := os.lookup_env("WREN_REMOTE", context.temp_allocator); ok && n != "" { return n }
 	if p := opt(&ctx.o, "profile"); p != "" { return remote.profile_name(p) }
 	return remote.profile_name(ctx.default_profile)
 }
@@ -141,17 +141,17 @@ failed :: proc(ctx: ^Context, e: api.Error) -> int {
 	switch e {
 	case .None: return 0
 	case .No_Server:
-		errln(fmt.printf_alloc(context.temp_allocator, "wren ctl: no Wren answers on %s. Start one with `wren ctl start` (or `wren --remote`), or name it with --remote <name>.", fmt.value(remote.pipe_path(ctx.s.name))))
+		errln(fmt.temp("wren ctl: no Wren answers on {}. Start one with `wren ctl start` (or `wren --remote`), or name it with --remote <name>.", remote.pipe_path(ctx.s.name)))
 		return EXIT_NO_SERVER
 	case .Timeout:
-		errln(fmt.printf_alloc(context.temp_allocator, "error: %s", fmt.value(f.message)))
+		errln(fmt.temp("error: {}", f.message))
 		if f.data != "" { errln(f.data) }
 		return EXIT_TIMEOUT
 	case .Closed:
 		errln("error: the connection to Wren ended")
 		return EXIT_NO_SERVER
 	case .Server, .Script, .Bad_Answer:
-		errln(fmt.printf_alloc(context.temp_allocator, "error: %s", fmt.value(f.message)))
+		errln(fmt.temp("error: {}", f.message))
 		if f.data != "" { errln(f.data) }
 		return EXIT_FAILED
 	}
@@ -160,7 +160,7 @@ failed :: proc(ctx: ^Context, e: api.Error) -> int {
 
 // An answer as JSON, for a command that prints parts of it.
 parse_result :: proc(result: string) -> json.Object {
-	v, _ := json.parse_value(context.temp_allocator, transmute([]byte)result)
+	v, _ := json.parse(transmute([]byte)result, {}, context.temp_allocator)
 	o, _ := v.(json.Object)
 	return o
 }

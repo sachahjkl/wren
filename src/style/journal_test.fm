@@ -39,7 +39,7 @@ change_levels :: proc(t: ^testing.T) {
 	testing.expect_value(t, level_after(f, a, "d"), Change_Level.Box)       // display: another box
 	testing.expect_value(t, level_after(f, a, "d fs"), Change_Level.Box)    // fonts are read when building boxes
 	// the classification itself
-	x, y := memory.allocator_new(context.temp_allocator, Computed), memory.allocator_new(context.temp_allocator, Computed)
+	x, y := (memory.new(Computed, context.temp_allocator) or_else nil), (memory.new(Computed, context.temp_allocator) or_else nil)
 	x^ = f.st.initial^
 	y^ = x^
 	testing.expect_value(t, change_level(x, y), Change_Level.None)

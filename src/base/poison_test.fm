@@ -23,22 +23,23 @@ all_poison :: proc(p: rawptr, size: int) -> bool {
 a_freed_block_is_filled_and_stays_out_of_the_heap :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	a := process_allocator()
-	b, _ := mem.allocator_allocate_bytes_err(a, POISON_TEST_BYTES)
+	b, _ := mem.allocate_bytes(POISON_TEST_BYTES, 8, a)
 	p := raw_data(b)
-	mem.allocator_free_bytes(a, b)
+	mem.free(b, a)
 	testing.expect(t, all_poison(p, POISON_TEST_BYTES))
-	next, _ := mem.allocator_allocate_bytes_err(a, POISON_TEST_BYTES)
+	next, _ := mem.allocate_bytes(POISON_TEST_BYTES, 8, a)
 	testing.expect(t, raw_data(next) != p, "the address is not handed out again at once")
-	mem.allocator_free_bytes(a, next)
+	mem.free(next, a)
 }
 
 @(test)
 a_block_that_grows_moves_and_its_old_place_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
-	list := (proc(_a: Allocator, _n: int, _c: int) -> collections.Array(u8) { _arr := collections.array_alloc_make(_a, u8, _c); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(process_allocator(), int(POISON_TEST_BYTES), int(POISON_TEST_BYTES))
-	defer collections.array_alloc_destroy(&list)
+	list := collections.array_make(u8, int(POISON_TEST_BYTES), process_allocator())
+	_ = collections.resize(&list, int(POISON_TEST_BYTES))
+	defer collections.destroy(&list)
 	old := list.data
-	collections.array_alloc_append(&list, 1)
+	collections.append(&list, 1)
 	testing.expect(t, list.data != old)
 	testing.expect(t, all_poison(old, POISON_TEST_BYTES))
 }
@@ -50,11 +51,11 @@ an_emptied_arena_says_so_and_moves_on :: proc(t: ^testing.T) {
 	_ = arena_init_growing(&arena)
 	defer arena_destroy(&arena)
 	a := arena_allocator(&arena)
-	first := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	first, _ := mem.new([POISON_TEST_BYTES]u8, a)
 	arena_free_all(&arena)
 	testing.expect(t, all_poison(first, POISON_TEST_BYTES))
 	testing.expect_value(t, arena_committed(&arena), 0)
-	second := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	second, _ := mem.new([POISON_TEST_BYTES]u8, a)
 	testing.expect(t, second != first, "the next pass has other addresses")
 	testing.expect_value(t, second[0], 0)
 }
@@ -66,10 +67,10 @@ an_arena_temp_rolled_back_is_poison :: proc(t: ^testing.T) {
 	_ = arena_init_growing(&arena)
 	defer arena_destroy(&arena)
 	a := arena_allocator(&arena)
-	kept := mem.allocator_new(a, int)
+	kept, _ := mem.new(int, a)
 	kept^ = 1
 	mark := arena_temp_begin(&arena)
-	gone := mem.allocator_new(a, [POISON_TEST_BYTES]u8)
+	gone, _ := mem.new([POISON_TEST_BYTES]u8, a)
 	arena_temp_end(mark)
 	testing.expect(t, all_poison(gone, POISON_TEST_BYTES))
 	testing.expect_value(t, kept^, 1)
@@ -82,7 +83,7 @@ a_closed_scope_is_poison_and_its_cleanups_ran_first :: proc(t: ^testing.T) {
 	seen: Seen
 	s := scope_make("poison test")
 	child := scope_make("poison test child", s)
-	seen.block = mem.allocator_new(scope_allocator(s), [POISON_TEST_BYTES]u8)
+	seen.block, _ = mem.new([POISON_TEST_BYTES]u8, scope_allocator(s))
 	_ = child
 	on_close(s, proc(data: rawptr) { x := (^Seen)(data); x.intact = !all_poison(x.block, POISON_TEST_BYTES) }, &seen)
 	scope_close(s)
@@ -94,8 +95,8 @@ a_closed_scope_is_poison_and_its_cleanups_ran_first :: proc(t: ^testing.T) {
 free_all_of_the_temporary_allocator_is_poison :: proc(t: ^testing.T) {
 	#if !POISON_MEMORY { return }
 	context = process_context()
-	b := mem.allocator_new(context.temp_allocator, [POISON_TEST_BYTES]u8)
-	mem.allocator_free_all(context.temp_allocator)
+	b, _ := mem.new([POISON_TEST_BYTES]u8, context.temp_allocator)
+	mem.free_all(context.temp_allocator)
 	testing.expect(t, all_poison(b, POISON_TEST_BYTES))
 }
 

@@ -15,10 +15,10 @@ time :: #import "std:temporal"
 cache_index_round_trip :: proc(t: ^testing.T) {
 	test_pages(t)
 	oc := Origin_Caches{next = 7}
-	c := memory.allocator_new(context.allocator, Named_Cache)
-	c.name = strings.clone_or_empty(context.allocator, "v1")
-	collections.array_alloc_append(&c.entries, Cached_Response{id = 3, url = strings.clone_or_empty(context.allocator, "https://a.example/x"), method = strings.clone_or_empty(context.allocator, "GET"), status = 200, status_text = strings.clone_or_empty(context.allocator, "OK"), headers = strings.clone_or_empty(context.allocator, "content-type: text/plain\r\n"), req_headers = strings.clone_or_empty(context.allocator, "accept: */*\r\n"), size = 5})
-	collections.array_alloc_append(&oc.caches, c)
+	c := (memory.new(Named_Cache, context.allocator) or_else nil)
+	c.name = (strings.clone("v1", context.allocator) or_else "")
+	collections.array_append(&c.entries, Cached_Response{id = 3, url = (strings.clone("https://a.example/x", context.allocator) or_else ""), method = (strings.clone("GET", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), headers = (strings.clone("content-type: text/plain\r\n", context.allocator) or_else ""), req_headers = (strings.clone("accept: */*\r\n", context.allocator) or_else ""), size = 5})
+	collections.array_append(&oc.caches, c)
 	data := cache_index_serialize(&oc, context.temp_allocator)
 	back: Origin_Caches
 	testing.expect(t, cache_index_parse(&back, data))
@@ -34,11 +34,11 @@ cache_index_round_trip :: proc(t: ^testing.T) {
 	bad: Origin_Caches
 	testing.expect(t, !cache_index_parse(&bad, data[:len(data) - 3]))
 	testing.expect_value(t, bad.caches.count, 0)
-	collections.array_alloc_destroy(&bad.caches)
-	for x in collections.array_alloc_slice(&back.caches) { named_free(x) }
-	collections.array_alloc_destroy(&back.caches)
+	collections.array_destroy(&bad.caches)
+	for x in collections.array_to_slice(&back.caches) { named_free(x) }
+	collections.array_destroy(&back.caches)
 	named_free(c)
-	collections.array_alloc_destroy(&oc.caches)
+	collections.array_destroy(&oc.caches)
 }
 
 @(test)
@@ -61,14 +61,14 @@ cache_matching_and_quota :: proc(t: ^testing.T) {
 	testing.expect(t, !cache_entry_matches(&star, "https://a.example/v", "GET", {}))
 	testing.expect(t, cache_entry_matches(&star, "https://a.example/v", "GET", {ignore_vary = true}))
 
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/cache_store_test_", base.unique_name(context.temp_allocator)}) or_else "")
+	dir := (strings.concatenate([]string{"build/tmp/cache_store_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer base.remove_tree(dir)
 	origin := "https://q.example"
 	cache_open(dir, origin, "c")
 	testing.expect_value(t, cache_put(dir, origin, "c", Cached_Response{url = "https://q.example/a", status = 200}, transmute([]byte)string("hello"), 100), Cache_Put_Error.None)
-	testing.expect_value(t, cache_put(dir, origin, "c", Cached_Response{url = "https://q.example/b", status = 200}, memory.allocator_make_slice(context.temp_allocator, byte, 200), 100), Cache_Put_Error.Quota)
+	testing.expect_value(t, cache_put(dir, origin, "c", Cached_Response{url = "https://q.example/b", status = 200}, (memory.make_slice(byte, 200, context.temp_allocator) or_else nil), 100), Cache_Put_Error.Quota)
 	// replacing an entry frees its bytes first
-	testing.expect_value(t, cache_put(dir, origin, "c", Cached_Response{url = "https://q.example/a", status = 201}, memory.allocator_make_slice(context.temp_allocator, byte, 90), 100), Cache_Put_Error.None)
+	testing.expect_value(t, cache_put(dir, origin, "c", Cached_Response{url = "https://q.example/a", status = 201}, (memory.make_slice(byte, 90, context.temp_allocator) or_else nil), 100), Cache_Put_Error.None)
 	ids := cache_match_ids(dir, origin, "c", "https://q.example/a", "GET", {})
 	testing.expect_value(t, len(ids), 1)
 	if len(ids) == 1 {
@@ -96,15 +96,15 @@ cache_matching_and_quota :: proc(t: ^testing.T) {
 @(test)
 cache_indexed_async_flush_and_persistence :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/cache_async_test_", base.unique_name(context.temp_allocator)}) or_else "")
+	dir := (strings.concatenate([]string{"build/tmp/cache_async_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer base.remove_tree(dir)
 	origin := "https://indexed.example"
 	cache_open(dir, origin, "assets")
 
 	// Insert a burst of entries with query strings and Vary headers.
 	for i in 0 ..< 60 {
-		u := fmt.printf_alloc(context.temp_allocator, "https://indexed.example/item?id=%d", fmt.value(i))
-		payload := fmt.printf_alloc(context.temp_allocator, "payload-%d", fmt.value(i))
+		u := fmt.temp("https://indexed.example/item?id={}", i)
+		payload := fmt.temp("payload-{}", i)
 		err := cache_put(dir, origin, "assets", Cached_Response{url = u, status = 200, headers = "Content-Type: text/plain\r\n"}, transmute([]byte)payload, 1 << 20)
 		testing.expect_value(t, err, Cache_Put_Error.None)
 	}
@@ -135,7 +135,7 @@ cache_indexed_async_flush_and_persistence :: proc(t: ^testing.T) {
 
 	// Delete 10 entries via exact URL index.
 	for i in 0 ..< 10 {
-		u := fmt.printf_alloc(context.temp_allocator, "https://indexed.example/item?id=%d", fmt.value(i))
+		u := fmt.temp("https://indexed.example/item?id={}", i)
 		testing.expect(t, cache_delete_entries(dir, origin, "assets", u, "GET", {}))
 		testing.expect(t, !cache_delete_entries(dir, origin, "assets", u, "GET", {}))
 	}
@@ -143,7 +143,7 @@ cache_indexed_async_flush_and_persistence :: proc(t: ^testing.T) {
 	// Flush background writer and verify on-disk files + post-flush disk read (outside lock).
 	cache_store_flush()
 	origin_dir := cache_origin_dir(dir, origin, context.temp_allocator)
-	testing.expect(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{origin_dir, "/index.wcs"}) or_else "")), "index.wcs flushed to disk")
+	testing.expect(t, os.exists((strings.concatenate([]string{origin_dir, "/index.wcs"}, context.temp_allocator) or_else "")), "index.wcs flushed to disk")
 	ids_after_flush := cache_match_ids(dir, origin, "assets", "https://indexed.example/item?id=42", "GET", {})
 	testing.expect_value(t, len(ids_after_flush), 1)
 	if len(ids_after_flush) == 1 {
@@ -170,8 +170,8 @@ cache_indexed_async_flush_and_persistence :: proc(t: ^testing.T) {
 
 @(private = "file")
 cache_test_await :: proc(t: ^testing.T, loop: ^host.Loop, p: ^Page, pr: u64) -> ^Promise {
-	start := os.tick_now()
-	for time.duration_seconds(os.tick_since(start)) < 5.0 {
+	start := time.monotonic_now()
+	for time.duration_seconds(time.monotonic_since(start)) < 5.0 {
 		if x := promise_get(p, pr); x != nil && x.state != .Pending { return x }
 		host.loop_wait(loop, 5)
 	}
@@ -198,7 +198,7 @@ test_unpack_str :: proc(b: []byte, at: ^int) -> string {
 @(test)
 cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/cache_cold_async_", base.unique_name(context.temp_allocator)}) or_else "")
+	dir := (strings.concatenate([]string{"build/tmp/cache_cold_async_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { cache_store_shutdown(); _ = base.remove_tree(dir) }
 
 	origin := "https://cache-async.example"
@@ -298,7 +298,7 @@ cache_async_cold_reads_and_match_keys_roundtrip :: proc(t: ^testing.T) {
 @(test)
 cache_async_page_close_cancels_inflight_cold_reads :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/cache_cancel_async_", base.unique_name(context.temp_allocator)}) or_else "")
+	dir := (strings.concatenate([]string{"build/tmp/cache_cancel_async_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { cache_store_shutdown(); _ = base.remove_tree(dir) }
 
 	origin := "https://cache-cancel.example"
@@ -345,7 +345,7 @@ cache_js_async_cold_roundtrip :: proc(t: ^testing.T) {
 	test_pages(t)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	register_imports()
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/cache_js_test_", base.unique_name(context.temp_allocator)}) or_else "")
+	dir := (strings.concatenate([]string{"build/tmp/cache_js_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 	defer { cache_store_shutdown(); _ = base.remove_tree(dir) }
 
 	loop: host.Loop
@@ -366,16 +366,16 @@ cache_js_async_cold_roundtrip :: proc(t: ^testing.T) {
 
 	Result :: struct { done: bool, text: string, last_log: string }
 	res: Result
-	defer { memory.allocator_free_string(context.allocator, res.text); memory.allocator_free_string(context.allocator, res.last_log) }
+	defer { memory.free_string(res.text, context.allocator); memory.free_string(res.last_log, context.allocator) }
 	on_log :: proc(user: rawptr, _: Log_Level, msg: string) {
 		r := (^Result)(user)
 		if strings.has_prefix(msg, "CACHE_RESULT:") {
-			memory.allocator_free_string(context.allocator, r.text)
-			r.text = strings.clone_or_empty(context.allocator, msg[13:])
+			memory.free_string(r.text, context.allocator)
+			r.text = (strings.clone(msg[13:], context.allocator) or_else "")
 			r.done = true
 		} else {
-			memory.allocator_free_string(context.allocator, r.last_log)
-			r.last_log = strings.clone_or_empty(context.allocator, msg)
+			memory.free_string(r.last_log, context.allocator)
+			r.last_log = (strings.clone(msg, context.allocator) or_else "")
 		}
 	}
 
@@ -393,9 +393,9 @@ cache_js_async_cold_roundtrip :: proc(t: ^testing.T) {
 		await c.put("https://cache-js.example/empty", new Response(null, { status: 204 }));
 		console.log("CACHE_RESULT:P1_OK");
 	})().catch((e) => console.log("CACHE_RESULT:ERR:" + e.name + ":" + e.message));`), "cache_js_p1.js")
-	testing.expectf(t, st1 == .Ok, "js_run p1 failed: status=%d log=%q", fmt.value(int(st1)), fmt.value(res.last_log))
-	start := os.tick_now()
-	for !res.done && time.duration_seconds(os.tick_since(start)) < 10.0 { host.loop_wait(&loop, 5) }
+	testing.expectf(t, st1 == .Ok, "js_run p1 failed: status={} log={:q}", int(st1), res.last_log)
+	start := time.monotonic_now()
+	for !res.done && time.duration_seconds(time.monotonic_since(start)) < 10.0 { host.loop_wait(&loop, 5) }
 	testing.expect_value(t, res.text, "P1_OK")
 
 	// Flush and drop all in-memory Cache state so Phase 2 performs genuine cold index.wcs + <id>.body reads.
@@ -429,8 +429,8 @@ cache_js_async_cold_roundtrip :: proc(t: ^testing.T) {
 		].join("|"));
 	})().catch((e) => console.log("CACHE_RESULT:ERR:" + e.name + ":" + e.message));`), "cache_js_p2.js")
 	testing.expect(t, st2 == .Ok)
-	start = os.tick_now()
-	for !res.done && time.duration_seconds(os.tick_since(start)) < 10.0 { host.loop_wait(&loop, 5) }
+	start = time.monotonic_now()
+	for !res.done && time.duration_seconds(time.monotonic_since(start)) < 10.0 { host.loop_wait(&loop, 5) }
 	testing.expect(t, res.done, "async JS Cache cold-read script finished")
 	testing.expect_value(t, res.text, "v1|body-B|undefined|201:body-A|2|3:a,b,-|204:0|true|true|true|false")
 	page_close(p)

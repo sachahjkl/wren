@@ -90,9 +90,9 @@ eventsource_destroy :: proc(p: ^Page, data: rawptr) {
 	if es.task != base.NIL_HANDLE { fetch.cancel(p.loader, es.task) }
 	if es.timer != base.NIL_HANDLE { host.clear_timer(p.loop, es.timer) }
 	fetch.sse_parser_destroy(&es.parser)
-	memory.allocator_free_string(context.allocator, es.href)
-	memory.allocator_free_string(context.allocator, es.origin)
-	memory.allocator_free_ptr(context.allocator, es)
+	memory.free_string(es.href, context.allocator)
+	memory.free_string(es.origin, context.allocator)
+	memory.free_ptr(es, context.allocator)
 }
 
 eventsource_get :: proc(p: ^Page, h: u64) -> ^Event_Source { return (^Event_Source)(object_data(p, h, &eventsource_vt)) }
@@ -101,9 +101,9 @@ eventsource_get :: proc(p: ^Page, h: u64) -> ^Event_Source { return (^Event_Sour
 eventsource_create :: proc(p: ^Page, owner: u32, input: string, with_credentials: bool) -> u64 {
 	u, ok := url.parse(input, &p.env.location, context.temp_allocator)
 	if !ok { return 0 }
-	es := memory.allocator_new(context.allocator, Event_Source)
+	es := (memory.new(Event_Source, context.allocator) or_else nil)
 	es.page, es.owner = p, owner
-	es.href = strings.clone_or_empty(context.allocator, u.href)
+	es.href = (strings.clone(u.href, context.allocator) or_else "")
 	es.with_credentials = with_credentials
 	es.reconnect_ms = p.settings.eventsource.default_retry_ms
 	fetch.sse_parser_init(&es.parser, p.settings.eventsource.max_event_bytes)
@@ -138,28 +138,28 @@ eventsource_alive :: proc(p: ^Page, self: u64, es: ^Event_Source) -> bool { retu
 @(private)
 eventsource_connect :: proc(es: ^Event_Source) {
 	p := es.page
-	headers := collections.array_alloc_make(context.temp_allocator, fetch.Header_Pair, 0)
-	collections.array_alloc_append(&headers, fetch.Header_Pair{"Accept", "text/event-stream"})
+	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
+	collections.array_append(&headers, fetch.Header_Pair{"Accept", "text/event-stream"})
 	// The cache mode is no-store. Our stack has no HTTP cache, so the header only matters to intermediaries; it is not
 	// CORS-safelisted, and the specification adds it below the CORS check: sent same-origin only, so that a
 	// cross-origin stream does not need a preflight the server never expected.
 	if t, ok := url.parse_absolute(es.href, context.temp_allocator); ok && url.same_origin(url.origin_of(t, context.temp_allocator), p.env.origin) {
-		collections.array_alloc_append(&headers, fetch.Header_Pair{"Cache-Control", "no-store"})
+		collections.array_append(&headers, fetch.Header_Pair{"Cache-Control", "no-store"})
 	}
-	if es.parser.last_event_id != "" { collections.array_alloc_append(&headers, fetch.Header_Pair{"Last-Event-ID", es.parser.last_event_id}) }
+	if es.parser.last_event_id != "" { collections.array_append(&headers, fetch.Header_Pair{"Last-Event-ID", es.parser.last_event_id}) }
 	if p.worker != nil {
 		// (the request goes through the interface thread, where the loader lives: worker_fetch_event comes back here)
-		lines := strings.allocator_builder_make(context.temp_allocator)
-		for h in collections.array_alloc_slice(&headers) { fmt.printf_builder(&lines, "%s: %s\n", fmt.value(h.name), fmt.value(h.value)) }
+		lines := strings.builder_make(0, context.temp_allocator)
+		for h in collections.array_to_slice(&headers) { fmt.write(&lines, "{}: {}\n", h.name, h.value) }
 		h, f := base.pool_insert(&p.fetches, Fetch{page = p, instance = es.owner, event_source = es})
 		f.self = h
 		es.relayed = h
-		worker_fetch_start(p, f, es.href, "GET", strings.allocator_builder_to_string(&lines), nil, es.with_credentials ? 2 << 2 : 0)
+		worker_fetch_start(p, f, es.href, "GET", strings.to_string(&lines), nil, es.with_credentials ? 2 << 2 : 0)
 		return
 	}
 	es.task = fetch.start(p.loader, {
 		request = {
-			url = es.href, headers = collections.array_alloc_slice(&headers), mode = .Cors, credentials = es.with_credentials ? .Include : .Same_Origin,
+			url = es.href, headers = collections.array_to_slice(&headers), mode = .Cors, credentials = es.with_credentials ? .Include : .Same_Origin,
 			destination = .Empty, initiator = &p.env, guard = .None, max_body = max(int),   // a stream has no length
 		},
 		on_event = eventsource_fetch_event, user = es, scope = p.scope, collect = false,
@@ -175,7 +175,7 @@ eventsource_fire :: proc(p: ^Page, self: u64, type: string, data: string = "", l
 @(private)
 eventsource_fail :: proc(es: ^Event_Source, why: string) {
 	p, self := es.page, es.self
-	if why != "" { log(p, .Error, (strings.concatenate(context.temp_allocator, []string{"EventSource ", es.href, ": ", why}) or_else "")) }
+	if why != "" { log(p, .Error, (strings.concatenate([]string{"EventSource ", es.href, ": ", why}, context.temp_allocator) or_else "")) }
 	es.state = ES_CLOSED
 	eventsource_stop(es)
 	eventsource_fire(p, self, "error")
@@ -224,11 +224,11 @@ eventsource_relay_event :: proc(f: ^Fetch, u: Fetch_Update) {
 	es := f.event_source
 	event_stream := false
 	if u.kind == .Response {
-		pairs := collections.array_alloc_make(context.temp_allocator, fetch.Header_Pair, 0)
+		pairs := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 		parse_header_lines(u.headers, &pairs)
-		for h in collections.array_alloc_slice(&pairs) {
+		for h in collections.array_to_slice(&pairs) {
 			if !base.ascii_equal_fold(h.name, "content-type") { continue }
-			essence := strings.trim_space(strings.split_alloc(context.temp_allocator, h.value, ";")[0])
+			essence := strings.trim_space((strings.split(h.value, ";", context.temp_allocator) or_else nil)[0])
 			event_stream = base.ascii_equal_fold(essence, "text/event-stream")
 		}
 	}
@@ -245,18 +245,18 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 	switch ev.kind {
 	case .Response:
 		if ev.status != 200 {
-			eventsource_fail(es, (strings.concatenate(context.temp_allocator, []string{"the response status is ", status_text(ev.status), ", not 200"}) or_else ""))
+			eventsource_fail(es, (strings.concatenate([]string{"the response status is ", status_text(ev.status), ", not 200"}, context.temp_allocator) or_else ""))
 			return
 		}
 		if !event_stream {
 			eventsource_fail(es, "the response is not text/event-stream")
 			return
 		}
-		memory.allocator_free_string(context.allocator, es.origin)
+		memory.free_string(es.origin, context.allocator)
 		if ru, ok := url.parse_absolute(ev.url, context.temp_allocator); ok {
 			es.origin = url.origin_serialize(url.origin_of(ru, context.temp_allocator))
 		} else {
-			es.origin = strings.clone_or_empty(context.allocator, "null")
+			es.origin = (strings.clone("null", context.allocator) or_else "")
 		}
 		fetch.sse_reset_stream(&es.parser)
 		es.state = ES_OPEN
@@ -265,13 +265,13 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 
 	case .Data:
 		if es.state != ES_OPEN { return }
-		events := collections.array_alloc_make(context.temp_allocator, fetch.Sse_Event, 0)
+		events := collections.array_make(fetch.Sse_Event, 0, context.temp_allocator)
 		ok := fetch.sse_feed(&es.parser, ev.data, &events)
 		if es.parser.retry_changed {
 			es.parser.retry_changed = false
 			es.reconnect_ms = es.parser.retry_ms
 		}
-		for e in collections.array_alloc_slice(&events) {
+		for e in collections.array_to_slice(&events) {
 			eventsource_fire(p, self, e.type, e.data, e.last_event_id)
 			if !eventsource_alive(p, self, es) || es.state != ES_OPEN { return }   // released or closed by a listener
 		}
@@ -296,9 +296,9 @@ eventsource_update :: proc(es: ^Event_Source, ev: Fetch_Update, event_stream: bo
 
 @(private)
 status_text :: proc(n: int) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_int(&sb, i64(n))
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_i64(&sb, i64(i64(n)))
+	return strings.to_string(&sb)
 }
 
 // MessageEvent.origin of an event fired by an EventSource or a WebSocket ("" for other targets).

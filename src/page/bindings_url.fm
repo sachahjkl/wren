@@ -27,7 +27,7 @@ url_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		o := (^Url_Object)(data)
 		url.destroy(&o.u)
-		memory.allocator_free_ptr(context.allocator, o)
+		memory.free_ptr(o, context.allocator)
 	},
 }
 
@@ -36,7 +36,7 @@ params_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		o := (^Params_Object)(data)
 		url.params_destroy(&o.sp)
-		memory.allocator_free_ptr(context.allocator, o)
+		memory.free_ptr(o, context.allocator)
 	},
 }
 
@@ -87,7 +87,7 @@ URL_parse :: proc(c: ^Call, input: string, base: Maybe(string)) -> (u64, Api_Err
 	u, uok := url.parse(input, has ? &b : nil)
 	if !uok { return 0, fail(c, .Type, "TypeError: invalid URL") }
 	if len(u.href) > max_len { url.destroy(&u); return 0, fail(c, .Type, "TypeError: the URL is too long (url.max_length)") }
-	o := memory.allocator_new(context.allocator, Url_Object)
+	o := (memory.new(Url_Object, context.allocator) or_else nil)
 	o.u = u
 	return object_create(p, &url_vt, o, c.owner), .None
 }
@@ -128,7 +128,7 @@ URL_searchParams :: proc(c: ^Call, u: Api_URL) -> u64 {
 	p := c.page
 	o := u.data
 	if po := params_obj(p, o.params); po != nil && po.url == u.handle { return o.params }
-	po := memory.allocator_new(context.allocator, Params_Object)
+	po := (memory.new(Params_Object, context.allocator) or_else nil)
 	po.sp = url.params_make()
 	po.url = u.handle
 	url.params_parse(&po.sp, o.u.query if o.u.has_query else "")
@@ -145,7 +145,7 @@ URLSearchParams_create :: proc(c: ^Call, init: string) -> (u64, Api_Error) {
 	if len(init) > p.settings.web.url_max_length { return 0, fail(c, .Type, "TypeError: too long (url.max_length)") }
 	s := init
 	if len(s) > 0 && s[0] == '?' { s = s[1:] }
-	po := memory.allocator_new(context.allocator, Params_Object)
+	po := (memory.new(Params_Object, context.allocator) or_else nil)
 	po.sp = url.params_make()
 	url.params_parse(&po.sp, s)
 	return object_create(p, &params_vt, po, c.owner), .None
@@ -199,13 +199,13 @@ URLSearchParams_toString :: proc(c: ^Call, params: Api_URLSearchParams) -> strin
 
 // Iteration: the name / value of the pair at `index` (Not_Found past the end).
 URLSearchParams_nameAt :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error) {
-	l := collections.array_alloc_slice(&params.data.sp.list)
+	l := collections.array_to_slice(&params.data.sp.list)
 	if index < 0 || int(index) >= len(l) { return "", .Not_Found }
 	return l[index].name, .None
 }
 
 URLSearchParams_valueAt :: proc(c: ^Call, params: Api_URLSearchParams, index: i32) -> (string, Api_Error) {
-	l := collections.array_alloc_slice(&params.data.sp.list)
+	l := collections.array_to_slice(&params.data.sp.list)
 	if index < 0 || int(index) >= len(l) { return "", .Not_Found }
 	return l[index].value, .None
 }

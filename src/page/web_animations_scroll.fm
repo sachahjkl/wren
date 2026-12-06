@@ -25,13 +25,13 @@ lookup_ProgressTimeline :: proc(c: ^Call, h: u64) -> ^Web_Progress_Timeline { re
 web_progress_timeline_destroy :: proc(p: ^Page, data: rawptr) {
 	t := (^Web_Progress_Timeline)(data)
 	if !p.closed && p.anim.timeline != nil { style.timeline_progress_remove(p.anim.timeline, t.id) }
-	memory.allocator_free_ptr(context.allocator, t)
+	memory.free_ptr(t, context.allocator)
 }
 
 @(private = "file")
 progress_timeline_new :: proc(p: ^Page, owner: u32) -> (h: u64, t: ^Web_Progress_Timeline) {
 	w := anims_of(p)
-	t = memory.allocator_new(context.allocator, Web_Progress_Timeline)
+	t = (memory.new(Web_Progress_Timeline, context.allocator) or_else nil)
 	w.next_id += 1
 	t.page, t.id = p, w.next_id
 	return object_create(p, &web_progress_timeline_vt, t, owner), t
@@ -120,7 +120,7 @@ Animation_setRange :: proc(c: ^Call, animation: Api_Animation, which: i32, text:
 
 Animation_range :: proc(c: ^Call, animation: Api_Animation, which: i32) -> string {
 	i := clamp(which, 0, 1)
-	return strings.clone_or_empty(context.temp_allocator, style.range_text_of(animation.data.range[i], i == 0 ? 0 : 100, css_length))
+	return (strings.clone(style.range_text_of(animation.data.range[i], i == 0 ? 0 : 100, css_length), context.temp_allocator) or_else "")
 }
 
 // The attachment range of an animation on a progress timeline, in percents of it.

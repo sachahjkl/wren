@@ -62,55 +62,41 @@ identity_of_each_channel :: proc(t: ^testing.T) {
 		testing.expect_value(t, id.manifest_name, "wren_install.txt")
 		testing.expect_value(t, id.env_prefix, "WREN_DESKTOP_")
 	}
-	testing.expect_value(t, (strings.join(context.temp_allocator, release.url_schemes, " ") or_else ""), (strings.join(context.temp_allocator, link_scheme_names(LINK_PREFIX), " ") or_else ""))
+	testing.expect_value(t, (strings.join(release.url_schemes, " ", context.temp_allocator) or_else ""), (strings.join(link_scheme_names(LINK_PREFIX), " ", context.temp_allocator) or_else ""))
 	testing.expect_value(t, dev.name, "Wren Dev")
 	testing.expect_value(t, dev.key, "WrenDev")
 	testing.expect_value(t, dev.slug, "wren-dev")
-	testing.expect_value(t, (strings.join(context.temp_allocator, dev.url_schemes, " ") or_else ""), (strings.join(context.temp_allocator, link_scheme_names(DEV_LINK_PREFIX), " ") or_else ""))
+	testing.expect_value(t, (strings.join(dev.url_schemes, " ", context.temp_allocator) or_else ""), (strings.join(link_scheme_names(DEV_LINK_PREFIX), " ", context.temp_allocator) or_else ""))
 	// both pass the toolkit's checks: install goes as far as the executable, which does not exist (nothing is written)
 	for id in ([]tk.Identity{release, dev}) {
 		o := tk.Integration_Options{identity = id, exe = "/no/such/wren"}
-		testing.expectf(t, tk.install(&o).error == .No_Executable, "%s is a valid identity", fmt.value(id.name))
+		testing.expectf(t, tk.install(&o).error == .No_Executable, "{} is a valid identity", id.name)
 	}
 }
 
 // A library that flake.nix gives the package and the installed copy lacks is a window that never opens on NixOS.
 @(test)
 nixos_libraries_follow_the_flake :: proc(t: ^testing.T) {
-	read_flake :: proc(allocator: Allocator, path: string) -> ([]u8, os.Error) {
-		file, opened := os.file_open_handle(path, {.Read})
-		if !opened do return nil, .IO_Error
-		defer _ = os.file_close_handle(&file)
-		out := collections.array_alloc_make(allocator, u8)
-		chunk: [4096]u8
-		for {
-			n, read_ok := os.file_read_handle(&file, chunk[:])
-			if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }
-			if n == 0 do break
-			if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error }
-		}
-		return collections.array_alloc_slice(&out), .None
-	}
-	data, err := read_flake(context.temp_allocator, "flake.nix")
-	if err != .None { data, err = read_flake(context.temp_allocator, "../../flake.nix") }
+	data, err := os.read_entire_file("flake.nix", context.temp_allocator)
+	if err != .None { data, err = os.read_entire_file("../../flake.nix", context.temp_allocator) }
 	if !testing.expect(t, err == .None, "flake.nix is readable") { return }
 	text := string(data)
 	start := strings.index_string(text, "runtimeLibs = with pkgs; [")
 	if !testing.expect(t, start >= 0, "flake.nix has runtimeLibs") { return }
 	body := text[start + len("runtimeLibs = with pkgs; ["):]
 	body = body[:strings.index_byte(body, ']')]
-	flake := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for line in strings.split_lines_alloc(context.temp_allocator, body) {
+	flake := collections.array_make(string, 0, context.temp_allocator)
+	for line in (strings.split_lines(body, context.temp_allocator) or_else nil) {
 		name := strings.trim_space(line)
-		if name != "" && name[0] != '#' { collections.array_alloc_append(&flake, name) }
+		if name != "" && name[0] != '#' { collections.append(&flake, name) }
 	}
 	ours := NIXOS_LIBRARIES[2:]   // (glibc and libgcc_s: the package has them from stdenv)
 	testing.expect_value(t, NIXOS_LIBRARIES[0], "glibc")
 	testing.expect_value(t, NIXOS_LIBRARIES[1], "stdenv.cc.cc")
-	testing.expectf(t, flake.count == len(ours), "flake.nix runtimeLibs %v, NIXOS_LIBRARIES %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&flake))))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(ours)))))
-	for name in collections.array_alloc_slice(&flake) {
+	testing.expectf(t, flake.count == len(ours), "flake.nix runtimeLibs {}, NIXOS_LIBRARIES {}", fmt.temp("[len={}]", len(collections.to_slice(&flake))), fmt.temp("[len={}]", len(ours)))
+	for name in collections.to_slice(&flake) {
 		found := false
 		for o in ours { if o == name { found = true } }
-		testing.expectf(t, found, "%s is in flake.nix runtimeLibs and not in NIXOS_LIBRARIES", fmt.value(name))
+		testing.expectf(t, found, "{} is in flake.nix runtimeLibs and not in NIXOS_LIBRARIES", name)
 	}
 }

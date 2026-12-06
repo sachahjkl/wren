@@ -55,13 +55,13 @@ Bookmarks :: struct {
 }
 
 bookmark_free :: proc(b: ^Bookmark) {
-	memory.allocator_free_string(context.allocator, b.title)
-	memory.allocator_free_string(context.allocator, b.url)
+	memory.free_string(b.title, context.allocator)
+	memory.free_string(b.url, context.allocator)
 }
 
 bookmarks_list_destroy :: proc(items: ^collections.Array(Bookmark)) {
-	for &b in collections.array_alloc_slice(items) { bookmark_free(&b) }
-	collections.array_alloc_destroy(items)
+	for &b in collections.array_to_slice(items) { bookmark_free(&b) }
+	collections.array_destroy(items)
 	items^ = nil
 }
 
@@ -93,7 +93,7 @@ bookmark_within :: proc(items: []Bookmark, id, ancestor: u64) -> bool {
 // Adds a bookmark or a folder at the end of `parent`. Returns its id.
 bookmark_add :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, parent: u64, title, url: string, folder: bool, added_ms: i64) -> u64 {
 	next_id^ += 1
-	collections.array_alloc_append(items, Bookmark{id = next_id^, parent = parent, folder = folder, title = strings.clone_or_empty(context.allocator, title), url = strings.clone_or_empty(context.allocator, url), added_ms = added_ms})
+	collections.array_append(items, Bookmark{id = next_id^, parent = parent, folder = folder, title = (strings.clone(title, context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), added_ms = added_ms})
 	return next_id^
 }
 
@@ -101,9 +101,9 @@ bookmark_add :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, parent:
 bookmark_remove :: proc(items: ^collections.Array(Bookmark), id: u64) -> int {
 	gone := 0
 	for i := items.count - 1; i >= 0; i -= 1 {
-		if !bookmark_within(collections.array_alloc_slice(items), items.data[i].id, id) { continue }
+		if !bookmark_within(collections.array_to_slice(items), items.data[i].id, id) { continue }
 		bookmark_free(&items.data[i])
-		collections.array_alloc_ordered_remove(items, i)
+		collections.ordered_remove(items, i)
 		gone += 1
 	}
 	// (a folder's children before it in the list: removed in a second pass, their parent being gone)
@@ -111,9 +111,9 @@ bookmark_remove :: proc(items: ^collections.Array(Bookmark), id: u64) -> int {
 		removed = false
 		for i := items.count - 1; i >= 0; i -= 1 {
 			p := items.data[i].parent
-			if p != 0 && bookmark_index(collections.array_alloc_slice(items), p) < 0 {
+			if p != 0 && bookmark_index(collections.array_to_slice(items), p) < 0 {
 				bookmark_free(&items.data[i])
-				collections.array_alloc_ordered_remove(items, i)
+				collections.ordered_remove(items, i)
 				gone += 1
 				removed = true
 			}
@@ -124,40 +124,40 @@ bookmark_remove :: proc(items: ^collections.Array(Bookmark), id: u64) -> int {
 
 // Moves the bookmark `id` into `parent`, after its last child (never into itself). False: not moved.
 bookmark_move_into :: proc(items: ^collections.Array(Bookmark), id, parent: u64) -> bool {
-	i := bookmark_index(collections.array_alloc_slice(items), id)
-	if i < 0 || (parent != 0 && bookmark_within(collections.array_alloc_slice(items), parent, id)) { return false }
-	if parent != 0 { if pi := bookmark_index(collections.array_alloc_slice(items), parent); pi < 0 || !items.data[pi].folder { return false } }
+	i := bookmark_index(collections.array_to_slice(items), id)
+	if i < 0 || (parent != 0 && bookmark_within(collections.array_to_slice(items), parent, id)) { return false }
+	if parent != 0 { if pi := bookmark_index(collections.array_to_slice(items), parent); pi < 0 || !items.data[pi].folder { return false } }
 	b := items.data[i]
-	collections.array_alloc_ordered_remove(items, i)
+	collections.ordered_remove(items, i)
 	b.parent = parent
-	collections.array_alloc_append(items, b)
+	collections.array_append(items, b)
 	return true
 }
 
 // Moves the bookmark `id` into `parent` at `index` among its children (clamped: the end past the last). False: not moved
 // (unknown, or into itself).
 bookmark_move_to :: proc(items: ^collections.Array(Bookmark), id, parent: u64, index: int) -> bool {
-	i := bookmark_index(collections.array_alloc_slice(items), id)
-	if i < 0 || (parent != 0 && bookmark_within(collections.array_alloc_slice(items), parent, id)) { return false }
+	i := bookmark_index(collections.array_to_slice(items), id)
+	if i < 0 || (parent != 0 && bookmark_within(collections.array_to_slice(items), parent, id)) { return false }
 	b := items.data[i]
-	collections.array_alloc_ordered_remove(items, i)
+	collections.ordered_remove(items, i)
 	b.parent = parent
 	// before the index-th of the folder's other children, else after the last of them, else at the end
 	at, k, last := -1, 0, -1
-	for x, j in collections.array_alloc_slice(items) {
+	for x, j in collections.array_to_slice(items) {
 		if x.parent != parent { continue }
 		if k == index { at = j; break }
 		k += 1
 		last = j
 	}
 	if at < 0 { at = last >= 0 ? last + 1 : items.count }
-	collections.array_alloc_inject_at(items, at, b)
+	collections.insert(items, at, b)
 	return true
 }
 
 // Moves the bookmark `id` before (`delta` -1) or after (+1) its neighbour in its folder. False: it is at that end.
 bookmark_shift :: proc(items: ^collections.Array(Bookmark), id: u64, delta: int) -> bool {
-	i := bookmark_index(collections.array_alloc_slice(items), id)
+	i := bookmark_index(collections.array_to_slice(items), id)
 	if i < 0 { return false }
 	j := i + delta
 	for j >= 0 && j < items.count && items.data[j].parent != items.data[i].parent { j += delta }
@@ -171,34 +171,34 @@ bookmark_shift :: proc(items: ^collections.Array(Bookmark), id: u64, delta: int)
 
 // The file of `items` (every browser reads it).
 bookmarks_serialize :: proc(items: []Bookmark, toolbar: u64 = 0, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file.\n     It will be read and overwritten.\n     DO NOT EDIT! -->\n")
-	strings.allocator_builder_append_string(&sb, "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n")
-	write_folder :: proc(sb: ^strings.Allocator_Builder, items: []Bookmark, parent: u64, depth: int, toolbar: u64) {
-		indent :: proc(sb: ^strings.Allocator_Builder, n: int) { for _ in 0 ..< n { strings.allocator_builder_append_string(sb, "    ") } }
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file.\n     It will be read and overwritten.\n     DO NOT EDIT! -->\n")
+	strings.builder_write_string(&sb, "<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n")
+	write_folder :: proc(sb: ^strings.Builder, items: []Bookmark, parent: u64, depth: int, toolbar: u64) {
+		indent :: proc(sb: ^strings.Builder, n: int) { for _ in 0 ..< n { strings.builder_write_string(sb, "    ") } }
 		indent(sb, depth)
-		strings.allocator_builder_append_string(sb, "<DL><p>\n")
+		strings.builder_write_string(sb, "<DL><p>\n")
 		for b in items {
 			if b.parent != parent { continue }
 			indent(sb, depth + 1)
 			if b.folder {
-				fmt.printf_builder(sb, "<DT><H3 ADD_DATE=\"%d\"%s>", fmt.value(b.added_ms / 1000), fmt.value(b.id == toolbar ? " PERSONAL_TOOLBAR_FOLDER=\"true\"" : ""))
+				fmt.write(sb, "<DT><H3 ADD_DATE=\"{}\"{}>", b.added_ms / 1000, b.id == toolbar ? " PERSONAL_TOOLBAR_FOLDER=\"true\"" : "")
 				base.write_escaped(sb, b.title)
-				strings.allocator_builder_append_string(sb, "</H3>\n")
+				strings.builder_write_string(sb, "</H3>\n")
 				write_folder(sb, items, b.id, depth + 1, toolbar)
 			} else {
-				strings.allocator_builder_append_string(sb, "<DT><A HREF=\"")
+				strings.builder_write_string(sb, "<DT><A HREF=\"")
 				base.write_escaped(sb, b.url, {.Quote})
-				fmt.printf_builder(sb, "\" ADD_DATE=\"%d\">", fmt.value(b.added_ms / 1000))
+				fmt.write(sb, "\" ADD_DATE=\"{}\">", b.added_ms / 1000)
 				base.write_escaped(sb, b.title)
-				strings.allocator_builder_append_string(sb, "</A>\n")
+				strings.builder_write_string(sb, "</A>\n")
 			}
 		}
 		indent(sb, depth)
-		strings.allocator_builder_append_string(sb, "</DL><p>\n")
+		strings.builder_write_string(sb, "</DL><p>\n")
 	}
 	write_folder(&sb, items, 0, 0, toolbar)
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Reads a bookmark file into `items`, under `under` (0: the top level), merged with what is there: a folder of the
@@ -238,7 +238,7 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 				href = strings.trim_space(href)
 				if !bookmark_address_ok(href) { continue }
 				dup := false
-				for b in collections.array_alloc_slice(w.items) { if b.parent == folder && !b.folder && b.url == href { dup = true; break } }
+				for b in collections.array_to_slice(w.items) { if b.parent == folder && !b.folder && b.url == href { dup = true; break } }
 				if dup { continue }
 				title := strings.trim_space(dom.text_content(w.d, c))
 				bookmark_add(w.items, w.next_id, folder, title != "" ? title : href, href, false, date_of(w.d, c, w.now_ms))
@@ -247,11 +247,11 @@ bookmarks_import :: proc(items: ^collections.Array(Bookmark), next_id: ^u64, tex
 				title := strings.trim_space(dom.text_content(w.d, c))
 				pending = 0
 				bar, _ := dom.get_attribute(w.d, c, "personal_toolbar_folder")
-				if w.toolbar != nil && base.ascii_equal_fold(strings.trim_space(bar), "true") && w.toolbar^ != 0 && bookmark_index(collections.array_alloc_slice(w.items), w.toolbar^) >= 0 {
+				if w.toolbar != nil && base.ascii_equal_fold(strings.trim_space(bar), "true") && w.toolbar^ != 0 && bookmark_index(collections.array_to_slice(w.items), w.toolbar^) >= 0 {
 					pending = w.toolbar^   // (the file's bar into ours)
 					continue
 				}
-				for b in collections.array_alloc_slice(w.items) { if b.parent == folder && b.folder && b.title == title { pending = b.id; break } }
+				for b in collections.array_to_slice(w.items) { if b.parent == folder && b.folder && b.title == title { pending = b.id; break } }
 				if pending == 0 { pending = bookmark_add(w.items, w.next_id, folder, title, "", true, date_of(w.d, c, w.now_ms)) }
 				if w.toolbar != nil && w.toolbar^ == 0 && base.ascii_equal_fold(strings.trim_space(bar), "true") { w.toolbar^ = pending }
 			case "dl":
@@ -280,20 +280,20 @@ bookmark_address_ok :: proc(a: string) -> bool {
 bookmarks_init :: proc(b: ^Bookmarks, h: Store_Host) {
 	b.host = h
 	if !h.persist || h.dir == "" { return }
-	b.path = (strings.concatenate(context.allocator, []string{h.dir, "/", BOOKMARKS_FILE}) or_else "")
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, b.path)
+	b.path = (strings.concatenate([]string{h.dir, "/", BOOKMARKS_FILE}, context.allocator) or_else "")
+	data, err := os.read_entire_file(b.path, context.temp_allocator)
 	if err != .None { return }
 	if _, ok := bookmarks_import(&b.items, &b.next_id, string(data), 0, now_ms(), &b.toolbar); !ok {
 		bookmarks_list_destroy(&b.items)
-		bad := (strings.concatenate(context.temp_allocator, []string{b.path, ".bad"}) or_else "")
-		if os.path_exists(bad) || os.rename_err(b.path, bad) != .None { b.unreadable = true }
+		bad := (strings.concatenate([]string{b.path, ".bad"}, context.temp_allocator) or_else "")
+		if os.exists(bad) || os.rename(b.path, bad) != .None { b.unreadable = true }
 		return
 	}
 	b.serial += 1
 }
 
 bookmarks_changed :: proc(b: ^Bookmarks) {
-	if b.toolbar != 0 && bookmark_index(collections.array_alloc_slice(&b.items), b.toolbar) < 0 { b.toolbar = 0 }   // (the bar's folder removed)
+	if b.toolbar != 0 && bookmark_index(collections.array_to_slice(&b.items), b.toolbar) < 0 { b.toolbar = 0 }   // (the bar's folder removed)
 	b.serial += 1
 	b.dirty = true
 	store_notify(b.host)
@@ -313,7 +313,7 @@ bookmarks_save :: proc(b: ^Bookmarks) {
 	if b.path == "" || !b.dirty || b.unreadable { return }
 	b.dirty = false
 	host.profile_file_init(&b.file, b.host.writer, b.path, flush = true)
-	host.profile_file_write(&b.file, bookmarks_serialize(collections.array_alloc_slice(&b.items), b.toolbar))
+	host.profile_file_write(&b.file, bookmarks_serialize(collections.array_to_slice(&b.items), b.toolbar))
 }
 
 // At exit: what is not written yet is written now, on this thread.
@@ -324,14 +324,14 @@ bookmarks_shutdown :: proc(b: ^Bookmarks) {
 	host.profile_file_flush(&b.file)
 	host.profile_file_destroy(&b.file)
 	bookmarks_list_destroy(&b.items)
-	memory.allocator_free_string(context.allocator, b.path)
+	memory.free_string(b.path, context.allocator)
 	b^ = {}
 }
 
 // Adds a bookmark for `url` into the bookmarks bar folder, or returns the existing bookmark's id.
 bookmarks_add_page :: proc(b: ^Bookmarks, url, title: string) -> (id: u64, added: bool) {
 	if !bookmark_address_ok(url) { return 0, false }
-	if i := bookmark_of_url(collections.array_alloc_slice(&b.items), url); i >= 0 { return b.items.data[i].id, false }
+	if i := bookmark_of_url(collections.array_to_slice(&b.items), url); i >= 0 { return b.items.data[i].id, false }
 	shown := title != "" ? title : url
 	id = bookmark_add(&b.items, &b.next_id, bookmarks_toolbar(b), shown, url, false, now_ms())
 	bookmarks_changed(b)
@@ -340,7 +340,7 @@ bookmarks_add_page :: proc(b: ^Bookmarks, url, title: string) -> (id: u64, added
 
 // The bookmarks bar's folder, made at the top of the top level when there is none.
 bookmarks_toolbar :: proc(b: ^Bookmarks) -> u64 {
-	if b.toolbar != 0 && bookmark_index(collections.array_alloc_slice(&b.items), b.toolbar) >= 0 { return b.toolbar }
+	if b.toolbar != 0 && bookmark_index(collections.array_to_slice(&b.items), b.toolbar) >= 0 { return b.toolbar }
 	b.toolbar = bookmark_add(&b.items, &b.next_id, 0, "Bookmarks bar", "", true, now_ms())
 	_ = bookmark_move_to(&b.items, b.toolbar, 0, 0)
 	bookmarks_changed(b)

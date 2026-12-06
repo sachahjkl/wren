@@ -92,8 +92,8 @@ art_show_page :: proc(app: ^App, t: ^Tab, html: string, it: ^Art_Item) {
 	t.scroll = 0
 	console_reset(t)
 	page.load_html(t.page, transmute([]byte)html)
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, HOME_URL)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, i18n.tr("New tab"))
+	memory.free(t.url, context.allocator); t.url = (strings.clone(HOME_URL, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("New tab"), context.allocator) or_else "")
 	set_status(t, HOME_URL)
 }
 
@@ -161,60 +161,60 @@ ART_STYLE :: `
 
 // The whole art page. `it` nil = the fallback gradient with no painting.
 art_page_html :: proc(app: ^App, it: ^Art_Item, landscape: bool) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	fit := art_fit_mode(it, landscape)
-	style, _ := strings.replace_all(context.temp_allocator, ART_STYLE, "$FIT$", fit)
-	strings.allocator_builder_append_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
-	strings.allocator_builder_append_string(&sb, i18n.tr("New tab"))
-	strings.allocator_builder_append_string(&sb, "</title>\n<style>")
-	strings.allocator_builder_append_string(&sb, style)
-	strings.allocator_builder_append_string(&sb, "</style>\n</head>\n<body>\n")
+	style, _ := strings.replace_all(ART_STYLE, "$FIT$", fit, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>")
+	strings.builder_write_string(&sb, i18n.tr("New tab"))
+	strings.builder_write_string(&sb, "</title>\n<style>")
+	strings.builder_write_string(&sb, style)
+	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n")
 
 	if it == nil {
-		strings.allocator_builder_append_string(&sb, "<div class=\"art-empty\"></div>\n")
+		strings.builder_write_string(&sb, "<div class=\"art-empty\"></div>\n")
 		// nothing fetched yet and nothing failed: say it is on its way (the page is replaced when the painting is ready: art_fill_waiting)
-		if app.art.fails == 0 { fmt.printf_builder(&sb, "<div class=\"art-loading\"><div class=\"art-spin\"></div><div>%s</div></div>\n", fmt.value(i18n.tr("Fetching a painting…"))) }
+		if app.art.fails == 0 { fmt.write(&sb, "<div class=\"art-loading\"><div class=\"art-spin\"></div><div>{}</div></div>\n", i18n.tr("Fetching a painting…")) }
 	} else {
 		file := art_file_url(it)
 		// a blurred fill behind a "contain" image so a portrait on a wide window (or the reverse) has no black bars
 		if fit == "contain" {
-			fmt.printf_builder(&sb, "<div class=\"art-blur\" style=\"background-image:url('%s')\"></div>\n", fmt.value(file))
+			fmt.write(&sb, "<div class=\"art-blur\" style=\"background-image:url('{}')\"></div>\n", file)
 		}
-		fmt.printf_builder(&sb, "<div class=\"art-bg\" style=\"background-image:url('%s')\"></div>\n", fmt.value(file))
+		fmt.write(&sb, "<div class=\"art-bg\" style=\"background-image:url('{}')\"></div>\n", file)
 	}
 
-	strings.allocator_builder_append_string(&sb, "<div class=\"art-top\"></div>\n")
+	strings.builder_write_string(&sb, "<div class=\"art-top\"></div>\n")
 	// the start page's shortcuts stay, as chips over the painting
-	strings.allocator_builder_append_string(&sb, "<div class=\"art-shortcuts\">")
+	strings.builder_write_string(&sb, "<div class=\"art-shortcuts\">")
 	art_shortcut(&sb, "about:config", ART_ICON_CONFIG, i18n.tr("Configuration"))
 	art_shortcut(&sb, "about:history", ART_ICON_HISTORY, i18n.tr("History"))
 	art_shortcut(&sb, "about:blocker", ART_ICON_BLOCKER, i18n.tr("Content blocker"))
 	art_shortcut(&sb, "about:demos", ART_ICON_DEMOS, i18n.tr("Demos & tests"))
-	strings.allocator_builder_append_string(&sb, "</div>\n")
-	strings.allocator_builder_append_string(&sb, "<div class=\"art-bottom\"></div>\n")
+	strings.builder_write_string(&sb, "</div>\n")
+	strings.builder_write_string(&sb, "<div class=\"art-bottom\"></div>\n")
 
 	// the caption and the buttons
-	strings.allocator_builder_append_string(&sb, "<div class=\"art-caption\">\n")
+	strings.builder_write_string(&sb, "<div class=\"art-caption\">\n")
 	if app.art.cfg.show_caption {
-		strings.allocator_builder_append_string(&sb, "<div class=\"art-text\">\n")
+		strings.builder_write_string(&sb, "<div class=\"art-text\">\n")
 		title := it != nil && it.title != "" ? it.title : (it == nil && app.art.fails == 0 ? i18n.tr("Loading a painting\u2026") : i18n.tr("A painting"))
-		fmt.printf_builder(&sb, "<p class=\"art-title\">%s</p>\n", fmt.value(base.escaped(title, {.Quote, .Apos})))
+		fmt.write(&sb, "<p class=\"art-title\">{}</p>\n", base.escaped(title, {.Quote, .Apos}))
 		art_write_meta(&sb, it)
-		if it != nil && it.license != "" { fmt.printf_builder(&sb, "<p class=\"art-license\">%s</p>\n", fmt.value(base.escaped(it.license, {.Quote, .Apos}))) }
-		strings.allocator_builder_append_string(&sb, "</div>\n")
+		if it != nil && it.license != "" { fmt.write(&sb, "<p class=\"art-license\">{}</p>\n", base.escaped(it.license, {.Quote, .Apos})) }
+		strings.builder_write_string(&sb, "</div>\n")
 	} else {
-		strings.allocator_builder_append_string(&sb, "<div class=\"art-text\"></div>\n")
+		strings.builder_write_string(&sb, "<div class=\"art-text\"></div>\n")
 	}
-	strings.allocator_builder_append_string(&sb, "<div class=\"art-actions\">\n")
-	fmt.printf_builder(&sb, "<a class=\"art-btn\" href=\"%s\">%s</a>\n", fmt.value(ART_NEXT_URL), fmt.value(i18n.tr("Another painting")))
-	if it != nil && it.record != "" { fmt.printf_builder(&sb, "<a class=\"art-btn\" href=\"%s\">%s</a>\n", fmt.value(base.escaped(it.record, {.Quote, .Apos})), fmt.value(i18n.tr("Open the record"))) }
+	strings.builder_write_string(&sb, "<div class=\"art-actions\">\n")
+	fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", ART_NEXT_URL, i18n.tr("Another painting"))
+	if it != nil && it.record != "" { fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", base.escaped(it.record, {.Quote, .Apos}), i18n.tr("Open the record")) }
 	// back to the plain start page (the same switch as browser.newtab.art.enabled)
-	strings.allocator_builder_append_string(&sb, "<span class=\"art-sep\"></span>\n")
-	fmt.printf_builder(&sb, "<a class=\"art-btn\" href=\"%s\">%s</a>\n", fmt.value(ART_OFF_URL), fmt.value(i18n.tr("Plain start page")))
-	strings.allocator_builder_append_string(&sb, "</div>\n</div>\n")
+	strings.builder_write_string(&sb, "<span class=\"art-sep\"></span>\n")
+	fmt.write(&sb, "<a class=\"art-btn\" href=\"{}\">{}</a>\n", ART_OFF_URL, i18n.tr("Plain start page"))
+	strings.builder_write_string(&sb, "</div>\n</div>\n")
 
-	strings.allocator_builder_append_string(&sb, "</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 // The start page's links over the painting: a thin icon and a word, no frame (the same four as the plain start page, about.odin).
@@ -224,8 +224,8 @@ ART_ICON_BLOCKER :: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.
 ART_ICON_DEMOS :: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.3"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.3"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.3"/></svg>`
 
 @(private = "file")
-art_shortcut :: proc(sb: ^strings.Allocator_Builder, href, icon, label: string) {
-	fmt.printf_builder(sb, "<a class=\"art-chip\" href=\"%s\">%s%s</a>", fmt.value(href), fmt.value(icon), fmt.value(base.escaped(label, {.Quote, .Apos})))
+art_shortcut :: proc(sb: ^strings.Builder, href, icon, label: string) {
+	fmt.write(sb, "<a class=\"art-chip\" href=\"{}\">{}{}</a>", href, icon, base.escaped(label, {.Quote, .Apos}))
 }
 
 // "cover" for a painting whose orientation matches the window (it fills every pixel), "contain" otherwise (it is shown
@@ -238,18 +238,18 @@ art_fit_mode :: proc(it: ^Art_Item, landscape: bool) -> string {
 }
 
 @(private = "file")
-art_write_meta :: proc(sb: ^strings.Allocator_Builder, it: ^Art_Item) {
+art_write_meta :: proc(sb: ^strings.Builder, it: ^Art_Item) {
 	if it == nil {
-		if the_app.art.fails > 0 { fmt.printf_builder(sb, "<p class=\"art-meta\">%s</p>\n", fmt.value(i18n.tr("No painting could be loaded yet. Trying again."))) }
+		if the_app.art.fails > 0 { fmt.write(sb, "<p class=\"art-meta\">{}</p>\n", i18n.tr("No painting could be loaded yet. Trying again.")) }
 		return
 	}
-	strings.allocator_builder_append_string(sb, "<p class=\"art-meta\">")
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
-	if it.artist != "" { collections.array_alloc_append(&parts, base.escaped(it.artist, {.Quote, .Apos})) }
-	if it.date != "" { collections.array_alloc_append(&parts, base.escaped(it.date, {.Quote, .Apos})) }
-	if it.museum != "" { collections.array_alloc_append(&parts, base.escaped(it.museum, {.Quote, .Apos})) }
-	strings.allocator_builder_append_string(sb, (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " &middot; ") or_else ""))
-	strings.allocator_builder_append_string(sb, "</p>\n")
+	strings.builder_write_string(sb, "<p class=\"art-meta\">")
+	parts := collections.array_make(string, 0, context.temp_allocator)
+	if it.artist != "" { collections.append(&parts, base.escaped(it.artist, {.Quote, .Apos})) }
+	if it.date != "" { collections.append(&parts, base.escaped(it.date, {.Quote, .Apos})) }
+	if it.museum != "" { collections.append(&parts, base.escaped(it.museum, {.Quote, .Apos})) }
+	strings.builder_write_string(sb, (strings.join(collections.to_slice(&parts), " &middot; ", context.temp_allocator) or_else ""))
+	strings.builder_write_string(sb, "</p>\n")
 }
 
 // The address the page loads the cached file at.
@@ -260,7 +260,7 @@ art_file_url :: proc(it: ^Art_Item) -> string { return fetch.file_url_from_path(
 @(private = "file")
 art_page_reads :: proc(p: ^page.Page, it: ^Art_Item) {
 	if u, ok := url.parse_absolute(art_file_url(it), context.temp_allocator); ok {
-		memory.allocator_free_string(context.allocator, p.env.file_root)
+		memory.free(p.env.file_root, context.allocator)
 		p.env.file_root = fetch.file_directory(u)
 	}
 }

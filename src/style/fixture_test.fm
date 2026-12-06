@@ -25,7 +25,7 @@ Fixture :: struct {
 }
 
 fixture_load :: proc(src: string, o: Fixture_Options = Fixture_Options{}) -> ^Fixture {
-	f := memory.allocator_new(context.allocator, Fixture)
+	f := (memory.new(Fixture, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
 	html.parse_into(f.doc, f.doc.root, transmute([]byte)src, FIXTURE_PARSE_MAX)
 	if o.set != nil {
@@ -58,5 +58,5 @@ fixture_unload :: proc(f: ^Fixture) {
 	styled_destroy(f.st)
 	engine_destroy(f.eng)
 	dom.document_destroy(f.doc)
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free_ptr(f, context.allocator)
 }

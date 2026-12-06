@@ -3,8 +3,8 @@
 // Nodes: what each kind holds, how it is made, and the sources and simple processors. The larger ones are in
 // nodes_effects.odin (panners, compressor, wave shaper, analyser, convolver, script processor, media element source).
 
+#import "base:intrinsics"
 #import "std:math"
-#import "std:sync"
 #import "std:collections"
 #import "std:memory"
 
@@ -30,22 +30,22 @@ Pcm :: struct {
 
 pcm_new :: proc(channels, length: int, rate: f64) -> ^Pcm {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	p := memory.allocator_new(context.allocator, Pcm)
+	p, _ := memory.new(Pcm, context.allocator)
 	p.refs, p.rate, p.length, p.channels = 1, rate, length, channels
-	p.samples = memory.allocator_make_slice(context.allocator, f32, channels * length)
+	p.samples, _ = memory.make_slice(f32, channels * length, context.allocator)
 	return p
 }
 
 pcm_retain :: proc(p: ^Pcm) -> ^Pcm {
-	if p != nil { sync.atomic_add(&p.refs, 1) }
+	if p != nil { intrinsics.atomic_add(&p.refs, 1) }
 	return p
 }
 
 pcm_release :: proc(p: ^Pcm) {
-	if p == nil || sync.atomic_sub(&p.refs, 1) != 1 { return }
+	if p == nil || intrinsics.atomic_sub(&p.refs, 1) != 1 { return }
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	memory.allocator_free_slice(context.allocator, p.samples)
-	memory.allocator_free_ptr(context.allocator, p)
+	memory.free(p.samples, context.allocator)
+	memory.free(p, context.allocator)
 }
 
 pcm_channel :: #force_inline proc "contextless" (p: ^Pcm, c: int) -> []f32 { return p.samples[c * p.length:][:p.length] }
@@ -97,45 +97,47 @@ node_init :: proc(g: ^Graph, kind: Kind, a, b: f64) -> ^Node {
 	nyquist := f32(g.rate / 2)
 	#partial switch kind {
 	case .Buffer_Source:
-		d := memory.allocator_new(context.allocator, Source_Data)
+		d, _ := memory.new(Source_Data, context.allocator)
 		d.duration = -1
 		n.data = d
-		n.params = memory.allocator_make_slice(context.allocator, Param, 2)
+		n.params, _ = memory.make_slice(Param, 2, context.allocator)
 		param_init(&n.params[0], 1, -PARAM_MAX, PARAM_MAX, false, true)    // playbackRate
 		param_init(&n.params[1], 0, -PARAM_MAX, PARAM_MAX, false, true)    // detune
 	case .Oscillator:
-		n.data = memory.allocator_new(context.allocator, Osc_Data)
-		n.params = memory.allocator_make_slice(context.allocator, Param, 2)
+		osc_d, _ := memory.new(Osc_Data, context.allocator)
+		n.data = osc_d
+		n.params, _ = memory.make_slice(Param, 2, context.allocator)
 		param_init(&n.params[0], 440, -nyquist, nyquist, true)             // frequency
 		param_init(&n.params[1], 0, -DETUNE_MAX, DETUNE_MAX, true)         // detune
 	case .Gain:
-		n.params = memory.allocator_make_slice(context.allocator, Param, 1)
+		n.params, _ = memory.make_slice(Param, 1, context.allocator)
 		param_init(&n.params[0], 1, -PARAM_MAX, PARAM_MAX, true)
 	case .Constant:
-		n.params = memory.allocator_make_slice(context.allocator, Param, 1)
+		n.params, _ = memory.make_slice(Param, 1, context.allocator)
 		param_init(&n.params[0], 1, -PARAM_MAX, PARAM_MAX, true)
 	case .Biquad:
-		n.data = memory.allocator_new(context.allocator, Biquad_Data)
-		n.params = memory.allocator_make_slice(context.allocator, Param, 4)
+		biq_d, _ := memory.new(Biquad_Data, context.allocator)
+		n.data = biq_d
+		n.params, _ = memory.make_slice(Param, 4, context.allocator)
 		param_init(&n.params[0], 350, 0, nyquist, true)                    // frequency
 		param_init(&n.params[1], 0, -DETUNE_MAX, DETUNE_MAX, true)         // detune
 		param_init(&n.params[2], 1, -PARAM_MAX, PARAM_MAX, true)           // Q
 		param_init(&n.params[3], 0, -PARAM_MAX, BIQUAD_GAIN_MAX, true)     // gain
 	case .Delay:
-		d := memory.allocator_new(context.allocator, Delay_Data)
+		d, _ := memory.new(Delay_Data, context.allocator)
 		d.max_delay = a
 		// (a quantum more: a cycle reads before it writes; whole quanta: the history is by quantum)
 		frames := int(math.ceiling(a * g.rate)) + 2 * RENDER_QUANTUM + 1
 		d.capacity = (frames + RENDER_QUANTUM - 1) / RENDER_QUANTUM * RENDER_QUANTUM
 		d.channels = 1
-		d.ring = memory.allocator_make_slice(context.allocator, f32, d.capacity)
-		d.history = memory.allocator_make_slice(context.allocator, u8, int(d.capacity / RENDER_QUANTUM))
+		d.ring, _ = memory.make_slice(f32, d.capacity, context.allocator)
+		d.history, _ = memory.make_slice(u8, int(d.capacity / RENDER_QUANTUM), context.allocator)
 		n.data = d
-		n.params = memory.allocator_make_slice(context.allocator, Param, 1)
+		n.params, _ = memory.make_slice(Param, 1, context.allocator)
 		param_init(&n.params[0], 0, 0, f32(a), true)
 	case .Stereo_Panner:
 		n.mode = .Clamped_Max
-		n.params = memory.allocator_make_slice(context.allocator, Param, 1)
+		n.params, _ = memory.make_slice(Param, 1, context.allocator)
 		param_init(&n.params[0], 0, -1, 1, true)
 	case .Panner:
 		n.mode = .Clamped_Max
@@ -148,12 +150,14 @@ node_init :: proc(g: ^Graph, kind: Kind, a, b: f64) -> ^Node {
 		n.mode = .Clamped_Max
 		compressor_init(n)
 	case .Wave_Shaper:
-		n.data = memory.allocator_new(context.allocator, Shaper_Data)
+		sh_d, _ := memory.new(Shaper_Data, context.allocator)
+		n.data = sh_d
 	case .Analyser:
 		n.data = analyser_new()
 	case .Convolver:
 		n.mode = .Clamped_Max
-		n.data = memory.allocator_new(context.allocator, Convolver_Data)
+		cv_d, _ := memory.new(Convolver_Data, context.allocator)
+		n.data = cv_d
 	case .Script_Processor:
 		n.mode = .Explicit
 		n.channel_count = max(int(b) >> 8, 1)
@@ -161,27 +165,28 @@ node_init :: proc(g: ^Graph, kind: Kind, a, b: f64) -> ^Node {
 	case .Element_Source:
 		n.data = element_new(g)
 	case .IIR:
-		n.data = memory.allocator_new(context.allocator, IIR_Data)
+		iir_d, _ := memory.new(IIR_Data, context.allocator)
+		n.data = iir_d
 	}
 	return n
 }
 
 // The listener has no audio, only its params (a PannerNode reads them).
 params_listener :: proc(n: ^Node) {
-	n.params = memory.allocator_make_slice(context.allocator, Param, 9)
+	n.params, _ = memory.make_slice(Param, 9, context.allocator)
 	defaults := [9]f32{0, 0, 0, 0, 0, -1, 0, 1, 0}
 	for &p, i in n.params { param_init(&p, defaults[i], -PARAM_MAX, PARAM_MAX, true) }
 }
 
 node_data_destroy :: proc(n: ^Node) {
 	switch d in n.data {
-	case ^Source_Data: pcm_release(d.pcm); memory.allocator_free_ptr(context.allocator, d)
-	case ^Osc_Data: wave_release(d.wave); memory.allocator_free_ptr(context.allocator, d)
-	case ^Biquad_Data: collections.array_alloc_destroy(&d.state); memory.allocator_free_ptr(context.allocator, d)
-	case ^Delay_Data: memory.allocator_free_slice(context.allocator, d.ring); memory.allocator_free_slice(context.allocator, d.history); memory.allocator_free_ptr(context.allocator, d)
-	case ^Panner_Data: memory.allocator_free_ptr(context.allocator, d)
+	case ^Source_Data: pcm_release(d.pcm); memory.free(d, context.allocator)
+	case ^Osc_Data: wave_release(d.wave); memory.free(d, context.allocator)
+	case ^Biquad_Data: collections.destroy(&d.state); memory.free(d, context.allocator)
+	case ^Delay_Data: memory.free(d.ring, context.allocator); memory.free(d.history, context.allocator); memory.free(d, context.allocator)
+	case ^Panner_Data: memory.free(d, context.allocator)
 	case ^Compressor_Data: compressor_destroy(d)
-	case ^Shaper_Data: memory.allocator_free_slice(context.allocator, d.curve); memory.allocator_free_ptr(context.allocator, d)
+	case ^Shaper_Data: memory.free(d.curve, context.allocator); memory.free(d, context.allocator)
 	case ^Analyser_Data: analyser_destroy(d)
 	case ^Convolver_Data: convolver_destroy(d)
 	case ^Script_Data: script_destroy(d)
@@ -326,9 +331,9 @@ param_add_event :: proc(g: ^Graph, id: i32, index: int, kind: Event_Kind, time: 
 		return param_ramp(p, kind, value, time, now)
 	case .Set_Curve:
 		e := Param_Event{kind = kind, time = time, duration = extra, stop = time + extra, value = len(curve) > 0 ? curve[0] : 0}
-		e.curve = memory.allocator_make_slice(context.allocator, f32, len(curve))
+		e.curve, _ = memory.make_slice(f32, len(curve), context.allocator)
 		copy(e.curve, curve)
-		if !param_insert(p, e) { memory.allocator_free_slice(context.allocator, e.curve); return false }
+		if !param_insert(p, e) { memory.free(e.curve, context.allocator); return false }
 		return true
 	}
 	return true
@@ -585,7 +590,7 @@ biquad_run :: proc(g: ^Graph, n: ^Node) {
 	in_mix := &n.inputs[0].mix
 	o := &n.outputs[0]
 	channels := in_mix.channels
-	for d.state.count < channels { collections.array_alloc_append(&d.state, [4]f64{}) }
+	for d.state.count < channels { collections.append(&d.state, [4]f64{}) }
 	bus_prepare(o, channels)
 	o.silent = false
 	freq, det, q, gain := &n.params[0], &n.params[1], &n.params[2], &n.params[3]
@@ -645,9 +650,9 @@ biquad_frequency_response :: proc(g: ^Graph, id: i32, frequencies: []f32, mag, p
 @(private = "file")
 delay_grow :: proc(d: ^Delay_Data, channels: int) {
 	if channels <= d.channels { return }
-	ring := memory.allocator_make_slice(context.allocator, f32, channels * d.capacity)
+	ring, _ := memory.make_slice(f32, channels * d.capacity, context.allocator)
 	copy(ring, d.ring)
-	memory.allocator_free_slice(context.allocator, d.ring)
+	memory.free(d.ring, context.allocator)
 	d.ring, d.channels = ring, channels
 }
 
@@ -747,7 +752,7 @@ merger_run :: proc(n: ^Node) {
 }
 
 // Something other than the holder of this reference has it (a node that plays it).
-pcm_shared :: proc(p: ^Pcm) -> bool { return sync.atomic_load(&p.refs) > 1 }
+pcm_shared :: proc(p: ^Pcm) -> bool { return intrinsics.atomic_load(&p.refs) > 1 }
 
 finite :: #force_inline proc "contextless" (x: f64) -> bool { return x == x && abs(x) <= max(f64) }
 

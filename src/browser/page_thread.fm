@@ -61,18 +61,18 @@ Page_Thread :: struct {
 	thread:   ^host.Thread,
 	go, done: sync.Sema,
 	job:      Layout_Job,
-	stop:     bool,
+	stop:     Atomic(bool),
 	passes:   u64,           // passes run on the thread (statistics)
-	shrink_temp: bool,       // (atomic) memory is being given back: after its next pass the thread's arena goes back to its first size
-	thread_id: int,          // the page thread's id (page_world_check)
+	shrink_temp: Atomic(bool), // (atomic) memory is being given back: after its next pass the thread's arena goes back to its first size
+	thread_id: Atomic(int),    // the page thread's id (page_world_check)
 }
 
 
 // The layout of `t` for this frame, on the page thread when it is expected to be long (see above), else here.
 page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, scale: f32, fonts_gen: u64) {
-	t0 := os.tick_now()
-	defer t.layout_ms, t.layout_ms_known = time.duration_milliseconds(os.tick_since(t0)), true
-	defer if t.layout.last_pass == .Full { t.full_layout_ms = time.duration_milliseconds(os.tick_since(t0)) }
+	t0 := time.monotonic_now()
+	defer t.layout_ms, t.layout_ms_known = time.duration_milliseconds(time.monotonic_since(t0)), true
+	defer if t.layout.last_pass == .Full { t.full_layout_ms = time.duration_milliseconds(time.monotonic_since(t0)) }
 	// CSS Scroll Anchoring (wb:layout scroll_anchor.odin): what the reader looks at stays put when content above it changes size
 	anchor := lay.scroll_anchor_select(&t.layout, styled, scale, t.scroll, size.y)
 	defer if shift := lay.scroll_anchor_shift(&t.layout, anchor); shift != 0 {
@@ -96,7 +96,7 @@ page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, 
 	sync.sema_post(&app.pt.go)
 	app.pt.passes += 1
 	// chrome frames while it runs, at the frame rate (shell_preempt decides when one is due)
-	for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&app.pt.done, time.Millisecond) { shell_preempt(app) }
+	for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&app.pt.done, time.Millisecond) { shell_preempt(app) }
 }
 
 // Debug builds: who may touch the current page's world (its layout, document, styles) now. Not a chrome frame (it
@@ -105,7 +105,7 @@ page_layout :: proc(app: ^App, t: ^Tab, styled: ^style.Styled, size: draw.Vec2, 
 page_world_check :: #force_inline proc(what: string) {
 	#if #config(DEBUG, false) {
 		if the_app.chrome_frames.nested { panic(what) }
-		if the_app.chrome_frames.page_work == .Layout && sync.current_thread_id() != sync.atomic_load(&the_app.pt.thread_id) { panic(what) }
+		if the_app.chrome_frames.page_work == .Layout && sync.current_thread_id() != the_app.pt.thread_id.load(.Acquire) { panic(what) }
 	}
 }
 
@@ -138,26 +138,27 @@ layout_job_run :: proc(j: ^Layout_Job) {
 @(private = "file")
 page_thread_main :: proc(data: rawptr) {
 	p := (^Page_Thread)(data)
-	sync.atomic_store(&p.thread_id, sync.current_thread_id())
-	temp: os.Growing_Arena
+	p.thread_id.store(sync.current_thread_id(), .Release)
+	temp: memory.Growing_Arena
 	// (set in this scope: an assignment to the context inside a block lasts only as long as the block)
-	own := !base.POISON_MEMORY && os.growing_arena_init(&temp, PAGE_TEMP_FIRST)
-	_ctx_0 := context; _ctx_0.temp_allocator = own ? os.growing_arena_allocator(&temp) : context.temp_allocator; context = _ctx_0
-	defer os.growing_arena_destroy(&temp)
+	own := !base.POISON_MEMORY
+	if own { temp = memory.growing_arena_make(os.page_allocator(), PAGE_TEMP_FIRST) }
+	_ctx_0 := context; _ctx_0.temp_allocator = own ? memory.growing_arena_allocator(&temp) : context.temp_allocator; context = _ctx_0
+	defer if own { memory.growing_arena_destroy(&temp) }
 	for {
 		sync.sema_wait(&p.go)
-		if sync.atomic_load(&p.stop) { return }
+		if p.stop.load(.Acquire) { return }
 		the_app = p.job.app   // (this thread is the App's: what the layout reaches of it without an argument)
 		page.bind(&p.job.app.pages)
 		layout_job_run(&p.job)
-		used := temp.total_reserved
-		grew := temp.current != nil && temp.current.previous != nil
-		memory.allocator_free_all(context.temp_allocator)
-		shrink := sync.atomic_exchange(&p.shrink_temp, false)
+		used := temp.total_allocated
+		grew := own && !base.arena_one_block(&temp)
+		memory.free_all(context.temp_allocator)
+		shrink := p.shrink_temp.exchange(false, .Acq_Rel)
 		if (grew || shrink) && own {
 			size := grew && !shrink && used <= PAGE_TEMP_KEEP_MAX ? used * PAGE_TEMP_ROOM_NUM / PAGE_TEMP_ROOM_DEN : PAGE_TEMP_FIRST
-			os.growing_arena_destroy(&temp)
-			_ = os.growing_arena_init(&temp, size)
+			memory.growing_arena_destroy(&temp)
+			temp = memory.growing_arena_make(os.page_allocator(), size)
 		}
 		sync.sema_post(&p.done)
 	}
@@ -165,7 +166,7 @@ page_thread_main :: proc(data: rawptr) {
 
 page_thread_destroy :: proc(app: ^App) {
 	if app.pt.thread != nil {
-		sync.atomic_store(&app.pt.stop, true)
+		app.pt.stop.store(true, .Release)
 		sync.sema_post(&app.pt.go)
 		host.thread_join(app.pt.thread)
 	}

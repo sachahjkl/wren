@@ -17,50 +17,50 @@ Arena :: struct { a: base.Arena, alloc: Arena_Alloc }
 
 @(private = "file")
 arena_make :: proc() -> ^Arena {
-	r := memory.allocator_new(context.allocator, Arena)
+	r := (memory.new(Arena, context.allocator) or_else nil)
 	_ = base.arena_init_growing(&r.a)
 	r.alloc = base.arena_allocator(&r.a)
 	return r
 }
 @(private = "file")
-arena_free :: proc(r: ^Arena) { base.arena_destroy(&r.a); memory.allocator_free_ptr(context.allocator, r) }
+arena_free :: proc(r: ^Arena) { base.arena_destroy(&r.a); memory.free(r, context.allocator) }
 
 @(private = "file")
 dump_tokens :: proc(src: string) -> string {
 	ar := arena_make()
 	defer arena_free(ar)
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for t, i in tokenize(src, ar.alloc) {
-		if i > 0 { strings.allocator_builder_append_byte(&sb, ' ') }
+		if i > 0 { strings.builder_write_byte(&sb, ' ') }
 		switch t.kind {
-		case .Ident: fmt.printf_builder(&sb, "I(%s)", fmt.value(t.text))
-		case .Function: fmt.printf_builder(&sb, "F(%s)", fmt.value(t.text))
-		case .At_Keyword: fmt.printf_builder(&sb, "@(%s)", fmt.value(t.text))
-		case .Hash: fmt.printf_builder(&sb, "#(%s%s)", fmt.value(t.text), fmt.value(t.is_id ? "" : "!"))
-		case .String: fmt.printf_builder(&sb, "S(%s)", fmt.value(t.text))
-		case .Bad_String: strings.allocator_builder_append_string(&sb, "BS")
-		case .Url: fmt.printf_builder(&sb, "U(%s)", fmt.value(t.text))
-		case .Bad_Url: strings.allocator_builder_append_string(&sb, "BU")
-		case .Delim: fmt.printf_builder(&sb, "D(%s)", fmt.value(t.text))
-		case .Number: fmt.printf_builder(&sb, "N(%g%s)", fmt.value(t.num), fmt.value(t.is_int ? "i" : ""))
-		case .Percentage: fmt.printf_builder(&sb, "P(%g)", fmt.value(t.num))
-		case .Dimension: fmt.printf_builder(&sb, "Dim(%g%s)", fmt.value(t.num), fmt.value(t.text))
-		case .Whitespace: strings.allocator_builder_append_string(&sb, "_")
-		case .CDO: strings.allocator_builder_append_string(&sb, "CDO")
-		case .CDC: strings.allocator_builder_append_string(&sb, "CDC")
-		case .Colon: strings.allocator_builder_append_string(&sb, ":")
-		case .Semicolon: strings.allocator_builder_append_string(&sb, ";")
-		case .Comma: strings.allocator_builder_append_string(&sb, ",")
-		case .Open_Square: strings.allocator_builder_append_string(&sb, "[")
-		case .Close_Square: strings.allocator_builder_append_string(&sb, "]")
-		case .Open_Paren: strings.allocator_builder_append_string(&sb, "(")
-		case .Close_Paren: strings.allocator_builder_append_string(&sb, ")")
-		case .Open_Curly: strings.allocator_builder_append_string(&sb, "{")
-		case .Close_Curly: strings.allocator_builder_append_string(&sb, "}")
+		case .Ident: fmt.write(&sb, "I({})", t.text)
+		case .Function: fmt.write(&sb, "F({})", t.text)
+		case .At_Keyword: fmt.write(&sb, "@({})", t.text)
+		case .Hash: fmt.write(&sb, "#({}{})", t.text, t.is_id ? "" : "!")
+		case .String: fmt.write(&sb, "S({})", t.text)
+		case .Bad_String: strings.builder_write_string(&sb, "BS")
+		case .Url: fmt.write(&sb, "U({})", t.text)
+		case .Bad_Url: strings.builder_write_string(&sb, "BU")
+		case .Delim: fmt.write(&sb, "D({})", t.text)
+		case .Number: fmt.write(&sb, "N({:g}{})", t.num, t.is_int ? "i" : "")
+		case .Percentage: fmt.write(&sb, "P({:g})", t.num)
+		case .Dimension: fmt.write(&sb, "Dim({:g}{})", t.num, t.text)
+		case .Whitespace: strings.builder_write_string(&sb, "_")
+		case .CDO: strings.builder_write_string(&sb, "CDO")
+		case .CDC: strings.builder_write_string(&sb, "CDC")
+		case .Colon: strings.builder_write_string(&sb, ":")
+		case .Semicolon: strings.builder_write_string(&sb, ";")
+		case .Comma: strings.builder_write_string(&sb, ",")
+		case .Open_Square: strings.builder_write_string(&sb, "[")
+		case .Close_Square: strings.builder_write_string(&sb, "]")
+		case .Open_Paren: strings.builder_write_string(&sb, "(")
+		case .Close_Paren: strings.builder_write_string(&sb, ")")
+		case .Open_Curly: strings.builder_write_string(&sb, "{")
+		case .Close_Curly: strings.builder_write_string(&sb, "}")
 		case .EOF:
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(test)
@@ -93,9 +93,9 @@ parser_rules_and_declarations :: proc(t: ^testing.T) {
 		@unknown foo;
 	`
 	s := parse_stylesheet(src, OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
-	kinds := collections.array_alloc_make(context.temp_allocator, Rule_Kind, 0)
-	for r in s.rules { collections.array_alloc_append(&kinds, r.kind) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
+	kinds := collections.array_make(Rule_Kind, 0, context.temp_allocator)
+	for r in s.rules { collections.append(&kinds, r.kind) }
 	want := []Rule_Kind{.Import, .Style, .Media, .Font_Face, .Keyframes, .Layer_Statement, .Layer_Block, .Style, .Supports}
 	testing.expect_value(t, kinds.count, len(want))
 	for k, i in want { if i < kinds.count { testing.expect_value(t, kinds.data[i], k) } }
@@ -122,41 +122,41 @@ parser_rules_and_declarations :: proc(t: ^testing.T) {
 parser_error_recovery :: proc(t: ^testing.T) {
 	// a declaration with a syntax error is dropped, its neighbours survive
 	decls := parse_declarations("color: red; : bad; width; height: 3px; ; margin: 1px 2px", OPT, context.temp_allocator)
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for d in decls { collections.array_alloc_append(&names, d.name) }
-	testing.expect_value(t, (strings.join(context.temp_allocator, collections.array_alloc_slice(&names), ",") or_else ""), "color,height,margin")
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for d in decls { collections.append(&names, d.name) }
+	testing.expect_value(t, (strings.join(collections.to_slice(&names), ",", context.temp_allocator) or_else ""), "color,height,margin")
 	// unbalanced blocks
 	s := parse_stylesheet("a { color: red; b { c: d } e { f: g", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, len(s.rules) >= 1)
 	// an unclosed string and a stray brace do not hang or crash
 	s2 := parse_stylesheet("a { content: \"x } b { color: red }", OPT)
-	defer { stylesheet_destroy(s2); memory.allocator_free_ptr(context.allocator, s2) }
+	defer { stylesheet_destroy(s2); memory.free(s2, context.allocator) }
 	s3 := parse_stylesheet("} } } a{}", OPT)
-	defer { stylesheet_destroy(s3); memory.allocator_free_ptr(context.allocator, s3) }
+	defer { stylesheet_destroy(s3); memory.free(s3, context.allocator) }
 }
 
 @(test)
 parser_survives_hostile_nesting :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.allocator)
-	defer strings.allocator_builder_destroy(&sb)
-	strings.allocator_builder_append_string(&sb, "a { b: ")
-	for _ in 0 ..< 50_000 { strings.allocator_builder_append_string(&sb, "(") }
-	s := parse_stylesheet(strings.allocator_builder_to_string(&sb), OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	sb := strings.builder_make(0, context.allocator)
+	defer strings.destroy(&sb)
+	strings.builder_write_string(&sb, "a { b: ")
+	for _ in 0 ..< 50_000 { strings.builder_write_string(&sb, "(") }
+	s := parse_stylesheet(strings.to_string(&sb), OPT)
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, s.errors.count > 0, "the depth limit was hit and reported")
 	opt := OPT
 	opt.max_rules = 10
-	big := strings.repeat_alloc(context.temp_allocator, "a{b:c}", 1000)
+	big := (strings.repeat("a{b:c}", 1000, context.temp_allocator) or_else "")
 	s2 := parse_stylesheet(big, opt)
-	defer { stylesheet_destroy(s2); memory.allocator_free_ptr(context.allocator, s2) }
+	defer { stylesheet_destroy(s2); memory.free(s2, context.allocator) }
 	testing.expect(t, len(s2.rules) <= 10, "the rule limit is enforced")
 }
 
 @(test)
 nesting :: proc(t: ^testing.T) {
 	s := parse_stylesheet(".card { color: red; & .title { font-weight: bold } .x:hover { y: z } @media (min-width: 10px) { color: blue } }", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 1)
 	card := s.rules[0]
 	testing.expect_value(t, len(card.declarations), 1)
@@ -172,7 +172,7 @@ nesting :: proc(t: ^testing.T) {
 @(test)
 nested_declarations_rules :: proc(t: ^testing.T) {
 	s := parse_stylesheet(".a { --a: 1; & { --b: 1; } --c: 1; --d: 1; & { } --e: 1; @media all { --f: 1; .x { } } }", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 1)
 	if len(s.rules) != 1 { return }
 	a := s.rules[0]
@@ -192,7 +192,7 @@ nested_declarations_rules :: proc(t: ^testing.T) {
 @(private = "file")
 sel :: proc(src: string, ar: ^Arena) -> (Selector_List, bool) {
 	toks := tokenize(src, ar.alloc)
-	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = memory.allocator_new(ar.alloc, collections.Array(string))}
+	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs := parse_values(&p, .EOF, 0)
 	return parse_selector_list(trim_values(vs), ar.alloc, nil)
 }
@@ -282,7 +282,7 @@ mq :: proc(src: string, env: Media_Env) -> bool {
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = memory.allocator_new(ar.alloc, collections.Array(string))}
+	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs := parse_values(&p, .EOF, 0)
 	return media_matches(parse_media_query_list(vs, ar.alloc), env)
 }
@@ -323,7 +323,7 @@ media_queries :: proc(t: ^testing.T) {
 	square.height = square.width
 	testing.expect(t, mq("(orientation: portrait)", square) && !mq("(orientation: landscape)", square), "a square viewport is portrait")
 	s := parse_stylesheet("@import url( \"a.css\" ); @import url(\"b.css\") screen;", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, len(s.rules) == 2 && s.rules[0].url == "a.css" && s.rules[1].url == "b.css", "@import url( \"x\" ) with spaces")
 }
 
@@ -332,7 +332,7 @@ col :: proc(src: string, dark: bool = false) -> (c: Color, current: bool, ok: bo
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = memory.allocator_new(ar.alloc, collections.Array(string))}
+	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs := parse_values(&p, .EOF, 0)
 	env := Color_Env{dark = dark, system = proc(user: rawptr, name: string, dark: bool) -> (Color, bool) {
 		if name != "canvastext" { return {}, false }
@@ -403,7 +403,7 @@ calc_px :: proc(src: string, percent_base: f64 = 200.0) -> (f64, bool) {
 	ar := arena_make()
 	defer arena_free(ar)
 	toks := tokenize(src, ar.alloc)
-	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = memory.allocator_new(ar.alloc, collections.Array(string))}
+	p := Parser{toks = toks, a = ar.alloc, opt = OPT, errors = (memory.new(collections.Array(string), ar.alloc) or_else nil)}
 	vs := parse_values(&p, .EOF, 0)
 	if len(vs) != 1 { return 0, false }
 	n := parse_calc(vs[0], ar.alloc)
@@ -437,16 +437,16 @@ calc_expressions :: proc(t: ^testing.T) {
 		testing.expect(t, !ok, bad)
 	}
 	// deep nesting is rejected, not recursed into
-	deep := (strings.concatenate(context.temp_allocator, []string{"calc(", strings.repeat_alloc(context.temp_allocator, "(", 200), "1px", strings.repeat_alloc(context.temp_allocator, ")", 200), ")"}) or_else "")
+	deep := (strings.concatenate([]string{"calc(", (strings.repeat("(", 200, context.temp_allocator) or_else ""), "1px", (strings.repeat(")", 200, context.temp_allocator) or_else ""), ")"}, context.temp_allocator) or_else "")
 	_, ok := calc_px(deep)
 	testing.expect(t, !ok)
 	// so are flat chains as long as a tree is deep (each term one level: the readers recursed until the stack overflowed)
 	for op in ([]string{" * 1", " + 1px"}) {
-		long := (strings.concatenate(context.temp_allocator, []string{"calc(1px", strings.repeat_alloc(context.temp_allocator, op, 100_000), ")"}) or_else "")
+		long := (strings.concatenate([]string{"calc(1px", (strings.repeat(op, 100_000, context.temp_allocator) or_else ""), ")"}, context.temp_allocator) or_else "")
 		_, lok := calc_px(long)
 		testing.expect(t, !lok, "100 000 terms")
 	}
-	check(t, (strings.concatenate(context.temp_allocator, []string{"calc(0px", strings.repeat_alloc(context.temp_allocator, " + 1px", 300), ")"}) or_else ""), 300)
+	check(t, (strings.concatenate([]string{"calc(0px", (strings.repeat(" + 1px", 300, context.temp_allocator) or_else ""), ")"}, context.temp_allocator) or_else ""), 300)
 	// overflows saturate at `infinity`: no infinity or NaN reaches a value
 	check(t, "calc(1e999px - 1e999px)", 0)
 	check(t, "calc(1e300px * 1e300)", CALC_INFINITY)
@@ -458,7 +458,7 @@ calc_expressions :: proc(t: ^testing.T) {
 @(test)
 raw_descriptor_values_and_units :: proc(t: ^testing.T) {
 	s := parse_stylesheet("@media screen { @font-face { font-family: X; unicode-range: U+0E00-0E7F, U+4??; src: url(a.woff) } }", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	ff := s.rules[0].rules[0]
 	testing.expect(t, ff.kind == .Font_Face)
 	testing.expect_value(t, ff.declarations[1].raw, "U+0E00-0E7F, U+4??")
@@ -472,9 +472,9 @@ raw_descriptor_values_and_units :: proc(t: ^testing.T) {
 @(test)
 short_decimal_matches_g :: proc(t: ^testing.T) {
 	fixed := [14]f64{0.1, 0.5, 1.5, 123.4, -56.7, 0.0001, 0.05, 2.25, 999999.5, 1000000.5, 3.14159, 1.000001, 99.99, 1234567.5}
-	values := collections.array_alloc_make(context.allocator, f64, 20100)
-	defer collections.array_alloc_destroy(&values)
-	collections.array_alloc_append_slice(&values, fixed[:])
+	values := collections.array_make(f64, 20100, context.allocator)
+	defer collections.destroy(&values)
+	collections.append_slice(&values, fixed[:])
 	seed: u64 = 12345
 	for _ in 0 ..< 20000 {
 		seed = seed * 6364136223846793005 + 1442695040888963407
@@ -482,12 +482,12 @@ short_decimal_matches_g :: proc(t: ^testing.T) {
 		decimals := int(seed >> 20 % 8)
 		v := digits / math.pow(10, f64(decimals))
 		if seed & 1 == 1 { v = -v }
-		collections.array_alloc_append(&values, v)
+		collections.append(&values, v)
 	}
-	for v in collections.array_alloc_slice(&values) {
-		a := strings.allocator_builder_make(context.temp_allocator)
+	for v in collections.to_slice(&values) {
+		a := strings.builder_make(0, context.temp_allocator)
 		if !write_short_decimal(&a, v) { continue }
-		want := fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(v))
-		testing.expectf(t, strings.allocator_builder_to_string(&a) == want, "%v: fast %q, %%v %q", fmt.value(v), fmt.value(strings.allocator_builder_to_string(&a)), fmt.value(want))
+		want := fmt.temp("{}", v)
+		testing.expectf(t, strings.to_string(&a) == want, "{}: fast {:q}, {{}} {:q}", v, strings.to_string(&a), want)
 	}
 }

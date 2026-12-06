@@ -72,7 +72,7 @@ Audio_Block :: struct {
 }
 
 audio_block_destroy :: proc(b: ^Audio_Block) {
-	memory.allocator_free_slice(context.allocator, b.samples)
+	memory.free(b.samples, context.allocator)
 	b^ = {}
 }
 

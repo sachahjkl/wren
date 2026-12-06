@@ -42,7 +42,7 @@ ink :: proc(img: e2e.Image, ic: Icon) -> (n: int, light: int) {
 first_icon :: proc(s: ^e2e.Session) -> Icon {
 	b := e2e.eval(s, `(r => [r.left, r.top, r.width, r.height].map(Math.round).join(","))(document.querySelector(".art-chip svg").getBoundingClientRect())`)
 	v: [4]int
-	for f, i in strings.split_alloc(context.temp_allocator, b, ",") { if i < len(v) { v[i], _ = strconv.parse_int(f) } }
+	for f, i in (strings.split(b, ",", context.temp_allocator) or_else nil) { if i < len(v) { v[i], _ = strconv.parse_int(f) } }
 	return Icon{v[0], v[1], v[2], v[3]}
 }
 
@@ -61,11 +61,11 @@ inline_svg_kept_through_a_hover :: proc(t: ^testing.T) {
 	e2e.hover(s, {f64(ic.x + ic.w / 2), f64(ic.y + ic.h / 2)})
 	for i in 0 ..< HOVER_FRAMES {
 		n, _ := ink(e2e.capture(s, {target = .Page}), ic)
-		testing.expectf(t, f64(n) >= f64(before) * INK_KEPT, "frame %d of the hover: the icon's ink %d px, %d before", fmt.value(i), fmt.value(n), fmt.value(before))
+		testing.expectf(t, f64(n) >= f64(before) * INK_KEPT, "frame {} of the hover: the icon's ink {} px, {} before", i, n, before)
 	}
 	images.decoder_hold(false)
 
 	// the hover's colour (white, from 94 % white) once its picture is made
 	Lit :: struct { ic: Icon, light: int }
-	e2e.wait_until(s, Lit{ic, before_light}, proc(s: ^e2e.Session, l: Lit) -> bool { _, light := ink(e2e.capture(s, {target = .Page}), l.ic); return light > l.light }, fmt.printf_alloc(context.temp_allocator, "the icon lighter than %d", fmt.value(before_light)))
+	e2e.wait_until(s, Lit{ic, before_light}, proc(s: ^e2e.Session, l: Lit) -> bool { _, light := ink(e2e.capture(s, {target = .Page}), l.ic); return light > l.light }, fmt.temp("the icon lighter than {}", before_light))
 }

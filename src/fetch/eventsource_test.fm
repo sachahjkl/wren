@@ -7,7 +7,7 @@
 
 @(private = "file")
 feed_all :: proc(p: ^Sse_Parser, chunks: ..string) -> (events: collections.Array(Sse_Event), ok: bool) {
-	events = collections.array_alloc_make(context.temp_allocator, Sse_Event, 0)
+	events = collections.array_make(Sse_Event, 0, context.temp_allocator)
 	ok = true
 	for c in chunks { if !sse_feed(p, transmute([]byte)c, &events) { ok = false } }
 	return
@@ -69,7 +69,7 @@ sse_line_endings_mixed_and_split :: proc(t: ^testing.T) {
 	p: Sse_Parser
 	sse_parser_init(&p, 1 << 20)
 	defer sse_parser_destroy(&p)
-	out := collections.array_alloc_make(context.temp_allocator, Sse_Event, 0)
+	out := collections.array_make(Sse_Event, 0, context.temp_allocator)
 	for i in 0 ..< len(s) { sse_feed(&p, transmute([]byte)s[i:i + 1], &out) }
 	testing.expect_value(t, out.count, 2)
 	testing.expect_value(t, out.data[1].data, "two")
@@ -131,7 +131,7 @@ sse_limits :: proc(t: ^testing.T) {
 	q: Sse_Parser
 	sse_parser_init(&q, 100)
 	defer sse_parser_destroy(&q)
-	long := memory.allocator_make_slice(context.temp_allocator, u8, 200)
+	long := (memory.make_slice(u8, 200, context.temp_allocator) or_else nil)
 	for &c in long { c = 'x' }
 	_, ok = feed_all(&q, string(long))
 	testing.expect(t, !ok, "a line without end is bounded too")

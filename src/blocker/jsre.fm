@@ -49,11 +49,11 @@ Re_Match :: struct {
 
 jsre_destroy :: proc(re: ^Jsre) {
 	if re == nil { return }
-	memory.allocator_free_slice(context.allocator, re.prog)
-	for &c in re.classes { collections.array_alloc_destroy(&c.ranges) }
-	memory.allocator_free_slice(context.allocator, re.classes)
-	memory.allocator_free_string(context.allocator, re.prefix)
-	memory.allocator_free_ptr(context.allocator, re)
+	memory.free(re.prog, context.allocator)
+	for &c in re.classes { collections.destroy(&c.ranges) }
+	memory.free(re.classes, context.allocator)
+	memory.free(re.prefix, context.allocator)
+	memory.free(re, context.allocator)
 }
 
 ////////////////////////////////
@@ -87,7 +87,7 @@ Rp :: struct {
 }
 
 @(private = "file")
-rp_node :: proc(p: ^Rp, n: Rn) -> i32 { collections.array_alloc_append(&p.nodes, n); return i32(p.nodes.count - 1) }
+rp_node :: proc(p: ^Rp, n: Rn) -> i32 { collections.append(&p.nodes, n); return i32(p.nodes.count - 1) }
 
 @(private = "file")
 rp_more :: proc(p: ^Rp) -> bool { return p.pos < len(p.src) }
@@ -156,7 +156,7 @@ rp_quantified :: proc(p: ^Rp) -> i32 {
 }
 
 @(private = "file")
-class_add :: proc(c: ^Re_Class, lo, hi: rune) { collections.array_alloc_append(&c.ranges, [2]rune{lo, hi}) }
+class_add :: proc(c: ^Re_Class, lo, hi: rune) { collections.append(&c.ranges, [2]rune{lo, hi}) }
 
 @(private = "file")
 class_escape :: proc(c: ^Re_Class, e: u8) -> bool {
@@ -174,7 +174,7 @@ class_escape :: proc(c: ^Re_Class, e: u8) -> bool {
 @(private = "file")
 class_add_negated :: proc(c: ^Re_Class, e: u8) {
 	tmp: Re_Class
-	defer collections.array_alloc_destroy(&tmp.ranges)
+	defer collections.destroy(&tmp.ranges)
 	class_escape(&tmp, e + ('a' - 'A'))
 	// sort by start (few ranges: insertion sort)
 	for i in 1 ..< tmp.ranges.count {
@@ -182,7 +182,7 @@ class_add_negated :: proc(c: ^Re_Class, e: u8) {
 		for j > 0 && tmp.ranges.data[j][0] < tmp.ranges.data[j - 1][0] { tmp.ranges.data[j], tmp.ranges.data[j - 1] = tmp.ranges.data[j - 1], tmp.ranges.data[j]; j -= 1 }
 	}
 	next: rune = 0
-	for r in collections.array_alloc_slice(&tmp.ranges) {
+	for r in collections.to_slice(&tmp.ranges) {
 		if r[0] > next { class_add(c, next, r[0] - 1) }
 		if r[1] + 1 > next { next = r[1] + 1 }
 	}
@@ -257,7 +257,7 @@ rp_class :: proc(p: ^Rp) -> i32 {
 		}
 		class_add(&c, lo, hi)
 	}
-	collections.array_alloc_append(&p.classes, c)
+	collections.append(&p.classes, c)
 	return rp_node(p, Rn{kind = .Class, r = rune(p.classes.count - 1)})
 }
 
@@ -311,14 +311,14 @@ rp_atom :: proc(p: ^Rp) -> i32 {
 			p.pos += 1
 			cl: Re_Class
 			class_escape(&cl, e)
-			collections.array_alloc_append(&p.classes, cl)
+			collections.append(&p.classes, cl)
 			return rp_node(p, Rn{kind = .Class, r = rune(p.classes.count - 1)})
 		case 'D', 'W', 'S':
 			p.pos += 1
 			cl: Re_Class
 			class_escape(&cl, e + ('a' - 'A'))
 			cl.neg = true
-			collections.array_alloc_append(&p.classes, cl)
+			collections.append(&p.classes, cl)
 			return rp_node(p, Rn{kind = .Class, r = rune(p.classes.count - 1)})
 		case '1' ..= '9':
 			n, _ := rp_int(p)
@@ -339,57 +339,57 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 	n := p.nodes.data[ni]
 	switch n.kind {
 	case .Empty:
-	case .Char: collections.array_alloc_append(prog, Re_Inst{op = .Char, r = n.r})
-	case .Any: collections.array_alloc_append(prog, Re_Inst{op = .Any})
-	case .Class: collections.array_alloc_append(prog, Re_Inst{op = .Class, r = n.r})
-	case .Bol: collections.array_alloc_append(prog, Re_Inst{op = .Bol})
-	case .Eol: collections.array_alloc_append(prog, Re_Inst{op = .Eol})
-	case .Word_B: collections.array_alloc_append(prog, Re_Inst{op = .Word_B})
-	case .Not_Word_B: collections.array_alloc_append(prog, Re_Inst{op = .Not_Word_B})
-	case .Back: collections.array_alloc_append(prog, Re_Inst{op = .Back, x = i32(n.r)})
+	case .Char: collections.append(prog, Re_Inst{op = .Char, r = n.r})
+	case .Any: collections.append(prog, Re_Inst{op = .Any})
+	case .Class: collections.append(prog, Re_Inst{op = .Class, r = n.r})
+	case .Bol: collections.append(prog, Re_Inst{op = .Bol})
+	case .Eol: collections.append(prog, Re_Inst{op = .Eol})
+	case .Word_B: collections.append(prog, Re_Inst{op = .Word_B})
+	case .Not_Word_B: collections.append(prog, Re_Inst{op = .Not_Word_B})
+	case .Back: collections.append(prog, Re_Inst{op = .Back, x = i32(n.r)})
 	case .Cat: emit_node(p, prog, n.a); emit_node(p, prog, n.b)
 	case .Group:
-		if n.capture { collections.array_alloc_append(prog, Re_Inst{op = .Save, x = i32(n.r) * 2}) }
+		if n.capture { collections.append(prog, Re_Inst{op = .Save, x = i32(n.r) * 2}) }
 		emit_node(p, prog, n.a)
-		if n.capture { collections.array_alloc_append(prog, Re_Inst{op = .Save, x = i32(n.r) * 2 + 1}) }
+		if n.capture { collections.append(prog, Re_Inst{op = .Save, x = i32(n.r) * 2 + 1}) }
 	case .Alt:
 		sp := prog.count
-		collections.array_alloc_append(prog, Re_Inst{op = .Split})
+		collections.append(prog, Re_Inst{op = .Split})
 		prog.data[sp].x = i32(prog.count)
 		emit_node(p, prog, n.a)
 		jp := prog.count
-		collections.array_alloc_append(prog, Re_Inst{op = .Jmp})
+		collections.append(prog, Re_Inst{op = .Jmp})
 		prog.data[sp].y = i32(prog.count)
 		emit_node(p, prog, n.b)
 		prog.data[jp].x = i32(prog.count)
 	case .Look:
 		lp := prog.count
-		collections.array_alloc_append(prog, Re_Inst{op = .Look, neg = n.neg, behind = n.behind})
+		collections.append(prog, Re_Inst{op = .Look, neg = n.neg, behind = n.behind})
 		emit_node(p, prog, n.a)
-		collections.array_alloc_append(prog, Re_Inst{op = .Look_End})
+		collections.append(prog, Re_Inst{op = .Look_End})
 		prog.data[lp].x = i32(prog.count)
 	case .Repeat:
 		for _ in 0 ..< n.lo { emit_node(p, prog, n.a); if p.err { return } }
 		if n.hi < 0 {
 			// L: split body, exit; body; jmp L
 			l := prog.count
-			collections.array_alloc_append(prog, Re_Inst{op = .Split})
+			collections.append(prog, Re_Inst{op = .Split})
 			body := i32(prog.count)
 			emit_node(p, prog, n.a)
-			collections.array_alloc_append(prog, Re_Inst{op = .Jmp, x = i32(l)})
+			collections.append(prog, Re_Inst{op = .Jmp, x = i32(l)})
 			exit := i32(prog.count)
 			if n.greedy { prog.data[l].x, prog.data[l].y = body, exit } else { prog.data[l].x, prog.data[l].y = exit, body }
 		} else {
-			splits := collections.array_alloc_make(context.temp_allocator, int, 0)
+			splits := collections.array_make(int, 0, context.temp_allocator)
 			for _ in 0 ..< n.hi - n.lo {
-				collections.array_alloc_append(&splits, prog.count)
-				collections.array_alloc_append(prog, Re_Inst{op = .Split})
+				collections.append(&splits, prog.count)
+				collections.append(prog, Re_Inst{op = .Split})
 				prog.data[splits.data[splits.count - 1]].x = i32(prog.count)   // the body follows
 				emit_node(p, prog, n.a)
 				if p.err { return }
 			}
 			exit := i32(prog.count)
-			for s in collections.array_alloc_slice(&splits) {
+			for s in collections.to_slice(&splits) {
 				body := prog.data[s].x
 				if n.greedy { prog.data[s].x, prog.data[s].y = body, exit } else { prog.data[s].x, prog.data[s].y = exit, body }
 			}
@@ -400,7 +400,7 @@ emit_node :: proc(p: ^Rp, prog: ^collections.Array(Re_Inst), ni: i32) {
 // Compiles `pattern` with `flags` ("gimsuy"). nil when it is not a valid pattern (or too big).
 jsre_compile :: proc(pattern, flags: string) -> ^Jsre {
 	p := Rp{src = pattern}
-	defer { collections.array_alloc_destroy(&p.nodes); }
+	defer { collections.destroy(&p.nodes); }
 	for f in transmute([]u8)flags {
 		switch f {
 		case 'i': p.icase = true
@@ -410,22 +410,22 @@ jsre_compile :: proc(pattern, flags: string) -> ^Jsre {
 	}
 	root := rp_alt(&p)
 	if p.err || p.pos != len(p.src) {
-		for &c in collections.array_alloc_slice(&p.classes) { collections.array_alloc_destroy(&c.ranges) }
-		collections.array_alloc_destroy(&p.classes)
+		for &c in collections.to_slice(&p.classes) { collections.destroy(&c.ranges) }
+		collections.destroy(&p.classes)
 		return nil
 	}
-	prog := collections.array_alloc_make(context.allocator, Re_Inst, 0)
+	prog := collections.array_make(Re_Inst, 0, context.allocator)
 	emit_node(&p, &prog, root)
-	collections.array_alloc_append(&prog, Re_Inst{op = .Match})
+	collections.append(&prog, Re_Inst{op = .Match})
 	if p.err {
-		collections.array_alloc_destroy(&prog)
-		for &c in collections.array_alloc_slice(&p.classes) { collections.array_alloc_destroy(&c.ranges) }
-		collections.array_alloc_destroy(&p.classes)
+		collections.destroy(&prog)
+		for &c in collections.to_slice(&p.classes) { collections.destroy(&c.ranges) }
+		collections.destroy(&p.classes)
 		return nil
 	}
-	re := memory.allocator_new(context.allocator, Jsre)
-	re.prog = collections.array_alloc_slice(&prog)
-	re.classes = collections.array_alloc_slice(&p.classes)
+	re := (memory.new(Jsre, context.allocator) or_else nil)
+	re.prog = collections.to_slice(&prog)
+	re.classes = collections.to_slice(&p.classes)
 	re.ncap = p.ncap
 	for f in transmute([]u8)flags {
 		switch f {
@@ -437,12 +437,12 @@ jsre_compile :: proc(pattern, flags: string) -> ^Jsre {
 	}
 	// a literal every match begins with: the first run of Char instructions (not under a case fold)
 	if !re.icase {
-		sb := strings.allocator_builder_make(context.allocator)
+		sb := strings.builder_make(0, context.allocator)
 		for ins in re.prog {
-			if ins.op == .Char { strings.allocator_builder_append_rune(&sb, u32(ins.r)) } else if ins.op == .Save { continue } else { break }
+			if ins.op == .Char { strings.builder_write_rune(&sb, rune(u32(ins.r))) } else if ins.op == .Save { continue } else { break }
 		}
-		re.prefix = strings.allocator_builder_to_string(&sb)
-		if len(re.prefix) == 0 { strings.allocator_builder_destroy(&sb) }
+		re.prefix = strings.to_string(&sb)
+		if len(re.prefix) == 0 { strings.destroy(&sb) }
 	}
 	return re
 }
@@ -479,7 +479,7 @@ fold :: #force_inline proc(r: rune) -> rune {
 @(private = "file")
 class_has :: proc(c: ^Re_Class, r: rune, icase: bool) -> bool {
 	in_set := false
-	for rg in collections.array_alloc_slice(&c.ranges) {
+	for rg in collections.to_slice(&c.ranges) {
 		if r >= rg[0] && r <= rg[1] { in_set = true; break }
 		if icase {
 			lo, up := unicode.to_lower(r), unicode.to_upper(r)
@@ -498,7 +498,7 @@ is_line_end :: #force_inline proc(r: rune) -> bool { return r == '\n' || r == '\
 re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 	re := run.re
 	text := run.text
-	stack := collections.array_alloc_make(context.temp_allocator, Re_Frame, 32)
+	stack := collections.array_make(Re_Frame, 32, context.temp_allocator)
 	pc, pos := pc0, pos0
 	for {
 		run.steps += 1
@@ -524,11 +524,11 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 				if class_has(&re.classes[ins.r], r, re.icase) { pos += n; pc += 1 } else { ok = false }
 			} else { ok = false }
 		case .Split:
-			collections.array_alloc_append(&stack, Re_Frame{pc = ins.y, pos = pos, slot = -1})
+			collections.append(&stack, Re_Frame{pc = ins.y, pos = pos, slot = -1})
 			pc = ins.x
 		case .Jmp: pc = ins.x
 		case .Save:
-			collections.array_alloc_append(&stack, Re_Frame{pc = 0, pos = run.caps[ins.x], slot = ins.x})
+			collections.append(&stack, Re_Frame{pc = 0, pos = run.caps[ins.x], slot = ins.x})
 			run.caps[ins.x] = pos
 			pc += 1
 		case .Bol:
@@ -564,7 +564,7 @@ re_vm :: proc(run: ^Re_Run, pc0: i32, pos0: int, must_end: int) -> (int, bool) {
 		// backtrack
 		for {
 			if stack.count == 0 { return 0, false }
-			fr := collections.array_alloc_pop_or_zero(&stack)
+			fr := (collections.pop(&stack) or_else {})
 			if fr.slot >= 0 { run.caps[fr.slot] = fr.pos; continue }
 			pc, pos = fr.pc, fr.pos
 			break
@@ -610,32 +610,32 @@ jsre_test :: proc(re: ^Jsre, text: string) -> bool {
 jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocator: Allocator = context.allocator) -> (out: string, count: int) {
 	limit := max_count
 	if limit <= 0 { limit = re.global ? max(int) : 1 }
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	last := 0
 	pos := 0
 	m: Re_Match
 	for count < limit && pos <= len(text) && jsre_find(re, text, pos, &m) {
 		s, e := m.span[0][0], m.span[0][1]
-		strings.allocator_builder_append_string(&sb, text[last:s])
+		strings.builder_write_string(&sb, text[last:s])
 		i := 0
 		for i < len(repl) {
 			c := repl[i]
-			if c != '$' || i + 1 >= len(repl) { strings.allocator_builder_append_byte(&sb, c); i += 1; continue }
+			if c != '$' || i + 1 >= len(repl) { strings.builder_write_byte(&sb, c); i += 1; continue }
 			d := repl[i + 1]
 			switch {
-			case d == '$': strings.allocator_builder_append_byte(&sb, '$'); i += 2
-			case d == '&': strings.allocator_builder_append_string(&sb, text[s:e]); i += 2
-			case d == '`': strings.allocator_builder_append_string(&sb, text[:s]); i += 2
-			case d == '\'': strings.allocator_builder_append_string(&sb, text[e:]); i += 2
+			case d == '$': strings.builder_write_byte(&sb, '$'); i += 2
+			case d == '&': strings.builder_write_string(&sb, text[s:e]); i += 2
+			case d == '`': strings.builder_write_string(&sb, text[:s]); i += 2
+			case d == '\'': strings.builder_write_string(&sb, text[e:]); i += 2
 			case d >= '0' && d <= '9':
 				g := int(d - '0')
 				used := 2
 				if i + 2 < len(repl) && repl[i + 2] >= '0' && repl[i + 2] <= '9' && g * 10 + int(repl[i + 2] - '0') < m.n { g = g * 10 + int(repl[i + 2] - '0'); used = 3 }
 				if g >= 1 && g < m.n {
-					if m.span[g][0] >= 0 { strings.allocator_builder_append_string(&sb, text[m.span[g][0]:m.span[g][1]]) }
+					if m.span[g][0] >= 0 { strings.builder_write_string(&sb, text[m.span[g][0]:m.span[g][1]]) }
 					i += used
-				} else { strings.allocator_builder_append_byte(&sb, '$'); i += 1 }
-			case: strings.allocator_builder_append_byte(&sb, '$'); i += 1
+				} else { strings.builder_write_byte(&sb, '$'); i += 1 }
+			case: strings.builder_write_byte(&sb, '$'); i += 1
 			}
 		}
 		last = e
@@ -647,8 +647,8 @@ jsre_replace :: proc(re: ^Jsre, text, repl: string, max_count: int = 0, allocato
 			pos += n
 		}
 	}
-	strings.allocator_builder_append_string(&sb, text[last:])
-	return strings.allocator_builder_to_string(&sb), count
+	strings.builder_write_string(&sb, text[last:])
+	return strings.to_string(&sb), count
 }
 
 ////////////////////////////////
@@ -680,11 +680,11 @@ needle_make :: proc(pattern: string) -> Needle {
 			}
 		}
 	}
-	n.text = strings.clone_or_empty(context.allocator, p)
+	n.text = (strings.clone(p, context.allocator) or_else "")
 	return n
 }
 
-needle_destroy :: proc(n: ^Needle) { jsre_destroy(n.re); memory.allocator_free_string(context.allocator, n.text); n^ = {} }
+needle_destroy :: proc(n: ^Needle) { jsre_destroy(n.re); memory.free(n.text, context.allocator); n^ = {} }
 
 needle_test :: proc(n: ^Needle, s: string) -> bool {
 	if n.any { return true }
@@ -702,10 +702,10 @@ pattern_regex :: proc(pattern: string, extra_flags: string = "g") -> ^Jsre {
 	if len(pattern) >= 2 && pattern[0] == '/' {
 		if end := strings.last_index_byte(pattern, '/'); end > 0 { return jsre_compile(pattern[1:end], pattern[end + 1:]) }
 	}
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]u8)pattern {
-		if strings.contains_rune(".*+?^${}()|[]\\/", rune(c)) { strings.allocator_builder_append_byte(&sb, '\\') }
-		strings.allocator_builder_append_byte(&sb, c)
+		if strings.contains_rune(".*+?^${}()|[]\\/", rune(c)) { strings.builder_write_byte(&sb, '\\') }
+		strings.builder_write_byte(&sb, c)
 	}
-	return jsre_compile(strings.allocator_builder_to_string(&sb), extra_flags)
+	return jsre_compile(strings.to_string(&sb), extra_flags)
 }

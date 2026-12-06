@@ -40,13 +40,13 @@ kernel32_threads :: #foreign "system:Kernel32.lib"
 @(private = "file") read_at :: proc(p: [^]u8, at: int, $T: typeid) -> T { return (^T)(&p[at])^ }
 
 read_threads :: proc(pid: int) -> []Thread_Count {
-	buffer := memory.allocator_make_slice(context.temp_allocator, u8, int(SNAPSHOT_BYTES))
+	buffer := (memory.make_slice(u8, int(SNAPSHOT_BYTES), context.temp_allocator) or_else nil)
 	if NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION_CLASS, raw_data(buffer), SNAPSHOT_BYTES, nil) != 0 { return nil }
 	p := ([^]u8)(raw_data(buffer))
 	for {
 		if read_at(p, P_PID, uint) == uint(pid) {
 			n := int(read_at(p, P_THREADS, u32))
-			out := memory.allocator_make_slice(context.temp_allocator, Thread_Count, int(n))
+			out := (memory.make_slice(Thread_Count, int(n), context.temp_allocator) or_else nil)
 			for i in 0 ..< n {
 				t := P_SIZE + i * T_SIZE
 				out[i] = {read_at(p, t + T_TID, u64), i64(read_at(p, t + T_SWITCHES, u32)), read_at(p, t + T_KERNEL, i64) + read_at(p, t + T_USER, i64)}

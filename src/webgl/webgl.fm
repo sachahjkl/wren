@@ -74,7 +74,7 @@ adapter_probe :: proc(s: Settings) -> (Adapter_Verdict, string) {
 		wg_destroy(h)
 		return .Present, "a context made just now has an adapter"
 	}
-	said := strings.clone_or_empty(context.temp_allocator, string(err[:err_len]))
+	said := (strings.clone(string(err[:err_len]), context.temp_allocator) or_else "")
 	if strings.contains(said, NO_ADAPTER_MESSAGE) { return .Absent, said }
 	return .Unknown, said
 }

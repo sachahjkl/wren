@@ -65,8 +65,8 @@ setup_follow_prefs :: proc(app: ^App) {
 	}
 	types := app.desktop_cfg.file_types
 	if types != app.stp.file_types {
-		memory.allocator_free_string(context.allocator, app.stp.file_types)
-		app.stp.file_types = strings.clone_or_empty(context.allocator, types)
+		memory.free(app.stp.file_types, context.allocator)
+		app.stp.file_types = (strings.clone(types, context.allocator) or_else "")
 	}
 }
 
@@ -130,7 +130,7 @@ setup_build :: proc(app: ^App) {
 		}
 		set_pref_bool(app, "browser.desktop_integration.desktop_shortcut", d.shortcut)
 	case .Kept_Standalone:
-		announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "%s runs standalone. Setup is in the menu if you change your mind.", fmt.value(APP_NAME)))
+		announce(app, .Info, fmt.temp("{} runs standalone. Setup is in the menu if you change your mind.", APP_NAME))
 	case .Launched:
 		// (the installed copy starts once this one has ended and let go of its profile: setup_shutdown, app_stop)
 		app.quitting = true
@@ -146,14 +146,14 @@ setup_build :: proc(app: ^App) {
 setup_shutdown :: proc(app: ^App) {
 	if app.install.prefs != nil {
 		if app.install.launch != "" {
-			memory.allocator_free_string(context.allocator, app.relaunch)
+			memory.free(app.relaunch, context.allocator)
 			app.relaunch, app.install.launch = app.install.launch, ""
 		}
 		prefs_page.install_end(&app.install)
 	}
 	if .Renderer in app.made { setup.logo_destroy(&app.r, &app.install.logo) }
 	app.install = {}
-	memory.allocator_free_string(context.allocator, app.stp.file_types)
+	memory.free(app.stp.file_types, context.allocator)
 	app.stp = {}
 }
 
@@ -169,8 +169,8 @@ portable_profile_dir :: proc() -> string {
 	exe := process.executable_path(context.temp_allocator)
 	dir := process.parent_dir(exe)
 	if dir == "" { return "" }
-	if !os.path_exists((strings.concatenate(context.temp_allocator, []string{dir, ("\\" #if target.OS == .Windows else "/"), PORTABLE_MARKER}) or_else "")) { return "" }
-	return (strings.concatenate(context.temp_allocator, []string{dir, ("\\" #if target.OS == .Windows else "/"), "data"}) or_else "")
+	if !os.exists((strings.concatenate([]string{dir, ("\\" #if target.OS == .Windows else "/"), PORTABLE_MARKER}, context.temp_allocator) or_else "")) { return "" }
+	return (strings.concatenate([]string{dir, ("\\" #if target.OS == .Windows else "/"), "data"}, context.temp_allocator) or_else "")
 }
 
 // Once the first window's interface exists (its State takes the reading's answer). `force`: --setup (the modal whatever
@@ -179,7 +179,7 @@ setup_startup :: proc(app: ^App, profile_explicit: bool, force: bool) {
 	if !desktop.supported() { return }
 	prefs_page.install_init(&app.install, &app.prefs, setup_config(app), &app.announcer)   // (install_follow says there when the desktop refuses general.menu or general.autostart)
 	offer := app.desktop_cfg.on_first_run
-	if v, ok := os.lookup_env(context.temp_allocator, "WREN_DESKTOP_INTEGRATION"); ok && v == "off" { offer = false }   // src/e2e sets it for every test
+	if v, ok := os.lookup_env("WREN_DESKTOP_INTEGRATION", context.temp_allocator); ok && v == "off" { offer = false }   // src/e2e sets it for every test
 	if desktop_profile_is_disposable(app, profile_explicit) || app.portable || force { offer = false }
 	// (always read: the installed copy deletes what an update replaced, and the updater learns which copy runs)
 	prefs_page.install_offer(&app.install, active_window(app).ui, offer)

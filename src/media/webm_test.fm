@@ -21,7 +21,7 @@ parse_webm :: proc(data: []u8, step: int, c: ^Collected) -> Parse_Error {
 @(test)
 webm_av1_opus :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
 	c: Collected
 	defer collected_free(&c)
@@ -51,7 +51,7 @@ webm_av1_opus :: proc(t: ^testing.T) {
 @(test)
 webm_any_split :: proc(t: ^testing.T) {
 	data := fixture("clip_vp9.webm")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip_vp9.webm missing") { return }
 	whole: Collected
 	defer collected_free(&whole)
@@ -68,7 +68,7 @@ webm_any_split :: proc(t: ^testing.T) {
 			for i in 0 ..< whole.samples.data[tr].count {
 				a, b := whole.samples.data[tr].data[i], parts.samples.data[tr].data[i]
 				if a.pts != b.pts || string(a.data) != string(b.data) {
-					testing.expectf(t, false, "step %d track %d sample %d differs", fmt.value(step), fmt.value(tr), fmt.value(i))
+					testing.expectf(t, false, "step {} track {} sample {} differs", step, tr, i)
 					break
 				}
 			}
@@ -79,11 +79,11 @@ webm_any_split :: proc(t: ^testing.T) {
 @(test)
 webm_garbage_is_not_a_crash :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
 	for i := 0; i < min(len(data), 2000); i += 1 {
-		bad := memory.allocator_make_slice(context.allocator, u8, len(data))
-		defer memory.allocator_free_slice(context.allocator, bad)
+		bad := (memory.make_slice(u8, len(data), context.allocator) or_else nil)
+		defer memory.free(bad, context.allocator)
 		copy(bad, data)
 		bad[i] ~= 0xff
 		c: Collected
@@ -97,14 +97,14 @@ webm_garbage_is_not_a_crash :: proc(t: ^testing.T) {
 @(test)
 webm_simpleblock_keyframe_flag_is_read :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
 	c: Collected
 	defer collected_free(&c)
 	testing.expect_value(t, parse_webm(data, 0, &c), Parse_Error.None)
 	if !testing.expect(t, c.samples.count > 0) { return }
 	keys := 0
-	for s in collections.array_alloc_slice(&c.samples.data[0]) { if .Keyframe in s.flags { keys += 1 } }
+	for s in collections.to_slice(&c.samples.data[0]) { if .Keyframe in s.flags { keys += 1 } }
 	// one keyframe a second (-g 24) in 4 s: not every frame
 	testing.expect(t, keys >= 2 && keys <= 8, "keyframes among the 96 frames")
 	testing.expect(t, .Keyframe not_in c.samples.data[0].data[1].flags, "the second frame is not a keyframe")
@@ -114,8 +114,8 @@ webm_simpleblock_keyframe_flag_is_read :: proc(t: ^testing.T) {
 webm_live_stream_unknown_sizes :: proc(t: ^testing.T) {
 	whole := fixture("clip.webm")
 	live := fixture("clip_live.webm")
-	defer memory.allocator_free_slice(context.allocator, whole)
-	defer memory.allocator_free_slice(context.allocator, live)
+	defer memory.free(whole, context.allocator)
+	defer memory.free(live, context.allocator)
 	if !testing.expect(t, len(whole) > 0 && len(live) > 0, "fixtures missing") { return }
 	a, b: Collected
 	defer collected_free(&a)
@@ -127,7 +127,7 @@ webm_live_stream_unknown_sizes :: proc(t: ^testing.T) {
 		if !testing.expect_value(t, b.samples.data[tr].count, a.samples.data[tr].count) { continue }
 		for i in 0 ..< a.samples.data[tr].count {
 			if a.samples.data[tr].data[i].pts != b.samples.data[tr].data[i].pts || (.Keyframe in a.samples.data[tr].data[i].flags) != (.Keyframe in b.samples.data[tr].data[i].flags) {
-				testing.expectf(t, false, "track %d sample %d differs", fmt.value(tr), fmt.value(i))
+				testing.expectf(t, false, "track {} sample {} differs", tr, i)
 				break
 			}
 		}
@@ -146,7 +146,7 @@ first_cluster :: proc(data: []u8) -> int {
 @(test)
 webm_mse_initialization_then_media_segments :: proc(t: ^testing.T) {
 	data := fixture("clip.webm")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	if !testing.expect(t, len(data) > 0, "clip.webm missing") { return }
 	cut := first_cluster(data)
 	if !testing.expect(t, cut > 0, "a Cluster") { return }
@@ -188,8 +188,8 @@ webm_mse_initialization_then_media_segments :: proc(t: ^testing.T) {
 webm_vp8_and_opus_only :: proc(t: ^testing.T) {
 	v8 := fixture("clip_vp8.webm")
 	op := fixture("tone_opus.webm")
-	defer memory.allocator_free_slice(context.allocator, v8)
-	defer memory.allocator_free_slice(context.allocator, op)
+	defer memory.free(v8, context.allocator)
+	defer memory.free(op, context.allocator)
 	if !testing.expect(t, len(v8) > 0 && len(op) > 0, "fixtures missing") { return }
 	a, b: Collected
 	defer collected_free(&a)
@@ -206,7 +206,7 @@ webm_vp8_and_opus_only :: proc(t: ^testing.T) {
 		testing.expect_value(t, b.tracks.data[0].kind, Track_Kind.Audio)
 		testing.expect_value(t, b.tracks.data[0].codec, Codec.Opus)
 		testing.expect(t, b.samples.data[0].count > 150, "packets")
-		for s in collections.array_alloc_slice(&b.samples.data[0]) { if .Keyframe not_in s.flags { testing.fail_now(t, "every Opus packet starts a decode") } }
+		for s in collections.to_slice(&b.samples.data[0]) { if .Keyframe not_in s.flags { testing.fail_now(t, "every Opus packet starts a decode") } }
 	}
 }
 
@@ -215,10 +215,10 @@ webm_vp8_and_opus_only :: proc(t: ^testing.T) {
 @(private = "file")
 put_id :: proc(b: ^collections.Array(u8), id: u32) {
 	switch {
-	case id > 0xFFFFFF: collections.array_alloc_append_slice(b, []u8{u8(id >> 24), u8(id >> 16), u8(id >> 8), u8(id)})
-	case id > 0xFFFF: collections.array_alloc_append_slice(b, []u8{u8(id >> 16), u8(id >> 8), u8(id)})
-	case id > 0xFF: collections.array_alloc_append_slice(b, []u8{u8(id >> 8), u8(id)})
-	case: collections.array_alloc_append(b, u8(id))
+	case id > 0xFFFFFF: collections.append_slice(b, []u8{u8(id >> 24), u8(id >> 16), u8(id >> 8), u8(id)})
+	case id > 0xFFFF: collections.append_slice(b, []u8{u8(id >> 16), u8(id >> 8), u8(id)})
+	case id > 0xFF: collections.append_slice(b, []u8{u8(id >> 8), u8(id)})
+	case: collections.append(b, u8(id))
 	}
 }
 
@@ -228,10 +228,10 @@ element :: proc(id: u32, payload: []u8, unknown: bool = false) -> collections.Ar
 	out: collections.Array(u8)
 	put_id(&out, id)
 	n := u64(len(payload))
-	if unknown { collections.array_alloc_append_slice(&out, []u8{0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}) } else {
-		collections.array_alloc_append_slice(&out, []u8{0x01, u8(n >> 48), u8(n >> 40), u8(n >> 32), u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
+	if unknown { collections.append_slice(&out, []u8{0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}) } else {
+		collections.append_slice(&out, []u8{0x01, u8(n >> 48), u8(n >> 40), u8(n >> 32), u8(n >> 24), u8(n >> 16), u8(n >> 8), u8(n)})
 	}
-	collections.array_alloc_append_slice(&out, payload)
+	collections.append_slice(&out, payload)
 	return out
 }
 
@@ -244,7 +244,7 @@ uint_element :: proc(id: u32, v: u64) -> collections.Array(u8) {
 @(private = "file")
 cat :: proc(parts: ..collections.Array(u8)) -> collections.Array(u8) {
 	out: collections.Array(u8)
-	for &p in parts { collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&p)); collections.array_alloc_destroy(&p) }
+	for &p in parts { collections.append_slice(&out, collections.to_slice(&p)); collections.destroy(&p) }
 	return out
 }
 
@@ -255,12 +255,12 @@ synthetic_header :: proc() -> collections.Array(u8) {
 	v := cat(uint_element(0xB0, 64), uint_element(0xBA, 48))
 	a := cat(element(0xB5, []u8{0x40, 0xE7, 0x70, 0, 0, 0, 0, 0}), uint_element(0x9F, 2))
 	head: collections.Array(u8)
-	collections.array_alloc_append_slice(&head, []u8{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
-	t1 := cat(uint_element(0xD7, 1), uint_element(0x83, 1), element(0x86, transmute([]u8)string("V_VP9")), element(0xE0, collections.array_alloc_slice(&v)))
-	t2 := cat(uint_element(0xD7, 2), uint_element(0x83, 2), element(0x86, transmute([]u8)string("A_OPUS")), element(0x63A2, collections.array_alloc_slice(&head)), element(0xE1, collections.array_alloc_slice(&a)))
-	tracks := cat(element(0xAE, collections.array_alloc_slice(&t1)), element(0xAE, collections.array_alloc_slice(&t2)))
-	out := cat(element(0x1549A966, collections.array_alloc_slice(&info)), element(0x1654AE6B, collections.array_alloc_slice(&tracks)))
-	collections.array_alloc_destroy(&v); collections.array_alloc_destroy(&a); collections.array_alloc_destroy(&head); collections.array_alloc_destroy(&t1); collections.array_alloc_destroy(&t2); collections.array_alloc_destroy(&tracks); collections.array_alloc_destroy(&info)
+	collections.append_slice(&head, []u8{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0, 0, 0, 0, 0})
+	t1 := cat(uint_element(0xD7, 1), uint_element(0x83, 1), element(0x86, transmute([]u8)string("V_VP9")), element(0xE0, collections.to_slice(&v)))
+	t2 := cat(uint_element(0xD7, 2), uint_element(0x83, 2), element(0x86, transmute([]u8)string("A_OPUS")), element(0x63A2, collections.to_slice(&head)), element(0xE1, collections.to_slice(&a)))
+	tracks := cat(element(0xAE, collections.to_slice(&t1)), element(0xAE, collections.to_slice(&t2)))
+	out := cat(element(0x1549A966, collections.to_slice(&info)), element(0x1654AE6B, collections.to_slice(&tracks)))
+	collections.destroy(&v); collections.destroy(&a); collections.destroy(&head); collections.destroy(&t1); collections.destroy(&t2); collections.destroy(&tracks); collections.destroy(&info)
 	return out
 }
 
@@ -268,52 +268,52 @@ synthetic_header :: proc() -> collections.Array(u8) {
 webm_lacing_blockgroups_and_unknown_sizes :: proc(t: ^testing.T) {
 	// three Opus packets in one Xiph laced block (TOC 0xFC: CELT 20 ms, one frame), then an EBML laced one, then fixed
 	pkt :: proc(n: int) -> []u8 {
-		p := memory.allocator_make_slice(context.temp_allocator, u8, n)
+		p := (memory.make_slice(u8, n, context.temp_allocator) or_else nil)
 		p[0] = 0xFC
 		return p
 	}
 	body: collections.Array(u8)
-	defer collections.array_alloc_destroy(&body)
+	defer collections.destroy(&body)
 	// track 2, timecode +0, flags: Xiph lacing (bit 1)
-	collections.array_alloc_append_slice(&body, []u8{0x82, 0, 0, 0x02, 2, 3, 4})   // 3 frames: sizes 3, 4, then the rest
-	collections.array_alloc_append_slice(&body, pkt(3)); collections.array_alloc_append_slice(&body, pkt(4)); collections.array_alloc_append_slice(&body, pkt(5))
-	xiph := cat(element(0xA3, collections.array_alloc_slice(&body)))
+	collections.append_slice(&body, []u8{0x82, 0, 0, 0x02, 2, 3, 4})   // 3 frames: sizes 3, 4, then the rest
+	collections.append_slice(&body, pkt(3)); collections.append_slice(&body, pkt(4)); collections.append_slice(&body, pkt(5))
+	xiph := cat(element(0xA3, collections.to_slice(&body)))
 
 	eb: collections.Array(u8)
-	defer collections.array_alloc_destroy(&eb)
+	defer collections.destroy(&eb)
 	// timecode +60, EBML lacing: 3 frames, first size 3 (0x83), then a signed delta of +1 (0xC0 | 63 + 1 = 0xC0)
-	collections.array_alloc_append_slice(&eb, []u8{0x82, 0, 60, 0x06, 2, 0x83, 0xC0})
-	collections.array_alloc_append_slice(&eb, pkt(3)); collections.array_alloc_append_slice(&eb, pkt(4)); collections.array_alloc_append_slice(&eb, pkt(5))
-	ebml := cat(element(0xA3, collections.array_alloc_slice(&eb)))
+	collections.append_slice(&eb, []u8{0x82, 0, 60, 0x06, 2, 0x83, 0xC0})
+	collections.append_slice(&eb, pkt(3)); collections.append_slice(&eb, pkt(4)); collections.append_slice(&eb, pkt(5))
+	ebml := cat(element(0xA3, collections.to_slice(&eb)))
 
 	fx: collections.Array(u8)
-	defer collections.array_alloc_destroy(&fx)
-	collections.array_alloc_append_slice(&fx, []u8{0x82, 0, 120, 0x04, 1})   // fixed-size lacing, 2 frames
-	collections.array_alloc_append_slice(&fx, pkt(4)); collections.array_alloc_append_slice(&fx, pkt(4))
-	fixed := cat(element(0xA3, collections.array_alloc_slice(&fx)))
+	defer collections.destroy(&fx)
+	collections.append_slice(&fx, []u8{0x82, 0, 120, 0x04, 1})   // fixed-size lacing, 2 frames
+	collections.append_slice(&fx, pkt(4)); collections.append_slice(&fx, pkt(4))
+	fixed := cat(element(0xA3, collections.to_slice(&fx)))
 
 	// a video SimpleBlock (key), a BlockGroup (a P frame: with a reference, duration after BlockAdditions), a key frame group
 	vb := []u8{0x81, 0, 0, 0x80, 1, 2, 3}
 	vkey := cat(element(0xA3, vb))
 	pblock := []u8{0x81, 0, 40, 0x00, 9, 9}
 	g1inner := cat(element(0xA1, pblock), element(0x75A1, []u8{0x01}), uint_element(0x9B, 40), element(0xFB, []u8{0xFF}))
-	g1 := cat(element(0xA0, collections.array_alloc_slice(&g1inner)))
+	g1 := cat(element(0xA0, collections.to_slice(&g1inner)))
 	kblock := []u8{0x81, 0, 80, 0x00, 7, 7, 7}
 	g2inner := cat(element(0xA1, kblock), uint_element(0x9B, 40))
-	g2 := cat(element(0xA0, collections.array_alloc_slice(&g2inner)))
+	g2 := cat(element(0xA0, collections.to_slice(&g2inner)))
 
 	cluster_payload := cat(uint_element(0xE7, 1000), vkey, xiph, ebml, fixed, g1, g2)
-	cluster := cat(element(0x1F43B675, collections.array_alloc_slice(&cluster_payload), true))   // unknown size
+	cluster := cat(element(0x1F43B675, collections.to_slice(&cluster_payload), true))   // unknown size
 	header := synthetic_header()
 	seg_payload := cat(header, cluster)
-	segment := cat(element(0x18538067, collections.array_alloc_slice(&seg_payload), true))
-	defer collections.array_alloc_destroy(&segment)
-	collections.array_alloc_destroy(&g1inner); collections.array_alloc_destroy(&g2inner); collections.array_alloc_destroy(&cluster_payload); collections.array_alloc_destroy(&seg_payload)
+	segment := cat(element(0x18538067, collections.to_slice(&seg_payload), true))
+	defer collections.destroy(&segment)
+	collections.destroy(&g1inner); collections.destroy(&g2inner); collections.destroy(&cluster_payload); collections.destroy(&seg_payload)
 
 	for step in ([4]int{0, 1, 3, 11}) {
 		c: Collected
 		defer collected_free(&c)
-		testing.expect_value(t, parse_webm(collections.array_alloc_slice(&segment), step, &c), Parse_Error.None)
+		testing.expect_value(t, parse_webm(collections.to_slice(&segment), step, &c), Parse_Error.None)
 		if !testing.expect_value(t, c.tracks.count, 2) { return }
 		vs, as := c.samples.data[0], c.samples.data[1]
 		if !testing.expect_value(t, vs.count, 3) { return }

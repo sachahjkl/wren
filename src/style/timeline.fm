@@ -73,16 +73,16 @@ small_arena_init :: proc(a: ^Small_Arena, backing: Allocator = context.allocator
 @(private = "file")
 small_arena_free_all :: proc(a: ^Small_Arena) {
 	if a.blocks.count > 1 {
-		for blk in collections.array_alloc_slice(&a.blocks)[1:] { mem.allocator_free_slice(a.allocator, blk) }
-		_ = collections.array_alloc_resize(&a.blocks, 1)
+		for blk in collections.array_to_slice(&a.blocks)[1:] { mem.free_slice(blk, a.allocator) }
+		_ = collections.array_resize(&a.blocks, 1)
 	}
 	a.used = 0
 }
 
 @(private = "file")
 small_arena_destroy :: proc(a: ^Small_Arena) {
-	for blk in collections.array_alloc_slice(&a.blocks) { mem.allocator_free_slice(a.allocator, blk) }
-	collections.array_alloc_destroy(&a.blocks)
+	for blk in collections.array_to_slice(&a.blocks) { mem.free_slice(blk, a.allocator) }
+	collections.array_destroy(&a.blocks)
 	a^ = {}
 }
 
@@ -93,11 +93,11 @@ small_arena_allocator :: proc(a: ^Small_Arena) -> Allocator {
 }
 
 @(private = "file")
-small_arena_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, bool) {
+small_arena_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, mem.Allocator_Error) {
 	a := (^Small_Arena)(allocator_data)
 	#partial switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
-		if size == 0 { return nil, true }
+		if size == 0 { return nil, .None }
 		align := max(alignment, 1)
 		if a.blocks.count > 0 {
 			blk := a.blocks.data[a.blocks.count - 1]
@@ -108,7 +108,7 @@ small_arena_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size,
 				a.used = off + size
 				out := blk[off : off + size]
 				if mode == .Allocate { mem.zero_slice(out) }
-				return out, true
+				return out, .None
 			}
 		}
 		prev_len := a.blocks.count > 0 ? len(a.blocks.data[a.blocks.count - 1]) : 0
@@ -116,32 +116,32 @@ small_arena_proc :: proc(allocator_data: rawptr, mode: mem.Allocator_Mode, size,
 		backing := a.allocator.procedure != nil ? a.allocator : base.process_allocator()
 		a.allocator = backing
 		if a.blocks.allocator.procedure == nil { a.blocks.allocator = backing }
-		blk, err := mem.allocator_make_slice_err(backing, u8, int(cap))
-		if err != .None { return nil, false }
-		collections.array_alloc_append(&a.blocks, blk)
+		blk, err := mem.make_slice(u8, int(cap), backing)
+		if err != .None { return nil, err }
+		collections.array_append(&a.blocks, blk)
 		base_addr := uintptr(raw_data(blk))
 		aligned := uintptr(mem.align_forward(int(base_addr), align))
 		off := int(aligned - base_addr)
 		a.used = off + size
-		return blk[off : off + size], true
+		return blk[off : off + size], .None
 	case .Resize, .Resize_Non_Zeroed:
-		if size == 0 { return nil, true }
-		if old_memory != nil && size <= old_size { return ([^]byte)(old_memory)[:size], true }
-		out, ok := small_arena_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0)
-		if !ok { return nil, false }
-		if old_memory != nil && old_size > 0 { mem.copy_mem(raw_data(out), old_memory, min(old_size, size)) }
-		return out, true
+		if size == 0 { return nil, .None }
+		if old_memory != nil && size <= old_size { return ([^]byte)(old_memory)[:size], .None }
+		out, err := small_arena_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0)
+		if err != .None { return nil, err }
+		if old_memory != nil && old_size > 0 { intrinsics.mem_copy(raw_data(out), old_memory, min(old_size, size)) }
+		return out, .None
 	case .Free:
-		return nil, true
+		return nil, .None
 	case .Free_All:
 		small_arena_free_all(a)
-		return nil, true
+		return nil, .None
 	case .Query_Features:
 		set := (^mem.Allocator_Mode_Set)(old_memory)
-		if set != nil { set^ = {.Alloc, .Alloc_Non_Zeroed, .Resize, .Resize_Non_Zeroed, .Free, .Free_All, .Query_Features} }
-		return nil, true
+		if set != nil { set^ = {.Allocate, .Allocate_Non_Zeroed, .Resize, .Resize_Non_Zeroed, .Free, .Free_All, .Query_Features} }
+		return nil, .None
 	}
-	return nil, false
+	return nil, .Mode_Not_Implemented
 }
 
 // Compact storage for one CSS property's computed value (its 1 or 2 fields from prop_slots[p]), replacing a full
@@ -174,16 +174,17 @@ prop_val_init :: proc(v: ^Prop_Val, src: ^Computed, p: Prop, alloc: Allocator) {
 	total := sl.size[1] > 0 ? off1 + sl.size[1] : sl.size[0]
 	v.off1 = u16(off1)
 	if total > size_of(v.buf) || max(a0, a1) > align_of(v.buf) {
-		v.heap, _ = (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(alloc, total, max(a0, a1, 8))
+		raw_bytes, _ := mem.allocate_bytes(total, max(a0, a1, 8), alloc)
+		v.heap = raw_data(raw_bytes)
 	} else {
 		v.heap = nil
 	}
 	p0, p1 := prop_val_ptrs(v, p)
 	sb := group_base(src, sl.group)
-	mem.copy_mem(p0, rawptr(sb + sl.off[0]), sl.size[0])
+	intrinsics.mem_copy(p0, rawptr(sb + sl.off[0]), sl.size[0])
 	deep_clone(p0, sl.ti[0], alloc)
 	if sl.size[1] > 0 {
-		mem.copy_mem(p1, rawptr(sb + sl.off[1]), sl.size[1])
+		intrinsics.mem_copy(p1, rawptr(sb + sl.off[1]), sl.size[1])
 		deep_clone(p1, sl.ti[1], alloc)
 	}
 }
@@ -203,8 +204,8 @@ prop_val_write :: proc(dst: ^Computed, v: ^Prop_Val, p: Prop) {
 	sl := &prop_slots[p]
 	db := group_base(dst, sl.group)
 	p0, p1 := prop_val_ptrs(v, p)
-	mem.copy_mem(rawptr(db + sl.off[0]), p0, sl.size[0])
-	if sl.size[1] > 0 { mem.copy_mem(rawptr(db + sl.off[1]), p1, sl.size[1]) }
+	intrinsics.mem_copy(rawptr(db + sl.off[0]), p0, sl.size[0])
+	if sl.size[1] > 0 { intrinsics.mem_copy(rawptr(db + sl.off[1]), p1, sl.size[1]) }
 }
 
 @(private = "file")
@@ -388,13 +389,13 @@ run_next_event_ms :: proc(r: ^Anim_Run, st: Run_State) -> f64 {
 }
 
 timeline_make :: proc(e: ^Engine) -> ^Timeline {
-	tl := mem.allocator_new(context.allocator, Timeline)
+	tl := (mem.new(Timeline, context.allocator) or_else nil)
 	tl.engine = e
-	tl.elements = collections.map_alloc_make(context.allocator, base.Handle, ^Element_Anim, 0)
-	tl.overlays = collections.map_alloc_make(context.allocator, base.Handle, ^Overlay, 0)
-	tl.scripts = collections.map_alloc_make(context.allocator, u64, ^Script_Run, 0)
-	tl.order = collections.array_alloc_make(context.allocator, ^Element_Anim, 0)
-	tl.events = collections.array_alloc_make(context.allocator, Anim_Event, 0)
+	tl.elements = collections.map_make(base.Handle, ^Element_Anim, 0, context.allocator)
+	tl.overlays = collections.map_make(base.Handle, ^Overlay, 0, context.allocator)
+	tl.scripts = collections.map_make(u64, ^Script_Run, 0, context.allocator)
+	tl.order = collections.array_make(^Element_Anim, 0, context.allocator)
+	tl.events = collections.array_make(Anim_Event, 0, context.allocator)
 	_ = base.arena_init_growing(&tl.event_arena, 64 * 1024)
 	tl.next_ms = -1
 	return tl
@@ -405,19 +406,19 @@ timeline_destroy :: proc(tl: ^Timeline, s: ^Styled = nil) {
 	if tl == nil { return }
 	if s != nil { restore_overlays(tl, s) }
 	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value; element_free(tl, ea) }
-	collections.map_alloc_destroy(&tl.elements)
+	collections.map_destroy(&tl.elements)
 	for _me1 in tl.scripts.entries { if _me1.state != .Occupied do continue; sr := _me1.value; script_run_free(sr) }
-	collections.map_alloc_destroy(&tl.scripts)
-	for _me2 in tl.progress_timelines.entries { if _me2.state != .Occupied do continue; st := _me2.value; mem.allocator_free_ptr(context.allocator, st) }
-	collections.map_alloc_destroy(&tl.progress_timelines)
+	collections.map_destroy(&tl.scripts)
+	for _me2 in tl.progress_timelines.entries { if _me2.state != .Occupied do continue; st := _me2.value; mem.free_ptr(st, context.allocator) }
+	collections.map_destroy(&tl.progress_timelines)
 	for _me3 in tl.overlays.entries { if _me3.state != .Occupied do continue; ov := _me3.value; overlay_retire(s, ov) }
-	collections.map_alloc_destroy(&tl.overlays)
-	collections.array_alloc_destroy(&tl.order)
-	collections.array_alloc_destroy(&tl.events)
-	for r in collections.array_alloc_slice(&tl.retired) { run_free(r) }
-	collections.array_alloc_destroy(&tl.retired)
+	collections.map_destroy(&tl.overlays)
+	collections.array_destroy(&tl.order)
+	collections.array_destroy(&tl.events)
+	for r in collections.array_to_slice(&tl.retired) { run_free(r) }
+	collections.array_destroy(&tl.retired)
 	base.arena_destroy(&tl.event_arena)
-	mem.allocator_free_ptr(context.allocator, tl)
+	mem.free_ptr(tl, context.allocator)
 }
 
 // Cancels everything (navigation, settings that turn animations off) without events.
@@ -427,12 +428,12 @@ timeline_reset :: proc(tl: ^Timeline, s: ^Styled) {
 		restore_overlays(tl, s)
 	}
 	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value; element_free(tl, ea) }
-	collections.map_alloc_clear(&tl.elements)
+	collections.map_clear(&tl.elements)
 	for _me1 in tl.scripts.entries { if _me1.state != .Occupied do continue; sr := _me1.value; script_run_free(sr) }
-	collections.map_alloc_clear(&tl.scripts)
+	collections.map_clear(&tl.scripts)
 	for _me2 in tl.overlays.entries { if _me2.state != .Occupied do continue; ov := _me2.value; overlay_retire(s, ov) }
-	collections.map_alloc_clear(&tl.overlays)
-	collections.array_alloc_clear(&tl.order)
+	collections.map_clear(&tl.overlays)
+	collections.array_clear(&tl.order)
 	tl.running = 0
 	tl.next_ms = -1
 	tl.last_props = {}
@@ -441,33 +442,33 @@ timeline_reset :: proc(tl: ^Timeline, s: ^Styled) {
 
 @(private)
 element_free :: proc(tl: ^Timeline, ea: ^Element_Anim) {
-	for tr in collections.array_alloc_slice(&ea.transitions) { transition_free(tr); tl.running -= 1 }
-	for r in collections.array_alloc_slice(&ea.runs) { run_free(r); tl.running -= 1 }
-	for sr in collections.array_alloc_slice(&ea.scripts) { sr.node = base.NIL_HANDLE }
-	collections.array_alloc_destroy(&ea.transitions)
-	collections.array_alloc_destroy(&ea.runs)
-	collections.array_alloc_destroy(&ea.scripts)
-	mem.allocator_free_ptr(context.allocator, ea)
+	for tr in collections.array_to_slice(&ea.transitions) { transition_free(tr); tl.running -= 1 }
+	for r in collections.array_to_slice(&ea.runs) { run_free(r); tl.running -= 1 }
+	for sr in collections.array_to_slice(&ea.scripts) { sr.node = base.NIL_HANDLE }
+	collections.array_destroy(&ea.transitions)
+	collections.array_destroy(&ea.runs)
+	collections.array_destroy(&ea.scripts)
+	mem.free_ptr(ea, context.allocator)
 }
 
 @(private)
-transition_free :: proc(tr: ^Transition) { small_arena_destroy(&tr.arena); mem.allocator_free_ptr(context.allocator, tr) }
+transition_free :: proc(tr: ^Transition) { small_arena_destroy(&tr.arena); mem.free_ptr(tr, context.allocator) }
 
 @(private)
 run_free :: proc(r: ^Anim_Run) {
 	small_arena_destroy(&r.spec_arena)
 	base.arena_destroy(&r.frames_arena)
-	mem.allocator_free_string(context.allocator, r.name)
-	mem.allocator_free_ptr(context.allocator, r)
+	mem.free_string(r.name, context.allocator)
+	mem.free_ptr(r, context.allocator)
 }
 
 @(private)
-overlay_free :: proc(ov: ^Overlay) { small_arena_destroy(&ov.arena); mem.allocator_free_ptr(context.allocator, ov) }
+overlay_free :: proc(ov: ^Overlay) { small_arena_destroy(&ov.arena); mem.free_ptr(ov, context.allocator) }
 
 // An overlay is over: a layout of `s` may still point at its record (see styled_read_begin), until it has followed the journal.
 @(private)
 overlay_retire :: proc(s: ^Styled, ov: ^Overlay) {
-	if s != nil && s.readers > 0 { collections.array_alloc_append(&s.dead_overlays, ov) } else { overlay_free(ov) }
+	if s != nil && s.readers > 0 { collections.array_append(&s.dead_overlays, ov) } else { overlay_free(ov) }
 }
 
 ////////////////////////////////
@@ -486,15 +487,15 @@ advance :: proc(tl: ^Timeline, wall_ms: f64) {
 @(private)
 push_event :: proc(tl: ^Timeline, kind: Anim_Event_Kind, node: base.Handle, name: string, elapsed: f64) {
 	if tl.events.count >= max(tl.engine.settings.anim_max_events, 1) { tl.dropped_events += 1; return }
-	nm := strings.clone_or_empty(base.arena_allocator(&tl.event_arena), name)
-	collections.array_alloc_append(&tl.events, Anim_Event{kind = kind, node = node, name = nm, elapsed = elapsed})
+	nm := (strings.clone(name, base.arena_allocator(&tl.event_arena)) or_else "")
+	collections.array_append(&tl.events, Anim_Event{kind = kind, node = node, name = nm, elapsed = elapsed})
 }
 
 // The events queued since the last `timeline_clear_events`, in the order they happened.
-timeline_events :: proc(tl: ^Timeline) -> []Anim_Event { return collections.array_alloc_slice(&tl.events) }
+timeline_events :: proc(tl: ^Timeline) -> []Anim_Event { return collections.array_to_slice(&tl.events) }
 
 timeline_clear_events :: proc(tl: ^Timeline) {
-	collections.array_alloc_clear(&tl.events)
+	collections.array_clear(&tl.events)
 	base.arena_free_all(&tl.event_arena)
 }
 
@@ -535,35 +536,35 @@ timeline_restyled :: proc(tl: ^Timeline, doc: ^dom.Document, old, s: ^Styled, wa
 	if !s.motion && tl.elements.count == 0 && tl.overlays.count == 0 { return }   // nothing moves: no walk
 	tl.dirty, tl.order_dirty = true, true
 	// what partial restyles replaced in `old` before they handed over to this pass: their change is still to be heard
-	before := collections.map_alloc_make(context.temp_allocator, base.Handle, ^Computed, 0)
-	if old != nil { for ch in collections.array_alloc_slice(&old.changes) { if !collections.map_alloc_has(&before, ch.node) { collections.map_alloc_set(&before, ch.node, ch.old) } } }
-	seen := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 0)
+	before := collections.map_make(base.Handle, ^Computed, 0, context.temp_allocator)
+	if old != nil { for ch in collections.array_to_slice(&old.changes) { if !collections.map_has(&before, ch.node) { collections.map_set(&before, ch.node, ch.old) } } }
+	seen := collections.map_make(base.Handle, bool, 0, context.temp_allocator)
 	Frame :: struct { h: base.Handle, hidden: bool }
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	root := dom.get(doc, doc.root)
-	for ch := root.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Frame{ch, false}) }
+	for ch := root.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame{ch, false}) }
 	for stack.count > 0 {
-		f := collections.array_alloc_pop_or_zero(&stack)
+		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
 		if n == nil || n.kind != .Element { continue }
 		c := style_of(s, f.h)
 		if c == nil { continue }
 		hidden := f.hidden || c.display == .None
-		ea := collections.map_alloc_get(&tl.elements, f.h) or_else nil
+		ea := collections.map_get(&tl.elements, f.h) or_else nil
 		if ea != nil || (!hidden && (has_transitions(c) || has_animations(c))) {
 			old_eff: ^Computed
 			if old != nil {
-				if oc := collections.map_alloc_get(&before, f.h) or_else style_of(old, f.h); oc != nil && !hidden_in(old, doc, f.h, before) { old_eff = oc }
+				if oc := collections.map_get(&before, f.h) or_else style_of(old, f.h); oc != nil && !hidden_in(old, doc, f.h, before) { old_eff = oc }
 			}
 			update_element(tl, doc, s, f.h, old_eff, c, hidden)
-			if ea != nil || collections.map_alloc_has(&tl.elements, f.h) { collections.map_alloc_set(&seen, f.h, true) }
+			if ea != nil || collections.map_has(&tl.elements, f.h) { collections.map_set(&seen, f.h, true) }
 		}
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Frame{ch, hidden}) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame{ch, hidden}) }
 	}
-	gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !collections.map_alloc_has(&seen, h) { collections.array_alloc_append(&gone, h) } }
-	slice.sort(collections.array_alloc_slice(&gone))
-	for h in collections.array_alloc_slice(&gone) { drop_element(tl, doc, h) }
+	gone := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !collections.map_has(&seen, h) { collections.array_append(&gone, h) } }
+	slice.sort(collections.array_to_slice(&gone))
+	for h in collections.array_to_slice(&gone) { drop_element(tl, doc, h) }
 }
 
 // After a partial restyle of `s` (the changes it recorded).
@@ -571,10 +572,10 @@ timeline_restyled_partial :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled,
 	advance(tl, wall_ms)
 	if s.changes.count == 0 { return }
 	tl.dirty = true
-	for ch in collections.array_alloc_slice(&s.changes) {
+	for ch in collections.array_to_slice(&s.changes) {
 		c := ch.new
 		hidden := c.display == .None || hidden_in(s, doc, ch.node)
-		ea := collections.map_alloc_get(&tl.elements, ch.node) or_else nil
+		ea := collections.map_get(&tl.elements, ch.node) or_else nil
 		if ea != nil || (!hidden && (has_transitions(c) || has_animations(c))) {
 			old_eff := ch.old
 			if old_eff != nil && old_eff.display == .None { old_eff = nil }   // it had no box: no before-change style
@@ -582,13 +583,13 @@ timeline_restyled_partial :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled,
 		}
 		if c.display == .None && tl.elements.count > 0 {
 			// its descendants stop being rendered: their animations stop too
-			inside := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-			for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if h != ch.node && is_inside(doc, h, ch.node) { collections.array_alloc_append(&inside, h) } }
-			slice.sort(collections.array_alloc_slice(&inside))
-			for h in collections.array_alloc_slice(&inside) { drop_element(tl, doc, h) }
+			inside := collections.array_make(base.Handle, 0, context.temp_allocator)
+			for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if h != ch.node && is_inside(doc, h, ch.node) { collections.array_append(&inside, h) } }
+			slice.sort(collections.array_to_slice(&inside))
+			for h in collections.array_to_slice(&inside) { drop_element(tl, doc, h) }
 		}
 	}
-	collections.array_alloc_clear(&s.changes)
+	collections.array_clear(&s.changes)
 }
 
 // After partial restyles (restyle_dom, restyle_state): the changes they recorded, the animations of elements that
@@ -596,33 +597,33 @@ timeline_restyled_partial :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled,
 timeline_restyled_dom :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, wall_ms: f64) {
 	timeline_restyled_partial(tl, doc, s, wall_ms)
 	if s.removed_any && tl.elements.count > 0 {
-		gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-		for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !connected(doc, h) || style_of(s, h) == nil { collections.array_alloc_append(&gone, h) } }
-		slice.sort(collections.array_alloc_slice(&gone))
-		for h in collections.array_alloc_slice(&gone) { drop_element(tl, doc, h) }
+		gone := collections.array_make(base.Handle, 0, context.temp_allocator)
+		for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; if !connected(doc, h) || style_of(s, h) == nil { collections.array_append(&gone, h) } }
+		slice.sort(collections.array_to_slice(&gone))
+		for h in collections.array_to_slice(&gone) { drop_element(tl, doc, h) }
 	}
 	s.removed_any = false
 	if s.shown.count > 0 && s.motion && mode_of(tl) != .Off {
-		stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-		for r in collections.array_alloc_slice(&s.shown) {
+		stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+		for r in collections.array_to_slice(&s.shown) {
 			if hidden_in(s, doc, r) { continue }
-			collections.array_alloc_clear(&stack)
-			collections.array_alloc_append(&stack, r)
+			collections.array_clear(&stack)
+			collections.array_append(&stack, r)
 			for stack.count > 0 {
-				h := collections.array_alloc_pop_or_zero(&stack)
+				h := (collections.array_pop(&stack) or_else {})
 				n := dom.get(doc, h)
 				if n == nil || n.kind != .Element { continue }
 				c := base_style_of(s, h)
 				if c == nil || c.display == .None { continue }
-				if h != r && !collections.map_alloc_has(&tl.elements, h) && (has_transitions(c) || has_animations(c)) {
+				if h != r && !collections.map_has(&tl.elements, h) && (has_transitions(c) || has_animations(c)) {
 					update_element(tl, doc, s, h, nil, c, false)
 					tl.dirty = true
 				}
-				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+				for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		}
 	}
-	collections.array_alloc_clear(&s.shown)
+	collections.array_clear(&s.shown)
 }
 
 @(private)
@@ -642,7 +643,7 @@ hidden_in :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, before: collec
 	for cur := h; cur != base.NIL_HANDLE; {
 		n := dom.get(doc, cur)
 		if n == nil || n.kind != .Element { return false }
-		if cs := collections.map_alloc_get(&before, cur) or_else base_style_of(s, cur); cs != nil && cs.display == .None { return true }
+		if cs := collections.map_get(&before, cur) or_else base_style_of(s, cur); cs != nil && cs.display == .None { return true }
 		cur = n.parent
 	}
 	return false
@@ -650,36 +651,36 @@ hidden_in :: proc(s: ^Styled, doc: ^dom.Document, h: base.Handle, before: collec
 
 @(private)
 drop_element :: proc(tl: ^Timeline, doc: ^dom.Document, h: base.Handle) {
-	ea := collections.map_alloc_get(&tl.elements, h) or_else nil
+	ea := collections.map_get(&tl.elements, h) or_else nil
 	if ea == nil { return }
 	alive := dom.get(doc, h) != nil
-	for tr in collections.array_alloc_slice(&ea.transitions) { if alive { cancel_event(tl, h, tr) } }
-	for r in collections.array_alloc_slice(&ea.runs) { if alive { run_cancel_event(tl, h, r) } }
+	for tr in collections.array_to_slice(&ea.transitions) { if alive { cancel_event(tl, h, tr) } }
+	for r in collections.array_to_slice(&ea.runs) { if alive { run_cancel_event(tl, h, r) } }
 	tl.order_dirty, tl.dirty = true, true
 	if ea.scripts.count > 0 {
 		// the effects of scripts stay with their target (it may be shown or inserted again); its CSS ones go
-		for tr in collections.array_alloc_slice(&ea.transitions) { transition_free(tr); tl.running -= 1 }
-		for r in collections.array_alloc_slice(&ea.runs) { run_free(r); tl.running -= 1 }
-		collections.array_alloc_clear(&ea.transitions)
-		collections.array_alloc_clear(&ea.runs)
+		for tr in collections.array_to_slice(&ea.transitions) { transition_free(tr); tl.running -= 1 }
+		for r in collections.array_to_slice(&ea.runs) { run_free(r); tl.running -= 1 }
+		collections.array_clear(&ea.transitions)
+		collections.array_clear(&ea.runs)
 		ea.base = nil
 		return
 	}
 	element_free(tl, ea)
-	collections.map_alloc_delete_key(&tl.elements, h)
+	collections.map_remove(&tl.elements, h)
 }
 
 @(private = "file")
 ensure_element_anim :: proc(tl: ^Timeline, h: base.Handle, c: ^Computed) -> ^Element_Anim {
-	if ea := collections.map_alloc_get(&tl.elements, h) or_else nil; ea != nil { return ea }
-	ea := mem.allocator_new(context.allocator, Element_Anim)
+	if ea := collections.map_get(&tl.elements, h) or_else nil; ea != nil { return ea }
+	ea := (mem.new(Element_Anim, context.allocator) or_else nil)
 	ea.node = h
-	ea.transitions = collections.array_alloc_make(context.allocator, ^Transition, 0)
-	ea.runs = collections.array_alloc_make(context.allocator, ^Anim_Run, 0)
+	ea.transitions = collections.array_make(^Transition, 0, context.allocator)
+	ea.runs = collections.array_make(^Anim_Run, 0, context.allocator)
 	ea.base = c
 	tl.base_gens += 1
 	ea.base_gen = tl.base_gens
-	collections.map_alloc_set(&tl.elements, h, ea)
+	collections.map_set(&tl.elements, h, ea)
 	tl.order_dirty = true
 	return ea
 }
@@ -699,7 +700,7 @@ update_element :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Ha
 		drop_element(tl, doc, h)
 		return
 	}
-	ea := collections.map_alloc_get(&tl.elements, h) or_else nil
+	ea := collections.map_get(&tl.elements, h) or_else nil
 	if ea == nil {
 		// Steady-state fast path: do not allocate Element_Anim or touch tl.elements unless an animation or
 		// transition actually starts.
@@ -717,11 +718,11 @@ update_element :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Ha
 				update_transitions_new(tl, &ea, h, old_eff, c)
 			}
 		}
-		for r in collections.array_alloc_slice(&tl.retired) { run_free(r) }
-		collections.array_alloc_clear(&tl.retired)
+		for r in collections.array_to_slice(&tl.retired) { run_free(r) }
+		collections.array_clear(&tl.retired)
 		if ea != nil && ea.runs.count == 0 && ea.transitions.count == 0 && ea.scripts.count == 0 {
 			element_free(tl, ea)
-			collections.map_alloc_delete_key(&tl.elements, h)
+			collections.map_remove(&tl.elements, h)
 			tl.order_dirty = true
 		}
 		_ = s
@@ -732,11 +733,11 @@ update_element :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Ha
 	ea.base_gen = tl.base_gens
 	sync_runs(tl, ea, c)
 	if old_eff != nil { update_transitions(tl, ea, old_eff, c) }
-	for r in collections.array_alloc_slice(&tl.retired) { run_free(r) }
-	collections.array_alloc_clear(&tl.retired)
+	for r in collections.array_to_slice(&tl.retired) { run_free(r) }
+	collections.array_clear(&tl.retired)
 	if ea.runs.count == 0 && ea.transitions.count == 0 && ea.scripts.count == 0 {
 		element_free(tl, ea)
-		collections.map_alloc_delete_key(&tl.elements, h)
+		collections.map_remove(&tl.elements, h)
 		tl.order_dirty = true
 	}
 	_ = s
@@ -749,7 +750,7 @@ update_element :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Ha
 clone_easing :: proc(e: Easing, a: Allocator) -> Easing {
 	r := e
 	if len(e.points) > 0 {
-		pts := mem.allocator_make_slice(a, Linear_Stop, len(e.points))
+		pts := (mem.make_slice(Linear_Stop, len(e.points), a) or_else nil)
 		copy(pts, e.points)
 		r.points = pts
 	}
@@ -759,18 +760,18 @@ clone_easing :: proc(e: Easing, a: Allocator) -> Easing {
 @(private)
 sync_runs :: proc(tl: ^Timeline, ea: ^Element_Anim, c: ^Computed) {
 	if len(c.animation_name) == 0 && ea.runs.count == 0 { return }
-	matched := mem.allocator_make_slice(context.temp_allocator, bool, ea.runs.count)
-	next := collections.array_alloc_make(context.allocator, ^Anim_Run, 0)
+	matched := (mem.make_slice(bool, ea.runs.count, context.temp_allocator) or_else nil)
+	next := collections.array_make(^Anim_Run, 0, context.allocator)
 	for name, i in c.animation_name {
 		if name == "" || keyframes_lookup(tl.engine, name) == nil { continue }   // no @keyframes: no animation
 		r: ^Anim_Run
-		for old, k in collections.array_alloc_slice(&ea.runs) {
+		for old, k in collections.array_to_slice(&ea.runs) {
 			if !matched[k] && old.name == name { r = old; matched[k] = true; break }
 		}
 		if r == nil {
 			if tl.running >= tl.engine.settings.anim_max_running { continue }
-			r = mem.allocator_new(context.allocator, Anim_Run)
-			r.name = strings.clone_or_empty(context.allocator, name)
+			r = (mem.new(Anim_Run, context.allocator) or_else nil)
+			r.name = (strings.clone(name, context.allocator) or_else "")
 			tl.css_serial += 1
 			r.serial = tl.css_serial
 			r.last_now = tl.now
@@ -790,7 +791,7 @@ sync_runs :: proc(tl: ^Timeline, ea: ^Element_Anim, c: ^Computed) {
 		spec.name = r.name
 		r.index = i
 		r.timeline = spec.timeline
-		r.timeline.name = len(spec.timeline.name) > 0 ? strings.clone_or_empty(sa, spec.timeline.name) : ""
+		r.timeline.name = len(spec.timeline.name) > 0 ? (strings.clone(spec.timeline.name, sa) or_else "") : ""
 		spec.timeline, spec.range_start, spec.range_end = {}, {}, {}   // (in the style's memory: the sample reads them again)
 		if r.timeline.kind != .Auto {
 			spec = spec_normalised(spec)
@@ -800,17 +801,17 @@ sync_runs :: proc(tl: ^Timeline, ea: ^Element_Anim, c: ^Computed) {
 			if math.is_inf(spec.iterations) { spec.iterations = 1 }
 		}
 		r.spec = spec
-		collections.array_alloc_append(&next, r)
+		collections.array_append(&next, r)
 	}
-	for old, k in collections.array_alloc_slice(&ea.runs) {
+	for old, k in collections.array_to_slice(&ea.runs) {
 		if matched[k] { continue }
 		run_cancel_event(tl, ea.node, old)
 		// freed after update_transitions (update_element): the effective style of the last frame, which that compares with the new
 		// base, holds strings and slices of this run's frames arena (a value a keyframe or a var() of an animated custom property made)
-		collections.array_alloc_append(&tl.retired, old)
+		collections.array_append(&tl.retired, old)
 		tl.running -= 1
 	}
-	collections.array_alloc_destroy(&ea.runs)
+	collections.array_destroy(&ea.runs)
 	ea.runs = next
 }
 
@@ -825,7 +826,7 @@ run_cancel_event :: proc(tl: ^Timeline, h: base.Handle, r: ^Anim_Run) {
 
 @(private)
 find_transition :: proc(ea: ^Element_Anim, p: Prop) -> (^Transition, int) {
-	for tr, i in collections.array_alloc_slice(&ea.transitions) { if tr.prop == p { return tr, i } }
+	for tr, i in collections.array_to_slice(&ea.transitions) { if tr.prop == p { return tr, i } }
 	return nil, -1
 }
 
@@ -838,14 +839,14 @@ cancel_event :: proc(tl: ^Timeline, h: base.Handle, tr: ^Transition) {
 @(private)
 remove_transition :: proc(tl: ^Timeline, ea: ^Element_Anim, tr: ^Transition, with_event: bool) {
 	if with_event { cancel_event(tl, ea.node, tr) }
-	if _, i := find_transition(ea, tr.prop); i >= 0 && ea.transitions.data[i] == tr { collections.array_alloc_ordered_remove(&ea.transitions, i) }
+	if _, i := find_transition(ea, tr.prop); i >= 0 && ea.transitions.data[i] == tr { collections.ordered_remove(&ea.transitions, i) }
 	transition_free(tr)
 	tl.running -= 1
 }
 
 @(private)
 start_transition :: proc(tl: ^Timeline, ea: ^Element_Anim, p: Prop, from, to, reverse_start: ^Computed, duration, delay: f64, easing: Easing, discrete: bool, shortening: f64) -> ^Transition {
-	tr := mem.allocator_new(context.allocator, Transition)
+	tr := (mem.new(Transition, context.allocator) or_else nil)
 	small_arena_init(&tr.arena)
 	a := small_arena_allocator(&tr.arena)
 	tr.prop = p
@@ -860,7 +861,7 @@ start_transition :: proc(tl: ^Timeline, ea: ^Element_Anim, p: Prop, from, to, re
 	tr.discrete = discrete
 	tr.shortening = shortening
 	tr.key = {-1, -1}
-	collections.array_alloc_append(&ea.transitions, tr)
+	collections.array_append(&ea.transitions, tr)
 	tl.running += 1
 	push_event(tl, .Transition_Run, ea.node, prop_name(p), max(min(-delay, duration), 0))
 	return tr
@@ -941,7 +942,7 @@ update_transitions :: proc(tl: ^Timeline, ea: ^Element_Anim, old_eff, c: ^Comput
 	if ps_empty(listed) { return }
 	if ea.transitions.count == 0 && computed_equal(old_eff, c) { return }
 	animated: Prop_Set
-	for r in collections.array_alloc_slice(&ea.runs) { animated = ps_union(animated, r.props) }
+	for r in collections.array_to_slice(&ea.runs) { animated = ps_union(animated, r.props) }
 	ctx := Interp_Ctx{alloc = context.temp_allocator, space = tl.engine.settings.anim_color_space}
 	for word, wi in listed.bits {
 		for x := word; x != 0; x &= x - 1 {
@@ -967,7 +968,7 @@ process_property :: proc(tl: ^Timeline, ea: ^Element_Anim, p: Prop, spec: Transi
 		return
 	}
 	if prop_val_equal(&running.to, c, p) { return }   // already heading there
-	current := mem.allocator_new(context.temp_allocator, Computed)
+	current := (mem.new(Computed, context.temp_allocator) or_else nil)
 	current^ = c^
 	transition_value(running, tl.now, current, ctx)
 	ok := interpolable(current, c, p, ctx)
@@ -1063,19 +1064,19 @@ ensure_frames :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, ea: ^Elemen
 	if set == nil || ea.base == nil { return }
 	parent: ^Computed
 	if n := dom.get(doc, ea.node); n != nil && n.parent != base.NIL_HANDLE { parent = base_style_of(s, n.parent) }
-	frames := collections.array_alloc_make(a, Frame_Value, len(set.frames))
+	frames := collections.array_make(Frame_Value, len(set.frames), a)
 	props := set.props
 	for &block in set.frames {
 		if block.range != .Normal { r.frames_ranged = true }
 		offset, used := keyframe_offset(r, &block)
 		if !used { continue }
 		c, extra := compute_keyframe(tl.engine, &block, ea.base, parent, s.initial, s.root_font_size, a)
-		collections.array_alloc_append(&frames, Frame_Value{offset = offset, c = c, props = ps_union(block.props, extra), easing = clone_easing(block.easing, a), has_easing = block.has_easing,
+		collections.array_append(&frames, Frame_Value{offset = offset, c = c, props = ps_union(block.props, extra), easing = clone_easing(block.easing, a), has_easing = block.has_easing,
 			composition = block.composition, has_composition = block.has_composition})
 		props = ps_union(props, extra)
 	}
-	slice.stable_sort_by(collections.array_alloc_slice(&frames), proc(a, b: Frame_Value) -> bool { return a.offset < b.offset })
-	r.frames = collections.array_alloc_slice(&frames)
+	slice.stable_sort_by(collections.array_to_slice(&frames), proc(a, b: Frame_Value) -> bool { return a.offset < b.offset })
+	r.frames = collections.array_to_slice(&frames)
 	r.props = props
 }
 
@@ -1095,17 +1096,17 @@ keyframe_offset :: proc(r: ^Anim_Run, block: ^Keyframe_Block) -> (offset: f64, u
 apply_run :: proc(r: ^Anim_Run, st: Run_State, dst, scratch: ^Computed, ctx: ^Interp_Ctx) -> Prop_Set {
 	if !st.effect { return {} }
 	Kf :: struct { offset: f64, c: ^Computed, easing: Easing, composition: Composition }
-	list := collections.array_alloc_make(context.temp_allocator, Kf, 0)
+	list := collections.array_make(Kf, 0, context.temp_allocator)
 	for p in Prop {
 		if !ps_has(r.props, p) { continue }
-		collections.array_alloc_clear(&list)
+		collections.array_clear(&list)
 		for f in r.frames {
-			if ps_has(f.props, p) { collections.array_alloc_append(&list, Kf{f.offset, f.c, f.has_easing ? f.easing : r.spec.easing, f.has_composition ? f.composition : r.spec.composition}) }
+			if ps_has(f.props, p) { collections.array_append(&list, Kf{f.offset, f.c, f.has_easing ? f.easing : r.spec.easing, f.has_composition ? f.composition : r.spec.composition}) }
 		}
 		if list.count == 0 { continue }
 		// implicit 0% and 100% keyframes take the underlying value
-		if list.data[0].offset > 0 { collections.array_alloc_inject_at(&list, 0, Kf{0, nil, r.spec.easing, .Replace}) }
-		if list.data[list.count - 1].offset < 1 { collections.array_alloc_append(&list, Kf{1, nil, r.spec.easing, .Replace}) }
+		if list.data[0].offset > 0 { collections.insert(&list, 0, Kf{0, nil, r.spec.easing, .Replace}) }
+		if list.data[list.count - 1].offset < 1 { collections.array_append(&list, Kf{1, nil, r.spec.easing, .Replace}) }
 		prop_take(dst, p, ctx.alloc)
 		prop_take(scratch, p, context.temp_allocator)
 		copy_prop(scratch, dst, p)
@@ -1121,13 +1122,13 @@ apply_run :: proc(r: ^Anim_Run, st: Run_State, dst, scratch: ^Computed, ctx: ^In
 		// each keyframe value is composed with the underlying value (its own composite operation, else the
 		// animation's), then interpolated
 		if ka.composition != .Replace && ka.c != nil {
-			ca := mem.allocator_new(context.temp_allocator, Computed)
+			ca := (mem.new(Computed, context.temp_allocator) or_else nil)
 			ca^ = scratch^
 			prop_take(ca, p, context.temp_allocator)
 			if add_prop(ca, scratch, ka.c, p, ctx) { a = ca }
 		}
 		if kb.composition != .Replace && kb.c != nil {
-			cb := mem.allocator_new(context.temp_allocator, Computed)
+			cb := (mem.new(Computed, context.temp_allocator) or_else nil)
 			cb^ = scratch^
 			prop_take(cb, p, context.temp_allocator)
 			if add_prop(cb, scratch, kb.c, p, ctx) { b = cb }
@@ -1183,10 +1184,10 @@ timeline_tick :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, wall_ms: f6
 	next := -1.0
 	want :: proc(next: ^f64, ms: f64) { if next^ < 0 || ms < next^ { next^ = max(ms, 0) } }
 	ask := Seen_Ask{tl = tl}
-	finished := collections.array_alloc_make(context.temp_allocator, ^Transition, 0)
+	finished := collections.array_make(^Transition, 0, context.temp_allocator)
 	if tl.order_dirty { sort_order(tl, doc) }   // (the events reach the page in this order: a map's comes from addresses)
-	for ea in collections.array_alloc_slice(&tl.order) {
-		for tr in collections.array_alloc_slice(&ea.transitions) {
+	for ea in collections.array_to_slice(&tl.order) {
+		for tr in collections.array_to_slice(&ea.transitions) {
 			phase, eased := transition_progress(tr, now)
 			if phase != .Before && !tr.start_sent {
 				tr.start_sent = true
@@ -1195,7 +1196,7 @@ timeline_tick :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, wall_ms: f6
 			if phase == .After && !tr.done {
 				tr.done = true
 				push_event(tl, .Transition_End, ea.node, prop_name(tr.prop), tr.duration)
-				collections.array_alloc_append(&finished, tr)
+				collections.array_append(&finished, tr)
 			}
 			key := [2]f64{f64(phase), eased}
 			if key != tr.key { tr.key = key; changed = true }
@@ -1208,7 +1209,7 @@ timeline_tick :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, wall_ms: f6
 			case .After:
 			}
 		}
-		for r in collections.array_alloc_slice(&ea.runs) {
+		for r in collections.array_to_slice(&ea.runs) {
 			if r.timeline.kind != .Auto {
 				if progress_tick(tl, ea, r) { changed = true }
 				continue
@@ -1249,7 +1250,7 @@ timeline_tick :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, wall_ms: f6
 	tl.throttled = ask.throttled
 	// a finished transition leaves the cascaded value in place; the overlays that pointed into it are rebuilt below
 	// before anything reads them
-	for tr in collections.array_alloc_slice(&finished) { remove_finished(tl, tr) }
+	for tr in collections.array_to_slice(&finished) { remove_finished(tl, tr) }
 	if !changed { return false }
 	tl.dirty = false
 	if tl.elements.count == 0 && tl.overlays.count == 0 { return false }
@@ -1371,37 +1372,37 @@ timeline_compositor_values :: proc(tl: ^Timeline, s: ^Styled, wall_ms: f64, show
 	list, records := COMPOSITOR_PROPS, RECORD_PROPS
 	allowed := ps_union(ps_of(..list[:]), ps_of(..records[:]))
 	now := tl.now + max(wall_ms - tl.last_wall, 0) * f64(max(tl.engine.settings.anim_time_scale, ANIM_TIME_SCALE_MIN))
-	scratch := mem.allocator_new(context.temp_allocator, Computed)
+	scratch := (mem.new(Computed, context.temp_allocator) or_else nil)
 	ctx := Interp_Ctx{alloc = context.temp_allocator, space = tl.engine.settings.anim_color_space}
 	elements: for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value;
 		b := base_style_of(s, ea.node)
 		if ea.scripts.count > 0 || b == nil || style_of(s, ea.node) == nil { continue }
 		props: Prop_Set
 		live := false   // (by the page's time: an effect that ends at the later instant shows its end, not the layout's value)
-		for r in collections.array_alloc_slice(&ea.runs) {
+		for r in collections.array_to_slice(&ea.runs) {
 			if !r.frames_ready || r.frames_gen != ea.base_gen || r.frames_rebuilds != tl.engine.rebuilds { continue elements }
 			props = ps_union(props, r.props)
 			if run_running(r) && (run_state(r).phase != .After || r.timeline.kind != .Auto) { live = true }
 		}
-		for tr in collections.array_alloc_slice(&ea.transitions) {
+		for tr in collections.array_to_slice(&ea.transitions) {
 			ps_add(&props, tr.prop)
 			if phase, _ := transition_progress(tr, tl.now); phase != .After { live = true }
 		}
 		if !live || ps_empty(props) || (!lays_out && ps_intersect(props, allowed) != props) { continue }
 		any = true
 		if out == nil {
-			for r in collections.array_alloc_slice(&ea.runs) {
+			for r in collections.array_to_slice(&ea.runs) {
 				if r.timeline.kind != .Auto || !run_running(r) { continue }
 				at := r^
 				at.local += now - at.last_now
 				if run_state(&at).phase == .Active { moving = true }
 			}
-			for tr in collections.array_alloc_slice(&ea.transitions) { if phase, _ := transition_progress(tr, now); phase == .Active { moving = true } }
+			for tr in collections.array_to_slice(&ea.transitions) { if phase, _ := transition_progress(tr, now); phase == .Active { moving = true } }
 			continue
 		}
-		c := mem.allocator_new(context.temp_allocator, Computed)
+		c := (mem.new(Computed, context.temp_allocator) or_else nil)
 		c^ = b^
-		for r in collections.array_alloc_slice(&ea.runs) {
+		for r in collections.array_to_slice(&ea.runs) {
 			at := r^   // (a copy at that instant: the run keeps the page's time)
 			if at.timeline.kind != .Auto {
 				progress_shown(&at, shown)
@@ -1411,12 +1412,12 @@ timeline_compositor_values :: proc(tl: ^Timeline, s: ^Styled, wall_ms: f64, show
 			}
 			apply_run(&at, run_state(&at), c, scratch, &ctx)
 		}
-		for tr in collections.array_alloc_slice(&ea.transitions) {
+		for tr in collections.array_to_slice(&ea.transitions) {
 			if phase, _ := transition_progress(tr, now); phase == .Active { moving = true }
 			transition_value(tr, now, c, &ctx)
 		}
 		derive_fields(c, context.temp_allocator)
-		ov := collections.map_alloc_get(&tl.overlays, ea.node) or_else nil
+		ov := collections.map_get(&tl.overlays, ea.node) or_else nil
 		record: ^Computed
 		if ov != nil {
 			record = &ov.c
@@ -1424,7 +1425,7 @@ timeline_compositor_values :: proc(tl: ^Timeline, s: ^Styled, wall_ms: f64, show
 		}
 		push := ps_intersect(props, inherited_set)
 		if !ps_empty(push) { pseudo_inherit(c, push, context.temp_allocator) }
-		collections.array_alloc_append(out, Compositor_Value{node = ea.node, cs = c, props = props, record = record})
+		collections.array_append(out, Compositor_Value{node = ea.node, cs = c, props = props, record = record})
 	}
 	if out != nil { compositor_inherited(tl, out) }
 	return
@@ -1435,21 +1436,21 @@ timeline_compositor_values :: proc(tl: ^Timeline, s: ^Styled, wall_ms: f64, show
 compositor_inherited :: proc(tl: ^Timeline, out: ^collections.Array(Compositor_Value)) {
 	shown := out.count
 	any_inherited := false
-	for &v in collections.array_alloc_slice(out)[:shown] { if !ps_empty(ps_intersect(v.props, inherited_set)) { any_inherited = true } }
+	for &v in collections.array_to_slice(out)[:shown] { if !ps_empty(ps_intersect(v.props, inherited_set)) { any_inherited = true } }
 	if !any_inherited { return }
 	for _me0 in tl.overlays.entries { if _me0.state != .Occupied do continue; h := _me0.key; ov := _me0.value;
 		if ov.pushed_by == base.NIL_HANDLE { continue }
-		for &v in collections.array_alloc_slice(out)[:shown] {
+		for &v in collections.array_to_slice(out)[:shown] {
 			if v.node != ov.pushed_by { continue }
 			take := ps_intersect(ov.pushed, v.props)
 			if ps_empty(take) { break }
-			c := mem.allocator_new(context.temp_allocator, Computed)
+			c := (mem.new(Computed, context.temp_allocator) or_else nil)
 			c^ = ov.c
 			group_take(c, .Inherited, context.temp_allocator)
 			for p in Prop { if ps_has(take, p) { copy_prop(c, v.cs, p) } }
 			derive_fields(c, context.temp_allocator)
 			pseudo_inherit(c, take, context.temp_allocator)
-			collections.array_alloc_append(out, Compositor_Value{node = h, cs = c, props = take, record = &ov.c})
+			collections.array_append(out, Compositor_Value{node = h, cs = c, props = take, record = &ov.c})
 			break
 		}
 	}
@@ -1462,7 +1463,7 @@ remove_finished :: proc(tl: ^Timeline, tr: ^Transition) {
 			remove_transition(tl, ea, tr, false)
 			if ea.transitions.count == 0 && ea.runs.count == 0 && ea.scripts.count == 0 {
 				element_free(tl, ea)
-				collections.map_alloc_delete_key(&tl.elements, h)
+				collections.map_remove(&tl.elements, h)
 				tl.order_dirty = true
 			}
 			return
@@ -1475,31 +1476,31 @@ restore_overlays :: proc(tl: ^Timeline, s: ^Styled) {
 	for _me0 in tl.overlays.entries { if _me0.state != .Occupied do continue; h := _me0.key; ov := _me0.value;
 		idx := int(base.handle_index(h))
 		if idx < s.by_node.count && s.by_node.data[idx] == &ov.c {
-			if b, ok := collections.map_alloc_get(&s.overlaid, h); ok { s.by_node.data[idx] = b }
+			if b, ok := collections.map_get(&s.overlaid, h); ok { s.by_node.data[idx] = b }
 		}
-		collections.map_alloc_delete_key(&s.overlaid, h)
+		collections.map_remove(&s.overlaid, h)
 	}
 }
 
 // Tree order of two nodes (index paths from the root).
 @(private)
 sort_order :: proc(tl: ^Timeline, doc: ^dom.Document) {
-	collections.array_alloc_clear(&tl.order)
-	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value; collections.array_alloc_append(&tl.order, ea) }
+	collections.array_clear(&tl.order)
+	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value; collections.array_append(&tl.order, ea) }
 	Keyed :: struct { ea: ^Element_Anim, path: []int }
-	keyed := mem.allocator_make_slice(context.temp_allocator, Keyed, tl.order.count)
-	for ea, i in collections.array_alloc_slice(&tl.order) {
-		path := collections.array_alloc_make(context.temp_allocator, int, 0)
+	keyed := (mem.make_slice(Keyed, tl.order.count, context.temp_allocator) or_else nil)
+	for ea, i in collections.array_to_slice(&tl.order) {
+		path := collections.array_make(int, 0, context.temp_allocator)
 		for cur := ea.node; cur != base.NIL_HANDLE; {
 			n := dom.get(doc, cur)
 			if n == nil { break }
 			k := 0
 			for p := n.prev; p != base.NIL_HANDLE; p = dom.get(doc, p).prev { k += 1 }
-			collections.array_alloc_append(&path, k)
+			collections.array_append(&path, k)
 			cur = n.parent
 		}
-		slice.reverse(collections.array_alloc_slice(&path))
-		keyed[i] = Keyed{ea, collections.array_alloc_slice(&path)}
+		slice.reverse(collections.array_to_slice(&path))
+		keyed[i] = Keyed{ea, collections.array_to_slice(&path)}
 	}
 	slice.sort_by(keyed, proc(a, b: Keyed) -> bool {
 		for i in 0 ..< min(len(a.path), len(b.path)) { if a.path[i] != b.path[i] { return a.path[i] < b.path[i] } }
@@ -1511,12 +1512,12 @@ sort_order :: proc(tl: ^Timeline, doc: ^dom.Document) {
 
 @(private)
 overlay_for :: proc(tl: ^Timeline, s: ^Styled, h: base.Handle) -> ^Overlay {
-	ov := collections.map_alloc_get(&tl.overlays, h) or_else nil
+	ov := collections.map_get(&tl.overlays, h) or_else nil
 	if ov == nil {
-		ov = mem.allocator_new(context.allocator, Overlay)
+		ov = (mem.new(Overlay, context.allocator) or_else nil)
 		small_arena_init(&ov.arena)
 		ov.sig = structure_sig(base_style_of(s, h))
-		collections.map_alloc_set(&tl.overlays, h, ov)
+		collections.map_set(&tl.overlays, h, ov)
 	}
 	if ov.tick != tl.tick {
 		small_arena_free_all(&ov.arena)
@@ -1526,7 +1527,7 @@ overlay_for :: proc(tl: ^Timeline, s: ^Styled, h: base.Handle) -> ^Overlay {
 		ov.pushed_by, ov.pushed = base.NIL_HANDLE, {}
 		idx := int(base.handle_index(h))
 		s.by_node.data[idx] = &ov.c
-		collections.map_alloc_set(&s.overlaid, h, b)
+		collections.map_set(&s.overlaid, h, b)
 	}
 	return ov
 }
@@ -1537,15 +1538,15 @@ overlay_for :: proc(tl: ^Timeline, s: ^Styled, h: base.Handle) -> ^Overlay {
 apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout: bool) {
 	props: Prop_Set
 	restore_overlays(tl, s)
-	if (s.overlaid.entries == nil) { s.overlaid = collections.map_alloc_make(context.allocator, base.Handle, ^Computed, 0) }
+	if (s.overlaid.entries == nil) { s.overlaid = collections.map_make(base.Handle, ^Computed, 0, context.allocator) }
 	tl.tick += 1
 	if tl.order_dirty { sort_order(tl, doc) }
-	scratch := mem.allocator_new(context.temp_allocator, Computed)
-	for ea in collections.array_alloc_slice(&tl.order) {
+	scratch := (mem.new(Computed, context.temp_allocator) or_else nil)
+	for ea in collections.array_to_slice(&tl.order) {
 		if style_of(s, ea.node) == nil { continue }
 		has := ea.transitions.count > 0
-		for r in collections.array_alloc_slice(&ea.runs) { if run_state(r).effect || (r.timeline.kind != .Auto && r.progress.active) { has = true } }
-		for sr in collections.array_alloc_slice(&ea.scripts) { if script_state_of(tl, sr, tl.now).has_active { has = true } }
+		for r in collections.array_to_slice(&ea.runs) { if run_state(r).effect || (r.timeline.kind != .Auto && r.progress.active) { has = true } }
+		for sr in collections.array_to_slice(&ea.scripts) { if script_state_of(tl, sr, tl.now).has_active { has = true } }
 		if !has { continue }
 		if ea.base == nil {   // an element only scripts animate, not restyled since
 			ea.base = base_style_of(s, ea.node)
@@ -1556,7 +1557,7 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 		ctx := Interp_Ctx{alloc = small_arena_allocator(&ov.arena), space = tl.engine.settings.anim_color_space}
 		animated: Prop_Set
 		promised: Prop_Set   // (CSS Animations 1 §3: the box behaves as under will-change for what a running animation targets)
-		for r in collections.array_alloc_slice(&ea.runs) {
+		for r in collections.array_to_slice(&ea.runs) {
 			st := run_state(r)
 			on_scroll := r.timeline.kind != .Auto && r.progress.active   // (out of its range now, in it as soon as the scroll moves: chrome frames show it then)
 			if !st.effect && !on_scroll { continue }
@@ -1566,13 +1567,13 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 		}
 		ov.c.compositing = compositing_of(promised)
 		// Web Animations, above the CSS animations (composite order: CSS animations first)
-		for sr in collections.array_alloc_slice(&ea.scripts) {
+		for sr in collections.array_to_slice(&ea.scripts) {
 			es := script_state_of(tl, sr, tl.now)
 			if !es.has_active { continue }
 			ensure_frames(tl, doc, s, ea, &sr.run)
 			animated = ps_union(animated, apply_run(&sr.run, Run_State{effect = true, directed = es.progress, before = es.before_flag}, &ov.c, scratch, &ctx))
 		}
-		for tr in collections.array_alloc_slice(&ea.transitions) {   // transitions override animations (CSS Cascade 5: the transition origin)
+		for tr in collections.array_to_slice(&ea.transitions) {   // transitions override animations (CSS Cascade 5: the transition origin)
 			transition_value(tr, tl.now, &ov.c, &ctx)
 			ps_add(&animated, tr.prop)
 		}
@@ -1587,13 +1588,13 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 		}
 	}
 	// overlays nobody needed this time
-	stale := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	stale := collections.array_make(base.Handle, 0, context.temp_allocator)
 	// for the layout journal: what the animated values (and those going back to their cascaded values) may change
 	level := props_level(ps_union(props, tl.last_props))
 	for h in overlay_handles(tl) {
-		ov := collections.map_alloc_get_or_zero(&tl.overlays, h)
+		ov := (collections.map_get(&tl.overlays, h) or_else {})
 		if ov.tick != tl.tick {
-			collections.array_alloc_append(&stale, h)
+			collections.array_append(&stale, h)
 			crossed := ov.sig != structure_sig(style_of(s, h))
 			if crossed { layout = true }
 			journal_add(s, h, crossed ? .Box : max(level, Change_Level.Paint))   // back to its cascaded record
@@ -1604,9 +1605,9 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 		if crossed { layout = true; ov.sig = sig }
 		journal_add(s, h, crossed ? .Box : max(level, Change_Level.Paint))   // the overlay record (and its pseudo-elements')
 	}
-	for h in collections.array_alloc_slice(&stale) {
-		overlay_retire(s, collections.map_alloc_get_or_zero(&tl.overlays, h))
-		collections.map_alloc_delete_key(&tl.overlays, h)
+	for h in collections.array_to_slice(&stale) {
+		overlay_retire(s, (collections.map_get(&tl.overlays, h) or_else {}))
+		collections.map_remove(&tl.overlays, h)
 	}
 	if !paint_only(ps_union(props, tl.last_props)) { layout = true }
 	s.animated = ps_union(props, tl.last_props)
@@ -1617,7 +1618,7 @@ apply_overlays :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled) -> (layout
 // The elements with an overlay, by handle: the journal says the same in every run (a map's order comes from addresses).
 @(private)
 overlay_handles :: proc(tl: ^Timeline) -> []base.Handle {
-	hs, _ := (proc(_m: collections.Map(base.Handle, ^Overlay), _a: Allocator) -> ([]base.Handle, mem.Allocator_Error) { _out := collections.array_alloc_make(_a, base.Handle, _m.count); for _e in _m.entries { if _e.state == .Occupied do collections.array_alloc_append(&_out, _e.key) }; return collections.array_alloc_slice(&_out), .None })(tl.overlays, context.temp_allocator)
+	hs, _ := (proc(_m: collections.Map(base.Handle, ^Overlay), _a: Allocator) -> ([]base.Handle, mem.Allocator_Error) { _out := collections.array_make(base.Handle, _m.count, _a); for _e in _m.entries { if _e.state == .Occupied do collections.array_append(&_out, _e.key) }; return collections.array_to_slice(&_out), .None })(tl.overlays, context.temp_allocator)
 	slice.sort(hs)
 	return hs
 }
@@ -1630,7 +1631,7 @@ pseudo_inherit :: proc(c: ^Computed, set: Prop_Set, alloc: Allocator) {
 		if pc == nil { continue }
 		take := ps_intersect(set, pc.inherits)
 		if ps_empty(take) { continue }
-		cp := mem.allocator_new(alloc, Computed)
+		cp := (mem.new(Computed, alloc) or_else nil)
 		cp^ = pc^
 		group_take(cp, .Inherited, alloc)   // (shared with its element's cascaded style)
 		for p in Prop { if ps_has(take, p) { copy_prop(cp, c, p) } }
@@ -1643,12 +1644,12 @@ pseudo_inherit :: proc(c: ^Computed, set: Prop_Set, alloc: Allocator) {
 @(private)
 push_inherited :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Handle, src: ^Computed, set: Prop_Set) {
 	Item :: struct { h: base.Handle, src: ^Computed, set: Prop_Set }
-	stack := collections.array_alloc_make(context.temp_allocator, Item, 0)
+	stack := collections.array_make(Item, 0, context.temp_allocator)
 	n := dom.get(doc, h)
 	if n == nil { return }
-	for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Item{ch, src, set}) }
+	for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Item{ch, src, set}) }
 	for stack.count > 0 {
-		it := collections.array_alloc_pop_or_zero(&stack)
+		it := (collections.array_pop(&stack) or_else {})
 		cn := dom.get(doc, it.h)
 		if cn == nil || cn.kind != .Element { continue }
 		cb := base_style_of(s, it.h)
@@ -1662,6 +1663,6 @@ push_inherited :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, h: base.Ha
 		for p in Prop { if ps_has(take, p) { copy_prop(&ov.c, it.src, p) } }
 		derive_fields(&ov.c, oa)
 		pseudo_inherit(&ov.c, take, oa)
-		for ch := cn.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Item{ch, &ov.c, take}) }
+		for ch := cn.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Item{ch, &ov.c, take}) }
 	}
 }

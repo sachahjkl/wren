@@ -32,7 +32,7 @@ oid :: proc(s: string) -> string { return idl.odin_ident(s) }
 @(private)
 raw_ref :: proc(name: string) -> string {
 	if raw_idents.entries != nil {
-		if id, ok := collections.map_alloc_get(&raw_idents, name); ok { return id }
+		if id, ok := collections.get(&raw_idents, name); ok { return id }
 	}
 	return name
 }
@@ -52,21 +52,21 @@ add_event_desc :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> i3
 	spec: i32 = 0
 	if mb.type.name == "OnErrorEventHandler" { spec = 1 }
 	if mb.type.name == "OnBeforeUnloadEventHandler" { spec = 2 }
-	idx := collections.map_alloc_get_or_zero(&g.index_of, it.name)
+	idx := (collections.get(&g.index_of, it.name) or_else {})
 	ev := handler_event(mb.name)
-	for e, i in collections.array_alloc_slice(&g.events) {
+	for e, i in collections.to_slice(&g.events) {
 		if e.iface == idx && e.spec == spec && e.event == ev { return i32(i) }
 	}
-	collections.array_alloc_append(&g.events, Event_Desc{event = strings.clone_or_empty(context.allocator, ev), iface = idx, spec = spec})
+	collections.append(&g.events, Event_Desc{event = (strings.clone(ev, context.allocator) or_else ""), iface = idx, spec = spec})
 	return i32(g.events.count - 1)
 }
 
 @(private)
 add_pf_desc :: proc(g: ^Gen, attr, target: string) -> i32 {
-	for p, i in collections.array_alloc_slice(&g.pfs) {
+	for p, i in collections.to_slice(&g.pfs) {
 		if p.attr == attr && p.target == target { return i32(i) }
 	}
-	collections.array_alloc_append(&g.pfs, Pf_Desc{attr = strings.clone_or_empty(context.allocator, attr), target = strings.clone_or_empty(context.allocator, target)})
+	collections.append(&g.pfs, Pf_Desc{attr = (strings.clone(attr, context.allocator) or_else ""), target = (strings.clone(target, context.allocator) or_else "")})
 	return i32(g.pfs.count - 1)
 }
 
@@ -88,19 +88,19 @@ reflect_kind_index :: proc(kind: string) -> int {
 @(private)
 emit_reflect_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, kind, content, def: string, mode: int, lo, hi: string, setter_only: bool) -> (getter, setter: Glue_Ref) {
 	if setter_only && mb.readonly { return }
-	idx := collections.map_alloc_get_or_zero(&g.index_of, it.name)
+	idx := (collections.get(&g.index_of, it.name) or_else {})
 	k := reflect_kind_index(kind)
 	d := Reflect_Desc{
 		iface   = idx,
-		content = strings.clone_or_empty(context.allocator, content),
+		content = (strings.clone(content, context.allocator) or_else ""),
 		kind    = k,
 		mode    = mode,
-		def     = strings.clone_or_empty(context.allocator, odin_num(def)),
-		lo      = strings.clone_or_empty(context.allocator, odin_num(lo)),
-		hi      = strings.clone_or_empty(context.allocator, odin_num(hi)),
+		def     = (strings.clone(odin_num(def), context.allocator) or_else ""),
+		lo      = (strings.clone(odin_num(lo), context.allocator) or_else ""),
+		hi      = (strings.clone(odin_num(hi), context.allocator) or_else ""),
 	}
 	ref_idx := i32(g.reflects.count)
-	collections.array_alloc_append(&g.reflects, d)
+	collections.append(&g.reflects, d)
 	if !setter_only {
 		getter = Glue_Ref{magic = ref_idx, magic_kind = 2}
 	}
@@ -125,11 +125,11 @@ odin_num :: proc(s: string) -> string {
 @(private)
 emit_css_property_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> (getter, setter: string) {
 	id := c_ident(mb.name)
-	getter = fmt.printf_alloc(context.allocator, "wjg_%s_get_%s", fmt.value(it.name), fmt.value(id))
-	setter = fmt.printf_alloc(context.allocator, "wjg_%s_set_%s", fmt.value(it.name), fmt.value(id))
+	getter = fmt.to_string("wjg_{}_get_{}", it.name, id)
+	setter = fmt.to_string("wjg_{}_set_{}", it.name, id)
 	css := css_name(mb.name)
-	wl(&g.o, "%s :: %s {{ return wj.wj_css_property_get(ctx, this_val, %q) }", fmt.value(getter), fmt.value(glue_sig_getter), fmt.value(css))
-	wl(&g.o, "%s :: %s {{ return wj.wj_css_property_set(ctx, this_val, %q, v) }", fmt.value(setter), fmt.value(glue_sig_setter), fmt.value(css))
+	wl(&g.o, "{} :: {} {{ return wj.wj_css_property_get(ctx, this_val, {:q}) }}", getter, glue_sig_getter, css)
+	wl(&g.o, "{} :: {} {{ return wj.wj_css_property_set(ctx, this_val, {:q}, v) }}", setter, glue_sig_setter, css)
 	return
 }
 
@@ -141,17 +141,17 @@ odin_ret_text :: proc(r: idl.Type) -> string { return idl.odin_imp_field(r) }
 @(private)
 odin_result :: proc(g: ^Gen, c: Conv, iface: string, v: string, owned: bool = false) -> string {
 	#partial switch c {
-	case .Bool: return fmt.printf_alloc(context.temp_allocator, "wj.JS_NewBool(ctx, %s != 0)", fmt.value(v))
-	case .I32: return fmt.printf_alloc(context.temp_allocator, "wj.new_int32(i32(%s))", fmt.value(v))
-	case .U32: return fmt.printf_alloc(context.temp_allocator, "wj.new_uint32(ctx, u32(%s))", fmt.value(v))
-	case .I64: return fmt.printf_alloc(context.temp_allocator, "wj.new_int64(ctx, i64(%s))", fmt.value(v))
-	case .U64: return fmt.printf_alloc(context.temp_allocator, "wj.new_float64(ctx, f64(%s))", fmt.value(v))
-	case .F64, .F32: return fmt.printf_alloc(context.temp_allocator, "wj.new_float64(ctx, f64(%s))", fmt.value(v))
-	case .Node: return fmt.printf_alloc(context.temp_allocator, "wj.wj_wrap_node(ctx, %s)", fmt.value(v))
+	case .Bool: return fmt.temp("wj.JS_NewBool(ctx, {} != 0)", v)
+	case .I32: return fmt.temp("wj.new_int32(i32({}))", v)
+	case .U32: return fmt.temp("wj.new_uint32(ctx, u32({}))", v)
+	case .I64: return fmt.temp("wj.new_int64(ctx, i64({}))", v)
+	case .U64: return fmt.temp("wj.new_float64(ctx, f64({}))", v)
+	case .F64, .F32: return fmt.temp("wj.new_float64(ctx, f64({}))", v)
+	case .Node: return fmt.temp("wj.wj_wrap_node(ctx, {})", v)
 	case .Host:
-		if owned { return fmt.printf_alloc(context.temp_allocator, "wj.wj_wrap_owned(ctx, %s, %d, wj.UNDEFINED)", fmt.value(v), fmt.value(collections.map_alloc_get(&g.index_of, iface) or_else 0)) }
-		return fmt.printf_alloc(context.temp_allocator, "wj.wj_wrap_host(ctx, %s, %d)", fmt.value(v), fmt.value(collections.map_alloc_get(&g.index_of, iface) or_else 0))
-	case .Promise: return fmt.printf_alloc(context.temp_allocator, "wj.wj_promise_from_host(ctx, %s, wj.%s, nil, wj.UNDEFINED)", fmt.value(v), fmt.value(strings.trim_prefix(iface, "WJ_")))
+		if owned { return fmt.temp("wj.wj_wrap_owned(ctx, {}, {}, wj.UNDEFINED)", v, collections.get(&g.index_of, iface) or_else 0) }
+		return fmt.temp("wj.wj_wrap_host(ctx, {}, {})", v, collections.get(&g.index_of, iface) or_else 0)
+	case .Promise: return fmt.temp("wj.wj_promise_from_host(ctx, {}, wj.{}, nil, wj.UNDEFINED)", v, strings.trim_prefix(iface, "WJ_"))
 	}
 	return "wj.UNDEFINED"
 }
@@ -219,19 +219,19 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 		args: []Glue_Arg, result: Conv, result_iface: string, result_nullable: bool, has_self: bool, return_arg: int) -> (Glue_Ref, string) {
 	params := d.params
 	r := d.result
-	idx := collections.map_alloc_get_or_zero(&g.index_of, it.name)
-	qual := fmt.printf_alloc(context.temp_allocator, "%s.%s", fmt.value(it.name), fmt.value(mb.name))
+	idx := (collections.get(&g.index_of, it.name) or_else {})
+	qual := fmt.temp("{}.{}", it.name, mb.name)
 	_, owned := idl.attr_find(d.attrs, "Owned")
-	callee := fmt.printf_alloc(context.temp_allocator, "wj.wr_%s", fmt.value(import_name))
+	callee := fmt.temp("wj.wr_{}", import_name)
 
 	// Fast table-driven magic thunks for uniform single-receiver members (replaces ~550 generated procs with 5 thunks).
 	if !mb.static_ && has_self && return_arg < 0 && !(it.name == "Document" && mb.name == "adoptNode") {
 		switch {
 		case mb.kind == .Attribute && !setter && len(args) == 0 && (result == .String || result == .Usv):
 			m := i32(g.get_strs.count)
-			collections.array_alloc_append(&g.get_strs, Get_Str_Desc{
-				fn             = strings.clone_or_empty(context.allocator, callee),
-				qual           = strings.clone_or_empty(context.allocator, qual),
+			collections.append(&g.get_strs, Get_Str_Desc{
+				fn             = (strings.clone(callee, context.allocator) or_else ""),
+				qual           = (strings.clone(qual, context.allocator) or_else ""),
 				iface          = idx,
 				nullable_raise = d.raises && result_nullable,
 			})
@@ -240,18 +240,18 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 		case setter && len(args) == 1 && !d.abi.ret_ptr && !d.abi.out_string && (d.raises || r.kind == .Void) && (args[0].conv == .String || args[0].conv == .Usv):
 			a := args[0]
 			rt := webidl.resolve(g.m, a.t)
-			flags := collections.array_alloc_make(context.temp_allocator, string, 0)
-			collections.array_alloc_append(&flags, "wj.STR_VIEW")
-			if rt.nullable { collections.array_alloc_append(&flags, "wj.STR_NULLABLE") }
-			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") { collections.array_alloc_append(&flags, "wj.STR_NULL_EMPTY") }
-			fl := (strings.join(context.temp_allocator, collections.array_alloc_slice(&flags), " | ") or_else "")
+			flags := collections.array_make(string, 0, context.temp_allocator)
+			collections.append(&flags, "wj.STR_VIEW")
+			if rt.nullable { collections.append(&flags, "wj.STR_NULLABLE") }
+			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") { collections.append(&flags, "wj.STR_NULL_EMPTY") }
+			fl := (strings.join(collections.to_slice(&flags), " | ", context.temp_allocator) or_else "")
 			m := i32(g.set_strs.count)
-			collections.array_alloc_append(&g.set_strs, Set_Str_Desc{
-				fn        = strings.clone_or_empty(context.allocator, callee),
-				qual      = strings.clone_or_empty(context.allocator, qual),
+			collections.append(&g.set_strs, Set_Str_Desc{
+				fn        = (strings.clone(callee, context.allocator) or_else ""),
+				qual      = (strings.clone(qual, context.allocator) or_else ""),
 				def       = "",
 				iface     = idx,
-				str_flags = strings.clone_or_empty(context.allocator, fl),
+				str_flags = (strings.clone(fl, context.allocator) or_else ""),
 				raises    = d.raises,
 				p_opt     = params[1].optional,
 			})
@@ -262,10 +262,10 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 			cc := ret_conv_code(result, owned)
 			if ar >= 0 && cc >= 0 && ((ar != 4 && ar != 5) || cc == 4 || cc == 8) {
 				m := i32(g.get_vals.count)
-				collections.array_alloc_append(&g.get_vals, Get_Val_Desc{
-					fn        = strings.clone_or_empty(context.allocator, callee),
+				collections.append(&g.get_vals, Get_Val_Desc{
+					fn        = (strings.clone(callee, context.allocator) or_else ""),
 					iface     = idx,
-					ret_iface = collections.map_alloc_get(&g.index_of, result_iface) or_else 0,
+					ret_iface = collections.get(&g.index_of, result_iface) or_else 0,
 					abi_ret   = ar,
 					conv      = cc,
 				})
@@ -285,11 +285,11 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 			}
 			if ar >= 0 && cc >= 0 && ((ar != 4 && ar != 5) || cc == 4 || cc == 8) {
 				m := i32(g.call0s.count)
-				collections.array_alloc_append(&g.call0s, Call0_Desc{
-					fn        = strings.clone_or_empty(context.allocator, callee),
-					qual      = strings.clone_or_empty(context.allocator, qual),
+				collections.append(&g.call0s, Call0_Desc{
+					fn        = (strings.clone(callee, context.allocator) or_else ""),
+					qual      = (strings.clone(qual, context.allocator) or_else ""),
 					iface     = idx,
-					ret_iface = collections.map_alloc_get(&g.index_of, result_iface) or_else 0,
+					ret_iface = collections.get(&g.index_of, result_iface) or_else 0,
 					abi_ret   = ar,
 					conv      = cc,
 				})
@@ -306,9 +306,9 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 				clamp := webidl.attr_has(rt.attrs, "Clamp")
 				range_mode := enforce ? "wj.ENFORCE_RANGE" : clamp ? "wj.CLAMP" : "0"
 				m := i32(g.set_vals.count)
-				collections.array_alloc_append(&g.set_vals, Set_Val_Desc{
-					fn         = strings.clone_or_empty(context.allocator, callee),
-					qual       = strings.clone_or_empty(context.allocator, qual),
+				collections.append(&g.set_vals, Set_Val_Desc{
+					fn         = (strings.clone(callee, context.allocator) or_else ""),
+					qual       = (strings.clone(qual, context.allocator) or_else ""),
 					iface      = idx,
 					conv       = sc,
 					abi_arg    = aa,
@@ -326,20 +326,20 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 	b := &g.o
 	switch {
 	case setter:
-		fname = fmt.printf_alloc(context.allocator, "wjg_%s_set_%s", fmt.value(it.name), fmt.value(mb.name))
-		wl(b, "// %s = v -> %s.%s", fmt.value(qual), fmt.value(d.module.name), fmt.value(import_name))
-		wl(b, "%s :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, v: wj.JSValue) -> wj.JSValue {{", fmt.value(fname))
+		fname = fmt.to_string("wjg_{}_set_{}", it.name, mb.name)
+		wl(b, "// {} = v -> {}.{}", qual, d.module.name, import_name)
+		wl(b, "{} :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, v: wj.JSValue) -> wj.JSValue {{", fname)
 	case mb.kind == .Attribute:
-		fname = fmt.printf_alloc(context.allocator, "wjg_%s_get_%s", fmt.value(it.name), fmt.value(mb.name))
-		wl(b, "// %s -> %s.%s", fmt.value(qual), fmt.value(d.module.name), fmt.value(import_name))
-		wl(b, "%s :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue) -> wj.JSValue {{", fmt.value(fname))
+		fname = fmt.to_string("wjg_{}_get_{}", it.name, mb.name)
+		wl(b, "// {} -> {}.{}", qual, d.module.name, import_name)
+		wl(b, "{} :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue) -> wj.JSValue {{", fname)
 	case:
-		fname = fmt.printf_alloc(context.allocator, "wjg_%s_%s%s", fmt.value(it.name), fmt.value(mb.static_ ? "static_" : ""), fmt.value(mb.name))
-		wl(b, "// %s() -> %s.%s", fmt.value(qual), fmt.value(d.module.name), fmt.value(import_name))
-		wl(b, "%s%s :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {{", fmt.value(fname), fmt.value(result == .Promise ? "_body" : ""))
+		fname = fmt.to_string("wjg_{}_{}{}", it.name, mb.static_ ? "static_" : "", mb.name)
+		wl(b, "// {}() -> {}.{}", qual, d.module.name, import_name)
+		wl(b, "{}{} :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {{", fname, result == .Promise ? "_body" : "")
 	}
 	if !mb.static_ {
-		wl(b, "\tself := wj.wj_this(ctx, this_val, %d)", fmt.value(idx))
+		wl(b, "\tself := wj.wj_this(ctx, this_val, {})", idx)
 		wl(b, "\tif self == nil { return wj.EXCEPTION }")
 		if !has_self { wl(b, "\t_ = self") }
 	} else {
@@ -350,19 +350,19 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 	if !setter && mb.kind == .Operation && required > 0 {
 		if !mb.static_ && webidl.inherits(g.m, it.name, "Node") {
 			// (a node of another document: the TypeError of its realm)
-			wl(b, "\tif argc < %d {{ return throw_arity_of(ctx, self.handle, %q, %d, argc) }}", fmt.value(required), fmt.value(qual), fmt.value(required))
+			wl(b, "\tif argc < {} {{ return throw_arity_of(ctx, self.handle, {:q}, {}, argc) }}", required, qual, required)
 		} else {
-			wl(b, "\tif argc < %d {{ return wj.wj_throw_arity(ctx, %q, %d, argc) }}", fmt.value(required), fmt.value(qual), fmt.value(required))
+			wl(b, "\tif argc < {} {{ return wj.wj_throw_arity(ctx, {:q}, {}, argc) }}", required, qual, required)
 		}
 	}
-	cleanup := strings.allocator_builder_make(context.temp_allocator)
-	freed := strings.allocator_builder_make(context.temp_allocator)
-	call := collections.array_alloc_make(context.temp_allocator, string, 0)
-	if has_self { collections.array_alloc_append(&call, "self.handle") }
+	cleanup := strings.builder_make(0, context.temp_allocator)
+	freed := strings.builder_make(0, context.temp_allocator)
+	call := collections.array_make(string, 0, context.temp_allocator)
+	if has_self { collections.append(&call, "self.handle") }
 	for a, i in args {
-		v := fmt.printf_alloc(context.temp_allocator, "a%d", fmt.value(i))
-		bail := fmt.printf_alloc(context.temp_allocator, "{ %sreturn wj.EXCEPTION }", fmt.value(strings.allocator_builder_to_string(&freed)))
-		src := setter ? "v" : fmt.printf_alloc(context.temp_allocator, "wj.arg(argc, argv, %d)", fmt.value(i))
+		v := fmt.temp("a{}", i)
+		bail := fmt.temp("{{ {}return wj.EXCEPTION }}", strings.to_string(&freed))
+		src := setter ? "v" : fmt.temp("wj.arg(argc, argv, {})", i)
 		optional := a.a != nil && a.a.optional
 		def := a.a != nil ? a.a.default : webidl.Default{}
 		rt := webidl.resolve(g.m, a.t)
@@ -370,55 +370,55 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 		clamp := webidl.attr_has(rt.attrs, "Clamp") || (a.a != nil && webidl.attr_has(a.a.attrs, "Clamp"))
 		range_mode := enforce ? "wj.ENFORCE_RANGE" : clamp ? "wj.CLAMP" : "0"
 		p := params[i + (has_self ? 1 : 0)]
-		cond := optional ? fmt.printf_alloc(context.temp_allocator, "!wj.is_undefined(%s) && ", fmt.value(src)) : ""
+		cond := optional ? fmt.temp("!wj.is_undefined({}) && ", src) : ""
 		#partial switch a.conv {
 		case .Bool:
 			defv := def.kind == .True ? "true" : "false"
-			if optional && def.kind != .None { wl(b, "\t%s := %s", fmt.value(v), fmt.value(defv)) } else { wl(b, "\t%s := false", fmt.value(v)) }
-			wl(b, "\tif %s || !wj.is_undefined(%s) {{ %s = wj.JS_ToBool(ctx, %s) != 0 }}", fmt.value(optional ? "false" : "true"), fmt.value(src), fmt.value(v), fmt.value(src))
-			collections.array_alloc_append(&call, fmt.printf_alloc(context.temp_allocator, "(1 if %s else 0)", fmt.value(v)))
+			if optional && def.kind != .None { wl(b, "\t{} := {}", v, defv) } else { wl(b, "\t{} := false", v) }
+			wl(b, "\tif {} || !wj.is_undefined({}) {{ {} = wj.JS_ToBool(ctx, {}) != 0 }}", optional ? "false" : "true", src, v, src)
+			collections.append(&call, fmt.temp("(1 if {} else 0)", v))
 		case .I32, .U32:
 			ctype := a.conv == .I32 ? "i32" : "u32"
 			defv := def.kind == .Number ? def.text : "0"
-			wl(b, "\t%s: %s = %s", fmt.value(v), fmt.value(ctype), fmt.value(odin_num(defv)))
+			wl(b, "\t{}: {} = {}", v, ctype, odin_num(defv))
 			fnc := a.conv == .I32 ? "wj.wj_to_int32" : "wj.wj_to_uint32"
-			wl(b, "\tif %s!%s(ctx, %s, &%s, %d, %s) %s", fmt.value(cond), fmt.value(fnc), fmt.value(src), fmt.value(v), fmt.value(idl_int_bits(rt.name)), fmt.value(range_mode), fmt.value(bail))
-			collections.array_alloc_append(&call, fmt.printf_alloc(context.temp_allocator, "auto_cast %s", fmt.value(v)))
+			wl(b, "\tif {}!{}(ctx, {}, &{}, {}, {}) {}", cond, fnc, src, v, idl_int_bits(rt.name), range_mode, bail)
+			collections.append(&call, fmt.temp("auto_cast {}", v))
 		case .I64, .U64:
 			ctype := a.conv == .I64 ? "i64" : "u64"
 			defv := def.kind == .Number ? def.text : "0"
-			wl(b, "\t%s: %s = %s", fmt.value(v), fmt.value(ctype), fmt.value(odin_num(defv)))
+			wl(b, "\t{}: {} = {}", v, ctype, odin_num(defv))
 			fnc := a.conv == .I64 ? "wj.wj_to_int64" : "wj.wj_to_uint64"
-			wl(b, "\tif %s!%s(ctx, %s, &%s, %s) %s", fmt.value(cond), fmt.value(fnc), fmt.value(src), fmt.value(v), fmt.value(range_mode), fmt.value(bail))
-			collections.array_alloc_append(&call, fmt.printf_alloc(context.temp_allocator, "auto_cast %s", fmt.value(v)))
+			wl(b, "\tif {}!{}(ctx, {}, &{}, {}) {}", cond, fnc, src, v, range_mode, bail)
+			collections.append(&call, fmt.temp("auto_cast {}", v))
 		case .F64, .F32:
 			defv := def.kind == .Number ? def.text : "0"
-			wl(b, "\t%s: f64 = %s", fmt.value(v), fmt.value(odin_num(defv)))
+			wl(b, "\t{}: f64 = {}", v, odin_num(defv))
 			restricted := !strings.has_prefix(rt.name, "unrestricted")
-			wl(b, "\tif %s!wj.wj_to_double(ctx, %s, &%s, %v) %s", fmt.value(cond), fmt.value(src), fmt.value(v), fmt.value(restricted), fmt.value(bail))
-			collections.array_alloc_append(&call, fmt.printf_alloc(context.temp_allocator, "auto_cast %s", fmt.value(v)))
+			wl(b, "\tif {}!wj.wj_to_double(ctx, {}, &{}, {}) {}", cond, src, v, restricted, bail)
+			collections.append(&call, fmt.temp("auto_cast {}", v))
 		case .String, .Usv:
 			// an argument (held by the caller) read by the import before the call returns
-			flags := collections.array_alloc_make(context.temp_allocator, string, 0)
-			collections.array_alloc_append(&flags, "wj.STR_VIEW")
-			if rt.nullable { collections.array_alloc_append(&flags, "wj.STR_NULLABLE") }
-			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") || (a.a != nil && webidl.attr_has(a.a.attrs, "LegacyNullToEmptyString")) { collections.array_alloc_append(&flags, "wj.STR_NULL_EMPTY") }
-			if optional && def.kind == .None { collections.array_alloc_append(&flags, "wj.STR_OPTIONAL") }
-			fl := flags.count > 0 ? (strings.join(context.temp_allocator, collections.array_alloc_slice(&flags), " | ") or_else "") : "0"
+			flags := collections.array_make(string, 0, context.temp_allocator)
+			collections.append(&flags, "wj.STR_VIEW")
+			if rt.nullable { collections.append(&flags, "wj.STR_NULLABLE") }
+			if webidl.attr_has(rt.attrs, "LegacyNullToEmptyString") || (a.a != nil && webidl.attr_has(a.a.attrs, "LegacyNullToEmptyString")) { collections.append(&flags, "wj.STR_NULL_EMPTY") }
+			if optional && def.kind == .None { collections.append(&flags, "wj.STR_OPTIONAL") }
+			fl := flags.count > 0 ? (strings.join(collections.to_slice(&flags), " | ", context.temp_allocator) or_else "") : "0"
 			defs := def.kind == .String ? def.text : ""
-			wl(b, "\t%s: wj.Str", fmt.value(v))
-			wl(b, "\tif !wj.wj_to_str(ctx, %s, &%s, %s, %q) %s", fmt.value(src), fmt.value(v), fmt.value(fl), fmt.value(defs), fmt.value(bail))
+			wl(b, "\t{}: wj.Str", v)
+			wl(b, "\tif !wj.wj_to_str(ctx, {}, &{}, {}, {:q}) {}", src, v, fl, defs, bail)
 			if p.optional {
-				collections.array_alloc_append_slice(&call, []string{fmt.printf_alloc(context.temp_allocator, "%s.ptr", fmt.value(v)), fmt.printf_alloc(context.temp_allocator, "(u32(%s.len) if %s.ptr != nil else wj.WR_ABSENT)", fmt.value(v), fmt.value(v))})
+				collections.append_slice(&call, []string{fmt.temp("{}.ptr", v), fmt.temp("(u32({}.len) if {}.ptr != nil else wj.WR_ABSENT)", v, v)})
 			} else {
-				collections.array_alloc_append_slice(&call, []string{fmt.printf_alloc(context.temp_allocator, "(%s.ptr if %s.ptr != nil else wj.empty_ptr())", fmt.value(v), fmt.value(v)), fmt.printf_alloc(context.temp_allocator, "u32(%s.len)", fmt.value(v))})
+				collections.append_slice(&call, []string{fmt.temp("({}.ptr if {}.ptr != nil else wj.empty_ptr())", v, v), fmt.temp("u32({}.len)", v)})
 			}
-			fmt.printf_builder(&cleanup, "\twj.wj_str_free(ctx, &%s)\n", fmt.value(v))
-			fmt.printf_builder(&freed, "wj.wj_str_free(ctx, &%s); ", fmt.value(v))
+			fmt.write(&cleanup, "\twj.wj_str_free(ctx, &{})\n", v)
+			fmt.write(&freed, "wj.wj_str_free(ctx, &{}); ", v)
 		case .Node, .Host:
-			wl(b, "\t%s: u64", fmt.value(v))
-			wl(b, "\tif !wj.wj_to_handle(ctx, %s, %d, %v, &%s, %q) %s", fmt.value(src), fmt.value(collections.map_alloc_get(&g.index_of, a.iface) or_else -1), fmt.value(rt.nullable || optional), fmt.value(v), fmt.value(fmt.printf_alloc(context.temp_allocator, "%s: argument %d is not of type '%s'", fmt.value(qual), fmt.value(i + 1), fmt.value(a.iface))), fmt.value(bail))
-			collections.array_alloc_append(&call, v)
+			wl(b, "\t{}: u64", v)
+			wl(b, "\tif !wj.wj_to_handle(ctx, {}, {}, {}, &{}, {:q}) {}", src, collections.get(&g.index_of, a.iface) or_else -1, rt.nullable || optional, v, fmt.temp("{}: argument {} is not of type '{}'", qual, i + 1, a.iface), bail)
+			collections.append(&call, v)
 		}
 	}
 	// a member of Document whose import names no node acts on the calling document: this one may be another's
@@ -429,60 +429,60 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 		wl(b, "\t\treturn wj.wj_wrap_node(ctx, a0)")
 		wl(b, "\t}")
 	} else if !has_self && !mb.static_ && it.name == "Document" {
-		wl(b, "\tif !wj.wj_doc_target(self.handle) {{ %sreturn wj.wj_throw_gone(ctx) }}", fmt.value(strings.allocator_builder_to_string(&freed)))
+		wl(b, "\tif !wj.wj_doc_target(self.handle) {{ {}return wj.wj_throw_gone(ctx) }}", strings.to_string(&freed))
 	}
-	callstr := (strings.join(context.temp_allocator, collections.array_alloc_slice(&call), ", ") or_else "")
+	callstr := (strings.join(collections.to_slice(&call), ", ", context.temp_allocator) or_else "")
 	sep := call.count > 0 ? ", " : ""
-	cl := strings.allocator_builder_to_string(&cleanup)
+	cl := strings.to_string(&cleanup)
 	ret_ok := "wj.UNDEFINED"
-	if return_arg >= 0 { ret_ok = fmt.printf_alloc(context.temp_allocator, "wj.JS_DupValue(ctx, wj.arg(argc, argv, %d))", fmt.value(return_arg)) }
+	if return_arg >= 0 { ret_ok = fmt.temp("wj.JS_DupValue(ctx, wj.arg(argc, argv, {}))", return_arg) }
 	switch {
 	case return_arg >= 0 && d.raises:
-		wl(b, "\tst := %s(%s)", fmt.value(callee), fmt.value(callstr))
-		w(b, "%s", fmt.value(cl))
-		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), %q) }}", fmt.value(qual))
-		wl(b, "\treturn %s", fmt.value(ret_ok))
+		wl(b, "\tst := {}({})", callee, callstr)
+		w(b, "{}", cl)
+		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), {:q}) }}", qual)
+		wl(b, "\treturn {}", ret_ok)
 	case return_arg >= 0 || (result == .Void && r.kind != .Void && !d.raises && !d.abi.out_string && !d.abi.ret_ptr):
-		wl(b, "\t_ = %s(%s)", fmt.value(callee), fmt.value(callstr))
-		w(b, "%s", fmt.value(cl))
-		wl(b, "\treturn %s", fmt.value(ret_ok))
+		wl(b, "\t_ = {}({})", callee, callstr)
+		w(b, "{}", cl)
+		wl(b, "\treturn {}", ret_ok)
 	case result == .String || result == .Usv:
-		wl(b, "\tn := i32(%s(%s%swj.wj_scratch.data, wj.wj_scratch.cap))", fmt.value(callee), fmt.value(callstr), fmt.value(sep))
+		wl(b, "\tn := i32({}({}{}wj.wj_scratch.data, wj.wj_scratch.cap))", callee, callstr, sep)
 		wl(b, "\tif n > 0 && u32(n) > wj.wj_scratch.cap {")
-		wl(b, "\t\tif wj.wj_scratch_grow(u32(n)) {{ n = i32(%s(%s%swj.wj_scratch.data, wj.wj_scratch.cap)) }} else {{ n = -13 }}", fmt.value(callee), fmt.value(callstr), fmt.value(sep))
+		wl(b, "\t\tif wj.wj_scratch_grow(u32(n)) {{ n = i32({}({}{}wj.wj_scratch.data, wj.wj_scratch.cap)) }} else {{ n = -13 }}", callee, callstr, sep)
 		wl(b, "\t}")
-		w(b, "%s", fmt.value(cl))
+		w(b, "{}", cl)
 		if d.raises && result_nullable {
 			wl(b, "\tif n == i32(wj.wr_Error.Not_Found) { return wj.NULL }")
 		}
-		wl(b, "\tif n < 0 {{ return wj.wj_throw_status(ctx, n, %q) }}", fmt.value(qual))
+		wl(b, "\tif n < 0 {{ return wj.wj_throw_status(ctx, n, {:q}) }}", qual)
 		wl(b, "\treturn wj.JS_NewStringLen(ctx, wj.wj_scratch.data, uint(n))")
 	case d.raises && d.abi.ret_ptr:
-		wl(b, "\tr: %s", fmt.value(odin_ret_text(r)))
-		wl(b, "\tst := %s(%s%s&r)", fmt.value(callee), fmt.value(callstr), fmt.value(sep))
-		w(b, "%s", fmt.value(cl))
+		wl(b, "\tr: {}", odin_ret_text(r))
+		wl(b, "\tst := {}({}{}&r)", callee, callstr, sep)
+		w(b, "{}", cl)
 		if result_nullable { wl(b, "\tif st == i32(wj.wr_Error.Not_Found) { return wj.NULL }") }
-		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), %q) }}", fmt.value(qual))
-		wl(b, "\treturn %s", fmt.value(odin_result(g, result, result_iface, "r", owned)))
+		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), {:q}) }}", qual)
+		wl(b, "\treturn {}", odin_result(g, result, result_iface, "r", owned))
 	case d.raises:
-		wl(b, "\tst := %s(%s)", fmt.value(callee), fmt.value(callstr))
-		w(b, "%s", fmt.value(cl))
-		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), %q) }}", fmt.value(qual))
+		wl(b, "\tst := {}({})", callee, callstr)
+		w(b, "{}", cl)
+		wl(b, "\tif st < 0 {{ return wj.wj_throw_status(ctx, i32(st), {:q}) }}", qual)
 		wl(b, "\treturn wj.UNDEFINED")
 	case result == .Void:
-		wl(b, "\t%s(%s)", fmt.value(callee), fmt.value(callstr))
-		w(b, "%s", fmt.value(cl))
+		wl(b, "\t{}({})", callee, callstr)
+		w(b, "{}", cl)
 		wl(b, "\treturn wj.UNDEFINED")
 	case:
-		wl(b, "\tr := %s(%s)", fmt.value(callee), fmt.value(callstr))
-		w(b, "%s", fmt.value(cl))
-		wl(b, "\treturn %s", fmt.value(odin_result(g, result, result_iface, "r", owned)))
+		wl(b, "\tr := {}({})", callee, callstr)
+		w(b, "{}", cl)
+		wl(b, "\treturn {}", odin_result(g, result, result_iface, "r", owned))
 	}
 	wl(b, "}")
 	wl(b, "")
 	if result == .Promise && !setter && mb.kind != .Attribute {
-		wl(b, "%s :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {{", fmt.value(fname))
-		wl(b, "\tr := %s_body(ctx, this_val, argc, argv)", fmt.value(fname))
+		wl(b, "{} :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue) -> wj.JSValue {{", fname)
+		wl(b, "\tr := {}_body(ctx, this_val, argc, argv)", fname)
 		wl(b, "\treturn wj.wj_promise_reject_pending(ctx) if wj.is_exception(r) else r")
 		wl(b, "}")
 		wl(b, "")
@@ -493,7 +493,7 @@ emit_import_glue_odin :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member
 // ---- shared magic thunks & descriptor tables ----
 
 @(private)
-emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
+emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Builder) {
 	wl(o, "// ---- shared magic-dispatched thunks & descriptor tables ----")
 	wl(o, "")
 
@@ -501,9 +501,9 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Event :: struct { event: cstring, iface: u16, spec: u8 }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_events := [%d]Wjg_Event{{", fmt.value(g.events.count))
-		for e in collections.array_alloc_slice(&g.events) {
-			wl(o, "\t{{event = %q, iface = %d, spec = %d}},", fmt.value(e.event), fmt.value(e.iface), fmt.value(e.spec))
+		wl(o, "wjg_events := [{}]Wjg_Event{{", g.events.count)
+		for e in collections.to_slice(&g.events) {
+			wl(o, "\t{{event = {:q}, iface = {}, spec = {}}},", e.event, e.iface, e.spec)
 		}
 		wl(o, "}")
 		wl(o, "")
@@ -533,10 +533,9 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "\thi:      f64,")
 		wl(o, "}")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_reflects := [%d]Wjg_Reflect{{", fmt.value(g.reflects.count))
-		for r in collections.array_alloc_slice(&g.reflects) {
-			wl(o, "\t{{content = %q, iface = %d, kind = %d, mode = %d, def = %s, lo = %s, hi = %s}},",
-				fmt.value(r.content), fmt.value(r.iface), fmt.value(r.kind), fmt.value(r.mode), fmt.value(r.def), fmt.value(r.lo), fmt.value(r.hi))
+		wl(o, "wjg_reflects := [{}]Wjg_Reflect{{", g.reflects.count)
+		for r in collections.to_slice(&g.reflects) {
+			wl(o, "\t{{content = {:q}, iface = {}, kind = {}, mode = {}, def = {}, lo = {}, hi = {}}},", r.content, r.iface, r.kind, r.mode, r.def, r.lo, r.hi)
 		}
 		wl(o, "}")
 		wl(o, "")
@@ -558,8 +557,8 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Pf :: struct { attr, target: cstring }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_pfs := [%d]Wjg_Pf{{", fmt.value(g.pfs.count))
-		for p in collections.array_alloc_slice(&g.pfs) { wl(o, "\t{{attr = %q, target = %q}},", fmt.value(p.attr), fmt.value(p.target)) }
+		wl(o, "wjg_pfs := [{}]Wjg_Pf{{", g.pfs.count)
+		for p in collections.to_slice(&g.pfs) { wl(o, "\t{{attr = {:q}, target = {:q}}},", p.attr, p.target) }
 		wl(o, "}")
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_pf_set :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, v: wj.JSValue, magic: i32) -> wj.JSValue {")
@@ -573,12 +572,12 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Get_Str :: struct { qual: cstring, iface: u16, nullable_raise: bool }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_get_strs := [%d]Wjg_Get_Str{{", fmt.value(g.get_strs.count))
-		for d in collections.array_alloc_slice(&g.get_strs) {
-			wl(o, "\t{{qual = %q, iface = %d, nullable_raise = %v}},", fmt.value(d.qual), fmt.value(d.iface), fmt.value(d.nullable_raise))
+		wl(o, "wjg_get_strs := [{}]Wjg_Get_Str{{", g.get_strs.count)
+		for d in collections.to_slice(&g.get_strs) {
+			wl(o, "\t{{qual = {:q}, iface = {}, nullable_raise = {}}},", d.qual, d.iface, d.nullable_raise)
 		}
 		wl(o, "}")
-		wl(o, "@(private = \"file\") wjg_get_str_fns: [%d]rawptr", fmt.value(g.get_strs.count))
+		wl(o, "@(private = \"file\") wjg_get_str_fns: [{}]rawptr", g.get_strs.count)
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_imp_get_str :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, magic: i32) -> wj.JSValue {")
 		wl(o, "\td := &wjg_get_strs[magic]")
@@ -600,13 +599,13 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Set_Str :: struct { qual: cstring, iface: u16, str_flags: u8, flags: u8 }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_set_strs := [%d]Wjg_Set_Str{{", fmt.value(g.set_strs.count))
-		for d in collections.array_alloc_slice(&g.set_strs) {
+		wl(o, "wjg_set_strs := [{}]Wjg_Set_Str{{", g.set_strs.count)
+		for d in collections.to_slice(&g.set_strs) {
 			fl := (1 if d.raises else 0) | (2 if d.p_opt else 0)
-			wl(o, "\t{{qual = %q, iface = %d, str_flags = u8(%s), flags = %d}},", fmt.value(d.qual), fmt.value(d.iface), fmt.value(d.str_flags), fmt.value(fl))
+			wl(o, "\t{{qual = {:q}, iface = {}, str_flags = u8({}), flags = {}}},", d.qual, d.iface, d.str_flags, fl)
 		}
 		wl(o, "}")
-		wl(o, "@(private = \"file\") wjg_set_str_fns: [%d]rawptr", fmt.value(g.set_strs.count))
+		wl(o, "@(private = \"file\") wjg_set_str_fns: [{}]rawptr", g.set_strs.count)
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_imp_set_str :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, v: wj.JSValue, magic: i32) -> wj.JSValue {")
 		wl(o, "\td := &wjg_set_strs[magic]")
@@ -666,12 +665,12 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Get_Val :: struct { iface: u16, ret_iface: u16, abi_ret: u8, conv: u8 }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_get_vals := [%d]Wjg_Get_Val{{", fmt.value(g.get_vals.count))
-		for d in collections.array_alloc_slice(&g.get_vals) {
-			wl(o, "\t{{iface = %d, ret_iface = %d, abi_ret = %d, conv = %d}},", fmt.value(d.iface), fmt.value(d.ret_iface), fmt.value(d.abi_ret), fmt.value(d.conv))
+		wl(o, "wjg_get_vals := [{}]Wjg_Get_Val{{", g.get_vals.count)
+		for d in collections.to_slice(&g.get_vals) {
+			wl(o, "\t{{iface = {}, ret_iface = {}, abi_ret = {}, conv = {}}},", d.iface, d.ret_iface, d.abi_ret, d.conv)
 		}
 		wl(o, "}")
-		wl(o, "@(private = \"file\") wjg_get_val_fns: [%d]rawptr", fmt.value(g.get_vals.count))
+		wl(o, "@(private = \"file\") wjg_get_val_fns: [{}]rawptr", g.get_vals.count)
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_imp_get_val :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, magic: i32) -> wj.JSValue {")
 		wl(o, "\td := &wjg_get_vals[magic]")
@@ -686,12 +685,12 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Call0 :: struct { qual: cstring, iface: u16, ret_iface: u16, abi_ret: u8, conv: u8 }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_call0s := [%d]Wjg_Call0{{", fmt.value(g.call0s.count))
-		for d in collections.array_alloc_slice(&g.call0s) {
-			wl(o, "\t{{qual = %q, iface = %d, ret_iface = %d, abi_ret = %d, conv = %d}},", fmt.value(d.qual), fmt.value(d.iface), fmt.value(d.ret_iface), fmt.value(d.abi_ret), fmt.value(d.conv))
+		wl(o, "wjg_call0s := [{}]Wjg_Call0{{", g.call0s.count)
+		for d in collections.to_slice(&g.call0s) {
+			wl(o, "\t{{qual = {:q}, iface = {}, ret_iface = {}, abi_ret = {}, conv = {}}},", d.qual, d.iface, d.ret_iface, d.abi_ret, d.conv)
 		}
 		wl(o, "}")
-		wl(o, "@(private = \"file\") wjg_call0_fns: [%d]rawptr", fmt.value(g.call0s.count))
+		wl(o, "@(private = \"file\") wjg_call0_fns: [{}]rawptr", g.call0s.count)
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_imp_call0 :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, argc: i32, argv: [^]wj.JSValue, magic: i32) -> wj.JSValue {")
 		wl(o, "\t_ = argc; _ = argv")
@@ -714,14 +713,13 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 		wl(o, "@(private = \"file\")")
 		wl(o, "Wjg_Set_Val :: struct { qual: cstring, iface: u16, conv: u8, abi_arg: u8, bits: u8, range_mode: u8, flags: u8 }")
 		wl(o, "@(private = \"file\", rodata)")
-		wl(o, "wjg_set_vals := [%d]Wjg_Set_Val{{", fmt.value(g.set_vals.count))
-		for d in collections.array_alloc_slice(&g.set_vals) {
+		wl(o, "wjg_set_vals := [{}]Wjg_Set_Val{{", g.set_vals.count)
+		for d in collections.to_slice(&g.set_vals) {
 			fl := (1 if d.raises else 0) | (2 if d.restricted else 0)
-			wl(o, "\t{{qual = %q, iface = %d, conv = %d, abi_arg = %d, bits = %d, range_mode = u8(%s), flags = %d}},",
-				fmt.value(d.qual), fmt.value(d.iface), fmt.value(d.conv), fmt.value(d.abi_arg), fmt.value(d.bits), fmt.value(d.range_mode), fmt.value(fl))
+			wl(o, "\t{{qual = {:q}, iface = {}, conv = {}, abi_arg = {}, bits = {}, range_mode = u8({}), flags = {}}},", d.qual, d.iface, d.conv, d.abi_arg, d.bits, d.range_mode, fl)
 		}
 		wl(o, "}")
-		wl(o, "@(private = \"file\") wjg_set_val_fns: [%d]rawptr", fmt.value(g.set_vals.count))
+		wl(o, "@(private = \"file\") wjg_set_val_fns: [{}]rawptr", g.set_vals.count)
 		wl(o, "@(private = \"file\")")
 		wl(o, "wjg_imp_set_val :: proc \"c\" (ctx: ^wj.Context, this_val: wj.JSValue, v: wj.JSValue, magic: i32) -> wj.JSValue {")
 		wl(o, "\td := &wjg_set_vals[magic]")
@@ -763,118 +761,118 @@ emit_magic_thunks_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 // ---- dictionaries ----
 
 @(private)
-emit_dicts_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
+emit_dicts_odin :: proc(g: ^Gen, o: ^strings.Builder) {
 	names := collect_dicts(g)
 	wl(o, "// ---- dictionaries: wjd_<Name>_from converts, wjd_<Name>_free releases ----")
 	wl(o, "")
 	for name in names {
-		d := collections.map_alloc_get_or_zero(&g.m.dictionaries, name)
-		wl(o, "wjd_%s :: struct {{", fmt.value(name))
-		if d.parent != "" && collections.map_alloc_get_or_zero(&g.m.dictionaries, d.parent) != nil { wl(o, "\tbase: wjd_%s,", fmt.value(d.parent)) }
-		for mb in collections.array_alloc_slice(&d.members) {
+		d := (collections.get(&g.m.dictionaries, name) or_else {})
+		wl(o, "wjd_{} :: struct {{", name)
+		if d.parent != "" && (collections.get(&g.m.dictionaries, d.parent) or_else {}) != nil { wl(o, "\tbase: wjd_{},", d.parent) }
+		for mb in collections.to_slice(&d.members) {
 			k, n, _, _ := dict_field_kind(g, mb.type)
 			f := oid(mb.name)
 			switch k {
-			case .Bool: wl(o, "\t%s: bool,", fmt.value(f))
-			case .I32: wl(o, "\t%s: i32,", fmt.value(f))
-			case .U32: wl(o, "\t%s: u32,", fmt.value(f))
-			case .I64: wl(o, "\t%s: i64,", fmt.value(f))
-			case .U64: wl(o, "\t%s: u64,", fmt.value(f))
-			case .F64: wl(o, "\t%s: f64,", fmt.value(f))
-			case .Str, .Enum: wl(o, "\t%s: wj.Str,", fmt.value(f))
-			case .Dict: wl(o, "\t%s: wjd_%s,", fmt.value(f), fmt.value(n))
-			case .Value: wl(o, "\t%s: wj.JSValue,   // %s", fmt.value(f), fmt.value(webidl.type_text(mb.type)))
+			case .Bool: wl(o, "\t{}: bool,", f)
+			case .I32: wl(o, "\t{}: i32,", f)
+			case .U32: wl(o, "\t{}: u32,", f)
+			case .I64: wl(o, "\t{}: i64,", f)
+			case .U64: wl(o, "\t{}: u64,", f)
+			case .F64: wl(o, "\t{}: f64,", f)
+			case .Str, .Enum: wl(o, "\t{}: wj.Str,", f)
+			case .Dict: wl(o, "\t{}: wjd_{},", f, n)
+			case .Value: wl(o, "\t{}: wj.JSValue,   // {}", f, webidl.type_text(mb.type))
 			}
-			if mb.default.kind == .None { wl(o, "\thas_%s: bool,", fmt.value(mb.name)) }
+			if mb.default.kind == .None { wl(o, "\thas_{}: bool,", mb.name) }
 		}
 		if d.members.count == 0 && d.parent == "" { wl(o, "\tunused: i32,") }
 		wl(o, "}")
 	}
 	wl(o, "")
-	enums := collections.array_alloc_make(context.temp_allocator, string, 0)
+	enums := collections.array_make(string, 0, context.temp_allocator)
 	for name in names {
-		for mb in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&g.m.dictionaries, name).members) {
+		for mb in collections.to_slice(&(collections.get(&g.m.dictionaries, name) or_else {}).members) {
 			k, n, _, _ := dict_field_kind(g, mb.type)
-			if k == .Enum && !slice.contains(collections.array_alloc_slice(&enums), n) { collections.array_alloc_append(&enums, n) }
+			if k == .Enum && !slice.contains(collections.to_slice(&enums), n) { collections.append(&enums, n) }
 		}
 	}
-	slice.sort(collections.array_alloc_slice(&enums))
-	for e in collections.array_alloc_slice(&enums) {
-		def := collections.map_alloc_get_or_zero(&g.m.enums, e)
-		w(o, "@(private = \"file\", rodata) wje_%s := [%d]cstring{{ ", fmt.value(e), fmt.value(len(def.values) + 1))
-		for v, i in def.values { w(o, "%s%d = %q", fmt.value(i > 0 ? ", " : ""), fmt.value(i), fmt.value(v)) }
+	slice.sort(collections.to_slice(&enums))
+	for e in collections.to_slice(&enums) {
+		def := (collections.get(&g.m.enums, e) or_else {})
+		w(o, "@(private = \"file\", rodata) wje_{} := [{}]cstring{{ ", e, len(def.values) + 1)
+		for v, i in def.values { w(o, "{}{} = {:q}", i > 0 ? ", " : "", i, v) }
 		wl(o, " }")
 	}
 	wl(o, "")
 	for name in names {
-		d := collections.map_alloc_get_or_zero(&g.m.dictionaries, name)
-		wl(o, "wjd_%s_free :: proc \"c\" (ctx: ^wj.Context, d: ^wjd_%s) {{", fmt.value(name), fmt.value(name))
+		d := (collections.get(&g.m.dictionaries, name) or_else {})
+		wl(o, "wjd_{}_free :: proc \"c\" (ctx: ^wj.Context, d: ^wjd_{}) {{", name, name)
 		wl(o, "\t_ = ctx; _ = d")
-		if d.parent != "" && collections.map_alloc_get_or_zero(&g.m.dictionaries, d.parent) != nil { wl(o, "\twjd_%s_free(ctx, &d.base)", fmt.value(d.parent)) }
-		for mb in collections.array_alloc_slice(&d.members) {
+		if d.parent != "" && (collections.get(&g.m.dictionaries, d.parent) or_else {}) != nil { wl(o, "\twjd_{}_free(ctx, &d.base)", d.parent) }
+		for mb in collections.to_slice(&d.members) {
 			k, n, _, _ := dict_field_kind(g, mb.type)
 			f := oid(mb.name)
 			#partial switch k {
-			case .Str, .Enum: wl(o, "\twj.wj_str_free(ctx, &d.%s)", fmt.value(f))
-			case .Dict: wl(o, "\twjd_%s_free(ctx, &d.%s)", fmt.value(n), fmt.value(f))
-			case .Value: wl(o, "\twj.JS_FreeValue(ctx, d.%s); d.%s = wj.UNDEFINED", fmt.value(f), fmt.value(f))
+			case .Str, .Enum: wl(o, "\twj.wj_str_free(ctx, &d.{})", f)
+			case .Dict: wl(o, "\twjd_{}_free(ctx, &d.{})", n, f)
+			case .Value: wl(o, "\twj.JS_FreeValue(ctx, d.{}); d.{} = wj.UNDEFINED", f, f)
 			}
 		}
 		wl(o, "}")
 		wl(o, "")
-		fail := fmt.printf_alloc(context.temp_allocator, "{ wjd_%s_free(ctx, out); return false }", fmt.value(name))
-		wl(o, "wjd_%s_from :: proc \"c\" (ctx: ^wj.Context, v: wj.JSValue, out: ^wjd_%s) -> bool {{", fmt.value(name), fmt.value(name))
+		fail := fmt.temp("{{ wjd_{}_free(ctx, out); return false }}", name)
+		wl(o, "wjd_{}_from :: proc \"c\" (ctx: ^wj.Context, v: wj.JSValue, out: ^wjd_{}) -> bool {{", name, name)
 		wl(o, "\tout^ = {}")
-		for mb in collections.array_alloc_slice(&d.members) {
+		for mb in collections.to_slice(&d.members) {
 			k, _, _, _ := dict_field_kind(g, mb.type)
-			if k == .Value { wl(o, "\tout.%s = wj.UNDEFINED", fmt.value(oid(mb.name))) }
+			if k == .Value { wl(o, "\tout.{} = wj.UNDEFINED", oid(mb.name)) }
 		}
-		if d.parent != "" && collections.map_alloc_get_or_zero(&g.m.dictionaries, d.parent) != nil {
-			wl(o, "\tif !wjd_%s_from(ctx, v, &out.base) %s", fmt.value(d.parent), fmt.value(fail))
+		if d.parent != "" && (collections.get(&g.m.dictionaries, d.parent) or_else {}) != nil {
+			wl(o, "\tif !wjd_{}_from(ctx, v, &out.base) {}", d.parent, fail)
 		}
 		wl(o, "\tis_object := wj.is_object(v)")
-		wl(o, "\tif !is_object && !wj.is_undefined(v) && !wj.is_null(v) {{ wj.JS_ThrowTypeError(ctx, \"The provided value is not of type '%s'.\"); %s }}", fmt.value(name), fmt.value(fail))
-		for mb in collections.array_alloc_slice(&d.members) {
+		wl(o, "\tif !is_object && !wj.is_undefined(v) && !wj.is_null(v) {{ wj.JS_ThrowTypeError(ctx, \"The provided value is not of type '{}'.\"); {} }}", name, fail)
+		for mb in collections.to_slice(&d.members) {
 			k, n, bits, restricted := dict_field_kind(g, mb.type)
 			f := oid(mb.name)
 			wl(o, "\t{")
-			wl(o, "\t\tx := wj.JS_GetPropertyStr(ctx, v, %q) if is_object else wj.UNDEFINED", fmt.value(mb.name))
-			wl(o, "\t\tif wj.is_exception(x) %s", fmt.value(fail))
+			wl(o, "\t\tx := wj.JS_GetPropertyStr(ctx, v, {:q}) if is_object else wj.UNDEFINED", mb.name)
+			wl(o, "\t\tif wj.is_exception(x) {}", fail)
 			if mb.required {
-				wl(o, "\t\tif wj.is_undefined(x) {{ wj.JS_ThrowTypeError(ctx, \"Failed to read the '%s' property from '%s': Required member is undefined.\"); %s }}", fmt.value(mb.name), fmt.value(name), fmt.value(fail))
+				wl(o, "\t\tif wj.is_undefined(x) {{ wj.JS_ThrowTypeError(ctx, \"Failed to read the '{}' property from '{}': Required member is undefined.\"); {} }}", mb.name, name, fail)
 			}
 			def := mb.default
 			wl(o, "\t\tif wj.is_undefined(x) {")
 			switch k {
-			case .Bool: if def.kind == .True { wl(o, "\t\t\tout.%s = true", fmt.value(f)) }
+			case .Bool: if def.kind == .True { wl(o, "\t\t\tout.{} = true", f) }
 			case .I32, .U32, .I64, .U64, .F64:
-				if def.kind == .Number { wl(o, "\t\t\tout.%s = %s", fmt.value(f), fmt.value(odin_num(def.text))) }
+				if def.kind == .Number { wl(o, "\t\t\tout.{} = {}", f, odin_num(def.text)) }
 			case .Str, .Enum:
-				if def.kind == .String { wl(o, "\t\t\tout.%s.ptr = raw_data(string(%q)); out.%s.len = %d", fmt.value(f), fmt.value(def.text), fmt.value(f), fmt.value(len(def.text))) }
+				if def.kind == .String { wl(o, "\t\t\tout.{}.ptr = raw_data(string({:q})); out.{}.len = {}", f, def.text, f, len(def.text)) }
 			case .Dict:
-				if !dict_has_required(g, n) { wl(o, "\t\t\tif !wjd_%s_from(ctx, wj.UNDEFINED, &out.%s) %s", fmt.value(n), fmt.value(f), fmt.value(fail)) }
+				if !dict_has_required(g, n) { wl(o, "\t\t\tif !wjd_{}_from(ctx, wj.UNDEFINED, &out.{}) {}", n, f, fail) }
 			case .Value:
-				if def.kind == .Null { wl(o, "\t\t\tout.%s = wj.NULL", fmt.value(f)) }
+				if def.kind == .Null { wl(o, "\t\t\tout.{} = wj.NULL", f) }
 			}
 			wl(o, "\t\t} else {")
-			if def.kind == .None { wl(o, "\t\t\tout.has_%s = true", fmt.value(mb.name)) }
+			if def.kind == .None { wl(o, "\t\t\tout.has_{} = true", mb.name) }
 			rtt := webidl.resolve(g.m, mb.type)
 			range := webidl.attr_has(rtt.attrs, "EnforceRange") ? "wj.ENFORCE_RANGE" : webidl.attr_has(rtt.attrs, "Clamp") ? "wj.CLAMP" : "0"
-			okline := fmt.printf_alloc(context.temp_allocator, "\t\t\tif !ok { wj.JS_FreeValue(ctx, x); wjd_%s_free(ctx, out); return false }", fmt.value(name))
+			okline := fmt.temp("\t\t\tif !ok {{ wj.JS_FreeValue(ctx, x); wjd_{}_free(ctx, out); return false }}", name)
 			switch k {
-			case .Bool: wl(o, "\t\t\tout.%s = wj.JS_ToBool(ctx, x) != 0", fmt.value(f)); okline = ""
-			case .I32: wl(o, "\t\t\tok := wj.wj_to_int32(ctx, x, &out.%s, %d, %s)", fmt.value(f), fmt.value(bits), fmt.value(range))
-			case .U32: wl(o, "\t\t\tok := wj.wj_to_uint32(ctx, x, &out.%s, %d, %s)", fmt.value(f), fmt.value(bits), fmt.value(range))
-			case .I64: wl(o, "\t\t\tok := wj.wj_to_int64(ctx, x, &out.%s, %s)", fmt.value(f), fmt.value(range))
-			case .U64: wl(o, "\t\t\tok := wj.wj_to_uint64(ctx, x, &out.%s, %s)", fmt.value(f), fmt.value(range))
-			case .F64: wl(o, "\t\t\tok := wj.wj_to_double(ctx, x, &out.%s, %v)", fmt.value(f), fmt.value(restricted))
-			case .Str: wl(o, "\t\t\tok := wj.wj_to_str(ctx, x, &out.%s, 0, \"\")", fmt.value(f))
+			case .Bool: wl(o, "\t\t\tout.{} = wj.JS_ToBool(ctx, x) != 0", f); okline = ""
+			case .I32: wl(o, "\t\t\tok := wj.wj_to_int32(ctx, x, &out.{}, {}, {})", f, bits, range)
+			case .U32: wl(o, "\t\t\tok := wj.wj_to_uint32(ctx, x, &out.{}, {}, {})", f, bits, range)
+			case .I64: wl(o, "\t\t\tok := wj.wj_to_int64(ctx, x, &out.{}, {})", f, range)
+			case .U64: wl(o, "\t\t\tok := wj.wj_to_uint64(ctx, x, &out.{}, {})", f, range)
+			case .F64: wl(o, "\t\t\tok := wj.wj_to_double(ctx, x, &out.{}, {})", f, restricted)
+			case .Str: wl(o, "\t\t\tok := wj.wj_to_str(ctx, x, &out.{}, 0, \"\")", f)
 			case .Enum:
-				wl(o, "\t\t\tok := wj.wj_to_str(ctx, x, &out.%s, 0, \"\") && wj.wj_check_enum(ctx, &out.%s, &wje_%s[0], %q)", fmt.value(f), fmt.value(f), fmt.value(n), fmt.value(n))
-			case .Dict: wl(o, "\t\t\tok := wjd_%s_from(ctx, x, &out.%s)", fmt.value(n), fmt.value(f))
-			case .Value: wl(o, "\t\t\tout.%s = wj.JS_DupValue(ctx, x)", fmt.value(f)); okline = ""
+				wl(o, "\t\t\tok := wj.wj_to_str(ctx, x, &out.{}, 0, \"\") && wj.wj_check_enum(ctx, &out.{}, &wje_{}[0], {:q})", f, f, n, n)
+			case .Dict: wl(o, "\t\t\tok := wjd_{}_from(ctx, x, &out.{})", n, f)
+			case .Value: wl(o, "\t\t\tout.{} = wj.JS_DupValue(ctx, x)", f); okline = ""
 			}
-			if okline != "" { wl(o, "%s", fmt.value(okline)) }
+			if okline != "" { wl(o, "{}", okline) }
 			wl(o, "\t\t}")
 			wl(o, "\t\twj.JS_FreeValue(ctx, x)")
 			wl(o, "\t}")
@@ -890,23 +888,23 @@ emit_dicts_odin :: proc(g: ^Gen, o: ^strings.Allocator_Builder) {
 @(private)
 odin_flag_list :: proc(f: []string) -> string {
 	if len(f) == 0 { return "0" }
-	return (strings.join(context.temp_allocator, f, " | ") or_else "")
+	return (strings.join(f, " | ", context.temp_allocator) or_else "")
 }
 
 @(private)
 add_flag :: proc(flags: string, extra: string) -> string {
 	if flags == "0" { return extra }
-	return (strings.concatenate(context.temp_allocator, []string{flags, " | ", extra}) or_else "")
+	return (strings.concatenate([]string{flags, " | ", extra}, context.temp_allocator) or_else "")
 }
 
 @(private)
 glue_member_flags :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, mi: Member_Impl) -> string {
 	s := member_flags(g, it, mb, mi)
 	if s == "0" { return "0" }
-	parts := strings.split_alloc(context.temp_allocator, s, " | ")
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for p in parts { collections.array_alloc_append(&out, fmt.printf_alloc(context.temp_allocator, "wj.%s", fmt.value(strings.trim_prefix(p, "WJ_")))) }
-	return odin_flag_list(collections.array_alloc_slice(&out))
+	parts := (strings.split(s, " | ", context.temp_allocator) or_else nil)
+	out := collections.array_make(string, 0, context.temp_allocator)
+	for p in parts { collections.append(&out, fmt.temp("wj.{}", strings.trim_prefix(p, "WJ_"))) }
+	return odin_flag_list(collections.to_slice(&out))
 }
 
 // The text of a table entry for a function symbol of the glue: the hand-written one or a generated one.
@@ -915,54 +913,54 @@ fn_ref :: proc(name: string) -> string {
 	if name == "" { return "nil" }
 	if strings.has_prefix(name, "wj.") { return name }
 	if strings.has_prefix(name, "wjr_") { return raw_ref(name) }
-	if strings.has_prefix(name, "wj_") { return fmt.printf_alloc(context.temp_allocator, "wj.%s", fmt.value(name)) }
+	if strings.has_prefix(name, "wj_") { return fmt.temp("wj.{}", name) }
 	return name
 }
 
 @(private)
-emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Allocator_Builder) {
+emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Builder) {
 	total := g.included.count
 	wl(o, "// ---- static member, constant, and interface tables ----")
 	wl(o, "")
 
-	member_offsets := memory.allocator_make_slice(context.temp_allocator, int, int(total))
-	member_counts := memory.allocator_make_slice(context.temp_allocator, int, int(total))
-	members_buf := strings.allocator_builder_make(context.temp_allocator)
-	const_vals := collections.array_alloc_make(context.temp_allocator, f64, 0)
-	const_idx := collections.map_alloc_make(context.temp_allocator, u64, i32, 64)
+	member_offsets := (memory.make_slice(int, int(total), context.temp_allocator) or_else nil)
+	member_counts := (memory.make_slice(int, int(total), context.temp_allocator) or_else nil)
+	members_buf := strings.builder_make(0, context.temp_allocator)
+	const_vals := collections.array_make(f64, 0, context.temp_allocator)
+	const_idx := collections.map_make(u64, i32, 64, context.temp_allocator)
 	add_const :: proc(vals: ^collections.Array(f64), idx: ^collections.Map(u64, i32), v: f64) -> i32 {
 		bits := transmute(u64)v
-		if k, ok := collections.map_alloc_get(idx, bits); ok { return k }
+		if k, ok := collections.get(idx, bits); ok { return k }
 		k := i32(vals.count)
-		collections.array_alloc_append(vals, v)
-		collections.map_alloc_set(idx, bits, k)
+		collections.append(vals, v)
+		collections.set(idx, bits, k)
 		return k
 	}
 
 	flat_idx := 0
-	for it, i in collections.array_alloc_slice(&g.included) {
-		names_done := collections.map_alloc_make(context.temp_allocator, string, bool, 16)
+	for it, i in collections.to_slice(&g.included) {
+		names_done := collections.map_make(string, bool, 16, context.temp_allocator)
 		member_offsets[i] = flat_idx
 		count := 0
-		add_m :: proc(buf: ^strings.Allocator_Builder, flat: ^int, n: ^int, text: string) {
-			fmt.printf_builder(buf, "\t%s,\n", fmt.value(text))
+		add_m :: proc(buf: ^strings.Builder, flat: ^int, n: ^int, text: string) {
+			fmt.write(buf, "\t{},\n", text)
 			flat^ += 1
 			n^ += 1
 		}
-		for mb, j in collections.array_alloc_slice(&it.members) {
+		for mb, j in collections.to_slice(&it.members) {
 			mi := impls[i][j]
-			key := fmt.printf_alloc(context.temp_allocator, "%d|%v|%s", fmt.value(int(mb.kind)), fmt.value(mb.static_), fmt.value(mb.name))
+			key := fmt.temp("{}|{}|{}", int(mb.kind), mb.static_, mb.name)
 			if mb.kind == .Operation && mb.name == "" { continue }
 			if mb.kind == .Constructor || mb.kind == .Iterable || mb.kind == .Async_Iterable || mb.kind == .Maplike || mb.kind == .Setlike { continue }
-			if collections.map_alloc_get_or_zero(&names_done, key) { continue }
-			collections.map_alloc_set(&names_done, key, true)
+			if (collections.get(&names_done, key) or_else {}) { continue }
+			collections.set(&names_done, key, true)
 			flags := glue_member_flags(g, it, mb, mi)
 			switch mb.kind {
 			case .Const:
 				v := webidl.number_value(mb.value)
 				if mb.value == "true" { v = 1 } else if mb.value == "false" { v = 0 }
 				ci := add_const(&const_vals, &const_idx, v)
-				add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = %q, kind = wj.M_CONSTANT, magic = %d}", fmt.value(mb.name), fmt.value(ci)))
+				add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = {:q}, kind = wj.M_CONSTANT, magic = {}}}", mb.name, ci))
 			case .Attribute:
 				kind := mb.static_ ? "wj.M_STATIC_ATTRIBUTE" : "wj.M_ATTRIBUTE"
 				if mi.kind == .None && !mb.readonly { flags = add_flag(flags, "wj.F_SETTER_UNSUPPORTED") }
@@ -970,154 +968,151 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Allocator_
 				if webidl.attr_has(mb.attrs, "SameObject") { g.same_object_count += 1 }
 				g_magic := mi.fn_magic
 				s_magic := mi.set_magic
-				mb_str := strings.allocator_builder_make(context.temp_allocator)
-				fmt.printf_builder(&mb_str, "{name = %q, kind = %s", fmt.value(mb.name), fmt.value(kind))
-				if flags != "0" { fmt.printf_builder(&mb_str, ", flags = %s", fmt.value(flags)) }
-				if so != 0 { fmt.printf_builder(&mb_str, ", length = %d", fmt.value(so)) }
+				mb_str := strings.builder_make(0, context.temp_allocator)
+				fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
+				if flags != "0" { fmt.write(&mb_str, ", flags = {}", flags) }
+				if so != 0 { fmt.write(&mb_str, ", length = {}", so) }
 				if mi.fn_kind != 0 {
-					fmt.printf_builder(&mb_str, ", get_kind = %d", fmt.value(mi.fn_kind))
-					if g_magic != 0 { fmt.printf_builder(&mb_str, ", magic = %d", fmt.value(g_magic)) }
+					fmt.write(&mb_str, ", get_kind = {}", mi.fn_kind)
+					if g_magic != 0 { fmt.write(&mb_str, ", magic = {}", g_magic) }
 				} else if mi.fn != "" {
-					fmt.printf_builder(&mb_str, ", get = %s", fmt.value(fn_ref(mi.fn)))
+					fmt.write(&mb_str, ", get = {}", fn_ref(mi.fn))
 				}
 				if mi.set_magic_kind != 0 {
-					fmt.printf_builder(&mb_str, ", set_kind = %d", fmt.value(mi.set_magic_kind))
-					if s_magic != 0 { fmt.printf_builder(&mb_str, ", set_magic = %d", fmt.value(s_magic)) }
+					fmt.write(&mb_str, ", set_kind = {}", mi.set_magic_kind)
+					if s_magic != 0 { fmt.write(&mb_str, ", set_magic = {}", s_magic) }
 				} else if mi.set_fn != "" {
-					fmt.printf_builder(&mb_str, ", set = %s", fmt.value(fn_ref(mi.set_fn)))
+					fmt.write(&mb_str, ", set = {}", fn_ref(mi.set_fn))
 				}
-				strings.allocator_builder_append_byte(&mb_str, '}')
-				add_m(&members_buf, &flat_idx, &count, strings.allocator_builder_to_string(&mb_str))
+				strings.builder_write_byte(&mb_str, '}')
+				add_m(&members_buf, &flat_idx, &count, strings.to_string(&mb_str))
 				if mb.stringifier {
 					if mi.fn_kind != 0 {
-						add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = \"toString\", kind = wj.M_METHOD, fn = wj.wj_stringifier, get_kind = %d, magic = %d}", fmt.value(mi.fn_kind), fmt.value(g_magic)))
+						add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = \"toString\", kind = wj.M_METHOD, fn = wj.wj_stringifier, get_kind = {}, magic = {}}}", mi.fn_kind, g_magic))
 					} else {
-						add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = \"toString\", kind = wj.M_METHOD, fn = wj.wj_stringifier, get = %s}", fmt.value(fn_ref(mi.fn))))
+						add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = \"toString\", kind = wj.M_METHOD, fn = wj.wj_stringifier, get = {}}}", fn_ref(mi.fn)))
 					}
 				}
 			case .Operation:
 				kind := mb.static_ ? "wj.M_STATIC_METHOD" : "wj.M_METHOD"
 				op_len := op_length(it, mb)
-				mb_str := strings.allocator_builder_make(context.temp_allocator)
-				fmt.printf_builder(&mb_str, "{name = %q, kind = %s", fmt.value(mb.name), fmt.value(kind))
-				if flags != "0" { fmt.printf_builder(&mb_str, ", flags = %s", fmt.value(flags)) }
-				if op_len != 0 { fmt.printf_builder(&mb_str, ", length = %d", fmt.value(op_len)) }
+				mb_str := strings.builder_make(0, context.temp_allocator)
+				fmt.write(&mb_str, "{{name = {:q}, kind = {}", mb.name, kind)
+				if flags != "0" { fmt.write(&mb_str, ", flags = {}", flags) }
+				if op_len != 0 { fmt.write(&mb_str, ", length = {}", op_len) }
 				if mi.fn_kind != 0 {
-					fmt.printf_builder(&mb_str, ", fn_kind = %d", fmt.value(mi.fn_kind))
-					if mi.fn_magic != 0 { fmt.printf_builder(&mb_str, ", magic = %d", fmt.value(mi.fn_magic)) }
+					fmt.write(&mb_str, ", fn_kind = {}", mi.fn_kind)
+					if mi.fn_magic != 0 { fmt.write(&mb_str, ", magic = {}", mi.fn_magic) }
 				} else if mi.fn != "" {
-					fmt.printf_builder(&mb_str, ", fn = %s", fmt.value(fn_ref(mi.fn)))
+					fmt.write(&mb_str, ", fn = {}", fn_ref(mi.fn))
 				}
-				strings.allocator_builder_append_byte(&mb_str, '}')
-				add_m(&members_buf, &flat_idx, &count, strings.allocator_builder_to_string(&mb_str))
+				strings.builder_write_byte(&mb_str, '}')
+				add_m(&members_buf, &flat_idx, &count, strings.to_string(&mb_str))
 			case .Stringifier:
-				add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = \"toString\", kind = wj.M_METHOD, fn = %s}", fmt.value(fn_ref(mi.fn))))
+				add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = \"toString\", kind = wj.M_METHOD, fn = {}}}", fn_ref(mi.fn)))
 			case .Constructor, .Iterable, .Async_Iterable, .Maplike, .Setlike:
 			}
 		}
-		for mb in collections.array_alloc_slice(&it.members) {
+		for mb in collections.to_slice(&it.members) {
 			if mb.kind != .Iterable && mb.kind != .Maplike && mb.kind != .Setlike && mb.kind != .Async_Iterable { continue }
 			if mb.kind == .Iterable && mb.key_type == nil && has_indexed_getter(it) { continue }
 			for name in ([]string{"entries", "keys", "values", "forEach"}) {
-				r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_%s", fmt.value(it.name), fmt.value(name))
-				if collections.map_alloc_get_or_zero(&g.raw, r) { add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = %q, kind = wj.M_METHOD, length = %d, fn = %s}", fmt.value(name), fmt.value(name == "forEach" ? 1 : 0), fmt.value(raw_ref(r)))) }
+				r := fmt.temp("wjr_{}_{}", it.name, name)
+				if (collections.get(&g.raw, r) or_else {}) { add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = {:q}, kind = wj.M_METHOD, length = {}, fn = {}}}", name, name == "forEach" ? 1 : 0, raw_ref(r))) }
 			}
 			for name in ([]string{"get", "has", "set", "add", "delete", "clear", "size"}) {
 				if mb.kind != .Maplike && mb.kind != .Setlike { break }
-				r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_%s", fmt.value(it.name), fmt.value(name))
-				if name == "size" { r = fmt.printf_alloc(context.temp_allocator, "wjr_%s_get_size", fmt.value(it.name)) }
-				if !collections.map_alloc_get_or_zero(&g.raw, r) { continue }
+				r := fmt.temp("wjr_{}_{}", it.name, name)
+				if name == "size" { r = fmt.temp("wjr_{}_get_size", it.name) }
+				if !(collections.get(&g.raw, r) or_else {}) { continue }
 				if name == "size" {
-					add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = \"size\", kind = wj.M_ATTRIBUTE, get = %s}", fmt.value(raw_ref(r))))
+					add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = \"size\", kind = wj.M_ATTRIBUTE, get = {}}}", raw_ref(r)))
 				} else {
-					add_m(&members_buf, &flat_idx, &count, fmt.printf_alloc(context.temp_allocator, "{name = %q, kind = wj.M_METHOD, length = %d, fn = %s}", fmt.value(name), fmt.value(name == "set" ? 2 : name == "clear" ? 0 : 1), fmt.value(raw_ref(r))))
+					add_m(&members_buf, &flat_idx, &count, fmt.temp("{{name = {:q}, kind = wj.M_METHOD, length = {}, fn = {}}}", name, name == "set" ? 2 : name == "clear" ? 0 : 1, raw_ref(r)))
 				}
 			}
 		}
 		member_counts[i] = count
-		collections.map_alloc_set(&g.counts, it.name, {count, count})
+		collections.set(&g.counts, it.name, {count, count})
 	}
 
 	wl(o, "@(private = \"file\", rodata)")
-	wl(o, "the_constants := [%d]f64{{", fmt.value(const_vals.count))
-	for v, i in collections.array_alloc_slice(&const_vals) {
+	wl(o, "the_constants := [{}]f64{{", const_vals.count)
+	for v, i in collections.to_slice(&const_vals) {
 		if i % 8 == 0 { w(o, "\t") }
-		w(o, "%v,", fmt.value(v))
+		w(o, "{},", v)
 		if i % 8 == 7 || i == const_vals.count - 1 { wl(o, "") } else { w(o, " ") }
 	}
 	wl(o, "}")
 	wl(o, "")
 
 	wl(o, "@(private = \"file\", rodata)")
-	wl(o, "the_members := [%d]wj.Member{{", fmt.value(flat_idx))
-	w(o, "%s", fmt.value(strings.allocator_builder_to_string(&members_buf)))
+	wl(o, "the_members := [{}]wj.Member{{", flat_idx)
+	w(o, "{}", strings.to_string(&members_buf))
 	wl(o, "}")
 	wl(o, "")
 
 	wl(o, "@(private = \"file\", rodata)")
-	wl(o, "the_interfaces := [%d]wj.Interface{{", fmt.value(total))
-	for it, i in collections.array_alloc_slice(&g.included) {
+	wl(o, "the_interfaces := [{}]wj.Interface{{", total)
+	for it, i in collections.to_slice(&g.included) {
 		parent := -1
-		if it.parent_ref != nil { parent = collections.map_alloc_get(&g.index_of, it.parent_ref.name) or_else -1 }
-		ex := collections.array_alloc_make(context.temp_allocator, string, 0)
-		if .Window in it.exposed { collections.array_alloc_append(&ex, "wj.EXPOSE_WINDOW") }
-		if .Dedicated_Worker in it.exposed { collections.array_alloc_append(&ex, "wj.EXPOSE_WORKER") }
-		if .Shared_Worker in it.exposed { collections.array_alloc_append(&ex, "wj.EXPOSE_SHARED_WORKER") }
-		if .Service_Worker in it.exposed { collections.array_alloc_append(&ex, "wj.EXPOSE_SERVICE_WORKER") }
-		flags := collections.array_alloc_make(context.temp_allocator, string, 0)
-		if webidl.attr_has(it.attrs, "Global") { collections.array_alloc_append(&flags, "wj.I_GLOBAL") }
-		if webidl.attr_has(it.attrs, "LegacyNoInterfaceObject") { collections.array_alloc_append(&flags, "wj.I_NO_INTERFACE_OBJECT") }
-		if it.kind == .Namespace { collections.array_alloc_append(&flags, "wj.I_NAMESPACE") }
-		if it.kind == .Callback_Interface { collections.array_alloc_append(&flags, "wj.I_CALLBACK") }
-		if !collections.map_alloc_get_or_zero(&g.supported, it.name) { collections.array_alloc_append(&flags, "wj.I_UNSUPPORTED") }
-		if webidl.attr_has(it.attrs, "LegacyOverrideBuiltIns") { collections.array_alloc_append(&flags, "wj.I_OVERRIDE_BUILTINS") }
-		if webidl.attr_has(it.attrs, "LegacyUnenumerableNamedProperties") { collections.array_alloc_append(&flags, "wj.I_UNENUMERABLE_NAMED") }
-		if webidl.attr_has(it.attrs, "SecureContext") { collections.array_alloc_append(&flags, "wj.I_SECURE") }
+		if it.parent_ref != nil { parent = collections.get(&g.index_of, it.parent_ref.name) or_else -1 }
+		ex := collections.array_make(string, 0, context.temp_allocator)
+		if .Window in it.exposed { collections.append(&ex, "wj.EXPOSE_WINDOW") }
+		if .Dedicated_Worker in it.exposed { collections.append(&ex, "wj.EXPOSE_WORKER") }
+		if .Shared_Worker in it.exposed { collections.append(&ex, "wj.EXPOSE_SHARED_WORKER") }
+		if .Service_Worker in it.exposed { collections.append(&ex, "wj.EXPOSE_SERVICE_WORKER") }
+		flags := collections.array_make(string, 0, context.temp_allocator)
+		if webidl.attr_has(it.attrs, "Global") { collections.append(&flags, "wj.I_GLOBAL") }
+		if webidl.attr_has(it.attrs, "LegacyNoInterfaceObject") { collections.append(&flags, "wj.I_NO_INTERFACE_OBJECT") }
+		if it.kind == .Namespace { collections.append(&flags, "wj.I_NAMESPACE") }
+		if it.kind == .Callback_Interface { collections.append(&flags, "wj.I_CALLBACK") }
+		if !(collections.get(&g.supported, it.name) or_else {}) { collections.append(&flags, "wj.I_UNSUPPORTED") }
+		if webidl.attr_has(it.attrs, "LegacyOverrideBuiltIns") { collections.append(&flags, "wj.I_OVERRIDE_BUILTINS") }
+		if webidl.attr_has(it.attrs, "LegacyUnenumerableNamedProperties") { collections.append(&flags, "wj.I_UNENUMERABLE_NAMED") }
+		if webidl.attr_has(it.attrs, "SecureContext") { collections.append(&flags, "wj.I_SECURE") }
 		unforgeable := webidl.attr_has(it.attrs, "LegacyUnforgeable")
-		for mb in collections.array_alloc_slice(&it.members) { if webidl.attr_has(mb.attrs, "LegacyUnforgeable") { unforgeable = true } }
-		if unforgeable { collections.array_alloc_append(&flags, "wj.I_HAS_UNFORGEABLE") }
+		for mb in collections.to_slice(&it.members) { if webidl.attr_has(mb.attrs, "LegacyUnforgeable") { unforgeable = true } }
+		if unforgeable { collections.append(&flags, "wj.I_HAS_UNFORGEABLE") }
 		indexed := has_indexed_getter(it)
 		iterable := false
-		for mb in collections.array_alloc_slice(&it.members) { if mb.kind == .Iterable && mb.key_type == nil && indexed { collections.array_alloc_append(&flags, "wj.I_ARRAY_ITERATOR"); iterable = true; break } }
+		for mb in collections.to_slice(&it.members) { if mb.kind == .Iterable && mb.key_type == nil && indexed { collections.append(&flags, "wj.I_ARRAY_ITERATOR"); iterable = true; break } }
 		if indexed && !iterable && it.kind == .Interface {
 			own := false
-			for mb in collections.array_alloc_slice(&it.members) { if mb.kind == .Operation && mb.special == .Getter && len(mb.args) == 1 { own = true; break } }
-			if own { collections.array_alloc_append(&flags, "wj.I_INDEXED_ITERATOR") }
+			for mb in collections.to_slice(&it.members) { if mb.kind == .Operation && mb.special == .Getter && len(mb.args) == 1 { own = true; break } }
+			if own { collections.append(&flags, "wj.I_INDEXED_ITERATOR") }
 		}
 		kinds := [Class_Kind]string{.Plain = "wj.CLASS_PLAIN", .Indexed = "wj.CLASS_INDEXED", .Named = "wj.CLASS_NAMED"}
 		class_kind := kinds[class_kind_of(g, it)]
 		ctor := "nil"
 		ctor_len := 0
 		has_ctor := false
-		for mb in collections.array_alloc_slice(&it.members) {
+		for mb in collections.to_slice(&it.members) {
 			if mb.kind != .Constructor { continue }
 			has_ctor = true
 			n := 0
 			for a in mb.args { if a.optional || a.variadic { break }; n += 1 }
 			if ctor_len == 0 || n < ctor_len { ctor_len = n }
 		}
-		if r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_constructor", fmt.value(it.name)); collections.map_alloc_get_or_zero(&g.raw, r) { ctor = raw_ref(r) }
-		if has_ctor && ctor == "nil" { collections.array_alloc_append(&flags, "wj.I_CTOR_UNSUPPORTED") }
+		if r := fmt.temp("wjr_{}_constructor", it.name); (collections.get(&g.raw, r) or_else {}) { ctor = raw_ref(r) }
+		if has_ctor && ctor == "nil" { collections.append(&flags, "wj.I_CTOR_UNSUPPORTED") }
 		hook := proc(g: ^Gen, it: ^webidl.Interface, suffix: string) -> string {
-			r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_%s", fmt.value(it.name), fmt.value(suffix))
-			return collections.map_alloc_get_or_zero(&g.raw, r) ? raw_ref(r) : "nil"
+			r := fmt.temp("wjr_{}_{}", it.name, suffix)
+			return (collections.get(&g.raw, r) or_else {}) ? raw_ref(r) : "nil"
 		}
 		alias := "nil"
 		if a, ok := webidl.attr_get(it.attrs, "LegacyWindowAlias"); ok {
-			if a.ident != "" { alias = fmt.printf_alloc(context.temp_allocator, "%q", fmt.value(a.ident)) } else if len(a.list) > 0 { alias = fmt.printf_alloc(context.temp_allocator, "%q", fmt.value(a.list[0])) }
+			if a.ident != "" { alias = fmt.temp("{:q}", a.ident) } else if len(a.list) > 0 { alias = fmt.temp("{:q}", a.list[0]) }
 		}
 		fname, ffn := "nil", "nil"
 		flen := 0
 		if a, ok := webidl.attr_get(it.attrs, "LegacyFactoryFunction"); ok {
-			fname = fmt.printf_alloc(context.temp_allocator, "%q", fmt.value(a.ident))
-			r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_factory", fmt.value(it.name))
-			if collections.map_alloc_get_or_zero(&g.raw, r) { ffn = raw_ref(r) }
+			fname = fmt.temp("{:q}", a.ident)
+			r := fmt.temp("wjr_{}_factory", it.name)
+			if (collections.get(&g.raw, r) or_else {}) { ffn = raw_ref(r) }
 			for x in a.args { if x.optional { break }; flen += 1 }
 		}
-		wl(o, "\t{{name = %q, parent = %d, exposed = u16(%s), flags = u16(%s), class_kind = u8(%s), ctor_length = %d, ctor = %s, members_off = %d, n_members = %d, subtree_end = %d, index_get = %s, length_get = %s, named_get = %s, named_set = %s, named_delete = %s, named_keys = %s, legacy_alias = %s, factory_name = %s, factory = %s, factory_length = %d}},",
-			fmt.value(it.name), fmt.value(parent), fmt.value(odin_flag_list(collections.array_alloc_slice(&ex))), fmt.value(odin_flag_list(collections.array_alloc_slice(&flags))), fmt.value(class_kind), fmt.value(ctor_len), fmt.value(ctor), fmt.value(member_offsets[i]), fmt.value(member_counts[i]), fmt.value(table_subtree_end(g, it)),
-			fmt.value(hook(g, it, "index_get")), fmt.value(hook(g, it, "length_hook")), fmt.value(hook(g, it, "named_get")), fmt.value(hook(g, it, "named_set")), fmt.value(hook(g, it, "named_delete")), fmt.value(hook(g, it, "named_keys")),
-			fmt.value(alias), fmt.value(fname), fmt.value(ffn), fmt.value(flen))
+		wl(o, "\t{{name = {:q}, parent = {}, exposed = u16({}), flags = u16({}), class_kind = u8({}), ctor_length = {}, ctor = {}, members_off = {}, n_members = {}, subtree_end = {}, index_get = {}, length_get = {}, named_get = {}, named_set = {}, named_delete = {}, named_keys = {}, legacy_alias = {}, factory_name = {}, factory = {}, factory_length = {}}},", it.name, parent, odin_flag_list(collections.to_slice(&ex)), odin_flag_list(collections.to_slice(&flags)), class_kind, ctor_len, ctor, member_offsets[i], member_counts[i], table_subtree_end(g, it), hook(g, it, "index_get"), hook(g, it, "length_hook"), hook(g, it, "named_get"), hook(g, it, "named_set"), hook(g, it, "named_delete"), hook(g, it, "named_keys"), alias, fname, ffn, flen)
 	}
 	wl(o, "}")
 	wl(o, "")
@@ -1126,8 +1121,8 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Allocator_
 	wl(o, "\twj.interface_table = raw_data(the_interfaces[:])")
 	wl(o, "\twj.member_table = raw_data(the_members[:])")
 	wl(o, "\twj.constant_table = raw_data(the_constants[:])")
-	wl(o, "\twj.wj_interface_count = %d", fmt.value(total))
-	wl(o, "\twj.wj_same_object_count = %d", fmt.value(g.same_object_count))
+	wl(o, "\twj.wj_interface_count = {}", total)
+	wl(o, "\twj.wj_same_object_count = {}", g.same_object_count)
 	if g.events.count > 0 {
 		wl(o, "\twj.magic_getters[1] = wjg_event_get")
 		wl(o, "\twj.magic_setters[1] = wjg_event_set")
@@ -1141,23 +1136,23 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Allocator_
 	}
 	if g.get_strs.count > 0 {
 		wl(o, "\twj.magic_getters[3] = wjg_imp_get_str")
-		for d, k in collections.array_alloc_slice(&g.get_strs) { wl(o, "\twjg_get_str_fns[%d] = rawptr(%s)", fmt.value(k), fmt.value(d.fn)) }
+		for d, k in collections.to_slice(&g.get_strs) { wl(o, "\twjg_get_str_fns[{}] = rawptr({})", k, d.fn) }
 	}
 	if g.set_strs.count > 0 {
 		wl(o, "\twj.magic_setters[4] = wjg_imp_set_str")
-		for d, k in collections.array_alloc_slice(&g.set_strs) { wl(o, "\twjg_set_str_fns[%d] = rawptr(%s)", fmt.value(k), fmt.value(d.fn)) }
+		for d, k in collections.to_slice(&g.set_strs) { wl(o, "\twjg_set_str_fns[{}] = rawptr({})", k, d.fn) }
 	}
 	if g.get_vals.count > 0 {
 		wl(o, "\twj.magic_getters[4] = wjg_imp_get_val")
-		for d, k in collections.array_alloc_slice(&g.get_vals) { wl(o, "\twjg_get_val_fns[%d] = rawptr(%s)", fmt.value(k), fmt.value(d.fn)) }
+		for d, k in collections.to_slice(&g.get_vals) { wl(o, "\twjg_get_val_fns[{}] = rawptr({})", k, d.fn) }
 	}
 	if g.call0s.count > 0 {
 		wl(o, "\twj.magic_fns[1] = wjg_imp_call0")
-		for d, k in collections.array_alloc_slice(&g.call0s) { wl(o, "\twjg_call0_fns[%d] = rawptr(%s)", fmt.value(k), fmt.value(d.fn)) }
+		for d, k in collections.to_slice(&g.call0s) { wl(o, "\twjg_call0_fns[{}] = rawptr({})", k, d.fn) }
 	}
 	if g.set_vals.count > 0 {
 		wl(o, "\twj.magic_setters[5] = wjg_imp_set_val")
-		for d, k in collections.array_alloc_slice(&g.set_vals) { wl(o, "\twjg_set_val_fns[%d] = rawptr(%s)", fmt.value(k), fmt.value(d.fn)) }
+		for d, k in collections.to_slice(&g.set_vals) { wl(o, "\twjg_set_val_fns[{}] = rawptr({})", k, d.fn) }
 	}
 	wl(o, "}")
 }
@@ -1165,8 +1160,8 @@ emit_tables_odin :: proc(g: ^Gen, impls: [][]Member_Impl, o: ^strings.Allocator_
 // The whole bindings_gen.odin.
 @(private)
 emit_glue_odin :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
-	o := strings.allocator_builder_make(context.allocator)
-	wl(&o, "// %s", fmt.value(GENERATED_BY))
+	o := strings.builder_make(0, context.allocator)
+	wl(&o, "// {}", GENERATED_BY)
 	wl(&o, "// The interface table of the realm and the glue of the members the browser implements (src/tools/bindgen/jsgen).")
 	wl(&o, "package odin_glue")
 	wl(&o, "")
@@ -1175,9 +1170,9 @@ emit_glue_odin :: proc(g: ^Gen, impls: [][]Member_Impl) -> string {
 	wl(&o, "@(private = \"file\") NAN :: f64(0h7FF8_0000_0000_0000)")
 	wl(&o, "@(private = \"file\") INFINITY :: f64(0h7FF0_0000_0000_0000)")
 	wl(&o, "")
-	strings.allocator_builder_append_string(&o, strings.allocator_builder_to_string(&g.o))
+	strings.builder_write_string(&o, strings.to_string(&g.o))
 	emit_magic_thunks_odin(g, &o)
 	emit_dicts_odin(g, &o)
 	emit_tables_odin(g, impls, &o)
-	return strings.allocator_builder_to_string(&o)
+	return strings.to_string(&o)
 }

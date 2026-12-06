@@ -28,7 +28,7 @@ Cosmetic :: struct {
 }
 
 cosmetic_destroy :: proc(c: ^Cosmetic) {
-	collections.array_alloc_destroy(&c.active); collections.array_alloc_destroy(&c.excepted)
+	collections.destroy(&c.active); collections.destroy(&c.excepted)
 	c^ = {}
 }
 
@@ -79,13 +79,13 @@ cosmetic_filter :: proc(e: ^Engine, id: u32) -> Cos_View {
 }
 
 @(private)
-is_excepted :: proc(c: ^Cosmetic, hash: u32) -> bool { return bsearch(collections.array_alloc_slice(&c.excepted), hash) }
+is_excepted :: proc(c: ^Cosmetic, hash: u32) -> bool { return bsearch(collections.to_slice(&c.excepted), hash) }
 
 // The filters of a host. `flags`: what the page's own exceptions already switch off (page_flags).
 cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator: Allocator = context.allocator) -> Cosmetic {
 	c := Cosmetic{host = host}
-	c.active = collections.array_alloc_make(allocator, u32, 16)
-	c.excepted = collections.array_alloc_make(allocator, u32, 4)
+	c.active = collections.array_make(u32, 16, allocator)
+	c.excepted = collections.array_make(u32, 4, allocator)
 	c.cosmetic_hide = .Elemhide not_in flags && .Document not_in flags
 	c.generic_hide = c.cosmetic_hide && .Generichide not_in flags
 	c.specific_hide = c.cosmetic_hide && .Specifichide not_in flags
@@ -94,7 +94,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 	c.n_hashes, _ = host_hash_set(host, c.hashes[:])
 	hs := c.hashes[:c.n_hashes]
 
-	specific := collections.array_alloc_make(context.temp_allocator, u32, 16)
+	specific := collections.array_make(u32, 16, context.temp_allocator)
 	for h in hs {
 		start, ok := multi_find(e.cos_host, h)
 		if !ok { continue }
@@ -103,8 +103,8 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 			v := e.cos_items[i].id
 			id := v & ~LAST_BIT
 			dup := false
-			for s in collections.array_alloc_slice(&specific) { if s == id { dup = true; break } }
-			if !dup && domain_list_ok(e, e.cos[id].src_off, hs) { collections.array_alloc_append(&specific, id) }
+			for s in collections.to_slice(&specific) { if s == id { dup = true; break } }
+			if !dup && domain_list_ok(e, e.cos[id].src_off, hs) { collections.append(&specific, id) }
 			if v & LAST_BIT != 0 { break }
 			i += 1
 		}
@@ -114,9 +114,9 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 		f := &e.cos[id]
 		if .Scriptlet in f.flags && f.sel_len == 0 { c.no_scriptlets = true; return }
 		if .Html in f.flags && f.sel_len == 0 { c.no_html = true; return }
-		collections.array_alloc_append(&c.excepted, f.sel_hash)
+		collections.append(&c.excepted, f.sel_hash)
 	}
-	for id in collections.array_alloc_slice(&specific) { if .Exception in e.cos[id].flags { note_exception(e, &c, id) } }
+	for id in collections.to_slice(&specific) { if .Exception in e.cos[id].flags { note_exception(e, &c, id) } }
 	if e.hdr.cos_generic_exc != NO_LIST {
 		i := e.hdr.cos_generic_exc
 		for {
@@ -127,19 +127,19 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 			i += 1
 		}
 	}
-	slice.sort(collections.array_alloc_slice(&c.excepted))
+	slice.sort(collections.to_slice(&c.excepted))
 
 	hiding :: proc(f: ^Cos_Filter) -> bool {
 		return f.flags & {.Scriptlet, .Html, .Js_Raw} == {}
 	}
-	for id in collections.array_alloc_slice(&specific) {
+	for id in collections.to_slice(&specific) {
 		f := &e.cos[id]
 		if .Exception in f.flags { continue }
 		if is_excepted(&c, f.sel_hash) { continue }
 		if .Scriptlet in f.flags && c.no_scriptlets { continue }
 		if .Html in f.flags && c.no_html { continue }
 		if hiding(f) && !c.specific_hide { continue }
-		collections.array_alloc_append(&c.active, id)
+		collections.append(&c.active, id)
 	}
 	if e.hdr.cos_generic != NO_LIST {
 		i := e.hdr.cos_generic
@@ -155,7 +155,7 @@ cosmetic_for_host :: proc(e: ^Engine, host: string, flags: Page_Flags, allocator
 				case .Js_Raw in f.flags: ok = !c.no_scriptlets
 				case: ok = c.generic_hide
 				}
-				if ok { collections.array_alloc_append(&c.active, id) }
+				if ok { collections.append(&c.active, id) }
 			}
 			if v & LAST_BIT != 0 { break }
 			i += 1
@@ -175,7 +175,7 @@ cosmetic_keyed :: proc(e: ^Engine, c: ^Cosmetic, key: u32, out: ^collections.Arr
 		v := e.cos_items[i].id
 		id := v & ~LAST_BIT
 		f := &e.cos[id]
-		if (f.src_off == 0 || domain_list_ok(e, f.src_off, hs)) && !is_excepted(c, f.sel_hash) { collections.array_alloc_append(out, id) }
+		if (f.src_off == 0 || domain_list_ok(e, f.src_off, hs)) && !is_excepted(c, f.sel_hash) { collections.append(out, id) }
 		if v & LAST_BIT != 0 { break }
 		i += 1
 	}

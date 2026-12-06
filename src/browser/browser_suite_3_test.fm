@@ -125,7 +125,7 @@ sample_tree :: proc(sh: ^page.Session_History, chain: int = 0) {
 	page.session_push(sh, "d", 0)
 	page.session_go(sh, -2)
 	page.session_push(sh, "e", 0, max_entries = 100)
-	for i in 0 ..< chain { page.session_push(sh, fmt.printf_alloc(context.temp_allocator, "x%d", fmt.value(i)), 0, max_entries = 100) }
+	for i in 0 ..< chain { page.session_push(sh, fmt.temp("x{}", i), 0, max_entries = 100) }
 }
 
 @(private = "file")
@@ -142,17 +142,17 @@ tree_layouts_place_without_overlap :: proc(t: ^testing.T) {
 	defer page.session_destroy(&sh)
 	sample_tree(&sh, 6)
 	m: Tree_Model
-	defer collections.array_alloc_destroy(&m.nodes)
+	defer collections.destroy(&m.nodes)
 	tree_model_build(&m, &sh)
 	testing.expect_value(t, m.nodes.count, 11)
 	for l in Tree_Layout {
 		ext := tree_extent(l, m.rows, m.cols)
-		for a, i in collections.array_alloc_slice(&m.nodes) {
+		for a, i in collections.to_slice(&m.nodes) {
 			pa := tree_node_pos(l, a.col, a.row)
 			testing.expect(t, pa.x >= 0 && pa.y >= 0 && pa.x + NODE_SIZE.x <= ext.x + 0.001 && pa.y + NODE_SIZE.y <= ext.y + 0.001)
-			for b, j in collections.array_alloc_slice(&m.nodes) {
+			for b, j in collections.to_slice(&m.nodes) {
 				if j <= i { continue }
-				testing.expect(t, !overlap(pa, tree_node_pos(l, b.col, b.row)), fmt.printf_alloc(context.temp_allocator, "%v %v %v", fmt.value((proc "contextless" (_v: Tree_Layout) -> string { #partial switch _v { case .Horizontal: return "Horizontal"; case .Vertical: return "Vertical"; }; return "" })(l)), fmt.value(a.entry.url), fmt.value(b.entry.url)))
+				testing.expect(t, !overlap(pa, tree_node_pos(l, b.col, b.row)), fmt.temp("{} {} {}", (proc "contextless" (_v: Tree_Layout) -> string { #partial switch _v { case .Horizontal: return "Horizontal"; case .Vertical: return "Vertical"; }; return "" })(l), a.entry.url, b.entry.url))
 			}
 			if a.parent >= 0 {
 				pp := tree_node_pos(l, m.nodes.data[a.parent].col, m.nodes.data[a.parent].row)
@@ -165,7 +165,7 @@ tree_layouts_place_without_overlap :: proc(t: ^testing.T) {
 	}
 	// the current entry and the active path
 	testing.expect(t, m.current >= 0 && m.nodes.data[m.current].entry.url == "x5")
-	for n in collections.array_alloc_slice(&m.nodes) {
+	for n in collections.to_slice(&m.nodes) {
 		on := n.entry.url != "b" && n.entry.url != "c" && n.entry.url != "d"
 		testing.expect(t, n.on_path == on, n.entry.url)
 	}
@@ -183,7 +183,7 @@ tree_camera_math :: proc(t: ^testing.T) {
 	for z in ([]f32{0.1, 0.5, 2, 3.7}) {
 		c2 := cam_zoom_at(c, vc, em, p, z)
 		back := cam_to_screen(c2, vc, em, w)
-		testing.expect(t, abs(back.x - p.x) < 0.01 && abs(back.y - p.y) < 0.01, fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(z), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(back[0]), fmt.value(back[1])))))
+		testing.expect(t, abs(back.x - p.x) < 0.01 && abs(back.y - p.y) < 0.01, fmt.temp("{} {}", z, fmt.temp("[{}, {}]", back[0], back[1])))
 	}
 	// a pan moves the content with the pointer
 	c3 := cam_pan(c, em, {30, -12})
@@ -232,40 +232,40 @@ tree_culling_and_detail :: proc(t: ^testing.T) {
 	defer page.session_destroy(&sh)
 	sample_tree(&sh, 200)
 	m: Tree_Model
-	defer collections.array_alloc_destroy(&m.nodes)
+	defer collections.destroy(&m.nodes)
 	tree_model_build(&m, &sh)
-	out := collections.array_alloc_make(context.allocator, i32, 0)
-	defer collections.array_alloc_destroy(&out)
+	out := collections.array_make(i32, 0, context.allocator)
+	defer collections.destroy(&out)
 	for l in Tree_Layout {
 		ext := tree_extent(l, m.rows, m.cols)
-		tree_cull(collections.array_alloc_slice(&m.nodes), l, {-1, -1}, ext + 1, &out)
+		tree_cull(collections.to_slice(&m.nodes), l, {-1, -1}, ext + 1, &out)
 		testing.expect_value(t, out.count, m.nodes.count)
 		// a small window: exactly the nodes that meet it
 		lo, hi := [2]f32{20, 0}, [2]f32{60, 12}
-		tree_cull(collections.array_alloc_slice(&m.nodes), l, lo, hi, &out)
+		tree_cull(collections.to_slice(&m.nodes), l, lo, hi, &out)
 		testing.expect(t, out.count > 0 && out.count < m.nodes.count)
 		k := 0
-		for n, i in collections.array_alloc_slice(&m.nodes) {
+		for n, i in collections.to_slice(&m.nodes) {
 			p := tree_node_pos(l, n.col, n.row)
 			meets := !(p.x > hi.x || p.y > hi.y || p.x + NODE_SIZE.x < lo.x || p.y + NODE_SIZE.y < lo.y)
 			if meets { testing.expect(t, k < out.count && out.data[k] == i32(i)); k += 1 }
 		}
 		testing.expect_value(t, k, out.count)
-		tree_cull(collections.array_alloc_slice(&m.nodes), l, {-500, -500}, {-400, -400}, &out)
+		tree_cull(collections.to_slice(&m.nodes), l, {-500, -500}, {-400, -400}, &out)
 		testing.expect_value(t, out.count, 0)
 	}
 	// text sizes: exact at a zoom of 1, never above the ideal, few distinct sizes over a continuous zoom
 	testing.expect_value(t, text_size_step(15, 15), 15)
 	testing.expect_value(t, text_size_step(30, 15), 30)
-	sizes := collections.map_alloc_make(context.temp_allocator, f32, bool, 64)
+	sizes := collections.map_make(f32, bool, 64, context.temp_allocator)
 	prev: f32 = 0
 	for px := f32(6); px < 60; px += 0.1 {
 		fs := text_size_step(px, 15)
-		testing.expect(t, fs <= px + 0.01 && fs >= prev, fmt.printf_alloc(context.temp_allocator, "%v %v %v", fmt.value(px), fmt.value(fs), fmt.value(prev)))
+		testing.expect(t, fs <= px + 0.01 && fs >= prev, fmt.temp("{} {} {}", px, fs, prev))
 		prev = fs
-		collections.map_alloc_set(&sizes, fs, true)
+		collections.set(&sizes, fs, true)
 	}
-	testing.expect(t, sizes.count < 40, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(sizes.count)))   // (54 whole pixels in that range)
+	testing.expect(t, sizes.count < 40, fmt.temp("{}", sizes.count))   // (54 whole pixels in that range)
 	testing.expect_value(t, tree_detail(15), Tree_Detail.Full)
 	testing.expect_value(t, tree_detail(9), Tree_Detail.Title)
 	testing.expect_value(t, tree_detail(5), Tree_Detail.Icon)
@@ -280,8 +280,8 @@ tree_takes_its_events :: proc(t: ^testing.T) {
 	defer page_render_test_unlock()
 	app := app_make()
 	defer app_free(app)   // (the tab with it)
-	active_window(app).ui = memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, active_window(app).ui)
+	active_window(app).ui = (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(active_window(app).ui, context.allocator)
 	ui.init(active_window(app).ui, nil, nil)
 	defer ui.destroy(active_window(app).ui)
 	tab := tab_new_bare(app, active_window(app))
@@ -323,29 +323,29 @@ tree_large_model_is_cheap :: proc(t: ^testing.T) {
 	defer page.session_destroy(&sh)
 	page.session_set_limits(&sh, 100, 100_000)
 	for i in 0 ..< 5000 {
-		page.session_push(&sh, fmt.printf_alloc(context.temp_allocator, "https://site%d.example/%d", fmt.value(i % 37), fmt.value(i)), 0, max_entries = 100)
+		page.session_push(&sh, fmt.temp("https://site{}.example/{}", i % 37, i), 0, max_entries = 100)
 		if i % 9 == 8 { page.session_go(&sh, -3) }   // a new branch now and then
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	m: Tree_Model
-	defer collections.array_alloc_destroy(&m.nodes)
-	start := os.tick_now()
+	defer collections.destroy(&m.nodes)
+	start := time.monotonic_now()
 	tree_model_build(&m, &sh)
-	build_ms := time.duration_milliseconds(os.tick_since(start))
+	build_ms := time.duration_milliseconds(time.monotonic_since(start))
 	testing.expect_value(t, m.nodes.count, 5000)
-	out := collections.array_alloc_make(context.allocator, i32, 0)
-	defer collections.array_alloc_destroy(&out)
+	out := collections.array_make(i32, 0, context.allocator)
+	defer collections.destroy(&out)
 	if base.perf_skip("tree_large_model_is_cheap: the time of the model and of a cull") {
-		tree_cull(collections.array_alloc_slice(&m.nodes), .Horizontal, {-1e9, -1e9}, {1e9, 1e9}, &out)
+		tree_cull(collections.to_slice(&m.nodes), .Horizontal, {-1e9, -1e9}, {1e9, 1e9}, &out)
 		testing.expect_value(t, out.count, 5000)
-		tree_cull(collections.array_alloc_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out)
+		tree_cull(collections.to_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out)
 		testing.expect(t, out.count < 5000, "a cull keeps the nodes in view only")
 		return
 	}
-	start = os.tick_now()
-	for _ in 0 ..< 100 { tree_cull(collections.array_alloc_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out) }
-	cull_ms := time.duration_milliseconds(os.tick_since(start)) / 100
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "history tree, 5000 entries: model %.3f ms, cull %.4f ms (%d in view)\n", fmt.value(build_ms), fmt.value(cull_ms), fmt.value(out.count)))
+	start = time.monotonic_now()
+	for _ in 0 ..< 100 { tree_cull(collections.to_slice(&m.nodes), .Horizontal, {100, 100}, {180, 140}, &out) }
+	cull_ms := time.duration_milliseconds(time.monotonic_since(start)) / 100
+	_ = os.write_standard_output(fmt.temp("history tree, 5000 entries: model {:.3f} ms, cull {:.4f} ms ({} in view)\n", build_ms, cull_ms, out.count))
 	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower)
 	#if false {
 	} else {
@@ -369,28 +369,28 @@ fit_clear_cases :: proc(t: ^testing.T) {
 	tall := [2]f32{52, 50.6}
 	c, need := cam_fit_clear(tall, view, em, em, under, 0.01, 4)
 	r := screen_rect(c, tall, view, em)
-	testing.expectf(t, r.max.y - r.min.y >= 0.9 * view.y, "tall tree fills the height: %v", fmt.value("<Rect>"))
-	testing.expectf(t, !overlaps(r, under), "clear of the controls: %v", fmt.value("<Rect>"))
-	testing.expectf(t, r.min.x >= 0 && r.min.y >= 0 && r.max.x <= view.x && r.max.y <= view.y, "inside the view: %v", fmt.value("<Rect>"))
+	testing.expectf(t, r.max.y - r.min.y >= 0.9 * view.y, "tall tree fills the height: {}", "<Rect>")
+	testing.expectf(t, !overlaps(r, under), "clear of the controls: {}", "<Rect>")
+	testing.expectf(t, r.min.x >= 0 && r.min.y >= 0 && r.max.x <= view.x && r.max.y <= view.y, "inside the view: {}", "<Rect>")
 	testing.expect(t, need == c.zoom)
 	// a long flat tree (horizontal): the whole width, centered (it does not reach the controls)
 	flat := [2]f32{170, 14}
 	c, _ = cam_fit_clear(flat, view, em, em, under, 0.01, 4)
 	r = screen_rect(c, flat, view, em)
-	testing.expectf(t, r.max.x - r.min.x >= 0.95 * view.x, "flat tree fills the width: %v", fmt.value("<Rect>"))
+	testing.expectf(t, r.max.x - r.min.x >= 0.95 * view.x, "flat tree fills the width: {}", "<Rect>")
 	testing.expect(t, abs(c.center.x - flat.x * 0.5) < 0.01 && abs(c.center.y - flat.y * 0.5) < 0.01, "centered")
 	// a tree that would reach the controls and is wide: above them
 	wide := [2]f32{120, 30}
 	c, _ = cam_fit_clear(wide, view, em, em, under, 0.01, 4)
 	r = screen_rect(c, wide, view, em)
-	testing.expectf(t, !overlaps(r, under) && r.max.y <= under.min.y, "above the controls: %v", fmt.value("<Rect>"))
+	testing.expectf(t, !overlaps(r, under) && r.max.y <= under.min.y, "above the controls: {}", "<Rect>")
 	// a small tree: the fit maximum, centered
 	c, need = cam_fit_clear({10, 3}, view, em, em, under, 0.01, 1)
 	testing.expect(t, c.zoom == 1 && need > 1 && c.center == [2]f32{5, 1.5}, "small tree at the maximum, centered")
 	// no controls: the whole view
 	c, _ = cam_fit_clear(tall, view, em, em, {}, 0.01, 4)
 	r = screen_rect(c, tall, view, em)
-	testing.expectf(t, abs((r.max.y - r.min.y) - (view.y - 2 * em)) < 0.5, "whole height but the margins: %v", fmt.value("<Rect>"))
+	testing.expectf(t, abs((r.max.y - r.min.y) - (view.y - 2 * em)) < 0.5, "whole height but the margins: {}", "<Rect>")
 }
 
 // ======== hud_test.fm ========
@@ -511,8 +511,8 @@ hud_numbers_from_history :: proc(t: ^testing.T) {
 	app.hud.cfg.window_ms, app.hud.cfg.budget = 1000, 16.7
 	ui.history_init(&app.hud.history, 512, CPU_SERIES)
 	defer ui.history_destroy(&app.hud.history)
-	app.hud.details = memory.allocator_make_slice(context.allocator, Frame_Detail, 512)
-	defer memory.allocator_free_slice(context.allocator, app.hud.details)
+	app.hud.details = (memory.make_slice(Frame_Detail, 512, context.allocator) or_else nil)
+	defer memory.free(app.hud.details, context.allocator)
 	// 3 s of frames 10 ms apart: 2 ms of styles, 1 ms of interface, 1 ms of GPU; every 10th frame a 20 ms layout
 	for i in 1 ..= 300 {
 		app.hud.serial += 1
@@ -754,8 +754,8 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	page_render_test_lock()
 	defer page_render_test_unlock()
 
-	f := memory.allocator_new(context.allocator, Ir_Fx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Ir_Fx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !ir_open(f, IMAGE_RENDERING_PAGE) { testing.fail_now(t, "no offscreen renderer or font") }
 	defer ir_close(f)
 
@@ -836,43 +836,43 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	})
 
 	// pixelated upscale: razor-sharp red/blue seam at x=19 vs x=20
-	testing.expectf(t, ir_near(ir_px(img, 19, 10), 255, 0, 0, 1), "pixelated logo left of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 19, 10)[0]), fmt.value(ir_px(img, 19, 10)[1]), fmt.value(ir_px(img, 19, 10)[2]), fmt.value(ir_px(img, 19, 10)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 20, 10), 0, 0, 255, 1), "pixelated logo right of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 20, 10)[0]), fmt.value(ir_px(img, 20, 10)[1]), fmt.value(ir_px(img, 20, 10)[2]), fmt.value(ir_px(img, 20, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 19, 10), 255, 0, 0, 1), "pixelated logo left of seam: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 19, 10)[0], ir_px(img, 19, 10)[1], ir_px(img, 19, 10)[2], ir_px(img, 19, 10)[3]))
+	testing.expectf(t, ir_near(ir_px(img, 20, 10), 0, 0, 255, 1), "pixelated logo right of seam: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 20, 10)[0], ir_px(img, 20, 10)[1], ir_px(img, 20, 10)[2], ir_px(img, 20, 10)[3]))
 	// pixelated downscale: falls back to smooth mip blend
 	pd := ir_px(img, 0, 50)
-	testing.expectf(t, pd[0] >= 80 && pd[2] >= 80, "pixelated downscale blends smoothly: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pd[0]), fmt.value(pd[1]), fmt.value(pd[2]), fmt.value(pd[3]))))
+	testing.expectf(t, pd[0] >= 80 && pd[2] >= 80, "pixelated downscale blends smoothly: {}", fmt.temp("[{}, {}, {}, {}]", pd[0], pd[1], pd[2], pd[3]))
 
 	// 24x24 pixelated logo upscaled to 36x36 (1.5x) and 48x48 (2x): every pixel stays pure red or pure blue (no purple blur)
 	for x in 10 ..< 46 {
 		c := ir_px(img, x, 75)
 		pure := ir_near(c, 255, 0, 0, 1) || ir_near(c, 0, 0, 255, 1)
-		testing.expectf(t, pure, "24x24 logo at 1.5x DPI x=%d must be unblended: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+		testing.expectf(t, pure, "24x24 logo at 1.5x DPI x={} must be unblended: {}", x, fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 	}
 	for x in 60 ..< 108 {
 		c := ir_px(img, x, 75)
 		want_red := ((x - 60) / 2) & 1 == 0
 		if want_red {
-			testing.expectf(t, ir_near(c, 255, 0, 0, 1), "24x24 logo at 2x DPI x=%d want red: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+			testing.expectf(t, ir_near(c, 255, 0, 0, 1), "24x24 logo at 2x DPI x={} want red: {}", x, fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 		} else {
-			testing.expectf(t, ir_near(c, 0, 0, 255, 1), "24x24 logo at 2x DPI x=%d want blue: %v", fmt.value(x), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c[0]), fmt.value(c[1]), fmt.value(c[2]), fmt.value(c[3]))))
+			testing.expectf(t, ir_near(c, 0, 0, 255, 1), "24x24 logo at 2x DPI x={} want blue: {}", x, fmt.temp("[{}, {}, {}, {}]", c[0], c[1], c[2], c[3]))
 		}
 	}
 
 	// inherited pixelated tiled background: sharp across tile seam (x=69 blue -> x=70 red)
-	testing.expectf(t, ir_near(ir_px(img, 59, 5), 255, 0, 0, 1), "tiled pixelated tile 0 left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 59, 5)[0]), fmt.value(ir_px(img, 59, 5)[1]), fmt.value(ir_px(img, 59, 5)[2]), fmt.value(ir_px(img, 59, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 60, 5), 0, 0, 255, 1), "tiled pixelated tile 0 right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 60, 5)[0]), fmt.value(ir_px(img, 60, 5)[1]), fmt.value(ir_px(img, 60, 5)[2]), fmt.value(ir_px(img, 60, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 69, 5), 0, 0, 255, 1), "tiled pixelated seam left: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 69, 5)[0]), fmt.value(ir_px(img, 69, 5)[1]), fmt.value(ir_px(img, 69, 5)[2]), fmt.value(ir_px(img, 69, 5)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 70, 5), 255, 0, 0, 1), "tiled pixelated seam right: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 70, 5)[0]), fmt.value(ir_px(img, 70, 5)[1]), fmt.value(ir_px(img, 70, 5)[2]), fmt.value(ir_px(img, 70, 5)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 59, 5), 255, 0, 0, 1), "tiled pixelated tile 0 left: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 59, 5)[0], ir_px(img, 59, 5)[1], ir_px(img, 59, 5)[2], ir_px(img, 59, 5)[3]))
+	testing.expectf(t, ir_near(ir_px(img, 60, 5), 0, 0, 255, 1), "tiled pixelated tile 0 right: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 60, 5)[0], ir_px(img, 60, 5)[1], ir_px(img, 60, 5)[2], ir_px(img, 60, 5)[3]))
+	testing.expectf(t, ir_near(ir_px(img, 69, 5), 0, 0, 255, 1), "tiled pixelated seam left: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 69, 5)[0], ir_px(img, 69, 5)[1], ir_px(img, 69, 5)[2], ir_px(img, 69, 5)[3]))
+	testing.expectf(t, ir_near(ir_px(img, 70, 5), 255, 0, 0, 1), "tiled pixelated seam right: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 70, 5)[0], ir_px(img, 70, 5)[1], ir_px(img, 70, 5)[2], ir_px(img, 70, 5)[3]))
 
 	// crisp-edges: sharp both upscaled and downscaled
-	testing.expectf(t, ir_near(ir_px(img, 119, 10), 255, 0, 0, 1), "crisp-edges left of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 119, 10)[0]), fmt.value(ir_px(img, 119, 10)[1]), fmt.value(ir_px(img, 119, 10)[2]), fmt.value(ir_px(img, 119, 10)[3]))))
-	testing.expectf(t, ir_near(ir_px(img, 120, 10), 0, 0, 255, 1), "crisp-edges right of seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(ir_px(img, 120, 10)[0]), fmt.value(ir_px(img, 120, 10)[1]), fmt.value(ir_px(img, 120, 10)[2]), fmt.value(ir_px(img, 120, 10)[3]))))
+	testing.expectf(t, ir_near(ir_px(img, 119, 10), 255, 0, 0, 1), "crisp-edges left of seam: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 119, 10)[0], ir_px(img, 119, 10)[1], ir_px(img, 119, 10)[2], ir_px(img, 119, 10)[3]))
+	testing.expectf(t, ir_near(ir_px(img, 120, 10), 0, 0, 255, 1), "crisp-edges right of seam: {}", fmt.temp("[{}, {}, {}, {}]", ir_px(img, 120, 10)[0], ir_px(img, 120, 10)[1], ir_px(img, 120, 10)[2], ir_px(img, 120, 10)[3]))
 	cd := ir_px(img, 100, 50)
-	testing.expectf(t, (cd[0] >= 250 && cd[2] <= 5) || (cd[2] >= 250 && cd[0] <= 5), "crisp-edges downscale stays nearest: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cd[0]), fmt.value(cd[1]), fmt.value(cd[2]), fmt.value(cd[3]))))
+	testing.expectf(t, (cd[0] >= 250 && cd[2] <= 5) || (cd[2] >= 250 && cd[0] <= 5), "crisp-edges downscale stays nearest: {}", fmt.temp("[{}, {}, {}, {}]", cd[0], cd[1], cd[2], cd[3]))
 
 	// auto (smooth): blends at seam (x=169, 170)
 	sm := ir_px(img, 169, 10)
-	testing.expectf(t, sm[0] > 30 && sm[2] > 30, "auto upscale blends at seam: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(sm[0]), fmt.value(sm[1]), fmt.value(sm[2]), fmt.value(sm[3]))))
+	testing.expectf(t, sm[0] > 30 && sm[2] > 30, "auto upscale blends at seam: {}", fmt.temp("[{}, {}, {}, {}]", sm[0], sm[1], sm[2], sm[3]))
 }
 
 // ======== images_shell_test.fm ========
@@ -883,8 +883,8 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 	test_app(t)
 	// one row per alpha, one pixel per channel value (a premultiplied channel may exceed alpha after rounding: kept too)
 	W, H :: 256, 256
-	pix := memory.allocator_make_slice(context.allocator, u8, int(W * H * 4))
-	defer memory.allocator_free_slice(context.allocator, pix)
+	pix := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
+	defer memory.free(pix, context.allocator)
 	for a in 0 ..< H {
 		for c in 0 ..< W {
 			p := pix[(a * W + c) * 4:][:4]
@@ -892,10 +892,10 @@ unpremultiply_fast_is_exact :: proc(t: ^testing.T) {
 		}
 	}
 	bmp := canvas2d.Bitmap{w = W, h = H, pix = pix}
-	slow := memory.allocator_make_slice(context.allocator, u8, int(W * H * 4))
-	defer memory.allocator_free_slice(context.allocator, slow)
-	fast := memory.allocator_make_slice(context.allocator, u8, int(W * H * 4))
-	defer memory.allocator_free_slice(context.allocator, fast)
+	slow := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
+	defer memory.free(slow, context.allocator)
+	fast := (memory.make_slice(u8, int(W * H * 4), context.allocator) or_else nil)
+	defer memory.free(fast, context.allocator)
 	canvas2d.bitmap_read_straight(&bmp, 0, 0, W, H, slow)
 	canvas2d.bitmap_read_straight_fast(&bmp, 0, 0, W, H, fast)
 	differ := 0
@@ -939,14 +939,14 @@ canvas_texture_uses_premultiplied_sparse_upload_and_on_demand_mips :: proc(t: ^t
 	saved_api := the_app.images_shell.api
 	saved_textures := the_app.images_shell.textures
 	saved_bytes := the_app.images_shell.bytes
-	the_app.images_shell.textures = collections.map_alloc_make(context.allocator, u64, ^Shell_Texture, 0)
+	the_app.images_shell.textures = collections.map_make(u64, ^Shell_Texture, 0, context.allocator)
 	the_app.images_shell.bytes = 0
 	defer {
 		for _me0 in the_app.images_shell.textures.entries { if _me0.state != .Occupied do continue; st := _me0.value;
 			if the_app.images_shell.api.destroy != nil { the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex) }
-			memory.allocator_free_ptr(context.allocator, st)
+			memory.free(st, context.allocator)
 		}
-		collections.map_alloc_destroy(&the_app.images_shell.textures)
+		collections.destroy(&the_app.images_shell.textures)
 		the_app.images_shell.textures = saved_textures
 		the_app.images_shell.bytes = saved_bytes
 		the_app.images_shell.api = saved_api
@@ -996,13 +996,13 @@ canvas_texture_uses_premultiplied_sparse_upload_and_on_demand_mips :: proc(t: ^t
 	canvas2d.style_set_color(&ctx.state.fill, {1, 1, 1, 1})
 	canvas2d.ctx_fill_rect(&ctx, 16, 16, 12, 12)
 	_, _ = canvas_texture_for(v, false)
-	testing.expectf(t, m.uploads == 1 && m.upload_area <= 16 * 16, "single small draw uploads only its dirty rect: uploads=%d area=%d", fmt.value(m.uploads), fmt.value(m.upload_area))
+	testing.expectf(t, m.uploads == 1 && m.upload_area <= 16 * 16, "single small draw uploads only its dirty rect: uploads={} area={}", m.uploads, m.upload_area)
 
 	m.uploads, m.upload_area = 0, 0
 	canvas2d.ctx_clear_rect(&ctx, 0, 0, 512, 512)
 	canvas2d.ctx_fill_rect(&ctx, 400, 400, 12, 12)
 	_, _ = canvas_texture_for(v, false)
-	testing.expectf(t, m.uploads == 2 && m.upload_area <= 2 * canvas2d.TILE_SIZE * canvas2d.TILE_SIZE, "sparse clear+draw uploads only 2 tiles: uploads=%d area=%d", fmt.value(m.uploads), fmt.value(m.upload_area))
+	testing.expectf(t, m.uploads == 2 && m.upload_area <= 2 * canvas2d.TILE_SIZE * canvas2d.TILE_SIZE, "sparse clear+draw uploads only 2 tiles: uploads={} area={}", m.uploads, m.upload_area)
 
 	// Shrinking below 0.75x upgrades once to mips=true; returning to 1:1 keeps mips=true without thrashing.
 	_, _ = canvas_texture_for(v, true)
@@ -1034,9 +1034,9 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	clear_textures :: proc() {
 		for _me0 in the_app.images_shell.textures.entries { if _me0.state != .Occupied do continue; st := _me0.value;
 			if the_app.images_shell.api.destroy != nil { the_app.images_shell.api.destroy(the_app.images_shell.api.user, st.tex) }
-			memory.allocator_free_ptr(context.allocator, st)
+			memory.free(st, context.allocator)
 		}
-		collections.map_alloc_clear(&the_app.images_shell.textures)
+		collections.clear(&the_app.images_shell.textures)
 		the_app.images_shell.bytes = 0
 	}
 
@@ -1044,14 +1044,14 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	saved_textures := the_app.images_shell.textures
 	saved_bytes := the_app.images_shell.bytes
 	saved_scratch := the_app.images_shell.canvas_scratch
-	the_app.images_shell.textures = collections.map_alloc_make(context.allocator, u64, ^Shell_Texture, 0)
+	the_app.images_shell.textures = collections.map_make(u64, ^Shell_Texture, 0, context.allocator)
 	the_app.images_shell.bytes = 0
 	the_app.images_shell.canvas_scratch = nil
 	the_app.images_shell.api = renderer_texture_api(app)
 	defer {
 		clear_textures()
-		collections.map_alloc_destroy(&the_app.images_shell.textures)
-		collections.array_alloc_destroy(&the_app.images_shell.canvas_scratch)
+		collections.destroy(&the_app.images_shell.textures)
+		collections.destroy(&the_app.images_shell.canvas_scratch)
 		the_app.images_shell.textures = saved_textures
 		the_app.images_shell.bytes = saved_bytes
 		the_app.images_shell.canvas_scratch = saved_scratch
@@ -1073,7 +1073,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 
 	fill_quad :: proc(b: ^canvas2d.Bitmap, x0, y0, x1, y1: int, rgba: [4]u8) {
 		w, h := x1 - x0, y1 - y0
-		row := memory.allocator_make_slice(context.temp_allocator, u8, int(w * h * 4))
+		row := (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)
 		for i in 0 ..< w * h {
 			row[i * 4 + 0] = rgba[0]
 			row[i * 4 + 1] = rgba[1]
@@ -1101,7 +1101,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	tex, tok := canvas_texture_for(v, false)
 	testing.expect(t, tok && tex != 0, "canvas texture created in sRGB space")
 	testing.expect_value(t, render.texture_space(&app.r, render.Texture(tex)), render.Blend_Space.Srgb)
-	st := collections.map_alloc_get_or_zero(&the_app.images_shell.textures, v.id)
+	st := (collections.get(&the_app.images_shell.textures, v.id) or_else {})
 	testing.expect(t, st != nil && !st.mips, "1:1 canvas still skips mipmaps on RGBA fallback")
 
 	draw_and_read :: proc(r: ^render.Renderer, dc: ^draw.Context, api: ^Texture_Api, tex: Image_Texture) -> []u8 {
@@ -1120,12 +1120,12 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 
 	img := draw_and_read(&app.r, &dc, &the_app.images_shell.api, tex)
 	for ox in ([2]int{0, 40}) {
-		testing.expectf(t, near_rgb(px_at(img, ox + 8, 8), eye_src, 1), "sRGB eye at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 8)[0]), fmt.value(px_at(img, ox + 8, 8)[1]), fmt.value(px_at(img, ox + 8, 8)[2]), fmt.value(px_at(img, ox + 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
-		testing.expectf(t, near_rgb(px_at(img, ox + 24, 8), body_src, 1), "sRGB body at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 8)[0]), fmt.value(px_at(img, ox + 24, 8)[1]), fmt.value(px_at(img, ox + 24, 8)[2]), fmt.value(px_at(img, ox + 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
-		testing.expectf(t, near_rgb(px_at(img, ox + 8, 24), water_src, 1), "sRGB water at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 8, 24)[0]), fmt.value(px_at(img, ox + 8, 24)[1]), fmt.value(px_at(img, ox + 8, 24)[2]), fmt.value(px_at(img, ox + 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 8, 8), eye_src, 1), "sRGB eye at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 8, 8)[0], px_at(img, ox + 8, 8)[1], px_at(img, ox + 8, 8)[2], px_at(img, ox + 8, 8)[3]), fmt.temp("[{}, {}, {}, {}]", eye_src[0], eye_src[1], eye_src[2], eye_src[3]))
+		testing.expectf(t, near_rgb(px_at(img, ox + 24, 8), body_src, 1), "sRGB body at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 24, 8)[0], px_at(img, ox + 24, 8)[1], px_at(img, ox + 24, 8)[2], px_at(img, ox + 24, 8)[3]), fmt.temp("[{}, {}, {}, {}]", body_src[0], body_src[1], body_src[2], body_src[3]))
+		testing.expectf(t, near_rgb(px_at(img, ox + 8, 24), water_src, 1), "sRGB water at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 8, 24)[0], px_at(img, ox + 8, 24)[1], px_at(img, ox + 8, 24)[2], px_at(img, ox + 8, 24)[3]), fmt.temp("[{}, {}, {}, {}]", water_src[0], water_src[1], water_src[2], water_src[3]))
 		// Half-alpha body blue over white in sRGB space: round((c*128 + 255*127)/255) = (163, 185, 214)
 		want_half := [4]u8{163, 185, 214, 255}
-		testing.expectf(t, near_rgb(px_at(img, ox + 24, 24), want_half, 2), "sRGB translucent at ox=%d: got %v want %v", fmt.value(ox), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img, ox + 24, 24)[0]), fmt.value(px_at(img, ox + 24, 24)[1]), fmt.value(px_at(img, ox + 24, 24)[2]), fmt.value(px_at(img, ox + 24, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(want_half[0]), fmt.value(want_half[1]), fmt.value(want_half[2]), fmt.value(want_half[3]))))
+		testing.expectf(t, near_rgb(px_at(img, ox + 24, 24), want_half, 2), "sRGB translucent at ox={}: got {} want {}", ox, fmt.temp("[{}, {}, {}, {}]", px_at(img, ox + 24, 24)[0], px_at(img, ox + 24, 24)[1], px_at(img, ox + 24, 24)[2], px_at(img, ox + 24, 24)[3]), fmt.temp("[{}, {}, {}, {}]", want_half[0], want_half[1], want_half[2], want_half[3]))
 	}
 
 	// 2) Linear blend space: recreating textures in linear space must still output exact opaque sRGB colors.
@@ -1134,9 +1134,9 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 	tex_lin, tok_lin := canvas_texture_for(v, false)
 	testing.expect(t, tok_lin && tex_lin != 0, "canvas texture created in linear space")
 	img_lin := draw_and_read(&app.r, &dc, &the_app.images_shell.api, tex_lin)
-	testing.expectf(t, near_rgb(px_at(img_lin, 8, 8), eye_src, 2), "linear eye: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 8)[0]), fmt.value(px_at(img_lin, 8, 8)[1]), fmt.value(px_at(img_lin, 8, 8)[2]), fmt.value(px_at(img_lin, 8, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(eye_src[0]), fmt.value(eye_src[1]), fmt.value(eye_src[2]), fmt.value(eye_src[3]))))
-	testing.expectf(t, near_rgb(px_at(img_lin, 24, 8), body_src, 2), "linear body: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 24, 8)[0]), fmt.value(px_at(img_lin, 24, 8)[1]), fmt.value(px_at(img_lin, 24, 8)[2]), fmt.value(px_at(img_lin, 24, 8)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(body_src[0]), fmt.value(body_src[1]), fmt.value(body_src[2]), fmt.value(body_src[3]))))
-	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got %v want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px_at(img_lin, 8, 24)[0]), fmt.value(px_at(img_lin, 8, 24)[1]), fmt.value(px_at(img_lin, 8, 24)[2]), fmt.value(px_at(img_lin, 8, 24)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(water_src[0]), fmt.value(water_src[1]), fmt.value(water_src[2]), fmt.value(water_src[3]))))
+	testing.expectf(t, near_rgb(px_at(img_lin, 8, 8), eye_src, 2), "linear eye: got {} want {}", fmt.temp("[{}, {}, {}, {}]", px_at(img_lin, 8, 8)[0], px_at(img_lin, 8, 8)[1], px_at(img_lin, 8, 8)[2], px_at(img_lin, 8, 8)[3]), fmt.temp("[{}, {}, {}, {}]", eye_src[0], eye_src[1], eye_src[2], eye_src[3]))
+	testing.expectf(t, near_rgb(px_at(img_lin, 24, 8), body_src, 2), "linear body: got {} want {}", fmt.temp("[{}, {}, {}, {}]", px_at(img_lin, 24, 8)[0], px_at(img_lin, 24, 8)[1], px_at(img_lin, 24, 8)[2], px_at(img_lin, 24, 8)[3]), fmt.temp("[{}, {}, {}, {}]", body_src[0], body_src[1], body_src[2], body_src[3]))
+	testing.expectf(t, near_rgb(px_at(img_lin, 8, 24), water_src, 2), "linear water: got {} want {}", fmt.temp("[{}, {}, {}, {}]", px_at(img_lin, 8, 24)[0], px_at(img_lin, 8, 24)[1], px_at(img_lin, 8, 24)[2], px_at(img_lin, 8, 24)[3]), fmt.temp("[{}, {}, {}, {}]", water_src[0], water_src[1], water_src[2], water_src[3]))
 }
 
 @(private = "file") _odin2fm_lc_0_SZ := [2]int{128, 64}
@@ -1199,17 +1199,17 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	ui.init(s, &fonts, &theme)
 	defer ui.destroy(s)
 	w: prefs_page.Standard_Watch
 	standard_settings_watch(app, &w, s)
 	defer prefs_page.standard_unwatch(&w)
 
-	specs := memory.allocator_make_slice(context.temp_allocator, ui.Command, len(commands(app)))
+	specs := (memory.make_slice(ui.Command, len(commands(app)), context.temp_allocator) or_else nil)
 	for c, i in commands(app) { specs[i] = c.spec }
-	for line in ui.command_ids_check(specs) { testing.expectf(t, false, "a command's id: %s", fmt.value(line)) }
+	for line in ui.command_ids_check(specs) { testing.expectf(t, false, "a command's id: {}", line) }
 
 	// the first command whose keys in effect take the press, as commands_dispatch reads them
 	pressed :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, k: platform.Key, mods: platform.Modifiers) -> string {
@@ -1252,7 +1252,7 @@ about_about_lists_the_builtin_pages :: proc(t: ^testing.T) {
 	test_app(t)
 	html := about_pages_html()
 	for u in ([]string{HOME_URL, DEMOS_URL, "about:config", ABOUT_URL, "about:blank"}) {
-		testing.expectf(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`href="`, u, `"`}) or_else "")), "%s is listed", fmt.value(u))
+		testing.expectf(t, strings.contains(html, (strings.concatenate([]string{`href="`, u, `"`}, context.temp_allocator) or_else "")), "{} is listed", u)
 	}
 }
 
@@ -1269,7 +1269,7 @@ a_frame_among_wakes_is_kept :: proc(t: ^testing.T) {
 	frames := 0
 	for e, k in st.reasons {
 		if e.causes != "wake, no frame" { frames += 1; testing.expect_value(t, e.at_ms, 1000) }
-		if k > 0 { testing.expectf(t, st.reasons[k - 1].at_ms <= e.at_ms, "in time: %v then %v", fmt.value(st.reasons[k - 1].at_ms), fmt.value(e.at_ms)) }
+		if k > 0 { testing.expectf(t, st.reasons[k - 1].at_ms <= e.at_ms, "in time: {} then {}", st.reasons[k - 1].at_ms, e.at_ms) }
 	}
 	testing.expect_value(t, frames, 1)
 	testing.expect_value(t, len(st.reasons), LOOP_REASONS_KEPT + 1)
@@ -1300,7 +1300,7 @@ measure_matches_toolkit :: proc(t: ^testing.T) {
 			want := font.text_width(&fs, id, size, text)
 			for _ in 0 ..< 2 {   // computed, then from the tables
 				got := measure_width(&m, &fs, id, size, text)
-				testing.expectf(t, got == want, "size %v %q: %v, toolkit %v", fmt.value(size), fmt.value(text), fmt.value(got), fmt.value(want))
+				testing.expectf(t, got == want, "size {} {:q}: {}, toolkit {}", size, text, got, want)
 			}
 		}
 	}
@@ -1312,7 +1312,7 @@ Measure_Race :: struct {
 	fs:     ^font.State,
 	id:     font.Font_Id,
 	want:   [12][3]f32,
-	bad:    int,
+	bad:    Atomic(int),
 }
 
 @(test)
@@ -1322,8 +1322,8 @@ measure_concurrent :: proc(t: ^testing.T) {
 	font.init(&fs)
 	defer font.destroy(&fs)
 	id, _ := font.load_embedded(&fs, font.FALLBACK_UI_DATA)
-	r := memory.allocator_new(context.allocator, Measure_Race)
-	defer memory.allocator_free_ptr(context.allocator, r)
+	r := (memory.new(Measure_Race, context.allocator) or_else nil)
+	defer memory.free(r, context.allocator)
 	r.fs, r.id = &fs, id
 	sizes := _odin2fm_lc_0_SIZES
 	for text, i in MEASURE_TEXTS { for s, k in sizes { r.want[i][k] = font.text_width(&fs, id, s, text) } }
@@ -1338,13 +1338,13 @@ measure_concurrent :: proc(t: ^testing.T) {
 			for round in 0 ..< 200 {
 				for text, i in MEASURE_TEXTS {
 					k := (round + i) % 3
-					if measure_width(r.m, r.fs, r.id, sizes[k], text) != r.want[i][k] { sync.atomic_add(&r.bad, 1) }
+					if measure_width(r.m, r.fs, r.id, sizes[k], text) != r.want[i][k] { r.bad.add(1) }
 				}
 			}
 		})
 	}
 	for th in threads { thread.join(th); thread.destroy(th) }
-	testing.expect_value(t, r.bad, 0)
+	testing.expect_value(t, r.bad.load(.Acquire), 0)
 }
 
 @(private = "file") _odin2fm_lc_0_SIZES := [3]f32{11, 15, 22}
@@ -1434,9 +1434,9 @@ judge_table :: proc(t: ^testing.T) {
 		if has_env { env = env_of(r.from) }
 		defer if has_env { fetch.environment_destroy(&env) }
 		v := nav_judge(r.origin, has_env ? &env : nil, .Own_Tree, r.target)
-		testing.expectf(t, v.address == r.address, "row %d %v from %q to %q: address %q, want %q", fmt.value(i), fmt.value((proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin)), fmt.value(r.from), fmt.value(r.target), fmt.value(v.address), fmt.value(r.address))
-		testing.expectf(t, v.acts == r.acts, "row %d %v from %q to %q: acts %v, want %v", fmt.value(i), fmt.value((proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin)), fmt.value(r.from), fmt.value(r.target), fmt.value(v.acts), fmt.value(r.acts))
-		testing.expectf(t, (v.refuse != "") == r.refused, "row %d %v from %q to %q: refused %q, want %v", fmt.value(i), fmt.value((proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin)), fmt.value(r.from), fmt.value(r.target), fmt.value(v.refuse), fmt.value(r.refused))
+		testing.expectf(t, v.address == r.address, "row {} {} from {:q} to {:q}: address {:q}, want {:q}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.address, r.address)
+		testing.expectf(t, v.acts == r.acts, "row {} {} from {:q} to {:q}: acts {}, want {}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.acts, r.acts)
+		testing.expectf(t, (v.refuse != "") == r.refused, "row {} {} from {:q} to {:q}: refused {:q}, want {}", i, (proc "contextless" (_v: Nav_Origin) -> string { #partial switch _v { case .Page: return "Page"; case .User: return "User"; case .Replay: return "Replay"; }; return "" })(r.origin), r.from, r.target, v.refuse, r.refused)
 	}
 }
 

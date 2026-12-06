@@ -33,7 +33,7 @@ fp_bind :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> V
 	bd.target = this
 	bd.this = arg(args, 0)
 	if len(args) > 1 {
-		bd.args = memory.allocator_make_slice(rt_allocator(rt), Value, len(args) - 1)
+		bd.args = (memory.make_slice(Value, len(args) - 1, rt_allocator(rt)) or_else nil)
 		copy(bd.args, args[1:])
 	}
 	o.data = bd
@@ -209,14 +209,14 @@ define_properties :: proc(ctx: ^_Pkg_Context, o: ^Object, props: Value) -> bool 
 	rt := ctx.rt
 	po := to_object(ctx, props)
 	if is_exception(po) {return false}
-	keys := collections.array_alloc_make(tmp(rt), Atom, 8)
+	keys := collections.array_make(Atom, 8, tmp(rt))
 	if !own_property_keys(ctx, as_obj(po), &keys) {return false}
 	Pair :: struct {
 		a: Atom,
 		d: Prop_Desc,
 	}
-	descs := collections.array_alloc_make(tmp(rt), Pair, keys.count)
-	for k in collections.array_alloc_slice(&keys) {
+	descs := collections.array_make(Pair, keys.count, tmp(rt))
+	for k in collections.to_slice(&keys) {
 		e := own_enumerable(ctx, as_obj(po), k)
 		if e < 0 {return false}
 		if e == 0 {continue}
@@ -224,9 +224,9 @@ define_properties :: proc(ctx: ^_Pkg_Context, o: ^Object, props: Value) -> bool 
 		if is_exception(dv) {return false}
 		d: Prop_Desc
 		if !to_property_descriptor(ctx, dv, &d) {return false}
-		collections.array_alloc_append(&descs, Pair{k, d})
+		collections.append(&descs, Pair{k, d})
 	}
-	for p in collections.array_alloc_slice(&descs) {
+	for p in collections.to_slice(&descs) {
 		if define_own_property(ctx, o, p.a, p.d, true) < 0 {return false}
 	}
 	return true
@@ -341,10 +341,10 @@ define_property_literal :: proc(ctx: ^_Pkg_Context, o, p: Value, keys: []Atom, v
 obj_get_own_property_descriptors :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	o := to_obj_this(ctx, arg(args, 0))
 	if o == nil {return EXCEPTION}
-	keys := collections.array_alloc_make(tmp(ctx.rt), Atom, 8)
+	keys := collections.array_make(Atom, 8, tmp(ctx.rt))
 	if !own_property_keys(ctx, o, &keys) {return EXCEPTION}
 	res := new_plain_object(ctx)
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		d: Prop_Desc
 		r := get_own_property(ctx, o, k, &d)
 		if r < 0 {return EXCEPTION}
@@ -361,7 +361,7 @@ obj_get_own_property_descriptors :: proc(ctx: ^_Pkg_Context, this: Value, args: 
 @(private = "file")
 obj_keys_plain :: proc(ctx: ^_Pkg_Context, o: ^Object, magic: i32) -> (Value, bool) {
 	rt := ctx.rt
-	props := collections.array_alloc_slice(&o.shape.props)
+	props := collections.to_slice(&o.shape.props)
 	n := 0
 	for pr in props {
 		if atom_is_int(pr.atom) {return UNDEFINED, false}
@@ -397,11 +397,11 @@ obj_keys :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> 
 	if magic <= 2 && plain_keys_object(o) {
 		if r, ok := obj_keys_plain(ctx, o, magic); ok {return r}
 	}
-	keys := collections.array_alloc_make(tmp(rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(rt))
 	filter: Keys_Filters = magic == 4 ? {.symbols} : {.strings}
 	if !own_property_keys(ctx, o, &keys, filter) {return EXCEPTION}
 	arr := array_new(ctx, keys.count)
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		if magic <= 2 {
 			d: Prop_Desc
 			r := get_own_property(ctx, o, k, &d)
@@ -804,13 +804,13 @@ symbol_for :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 	s := to_str(ctx, arg(args, 0))
 	if s == nil {return EXCEPTION}
 	a := atom_from_string(rt, s)
-	if sym, ok := collections.map_alloc_get(&rt.symbol_registry, a); ok {return mk_sym(sym)}
+	if sym, ok := collections.get(&rt.symbol_registry, a); ok {return mk_sym(sym)}
 	key := s
 	if !atom_is_int(a) && rt.atoms.data[a].str != nil {key = rt.atoms.data[a].str}
 	sym := symbol_new_raw(rt, mk_str(key), false)
 	sym.is_registered = true
 	sym.gc |= u8(1 << 4)
-	collections.map_alloc_set(&rt.symbol_registry, a, sym)
+	collections.set(&rt.symbol_registry, a, sym)
 	return mk_sym(sym)
 }
 
@@ -922,7 +922,7 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 		define_value(ctx, o, pa(.A_suppressed), arg(args, 1), CW)
 	}
 	if kind == .aggregate {
-		list := collections.array_alloc_make(tmp(rt), Value, 8)
+		list := collections.array_make(Value, 8, tmp(rt))
 		it := get_iterator(ctx, errors, false)
 		if is_exception(it) {return EXCEPTION}
 		next := get(ctx, it, pa(.A_next))
@@ -931,9 +931,9 @@ error_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -> 
 			v, done, ok2 := iterator_step_value(ctx, it, next)
 			if !ok2 {return EXCEPTION}
 			if done {break}
-			collections.array_alloc_append(&list, v)
+			collections.append(&list, v)
 		}
-		define_value(ctx, o, pa(.A_errors), mk_obj(array_from_values(ctx, collections.array_alloc_slice(&list))), CW)
+		define_value(ctx, o, pa(.A_errors), mk_obj(array_from_values(ctx, collections.to_slice(&list))), CW)
 	}
 	error_add_stack(ctx, o)
 	return mk_obj(o)
@@ -1051,10 +1051,10 @@ reflect_fn :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 		if r < 0 {return EXCEPTION}
 		return mk_bool(r == 1)
 	case 9: // ownKeys
-		keys := collections.array_alloc_make(tmp(rt), Atom, 16)
+		keys := collections.array_make(Atom, 16, tmp(rt))
 		if !own_property_keys(ctx, as_obj(t), &keys) {return EXCEPTION}
 		arr := array_new(ctx, keys.count)
-		for k in collections.array_alloc_slice(&keys) {array_push_fast(rt, arr, atom_to_value(rt, k))}
+		for k in collections.to_slice(&keys) {array_push_fast(rt, arr, atom_to_value(rt, k))}
 		return mk_obj(arr)
 	case 10: // preventExtensions
 		r := prevent_extensions(ctx, as_obj(t))

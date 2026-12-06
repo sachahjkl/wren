@@ -52,12 +52,13 @@ Fft_Plan :: struct {
 fft_plan_make :: proc(n: int) -> (p: Fft_Plan) {
 	assert(n >= 2 && n & (n - 1) == 0)
 	p.n = n
-	p.wr, p.wi = memory.allocator_make_slice(context.allocator, f64, n / 2), memory.allocator_make_slice(context.allocator, f64, n / 2)
+	p.wr, _ = memory.make_slice(f64, n / 2, context.allocator)
+	p.wi, _ = memory.make_slice(f64, n / 2, context.allocator)
 	for k in 0 ..< n / 2 {
 		angle := 2 * 3.14159265358979323846 * f64(k) / f64(n)
 		p.wr[k], p.wi[k] = math.cos(angle), -math.sin(angle)
 	}
-	p.rev = memory.allocator_make_slice(context.allocator, i32, n)
+	p.rev, _ = memory.make_slice(i32, n, context.allocator)
 	bits := 0
 	for (1 << uint(bits)) < n { bits += 1 }
 	for i in 0 ..< n {
@@ -69,9 +70,9 @@ fft_plan_make :: proc(n: int) -> (p: Fft_Plan) {
 }
 
 fft_plan_destroy :: proc(p: ^Fft_Plan) {
-	memory.allocator_free_slice(context.allocator, p.wr)
-	memory.allocator_free_slice(context.allocator, p.wi)
-	memory.allocator_free_slice(context.allocator, p.rev)
+	memory.free(p.wr, context.allocator)
+	memory.free(p.wi, context.allocator)
+	memory.free(p.rev, context.allocator)
 	p^ = {}
 }
 

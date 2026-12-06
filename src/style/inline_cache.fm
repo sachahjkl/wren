@@ -38,9 +38,9 @@ Inline_Decl :: struct {
 
 @(private)
 inline_cache_destroy :: proc(s: ^Styled) {
-	collections.map_alloc_destroy(&s.inline_rules)
-	collections.map_alloc_destroy(&s.inline_decls)
-	collections.map_alloc_destroy(&s.hint_rules)
+	collections.map_destroy(&s.inline_rules)
+	collections.map_destroy(&s.inline_decls)
+	collections.map_destroy(&s.hint_rules)
 	s.inline_rules, s.inline_decls, s.hint_rules = nil, nil, nil
 }
 
@@ -48,14 +48,14 @@ inline_cache_destroy :: proc(s: ^Styled) {
 @(private)
 inline_rule_of :: proc(p: ^Pass, text: string) -> ^Rule {
 	s := p.s
-	if r, ok := collections.map_alloc_get(&s.inline_rules, text); ok { return r }
+	if r, ok := collections.map_get(&s.inline_rules, text); ok { return r }
 	owner := p.alloc.data == s.alloc.data   // the pass that owns the Styled's arena (not a style thread)
 	if !owner || p.e.settings.inline_cache_entries <= 0 {
 		decls := css.parse_declarations(text, p.opt, context.temp_allocator)
 		pre, customs := compile_declarations(p.e, decls, p.alloc, &p.stats, &p.scratch)
 		own_custom_names(customs, p.alloc)   // (parsed in temp memory)
 		if len(pre) == 0 && len(customs) == 0 { return nil }
-		r := memory.allocator_new(context.temp_allocator, Rule)
+		r := (memory.new(Rule, context.temp_allocator) or_else nil)
 		r^ = Rule{decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 		return r
 	}
@@ -64,7 +64,7 @@ inline_rule_of :: proc(p: ^Pass, text: string) -> ^Rule {
 	pre, customs := compile_declarations(p.e, decls, s.alloc, &p.stats, &p.scratch)
 	r: ^Rule
 	if len(pre) > 0 || len(customs) > 0 {
-		r = memory.allocator_new(s.alloc, Rule)
+		r = (memory.new(Rule, s.alloc) or_else nil)
 		r^ = Rule{decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 	}
 	inline_rule_put(p.e, s, text, r)
@@ -73,8 +73,8 @@ inline_rule_of :: proc(p: ^Pass, text: string) -> ^Rule {
 
 @(private)
 inline_rule_put :: proc(e: ^Engine, s: ^Styled, text: string, r: ^Rule) {
-	if s.inline_rules.count >= e.settings.inline_cache_entries { collections.map_alloc_clear(&s.inline_rules) }
-	collections.map_alloc_set(&s.inline_rules, strings.clone_or_empty(s.alloc, text), r)
+	if s.inline_rules.count >= e.settings.inline_cache_entries { collections.map_clear(&s.inline_rules) }
+	collections.map_set(&s.inline_rules, (strings.clone(text, s.alloc) or_else ""), r)
 	s.inline_rules_made += 1
 }
 
@@ -92,36 +92,36 @@ inline_declaration :: proc(e: ^Engine, s: ^Styled, name, value: string) -> (pre:
 inline_declaration_register :: proc(e: ^Engine, s: ^Styled, name, value: string, pre: []Pre_Decl, customs: []Custom_Decl) {
 	if s == nil || e == nil || e.settings.inline_cache_entries <= 0 { return }
 	key := inline_decl_key(name, value)
-	if _, has := collections.map_alloc_get(&s.inline_decls, key); has { return }
-	if s.inline_decls.count >= e.settings.inline_cache_entries { collections.map_alloc_clear(&s.inline_decls) }
-	collections.map_alloc_set(&s.inline_decls, strings.clone_or_empty(s.alloc, key), Inline_Decl{pre = slice_in(pre, s.alloc), customs = slice_in(customs, s.alloc)})
+	if _, has := collections.map_get(&s.inline_decls, key); has { return }
+	if s.inline_decls.count >= e.settings.inline_cache_entries { collections.map_clear(&s.inline_decls) }
+	collections.map_set(&s.inline_decls, (strings.clone(key, s.alloc) or_else ""), Inline_Decl{pre = slice_in(pre, s.alloc), customs = slice_in(customs, s.alloc)})
 }
 
 @(private)
 slice_in :: proc(xs: []$T, a: Allocator) -> []T {
-	out := memory.allocator_make_slice(a, T, len(xs))
+	out := (memory.make_slice(T, len(xs), a) or_else nil)
 	copy(out, xs)
 	return out
 }
 
 @(private)
 inline_decl_key :: proc(name, value: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{name, "\x00", value}) or_else "")
+	return (strings.concatenate([]string{name, "\x00", value}, context.temp_allocator) or_else "")
 }
 
 @(private)
 inline_decl_of :: proc(e: ^Engine, s: ^Styled, name, value: string) -> (d: Inline_Decl, ok: bool) {
 	if s == nil || e == nil { return }
 	key := inline_decl_key(name, value)
-	if d, ok = collections.map_alloc_get(&s.inline_decls, key); ok { return d, len(d.pre) > 0 || len(d.customs) > 0 }
+	if d, ok = collections.map_get(&s.inline_decls, key); ok { return d, len(d.pre) > 0 || len(d.customs) > 0 }
 	opt := parse_options(&e.settings)
-	decls := css.parse_declarations((strings.concatenate(context.temp_allocator, []string{name, ":", value}) or_else ""), opt, s.alloc)
+	decls := css.parse_declarations((strings.concatenate([]string{name, ":", value}, context.temp_allocator) or_else ""), opt, s.alloc)
 	if len(decls) == 1 && !decls[0].important && decls[0].name == name {
 		d.pre, d.customs = compile_declarations(e, decls, s.alloc)
 	}
 	if e.settings.inline_cache_entries > 0 {
-		if s.inline_decls.count >= e.settings.inline_cache_entries { collections.map_alloc_clear(&s.inline_decls) }
-		collections.map_alloc_set(&s.inline_decls, strings.clone_or_empty(s.alloc, key), d)
+		if s.inline_decls.count >= e.settings.inline_cache_entries { collections.map_clear(&s.inline_decls) }
+		collections.map_set(&s.inline_decls, (strings.clone(key, s.alloc) or_else ""), d)
 	}
 	return d, len(d.pre) > 0 || len(d.customs) > 0
 }
@@ -131,9 +131,9 @@ inline_decl_of :: proc(e: ^Engine, s: ^Styled, name, value: string) -> (d: Inlin
 // the text. Parts the engine refuses are left out, as parsing the text would.
 inline_style_prime :: proc(e: ^Engine, s: ^Styled, text: string, parts: []Inline_Part) {
 	if s == nil || e == nil || e.settings.inline_cache_entries <= 0 || !e.settings.author_stylesheets { return }
-	if _, has := collections.map_alloc_get(&s.inline_rules, text); has { return }
+	if _, has := collections.map_get(&s.inline_rules, text); has { return }
 	n_pre, n_cus := 0, 0
-	pieces := memory.allocator_make_slice(context.temp_allocator, Inline_Decl, len(parts))
+	pieces := (memory.make_slice(Inline_Decl, len(parts), context.temp_allocator) or_else nil)
 	for part, i in parts {
 		d, _ := inline_decl_of(e, s, part.name, part.value)
 		pieces[i] = d
@@ -142,14 +142,14 @@ inline_style_prime :: proc(e: ^Engine, s: ^Styled, text: string, parts: []Inline
 	}
 	r: ^Rule
 	if n_pre > 0 || n_cus > 0 {
-		pre := memory.allocator_make_slice(s.alloc, Pre_Decl, int(n_pre))
-		customs := memory.allocator_make_slice(s.alloc, Custom_Decl, int(n_cus))
+		pre := (memory.make_slice(Pre_Decl, int(n_pre), s.alloc) or_else nil)
+		customs := (memory.make_slice(Custom_Decl, int(n_cus), s.alloc) or_else nil)
 		ip, ic := 0, 0
 		for d, i in pieces {
 			for x in d.pre { pre[ip] = x; pre[ip].important = parts[i].important; ip += 1 }
 			for x in d.customs { customs[ic] = x; customs[ic].important = parts[i].important; ic += 1 }
 		}
-		r = memory.allocator_new(s.alloc, Rule)
+		r = (memory.new(Rule, s.alloc) or_else nil)
 		r^ = Rule{decls = pre, customs = customs, origin = .Author, layer = UNLAYERED, order = max(u32)}
 	}
 	inline_rule_put(e, s, text, r)

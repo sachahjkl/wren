@@ -19,7 +19,7 @@ tk_log :: #import "trame:log"
 @(private = "file")
 crash_settings: struct {
 	buf: [CRASH_SETTINGS_BYTES]u8,
-	n:   int,   // (atomic)
+	n:   Atomic(int),   // (atomic)
 }
 
 // The handler, once for the process, with the profile's folder: before anything that can crash. A report ends with the last lines
@@ -29,7 +29,7 @@ crash_report_install :: proc(app: ^App, log_data: rawptr) {
 	if log_data != nil { tail = {tk_log.tail, log_data} }
 	_ = crash.install({
 		program = APP_NAME, version = APP_VERSION, commit = app_commit(),
-		report_dir = (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/crashes"}) or_else ""),
+		report_dir = (strings.concatenate([]string{app.profile_dir, "/crashes"}, context.temp_allocator) or_else ""),
 		minidump = true,   // (Windows: WinDbg reads what the text cannot say)
 		settings = {crash_settings_text, nil},
 		log_tail = tail,
@@ -49,11 +49,11 @@ crash_report_end :: proc() { crash.end_session() }
 // The user's preferences file as it was last written (profile_prefs_save): what the next report's [settings] says.
 crash_settings_keep :: proc(text: string) {
 	n := copy(crash_settings.buf[:], text)
-	sync.atomic_store(&crash_settings.n, n)
+	crash_settings.n.store(n, .Release)
 }
 
 @(private = "file")
 crash_settings_text :: proc "contextless" (user: rawptr, buf: []u8) -> int {
-	n := sync.atomic_load(&crash_settings.n)
+	n := crash_settings.n.load(.Acquire)
 	return copy(buf, crash_settings.buf[:n])
 }

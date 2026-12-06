@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 @(private)
 load_picture_or_say :: proc(path: string) -> (api.Image, bool) {
 	p, ok := api.load_image(path)
-	if !ok { errln(fmt.printf_alloc(context.temp_allocator, "wren ctl diff: %s: %s", fmt.value(path), fmt.value(api.last_failure().message))) }
+	if !ok { errln(fmt.temp("wren ctl diff: {}: {}", path, api.last_failure().message)) }
 	return p, ok
 }
 
@@ -26,17 +26,17 @@ cmd_diff :: proc(ctx: ^Context, args: []string) -> int {
 	a, aw, ah := pa.rgba, pa.width, pa.height
 	b, bw, bh := pb.rgba, pb.width, pb.height
 	if aw != bw || ah != bh {
-		outln(fmt.printf_alloc(context.temp_allocator, "sizes differ: %dx%d against %dx%d", fmt.value(aw), fmt.value(ah), fmt.value(bw), fmt.value(bh)))
+		outln(fmt.temp("sizes differ: {}x{} against {}x{}", aw, ah, bw, bh))
 		return EXIT_FAILED
 	}
 	count, worst, picture := api.diff_pictures(a, b, aw, ah, opt_int(&ctx.o, "tolerance", 0))
 	percent := f64(count) * 100 / f64(aw * ah)
 	if path := opt(&ctx.o, "out"); path != "" {
 		png_bytes, ok := images.encode_rgba(picture, aw, ah, .Png, 0, false)
-		if !ok || !os.write_entire_file(abs_path(path), png_bytes) { errln("wren ctl diff: cannot write the difference picture"); return EXIT_FAILED }
-		memory.allocator_free_slice(context.allocator, png_bytes)
+		if !ok || os.write_entire_file(abs_path(path), png_bytes) != .None { errln("wren ctl diff: cannot write the difference picture"); return EXIT_FAILED }
+		memory.free_slice(png_bytes, context.allocator)
 	}
-	outln(fmt.printf_alloc(context.temp_allocator, "%.4f %% of %d pixels differ (%d pixels, largest channel difference %d)", fmt.value(percent), fmt.value(aw * ah), fmt.value(count), fmt.value(worst)))
+	outln(fmt.temp("{:.4f} % of {} pixels differ ({} pixels, largest channel difference {})", percent, aw * ah, count, worst))
 	limit := 0.0
 	if s := opt(&ctx.o, "max-percent"); s != "" { limit, _ = parse_float(s) }
 	return percent <= limit ? EXIT_OK : EXIT_FAILED

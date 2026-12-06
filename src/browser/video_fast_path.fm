@@ -61,7 +61,7 @@ video_fast_path_init :: proc(app: ^App) {
 }
 
 video_fast_path_destroy :: proc(app: ^App) {
-	collections.array_alloc_destroy(&app.vfast.records)
+	collections.destroy(&app.vfast.records)
 	app.vfast = {}
 }
 
@@ -77,7 +77,7 @@ video_fast_settings_from_prefs :: proc(p: ^config.Prefs) -> Video_Fast_Mode {
 // At the start of a full (non-chrome) frame: the records of the previous frame are stale.
 video_fast_path_begin_frame :: proc(app: ^App) {
 	if app.chrome_frames.nested { return }   // a chrome frame reads the records; it does not clear them
-	collections.array_alloc_clear(&app.vfast.records)
+	collections.clear(&app.vfast.records)
 }
 
 // Called from video_paint_content for each video painted in the real page pass: remembers its picture and box so a
@@ -87,7 +87,7 @@ video_fast_path_record :: proc(app: ^App, p: ^page.Page, node: base.Handle, tex:
 	t := current_tab(app)
 	if t == nil || t.page != p { return }
 	wnd := active_window(app)
-	collections.array_alloc_append(&app.vfast.records, Video_Fast_Record{
+	collections.append(&app.vfast.records, Video_Fast_Record{
 		tab = t.id, page = page.page_id(p), node = node, tex = tex, dst = dst,
 		page_rect = wnd.page_rect, scroll = doc_scroll_vec(t), frame = app.chrome_frames.frame_no, filter = filter, eligible = eligible,
 	})
@@ -102,7 +102,7 @@ video_fast_path_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: dra
 	drawn := 0
 	// the snapshot's shift this chrome frame (same as shell_paint_page): the page area moved and the wheel scrolled it
 	scroll := shell_shown_scroll(t)
-	for &r in collections.array_alloc_slice(&app.vfast.records) {
+	for &r in collections.to_slice(&app.vfast.records) {
 		if r.tab != t.id || !r.eligible || r.tex == 0 { continue }
 		// the newest picture the player has now (its decode threads kept running under the script)
 		tex, size, ok := video_fast_live_texture(app, r.page, r.node)
@@ -132,7 +132,7 @@ video_fast_path_overlay :: proc(app: ^App, t: ^Tab, dc: ^draw.Context, rect: dra
 video_fast_verify :: proc(app: ^App, r: ^Video_Fast_Record, dst: draw.Rect) {
 	// one line per recomposition, rate-limited to the start of a freeze so the console is not flooded
 	if app.chrome_frames.frames % 60 != 0 { return }
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "[video.fast_path verify] recomposed video node %d over the page's last frame at %.0f,%.0f %.0fx%.0f (fast path active; compare with browser.video.fast_path=off)\n", fmt.value(u64(r.node)), fmt.value(dst.min.x), fmt.value(dst.min.y), fmt.value(dst.max.x - dst.min.x), fmt.value(dst.max.y - dst.min.y)))
+	_ = os.write_standard_output(fmt.temp("[video.fast_path verify] recomposed video node {} over the page's last frame at {:.0f},{:.0f} {:.0f}x{:.0f} (fast path active; compare with browser.video.fast_path=off)\n", u64(r.node), dst.min.x, dst.min.y, dst.max.x - dst.min.x, dst.max.y - dst.min.y))
 }
 
 // The live texture of a video right now (its newest picture converted), without running the page: the same path the

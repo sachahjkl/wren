@@ -12,7 +12,7 @@ Fifo :: struct($T: typeid) {
 
 fifo_len :: proc(q: ^Fifo($T)) -> int { return q.items.count - q.head }
 
-fifo_push :: proc(q: ^Fifo($T), v: T) { collections.array_alloc_append(&q.items, v) }
+fifo_push :: proc(q: ^Fifo($T), v: T) { collections.append(&q.items, v) }
 
 // The first item (the queue must not be empty).
 fifo_front :: proc(q: ^Fifo($T)) -> ^T { return &q.items.data[q.head] }
@@ -21,7 +21,7 @@ fifo_front :: proc(q: ^Fifo($T)) -> ^T { return &q.items.data[q.head] }
 fifo_back :: proc(q: ^Fifo($T)) -> ^T { return &q.items.data[q.items.count - 1] }
 
 // The items, first to last.
-fifo_slice :: proc(q: ^Fifo($T)) -> []T { return collections.array_alloc_slice(&q.items)[q.head:] }
+fifo_slice :: proc(q: ^Fifo($T)) -> []T { return collections.to_slice(&q.items)[q.head:] }
 
 // Takes the first item (the queue must not be empty).
 fifo_pop :: proc(q: ^Fifo($T)) -> T {
@@ -29,11 +29,11 @@ fifo_pop :: proc(q: ^Fifo($T)) -> T {
 	q.items.data[q.head] = {}
 	q.head += 1
 	if q.head == q.items.count {
-		collections.array_alloc_clear(&q.items)
+		collections.clear(&q.items)
 		q.head = 0
 	} else if q.head > q.items.count / 2 {
-		n := copy(collections.array_alloc_slice(&q.items), collections.array_alloc_slice(&q.items)[q.head:])
-		_ = collections.array_alloc_resize(&q.items, n)
+		n := copy(collections.to_slice(&q.items), collections.to_slice(&q.items)[q.head:])
+		_ = collections.resize(&q.items, n)
 		q.head = 0
 	}
 	return v
@@ -41,11 +41,11 @@ fifo_pop :: proc(q: ^Fifo($T)) -> T {
 
 // Forgets every item (what they own is the caller's to free first).
 fifo_clear :: proc(q: ^Fifo($T)) {
-	collections.array_alloc_clear(&q.items)
+	collections.clear(&q.items)
 	q.head = 0
 }
 
 fifo_destroy :: proc(q: ^Fifo($T)) {
-	collections.array_alloc_destroy(&q.items)
+	collections.destroy(&q.items)
 	q^ = {}
 }

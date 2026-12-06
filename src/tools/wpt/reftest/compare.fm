@@ -22,11 +22,11 @@ Image :: struct {
 }
 
 image_make :: proc(w, h: int, allocator: Allocator = context.allocator) -> Image {
-	return Image{w, h, memory.allocator_make_slice(allocator, u8, int(w * h * CHANNELS))}
+	return Image{w, h, (memory.make_slice(u8, int(w * h * CHANNELS), allocator) or_else nil)}
 }
 
 image_destroy :: proc(img: ^Image, allocator: Allocator = context.allocator) {
-	memory.allocator_free_slice(allocator, img.rgba)
+	memory.free(img.rgba, allocator)
 	img^ = {}
 }
 

@@ -62,8 +62,8 @@ setup :: proc(t: ^testing.T, w: ^Setup) {
 // A profile with this configuration and nothing else.
 @(private = "file")
 profile_make :: proc(conf: string) {
-	_ = os.remove_tree(PROFILE)
-	_ = os.make_directory_all_err(PROFILE + "/blocker/lists")
+	_ = os.remove_all(PROFILE)
+	_ = os.make_directory_all(PROFILE + "/blocker/lists")
 	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte)conf)
 }
 
@@ -95,7 +95,7 @@ index_ready :: proc(w: ^Setup) -> bool {
 @(private = "file")
 shut :: proc(w: ^Setup) {
 	stop_browser(w)
-	_ = os.remove_tree(PROFILE)
+	_ = os.remove_all(PROFILE)
 }
 
 // The browser closed: the profile stays for the next start.
@@ -130,7 +130,7 @@ Doc :: struct {
 
 @(private = "file")
 open_doc :: proc(w: ^Setup, address: string) -> ^Doc {
-	d := memory.allocator_new(context.temp_allocator, Doc)
+	d := (memory.new(Doc, context.temp_allocator) or_else nil)
 	d.w = w
 	d.scope = base.scope_make("navigation", w.tab)
 	base.on_close(d.scope, proc(data: rawptr) { (^Doc)(data).page = nil }, d)
@@ -148,14 +148,14 @@ document_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	#partial switch ev.kind {
 	case .Response:
 		r := ev.response
-		if r.has_mime { if cs, ok := http.mime_param(r.mime, "charset"); ok { d.charset = strings.clone_or_empty(keep, cs) } }
+		if r.has_mime { if cs, ok := http.mime_param(r.mime, "charset"); ok { d.charset = (strings.clone(cs, keep) or_else "") } }
 		d.page = page.page_create(&world.loop, &world.loader, &world.settings, d.scope, r.url, proc(user: rawptr, level: page.Log_Level, message: string) {}, d)
 		page.set_embedder(d.page, {user = d, tab_key = d.scope.name})
 	case .Done:
 		if d.page == nil { d.failed = "no response"; return }
 		page.parse_document(d.page, ev.data, d.charset, document_parsed, d, "")
 	case .Failed:
-		d.failed = strings.clone_or_empty(keep, ev.detail != "" ? ev.detail : "the request failed")
+		d.failed = (strings.clone(ev.detail != "" ? ev.detail : "the request failed", keep) or_else "")
 	}
 }
 
@@ -172,7 +172,7 @@ document_parsed :: proc(p: ^page.Page, user: rawptr, pd: ^page.Parsed_Document) 
 // A document made of its text, as the shell makes its own pages: nothing of it asks the network.
 @(private = "file")
 doc_of_text :: proc(w: ^Setup, text: string) -> ^Doc {
-	d := memory.allocator_new(context.temp_allocator, Doc)
+	d := (memory.new(Doc, context.temp_allocator) or_else nil)
 	d.w = w
 	d.scope = base.scope_make("navigation", w.tab)
 	base.on_close(d.scope, proc(data: rawptr) { (^Doc)(data).page = nil }, d)
@@ -212,15 +212,15 @@ log_text :: proc(d: ^Doc) -> string {
 load_stuck :: proc(w: ^Setup, d: ^Doc, loc := #caller_location) {
 	s := d.page != nil ? d.page.scripts : nil
 	if s == nil {
-		testing.expectf(w.t, false, "the load stands at: loader held %v, a page %v, parsed %v", fmt.value(world.loader.hold), fmt.value(d.page != nil), fmt.value(d.parsed), loc = loc)
+		testing.expectf(w.t, false, "the load stands at: loader held {}, a page {}, parsed {}", world.loader.hold, d.page != nil, d.parsed, loc = loc)
 		return
 	}
 	ps := &s.parser
 	timer := base.pool_get(&world.loop.timers, s.pump.resume)
 	queued := 0
-	for e in collections.array_alloc_slice(&world.loop.queue) { if e.handle == s.pump.resume { queued += 1 } }
-	testing.expectf(w.t, false, "its pump: %d, timer alive %v, due in %v ns, %d entries of %d in the queue, virtual clock %v, slice %v, ran %v, turns %d", fmt.value(int(s.pump.state)), fmt.value(timer != nil), fmt.value(timer != nil ? timer.deadline - host.now_ns(&world.loop) : 0), fmt.value(queued), fmt.value(world.loop.queue.count), fmt.value(world.loop.virtual != nil), fmt.value(world.settings.js_load.pump_slice_ms), fmt.value(s.pump.ran_ms), fmt.value(ps.paint_turns), loc = loc)
-	testing.expectf(w.t, false, "the load stands at: loader held %v, phase %d, parser at %d of %d, a script pending %v, fetches %d, log %q", fmt.value(world.loader.hold), fmt.value(int(s.phase)), fmt.value(ps.next), fmt.value(len(ps.queue)), fmt.value(ps.pending != nil), fmt.value(len(s.fetches)), fmt.value(log_text(d)), loc = loc)
+	for e in collections.to_slice(&world.loop.queue) { if e.handle == s.pump.resume { queued += 1 } }
+	testing.expectf(w.t, false, "its pump: {}, timer alive {}, due in {} ns, {} entries of {} in the queue, virtual clock {}, slice {}, ran {}, turns {}", int(s.pump.state), timer != nil, timer != nil ? timer.deadline - host.now_ns(&world.loop) : 0, queued, world.loop.queue.count, world.loop.virtual != nil, world.settings.js_load.pump_slice_ms, s.pump.ran_ms, ps.paint_turns, loc = loc)
+	testing.expectf(w.t, false, "the load stands at: loader held {}, phase {}, parser at {} of {}, a script pending {}, fetches {}, log {:q}", world.loader.hold, int(s.phase), ps.next, len(ps.queue), ps.pending != nil, len(s.fetches), log_text(d), loc = loc)
 }
 
 @(private = "file")
@@ -236,10 +236,10 @@ Waiting_Log :: struct { d: ^Doc, text: string }
 // The page's log has this text.
 @(private = "file")
 wait_log :: proc(d: ^Doc, text: string, loc := #caller_location) -> bool {
-	ok := wait_until(d.w.t, fmt.printf_alloc(context.temp_allocator, "%q in the log", fmt.value(text)), Waiting_Log{d, text}, proc(w: Waiting_Log) -> bool {
+	ok := wait_until(d.w.t, fmt.temp("{:q} in the log", text), Waiting_Log{d, text}, proc(w: Waiting_Log) -> bool {
 		return strings.contains(log_text(w.d), w.text)
 	}, loc = loc)
-	if !ok { testing.expectf(d.w.t, false, "the log so far: %q", fmt.value(log_text(d)), loc = loc) }
+	if !ok { testing.expectf(d.w.t, false, "the log so far: {:q}", log_text(d), loc = loc) }
 	return ok
 }
 
@@ -264,7 +264,7 @@ blocker_a_page_asked_for_at_start_up_waits_for_the_index :: proc(t: ^testing.T) 
 	// no compiled index in the profile yet: the requests wait (the loader holds them) until the real one is installed, so that the very
 	// first page is filtered by the lists too
 	wait_log(d, "page:")
-	testing.expectf(t, strings.contains(log_text(d), "page:none:OK:"), "a page asked for at start-up is filtered once the index is there (%q)", fmt.value(log_text(d)))
+	testing.expectf(t, strings.contains(log_text(d), "page:none:OK:"), "a page asked for at start-up is filtered once the index is there ({:q})", log_text(d))
 	testing.expect(t, !world.loader.hold, "the hold on requests ended with the compile job")
 }
 
@@ -284,7 +284,7 @@ blocker_filters_a_page :: proc(t: ^testing.T) {
 	text := log_text(d)
 	ts := blocker.tab_state(&w.b, TAB)
 	testing.expect(t, d.failed == "", "the page loads")
-	testing.expectf(t, ts != nil && ts.blocked == BLOCKED_ON_THE_ADS_PAGE, "script, frame and fetch are blocked (%d blocked)", fmt.value(ts != nil ? ts.blocked : -1))
+	testing.expectf(t, ts != nil && ts.blocked == BLOCKED_ON_THE_ADS_PAGE, "script, frame and fetch are blocked ({} blocked)", ts != nil ? ts.blocked : -1)
 	testing.expect(t, strings.contains(text, "ad.js ran: false"), "the blocked script did not run")
 	testing.expect(t, strings.contains(text, "adblockDetected: false"), "the scriptlet set-constant ran before the page's script")
 	testing.expect(t, strings.contains(text, "tracker fetch: failed"), "the blocked fetch failed")
@@ -299,7 +299,7 @@ blocker_filters_a_page :: proc(t: ^testing.T) {
 	// the per-tab matrix knows the third-party host
 	row: ^blocker.Host_Row
 	if ts != nil {
-		if r, ok := collections.map_alloc_get(&ts.hosts, "localhost"); ok { row = r }
+		if r, ok := collections.get(&ts.hosts, "localhost"); ok { row = r }
 	}
 	testing.expect(t, row != nil && row.third_party, "the matrix has the third-party host")
 }
@@ -327,15 +327,15 @@ blocker_scriptlets_change_the_document :: proc(t: ^testing.T) {
 	_, has = attr(p, "ra2", "data-late")
 	testing.expect(t, by_id(p.doc, "ra2") != base.NIL_HANDLE && !has, "remove-attr with stay: an element that arrives later is cleaned too")
 	cls, _ := attr(p, "rc1", "class")
-	testing.expectf(t, cls == "rc keep", "remove-class leaves the other classes (%q)", fmt.value(cls))
+	testing.expectf(t, cls == "rc keep", "remove-class leaves the other classes ({:q})", cls)
 	v, _ := attr(p, "sa", "data-set")
 	testing.expect(t, v == "yes", "set-attr sets the attribute")
 	testing.expect(t, dom.text_content(p.doc, by_id(p.doc, "sec")) == "", "remove-node-text empties the node")
 	testing.expect(t, dom.text_content(p.doc, by_id(p.doc, "rep")) == "price: 100 USD, 200 USD", "replace-node-text with a regex and $1")
 	href, _ := attr(p, "lnk", "href")
-	testing.expectf(t, href == "https://example.org/page", "href-sanitizer takes the link's target (%q)", fmt.value(href))
+	testing.expectf(t, href == "https://example.org/page", "href-sanitizer takes the link's target ({:q})", href)
 	log := log_text(d)
-	testing.expectf(t, strings.contains(log, "flag=FLAG_OFF;"), "replace-node-text rewrites an inline script before it runs (%q)", fmt.value(log))
+	testing.expectf(t, strings.contains(log, "flag=FLAG_OFF;"), "replace-node-text rewrites an inline script before it runs ({:q})", log)
 	testing.expect(t, strings.contains(log, "dyn=FLAG_OFF;"), "...and one inserted later")
 	testing.expect(t, strings.contains(log, "clicked;"), "trusted-click-element clicks the button")
 	testing.expect(t, strings.contains(page.document_cookies(p), "wb_test=1"), "set-cookie writes the cookie")
@@ -356,10 +356,10 @@ blocker_rewrites_responses :: proc(t: ^testing.T) {
 	wait_log(rw, "xhr:")
 	wait_log(rw, "data2:")
 	log := log_text(rw)
-	testing.expectf(t, strings.contains(log, "src:false;"), "the literal in the page's markup lost adPlacements before the parser read it (%q)", fmt.value(log))
-	testing.expectf(t, strings.contains(log, "fetch:keep,price;price=101;"), "json-prune-fetch-response and the text replacement (%q)", fmt.value(log))
+	testing.expectf(t, strings.contains(log, "src:false;"), "the literal in the page's markup lost adPlacements before the parser read it ({:q})", log)
+	testing.expectf(t, strings.contains(log, "fetch:keep,price;price=101;"), "json-prune-fetch-response and the text replacement ({:q})", log)
 	testing.expect(t, strings.contains(log, "xhr:keep,price;"), "json-prune-xhr-response")
-	testing.expectf(t, strings.contains(log, "data2:b;"), "a `$replace filter rewrites a fetch answer (%q)", fmt.value(log))
+	testing.expectf(t, strings.contains(log, "data2:b;"), "a `$replace filter rewrites a fetch answer ({:q})", log)
 	rd := load(&w, "http://127.0.0.1:8765/site/blocker/replacedoc.html")
 	defer close_doc(rd)
 	testing.expect(t, dom.text_content(rd.page.doc, by_id(rd.page.doc, "t")) == "REPLACED", "a `$replace filter rewrites a document before it is parsed")
@@ -380,11 +380,11 @@ blocker_a_youtube_watch_page :: proc(t: ^testing.T) {
 	defer close_doc(yt)
 	wait_log(yt, "fetch:")
 	log := log_text(yt)
-	testing.expectf(t, strings.contains(log, "page:none:OK:") && strings.contains(log, ":34:"), "the player data of the page has no ad data and keeps the rest (%q)", fmt.value(log))
-	testing.expectf(t, !strings.contains(log, "playerAds") && strings.contains(log, "adBreakHeartbeatParams"), "a property set to undefined is not listed among the keys (%q)", fmt.value(log))
+	testing.expectf(t, strings.contains(log, "page:none:OK:") && strings.contains(log, ":34:"), "the player data of the page has no ad data and keeps the rest ({:q})", log)
+	testing.expectf(t, !strings.contains(log, "playerAds") && strings.contains(log, "adBreakHeartbeatParams"), "a property set to undefined is not listed among the keys ({:q})", log)
 	testing.expect(t, strings.contains(log, "boot:none;"), "the variable read again through window[...] has none either")
-	testing.expectf(t, strings.contains(log, "xhr:none:OK:wbtest00001:clean;"), "the XHR answer of /youtubei/v1/player has no ad data (%q)", fmt.value(log))
-	testing.expectf(t, strings.contains(log, "fetch:none:OK:1:clean;"), "the fetch answer of /youtubei/v1/player has no ad data (%q)", fmt.value(log))
+	testing.expectf(t, strings.contains(log, "xhr:none:OK:wbtest00001:clean;"), "the XHR answer of /youtubei/v1/player has no ad data ({:q})", log)
+	testing.expectf(t, strings.contains(log, "fetch:none:OK:1:clean;"), "the fetch answer of /youtubei/v1/player has no ad data ({:q})", log)
 }
 
 @(private = "file")
@@ -401,9 +401,9 @@ api_hooks :: proc(t: ^testing.T, native: string, what: string, loc := #caller_lo
 	wait_log(d, "fetch:", loc)
 	wait_log(d, "xhr:", loc)
 	log := log_text(d)
-	testing.expectf(t, strings.contains(log, "const:42;obj:yes;aopr:threw;aopw:threw;aeld2:ran;json:keepX;eval:undefined;open:null;"), "%s: set-constant, abort-on-property-read / write, listener defuser, JSON.parse prune, noeval, window.open (%q)", fmt.value(what), fmt.value(log), loc = loc)
-	testing.expectf(t, strings.contains(log, "timeout2:ran;") && !strings.contains(log, "timeout:ran;") && !strings.contains(log, "aeld:ran"), "%s: a timer is defused by its function text and the others run (%q)", fmt.value(what), fmt.value(log), loc = loc)
-	testing.expectf(t, strings.contains(log, "fetch:{};") && strings.contains(log, "xhr:200:0;"), "%s: fetch and XHR answered without the network (%q)", fmt.value(what), fmt.value(log), loc = loc)
+	testing.expectf(t, strings.contains(log, "const:42;obj:yes;aopr:threw;aopw:threw;aeld2:ran;json:keepX;eval:undefined;open:null;"), "{}: set-constant, abort-on-property-read / write, listener defuser, JSON.parse prune, noeval, window.open ({:q})", what, log, loc = loc)
+	testing.expectf(t, strings.contains(log, "timeout2:ran;") && !strings.contains(log, "timeout:ran;") && !strings.contains(log, "aeld:ran"), "{}: a timer is defused by its function text and the others run ({:q})", what, log, loc = loc)
+	testing.expectf(t, strings.contains(log, "fetch:{};") && strings.contains(log, "xhr:200:0;"), "{}: fetch and XHR answered without the network ({:q})", what, log, loc = loc)
 }
 
 // The scriptlets that change what an API does: native hooks of the engine ...
@@ -518,7 +518,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	begin(t)
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
-	defer os.remove_tree(PROFILE)
+	defer os.remove_all(PROFILE)
 	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte)string(FAKE_LIST))
 	; {
 		first: Setup
@@ -527,8 +527,8 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 		testing.expect_value(t, first.b.upd.last_outcome, blocker.Job_Outcome.Compiled)
 		stop_browser(&first)
 	}
-	copied := time.time_from_unix_nanoseconds(i64(LIST_TIME_OF_A_COPY) * 1_000_000_000 + i64(0))
-	testing.expect(t, (proc(_p: string, _a: time.Time, _m: time.Time) -> os.Error {
+	copied := time.instant_from_unix_nanoseconds(i128(LIST_TIME_OF_A_COPY) * 1_000_000_000)
+	testing.expect(t, (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error {
 		w := win.utf8_to_wstring(_p, context.temp_allocator)
 		h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 		if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
@@ -537,8 +537,8 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 			ticks := u64(ns / 100) + 116444736000000000
 			return win.FILETIME{dwLowDateTime = u32(ticks), dwHighDateTime = u32(ticks >> 32)}
 		}
-		aft := to_ft(_a._nsec)
-		mft := to_ft(_m._nsec)
+		aft := to_ft(i64(time.instant_to_unix_nanoseconds(_a)))
+		mft := to_ft(i64(time.instant_to_unix_nanoseconds(_m)))
 		return .None if SetFileTime(h, nil, &aft, &mft) else .IO_Error
 	})(FAKE_LIST_PATH, copied, copied) == .None, "the list's file takes the time of a copy")
 
@@ -555,7 +555,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	defer close_doc(quick)
 	if !wait_until(t, "a document of text", quick, is_loaded) { return }
 	state, why := page.first_paint_state(quick.page)
-	testing.expectf(t, state == .Ready && world.loader.hold, "a document that needs no network can be painted while the engine loads (%d %s)", fmt.value(int(state)), fmt.value(why))
+	testing.expectf(t, state == .Ready && world.loader.hold, "a document that needs no network can be painted while the engine loads ({} {})", int(state), why)
 	ads := open_doc(&w, ADS)
 	defer close_doc(ads)
 	drain()
@@ -568,7 +568,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	if !wait_until(t, ADS, ads, is_loaded) { load_stuck(&w, ads); return }
 	ads_settled(ads)
 	text := log_text(ads)
-	testing.expectf(t, strings.contains(text, "ad.js ran: false") && strings.contains(text, "tracker fetch: failed"), "the page asked for while the engine loaded is filtered by the list: its script and its fetch are blocked (%q)", fmt.value(text))
+	testing.expectf(t, strings.contains(text, "ad.js ran: false") && strings.contains(text, "tracker fetch: failed"), "the page asked for while the engine loaded is filtered by the list: its script and its fetch are blocked ({:q})", text)
 	testing.expect(t, strings.contains(text, "first party fetch: ok"), "what the list allows goes through")
 }
 
@@ -579,7 +579,7 @@ blocker_a_changed_list_is_compiled_again :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	profile_make(CONF_WITH_A_LIST)
-	defer os.remove_tree(PROFILE)
+	defer os.remove_all(PROFILE)
 	_ = os.write_entire_file(FAKE_LIST_PATH, transmute([]byte)string(FAKE_LIST))
 	; {
 		first: Setup

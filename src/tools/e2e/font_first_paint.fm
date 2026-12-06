@@ -39,5 +39,5 @@ a_font_on_its_way_holds_its_text_and_not_the_page :: proc(t: ^testing.T) {
 	e2e.wait_js(s, "performance.getEntriesByType('paint').length == 2")
 	first := e2e.eval_f64(s, "performance.getEntriesByName('first-paint')[0].startTime")
 	contentful := e2e.eval_f64(s, "performance.getEntriesByName('first-contentful-paint')[0].startTime")
-	testing.expectf(t, contentful > first, "the text showed with its font: first paint at %v ms, contentful at %v ms", fmt.value(first), fmt.value(contentful))
+	testing.expectf(t, contentful > first, "the text showed with its font: first paint at {} ms, contentful at {} ms", first, contentful)
 }

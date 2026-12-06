@@ -16,7 +16,7 @@ fmt :: #import "std:format"
 @(private = "file") PREF_BY_DEFAULT :: "own_tree"
 
 @(private = "file")
-policy_text :: proc(value: string) -> string { return fmt.printf_alloc(context.temp_allocator, "wbpolicy 1\n%s\t%s\n", fmt.value(PREF), fmt.value(value)) }
+policy_text :: proc(value: string) -> string { return fmt.temp("wbpolicy 1\n{}\t{}\n", PREF, value) }
 
 @(private = "file")
 pref_of_a_start :: proc(t: ^testing.T, exe, cwd: string) -> string {
@@ -29,14 +29,14 @@ pref_of_a_start :: proc(t: ^testing.T, exe, cwd: string) -> string {
 @(test)
 the_policy_file_is_beside_the_program_never_in_the_working_folder :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
-	trap := fmt.printf_alloc(context.temp_allocator, "%s/trap", fmt.value(dir))
-	home := fmt.printf_alloc(context.temp_allocator, "%s/program", fmt.value(dir))
-	_ = os.make_directory_all_err(trap)
-	_ = os.make_directory_all_err(home)
-	copy := fmt.printf_alloc(context.temp_allocator, "%s/wren.exe", fmt.value(home))
-	testing.expect_value(t, os.copy_file(copy, e2e.wren_exe()), .None)
-	e2e.write_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(trap), fmt.value(POLICY_FILE)), policy_text("all"))
+	trap := fmt.temp("{}/trap", dir)
+	home := fmt.temp("{}/program", dir)
+	_ = os.make_directory_all(trap)
+	_ = os.make_directory_all(home)
+	copy := fmt.temp("{}/wren.exe", home)
+	testing.expect_value(t, os.copy_file(e2e.wren_exe(), copy), .None)
+	e2e.write_text(fmt.temp("{}/{}", trap, POLICY_FILE), policy_text("all"))
 	testing.expect_value(t, pref_of_a_start(t, copy, trap), PREF_BY_DEFAULT)
-	e2e.write_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(home), fmt.value(POLICY_FILE)), policy_text("none"))
+	e2e.write_text(fmt.temp("{}/{}", home, POLICY_FILE), policy_text("none"))
 	testing.expect_value(t, pref_of_a_start(t, copy, trap), "none")
 }

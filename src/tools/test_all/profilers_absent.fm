@@ -1,7 +1,7 @@
 #module test_all
 
 #import "std:bytes"
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 fmt :: #import "std:format"
 #import "std:os"
 #import "std:slice"
@@ -47,7 +47,7 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 		}
 		return -1
 	}
-	names := collections.array_alloc_make(allocator, string, 0)
+	names := collections.array_make(string, 0, allocator)
 	d := at(image, sections, count, u32_at(image, optional + IMPORT_DIRECTORY_AT))
 	for ; d >= 0 && d + IMPORT_DESCRIPTOR_BYTES <= len(image) && u32_at(image, d + 12) != 0; d += IMPORT_DESCRIPTOR_BYTES {
 		lookup := u32_at(image, d)
@@ -60,22 +60,22 @@ pe_imported_names :: proc(image: []u8, allocator: Allocator = context.allocator)
 			if n < HINT_BYTES { continue }
 			end := strings.index_byte(transmute(string)(image[n:]), 0)
 			if end < 0 { break }
-			collections.array_alloc_append(&names, string(image[n:n + end]))
+			collections.append(&names, string(image[n:n + end]))
 		}
 	}
-	return collections.array_alloc_slice(&names)
+	return collections.to_slice(&names)
 }
 
 task_profilers_absent :: proc(t: ^Task_Run) -> bool {
-	image, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, PROFILED_PROGRAM)
-	if err != .None { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "%s cannot be read\n", fmt.value(PROFILED_PROGRAM))); return false }
+	image, err := os.read_entire_file(PROFILED_PROGRAM, context.allocator)
+	if err != .None { tooling.say(t.log, fmt.temp("{} cannot be read\n", PROFILED_PROGRAM)); return false }
 	names := pe_imported_names(image)
-	if len(names) == 0 { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "%s: no import table read\n", fmt.value(PROFILED_PROGRAM))); return false }
+	if len(names) == 0 { tooling.say(t.log, fmt.temp("{}: no import table read\n", PROFILED_PROGRAM)); return false }
 	good := true
 	for e in ETW_IMPORTS {
-		if slice.contains(names, e) { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "%s imports %s: the default build writes no ETW events (package trace, WREN_ETW)\n", fmt.value(PROFILED_PROGRAM), fmt.value(e))); good = false }
+		if slice.contains(names, e) { tooling.say(t.log, fmt.temp("{} imports {}: the default build writes no ETW events (package trace, WREN_ETW)\n", PROFILED_PROGRAM, e)); good = false }
 	}
-	if strings.contains(transmute(string)(image), string(TRACY_MARK)) { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "%s holds the Tracy client (%s): the default build links none (WREN_TRACY)\n", fmt.value(PROFILED_PROGRAM), fmt.value(TRACY_MARK))); good = false }
-	if good { tooling.say(t.log, fmt.printf_alloc(context.temp_allocator, "%s: %d imports by name, none of ETW's writing, no Tracy client\n", fmt.value(PROFILED_PROGRAM), fmt.value(len(names)))) }
+	if strings.contains(transmute(string)(image), string(TRACY_MARK)) { tooling.say(t.log, fmt.temp("{} holds the Tracy client ({}): the default build links none (WREN_TRACY)\n", PROFILED_PROGRAM, TRACY_MARK)); good = false }
+	if good { tooling.say(t.log, fmt.temp("{}: {} imports by name, none of ETW's writing, no Tracy client\n", PROFILED_PROGRAM, len(names))) }
 	return good
 }

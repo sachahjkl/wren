@@ -65,23 +65,23 @@ file_status_of :: proc(err: posix.Errno) -> File_Status {
 
 file_attributes :: proc(path: string) -> (File_Attributes, File_Status) {
 	st: posix.stat_t
-	if posix.stat(strings.clone_to_cstring(context.temp_allocator, path), &st) != .OK { return {}, file_status_of(posix.errno()) }
+	if posix.stat((strings.clone_to_cstring(path, context.temp_allocator) or_else nil), &st) != .OK { return {}, file_status_of(posix.errno()) }
 	return {folder = posix.S_ISDIR(st.st_mode), size = i64(st.st_size), modified = filetime_of(st.st_mtim)}, .Ok
 }
 
 // The path a file or folder really is, symbolic links followed (realpath). False when it does not resolve.
 final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (string, bool) {
-	r := posix.realpath(strings.clone_to_cstring(context.temp_allocator, path), nil)
+	r := posix.realpath((strings.clone_to_cstring(path, context.temp_allocator) or_else nil), nil)
 	if r == nil { return "", false }
 	defer posix.free(rawptr(r))
-	return strings.clone_or_empty(allocator, string(r)), true
+	return (strings.clone(string(r), allocator) or_else ""), true
 }
 
 // The entries of a folder, without "." and ".." (one fstatat each: readdir gives no size nor date).
 read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = context.allocator) -> (l: Dir_Listing, st: File_Status) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
-	l.entries = collections.array_alloc_make(context.allocator, Dir_Entry, 0)
-	d := opendir(strings.clone_to_cstring(context.temp_allocator, path))
+	l.entries = collections.array_make(Dir_Entry, 0, context.allocator)
+	d := opendir((strings.clone_to_cstring(path, context.temp_allocator) or_else nil))
 	if d == nil { return l, file_status_of(posix.errno()) }
 	defer closedir(d)
 	fd := dirfd(d)
@@ -94,7 +94,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 		if strings.has_prefix(name, ".") && !s.show_hidden { l.hidden += 1; continue }
 		l.found += 1
 		if l.entries.count >= limit { l.truncated = true; continue }
-		ent := Dir_Entry{name = strings.clone_or_empty(context.allocator, name)}
+		ent := Dir_Entry{name = (strings.clone(name, context.allocator) or_else "")}
 		lst: posix.stat_t
 		if fstatat_fd(fd, cstring(&e.d_name[0]), &lst, AT_SYMLINK_NOFOLLOW) {
 			ent.link = posix.S_ISLNK(lst.st_mode)
@@ -105,7 +105,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 			ent.size = i64(target.st_size)
 			ent.modified = filetime_of(target.st_mtim)
 		}
-		collections.array_alloc_append(&l.entries, ent)
+		collections.append(&l.entries, ent)
 	}
 	return l, .Ok
 }
@@ -143,5 +143,5 @@ local_time_text :: proc(ft: u64, allocator: Allocator = context.temp_allocator) 
 	t := i64(ft / 10_000_000) - FILETIME_UNIX_OFFSET
 	tm: posix.tm
 	if posix.localtime_r(&t, &tm) == nil { return "" }
-	return fmt.printf_alloc(allocator, "%04d-%02d-%02d %02d:%02d", fmt.value(tm.tm_year + 1900), fmt.value(tm.tm_mon + 1), fmt.value(tm.tm_mday), fmt.value(tm.tm_hour), fmt.value(tm.tm_min))
+	return fmt.to_string("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, allocator = allocator)
 }

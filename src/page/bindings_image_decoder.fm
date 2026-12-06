@@ -36,10 +36,10 @@ image_decoder_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		d := (^Image_Decoder_Obj)(data)
 		image_decoder_drop(p, d)
-		memory.allocator_free_string(context.allocator, d.mime)
-		if d.data != nil { if !p.closed { p.held -= len(d.data) }; memory.allocator_free_slice(context.allocator, d.data) }
+		memory.free_string(d.mime, context.allocator)
+		if d.data != nil { if !p.closed { p.held -= len(d.data) }; memory.free_slice(d.data, context.allocator) }
 		if d.track_list != 0 && !p.closed { object_release(p, d.track_list) }
-		memory.allocator_free_ptr(context.allocator, d)
+		memory.free_ptr(d, context.allocator)
 	},
 }
 
@@ -60,12 +60,12 @@ Image_Track_Obj :: struct {
 
 image_track_vt := Object_VTable{
 	name = "ImageTrack",
-	destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Image_Track_Obj)(data)) },
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Image_Track_Obj)(data), context.allocator) },
 }
 
 image_track_list_vt := Object_VTable{
 	name = "ImageTrackList",
-	destroy = proc(p: ^Page, data: rawptr) { memory.allocator_free_ptr(context.allocator, (^Image_Track_Obj)(data)) },   // same shape; index is ignored for the list
+	destroy = proc(p: ^Page, data: rawptr) { memory.free_ptr((^Image_Track_Obj)(data), context.allocator) },   // same shape; index is ignored for the list
 }
 
 lookup_ImageTrack :: proc(c: ^Call, h: u64) -> ^Image_Track_Obj { return (^Image_Track_Obj)(object_data(c.page, h, &image_track_vt)) }
@@ -82,10 +82,10 @@ ImageDecoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation
 	if len(data) == 0 { return 0, fail(c, .Type, "TypeError: no image data.") }
 	if len(data) > p.settings.images.limits.max_encoded_bytes { return 0, fail(c, .Quota, "QuotaExceededError: the image is too large.") }
 	if p.held + len(data) > p.settings.max_fetch_bytes { return 0, fail(c, .Quota, "QuotaExceededError: page memory limit.") }
-	d := memory.allocator_new(context.allocator, Image_Decoder_Obj)
+	d := (memory.new(Image_Decoder_Obj, context.allocator) or_else nil)
 	d.page = p
 	d.mime = clone_str_heap(mime)
-	d.data = memory.allocator_make_slice(context.allocator, u8, len(data))
+	d.data = (memory.make_slice(u8, len(data), context.allocator) or_else nil)
 	copy(d.data, data)
 	p.held += len(data)
 	s := &p.settings.images
@@ -97,7 +97,7 @@ ImageDecoder_create :: proc(c: ^Call, data: []u8, mime: string, prefer_animation
 @(private)
 clone_str_heap :: proc(s: string) -> string {
 	if s == "" { return "" }
-	b := memory.allocator_make_slice(context.allocator, u8, len(s))
+	b := (memory.make_slice(u8, len(s), context.allocator) or_else nil)
 	copy(b, s)
 	return string(b)
 }
@@ -191,7 +191,7 @@ ImageDecoder_close :: proc(c: ^Call, d: Api_ImageDecoder) {
 	if dec == nil || dec.closed { return }
 	dec.closed = true
 	image_decoder_drop(c.page, dec)
-	if dec.data != nil { c.page.held -= len(dec.data); memory.allocator_free_slice(context.allocator, dec.data); dec.data = nil }
+	if dec.data != nil { c.page.held -= len(dec.data); memory.free_slice(dec.data, context.allocator); dec.data = nil }
 }
 
 ////////////////////////////////
@@ -201,7 +201,7 @@ ImageDecoder_tracks :: proc(c: ^Call, d: Api_ImageDecoder) -> u64 {
 	dec := d.data
 	if dec == nil { return 0 }
 	if dec.track_list == 0 {
-		dec.track_list = object_create(c.page, &image_track_list_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := memory.allocator_new(_alloc, Image_Track_Obj); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = dec.self, index = 0}), c.owner)
+		dec.track_list = object_create(c.page, &image_track_list_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = dec.self, index = 0}), c.owner)
 	}
 	return dec.track_list
 }
@@ -219,7 +219,7 @@ ImageTrackList_item :: proc(c: ^Call, list: Api_ImageTrackList, index: u32) -> (
 	if list.data == nil || index != 0 { return 0, .Not_Found }
 	dec := image_decoder_from(c.page, list.data.decoder)
 	if dec == nil { return 0, .Not_Found }
-	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := memory.allocator_new(_alloc, Image_Track_Obj); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = list.data.decoder, index = 0}), c.owner), .None
+	return object_create(c.page, &image_track_vt, (proc(_alloc: Allocator, _val: Image_Track_Obj) -> ^Image_Track_Obj { _p := (memory.new(Image_Track_Obj, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Image_Track_Obj{page = c.page, decoder = list.data.decoder, index = 0}), c.owner), .None
 }
 
 // The selected track index (-1 when none / not decoded yet).

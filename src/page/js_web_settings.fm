@@ -55,8 +55,8 @@ JS_WEB_PREFS := [7]config.Def{
 
 js_web_settings_from_prefs :: proc(p: ^config.Prefs) -> Js_Web_Settings {
 	return Js_Web_Settings{
-		platform = strings.clone_or_empty(context.allocator, config.string_of(p, "navigator.platform")),
-		vendor = strings.clone_or_empty(context.allocator, config.string_of(p, "navigator.vendor")),
+		platform = (strings.clone(config.string_of(p, "navigator.platform"), context.allocator) or_else ""),
+		vendor = (strings.clone(config.string_of(p, "navigator.vendor"), context.allocator) or_else ""),
 		hardware_concurrency = int(config.int_of(p, "navigator.hardware_concurrency")),
 		beacon_max_bytes = int(config.int_of(p, "navigator.beacon_max_bytes")),
 		do_not_track = config.bool_of(p, "privacy.do_not_track"),
@@ -66,7 +66,7 @@ js_web_settings_from_prefs :: proc(p: ^config.Prefs) -> Js_Web_Settings {
 }
 
 js_web_settings_destroy :: proc(s: ^Js_Web_Settings) {
-	memory.allocator_free_string(context.allocator, s.platform)
-	memory.allocator_free_string(context.allocator, s.vendor)
+	memory.free_string(s.platform, context.allocator)
+	memory.free_string(s.vendor, context.allocator)
 	s.platform, s.vendor = "", ""
 }

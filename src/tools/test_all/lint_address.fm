@@ -40,7 +40,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			if start >= end { continue }
 			text := src[start:end]
 			if any_of(text, writes[:]) && any_of(text, names[:]) {
-				collections.array_alloc_append(found, strings.clone_or_empty(context.temp_allocator, name))
+				collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
 			}
 		case .Decl_Const:
 			if n.b == parser.NO_NODE || a.nodes[n.b].kind != .Expr_Proc_Lit { continue }
@@ -51,7 +51,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 			if start >= end { continue }
 			text := src[start:end]
 			if any_of(text, writes[:]) && any_of(text, names[:]) {
-				collections.array_alloc_append(found, strings.clone_or_empty(context.temp_allocator, name))
+				collections.append(found, (strings.clone(name, context.temp_allocator) or_else ""))
 			}
 		}
 	}
@@ -59,7 +59,7 @@ scan_address_decls :: proc(a: ^parser.Ast, head: u32, src: string, found: ^colle
 
 // The procedures of a file's top level that break the rule.
 address_writers :: proc(path, src: string, parse_buf: ^[]u8 = nil) -> []string {
-	found := collections.array_alloc_make(context.temp_allocator, string, 0)
+	found := collections.array_make(string, 0, context.temp_allocator)
 	a: parser.Ast
 	parsed: bool
 	if parse_buf != nil {
@@ -67,29 +67,29 @@ address_writers :: proc(path, src: string, parse_buf: ^[]u8 = nil) -> []string {
 	} else {
 		a, parsed = parse_formula_temp(src)
 	}
-	if !parsed { collections.array_alloc_append(&found, "(it does not parse)"); return collections.array_alloc_slice(&found) }
+	if !parsed { collections.append(&found, "(it does not parse)"); return collections.to_slice(&found) }
 	scan_address_decls(&a, a.nodes[a.root].a, src, &found)
-	return collections.array_alloc_slice(&found)
+	return collections.to_slice(&found)
 }
 
 lint_address :: proc(log: string = "") -> bool {
-	out := strings.allocator_builder_make(context.allocator)
+	out := strings.builder_make(0, context.allocator)
 	hits := 0
 	parse_buf: []u8
 	for dir in ADDRESS_LINT_DIRS {
-		entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
-		if err != .None { fmt.printf_builder(&out, "%s cannot be read\n", fmt.value(dir)); hits += 1; continue }
+		entries, err := os.read_directory(dir, context.temp_allocator)
+		if err != .None { fmt.write(&out, "{} cannot be read\n", dir); hits += 1; continue }
 		for e in entries {
 			if e.type == .Directory || !strings.has_suffix(e.name, ".fm") { continue }
 			data, rerr := read_file_bytes(context.temp_allocator, e.fullpath)
 			if rerr != .None { continue }
 			for name in address_writers(e.fullpath, string(data), &parse_buf) {
-				fmt.printf_builder(&out, "%s: %s writes the address field: only %s does (change the tab, the next build shows it)\n", fmt.value(e.fullpath), fmt.value(name), fmt.value(ADDRESS_WRITER))
+				fmt.write(&out, "{}: {} writes the address field: only {} does (change the tab, the next build shows it)\n", e.fullpath, name, ADDRESS_WRITER)
 				hits += 1
 			}
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
-	if hits > 0 { tooling.say(log, strings.allocator_builder_to_string(&out)) }
+	if hits > 0 { tooling.say(log, strings.to_string(&out)) }
 	return hits == 0
 }

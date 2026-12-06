@@ -61,9 +61,9 @@ Anchored :: struct {
 @(private)
 anchor_reset :: proc(l: ^Layout) {
 	l.anchor_uses, l.anchor_scroll, l.anchor_stale = false, false, false
-	collections.array_alloc_clear(&l.anchored)
-	collections.map_alloc_clear(&l.anchor_chosen)
-	collections.map_alloc_clear(&l.anchor_grid_areas)
+	collections.clear(&l.anchored)
+	collections.clear(&l.anchor_chosen)
+	collections.clear(&l.anchor_grid_areas)
 }
 
 // The page's scroll offset (device px), for a box whose choice depends on it.
@@ -151,15 +151,15 @@ acceptable :: proc(ac: ^A, a, q: i32, name: string) -> bool {
 	if s := scope_of(l, a, name); s != NONE && !inside(l, q, s) { return false }
 	if ac.c.flat && tree_root_of(ac.c, l.boxes.data[a].node) != tree_root_of(ac.c, l.boxes.data[q].node) { return false }
 	// the containing blocks of q, up from q
-	chain := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	for x := q; x != NONE; x = containing_or_parent(l, x) { collections.array_alloc_append(&chain, x) }
+	chain := collections.array_make(i32, 16, context.temp_allocator)
+	for x := q; x != NONE; x = containing_or_parent(l, x) { collections.append(&chain, x) }
 	// a containing block of q is not an anchor for it: it is not finished when q is laid out
-	if slice.contains(collections.array_alloc_slice(&chain)[1:], a) { return false }
+	if slice.contains(collections.to_slice(&chain)[1:], a) { return false }
 	// a, up to where it meets that chain: under q's containing block, an in-flow box is laid out before q wherever it is, an
 	// absolutely positioned one if it comes first; outside of it, only what comes first
 	last := a
 	for x := containing_or_parent(l, a); x != NONE; x = containing_or_parent(l, x) {
-		if i, found := slice.linear_search(collections.array_alloc_slice(&chain), x); found {
+		if i, found := slice.linear_search(collections.to_slice(&chain), x); found {
 			if i == 0 { return false }
 			if i == 1 && .Abs not_in l.boxes.data[last].flags { return true }
 			return ac.pos[last] < ac.pos[chain.data[i - 1]]
@@ -172,10 +172,10 @@ acceptable :: proc(ac: ^A, a, q: i32, name: string) -> bool {
 // The anchor called `name` for `q`: the last acceptable one in tree order.
 @(private = "file")
 named_anchor :: proc(ac: ^A, q: i32, name: string) -> i32 {
-	list, ok := collections.map_alloc_get(&ac.names, name)
+	list, ok := collections.get(&ac.names, name)
 	if !ok { return NONE }
 	tries := 0
-	#reverse for a in collections.array_alloc_slice(&list) {
+	#reverse for a in collections.to_slice(&list) {
 		if acceptable(ac, a, q, name) { return a }
 		tries += 1
 		if tries >= ANCHOR_LOOKUP_MAX_TRIES { break }
@@ -190,7 +190,7 @@ implicit_anchor :: proc(ac: ^A, q: i32) -> i32 {
 	l := ac.l
 	b := &l.boxes.data[q]
 	if .Pseudo in b.flags { return box_index(l, b.node) }
-	if inv, ok := collections.map_alloc_get(&ac.c.d.implicit_anchors, b.node); ok {
+	if inv, ok := collections.get(&ac.c.d.implicit_anchors, b.node); ok {
 		if bi := box_index(l, inv); bi != NONE { return bi }
 	}
 	if v, ok := dom.get_attribute(ac.c.d, b.node, "anchor"); ok && v != "" {
@@ -236,7 +236,7 @@ scrolled :: proc(ac: ^A, x: i32) -> Vec2 {
 		if .Fixed in b.flags { return off }
 		if .Root in b.flags { break }
 		if cur != x && .Scroll in b.flags && .Propagated not_in b.flags && b.kind != .Inline {
-			off -= collections.map_alloc_get_or_zero(&l.scroll, b.node)
+			off -= (collections.get(&l.scroll, b.node) or_else {})
 		}
 		cur = containing_or_parent(l, cur)
 	}
@@ -341,11 +341,11 @@ tree_resolve :: proc(ac: ^A, q: i32, p: ^Prep, n: ^css.Calc, use: Len_Use) -> ^c
 			p.invalid = true
 			return nil
 		}
-		leaf := memory.allocator_new(context.temp_allocator, css.Calc)
+		leaf := (memory.new(css.Calc, context.temp_allocator) or_else nil)
 		leaf^ = css.Calc{op = .Dimension, num = f64(v), unit = .Px}
 		return leaf
 	}
-	out := memory.allocator_new(context.temp_allocator, css.Calc)
+	out := (memory.new(css.Calc, context.temp_allocator) or_else nil)
 	out^ = n^
 	if n.a != nil { out.a = tree_resolve(ac, q, p, n.a, use); if out.a == nil { return nil } }
 	if n.b != nil { out.b = tree_resolve(ac, q, p, n.b, use); if out.b == nil { return nil } }
@@ -388,7 +388,7 @@ explicit_align :: proc(a: style.Content_Align, rtl: bool) -> Align_Mode {
 @(private = "file")
 prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: Rect) -> Prep {
 	l := ac.l
-	v := memory.allocator_new(context.temp_allocator, style.Computed)
+	v := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 	v^ = base^
 	style.group_take(v, .Box_Extra, context.temp_allocator)
 	style.group_take(v, .Flex, context.temp_allocator)
@@ -400,17 +400,17 @@ prepare :: proc(ac: ^A, q: i32, base: ^style.Computed, opt: i32, ref: i32, cb: R
 		if o.area.a != .None { v.position_area = o.area }
 		tactics = o.tactics[:o.n_tactics]
 		// (named by flow: physical ones for the containing block's writing mode)
-		list := collections.array_alloc_make(context.temp_allocator, style.Try_Tactic, 6)
+		list := collections.array_make(style.Try_Tactic, 6, context.temp_allocator)
 		for t in tactics {
 			buf: [3]style.Try_Tactic
 			n := style.try_tactics_physical(t, l.boxes.data[l.cold.data[q].cb].wm, &buf)
-			for k in 0 ..< n { collections.array_alloc_append(&list, buf[k]) }
+			for k in 0 ..< n { collections.append(&list, buf[k]) }
 		}
 		// (self-alignment values are named by flow or side already: they move by the tactics as written)
 		named_flex := style.Flex_Group{justify_self = v.justify_self, align_self = v.align_self}
 		named := style.Computed{flex_group = &named_flex}
 		for t in tactics { style.try_tactic_alignment(&named, t) }
-		tactics = collections.array_alloc_slice(&list)
+		tactics = collections.to_slice(&list)
 		for t in tactics { style.try_tactic_apply(v, t, context.temp_allocator) }
 		v.justify_self, v.align_self = named.justify_self, named.align_self
 	}
@@ -606,16 +606,16 @@ shift_of :: proc(ac: ^A, q: i32, p: ^Prep) -> Vec2 {
 anchor_clipped :: proc(ac: ^A, a, q: i32) -> bool {
 	l := ac.l
 	if l.boxes.data[a].cs.visibility != .Visible { return true }
-	in_q := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	for x := containing_or_parent(l, q); x != NONE; x = containing_or_parent(l, x) { collections.array_alloc_append(&in_q, x) }
+	in_q := collections.array_make(i32, 16, context.temp_allocator)
+	for x := containing_or_parent(l, q); x != NONE; x = containing_or_parent(l, x) { collections.append(&in_q, x) }
 	r := border_rect(&l.boxes.data[a])
 	for x := a; x != NONE; x = containing_or_parent(l, x) {
 		if ei := ac.entry[x]; ei != NONE && l.anchored.data[ei].hidden { return true }
 		if x != a {
-			if slice.contains(collections.array_alloc_slice(&in_q), x) { break }
+			if slice.contains(collections.to_slice(&in_q), x) { break }
 			b := &l.boxes.data[x]
 			if .Clips in b.flags && .Propagated not_in b.flags && b.kind != .Inline {
-				r = rect_shift(r, -collections.map_alloc_get_or_zero(&l.scroll, b.node))
+				r = rect_shift(r, -(collections.get(&l.scroll, b.node) or_else {}))
 				r = rect_intersect(r, padding_rect(b))
 				if r.max.x <= r.min.x && r.max.y <= r.min.y { return true }
 				if r.max.x < r.min.x || r.max.y < r.min.y { return true }
@@ -682,43 +682,43 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 		ref, cb = l.cold.data[q].cb, Rect{{0, 0}, c.vp}
 	} else {
 		ref, cb = abs_containing_rect(c, l.cold.data[q].cb)
-		if area, ok := collections.map_alloc_get(&l.anchor_grid_areas, q); ok { cb = area }
+		if area, ok := collections.get(&l.anchor_grid_areas, q); ok { cb = area }
 	}
 	key := anchored_key(b)
 	sig := style_sig(base)
 
 	// the options to try, in the order of position-try-order
-	opts := collections.array_alloc_make(context.temp_allocator, i32, 8)
-	collections.array_alloc_append(&opts, -1)
+	opts := collections.array_make(i32, 8, context.temp_allocator)
+	collections.append(&opts, -1)
 	for &o, i in base.position_try_fallbacks {
 		if i >= style.TRY_OPTIONS_MAX { break }
-		if !o.missing { collections.array_alloc_append(&opts, i32(i)) }
+		if !o.missing { collections.append(&opts, i32(i)) }
 	}
-	preps := memory.allocator_make_slice(context.temp_allocator, Prep, opts.count)
-	for o, i in collections.array_alloc_slice(&opts) { preps[i] = prepare(ac, q, base, o, ref, cb) }
+	preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
+	for o, i in collections.to_slice(&opts) { preps[i] = prepare(ac, q, base, o, ref, cb) }
 	if base.position_try_order != .Normal && opts.count > 1 {
 		Order :: struct { i: int, size: f32 }
-		list := memory.allocator_make_slice(context.temp_allocator, Order, opts.count)
+		list := (memory.make_slice(Order, opts.count, context.temp_allocator) or_else nil)
 		cbv := is_vert(l.boxes.data[l.cold.data[q].cb].wm)
 		x := base.position_try_order == .Most_Width || (base.position_try_order == .Most_Inline_Size && !cbv) || (base.position_try_order == .Most_Block_Size && cbv)
 		for &p, i in preps {
 			list[i] = Order{i, x ? p.inner.max.x - p.inner.min.x : p.inner.max.y - p.inner.min.y}
 		}
 		slice.stable_sort_by(list, proc(a, b: Order) -> bool { return a.size > b.size })
-		sorted_opts := collections.array_alloc_make(context.temp_allocator, i32, opts.count)
-		sorted_preps := memory.allocator_make_slice(context.temp_allocator, Prep, opts.count)
-		for e, i in list { collections.array_alloc_append(&sorted_opts, opts.data[e.i]); sorted_preps[i] = preps[e.i] }
+		sorted_opts := collections.array_make(i32, opts.count, context.temp_allocator)
+		sorted_preps := (memory.make_slice(Prep, opts.count, context.temp_allocator) or_else nil)
+		for e, i in list { collections.append(&sorted_opts, opts.data[e.i]); sorted_preps[i] = preps[e.i] }
 		opts, preps = sorted_opts, sorted_preps
 	}
 
 	chosen := 0
 	laid := -1
 	fit := false
-	last, had_last := collections.map_alloc_get(&l.anchor_last, key)
+	last, had_last := collections.get(&l.anchor_last, key)
 	if had_last && last.sig != sig { had_last = false }
 	// what was chosen before stays while it fits
 	if had_last {
-		for o, i in collections.array_alloc_slice(&opts) {
+		for o, i in collections.to_slice(&opts) {
 			if o != last.option { continue }
 			try_layout(ac, q, base, &preps[i])
 			laid = i
@@ -727,18 +727,18 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 		}
 	}
 	if !fit {
-		for _, i in collections.array_alloc_slice(&opts) {
+		for _, i in collections.to_slice(&opts) {
 			if laid != i || opts.count > 1 { try_layout(ac, q, base, &preps[i]); laid = i }
 			if fits(ac, q, &preps[i], shift_of(ac, q, &preps[i])) { chosen, fit = i, true; break }
 		}
 	}
 	if !fit && had_last {
 		// none fits: the one chosen before, or the first
-		for o, i in collections.array_alloc_slice(&opts) { if o == last.option { chosen = i; break } }
+		for o, i in collections.to_slice(&opts) { if o == last.option { chosen = i; break } }
 	}
 	if laid != chosen { try_layout(ac, q, base, &preps[chosen]) }
 	p := &preps[chosen]
-	if fit { collections.map_alloc_set(&l.anchor_chosen, key, Anchor_Last{option = opts.data[chosen], sig = sig}) } else { collections.map_alloc_delete_key(&l.anchor_chosen, key) }
+	if fit { collections.set(&l.anchor_chosen, key, Anchor_Last{option = opts.data[chosen], sig = sig}) } else { collections.remove(&l.anchor_chosen, key) }
 
 	shift := shift_of(ac, q, p)
 	e := Anchored{box = q, anchor = p.anchor, follow = p.follow, shift = shift, rect = p.imcb, ref = ref}
@@ -766,7 +766,7 @@ lay_anchored :: proc(ac: ^A, q: i32) {
 		if p.anchor != NONE && scroll_apart(l, p.anchor, q) { l.anchor_scroll = true }
 	}
 	ac.entry[q] = i32(l.anchored.count)
-	collections.array_alloc_append(&l.anchored, e)
+	collections.append(&l.anchored, e)
 }
 
 // Lays out the boxes that wait for their anchors. Everything else is laid out; `abs` is brought up to date for what they read.
@@ -776,25 +776,25 @@ anchored_pass :: proc(c: ^Ctx) {
 	plain := c.plain
 	c.plain = nil   // (found from the elements' records: what is laid out here has other values)
 	defer c.plain = plain
-	collections.array_alloc_clear(&l.anchored)
-	collections.map_alloc_clear(&l.anchor_chosen)
+	collections.clear(&l.anchored)
+	collections.clear(&l.anchor_chosen)
 	l.anchor_scroll, l.anchor_stale = false, false
 	order := preorder(l)
 	if l.frames_on {
 		for x in order { place_box(c, x) }
 		flows_finish(l, order)
 	}
-	ac := A{c = c, l = l, pos = memory.allocator_make_slice(context.temp_allocator, i32, l.boxes.count), entry = memory.allocator_make_slice(context.temp_allocator, i32, l.boxes.count)}
-	ac.names = collections.map_alloc_make(context.temp_allocator, string, collections.Array(i32), 16)
+	ac := A{c = c, l = l, pos = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil), entry = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil)}
+	ac.names = collections.map_make(string, collections.Array(i32), 16, context.temp_allocator)
 	for i in 0 ..< l.boxes.count { ac.pos[i], ac.entry[i] = -1, NONE }
 	for x, i in order {
 		ac.pos[x] = i32(i)
 		place_box(c, x)
 		for name in l.boxes.data[x].cs.anchor_name {
-			list := collections.map_alloc_get_or_zero(&ac.names, name)
-			if (list.data == nil) { list = collections.array_alloc_make(context.temp_allocator, i32, 4) }
-			collections.array_alloc_append(&list, x)
-			collections.map_alloc_set(&ac.names, name, list)
+			list := (collections.get(&ac.names, name) or_else {})
+			if (list.data == nil) { list = collections.array_make(i32, 4, context.temp_allocator) }
+			collections.append(&list, x)
+			collections.set(&ac.names, name, list)
 		}
 	}
 	for x, i in order {
@@ -812,8 +812,8 @@ anchored_pass :: proc(c: ^Ctx) {
 @(private)
 anchored_by_box :: proc(l: ^Layout) -> []^Anchored {
 	if l.anchored.count == 0 { return nil }
-	t := memory.allocator_make_slice(context.temp_allocator, ^Anchored, l.boxes.count)
-	for &e in collections.array_alloc_slice(&l.anchored) { t[e.box] = &e }
+	t := (memory.make_slice(^Anchored, l.boxes.count, context.temp_allocator) or_else nil)
+	for &e in collections.to_slice(&l.anchored) { t[e.box] = &e }
 	return t
 }
 
@@ -837,7 +837,7 @@ anchored_space :: proc(l: ^Layout, x: i32, t: []^Anchored) {
 		b.clip = l.clips.data[at.clip].parent
 	}
 	pb := &l.spaces.data[b.space]
-	collections.array_alloc_append(&l.spaces, Space{kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
+	collections.append(&l.spaces, Space{kind = .Anchored, parent = b.space, box = x, clip = b.clip, xform = pb.xform, plane = pb.plane, data = {anchored = {anchor = e.anchor, follow = e.follow}}})
 	b.space = i32(l.spaces.count - 1)
 }
 
@@ -872,17 +872,17 @@ anchored_shift :: proc(l: ^Layout, sp: ^Space, viewport: Vec2, doc_scroll: f32, 
 @(private)
 anchored_drop_hidden :: proc(l: ^Layout) {
 	any := false
-	for &e in collections.array_alloc_slice(&l.anchored) { if e.hidden { any = true; break } }
+	for &e in collections.to_slice(&l.anchored) { if e.hidden { any = true; break } }
 	if !any { return }
-	gone := memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 32)
-	for &e in collections.array_alloc_slice(&l.anchored) {
+	gone := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
+	stack := collections.array_make(i32, 32, context.temp_allocator)
+	for &e in collections.to_slice(&l.anchored) {
 		if !e.hidden { continue }
-		collections.array_alloc_append(&stack, e.box)
+		collections.append(&stack, e.box)
 		for stack.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&stack)
+			x := (collections.pop(&stack) or_else {})
 			gone[x] = true
-			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+			for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 		}
 	}
 	n := 0
@@ -891,13 +891,13 @@ anchored_drop_hidden :: proc(l: ^Layout) {
 		if n != i { l.items.data[n] = l.items.data[i] }
 		n += 1
 	}
-	_ = collections.array_alloc_resize(&l.items, n)
+	_ = collections.resize(&l.items, n)
 }
 
 // For getComputedStyle: the used insets of an anchored box (CSS px: top, right, bottom, left), and the bounds it was laid
 // out with (min-width, min-height, max-width, max-height).
 anchored_used :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_inset: [4]bool, sizes: [4]style.Length, ok: bool) {
-	for &e in collections.array_alloc_slice(&l.anchored) {
+	for &e in collections.to_slice(&l.anchored) {
 		if e.box != bi { continue }
 		k := &l.boxes.data[bi]
 		top := k.pos.y - k.pre_h - k.margin[0]
@@ -915,12 +915,12 @@ anchored_used :: proc(l: ^Layout, bi: i32, scale: f32) -> (insets: [4]f32, auto_
 // layouts a script forces in between record nothing). A box that is gone starts afresh.
 anchored_commit :: proc(l: ^Layout) {
 	if !l.anchor_uses && l.anchor_last.count == 0 { return }
-	live := collections.map_alloc_make(context.temp_allocator, Anchor_Key, bool, l.anchored.count)
-	for &e in collections.array_alloc_slice(&l.anchored) { collections.map_alloc_set(&live, anchored_key(&l.boxes.data[e.box]), true) }
-	gone := collections.array_alloc_make(context.temp_allocator, Anchor_Key, 4)
-	for _me0 in l.anchor_last.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.map_alloc_has(&live, k) { collections.array_alloc_append(&gone, k) } }
-	for k in collections.array_alloc_slice(&gone) { collections.map_alloc_delete_key(&l.anchor_last, k) }
-	for _me1 in l.anchor_chosen.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.map_alloc_set(&l.anchor_last, k, v) }
+	live := collections.map_make(Anchor_Key, bool, l.anchored.count, context.temp_allocator)
+	for &e in collections.to_slice(&l.anchored) { collections.set(&live, anchored_key(&l.boxes.data[e.box]), true) }
+	gone := collections.array_make(Anchor_Key, 4, context.temp_allocator)
+	for _me0 in l.anchor_last.entries { if _me0.state != .Occupied do continue; k := _me0.key; if !collections.has(&live, k) { collections.append(&gone, k) } }
+	for k in collections.to_slice(&gone) { collections.remove(&l.anchor_last, k) }
+	for _me1 in l.anchor_chosen.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.set(&l.anchor_last, k, v) }
 }
 
 @(private = "file")

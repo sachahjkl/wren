@@ -86,12 +86,12 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	// the loop is the caller's, kept until stop (rawptr: on purpose)
 	srv = {loop = (^host.Loop)(rawptr(loop)), handler = handler, on_close = on_close, user = user, max_message = max_message, max_clients = max_clients}
 	srv.pipe_name = win.utf8_to_wstring(pipe_path(name), base.process_allocator())
-	sddl := (strings.concatenate(context.temp_allocator, []string{"D:P(A;;GA;;;", current_user_sid(), ")"}) or_else "")
+	sddl := (strings.concatenate([]string{"D:P(A;;GA;;;", current_user_sid(), ")"}, context.temp_allocator) or_else "")
 	if sddl == "D:P(A;;GA;;;)" || !ConvertStringSecurityDescriptorToSecurityDescriptorW(win.utf8_to_wstring(sddl, context.temp_allocator), 1, &srv.sd, nil) {
 		code := win.GetLastError()
 		delete_wstring(srv.pipe_name)
 		srv = {}
-		return fmt.printf_alloc(context.temp_allocator, "cannot build the access list of the pipe (%s, error %d)", fmt.value(sddl), fmt.value(code))
+		return fmt.temp("cannot build the access list of the pipe ({}, error {})", sddl, code)
 	}
 	srv.stop_event = win.CreateEventW(nil, true, false, nil)
 	srv.first_pipe = create_instance(true)
@@ -112,14 +112,14 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 }
 
 @(private)
-delete_wstring :: proc(w: win.wstring) { memory.allocator_free_ptr(base.process_allocator(), (^u8)(rawptr(w))) }
+delete_wstring :: proc(w: win.wstring) { memory.free_ptr((^u8)(rawptr(w)), base.process_allocator()) }
 
 // The threads have one thing left to do, end: they run at the stopper's priority or above while it waits for them (a thread
 // that waits in the kernel needs a time slice to see its event, and a loaded machine gives them seconds).
 @(private)
 stop_threads :: proc() {
 	sync.mutex_lock(&srv.mu)
-	for c in collections.array_alloc_slice(&srv.conns) { if c.thread != nil { SetThreadPriority(win.HANDLE(c.thread.handle), 2) } }
+	for c in collections.array_to_slice(&srv.conns) { if c.thread != nil { SetThreadPriority(win.HANDLE(c.thread.handle), 2) } }
 	sync.mutex_unlock(&srv.mu)
 	SetThreadPriority(win.HANDLE(srv.accept.handle), 2)
 	win.SetEvent(srv.stop_event)
@@ -201,7 +201,7 @@ accept_main :: proc(_: ^thread.Thread) {
 		if !room_for_client() {
 			win.CloseHandle(pipe)   // turned away: the client sees the pipe close
 		} else {
-			c := memory.allocator_new(base.process_allocator(), Conn)
+			c := (memory.new(Conn, base.process_allocator()) or_else nil)
 			c.pipe = pipe
 			c.out_event = win.CreateEventW(nil, false, false, nil)
 			conn_start(c)
@@ -226,10 +226,10 @@ client_main :: proc(t: ^thread.Thread) {
 	read_ev := win.CreateEventW(nil, true, false, nil)
 	c.write_ev = win.CreateEventW(nil, true, false, nil)
 	defer { win.CloseHandle(read_ev); win.CloseHandle(c.write_ev) }
-	buf := memory.allocator_make_slice(base.process_allocator(), byte, 64 << 10)
-	defer memory.allocator_free_slice(base.process_allocator(), buf)
-	pending := collections.array_alloc_make(base.process_allocator(), byte, 0)
-	defer collections.array_alloc_destroy(&pending)
+	buf := (memory.make_slice(byte, 64 << 10, base.process_allocator()) or_else nil)
+	defer memory.free_slice(buf, base.process_allocator())
+	pending := collections.array_make(byte, 0, base.process_allocator())
+	defer collections.array_destroy(&pending)
 	ov := win.OVERLAPPED{hEvent = read_ev}
 	reading := false
 	handles := [3]win.HANDLE{read_ev, c.out_event, srv.stop_event}
@@ -250,7 +250,7 @@ client_main :: proc(t: ^thread.Thread) {
 			n: win.DWORD
 			reading = false
 			if !GetOverlappedResult(c.pipe, &ov, &n, false) || n == 0 { return }   // the client closed
-			collections.array_alloc_append_slice(&pending, buf[:n])
+			collections.append_slice(&pending, buf[:n])
 			if !take_lines(c, &pending) { return }
 		case win.WAIT_OBJECT_0 + 1:
 			if !flush_outbox(c) || conn_closing(c) { return }

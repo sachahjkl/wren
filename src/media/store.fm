@@ -15,23 +15,24 @@
 #import "std:os"
 
 Blob :: struct {
-	rc:   i32,
+	rc:   Atomic(i32),
 	data: []u8,
 }
 
 blob_new :: proc(data: []u8) -> ^Blob {
-	b := memory.allocator_new(base.process_allocator(), Blob)
-	b.rc, b.data = 1, data
+	b := (memory.new(Blob, base.process_allocator()) or_else nil)
+	b.rc.store(1, .Release)
+	b.data = data
 	return b
 }
 
-blob_ref :: proc(b: ^Blob) { if b != nil { sync.atomic_add(&b.rc, 1) } }
+blob_ref :: proc(b: ^Blob) { if b != nil { _ = b.rc.add(1, .Acq_Rel) } }
 
 blob_unref :: proc(b: ^Blob) {
 	if b == nil { return }
-	if sync.atomic_sub(&b.rc, 1) == 1 {
-		memory.allocator_free_slice(base.process_allocator(), b.data)
-		memory.allocator_free_ptr(base.process_allocator(), b)
+	if b.rc.sub(1, .Acq_Rel) == 1 {
+		memory.free(b.data, base.process_allocator())
+		memory.free(b, base.process_allocator())
 	}
 }
 
@@ -59,7 +60,7 @@ Range :: struct { start, end: Time }
 Config_Entry :: struct { id: u32, track: Track }
 
 Track_Store :: struct {
-	refs:     i32,
+	refs:     Atomic(i32),
 	mu:       sync.Mutex,
 	configs:  collections.Array(Config_Entry),
 	frames:   collections.Array(Coded),   // by dts
@@ -77,8 +78,8 @@ Track_Store :: struct {
 
 // The store, with one reference for the caller.
 store_create :: proc() -> ^Track_Store {
-	s := memory.allocator_new(base.process_allocator(), Track_Store)
-	s.refs = 1
+	s := (memory.new(Track_Store, base.process_allocator()) or_else nil)
+	s.refs.store(1, .Release)
 	// (the last release can run on a player's thread, after the caller's context is gone)
 	s.configs.allocator = base.process_allocator()
 	s.frames.allocator = base.process_allocator()
@@ -86,27 +87,27 @@ store_create :: proc() -> ^Track_Store {
 	return s
 }
 
-store_retain :: proc(s: ^Track_Store) { if s != nil { sync.atomic_add(&s.refs, 1) } }
+store_retain :: proc(s: ^Track_Store) { if s != nil { _ = s.refs.add(1, .Acq_Rel) } }
 
 // Drops a reference; the last one frees the store.
 store_release :: proc(s: ^Track_Store) {
-	if s == nil || sync.atomic_sub(&s.refs, 1) != 1 { return }
-	for &c in collections.array_alloc_slice(&s.frames) { coded_release(&c) }
-	collections.array_alloc_destroy(&s.frames)
-	collections.array_alloc_destroy(&s.ranges)
-	for &e in collections.array_alloc_slice(&s.configs) { track_destroy(&e.track) }
-	collections.array_alloc_destroy(&s.configs)
-	memory.allocator_free_ptr(base.process_allocator(), s)
+	if s == nil || s.refs.sub(1, .Acq_Rel) != 1 { return }
+	for &c in collections.to_slice(&s.frames) { coded_release(&c) }
+	collections.destroy(&s.frames)
+	collections.destroy(&s.ranges)
+	for &e in collections.to_slice(&s.configs) { track_destroy(&e.track) }
+	collections.destroy(&s.configs)
+	memory.free(s, base.process_allocator())
 }
 
 // A description of the track for the frames that carry `config` (an initialization segment, or a file's header).
 store_set_config :: proc(s: ^Track_Store, id: u32, t: Track) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	for &e in collections.array_alloc_slice(&s.configs) {
+	for &e in collections.to_slice(&s.configs) {
 		if e.id == id { track_destroy(&e.track); e.track = track_clone(t); return }
 	}
-	collections.array_alloc_append(&s.configs, Config_Entry{id, track_clone(t)})
+	collections.append(&s.configs, Config_Entry{id, track_clone(t)})
 	s.version += 1
 }
 
@@ -114,7 +115,7 @@ store_set_config :: proc(s: ^Track_Store, id: u32, t: Track) {
 store_track :: proc(s: ^Track_Store, config: u32) -> (Track, bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	for e in collections.array_alloc_slice(&s.configs) { if e.id == config { return track_clone(e.track), true } }
+	for e in collections.to_slice(&s.configs) { if e.id == config { return track_clone(e.track), true } }
 	if s.configs.count > 0 { return track_clone(s.configs.data[s.configs.count - 1].track), true }
 	return {}, false
 }
@@ -143,7 +144,7 @@ store_append :: proc(s: ^Track_Store, smp: Sample) {
 	if c.dur <= 0 { c.dur = s.last_dur }
 	if c.dur > 0 { s.last_dur = c.dur }
 	if n == 0 || c.dts > s.frames.data[n - 1].dts {
-		collections.array_alloc_append(&s.frames, c)
+		collections.append(&s.frames, c)
 	} else {
 		lo, hi := 0, s.frames.count
 		for lo < hi {
@@ -157,7 +158,7 @@ store_append :: proc(s: ^Track_Store, smp: Sample) {
 			coded_release(&s.frames.data[i])
 			s.frames.data[i] = c
 		} else {
-			collections.array_alloc_inject_at(&s.frames, i, c)
+			collections.insert(&s.frames, i, c)
 		}
 	}
 	s.bytes += len(c.blob.data)
@@ -221,25 +222,25 @@ store_ranges :: proc(s: ^Track_Store, tolerance: Time, allocator: Allocator = co
 	// frames by presentation time (decode order differs with B-frames): collect the intervals and merge
 	n := s.frames.count
 	if n == 0 { return nil }
-	if s.ranges_ok && s.ranges_ver == s.version && s.ranges_tol == tolerance { return slice.clone_or_nil(allocator, collections.array_alloc_slice(&s.ranges)) }
-	iv := memory.allocator_make_slice(context.temp_allocator, Range, int(n))
-	for f, i in collections.array_alloc_slice(&s.frames) { iv[i] = Range{max(f.pts, 0), f.pts + max(f.dur, 0)} }
+	if s.ranges_ok && s.ranges_ver == s.version && s.ranges_tol == tolerance { return (slice.clone(collections.to_slice(&s.ranges), allocator) or_else nil) }
+	iv := (memory.make_slice(Range, int(n), context.temp_allocator) or_else nil)
+	for f, i in collections.to_slice(&s.frames) { iv[i] = Range{max(f.pts, 0), f.pts + max(f.dur, 0)} }
 	slice.sort_by(iv, proc(a, b: Range) -> bool { return a.start < b.start })
-	out := collections.array_alloc_make(allocator, Range, 4)
+	out := collections.array_make(Range, 4, allocator)
 	cur := iv[0]
 	for r in iv[1:] {
 		if r.start <= cur.end + tolerance {
 			cur.end = max(cur.end, r.end)
 		} else {
-			collections.array_alloc_append(&out, cur)
+			collections.append(&out, cur)
 			cur = r
 		}
 	}
-	collections.array_alloc_append(&out, cur)
-	collections.array_alloc_clear(&s.ranges)
-	collections.array_alloc_append_slice(&s.ranges, collections.array_alloc_slice(&out))
+	collections.append(&out, cur)
+	collections.clear(&s.ranges)
+	collections.append_slice(&s.ranges, collections.to_slice(&out))
 	s.ranges_ver, s.ranges_tol, s.ranges_ok = s.version, tolerance, true
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Removes the frames presented in [start, end), and the frames after them up to the next keyframe (they cannot be
@@ -253,7 +254,7 @@ store_remove :: proc(s: ^Track_Store, start, end: Time) -> int {
 @(private)
 store_recompute_end :: proc(s: ^Track_Store) {
 	s.max_end = 0
-	for f in collections.array_alloc_slice(&s.frames) { s.max_end = max(s.max_end, f.pts + f.dur) }
+	for f in collections.to_slice(&s.frames) { s.max_end = max(s.max_end, f.pts + f.dur) }
 }
 
 @(private)
@@ -274,7 +275,7 @@ store_remove_locked :: proc(s: ^Track_Store, start, end: Time) -> int {
 		s.frames.data[w] = f
 		w += 1
 	}
-	_ = collections.array_alloc_resize(&s.frames, w)
+	_ = collections.resize(&s.frames, w)
 	s.bytes -= freed
 	if freed > 0 { s.version += 1; store_recompute_end(s) }
 	return freed
@@ -306,7 +307,7 @@ store_evict_before :: proc(s: ^Track_Store, t: Time, keep_bytes: int) -> int {
 	}
 	if cut == 0 { return 0 }
 	for k in 0 ..< cut { coded_release(&s.frames.data[k]) }
-	collections.array_alloc_remove_range(&s.frames, 0, cut)
+	collections.remove_range(&s.frames, 0, cut)
 	s.bytes -= freed
 	s.version += 1
 	store_recompute_end(s)
@@ -316,8 +317,8 @@ store_evict_before :: proc(s: ^Track_Store, t: Time, keep_bytes: int) -> int {
 store_clear :: proc(s: ^Track_Store) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	for &c in collections.array_alloc_slice(&s.frames) { coded_release(&c) }
-	collections.array_alloc_clear(&s.frames)
+	for &c in collections.to_slice(&s.frames) { coded_release(&c) }
+	collections.clear(&s.frames)
 	s.bytes = 0
 	s.max_end = 0
 	s.version += 1
@@ -341,7 +342,7 @@ store_extent :: proc(s: ^Track_Store) -> (start, end: Time, ok: bool) {
 	defer sync.mutex_unlock(&s.mu)
 	if s.frames.count == 0 { return 0, 0, false }
 	start, end = max(s.frames.data[0].pts, 0), 0
-	for f in collections.array_alloc_slice(&s.frames) {
+	for f in collections.to_slice(&s.frames) {
 		start = min(start, max(f.pts, 0))
 		end = max(end, f.pts + max(f.dur, 0))
 	}
@@ -352,7 +353,7 @@ store_extent :: proc(s: ^Track_Store) -> (start, end: Time, ok: bool) {
 store_highest_pts :: proc(s: ^Track_Store) -> (pts: Time, ok: bool) {
 	sync.mutex_lock(&s.mu)
 	defer sync.mutex_unlock(&s.mu)
-	for f in collections.array_alloc_slice(&s.frames) { if !ok || f.pts > pts { pts, ok = f.pts, true } }
+	for f in collections.to_slice(&s.frames) { if !ok || f.pts > pts { pts, ok = f.pts, true } }
 	return
 }
 

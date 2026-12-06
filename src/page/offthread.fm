@@ -97,14 +97,14 @@ Offthread_State :: struct {
 
 @(private)
 offthread_destroy :: proc(p: ^Page) {
-	for j in collections.array_alloc_slice(&p.offthread.jobs) { j.page = nil }
-	collections.array_alloc_destroy(&p.offthread.jobs)
+	for j in collections.array_to_slice(&p.offthread.jobs) { j.page = nil }
+	collections.array_destroy(&p.offthread.jobs)
 }
 
 @(private)
 job_forget :: proc(j: ^Bg_Job) {
 	if j.page == nil { return }
-	for x, i in collections.array_alloc_slice(&j.page.offthread.jobs) { if x == j { collections.array_alloc_ordered_remove(&j.page.offthread.jobs, i); break } }
+	for x, i in collections.array_to_slice(&j.page.offthread.jobs) { if x == j { collections.ordered_remove(&j.page.offthread.jobs, i); break } }
 }
 
 @(private)
@@ -156,13 +156,13 @@ Html_Job :: struct {
 
 @(private)
 html_job_make :: proc(p: ^Page, data: []byte, decode: bool, header_charset: string) -> ^Html_Job {
-	j := memory.allocator_new(context.allocator, Html_Job)
+	j := (memory.new(Html_Job, context.allocator) or_else nil)
 	j.page = p
-	j.data = memory.allocator_make_slice(context.allocator, byte, len(data))
+	j.data = (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(j.data, data)
 	j.decode = decode
-	j.charset = strings.clone_or_empty(context.allocator, header_charset)
-	j.default_encoding = strings.clone_or_empty(context.allocator, default_encoding_of(p))
+	j.charset = (strings.clone(header_charset, context.allocator) or_else "")
+	j.default_encoding = (strings.clone(default_encoding_of(p), context.allocator) or_else "")
 	j.max_nodes = p.settings.html.max_nodes
 	j.tag = p.tag
 	j.style_min = p.settings.threads.inline_style_min_bytes
@@ -194,10 +194,10 @@ html_work :: proc(data: rawptr) {
 	if j.decode {
 		d, ok := html.decode_document(j.data, j.charset, j.default_encoding)
 		if !ok { return }
-		j.out.encoding = strings.clone_or_empty(context.allocator, d.encoding)
+		j.out.encoding = (strings.clone(d.encoding, context.allocator) or_else "")
 		text = d.text
 	}
-	defer if j.decode { memory.allocator_free_slice(context.allocator, text) }
+	defer if j.decode { memory.free_slice(text, context.allocator) }
 	j.out.decoded = true
 	doc := dom.document_create(nil, j.tag)
 	j.out.doc = doc
@@ -212,39 +212,39 @@ html_work :: proc(data: rawptr) {
 		if j.scripting { noscript_as_text(doc) }
 	}
 	if j.max_sheet < 0 { return }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, doc.root)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.array_append(&stack, doc.root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
 		if n.kind == .Element && n.name == "style" {
 			src := dom.text_content(doc, h, context.temp_allocator)
 			if len(src) >= j.style_min && len(src) <= j.max_sheet {
 				media, _ := dom.get_attribute(doc, h, "media")
-				collections.array_alloc_append(&j.out.sheets, Parsed_Sheet{h, strings.clone_or_empty(context.allocator, media), css.parse_stylesheet(src, j.css_opt)})
+				collections.array_append(&j.out.sheets, Parsed_Sheet{h, (strings.clone(media, context.allocator) or_else ""), css.parse_stylesheet(src, j.css_opt)})
 			}
 			continue
 		}
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_alloc_append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, c) }
 	}
 }
 
 @(private)
 html_job_free :: proc(j: ^Html_Job) {
 	parsed_document_destroy(&j.out)
-	memory.allocator_free_slice(context.allocator, j.data); memory.allocator_free_string(context.allocator, j.charset); memory.allocator_free_string(context.allocator, j.default_encoding); memory.allocator_free_string(context.allocator, j.location)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free_slice(j.data, context.allocator); memory.free_string(j.charset, context.allocator); memory.free_string(j.default_encoding, context.allocator); memory.free_string(j.location, context.allocator)
+	memory.free_ptr(j, context.allocator)
 }
 
 // Frees what was not adopted.
 parsed_document_destroy :: proc(d: ^Parsed_Document) {
 	if d.doc != nil { dom.document_destroy(d.doc) }
-	for s in collections.array_alloc_slice(&d.sheets) {
-		memory.allocator_free_string(context.allocator, s.media)
-		if s.sheet != nil { css.stylesheet_destroy(s.sheet); memory.allocator_free_ptr(context.allocator, s.sheet) }
+	for s in collections.array_to_slice(&d.sheets) {
+		memory.free_string(s.media, context.allocator)
+		if s.sheet != nil { css.stylesheet_destroy(s.sheet); memory.free_ptr(s.sheet, context.allocator) }
 	}
-	collections.array_alloc_destroy(&d.sheets)
-	memory.allocator_free_string(context.allocator, d.encoding)
+	collections.array_destroy(&d.sheets)
+	memory.free_string(d.encoding, context.allocator)
 	d^ = {}
 }
 
@@ -268,14 +268,14 @@ parse_document :: proc(p: ^Page, data: []byte, header_charset: string, done: Doc
 	if kind := xml_document_kind(mime); kind != .None {
 		// XML's default encoding is UTF-8, not the preference's
 		j.xml = kind
-		memory.allocator_free_string(context.allocator, j.default_encoding)
-		j.default_encoding = strings.clone_or_empty(context.allocator, "UTF-8")
-		j.location = strings.clone_or_empty(context.allocator, p.env.location.href)
+		memory.free_string(j.default_encoding, context.allocator)
+		j.default_encoding = (strings.clone("UTF-8", context.allocator) or_else "")
+		j.location = (strings.clone(p.env.location.href, context.allocator) or_else "")
 	}
 	ts := &p.settings.threads
 	if pool := blocking_pool(p); pool != nil && ts.parse_html && len(data) >= ts.parse_html_min_bytes {
 		j.out.offthread = true
-		collections.array_alloc_append(&p.offthread.jobs, &j.job)
+		collections.array_append(&p.offthread.jobs, &j.job)
 		host.run_blocking(pool, html_work, html_done, j)
 		return
 	}
@@ -305,9 +305,9 @@ adopt_document :: proc(p: ^Page, d: ^Parsed_Document) -> html.Parse_Result {
 	if p.engine != nil {
 		// owners of the old sheets are handles into the old tree, which the new one reuses: start from nothing
 		for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; l := _me0.value; free_load(p, l) }
-		collections.map_alloc_clear(&p.link_loads)
-		for l in collections.array_alloc_slice(&p.import_loads) { free_load(p, l) }
-		collections.array_alloc_clear(&p.import_loads)
+		collections.map_clear(&p.link_loads)
+		for l in collections.array_to_slice(&p.import_loads) { free_load(p, l) }
+		collections.array_clear(&p.import_loads)
 		style.engine_clear_document_sheets(p.engine)
 		style.styled_destroy(p.styled)
 		p.styled = nil
@@ -319,8 +319,8 @@ adopt_document :: proc(p: ^Page, d: ^Parsed_Document) -> html.Parse_Result {
 	// (a document of another vocabulary, an SVG, has its root element and no <body>)
 	if p.doc_el == base.NIL_HANDLE { p.doc_el = jd_document_element(p.doc) }
 	if p.doc_el == base.NIL_HANDLE { blank_document(p) }   // parse failure: keep the page usable
-	for &s in collections.array_alloc_slice(&d.sheets) {
-		if p.engine != nil { style.engine_add_parsed_sheet(p.engine, s.sheet, s.owner, s.media, document_base_url(p)) } else { css.stylesheet_destroy(s.sheet); memory.allocator_free_ptr(context.allocator, s.sheet) }
+	for &s in collections.array_to_slice(&d.sheets) {
+		if p.engine != nil { style.engine_add_parsed_sheet(p.engine, s.sheet, s.owner, s.media, document_base_url(p)) } else { css.stylesheet_destroy(s.sheet); memory.free_ptr(s.sheet, context.allocator) }
 		s.sheet = nil
 	}
 	apply_meta(p)
@@ -357,14 +357,14 @@ css_work :: proc(data: rawptr) {
 	text := decode_css(j.data, j.max_bytes)
 	if len(text) > j.max_bytes { j.text = text; return }
 	j.sheet = css.parse_stylesheet(string(text), j.opt)
-	memory.allocator_free_slice(context.allocator, text)
+	memory.free_slice(text, context.allocator)
 }
 
 @(private)
 css_job_free :: proc(j: ^Css_Job) {
-	if j.sheet != nil { css.stylesheet_destroy(j.sheet); memory.allocator_free_ptr(context.allocator, j.sheet) }
-	memory.allocator_free_slice(context.allocator, j.text); memory.allocator_free_slice(context.allocator, j.data); memory.allocator_free_string(context.allocator, j.media); memory.allocator_free_string(context.allocator, j.url)
-	memory.allocator_free_ptr(context.allocator, j)
+	if j.sheet != nil { css.stylesheet_destroy(j.sheet); memory.free_ptr(j.sheet, context.allocator) }
+	memory.free_slice(j.text, context.allocator); memory.free_slice(j.data, context.allocator); memory.free_string(j.media, context.allocator); memory.free_string(j.url, context.allocator)
+	memory.free_ptr(j, context.allocator)
 }
 
 @(private)
@@ -388,7 +388,7 @@ css_apply :: proc(p: ^Page, j: ^Css_Job) {
 		}
 		links_check_imports(p)   // (the imports this one brings have their slots already: they keep the <link> waiting)
 	} else {
-		l, still := collections.map_alloc_get(&p.link_loads, j.owner)
+		l, still := collections.map_get(&p.link_loads, j.owner)
 		if !still || l.serial != j.serial { return }   // the <link> went away or changed meanwhile
 		s: ^style.Sheet
 		// (l.media: the attribute as it is now, it may have changed during the parse)
@@ -400,7 +400,7 @@ css_apply :: proc(p: ^Page, j: ^Css_Job) {
 		}
 		if s == nil {
 			l.failed = true
-			log(p, .Warn, (strings.concatenate(context.temp_allocator, []string{"stylesheet ", j.url, ": too large or disabled"}) or_else ""))
+			log(p, .Warn, (strings.concatenate([]string{"stylesheet ", j.url, ": too large or disabled"}, context.temp_allocator) or_else ""))
 		}
 		link_sheet_settled(p, l, s != nil)
 	}
@@ -415,16 +415,16 @@ parse_sheet_offthread :: proc(p: ^Page, l: ^Style_Load, body: []byte) -> bool {
 	ts := &p.settings.threads
 	pool := blocking_pool(p)
 	if pool == nil || !ts.parse_css || len(body) < ts.parse_css_min_bytes { return false }
-	j := memory.allocator_new(context.allocator, Css_Job)
+	j := (memory.new(Css_Job, context.allocator) or_else nil)
 	j.page = p
-	j.data = memory.allocator_make_slice(context.allocator, byte, len(body))
+	j.data = (memory.make_slice(byte, len(body), context.allocator) or_else nil)
 	copy(j.data, body)
 	j.opt = style.parse_options(&p.engine.settings)
 	j.max_bytes = p.engine.settings.max_sheet_bytes
 	j.is_import, j.owner, j.serial = l.is_import, l.owner, l.serial
-	j.media, j.url = strings.clone_or_empty(context.allocator, l.media), strings.clone_or_empty(context.allocator, l.url)
+	j.media, j.url = (strings.clone(l.media, context.allocator) or_else ""), (strings.clone(l.url, context.allocator) or_else "")
 	j.sheet_id, j.slot = l.sheet_id, l.slot
-	collections.array_alloc_append(&p.offthread.jobs, &j.job)
+	collections.array_append(&p.offthread.jobs, &j.job)
 	host.run_blocking(pool, css_work, css_done, j)
 	return true
 }

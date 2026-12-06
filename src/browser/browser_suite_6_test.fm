@@ -134,23 +134,23 @@ drop_slot_in_the_list_follows_headers_and_groups :: proc(t: ^testing.T) {
 	for _, i in ts { tabs[i] = &ts[i] }
 	groups := []Tab_Group{{id = 7}, {id = 8, collapsed = true}}
 	items: collections.Array(Side_Item)
-	defer collections.array_alloc_destroy(&items)
+	defer collections.destroy(&items)
 	total := side_list_layout(tabs[:], groups, 40, 30, &items)
 	// rows: tab 1 (0-40), header 7 (40-70), tab 2 (70-110), tab 3 (110-150), tab 4 (150-190), header 8 (190-220), collapsed
 	testing.expect_value(t, total, f32(220))
-	s := drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 10)
+	s := drop_slot_list(collections.to_slice(&items), tabs[:], groups, 10)
 	testing.expect(t, s.index == 1 && s.group == 0 && s.mark == 0 && !s.pinned, "the upper half of the first row: before it (after the pinned tab)")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 50)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 50)
 	testing.expect(t, s.index == 2 && s.group == 0 && s.mark == 40, "a header's upper half: before its group, out of it")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 65)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 65)
 	testing.expect(t, s.index == 2 && s.group == 7 && s.mark == 70, "its lower half: the start of the group, in it")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 140)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 140)
 	testing.expect(t, s.index == 4 && s.group == 7 && s.mark == 150, "the lower half of a group's last tab: at its end, in it")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 160)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 160)
 	testing.expect(t, s.index == 4 && s.group == 0 && s.mark == 150, "the upper half of the next tab, in no group: the same place, out of it")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 215)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 215)
 	testing.expect(t, s.index == 6 && s.group == 0 && s.mark == 220, "a collapsed group's header, lower half: after the group, out of it")
-	s = drop_slot_list(collections.array_alloc_slice(&items), tabs[:], groups, 1000)
+	s = drop_slot_list(collections.to_slice(&items), tabs[:], groups, 1000)
 	testing.expect(t, s.index == 6 && s.mark == 220, "below the last row: at the end")
 }
 
@@ -192,10 +192,10 @@ a_tab_drag_with_no_target_detaches :: proc(t: ^testing.T) {
 @(test)
 a_tab_drag_carries_its_id_in_its_own_type :: proc(t: ^testing.T) {
 	d: platform.Drag_Data
-	defer collections.array_alloc_destroy(&d.custom)
+	defer collections.destroy(&d.custom)
 	_, ok := tab_drag_id_of(&d)
 	testing.expect(t, !ok, "no entry: no tab")
-	collections.array_alloc_append_slice(&d.custom, []platform.Drag_Entry{platform.Drag_Entry{"text/x-other", "12"}, platform.Drag_Entry{TAB_MIME, tab_drag_payload(4242)}})
+	collections.append_slice(&d.custom, []platform.Drag_Entry{platform.Drag_Entry{"text/x-other", "12"}, platform.Drag_Entry{TAB_MIME, tab_drag_payload(4242)}})
 	id, ok2 := tab_drag_id_of(&d)
 	testing.expect(t, ok2 && id == 4242, "the tab's id from its type, other entries aside")
 	d.custom.data[1].data = "not a number"
@@ -212,8 +212,8 @@ a_drop_on_a_window_bar_takes_the_slot_from_its_own_position :: proc(t: ^testing.
 	ts: [3]Tab
 	ts[1].group, ts[2].group = 5, 5
 	w: Browser_Window
-	defer collections.array_alloc_destroy(&w.tabs)
-	for _, i in ts { collections.array_alloc_append(&w.tabs, &ts[i]) }
+	defer collections.destroy(&w.tabs)
+	for _, i in ts { collections.append(&w.tabs, &ts[i]) }
 	w.zone = row_zone(3)
 	carried: Tab
 	slot, on_bar := tab_drop_at(&w, {340, 10}, &carried)   // the gap between the two tabs of group 5
@@ -227,13 +227,13 @@ a_drop_on_a_window_bar_takes_the_slot_from_its_own_position :: proc(t: ^testing.
 // Only the Drop_* events of the drag's time are the tab drag's (they were queued while drag_start blocked).
 @(test)
 queued_drop_events_belong_to_the_tab_drag_by_their_time :: proc(t: ^testing.T) {
-	a := time.Tick{nanoseconds = 100}
-	b := time.Tick{nanoseconds = 200}
-	testing.expect(t, !tab_drop_in_span({}, {nanoseconds = 150}), "no drag ran")
-	testing.expect(t, tab_drop_in_span({a, b}, {nanoseconds = 150}))
+	a := time.Monotonic_Instant(100)
+	b := time.Monotonic_Instant(200)
+	testing.expect(t, !tab_drop_in_span({}, time.Monotonic_Instant(150)), "no drag ran")
+	testing.expect(t, tab_drop_in_span({a, b}, time.Monotonic_Instant(150)))
 	testing.expect(t, tab_drop_in_span({a, b}, b))
-	testing.expect(t, !tab_drop_in_span({a, b}, {nanoseconds = 50}), "before it")
-	testing.expect(t, !tab_drop_in_span({a, b}, {nanoseconds = 250}), "a later drag of another application")
+	testing.expect(t, !tab_drop_in_span({a, b}, time.Monotonic_Instant(50)), "before it")
+	testing.expect(t, !tab_drop_in_span({a, b}, time.Monotonic_Instant(250)), "a later drag of another application")
 }
 
 // Wayland xdg-toplevel-drag-v1 carry mode selection, DPI-scaled grab point, and Drag_Carry setup.
@@ -278,7 +278,7 @@ wayland_carry_paintable_and_frame_guards :: proc(t: ^testing.T) {
 	pw := platform.Window{size = {800, 600}}
 	us: ui.State
 	w := Browser_Window{id = 31, win = &pw, ui = &us}
-	defer collections.array_alloc_destroy(&w.tabs)
+	defer collections.destroy(&w.tabs)
 	testing.expect(t, !tab_drag_carry_paintable(&w), "window with no tabs is not paintable")
 
 	tab_new_bare(app, &w, url = "https://example.com/")
@@ -302,12 +302,12 @@ wayland_carry_paintable_and_frame_guards :: proc(t: ^testing.T) {
 	// carry.frame handles nil user, inactive drag, missing window ids, and unpaintable windows safely.
 	tab_drag_carry_frame(nil)
 	tab_drag_carry_frame(app)
-	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
-	collections.array_alloc_append(&app.windows, &w)
+	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
+	collections.append(&app.windows, &w)
 	defer {
 		app.active = nil
 		app.front = nil
-		collections.array_alloc_destroy(&app.windows)
+		collections.destroy(&app.windows)
 		app.windows = nil
 	}
 	app.active = &w
@@ -328,21 +328,21 @@ wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
 	src := Browser_Window{id = 41, win = &pw_src, zone = row_zone(2)}
 	made := Browser_Window{id = 42, win = &pw_made, zone = row_zone(1)}
 	defer {
-		collections.array_alloc_destroy(&src.tabs)
-		collections.array_alloc_destroy(&made.tabs)
+		collections.destroy(&src.tabs)
+		collections.destroy(&made.tabs)
 	}
 	tab_new_bare(app, &src, url = "https://one.example/")
 	tab_new_bare(app, &src, url = "https://two.example/")
 	carried_tab := tab_new_bare(app, &made, url = "https://three.example/")
 
-	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
-	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{&src, &made})
+	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
+	collections.append_slice(&app.windows, []^Browser_Window{&src, &made})
 	app.active = &src
 	app.front = &src
 	defer {
 		app.active = nil
 		app.front = nil
-		collections.array_alloc_destroy(&app.windows)
+		collections.destroy(&app.windows)
 		app.windows = nil
 	}
 
@@ -375,11 +375,11 @@ wayland_carry_drop_sync_reattach_and_leave :: proc(t: ^testing.T) {
 
 	// tab_drag_end drops stray Tear_Off actions while keeping unrelated queued actions intact.
 	defer {
-		for a in collections.array_alloc_slice(&app.chrome_frames.actions) { memory.allocator_free_string(context.allocator, a.text) }
-		collections.array_alloc_destroy(&app.chrome_frames.actions)
+		for a in collections.to_slice(&app.chrome_frames.actions) { memory.free(a.text, context.allocator) }
+		collections.destroy(&app.chrome_frames.actions)
 		app.chrome_frames.actions = nil
 	}
-	collections.array_alloc_append_slice(&app.chrome_frames.actions, []Shell_Action{Shell_Action{kind = .Tear_Off, tab = carried_tab.id}, Shell_Action{kind = .Reload, tab = carried_tab.id, text = strings.clone_or_empty(context.allocator, "keep")}})
+	collections.append_slice(&app.chrome_frames.actions, []Shell_Action{Shell_Action{kind = .Tear_Off, tab = carried_tab.id}, Shell_Action{kind = .Reload, tab = carried_tab.id, text = (strings.clone("keep", context.allocator) or_else "")}})
 	tab_drag_end(app)
 	testing.expect(t, !app.tab_drag.active)
 	testing.expect_value(t, app.chrome_frames.actions.count, 1)
@@ -397,22 +397,22 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 	made := Browser_Window{id = 52, win = &pw_made, zone = row_zone(1)}
 	other := Browser_Window{id = 53, win = &pw_other, zone = row_zone(1)}
 	defer {
-		collections.array_alloc_destroy(&src.tabs)
-		collections.array_alloc_destroy(&made.tabs)
-		collections.array_alloc_destroy(&other.tabs)
+		collections.destroy(&src.tabs)
+		collections.destroy(&made.tabs)
+		collections.destroy(&other.tabs)
 	}
 	t_src := tab_new_bare(app, &src, url = "https://src.example/")
 	t_made := tab_new_bare(app, &made, url = "https://made.example/")
 	tab_new_bare(app, &other, url = "https://other.example/")
 
-	app.windows = collections.array_alloc_make(context.allocator, ^Browser_Window, 0)
-	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{&src, &made, &other})
+	app.windows = collections.array_make(^Browser_Window, 0, context.allocator)
+	collections.append_slice(&app.windows, []^Browser_Window{&src, &made, &other})
 	app.active = &src
 	app.front = &src
 	defer {
 		app.active = nil
 		app.front = nil
-		collections.array_alloc_destroy(&app.windows)
+		collections.destroy(&app.windows)
 		app.windows = nil
 	}
 
@@ -449,16 +449,16 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 		defer platform.destroy_window(off)
 		testing.expect(t, !platform.drag_carry_supported(off), "offscreen uses fallback path")
 		w_off := Browser_Window{id = 54, win = off, zone = row_zone(2)}
-		defer collections.array_alloc_destroy(&w_off.tabs)
+		defer collections.destroy(&w_off.tabs)
 		ta := tab_new_bare(app, &w_off, url = "https://a.example/")
 		tb := tab_new_bare(app, &w_off, url = "https://b.example/")
-		collections.array_alloc_append(&app.windows, &w_off)
+		collections.append(&app.windows, &w_off)
 		app.active = &w_off
 		platform.drag_script(off, []platform.Drag_Step{{pos = {280, 10}}, {pos = {280, 10}}})
 		tab_drag_system(app, &w_off, ta)
 		testing.expect(t, !app.tab_drag.active, "tab_drag resets after scripted system drag")
 		testing.expect(t, w_off.tabs.data[0] == tb && w_off.tabs.data[1] == ta, "scripted drop on own bar reorders tab")
-		collections.array_alloc_pop_or_zero(&app.windows)
+		(collections.pop(&app.windows) or_else {})
 		app.active = &src
 	}
 
@@ -472,34 +472,34 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 		defer other.win = &pw_other
 		app.active = &other
 		app.front = &other
-		t0 := time.Tick{nanoseconds = 1000}
-		t1 := time.Tick{nanoseconds = 2000}
+		t0 := time.Monotonic_Instant(1000)
+		t1 := time.Monotonic_Instant(2000)
 		app.tab_drop_span = {t0, t1}
 
 		// Drop carried tab onto other's page area (outside tab bar).
 		d1: platform.Drag_Data
-		defer collections.array_alloc_destroy(&d1.custom)
-		collections.array_alloc_append(&d1.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
+		defer collections.destroy(&d1.custom)
+		collections.append(&d1.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
 		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {340, 200}, &d1))
 		testing.expect(t, platform.drop_inject(off_other, .Drop, {340, 200}))
 		evs1 := platform.poll_events(off_other, false)
 		if testing.expect(t, len(evs1) > 0) {
 			ev1 := evs1[len(evs1) - 1]
-			ev1.stamp = time.Tick{nanoseconds = 1500}
+			ev1.stamp = time.Monotonic_Instant(1500)
 			testing.expect(t, tab_drop_queued(app, ev1))
 			testing.expect(t, !made.closing && made.tabs.count == 1 && app.front == &made, "drop on other page keeps and focuses carried window")
 		}
 
 		// Drop carried tab onto other's tab bar.
 		d2: platform.Drag_Data
-		defer collections.array_alloc_destroy(&d2.custom)
-		collections.array_alloc_append(&d2.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
+		defer collections.destroy(&d2.custom)
+		collections.append(&d2.custom, platform.Drag_Entry{TAB_MIME, tab_drag_payload(t_made.id)})
 		testing.expect(t, platform.drop_inject(off_other, .Drop_Enter, {120, 10}, &d2))
 		testing.expect(t, platform.drop_inject(off_other, .Drop, {120, 10}))
 		evs2 := platform.poll_events(off_other, false)
 		if testing.expect(t, len(evs2) > 0) {
 			ev2 := evs2[len(evs2) - 1]
-			ev2.stamp = time.Tick{nanoseconds = 1500}
+			ev2.stamp = time.Monotonic_Instant(1500)
 			testing.expect(t, tab_drop_queued(app, ev2))
 			testing.expect(t, made.closing && made.tabs.count == 0, "empty carried window closes on cross-window tab bar drop")
 			testing.expect(t, other.tabs.count == 2 && other.tabs.data[0] == t_made && app.front == &other, "carried tab re-attached into other window")
@@ -511,8 +511,8 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 @(private = "file")
 make_tabs :: proc(spec: []struct { pinned: bool, group: u64 }) -> []^Tab {
 	// (values only: the ordering procedures read ids, pins and groups, none of the browser's state)
-	backing := memory.allocator_make_slice(context.temp_allocator, Tab, len(spec))
-	tabs := memory.allocator_make_slice(context.temp_allocator, ^Tab, len(spec))
+	backing := (memory.make_slice(Tab, len(spec), context.temp_allocator) or_else nil)
+	tabs := (memory.make_slice(^Tab, len(spec), context.temp_allocator) or_else nil)
 	for s, i in spec {
 		t := &backing[i]
 		t.id, t.pinned, t.group = u64(i + 1), s.pinned, s.group
@@ -523,7 +523,7 @@ make_tabs :: proc(spec: []struct { pinned: bool, group: u64 }) -> []^Tab {
 
 @(private = "file")
 tab_groups_test__ids_of :: proc(tabs: []^Tab) -> []u64 {
-	out := memory.allocator_make_slice(context.temp_allocator, u64, len(tabs))
+	out := (memory.make_slice(u64, len(tabs), context.temp_allocator) or_else nil)
 	for t, i in tabs { out[i] = t.id }
 	return out
 }
@@ -562,18 +562,18 @@ groups_without_tabs_go :: proc(t: ^testing.T) {
 	test_app(t)
 	groups: collections.Array(Tab_Group)
 	defer tab_groups_destroy(&groups)
-	collections.array_alloc_append_slice(&groups, []Tab_Group{Tab_Group{id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group{id = 2, name = clone_for_test("gone")}})
+	collections.append_slice(&groups, []Tab_Group{Tab_Group{id = 1, name = clone_for_test("kept"), color = .Blue}, Tab_Group{id = 2, name = clone_for_test("gone")}})
 	tabs := make_tabs({{false, 1}, {false, 9}})
 	tab_groups_prune(tabs, &groups)
 	testing.expect_value(t, groups.count, 1)
 	testing.expect_value(t, groups.data[0].id, 1)
 	testing.expect_value(t, tabs[1].group, 0)
-	testing.expect_value(t, group_next_color(collections.array_alloc_slice(&groups)), Group_Color.Red)   // (blue is taken: the next one)
+	testing.expect_value(t, group_next_color(collections.to_slice(&groups)), Group_Color.Red)   // (blue is taken: the next one)
 }
 
 @(private = "file")
 clone_for_test :: proc(s: string) -> string {
-	b := memory.allocator_make_slice(context.allocator, u8, len(s))
+	b := (memory.make_slice(u8, len(s), context.allocator) or_else nil)
 	copy(b, s)
 	return string(b)
 }
@@ -586,7 +586,7 @@ sidebar_list_rows_with_groups :: proc(t: ^testing.T) {
 	tabs := make_tabs({{true, 0}, {false, 0}, {false, 5}, {false, 5}, {false, 6}, {false, 0}})
 	groups := []Tab_Group{{id = 5, color = .Blue}, {id = 6, color = .Red, collapsed = true}}
 	items: collections.Array(Side_Item)
-	defer collections.array_alloc_destroy(&items)
+	defer collections.destroy(&items)
 	h := side_list_layout(tabs, groups, 40, 30, &items)
 	// tab 1 | header 5 | tab 2 | tab 3 | header 6 (collapsed: tab 4 hidden) | tab 5
 	testing.expect_value(t, items.count, 6)
@@ -595,15 +595,15 @@ sidebar_list_rows_with_groups :: proc(t: ^testing.T) {
 	testing.expect_value(t, items.data[1], Side_Item{.Header, 0, 40, 30, 0})
 	testing.expect_value(t, items.data[4], Side_Item{.Header, 1, 150, 30, 0})
 	testing.expect_value(t, items.data[5], Side_Item{.Tab, 5, 180, 40, 0})
-	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 0), 0)
-	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 45), 1)
-	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 160), 4)
-	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), 5000), 5)
-	testing.expect_value(t, side_item_at(collections.array_alloc_slice(&items), -50), 0)
-	f, l := side_items_in(collections.array_alloc_slice(&items), 60, 155)
+	testing.expect_value(t, side_item_at(collections.to_slice(&items), 0), 0)
+	testing.expect_value(t, side_item_at(collections.to_slice(&items), 45), 1)
+	testing.expect_value(t, side_item_at(collections.to_slice(&items), 160), 4)
+	testing.expect_value(t, side_item_at(collections.to_slice(&items), 5000), 5)
+	testing.expect_value(t, side_item_at(collections.to_slice(&items), -50), 0)
+	f, l := side_items_in(collections.to_slice(&items), 60, 155)
 	testing.expect_value(t, f, 1)
 	testing.expect_value(t, l, 5)
-	f, l = side_items_in(collections.array_alloc_slice(&items), 220, 300)   // past the end
+	f, l = side_items_in(collections.to_slice(&items), 220, 300)   // past the end
 	testing.expect_value(t, f, 6)
 	testing.expect_value(t, l, 6)
 }
@@ -612,16 +612,16 @@ sidebar_list_rows_with_groups :: proc(t: ^testing.T) {
 @(test)
 sidebar_builds_only_the_visible_rows_with_groups :: proc(t: ^testing.T) {
 	test_app(t)
-	spec := memory.allocator_make_slice(context.temp_allocator, struct { pinned: bool, group: u64 }, 1000)
+	spec := (memory.make_slice(struct { pinned: bool, group: u64 }, 1000, context.temp_allocator) or_else nil)
 	for &s, i in spec { s.group = u64(i / 10 % 2 == 0 ? i / 20 + 1 : 0) }
 	tabs := make_tabs(spec)
-	groups := memory.allocator_make_slice(context.temp_allocator, Tab_Group, 50)
+	groups := (memory.make_slice(Tab_Group, 50, context.temp_allocator) or_else nil)
 	for &g, i in groups { g.id = u64(i + 1) }
 	items: collections.Array(Side_Item)
-	defer collections.array_alloc_destroy(&items)
+	defer collections.destroy(&items)
 	_ = side_list_layout(tabs, groups, 40, 30, &items)
 	testing.expect_value(t, items.count, 1050)
-	f, l := side_visible_items(collections.array_alloc_slice(&items), 20000, 20000, 400, 80)
+	f, l := side_visible_items(collections.to_slice(&items), 20000, 20000, 400, 80)
 	testing.expect(t, l - f <= 400 / 30 + 8 && l - f >= 400 / 40)
 	testing.expect(t, items.data[f].y + items.data[f].h > 20000 - 80 && items.data[f].y <= 20000 - 80 + 40)
 }
@@ -634,20 +634,20 @@ sidebar_drop_into_and_out_of_groups :: proc(t: ^testing.T) {
 	tabs := make_tabs({{false, 0}, {false, 5}, {false, 5}, {false, 0}})
 	groups := []Tab_Group{{id = 5}}
 	items: collections.Array(Side_Item)
-	defer collections.array_alloc_destroy(&items)
+	defer collections.destroy(&items)
 	_ = side_list_layout(tabs, groups, 40, 30, &items)
 	// rows: tab0 0..40 | header 40..70 | tab1 70..110 | tab2 110..150 | tab3 150..190
-	to, g := side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 20)      // over itself: nothing changes
+	to, g := side_drop(collections.to_slice(&items), tabs, groups, 0, 20)      // over itself: nothing changes
 	testing.expect_value(t, to, 0); testing.expect_value(t, g, 0)
-	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 90)       // down over the group's first tab: joins
+	to, g = side_drop(collections.to_slice(&items), tabs, groups, 0, 90)       // down over the group's first tab: joins
 	testing.expect_value(t, to, 1); testing.expect_value(t, g, 5)
-	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 0, 50)       // over the header from above: stays before it
+	to, g = side_drop(collections.to_slice(&items), tabs, groups, 0, 50)       // over the header from above: stays before it
 	testing.expect_value(t, to, 0); testing.expect_value(t, g, 0)
-	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 3, 50)       // over the header from below: before the group
+	to, g = side_drop(collections.to_slice(&items), tabs, groups, 3, 50)       // over the header from below: before the group
 	testing.expect_value(t, to, 1); testing.expect_value(t, g, 0)
-	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 2, 170)      // the group's last tab down over the next one: leaves
+	to, g = side_drop(collections.to_slice(&items), tabs, groups, 2, 170)      // the group's last tab down over the next one: leaves
 	testing.expect_value(t, to, 3); testing.expect_value(t, g, 0)
-	to, g = side_drop(collections.array_alloc_slice(&items), tabs, groups, 1, 50)       // a group's tab up over its own header: out, before it
+	to, g = side_drop(collections.to_slice(&items), tabs, groups, 1, 50)       // a group's tab up over its own header: out, before it
 	testing.expect_value(t, to, 1); testing.expect_value(t, g, 0)
 }
 
@@ -1001,8 +1001,8 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	ui.init(s, &fonts, &theme)
 	defer ui.destroy(s)
 	s.caption_font_tried = true   // (the glyphs of the window buttons as shapes: no system font is loaded)
@@ -1030,7 +1030,7 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 		})
 		_ = titlebar_row_build(l, H, part, nil)
 		ui.end_build()
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	c := ui.chrome_regions(s)
 	if !testing.expect_value(t, c.caption.count, 1) { return }
@@ -1041,7 +1041,7 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.buttons[.Minimize].min.x, l.x[.Buttons])
 	// each hole is its part, where the layout put it
 	found := 0
-	for h in collections.array_alloc_slice(&c.holes) {
+	for h in collections.to_slice(&c.holes) {
 		for p in ([6]Titlebar_Part{.Back, .Forward, .Reload, .Field, .Tools, .Menu}) {
 			if abs(h.min.x - l.x[p]) < 1 && abs(h.max.x - (l.x[p] + l.w[p])) < 1 { found += 1 }
 		}
@@ -1081,7 +1081,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 	app := app_make()
 	defer {
 		app_free(app)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	refused := app_prefs_init(app, {
 		"appearance.mode=light",
@@ -1089,7 +1089,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 		"browser.ui.chrome_style=modern",
 		"browser.bookmarks.bar=false",
 	})
-	testing.expectf(t, refused == "", "prefs applied: %s", fmt.value(refused))
+	testing.expectf(t, refused == "", "prefs applied: {}", refused)
 	app_settings_read(app)
 	app.favs.disk.offline = true
 	app_loop_init(app)
@@ -1127,7 +1127,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 			want = chrome_hairline_color()
 			build_ui(app)
 			ui.end_build()
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 		return want
 	}
@@ -1146,22 +1146,22 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 					// otherwise toolbar_row owns it (###toolbar).
 					integrated_side := pos != "top" && sys_title == "false"
 					top_bar := find_box(wnd.ui, integrated_side ? "tabstrip" : "toolbar")
-					if !testing.expectf(t, top_bar != nil, "%s/%s/sys=%s/bm=%s: top bar built", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on)) { continue }
-					testing.expectf(t, .Draw_Side_Bottom in top_bar.flags, "%s/%s/sys=%s/bm=%s: top bar draws bottom hairline", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on))
-					testing.expectf(t, top_bar.border == want, "%s/%s/sys=%s/bm=%s: top bar border %v matches chrome_hairline_color %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(bm_on), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(top_bar.border[0]), fmt.value(top_bar.border[1]), fmt.value(top_bar.border[2]), fmt.value(top_bar.border[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(want[0]), fmt.value(want[1]), fmt.value(want[2]), fmt.value(want[3]))))
-					testing.expectf(t, top_bar.rect.min.x == 0 && top_bar.rect.max.x == f32(_odin2fm_lc_1_WIN.x), "%s/%s/sys=%s: top bar spans window width, got %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value("<Rect>"))
+					if !testing.expectf(t, top_bar != nil, "{}/{}/sys={}/bm={}: top bar built", mode, pos, sys_title, bm_on) { continue }
+					testing.expectf(t, .Draw_Side_Bottom in top_bar.flags, "{}/{}/sys={}/bm={}: top bar draws bottom hairline", mode, pos, sys_title, bm_on)
+					testing.expectf(t, top_bar.border == want, "{}/{}/sys={}/bm={}: top bar border {} matches chrome_hairline_color {}", mode, pos, sys_title, bm_on, fmt.temp("[{}, {}, {}, {}]", top_bar.border[0], top_bar.border[1], top_bar.border[2], top_bar.border[3]), fmt.temp("[{}, {}, {}, {}]", want[0], want[1], want[2], want[3]))
+					testing.expectf(t, top_bar.rect.min.x == 0 && top_bar.rect.max.x == f32(_odin2fm_lc_1_WIN.x), "{}/{}/sys={}: top bar spans window width, got {}", mode, pos, sys_title, "<Rect>")
 					if pos != "top" {
 						side := find_box(wnd.ui, "sidebar")
 						edge := find_box(wnd.ui, "side_edge")
-						if testing.expectf(t, side != nil && edge != nil, "%s/%s/sys=%s: sidebar and edge exist", fmt.value(mode), fmt.value(pos), fmt.value(sys_title)) {
+						if testing.expectf(t, side != nil && edge != nil, "{}/{}/sys={}: sidebar and edge exist", mode, pos, sys_title) {
 							// Vertical sidebar edge starts at toolbar.max.y, meeting the bottom hairline with zero overlap.
-							testing.expectf(t, edge.rect.min.y == top_bar.rect.max.y, "%s/%s/sys=%s: edge min.y %v == top_bar max.y %v", fmt.value(mode), fmt.value(pos), fmt.value(sys_title), fmt.value(edge.rect.min.y), fmt.value(top_bar.rect.max.y))
+							testing.expectf(t, edge.rect.min.y == top_bar.rect.max.y, "{}/{}/sys={}: edge min.y {} == top_bar max.y {}", mode, pos, sys_title, edge.rect.min.y, top_bar.rect.max.y)
 						}
 					}
 					if bm_on == "true" {
 						bm := find_box(wnd.ui, "bookmarks_bar")
-						if testing.expectf(t, bm != nil, "%s/%s/sys=%s: bookmarks bar built", fmt.value(mode), fmt.value(pos), fmt.value(sys_title)) {
-							testing.expectf(t, .Draw_Side_Bottom in bm.flags && bm.border == want, "%s/%s/sys=%s: bookmarks bar draws matching bottom hairline", fmt.value(mode), fmt.value(pos), fmt.value(sys_title))
+						if testing.expectf(t, bm != nil, "{}/{}/sys={}: bookmarks bar built", mode, pos, sys_title) {
+							testing.expectf(t, .Draw_Side_Bottom in bm.flags && bm.border == want, "{}/{}/sys={}: bookmarks bar draws matching bottom hairline", mode, pos, sys_title)
 						}
 					}
 				}
@@ -1176,8 +1176,8 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 		testing.expect_value(t, config.set_from_string(&app.prefs, "browser.tabs.position", pos, .User), config.Set_Error.None)
 		_ = step(app, wnd)
 		top_bar := find_box(wnd.ui, pos != "top" ? "tabstrip" : "toolbar")
-		if testing.expectf(t, top_bar != nil, "classic/%s: top bar built", fmt.value(pos)) {
-			testing.expectf(t, .Draw_Side_Bottom not_in top_bar.flags, "classic/%s: no duplicate .Draw_Side_Bottom", fmt.value(pos))
+		if testing.expectf(t, top_bar != nil, "classic/{}: top bar built", pos) {
+			testing.expectf(t, .Draw_Side_Bottom not_in top_bar.flags, "classic/{}: no duplicate .Draw_Side_Bottom", pos)
 		}
 	}
 }
@@ -1248,8 +1248,8 @@ tab_order_moves :: proc(t: ^testing.T) {
 @(private = "file")
 tree_tabs :: proc(n: int) -> []^Tab {
 	// (values only: the tree procedures read ids and levels, none of the browser's state)
-	backing := memory.allocator_make_slice(context.temp_allocator, Tab, n)
-	out := memory.allocator_make_slice(context.temp_allocator, ^Tab, n)
+	backing := (memory.make_slice(Tab, n, context.temp_allocator) or_else nil)
+	out := (memory.make_slice(^Tab, n, context.temp_allocator) or_else nil)
 	for i in 0 ..< n {
 		out[i] = &backing[i]
 		out[i].id = u64(i + 1)
@@ -1259,7 +1259,7 @@ tree_tabs :: proc(n: int) -> []^Tab {
 
 @(private = "file")
 tab_tree_test__ids_of :: proc(tabs: []^Tab) -> []u64 {
-	out := memory.allocator_make_slice(context.temp_allocator, u64, len(tabs))
+	out := (memory.make_slice(u64, len(tabs), context.temp_allocator) or_else nil)
 	for t, i in tabs { out[i] = t.id }
 	return out
 }
@@ -1277,11 +1277,11 @@ tree_adopt_places_children_after_the_subtree :: proc(t: ^testing.T) {
 	testing.expect_value(t, at, 2)
 	got := tab_tree_test__ids_of(tabs)
 	want := []u64{1, 5, 3, 4, 2}
-	for id, i in want { testing.expectf(t, got[i] == id, "order %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(got)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(want))))) }
-	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
+	for id, i in want { testing.expectf(t, got[i] == id, "order {}, want {}", fmt.temp("[len={}]", len(got)), fmt.temp("[len={}]", len(want))) }
+	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	tree_depths(tabs, depths)
 	want_depths := []int{0, 1, 2, 1, 0}
-	for d, i in want_depths { testing.expectf(t, depths[i] == d, "depths %v, want %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(depths)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(want_depths))))) }
+	for d, i in want_depths { testing.expectf(t, depths[i] == d, "depths {}, want {}", fmt.temp("[len={}]", len(depths)), fmt.temp("[len={}]", len(want_depths))) }
 	testing.expect_value(t, subtree_end(tabs, 0), 4)
 	testing.expect(t, tree_has_children(tabs, 0) && tree_has_children(tabs, 1) && !tree_has_children(tabs, 2))
 }
@@ -1313,13 +1313,13 @@ tree_repair_keeps_only_what_the_order_says :: proc(t: ^testing.T) {
 	tabs[0].pinned = true         // a pinned tab is in no tree, nor are its would-be children
 	tree_repair(tabs)
 	want := []u64{0, 0, 0, 0, 0, 0}
-	for p, i in want { testing.expectf(t, tabs[i].parent == p, "tab %d: parent %d, want %d", fmt.value(i + 1), fmt.value(tabs[i].parent), fmt.value(p)) }
+	for p, i in want { testing.expectf(t, tabs[i].parent == p, "tab {}: parent {}, want {}", i + 1, tabs[i].parent, p) }
 
 	tabs2 := tree_tabs(4)
 	tabs2[1].parent, tabs2[2].parent, tabs2[3].parent = 1, 2, 1
 	tree_repair(tabs2)
 	want2 := []u64{0, 1, 2, 1}
-	for p, i in want2 { testing.expectf(t, tabs2[i].parent == p, "tab %d: parent %d, want %d", fmt.value(i + 1), fmt.value(tabs2[i].parent), fmt.value(p)) }
+	for p, i in want2 { testing.expectf(t, tabs2[i].parent == p, "tab {}: parent {}, want {}", i + 1, tabs2[i].parent, p) }
 }
 
 // The sidebar's rows: indented by depth; a folded tab hides its descendants, except where the current tab is.
@@ -1327,7 +1327,7 @@ tree_repair_keeps_only_what_the_order_says :: proc(t: ^testing.T) {
 tree_rows_fold_except_toward_the_current_tab :: proc(t: ^testing.T) {
 	tabs := tree_tabs(5)   // 1 > 2 > 3, 1 > 4, 5
 	tabs[1].parent, tabs[2].parent, tabs[3].parent = 1, 2, 1
-	items := collections.array_alloc_make(context.temp_allocator, Side_Item, 0)
+	items := collections.array_make(Side_Item, 0, context.temp_allocator)
 	_ = side_list_layout(tabs, nil, 40, 30, &items, 0, true)
 	testing.expect_value(t, items.count, 5)
 	testing.expect_value(t, items.data[2].depth, 2)
@@ -1362,7 +1362,7 @@ tree_survives_the_session :: proc(t: ^testing.T) {
 tree_guides_follow_the_siblings :: proc(t: ^testing.T) {
 	//  0 Parent / 1 Child one / 2 Grandchild / 1 Child two / -1 header / 1 (a child after a header: nothing goes on)
 	depths := []int{0, 1, 2, 1, -1, 1}
-	g := memory.allocator_make_slice(context.temp_allocator, Tree_Guide, len(depths))
+	g := (memory.make_slice(Tree_Guide, len(depths), context.temp_allocator) or_else nil)
 	tree_guides(depths, g)
 	testing.expect_value(t, g[1], Tree_Guide{rails = 0, last = false})
 	testing.expect_value(t, g[2], Tree_Guide{rails = 1, last = true})   // level 0 goes on to Child two
@@ -1401,18 +1401,18 @@ tree_elbow_geometry_has_no_overlap_at_any_dpi :: proc(t: ^testing.T) {
 
 		// Last child (╰): single clipped stroked rect, no separate trunk.
 		last := tree_elbow_geom(100, 100 + rh, x, end, thick, rad, true)
-		testing.expectf(t, last.has_branch, "dpi=%.1f last: has branch", fmt.value(dpi))
+		testing.expectf(t, last.has_branch, "dpi={:.1f} last: has branch", dpi)
 		testing.expect_value(t, last.trunk, draw.Rect{})
-		testing.expectf(t, is_int(last.clip.min.x) && is_int(last.clip.min.y) && is_int(last.clip.max.x) && is_int(last.clip.max.y), "dpi=%.1f last: integer clip %v", fmt.value(dpi), fmt.value("<Rect>"))
+		testing.expectf(t, is_int(last.clip.min.x) && is_int(last.clip.min.y) && is_int(last.clip.max.x) && is_int(last.clip.max.y), "dpi={:.1f} last: integer clip {}", dpi, "<Rect>")
 		testing.expect_value(t, last.frame.min.x, last.clip.min.x)
 		testing.expect_value(t, last.frame.max.y, last.clip.max.y)
-		testing.expectf(t, last.frame.max.x - last.frame.min.x >= 2 * last.radius + thick, "dpi=%.1f last: frame width holds full corner", fmt.value(dpi))
-		testing.expectf(t, last.frame.max.y - last.frame.min.y >= 2 * last.radius + thick, "dpi=%.1f last: frame height holds full corner", fmt.value(dpi))
-		testing.expectf(t, last.clip.max.y - last.clip.min.y >= thick, "dpi=%.1f last: horizontal arm fits inside clip", fmt.value(dpi))
+		testing.expectf(t, last.frame.max.x - last.frame.min.x >= 2 * last.radius + thick, "dpi={:.1f} last: frame width holds full corner", dpi)
+		testing.expectf(t, last.frame.max.y - last.frame.min.y >= 2 * last.radius + thick, "dpi={:.1f} last: frame height holds full corner", dpi)
+		testing.expectf(t, last.clip.max.y - last.clip.min.y >= thick, "dpi={:.1f} last: horizontal arm fits inside clip", dpi)
 
 		// Non-last child (├): vertical trunk and clipped branch share zero pixels (meet on exact integer x + thick).
 		mid := tree_elbow_geom(100, 100 + rh, x, end, thick, rad, false)
-		testing.expectf(t, mid.has_branch, "dpi=%.1f non-last: has branch", fmt.value(dpi))
+		testing.expectf(t, mid.has_branch, "dpi={:.1f} non-last: has branch", dpi)
 		testing.expect_value(t, mid.trunk.min.x, x)
 		testing.expect_value(t, mid.trunk.max.x, x + thick)
 		testing.expect_value(t, mid.trunk.min.y, f32(100))
@@ -1420,7 +1420,7 @@ tree_elbow_geometry_has_no_overlap_at_any_dpi :: proc(t: ^testing.T) {
 		testing.expect_value(t, mid.clip.min.x, mid.trunk.max.x)   // strictly disjoint on exact pixel column
 		testing.expect_value(t, mid.frame.min.x, mid.trunk.min.x)
 		testing.expect_value(t, mid.frame.max.y, mid.clip.max.y)
-		testing.expectf(t, is_int(mid.clip.min.x) && is_int(mid.clip.min.y) && is_int(mid.clip.max.x) && is_int(mid.clip.max.y), "dpi=%.1f non-last: integer clip %v", fmt.value(dpi), fmt.value("<Rect>"))
+		testing.expectf(t, is_int(mid.clip.min.x) && is_int(mid.clip.min.y) && is_int(mid.clip.max.x) && is_int(mid.clip.max.y), "dpi={:.1f} non-last: integer clip {}", dpi, "<Rect>")
 	}
 
 	// Fractional smooth-scroll offsets: consecutive rows snap to exact contiguous pixel boundaries.
@@ -1454,7 +1454,7 @@ test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewp
 tab_view_cache_hits_and_invalidates :: proc(t: ^testing.T) {
 	app := test_app(t)
 	tab := tab_new_bare(app, active_window(app), "https://example.test/")
-	collections.array_alloc_append(&active_window(app).tabs, tab)
+	collections.append(&active_window(app).tabs, tab)
 	defer layout_destroy(&tab.layout)
 
 	doc := dom.document_create(nil)
@@ -1532,9 +1532,9 @@ tab_view_cache_cleans_up_on_bfcache_take_and_restore :: proc(t: ^testing.T) {
 	app.hcfg = {bf_enabled = true, bf_max_entries = 4, bf_max_bytes = 64 << 20, bf_timeout_ms = 60_000}
 
 	tab := tab_new(app)
-	collections.array_alloc_append(&active_window(app).tabs, tab)
+	collections.append(&active_window(app).tabs, tab)
 	defer {
-		collections.array_alloc_clear(&active_window(app).tabs)
+		collections.clear(&active_window(app).tabs)
 		tab_free(app, tab)
 		bfcache_shutdown(app)
 		base.scope_close(app.process)
@@ -1637,7 +1637,7 @@ cf_close :: proc(f: ^Caret_Fx) {
 
 @(private = "file")
 text_items :: proc(f: ^Caret_Fx, needle: string) -> ^lay.Display_Item {
-	for &it in collections.array_alloc_slice(&f.l.items) { if it.kind == .Text && strings.contains(it.text, needle) { return &it } }
+	for &it in collections.to_slice(&f.l.items) { if it.kind == .Text && strings.contains(it.text, needle) { return &it } }
 	return nil
 }
 
@@ -1646,8 +1646,8 @@ caret_through_clusters :: proc(t: ^testing.T) {
 	test_app(t)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Caret_Fx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Caret_Fx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cf_open(f, `<body style="margin:0;font:20px 'Segoe UI'"><p>office \u2190 back</p><p>abc <span>&#x5E9;&#x5DC;&#x5D5;&#x5DD;</span> def</p></body>`) {
 		testing.expect(t, false, "no font")
 		return
@@ -1661,7 +1661,7 @@ caret_through_clusters :: proc(t: ^testing.T) {
 		for i in 1 ..= len(it.text) {
 			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
 			x := text_item_caret_x(&f.l, it, i)
-			testing.expectf(t, x > prev, "caret %d not after %d", fmt.value(i), fmt.value(i - 1))
+			testing.expectf(t, x > prev, "caret {} not after {}", i, i - 1)
 			testing.expect_value(t, text_item_hit(&f.l, it, x), i)
 			prev = x
 		}
@@ -1688,8 +1688,8 @@ selection_positions_through_clusters :: proc(t: ^testing.T) {
 	test_app(t)
 	page_render_test_lock()
 	defer page_render_test_unlock()
-	f := memory.allocator_new(context.allocator, Caret_Fx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Caret_Fx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cf_open(f, `<body style="margin:0;font:20px 'Segoe UI'"><p id="a">office</p><p id="b">&#x633;&#x644;&#x627;&#x645; &#x639;&#x644;&#x64A;&#x643;&#x645;</p></body>`) {
 		testing.expect(t, false, "no font")
 		return
@@ -1706,12 +1706,12 @@ selection_positions_through_clusters :: proc(t: ^testing.T) {
 		for i in 0 ..= len(it.text) {
 			if i < len(it.text) && it.text[i] & 0xC0 == 0x80 { continue }
 			x := lay.item_caret_x(&f.l, it, i, api)
-			testing.expectf(t, abs(it.rect.min.x + x - text_item_caret_x(&f.l, it, i)) < 0.01, "%q: layout and shell carets agree at %d", fmt.value(needle), fmt.value(i))
+			testing.expectf(t, abs(it.rect.min.x + x - text_item_caret_x(&f.l, it, i)) < 0.01, "{:q}: layout and shell carets agree at {}", needle, i)
 			pos, ok := lay.position_at(&f.l, f.doc, f.st, {it.rect.min.x + x, y}, {600, 400}, 0, api)
 			testing.expect(t, ok && pos.node == node)
 			want := text_item_offset(&f.l, it) + i
 			// inside the ffi ligature the carets are shared out evenly: each still maps to its own offset
-			testing.expectf(t, pos.offset == want, "%q: the caret of offset %d hit-tests to %d", fmt.value(needle), fmt.value(want), fmt.value(pos.offset))
+			testing.expectf(t, pos.offset == want, "{:q}: the caret of offset {} hit-tests to {}", needle, want, pos.offset)
 		}
 		if it.level & 1 == 1 {
 			testing.expect(t, lay.item_caret_x(&f.l, it, 0, api) > lay.item_caret_x(&f.l, it, len(it.text), api), "right to left: the start is on the right")
@@ -1846,8 +1846,8 @@ every_phase_is_a_region_of_wpa :: proc(t: ^testing.T) {
 	for p in Phase {
 		if p == .None { continue }
 		for opcode in ([]int{1, 2}) {
-			event := fmt.printf_alloc(context.temp_allocator, `Name="%v" Opcode="%d"`, fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), fmt.value(opcode))
-			testing.expectf(t, strings.contains(REGIONS, event), "tools/wren_regions.xml has %s", fmt.value(event))
+			event := fmt.temp(`Name="{}" Opcode="{}"`, (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p), opcode)
+			testing.expectf(t, strings.contains(REGIONS, event), "tools/wren_regions.xml has {}", event)
 		}
 	}
 }
@@ -1874,25 +1874,25 @@ INDEX_JOB_LOOK_MS :: 2
 
 @(private = "file")
 visit_list :: proc(spec: []struct { url, title: string, n: int, age_days: i64 }) -> collections.Array(Visit) {
-	out := collections.array_alloc_make(context.allocator, Visit, 0)
+	out := collections.array_make(Visit, 0, context.allocator)
 	id: u64 = 0
 	for s in spec {
 		for k in 0 ..< s.n {
 			id += 1
-			collections.array_alloc_append(&out, Visit{id = id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = strings.clone_or_empty(context.allocator, s.url), title = strings.clone_or_empty(context.allocator, s.title)})
+			collections.append(&out, Visit{id = id, at_ms = NOW - s.age_days * DAY - i64(k) * 1000, url = (strings.clone(s.url, context.allocator) or_else ""), title = (strings.clone(s.title, context.allocator) or_else "")})
 		}
 	}
 	// in time order, as the history keeps them
 	for i := 1; i < out.count; i += 1 {
 		for j := i; j > 0 && out.data[j - 1].at_ms > out.data[j].at_ms; j -= 1 { out.data[j - 1], out.data[j] = out.data[j], out.data[j - 1] }
 	}
-	for &v, i in collections.array_alloc_slice(&out) { v.id = u64(i + 1) }
+	for &v, i in collections.to_slice(&out) { v.id = u64(i + 1) }
 	return out
 }
 
 @(private = "file")
 urls_of :: proc(x: ^Url_Index, m: []Url_Match) -> []string {
-	out := memory.allocator_make_slice(context.temp_allocator, string, len(m))
+	out := (memory.make_slice(string, len(m), context.temp_allocator) or_else nil)
 	for r, i in m { out[i] = x.entries.data[r.entry].url }
 	return out
 }
@@ -1912,9 +1912,9 @@ urlbar_ranking :: proc(t: ^testing.T) {
 	defer visits_destroy(&visits)
 	x: Url_Index
 	defer url_index_destroy(&x)
-	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	url_index_build(&x, collections.to_slice(&visits), 1, NOW)
 	testing.expect_value(t, x.entries.count, 6)   // one per address
-	e := &x.entries.data[collections.map_alloc_get_or_zero(&x.by_url, "https://github.com/")]
+	e := &x.entries.data[(collections.get(&x.by_url, "https://github.com/") or_else {})]
 	testing.expect_value(t, e.visits, 10)
 	testing.expect_value(t, e.frecency, f32(1000))
 	m := url_index_query(&x, "git", 10)
@@ -1950,14 +1950,14 @@ urlbar_narrowing_is_exact :: proc(t: ^testing.T) {
 	a, b: Url_Index
 	defer url_index_destroy(&a)
 	defer url_index_destroy(&b)
-	url_index_build(&a, collections.array_alloc_slice(&visits), 1, NOW)
-	url_index_build(&b, collections.array_alloc_slice(&visits), 1, NOW)
+	url_index_build(&a, collections.to_slice(&visits), 1, NOW)
+	url_index_build(&b, collections.to_slice(&visits), 1, NOW)
 	for q in ([]string{"g", "gi", "git", "gith", "github.", "www.", "www.giz"}) {
 		_ = url_index_query(&a, q, 10)   // typed letter by letter
 		fresh := urls_of(&b, url_index_query(&b, q, 10))
 		b.prev_valid = false
 		typed := urls_of(&a, url_index_query(&a, q, 10))
-		testing.expectf(t, len(fresh) == len(typed), "%q: %v vs %v", fmt.value(q), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(typed)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(fresh)))))
+		testing.expectf(t, len(fresh) == len(typed), "{:q}: {} vs {}", q, fmt.temp("[len={}]", len(typed)), fmt.temp("[len={}]", len(fresh)))
 		for i in 0 ..< min(len(fresh), len(typed)) { testing.expect_value(t, typed[i], fresh[i]) }
 	}
 }
@@ -1975,27 +1975,27 @@ urlbar_autofill :: proc(t: ^testing.T) {
 	defer visits_destroy(&visits)
 	x: Url_Index
 	defer url_index_destroy(&x)
-	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	url_index_build(&x, collections.to_slice(&visits), 1, NOW)
 	fill :: proc(x: ^Url_Index, typed: string) -> (string, string, bool) {
 		text, address, _, ok := url_autofill(x, typed, url_index_query(x, typed, 8))
 		return text, address, ok
 	}
 	text, address, ok := fill(&x, "git")
-	testing.expect(t, ok && text == "github.com/" && address == "https://github.com/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "github.com/" && address == "https://github.com/", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "Git")
 	testing.expect(t, ok && text == "Github.com/", "what was typed keeps its letters")
 	text, address, ok = fill(&x, "github.com/od")
-	testing.expect(t, ok && text == "github.com/odin-lang/" && address == "https://github.com/odin-lang/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "github.com/odin-lang/" && address == "https://github.com/odin-lang/", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "github.com/odin-lang/O")
-	testing.expect(t, ok && text == "github.com/odin-lang/Odin" && address == "https://github.com/odin-lang/Odin", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "github.com/odin-lang/Odin" && address == "https://github.com/odin-lang/Odin", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "wiki")
-	testing.expect(t, ok && text == "wikipedia.org/" && address == "https://www.wikipedia.org/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "wikipedia.org/" && address == "https://www.wikipedia.org/", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "www.wiki")
-	testing.expect(t, ok && text == "www.wikipedia.org/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "www.wikipedia.org/", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "https://git")
-	testing.expect(t, ok && text == "https://github.com/" && address == "https://github.com/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "https://github.com/" && address == "https://github.com/", fmt.temp("{} {}", text, address))
 	text, address, ok = fill(&x, "localh")
-	testing.expect(t, ok && text == "localhost:8765/" && address == "http://localhost:8765/", fmt.printf_alloc(context.temp_allocator, "%v %v", fmt.value(text), fmt.value(address)))
+	testing.expect(t, ok && text == "localhost:8765/" && address == "http://localhost:8765/", fmt.temp("{} {}", text, address))
 	// nothing to complete: words, a full address, no prefix match
 	_, _, ok = fill(&x, "git hub")
 	testing.expect(t, !ok, "words")
@@ -2014,26 +2014,26 @@ urlbar_index_sync :: proc(t: ^testing.T) {
 	defer visits_destroy(&visits)
 	x: Url_Index
 	defer url_index_destroy(&x)
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 1, NOW)
+	url_index_sync(&x, collections.to_slice(&visits), 1, NOW)
 	testing.expect_value(t, x.rebuilds, 1)
-	collections.array_alloc_append(&visits, Visit{id = 100, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://c.example/"), title = strings.clone_or_empty(context.allocator, "C")})
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 2, NOW)
+	collections.append(&visits, Visit{id = 100, at_ms = NOW, url = (strings.clone("https://c.example/", context.allocator) or_else ""), title = (strings.clone("C", context.allocator) or_else "")})
+	url_index_sync(&x, collections.to_slice(&visits), 2, NOW)
 	testing.expect_value(t, x.rebuilds, 1)
 	testing.expect_value(t, x.entries.count, 3)
 	// a title arrives for b's last visit
-	for &v in collections.array_alloc_slice(&visits) { if v.url == "https://b.example/" { memory.allocator_free_string(context.allocator, v.title); v.title = strings.clone_or_empty(context.allocator, "Bee") } }
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 3, NOW)
-	testing.expect_value(t, x.entries.data[collections.map_alloc_get_or_zero(&x.by_url, "https://b.example/")].title, "Bee")
+	for &v in collections.to_slice(&visits) { if v.url == "https://b.example/" { memory.free(v.title, context.allocator); v.title = (strings.clone("Bee", context.allocator) or_else "") } }
+	url_index_sync(&x, collections.to_slice(&visits), 3, NOW)
+	testing.expect_value(t, x.entries.data[(collections.get(&x.by_url, "https://b.example/") or_else {})].title, "Bee")
 	// visits deleted elsewhere (about:history, the oldest trimmed): their weight goes, an address left without any too
-	a := collections.map_alloc_get_or_zero(&x.by_url, "https://a.example/")
+	a := (collections.get(&x.by_url, "https://a.example/") or_else {})
 	ids := []u64{1}
 	history_delete(&visits, ids)
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 4, NOW)
+	url_index_sync(&x, collections.to_slice(&visits), 4, NOW)
 	testing.expect_value(t, x.entries.data[a].visits, 1)
 	testing.expect_value(t, x.entries.data[a].frecency, f32(100))
 	ids = []u64{100}
 	history_delete(&visits, ids)
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 5, NOW)
+	url_index_sync(&x, collections.to_slice(&visits), 5, NOW)
 	testing.expect_value(t, len(url_index_query(&x, "c.example", 5)), 0)
 	testing.expect_value(t, x.rebuilds, 1)   // no full build for any of it
 	// forgotten through the address bar: out of the results at once
@@ -2041,15 +2041,15 @@ urlbar_index_sync :: proc(t: ^testing.T) {
 	history_delete(&visits, ids)
 	url_index_forget(&x, "https://a.example/")
 	testing.expect_value(t, len(url_index_query(&x, "a.example", 5)), 0)
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 6, NOW)
+	url_index_sync(&x, collections.to_slice(&visits), 6, NOW)
 	testing.expect_value(t, x.rebuilds, 1)
 	testing.expect_value(t, x.vis.count, visits.count)
 	// visited again later: back
-	collections.array_alloc_append(&visits, Visit{id = 200, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://a.example/"), title = strings.clone_or_empty(context.allocator, "A")})
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 7, NOW)
+	collections.append(&visits, Visit{id = 200, at_ms = NOW, url = (strings.clone("https://a.example/", context.allocator) or_else ""), title = (strings.clone("A", context.allocator) or_else "")})
+	url_index_sync(&x, collections.to_slice(&visits), 7, NOW)
 	testing.expect_value(t, len(url_index_query(&x, "a.example", 5)), 1)
 	// the day after, when the field gets the keyboard: the weights are computed again
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 7, NOW + DAY * 2, age = true)
+	url_index_sync(&x, collections.to_slice(&visits), 7, NOW + DAY * 2, age = true)
 	testing.expect_value(t, x.rebuilds, 2)
 }
 
@@ -2070,14 +2070,14 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	app.ub = {}
 	app.ub.cfg = {enabled = true, history = true, tabs = true, search = true, autofill = true, max_rows = 8, max_tab_rows = 3, min_chars = 1}
 	uv := urlbar_view(app)
-	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_urlbar_test"}) or_else "")
-	_ = os.make_directory_all_err(dir)
-	path := (strings.concatenate(context.temp_allocator, []string{dir, "/history.txt"}) or_else "")
-	now := (time.now())._nsec / 1_000_000
-	app.ghist = {path = strings.clone_or_empty(context.allocator, path)}
+	dir := (strings.concatenate([]string{os.get_env("TEMP", context.temp_allocator), "/wren_urlbar_test"}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
+	path := (strings.concatenate([]string{dir, "/history.txt"}, context.temp_allocator) or_else "")
+	now := i64(i128(time.instant_now()) / 1_000_000)
+	app.ghist = {path = (strings.clone(path, context.allocator) or_else "")}
 	add :: proc(app: ^App, url, title: string, at: i64) {
 		app.ghist.next_id += 1
-		collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = at, url = strings.clone_or_empty(context.allocator, url), title = strings.clone_or_empty(context.allocator, title)})
+		collections.append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = at, url = (strings.clone(url, context.allocator) or_else ""), title = (strings.clone(title, context.allocator) or_else "")})
 	}
 	add(app, "https://github.com/", "GitHub", now - 3000)
 	add(app, "https://github.com/", "GitHub", now - 2000)
@@ -2087,67 +2087,67 @@ urlbar_rows_and_removal :: proc(t: ^testing.T) {
 	app.ghist.serial = 1
 	defer {
 		visits_destroy(&app.ghist.visits)
-		memory.allocator_free_string(context.allocator, app.ghist.path)
+		memory.free(app.ghist.path, context.allocator)
 		url_index_destroy(&app.ub.idx)
-		collections.array_alloc_destroy(&uv.rows); memory.allocator_free_string(context.allocator, uv.typed); memory.allocator_free_string(context.allocator, uv.fill_text); memory.allocator_free_string(context.allocator, uv.fill_address)
-		collections.array_alloc_destroy(&active_window(app).address.buf)
+		collections.destroy(&uv.rows); memory.free(uv.typed, context.allocator); memory.free(uv.fill_text, context.allocator); memory.free(uv.fill_address, context.allocator)
+		collections.destroy(&active_window(app).address.buf)
 	}
 
 	// "git" typed: completed to github.com/, the completion's row first, gitlab and gitea after it, a search last
-	uv.typed = strings.clone_or_empty(context.allocator, "git")
+	uv.typed = (strings.clone("git", context.allocator) or_else "")
 	urlbar_refresh(app, .New)
 	testing.expect(t, uv.open, "open")
-	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")
+	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/")
 	testing.expect(t, active_window(app).address.mark == 3 && active_window(app).address.cursor == len("github.com/"), "the completed part is selected")
-	kinds := collections.array_alloc_make(context.temp_allocator, Urlbar_Row_Kind, 0)
-	for r in collections.array_alloc_slice(&uv.rows) { collections.array_alloc_append(&kinds, r.kind) }
-	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(kinds.count))))
-	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(app.ub.idx.entries.data[r.entry].url, "data:"), "no data:") } }
+	kinds := collections.array_make(Urlbar_Row_Kind, 0, context.temp_allocator)
+	for r in collections.to_slice(&uv.rows) { collections.append(&kinds, r.kind) }
+	testing.expectf(t, uv.rows.count == 3 && uv.rows.data[0].fill && kinds.data[1] == .History && kinds.data[2] == .History, "{}", fmt.temp("[len={}]", kinds.count))
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, !strings.has_prefix(app.ub.idx.entries.data[r.entry].url, "data:"), "no data:") } }
 
 	// words: the typed row first ("Search")
-	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "gitea notes")
+	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("gitea notes", context.allocator) or_else "")
 	urlbar_refresh(app, .New)
 	testing.expect(t, uv.rows.count == 2 && uv.rows.data[0].kind == .Search && uv.rows.data[1].kind == .History, "a search, then the page")
 	// an address: Go first, a search last
-	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "gitlab.co")
+	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("gitlab.co", context.allocator) or_else "")
 	urlbar_refresh(app, .None)
 	testing.expect(t, uv.rows.count == 3 && uv.rows.data[0].kind == .Go && uv.rows.data[1].kind == .History && uv.rows.data[2].kind == .Search, "go, the page, search")
 
 	// the field got the keyboard with an address in it: the pages visited most and most lately, none chosen
-	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "https://example.org/")
+	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("https://example.org/", context.allocator) or_else "")
 	app.ub.cfg.top_sites = true
 	uv.zero, uv.idle = true, true
 	urlbar_refresh(app, .None)
 	testing.expect(t, uv.open && uv.rows.count == 3, "the pages of the history, no typed row")
-	for r in collections.array_alloc_slice(&uv.rows) { testing.expect(t, r.kind == .History, "history rows only") }
+	for r in collections.to_slice(&uv.rows) { testing.expect(t, r.kind == .History, "history rows only") }
 	testing.expect_value(t, app.ub.idx.entries.data[uv.rows.data[0].entry].url, "https://github.com/")   // (visited twice)
 	urlbar_choose(app, 1)
 	testing.expect(t, uv.sel == 0 && uv.idle, "nothing chosen until a key does")
-	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")
+	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/")
 	uv.zero, uv.idle = false, false
 	app.ub.cfg.top_sites = false
 
 	// the cross on gitlab's row (chosen with Down): removed from the history, the next row chosen, the text kept
-	memory.allocator_free_string(context.allocator, uv.typed); uv.typed = strings.clone_or_empty(context.allocator, "git")
+	memory.free(uv.typed, context.allocator); uv.typed = (strings.clone("git", context.allocator) or_else "")
 	urlbar_refresh(app, .None)   // (no completion: Backspace removed it)
-	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "github.com/")   // (the field is the app's: left as it was)
+	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "github.com/")   // (the field is the app's: left as it was)
 	at := -1
-	for r, i in collections.array_alloc_slice(&uv.rows) { if r.kind == .History && app.ub.idx.entries.data[r.entry].url == "https://gitlab.com/" { at = i } }
+	for r, i in collections.to_slice(&uv.rows) { if r.kind == .History && app.ub.idx.entries.data[r.entry].url == "https://gitlab.com/" { at = i } }
 	testing.expect(t, at > 0, "gitlab is listed")
 	urlbar_choose(app, at)
-	testing.expect_value(t, string(collections.array_alloc_slice(&active_window(app).address.buf)), "https://gitlab.com/")
+	testing.expect_value(t, string(collections.to_slice(&active_window(app).address.buf)), "https://gitlab.com/")
 	n := uv.rows.count
 	urlbar_remove_row(app, at)
 	testing.expect(t, uv.open, "the list stays open")
 	testing.expect_value(t, uv.rows.count, n - 1)
 	testing.expect_value(t, uv.typed, "git")
-	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { testing.expect(t, app.ub.idx.entries.data[r.entry].url != "https://gitlab.com/", "gone from the list") } }
-	for v in collections.array_alloc_slice(&app.ghist.visits) { testing.expect(t, v.url != "https://gitlab.com/", "gone from the history") }
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { testing.expect(t, app.ub.idx.entries.data[r.entry].url != "https://gitlab.com/", "gone from the list") } }
+	for v in collections.to_slice(&app.ghist.visits) { testing.expect(t, v.url != "https://gitlab.com/", "gone from the history") }
 	testing.expect_value(t, uv.sel, min(at, uv.rows.count - 1))
 	// written at once: wait for the background write
-	deadline := os.tick_now()
-	for app.ghist.saving && time.duration_seconds(os.tick_since(deadline)) < SAVE_DEADLINE_S { host.loop_wait(&app.loop, SAVE_LOOK_MS) }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	deadline := time.monotonic_now()
+	for app.ghist.saving && time.duration_seconds(time.monotonic_since(deadline)) < SAVE_DEADLINE_S { host.loop_wait(&app.loop, SAVE_LOOK_MS) }
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err == .None, "the history file was written")
 	testing.expect(t, strings.contains(string(data), "https://github.com/") && !strings.contains(string(data), "gitlab"), "the profile's history has no gitlab")
 	os.remove(path)
@@ -2170,34 +2170,34 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	app.ub.cfg = {enabled = true, history = true, max_rows = 8, min_chars = 1}
 	uv := urlbar_view(app)
 	app.ghist = {}
-	now := (time.now())._nsec / 1_000_000
+	now := i64(i128(time.instant_now()) / 1_000_000)
 	for i in 0 ..< URLBAR_THREAD_VISITS + 100 {
 		app.ghist.next_id += 1
-		collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.printf_alloc(context.allocator, "https://site%d.example/", fmt.value(i % 1000)), title = fmt.printf_alloc(context.allocator, "Site %d", fmt.value(i % 1000))})
+		collections.append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now - i64(URLBAR_THREAD_VISITS + 100 - i) * 1000, url = fmt.to_string("https://site{}.example/", i % 1000, allocator = context.allocator), title = fmt.to_string("Site {}", i % 1000, allocator = context.allocator)})
 	}
 	app.ghist.serial = 1
 	defer {
 		visits_destroy(&app.ghist.visits)
-		collections.array_alloc_destroy(&uv.rows); memory.allocator_free_string(context.allocator, uv.typed); memory.allocator_free_string(context.allocator, uv.fill_text); memory.allocator_free_string(context.allocator, uv.fill_address)
-		collections.array_alloc_destroy(&active_window(app).address.buf)
+		collections.destroy(&uv.rows); memory.free(uv.typed, context.allocator); memory.free(uv.fill_text, context.allocator); memory.free(uv.fill_address, context.allocator)
+		collections.destroy(&active_window(app).address.buf)
 	}
-	uv.typed = strings.clone_or_empty(context.allocator, "site12")
+	uv.typed = (strings.clone("site12", context.allocator) or_else "")
 	urlbar_refresh(app, .None)
-	testing.expect(t, app.ub.job.state != .Idle, "a build on the pool")
-	for r in collections.array_alloc_slice(&uv.rows) { testing.expect(t, r.kind != .History, "no history rows before the index is built") }
+	testing.expect(t, app.ub.job.state.load(.Acquire) != .Idle, "a build on the pool")
+	for r in collections.to_slice(&uv.rows) { testing.expect(t, r.kind != .History, "no history rows before the index is built") }
 	// meanwhile: a visit deleted, one appended
 	ids := []u64{app.ghist.visits.data[0].id}
 	history_delete(&app.ghist.visits, ids)
 	app.ghist.next_id += 1
-	collections.array_alloc_append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now, url = strings.clone_or_empty(context.allocator, "https://site12-new.example/"), title = strings.clone_or_empty(context.allocator, "New")})
+	collections.append(&app.ghist.visits, Visit{id = app.ghist.next_id, at_ms = now, url = (strings.clone("https://site12-new.example/", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
 	app.ghist.serial = 2
-	start := os.tick_now()
-	for app.ub.job.state != .Idle && time.duration_seconds(os.tick_since(start)) < INDEX_JOB_DEADLINE_S { host.loop_wait(&app.loop, INDEX_JOB_LOOK_MS) }
-	testing.expect(t, app.ub.job.state == .Idle, "the build came back")
+	start := time.monotonic_now()
+	for app.ub.job.state.load(.Acquire) != .Idle && time.duration_seconds(time.monotonic_since(start)) < INDEX_JOB_DEADLINE_S { host.loop_wait(&app.loop, INDEX_JOB_LOOK_MS) }
+	testing.expect(t, app.ub.job.state.load(.Acquire) == .Idle, "the build came back")
 	urlbar_refresh(app, .None)
-	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for r in collections.array_alloc_slice(&uv.rows) { if r.kind == .History { collections.array_alloc_append(&urls, app.ub.idx.entries.data[r.entry].url) } }
-	testing.expectf(t, urls.count >= 2, "history rows: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(urls.count))))
+	urls := collections.array_make(string, 0, context.temp_allocator)
+	for r in collections.to_slice(&uv.rows) { if r.kind == .History { collections.append(&urls, app.ub.idx.entries.data[r.entry].url) } }
+	testing.expectf(t, urls.count >= 2, "history rows: {}", fmt.temp("[len={}]", urls.count))
 	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1)   // appended during the build: there
 	testing.expect_value(t, app.ub.idx.vis.count, len(app.ghist.visits))
 
@@ -2205,7 +2205,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	app.ub.idx.now_ms = 0   // a day old: the next focus builds again
 	testing.expect(t, !urlbar_index_ready(app, age = true), "a new build started")
 	urlbar_destroy(app)
-	testing.expect(t, app.ub.job.state == .Idle && app.ub.idx.serial == 0, "destroyed")
+	testing.expect(t, app.ub.job.state.load(.Acquire) == .Idle && app.ub.idx.serial == 0, "destroyed")
 }
 
 // 50 000 visits of 12 000 addresses: a query per letter typed stays under 2 ms (an optimized build; the test build is
@@ -2215,60 +2215,60 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 urlbar_speed :: proc(t: ^testing.T) {
 	test_app(t)
 	_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // the browser's (not the test runner's tracking allocator)
-	visits := collections.array_alloc_make(context.allocator, Visit, 0)
+	visits := collections.array_make(Visit, 0, context.allocator)
 	defer visits_destroy(&visits)
 	hosts := []string{"github.com", "developer.mozilla.org", "news.ycombinator.com", "en.wikipedia.org", "docs.odin-lang.org", "stackoverflow.com", "www.example.com", "learn.microsoft.com"}
 	for i in 0 ..< 50_000 {
 		u := i % 12_000
-		url := fmt.printf_alloc(context.allocator, "https://%s/section-%d/page-%d?q=%d", fmt.value(hosts[u % len(hosts)]), fmt.value(u / 97), fmt.value(u), fmt.value(u * 7))
-		title := fmt.printf_alloc(context.allocator, "Page %d of %s: article about topic %d", fmt.value(u), fmt.value(hosts[u % len(hosts)]), fmt.value(u % 300))
-		collections.array_alloc_append(&visits, Visit{id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, url = url, title = title})
+		url := fmt.to_string("https://{}/section-{}/page-{}?q={}", hosts[u % len(hosts)], u / 97, u, u * 7, allocator = context.allocator)
+		title := fmt.to_string("Page {} of {}: article about topic {}", u, hosts[u % len(hosts)], u % 300, allocator = context.allocator)
+		collections.append(&visits, Visit{id = u64(i + 1), at_ms = NOW - i64(50_000 - i) * 60_000, url = url, title = title})
 	}
 	x: Url_Index
 	defer url_index_destroy(&x)
-	start := os.tick_now()
-	url_index_build(&x, collections.array_alloc_slice(&visits), 1, NOW)
-	build_ms := time.duration_milliseconds(os.tick_since(start))
+	start := time.monotonic_now()
+	url_index_build(&x, collections.to_slice(&visits), 1, NOW)
+	build_ms := time.duration_milliseconds(time.monotonic_since(start))
 	testing.expect_value(t, x.entries.count, 12_000)
 	worst, total: f64
 	typed := "developer.mozilla.org/en"
 	n := 0
-	samples := collections.array_alloc_make(context.allocator, f64, 0)
-	defer collections.array_alloc_destroy(&samples)
+	samples := collections.array_make(f64, 0, context.allocator)
+	defer collections.destroy(&samples)
 	for round in 0 ..< 3 {
 		x.prev_valid = false
 		for i in 1 ..= len(typed) {
-			s := os.tick_now()
+			s := time.monotonic_now()
 			m := url_index_query(&x, typed[:i], 12)
 			_, _, _, _ = url_autofill(&x, typed[:i], m)
-			ms := time.duration_milliseconds(os.tick_since(s))
-			if round > 0 { worst = max(worst, ms); total += ms; n += 1; collections.array_alloc_append(&samples, ms) }
-			memory.allocator_free_all(context.temp_allocator)
+			ms := time.duration_milliseconds(time.monotonic_since(s))
+			if round > 0 { worst = max(worst, ms); total += ms; n += 1; collections.append(&samples, ms) }
+			memory.free_all(context.temp_allocator)
 		}
 	}
-	words := os.tick_now()
+	words := time.monotonic_now()
 	x.prev_valid = false
 	_ = url_index_query(&x, "article topic 42", 12)
-	words_ms := time.duration_milliseconds(os.tick_since(words))
+	words_ms := time.duration_milliseconds(time.monotonic_since(words))
 	// browsing at the history's limit: each visit trims the oldest one; the sync walks, builds nothing
-	memory.allocator_free_string(context.allocator, visits.data[0].url); memory.allocator_free_string(context.allocator, visits.data[0].title)
-	collections.array_alloc_ordered_remove(&visits, 0)
-	collections.array_alloc_append(&visits, Visit{id = 60_000, at_ms = NOW, url = strings.clone_or_empty(context.allocator, "https://github.com/new"), title = strings.clone_or_empty(context.allocator, "New")})
-	s := os.tick_now()
-	url_index_sync(&x, collections.array_alloc_slice(&visits), 2, NOW)
-	sync_ms := time.duration_milliseconds(os.tick_since(s))
+	memory.free(visits.data[0].url, context.allocator); memory.free(visits.data[0].title, context.allocator)
+	collections.ordered_remove(&visits, 0)
+	collections.append(&visits, Visit{id = 60_000, at_ms = NOW, url = (strings.clone("https://github.com/new", context.allocator) or_else ""), title = (strings.clone("New", context.allocator) or_else "")})
+	s := time.monotonic_now()
+	url_index_sync(&x, collections.to_slice(&visits), 2, NOW)
+	sync_ms := time.duration_milliseconds(time.monotonic_since(s))
 	testing.expect_value(t, x.rebuilds, 1)
 	if base.perf_skip("urlbar_speed: the time of a query per letter and of the build") { return }
-	slice.sort(collections.array_alloc_slice(&samples))
+	slice.sort(collections.to_slice(&samples))
 	p90 := samples.data[samples.count * 9 / 10]
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "urlbar_speed: %d entries, build %.2f ms, per letter mean %.3f ms 90th percentile %.3f ms worst %.3f ms, three words at once %.3f ms, sync after a trim %.3f ms\n", fmt.value(x.entries.count), fmt.value(build_ms), fmt.value(total / f64(n)), fmt.value(p90), fmt.value(worst), fmt.value(words_ms), fmt.value(sync_ms)))
+	_ = os.write_standard_output(fmt.temp("urlbar_speed: {} entries, build {:.2f} ms, per letter mean {:.3f} ms 90th percentile {:.3f} ms worst {:.3f} ms, three words at once {:.3f} ms, sync after a trim {:.3f} ms\n", x.entries.count, build_ms, total / f64(n), p90, worst, words_ms, sync_ms))
 	// a time bound means nothing under AddressSanitizer (every access instrumented, several times slower): the build only
 	// checks memory there
 	#if false {
 	} else #if false {
 		testing.expect(t, worst < 2, "under 2 ms per letter")
 	} else {
-		testing.expectf(t, total / f64(n) < 5, "mean under 5 ms per letter in a debug build: %.3f", fmt.value(total / f64(n)))
-		testing.expectf(t, worst < 20, "worst under 20 ms per letter in a debug build: %.3f", fmt.value(worst))
+		testing.expectf(t, total / f64(n) < 5, "mean under 5 ms per letter in a debug build: {:.3f}", total / f64(n))
+		testing.expectf(t, worst < 20, "worst under 20 ms per letter in a debug build: {:.3f}", worst)
 	}
 }

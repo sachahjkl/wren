@@ -81,54 +81,54 @@ CATALOG := [32]Catalog_Entry{
 	{"ukr", "Ukraine: AdGuard Ukrainian", "Regions", "https://filters.adtidy.org/extension/ublock/filters/23.txt", "Ukrainian-language advertising.", false},
 }
 
-make_dirs :: proc(path: string) { _ = os.make_directory_all_err(path) }
+make_dirs :: proc(path: string) { _ = os.make_directory_all(path) }
 
 @(private)
 entry_from_catalog :: proc(c: Catalog_Entry) -> List_Entry {
-	return List_Entry{id = strings.clone_or_empty(context.allocator, c.id), title = strings.clone_or_empty(context.allocator, c.title), group = strings.clone_or_empty(context.allocator, c.group), url = strings.clone_or_empty(context.allocator, c.url), description = strings.clone_or_empty(context.allocator, c.description), enabled = c.default_on}
+	return List_Entry{id = (strings.clone(c.id, context.allocator) or_else ""), title = (strings.clone(c.title, context.allocator) or_else ""), group = (strings.clone(c.group, context.allocator) or_else ""), url = (strings.clone(c.url, context.allocator) or_else ""), description = (strings.clone(c.description, context.allocator) or_else ""), enabled = c.default_on}
 }
 
 @(private)
 list_entry_free :: proc(e: ^List_Entry) {
-	memory.allocator_free_string(context.allocator, e.id); memory.allocator_free_string(context.allocator, e.title); memory.allocator_free_string(context.allocator, e.group); memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.description)
-	memory.allocator_free_string(context.allocator, e.etag); memory.allocator_free_string(context.allocator, e.last_modified); memory.allocator_free_string(context.allocator, e.error)
+	memory.free(e.id, context.allocator); memory.free(e.title, context.allocator); memory.free(e.group, context.allocator); memory.free(e.url, context.allocator); memory.free(e.description, context.allocator)
+	memory.free(e.etag, context.allocator); memory.free(e.last_modified, context.allocator); memory.free(e.error, context.allocator)
 	e^ = {}
 }
 
 conf_destroy :: proc(c: ^Conf) {
-	for &l in collections.array_alloc_slice(&c.lists) { list_entry_free(&l) }
-	collections.array_alloc_destroy(&c.lists)
-	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&c.sites)
-	memory.allocator_free_string(context.allocator, c.my_filters)
+	for &l in collections.to_slice(&c.lists) { list_entry_free(&l) }
+	collections.destroy(&c.lists)
+	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+	collections.destroy(&c.sites)
+	memory.free(c.my_filters, context.allocator)
 	c^ = {}
 }
 
 list_by_id :: proc(c: ^Conf, id: string) -> ^List_Entry {
-	for &l in collections.array_alloc_slice(&c.lists) { if l.id == id { return &l } }
+	for &l in collections.to_slice(&c.lists) { if l.id == id { return &l } }
 	return nil
 }
 
 // Adds the catalog's lists that the configuration does not know yet (new versions of the browser add lists).
 @(private)
 conf_defaults :: proc(c: ^Conf) {
-	if (c.sites.entries == nil) { c.sites = collections.map_alloc_make(context.allocator, string, Site_Flags, 0) }
+	if (c.sites.entries == nil) { c.sites = collections.map_make(string, Site_Flags, 0, context.allocator) }
 	for ce in CATALOG {
-		if list_by_id(c, ce.id) == nil { collections.array_alloc_append(&c.lists, entry_from_catalog(ce)) }
+		if list_by_id(c, ce.id) == nil { collections.append(&c.lists, entry_from_catalog(ce)) }
 	}
 }
 
 conf_path :: proc(b: ^Blocker) -> string {
-	return b.persist ? (strings.concatenate(context.temp_allocator, []string{b.dir, "/blocker.conf"}) or_else "") : ""
+	return b.persist ? (strings.concatenate([]string{b.dir, "/blocker.conf"}, context.temp_allocator) or_else "") : ""
 }
 
 conf_load :: proc(b: ^Blocker) {
 	c := &b.conf
-	c.sites = collections.map_alloc_make(context.allocator, string, Site_Flags, 0)
+	c.sites = collections.map_make(string, Site_Flags, 0, context.allocator)
 	conf_defaults(c)   // first: the file then updates the catalogue's entries
 	if p := conf_path(b); p != "" {
-		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, p); err == .None {
-			defer memory.allocator_free_slice(context.allocator, data)
+		if data, err := os.read_entire_file(p, context.allocator); err == .None {
+			defer memory.free(data, context.allocator)
 			conf_parse(b, string(data), false)
 		}
 	}
@@ -139,20 +139,20 @@ conf_save :: proc(b: ^Blocker) {
 	p := conf_path(b)
 	if p == "" { return }
 	text := conf_text(b, true)
-	defer memory.allocator_free_string(context.allocator, text)
+	defer memory.free(text, context.allocator)
 	host.profile_write(b.writer, p, text)
 }
 
 @(private)
 flags_text :: proc(f: Site_Flags) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for fl in Site_Flag {
 		if fl in f {
-			if strings.builder_len(sb) > 0 { strings.allocator_builder_append_byte(&sb, ',') }
-			strings.allocator_builder_append_string(&sb, SITE_FLAG_NAMES[fl])
+			if strings.builder_len(&sb) > 0 { strings.builder_write_byte(&sb, ',') }
+			strings.builder_write_string(&sb, SITE_FLAG_NAMES[fl])
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 SITE_FLAG_NAMES := [Site_Flag]string{
@@ -162,9 +162,9 @@ SITE_FLAG_NAMES := [Site_Flag]string{
 
 @(private)
 clean :: proc(s: string) -> string {
-	out, _ := strings.replace_all(context.temp_allocator, s, "\t", " ")
-	out, _ = strings.replace_all(context.temp_allocator, out, "\n", " ")
-	out, _ = strings.replace_all(context.temp_allocator, out, "\r", "")
+	out, _ := strings.replace_all(s, "\t", " ", context.temp_allocator)
+	out, _ = strings.replace_all(out, "\n", " ", context.temp_allocator)
+	out, _ = strings.replace_all(out, "\r", "", context.temp_allocator)
 	return out
 }
 
@@ -172,26 +172,26 @@ clean :: proc(s: string) -> string {
 // export for another machine leaves it out.
 conf_text :: proc(b: ^Blocker, with_state: bool) -> string {
 	c := &b.conf
-	sb := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
-	strings.allocator_builder_append_string(&sb, "[lists]\n")
-	for l in collections.array_alloc_slice(&c.lists) {
-		fmt.printf_builder(&sb, "list\t%s\t%d\t%d\t%s\t%s", fmt.value(l.id), fmt.value(l.enabled ? 1 : 0), fmt.value(l.custom ? 1 : 0), fmt.value(clean(l.title)), fmt.value(clean(l.url)))
-		if with_state { fmt.printf_builder(&sb, "\t%s\t%s\t%d\t%d\t%d\t%d\t%d", fmt.value(clean(l.etag)), fmt.value(clean(l.last_modified)), fmt.value(l.updated), fmt.value(l.checked), fmt.value(l.rules), fmt.value(l.invalid), fmt.value(l.size)) }
-		strings.allocator_builder_append_byte(&sb, '\n')
+	sb := strings.builder_make(0, context.allocator)
+	strings.builder_write_string(&sb, "# Wren content blocker configuration\nversion\t1\n")
+	strings.builder_write_string(&sb, "[lists]\n")
+	for l in collections.to_slice(&c.lists) {
+		fmt.write(&sb, "list\t{}\t{}\t{}\t{}\t{}", l.id, l.enabled ? 1 : 0, l.custom ? 1 : 0, clean(l.title), clean(l.url))
+		if with_state { fmt.write(&sb, "\t{}\t{}\t{}\t{}\t{}\t{}\t{}", clean(l.etag), clean(l.last_modified), l.updated, l.checked, l.rules, l.invalid, l.size) }
+		strings.builder_write_byte(&sb, '\n')
 	}
-	strings.allocator_builder_append_string(&sb, "[sites]\n")
-	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value; if f != {} { fmt.printf_builder(&sb, "site\t%s\t%s\n", fmt.value(h), fmt.value(flags_text(f))) } }
-	strings.allocator_builder_append_string(&sb, "[rules]\n")
-	for r in dyn_sorted(&b.dyn) { fmt.printf_builder(&sb, "rule\t%s\t%s\t%s\t%s\n", fmt.value(r.src), fmt.value(r.dst), fmt.value(DYN_TYPE_NAMES[r.type]), fmt.value(r.action == .Block ? "block" : "allow")) }
+	strings.builder_write_string(&sb, "[sites]\n")
+	for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; h := _me0.key; f := _me0.value; if f != {} { fmt.write(&sb, "site\t{}\t{}\n", h, flags_text(f)) } }
+	strings.builder_write_string(&sb, "[rules]\n")
+	for r in dyn_sorted(&b.dyn) { fmt.write(&sb, "rule\t{}\t{}\t{}\t{}\n", r.src, r.dst, DYN_TYPE_NAMES[r.type], r.action == .Block ? "block" : "allow") }
 	if with_state {
-		strings.allocator_builder_append_string(&sb, "[state]\n")
-		fmt.printf_builder(&sb, "first_run\t%d\ntotals\t%d\t%d\t%d\t%d\t%d\t%d\n", fmt.value(c.first_run ? 1 : 0), fmt.value(b.totals.blocked), fmt.value(b.totals.allowed), fmt.value(b.totals.redirected), fmt.value(b.totals.rewritten), fmt.value(b.totals.pages), fmt.value(b.totals.since))
+		strings.builder_write_string(&sb, "[state]\n")
+		fmt.write(&sb, "first_run\t{}\ntotals\t{}\t{}\t{}\t{}\t{}\t{}\n", c.first_run ? 1 : 0, b.totals.blocked, b.totals.allowed, b.totals.redirected, b.totals.rewritten, b.totals.pages, b.totals.since)
 	}
-	strings.allocator_builder_append_string(&sb, "[my-filters]\n")
-	strings.allocator_builder_append_string(&sb, c.my_filters)
-	if !strings.has_suffix(c.my_filters, "\n") && c.my_filters != "" { strings.allocator_builder_append_byte(&sb, '\n') }
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "[my-filters]\n")
+	strings.builder_write_string(&sb, c.my_filters)
+	if !strings.has_suffix(c.my_filters, "\n") && c.my_filters != "" { strings.builder_write_byte(&sb, '\n') }
+	return strings.to_string(&sb)
 }
 
 // Reads configuration text. `replace`: what the text does not mention is reset (an import); else it is the file's load.
@@ -199,11 +199,11 @@ conf_text :: proc(b: ^Blocker, with_state: bool) -> string {
 conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ignored: int) {
 	c := &b.conf
 	section := ""
-	mine := strings.allocator_builder_make(context.temp_allocator)
-	seen_lists := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
+	mine := strings.builder_make(0, context.temp_allocator)
+	seen_lists := collections.map_make(string, bool, 64, context.temp_allocator)
 	if replace {
-		for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-		collections.map_alloc_clear(&c.sites)
+		for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+		collections.clear(&c.sites)
 		dyn_clear(&b.dyn)
 	}
 	rest := text
@@ -212,10 +212,10 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 		line: string
 		if nl < 0 { line, rest = rest, "" } else { line, rest = rest[:nl], rest[nl + 1:] }
 		line = strings.trim_right(line, "\r")
-		if section == "my-filters" { strings.allocator_builder_append_string(&mine, line); strings.allocator_builder_append_byte(&mine, '\n'); continue }
+		if section == "my-filters" { strings.builder_write_string(&mine, line); strings.builder_write_byte(&mine, '\n'); continue }
 		if line == "" || line[0] == '#' { continue }
 		if line[0] == '[' && strings.has_suffix(line, "]") { section = line[1:len(line) - 1]; continue }
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		switch f[0] {
 		case "list":
 			if len(f) < 6 { ignored += 1; continue }
@@ -223,18 +223,18 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 			l := list_by_id(c, id)
 			if l == nil {
 				if f[3] != "1" { ignored += 1; continue }   // a catalog list this version does not know
-				collections.array_alloc_append(&c.lists, List_Entry{id = strings.clone_or_empty(context.allocator, id), custom = true, group = strings.clone_or_empty(context.allocator, "Custom")})
+				collections.append(&c.lists, List_Entry{id = (strings.clone(id, context.allocator) or_else ""), custom = true, group = (strings.clone("Custom", context.allocator) or_else "")})
 				l = &c.lists.data[c.lists.count - 1]
 			}
 			l.enabled = f[2] == "1"
 			if l.custom {
-				memory.allocator_free_string(context.allocator, l.title); l.title = strings.clone_or_empty(context.allocator, f[4])
-				memory.allocator_free_string(context.allocator, l.url); l.url = strings.clone_or_empty(context.allocator, f[5])
+				memory.free(l.title, context.allocator); l.title = (strings.clone(f[4], context.allocator) or_else "")
+				memory.free(l.url, context.allocator); l.url = (strings.clone(f[5], context.allocator) or_else "")
 			}
-			collections.map_alloc_set(&seen_lists, l.id, true)
+			collections.set(&seen_lists, l.id, true)
 			if len(f) >= 13 {
-				memory.allocator_free_string(context.allocator, l.etag); l.etag = strings.clone_or_empty(context.allocator, f[6])
-				memory.allocator_free_string(context.allocator, l.last_modified); l.last_modified = strings.clone_or_empty(context.allocator, f[7])
+				memory.free(l.etag, context.allocator); l.etag = (strings.clone(f[6], context.allocator) or_else "")
+				memory.free(l.last_modified, context.allocator); l.last_modified = (strings.clone(f[7], context.allocator) or_else "")
 				l.updated, _ = strconv.parse_i64(f[8])
 				l.checked, _ = strconv.parse_i64(f[9])
 				l.rules, _ = strconv.parse_int(f[10])
@@ -245,7 +245,7 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 		case "site":
 			if len(f) < 3 { ignored += 1; continue }
 			flags := Site_Flags{}
-			for n in strings.split_alloc(context.temp_allocator, f[2], ",") {
+			for n in (strings.split(f[2], ",", context.temp_allocator) or_else nil) {
 				for name, fl in SITE_FLAG_NAMES { if name == n { flags += {fl} } }
 			}
 			site_set_flags(b, f[1], flags)
@@ -271,13 +271,13 @@ conf_parse :: proc(b: ^Blocker, text: string, replace: bool) -> (understood, ign
 		case: ignored += 1
 		}
 	}
-	if replace || strings.builder_len(mine) > 0 {
-		memory.allocator_free_string(context.allocator, c.my_filters)
-		c.my_filters = strings.clone_or_empty(context.allocator, strings.allocator_builder_to_string(&mine))
+	if replace || strings.builder_len(&mine) > 0 {
+		memory.free(c.my_filters, context.allocator)
+		c.my_filters = (strings.clone(strings.to_string(&mine), context.allocator) or_else "")
 	}
 	if replace {
 		// an import also decides which lists are on: the ones it names, and only those
-		for &l in collections.array_alloc_slice(&c.lists) { if !collections.map_alloc_get_or_zero(&seen_lists, l.id) && !l.custom { l.enabled = false } }
+		for &l in collections.to_slice(&c.lists) { if !(collections.get(&seen_lists, l.id) or_else {}) && !l.custom { l.enabled = false } }
 	}
 	if b.totals.since == 0 { b.totals.since = unix_ms() / 1000 }
 	b.conf_ver += 1
@@ -288,14 +288,14 @@ site_set_flags :: proc(b: ^Blocker, host: string, flags: Site_Flags) {
 	c := &b.conf
 	h := base.ascii_lower(host)
 	if flags == {} {
-		if _, ok := collections.map_alloc_get(&c.sites, h); ok {
-			for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; if k == h { memory.allocator_free_string(context.allocator, k); break } }
-			collections.map_alloc_delete_key(&c.sites, h)
+		if _, ok := collections.get(&c.sites, h); ok {
+			for _me0 in c.sites.entries { if _me0.state != .Occupied do continue; k := _me0.key; if k == h { memory.free(k, context.allocator); break } }
+			collections.remove(&c.sites, h)
 		}
-	} else if _, ok := collections.map_alloc_get(&c.sites, h); ok {
-		collections.map_alloc_set(&c.sites, h, flags)
+	} else if _, ok := collections.get(&c.sites, h); ok {
+		collections.set(&c.sites, h, flags)
 	} else {
-		collections.map_alloc_set(&c.sites, strings.clone_or_empty(context.allocator, h), flags)
+		collections.set(&c.sites, (strings.clone(h, context.allocator) or_else ""), flags)
 	}
 	b.conf_ver += 1
 }
@@ -303,7 +303,7 @@ site_set_flags :: proc(b: ^Blocker, host: string, flags: Site_Flags) {
 // Switch one flag for a site (the panel's toggles).
 site_toggle :: proc(b: ^Blocker, host: string, flag: Site_Flag, on: bool) {
 	f := Site_Flags{}
-	if cur, ok := collections.map_alloc_get(&b.conf.sites, host); ok { f = cur }
+	if cur, ok := collections.get(&b.conf.sites, host); ok { f = cur }
 	if on { f += {flag} } else { f -= {flag} }
 	site_set_flags(b, host, f)
 	conf_save(b)
@@ -317,24 +317,24 @@ site_key :: proc(host: string) -> string { return adblock.registrable_domain(hos
 list_add_custom :: proc(b: ^Blocker, title, url: string) -> ^List_Entry {
 	c := &b.conf
 	h := adblock.hash_str(url)
-	id := fmt.printf_alloc(context.allocator, "custom-%08x", fmt.value(h))
-	if l := list_by_id(c, id); l != nil { memory.allocator_free_string(context.allocator, id); l.enabled = true; return l }
-	collections.array_alloc_append(&c.lists, List_Entry{id = id, title = strings.clone_or_empty(context.allocator, title != "" ? title : url), group = strings.clone_or_empty(context.allocator, "Custom"), url = strings.clone_or_empty(context.allocator, url), enabled = true, custom = true})
+	id := fmt.to_string("custom-{:08x}", h, allocator = context.allocator)
+	if l := list_by_id(c, id); l != nil { memory.free(id, context.allocator); l.enabled = true; return l }
+	collections.append(&c.lists, List_Entry{id = id, title = (strings.clone(title != "" ? title : url, context.allocator) or_else ""), group = (strings.clone("Custom", context.allocator) or_else ""), url = (strings.clone(url, context.allocator) or_else ""), enabled = true, custom = true})
 	return &c.lists.data[c.lists.count - 1]
 }
 
 list_remove :: proc(b: ^Blocker, id: string) {
 	c := &b.conf
-	for &l, i in collections.array_alloc_slice(&c.lists) {
+	for &l, i in collections.to_slice(&c.lists) {
 		if l.id == id && l.custom {
 			if b.persist { host.profile_remove(b.writer, list_path(b, l.id)) }
 			list_entry_free(&l)
-			collections.array_alloc_ordered_remove(&c.lists, i)
+			collections.ordered_remove(&c.lists, i)
 			break
 		}
 	}
 }
 
 list_path :: proc(b: ^Blocker, id: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{b.dir, "/lists/", id, ".txt"}) or_else "")
+	return (strings.concatenate([]string{b.dir, "/lists/", id, ".txt"}, context.temp_allocator) or_else "")
 }

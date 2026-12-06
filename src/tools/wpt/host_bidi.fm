@@ -58,10 +58,10 @@ Bidi_Entry :: struct { level: u8, override: i8, isolate: bool }   // override: 0
 host_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 	n := utf8.rune_count_in_string(text)
 	if n == 0 { return }
-	runes := memory.allocator_make_slice(context.temp_allocator, rune, int(n))
-	starts := memory.allocator_make_slice(context.temp_allocator, int, int(n + 1))
-	types := memory.allocator_make_slice(context.temp_allocator, Bidi_Class, int(n))
-	lv := memory.allocator_make_slice(context.temp_allocator, u8, int(n))
+	runes := (memory.make_slice(rune, int(n), context.temp_allocator) or_else nil)
+	starts := (memory.make_slice(int, int(n + 1), context.temp_allocator) or_else nil)
+	types := (memory.make_slice(Bidi_Class, int(n), context.temp_allocator) or_else nil)
+	lv := (memory.make_slice(u8, int(n), context.temp_allocator) or_else nil)
 	; {
 		i := 0
 		for r, at in text {
@@ -71,11 +71,11 @@ host_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 		starts[n] = len(text)
 	}
 	base := u8(rtl ? 1 : 0)
-	orig := memory.allocator_make_slice(context.temp_allocator, Bidi_Class, int(n))
+	orig := (memory.make_slice(Bidi_Class, int(n), context.temp_allocator) or_else nil)
 	copy(orig, types)
 	// X1-X8
-	stack := collections.array_alloc_make(context.temp_allocator, Bidi_Entry, 16)
-	collections.array_alloc_append(&stack, Bidi_Entry{level = base})
+	stack := collections.array_make(Bidi_Entry, 16, context.temp_allocator)
+	collections.append(&stack, Bidi_Entry{level = base})
 	over_isolate, over_embed, valid_isolate := 0, 0, 0
 	next_odd :: proc(l: u8) -> u8 { return (l + 1) | 1 }
 	next_even :: proc(l: u8) -> u8 { return (l + 2) &~ 1 }
@@ -100,7 +100,7 @@ host_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 			nl := want_r ? next_odd(top.level) : next_even(top.level)
 			if nl <= BIDI_MAX_DEPTH && over_isolate == 0 && over_embed == 0 {
 				ov: i8 = c == .LRO ? 1 : (c == .RLO ? -1 : 0)
-				collections.array_alloc_append(&stack, Bidi_Entry{level = nl, override = ov, isolate = isolate})
+				collections.append(&stack, Bidi_Entry{level = nl, override = ov, isolate = isolate})
 				if isolate { valid_isolate += 1 }
 			} else if isolate { over_isolate += 1 } else if over_isolate == 0 { over_embed += 1 }
 		case .PDI:
@@ -108,8 +108,8 @@ host_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 				over_isolate -= 1
 			} else if valid_isolate > 0 {
 				over_embed = 0
-				for !stack.data[stack.count - 1].isolate { collections.array_alloc_pop_or_zero(&stack) }
-				collections.array_alloc_pop_or_zero(&stack)
+				for !stack.data[stack.count - 1].isolate { (collections.pop(&stack) or_else {}) }
+				(collections.pop(&stack) or_else {})
 				valid_isolate -= 1
 			}
 			top = stack.data[stack.count - 1]
@@ -117,7 +117,7 @@ host_bidi :: proc(user: rawptr, text: string, rtl: bool, levels: []u8) {
 			if top.override != 0 { types[i] = top.override > 0 ? .L : .R }
 		case .PDF:
 			if over_isolate == 0 {
-				if over_embed > 0 { over_embed -= 1 } else if !top.isolate && stack.count >= 2 { collections.array_alloc_pop_or_zero(&stack) }
+				if over_embed > 0 { over_embed -= 1 } else if !top.isolate && stack.count >= 2 { (collections.pop(&stack) or_else {}) }
 			}
 			lv[i] = stack.data[stack.count - 1].level
 		case .BN, .B:

@@ -63,7 +63,7 @@ Video_Decoder_Maker :: struct {
 }
 
 Player :: struct {
-	refs:     i32,                 // the owner's, and one for each thread that runs
+	refs:     Atomic(i32),                 // the owner's, and one for each thread that runs
 	settings: Player_Settings,
 	video, audio: ^Track_Store,    // (one reference each, released when the player is freed)
 	maker:    Video_Decoder_Maker,
@@ -71,7 +71,7 @@ Player :: struct {
 	notify_mu: sync.Mutex,
 	notify:   proc(user: rawptr),
 	user:     rawptr,
-	notified: i32,
+	notified: Atomic(i32),
 
 	mu:       sync.Mutex,
 	cv:       sync.Cond,
@@ -134,8 +134,8 @@ player_create :: proc(video, audio: ^Track_Store, settings: Player_Settings, not
 // player_create with the maker of the video decoder (a zero maker: the backend's).
 @(private)
 player_create_with :: proc(video, audio: ^Track_Store, settings: Player_Settings, notify: proc(user: rawptr), user: rawptr, maker: Video_Decoder_Maker) -> ^Player {
-	p := memory.allocator_new(base.process_allocator(), Player)
-	p.refs = 1
+	p := (memory.new(Player, base.process_allocator()) or_else nil)
+	p.refs.store(1, .Release)
 	p.settings = settings
 	p.video, p.audio = video, audio
 	store_retain(video)
@@ -162,8 +162,8 @@ player_create_with :: proc(video, audio: ^Track_Store, settings: Player_Settings
 // Thread): the owner must not wait for a decoder that can hang.
 @(private = "file")
 player_start_thread :: proc(p: ^Player, body: proc(d: rawptr)) {
-	sync.atomic_add(&p.refs, 1)
-	if thread.create_and_start_with_data(rawptr(p), body, nil, .High, self_cleanup = true) == nil { player_release(p) }
+	_ = p.refs.add(1, .Acq_Rel)
+	if thread.create_and_start_with_data(rawptr(p), body, nil, self_cleanup = true) == nil { player_release(p) }
 }
 
 // The owner is done: the threads are told to stop, the callbacks are cut, and the owner's reference goes. Returns at once,
@@ -184,13 +184,13 @@ player_destroy :: proc(p: ^Player) {
 // Drops a reference; the last one frees the player. Runs on the owner's thread or at the end of a player thread.
 @(private)
 player_release :: proc(p: ^Player) {
-	if sync.atomic_sub(&p.refs, 1) != 1 { return }
+	if p.refs.sub(1, .Acq_Rel) != 1 { return }
 	if p.out != nil { p.out.stop(p.out); p.out.destroy(p.out) }
-	for &f in collections.array_alloc_slice(&p.queue) { frame_release(&f) }
-	collections.array_alloc_destroy(&p.queue)
+	for &f in collections.to_slice(&p.queue) { frame_release(&f) }
+	collections.destroy(&p.queue)
 	if p.has_cur { frame_release(&p.cur) }
 	video, audio := p.video, p.audio
-	memory.allocator_free_ptr(base.process_allocator(), p)
+	memory.free(p, base.process_allocator())
 	store_release(video)
 	store_release(audio)
 	sync.mutex_lock(&live_mu)
@@ -202,11 +202,11 @@ player_release :: proc(p: ^Player) {
 // Waits until every player of the process is freed, at most `bound`. False at the bound (a decoder that does not return
 // keeps its player). Not for a frame path: the end of the process or of a test, before memory is counted.
 players_settle :: proc(bound: time.Duration) -> bool {
-	deadline := os.tick_now().nanoseconds + i64(bound)
+	deadline := i64(time.monotonic_now()) + i64(bound)
 	sync.mutex_lock(&live_mu)
 	defer sync.mutex_unlock(&live_mu)
 	for live_count > 0 {
-		left := deadline - os.tick_now().nanoseconds
+		left := deadline - i64(time.monotonic_now())
 		if left <= 0 { return false }
 		sync.cond_wait_with_timeout(&live_cv, &live_mu, time.Duration(left))
 	}
@@ -215,14 +215,14 @@ players_settle :: proc(bound: time.Duration) -> bool {
 
 @(private)
 poke :: proc(p: ^Player) {
-	if sync.atomic_exchange(&p.notified, 1) != 0 { return }
+	if p.notified.exchange(1, .Acq_Rel) != 0 { return }
 	sync.mutex_lock(&p.notify_mu)
 	if p.notify != nil { p.notify(p.user) }
 	sync.mutex_unlock(&p.notify_mu)
 }
 
 // The owner looked at the player's state: the next change notifies again.
-player_seen :: proc(p: ^Player) { sync.atomic_store(&p.notified, 0) }
+player_seen :: proc(p: ^Player) { p.notified.store(0, .Release) }
 
 // New data in a store, or the end of the data: the threads look again.
 player_wake :: proc(p: ^Player) {
@@ -435,14 +435,14 @@ player_present :: proc(p: ^Player, ahead: i64 = 0) -> (frame: ^Video_Frame, chan
 	for p.queue.count >= 2 && p.queue.data[1].pts <= t - p.settings.late_drop {
 		if p.has_cur || took { p.stats.dropped += 1 }
 		frame_release(&p.queue.data[0])
-		collections.array_alloc_ordered_remove(&p.queue, 0)
+		collections.ordered_remove(&p.queue, 0)
 		// the one dropped was never shown
 		took = true
 	}
 	if p.queue.count > 0 && (p.need_cur || !p.has_cur || p.queue.data[0].pts <= t) {
 		if p.has_cur { frame_release(&p.cur) }
 		p.cur = p.queue.data[0]
-		collections.array_alloc_ordered_remove(&p.queue, 0)
+		collections.ordered_remove(&p.queue, 0)
 		p.has_cur, p.need_cur, changed = true, false, true
 		p.stats.presented += 1
 		if p.started && t > p.cur.pts { p.stats.delay_ns += i64(f64(t - p.cur.pts) / max(p.rate, PLAYER_DELAY_RATE_FLOOR)) }
@@ -479,7 +479,7 @@ player_debug :: proc(p: ^Player) -> string {
 	defer sync.mutex_unlock(&p.mu)
 	queued := 0
 	if p.out != nil { queued = p.out.queued(p.out) }
-	return fmt.printf_alloc(context.temp_allocator, "started %v want_play %v queue %d cur %v need_cur %v v_starved %v v_eos %v a_starved %v a_written %d ring %d a_rate %d a_clock %v seek_gen %d v_done %d a_done %d err %v", fmt.value(p.started), fmt.value(p.want_play), fmt.value(p.queue.count), fmt.value(p.has_cur), fmt.value(p.need_cur), fmt.value(p.v_starved), fmt.value(p.v_eos), fmt.value(p.a_starved), fmt.value(p.a_written), fmt.value(queued), fmt.value(p.a_rate), fmt.value(p.a_clock), fmt.value(p.seek_gen), fmt.value(p.v_done_gen), fmt.value(p.a_done_gen), fmt.value((proc "contextless" (_v: Player_Error) -> string { #partial switch _v { case .None: return "None"; case .No_Video_Decoder: return "No_Video_Decoder"; case .No_Audio_Decoder: return "No_Audio_Decoder"; case .Decode_Failed: return "Decode_Failed"; case .Audio_Lost: return "Audio_Lost"; }; return "" })(p.error)))
+	return fmt.temp("started {} want_play {} queue {} cur {} need_cur {} v_starved {} v_eos {} a_starved {} a_written {} ring {} a_rate {} a_clock {} seek_gen {} v_done {} a_done {} err {}", p.started, p.want_play, p.queue.count, p.has_cur, p.need_cur, p.v_starved, p.v_eos, p.a_starved, p.a_written, queued, p.a_rate, p.a_clock, p.seek_gen, p.v_done_gen, p.a_done_gen, (proc "contextless" (_v: Player_Error) -> string { #partial switch _v { case .None: return "None"; case .No_Video_Decoder: return "No_Video_Decoder"; case .No_Audio_Decoder: return "No_Audio_Decoder"; case .Decode_Failed: return "Decode_Failed"; case .Audio_Lost: return "Audio_Lost"; }; return "" })(p.error))
 }
 
 player_state :: proc(p: ^Player) -> (playing, stalled, ended: bool, err: Player_Error) {
@@ -570,8 +570,8 @@ video_thread :: proc(p: ^Player) {
 			if has_held { frame_release(&held); has_held = false }
 			if has_input { coded_release(&input); has_input = false }
 			sync.mutex_lock(&p.mu)
-			for &f in collections.array_alloc_slice(&p.queue) { frame_release(&f) }
-			collections.array_alloc_clear(&p.queue)
+			for &f in collections.to_slice(&p.queue) { frame_release(&f) }
+			collections.clear(&p.queue)
 			p.v_eos, p.v_starved = false, false
 			sync.mutex_unlock(&p.mu)
 			k, ok := store_keyframe_for(p.video, target)
@@ -622,7 +622,7 @@ video_thread :: proc(p: ^Player) {
 				}
 			}
 		}
-		if dec == nil { thread.sleep_milliseconds(i64(PLAYER_NO_DECODER_WAIT) / 1_000_000); continue }
+		if dec == nil { thread.sleep(PLAYER_NO_DECODER_WAIT); continue }
 
 		if has_input {
 			s := coded_sample(input)
@@ -652,7 +652,7 @@ video_thread :: proc(p: ^Player) {
 			if dropping {
 				dropping = false
 				if has_held {
-					collections.array_alloc_append(&p.queue, held)
+					collections.append(&p.queue, held)
 					has_held = false
 				}
 				p.v_done_gen = gen
@@ -662,7 +662,7 @@ video_thread :: proc(p: ^Player) {
 				frame_release(&f)
 				continue
 			}
-			collections.array_alloc_append(&p.queue, f)
+			collections.append(&p.queue, f)
 			p.v_done_gen = gen
 			sync.mutex_unlock(&p.mu)
 			poke(p)
@@ -675,7 +675,7 @@ video_thread :: proc(p: ^Player) {
 		if drained && !has_input && decoder_empty {
 			// the decoder gave all it had (a full queue ended the pulling early: not yet): the end of the video (a held picture is the last one)
 			sync.mutex_lock(&p.mu)
-			if has_held { collections.array_alloc_append(&p.queue, held); has_held = false }
+			if has_held { collections.append(&p.queue, held); has_held = false }
 			if dropping { dropping = false }
 			p.v_done_gen = gen
 			p.v_eos = true
@@ -717,7 +717,7 @@ audio_thread :: proc(p: ^Player) {
 	have_expect := false
 	defer if has_input { coded_release(&input) }
 	stereo: collections.Array(f32)
-	defer collections.array_alloc_destroy(&stereo)
+	defer collections.destroy(&stereo)
 	for {
 		sync.mutex_lock(&p.mu)
 		if p.quit { sync.mutex_unlock(&p.mu); return }
@@ -788,7 +788,7 @@ audio_thread :: proc(p: ^Player) {
 				}
 			}
 		}
-		if dec == nil { thread.sleep_milliseconds(i64(PLAYER_NO_DECODER_WAIT) / 1_000_000); continue }
+		if dec == nil { thread.sleep(PLAYER_NO_DECODER_WAIT); continue }
 
 		if has_input {
 			s := coded_sample(input)
@@ -850,8 +850,8 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 	}
 	if p.out.failed(p.out) { set_error(p, .Audio_Lost); return false }
 	frames := b.frames
-	_ = collections.array_alloc_resize(stereo, frames * 2)
-	downmix_to_stereo(b.samples, b.channels, frames, collections.array_alloc_slice(stereo))
+	_ = collections.resize(stereo, frames * 2)
+	downmix_to_stereo(b.samples, b.channels, frames, collections.to_slice(stereo))
 	pts := b.pts
 	// before the target: dropped (a seek into the middle of a frame)
 	if trimming^ {
@@ -860,7 +860,7 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		if pts < target {
 			skip := int(i64(target - pts) * i64(b.rate) / NS_PER_S)
 			skip = min(skip, frames)
-			collections.array_alloc_remove_range(stereo, 0, skip * 2)
+			collections.remove_range(stereo, 0, skip * 2)
 			frames -= skip
 			pts += Time(i64(skip) * NS_PER_S / i64(b.rate))
 		}
@@ -876,18 +876,18 @@ audio_write_block :: proc(p: ^Player, b: ^Audio_Block, stereo: ^collections.Arra
 		tol := Time(NS_PER_S / i64(b.rate) * 2)
 		if gap > tol && gap < 2 * Time(NS_PER_S) {
 			n := int(i64(gap) * i64(b.rate) / NS_PER_S)
-			silence := memory.allocator_make_slice(context.temp_allocator, f32, int(n * 2))
+			silence := (memory.make_slice(f32, int(n * 2), context.temp_allocator) or_else nil)
 			audio_push(p, silence, gen)
 		} else if gap < -tol {
 			drop := min(int(i64(-gap) * i64(b.rate) / NS_PER_S), frames)
-			collections.array_alloc_remove_range(stereo, 0, drop * 2)
+			collections.remove_range(stereo, 0, drop * 2)
 			frames -= drop
 		}
 	}
 	if frames <= 0 { return true }
 	expect^ = pts + Time(i64(frames) * NS_PER_S / i64(b.rate))
 	have_expect^ = true
-	data := collections.array_alloc_slice(stereo)[:frames * 2]
+	data := collections.to_slice(stereo)[:frames * 2]
 	if rate != 1 { data = resample_rate(data, rate) }
 	return audio_push(p, data, gen)
 }
@@ -902,7 +902,7 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 		heard := samples
 		if p.muted || p.gain != 1 {
 			g := p.muted ? 0 : p.gain * p.gain
-			heard = memory.allocator_make_slice(context.temp_allocator, f32, len(samples))
+			heard = (memory.make_slice(f32, len(samples), context.temp_allocator) or_else nil)
 			for v, i in samples { heard[i] = v * g }
 		}
 		p.capture(p.capture_user, heard, p.out.rate)
@@ -937,7 +937,7 @@ audio_push :: proc(p: ^Player, samples: []f32, gen: u32) -> bool {
 resample_rate :: proc(in_samples: []f32, rate: f64) -> []f32 {
 	frames := len(in_samples) / 2
 	n := int(f64(frames) / rate)
-	out := memory.allocator_make_slice(context.temp_allocator, f32, int(n * 2))
+	out := (memory.make_slice(f32, int(n * 2), context.temp_allocator) or_else nil)
 	for i in 0 ..< n {
 		x := f64(i) * rate
 		i0 := min(int(x), frames - 1)

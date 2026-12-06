@@ -51,18 +51,18 @@ json_depth_ok :: proc(s: string) -> bool {
 
 @(private)
 parse_root :: proc(p: ^Opt_Parser, text: string) -> json.Object {
-	if !json_depth_ok(text) { p_fail(p, .Type, "TypeError: the options are nested too deeply"); return nil }
-	v, err := json.parse_value(p.allocator, transmute([]u8)(text))
-	if err.kind != .None { p_fail(p, .Type, "TypeError: the options are not valid JSON"); return nil }
+	if !json_depth_ok(text) { p_fail(p, .Type, "TypeError: the options are nested too deeply"); return {} }
+	v, err := json.parse(transmute([]u8)(text), allocator = p.allocator)
+	if err.kind != .None { p_fail(p, .Type, "TypeError: the options are not valid JSON"); return {} }
 	o, ok := v.(json.Object)
-	if !ok { p_fail(p, .Type, "TypeError: the options are not an object"); return nil }
+	if !ok { p_fail(p, .Type, "TypeError: the options are not an object"); return {} }
 	return o
 }
 
 // A member that may be absent (or null, which WebIDL treats as undefined for dictionary members of these types).
 @(private)
 member :: proc(o: json.Object, name: string) -> (json.Value, bool) {
-	if (o.entries == nil) { return nil, false }
+	if (o.members == nil) { return nil, false }
 	v, ok := json.object_get(&o, name)
 	if !ok { return nil, false }
 	if _, is_null := v.(json.Null); is_null { return nil, false }
@@ -72,7 +72,7 @@ member :: proc(o: json.Object, name: string) -> (json.Value, bool) {
 @(private)
 req_member :: proc(p: ^Opt_Parser, o: json.Object, name, dict: string) -> (json.Value, bool) {
 	v, ok := member(o, name)
-	if !ok { p_fail(p, .Type, (strings.concatenate(p.allocator, []string{"TypeError: Failed to read the '", name, "' property from '", dict, "': Required member is undefined."}) or_else "")) }
+	if !ok { p_fail(p, .Type, (strings.concatenate([]string{"TypeError: Failed to read the '", name, "' property from '", dict, "': Required member is undefined."}, p.allocator) or_else "")) }
 	return v, ok
 }
 
@@ -84,15 +84,15 @@ as_string :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> string {
 	case json.Integer: return number_text(p, f64(x))
 	case json.Boolean: return x ? "true" : "false"
 	}
-	p_fail(p, .Type, (strings.concatenate(p.allocator, []string{"TypeError: '", name, "' is not a string"}) or_else ""))
+	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a string"}, p.allocator) or_else ""))
 	return ""
 }
 
 @(private)
 number_text :: proc(p: ^Opt_Parser, f: f64) -> string {
-	b := strings.allocator_builder_make(p.allocator)
-	if f == math.truncate(f) && abs(f) < 1e15 { strings.allocator_builder_append_int(&b, i64(i64(f))) } else { fmt.printf_builder(&b, "%g", fmt.value(f)) }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(allocator = p.allocator)
+	if f == math.truncate(f) && abs(f) < 1e15 { strings.builder_write_i64(&b, i64(f)) } else { fmt.write(&b, "{}", f) }
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -114,7 +114,7 @@ as_number :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> f64 {
 	case json.Integer: return f64(x)
 	case json.Boolean: return x ? 1 : 0
 	}
-	p_fail(p, .Type, (strings.concatenate(p.allocator, []string{"TypeError: '", name, "' is not a number"}) or_else ""))
+	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a number"}, p.allocator) or_else ""))
 	return 0
 }
 
@@ -134,15 +134,15 @@ to_ulong :: proc(f: f64) -> u32 { return u32(to_long(f)) }
 @(private)
 as_object :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> json.Object {
 	if o, ok := v.(json.Object); ok { return o }
-	p_fail(p, .Type, (strings.concatenate(p.allocator, []string{"TypeError: '", name, "' is not an object"}) or_else ""))
-	return nil
+	p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not an object"}, p.allocator) or_else ""))
+	return {}
 }
 
 @(private)
 as_array :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> json.Array {
 	a, ok := v.(json.Array)
-	if !ok { p_fail(p, .Type, (strings.concatenate(p.allocator, []string{"TypeError: '", name, "' is not a sequence"}) or_else "")); return nil }
-	if p.max_list > 0 && a.count > p.max_list { p_fail(p, .Not_Supported, (strings.concatenate(p.allocator, []string{"NotSupportedError: '", name, "' has too many entries (security.webauthn.max_list_entries)"}) or_else "")); return nil }
+	if !ok { p_fail(p, .Type, (strings.concatenate([]string{"TypeError: '", name, "' is not a sequence"}, p.allocator) or_else "")); return {} }
+	if p.max_list > 0 && json.array_len(&a) > p.max_list { p_fail(p, .Not_Supported, (strings.concatenate([]string{"NotSupportedError: '", name, "' has too many entries (security.webauthn.max_list_entries)"}, p.allocator) or_else "")); return {} }
 	return a
 }
 
@@ -151,7 +151,7 @@ as_b64 :: proc(p: ^Opt_Parser, v: json.Value, name: string) -> []byte {
 	s := as_string(p, v, name)
 	if p.status.error != .None { return nil }
 	b, ok := base64url_decode(s, p.allocator)
-	if !ok { p_fail(p, .Encoding, (strings.concatenate(p.allocator, []string{"EncodingError: '", name, "' is not valid base64url"}) or_else "")); return nil }
+	if !ok { p_fail(p, .Encoding, (strings.concatenate([]string{"EncodingError: '", name, "' is not valid base64url"}, p.allocator) or_else "")); return nil }
 	return b
 }
 
@@ -169,7 +169,7 @@ requirement_of :: proc(s: string) -> (Requirement, bool) {
 parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint)) {
 	v, ok := member(o, "hints")
 	if !ok { return }
-	out^ = collections.array_alloc_make(p.allocator, Hint, 0)
+	out^ = collections.array_make(Hint, 0, p.allocator)
 	_ra_0 := as_array(p, v, "hints"); for item in json.array_slice(&_ra_0) {
 		h: Hint
 		switch as_string(p, item, "hints") {
@@ -179,14 +179,14 @@ parse_hints :: proc(p: ^Opt_Parser, o: json.Object, out: ^collections.Array(Hint
 		case: continue
 		}
 		dup := false
-		for x in collections.array_alloc_slice(out) { if x == h { dup = true } }
-		if !dup { collections.array_alloc_append(out, h) }
+		for x in collections.to_slice(out) { if x == h { dup = true } }
+		if !dup { collections.append(out, h) }
 	}
 }
 
 @(private)
 parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^collections.Array(Descriptor)) {
-	out^ = collections.array_alloc_make(p.allocator, Descriptor, 0)
+	out^ = collections.array_make(Descriptor, 0, p.allocator)
 	v, ok := member(o, name)
 	if !ok { return }
 	_ra_0 := as_array(p, v, name); for item in json.array_slice(&_ra_0) {
@@ -205,7 +205,7 @@ parse_descriptors :: proc(p: ^Opt_Parser, o: json.Object, name: string, out: ^co
 			}
 		}
 		if p.status.error != .None { return }
-		if type == "public-key" { collections.array_alloc_append(out, desc) }   // descriptors of unknown credential types are ignored
+		if type == "public-key" { collections.append(out, desc) }   // descriptors of unknown credential types are ignored
 	}
 }
 
@@ -234,12 +234,12 @@ parse_extensions :: proc(p: ^Opt_Parser, o: json.Object, kind: Ceremony_Kind, ex
 		if ev, has_eval := member(po, "eval"); has_eval { ext.prf_eval, ext.has_prf_eval = parse_prf_values(p, ev, "prf.eval"), true }
 		if bv, has_by := member(po, "evalByCredential"); has_by {
 			bo := as_object(p, bv, "prf.evalByCredential")
-			if kind == .Create && bo.count > 0 { p_fail(p, .Not_Supported, "NotSupportedError: prf.evalByCredential is not allowed when creating a credential") }
-			ext.prf_by_credential = collections.array_alloc_make(p.allocator, Prf_By_Credential, 0)
-			for _me0 in bo.entries { if _me0.state != .Occupied do continue; key := _me0.key; val := _me0.value;
+			if kind == .Create && json.object_len(&bo) > 0 { p_fail(p, .Not_Supported, "NotSupportedError: prf.evalByCredential is not allowed when creating a credential") }
+			ext.prf_by_credential = collections.array_make(Prf_By_Credential, 0, p.allocator)
+			for _me0 in json.object_entries(&bo) { if _me0.state != .Occupied do continue; key := _me0.key; val := _me0.value;
 				id, idok := base64url_decode(key, p.allocator)
 				if !idok { p_fail(p, .Syntax, "SyntaxError: a prf.evalByCredential key is not base64url"); return }
-				collections.array_alloc_append(&ext.prf_by_credential, Prf_By_Credential{credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
+				collections.append(&ext.prf_by_credential, Prf_By_Credential{credential = id, values = parse_prf_values(p, val, "prf.evalByCredential")})
 			}
 		}
 	}
@@ -292,7 +292,7 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 		if x, xok := req_member(&p, u, "displayName", "PublicKeyCredentialUserEntity"); xok { out.user_display_name = as_string(&p, x, "user.displayName") }
 	}
 	if v, ok := req_member(&p, o, "challenge", D); ok { out.challenge = as_b64(&p, v, "challenge") }
-	out.algorithms = collections.array_alloc_make(allocator, i32, 0)
+	out.algorithms = collections.array_make(i32, 0, allocator)
 	if v, ok := req_member(&p, o, "pubKeyCredParams", D); ok {
 		params := as_array(&p, v, "pubKeyCredParams")
 		for item in json.array_slice(&params) {
@@ -302,9 +302,9 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 			tv, tok := req_member(&p, pp, "type", "PublicKeyCredentialParameters")
 			if !aok || !tok { break }
 			alg := to_long(as_number(&p, av, "alg"))
-			if as_string(&p, tv, "type") == "public-key" { collections.array_alloc_append(&out.algorithms, alg) }
+			if as_string(&p, tv, "type") == "public-key" { collections.append(&out.algorithms, alg) }
 		}
-		if p.status.error == .None && params.count == 0 { collections.array_alloc_append_slice(&out.algorithms, []i32{COSE_ES256, COSE_RS256}) }   // step 10
+		if p.status.error == .None && json.array_len(&params) == 0 { collections.append_slice(&out.algorithms, []i32{COSE_ES256, COSE_RS256}) }   // step 10
 		if p.status.error == .None && out.algorithms.count == 0 { p_fail(&p, .Not_Supported, "NotSupportedError: no supported pubKeyCredParams type") }
 	}
 	if v, ok := member(o, "timeout"); ok { out.timeout_ms, out.has_timeout = to_ulong(as_number(&p, v, "timeout")), true }
@@ -337,9 +337,9 @@ parse_creation_options :: proc(text: string, out: ^Creation_Options, allocator: 
 		case "enterprise": out.attestation = .Enterprise
 		}
 	}
-	out.attestation_formats = collections.array_alloc_make(allocator, string, 0)
+	out.attestation_formats = collections.array_make(string, 0, allocator)
 	if v, ok := member(o, "attestationFormats"); ok {
-		_ra_0 := as_array(&p, v, "attestationFormats"); for item in json.array_slice(&_ra_0) { collections.array_alloc_append(&out.attestation_formats, as_string(&p, item, "attestationFormats")) }
+		_ra_0 := as_array(&p, v, "attestationFormats"); for item in json.array_slice(&_ra_0) { collections.append(&out.attestation_formats, as_string(&p, item, "attestationFormats")) }
 	}
 	parse_extensions(&p, o, .Create, &out.ext)
 	if p.status.error != .None { return p.status }
@@ -378,9 +378,9 @@ parse_request_options :: proc(text: string, out: ^Request_Options, allocator: Al
 	}
 	if e.prf_by_credential.count > 0 {
 		if out.allow.count == 0 { return fail(.Not_Supported, "NotSupportedError: prf.evalByCredential needs allowCredentials") }
-		for pc in collections.array_alloc_slice(&e.prf_by_credential) {
+		for pc in collections.to_slice(&e.prf_by_credential) {
 			found := false
-			for d in collections.array_alloc_slice(&out.allow) { if string(d.id) == string(pc.credential) { found = true; break } }
+			for d in collections.to_slice(&out.allow) { if string(d.id) == string(pc.credential) { found = true; break } }
 			if !found { return fail(.Syntax, "SyntaxError: a prf.evalByCredential key is not in allowCredentials") }
 		}
 	}

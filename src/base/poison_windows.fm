@@ -120,7 +120,8 @@ hooked_realloc :: proc "system" (heap: rawptr, flags: u32, p: rawptr, size: uint
 	if poison_in_quarantine(p) { poison_fail("a resize of a freed block", p, int(old)) }
 	moved := HeapAlloc(heap, flags, size)
 	if moved == nil { return nil }
-	memory.copy_mem(moved, p, int(min(old, size)))
+	n := int(min(old, size))
+	if n > 0 { _ = memory.bytes_copy(([^]u8)(moved)[:n], ([^]u8)(p)[:n]) }
 	hooked_free(heap, 0, p)
 	return moved
 }
@@ -199,9 +200,9 @@ guard_fault :: proc "system" (info: ^windows.EXCEPTION_POINTERS) -> windows.LONG
 			establisher: u64
 			RtlVirtualUnwind(0, image, c.Rip, fn, &c, &handler, &establisher, nil)
 		}
-		text := strings.allocator_builder_make(heap_alloc())
+		text := strings.builder_make(0, heap_alloc())
 		write_stack(&text, stack)
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: fatal: an access to freed memory: %p at %p, base %p, thread %d\n%s\n", fmt.value(rawptr(rec.ExceptionInformation[1])), fmt.value(rec.ExceptionAddress), fmt.value(rawptr(windows.GetModuleHandleW(nil))), fmt.value(windows.GetCurrentThreadId()), fmt.value(strings.allocator_builder_to_string(&text))))
+		_ = os.write_standard_error(fmt.temp("memory: fatal: an access to freed memory: {} at {}, base {}, thread {}\n{}\n", rawptr(rec.ExceptionInformation[1]), rec.ExceptionAddress, rawptr(windows.GetModuleHandleW(nil)), windows.GetCurrentThreadId(), strings.to_string(&text)))
 	}
 	return GUARD_CONTINUE_SEARCH
 }
@@ -218,19 +219,19 @@ import_write :: proc "contextless" (slot: ^uintptr, value: uintptr) {
 // IAT hooks on HeapAlloc/HeapFree/HeapReAlloc. Routing poisoned allocations through GetProcessHeap + Heap*
 // exercises both quarantine poisoning and WREN_POISON_PAGES guard pages.
 @(private)
-poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, bool) {
+poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, memory.Allocator_Error) {
 	heap := GetProcessHeap()
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		n := size > 0 ? uint(size) : 1
 		p := HeapAlloc(heap, 0, n)
-		if p == nil { return nil, false }
+		if p == nil { return nil, .Out_Of_Memory }
 		b := ([^]u8)(p)[:size]
 		if mode == .Allocate && size > 0 { memory.zero_slice(b) }
-		return b, true
+		return b, .None
 	case .Free:
 		if old_memory != nil { _ = HeapFree(heap, 0, old_memory) }
-		return nil, true
+		return nil, .None
 	case .Resize, .Resize_Non_Zeroed:
 		n := size > 0 ? uint(size) : 1
 		p: rawptr
@@ -239,14 +240,14 @@ poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignm
 		} else {
 			p = HeapReAlloc(heap, 0, old_memory, n)
 		}
-		if p == nil { return nil, false }
+		if p == nil { return nil, .Out_Of_Memory }
 		b := ([^]u8)(p)[:size]
 		if mode == .Resize && size > old_size { memory.zero_slice(b[old_size:]) }
-		return b, true
+		return b, .None
 	case .Free_All, .Query_Features, .Query_Info:
-		return nil, false
+		return nil, .Mode_Not_Implemented
 	}
-	return nil, false
+	return nil, .Mode_Not_Implemented
 }
 
 @(private)

@@ -30,7 +30,7 @@ PROGRESS_EVERY :: 10 * time.Second
 FUZZ_DIR :: "build/fuzz"
 
 // The start of the iteration in progress (nanoseconds of the tick clock), 0 between iterations: what the watchdog reads.
-@(private) iteration_began: i64
+@(private) iteration_began: Atomic(i64)
 @(private) hang_limit: time.Duration
 @(private) current_target: string
 
@@ -39,32 +39,32 @@ main :: proc() {
 	f, ok := tooling.parse_flags(os.args[1:], "-Target= -Seed= -Iterations= -Seconds= -HangSeconds= -Repro= -List")
 	if !ok { usage() }
 	root := tooling.repo_root()
-	if os.set_working_directory(root) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz: cannot work in %s\n", fmt.value(root))); os.exit_process(EXIT_SETUP) }
+	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("fuzz: cannot work in {}\n", root)); os.exit(EXIT_SETUP) }
 	if tooling.flag_has(f, "-List") {
-		for t in TARGETS { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s\t%s\n", fmt.value(t.name), fmt.value(t.about))) }
-		os.exit_process(EXIT_PASS)
+		for t in TARGETS { _ = os.write_standard_output(fmt.to_string("{}\t{}\n", t.name, t.about)) }
+		os.exit(EXIT_PASS)
 	}
 	name := tooling.flag(f, "-Target")
 	target := find_target(name)
-	if target == nil { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz: no target %q (-List names them)\n", fmt.value(name))); os.exit_process(EXIT_SETUP) }
+	if target == nil { _ = os.write_standard_error(fmt.to_string("fuzz: no target {:q} (-List names them)\n", name)); os.exit(EXIT_SETUP) }
 	current_target = target.name
 	hang_limit = time.Duration(max(tooling.flag_int(f, "-HangSeconds", DEFAULT_HANG_SECONDS), 1)) * time.Second
 
 	corpus := load_corpus(target)
-	if len(corpus) == 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz %s: an empty corpus\n", fmt.value(target.name))); os.exit_process(EXIT_SETUP) }
+	if len(corpus) == 0 { _ = os.write_standard_error(fmt.to_string("fuzz {}: an empty corpus\n", target.name)); os.exit(EXIT_SETUP) }
 
 	// The temporary allocator of a target is this arena, emptied after each input: what a target keeps from it across
 	// two inputs is freed memory, which the poison makes loud.
 	arena: base.Arena
-	if !base.arena_init_growing(&arena) { _ = os.write_standard_error("fuzz: no arena\n"); os.exit_process(EXIT_SETUP) }
+	if !base.arena_init_growing(&arena) { _ = os.write_standard_error("fuzz: no arena\n"); os.exit(EXIT_SETUP) }
 	_ctx_1 := context; _ctx_1.temp_allocator = base.arena_allocator(&arena); context = _ctx_1
 
-	dir := fmt.printf_alloc(context.allocator, "%s/%s", fmt.value(FUZZ_DIR), fmt.value(target.name))
-	_ = os.make_directory_all_err(dir)
-	current_path := fmt.printf_alloc(context.allocator, "%s/current", fmt.value(dir))
+	dir := fmt.to_string("{}/{}", FUZZ_DIR, target.name)
+	_ = os.make_directory_all(dir)
+	current_path := fmt.to_string("{}/current", dir)
 	current_path_saved = current_path
 	current, err := os.open(current_path, {.Write, .Create, .Trunc})
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz: cannot write %s\n", fmt.value(current_path))); os.exit_process(EXIT_SETUP) }
+	if err != .None { _ = os.write_standard_error(fmt.to_string("fuzz: cannot write {}\n", current_path)); os.exit(EXIT_SETUP) }
 
 	_ = thread.create_and_start(watchdog, base.process_context())
 
@@ -75,39 +75,39 @@ main :: proc() {
 	for seed in corpus { run_one(target, seed, &arena, current) }
 
 	if repro := tooling.flag(f, "-Repro"); repro != "" {
-		data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, repro)
-		if rerr != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz: cannot read %s\n", fmt.value(repro))); os.exit_process(EXIT_SETUP) }
+		data, rerr := os.read_entire_file(repro, context.allocator)
+		if rerr != .None { _ = os.write_standard_error(fmt.to_string("fuzz: cannot read {}\n", repro)); os.exit(EXIT_SETUP) }
 		run_one(target, data, &arena, current)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fuzz %s: %s passes\n", fmt.value(target.name), fmt.value(repro)))
-		os.exit_process(EXIT_PASS)
+		_ = os.write_standard_output(fmt.to_string("fuzz {}: {} passes\n", target.name, repro))
+		os.exit(EXIT_PASS)
 	}
 
 	seed := u64(tooling.flag_int(f, "-Seed", DEFAULT_SEED))
 	iterations := tooling.flag_int(f, "-Iterations", 0)   // 0: as many as the seconds allow
 	seconds := tooling.flag_int(f, "-Seconds", DEFAULT_SECONDS)
 	budget := time.Duration(seconds) * time.Second
-	began := os.tick_now()
+	began := time.monotonic_now()
 	last_said := began
 	done := 0
 	for iterations == 0 || done < iterations {
-		if os.tick_since(began) > budget { break }
+		if time.monotonic_since(began) > budget { break }
 		input := mutated(target, corpus, seed, done)
 		run_one(target, input, &arena, current)
 		done += 1
-		if os.tick_since(last_said) > PROGRESS_EVERY {
-			last_said = os.tick_now()
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fuzz %s: %d inputs, %.0f/s\n", fmt.value(target.name), fmt.value(done), fmt.value(f64(done) / time.duration_seconds(os.tick_since(began)))))
+		if time.monotonic_since(last_said) > PROGRESS_EVERY {
+			last_said = time.monotonic_now()
+			_ = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs, {:.0f}/s\n", target.name, done, f64(done) / time.duration_seconds(time.monotonic_since(began))))
 		}
 	}
-	elapsed := time.duration_seconds(os.tick_since(began))
+	elapsed := time.duration_seconds(time.monotonic_since(began))
 	short := iterations > 0 && done < iterations
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fuzz %s: %d inputs (seed %d, %d seeds), %.1f s, no failure%s\n", fmt.value(target.name), fmt.value(done), fmt.value(seed), fmt.value(len(corpus)), fmt.value(elapsed), fmt.value(short ? fmt.printf_alloc(context.temp_allocator, "; stopped at %d s before %d inputs", fmt.value(seconds), fmt.value(iterations)) : "")))
-	os.exit_process(EXIT_PASS)
+	_ = os.write_standard_output(fmt.to_string("fuzz {}: {} inputs (seed {}, {} seeds), {:.1f} s, no failure{}\n", target.name, done, seed, len(corpus), elapsed, short ? fmt.temp("; stopped at {} s before {} inputs", seconds, iterations) : ""))
+	os.exit(EXIT_PASS)
 }
 
 usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: fuzz_worker -Target <name> [-Seed n] [-Iterations n] [-Seconds n] [-HangSeconds n] | -Target <name> -Repro <file> | -List\n")
-	os.exit_process(EXIT_SETUP)
+	os.exit(EXIT_SETUP)
 }
 
 find_target :: proc(name: string) -> ^Target {
@@ -118,32 +118,32 @@ find_target :: proc(name: string) -> ^Target {
 @(private = "file") current_path_saved: string
 
 // One input through the target. The input is on disk before the target sees it: a crash leaves it behind.
-run_one :: proc(t: ^Target, data: []u8, arena: ^base.Arena, current: ^os.File) {
+run_one :: proc(t: ^Target, data: []u8, arena: ^base.Arena, current: os.File) {
 	_ = current
 	_ = os.write_entire_file(current_path_saved, data)
 	before := base.mem_stats()
-	sync.atomic_store(&iteration_began, os.tick_now().nanoseconds)
+	iteration_began.store(i64(time.monotonic_now()), .Release)
 	t.run(data)
-	sync.atomic_store(&iteration_began, 0)
+	iteration_began.store(0, .Release)
 	base.arena_free_all(arena)
 	after := base.mem_stats()
 	if after.live_blocks > before.live_blocks || after.bad_frees > before.bad_frees {
 		// (the report lists every block still live: the warm-up forgot the others, so these are the input's)
-		base.mem_report(fmt.printf_alloc(context.temp_allocator, "fuzz %s", fmt.value(t.name)))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fuzz %s: the input left %d block(s) allocated, %d bad free(s)\n", fmt.value(t.name), fmt.value(after.live_blocks - before.live_blocks), fmt.value(after.bad_frees - before.bad_frees)))
-		os.exit_process(EXIT_LEAK)
+		base.mem_report(fmt.temp("fuzz {}", t.name))
+		_ = os.write_standard_output(fmt.to_string("fuzz {}: the input left {} block(s) allocated, {} bad free(s)\n", t.name, after.live_blocks - before.live_blocks, after.bad_frees - before.bad_frees))
+		os.exit(EXIT_LEAK)
 	}
 }
 
 // Ends the process when one input runs longer than the hang limit: the input is in `current`.
 watchdog :: proc() {
 	for {
-		thread.sleep_milliseconds(i64(100 * time.Millisecond) / 1_000_000)
-		began := sync.atomic_load(&iteration_began)
+		thread.sleep(time.Duration(i64(100 * time.Millisecond) / 1_000_000) * time.Millisecond)
+		began := iteration_began.load(.Acquire)
 		if began == 0 { continue }
-		if os.tick_since(time.Tick{began}) > hang_limit {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "fuzz %s: one input ran longer than %v\n", fmt.value(current_target), fmt.value(i64(hang_limit))))
-			os.exit_process(EXIT_HANG)
+		if time.monotonic_since(time.Monotonic_Instant(began)) > hang_limit {
+			_ = os.write_standard_error(fmt.to_string("fuzz {}: one input ran longer than {}\n", current_target, i64(hang_limit)))
+			os.exit(EXIT_HANG)
 		}
 	}
 }

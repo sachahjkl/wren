@@ -55,7 +55,7 @@ Canvas_encode :: proc(c: ^Call, canvas: u64, type: string, quality: f64) -> (u64
 	if !(q >= 0 && q <= 1) { q = p.settings.canvas.jpeg_quality }
 	bytes, ok := images.encode_rgba(var_bmp.pix, w, h, format, f32(q), true)
 	if !ok { return 0, fail(c, .Not_Supported, "The image could not be encoded.") }
-	defer memory.allocator_free_slice(context.allocator, bytes)
+	defer memory.free_slice(bytes, context.allocator)
 	h2 := buffer_create(p, bytes, c.owner)
 	if h2 == 0 { return 0, fail(c, .Quota, "Not enough memory for the encoded image.") }
 	return h2, .None

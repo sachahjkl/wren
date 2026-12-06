@@ -158,7 +158,7 @@ parse_feature_settings :: proc(vs: []css.Value, a: Allocator) -> ([]Font_Feature
 	trimmed := css.trim_values(vs)
 	if id := css.ident_of(trimmed); id == "normal" { return nil, true }
 	parts := css.split_commas(trimmed, context.temp_allocator)
-	out := memory.allocator_make_slice(a, Font_Feature_Setting, len(parts))
+	out := (memory.make_slice(Font_Feature_Setting, len(parts), a) or_else nil)
 	for part, i in parts {
 		items := split_items(css.trim_values(part))
 		if len(items) < 1 || len(items) > 2 || !tok_is(items[0], .String) { return nil, false }
@@ -185,7 +185,7 @@ parse_variation_settings :: proc(vs: []css.Value, a: Allocator) -> ([]Font_Varia
 	trimmed := css.trim_values(vs)
 	if id := css.ident_of(trimmed); id == "normal" { return nil, true }
 	parts := css.split_commas(trimmed, context.temp_allocator)
-	out := memory.allocator_make_slice(a, Font_Variation_Setting, len(parts))
+	out := (memory.make_slice(Font_Variation_Setting, len(parts), a) or_else nil)
 	for part, i in parts {
 		items := split_items(css.trim_values(part))
 		if len(items) != 2 || !tok_is(items[0], .String) || !tok_is(items[1], .Number) { return nil, false }
@@ -243,19 +243,19 @@ apply_font_feature_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 // font-variant: normal | none | [every sub-property's keywords] (CSS Fonts 4 §6.11). The functional values of
 // font-variant-alternates are accepted and have no effect.
 expand_font_variant :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bool) {
-	res := collections.array_alloc_make(a, Longhand, 0)
+	res := collections.array_make(Longhand, 0, a)
 	PARTS := [5]Prop{.Font_Variant_Ligatures, .Font_Variant_Caps, .Font_Variant_Numeric, .Font_Variant_East_Asian, .Font_Variant_Position}
 	groups: [5]collections.Array(css.Value)
-	for &g in groups { g = collections.array_alloc_make(a, css.Value, 0) }
+	for &g in groups { g = collections.array_make(css.Value, 0, a) }
 	if len(items) == 1 {
 		switch ident_lower(items[0]) {
 		case "normal":
-			for p in PARTS { collections.array_alloc_append(&res, Longhand{p, idents(a, "normal")}) }
-			return collections.array_alloc_slice(&res), true
+			for p in PARTS { collections.array_append(&res, Longhand{p, idents(a, "normal")}) }
+			return collections.array_to_slice(&res), true
 		case "none":
-			collections.array_alloc_append(&res, Longhand{.Font_Variant_Ligatures, idents(a, "none")})
-			for p in PARTS[1:] { collections.array_alloc_append(&res, Longhand{p, idents(a, "normal")}) }
-			return collections.array_alloc_slice(&res), true
+			collections.array_append(&res, Longhand{.Font_Variant_Ligatures, idents(a, "none")})
+			for p in PARTS[1:] { collections.array_append(&res, Longhand{p, idents(a, "normal")}) }
+			return collections.array_to_slice(&res), true
 		}
 	}
 	for it in items {
@@ -271,12 +271,12 @@ expand_font_variant :: proc(items: []css.Value, a: Allocator) -> ([]Longhand, bo
 		k := -1
 		for p, i in PARTS { if p == part { k = i } }
 		if k < 0 { return nil, false }
-		collections.array_alloc_append(&groups[k], it)
+		collections.array_append(&groups[k], it)
 	}
 	for p, i in PARTS {
-		collections.array_alloc_append(&res, Longhand{p, groups[i].count > 0 ? collections.array_alloc_slice(&groups[i]) : idents(a, "normal")})
+		collections.array_append(&res, Longhand{p, groups[i].count > 0 ? collections.array_to_slice(&groups[i]) : idents(a, "normal")})
 	}
-	return collections.array_alloc_slice(&res), true
+	return collections.array_to_slice(&res), true
 }
 
 // What the `font` shorthand resets besides what it sets.

@@ -61,7 +61,7 @@ preload_scan_begin :: proc(p: ^Page, charset: string, mime: string) {
 	if mime != "" && mime != "text/html" { return }
 	name := charset != "" ? html.canonical_encoding(charset) : ""
 	if !scan_reads_encoding(name) { return }
-	s := memory.allocator_new(context.allocator, Preload_Scan)
+	s := (memory.new(Preload_Scan, context.allocator) or_else nil)
 	s.page = p
 	s.utf8 = name == "UTF-8"
 	s.env = media_env(p)
@@ -96,8 +96,8 @@ preload_scan_end :: proc(p: ^Page) {
 	p.scan = nil
 	html.scan_destroy(&s.tokens)
 	if s.has_base { url.destroy(&s.base) }
-	memory.allocator_free_string(context.allocator, s.picture_url)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_string(s.picture_url, context.allocator)
+	memory.free_ptr(s, context.allocator)
 }
 
 @(private = "file")
@@ -187,8 +187,8 @@ scan_source :: proc(s: ^Preload_Scan, t: ^html.Scan_Tag) {
 	sizes, _ := html.scan_attr(t, "sizes")
 	if c, ok := srcset_choose(s.page, srcset, sizes, "", false, s.env); ok {
 		s.picture_seen = true
-		memory.allocator_free_string(context.allocator, s.picture_url)
-		s.picture_url = strings.clone_or_empty(context.allocator, scan_url(s, c.url))
+		memory.free_string(s.picture_url, context.allocator)
+		s.picture_url = (strings.clone(scan_url(s, c.url), context.allocator) or_else "")
 	}
 }
 

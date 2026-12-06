@@ -26,9 +26,9 @@ WEBFONT_TOKENS := []string{
 target_webfont :: proc(data: []u8) {
 	sfnt, _, _ := webfont.decode(data, WEBFONT_MAX_BYTES)
 	if sfnt != nil { _, _ = webfont.read_tables(sfnt, context.temp_allocator) }
-	memory.allocator_free_slice(context.allocator, sfnt)
+	memory.free(sfnt, context.allocator)
 	_, _ = webfont.read_tables(data, context.temp_allocator)
 	// (a collection's other faces: the browser asks for the face a @font-face names)
 	face, _ := webfont.collection_face(data, len(data) % 4, WEBFONT_MAX_BYTES)
-	memory.allocator_free_slice(context.allocator, face)
+	memory.free(face, context.allocator)
 }

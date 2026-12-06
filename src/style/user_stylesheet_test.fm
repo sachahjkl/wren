@@ -12,9 +12,9 @@
 user_stylesheet_applies_without_disk_read :: proc(t: ^testing.T) {
 	s := settings_default()
 	defer settings_destroy(&s)
-	memory.allocator_free_string(context.allocator, s.user_stylesheet)
-	s.user_stylesheet = strings.clone_or_empty(context.allocator, "/nonexistent/user_stylesheet_must_not_be_read.css")
-	s.user_stylesheet_css = strings.clone_or_empty(context.allocator, "p { color: rgb(12, 34, 56); }")
+	memory.free_string(s.user_stylesheet, context.allocator)
+	s.user_stylesheet = (strings.clone("/nonexistent/user_stylesheet_must_not_be_read.css", context.allocator) or_else "")
+	s.user_stylesheet_css = (strings.clone("p { color: rgb(12, 34, 56); }", context.allocator) or_else "")
 
 	f := fixture_load(`<p id="x">hi</p>`, {set = &s})
 	defer fixture_unload(f)
@@ -25,8 +25,8 @@ user_stylesheet_applies_without_disk_read :: proc(t: ^testing.T) {
 	for i in 0 ..< 4 { testing.expect(t, math.absolute(c[i] - want[i]) < 0.01, "user_stylesheet_css applied") }
 
 	// Updating user_stylesheet_css triggers engine_configure and updates computed styles.
-	memory.allocator_free_string(context.allocator, s.user_stylesheet_css)
-	s.user_stylesheet_css = strings.clone_or_empty(context.allocator, "p { color: rgb(78, 90, 12); }")
+	memory.free_string(s.user_stylesheet_css, context.allocator)
+	s.user_stylesheet_css = (strings.clone("p { color: rgb(78, 90, 12); }", context.allocator) or_else "")
 	testing.expect(t, engine_configure(f.eng, s), "changed user_stylesheet_css must reconfigure engine")
 	testing.expect(t, !engine_configure(f.eng, s), "unchanged settings must be a no-op")
 

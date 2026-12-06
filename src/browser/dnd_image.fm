@@ -106,7 +106,7 @@ dnd_image_begin :: proc(app: ^App, t: ^Tab, p: ^page.Page, pointer: [2]f32) {
 		k := want.x / f32(size.x)
 		px, w, h := rgba, size.x, size.y
 		if abs(k - 1) > 0.01 { px, w, h = scale_rgba(rgba, size.x, size.y, k) }
-		defer if abs(k - 1) > 0.01 { memory.allocator_free_slice(context.allocator, px) }
+		defer if abs(k - 1) > 0.01 { memory.free(px, context.allocator) }
 		hot := given ? [2]f32{f32(off.x) * scale, f32(off.y) * scale} : grab_point(app, t, el, pointer)
 		set_picture(app, active_window(app), platform.Drag_Image{px, {w, h}, {int(math.round(hot.x)), int(math.round(hot.y))}}, fade, limit)
 		return
@@ -245,7 +245,7 @@ set_picture :: proc(app: ^App, w: ^Browser_Window, img: platform.Drag_Image, fad
 	fit := platform.drag_image_fit(img, {limit, limit})
 	if !platform.drag_image_valid(fit) { d.state = .None; window_request(app, w, 2); return }   // (a hand-off waiting for it looks again)
 	platform.drag_image_fade(fit, fade)
-	memory.allocator_free_slice(context.allocator, d.img.rgba)
+	memory.free(d.img.rgba, context.allocator)
 	d.img = fit
 	// what the remote control reports (wren ctl stats: dragPicture): its size, hot spot, the pixel at its middle
 	mid := (fit.size.y / 2 * fit.size.x + fit.size.x / 2) * 4
@@ -270,7 +270,7 @@ set_plain_picture :: proc(app: ^App, w: ^Browser_Window) {
 	if size.x < 1 || size.y < 1 { d.state = .None; window_request(app, w, 2); return }
 	k := min(f32(1), f32(limit) / max(size.x, size.y))
 	pw, ph := max(int(size.x * k), 1), max(int(size.y * k), 1)
-	px := memory.allocator_make_slice(context.temp_allocator, u8, int(pw * ph * 4))
+	px := (memory.make_slice(u8, int(pw * ph * 4), context.temp_allocator) or_else nil)
 	for i in 0 ..< pw * ph { px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3] = PLAIN_GREY, PLAIN_GREY, PLAIN_GREY, PLAIN_ALPHA }
 	hot := d.hot * k
 	set_picture(app, w, platform.Drag_Image{px, {pw, ph}, {int(math.round(hot.x)), int(math.round(hot.y))}}, 1, limit)
@@ -371,7 +371,7 @@ dnd_image_forget :: proc(own: ^Window_Own) {
 	// a readback not taken yet: forgotten
 	if img.readback != 0 { render.readback_release(&the_app.r, img.readback) }
 	if img.tex_ok { render.destroy_texture(&the_app.r, img.tex) }
-	memory.allocator_free_slice(context.allocator, img.img.rgba)
+	memory.free(img.img.rgba, context.allocator)
 	img^ = {}
 }
 

@@ -68,72 +68,72 @@ theme_anchor :: proc(theme: Demo_Theme) -> string {
 demos_index_href :: proc(d: Demo, allocator: Allocator = context.temp_allocator) -> string {
 	switch {
 	case d.path == "" || d.perf: return ""
-	case strings.has_prefix(d.path, "/"): return (strings.concatenate(allocator, []string{strings.trim_right(DEMOS_INDEX_SERVER, "/"), d.path}) or_else "")
-	case d.server: return (strings.concatenate(allocator, []string{DEMOS_INDEX_SERVER, "site/", d.path}) or_else "")
+	case strings.has_prefix(d.path, "/"): return (strings.concatenate([]string{strings.trim_right(DEMOS_INDEX_SERVER, "/"), d.path}, allocator) or_else "")
+	case d.server: return (strings.concatenate([]string{DEMOS_INDEX_SERVER, "site/", d.path}, allocator) or_else "")
 	}
-	return strings.clone_or_empty(allocator, d.path)
+	return (strings.clone(d.path, allocator) or_else "")
 }
 
 // The whole page; the same bytes for the same table (no date, no version).
 demos_index_html :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, "<!doctype html>\n<!-- Made from the DEMOS table of src/browser/demos.odin (demos_index.odin): edit the table, not this file. -->\n")
-	strings.allocator_builder_append_string(&sb, "<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Wren demos and tests</title>\n<style>")
-	strings.allocator_builder_append_string(&sb, DEMOS_INDEX_STYLE)
-	strings.allocator_builder_append_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
-	strings.allocator_builder_append_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. The pages marked <span class=\"badge srv\">test server</span> load from <b>testserver.exe</b> (")
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, "<!doctype html>\n<!-- Made from the DEMOS table of src/browser/demos.odin (demos_index.odin): edit the table, not this file. -->\n")
+	strings.builder_write_string(&sb, "<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"color-scheme\" content=\"light dark\">\n<title>Wren demos and tests</title>\n<style>")
+	strings.builder_write_string(&sb, DEMOS_INDEX_STYLE)
+	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"head\">\n<h1><span class=\"w\">W</span>ren demos and tests</h1>\n")
+	strings.builder_write_string(&sb, "<p class=\"intro\">Every page that comes with the browser, by theme, with what it shows. The pages marked <span class=\"badge srv\">test server</span> load from <b>testserver.exe</b> (")
 	base.write_escaped(&sb, DEMOS_INDEX_SERVER, {.Quote})
-	strings.allocator_builder_append_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository). The same list is built into the browser: <a href=\"about:demos\">about:demos</a>.</p>\n<nav>")
+	strings.builder_write_string(&sb, "): start it first (<code>demo.bat</code> in the release, <code>build\\testserver.exe</code> from the repository). The same list is built into the browser: <a href=\"about:demos\">about:demos</a>.</p>\n<nav>")
 	for theme in Demo_Theme {
-		fmt.printf_builder(&sb, "<a href=\"#%s\">", fmt.value(theme_anchor(theme)))
+		fmt.write(&sb, "<a href=\"#{}\">", theme_anchor(theme))
 		base.write_escaped(&sb, DEMO_THEME_TITLES[theme], {.Quote})
-		strings.allocator_builder_append_string(&sb, "</a>")
+		strings.builder_write_string(&sb, "</a>")
 	}
-	strings.allocator_builder_append_string(&sb, "</nav>\n</div>\n<div class=\"main\">\n")
+	strings.builder_write_string(&sb, "</nav>\n</div>\n<div class=\"main\">\n")
 	for theme in Demo_Theme {
-		fmt.printf_builder(&sb, "<h2 id=\"%s\">", fmt.value(theme_anchor(theme)))
+		fmt.write(&sb, "<h2 id=\"{}\">", theme_anchor(theme))
 		base.write_escaped(&sb, DEMO_THEME_TITLES[theme], {.Quote})
-		strings.allocator_builder_append_string(&sb, "</h2>\n")
+		strings.builder_write_string(&sb, "</h2>\n")
 		if theme == .E2e {
-			strings.allocator_builder_append_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
+			strings.builder_write_string(&sb, "<p class=\"intro\">Run without a window by <code>src\\tools\\test_all</code> (from the repository, with the test server it starts itself).</p>\n")
 		}
 		for d in DEMOS {
 			if d.theme != theme { continue }
 			href := demos_index_href(d)
-			strings.allocator_builder_append_string(&sb, "<div class=\"demo\"><h3>")
+			strings.builder_write_string(&sb, "<div class=\"demo\"><h3>")
 			if d.tool == "" && href != "" {
-				strings.allocator_builder_append_string(&sb, "<a href=\"")
+				strings.builder_write_string(&sb, "<a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.allocator_builder_append_string(&sb, "\">")
+				strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</a>")
+				strings.builder_write_string(&sb, "</a>")
 			} else {
-				strings.allocator_builder_append_string(&sb, "<span class=\"off\">")
+				strings.builder_write_string(&sb, "<span class=\"off\">")
 				base.write_escaped(&sb, d.title, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</span>")
+				strings.builder_write_string(&sb, "</span>")
 			}
-			if d.server { strings.allocator_builder_append_string(&sb, "<span class=\"badge srv\">test server</span>") }
+			if d.server { strings.builder_write_string(&sb, "<span class=\"badge srv\">test server</span>") }
 			if d.tool != "" {
-				strings.allocator_builder_append_string(&sb, "<span class=\"badge tool\">")
+				strings.builder_write_string(&sb, "<span class=\"badge tool\">")
 				base.write_escaped(&sb, d.tool, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</span>")
+				strings.builder_write_string(&sb, "</span>")
 			}
-			strings.allocator_builder_append_string(&sb, "</h3><p>")
-			strings.allocator_builder_append_string(&sb, d.about)   // (our own HTML)
-			strings.allocator_builder_append_string(&sb, "</p>")
+			strings.builder_write_string(&sb, "</h3><p>")
+			strings.builder_write_string(&sb, d.about)   // (our own HTML)
+			strings.builder_write_string(&sb, "</p>")
 			switch {
 			case d.tool != "" && href != "":
-				strings.allocator_builder_append_string(&sb, "<p class=\"where\">page: <a href=\"")
+				strings.builder_write_string(&sb, "<p class=\"where\">page: <a href=\"")
 				base.write_escaped(&sb, href, {.Quote})
-				strings.allocator_builder_append_string(&sb, "\">")
+				strings.builder_write_string(&sb, "\">")
 				base.write_escaped(&sb, d.path, {.Quote})
-				strings.allocator_builder_append_string(&sb, "</a></p>")
+				strings.builder_write_string(&sb, "</a></p>")
 			case d.perf:
-				strings.allocator_builder_append_string(&sb, "<p class=\"where\">made by <code>wrentool bench perf</code> in <code>build\\perf\\</code> of the repository; about:demos links to it once it is there</p>")
+				strings.builder_write_string(&sb, "<p class=\"where\">made by <code>wrentool bench perf</code> in <code>build\\perf\\</code> of the repository; about:demos links to it once it is there</p>")
 			}
-			strings.allocator_builder_append_string(&sb, "</div>\n")
+			strings.builder_write_string(&sb, "</div>\n")
 		}
 	}
-	strings.allocator_builder_append_string(&sb, "</div>\n<p class=\"foot\">Wren &middot; WebAssembly only &middot; a folder opened in Wren shows its <code>index.html</code>, or the list of its files.</p>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</div>\n<p class=\"foot\">Wren &middot; WebAssembly only &middot; a folder opened in Wren shows its <code>index.html</code>, or the list of its files.</p>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }

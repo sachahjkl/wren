@@ -6,7 +6,7 @@ time :: #import "std:temporal"
 
 // nanosleep is high-resolution already (hrtimers on Linux): no timer object to keep.
 @(private)
-ticker_sleep :: proc(ms: int) { threads.sleep_milliseconds(i64(time.Duration(ms) * time.Millisecond) / 1_000_000) }
+ticker_sleep :: proc(ms: int) { threads.sleep(time.Duration(ms) * time.Millisecond) }
 
 @(private)
 ticker_sleep_destroy :: proc() {}

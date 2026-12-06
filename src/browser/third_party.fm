@@ -62,41 +62,41 @@ LICENSE_TEXTS := [14]License_Text{
 
 // All license texts embedded in this build (includes the Direct3D 12 Agility SDK terms in Windows builds that embed D3D12Core.dll.zlib).
 license_texts :: proc(allocator: Allocator = context.temp_allocator) -> []License_Text {
-	out := collections.array_alloc_make(allocator, License_Text, len(LICENSE_TEXTS) + 1)
-	collections.array_alloc_append_slice(&out, LICENSE_TEXTS[:])
+	out := collections.array_make(License_Text, len(LICENSE_TEXTS) + 1, allocator)
+	collections.append_slice(&out, LICENSE_TEXTS[:])
 	#if len(AGILITY_SDK_LICENSE) > 0 {
-		collections.array_alloc_append(&out, License_Text{"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
+		collections.append(&out, License_Text{"agility-sdk", "Direct3D 12 Agility SDK", AGILITY_SDK_LICENSE, "Direct3D 12 Agility SDK", "Windows Direct3D 12 runtime embedded compressed in wren.exe."})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The rows of THIRD_PARTY.md's table (temporary allocator). Empty when the file has no table.
 third_party_list :: proc(md := THIRD_PARTY_MD) -> []Third_Party {
-	out := collections.array_alloc_make(context.temp_allocator, Third_Party, 0)
+	out := collections.array_make(Third_Party, 0, context.temp_allocator)
 	rest := md
 	in_table := false
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
 		if !strings.has_prefix(l, "|") { if in_table { break }; continue }
 		in_table = true
-		cells := strings.split_alloc(context.temp_allocator, strings.trim_cutset(l, "|"), "|")
+		cells := (strings.split(strings.trim(l, "|"), "|", context.temp_allocator) or_else nil)
 		if len(cells) < 4 { continue }
 		first := strings.trim_space(cells[0])
 		if first == "Component" || strings.has_prefix(first, "---") { continue }
 		tp := Third_Party{license = short_license(strings.trim_space(cells[2])), where_ = plain(strings.trim_space(cells[3]))}
 		tp.name, tp.url = split_link(first)
 		tp.version = short_version(strings.trim_space(cells[1]))
-		collections.array_alloc_append(&out, tp)
+		collections.append(&out, tp)
 	}
 	// versions the program knows better than the table
-	for &tp in collections.array_alloc_slice(&out) {
+	for &tp in collections.to_slice(&out) {
 		switch tp.name {
 		case "gui_toolkit": tp.version = ui.VERSION
 		case "Wasmtime":    tp.version = wasm.WASMTIME_VERSION
 		case "QuickJS-ng": tp.version = QUICKJS_VERSION
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // "[Slug](https://github.com/EricLengyel/Slug) shaders and algorithm (Eric Lengyel), in gui_toolkit's `render/slug.hlsl`"
@@ -115,7 +115,7 @@ split_link :: proc(cell: string) -> (name, link: string) {
 // The text of a cell without Markdown's backticks and links.
 @(private = "file")
 plain :: proc(s: string) -> string {
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	i := 0
 	for i < len(s) {
 		switch s[i] {
@@ -125,14 +125,14 @@ plain :: proc(s: string) -> string {
 			close := strings.index_string(s[i:], "](")
 			end := close >= 0 ? strings.index_byte(s[i + close:], ')') : -1
 			if close > 0 && end > 0 {
-				strings.allocator_builder_append_string(&out, s[i + 1:i + close])
+				strings.builder_write_string(&out, s[i + 1:i + close])
 				i += close + end + 1
-			} else { strings.allocator_builder_append_byte(&out, '['); i += 1 }
+			} else { strings.builder_write_byte(&out, '['); i += 1 }
 		case:
-			strings.allocator_builder_append_byte(&out, s[i]); i += 1
+			strings.builder_write_byte(&out, s[i]); i += 1
 		}
 	}
-	return strings.allocator_builder_to_string(&out)
+	return strings.to_string(&out)
 }
 
 // "49.0.3" stays; "0.17.0, patched (`native/js/patches`)" -> "0.17.0, patched"; "commit `be3c13eb…`" -> "be3c13eb";

@@ -9,37 +9,37 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file")
-dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Allocator_Builder) {
+dump :: proc(d: ^dom.Document, h: base.Handle, sb: ^strings.Builder) {
 	// iterative pre-order with explicit close markers
 	Item :: struct { h: base.Handle, close: bool }
 	stack: collections.Array(Item)
-	defer collections.array_alloc_destroy(&stack)
-	collections.array_alloc_append(&stack, Item{h, false})
+	defer collections.destroy(&stack)
+	collections.append(&stack, Item{h, false})
 	for stack.count > 0 {
-		it := collections.array_alloc_pop_or_zero(&stack)
+		it := (collections.pop(&stack) or_else {})
 		n := dom.get(d, it.h)
 		if n == nil { continue }
-		if it.close { fmt.printf_builder(sb, "</%s>", fmt.value(n.name)); continue }
+		if it.close { fmt.write(sb, "</{}>", n.name); continue }
 		switch n.kind {
 		case .Element:
-			fmt.printf_builder(sb, "<%s", fmt.value(n.name))
-			for a in n.attrs { fmt.printf_builder(sb, " %s=%q", fmt.value(a.name), fmt.value(a.value)) }
-			strings.allocator_builder_append_string(sb, ">")
-			collections.array_alloc_append(&stack, Item{it.h, true})
-		case .Text: strings.allocator_builder_append_string(sb, n.text)
-		case .Comment: fmt.printf_builder(sb, "<!--%s-->", fmt.value(n.text))
+			fmt.write(sb, "<{}", n.name)
+			for a in n.attrs { fmt.write(sb, " {}={:q}", a.name, a.value) }
+			strings.builder_write_string(sb, ">")
+			collections.append(&stack, Item{it.h, true})
+		case .Text: strings.builder_write_string(sb, n.text)
+		case .Comment: fmt.write(sb, "<!--{}-->", n.text)
 		case .Document, .Doctype, .Fragment:
 		}
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, Item{ch, false}) }
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, Item{ch, false}) }
 	}
 }
 
 @(private = "file")
 parse :: proc(d: ^dom.Document, s: string) -> (string, Parse_Result) {
 	r := parse_into(d, d.root, transmute([]byte)s, 2_000_000)
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	dump(d, d.root, &sb)
-	return strings.allocator_builder_to_string(&sb), r
+	return strings.to_string(&sb), r
 }
 
 @(test)
@@ -124,11 +124,11 @@ charset_sniffing_and_decoding :: proc(t: ^testing.T) {
 very_deep_nesting_is_safe :: proc(t: ^testing.T) {
 	d := dom.document_create()
 	defer dom.document_destroy(d)
-	sb := strings.allocator_builder_make(context.allocator)
-	defer strings.allocator_builder_destroy(&sb)
-	for _ in 0 ..< 50_000 { strings.allocator_builder_append_string(&sb, "<b>") }
-	strings.allocator_builder_append_string(&sb, "deep")
-	_, r := parse(d, strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.allocator)
+	defer strings.destroy(&sb)
+	for _ in 0 ..< 50_000 { strings.builder_write_string(&sb, "<b>") }
+	strings.builder_write_string(&sb, "deep")
+	_, r := parse(d, strings.to_string(&sb))
 	testing.expect(t, r.ok)
 	testing.expect(t, d.nodes.count > 1000)
 }
@@ -148,21 +148,21 @@ Scan_Found :: struct { list: collections.Array(string) }
 @(private = "file")
 scan_all :: proc(markup: string, step: int, scripting: bool = true) -> string {
 	found: Scan_Found
-	found.list = collections.array_alloc_make(context.temp_allocator, string, 0)
+	found.list = collections.array_make(string, 0, context.temp_allocator)
 	s := Preload_Scanner{scripting = scripting, user = &found}
 	defer scan_destroy(&s)
 	s.on_tag = proc(user: rawptr, t: ^Scan_Tag) {
 		f := (^Scan_Found)(user)
-		out := (strings.concatenate(context.temp_allocator, []string{t.closing ? "/" : "", t.name}) or_else "")
-		for a in t.attrs { out = (strings.concatenate(context.temp_allocator, []string{out, " ", a.name, "=", a.bad ? "?" : a.value}) or_else "") }
-		collections.array_alloc_append(&f.list, out)
+		out := (strings.concatenate([]string{t.closing ? "/" : "", t.name}, context.temp_allocator) or_else "")
+		for a in t.attrs { out = (strings.concatenate([]string{out, " ", a.name, "=", a.bad ? "?" : a.value}, context.temp_allocator) or_else "") }
+		collections.append(&f.list, out)
 	}
 	data := transmute([]byte)markup
 	for n := step; ; n += step {
 		scan_feed(&s, data[:min(n, len(data))])
 		if n >= len(data) { break }
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&found.list), "|") or_else "")
+	return (strings.join(collections.to_slice(&found.list), "|", context.temp_allocator) or_else "")
 }
 
 // What a tag holds, whichever byte the document is cut at.
@@ -173,7 +173,7 @@ preload_scan_reads_tags_across_any_cut :: proc(t: ^testing.T) {
 	want := `script src=a.js async=|link rel=stylesheet href=b.css|img src=c.png alt=x > y|picture|source srcset=d.webp 2x|/picture|meta charset=utf-8|img src=e&f&g&h`
 	for step in 1 ..= len(markup) {
 		got := scan_all(markup, step)
-		testing.expectf(t, got == want, "cut every %d bytes: %s", fmt.value(step), fmt.value(got))
+		testing.expectf(t, got == want, "cut every {} bytes: {}", step, got)
 	}
 }
 
@@ -209,7 +209,7 @@ preload_scan_keeps_out_of_what_is_not_markup :: proc(t: ^testing.T) {
 	for c, i in cases {
 		for step in ([]int{1, 2, 3, 5, 7, len(c[0])}) {
 			got := scan_all(c[0], step)
-			testing.expectf(t, got == c[1], "case %d, cut every %d bytes: %q gives %q", fmt.value(i), fmt.value(step), fmt.value(c[0]), fmt.value(got))
+			testing.expectf(t, got == c[1], "case {}, cut every {} bytes: {:q} gives {:q}", i, step, c[0], got)
 		}
 	}
 	testing.expect_value(t, scan_all(`<noscript><img src=a></noscript>`, 4, scripting = false), `img src=a`)

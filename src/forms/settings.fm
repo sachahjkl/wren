@@ -81,8 +81,8 @@ settings_from_prefs :: proc(p: ^config.Prefs) -> Settings {
 	s.report_ms = int(config.int_of(p, "forms.validation.report_ms"))
 	s.select_rows = int(config.int_of(p, "forms.select.visible_rows"))
 	s.autofocus = config.bool_of(p, "forms.autofocus.enabled")
-	s.password_mask = strings.clone_or_empty(context.allocator, config.string_of(p, "forms.password.mask"))
-	if s.password_mask == "" { memory.allocator_free_string(context.allocator, s.password_mask); s.password_mask = strings.clone_or_empty(context.allocator, "\u2022") }
+	s.password_mask = (strings.clone(config.string_of(p, "forms.password.mask"), context.allocator) or_else "")
+	if s.password_mask == "" { memory.free(s.password_mask, context.allocator); s.password_mask = (strings.clone("\u2022", context.allocator) or_else "") }
 	s.max_entries = int(config.int_of(p, "forms.submit.max_entries"))
 	return s
 }
@@ -94,6 +94,6 @@ settings_default :: proc() -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	memory.allocator_free_string(context.allocator, s.password_mask)
+	memory.free(s.password_mask, context.allocator)
 	s^ = {}
 }

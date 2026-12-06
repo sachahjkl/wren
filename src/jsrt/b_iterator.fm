@@ -115,7 +115,7 @@ wrap_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 @(private = "file")
 iterator_concat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -> Value {
 	rt := ctx.rt
-	vals := memory.allocator_make_slice(tmp(rt), Value, 2 * len(args))
+	vals := (memory.make_slice(Value, 2 * len(args), tmp(rt)) or_else nil)
 	for v, i in args {
 		if !need_object(ctx, v) {return EXCEPTION}
 		m := get(ctx, v, well_known_atom(.iterator))
@@ -260,7 +260,7 @@ create_helper :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 	st.count = count
 	st.sub = u8(kind)
 	st.partial = partial
-	if kind == .chunks || kind == .windows {st.buf = collections.array_alloc_make(rt_allocator(rt), Value, 0)}
+	if kind == .chunks || kind == .windows {st.buf = collections.array_make(Value, 0, rt_allocator(rt))}
 	return mk_obj(o)
 }
 
@@ -307,18 +307,18 @@ helper_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 					if st.buf.count < 1 {done = true; break body}
 					if windows {
 						if !st.partial || i64(st.buf.count) >= st.count {done = true; break body}
-						ret = mk_obj(array_from_values(ctx, collections.array_alloc_slice(&st.buf)))
+						ret = mk_obj(array_from_values(ctx, collections.to_slice(&st.buf)))
 					} else {
-						ret = mk_obj(array_from_values(ctx, collections.array_alloc_slice(&st.buf)))
-						collections.array_alloc_clear(&st.buf)
+						ret = mk_obj(array_from_values(ctx, collections.to_slice(&st.buf)))
+						collections.clear(&st.buf)
 					}
 					break body
 				}
-				if windows && i64(st.buf.count) == st.count {collections.array_alloc_ordered_remove(&st.buf, 0)}
-				collections.array_alloc_append(&st.buf, v)
+				if windows && i64(st.buf.count) == st.count {collections.ordered_remove(&st.buf, 0)}
+				collections.append(&st.buf, v)
 				if i64(st.buf.count) == st.count {
-					ret = mk_obj(array_from_values(ctx, collections.array_alloc_slice(&st.buf)))
-					if !windows {collections.array_alloc_clear(&st.buf)}
+					ret = mk_obj(array_from_values(ctx, collections.to_slice(&st.buf)))
+					if !windows {collections.clear(&st.buf)}
 					break body
 				}
 			}
@@ -418,7 +418,7 @@ helper_next :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) 
 	}
 	st.done = finished || (magic == 0 ? done : true)
 	st.running = false
-	if st.done {collections.array_alloc_clear(&st.buf)}
+	if st.done {collections.clear(&st.buf)}
 	if exc {return EXCEPTION}
 	return iter_result(ctx, ret, done)
 }
@@ -558,14 +558,14 @@ iter_to_array :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 	if !need_object(ctx, this) {return EXCEPTION}
 	next := get(ctx, this, pa(.A_next))
 	if is_exception(next) {return EXCEPTION}
-	vals := collections.array_alloc_make(tmp(rt), Value, 16)
+	vals := collections.array_make(Value, 16, tmp(rt))
 	for {
 		v, d, ok := iterator_step_value(ctx, this, next)
 		if !ok {return EXCEPTION}
 		if d {break}
-		collections.array_alloc_append(&vals, v)
+		collections.append(&vals, v)
 	}
-	return mk_obj(array_from_values(ctx, collections.array_alloc_slice(&vals)))
+	return mk_obj(array_from_values(ctx, collections.to_slice(&vals)))
 }
 
 @(private = "file")
@@ -640,10 +640,10 @@ own_keys_all :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32)
 	rt := ctx.rt
 	o := arg(args, 0)
 	if !need_object(ctx, o) {return EXCEPTION}
-	keys := collections.array_alloc_make(tmp(rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(rt))
 	if !own_property_keys(ctx, as_obj(o), &keys, {.strings, .symbols}) {return EXCEPTION}
-	vals := memory.allocator_make_slice(tmp(rt), Value, keys.count)
-	for k, i in collections.array_alloc_slice(&keys) {vals[i] = atom_to_value(rt, k)}
+	vals := (memory.make_slice(Value, keys.count, tmp(rt)) or_else nil)
+	for k, i in collections.to_slice(&keys) {vals[i] = atom_to_value(rt, k)}
 	return mk_obj(array_from_values(ctx, vals))
 }
 

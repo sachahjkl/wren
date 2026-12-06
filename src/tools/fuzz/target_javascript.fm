@@ -22,13 +22,13 @@ fe :: #import "wb:jsrt/frontend"
 
 @(private = "file")
 JS_Fuzz_Host :: struct {
-	deadline: time.Tick,
+	deadline: time.Monotonic_Instant,
 }
 
 @(private = "file")
 js_fuzz_interrupt :: proc(rt: ^js.Runtime, user: rawptr) -> bool {
 	h := (^JS_Fuzz_Host)(user)
-	return os.tick_since(h.deadline) > 0
+	return time.monotonic_since(h.deadline) > 0
 }
 
 @(private = "file")
@@ -93,7 +93,7 @@ target_js_src :: proc(data: []u8) {
 		_ = fe.write_object_of(mres, context.temp_allocator)
 	}
 
-	host := JS_Fuzz_Host{deadline = time.tick_add(os.tick_now(), JS_FUZZ_BUDGET)}
+	host := JS_Fuzz_Host{deadline = time.monotonic_advance(time.monotonic_now(), JS_FUZZ_BUDGET)}
 	rt := js.engine_new(context.allocator, js_fuzz_config(&host))
 	if rt == nil { return }
 	defer js.engine_free(rt)
@@ -106,7 +106,7 @@ target_js_src :: proc(data: []u8) {
 }
 
 target_js_bytecode :: proc(data: []u8) {
-	host := JS_Fuzz_Host{deadline = time.tick_add(os.tick_now(), JS_FUZZ_BUDGET)}
+	host := JS_Fuzz_Host{deadline = time.monotonic_advance(time.monotonic_now(), JS_FUZZ_BUDGET)}
 	rt := js.engine_new(context.allocator, js_fuzz_config(&host))
 	if rt == nil { return }
 	defer js.engine_free(rt)
@@ -134,8 +134,8 @@ js_bytecode_seeds :: proc(out: ^collections.Array([]u8)) {
 			})
 			if fe.is_err(res.err) { continue }
 			bc := fe.write_object_of(res, context.temp_allocator)
-			if len(bc) > 0 { collections.array_alloc_append(out, slice.clone_or_nil(context.allocator, bc)) }
+			if len(bc) > 0 { collections.append(out, (slice.clone(bc, context.allocator) or_else nil)) }
 		}
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }

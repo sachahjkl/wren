@@ -41,7 +41,7 @@ video_frame_vt := Object_VTable{
 		f := (^Video_Frame_Obj)(data)
 		if f.has_draw { canvas_bitmap_free(p, &f.draw_bmp) }
 		frame_pixels_free(p, &f.px)
-		memory.allocator_free_ptr(context.allocator, f)
+		memory.free_ptr(f, context.allocator)
 	},
 }
 
@@ -56,7 +56,7 @@ video_frame_draw_bitmap :: proc(p: ^Page, f: ^Video_Frame_Obj) -> ^canvas2d.Bitm
 	bmp, ok := canvas_bitmap(p, w, h)
 	if !ok { return nil }
 	// convert the visible rect to straight RGBA, then premultiply into the canvas bitmap's BGRA storage
-	rgba := memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+	rgba := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 	frame_to_rgba(&f.px, rgba, false, false)
 	canvas2d.bitmap_write_straight(&bmp, rgba, w, 0, 0, w, h, 0, 0)
 	canvas2d.bitmap_touch_all(&bmp)
@@ -73,7 +73,7 @@ video_frame_of :: proc(p: ^Page, h: u64) -> ^Video_Frame_Obj { return (^Video_Fr
 // Makes a VideoFrame object around already-built pixels (takes ownership of fp).
 @(private)
 video_frame_new :: proc(p: ^Page, owner: u32, fp: Video_Pixels, timestamp, duration: i64, has_duration: bool) -> u64 {
-	f := memory.allocator_new(context.allocator, Video_Frame_Obj)
+	f := (memory.new(Video_Frame_Obj, context.allocator) or_else nil)
 	f.page = p
 	f.px = fp
 	f.timestamp = timestamp
@@ -121,7 +121,7 @@ VideoFrame_fromImage :: proc(c: ^Call, source: u64, timestamp: i64, has_ts: bool
 	if !ok {
 		return 0, fail(c, .Invalid_State, "InvalidStateError: the image source cannot provide pixels (not loaded, empty or unsupported).")
 	}
-	defer memory.allocator_free_slice(context.temp_allocator, rgba)
+	defer memory.free_slice(rgba, context.temp_allocator)
 	fp, fok := frame_pixels_from_rgba(p, rgba, w, h)
 	if !fok { return 0, fail(c, .Quota, "QuotaExceededError: VideoFrame too large.") }
 	ts := has_ts ? timestamp : ts_us
@@ -213,7 +213,7 @@ capture_source_rgba :: proc(p: ^Page, h: u64) -> (rgba: []u8, w, h_out: int, ts_
 	sbmp := canvas_source_bitmap(&src)
 	if sbmp == nil || sbmp.w <= 0 || sbmp.h <= 0 { return }
 	w, h_out = sbmp.w, sbmp.h
-	rgba = memory.allocator_make_slice(context.temp_allocator, u8, w * h_out * 4)
+	rgba = (memory.make_slice(u8, w * h_out * 4, context.temp_allocator) or_else nil)
 	// the canvas bitmap is premultiplied RGBA8; unpremultiply back to straight alpha (byte order stays R G B A)
 	for i := 0; i + 4 <= len(rgba); i += 4 {
 		r0, g0, b0, a0 := sbmp.pix[i], sbmp.pix[i + 1], sbmp.pix[i + 2], sbmp.pix[i + 3]
@@ -298,7 +298,7 @@ VideoFrame_allocationSize :: proc(c: ^Call, f: Api_VideoFrame, format_abi: i32, 
 @(private)
 layout_to_slice :: proc(offsets, strides: []i32, has: bool) -> []Frame_Plane_Layout {
 	if !has || len(offsets) != len(strides) || len(offsets) == 0 { return nil }
-	out := memory.allocator_make_slice(context.temp_allocator, Frame_Plane_Layout, len(offsets))
+	out := (memory.make_slice(Frame_Plane_Layout, len(offsets), context.temp_allocator) or_else nil)
 	for i in 0 ..< len(offsets) { out[i] = {int(offsets[i]), int(strides[i])} }
 	return out
 }
@@ -403,7 +403,7 @@ VideoFrame_takeForTransfer :: proc(c: ^Call, f: Api_VideoFrame) -> u64 {
 	f.data.closed = true
 	// the pixels are no longer charged to the source page: account them to no page while in flight
 	if !c.page.closed { c.page.held -= len(moved.pix) }
-	collections.array_alloc_append(&frame_transfers.items, Frame_Transfer{token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
+	collections.array_append(&frame_transfers.items, Frame_Transfer{token = tok, px = moved, timestamp = f.data.timestamp, duration = f.data.duration, has_duration = f.data.has_duration})
 	return tok
 }
 
@@ -412,15 +412,15 @@ VideoFrame_takeForTransfer :: proc(c: ^Call, f: Api_VideoFrame) -> u64 {
 VideoFrame_adoptTransfer :: proc(c: ^Call, token: u64) -> u64 {
 	sync.mutex_lock(&frame_transfers.mu)
 	idx := -1
-	for it, i in collections.array_alloc_slice(&frame_transfers.items) { if it.token == token { idx = i; break } }
+	for it, i in collections.array_to_slice(&frame_transfers.items) { if it.token == token { idx = i; break } }
 	if idx < 0 { sync.mutex_unlock(&frame_transfers.mu); return 0 }
 	item := frame_transfers.items.data[idx]
-	collections.array_alloc_ordered_remove(&frame_transfers.items, idx)
+	collections.ordered_remove(&frame_transfers.items, idx)
 	sync.mutex_unlock(&frame_transfers.mu)
 	p := c.page
 	// charge the pixels to the destination page; refuse (and drop) if it is over budget
 	if p.held + len(item.px.pix) > p.settings.max_fetch_bytes {
-		memory.allocator_free_slice(context.allocator, item.px.pix)
+		memory.free_slice(item.px.pix, context.allocator)
 		return 0
 	}
 	p.held += len(item.px.pix)
@@ -440,8 +440,8 @@ capture_video_rgba :: proc(p: ^Page, node: base.Handle) -> (rgba: []u8, w, h: in
 	frame := v.frame
 	w, h = frame.width, frame.height
 	if w <= 0 || h <= 0 || frame.planes[0] == nil { return }
-	rgba = memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
-	if !media_video_frame_to_rgba(frame, rgba, w, h) { memory.allocator_free_slice(context.temp_allocator, rgba); return nil, 0, 0, 0, false }
+	rgba = (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
+	if !media_video_frame_to_rgba(frame, rgba, w, h) { memory.free_slice(rgba, context.temp_allocator); return nil, 0, 0, 0, false }
 	ts_us = i64(media.time_seconds(frame.pts) * 1_000_000)
 	ok = true
 	return

@@ -52,7 +52,7 @@ test_match_patterns_chrome_table :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		got := matches(c.pattern, c.href)
-		testing.expectf(t, got == c.want, "%s against %s: %v, expected %v", fmt.value(c.pattern), fmt.value(c.href), fmt.value(got), fmt.value(c.want))
+		testing.expectf(t, got == c.want, "{} against {}: {}, expected {}", c.pattern, c.href, got, c.want)
 	}
 }
 
@@ -60,7 +60,7 @@ test_match_patterns_chrome_table :: proc(t: ^testing.T) {
 test_match_patterns_invalid :: proc(t: ^testing.T) {
 	for s in ([9]string{"", "https://*.example.com", "https://www.*.com/*", "https://foo.*.bar/baz", "http:/bar", "foo://*", "https://*foo/*", "file://host/*", "http://host:99999/*"}) {
 		_, ok := pattern_parse(s)
-		testing.expectf(t, !ok, "%q must not parse", fmt.value(s))
+		testing.expectf(t, !ok, "{:q} must not parse", s)
 	}
 }
 

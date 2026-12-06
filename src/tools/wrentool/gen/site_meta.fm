@@ -15,8 +15,8 @@ tk_site :: #import "trame:site"
 
 @(private = "file")
 version_anchor :: proc(version: string) -> string {
-	dashed, _ := strings.replace_all(context.temp_allocator, version, ".", "-")
-	return (strings.concatenate(context.temp_allocator, []string{"v", dashed}) or_else "")
+	dashed, _ := strings.replace_all(version, ".", "-", context.temp_allocator)
+	return (strings.concatenate([]string{"v", dashed}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -25,7 +25,7 @@ LD_FIELDS :: [2][2]string{{"applicationCategory", "BrowserApplication"}, {"opera
 @(private = "file")
 site_meta :: proc() -> tk_site.Meta {
 	ld := LD_FIELDS
-	fields := memory.allocator_make_slice(context.temp_allocator, [2]string, len(ld))
+	fields := (memory.make_slice([2]string, len(ld), context.temp_allocator) or_else nil)
 	copy(fields, ld[:])
 	// (the vendor's fields are the toolkit's, the same in every program's site)
 	m := tk_site.meta_default("Wren", "https://wren.froment.software/", "https://github.com/sachahjkl/wren",

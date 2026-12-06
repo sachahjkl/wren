@@ -108,8 +108,8 @@ con_trim :: proc(t: ^Tab) {
 	slack := max(limit / 8, 16)
 	if t.console.count <= limit + slack { return }
 	drop := t.console.count - limit
-	for l in collections.array_alloc_slice(&t.console)[:drop] { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_remove_range(&t.console, 0, drop)
+	for l in collections.to_slice(&t.console)[:drop] { memory.free(l, context.allocator) }
+	collections.remove_range(&t.console, 0, drop)
 	con_sync_meta(t)
 }
 
@@ -117,11 +117,11 @@ con_trim :: proc(t: ^Tab) {
 con_sync_meta :: proc(t: ^Tab) {
 	m := &t.conlog
 	if drop := m.meta.count - t.console.count; drop > 0 {
-		for x in collections.array_alloc_slice(&m.meta)[:drop] {
+		for x in collections.to_slice(&m.meta)[:drop] {
 			m.counts[x.kind] = max(m.counts[x.kind] - 1, 0)
-			memory.allocator_free_string(context.allocator, x.payload)
+			memory.free(x.payload, context.allocator)
 		}
-		collections.array_alloc_remove_range(&m.meta, 0, drop)   // (one move for the batch)
+		collections.remove_range(&m.meta, 0, drop)   // (one move for the batch)
 	}
 	if t.console.count == 0 { m.counts = {} }
 }
@@ -135,15 +135,15 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 	if len(control) > 3 && control[0] == 1 {
 		switch {
 		case strings.has_prefix(control, "\x01dt:"):
-			memory.allocator_free_string(context.allocator, t.conlog.pending_payload)
-			t.conlog.pending_payload = len(control) - 4 <= max(the_app.con_prefs.max_payload, 1024) ? strings.clone_or_empty(context.allocator, control[4:]) : ""
+			memory.free(t.conlog.pending_payload, context.allocator)
+			t.conlog.pending_payload = len(control) - 4 <= max(the_app.con_prefs.max_payload, 1024) ? (strings.clone(control[4:], context.allocator) or_else "") : ""
 			return
 		case strings.has_prefix(control, "\x01dtc:"):
 			console_complete_reply(control[5:])
 			return
 		case strings.has_prefix(control, "\x01dtx:"):
 			clip_set(control[5:])   // "Copy object": the object as JSON
-			announce(the_app, .Info, fmt.printf_alloc(context.temp_allocator, "Object copied (%s)", fmt.value(dt_size_text(i64(len(control) - 5)))))
+			announce(the_app, .Info, fmt.temp("Object copied ({})", dt_size_text(i64(len(control) - 5))))
 			return
 		}
 	}
@@ -154,14 +154,14 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 	case .Warn:  prefix, kind = "warn: ", .Warn
 	case .Error: prefix, kind = "error: ", .Error
 	}
-	collections.array_alloc_append(&t.console, fmt.printf_alloc(context.allocator, "%s%s", fmt.value(prefix), fmt.value(message)))
+	collections.append(&t.console, fmt.to_string("{}{}", prefix, message, allocator = context.allocator))
 	t.console_added += 1
 	if kind == .Log {
 		if strings.has_prefix(message, "> ") { kind = .Input } else if t.conlog.evaluating { kind = .Result }
 	}
 	con_sync_meta(t)   // (lines dropped behind our back)
 	m := &t.conlog
-	for m.meta.count < t.console.count - 1 { collections.array_alloc_append(&m.meta, Con_Meta{kind = .Log}); m.counts[.Log] += 1 }
+	for m.meta.count < t.console.count - 1 { collections.append(&m.meta, Con_Meta{kind = .Log}); m.counts[.Log] += 1 }
 	payload := ""
 	if m.pending_payload != "" { payload, m.pending_payload = m.pending_payload, "" }
 	if payload != "" && kind == .Log {
@@ -171,7 +171,7 @@ console_append :: proc(t: ^Tab, level: page.Log_Level, message: string) {
 		case "result": kind = .Result
 		}
 	}
-	collections.array_alloc_append(&m.meta, Con_Meta{at_ms = local_time_ms(), kind = kind, payload = payload})
+	collections.append(&m.meta, Con_Meta{at_ms = local_time_ms(), kind = kind, payload = payload})
 	m.counts[kind] += 1
 	con_trim(t)
 	devtools_request_showing(the_app, t, .Console)
@@ -186,15 +186,15 @@ console_reset :: proc(t: ^Tab) {
 		t.conlog.counts[.Marker] += 1
 		return
 	}
-	for l in collections.array_alloc_slice(&t.console) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_clear(&t.console)
+	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+	collections.clear(&t.console)
 	con_sync_meta(t)
 }
 
 console_log_destroy :: proc(t: ^Tab) {
-	for m in collections.array_alloc_slice(&t.conlog.meta) { memory.allocator_free_string(context.allocator, m.payload) }
-	collections.array_alloc_destroy(&t.conlog.meta)
-	memory.allocator_free_string(context.allocator, t.conlog.pending_payload)
+	for m in collections.to_slice(&t.conlog.meta) { memory.free(m.payload, context.allocator) }
+	collections.destroy(&t.conlog.meta)
+	memory.free(t.conlog.pending_payload, context.allocator)
 	t.conlog = {}
 }
 
@@ -270,13 +270,13 @@ parse_uint :: proc(s: string) -> (int, bool) {
 // "09:41:07.123" from a time of day in ms.
 con_time_text :: proc(at_ms: i64) -> string {
 	s := at_ms / MS_PER_SECOND
-	return fmt.printf_alloc(context.temp_allocator, "%02d:%02d:%02d.%03d", fmt.value(s / SECONDS_PER_HOUR %% 24), fmt.value(s / SECONDS_PER_MINUTE %% MINUTES_PER_HOUR), fmt.value(s %% SECONDS_PER_MINUTE), fmt.value(at_ms %% MS_PER_SECOND))
+	return fmt.temp("{:02d}:{:02d}:{:02d}.{:03d}", s / SECONDS_PER_HOUR %% 24, s / SECONDS_PER_MINUTE %% MINUTES_PER_HOUR, s %% SECONDS_PER_MINUTE, at_ms %% MS_PER_SECOND)
 }
 
 // The local time of day in ms (0 at local midnight). js.timezone_offset gives the user's zone (Win32 / the C library);
 // the time of day is then the local ms within the day.
 local_time_ms :: proc() -> i64 {
-	unix_ms := (time.now())._nsec / 1_000_000
+	unix_ms := i64(i128(time.instant_now()) / 1_000_000)
 	local_ms := unix_ms - i64(js.timezone_offset(f64(unix_ms))) * MS_PER_MINUTE
 	tod := local_ms % 86_400_000
 	if tod < 0 { tod += 86_400_000 }

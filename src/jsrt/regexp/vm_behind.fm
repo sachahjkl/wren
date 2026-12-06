@@ -15,7 +15,7 @@ uni :: #import "../unicode"
 
 @(private)
 vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
-	code := collections.array_alloc_slice(&vm.re.bytecode)
+	code := collections.to_slice(&vm.re.bytecode)
 	pc := start_pc
 	pos := start_pos
 
@@ -122,10 +122,10 @@ vm_run_behind :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			for i := int(a); i <= int(b); i += 1 { vm.caps[2 * i] = -1; vm.caps[2 * i + 1] = -1 }
 
 		case .Push_Char_Pos:
-			collections.array_alloc_append(&vm.guards, pos)
+			collections.append(&vm.guards, pos)
 
 		case .Check_Advance:
-			last := collections.array_alloc_pop_or_zero(&vm.guards)
+			last := (collections.pop(&vm.guards) or_else {})
 			if pos == last { if !backtrack(vm, &pc, &pos) { return .No_Match }; continue }
 
 		case .Back_Ref:

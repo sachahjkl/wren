@@ -85,7 +85,7 @@ layout_scroll :: proc(user: rawptr, p: ^page.Page, x, y: f64, smooth: bool) {
 
 @(private = "file")
 layout_host_make :: proc() -> ^Layout_Host {
-	lh := memory.allocator_new(context.allocator, Layout_Host)
+	lh := (memory.new(Layout_Host, context.allocator) or_else nil)
 	lh.set = lay.settings_default()
 	return lh
 }
@@ -93,23 +93,23 @@ layout_host_make :: proc() -> ^Layout_Host {
 @(private = "file")
 layout_host_destroy :: proc(lh: ^Layout_Host) {
 	lay.destroy(&lh.l)
-	memory.allocator_free_ptr(context.allocator, lh)
+	memory.free(lh, context.allocator)
 }
 
 // Loads a page with the harness and the layout embedder, runs its scripts, waits until it says it is done (the limit only ends a
 // page that fails: nothing checked depends on the machine's speed).
 @(private = "file")
 open_doc :: proc(t: ^testing.T, source: string, lh: ^Layout_Host, name: string, timeout_ms := PAGE_LIMIT_MS) -> ^Probe {
-	pr := page_make(t, name, (strings.concatenate(context.temp_allocator, []string{ADDRESS, name}) or_else ""))
+	pr := page_make(t, name, (strings.concatenate([]string{ADDRESS, name}, context.temp_allocator) or_else ""))
 	page.set_layout_embedder(pr.p, {user = lh, update = layout_update, viewport = layout_viewport, scroll_to = layout_scroll})
 	page.load_html(pr.p, transmute([]byte)source, strings.has_suffix(name, ".xhtml") ? "application/xhtml+xml" : "")
-	harness, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, PAGES_DIR + "/harness.js")
-	defer memory.allocator_free_slice(context.allocator, harness)
+	harness, err := os.read_entire_file(PAGES_DIR + "/harness.js", context.allocator)
+	defer memory.free(harness, context.allocator)
 	testing.expect(t, err == .None, "cannot read examples/jsdom/harness.js (run from the repository root)")
 	page.js_run(pr.p, harness, "harness.js")
 	page.scripts_start(pr.p)
-	start := os.tick_now()
-	for !pr.section.finished && time.duration_milliseconds(os.tick_since(start)) < f64(timeout_ms) {
+	start := time.monotonic_now()
+	for !pr.section.finished && time.duration_milliseconds(time.monotonic_since(start)) < f64(timeout_ms) {
 		// rendering updates, as the shell runs them: animation frame callbacks, then intersection observations
 		if page.wants_animation_frame(pr.p) { page.run_animation_frames(pr.p, now_ms()) }
 		host.loop_wait(&world.loop, LOOP_LOOK_MS)
@@ -130,7 +130,7 @@ probe_checks :: proc(pr: ^Probe, probe: string, what: string, loc := #caller_loc
 	before := pr.section.checks + len(pr.section.failures)
 	page.js_run(pr.p, transmute([]byte)probe, "probe.js")
 	reported := pr.section.checks + len(pr.section.failures) - before
-	check(pr, reported > 0, fmt.printf_alloc(context.temp_allocator, "%s: the probe reported nothing", fmt.value(what)), loc)
+	check(pr, reported > 0, fmt.temp("{}: the probe reported nothing", what), loc)
 	testhost.flush(&pr.section, pr.t, loc)
 }
 
@@ -143,9 +143,9 @@ leak_checks :: proc(pr: ^Probe) {
 	js.collect(p.js.inst)
 	// (collections also run while the page makes them: what there was before says nothing)
 	nodes := p.doc.nodes.count
-	check(pr, nodes < LEFT_NODES_MAX, fmt.printf_alloc(context.temp_allocator, "detached nodes, records and lists are freed once their wrappers are collected (%d left)", fmt.value(nodes)))
+	check(pr, nodes < LEFT_NODES_MAX, fmt.temp("detached nodes, records and lists are freed once their wrappers are collected ({} left)", nodes))
 	objects := p.objects.pool.count
-	check(pr, objects < LEFT_HOST_OBJECTS_MAX, fmt.printf_alloc(context.temp_allocator, "live collections and observers release their host objects with their wrappers (%d left)", fmt.value(objects)))
+	check(pr, objects < LEFT_HOST_OBJECTS_MAX, fmt.temp("live collections and observers release their host objects with their wrappers ({} left)", objects))
 	run(pr, `wrenTest.note("kept " + window.keep.childNodes.length + " " + window.keepList.length)`)
 	check(pr, said(pr, "kept 3 2"), "what JavaScript still references stays whole")
 }
@@ -178,8 +178,8 @@ dialog_dismiss_checks :: proc(pr: ^Probe) {
 		page.dispatch_event(p, h, dom.Event{type = "pointerup", bubbles = true, cancelable = true, composed = true})
 	}
 	state :: proc(pr: ^Probe, step: string) -> bool {
-		run(pr, fmt.printf_alloc(context.temp_allocator, `wrenTest.note("%s " + document.getElementById("dlg").open)`, fmt.value(step)))
-		return said(pr, fmt.printf_alloc(context.temp_allocator, "%s true", fmt.value(step)))
+		run(pr, fmt.temp(`wrenTest.note("{} " + document.getElementById("dlg").open)`, step))
+		return said(pr, fmt.temp("{} true", step))
 	}
 	dlg := dom.find_by_id(p.doc, "dlg")
 	inside := dom.get(p.doc, dlg).first_child
@@ -209,12 +209,12 @@ const el = document.getElementById("box");
 let s = 0;
 for (let i = 0; i < 2000; i++) { s += el.offsetWidth + el.getBoundingClientRect().height; }`), "probe.js")
 	n1 := page.layout_updates(p)
-	check(pr, n1 - n0 <= 1, fmt.printf_alloc(context.temp_allocator, "readings without mutation reuse the layout (%d updates)", fmt.value(n1 - n0)))
+	check(pr, n1 - n0 <= 1, fmt.temp("readings without mutation reuse the layout ({} updates)", n1 - n0))
 	page.js_run(p, transmute([]byte)string(`
 const e2 = document.getElementById("box");
 for (let i = 0; i < 50; i++) { e2.style.width = (100 + i) + "px"; void e2.offsetWidth; }`), "probe.js")
 	n2 := page.layout_updates(p)
-	check(pr, n2 - n1 == LAYOUT_MUTATIONS, fmt.printf_alloc(context.temp_allocator, "a reading after a mutation brings the layout up to date (%d updates)", fmt.value(n2 - n1)))
+	check(pr, n2 - n1 == LAYOUT_MUTATIONS, fmt.temp("a reading after a mutation brings the layout up to date ({} updates)", n2 - n1))
 	page.js_run(p, transmute([]byte)string(`window.scrollTo(0, 0); void document.getElementById("box").offsetWidth;`), "probe.js")
 	n3 := page.layout_updates(p)
 	page.js_run(p, transmute([]byte)string(`
@@ -227,7 +227,7 @@ for (let i = 0; i < 50; i++) { e3.style.width = (200 + i) + "px"; void window.sc
 @(private = "file")
 said_times :: proc(pr: ^Probe, text: string, from: int = 0) -> int {
 	n := 0
-	for l in collections.array_alloc_slice(&pr.section.notes)[from:] { if l == text { n += 1 } }
+	for l in collections.to_slice(&pr.section.notes)[from:] { if l == text { n += 1 } }
 	return n
 }
 
@@ -243,7 +243,7 @@ resize_checks :: proc(pr: ^Probe, lh: ^Layout_Host) {
 	page.run_animation_frames(p, now_ms())
 	page.run_animation_frames(p, now_ms())
 	n := said_times(pr, "resize 640x480")
-	check(pr, n == 1, fmt.printf_alloc(context.temp_allocator, "a new viewport size fires resize once, innerWidth and innerHeight already the new ones (%d)", fmt.value(n)))
+	check(pr, n == 1, fmt.temp("a new viewport size fires resize once, innerWidth and innerHeight already the new ones ({})", n))
 	lh.view = {}
 }
 
@@ -259,7 +259,7 @@ touch_page :: proc(t: ^testing.T, all: ^testhost.Section, on: bool) {
 	pr := open_doc(t, probe, lh, "touch.html")
 	style.set_pointer_caps(caps)
 	want := on ? "true true true true true true true true 10 true true true" : "false false false false true false false false 0 false true true"
-	testhost.expect(all, t, said(pr, want), fmt.printf_alloc(context.temp_allocator, "touch handlers %v: %s ([len=%d])", fmt.value(on), fmt.value(want), fmt.value(pr.section.notes.count)))
+	testhost.expect(all, t, said(pr, want), fmt.temp("touch handlers {}: {} ([len={}])", on, want, pr.section.notes.count))
 	page.page_close(pr.p)
 	pr.p = nil
 	layout_host_destroy(lh)
@@ -275,7 +275,7 @@ touch_page :: proc(t: ^testing.T, all: ^testhost.Section, on: bool) {
 events_of :: proc(pr: ^Probe) -> string {
 	from := len(pr.section.notes)
 	run(pr, "report()")
-	for l in collections.array_alloc_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) { return l[len(EVENTS_PREFIX):] } }
+	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) { return l[len(EVENTS_PREFIX):] } }
 	return ""
 }
 
@@ -285,9 +285,9 @@ Value_Wait :: struct { pr: ^Probe, from: int, value: string }
 @(private = "file")
 wait_value :: proc(pr: ^Probe, expr: string) -> string {
 	w := Value_Wait{pr = pr, from = len(pr.section.notes), value = "(no value)"}
-	run(pr, (strings.concatenate(context.temp_allocator, []string{`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}) or_else ""))
+	run(pr, (strings.concatenate([]string{`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}, context.temp_allocator) or_else ""))
 	wait_until(pr.t, expr, &w, proc(w: ^Value_Wait) -> bool {
-		for l in collections.array_alloc_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
+		for l in collections.to_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
 		return false
 	})
 	return w.value
@@ -334,9 +334,9 @@ dnd_checks :: proc(pr: ^Probe) {
 	check(pr, !strings.contains(ev, "drag@") || strings.index_string(ev, "drag@src") > strings.index_string(ev, "dragstart@src"), "drag at the source after dragstart")
 
 	// another application's drag with a file of this computer
-	_ = os.make_directory_all_err(DND_DIR)
+	_ = os.make_directory_all(DND_DIR)
 	_ = os.write_entire_file(DND_FILE, transmute([]byte)string("hello file"))
-	abs, _ := os.get_absolute_path(DND_FILE, context.temp_allocator)
+	abs, _ := os.absolute_path(DND_FILE, context.temp_allocator)
 	page.drag_external_begin(p, page.Drag_Payload{files = []string{abs}, text = "outside"}, {.Copy, .Link})
 	op, ok = page.drag_update(p, zone, 50, 120, 0)
 	check(pr, ok && op == .Copy, "an outside drag over the zone: copy")
@@ -418,8 +418,8 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	res := page.drag_drop(p, area, 20, 20, 0)
 	page.drag_finish(p, res.op)
 	check(pr, res.handled && res.op == .Move, "the browser handled the drop: moved")
-	check(pr, field_value(p, text) == " world", fmt.printf_alloc(context.temp_allocator, "deleted from the source field (%q)", fmt.value(field_value(p, text))))
-	check(pr, field_value(p, area) == "[hello]", fmt.printf_alloc(context.temp_allocator, "inserted at the caret (%q)", fmt.value(field_value(p, area))))
+	check(pr, field_value(p, text) == " world", fmt.temp("deleted from the source field ({:q})", field_value(p, text)))
+	check(pr, field_value(p, area) == "[hello]", fmt.temp("inserted at the caret ({:q})", field_value(p, area)))
 	a, b, _ := forms.selection(f, area)
 	check(pr, a == 1 && b == 6, "the dropped text is selected")
 	ev := events_of(pr)
@@ -431,7 +431,7 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 		if i < 0 { missing = s; break }
 		at += i + len(s)
 	}
-	check(pr, missing == "", fmt.printf_alloc(context.temp_allocator, "drop, deleteByDrag at the source, insertFromDrop at the target, dragend last (missing %q in %s)", fmt.value(missing), fmt.value(ev)))
+	check(pr, missing == "", fmt.temp("drop, deleteByDrag at the source, insertFromDrop at the target, dragend last (missing {:q} in {})", missing, ev))
 
 	// Ctrl copies
 	forms.set_value(f, text, "abc")
@@ -463,12 +463,12 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 	page.drag_set_caret(p, page.Drop_Caret{node = ce, pos = {tn, 2}})
 	res = page.drag_drop(p, ce, 20, 20, 0)
 	page.drag_finish(p, res.op)
-	check(pr, dom.get(p.doc, tn).text == "abXYcd", fmt.printf_alloc(context.temp_allocator, "inserted into the editing host (%q)", fmt.value(dom.get(p.doc, tn).text)))
+	check(pr, dom.get(p.doc, tn).text == "abXYcd", fmt.temp("inserted into the editing host ({:q})", dom.get(p.doc, tn).text))
 	ev = events_of(pr)
 	check(pr, strings.contains(ev, "beforeinput@ce insertFromDrop data=XY") && strings.contains(ev, "input@ce insertFromDrop"), "beforeinput / input insertFromDrop at the editing host")
 
 	// files: a .txt and a .bin onto an input that takes .txt and images, one file
-	bin := (strings.concatenate(context.temp_allocator, []string{file_path[:len(file_path) - 4], ".bin"}) or_else "")
+	bin := (strings.concatenate([]string{file_path[:len(file_path) - 4], ".bin"}, context.temp_allocator) or_else "")
 	_ = os.write_entire_file(bin, transmute([]byte)string("01"))
 	page.drag_external_begin(p, page.Drag_Payload{files = []string{bin, file_path}}, {.Copy})
 	op, _ = page.drag_update(p, file2, 20, 20, 0)
@@ -491,17 +491,17 @@ dnd_default_checks :: proc(pr: ^Probe, file_path: string) {
 @(private = "file")
 dnd_entries_checks :: proc(pr: ^Probe) {
 	p := pr.p
-	_ = os.make_directory_all_err(DND_FOLDER + "/sub")
+	_ = os.make_directory_all(DND_FOLDER + "/sub")
 	_ = os.write_entire_file(DND_FOLDER + "/a.txt", transmute([]byte)string("A"))
 	_ = os.write_entire_file(DND_FOLDER + "/sub/b.txt", transmute([]byte)string("B"))
-	dir, _ := os.get_absolute_path(DND_FOLDER, context.temp_allocator)
+	dir, _ := os.absolute_path(DND_FOLDER, context.temp_allocator)
 	page.drag_external_begin(p, page.Drag_Payload{files = []string{dir}}, {.Copy})
 	page.drag_update(p, el(p, "#zone"), 50, 120, 0)
 	res := page.drag_drop(p, el(p, "#zone"), 50, 120, 0)
 	page.drag_finish(p, res.op)
 	got := wait_value(pr, "window.entries")
 	want := "D /dnd_dir true | D /dnd_dir/sub true | F /dnd_dir/a.txt a.txt A | F /dnd_dir/sub/b.txt b.txt B"
-	check(pr, got == want, fmt.printf_alloc(context.temp_allocator, "a dropped folder: entries, full paths, readEntries, file() (%s)", fmt.value(got)))
+	check(pr, got == want, fmt.temp("a dropped folder: entries, full paths, readEntries, file() ({})", got))
 	check(pr, wait_value(pr, "window.escape") == "SecurityError", "a path out of what was dropped is refused")
 	check(pr, wait_value(pr, "window.creating") == "SecurityError", "nothing is created in what was dropped")
 	check(pr, wait_value(pr, "window.sub") == "/dnd_dir/sub/b.txt true", "getDirectory then getFile")
@@ -584,11 +584,11 @@ fullscreen_prepare :: proc() {
 // Runs `phase` of the page (an async function); its checks go to the section.
 @(private = "file")
 run_phase :: proc(pr: ^Probe, phase: string) {
-	over := fmt.printf_alloc(context.temp_allocator, "%s is over", fmt.value(phase))
-	code := (strings.concatenate(context.temp_allocator, []string{`(async () => { await window.`, phase, `(); wrenTest.note("`, over, `"); })().catch((e) => { wrenTest.check(false, "`, phase,
-		` threw " + (e && e.name) + ": " + (e && e.message) + " " + (e && e.stack)); wrenTest.note("`, over, `"); })`}) or_else "")
+	over := fmt.temp("{} is over", phase)
+	code := (strings.concatenate([]string{`(async () => { await window.`, phase, `(); wrenTest.note("`, over, `"); })().catch((e) => { wrenTest.check(false, "`, phase,
+		` threw " + (e && e.name) + ": " + (e && e.message) + " " + (e && e.stack)); wrenTest.note("`, over, `"); })`}, context.temp_allocator) or_else "")
 	page.js_run(pr.p, transmute([]byte)code, "probe.js")
-	check(pr, wait_note(pr, over), fmt.printf_alloc(context.temp_allocator, "%s finished", fmt.value(phase)))
+	check(pr, wait_note(pr, over), fmt.temp("{} finished", phase))
 	testhost.flush(&pr.section, pr.t)
 }
 
@@ -602,7 +602,7 @@ click :: proc(p: ^page.Page) {
 
 @(private = "file")
 said_prefix_from :: proc(pr: ^Probe, from: int, prefix: string) -> bool {
-	for l in collections.array_alloc_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, prefix) { return true } }
+	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, prefix) { return true } }
 	return false
 }
 
@@ -690,9 +690,9 @@ page_test :: proc(t: ^testing.T, name: string, checks: int, prepare: proc() = ni
 	begin(t, .Pages, loc)
 	defer end()
 	if prepare != nil { prepare() }
-	src, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, (strings.concatenate(context.temp_allocator, []string{PAGES_DIR, "/", name}) or_else ""))
-	defer memory.allocator_free_slice(context.allocator, src)
-	testing.expectf(t, err == .None, "cannot read %s", fmt.value(name), loc = loc)
+	src, err := os.read_entire_file((strings.concatenate([]string{PAGES_DIR, "/", name}, context.temp_allocator) or_else ""), context.allocator)
+	defer memory.free(src, context.allocator)
+	testing.expectf(t, err == .None, "cannot read {}", name, loc = loc)
 	lh := layout_host_make()
 	pr := open_doc(t, string(src), lh, name, timeout_ms)
 	if after != nil { after(pr, lh) }
@@ -715,14 +715,14 @@ PAGES := [30]string{
 // A page added to the folder gets a test: nothing is left out by accident.
 @(test)
 jsdom_every_page_has_a_test :: proc(t: ^testing.T) {
-	infos, err := os.read_directory_entries_err(context.allocator, PAGES_DIR)
+	infos, err := os.read_directory(PAGES_DIR, context.allocator)
 	testing.expect(t, err == .None, "cannot read " + PAGES_DIR)
-	defer os.file_info_slice_delete(infos, context.allocator)
+	defer os.file_info_slice_destroy(infos, context.allocator)
 	for fi in infos {
 		if !strings.has_suffix(fi.name, ".html") && !strings.has_suffix(fi.name, ".xhtml") { continue }
 		found := false
 		for p in PAGES { if p == fi.name { found = true } }
-		testing.expectf(t, found, "%s has no test (jsdom.odin)", fmt.value(fi.name))
+		testing.expectf(t, found, "{} has no test (jsdom.odin)", fi.name)
 	}
 }
 
@@ -795,13 +795,13 @@ jsdom_unseen_animation_reads_the_clock :: proc(t: ^testing.T) {
 	virtual_clock(t)
 	lh := layout_host_make()
 	defer layout_host_destroy(lh)
-	pr := page_make(t, "unseen.html", (strings.concatenate(context.temp_allocator, []string{ADDRESS, "unseen.html"}) or_else ""))
+	pr := page_make(t, "unseen.html", (strings.concatenate([]string{ADDRESS, "unseen.html"}, context.temp_allocator) or_else ""))
 	page.set_layout_embedder(pr.p, {user = lh, update = layout_update, viewport = layout_viewport, scroll_to = layout_scroll})
 	page_load(pr, UNSEEN_PAGE)
 	drain()
 	run(pr, `getComputedStyle(document.getElementById("s")).transform`)   // (the layout the probe reads)
 	_ = page.styles(pr.p, VIEW_W, VIEW_H, 1)   // a frame's style pass: nobody sees #s
-	check(pr, page.animations_next_ms(pr.p) > 0 && !page.animations_active(pr.p), fmt.printf_alloc(context.temp_allocator, "the animation waits for its unseen tick: next in %v ms", fmt.value(page.animations_next_ms(pr.p))))
+	check(pr, page.animations_next_ms(pr.p) > 0 && !page.animations_active(pr.p), fmt.temp("the animation waits for its unseen tick: next in {} ms", page.animations_next_ms(pr.p)))
 	run(pr, `window.s = document.getElementById("s"); window.a = getComputedStyle(s).transform; window.c = document.getAnimations()[0].currentTime`)
 	host.clock_advance(&world.loop, UNSEEN_READ_GAP)
 	run(pr, `wrenTest.check(getComputedStyle(s).transform != a, "getComputedStyle 100 ms later: " + a + " then " + getComputedStyle(s).transform)`)
@@ -827,7 +827,7 @@ jsdom_a_frame_lays_out_once_for_an_unseen_animation :: proc(t: ^testing.T) {
 	virtual_clock(t)
 	lh := layout_host_make()
 	defer layout_host_destroy(lh)
-	pr := page_make(t, "unseen_frame.html", (strings.concatenate(context.temp_allocator, []string{ADDRESS, "unseen_frame.html"}) or_else ""))
+	pr := page_make(t, "unseen_frame.html", (strings.concatenate([]string{ADDRESS, "unseen_frame.html"}, context.temp_allocator) or_else ""))
 	slow_layout :: proc(user: rawptr, p: ^page.Page) -> ^lay.Layout {
 		l := layout_update(user, p)
 		host.clock_advance(&world.loop, UNSEEN_LAYOUT_TAKES)
@@ -843,7 +843,7 @@ jsdom_a_frame_lays_out_once_for_an_unseen_animation :: proc(t: ^testing.T) {
 	before := page.layout_updates(pr.p)
 	check(pr, page.run_animation_frames(pr.p, now_ms()) == 1, "the frame runs the callback")
 	laid := page.layout_updates(pr.p) - before
-	check(pr, laid == 1, fmt.printf_alloc(context.temp_allocator, "one layout for the frame's readings, observations included: %d", fmt.value(laid)))
+	check(pr, laid == 1, fmt.temp("one layout for the frame's readings, observations included: {}", laid))
 	close_page(pr, min_checks = UNSEEN_FRAME_CHECKS)
 }
 

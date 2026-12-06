@@ -48,9 +48,9 @@ gateable :: proc(r: ^css.Rule) -> bool {
 
 @(private)
 gates_reset :: proc(e: ^Engine) {
-	collections.array_alloc_clear(&e.gates)
-	collections.array_alloc_clear(&e.gate_on)
-	collections.array_alloc_clear(&e.gate_touched)
+	collections.array_clear(&e.gates)
+	collections.array_clear(&e.gate_on)
+	collections.array_clear(&e.gate_touched)
 	e.gates_pending = false
 }
 
@@ -58,13 +58,13 @@ gates_reset :: proc(e: ^Engine) {
 @(private)
 gate_add :: proc(e: ^Engine, list: css.Media_Query_List, parent: u32) -> u32 {
 	if e.gates.count == 0 {
-		collections.array_alloc_append(&e.gates, Media_Gate{})   // (0 stands for no gate)
-		collections.array_alloc_append(&e.gate_on, true)
-		collections.array_alloc_append(&e.gate_touched, false)
+		collections.array_append(&e.gates, Media_Gate{})   // (0 stands for no gate)
+		collections.array_append(&e.gate_on, true)
+		collections.array_append(&e.gate_touched, false)
 	}
-	collections.array_alloc_append(&e.gates, Media_Gate{list = list, parent = parent})
-	collections.array_alloc_append(&e.gate_on, css.media_matches(list, e.env) && (parent == 0 || e.gate_on.data[parent]))
-	collections.array_alloc_append(&e.gate_touched, false)
+	collections.array_append(&e.gates, Media_Gate{list = list, parent = parent})
+	collections.array_append(&e.gate_on, css.media_matches(list, e.env) && (parent == 0 || e.gate_on.data[parent]))
+	collections.array_append(&e.gate_touched, false)
 	return u32(e.gates.count - 1)
 }
 
@@ -94,7 +94,7 @@ entry_live :: proc(p: ^Pass, ent: ^Entry) -> bool {
 // style differs (s.serial changed then).
 restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Thread_Pool = nil) -> (changed: bool, ok: bool) {
 	if !e.gates_pending { return false, true }
-	touched := collections.array_alloc_slice(&e.gate_touched)
+	touched := collections.array_to_slice(&e.gate_touched)
 	defer { clear_gates_pending(e) }
 	if e.dirty { return mq_fail(e, "rules changed") }
 	if e.restyle_needed { return mq_fail(e, "a full pass is due") }
@@ -108,38 +108,38 @@ restyle_media :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, pool: ^host.Th
 	// the probe: every element with a rule of a flipped gate among those that match; restyle_roots computes them again and
 	// goes below one only where what it inherits changed
 	Frame :: struct { h: base.Handle, bloom: Bloom, ctx: Elem_Ctx }
-	hits := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	hits := collections.array_make(base.Handle, 0, context.temp_allocator)
+	stack := collections.array_make(Frame, 0, context.temp_allocator)
 	shadows := dom.has_shadow_trees(doc)
 	p.gate_probe = touched
 	root := dom.get(doc, doc.root)
-	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_alloc_append(&stack, Frame{h = c}) }
+	for c := root.last_child; c != base.NIL_HANDLE; c = dom.get(doc, c).prev { collections.array_append(&stack, Frame{h = c}) }
 	for stack.count > 0 {
-		f := collections.array_alloc_pop_or_zero(&stack)
+		f := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, f.h)
 		if n == nil || n.kind != .Element { continue }
 		collect_entries(p, f.h, n, &f.bloom, f.ctx, nil)
 		hit := false
 		for l in p.lists { if l.count > 0 { hit = true; break } }
-		if hit { collections.array_alloc_append(&hits, f.h) }
+		if hit { collections.array_append(&hits, f.h) }
 		child_bloom := f.bloom
 		bloom_add_element(&child_bloom, n)
 		if !shadows {
-			for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_alloc_append(&stack, Frame{h = ch, bloom = child_bloom}) }
+			for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).prev { collections.array_append(&stack, Frame{h = ch, bloom = child_bloom}) }
 			continue
 		}
 		for ch := dom.flat_last_child(doc, f.h); ch != base.NIL_HANDLE; ch = dom.flat_prev(doc, ch) {
-			collections.array_alloc_append(&stack, Frame{h = ch, bloom = child_bloom, ctx = child_ctx(p, f.h, f.ctx, ch)})
+			collections.array_append(&stack, Frame{h = ch, bloom = child_bloom, ctx = child_ctx(p, f.h, f.ctx, ch)})
 		}
 	}
 	p.gate_probe = nil
-	return restyle_roots(e, doc, s, p, collections.array_alloc_slice(&hits), pool)
+	return restyle_roots(e, doc, s, p, collections.array_to_slice(&hits), pool)
 }
 
 @(private)
 clear_gates_pending :: proc(e: ^Engine) {
 	e.gates_pending = false
-	for &t in collections.array_alloc_slice(&e.gate_touched) { t = false }
+	for &t in collections.array_to_slice(&e.gate_touched) { t = false }
 }
 
 @(private)

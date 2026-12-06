@@ -11,7 +11,9 @@ File_Map :: struct {
 }
 
 file_map :: proc(path: string) -> (m: File_Map, ok: bool) {
-	fd := posix.open(strings.clone_to_cstring(context.temp_allocator, path), {})
+	cpath, cerr := strings.clone_to_cstring(path, context.temp_allocator)
+	if cerr != .None { return {}, false }
+	fd := posix.open(cpath, {})
 	if fd < 0 { return {}, false }
 	defer posix.close(fd)
 	st: posix.stat_t

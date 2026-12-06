@@ -108,10 +108,10 @@ js_layout_now :: proc(p: ^Page) -> (^lay.Layout, Viewport) {
 		return jl.result, vp
 	}
 	jl.updates += 1
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	jl.result = jl.embedder.update(jl.embedder.user, p)
 	the_pages.forced_layouts.n += 1
-	the_pages.forced_layouts.ns += i64(os.tick_since(t0))
+	the_pages.forced_layouts.ns += i64(time.monotonic_since(t0))
 	jl.mutations = p.doc.mutations
 	jl.serial = p.styled != nil ? p.styled.serial : 0
 	jl.vp = vp
@@ -207,7 +207,7 @@ used_box_pseudo :: proc(p: ^Page, h: base.Handle, kind: lay.Pseudo_Kind) -> Used
 	l, vp := js_layout_now(p)
 	if l == nil || !l.valid || len(l.anchored) == 0 { return {} }
 	s := f32(vp.scale)
-	for &e in collections.array_alloc_slice(&l.anchored) {
+	for &e in collections.array_to_slice(&l.anchored) {
 		b := &l.boxes.data[e.box]
 		if b.node != h || .Pseudo not_in b.flags || b.pseudo != kind { continue }
 		u := Used_Box{ok = true, width = (b.size.x - b.padding[1] - b.padding[3] - b.border[1] - b.border[3]) / s, height = (b.size.y - b.padding[0] - b.padding[2] - b.border[0] - b.border[2]) / s}
@@ -238,9 +238,9 @@ Element_clientRectsPacked :: proc(c: ^Call, element: Api_Element) -> []u8 {
 	if !g.ok { return nil }
 	// transformed: the bounds of the box, drawn where it is (no fragment is told apart)
 	if !lay.space_plain(l, l.boxes.data[bi].space) { return pack_rects({g.client}) }
-	rects := collections.array_alloc_make(context.temp_allocator, lay.Rect, 4)
+	rects := collections.array_make(lay.Rect, 4, context.temp_allocator)
 	if !lay.box_client_rects(l, view, h, &rects) || rects.count <= 1 { return pack_rects({g.client}) }
-	dom_rects := memory.allocator_make_slice(context.temp_allocator, Api_DomRect, min(rects.count, c.page.settings.dom.max_rects))
+	dom_rects := (memory.make_slice(Api_DomRect, min(rects.count, c.page.settings.dom.max_rects), context.temp_allocator) or_else nil)
 	for &d, i in dom_rects {
 		rc := rects.data[i]
 		d = Api_DomRect{x = f64(rc.min.x / s) - vp.scroll_x, y = f64(rc.min.y / s) - vp.scroll_y, width = f64((rc.max.x - rc.min.x) / s), height = f64((rc.max.y - rc.min.y) / s)}
@@ -250,7 +250,7 @@ Element_clientRectsPacked :: proc(c: ^Call, element: Api_Element) -> []u8 {
 
 @(private)
 pack_rects :: proc(rects: []Api_DomRect) -> []u8 {
-	out := memory.allocator_make_slice(context.temp_allocator, u8, len(rects) * 32)
+	out := (memory.make_slice(u8, len(rects) * 32, context.temp_allocator) or_else nil)
 	for r, i in rects {
 		vals := [4]f64{r.x, r.y, r.width, r.height}
 		for v, k in vals {
@@ -564,7 +564,7 @@ Document_elementFromPoint :: proc(c: ^Call, x: f64, y: f64) -> u64 {
 DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x: f64, y: f64) -> []u8 {
 	p := c.page
 	d := p.doc
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	out := collections.array_make(base.Handle, 0, context.temp_allocator)
 	l, vp := js_layout_now(p)
 	if l == nil || !l.valid || x < 0 || y < 0 || x > vp.width || y > vp.height { return nil }
 	s := f32(vp.scale)
@@ -575,15 +575,15 @@ DocumentOrShadowRoot_elementsFromPointPacked :: proc(c: ^Call, root: Api_Node, x
 		if !jd_is_element(d, cur) { continue }
 		t := dom.retarget(d, cur, r)
 		seen := false
-		for x in collections.array_alloc_slice(&out) { if x == t { seen = true; break } }
-		if !seen { collections.array_alloc_append(&out, t) }
+		for x in collections.array_to_slice(&out) { if x == t { seen = true; break } }
+		if !seen { collections.array_append(&out, t) }
 	}
 	if de := jd_document_element(d); de != base.NIL_HANDLE {
 		seen := false
-		for x in collections.array_alloc_slice(&out) { if x == de { seen = true; break } }
-		if !seen { collections.array_alloc_append(&out, de) }
+		for x in collections.array_to_slice(&out) { if x == de { seen = true; break } }
+		if !seen { collections.array_append(&out, de) }
 	}
-	return pack_handles(collections.array_alloc_slice(&out))
+	return pack_handles(collections.array_to_slice(&out))
 }
 
 ////////////////////////////////
@@ -655,7 +655,7 @@ scroll_document_to :: proc(p: ^Page, x, y: f64, smooth: bool = false) {
 range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo: u32) -> collections.Array(Api_DomRect) {
 	p := c.page
 	d := p.doc
-	out := collections.array_alloc_make(context.temp_allocator, Api_DomRect, 4)
+	out := collections.array_make(Api_DomRect, 4, context.temp_allocator)
 	first := start
 	if n := dom.get(d, start); n != nil && n.kind != .Text && n.kind != .Comment {
 		if ch := dom.child_at(d, start, int(so)); ch != base.NIL_HANDLE { first = ch } else { first = dom.next_skipping_children(d, start, d.root) }
@@ -664,7 +664,7 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 	if n := dom.get(d, end); n != nil && n.kind != .Text && n.kind != .Comment && eo > 0 {
 		if ch := dom.child_at(d, end, int(eo) - 1); ch != base.NIL_HANDLE { last = ch }
 	}
-	seen := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, 8)
+	seen := collections.map_make(base.Handle, bool, 8, context.temp_allocator)
 	limit := p.settings.dom.max_rects
 	l, vp := js_layout_now(p)
 	if l == nil || !l.valid { return out }
@@ -675,10 +675,10 @@ range_rects :: proc(c: ^Call, start: base.Handle, so: u32, end: base.Handle, eo:
 		target := cur
 		if n.kind == .Text { target = n.parent }
 		if n.kind == .Element || n.kind == .Text {
-			if !(collections.map_alloc_has(&seen, target)) {
-				collections.map_alloc_set(&seen, target, true)
+			if !(collections.map_has(&seen, target)) {
+				collections.map_set(&seen, target, true)
 				r, ok := lay.box_of_view(l, view, target)
-				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { collections.array_alloc_append(&out, g.client) }
+				if g := geometry_of_rects(l, vp, target, r, ok); g.ok { collections.array_append(&out, g.client) }
 			}
 		}
 		if cur == last { break }
@@ -691,7 +691,7 @@ Range_boundingRect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Ap
 	if rects.count == 0 { return {} }
 	x0, y0 := rects.data[0].x, rects.data[0].y
 	x1, y1 := x0 + rects.data[0].width, y0 + rects.data[0].height
-	for r in collections.array_alloc_slice(&rects)[1:] {
+	for r in collections.array_to_slice(&rects)[1:] {
 		x0, y0 = min(x0, r.x), min(y0, r.y)
 		x1, y1 = max(x1, r.x + r.width), max(y1, r.y + r.height)
 	}
@@ -700,7 +700,7 @@ Range_boundingRect :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Ap
 
 Range_clientRectsPacked :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> []u8 {
 	rects := range_rects(c, H(start.handle), start_offset, H(end.handle), end_offset)
-	return pack_rects(collections.array_alloc_slice(&rects))
+	return pack_rects(collections.array_to_slice(&rects))
 }
 
 _ :: strings

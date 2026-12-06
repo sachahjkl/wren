@@ -88,7 +88,7 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 		for i := 0; i < len(p.doc.timed); {
 			node := p.doc.timed.data[i]
 			_, has := dom.get_attribute(p.doc, node, dom.TIMED_ATTRIBUTE)
-			if !has || collections.map_alloc_get_or_zero(&t.et_seen, node) { collections.array_alloc_unordered_remove(&p.doc.timed, i); continue }
+			if !has || (collections.map_get(&t.et_seen, node) or_else {}) { collections.unordered_remove(&p.doc.timed, i); continue }
 			i += 1
 			bi := lay.box_index(l, node)
 			if bi == lay.NONE { continue }
@@ -99,7 +99,7 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 
 	best: Lcp_Candidate
 	near := lay.NONE
-	for &b, bi in collections.array_alloc_slice(&l.boxes) {
+	for &b, bi in collections.array_to_slice(&l.boxes) {
 		node := b.node
 		if node == base.NIL_HANDLE || .Anonymous in b.flags || .Dead in b.flags { continue }
 		// a box whose visible part is no larger than the largest candidate so far cannot be the next one: its border box
@@ -218,13 +218,13 @@ lcp_add_entry :: proc(p: ^Page, t: ^Page_Timeline, c: Lcp_Candidate, now_ms: f64
 	// startTime is renderTime (the paint); loadTime is when an image candidate finished loading. Wren does not gate
 	// renderTime behind Timing-Allow-Origin yet, so renderTime is always the real paint time.
 	e := Tl_Entry{
-		name = strings.clone_or_empty(context.allocator, ""),   // LargestContentfulPaint.name is the empty string
+		name = (strings.clone("", context.allocator) or_else ""),   // LargestContentfulPaint.name is the empty string
 		start = now_ms,
 		render_time = now_ms,
 		load_time = c.is_image ? c.load_ms : 0,
 		size = f64(i64(c.area + 0.5)),
-		id = strings.clone_or_empty(context.allocator, id_attr),
-		url = strings.clone_or_empty(context.allocator, c.url),
+		id = (strings.clone(id_attr, context.allocator) or_else ""),
+		url = (strings.clone(c.url, context.allocator) or_else ""),
 		natural_w = c.natural_w,
 		natural_h = c.natural_h,
 		node = c.node,
@@ -235,23 +235,23 @@ lcp_add_entry :: proc(p: ^Page, t: ^Page_Timeline, c: Lcp_Candidate, now_ms: f64
 // Element Timing: an element with an `elementtiming` attribute makes one entry the first time it is painted.
 @(private)
 element_timing_consider :: proc(p: ^Page, t: ^Page_Timeline, node: base.Handle, c: Lcp_Candidate, now_ms: f64) {
-	if collections.map_alloc_get_or_zero(&t.et_seen, node) { return }
+	if (collections.map_get(&t.et_seen, node) or_else {}) { return }
 	identifier, has := dom.get_attribute(p.doc, node, "elementtiming")
 	if !has { return }
-	if (t.et_seen.entries == nil) { t.et_seen = collections.map_alloc_make(context.allocator, base.Handle, bool, 0) }
-	collections.map_alloc_set(&t.et_seen, node, true)
+	if (t.et_seen.entries == nil) { t.et_seen = collections.map_make(base.Handle, bool, 0, context.allocator) }
+	collections.map_set(&t.et_seen, node, true)
 	id_attr := ""
 	if v, ok := dom.get_attribute(p.doc, node, "id"); ok { id_attr = v }
 	name := c.is_image ? c.url : "text"
 	e := Tl_Entry{
-		name = strings.clone_or_empty(context.allocator, name),
+		name = (strings.clone(name, context.allocator) or_else ""),
 		start = now_ms,   // Element Timing startTime is renderTime
 		render_time = now_ms,
 		load_time = c.is_image ? c.load_ms : 0,
 		size = f64(i64(c.area + 0.5)),
-		id = strings.clone_or_empty(context.allocator, id_attr),
-		identifier = strings.clone_or_empty(context.allocator, identifier),
-		url = strings.clone_or_empty(context.allocator, c.url),
+		id = (strings.clone(id_attr, context.allocator) or_else ""),
+		identifier = (strings.clone(identifier, context.allocator) or_else ""),
+		url = (strings.clone(c.url, context.allocator) or_else ""),
 		natural_w = c.natural_w,
 		natural_h = c.natural_h,
 		intersect_rect = c.rect,
@@ -304,14 +304,14 @@ Ls_Boxes :: struct {
 ls_scan_put :: proc(s: ^Ls_Scan, i: int, node: base.Handle, scan: u32, doc: lay.Rect) {
 	if i >= s.node.count {
 		n := max(i + 1, 2 * s.node.count)
-		_ = collections.array_alloc_resize(&s.node, n); _ = collections.array_alloc_resize(&s.scan, n); _ = collections.array_alloc_resize(&s.doc, n)   // (the new entries are zero: scan 0 is no scan)
+		_ = collections.array_resize(&s.node, n); _ = collections.array_resize(&s.scan, n); _ = collections.array_resize(&s.doc, n)   // (the new entries are zero: scan 0 is no scan)
 	}
 	s.node.data[i], s.scan.data[i], s.doc.data[i] = node, scan, doc
 }
 
 @(private)
 ls_boxes_destroy :: proc(b: ^Ls_Boxes) {
-	for s in ([2]^Ls_Scan{&b.prev, &b.cur}) { collections.array_alloc_destroy(&s.node); collections.array_alloc_destroy(&s.scan); collections.array_alloc_destroy(&s.doc) }
+	for s in ([2]^Ls_Scan{&b.prev, &b.cur}) { collections.array_destroy(&s.node); collections.array_destroy(&s.scan); collections.array_destroy(&s.doc) }
 }
 
 // After a frame is laid out, compare where visible non-fixed boxes are to where they were, and record a layout-shift entry
@@ -344,7 +344,7 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 	impact_union: [4]f64
 	have_impact := false
 	max_move := 0.0
-	sources := collections.array_alloc_make(context.temp_allocator, Tl_Source, 0)
+	sources := collections.array_make(Tl_Source, 0, context.temp_allocator)
 
 	// One pass over the boxes: the rects come from the layout's arrays (lay.box_border), the last scan's from flat arrays by
 	// node index. (It was box_of_view and geometry_of_rects for every box and a hash table made per scan: 30 % of a frame of a
@@ -355,7 +355,7 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 	prev, cur := &lb.prev, &lb.cur
 	prev_scroll := lb.prev_scroll
 	near := lay.NONE
-	for &b in collections.array_alloc_slice(&l.boxes) {
+	for &b in collections.array_to_slice(&l.boxes) {
 		node := b.node
 		if node == base.NIL_HANDLE || .Anonymous in b.flags || .Dead in b.flags { continue }
 		cs := b.cs
@@ -387,7 +387,7 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		if !have_impact { impact_union = region; have_impact = true } else { impact_union = rect_union4(impact_union, region) }
 		move := max(abs(dx), abs(dy))
 		if move > max_move { max_move = move }
-		collections.array_alloc_append(&sources, Tl_Source{node = node, prev = was_view, cur = view_rect})
+		collections.array_append(&sources, Tl_Source{node = node, prev = was_view, cur = view_rect})
 	}
 	lb.prev, lb.cur = lb.cur, lb.prev
 	lb.prev_scroll = {vp.scroll_x, vp.scroll_y}
@@ -413,10 +413,10 @@ timeline_layout_shift_check :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view
 		if t.ls_session_value > t.ls_max_session { t.ls_max_session = t.ls_session_value }
 	}
 
-	owned_sources := memory.allocator_make_slice(context.allocator, Tl_Source, sources.count)
-	copy(owned_sources, collections.array_alloc_slice(&sources))
+	owned_sources := (memory.make_slice(Tl_Source, sources.count, context.allocator) or_else nil)
+	copy(owned_sources, collections.array_to_slice(&sources))
 	e := Tl_Entry{
-		name = strings.clone_or_empty(context.allocator, ""),
+		name = (strings.clone("", context.allocator) or_else ""),
 		start = now_ms,
 		value = value,
 		had_input = had_input,
@@ -465,5 +465,5 @@ timeline_visibility_state :: proc(p: ^Page, hidden: bool) {
 	if t.vis_known && t.vis_hidden == hidden { return }
 	t.vis_known = true
 	t.vis_hidden = hidden
-	timeline_add(p, .Visibility_State, Tl_Entry{name = strings.clone_or_empty(context.allocator, hidden ? "hidden" : "visible"), start = page_now_ms(p)})
+	timeline_add(p, .Visibility_State, Tl_Entry{name = (strings.clone(hidden ? "hidden" : "visible", context.allocator) or_else ""), start = page_now_ms(p)})
 }

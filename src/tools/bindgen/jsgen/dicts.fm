@@ -37,8 +37,8 @@ dict_field_kind :: proc(g: ^Gen, t: ^webidl.Type) -> (k: Dict_Field_Kind, name: 
 	case "DOMString", "USVString", "ByteString", "CSSOMString": return .Str, "", 0, false
 	}
 	if r.nullable { return .Value, "", 0, false }
-	if _, ok := collections.map_alloc_get(&g.m.enums, r.name); ok { return .Enum, r.name, 0, false }
-	if _, ok := collections.map_alloc_get(&g.m.dictionaries, r.name); ok {
+	if _, ok := collections.get(&g.m.enums, r.name); ok { return .Enum, r.name, 0, false }
+	if _, ok := collections.get(&g.m.dictionaries, r.name); ok {
 		// a dictionary that contains itself (RouterCondition's `not`) cannot be a struct field: kept as a value
 		if dict_reaches(g, r.name, r.name, 0) { return .Value, "", 0, false }
 		return .Dict, r.name, 0, false
@@ -50,12 +50,12 @@ dict_field_kind :: proc(g: ^Gen, t: ^webidl.Type) -> (k: Dict_Field_Kind, name: 
 @(private)
 dict_reaches :: proc(g: ^Gen, from, target: string, depth: int) -> bool {
 	if depth > 16 { return false }
-	d := collections.map_alloc_get_or_zero(&g.m.dictionaries, from)
+	d := (collections.get(&g.m.dictionaries, from) or_else {})
 	if d == nil { return false }
-	for mb in collections.array_alloc_slice(&d.members) {
+	for mb in collections.to_slice(&d.members) {
 		r := webidl.resolve(g.m, mb.type)
 		if r.kind != .Named || r.nullable { continue }
-		if _, ok := collections.map_alloc_get(&g.m.dictionaries, r.name); !ok { continue }
+		if _, ok := collections.get(&g.m.dictionaries, r.name); !ok { continue }
 		if r.name == target || dict_reaches(g, r.name, target, depth + 1) { return true }
 	}
 	return false
@@ -64,48 +64,48 @@ dict_reaches :: proc(g: ^Gen, from, target: string, depth: int) -> bool {
 // Every dictionary referenced by the glue (or reachable from included interfaces when none specified), bases first.
 @(private)
 collect_dicts :: proc(g: ^Gen) -> []string {
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
-	order := collections.array_alloc_make(context.temp_allocator, string, 0)
+	seen := collections.map_make(string, bool, 64, context.temp_allocator)
+	order := collections.array_make(string, 0, context.temp_allocator)
 	visit :: proc(g: ^Gen, name: string, seen: ^collections.Map(string, bool), order: ^collections.Array(string)) {
-		if collections.map_alloc_get_or_zero(seen, name) { return }
-		d, ok := collections.map_alloc_get(&g.m.dictionaries, name)
+		if (collections.get(seen, name) or_else {}) { return }
+		d, ok := collections.get(&g.m.dictionaries, name)
 		if !ok { return }
-		collections.map_alloc_set(seen, name, true)
+		collections.set(seen, name, true)
 		if d.parent != "" { visit(g, d.parent, seen, order) }
-		for mb in collections.array_alloc_slice(&d.members) {
+		for mb in collections.to_slice(&d.members) {
 			k, n, _, _ := dict_field_kind(g, mb.type)
 			if k == .Dict { visit(g, n, seen, order) }
 		}
-		collections.array_alloc_append(order, name)
+		collections.append(order, name)
 	}
 	if len(g.used_dicts) > 0 {
 		for name in g.used_dicts { visit(g, name, &seen, &order) }
-		return collections.array_alloc_slice(&order)
+		return collections.to_slice(&order)
 	}
 	walk_type :: proc(g: ^Gen, t: ^webidl.Type, seen: ^collections.Map(string, bool), order: ^collections.Array(string)) {
 		if t == nil { return }
 		r := webidl.resolve(g.m, t)
 		if r.kind == .Named {
-			if _, ok := collections.map_alloc_get(&g.m.dictionaries, r.name); ok { visit(g, r.name, seen, order) }
+			if _, ok := collections.get(&g.m.dictionaries, r.name); ok { visit(g, r.name, seen, order) }
 			return
 		}
 		for a in r.args { walk_type(g, a, seen, order) }
 	}
-	for it in collections.array_alloc_slice(&g.included) {
-		for mb in collections.array_alloc_slice(&it.members) {
+	for it in collections.to_slice(&g.included) {
+		for mb in collections.to_slice(&it.members) {
 			for a in mb.args { walk_type(g, a.type, &seen, &order) }
 		}
 	}
-	return collections.array_alloc_slice(&order)
+	return collections.to_slice(&order)
 }
 
 @(private)
 // Whether the dictionary (or one it inherits from) has a required member: converting undefined to it fails.
 dict_has_required :: proc(g: ^Gen, name: string) -> bool {
 	for n := name; n != ""; {
-		d := collections.map_alloc_get_or_zero(&g.m.dictionaries, n)
+		d := (collections.get(&g.m.dictionaries, n) or_else {})
 		if d == nil { return false }
-		for mb in collections.array_alloc_slice(&d.members) { if mb.required { return true } }
+		for mb in collections.to_slice(&d.members) { if mb.required { return true } }
 		n = d.parent
 	}
 	return false

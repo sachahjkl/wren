@@ -42,9 +42,9 @@ Regex :: struct {
 }
 
 regex_destroy :: proc(r: ^Regex) {
-	memory.allocator_free_slice(context.allocator, r.prog); memory.allocator_free_slice(context.allocator, r.classes); memory.allocator_free_string(context.allocator, r.literal)
-	for l in r.lits { memory.allocator_free_string(context.allocator, l) }
-	memory.allocator_free_slice(context.allocator, r.lits)
+	memory.free(r.prog, context.allocator); memory.free(r.classes, context.allocator); memory.free(r.literal, context.allocator)
+	for l in r.lits { memory.free(l, context.allocator) }
+	memory.free(r.lits, context.allocator)
 	r^ = {}
 }
 
@@ -75,39 +75,39 @@ Parser :: struct {
 
 @(private)
 new_node :: proc(p: ^Parser, n: Node) -> i32 {
-	collections.array_alloc_append(&p.nodes, n)
+	collections.append(&p.nodes, n)
 	return i32(p.nodes.count - 1)
 }
 
 regex_compile :: proc(pattern: string, icase: bool) -> (re: Regex, ok: bool) {
 	if len(pattern) == 0 || len(pattern) > REGEX_MAX_PATTERN { return {}, false }
 	p := Parser{s = pattern, icase = icase}
-	p.nodes = collections.array_alloc_make(context.temp_allocator, Node, 32)
-	p.classes = collections.array_alloc_make(context.temp_allocator, [32]u8, 4)
+	p.nodes = collections.array_make(Node, 32, context.temp_allocator)
+	p.classes = collections.array_make([32]u8, 4, context.temp_allocator)
 	root := parse_alt(&p)
 	if p.err || p.pos != len(p.s) { return {}, false }
 
-	prog := collections.array_alloc_make(context.allocator, Inst, 32)
-	if !emit(&p, &prog, root) { collections.array_alloc_destroy(&prog); return {}, false }
-	collections.array_alloc_append(&prog, Inst{op = .Match})
-	if prog.count > REGEX_MAX_PROGRAM { collections.array_alloc_destroy(&prog); return {}, false }
-	re.prog = collections.array_alloc_slice(&prog)
-	re.classes = slice.clone_or_nil(context.allocator, collections.array_alloc_slice(&p.classes))
+	prog := collections.array_make(Inst, 32, context.allocator)
+	if !emit(&p, &prog, root) { collections.destroy(&prog); return {}, false }
+	collections.append(&prog, Inst{op = .Match})
+	if prog.count > REGEX_MAX_PROGRAM { collections.destroy(&prog); return {}, false }
+	re.prog = collections.to_slice(&prog)
+	re.classes = (slice.clone(collections.to_slice(&p.classes), context.allocator) or_else nil)
 	re.icase = icase
 	// The literal runs every match must contain, in this order (a cheap prefilter before the VM): the runs of
 	// literal characters of the top-level concatenation. `literal` is the longest of them.
-	col := Lit_Collector{lit = collections.array_alloc_make(context.temp_allocator, u8, 0), best = collections.array_alloc_make(context.temp_allocator, u8, 0), runs = collections.array_alloc_make(context.temp_allocator, string, 0)}
+	col := Lit_Collector{lit = collections.array_make(u8, 0, context.temp_allocator), best = collections.array_make(u8, 0, context.temp_allocator), runs = collections.array_make(string, 0, context.temp_allocator)}
 	collect_literals(&p, root, &col)
 	col_flush(&col)
 	if col.best.count >= 2 {
-		b := memory.allocator_make_slice(context.allocator, u8, col.best.count)
-		for c, i in collections.array_alloc_slice(&col.best) { b[i] = icase ? base.ascii_lower_byte(c) : c }
+		b := (memory.make_slice(u8, col.best.count, context.allocator) or_else nil)
+		for c, i in collections.to_slice(&col.best) { b[i] = icase ? base.ascii_lower_byte(c) : c }
 		re.literal = string(b)
 	}
 	if col.runs.count > 0 {
-		re.lits = memory.allocator_make_slice(context.allocator, string, col.runs.count)
-		for r, i in collections.array_alloc_slice(&col.runs) {
-			b := memory.allocator_make_slice(context.allocator, u8, len(r))
+		re.lits = (memory.make_slice(string, col.runs.count, context.allocator) or_else nil)
+		for r, i in collections.to_slice(&col.runs) {
+			b := (memory.make_slice(u8, len(r), context.allocator) or_else nil)
 			for k in 0 ..< len(r) { b[k] = icase ? base.ascii_lower_byte(r[k]) : r[k] }
 			re.lits[i] = string(b)
 		}
@@ -128,9 +128,9 @@ Lit_Collector :: struct {
 
 @(private)
 col_flush :: proc(c: ^Lit_Collector) {
-	if c.lit.count > c.best.count { collections.array_alloc_clear(&c.best); collections.array_alloc_append_slice(&c.best, collections.array_alloc_slice(&c.lit)) }
-	if c.lit.count >= 2 && c.runs.count < 6 { collections.array_alloc_append(&c.runs, strings.clone_or_empty(context.temp_allocator, string(collections.array_alloc_slice(&c.lit)))) }
-	collections.array_alloc_clear(&c.lit)
+	if c.lit.count > c.best.count { collections.clear(&c.best); collections.append_slice(&c.best, collections.to_slice(&c.lit)) }
+	if c.lit.count >= 2 && c.runs.count < 6 { collections.append(&c.runs, (strings.clone(string(collections.to_slice(&c.lit)), context.temp_allocator) or_else "")) }
+	collections.clear(&c.lit)
 }
 
 @(private)
@@ -138,7 +138,7 @@ collect_literals :: proc(p: ^Parser, n: i32, c: ^Lit_Collector) {
 	if n < 0 { return }
 	nd := p.nodes.data[n]
 	#partial switch nd.kind {
-	case .Char: collections.array_alloc_append(&c.lit, nd.c)
+	case .Char: collections.append(&c.lit, nd.c)
 	case .Cat:
 		k := nd.a
 		for k >= 0 { collect_literals(p, k, c); k = p.nodes.data[k].next }
@@ -365,7 +365,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 		}
 		if p.icase { fold_case(&bm) }
 		if negate { for i in 0 ..< 32 { bm[i] = ~bm[i] } }
-		collections.array_alloc_append(&p.classes, bm)
+		collections.append(&p.classes, bm)
 		return new_node(p, Node{kind = .Class, class = i32(p.classes.count - 1), next = -1})
 	case '\\':
 		e, has := peek(p)
@@ -377,7 +377,7 @@ parse_atom :: proc(p: ^Parser) -> i32 {
 			p.pos += 1
 			bm: [32]u8
 			class_add_escape(&bm, e)
-			collections.array_alloc_append(&p.classes, bm)
+			collections.append(&p.classes, bm)
 			return new_node(p, Node{kind = .Class, class = i32(p.classes.count - 1), next = -1})
 		}
 		b, okc := parse_escape_char(p)
@@ -412,16 +412,16 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Empty:
 	case .Char:
 		if p.icase && is_alnum(nd.c) && !(nd.c >= '0' && nd.c <= '9') {
-			collections.array_alloc_append(prog, Inst{op = .Char2, c1 = base.ascii_lower_byte(nd.c), c2 = base.ascii_lower_byte(nd.c) - 32})
+			collections.append(prog, Inst{op = .Char2, c1 = base.ascii_lower_byte(nd.c), c2 = base.ascii_lower_byte(nd.c) - 32})
 		} else {
-			collections.array_alloc_append(prog, Inst{op = .Char, c1 = nd.c})
+			collections.append(prog, Inst{op = .Char, c1 = nd.c})
 		}
-	case .Any: collections.array_alloc_append(prog, Inst{op = .Any})
-	case .Class: collections.array_alloc_append(prog, Inst{op = .Class, x = nd.class})
-	case .Bol: collections.array_alloc_append(prog, Inst{op = .Bol})
-	case .Eol: collections.array_alloc_append(prog, Inst{op = .Eol})
-	case .Word_B: collections.array_alloc_append(prog, Inst{op = .Word_B})
-	case .Not_Word_B: collections.array_alloc_append(prog, Inst{op = .Not_Word_B})
+	case .Any: collections.append(prog, Inst{op = .Any})
+	case .Class: collections.append(prog, Inst{op = .Class, x = nd.class})
+	case .Bol: collections.append(prog, Inst{op = .Bol})
+	case .Eol: collections.append(prog, Inst{op = .Eol})
+	case .Word_B: collections.append(prog, Inst{op = .Word_B})
+	case .Not_Word_B: collections.append(prog, Inst{op = .Not_Word_B})
 	case .Cat:
 		c := nd.a
 		for c >= 0 {
@@ -431,11 +431,11 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 	case .Alt:
 		// split L1, L2; L1: a; jmp end; L2: b; end:
 		split := prog.count
-		collections.array_alloc_append(prog, Inst{op = .Split})
+		collections.append(prog, Inst{op = .Split})
 		prog.data[split].x = i32(prog.count)
 		if !emit(p, prog, nd.a) { return false }
 		jmp := prog.count
-		collections.array_alloc_append(prog, Inst{op = .Jmp})
+		collections.append(prog, Inst{op = .Jmp})
 		prog.data[split].y = i32(prog.count)
 		if !emit(p, prog, nd.b) { return false }
 		prog.data[jmp].x = i32(prog.count)
@@ -449,27 +449,27 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		if nd.max < 0 {
 			// L: split body, end; body; jmp L
 			l := prog.count
-			collections.array_alloc_append(prog, Inst{op = .Split})
+			collections.append(prog, Inst{op = .Split})
 			prog.data[l].x = i32(prog.count)
 			if !emit(p, prog, child) { return false }
-			collections.array_alloc_append(prog, Inst{op = .Jmp, x = i32(l)})
+			collections.append(prog, Inst{op = .Jmp, x = i32(l)})
 			prog.data[l].y = i32(prog.count)
 		} else {
 			// (max-min) optional copies, each a split to the common end
-			splits := collections.array_alloc_make(context.temp_allocator, int, 0)
+			splits := collections.array_make(int, 0, context.temp_allocator)
 			for _ in nd.min ..< nd.max {
 				s := prog.count
-				collections.array_alloc_append(prog, Inst{op = .Split})
+				collections.append(prog, Inst{op = .Split})
 				prog.data[s].x = i32(prog.count)
-				collections.array_alloc_append(&splits, s)
+				collections.append(&splits, s)
 				if !emit(p, prog, child) { return false }
 			}
-			for s in collections.array_alloc_slice(&splits) { prog.data[s].y = i32(prog.count) }
+			for s in collections.to_slice(&splits) { prog.data[s].y = i32(prog.count) }
 		}
 	case .Look:
 		// Look: x = sub-program start (right after), y = next pc after the sub-program
 		l := prog.count
-		collections.array_alloc_append(prog, Inst{op = .Look, neg = nd.neg})
+		collections.append(prog, Inst{op = .Look, neg = nd.neg})
 		prog.data[l].x = i32(prog.count)
 		child := nd.a
 		saved := p.nodes.data[child].next
@@ -477,7 +477,7 @@ emit :: proc(p: ^Parser, prog: ^collections.Array(Inst), n: i32) -> bool {
 		ok := emit(p, prog, child)
 		p.nodes.data[child].next = saved
 		if !ok { return false }
-		collections.array_alloc_append(prog, Inst{op = .Match})
+		collections.append(prog, Inst{op = .Match})
 		prog.data[l].y = i32(prog.count)
 	}
 	return true
@@ -494,7 +494,7 @@ Regex_Scratch :: struct {
 }
 
 regex_scratch_destroy :: proc(s: ^Regex_Scratch) {
-	memory.allocator_free_slice(context.allocator, s.dense_a); memory.allocator_free_slice(context.allocator, s.dense_b); memory.allocator_free_slice(context.allocator, s.sparse_a); memory.allocator_free_slice(context.allocator, s.sparse_b); memory.allocator_free_slice(context.allocator, s.stack)
+	memory.free(s.dense_a, context.allocator); memory.free(s.dense_b, context.allocator); memory.free(s.sparse_a, context.allocator); memory.free(s.sparse_b, context.allocator); memory.free(s.stack, context.allocator)
 	s^ = {}
 }
 
@@ -503,9 +503,9 @@ scratch_ensure :: proc(s: ^Regex_Scratch, n: int) {
 	if s.cap >= n { return }
 	regex_scratch_destroy(s)
 	m := max(n, 256)
-	s.dense_a = memory.allocator_make_slice(context.allocator, i32, int(m)); s.dense_b = memory.allocator_make_slice(context.allocator, i32, int(m))
-	s.sparse_a = memory.allocator_make_slice(context.allocator, i32, int(m)); s.sparse_b = memory.allocator_make_slice(context.allocator, i32, int(m))
-	s.stack = memory.allocator_make_slice(context.allocator, i32, int(m * 2 + 8))
+	s.dense_a = (memory.make_slice(i32, int(m), context.allocator) or_else nil); s.dense_b = (memory.make_slice(i32, int(m), context.allocator) or_else nil)
+	s.sparse_a = (memory.make_slice(i32, int(m), context.allocator) or_else nil); s.sparse_b = (memory.make_slice(i32, int(m), context.allocator) or_else nil)
+	s.stack = (memory.make_slice(i32, int(m * 2 + 8), context.allocator) or_else nil)
 	s.cap = m
 }
 

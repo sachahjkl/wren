@@ -56,7 +56,7 @@ pdb_open :: proc(exe: string, base: u64, size: u64) -> (s: Pdb_Session, why: str
 	s.handle = win.HANDLE(uintptr(SESSION_HANDLE))
 	SymSetOptions(SYMOPT_UNDNAME_LOAD_LINES)
 	if !SymInitializeW(s.handle, win.utf8_to_wstring(filepath.parent(full), context.temp_allocator), false) { return s, "SymInitialize failed" }
-	if SymLoadModuleExW(s.handle, nil, win.utf8_to_wstring(full, context.temp_allocator), nil, base, u32(size), nil, 0) == 0 { return s, fmt.printf_alloc(context.temp_allocator, "DbgHelp cannot load %s", fmt.value(exe)) }
+	if SymLoadModuleExW(s.handle, nil, win.utf8_to_wstring(full, context.temp_allocator), nil, base, u32(size), nil, 0) == 0 { return s, fmt.temp("DbgHelp cannot load {}", exe) }
 	return s, ""
 }
 
@@ -71,10 +71,10 @@ pdb_name :: proc(s: ^Pdb_Session, address: u64) -> string {
 	if !SymFromAddrW(s.handle, address, &displacement, &sym) { return "" }
 	wide, _ := win.utf16_to_utf8(sym.name[:sym.name_len], context.temp_allocator)
 	name, file := toolbox.odin_symbol(wide)   // (named as the crash reports name it)
-	if file != "" { name = fmt.printf_alloc(context.temp_allocator, "%s  (%s)", fmt.value(name), fmt.value(file)) }
+	if file != "" { name = fmt.temp("{}  ({})", name, file) }
 	line := Line_Info{size_of_struct = size_of(Line_Info)}
 	line_displacement: u32
-	if !SymGetLineFromAddrW64(s.handle, address, &line_displacement, &line) { return fmt.printf_alloc(context.temp_allocator, "%s+0x%X", fmt.value(name), fmt.value(displacement)) }
+	if !SymGetLineFromAddrW64(s.handle, address, &line_displacement, &line) { return fmt.temp("{}+0x{:X}", name, displacement) }
 	where_, _ := win.wstring_to_utf8(win.wstring(line.file_name), -1, context.temp_allocator)
-	return strings.clone_or_empty(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s+0x%X  %s:%d", fmt.value(name), fmt.value(displacement), fmt.value(where_), fmt.value(line.line_number)))
+	return (strings.clone(fmt.temp("{}+0x{:X}  {}:{}", name, displacement, where_, line.line_number), context.temp_allocator) or_else "")
 }

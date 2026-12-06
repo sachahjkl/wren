@@ -33,23 +33,23 @@ Journal :: struct {
 
 journal_init :: proc(j: ^Journal, cap: int) {
 	j.cap = max(cap, 1)
-	j.entries = collections.array_alloc_make(context.allocator, Log_Entry, min(j.cap, 1024))
+	j.entries = collections.array_make(Log_Entry, min(j.cap, 1024), context.allocator)
 }
 
 journal_destroy :: proc(j: ^Journal) {
 	journal_clear(j)
-	collections.array_alloc_destroy(&j.entries)
+	collections.destroy(&j.entries)
 }
 
 @(private)
 log_entry_free :: proc(e: ^Log_Entry) {
-	memory.allocator_free_string(context.allocator, e.url); memory.allocator_free_string(context.allocator, e.doc); memory.allocator_free_string(context.allocator, e.rule)
+	memory.free(e.url, context.allocator); memory.free(e.doc, context.allocator); memory.free(e.rule, context.allocator)
 	e^ = {}
 }
 
 journal_clear :: proc(j: ^Journal) {
-	for &e in collections.array_alloc_slice(&j.entries) { log_entry_free(&e) }
-	collections.array_alloc_clear(&j.entries)
+	for &e in collections.to_slice(&j.entries) { log_entry_free(&e) }
+	collections.clear(&j.entries)
 	j.start = 0
 	j.version += 1
 }
@@ -64,9 +64,9 @@ journal_get :: proc(j: ^Journal, i: int) -> ^Log_Entry {
 
 journal_add :: proc(j: ^Journal, e: Log_Entry) {
 	c := e
-	c.url, c.doc, c.rule = strings.clone_or_empty(context.allocator, e.url), strings.clone_or_empty(context.allocator, e.doc), strings.clone_or_empty(context.allocator, e.rule)
+	c.url, c.doc, c.rule = (strings.clone(e.url, context.allocator) or_else ""), (strings.clone(e.doc, context.allocator) or_else ""), (strings.clone(e.rule, context.allocator) or_else "")
 	if j.entries.count < j.cap {
-		collections.array_alloc_append(&j.entries, c)
+		collections.append(&j.entries, c)
 	} else {
 		slot := &j.entries.data[j.start]
 		log_entry_free(slot)
@@ -79,12 +79,12 @@ journal_add :: proc(j: ^Journal, e: Log_Entry) {
 
 journal_resize :: proc(j: ^Journal, cap: int) {
 	// compact into chronological order, then drop the oldest beyond the new capacity
-	ordered := collections.array_alloc_make(context.temp_allocator, Log_Entry, j.entries.count)
-	for i in 0 ..< j.entries.count { collections.array_alloc_append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
+	ordered := collections.array_make(Log_Entry, j.entries.count, context.temp_allocator)
+	for i in 0 ..< j.entries.count { collections.append(&ordered, j.entries.data[(j.start + i) % j.entries.count]) }
 	drop := max(ordered.count - max(cap, 1), 0)
 	for i in 0 ..< drop { log_entry_free(&ordered.data[i]) }
-	collections.array_alloc_clear(&j.entries)
-	collections.array_alloc_append_slice(&j.entries, collections.array_alloc_slice(&ordered)[drop:])
+	collections.clear(&j.entries)
+	collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
 	j.start = 0
 	j.cap = max(cap, 1)
 	j.version += 1

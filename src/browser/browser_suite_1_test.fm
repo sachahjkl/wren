@@ -152,15 +152,15 @@ cx_same :: proc(t: ^testing.T, f: ^Cx, what: string, scroll: f32 = 0, tol: int =
 	stats := composite_stats
 	b := cx_paint(f, false, scroll)
 	worst, count := cx_diff(a, b)
-	log.info(fmt.printf_alloc(context.temp_allocator, "%s: %d of %d bytes differ, worst %d; %v", fmt.value(what), fmt.value(count), fmt.value(len(a)), fmt.value(worst), fmt.value("<Composite_Stats>")))
+	log.info(fmt.temp("{}: {} of {} bytes differ, worst {}; {}", what, count, len(a), worst, "<Composite_Stats>"))
 	// Under Vulkan (lavapipe on Linux), a replayed scroll matrix can shift a single conic-gradient or rounded-edge
 	// pixel by 1 ULP; keep exact `worst <= tol` on Direct3D 12 and allow at most a couple of seam pixels on Vulkan.
 	ok := worst <= tol
 	if render.renderer_backend(&f.r) == .Vulkan {
 		if !ok && count <= 8 && worst <= 24 { ok = true }
 	}
-	testing.expectf(t, ok, "%s: composited differs from direct drawing (%d bytes, worst %d; %v)", fmt.value(what), fmt.value(count), fmt.value(worst), fmt.value("<Composite_Stats>"), loc = loc)
-	testing.expectf(t, stats.replayed > 0, "%s: something was replayed (%v)", fmt.value(what), fmt.value("<Composite_Stats>"), loc = loc)
+	testing.expectf(t, ok, "{}: composited differs from direct drawing ({} bytes, worst {}; {})", what, count, worst, "<Composite_Stats>", loc = loc)
+	testing.expectf(t, stats.replayed > 0, "{}: something was replayed ({})", what, "<Composite_Stats>", loc = loc)
 	return
 }
 
@@ -245,14 +245,14 @@ legend { margin-left: 12px; padding: 0 6px; font-size: 16px }
 // compositor draws what direct drawing draws, and what it draws is masked.
 @(private = "file")
 masks_clip_text_fieldset :: proc(t: ^testing.T) {
-	f := memory.allocator_new(context.allocator, Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cx_open(f, MASK_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)
 	cx_same(t, f, "masks, clip text, fieldset")
 	again := cx_same(t, f, "masks scrolled", 9)
-	testing.expectf(t, again == 0, "scrolling masked content records nothing (%d)", fmt.value(again))
+	testing.expectf(t, again == 0, "scrolling masked content records nothing ({})", again)
 	img := cx_paint(f, false)
 	px :: proc(img: []u8, x, y: f32) -> [3]int {
 		o := (int(y) * COMP_SIZE.x + int(x)) * 4
@@ -265,23 +265,23 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 	// fade: opaque red on the left, white on the right
 	fr := rect(f, "fade")
 	l, r := px(img, fr.min.x + 2, fr.min.y + 20), px(img, fr.max.x - 1, fr.min.y + 20)
-	testing.expectf(t, l[0] > 200 && l[1] < 70, "masked start %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(l[0]), fmt.value(l[1]), fmt.value(l[2]))))
-	testing.expectf(t, r[0] > 240 && r[1] > 240 && r[2] > 240, "masked end %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(r[0]), fmt.value(r[1]), fmt.value(r[2]))))
+	testing.expectf(t, l[0] > 200 && l[1] < 70, "masked start {}", fmt.temp("[{}, {}, {}]", l[0], l[1], l[2]))
+	testing.expectf(t, r[0] > 240 && r[1] > 240 && r[2] > 240, "masked end {}", fmt.temp("[{}, {}, {}]", r[0], r[1], r[2]))
 	// a 30 px disc in the middle of the green box: green at its center, white in the corners
 	dr := rect(f, "dot")
 	cpx := px(img, (dr.min.x + dr.max.x) * 0.5, (dr.min.y + dr.max.y) * 0.5)
 	corner := px(img, dr.min.x + 3, dr.min.y + 3)
-	testing.expectf(t, cpx[1] > 100 && cpx[0] < 80, "disc center %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(cpx[0]), fmt.value(cpx[1]), fmt.value(cpx[2]))))
-	testing.expectf(t, corner == {255, 255, 255}, "outside the disc %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(corner[0]), fmt.value(corner[1]), fmt.value(corner[2]))))
+	testing.expectf(t, cpx[1] > 100 && cpx[0] < 80, "disc center {}", fmt.temp("[{}, {}, {}]", cpx[0], cpx[1], cpx[2]))
+	testing.expectf(t, corner == {255, 255, 255}, "outside the disc {}", fmt.temp("[{}, {}, {}]", corner[0], corner[1], corner[2]))
 	// luminance: the top shows, the bottom does not
 	lr := rect(f, "lum")
 	top, bottom := px(img, lr.min.x + 30, lr.min.y + 2), px(img, lr.min.x + 30, lr.max.y - 2)
-	testing.expectf(t, top[1] < 120 && bottom[0] > 235 && bottom[1] > 235, "luminance mask top %v bottom %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(top[0]), fmt.value(top[1]), fmt.value(top[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(bottom[0]), fmt.value(bottom[1]), fmt.value(bottom[2]))))
+	testing.expectf(t, top[1] < 120 && bottom[0] > 235 && bottom[1] > 235, "luminance mask top {} bottom {}", fmt.temp("[{}, {}, {}]", top[0], top[1], top[2]), fmt.temp("[{}, {}, {}]", bottom[0], bottom[1], bottom[2]))
 	// exclude: the top half minus its left half, plus the bottom-left quarter
 	xr := rect(f, "xor")
 	tl, tr := px(img, xr.min.x + 10, xr.min.y + 10), px(img, xr.max.x - 10, xr.min.y + 10)
 	bl, br := px(img, xr.min.x + 10, xr.max.y - 10), px(img, xr.max.x - 10, xr.max.y - 10)
-	testing.expectf(t, tl == {255, 255, 255} && tr != {255, 255, 255} && bl != {255, 255, 255} && br == {255, 255, 255}, "exclude: %v %v %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(tl[0]), fmt.value(tl[1]), fmt.value(tl[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(tr[0]), fmt.value(tr[1]), fmt.value(tr[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(bl[0]), fmt.value(bl[1]), fmt.value(bl[2]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(br[0]), fmt.value(br[1]), fmt.value(br[2]))))
+	testing.expectf(t, tl == {255, 255, 255} && tr != {255, 255, 255} && bl != {255, 255, 255} && br == {255, 255, 255}, "exclude: {} {} {} {}", fmt.temp("[{}, {}, {}]", tl[0], tl[1], tl[2]), fmt.temp("[{}, {}, {}]", tr[0], tr[1], tr[2]), fmt.temp("[{}, {}, {}]", bl[0], bl[1], bl[2]), fmt.temp("[{}, {}, {}]", br[0], br[1], br[2]))
 	// clip text: the gradient through the glyphs, the box itself white, no gray of the text color
 	cr := rect(f, "ct")
 	colored, gray := 0, 0
@@ -292,22 +292,22 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 			if abs(p[0] - p[1]) < 12 && abs(p[1] - p[2]) < 12 && p[0] < 180 { gray += 1 }
 		}
 	}
-	testing.expectf(t, colored > 150 && gray < 5, "background-clip: text: %d gradient pixels, %d gray", fmt.value(colored), fmt.value(gray))
+	testing.expectf(t, colored > 150 && gray < 5, "background-clip: text: {} gradient pixels, {} gray", colored, gray)
 	testing.expectf(t, px(img, cr.max.x - 2, cr.min.y + 2) == {255, 255, 255}, "around the glyphs the box shows nothing")
 	// the fieldset's top border runs through the legend's middle, interrupted behind it
 	fs, lg := rect(f, "fs"), rect(f, "lg")
 	mid := (lg.min.y + lg.max.y) * 0.5
-	testing.expectf(t, lg.min.y < fs.min.y + 2 && lg.min.x > fs.min.x + 20, "the legend is on the top border ((%.1f,%.1f) in (%.1f,%.1f))", fmt.value(lg.min.x), fmt.value(lg.min.y), fmt.value(fs.min.x), fmt.value(fs.min.y))
+	testing.expectf(t, lg.min.y < fs.min.y + 2 && lg.min.x > fs.min.x + 20, "the legend is on the top border (({:.1f},{:.1f}) in ({:.1f},{:.1f}))", lg.min.x, lg.min.y, fs.min.x, fs.min.y)
 	border := px(img, fs.min.x + 6, mid)
-	testing.expectf(t, border[2] > 150 && border[0] < 90, "top border at the legend's middle %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(border[0]), fmt.value(border[1]), fmt.value(border[2]))))
-	testing.expectf(t, px(img, lg.min.x + 1, mid) == {255, 255, 255}, "the border stops at the legend's border box %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(px(img, lg.min.x + 1, mid)[0]), fmt.value(px(img, lg.min.x + 1, mid)[1]), fmt.value(px(img, lg.min.x + 1, mid)[2]))))
+	testing.expectf(t, border[2] > 150 && border[0] < 90, "top border at the legend's middle {}", fmt.temp("[{}, {}, {}]", border[0], border[1], border[2]))
+	testing.expectf(t, px(img, lg.min.x + 1, mid) == {255, 255, 255}, "the border stops at the legend's border box {}", fmt.temp("[{}, {}, {}]", px(img, lg.min.x + 1, mid)[0], px(img, lg.min.x + 1, mid)[1], px(img, lg.min.x + 1, mid)[2]))
 	above := px(img, fs.min.x + 6, fs.min.y + 1)
-	testing.expectf(t, above == {255, 255, 255}, "above the moved border: nothing %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(above[0]), fmt.value(above[1]), fmt.value(above[2]))))
+	testing.expectf(t, above == {255, 255, 255}, "above the moved border: nothing {}", fmt.temp("[{}, {}, {}]", above[0], above[1], above[2]))
 	// a border through the legend's middle at a fractional y (a 20 px legend on a 3 px border: 8.5 px down): the pixel
 	// row the border only partly covers is not drawn behind the legend either (its text is white: all white)
 	fs2, lg2 := rect(f, "fs2"), rect(f, "lg2")
 	shift, _, ok := lay.fieldset_border(&f.l, lay.box_index(&f.l, dom.find_by_id(f.doc, "fs2")))
-	testing.expectf(t, ok && shift != f32(int(shift)), "a fractional shift (%v)", fmt.value(shift))
+	testing.expectf(t, ok && shift != f32(int(shift)), "a fractional shift ({})", shift)
 	for composited in ([2]bool{false, true}) {
 		pic := cx_paint(f, composited)
 		leaked := 0
@@ -316,32 +316,32 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 				if px(pic, x, y) != {255, 255, 255} { leaked += 1 }
 			}
 		}
-		testing.expectf(t, leaked == 0, "composited %v: %d pixels of the border behind the legend (%.1f,%.1f)", fmt.value(composited), fmt.value(leaked), fmt.value(lg2.min.x), fmt.value(lg2.min.y))
+		testing.expectf(t, leaked == 0, "composited {}: {} pixels of the border behind the legend ({:.1f},{:.1f})", composited, leaked, lg2.min.x, lg2.min.y)
 	}
 }
 
 @(private = "file")
 composited_pages :: proc(t: ^testing.T) {
-	f := memory.allocator_new(context.allocator, Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cx_open(f, COMP_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)   // the glyph atlas fills in the same order for both
 	first := cx_same(t, f, "first frame")
-	testing.expectf(t, first > 2, "several chunks recorded (%d)", fmt.value(first))
+	testing.expectf(t, first > 2, "several chunks recorded ({})", first)
 	cx_same(t, f, "scrolled down", 57)   // records what comes into view
 	// the document scrolls back between both: only the replay matrix changes
 	again := cx_same(t, f, "scrolled", 30)
-	testing.expectf(t, again == 0, "scrolling records nothing (%d)", fmt.value(again))
+	testing.expectf(t, again == 0, "scrolling records nothing ({})", again)
 	// a container scrolls: one slot changes
 	sc := dom.find_by_id(f.doc, "sc")
-	collections.map_alloc_set(&f.l.scroll, sc, [2]f32{0, 23})
+	collections.set(&f.l.scroll, sc, [2]f32{0, 23})
 	moved := cx_same(t, f, "container scrolled")
-	testing.expectf(t, moved == 0, "scrolling a container records nothing (%d)", fmt.value(moved))
+	testing.expectf(t, moved == 0, "scrolling a container records nothing ({})", moved)
 	// the document scrolls across: as down, only the replay matrix changes
 	lay.set_doc_scroll_x(&f.l, 11)
 	across := cx_same(t, f, "scrolled across", 30)
-	testing.expectf(t, across == 0, "scrolling across records nothing (%d)", fmt.value(across))
+	testing.expectf(t, across == 0, "scrolling across records nothing ({})", across)
 	lay.set_doc_scroll_x(&f.l, 0)
 }
 
@@ -356,8 +356,8 @@ html, body { margin: 0; background: #fff; font-size: 13px }
 
 @(private = "file")
 transforms_move_slots :: proc(t: ^testing.T) {
-	f := memory.allocator_new(context.allocator, Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cx_open(f, TRANSFORM_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)
@@ -365,34 +365,34 @@ transforms_move_slots :: proc(t: ^testing.T) {
 	cx_same(t, f, "scrolled under fixed and sticky boxes", 40, 2)
 	// a transform animation: the refresh path gives the space another matrix
 	turned := -1
-	for &sp, i in collections.array_alloc_slice(&f.l.spaces) { if sp.kind == .Transform && sp.data.transform.mat[1] != 0 { turned = i } }
+	for &sp, i in collections.to_slice(&f.l.spaces) { if sp.kind == .Transform && sp.data.transform.mat[1] != 0 { turned = i } }
 	testing.expect(t, turned >= 0)
 	f.l.spaces.data[turned].data.transform.mat = lay.mat_mul(f.l.spaces.data[turned].data.transform.mat, lay.Matrix{0.96, 0.28, -0.28, 0.96, 0, 0})
 	f.l.passes[.Refresh] += 1
 	n := cx_same(t, f, "rotated further", 40, 2)
-	testing.expectf(t, n == 0, "a moved transform records nothing (%d)", fmt.value(n))
+	testing.expectf(t, n == 0, "a moved transform records nothing ({})", n)
 }
 
 @(private = "file")
 recording_follows_changes :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
-	for i in 0 ..< 60 { fmt.printf_builder(&sb, `<p id="p%d">Paragraph %d with a little text.</p>`, fmt.value(i), fmt.value(i)) }
-	strings.allocator_builder_append_string(&sb, `</body></html>`)
-	f := memory.allocator_new(context.allocator, Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
-	if !cx_open(f, strings.allocator_builder_to_string(&sb)) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; font-size: 12px } p { margin: 2px 6px; padding: 1px; background: #e7f5ff }</style></head><body>`)
+	for i in 0 ..< 60 { fmt.write(&sb, `<p id="p{}">Paragraph {} with a little text.</p>`, i, i) }
+	strings.builder_write_string(&sb, `</body></html>`)
+	f := (memory.new(Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
+	if !cx_open(f, strings.to_string(&sb)) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	at :: 650   // paragraphs 32 to 47 show
 	cx_paint(f, false, at)
 	total := cx_same(t, f, "paragraphs", at)
-	c := collections.map_alloc_get_or_zero(&comps, &f.l)
-	testing.expectf(t, total >= 4 && c.chunks.count >= 4, "several chunks (%d recorded, %d chunks)", fmt.value(total), fmt.value(c.chunks.count))
+	c := (collections.get(&comps, &f.l) or_else {})
+	testing.expectf(t, total >= 4 && c.chunks.count >= 4, "several chunks ({} recorded, {} chunks)", total, c.chunks.count)
 	// a paint value changes (a new style record for one paragraph, as a hover restyle gives): one chunk records again
 	p44 := dom.find_by_id(f.doc, "p44")
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.node != p44 || it.kind != .Box { continue }
-		nc := memory.allocator_new(context.temp_allocator, style.Computed)
+		nc := (memory.new(style.Computed, context.temp_allocator) or_else nil)
 		nc^ = it.cs^
 		nc.background_color = {1, 0.8, 0.2, 1}
 		it.cs = nc
@@ -400,29 +400,29 @@ recording_follows_changes :: proc(t: ^testing.T) {
 	f.l.restyled += 1
 	f.l.passes[.Refresh] += 1
 	n := cx_same(t, f, "a background color changed", at)
-	testing.expectf(t, n == 1, "one chunk recorded again (%d)", fmt.value(n))
+	testing.expectf(t, n == 1, "one chunk recorded again ({})", n)
 	// a layout pass that changes one paragraph's text: the chunks before it keep their pictures
 	// pictures by content, before
-	versions := collections.map_alloc_make(context.temp_allocator, u64, u64, c.chunks.count)
-	for ch in collections.array_alloc_slice(&c.chunks) { if ch.recorded && ch.pic != nil { collections.map_alloc_set(&versions, ch.sig, ch.pic.version) } }
+	versions := collections.map_make(u64, u64, c.chunks.count, context.temp_allocator)
+	for ch in collections.to_slice(&c.chunks) { if ch.recorded && ch.pic != nil { collections.set(&versions, ch.sig, ch.pic.version) } }
 	dom.set_text_content(f.doc, dom.find_by_id(f.doc, "p40"), "Paragraph forty, longer now: it wraps onto a second line because it holds much more text than before.")
 	old := f.st
 	f.st = style.compute_styles(f.eng, f.doc, {})
 	cx_layout(f)
 	style.styled_destroy(old)
 	m := cx_same(t, f, "after a layout pass", at)
-	c = collections.map_alloc_get_or_zero(&comps, &f.l)
+	c = (collections.get(&comps, &f.l) or_else {})
 	kept, changed := 0, 0
-	for ch in collections.array_alloc_slice(&c.chunks) {
+	for ch in collections.to_slice(&c.chunks) {
 		if !ch.visible || ch.immediate { continue }
-		if v, ok := collections.map_alloc_get(&versions, ch.sig); ok {
+		if v, ok := collections.get(&versions, ch.sig); ok {
 			kept += 1
-			testing.expectf(t, ch.pic.version == v, "chunk [%d, %d): same content, not recorded again", fmt.value(ch.first), fmt.value(ch.end))
+			testing.expectf(t, ch.pic.version == v, "chunk [{}, {}): same content, not recorded again", ch.first, ch.end)
 		} else {
 			changed += 1
 		}
 	}
-	testing.expectf(t, kept > 0 && m == changed, "a layout pass records the changed chunks only (%d recorded, %d changed, %d kept, %d before)", fmt.value(m), fmt.value(changed), fmt.value(kept), fmt.value(total))
+	testing.expectf(t, kept > 0 && m == changed, "a layout pass records the changed chunks only ({} recorded, {} changed, {} kept, {} before)", m, changed, kept, total)
 }
 
 // Text through the browser's text stack: fallback (the arrow in a Latin font, emoji), ligatures, bidi (an Arabic
@@ -449,18 +449,18 @@ p { margin: 3px 6px }
 
 @(private = "file")
 multilingual_text :: proc(t: ^testing.T) {
-	f := memory.allocator_new(context.allocator, Cx)
-	defer memory.allocator_free_ptr(context.allocator, f)
+	f := (memory.new(Cx, context.allocator) or_else nil)
+	defer memory.free(f, context.allocator)
 	if !cx_open(f, TEXT_PAGE, real = true) { testing.fail_now(t, "no D3D11 device (WARP) or Segoe UI") }
 	defer cx_close(f)
 	cx_paint(f, false)   // the glyph atlas fills in the same order for both
 	cx_same(t, f, "multilingual text", 0, 2)
 	again := cx_same(t, f, "multilingual text scrolled", 31, 2)
-	testing.expectf(t, again == 0, "scrolling text records nothing (%d)", fmt.value(again))
+	testing.expectf(t, again == 0, "scrolling text records nothing ({})", again)
 	// the atlas pages its glyphs are on are cleared: every picture with text is stale and records again
 	font.clear_atlas(&f.fonts)
 	n := cx_same(t, f, "after the glyph atlas was cleared", 31, 2)
-	testing.expectf(t, n > 0, "pictures with text recorded again (%d)", fmt.value(n))
+	testing.expectf(t, n > 0, "pictures with text recorded again ({})", n)
 }
 ////////////////////////////////
 // 3D planes: the same pixels composited and drawn directly, and what is on screen where it should be.
@@ -489,8 +489,8 @@ planes_paint_members_of_a_3d_context :: proc(t: ^testing.T) {
 	defer cx_close(&f)
 	for composited in ([]bool{true, false}) {
 		img := cx_paint(&f, composited)
-		testing.expectf(t, cx_px(img, 100, 90) == {255, 0, 0, 255}, "composited %v: the member plane shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 100, 90)[0]), fmt.value(cx_px(img, 100, 90)[1]), fmt.value(cx_px(img, 100, 90)[2]), fmt.value(cx_px(img, 100, 90)[3]))))
-		testing.expectf(t, cx_px(img, 220, 50) == {0, 0, 255, 255}, "composited %v: the second member (outside its root's own box) shows: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 220, 50)[0]), fmt.value(cx_px(img, 220, 50)[1]), fmt.value(cx_px(img, 220, 50)[2]), fmt.value(cx_px(img, 220, 50)[3]))))
+		testing.expectf(t, cx_px(img, 100, 90) == {255, 0, 0, 255}, "composited {}: the member plane shows: {}", composited, fmt.temp("[{}, {}, {}, {}]", cx_px(img, 100, 90)[0], cx_px(img, 100, 90)[1], cx_px(img, 100, 90)[2], cx_px(img, 100, 90)[3]))
+		testing.expectf(t, cx_px(img, 220, 50) == {0, 0, 255, 255}, "composited {}: the second member (outside its root's own box) shows: {}", composited, fmt.temp("[{}, {}, {}, {}]", cx_px(img, 220, 50)[0], cx_px(img, 220, 50)[1], cx_px(img, 220, 50)[2], cx_px(img, 220, 50)[3]))
 	}
 }
 // Planes: a plane whose content did not change is kept: tilting it again records nothing and draws nothing again, and the
@@ -513,7 +513,7 @@ planes_tilt_is_a_matrix_only :: proc(t: ^testing.T) {
 	for _ in 0 ..< 3 { cx_paint(&f, true) }
 	card := &f.l.spaces.data[0]
 	card_i := i32(0)
-	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
+	for &sp, si in collections.to_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
 	testing.expect(t, lay.space_is_plane(card), "the card is a plane")
 	for deg in ([]f32{30, 40, 50}) {
 		a := deg * 3.1415927 / 180
@@ -525,16 +525,16 @@ planes_tilt_is_a_matrix_only :: proc(t: ^testing.T) {
 		img := cx_paint(&f, true)
 		stats := composite_stats
 		kept := draw.layer_cache_stats(&f.dc)
-		testing.expectf(t, stats.recorded == 0, "%v degrees: nothing is recorded again (%v)", fmt.value(deg), fmt.value("<Composite_Stats>"))
-		testing.expectf(t, kept.hits >= 1 && kept.misses == 0, "%v degrees: the plane comes from the cache (%v)", fmt.value(deg), fmt.value("<Layer_Cache_Stats>"))
+		testing.expectf(t, stats.recorded == 0, "{} degrees: nothing is recorded again ({})", deg, "<Composite_Stats>")
+		testing.expectf(t, kept.hits >= 1 && kept.misses == 0, "{} degrees: the plane comes from the cache ({})", deg, "<Layer_Cache_Stats>")
 		// the same frame with nothing kept: drawn again, the same pixels (at the scale the plane has while it moves: at rest it
 		// would be rasterized sharper)
-		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.map_alloc_set(&plane_mem, k, Plane_Mem{scale = v.scale, mat = 0, ms = v.ms}) }
+		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.set(&plane_mem, k, Plane_Mem{scale = v.scale, mat = 0, ms = v.ms}) }
 		draw.set_layer_cache(&f.dc, 0)
 		again := cx_paint(&f, true)
 		draw.set_layer_cache(&f.dc, draw.LAYER_CACHE_DEFAULT_BUDGET)
 		worst, count := cx_diff(img, again)
-		testing.expectf(t, worst <= 1, "%v degrees: kept plane differs from drawing it (%d bytes, worst %d)", fmt.value(deg), fmt.value(count), fmt.value(worst))
+		testing.expectf(t, worst <= 1, "{} degrees: kept plane differs from drawing it ({} bytes, worst {})", deg, count, worst)
 		for _ in 0 ..< 2 { cx_paint(&f, true) }   // (kept again for the next angle)
 	}
 }
@@ -565,15 +565,15 @@ planes_backfaces_and_depth_order :: proc(t: ^testing.T) {
 		img := cx_paint(&f, composited)
 		// the card is turned over: its green back shows, its red front does not
 		p := cx_px(img, 80, 80)
-		testing.expectf(t, p[1] > 150 && p[0] < 40, "composited %v: the back shows where the front faces away: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+		testing.expectf(t, p[1] > 150 && p[0] < 40, "composited {}: the back shows where the front faces away: {}", composited, fmt.temp("[{}, {}, {}, {}]", p[0], p[1], p[2], p[3]))
 		// the lifted layer is above the base at its own projected middle
 		v := lay.view_make(&f.l, {f32(COMP_SIZE.x), f32(COMP_SIZE.y)}, 0, cull = false)
 		var_lift: lay.Box
-		for &b in collections.array_alloc_slice(&f.l.boxes) { if .Plane in b.flags && b.cs != nil && b.cs.width.v == 60 { var_lift = b } }
+		for &b in collections.to_slice(&f.l.boxes) { if .Plane in b.flags && b.cs != nil && b.cs.width.v == 60 { var_lift = b } }
 		mid, ok := lay.plane_project(&f.l, &v, var_lift.space, {var_lift.abs.x + 30, var_lift.abs.y + 30})
 		testing.expect(t, ok)
 		q := cx_px(img, int(mid.x), int(mid.y))
-		testing.expectf(t, q[2] > 200 && q[0] < 60, "composited %v: the lifted layer is over its base at (%.1f,%.1f): %v", fmt.value(composited), fmt.value(mid.x), fmt.value(mid.y), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(q[0]), fmt.value(q[1]), fmt.value(q[2]), fmt.value(q[3]))))
+		testing.expectf(t, q[2] > 200 && q[0] < 60, "composited {}: the lifted layer is over its base at ({:.1f},{:.1f}): {}", composited, mid.x, mid.y, fmt.temp("[{}, {}, {}, {}]", q[0], q[1], q[2], q[3]))
 	}
 }
 
@@ -588,12 +588,12 @@ planes_a_hidden_turned_away_face_is_not_painted :: proc(t: ^testing.T) {
 	pictures: [2][]u8   // (the temporary allocator's)
 	for hidden, k in ([]bool{true, false}) {
 		f: Cx
-		page := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
+		page := (strings.concatenate([]string{`<!doctype html><html><head><style>html, body { margin: 0; background: #fff }
 			.stage { perspective: 600px; width: 200px; height: 200px; position: relative }
 			.flip { position: absolute; left: 20px; top: 20px; width: 120px; height: 120px; transform-style: preserve-3d; transform: rotateY(180deg) }
 			.face { position: absolute; inset: 0; background: rgb(255, 0, 0); `, hidden ? "backface-visibility: hidden" : "", ` }
 			.back { position: absolute; inset: 0; background: rgb(0, 160, 0); transform: rotateY(180deg) translateZ(1px) }
-			</style></head><body><div class=stage><div class=flip><div class=face></div><div class=back></div></div></div></body></html>`}) or_else "")
+			</style></head><body><div class=stage><div class=flip><div class=face></div><div class=back></div></div></div></body></html>`}, context.temp_allocator) or_else "")
 		if !cx_open(&f, page) {
 			cx_close(&f)
 			testing.fail_now(t, "no device")
@@ -605,9 +605,9 @@ planes_a_hidden_turned_away_face_is_not_painted :: proc(t: ^testing.T) {
 		pictures[k] = img
 		cx_close(&f)
 	}
-	testing.expectf(t, layers[0] == 4 && layers[1] == 0, "the hidden face is skipped at each of the four frames, the visible one never (%d with it hidden, %d visible)", fmt.value(layers[0]), fmt.value(layers[1]))
+	testing.expectf(t, layers[0] == 4 && layers[1] == 0, "the hidden face is skipped at each of the four frames, the visible one never ({} with it hidden, {} visible)", layers[0], layers[1])
 	worst, count := cx_diff(pictures[0], pictures[1])
-	testing.expectf(t, worst <= 1, "the same picture (%d bytes differ, worst %d)", fmt.value(count), fmt.value(worst))
+	testing.expectf(t, worst <= 1, "the same picture ({} bytes differ, worst {})", count, worst)
 }
 
 // Planes that cut through each other: two members of a preserve-3d context in an X (rotateY +45 and -45 about the same axis)
@@ -631,8 +631,8 @@ planes_cutting_through_each_other_are_split :: proc(t: ^testing.T) {
 	defer cx_close(&f)
 	for composited in ([]bool{true, false}) {
 		img := cx_paint(&f, composited)
-		testing.expectf(t, cx_px(img, 140, 120)[0] > 240 && cx_px(img, 140, 120)[2] < 20, "composited %v: left of the crossing is the first plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 140, 120)[0]), fmt.value(cx_px(img, 140, 120)[1]), fmt.value(cx_px(img, 140, 120)[2]), fmt.value(cx_px(img, 140, 120)[3]))))
-		testing.expectf(t, cx_px(img, 180, 120)[2] > 240 && cx_px(img, 180, 120)[0] < 20, "composited %v: right of the crossing is the second plane: %v", fmt.value(composited), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 180, 120)[0]), fmt.value(cx_px(img, 180, 120)[1]), fmt.value(cx_px(img, 180, 120)[2]), fmt.value(cx_px(img, 180, 120)[3]))))
+		testing.expectf(t, cx_px(img, 140, 120)[0] > 240 && cx_px(img, 140, 120)[2] < 20, "composited {}: left of the crossing is the first plane: {}", composited, fmt.temp("[{}, {}, {}, {}]", cx_px(img, 140, 120)[0], cx_px(img, 140, 120)[1], cx_px(img, 140, 120)[2], cx_px(img, 140, 120)[3]))
+		testing.expectf(t, cx_px(img, 180, 120)[2] > 240 && cx_px(img, 180, 120)[0] < 20, "composited {}: right of the crossing is the second plane: {}", composited, fmt.temp("[{}, {}, {}, {}]", cx_px(img, 180, 120)[0], cx_px(img, 180, 120)[1], cx_px(img, 180, 120)[2], cx_px(img, 180, 120)[3]))
 	}
 }
 
@@ -662,20 +662,20 @@ planes_blend_and_backdrop_filter :: proc(t: ^testing.T) {
 			if p[0] > 110 && p[0] < 145 { grays += 1 }
 			if p[0] > 245 { whites += 1 }
 		}
-		testing.expectf(t, blacks > 12 && grays > 12 && whites == 0, "composited %v: multiply on the turned plane: %d black, %d gray, %d white", fmt.value(composited), fmt.value(blacks), fmt.value(grays), fmt.value(whites))
+		testing.expectf(t, blacks > 12 && grays > 12 && whites == 0, "composited {}: multiply on the turned plane: {} black, {} gray, {} white", composited, blacks, grays, whites)
 		// backdrop blur: inside the glass the stripes are gone, outside they stay
 		lo, hi := 255, 0
 		for x in 235 ..< 275 {
 			v := cx_px(img, x, 70)[0]
 			lo, hi = min(lo, v), max(hi, v)
 		}
-		testing.expectf(t, hi - lo < 90, "composited %v: the glass blurs what is under it (levels %d..%d)", fmt.value(composited), fmt.value(lo), fmt.value(hi))
+		testing.expectf(t, hi - lo < 90, "composited {}: the glass blurs what is under it (levels {}..{})", composited, lo, hi)
 		lo, hi = 255, 0
 		for x in 160 ..< 180 {
 			v := cx_px(img, x, 70)[0]
 			lo, hi = min(lo, v), max(hi, v)
 		}
-		testing.expectf(t, hi - lo > 240, "composited %v: outside the glass the stripes stay (levels %d..%d)", fmt.value(composited), fmt.value(lo), fmt.value(hi))
+		testing.expectf(t, hi - lo > 240, "composited {}: outside the glass the stripes stay (levels {}..{})", composited, lo, hi)
 	}
 }
 
@@ -709,9 +709,9 @@ planes_painted_control_projection :: proc(t: ^testing.T) {
 	for u in ([]lay.Vec2{{40, 50}, {10, 20}, {180, 110}, {95, 66}}) {
 		p, pok := lay.h3_apply(fwd, u)
 		want, _ := lay.h3_apply(ctl_plane.h, u + lay.Vec2{5, 7})
-		testing.expectf(t, pok && math.absolute(p.x - want.x) < 0.01 && math.absolute(p.y - want.y) < 0.01, "(%.1f,%.1f) goes where the plane puts it: (%.2f,%.2f), want (%.2f,%.2f)", fmt.value(u.x), fmt.value(u.y), fmt.value(p.x), fmt.value(p.y), fmt.value(want.x), fmt.value(want.y))
+		testing.expectf(t, pok && math.absolute(p.x - want.x) < 0.01 && math.absolute(p.y - want.y) < 0.01, "({:.1f},{:.1f}) goes where the plane puts it: ({:.2f},{:.2f}), want ({:.2f},{:.2f})", u.x, u.y, p.x, p.y, want.x, want.y)
 		back, bok := lay.h3_apply(inv, p)
-		testing.expectf(t, bok && math.absolute(back.x - u.x) < 0.01 && math.absolute(back.y - u.y) < 0.01, "the pointer at (%.2f,%.2f) is back at (%.2f,%.2f), want (%.1f,%.1f)", fmt.value(p.x), fmt.value(p.y), fmt.value(back.x), fmt.value(back.y), fmt.value(u.x), fmt.value(u.y))
+		testing.expectf(t, bok && math.absolute(back.x - u.x) < 0.01 && math.absolute(back.y - u.y) < 0.01, "the pointer at ({:.2f},{:.2f}) is back at ({:.2f},{:.2f}), want ({:.1f},{:.1f})", p.x, p.y, back.x, back.y, u.x, u.y)
 	}
 	draw.pop_transform(&f.dc)
 	draw.discard_plane(&f.dc, draw.pop_plane(&f.dc))
@@ -742,15 +742,15 @@ planes_density_is_the_jacobian :: proc(t: ^testing.T) {
 		g11, g12, g22 := dx.x * dx.x + dx.y * dx.y, dx.x * dy.x + dx.y * dy.y, dy.x * dy.x + dy.y * dy.y
 		root := math.sqrt((g11 - g22) * (g11 - g22) + 4 * g12 * g12)
 		want, want_least := math.sqrt(0.5 * (g11 + g22 + root)), math.sqrt(0.5 * (g11 + g22 - root))
-		testing.expectf(t, math.absolute(got - want) < 0.01 * want, "density at (%.1f,%.1f): %.4f, finite differences %.4f", fmt.value(p.x), fmt.value(p.y), fmt.value(got), fmt.value(want))
-		testing.expectf(t, math.absolute(got_least - want_least) < 0.01 * want, "along the slant at (%.1f,%.1f): %.4f, finite differences %.4f", fmt.value(p.x), fmt.value(p.y), fmt.value(got_least), fmt.value(want_least))
+		testing.expectf(t, math.absolute(got - want) < 0.01 * want, "density at ({:.1f},{:.1f}): {:.4f}, finite differences {:.4f}", p.x, p.y, got, want)
+		testing.expectf(t, math.absolute(got_least - want_least) < 0.01 * want, "along the slant at ({:.1f},{:.1f}): {:.4f}, finite differences {:.4f}", p.x, p.y, got_least, want_least)
 	}
 	testing.expect(t, quantize_scale(1.0001) == 1 && quantize_scale(0.5) == 0.5 && math.absolute(quantize_scale(1.3) - 1.4142135) < 1e-4)
 	// the polygon that shows: a plane partly behind the eye is cut at the eye plane, the rest by the screen
 	poly := plane_visible_polygon(m, lay.Rect{{-400, -300}, {600, 400}}, lay.Rect{{0, 0}, {360, 300}})
 	testing.expect(t, len(poly) >= 3)
 	for v in poly {
-		testing.expectf(t, v.h[2] > 0 && v.h[0] >= -0.01 * v.h[2] && v.h[0] <= 360.01 * v.h[2] && v.h[1] >= -0.01 * v.h[2] && v.h[1] <= 300.01 * v.h[2], "the vertex %v is on the screen", fmt.value("<Plane_Vert>"))
+		testing.expectf(t, v.h[2] > 0 && v.h[0] >= -0.01 * v.h[2] && v.h[0] <= 360.01 * v.h[2] && v.h[1] >= -0.01 * v.h[2] && v.h[1] <= 300.01 * v.h[2], "the vertex {} is on the screen", "<Plane_Vert>")
 	}
 }
 
@@ -778,7 +778,7 @@ planes_tilted_by_the_pointer_build_no_mips :: proc(t: ^testing.T) {
 		return plane_needs_mips(m, poly, quantize_scale(density), TAPS)
 	}
 	for tilt in ([][2]f32{{0, 0}, {14, 18}, {-14, -18}, {14, -18}}) {
-		testing.expectf(t, !needs(card(tilt.x, tilt.y)), "tilted by %v degrees the card needs no mip levels", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(tilt[0]), fmt.value(tilt[1]))))
+		testing.expectf(t, !needs(card(tilt.x, tilt.y)), "tilted by {} degrees the card needs no mip levels", fmt.temp("[{}, {}]", tilt[0], tilt[1]))
 	}
 	testing.expect(t, !needs(card(0, 80)), "turned 80 degrees the anisotropic taps take the slant")
 	testing.expect(t, needs(card(0, 88)), "nearly edge-on it needs them")
@@ -801,13 +801,13 @@ planes_are_rasterized_as_dense_as_they_show :: proc(t: ^testing.T) {
 		testing.fail_now(t, "no device")
 	}
 	defer cx_close(&f)
-	collections.map_alloc_clear(&plane_mem)
+	collections.clear(&plane_mem)
 	cx_paint(&f, true)
 	best: f32
 	for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; v := _me0.value; best = max(best, v.scale) }
-	testing.expectf(t, best >= 1.4, "the card nearer than its size is rasterized denser than 1 (%.2f)", fmt.value(best))
+	testing.expectf(t, best >= 1.4, "the card nearer than its size is rasterized denser than 1 ({:.2f})", best)
 	// the same on a page with a plane much bigger than the budget: the part that shows is rasterized, at a scale of at least 1
-	collections.map_alloc_clear(&plane_mem)
+	collections.clear(&plane_mem)
 	the_app.plane_settings.layer_bytes = 6 << 20
 	cx_close(&f)
 	f = {}
@@ -820,10 +820,10 @@ planes_are_rasterized_as_dense_as_they_show :: proc(t: ^testing.T) {
 	}
 	img := cx_paint(&f, true)
 	p := cx_px(img, 180, 150)
-	testing.expectf(t, p[0] > 20 && p[2] > 20 && p[1] < 12, "the visible part of the big plane is drawn: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))))
+	testing.expectf(t, p[0] > 20 && p[2] > 20 && p[1] < 12, "the visible part of the big plane is drawn: {}", fmt.temp("[{}, {}, {}, {}]", p[0], p[1], p[2], p[3]))
 	best = 0
 	for _me1 in plane_mem.entries { if _me1.state != .Occupied do continue; v := _me1.value; best = max(best, v.scale) }
-	testing.expectf(t, best >= 0.9, "...at full density, not scaled down to fit (%.2f)", fmt.value(best))
+	testing.expectf(t, best >= 0.9, "...at full density, not scaled down to fit ({:.2f})", best)
 }
 
 // While a plane moves it keeps the scale it was rasterized at (no new layer at every frame); once its matrix has held still for
@@ -842,7 +842,7 @@ planes_keep_their_scale_while_moving_and_sharpen_at_rest :: proc(t: ^testing.T) 
 		testing.fail_now(t, "no device")
 	}
 	defer cx_close(&f)
-	collections.map_alloc_clear(&plane_mem)
+	collections.clear(&plane_mem)
 	scale_now :: proc() -> f32 {
 		s: f32
 		for _me0 in plane_mem.entries { if _me0.state != .Occupied do continue; v := _me0.value; s = max(s, v.scale) }
@@ -853,7 +853,7 @@ planes_keep_their_scale_while_moving_and_sharpen_at_rest :: proc(t: ^testing.T) 
 	at_rest := scale_now()
 	card := &f.l.spaces.data[0]
 	card_i := i32(0)
-	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
+	for &sp, si in collections.to_slice(&f.l.spaces) { if lay.space_is_plane(&sp) { card, card_i = &sp, i32(si) } }
 	a := f32(50 * 3.14159265358979323846 / 180)
 	co, si := math.cos(a), math.sin(a)
 	c := lay.Vec2{f.l.boxes.data[card.box].abs.x + 100, f.l.boxes.data[card.box].abs.y + 60}
@@ -867,10 +867,10 @@ planes_keep_their_scale_while_moving_and_sharpen_at_rest :: proc(t: ^testing.T) 
 	pacer_of(the_app).frame_ms += the_app.plane_settings.settle_ms
 	cx_paint(&f, true)
 	settled := scale_now()
-	testing.expectf(t, at_rest <= 1.2, "at 1 degree the card needs about 1 texel per pixel (%.2f)", fmt.value(at_rest))
-	testing.expectf(t, moving == at_rest, "the first frame of the move keeps the scale (%.2f, was %.2f)", fmt.value(moving), fmt.value(at_rest))
-	testing.expectf(t, paused == moving, "a frame still for less than settle_ms keeps it (%.2f, was %.2f)", fmt.value(paused), fmt.value(moving))
-	testing.expectf(t, settled > moving * 1.2, "still for settle_ms, it is rasterized at the scale it needs (%.2f, was %.2f)", fmt.value(settled), fmt.value(moving))
+	testing.expectf(t, at_rest <= 1.2, "at 1 degree the card needs about 1 texel per pixel ({:.2f})", at_rest)
+	testing.expectf(t, moving == at_rest, "the first frame of the move keeps the scale ({:.2f}, was {:.2f})", moving, at_rest)
+	testing.expectf(t, paused == moving, "a frame still for less than settle_ms keeps it ({:.2f}, was {:.2f})", paused, moving)
+	testing.expectf(t, settled > moving * 1.2, "still for settle_ms, it is rasterized at the scale it needs ({:.2f}, was {:.2f})", settled, moving)
 }
 
 // A flat 3D child on a plain 3D parent is composited on its own: animating it draws the parent again not at all (its layer
@@ -895,7 +895,7 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 	for _ in 0 ..< 3 { cx_paint(&f, true) }
 	child: ^lay.Space
 	child_i := lay.NONE
-	for &sp, si in collections.array_alloc_slice(&f.l.spaces) { if lay.space_is_plane(&sp) && f.l.boxes.data[sp.box].cs != nil && f.l.boxes.data[sp.box].cs.width.v == 90 { child, child_i = &sp, i32(si) } }
+	for &sp, si in collections.to_slice(&f.l.spaces) { if lay.space_is_plane(&sp) && f.l.boxes.data[sp.box].cs != nil && f.l.boxes.data[sp.box].cs.width.v == 90 { child, child_i = &sp, i32(si) } }
 	testing.expect(t, child != nil, "the child is a plane")
 	if child == nil { return }
 	base_mat := lay.space_plane(&f.l, child_i).mat4
@@ -907,11 +907,11 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 		lay.space_plane(&f.l, child_i).mat4 = style.m4_mul(style.m4_translate(c.x, c.y, 0), style.m4_mul(rx, style.m4_translate(-c.x, -c.y, 0)))
 		img := cx_paint(&f, true)
 		stats := draw.layer_cache_stats(&f.dc)
-		testing.expectf(t, composite_stats.recorded == 0 && stats.misses == 0 && stats.hits >= 3, "%v degrees: nothing is drawn again, parent segments and child come from the cache (%v)", fmt.value(deg), fmt.value("<Layer_Cache_Stats>"))
+		testing.expectf(t, composite_stats.recorded == 0 && stats.misses == 0 && stats.hits >= 3, "{} degrees: nothing is drawn again, parent segments and child come from the cache ({})", deg, "<Layer_Cache_Stats>")
 		// z-order: the child over the parent's content before it, the blue block (painted after) over the child
-		testing.expectf(t, cx_px(img, 60, 60)[0] > 240 && cx_px(img, 60, 60)[1] < 20, "%v degrees: the content before the child shows: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(cx_px(img, 60, 60)[0]), fmt.value(cx_px(img, 60, 60)[1]), fmt.value(cx_px(img, 60, 60)[2]), fmt.value(cx_px(img, 60, 60)[3]))))
+		testing.expectf(t, cx_px(img, 60, 60)[0] > 240 && cx_px(img, 60, 60)[1] < 20, "{} degrees: the content before the child shows: {}", deg, fmt.temp("[{}, {}, {}, {}]", cx_px(img, 60, 60)[0], cx_px(img, 60, 60)[1], cx_px(img, 60, 60)[2], cx_px(img, 60, 60)[3]))
 		blue := cx_px(img, 205, 160)
-		testing.expectf(t, blue[2] > 240 && blue[0] < 20, "%v degrees: what the parent paints after the child is over it: %v", fmt.value(deg), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(blue[0]), fmt.value(blue[1]), fmt.value(blue[2]), fmt.value(blue[3]))))
+		testing.expectf(t, blue[2] > 240 && blue[0] < 20, "{} degrees: what the parent paints after the child is over it: {}", deg, fmt.temp("[{}, {}, {}, {}]", blue[0], blue[1], blue[2], blue[3]))
 		_ = base_mat
 		for _ in 0 ..< 2 { cx_paint(&f, true) }
 	}
@@ -920,13 +920,13 @@ planes_flat_child_does_not_draw_its_parent_again :: proc(t: ^testing.T) {
 	the_app.plane_settings.detach = false   // (the test's App)
 	again := cx_paint(&f, false)
 	worst, count := cx_diff(img, again)
-	log.info(fmt.printf_alloc(context.temp_allocator, "detached vs merged: %d bytes differ, worst %d", fmt.value(count), fmt.value(worst)))
+	log.info(fmt.temp("detached vs merged: {} bytes differ, worst {}", count, worst))
 	inside := 0
 	for y in 120 ..< 180 { for x in 110 ..< 150 {
 		a, b := cx_px(img, x, y), cx_px(again, x, y)
 		if abs(a[0] - b[0]) > 24 || abs(a[1] - b[1]) > 24 || abs(a[2] - b[2]) > 24 { inside += 1 }
 	} }
-	testing.expectf(t, inside < 40, "inside the child both ways give the same picture (%d pixels differ)", fmt.value(inside))
+	testing.expectf(t, inside < 40, "inside the child both ways give the same picture ({} pixels differ)", inside)
 }
 
 // Flat CSR storage in compute_floors and node_items_make produces exact clip chains and node item lists across rebuilds.
@@ -938,19 +938,19 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	c := comp_of(&l)
 
 	// Clip tree: 0 -> 1 -> 2, plus independent root clip 3.
-	collections.array_alloc_append(&l.clips, lay.Clip{parent = lay.NONE})
-	collections.array_alloc_append(&l.clips, lay.Clip{parent = 0})
-	collections.array_alloc_append(&l.clips, lay.Clip{parent = 1})
-	collections.array_alloc_append(&l.clips, lay.Clip{parent = lay.NONE})
-	collections.array_alloc_append(&l.boxes, lay.Box{clip = 0})
-	collections.array_alloc_append(&l.boxes, lay.Box{clip = 1})
-	collections.array_alloc_append(&l.boxes, lay.Box{clip = 2})
-	collections.array_alloc_append(&l.boxes, lay.Box{clip = 3})
+	collections.append(&l.clips, lay.Clip{parent = lay.NONE})
+	collections.append(&l.clips, lay.Clip{parent = 0})
+	collections.append(&l.clips, lay.Clip{parent = 1})
+	collections.append(&l.clips, lay.Clip{parent = lay.NONE})
+	collections.append(&l.boxes, lay.Box{clip = 0})
+	collections.append(&l.boxes, lay.Box{clip = 1})
+	collections.append(&l.boxes, lay.Box{clip = 2})
+	collections.append(&l.boxes, lay.Box{clip = 3})
 	// Group 0: [0]; Group 1 extends 0: [0, 1]; Group 2 breaks prefix on 1: [0, 1, 3]; Group 3 breaks prefix on 2: [0, 1, 3, 0, 1, 2].
-	collections.array_alloc_append(&l.groups, lay.Group{parent = lay.NONE, box = 0})
-	collections.array_alloc_append(&l.groups, lay.Group{parent = 0, box = 1})
-	collections.array_alloc_append(&l.groups, lay.Group{parent = 1, box = 3})
-	collections.array_alloc_append(&l.groups, lay.Group{parent = 2, box = 2})
+	collections.append(&l.groups, lay.Group{parent = lay.NONE, box = 0})
+	collections.append(&l.groups, lay.Group{parent = 0, box = 1})
+	collections.append(&l.groups, lay.Group{parent = 1, box = 3})
+	collections.append(&l.groups, lay.Group{parent = 2, box = 2})
 	compute_floors(c, &l)
 	eq_i32 :: proc(a, b: []i32) -> bool {
 		if len(a) != len(b) { return false }
@@ -964,14 +964,14 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	testing.expect(t, eq_i32(comp_floor_clips(c, 3), {0, 1, 3, 0, 1, 2}))
 	testing.expect(t, comp_floor_clips(c, -1) == nil && comp_floor_clips(c, 99) == nil)
 
-	chain := collections.array_alloc_make(context.temp_allocator, i32, 8)
+	chain := collections.array_make(i32, 8, context.temp_allocator)
 	it_ext := lay.Display_Item{group = 1, clip = 2}
 	testing.expect(t, eq_i32(local_clips(c, &l, &it_ext, &chain), {2}))
 	it_brk := lay.Display_Item{group = 1, clip = 3}
 	testing.expect(t, eq_i32(local_clips(c, &l, &it_brk, &chain), {3}))
 
 	// Shrink groups and rebuild CSR floors.
-	_ = collections.array_alloc_resize(&l.groups, 1)
+	_ = collections.resize(&l.groups, 1)
 	compute_floors(c, &l)
 	testing.expect_value(t, c.floor_start.count, 2)
 	testing.expect(t, eq_i32(comp_floor_clips(c, 0), {0}))
@@ -980,31 +980,31 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	h1 := base.handle_make(1, 1)
 	h2 := base.handle_make(2, 1)
 	h3 := base.handle_make(3, 1)
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = base.NIL_HANDLE})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h2})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h3})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h1})
-	collections.array_alloc_append(&l.items, lay.Display_Item{node = h3})
+	collections.append(&l.items, lay.Display_Item{node = h1})
+	collections.append(&l.items, lay.Display_Item{node = base.NIL_HANDLE})
+	collections.append(&l.items, lay.Display_Item{node = h2})
+	collections.append(&l.items, lay.Display_Item{node = h1})
+	collections.append(&l.items, lay.Display_Item{node = h3})
+	collections.append(&l.items, lay.Display_Item{node = h1})
+	collections.append(&l.items, lay.Display_Item{node = h3})
 	node_items_make(c, &l)
 	testing.expect(t, c.node_items_ok)
 	testing.expect_value(t, c.node_item_ranges.count, 3)
 	testing.expect_value(t, c.node_item_list.count, 6)
-	r1 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h1)
-	r2 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h2)
-	r3 := collections.map_alloc_get_or_zero(&c.node_item_ranges, h3)
-	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r1[0]:r1[1]], {0, 3, 5}))
-	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r2[0]:r2[1]], {2}))
-	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r3[0]:r3[1]], {4, 6}))
+	r1 := (collections.get(&c.node_item_ranges, h1) or_else {})
+	r2 := (collections.get(&c.node_item_ranges, h2) or_else {})
+	r3 := (collections.get(&c.node_item_ranges, h3) or_else {})
+	testing.expect(t, eq_i32(collections.to_slice(&c.node_item_list)[r1[0]:r1[1]], {0, 3, 5}))
+	testing.expect(t, eq_i32(collections.to_slice(&c.node_item_list)[r2[0]:r2[1]], {2}))
+	testing.expect(t, eq_i32(collections.to_slice(&c.node_item_list)[r3[0]:r3[1]], {4, 6}))
 
 	// Rebuild CSR node items after shrinking display list.
-	_ = collections.array_alloc_resize(&l.items, 2)
+	_ = collections.resize(&l.items, 2)
 	node_items_make(c, &l)
 	testing.expect_value(t, c.node_item_ranges.count, 1)
 	testing.expect_value(t, c.node_item_list.count, 1)
-	r1 = collections.map_alloc_get_or_zero(&c.node_item_ranges, h1)
-	testing.expect(t, eq_i32(collections.array_alloc_slice(&c.node_item_list)[r1[0]:r1[1]], {0}))
+	r1 = (collections.get(&c.node_item_ranges, h1) or_else {})
+	testing.expect(t, eq_i32(collections.to_slice(&c.node_item_list)[r1[0]:r1[1]], {0}))
 }
 
 // ======== config_ui_test.fm ========
@@ -1012,17 +1012,17 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 
 @(private = "file")
 kinds :: proc(v: ^Config_View) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	for r, i in collections.array_alloc_slice(&v.model) {
-		if i > 0 { strings.allocator_builder_append_byte(&sb, ' ') }
+	sb := strings.builder_make(0, context.temp_allocator)
+	for r, i in collections.to_slice(&v.model) {
+		if i > 0 { strings.builder_write_byte(&sb, ' ') }
 		switch r.kind {
-		case .Header:  strings.allocator_builder_append_string(&sb, "#"); strings.allocator_builder_append_string(&sb, r.group)
-		case .Pref:    strings.allocator_builder_append_string(&sb, r.name)
-		case .Desktop: strings.allocator_builder_append_string(&sb, "desktop")
-		case .Engines: strings.allocator_builder_append_string(&sb, "engines")
+		case .Header:  strings.builder_write_string(&sb, "#"); strings.builder_write_string(&sb, r.group)
+		case .Pref:    strings.builder_write_string(&sb, r.name)
+		case .Desktop: strings.builder_write_string(&sb, "desktop")
+		case .Engines: strings.builder_write_string(&sb, "engines")
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(test)
@@ -1067,10 +1067,10 @@ config_model_groups_searches_and_filters :: proc(t: ^testing.T) {
 	testing.expect_value(t, v.model.count, 0)
 
 	// a category: its rows only, no header
-	v.category = strings.clone_or_empty(context.allocator, "blocker")   // (config_set_category also scrolls the list: a toolkit call)
+	v.category = (strings.clone("blocker", context.allocator) or_else "")   // (config_set_category also scrolls the list: a toolkit call)
 	config_model(&v, &p, "", true)
 	testing.expect_value(t, kinds(&v), "blocker.badge.enabled blocker.badge.style")
-	memory.allocator_free_string(context.allocator, v.category)
+	memory.free(v.category, context.allocator)
 	v.category = ""
 
 	// modified only (and the counts follow the registry)
@@ -1108,22 +1108,22 @@ tab_preferences_make_the_tabs_category :: proc(t: ^testing.T) {
 	register_all_prefs(&p)
 	v: Config_View
 	defer config_view_destroy(&v)
-	v.category = strings.clone_or_empty(context.allocator, "tabs")
+	v.category = (strings.clone("tabs", context.allocator) or_else "")
 	config_model(&v, &p, "", false)
 	n := 0
-	for e in collections.array_alloc_slice(&p.entries) { if strings.has_prefix(e.def.name, "browser.tabs.") { n += 1; testing.expect_value(t, config_category(e.def.name), "tabs") } }
+	for e in collections.to_slice(&p.entries) { if strings.has_prefix(e.def.name, "browser.tabs.") { n += 1; testing.expect_value(t, config_category(e.def.name), "tabs") } }
 	testing.expect(t, n >= 25)
 	rows := 0
-	for r in collections.array_alloc_slice(&v.model) { if r.kind == .Pref { rows += 1 } }
+	for r in collections.to_slice(&v.model) { if r.kind == .Pref { rows += 1 } }
 	testing.expect_value(t, rows, n)
 	found := false
-	for r, i in collections.array_alloc_slice(&v.model) {
+	for r, i in collections.to_slice(&v.model) {
 		testing.expect(t, strings.has_prefix(r.name, "browser.tabs."), r.name)
 		if r.name == "browser.tabs.sidebar_width" { found = true; testing.expect_value(t, v.labels.data[i], "Sidebar width") }
 	}
 	testing.expect(t, found)
 	cat := false
-	for c in collections.array_alloc_slice(&v.cats) { if c.name == "tabs" { cat = true; testing.expect_value(t, config_category_title(c.name), "Tabs") } }
+	for c in collections.to_slice(&v.cats) { if c.name == "tabs" { cat = true; testing.expect_value(t, config_category_title(c.name), "Tabs") } }
 	testing.expect(t, cat)
 }
 
@@ -1139,16 +1139,16 @@ every_preference_has_a_distinct_title :: proc(t: ^testing.T) {
 	defer config_view_destroy(&v)
 	config_model(&v, &p, "", false)
 	testing.expect_value(t, v.shown, p.entries.count)
-	seen := collections.map_alloc_make(context.temp_allocator, string, string, 0)
-	for r, i in collections.array_alloc_slice(&v.model) {
+	seen := collections.map_make(string, string, 0, context.temp_allocator)
+	for r, i in collections.to_slice(&v.model) {
 		if r.kind != .Pref { continue }
 		title := v.labels.data[i]
 		testing.expect(t, title != "", r.name)
-		key := (strings.concatenate(context.temp_allocator, []string{r.group, "\x00", title}) or_else "")
-		if other, dup := collections.map_alloc_get(&seen, key); dup {
-			testing.expectf(t, false, "%s and %s both read %q", fmt.value(other), fmt.value(r.name), fmt.value(title))
+		key := (strings.concatenate([]string{r.group, "\x00", title}, context.temp_allocator) or_else "")
+		if other, dup := collections.get(&seen, key); dup {
+			testing.expectf(t, false, "{} and {} both read {:q}", other, r.name, title)
 		}
-		collections.map_alloc_set(&seen, key, r.name)
+		collections.set(&seen, key, r.name)
 	}
 }
 
@@ -1171,8 +1171,8 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	theme: ui.Theme
 	ui.apply_palette(&theme, ui.palette_of("Graphite"))
 	defer ui.theme_destroy(&theme)
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	ui.init(s, &fonts, &theme)
 	defer ui.destroy(s)
 
@@ -1189,8 +1189,8 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 		ui.line_edit_set(&app.config_view.search, pref_name)
 		build_cfg(app, s, ui_font)
 		build_cfg(app, s, ui_font)
-		st, has := collections.map_alloc_get(&app.config_view.rows, pref_name)
-		if !testing.expectf(t, has && st.editor != 0, "editor built for %s", fmt.value(pref_name)) { return }
+		st, has := collections.get(&app.config_view.rows, pref_name)
+		if !testing.expectf(t, has && st.editor != 0, "editor built for {}", pref_name) { return }
 		// Focus the field, replace its text, then blur by clicking outside without pressing Enter.
 		ui.set_focus(st.editor)
 		build_cfg(app, s, ui_font)
@@ -1214,7 +1214,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	// 2. Filtering away while the field still holds focus commits the edit instead of dropping it.
 	ui.line_edit_set(&app.config_view.search, "network.user_agent")
 	build_cfg(app, s, ui_font)
-	st := collections.map_alloc_get_or_zero(&app.config_view.rows, "network.user_agent")
+	st := (collections.get(&app.config_view.rows, "network.user_agent") or_else {})
 	ui.set_focus(st.editor)
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.field, "FilteredOutUA/3.0")
@@ -1226,7 +1226,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	// 3. Leaving the about:config tab while focused (page_view switching away) commits the edit.
 	ui.line_edit_set(&app.config_view.search, "network.user_agent")
 	build_cfg(app, s, ui_font)
-	st = collections.map_alloc_get_or_zero(&app.config_view.rows, "network.user_agent")
+	st = (collections.get(&app.config_view.rows, "network.user_agent") or_else {})
 	ui.set_focus(st.editor)
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.field, "TabLeaveUA/4.0")
@@ -1257,11 +1257,11 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 
 	// 5. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
-	_ = os.make_directory_all_err("build/tmp")
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all("build/tmp")
+	dir := (strings.concatenate([]string{"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
-	prefs_path := (strings.concatenate(context.temp_allocator, []string{dir, "/prefs.txt"}) or_else "")
+	prefs_path := (strings.concatenate([]string{dir, "/prefs.txt"}, context.temp_allocator) or_else "")
 	profile_prefs_save(app, prefs_path)
 
 	reloaded := config.prefs_make()
@@ -1301,17 +1301,17 @@ LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries = 50
 
 @(private = "file")
 scratch :: proc(name: string) -> string {
-	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_", name}) or_else "")
+	dir := (strings.concatenate([]string{os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_", name}, context.temp_allocator) or_else "")
 	base.remove_tree(dir)
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	return dir
 }
 
 @(private = "file")
 snapshot_of :: proc(urls: []string) -> string {
-	tabs := memory.allocator_make_slice(context.temp_allocator, Session_Tab, len(urls))
+	tabs := (memory.make_slice(Session_Tab, len(urls), context.temp_allocator) or_else nil)
 	for u, i in urls {
-		entries := memory.allocator_make_slice(context.temp_allocator, page.Saved_Entry, 2)
+		entries := (memory.make_slice(page.Saved_Entry, 2, context.temp_allocator) or_else nil)
 		entries[0] = {id = 1, url = "https://start.example/", title = "Start", visited_ms = 5}
 		entries[1] = {id = 2, parent = 1, url = u, title = "T\tab\nbreak", scroll = {0, 120.5}, zoom = 1.25, seq = 2}
 		tabs[i] = {url = u, entries = entries, current = 2}
@@ -1347,7 +1347,7 @@ marker_round_trip_and_garbage :: proc(t: ^testing.T) {
 	testing.expect(t, ok && back.pid == 0 && back.created == 0 && back.restoring)
 	back, ok = marker_parse("wren-running 1\r\npid 12\r\n")
 	testing.expect(t, ok && back.pid == 12)
-	_, ok = marker_parse(strings.repeat_alloc(context.temp_allocator, "wren-running 1\n", 100))
+	_, ok = marker_parse((strings.repeat("wren-running 1\n", 100, context.temp_allocator) or_else ""))
 	testing.expect(t, !ok)
 	// every prefix of a marker is read without harm
 	full := marker_text({pid = 31, created = 12345, restoring = true})
@@ -1401,25 +1401,25 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 		_ = snapshot_tabs(text[:n], LIMITS)
 	}
 	// the tab count, an address, the entries of a tab
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, SESSION_HEADER)
-	strings.allocator_builder_append_string(&sb, "\ncurrent 99999999999999999999\n")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, SESSION_HEADER)
+	strings.builder_write_string(&sb, "\ncurrent 99999999999999999999\n")
 	for i in 0 ..< 500 {
-		strings.allocator_builder_append_string(&sb, "tab https://t.example/")
-		strings.allocator_builder_append_int(&sb, i64(i))
-		strings.allocator_builder_append_string(&sb, "\n")
+		strings.builder_write_string(&sb, "tab https://t.example/")
+		strings.builder_write_i64(&sb, i64(i64(i)))
+		strings.builder_write_string(&sb, "\n")
 		for j in 0 ..< 200 {
-			strings.allocator_builder_append_string(&sb, "e\t")
-			strings.allocator_builder_append_int(&sb, i64(j + 1))
-			strings.allocator_builder_append_string(&sb, "\t0\t1\t0\t0\t0\t0\t0\t1\thttps://t.example/e\t\t\t\n")   // (a parent of 0: all of them top level)
+			strings.builder_write_string(&sb, "e\t")
+			strings.builder_write_i64(&sb, i64(i64(j + 1)))
+			strings.builder_write_string(&sb, "\t0\t1\t0\t0\t0\t0\t0\t1\thttps://t.example/e\t\t\t\n")   // (a parent of 0: all of them top level)
 		}
 	}
-	strings.allocator_builder_append_string(&sb, "tab https://long.example/")
-	strings.allocator_builder_append_string(&sb, strings.repeat_alloc(context.temp_allocator, "x", 5000))
-	strings.allocator_builder_append_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
-	strings.allocator_builder_append_string(&sb, strings.repeat_alloc(context.temp_allocator, "y", 5000))
-	strings.allocator_builder_append_string(&sb, "\t\t\t\n")
-	trap := strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "tab https://long.example/")
+	strings.builder_write_string(&sb, (strings.repeat("x", 5000, context.temp_allocator) or_else ""))
+	strings.builder_write_string(&sb, "\ne\t1\t0\t1\t0\t0\t0\t0\t0\t1\t")
+	strings.builder_write_string(&sb, (strings.repeat("y", 5000, context.temp_allocator) or_else ""))
+	strings.builder_write_string(&sb, "\t\t\t\n")
+	trap := strings.to_string(&sb)
 	tabs, cur, ok := session_parse_tabs(trap, 100, 1024, context.temp_allocator, 50)
 	testing.expect(t, ok)
 	testing.expect_value(t, len(tabs), 100)
@@ -1446,7 +1446,7 @@ snapshot_truncated_and_trapped :: proc(t: ^testing.T) {
 	}
 	// not a session file at all
 	testing.expect_value(t, snapshot_tabs("\x00\x01\x02", LIMITS), 0)
-	testing.expect_value(t, snapshot_tabs(strings.repeat_alloc(context.temp_allocator, "tab https://a/\n", 10), LIMITS), 0)
+	testing.expect_value(t, snapshot_tabs((strings.repeat("tab https://a/\n", 10, context.temp_allocator) or_else ""), LIMITS), 0)
 	testing.expect_value(t, snapshot_tabs(snapshot_of({"about:blank", "about:blank"}), LIMITS), 0)   // a blank page is not worth opening
 }
 
@@ -1456,7 +1456,7 @@ two_crashes_in_a_row :: proc(t: ^testing.T) {
 	test_app(t)
 	dir := scratch("twice")
 	defer base.remove_tree(dir)
-	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	snap := (strings.concatenate([]string{dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
 	tabs := snapshot_of({"https://a.example/", "https://b.example/", "about:config"})
 
 	// start 1: nothing before it. Its marker and its snapshot are left behind by the crash.
@@ -1474,7 +1474,7 @@ two_crashes_in_a_row :: proc(t: ^testing.T) {
 	testing.expect(t, p.restoring)
 	testing.expect_value(t, p.text, tabs)
 	testing.expect_value(t, p.prev.pid, u32(100))
-	testing.expect(t, os.path_exists(snap), "the snapshot stays until the restoring start writes its own")
+	testing.expect(t, os.exists(snap), "the snapshot stays until the restoring start writes its own")
 	recovery_plan_destroy(&p)
 	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
 	// ... it crashes before it is stable (its snapshot, if it wrote one, holds the same tabs)
@@ -1483,10 +1483,10 @@ two_crashes_in_a_row :: proc(t: ^testing.T) {
 	p = recovery_plan(dir, true, never_alive, LIMITS)
 	testing.expect_value(t, p.kind, Start_Kind.Crashed_Twice)
 	testing.expect(t, !p.restoring && p.text == "")
-	testing.expect_value(t, p.backup, (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}) or_else ""))
+	testing.expect_value(t, p.backup, (strings.concatenate([]string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}, context.temp_allocator) or_else ""))
 	saved, ok := read_bounded(p.backup, SNAPSHOT_MAX_BYTES)
 	testing.expect(t, ok && saved == tabs)
-	testing.expect(t, !os.path_exists(snap), "the snapshot moved: the blank page this start opens cannot overwrite it")
+	testing.expect(t, !os.exists(snap), "the snapshot moved: the blank page this start opens cannot overwrite it")
 	recovery_plan_destroy(&p)
 	testing.expect(t, recovery_mark(dir, {pid = 102, created = 3}))
 
@@ -1496,20 +1496,20 @@ two_crashes_in_a_row :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.kind, Start_Kind.Crashed)
 	testing.expect(t, p.tabs == 0 && !p.restoring && p.text == "")
 	recovery_plan_destroy(&p)
-	testing.expect(t, os.path_exists(saved_path(dir)), "the backup of the earlier crash is still there")
+	testing.expect(t, os.exists(saved_path(dir)), "the backup of the earlier crash is still there")
 
 	// a normal end (no marker) and then a stray snapshot: nothing to restore, the file goes
-	_ = os.remove((strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else ""))
+	_ = os.remove((strings.concatenate([]string{dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""))
 	write_text(snap, tabs)
 	p = recovery_plan(dir, true, never_alive, LIMITS)
 	testing.expect_value(t, p.kind, Start_Kind.Clean)
-	testing.expect(t, !os.path_exists(snap))
+	testing.expect(t, !os.exists(snap))
 	recovery_plan_destroy(&p)
 }
 
 @(private = "file")
 saved_path :: proc(dir: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}) or_else "")
+	return (strings.concatenate([]string{dir, "/", BACKUP_PREFIX, "2026-10-25 12-00-00.txt"}, context.temp_allocator) or_else "")
 }
 
 // A marker of a Wren that runs is not a crash, and what it is writing is left alone; the single instance mutex outranks the process check.
@@ -1518,15 +1518,15 @@ live_instance_is_not_a_crash :: proc(t: ^testing.T) {
 	test_app(t)
 	dir := scratch("live")
 	defer base.remove_tree(dir)
-	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	snap := (strings.concatenate([]string{dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
 	testing.expect(t, recovery_mark(dir, {pid = 100, created = 1, restoring = true}))
 	write_text(snap, snapshot_of({"https://a.example/"}))
 
 	p := recovery_plan(dir, false, always_alive, LIMITS)
 	testing.expect_value(t, p.kind, Start_Kind.Live)
 	testing.expect(t, !p.restoring && p.text == "" && p.backup == "")
-	testing.expect(t, os.path_exists(snap), "the running Wren's snapshot is not moved or deleted")
-	marker, _ := read_bounded((strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else ""), MARKER_MAX_BYTES)
+	testing.expect(t, os.exists(snap), "the running Wren's snapshot is not moved or deleted")
+	marker, _ := read_bounded((strings.concatenate([]string{dir, "/", MARKER_FILE}, context.temp_allocator) or_else ""), MARKER_MAX_BYTES)
 	m, _ := marker_parse(marker)
 	testing.expect_value(t, m.pid, u32(100))
 	recovery_plan_destroy(&p)
@@ -1553,18 +1553,18 @@ backups_keep_the_newest :: proc(t: ^testing.T) {
 	dir := scratch("backups")
 	defer base.remove_tree(dir)
 	for d in 1 ..= 6 {
-		name := (strings.concatenate(context.temp_allocator, []string{dir, "/", BACKUP_PREFIX, "2026-10-0", string([]u8{u8('0' + d)}), " 10-00-00.txt"}) or_else "")
+		name := (strings.concatenate([]string{dir, "/", BACKUP_PREFIX, "2026-10-0", string([]u8{u8('0' + d)}), " 10-00-00.txt"}, context.temp_allocator) or_else "")
 		write_text(name, "x")
 	}
-	write_text((strings.concatenate(context.temp_allocator, []string{dir, "/prefs.txt"}) or_else ""), "x")
+	write_text((strings.concatenate([]string{dir, "/prefs.txt"}, context.temp_allocator) or_else ""), "x")
 	backups_prune(dir, 3)
-	entries, _ := os.read_directory_entries_err(context.temp_allocator, dir)
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for e in entries { collections.array_alloc_append(&names, e.name) }
+	entries, _ := os.read_directory(dir, context.temp_allocator)
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for e in entries { collections.append(&names, e.name) }
 	testing.expect_value(t, names.count, 4)
 	has :: proc(names: []string, n: string) -> bool { for x in names { if strings.has_suffix(x, n) { return true } }; return false }
-	testing.expect(t, has(collections.array_alloc_slice(&names), "2026-10-06 10-00-00.txt") && has(collections.array_alloc_slice(&names), "2026-10-04 10-00-00.txt") && !has(collections.array_alloc_slice(&names), "2026-10-03 10-00-00.txt"))
-	testing.expect(t, has(collections.array_alloc_slice(&names), "prefs.txt"), "only the backups are pruned")
+	testing.expect(t, has(collections.to_slice(&names), "2026-10-06 10-00-00.txt") && has(collections.to_slice(&names), "2026-10-04 10-00-00.txt") && !has(collections.to_slice(&names), "2026-10-03 10-00-00.txt"))
+	testing.expect(t, has(collections.to_slice(&names), "prefs.txt"), "only the backups are pruned")
 }
 
 @(test)
@@ -1598,16 +1598,16 @@ crash_preferences :: proc(t: ^testing.T) {
 date_field_display_forms :: proc(t: ^testing.T) {
 	test_app(t)
 	d := date_field_display(.Date, "2026-09-21")
-	testing.expectf(t, strings.contains(d, "2026") && strings.contains(d, "21") && !strings.contains(d, "2026-09-21"), "date: %q", fmt.value(d))
+	testing.expectf(t, strings.contains(d, "2026") && strings.contains(d, "21") && !strings.contains(d, "2026-09-21"), "date: {:q}", d)
 	dt := date_field_display(.Datetime_Local, "2026-09-21T07:05")
-	testing.expectf(t, strings.contains(dt, "2026") && strings.contains(dt, "05"), "datetime-local: %q", fmt.value(dt))
+	testing.expectf(t, strings.contains(dt, "2026") && strings.contains(dt, "05"), "datetime-local: {:q}", dt)
 	tm := date_field_display(.Time, "18:30")
-	testing.expectf(t, strings.contains(tm, "30"), "time: %q", fmt.value(tm))
+	testing.expectf(t, strings.contains(tm, "30"), "time: {:q}", tm)
 	m := date_field_display(.Month, "2026-09")
-	testing.expectf(t, strings.contains(m, "2026"), "month: %q", fmt.value(m))
+	testing.expectf(t, strings.contains(m, "2026"), "month: {:q}", m)
 	for bad in ([]string{"", "2026-13-01", "2026-02-x1", "1500-01-01", "21/09/2026", "2026-09-21T25:00"}) {
-		testing.expectf(t, date_field_display(.Date, bad) == "" || bad == "2026-09-21T25:00", "invalid date %q shown as it is", fmt.value(bad))
-		testing.expectf(t, date_field_display(.Datetime_Local, bad) == "", "invalid datetime %q", fmt.value(bad))
+		testing.expectf(t, date_field_display(.Date, bad) == "" || bad == "2026-09-21T25:00", "invalid date {:q} shown as it is", bad)
+		testing.expectf(t, date_field_display(.Datetime_Local, bad) == "", "invalid datetime {:q}", bad)
 	}
 	testing.expect_value(t, date_field_display(.Week, "2026-W38"), "")
 	testing.expect_value(t, date_field_display(forms.Input_Type.Text, "2026-09-21"), "")
@@ -1623,19 +1623,19 @@ the_debug_panel_lists_its_counts_sets_a_switch_and_runs_an_act :: proc(t: ^testi
 	defer config.prefs_destroy(&app.prefs)
 	register_all_prefs(&app.prefs)
 
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	theme: ui.Theme
 	defer ui.theme_destroy(&theme)
 	ui.init(s, nil, &theme)
 	defer ui.destroy(s)
 	debug_panel_attach(app, s)
 
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	debug.list(s, &sb)
-	listed := strings.allocator_builder_to_string(&sb)
+	listed := strings.to_string(&sb)
 	for path in ([]string{"Wren/pages/tabs", "Wren/pages/pages", "Wren/tab/url", "Wren/images/bytes", "Wren/frames/fps", "Wren/memory/trims", "Wren/Preferences/browser.shell.page_thread", "Wren/Trim memory", "Wren/Print"}) {
-		testing.expectf(t, strings.contains(listed, path), "%s is not listed: %s", fmt.value(path), fmt.value(listed))
+		testing.expectf(t, strings.contains(listed, path), "{} is not listed: {}", path, listed)
 	}
 
 	testing.expect(t, config.bool_of(&app.prefs, "browser.shell.page_thread"))
@@ -1657,11 +1657,11 @@ demos_index_is_up_to_date :: proc(t: ^testing.T) {
 	test_app(t)
 	want := demos_index_html()
 	#if WRITE_DEMOS_INDEX {
-		testing.expect(t, os.write_entire_file(DEMOS_INDEX_PATH, transmute([]byte)want), "cannot write " + DEMOS_INDEX_PATH)
+		testing.expect(t, os.write_entire_file(DEMOS_INDEX_PATH, transmute([]byte)want) == .None, "cannot write " + DEMOS_INDEX_PATH)
 	}
-	have, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, DEMOS_INDEX_PATH)
-	testing.expectf(t, err == .None, "%s is missing", fmt.value(DEMOS_INDEX_PATH))
-	testing.expectf(t, string(have) == want, "%s no longer matches the DEMOS table of demos.odin: write it again with -define:WREN_WRITE_DEMOS_INDEX=true (see demos_index_test.odin)", fmt.value(DEMOS_INDEX_PATH))
+	have, err := os.read_entire_file(DEMOS_INDEX_PATH, context.temp_allocator)
+	testing.expectf(t, err == .None, "{} is missing", DEMOS_INDEX_PATH)
+	testing.expectf(t, string(have) == want, "{} no longer matches the DEMOS table of demos.odin: write it again with -define:WREN_WRITE_DEMOS_INDEX=true (see demos_index_test.odin)", DEMOS_INDEX_PATH)
 }
 
 @(test)
@@ -1672,11 +1672,11 @@ demos_index_links :: proc(t: ^testing.T) {
 		href := demos_index_href(d)
 		switch {
 		case d.path == "" || d.perf: testing.expect_value(t, href, "")
-		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
-		case d.server: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765/site/", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
-		case: testing.expectf(t, href == d.path && !strings.contains(href, ":"), "%s is relative", fmt.value(d.path))
+		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate([]string{"http://127.0.0.1:8765", d.path}, context.temp_allocator) or_else ""), "{} -> {}", d.path, href)
+		case d.server: testing.expectf(t, href == (strings.concatenate([]string{"http://127.0.0.1:8765/site/", d.path}, context.temp_allocator) or_else ""), "{} -> {}", d.path, href)
+		case: testing.expectf(t, href == d.path && !strings.contains(href, ":"), "{} is relative", d.path)
 		}
-		if href != "" { testing.expectf(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`href="`, href, `"`}) or_else "")), "%s is linked", fmt.value(href)) }
+		if href != "" { testing.expectf(t, strings.contains(html, (strings.concatenate([]string{`href="`, href, `"`}, context.temp_allocator) or_else "")), "{} is linked", href) }
 	}
 	testing.expect(t, strings.contains(html, `href="counter.html"`), "the counter page is a demo like the others")
 	testing.expect(t, strings.contains(html, "color-scheme"), "light and dark")
@@ -1690,32 +1690,32 @@ demos_index_links :: proc(t: ^testing.T) {
 @(test)
 demos_cover_every_page :: proc(t: ^testing.T) {
 	test_app(t)
-	listed := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	listed := collections.map_make(string, bool, 0, context.temp_allocator)
 	for d in DEMOS {
 		if d.path == "" || d.perf || strings.has_prefix(d.path, "/") { continue }
-		collections.map_alloc_set(&listed, d.path, true)
-		testing.expectf(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{"examples/site/", d.path}) or_else "")), "%s is listed but not in examples/site", fmt.value(d.path))
+		collections.set(&listed, d.path, true)
+		testing.expectf(t, os.exists((strings.concatenate([]string{"examples/site/", d.path}, context.temp_allocator) or_else "")), "{} is listed but not in examples/site", d.path)
 	}
-	pages := collections.array_alloc_make(context.temp_allocator, string, 0)
+	pages := collections.array_make(string, 0, context.temp_allocator)
 	walk :: proc(dir, rel: string, pages: ^collections.Array(string)) {
-		list, _ := os.read_directory_entries_err(context.temp_allocator, dir)
+		list, _ := os.read_directory(dir, context.temp_allocator)
 		for fi in list {
-			sub := rel == "" ? fi.name : (strings.concatenate(context.temp_allocator, []string{rel, "/", fi.name}) or_else "")
+			sub := rel == "" ? fi.name : (strings.concatenate([]string{rel, "/", fi.name}, context.temp_allocator) or_else "")
 			if fi.type == .Directory {
-				walk((strings.concatenate(context.temp_allocator, []string{dir, "/", fi.name}) or_else ""), sub, pages)
+				walk((strings.concatenate([]string{dir, "/", fi.name}, context.temp_allocator) or_else ""), sub, pages)
 			} else if strings.has_suffix(fi.name, ".html") {
-				collections.array_alloc_append(pages, sub)
+				collections.append(pages, sub)
 			}
 		}
 	}
 	walk("examples/site", "", &pages)
 	testing.expect(t, pages.count >= 20, "the pages of examples/site are found")
-	for p in collections.array_alloc_slice(&pages) {
+	for p in collections.to_slice(&pages) {
 		if p == "index.html" { continue }   // the index of them all, made from the table (demos_index.odin)
 		if strings.has_prefix(p, "firstpaint/") { continue }   // the fixtures of src\tools\e2e\held_styles.odin
 		if strings.has_prefix(p, "partition/") { continue }   // the fixtures of src\tools\e2e\partition.odin (a page that embeds the third party given in the query): not demos
 		if strings.has_prefix(p, "extensions/") { continue }   // the fixtures of src\tools\e2e\extensions.odin (pages for content scripts): not demos
-		testing.expectf(t, collections.map_alloc_get_or_zero(&listed, p), "examples/site/%s is missing from about:demos (demos.odin, DEMOS)", fmt.value(p))
+		testing.expectf(t, (collections.get(&listed, p) or_else {}), "examples/site/{} is missing from about:demos (demos.odin, DEMOS)", p)
 	}
 }
 
@@ -1745,13 +1745,13 @@ demos_links :: proc(t: ^testing.T) {
 		href := demo_href(app, d, base_url)
 		switch {
 		case d.path == "": testing.expect_value(t, href, "")
-		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
-		case d.server: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{"http://127.0.0.1:8765/site/", d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
-		case !d.perf: testing.expectf(t, href == (strings.concatenate(context.temp_allocator, []string{want_base, d.path}) or_else ""), "%s -> %s", fmt.value(d.path), fmt.value(href))
+		case strings.has_prefix(d.path, "/"): testing.expectf(t, href == (strings.concatenate([]string{"http://127.0.0.1:8765", d.path}, context.temp_allocator) or_else ""), "{} -> {}", d.path, href)
+		case d.server: testing.expectf(t, href == (strings.concatenate([]string{"http://127.0.0.1:8765/site/", d.path}, context.temp_allocator) or_else ""), "{} -> {}", d.path, href)
+		case !d.perf: testing.expectf(t, href == (strings.concatenate([]string{want_base, d.path}, context.temp_allocator) or_else ""), "{} -> {}", d.path, href)
 		}
 	}
 	html := demos_html(app)
-	testing.expect(t, strings.contains(html, (strings.concatenate(context.temp_allocator, []string{`href="`, want_base, `effects.html"`}) or_else "")), "a static page links into the folder")
+	testing.expect(t, strings.contains(html, (strings.concatenate([]string{`href="`, want_base, `effects.html"`}, context.temp_allocator) or_else "")), "a static page links into the folder")
 	testing.expect(t, strings.contains(html, `href="http://127.0.0.1:8765/site/images.html"`), "a server page links to the server")
 }
 
@@ -1822,9 +1822,9 @@ disposable_profiles_never_integrate :: proc(t: ^testing.T) {
 	testing.expect(t, desktop_profile_is_disposable(app, false), "a profile that is not kept")
 	app.cfg.persist_profile = true
 	tmp, _ := os.temp_directory(context.temp_allocator)
-	app.profile_dir = (strings.concatenate(context.temp_allocator, []string{tmp, "\\wren_test_profile"}) or_else "")
+	app.profile_dir = (strings.concatenate([]string{tmp, "\\wren_test_profile"}, context.temp_allocator) or_else "")
 	testing.expect(t, desktop_profile_is_disposable(app, false), "a profile in the temporary folder")
-	app.profile_dir = (strings.concatenate(context.temp_allocator, []string{strings.to_upper_alloc(context.temp_allocator, tmp), "/x/y"}) or_else "")
+	app.profile_dir = (strings.concatenate([]string{(strings.to_upper(tmp, context.temp_allocator) or_else ""), "/x/y"}, context.temp_allocator) or_else "")
 	testing.expect(t, desktop_profile_is_disposable(app, false), "(case and slash direction do not matter)")
 }
 
@@ -1877,8 +1877,8 @@ net_messages_are_bounded :: proc(t: ^testing.T) {
 	for i in 0 ..< NET_MSG_KEEP + 5 { net_msg_push(&e, f64(i), false, false, false, transmute([]byte)string("x"), "", "") }
 	testing.expect(t, e.msgs.count <= NET_MSG_KEEP, "the oldest go first")
 	testing.expect_value(t, e.msgs_total, NET_MSG_KEEP + 5)
-	big := memory.allocator_make_slice(context.allocator, byte, int(NET_MSG_TEXT * 2))
-	defer memory.allocator_free_slice(context.allocator, big)
+	big := (memory.make_slice(byte, int(NET_MSG_TEXT * 2), context.allocator) or_else nil)
+	defer memory.free(big, context.allocator)
 	for &b in big { b = 'a' }
 	net_msg_push(&e, 1, false, false, false, big, "", "")
 	last := e.msgs.data[e.msgs.count - 1]
@@ -1906,8 +1906,8 @@ console_lines_carry_their_level :: proc(t: ^testing.T) {
 devtools_go_with_their_tab_to_a_window_without_them :: proc(t: ^testing.T) {
 	app := app_make()
 	defer app_free(app)
-	a, b := memory.allocator_new(context.allocator, Browser_Window), memory.allocator_new(context.allocator, Browser_Window)
-	defer { memory.allocator_free_ptr(context.allocator, a); memory.allocator_free_ptr(context.allocator, b) }
+	a, b := (memory.new(Browser_Window, context.allocator) or_else nil), (memory.new(Browser_Window, context.allocator) or_else nil)
+	defer { memory.free(a, context.allocator); memory.free(b, context.allocator) }
 	a.id, b.id = 1, 2
 	a.own.devtools.visible, a.own.devtools.panel, a.own.devtools.dock = true, .Network, .Right
 	devtools_follow_tab(app, a, b)
@@ -1929,8 +1929,8 @@ devtools_go_with_their_tab_to_a_window_without_them :: proc(t: ^testing.T) {
 console_line_numbers_do_not_move_when_old_lines_go :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab{console_added = 10}
-	collections.array_alloc_append_slice(&tab.console, []string{"a", "b", "c"})   // lines 7, 8, 9
-	defer collections.array_alloc_destroy(&tab.console)
+	collections.append_slice(&tab.console, []string{"a", "b", "c"})   // lines 7, 8, 9
+	defer collections.destroy(&tab.console)
 	testing.expect_value(t, con_abs(&tab, 0), 7)
 	testing.expect_value(t, con_abs(&tab, 2), 9)
 }
@@ -1942,24 +1942,24 @@ console_rows_never_outlive_the_lines_they_index :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app.con_prefs.levels = max(u32)
 	say :: proc(tab: ^Tab, text: string) {
-		collections.array_alloc_append(&tab.console, strings.clone_or_empty(context.allocator, text))
+		collections.append(&tab.console, (strings.clone(text, context.allocator) or_else ""))
 		tab.console_added += 1
 	}
 	drop :: proc(tab: ^Tab, n: int) {
-		for l in collections.array_alloc_slice(&tab.console)[:n] { memory.allocator_free_string(context.allocator, l) }
-		collections.array_alloc_remove_range(&tab.console, 0, n)
+		for l in collections.to_slice(&tab.console)[:n] { memory.free(l, context.allocator) }
+		collections.remove_range(&tab.console, 0, n)
 	}
 	indexes_hold :: proc(t: ^testing.T, tab: ^Tab, c: ^Dev_Console, want: int) {
 		testing.expect_value(t, c.rows.count, want)
-		for r in collections.array_alloc_slice(&c.rows) { testing.expect(t, r.idx < tab.console.count && con_abs(tab, r.idx) == r.abs, "a row's index names its line") }
+		for r in collections.to_slice(&c.rows) { testing.expect(t, r.idx < tab.console.count && con_abs(tab, r.idx) == r.abs, "a row's index names its line") }
 	}
 	tab: Tab
 	c: Dev_Console
 	defer {
-		for l in collections.array_alloc_slice(&tab.console) { memory.allocator_free_string(context.allocator, l) }
-		collections.array_alloc_destroy(&tab.console)
-		collections.array_alloc_destroy(&c.rows)
-		collections.array_alloc_destroy(&c.offs)
+		for l in collections.to_slice(&tab.console) { memory.free(l, context.allocator) }
+		collections.destroy(&tab.console)
+		collections.destroy(&c.rows)
+		collections.destroy(&c.offs)
 	}
 	for text in ([]string{"a", "b", "c", "d"}) { say(&tab, text) }
 	con_refresh(&tab, &c)
@@ -2133,15 +2133,15 @@ payload_runs_substitute_and_preview :: proc(t: ^testing.T) {
 	root, ok := con_payload_parse(`{"l":"log","a":[{"t":"s","v":"%s is %d"},{"t":"s","v":"Ada"},{"t":"n","v":"36"}]}`)
 	testing.expect(t, ok, "parses")
 	runs := con_payload_runs(root, 200)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for r in runs { strings.allocator_builder_append_string(&b, r.text) }
-	testing.expect_value(t, strings.allocator_builder_to_string(&b), "Ada is 36")
+	b := strings.builder_make(0, context.temp_allocator)
+	for r in runs { strings.builder_write_string(&b, r.text) }
+	testing.expect_value(t, strings.to_string(&b), "Ada is 36")
 	root, ok = con_payload_parse(`{"l":"log","a":[{"t":"o","c":"Object","m":2,"p":[["a",{"t":"n","v":"1"}],["b",{"t":"o","c":"Array","m":3}]]}]}`)
 	testing.expect(t, ok, "parses")
 	runs = con_payload_runs(root, 200)
-	b = strings.allocator_builder_make(context.temp_allocator)
-	for r in runs { strings.allocator_builder_append_string(&b, r.text) }
-	testing.expect_value(t, strings.allocator_builder_to_string(&b), "{a: 1, b: (3) […]}")
+	b = strings.builder_make(0, context.temp_allocator)
+	for r in runs { strings.builder_write_string(&b, r.text) }
+	testing.expect_value(t, strings.to_string(&b), "{a: 1, b: (3) […]}")
 }
 
 ////////////////////////////////
@@ -2244,9 +2244,9 @@ syntax_runs_cover_the_whole_line :: proc(t: ^testing.T) {
 	for lang in Syn_Lang {
 		line := `{"a": [1, true, null, "x\"y"], b: 'z' } // <tag attr="v"> .c { color: #fff; }`
 		runs := syn_runs(line, lang)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		for r in runs { strings.allocator_builder_append_string(&b, r.text) }
-		testing.expect_value(t, strings.allocator_builder_to_string(&b), line)
+		b := strings.builder_make(0, context.temp_allocator)
+		for r in runs { strings.builder_write_string(&b, r.text) }
+		testing.expect_value(t, strings.to_string(&b), line)
 	}
 	runs := syn_runs(`{"k": 12}`, .JSON)
 	testing.expect(t, len(runs) >= 4, "keys, numbers and punctuation are runs of their own")
@@ -2259,14 +2259,14 @@ har_export_is_json :: proc(t: ^testing.T) {
 	test_app(t)
 	tab := Tab{}
 	defer net_log_destroy(&tab.net)
-	collections.array_alloc_append(&tab.net.entries, Net_Entry{method = strings.clone_or_empty(context.allocator, "GET"), url = strings.clone_or_empty(context.allocator, "http://x/a?q=\"1\""), status = 200, status_text = strings.clone_or_empty(context.allocator, "OK"), res_headers = strings.clone_or_empty(context.allocator, "A: b\r\nC: d"), req_headers = strings.clone_or_empty(context.allocator, "H: v"), mime = strings.clone_or_empty(context.allocator, "text/html"), bytes = 5, transfer = 7})
+	collections.append(&tab.net.entries, Net_Entry{method = (strings.clone("GET", context.allocator) or_else ""), url = (strings.clone("http://x/a?q=\"1\"", context.allocator) or_else ""), status = 200, status_text = (strings.clone("OK", context.allocator) or_else ""), res_headers = (strings.clone("A: b\r\nC: d", context.allocator) or_else ""), req_headers = (strings.clone("H: v", context.allocator) or_else ""), mime = (strings.clone("text/html", context.allocator) or_else ""), bytes = 5, transfer = 7})
 	har := net_har(&tab)
-	v, err := json.parse_value(context.temp_allocator, transmute([]byte)har)
+	v, err := json.parse(har, {}, context.temp_allocator)
 	testing.expect(t, err.kind == .None, har)
 	root, _ := v.(json.Object)
 	log, _ := (json.object_get(&root, "log") or_else nil).(json.Object)
 	entries, _ := (json.object_get(&log, "entries") or_else nil).(json.Array)
-	testing.expect_value(t, entries.count, 1)
+	testing.expect_value(t, json.array_len(&entries), 1)
 }
 
 // What is shown is the top of each stack of the layout, not folded away: what "showing" means for the panels that work only
@@ -2349,9 +2349,9 @@ highlight_rings_paint_each_pixel_once :: proc(t: ^testing.T) {
 		sum: f32
 		for p, i in parts[:n] {
 			sum += area(p)
-			for q in parts[i + 1:n] { testing.expectf(t, area(overlap(p, q)) == 0, "parts %v and %v overlap", fmt.value("<Rect>"), fmt.value("<Rect>")) }
+			for q in parts[i + 1:n] { testing.expectf(t, area(overlap(p, q)) == 0, "parts {} and {} overlap", "<Rect>", "<Rect>") }
 		}
-		testing.expectf(t, sum == area(outer) - area(overlap(outer, inner)), "the parts of %v cover the ring: %v", fmt.value("<Rect>"), fmt.value(sum))
+		testing.expectf(t, sum == area(outer) - area(overlap(outer, inner)), "the parts of {} cover the ring: {}", "<Rect>", sum)
 	}
 }
 
@@ -2367,7 +2367,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 	app := app_make()
 	defer {
 		app_free(app)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	refused := app_prefs_init(app, {
 		"appearance.mode=dark",
@@ -2377,7 +2377,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 		"browser.bookmarks.bar=true",
 		"browser.tabs.position=top",
 	})
-	testing.expectf(t, refused == "", "prefs applied: %s", fmt.value(refused))
+	testing.expectf(t, refused == "", "prefs applied: {}", refused)
 	app_settings_read(app)
 	app.favs.disk.offline = true
 	app_loop_init(app)
@@ -2416,7 +2416,7 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 			for _me0 in wnd.ui.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
 				if b.last_build == wnd.ui.build_index && b.name == "page_area" { wnd.page_rect = b.rect; break }
 			}
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
 	}
 	inside :: proc(inner, outer: draw.Rect) -> bool {
@@ -2442,29 +2442,29 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 		dt := find_box(wnd.ui, "dt_panel")
 		stack := find_box(wnd.ui, "view_stack_0")
 		hdr := find_box(wnd.ui, "view_head")
-		if !testing.expectf(t, win_box != nil && strip != nil && bar != nil && bm != nil && sb != nil && pg != nil && dt != nil && stack != nil && hdr != nil, "top tabs (%v): all chrome and viewport boxes exist", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock))) { continue }
-		testing.expectf(t, win_box.rect == {{0, 0}, {WIN_W, WIN_H}}, "top tabs (%v): window keeps full rect, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
-		testing.expectf(t, strip.rect.min.x == 0 && strip.rect.max.x == WIN_W && strip.rect.min.y == 0, "top tabs (%v): tabstrip spans window top, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
-		testing.expectf(t, bar.rect.min.x == 0 && bar.rect.max.x == WIN_W, "top tabs (%v): toolbar spans full width, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
-		testing.expectf(t, bm.rect.min.x == 0 && bm.rect.max.x == WIN_W, "top tabs (%v): bookmarks bar spans full width, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
-		testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "top tabs (%v): statusbar spans window bottom, got %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+		if !testing.expectf(t, win_box != nil && strip != nil && bar != nil && bm != nil && sb != nil && pg != nil && dt != nil && stack != nil && hdr != nil, "top tabs ({}): all chrome and viewport boxes exist", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)) { continue }
+		testing.expectf(t, win_box.rect == {{0, 0}, {WIN_W, WIN_H}}, "top tabs ({}): window keeps full rect, got {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
+		testing.expectf(t, strip.rect.min.x == 0 && strip.rect.max.x == WIN_W && strip.rect.min.y == 0, "top tabs ({}): tabstrip spans window top, got {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
+		testing.expectf(t, bar.rect.min.x == 0 && bar.rect.max.x == WIN_W, "top tabs ({}): toolbar spans full width, got {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
+		testing.expectf(t, bm.rect.min.x == 0 && bm.rect.max.x == WIN_W, "top tabs ({}): bookmarks bar spans full width, got {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
+		testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "top tabs ({}): statusbar spans window bottom, got {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
 
 		// A lone docked view carries its permanent compact header bar above dt_panel inside view_stack_0.
 		vp := draw.Rect{{0, bm.rect.max.y}, {WIN_W, sb.rect.min.y}}
-		testing.expectf(t, non_empty(stack.rect) && inside(stack.rect, vp), "top tabs (%v): view_stack_0 %v inside viewport %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
-		testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, stack.rect), "top tabs (%v): dt_panel %v inside view_stack_0 %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
-		testing.expectf(t, non_empty(hdr.rect) && abs(hdr.rect.min.y - stack.rect.min.y) <= 0.5 && abs(dt.rect.min.y - hdr.rect.max.y) <= 0.5, "top tabs (%v): lone header %v sits directly above dt_panel %v in %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
-		testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "top tabs (%v): page_area %v inside viewport %v", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
-		testing.expectf(t, disjoint(stack.rect, pg.rect), "top tabs (%v): view_stack_0 %v and page_area %v do not overlap", fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
+		testing.expectf(t, non_empty(stack.rect) && inside(stack.rect, vp), "top tabs ({}): view_stack_0 {} inside viewport {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
+		testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, stack.rect), "top tabs ({}): dt_panel {} inside view_stack_0 {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
+		testing.expectf(t, non_empty(hdr.rect) && abs(hdr.rect.min.y - stack.rect.min.y) <= 0.5 && abs(dt.rect.min.y - hdr.rect.max.y) <= 0.5, "top tabs ({}): lone header {} sits directly above dt_panel {} in {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>", "<Rect>")
+		testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "top tabs ({}): page_area {} inside viewport {}", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
+		testing.expectf(t, disjoint(stack.rect, pg.rect), "top tabs ({}): view_stack_0 {} and page_area {} do not overlap", (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
 		switch dock {
 		case .Right:
-			testing.expectf(t, abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.x <= stack.rect.min.x + 0.5, "top tabs (Right): stack %v right of page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.x <= stack.rect.min.x + 0.5, "top tabs (Right): stack {} right of page {} in vp {}", "<Rect>", "<Rect>", "<Rect>")
 		case .Left:
-			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && stack.rect.max.x <= pg.rect.min.x + 0.5, "top tabs (Left): stack %v left of page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && stack.rect.max.x <= pg.rect.min.x + 0.5, "top tabs (Left): stack {} left of page {} in vp {}", "<Rect>", "<Rect>", "<Rect>")
 		case .Bottom:
-			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.y <= stack.rect.min.y + 0.5, "top tabs (Bottom): stack %v below page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.max.y - vp.max.y) <= 0.5 && pg.rect.max.y <= stack.rect.min.y + 0.5, "top tabs (Bottom): stack {} below page {} in vp {}", "<Rect>", "<Rect>", "<Rect>")
 		case .Top:
-			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && stack.rect.max.y <= pg.rect.min.y + 0.5, "top tabs (Top): stack %v above page %v in vp %v", fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, abs(stack.rect.min.x - vp.min.x) <= 0.5 && abs(stack.rect.max.x - vp.max.x) <= 0.5 && abs(stack.rect.min.y - vp.min.y) <= 0.5 && stack.rect.max.y <= pg.rect.min.y + 0.5, "top tabs (Top): stack {} above page {} in vp {}", "<Rect>", "<Rect>", "<Rect>")
 		case .Floating, .Window:
 		}
 	}
@@ -2480,19 +2480,19 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 			sb := find_box(wnd.ui, "statusbar")
 			pg := find_box(wnd.ui, "page_area")
 			dt := find_box(wnd.ui, "dt_panel")
-			if !testing.expectf(t, side != nil && bm != nil && sb != nil && pg != nil && dt != nil, "sidebar=%s (%v): boxes exist", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock))) { continue }
-			testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "sidebar=%s (%v): statusbar spans full bottom, got %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"))
+			if !testing.expectf(t, side != nil && bm != nil && sb != nil && pg != nil && dt != nil, "sidebar={} ({}): boxes exist", side_pos, (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)) { continue }
+			testing.expectf(t, sb.rect.min.x == 0 && sb.rect.max.x == WIN_W && sb.rect.max.y == WIN_H, "sidebar={} ({}): statusbar spans full bottom, got {}", side_pos, (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>")
 			if side_pos == "left" {
-				testing.expectf(t, side.rect.min.x == 0 && side.rect.max.x > 40, "left sidebar at outer left edge, got %v", fmt.value("<Rect>"))
+				testing.expectf(t, side.rect.min.x == 0 && side.rect.max.x > 40, "left sidebar at outer left edge, got {}", "<Rect>")
 			} else {
-				testing.expectf(t, side.rect.max.x == WIN_W && side.rect.min.x < WIN_W - 40, "right sidebar at outer right edge, got %v", fmt.value("<Rect>"))
+				testing.expectf(t, side.rect.max.x == WIN_W && side.rect.min.x < WIN_W - 40, "right sidebar at outer right edge, got {}", "<Rect>")
 			}
 			vp_x0 := side_pos == "left" ? side.rect.max.x : 0
 			vp_x1 := side_pos == "left" ? WIN_W : side.rect.min.x
 			vp := draw.Rect{{vp_x0, bm.rect.max.y}, {vp_x1, sb.rect.min.y}}
-			testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, vp), "sidebar=%s (%v): dt_panel %v inside viewport %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
-			testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "sidebar=%s (%v): page_area %v inside viewport %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"))
-			testing.expectf(t, disjoint(dt.rect, pg.rect) && disjoint(dt.rect, side.rect), "sidebar=%s (%v): dt %v disjoint from page %v and sidebar %v", fmt.value(side_pos), fmt.value((proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock)), fmt.value("<Rect>"), fmt.value("<Rect>"), fmt.value("<Rect>"))
+			testing.expectf(t, non_empty(dt.rect) && inside(dt.rect, vp), "sidebar={} ({}): dt_panel {} inside viewport {}", side_pos, (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
+			testing.expectf(t, non_empty(pg.rect) && inside(pg.rect, vp), "sidebar={} ({}): page_area {} inside viewport {}", side_pos, (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>")
+			testing.expectf(t, disjoint(dt.rect, pg.rect) && disjoint(dt.rect, side.rect), "sidebar={} ({}): dt {} disjoint from page {} and sidebar {}", side_pos, (proc "contextless" (_v: Dev_Dock) -> string { #partial switch _v { case .Bottom: return "Bottom"; case .Right: return "Right"; case .Left: return "Left"; case .Top: return "Top"; case .Floating: return "Floating"; case .Window: return "Window"; }; return "" })(dock), "<Rect>", "<Rect>", "<Rect>")
 		}
 	}
 }
@@ -2504,8 +2504,8 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T) {
 	app := test_app(t)
 	wnd: Browser_Window
-	collections.array_alloc_append(&app.windows, &wnd)
-	defer collections.array_alloc_destroy(&app.windows)
+	collections.append(&app.windows, &wnd)
+	defer collections.destroy(&app.windows)
 	app.active = &wnd
 	font.init(&app.fonts)
 	defer font.destroy(&app.fonts)
@@ -2515,8 +2515,8 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 
 	theme: ui.Theme
 	defer ui.theme_destroy(&theme)
-	s := memory.allocator_new(context.allocator, ui.State)
-	defer memory.allocator_free_ptr(context.allocator, s)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
 	ui.init(s, &app.fonts, &theme)
 	defer ui.destroy(s)
 	wnd.ui = s
@@ -2535,7 +2535,7 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 				dt_begin(app)
 				ui.end_build()
 				c := ui.contrast(app.dtc.accent_text, app.dtc.accent)
-				testing.expectf(t, c >= 4.5, "%s (%s%s): accent_text contrast %.2f < 4.5", fmt.value(th.name), fmt.value(light ? "light" : "dark"), fmt.value(spoiled ? ", spoiled" : ""), fmt.value(c))
+				testing.expectf(t, c >= 4.5, "{} ({}{}): accent_text contrast {:.2f} < 4.5", th.name, light ? "light" : "dark", spoiled ? ", spoiled" : "", c)
 			}
 		}
 	}
@@ -2543,12 +2543,12 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 	// The Styles checkbox check mark emits two crisp vector segments in `dtc.accent_text`.
 	dc: draw.Context
 	defer draw.destroy(&dc)
-	collections.array_alloc_append(&dc.clips, draw.Clip{rect = {{0, 0}, {100, 100}}})
-	collections.array_alloc_append(&dc.alphas, 1)
-	collections.array_alloc_append(&dc.xforms, draw.Transform{m = {a = 1, d = 1}, simple = true})
+	collections.append(&dc.clips, draw.Clip{rect = {{0, 0}, {100, 100}}})
+	collections.append(&dc.alphas, 1)
+	collections.append(&dc.xforms, draw.Transform{m = {a = 1, d = 1}, simple = true})
 	sty_draw_check(&dc, {{0, 0}, {12, 12}}, app.dtc.accent_text)
 	testing.expect_value(t, dc.insts.count, 2)
-	for inst in collections.array_alloc_slice(&dc.insts) {
+	for inst in collections.to_slice(&dc.insts) {
 		testing.expect_value(t, inst.colors[0], app.dtc.accent_text)
 	}
 }

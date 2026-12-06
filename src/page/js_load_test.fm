@@ -23,15 +23,15 @@ classic_script_decoding :: proc(t: ^testing.T) {
 	defer base.scope_close(scope)
 	p := page_create(&loop, &loader, &settings, scope, "http://127.0.0.1:8765/t.html")
 	defer page_close(p)
-	clone_temp :: proc(s: string) -> string { b := memory.allocator_make_slice(context.temp_allocator, byte, len(s)); copy(b, s); return string(b) }
+	clone_temp :: proc(s: string) -> string { b := (memory.make_slice(byte, len(s), context.temp_allocator) or_else nil); copy(b, s); return string(b) }
 	text :: proc(p: ^Page, bytes: string, header, attribute: string) -> string {
 		f := Script_Fetch{charset = header}
-		collections.array_alloc_append_slice(&f.bytes, transmute([]byte)bytes)
-		defer collections.array_alloc_destroy(&f.bytes)
+		collections.append_slice(&f.bytes, transmute([]byte)bytes)
+		defer collections.array_destroy(&f.bytes)
 		sc := Page_Script{charset = attribute}
 		script_decode(p, &sc, &f)
-		out := string(collections.array_alloc_slice(&sc.source))
-		defer collections.array_alloc_destroy(&sc.source)
+		out := string(collections.array_to_slice(&sc.source))
+		defer collections.array_destroy(&sc.source)
 		return clone_temp(out)
 	}
 	testing.expect_value(t, text(p, "s='\x9c'", "", "windows-1250"), "s='ś'")   // ś in windows-1250

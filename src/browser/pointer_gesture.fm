@@ -56,7 +56,7 @@ Pointer_Gesture :: struct {
 	// the window's, gesture or not
 	held:       platform.Mouse_Buttons,  // buttons whose press went to the page, in a chrome frame or a full one (their moves and release follow)
 	clicks:     Click_Series,
-	last_tick:  time.Tick,               // the last frame that could scroll a drag (selection_shell.odin)
+	last_tick:  time.Monotonic_Instant,               // the last frame that could scroll a drag (selection_shell.odin)
 }
 
 // A left press that ended (gesture_release): what the page does with its release.
@@ -69,7 +69,7 @@ Ended_Press :: struct {
 // Presses of the left button on the document, close in time and place. Text takes them three at a time (CLICKS_IN_TEXT).
 Click_Series :: struct {
 	count: int,
-	last:  time.Tick,
+	last:  time.Monotonic_Instant,
 	pos:   [2]f32,
 }
 
@@ -84,13 +84,13 @@ gesture_of :: proc(app: ^App) -> ^Pointer_Gesture { return &window_own(app).gest
 gesture_free :: proc(g: ^Pointer_Gesture) -> bool { return g.owner == .Idle || g.owner == .Spent }
 
 // When the user pressed: the event's time, not its turn's: on a busy page two quick clicks wait, and came together or far apart.
-press_time :: proc(ev: platform.Event) -> time.Tick { return ev.stamp != {} ? ev.stamp : os.tick_now() }
+press_time :: proc(ev: platform.Event) -> time.Monotonic_Instant { return ev.stamp != {} ? ev.stamp : time.monotonic_now() }
 
 // Which press of a series `ev` would be.
 click_next :: proc(app: ^App, c: Click_Series, ev: platform.Event) -> int {
 	scale := page_scale(app)
 	near := abs(ev.pos.x - c.pos.x) < CLICK_SLOP_PX * scale && abs(ev.pos.y - c.pos.y) < CLICK_SLOP_PX * scale
-	return near && time.duration_milliseconds(os.tick_diff(c.last, press_time(ev))) <= double_click_ms(app) ? c.count + 1 : 1
+	return near && time.duration_milliseconds(time.monotonic_diff(c.last, press_time(ev))) <= double_click_ms(app) ? c.count + 1 : 1
 }
 
 // Which click it is for text: the first, the second (a word) or the third (a paragraph).
@@ -103,7 +103,7 @@ click_forget :: proc(g: ^Pointer_Gesture) { g.clicks = {} }
 @(private = "file")
 gesture_reset :: proc(g: ^Pointer_Gesture) {
 	if g.doc != nil { base.forget_cleanup(g.doc.scope, g.watch) }
-	memory.allocator_free_string(context.allocator, g.candidate.text)
+	memory.free(g.candidate.text, context.allocator)
 	held, clicks, last_tick := g.held, g.clicks, g.last_tick
 	g^ = {held = held, clicks = clicks, last_tick = last_tick}
 }

@@ -32,13 +32,13 @@ fmt :: #import "std:format"
 // The environment of a start that finds its profile under `appdata`, and that does not take it for a throwaway one (a folder under its temporary folder is).
 @(private = "file")
 env_with :: proc(scratch: Desktop_Scratch, appdata: string, integration: string) -> []string {
-	_ = os.make_directory_all_err(appdata)
-	temp := fmt.printf_alloc(context.temp_allocator, "%s.temp", fmt.value(appdata))
-	_ = os.make_directory_all_err(temp)
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&all, scratch.env)
-	collections.array_alloc_append_slice(&all, []string{fmt.printf_alloc(context.temp_allocator, "APPDATA=%s", fmt.value(appdata)), fmt.printf_alloc(context.temp_allocator, "TEMP=%s", fmt.value(temp)), fmt.printf_alloc(context.temp_allocator, "TMP=%s", fmt.value(temp)), integration})
-	return collections.array_alloc_slice(&all)
+	_ = os.make_directory_all(appdata)
+	temp := fmt.temp("{}.temp", appdata)
+	_ = os.make_directory_all(temp)
+	all := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&all, scratch.env)
+	collections.append_slice(&all, []string{fmt.temp("APPDATA={}", appdata), fmt.temp("TEMP={}", temp), fmt.temp("TMP={}", temp), integration})
+	return collections.to_slice(&all)
 }
 
 // A barrier: the dialog holds, nothing is out.
@@ -107,12 +107,12 @@ install_uninstall_standalone :: proc(t: ^testing.T) {
 	before := real_state()
 	dir := e2e.temp_folder(t)
 	scratch := desktop_scratch(t, dir)
-	profile := fmt.printf_alloc(context.temp_allocator, "%s/profile", fmt.value(dir))
-	installed := fmt.printf_alloc(context.temp_allocator, "%s/wren.exe", fmt.value(scratch.install))
-	shortcut := fmt.printf_alloc(context.temp_allocator, "%s/Wren Dev.lnk", fmt.value(scratch.menu))
-	client := fmt.printf_alloc(context.temp_allocator, `%s\Clients\StartMenuInternet\WrenDev`, fmt.value(scratch.root))
-	apps := fmt.printf_alloc(context.temp_allocator, `%s\Microsoft\Windows\CurrentVersion\Uninstall\WrenDev`, fmt.value(scratch.root))
-	manifest := fmt.printf_alloc(context.temp_allocator, "%s/wren_install.txt", fmt.value(scratch.install))
+	profile := fmt.temp("{}/profile", dir)
+	installed := fmt.temp("{}/wren.exe", scratch.install)
+	shortcut := fmt.temp("{}/Wren Dev.lnk", scratch.menu)
+	client := fmt.temp(`{}\Clients\StartMenuInternet\WrenDev`, scratch.root)
+	apps := fmt.temp(`{}\Microsoft\Windows\CurrentVersion\Uninstall\WrenDev`, scratch.root)
+	manifest := fmt.temp("{}/wren_install.txt", scratch.install)
 	options := e2e.Process_Options{profile = profile, extra = {"--setup"}, start = {env = scratch.env}}
 
 	// A: the main button
@@ -123,9 +123,9 @@ install_uninstall_standalone :: proc(t: ^testing.T) {
 	e2e.wait_file(t, shortcut)
 	e2e.wait_for(t, apps, proc(key: string) -> bool { return registry_key_exists(key) }, "the Settings > Apps record")
 	st = setup_settled(p.s)
-	testing.expectf(t, os.path_exists(installed), "wren.exe is in the install folder: %s", fmt.value(st.note))
+	testing.expectf(t, os.exists(installed), "wren.exe is in the install folder: {}", st.note)
 	testing.expect(t, registry_key_exists(client), "registered as a browser (the throwaway key)")
-	testing.expect(t, !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/Wren Dev.lnk", fmt.value(scratch.desktop))), "no desktop shortcut (not ticked)")
+	testing.expect(t, !os.exists(fmt.temp("{}/Wren Dev.lnk", scratch.desktop)), "no desktop shortcut (not ticked)")
 	testing.expect_value(t, e2e.quit(p), 0)
 
 	// B: the two clicks, from the installed copy
@@ -136,7 +136,7 @@ install_uninstall_standalone :: proc(t: ^testing.T) {
 	click_button(p.s, st.uninstall)
 	// (what it asks takes more lines: the button goes down)
 	st = setup_still(p.s)
-	testing.expect(t, st.confirm_uninstall && os.path_exists(installed), "the first click only asks")
+	testing.expect(t, st.confirm_uninstall && os.exists(installed), "the first click only asks")
 	click_button(p.s, st.uninstall)
 	e2e.wait_gone(t, shortcut)
 	e2e.wait_for(t, client, proc(key: string) -> bool { return !registry_key_exists(key) }, "the browser registration to go")
@@ -148,26 +148,26 @@ install_uninstall_standalone :: proc(t: ^testing.T) {
 	// check read once was that moment, not a defect.
 	for f in e2e.files_with_prefix(scratch.install, "") {
 		name := f[max(strings.last_index_byte(f, '/'), strings.last_index_byte(f, '\\')) + 1:]
-		testing.expectf(t, name == "wren.exe" || name == "wren_install.txt" || strings.has_suffix(name, ".old") || strings.has_suffix(name, ".dll"), "only the running copy and what it holds stay, the rest is gone: %s", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(name)))))
+		testing.expectf(t, name == "wren.exe" || name == "wren_install.txt" || strings.has_suffix(name, ".old") || strings.has_suffix(name, ".dll"), "only the running copy and what it holds stay, the rest is gone: {}", fmt.temp("[len={}]", len(name)))
 	}
 	testing.expect_value(t, e2e.quit(p), 0)
 	e2e.wait_gone(t, scratch.install)
 	// (the helper batch file deletes itself last)
-	e2e.wait_gone(t, fmt.printf_alloc(context.temp_allocator, "%s/wren_cleanup_%d.cmd", fmt.value(base_temp()), fmt.value(p.wren.pid)))
+	e2e.wait_gone(t, fmt.temp("{}/wren_cleanup_{}.cmd", base_temp(), p.wren.pid))
 
 	// C: "Use standalone"
 	options.exe = ""
 	p = e2e.launch(t, options)
 	st = setup_ready(p.s)
 	click_button(p.s, st.secondary)
-	e2e.wait_file(t, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(profile), fmt.value(PREFS_FILE)), CHOICE_STANDALONE)
+	e2e.wait_file(t, fmt.temp("{}/{}", profile, PREFS_FILE), CHOICE_STANDALONE)
 	testing.expect_value(t, e2e.quit(p), 0)
 	testing.expect_value(t, real_state(), before)
 }
 
 @(private = "file")
 base_temp :: proc() -> string {
-	dir, _ := os.lookup_env(context.temp_allocator, "TEMP")
+	dir, _ := os.lookup_env("TEMP", context.temp_allocator)
 	return dir
 }
 
@@ -175,9 +175,9 @@ base_temp :: proc() -> string {
 the_first_start_opens_setup_by_itself_once :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
 	scratch := desktop_scratch(t, dir)
-	appdata := fmt.printf_alloc(context.temp_allocator, "%s/appdata", fmt.value(dir))
+	appdata := fmt.temp("{}/appdata", dir)
 	env := env_with(scratch, appdata, INTEGRATION_ON)
-	prefs := fmt.printf_alloc(context.temp_allocator, "%s/%s/%s", fmt.value(appdata), fmt.value(PROFILE_IN_APPDATA), fmt.value(PREFS_FILE))
+	prefs := fmt.temp("{}/{}/{}", appdata, PROFILE_IN_APPDATA, PREFS_FILE)
 	options := e2e.Process_Options{own_profile = true, prefs = {FIRST_RUN_PREF}, start = {env = env}}
 
 	p := e2e.launch(t, options)
@@ -198,23 +198,23 @@ the_first_start_opens_setup_by_itself_once :: proc(t: ^testing.T) {
 nothing_opens_setup_by_itself_in_a_driven_portable_or_named_profile :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
 	scratch := desktop_scratch(t, dir)
-	appdata := fmt.printf_alloc(context.temp_allocator, "%s/appdata", fmt.value(dir))
+	appdata := fmt.temp("{}/appdata", dir)
 
 	off := e2e.Process_Options{own_profile = true, prefs = {FIRST_RUN_PREF}, start = {env = env_with(scratch, appdata, "WREN_DESKTOP_INTEGRATION=off")}}
 	testing.expect(t, !opened_by_itself(t, off), "WREN_DESKTOP_INTEGRATION=off")
 
 	on := env_with(scratch, appdata, INTEGRATION_ON)
-	named := e2e.Process_Options{profile = fmt.printf_alloc(context.temp_allocator, "%s/profile2", fmt.value(dir)), prefs = {FIRST_RUN_PREF}, start = {env = on}}
+	named := e2e.Process_Options{profile = fmt.temp("{}/profile2", dir), prefs = {FIRST_RUN_PREF}, start = {env = on}}
 	testing.expect(t, !opened_by_itself(t, named), "--profile")
 
-	portable := fmt.printf_alloc(context.temp_allocator, "%s/portable", fmt.value(dir))
-	_ = os.make_directory_all_err(portable)
-	exe := fmt.printf_alloc(context.temp_allocator, "%s/wren.exe", fmt.value(portable))
-	testing.expect_value(t, os.copy_file(exe, e2e.wren_exe()), .None)
-	e2e.write_text(fmt.printf_alloc(context.temp_allocator, "%s/wren.portable", fmt.value(portable)), "")
-	appdata2 := fmt.printf_alloc(context.temp_allocator, "%s/appdata2", fmt.value(dir))
+	portable := fmt.temp("{}/portable", dir)
+	_ = os.make_directory_all(portable)
+	exe := fmt.temp("{}/wren.exe", portable)
+	testing.expect_value(t, os.copy_file(e2e.wren_exe(), exe), .None)
+	e2e.write_text(fmt.temp("{}/wren.portable", portable), "")
+	appdata2 := fmt.temp("{}/appdata2", dir)
 	copy := e2e.Process_Options{exe = exe, own_profile = true, prefs = {FIRST_RUN_PREF}, start = {env = env_with(scratch, appdata2, INTEGRATION_ON)}}
 	testing.expect(t, !opened_by_itself(t, copy), "a portable copy")
-	testing.expect(t, os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/data", fmt.value(portable))), "a portable copy keeps its profile in <folder>/data")
-	testing.expect(t, !os.path_exists(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(appdata2), fmt.value(PROFILE_IN_APPDATA))), "a portable copy writes nothing to APPDATA")
+	testing.expect(t, os.exists(fmt.temp("{}/data", portable)), "a portable copy keeps its profile in <folder>/data")
+	testing.expect(t, !os.exists(fmt.temp("{}/{}", appdata2, PROFILE_IN_APPDATA)), "a portable copy writes nothing to APPDATA")
 }

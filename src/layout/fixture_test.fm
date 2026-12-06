@@ -72,7 +72,7 @@ fixture_run :: proc(f: ^Fixture) {
 }
 
 fixture_load :: proc(src: string, vw: f32 = FIXTURE_VP_W, vh: f32 = FIXTURE_VP_H, o: Fixture_Options = Fixture_Options{}) -> ^Fixture {
-	f := memory.allocator_new(context.allocator, Fixture)
+	f := (memory.new(Fixture, context.allocator) or_else nil)
 	fixture_init(f, src, vw, vh, o)
 	fixture_run(f)
 	return f
@@ -88,5 +88,5 @@ fixture_destroy :: proc(f: ^Fixture) {
 
 fixture_unload :: proc(f: ^Fixture) {
 	fixture_destroy(f)
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free(f, context.allocator)
 }

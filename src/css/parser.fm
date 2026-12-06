@@ -90,12 +90,12 @@ Parse_Options :: struct {
 // Keeps a parse problem found outside the sheet's own parse (a rule a script inserts) with the sheet's others.
 stylesheet_add_error :: proc(s: ^Stylesheet, msg: string, opt: Parse_Options) {
 	if msg == "" { return }
-	if s.errors.count < opt.max_errors_kept { collections.array_alloc_append(&s.errors, strings.clone_or_empty(s.errors.allocator, msg)) } else { s.errors_dropped += 1 }
+	if s.errors.count < opt.max_errors_kept { collections.append(&s.errors, (strings.clone(msg, s.errors.allocator) or_else "")) } else { s.errors_dropped += 1 }
 }
 
 stylesheet_destroy :: proc(s: ^Stylesheet) {
-	for e in collections.array_alloc_slice(&s.errors) { memory.allocator_free_string(context.allocator, e) }
-	collections.array_alloc_destroy(&s.errors)
+	for e in collections.to_slice(&s.errors) { memory.free(e, context.allocator) }
+	collections.destroy(&s.errors)
 	base.arena_destroy(&s.arena)
 	s^ = {}
 }
@@ -132,16 +132,16 @@ keep_values :: proc(p: ^Parser, vs: []Value) -> []Value {
 	if len(vs) == 0 { return nil }
 	dst := p_values(p)
 	if dst == p_scratch(p) { return vs }
-	out := memory.allocator_make_slice(dst, Value, len(vs))
+	out := (memory.make_slice(Value, len(vs), dst) or_else nil)
 	copy(out, vs)
 	return out
 }
 
 @(private)
 perr :: proc(p: ^Parser, msg: string) {
-	if p.first_error != nil && p.first_error^ == "" { p.first_error^ = strings.clone_or_empty(context.temp_allocator, msg) }
+	if p.first_error != nil && p.first_error^ == "" { p.first_error^ = (strings.clone(msg, context.temp_allocator) or_else "") }
 	if p.errors.count < p.opt.max_errors_kept {
-		collections.array_alloc_append(p.errors, strings.clone_or_empty(p.errors.allocator, msg))
+		collections.append(p.errors, (strings.clone(msg, p.errors.allocator) or_else ""))
 	} else if p.dropped != nil {
 		p.dropped^ += 1
 	}
@@ -149,11 +149,11 @@ perr :: proc(p: ^Parser, msg: string) {
 
 // Parses `source` as a stylesheet (CSS Syntax §5, "parse a stylesheet").
 parse_stylesheet :: proc(source: string, opt: Parse_Options) -> ^Stylesheet {
-	s := memory.allocator_new(context.allocator, Stylesheet)
+	s := (memory.new(Stylesheet, context.allocator) or_else nil)
 	_ = base.arena_init_growing(&s.arena)
 	s.alloc = base.arena_allocator(&s.arena)
-	s.source = strings.clone_or_empty(s.alloc, source)
-	s.errors = collections.array_alloc_make(context.allocator, string, 0)
+	s.source = (strings.clone(source, s.alloc) or_else "")
+	s.errors = collections.array_make(string, 0, context.allocator)
 	// the tokens and what is read only to be read again live while the sheet is parsed: a sheet keeps its rules,
 	// selectors, declarations and their values, not its tokens (they were most of its memory). The token texts without
 	// escapes are substrings of the sheet's own copy of its source.
@@ -163,16 +163,16 @@ parse_stylesheet :: proc(source: string, opt: Parse_Options) -> ^Stylesheet {
 	sa := base.arena_allocator(&scratch)
 	toks, src := tokenize_with_source(s.source, s.alloc, sa, input_kept = true)
 	s.newlines = newline_offsets(src, s.alloc)
-	s.namespaces.prefixes = collections.array_alloc_make(s.alloc, Ns_Prefix, 0)
+	s.namespaces.prefixes = collections.array_make(Ns_Prefix, 0, s.alloc)
 	rule_scratch: base.Arena
 	_ = base.arena_init_growing(&rule_scratch)
 	defer base.arena_destroy(&rule_scratch)
-	spans := collections.array_alloc_make(sa, [2]u32, 0)
+	spans := collections.array_make([2]u32, 0, sa)
 	p := Parser{toks = toks, a = s.alloc, opt = opt, errors = &s.errors, dropped = &s.errors_dropped, src = src, scratch = sa, ns = &s.namespaces, ns_open = true, rule_arena = &rule_scratch, spans = &spans}
 	s.rules = parse_rule_list(&p, true)
 	if spans.count > 0 {
-		s.rule_spans = memory.allocator_make_slice(s.alloc, [2]u32, spans.count)
-		copy(s.rule_spans, collections.array_alloc_slice(&spans))
+		s.rule_spans = (memory.make_slice([2]u32, spans.count, s.alloc) or_else nil)
+		copy(s.rule_spans, collections.to_slice(&spans))
 	}
 	return s
 }
@@ -181,7 +181,7 @@ parse_stylesheet :: proc(source: string, opt: Parse_Options) -> ^Stylesheet {
 stylesheet_rule_texts :: proc(s: ^Stylesheet, allocator: Allocator = context.temp_allocator) -> []string {
 	if len(s.rule_spans) == 0 { return nil }
 	src, _ := preprocess(s.source, allocator)
-	out := memory.allocator_make_slice(allocator, string, len(s.rule_spans))
+	out := (memory.make_slice(string, len(s.rule_spans), allocator) or_else nil)
 	for sp, i in s.rule_spans {
 		a := min(int(sp[0]), len(src))
 		b := min(max(int(sp[1]), a), len(src))
@@ -193,14 +193,14 @@ stylesheet_rule_texts :: proc(s: ^Stylesheet, allocator: Allocator = context.tem
 // Splits `text` into top-level syntactic rules using the CSS tokenizer (CSS Syntax §5.3.1).
 // Escapes, strings, comments, unquoted url() tokens, CDO/CDC and nested (), [] and {} blocks are scanned as the parser does.
 split_rules :: proc(text: string, allocator: Allocator = context.temp_allocator) -> collections.Array(string) {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	src, _ := preprocess(text, allocator)
 	scratch: base.Arena
 	_ = base.arena_init_growing(&scratch)
 	defer base.arena_destroy(&scratch)
 	sa := base.arena_allocator(&scratch)
-	l := Lexer{src = src, arena = sa, buf = collections.array_alloc_make(sa, u8, 64), keep = true}
-	closers := collections.array_alloc_make(sa, Token_Kind, 16)
+	l := Lexer{src = src, arena = sa, buf = collections.array_make(u8, 64, sa), keep = true}
+	closers := collections.array_make(Token_Kind, 16, sa)
 	for {
 		start := 0
 		tok: Token
@@ -214,45 +214,45 @@ split_rules :: proc(text: string, allocator: Allocator = context.temp_allocator)
 		}
 		is_at := tok.kind == .At_Keyword
 		in_body := false
-		collections.array_alloc_clear(&closers)
+		collections.clear(&closers)
 		tok_start := start
 		for {
 			if tok.kind == .EOF {
-				if r := strings.trim_space(src[start:l.pos]); r != "" { collections.array_alloc_append(&out, r) }
+				if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
 				return out
 			}
 			if closers.count == 0 {
 				if is_at && tok.kind == .Semicolon {
-					if r := strings.trim_space(src[start:l.pos]); r != "" { collections.array_alloc_append(&out, r) }
+					if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
 					break
 				}
 				if is_at && tok.kind == .Close_Curly {
 					// stray } terminates an at-rule prelude without consuming }, matching parse_at_rule
-					if r := strings.trim_space(src[start:tok_start]); r != "" { collections.array_alloc_append(&out, r) }
+					if r := strings.trim_space(src[start:tok_start]); r != "" { collections.append(&out, r) }
 					l.pos = tok_start
 					break
 				}
 				#partial switch tok.kind {
 				case .Open_Curly:
 					in_body = true
-					collections.array_alloc_append(&closers, Token_Kind.Close_Curly)
+					collections.append(&closers, Token_Kind.Close_Curly)
 				case .Open_Paren, .Function:
-					collections.array_alloc_append(&closers, Token_Kind.Close_Paren)
+					collections.append(&closers, Token_Kind.Close_Paren)
 				case .Open_Square:
-					collections.array_alloc_append(&closers, Token_Kind.Close_Square)
+					collections.append(&closers, Token_Kind.Close_Square)
 				}
 			} else {
 				if tok.kind == closers.data[closers.count - 1] {
-					collections.array_alloc_pop_or_zero(&closers)
+					(collections.pop(&closers) or_else {})
 					if closers.count == 0 && in_body {
-						if r := strings.trim_space(src[start:l.pos]); r != "" { collections.array_alloc_append(&out, r) }
+						if r := strings.trim_space(src[start:l.pos]); r != "" { collections.append(&out, r) }
 						break
 					}
 				} else {
 					#partial switch tok.kind {
-					case .Open_Curly:            collections.array_alloc_append(&closers, Token_Kind.Close_Curly)
-					case .Open_Paren, .Function: collections.array_alloc_append(&closers, Token_Kind.Close_Paren)
-					case .Open_Square:           collections.array_alloc_append(&closers, Token_Kind.Close_Square)
+					case .Open_Curly:            collections.append(&closers, Token_Kind.Close_Curly)
+					case .Open_Paren, .Function: collections.append(&closers, Token_Kind.Close_Paren)
+					case .Open_Square:           collections.append(&closers, Token_Kind.Close_Square)
 					}
 				}
 			}
@@ -274,7 +274,7 @@ parse_rule_into :: proc(s: ^Stylesheet, text: string, opt: Parse_Options) -> (ru
 	defer base.arena_destroy(&scratch)
 	sa := base.arena_allocator(&scratch)
 	toks, src := tokenize_with_source(text, s.alloc, sa)
-	errors := collections.array_alloc_make(sa, string, 0)
+	errors := collections.array_make(string, 0, sa)
 	// its selectors read the sheet's namespaces; an @namespace rule inserted declares nothing (a copy takes it)
 	ns := s.namespaces
 	p := Parser{toks = toks, a = s.alloc, opt = opt, errors = &errors, first_error = &first_error, src = src, scratch = sa, ns = &ns, ns_open = true}
@@ -294,7 +294,7 @@ parse_nested_rule_into :: proc(s: ^Stylesheet, text: string, opt: Parse_Options,
 	defer base.arena_destroy(&scratch)
 	sa := base.arena_allocator(&scratch)
 	toks, src := tokenize_with_source(text, s.alloc, sa)
-	errors := collections.array_alloc_make(sa, string, 0)
+	errors := collections.array_make(string, 0, sa)
 	p := Parser{toks = toks, a = s.alloc, opt = opt, errors = &errors, first_error = &first_error, src = src, scratch = sa, ns = &s.namespaces}
 	decls, nested := parse_block_contents(&p, parse_values(&p, .EOF, 0), parent)
 	switch {
@@ -344,7 +344,7 @@ closing_for :: proc(k: Token_Kind) -> Token_Kind {
 // Consumes component values until `stop` (not consumed) or the end. depth guards nesting.
 @(private)
 parse_values :: proc(p: ^Parser, stop: Token_Kind, depth: int) -> []Value {
-	out := collections.array_alloc_make(p_scratch(p), Value, 0)
+	out := collections.array_make(Value, 0, p_scratch(p))
 	for p.pos < len(p.toks) {
 		t := p.toks[p.pos]
 		if t.kind == stop && stop != .EOF { break }
@@ -359,7 +359,7 @@ parse_values :: proc(p: ^Parser, stop: Token_Kind, depth: int) -> []Value {
 				v.children = parse_values(p, closing_for(t.kind), depth + 1)
 				if p.pos < len(p.toks) && p.toks[p.pos].kind == closing_for(t.kind) { p.pos += 1 }
 			}
-			collections.array_alloc_append(&out, v)
+			collections.append(&out, v)
 		case .Function:
 			v := Value{kind = .Function, tok = t}
 			if depth >= p.opt.max_nesting_depth {
@@ -369,12 +369,12 @@ parse_values :: proc(p: ^Parser, stop: Token_Kind, depth: int) -> []Value {
 				v.children = parse_values(p, .Close_Paren, depth + 1)
 				if p.pos < len(p.toks) && p.toks[p.pos].kind == .Close_Paren { p.pos += 1 }
 			}
-			collections.array_alloc_append(&out, v)
+			collections.append(&out, v)
 		case:
-			collections.array_alloc_append(&out, Value{kind = .Token, tok = t})
+			collections.append(&out, Value{kind = .Token, tok = t})
 		}
 	}
-	return keep_values(p, collections.array_alloc_slice(&out))
+	return keep_values(p, collections.to_slice(&out))
 }
 
 // Skips to the matching close of an already-opened block without building it.
@@ -413,11 +413,11 @@ rule_end_offset :: proc(p: ^Parser, start_tok: int) -> u32 {
 
 @(private)
 parse_rule_list :: proc(p: ^Parser, top_level: bool) -> []^Rule {
-	rules := collections.array_alloc_make(p_scratch(p), ^Rule, 0)
+	rules := collections.array_make(^Rule, 0, p_scratch(p))
 	keep :: proc(p: ^Parser, rules: collections.Array(^Rule)) -> []^Rule {
-		if p_scratch(p) == p.a || rules.count == 0 { return collections.array_alloc_slice(&rules) }
-		out := memory.allocator_make_slice(p.a, ^Rule, rules.count)
-		copy(out, collections.array_alloc_slice(&rules))
+		if p_scratch(p) == p.a || rules.count == 0 { return collections.to_slice(&rules) }
+		out := (memory.make_slice(^Rule, rules.count, p.a) or_else nil)
+		copy(out, collections.to_slice(&rules))
 		return out
 	}
 	for p.pos < len(p.toks) {
@@ -434,13 +434,13 @@ parse_rule_list :: proc(p: ^Parser, top_level: bool) -> []^Rule {
 		if t.kind == .At_Keyword {
 			p.pos += 1
 			if r := parse_at_rule(p, t.text); r != nil {
-				collections.array_alloc_append(&rules, r)
-				if top_level && p.spans != nil { collections.array_alloc_append(p.spans, [2]u32{t.pos, rule_end_offset(p, start_tok)}) }
+				collections.append(&rules, r)
+				if top_level && p.spans != nil { collections.append(p.spans, [2]u32{t.pos, rule_end_offset(p, start_tok)}) }
 				if r.kind != .Import && r.kind != .Namespace && r.kind != .Layer_Statement { p.ns_open = false }
 			}
 		} else if r := parse_outer_rule(p); r != nil {
-			collections.array_alloc_append(&rules, r)
-			if top_level && p.spans != nil { collections.array_alloc_append(p.spans, [2]u32{t.pos, rule_end_offset(p, start_tok)}) }
+			collections.append(&rules, r)
+			if top_level && p.spans != nil { collections.append(p.spans, [2]u32{t.pos, rule_end_offset(p, start_tok)}) }
 			p.ns_open = false
 		}
 	}
@@ -465,7 +465,7 @@ parse_outer_rule :: proc(p: ^Parser) -> ^Rule {
 parse_qualified_rule :: proc(p: ^Parser, parent: ^Rule) -> ^Rule {
 	start := p.pos
 	// the prelude is only read (selectors keep strings, not values): scratch memory
-	prelude := collections.array_alloc_make(p_scratch(p), Value, 0)
+	prelude := collections.array_make(Value, 0, p_scratch(p))
 	saved := p.va
 	p.va = p_scratch(p)
 	defer p.va = saved
@@ -476,13 +476,13 @@ parse_qualified_rule :: proc(p: ^Parser, parent: ^Rule) -> ^Rule {
 			p.va = saved
 			body := parse_values(p, .Close_Curly, 1 + p.block_depth)
 			if p.pos < len(p.toks) && p.toks[p.pos].kind == .Close_Curly { p.pos += 1 }
-			return finish_style_rule(p, collections.array_alloc_slice(&prelude), body, parent)
+			return finish_style_rule(p, collections.to_slice(&prelude), body, parent)
 		}
 		// a stray } inside a nested block or a rule-list block ends it (the rule is dropped, the } left to the block)
 		if t.kind == .Close_Curly && (parent != nil || p.block_depth > 0) { break }
 		// build values for the prelude (functions and blocks nest)
 		vs := parse_one_value(p)
-		collections.array_alloc_append(&prelude, vs)
+		collections.append(&prelude, vs)
 	}
 	// EOF before a block: a parse error, the rule is dropped
 	_ = start
@@ -512,7 +512,7 @@ parse_one_value :: proc(p: ^Parser) -> Value {
 @(private)
 finish_style_rule :: proc(p: ^Parser, prelude, body: []Value, parent: ^Rule) -> ^Rule {
 	p.rules += 1
-	r := memory.allocator_new(p.a, Rule)
+	r := (memory.new(Rule, p.a) or_else nil)
 	r.kind = .Style
 	sel, ok := parse_selector_list(trim_values(prelude), p.a, parent != nil ? &parent.selectors : nil, p.ns)
 	if !ok {
@@ -522,7 +522,7 @@ finish_style_rule :: proc(p: ^Parser, prelude, body: []Value, parent: ^Rule) -> 
 			for n > 0 && text[n] & 0xC0 == 0x80 { n -= 1 }
 			text = text[:n]
 		}
-		perr(p, (strings.concatenate(context.temp_allocator, []string{"invalid selector, rule dropped: ", text}) or_else ""))
+		perr(p, (strings.concatenate([]string{"invalid selector, rule dropped: ", text}, context.temp_allocator) or_else ""))
 		return nil
 	}
 	r.selectors = sel
@@ -559,14 +559,14 @@ line_of :: proc(s: ^Stylesheet, pos: u32) -> int {
 // contents"): they apply after the rules before them. The declarations before any rule are the block's own.
 @(private)
 parse_block_contents :: proc(p: ^Parser, body: []Value, owner: ^Rule) -> ([]Declaration, []^Rule) {
-	decls := collections.array_alloc_make(p_scratch(p), Declaration, 0)
-	nested := collections.array_alloc_make(p_scratch(p), ^Rule, 0)
+	decls := collections.array_make(Declaration, 0, p_scratch(p))
+	nested := collections.array_make(^Rule, 0, p_scratch(p))
 	nesting := owner != nil && owner.kind == .Style
 	run := -1   // the declarations of `decls` from here on came after a nested rule (-1: no rule yet, they are the block's)
 	flush :: proc(p: ^Parser, owner: ^Rule, decls: ^collections.Array(Declaration), run: int, nested: ^collections.Array(^Rule)) {
 		if run < 0 || run >= decls.count { return }
-		if r := nested_declarations(p, owner, collections.array_alloc_slice(decls)[run:]); r != nil { collections.array_alloc_append(nested, r) }
-		_ = collections.array_alloc_resize(decls, run)
+		if r := nested_declarations(p, owner, collections.to_slice(decls)[run:]); r != nil { collections.append(nested, r) }
+		_ = collections.resize(decls, run)
 	}
 	i := 0
 	for i < len(body) {
@@ -593,17 +593,17 @@ parse_block_contents :: proc(p: ^Parser, body: []Value, owner: ^Rule) -> ([]Decl
 				flush(p, owner, &decls, run, &nested)
 				run = decls.count
 			}
-			collections.array_alloc_append(&nested, r)
+			collections.append(&nested, r)
 			continue
 		}
-		if d, ok := parse_declaration(p, item); ok { collections.array_alloc_append(&decls, d) }
+		if d, ok := parse_declaration(p, item); ok { collections.append(&decls, d) }
 	}
 	if nesting { flush(p, owner, &decls, run, &nested) }
-	if p_scratch(p) == p.a { return collections.array_alloc_slice(&decls), collections.array_alloc_slice(&nested) }
-	out_d := decls.count > 0 ? memory.allocator_make_slice(p.a, Declaration, decls.count) : nil
-	copy(out_d, collections.array_alloc_slice(&decls))
-	out_n := nested.count > 0 ? memory.allocator_make_slice(p.a, ^Rule, nested.count) : nil
-	copy(out_n, collections.array_alloc_slice(&nested))
+	if p_scratch(p) == p.a { return collections.to_slice(&decls), collections.to_slice(&nested) }
+	out_d := decls.count > 0 ? (memory.make_slice(Declaration, decls.count, p.a) or_else nil) : nil
+	copy(out_d, collections.to_slice(&decls))
+	out_n := nested.count > 0 ? (memory.make_slice(^Rule, nested.count, p.a) or_else nil) : nil
+	copy(out_n, collections.to_slice(&nested))
 	return out_d, out_n
 }
 
@@ -614,10 +614,10 @@ parse_block_contents :: proc(p: ^Parser, body: []Value, owner: ^Rule) -> ([]Decl
 nested_declarations :: proc(p: ^Parser, owner: ^Rule, decls: []Declaration) -> ^Rule {
 	if p.rules >= p.opt.max_rules { return nil }
 	p.rules += 1
-	r := memory.allocator_new(p.a, Rule)
+	r := (memory.new(Rule, p.a) or_else nil)
 	r.kind = .Style
 	r.selectors = owner.selectors
-	r.declarations = memory.allocator_make_slice(p.a, Declaration, len(decls))
+	r.declarations = (memory.make_slice(Declaration, len(decls), p.a) or_else nil)
 	copy(r.declarations, decls)
 	return r
 }
@@ -635,7 +635,7 @@ parse_nested_item :: proc(p: ^Parser, item: []Value, owner: ^Rule) -> ^Rule {
 	if item[0].kind == .Token && item[0].tok.kind == .At_Keyword {
 		// in a style rule, only group rules nest (CSS Nesting §2.2: @font-face, @keyframes... are invalid there)
 		if owner != nil && owner.kind == .Style && !holds_rule_list(item[0].tok.text) {
-			perr(p, (strings.concatenate(context.temp_allocator, []string{"@", item[0].tok.text, " inside a style rule: rule dropped"}) or_else ""))
+			perr(p, (strings.concatenate([]string{"@", item[0].tok.text, " inside a style rule: rule dropped"}, context.temp_allocator) or_else ""))
 			return nil
 		}
 		p.rules += 1
@@ -676,7 +676,7 @@ parse_declaration :: proc(p: ^Parser, item: []Value) -> (d: Declaration, ok: boo
 
 // Component values of a piece of text (a substituted var(), a <style> attribute fragment).
 parse_component_values :: proc(source: string, opt: Parse_Options, allocator: Arena_Alloc) -> []Value {
-	errs := collections.array_alloc_make(context.temp_allocator, string, 0)
+	errs := collections.array_make(string, 0, context.temp_allocator)
 	toks := tokenize(source, allocator)
 	p := Parser{toks = toks, a = allocator, opt = opt, errors = &errs}
 	return parse_values(&p, .EOF, 0)
@@ -690,7 +690,7 @@ parse_declarations :: proc(source: string, opt: Parse_Options, allocator: Arena_
 
 // parse_declarations, and the first problem met (temp allocator; "" for none) for a caller that reports it.
 parse_declarations_checked :: proc(source: string, opt: Parse_Options, allocator: Arena_Alloc) -> (decls: []Declaration, first_error: string) {
-	var_errors := collections.array_alloc_make(context.temp_allocator, string, 0)
+	var_errors := collections.array_make(string, 0, context.temp_allocator)
 	toks := tokenize(source, allocator)
 	p := Parser{toks = toks, a = allocator, opt = opt, errors = &var_errors, first_error = &first_error}
 	body := parse_values(&p, .EOF, 0)
@@ -705,15 +705,15 @@ parse_declarations_checked :: proc(source: string, opt: Parse_Options, allocator
 parse_at_rule :: proc(p: ^Parser, name: string) -> ^Rule {
 	// prelude up to ';' (statement) or a { } block; gathered in scratch memory, kept at its final size (build_at_rule
 	// may keep it: @supports, @container, @import...)
-	gathered := collections.array_alloc_make(p_scratch(p), Value, 0)
+	gathered := collections.array_make(Value, 0, p_scratch(p))
 	p.rules += 1   // (before the rules of its block, which the limit counts after it)
 	for p.pos < len(p.toks) {
 		t := p.toks[p.pos]
-		if t.kind == .Semicolon { p.pos += 1; return build_at_rule(p, name, trim_values(keep_values(p, collections.array_alloc_slice(&gathered))), Value{}, nil) }
+		if t.kind == .Semicolon { p.pos += 1; return build_at_rule(p, name, trim_values(keep_values(p, collections.to_slice(&gathered))), Value{}, nil) }
 		if t.kind == .Open_Curly {
 			p.pos += 1
 			blk := Value{kind = .Block, tok = t}
-			prelude := trim_values(keep_values(p, collections.array_alloc_slice(&gathered)))
+			prelude := trim_values(keep_values(p, collections.to_slice(&gathered)))
 			// (a block as deep as the nesting limit is skipped, as parse_values skips one)
 			if p.block_depth >= p.opt.max_nesting_depth {
 				perr(p, "nesting too deep: block skipped")
@@ -736,10 +736,10 @@ parse_at_rule :: proc(p: ^Parser, name: string) -> ^Rule {
 			return build_at_rule(p, name, prelude, blk, nil)
 		}
 		if t.kind == .Close_Curly { break }
-		collections.array_alloc_append(&gathered, parse_one_value(p))
+		collections.append(&gathered, parse_one_value(p))
 	}
 	// EOF ends the rule
-	return build_at_rule(p, name, trim_values(keep_values(p, collections.array_alloc_slice(&gathered))), Value{}, nil)
+	return build_at_rule(p, name, trim_values(keep_values(p, collections.to_slice(&gathered))), Value{}, nil)
 }
 
 // The at-rules whose block is a list of rules (at the top level: parse_at_rule reads it with parse_rule_list).
@@ -753,7 +753,7 @@ holds_rule_list :: proc(name: string) -> bool {
 // outside a style rule (parse_at_rule read them from the tokens); inside one (`parent`) they come from `blk`.
 @(private)
 build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, parent: ^Rule, block_rules: []^Rule = nil) -> ^Rule {
-	r := memory.allocator_new(p.a, Rule)
+	r := (memory.new(Rule, p.a) or_else nil)
 	lname := base.ascii_lower_clone(name, p.a)
 	r.name = lname
 	has_block := blk.kind == .Block
@@ -811,18 +811,18 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 			r.rules = parse_rules_in_block_or_nested(p, blk, parent, block_rules)
 		} else {
 			r.kind = .Layer_Statement
-			names := collections.array_alloc_make(p.a, string, 0)
-			cur := strings.allocator_builder_make(p.a)
-			flush :: proc(names: ^collections.Array(string), cur: ^strings.Allocator_Builder, a: Arena_Alloc) {
-				if strings.builder_len(cur^) > 0 { collections.array_alloc_append(names, strings.clone_or_empty(a, strings.allocator_builder_to_string(cur))); strings.allocator_builder_clear(cur) }
+			names := collections.array_make(string, 0, p.a)
+			cur := strings.builder_make(0, p.a)
+			flush :: proc(names: ^collections.Array(string), cur: ^strings.Builder, a: Arena_Alloc) {
+				if strings.builder_len(cur) > 0 { collections.append(names, (strings.clone(strings.to_string(cur), a) or_else "")); strings.clear(cur) }
 			}
 			for v in prelude {
 				if v.kind == .Token && v.tok.kind == .Comma { flush(&names, &cur, p.a); continue }
-				if v.kind == .Token && v.tok.kind == .Ident { strings.allocator_builder_append_string(&cur, v.tok.text) }
-				if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.allocator_builder_append_byte(&cur, '.') }
+				if v.kind == .Token && v.tok.kind == .Ident { strings.builder_write_string(&cur, v.tok.text) }
+				if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.builder_write_byte(&cur, '.') }
 			}
 			flush(&names, &cur, p.a)
-			r.layer_names = collections.array_alloc_slice(&names)
+			r.layer_names = collections.to_slice(&names)
 		}
 	case "font-face":
 		if !has_block { return nil }
@@ -839,7 +839,7 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 		// @position-try --name { insets, margins, sizes, self-alignment... }: the style system keeps the descriptors it allows
 		if !has_block || len(prelude) != 1 || prelude[0].kind != .Token || prelude[0].tok.kind != .Ident || !strings.has_prefix(prelude[0].tok.text, "--") { return nil }
 		r.kind = .Position_Try
-		r.name = strings.clone_or_empty(p.a, prelude[0].tok.text)
+		r.name = (strings.clone(prelude[0].tok.text, p.a) or_else "")
 		r.declarations, _ = parse_block_contents(p, blk.children, r)
 	case "page":
 		if !has_block { return nil }
@@ -853,8 +853,8 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 		r.keyframes = parse_keyframes(p, blk.children)
 	case "namespace":
 		// @namespace <prefix>? [<string> | <url>]; (CSS Namespaces §2), before every rule but @charset and @import
-		items := collections.array_alloc_make(context.temp_allocator, Value, 0)
-		for v in prelude { if !is_ws_value(v) { collections.array_alloc_append(&items, v) } }
+		items := collections.array_make(Value, 0, context.temp_allocator)
+		for v in prelude { if !is_ws_value(v) { collections.append(&items, v) } }
 		url: string
 		has_url := false
 		if items.count > 0 { url, has_url = namespace_url_of(items.data[items.count - 1]) }
@@ -865,11 +865,11 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 		}
 		r.kind = .Namespace
 		r.prelude = prelude
-		r.url = strings.clone_or_empty(p.a, url)
-		if items.count == 2 { r.name = strings.clone_or_empty(p.a, items.data[0].tok.text) } else { r.name = "" }
+		r.url = (strings.clone(url, p.a) or_else "")
+		if items.count == 2 { r.name = (strings.clone(items.data[0].tok.text, p.a) or_else "") } else { r.name = "" }
 		if p.ns != nil {
 			if items.count == 2 {
-				collections.array_alloc_append(&p.ns.prefixes, Ns_Prefix{r.name, r.url})
+				collections.append(&p.ns.prefixes, Ns_Prefix{r.name, r.url})
 			} else {
 				p.ns.has_default, p.ns.default_url = true, r.url
 			}
@@ -884,7 +884,7 @@ build_at_rule :: proc(p: ^Parser, name: string, prelude: []Value, blk: Value, pa
 			r.declarations, _ = parse_block_contents(p, blk.children, nil)
 			return r
 		}
-		perr(p, (strings.concatenate(context.temp_allocator, []string{"unknown at-rule @", lname}) or_else ""))
+		perr(p, (strings.concatenate([]string{"unknown at-rule @", lname}, context.temp_allocator) or_else ""))
 		return nil
 	}
 	return r
@@ -915,7 +915,7 @@ raw_value :: proc(p: ^Parser, vs: []Value) -> string {
 	}
 	end = min(end, len(p.src))
 	for end > start && (p.src[end - 1] == ' ' || p.src[end - 1] == '\t' || p.src[end - 1] == '\n') { end -= 1 }
-	return strings.clone_or_empty(p.a, p.src[start:end])
+	return (strings.clone(p.src[start:end], p.a) or_else "")
 }
 
 // The URL of an @namespace rule: a string, url(...) as a token, or url("...").
@@ -937,7 +937,7 @@ parse_rules_in_block_or_nested :: proc(p: ^Parser, blk: Value, parent: ^Rule, bl
 	// to the parent's selector), those before its first rule too
 	decls, nested := parse_block_contents(p, blk.children, parent)
 	lead := len(decls) > 0 ? nested_declarations(p, parent, decls) : nil
-	rules := memory.allocator_make_slice(p.a, ^Rule, len(nested) + (lead != nil ? 1 : 0))
+	rules := (memory.make_slice(^Rule, len(nested) + (lead != nil ? 1 : 0), p.a) or_else nil)
 	if lead != nil { rules[0] = lead }
 	copy(rules[lead != nil ? 1 : 0:], nested)
 	return rules
@@ -945,17 +945,17 @@ parse_rules_in_block_or_nested :: proc(p: ^Parser, blk: Value, parent: ^Rule, bl
 
 @(private)
 layer_name_of :: proc(vs: []Value, a: Arena_Alloc) -> string {
-	sb := strings.allocator_builder_make(a)
+	sb := strings.builder_make(0, a)
 	for v in vs {
-		if v.kind == .Token && v.tok.kind == .Ident { strings.allocator_builder_append_string(&sb, v.tok.text) }
-		if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.allocator_builder_append_byte(&sb, '.') }
+		if v.kind == .Token && v.tok.kind == .Ident { strings.builder_write_string(&sb, v.tok.text) }
+		if v.kind == .Token && v.tok.kind == .Delim && v.tok.text == "." { strings.builder_write_byte(&sb, '.') }
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private)
 parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
-	out := collections.array_alloc_make(p.a, Keyframe, 0)
+	out := collections.array_make(Keyframe, 0, p.a)
 	i := 0
 	for i < len(body) {
 		start := i
@@ -964,8 +964,8 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 		sel := trim_values(body[start:i])
 		blk := body[i]
 		i += 1
-		offs := collections.array_alloc_make(p.a, f32, 0)
-		ranges := collections.array_alloc_make(p.a, string, 0)
+		offs := collections.array_make(f32, 0, p.a)
+		ranges := collections.array_make(string, 0, p.a)
 		range := ""
 		valid := true
 		for v in sel {
@@ -973,21 +973,21 @@ parse_keyframes :: proc(p: ^Parser, body: []Value) -> []Keyframe {
 			switch {
 			case v.kind == .Token && v.tok.kind == .Comma:
 			case v.kind == .Token && v.tok.kind == .Whitespace:
-			case ident && base.ascii_equal_fold(v.tok.text, "from"): collections.array_alloc_append(&offs, 0); collections.array_alloc_append(&ranges, "")
-			case ident && base.ascii_equal_fold(v.tok.text, "to"): collections.array_alloc_append(&offs, 1); collections.array_alloc_append(&ranges, "")
+			case ident && base.ascii_equal_fold(v.tok.text, "from"): collections.append(&offs, 0); collections.append(&ranges, "")
+			case ident && base.ascii_equal_fold(v.tok.text, "to"): collections.append(&offs, 1); collections.append(&ranges, "")
 			case ident && keyframe_range_name(v.tok.text) && range == "": range = v.tok.text
 			case v.kind == .Token && v.tok.kind == .Percentage && (range != "" || v.tok.num >= 0 && v.tok.num <= 100):
-				collections.array_alloc_append(&offs, f32(v.tok.num / 100))
-				collections.array_alloc_append(&ranges, range)
+				collections.append(&offs, f32(v.tok.num / 100))
+				collections.append(&ranges, range)
 				range = ""
 			case: valid = false
 			}
 		}
 		if !valid || offs.count == 0 || range != "" { continue }
 		decls, _ := parse_block_contents(p, blk.children, nil)
-		collections.array_alloc_append(&out, Keyframe{collections.array_alloc_slice(&offs), collections.array_alloc_slice(&ranges), decls})
+		collections.append(&out, Keyframe{collections.to_slice(&offs), collections.to_slice(&ranges), decls})
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // A timeline range name: a keyframe selector may be in one (`entry 50%`).

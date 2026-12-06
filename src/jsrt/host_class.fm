@@ -52,7 +52,7 @@ Class_Hooks :: struct {
 
 // A fresh class id (the C API's JS_NewClassID).
 host_class_new_id :: proc(rt: ^Runtime) -> u32 {
-	collections.array_alloc_append(&rt.host_classes, Class_Hooks{})
+	collections.append(&rt.host_classes, Class_Hooks{})
 	return u32(FIRST_HOST_CLASS + rt.host_classes.count - 1)
 }
 
@@ -131,7 +131,7 @@ hooked_remove :: proc(rt: ^Runtime, d: ^Host_Object) {
 		rt.gc_hooked.data[d.hook_idx] = moved
 		host_object_of(moved).hook_idx = d.hook_idx
 	}
-	collections.array_alloc_pop_or_zero(&rt.gc_hooked)
+	(collections.pop(&rt.gc_hooked) or_else {})
 	d.hook_idx = -1
 }
 
@@ -170,7 +170,7 @@ host_object_free :: proc(rt: ^Runtime, o: ^Object, d: ^Host_Object) {
 // allocated. They are listed: a walk of every cell for them cost as much as the marking.
 host_run_finalizers :: proc(rt: ^Runtime) {
 	kept := 0
-	for o in collections.array_alloc_slice(&rt.host_finals) {
+	for o in collections.to_slice(&rt.host_finals) {
 		if cell_marked(rt, o) || (((o.gc >> 4) & 1) != 0) {
 			rt.host_finals.data[kept] = o
 			kept += 1
@@ -178,11 +178,11 @@ host_run_finalizers :: proc(rt: ^Runtime) {
 			host_class(rt, host_object_of(o).class_id).finalizer(rt, o)
 		}
 	}
-	_ = collections.array_alloc_resize(&rt.host_finals, kept)
+	_ = collections.resize(&rt.host_finals, kept)
 }
 
 // Runtime teardown: every host object's finalizer, before any cell is freed.
 host_finalize_all :: proc(rt: ^Runtime) {
-	for o in collections.array_alloc_slice(&rt.host_finals) {host_class(rt, host_object_of(o).class_id).finalizer(rt, o)}
-	collections.array_alloc_clear(&rt.host_finals)
+	for o in collections.to_slice(&rt.host_finals) {host_class(rt, host_object_of(o).class_id).finalizer(rt, o)}
+	collections.clear(&rt.host_finals)
 }

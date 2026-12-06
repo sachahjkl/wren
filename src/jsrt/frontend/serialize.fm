@@ -24,26 +24,26 @@ Writer :: struct {
 
 writer_init :: proc(w: ^Writer, atoms: ^Atom_Table, allocator: Allocator) {
 	w.allocator = allocator
-	w.buf = collections.array_alloc_make(allocator, u8, 1024)
+	w.buf = collections.array_make(u8, 1024, allocator)
 	w.atoms = atoms
-	w.atom_to_idx = collections.map_alloc_make(allocator, Atom, u32, 64)
-	w.idx_to_atom = collections.array_alloc_make(allocator, Atom, 0)
+	w.atom_to_idx = collections.map_make(Atom, u32, 64, allocator)
+	w.idx_to_atom = collections.array_make(Atom, 0, allocator)
 	w.first_atom = JS_ATOM_END
 	w.allow_debug = true
 }
 
 @(private = "file")
-put_u8 :: proc(w: ^Writer, v: u8) {collections.array_alloc_append(&w.buf, v)}
+put_u8 :: proc(w: ^Writer, v: u8) {collections.append(&w.buf, v)}
 
 @(private = "file")
-put_u16w :: proc(w: ^Writer, v: u16) {collections.array_alloc_append_slice(&w.buf, []u8{u8(v), u8(v >> 8)})}
+put_u16w :: proc(w: ^Writer, v: u16) {collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8)})}
 
 @(private = "file")
-put_u32w :: proc(w: ^Writer, v: u32) {collections.array_alloc_append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+put_u32w :: proc(w: ^Writer, v: u32) {collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
 
 @(private = "file")
 put_u64 :: proc(w: ^Writer, v: u64) {
-	for i in 0 ..< 8 {collections.array_alloc_append(&w.buf, u8(v >> uint(8 * i)))}
+	for i in 0 ..< 8 {collections.append(&w.buf, u8(v >> uint(8 * i)))}
 }
 
 @(private = "file")
@@ -53,9 +53,9 @@ put_leb128 :: proc(w: ^Writer, v0: u32) {
 		a := v & 0x7f
 		v >>= 7
 		if v != 0 {
-			collections.array_alloc_append(&w.buf, u8(a | 0x80))
+			collections.append(&w.buf, u8(a | 0x80))
 		} else {
-			collections.array_alloc_append(&w.buf, u8(a))
+			collections.append(&w.buf, u8(a))
 			break
 		}
 	}
@@ -72,12 +72,12 @@ atom_to_idx :: proc(w: ^Writer, atom: Atom) -> u32 {
 	if atom < w.first_atom || atom_is_tagged_int(atom) {
 		return u32(atom)
 	}
-	if v, ok := collections.map_alloc_get(&w.atom_to_idx, atom); ok {
+	if v, ok := collections.get(&w.atom_to_idx, atom); ok {
 		return v
 	}
 	v := u32(w.idx_to_atom.count) + u32(w.first_atom)
-	collections.array_alloc_append(&w.idx_to_atom, atom)
-	collections.map_alloc_set(&w.atom_to_idx, atom, v)
+	collections.append(&w.idx_to_atom, atom)
+	collections.set(&w.atom_to_idx, atom, v)
 	return v
 }
 
@@ -97,7 +97,7 @@ write_string :: proc(w: ^Writer, sv: String_Value) {
 		for u in sv.units {put_u16w(w, u)}
 	} else {
 		put_leb128(w, u32(len(sv.latin1)) << 1)
-		collections.array_alloc_append_slice(&w.buf, sv.latin1)
+		collections.append_slice(&w.buf, sv.latin1)
 	}
 }
 
@@ -208,9 +208,9 @@ write_function :: proc(w: ^Writer, b: ^Function_Bytecode) {
 	write_bytecode(w, b.byte_code)
 	if w.allow_debug {
 		put_leb128(w, u32(len(b.pc2line)))
-		collections.array_alloc_append_slice(&w.buf, b.pc2line)
+		collections.append_slice(&w.buf, b.pc2line)
 		put_leb128(w, u32(len(b.source))) // empty unless the compile kept the source
-		collections.array_alloc_append_slice(&w.buf, b.source)
+		collections.append_slice(&w.buf, b.source)
 	}
 	n := u32(w.buf.count - length_at - BODY_LENGTH_BYTES)
 	for i in 0 ..< BODY_LENGTH_BYTES {w.buf.data[length_at + i] = u8(n >> uint(8 * i))}
@@ -228,11 +228,11 @@ write_bytecode :: proc(w: ^Writer, code: []u8) {
 		case .atom, .atom_u8, .atom_u16, .atom_label_u8, .atom_label_u16:
 			a := get_u32(code, pos + 1)
 			v := atom_to_idx(w, Atom(a))
-			collections.array_alloc_append(&w.buf, code[pos])
-			collections.array_alloc_append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
-			collections.array_alloc_append_slice(&w.buf, code[pos + 5:pos + size])
+			collections.append(&w.buf, code[pos])
+			collections.append_slice(&w.buf, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})
+			collections.append_slice(&w.buf, code[pos + 5:pos + size])
 		case:
-			collections.array_alloc_append_slice(&w.buf, code[pos:pos + size])
+			collections.append_slice(&w.buf, code[pos:pos + size])
 		}
 		pos += size
 	}
@@ -317,11 +317,11 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 	put_u8(w, BC_TAG_MODULE)
 	put_atom(w, m.module_name)
 	put_leb128(w, u32(m.req_module_entries.count))
-	for rme in collections.array_alloc_slice(&m.req_module_entries) {
+	for rme in collections.to_slice(&m.req_module_entries) {
 		put_atom(w, rme.module_name)
 	}
 	put_leb128(w, u32(m.export_entries.count))
-	for me in collections.array_alloc_slice(&m.export_entries) {
+	for me in collections.to_slice(&m.export_entries) {
 		put_u8(w, u8(me.export_type))
 		if me.export_type == .local {
 			put_leb128(w, u32(me.var_idx))
@@ -332,11 +332,11 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 		put_atom(w, me.export_name)
 	}
 	put_leb128(w, u32(m.star_export_entries.count))
-	for idx in collections.array_alloc_slice(&m.star_export_entries) {
+	for idx in collections.to_slice(&m.star_export_entries) {
 		put_leb128(w, u32(idx))
 	}
 	put_leb128(w, u32(m.import_entries.count))
-	for mi in collections.array_alloc_slice(&m.import_entries) {
+	for mi in collections.to_slice(&m.import_entries) {
 		put_leb128(w, u32(mi.var_idx))
 		put_atom(w, mi.import_name)
 		put_leb128(w, u32(mi.req_module_idx))
@@ -349,7 +349,7 @@ write_module :: proc(w: ^Writer, m: ^Module_Def) {
 @(private = "file")
 finish_object :: proc(w: ^Writer) -> []u8 {
 	table := 64
-	for atom in collections.array_alloc_slice(&w.idx_to_atom) {
+	for atom in collections.to_slice(&w.idx_to_atom) {
 		if !atom_is_const(atom) {
 			s := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
 			table += 6 + (s.is_wide ? 2 * len(s.units) : len(s.latin1))
@@ -359,56 +359,56 @@ finish_object :: proc(w: ^Writer) -> []u8 {
 	}
 	// The prefix (version, checksum, atom table) is built apart, then the object section moves up behind it
 	// inside its own buffer: a second buffer of the size of the whole stream would be paid for by every compile.
-	head := collections.array_alloc_make(w.allocator, u8, int(table))
-	defer collections.array_alloc_destroy(&head)
-	collections.array_alloc_append_slice(&head, []u8{BC_VERSION, 0, 0, 0, 0})
+	head := collections.array_make(u8, int(table), w.allocator)
+	defer collections.destroy(&head)
+	collections.append_slice(&head, []u8{BC_VERSION, 0, 0, 0, 0})
 	leb :: proc(b: ^collections.Array(u8), v0: u32) {
 		v := v0
 		for {
 			a := v & 0x7f
 			v >>= 7
 			if v != 0 {
-				collections.array_alloc_append(b, u8(a | 0x80))
+				collections.append(b, u8(a | 0x80))
 			} else {
-				collections.array_alloc_append(b, u8(a))
+				collections.append(b, u8(a))
 				break
 			}
 		}
 	}
 	leb(&head, u32(w.idx_to_atom.count))
-	for atom in collections.array_alloc_slice(&w.idx_to_atom) {
+	for atom in collections.to_slice(&w.idx_to_atom) {
 		if atom_is_const(atom) {
 			a := u32(atom)
 			if a < 64 {
-				collections.array_alloc_append(&head, u8(0x80 | a))
+				collections.append(&head, u8(0x80 | a))
 			} else {
-				collections.array_alloc_append(&head, u8(0xC0 | (a & 0x3F)))
+				collections.append(&head, u8(0xC0 | (a & 0x3F)))
 				leb(&head, a >> 6)
 			}
 		} else {
-			collections.array_alloc_append(&head, u8(JS_ATOM_TYPE_STRING))
+			collections.append(&head, u8(JS_ATOM_TYPE_STRING))
 			s := w.atoms.runtime.data[int(atom) - int(JS_ATOM_END)]
 			if s.is_wide {
 				leb(&head, (u32(len(s.units)) << 1) | 1)
-				for u in s.units {collections.array_alloc_append_slice(&head, []u8{u8(u), u8(u >> 8)})}
+				for u in s.units {collections.append_slice(&head, []u8{u8(u), u8(u >> 8)})}
 			} else {
 				leb(&head, u32(len(s.latin1)) << 1)
-				collections.array_alloc_append_slice(&head, s.latin1)
+				collections.append_slice(&head, s.latin1)
 			}
 		}
 	}
 	body := w.buf.count
 	hl := head.count
-	_ = collections.array_alloc_resize(&w.buf, body + hl)
-	copy(collections.array_alloc_slice(&w.buf)[hl:], collections.array_alloc_slice(&w.buf)[:body])
-	copy(collections.array_alloc_slice(&w.buf)[:hl], collections.array_alloc_slice(&head))
-	h := bc_csum(collections.array_alloc_slice(&w.buf)[5:])
+	_ = collections.resize(&w.buf, body + hl)
+	copy(collections.to_slice(&w.buf)[hl:], collections.to_slice(&w.buf)[:body])
+	copy(collections.to_slice(&w.buf)[:hl], collections.to_slice(&head))
+	h := bc_csum(collections.to_slice(&w.buf)[5:])
 	w.buf.data[1] = u8(h)
 	w.buf.data[2] = u8(h >> 8)
 	w.buf.data[3] = u8(h >> 16)
 	w.buf.data[4] = u8(h >> 24)
-	collections.array_alloc_shrink(&w.buf)
-	return collections.array_alloc_slice(&w.buf)
+	collections.shrink(&w.buf)
+	return collections.to_slice(&w.buf)
 }
 
 // An upper bound of the serialized size of a function and the functions in its constant pool.
@@ -430,8 +430,8 @@ write_object :: proc(w: ^Writer, top: ^Function_Bytecode, module: ^Module_Def) -
 	// for the atom table that goes in front
 	if top != nil {
 		room := 128 + estimate_function(top)
-		for a in collections.array_alloc_slice(&w.atoms.runtime) {room += 6 + (a.is_wide ? 2 * len(a.units) : len(a.latin1))}
-		collections.array_alloc_reserve(&w.buf, room)
+		for a in collections.to_slice(&w.atoms.runtime) {room += 6 + (a.is_wide ? 2 * len(a.units) : len(a.latin1))}
+		collections.reserve(&w.buf, room)
 	}
 	if module != nil {
 		write_module(w, module)

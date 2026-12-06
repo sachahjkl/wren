@@ -56,12 +56,12 @@ transition_info :: proc(tl: ^Timeline, ea: ^Element_Anim, tr: ^Transition) -> Cs
 // Transitions 2 / CSS Animations 2 within one element. Temp allocator.
 timeline_css_animations :: proc(tl: ^Timeline, node: base.Handle) -> []Css_Anim_Info {
 	if tl == nil { return nil }
-	ea := collections.map_alloc_get_or_zero(&tl.elements, node)
+	ea := (collections.map_get(&tl.elements, node) or_else {})
 	if ea == nil { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, Css_Anim_Info, ea.transitions.count + ea.runs.count)
-	for tr in collections.array_alloc_slice(&ea.transitions) { collections.array_alloc_append(&out, transition_info(tl, ea, tr)) }
-	for r in collections.array_alloc_slice(&ea.runs) { if r.set == nil { collections.array_alloc_append(&out, run_info(tl, ea, r)) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(Css_Anim_Info, ea.transitions.count + ea.runs.count, context.temp_allocator)
+	for tr in collections.array_to_slice(&ea.transitions) { collections.array_append(&out, transition_info(tl, ea, tr)) }
+	for r in collections.array_to_slice(&ea.runs) { if r.set == nil { collections.array_append(&out, run_info(tl, ea, r)) } }
+	return collections.array_to_slice(&out)
 }
 
 // The timeline's document time (ms) as of its last tick.
@@ -70,17 +70,17 @@ timeline_now :: proc(tl: ^Timeline) -> f64 { return tl != nil ? tl.now : 0 }
 // The nodes that have CSS animations or transitions now.
 timeline_css_nodes :: proc(tl: ^Timeline) -> []base.Handle {
 	if tl == nil { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, base.Handle, tl.elements.count)
-	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; ea := _me0.value; if ea.transitions.count > 0 || ea.runs.count > 0 { collections.array_alloc_append(&out, h) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(base.Handle, tl.elements.count, context.temp_allocator)
+	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; h := _me0.key; ea := _me0.value; if ea.transitions.count > 0 || ea.runs.count > 0 { collections.array_append(&out, h) } }
+	return collections.array_to_slice(&out)
 }
 
 @(private = "file")
 css_find :: proc(tl: ^Timeline, serial: u64) -> (ea: ^Element_Anim, r: ^Anim_Run, tr: ^Transition) {
 	if tl == nil || serial == 0 { return }
 	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; e := _me0.value;
-		for x in collections.array_alloc_slice(&e.runs) { if x.serial == serial { return e, x, nil } }
-		for x in collections.array_alloc_slice(&e.transitions) { if x.serial == serial { return e, nil, x } }
+		for x in collections.array_to_slice(&e.runs) { if x.serial == serial { return e, x, nil } }
+		for x in collections.array_to_slice(&e.transitions) { if x.serial == serial { return e, nil, x } }
 	}
 	return
 }

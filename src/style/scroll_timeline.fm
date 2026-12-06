@@ -145,7 +145,7 @@ parse_one_timeline :: proc(cx: ^Cx, part: []css.Value) -> (t: Anim_Timeline, ok:
 		}
 		return t, false
 	}
-	if name, dashed := dashed_ident(v); dashed { return Anim_Timeline{kind = .Named, name = strings.clone_or_empty(cx.alloc, name)}, true }
+	if name, dashed := dashed_ident(v); dashed { return Anim_Timeline{kind = .Named, name = (strings.clone(name, cx.alloc) or_else "")}, true }
 	switch ident_lower(v) {
 	case "auto": return Anim_Timeline{kind = .Auto}, true
 	case "none": return Anim_Timeline{kind = .None}, true
@@ -180,7 +180,7 @@ apply_timeline_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	for part in parts { if len(css.trim_values(part)) == 0 { return false } }
 	#partial switch p {
 	case .Animation_Timeline:
-		out := memory.allocator_make_slice(cx.alloc, Anim_Timeline, int(n))
+		out := (memory.make_slice(Anim_Timeline, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			t, ok := parse_one_timeline(cx, part)
 			if !ok { return false }
@@ -188,7 +188,7 @@ apply_timeline_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		c.animation_timeline = out
 	case .Animation_Range_Start, .Animation_Range_End:
-		out := memory.allocator_make_slice(cx.alloc, Anim_Range, int(n))
+		out := (memory.make_slice(Anim_Range, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			r, ok := parse_range_end(cx, part)
 			if !ok { return false }
@@ -196,18 +196,18 @@ apply_timeline_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		if p == .Animation_Range_Start { c.animation_range_start = out } else { c.animation_range_end = out }
 	case .Scroll_Timeline_Name, .View_Timeline_Name:
-		out := memory.allocator_make_slice(cx.alloc, string, int(n))
+		out := (memory.make_slice(string, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			items := css.trim_values(part)
 			if len(items) != 1 { return false }
 			if ident_lower(items[0]) == "none" { continue }
 			name, dashed := dashed_ident(items[0])
 			if !dashed { return false }
-			out[i] = strings.clone_or_empty(cx.alloc, name)
+			out[i] = (strings.clone(name, cx.alloc) or_else "")
 		}
 		if p == .Scroll_Timeline_Name { c.scroll_timeline_name = out } else { c.view_timeline_name = out }
 	case .Scroll_Timeline_Axis, .View_Timeline_Axis:
-		out := memory.allocator_make_slice(cx.alloc, Timeline_Axis, int(n))
+		out := (memory.make_slice(Timeline_Axis, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			a, ok := axis_of(css.ident_of(part))
 			if !ok { return false }
@@ -215,7 +215,7 @@ apply_timeline_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		}
 		if p == .Scroll_Timeline_Axis { c.scroll_timeline_axis = out } else { c.view_timeline_axis = out }
 	case .View_Timeline_Inset:
-		out := memory.allocator_make_slice(cx.alloc, View_Inset, int(n))
+		out := (memory.make_slice(View_Inset, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			items := split_items(part)
 			if len(items) < 1 || len(items) > 2 { return false }
@@ -235,13 +235,13 @@ apply_timeline_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 			case "all": c.timeline_scope = {all = true}; return true
 			}
 		}
-		out := memory.allocator_make_slice(cx.alloc, string, int(n))
+		out := (memory.make_slice(string, int(n), cx.alloc) or_else nil)
 		for part, i in parts {
 			items := css.trim_values(part)
 			if len(items) != 1 { return false }
 			name, dashed := dashed_ident(items[0])
 			if !dashed { return false }
-			out[i] = strings.clone_or_empty(cx.alloc, name)
+			out[i] = (strings.clone(name, cx.alloc) or_else "")
 		}
 		c.timeline_scope = {names = out}
 	case: return false
@@ -266,7 +266,7 @@ expand_animation_range :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bo
 	layers := css.split_commas(css.trim_values(vs), a)
 	n := len(layers)
 	if n == 0 { return nil, false }
-	starts, ends := memory.allocator_make_slice(a, []css.Value, int(n)), memory.allocator_make_slice(a, []css.Value, int(n))
+	starts, ends := (memory.make_slice([]css.Value, int(n), a) or_else nil), (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	for layer, k in layers {
 		items := split_items(layer, a)
 		if len(items) == 0 || len(items) > 4 { return nil, false }
@@ -279,9 +279,9 @@ expand_animation_range :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bo
 		case: ends[k] = idents(a, "normal")
 		}
 	}
-	res := collections.array_alloc_make(a, Longhand, 0)
-	collections.array_alloc_append_slice(&res, []Longhand{Longhand{.Animation_Range_Start, comma_join(starts, a)}, Longhand{.Animation_Range_End, comma_join(ends, a)}})
-	return collections.array_alloc_slice(&res), true
+	res := collections.array_make(Longhand, 0, a)
+	collections.append_slice(&res, []Longhand{Longhand{.Animation_Range_Start, comma_join(starts, a)}, Longhand{.Animation_Range_End, comma_join(ends, a)}})
+	return collections.array_to_slice(&res), true
 }
 
 // scroll-timeline: [<scroll-timeline-name> <scroll-timeline-axis>?]#
@@ -289,16 +289,16 @@ expand_scroll_timeline :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bo
 	layers := css.split_commas(css.trim_values(vs), a)
 	n := len(layers)
 	if n == 0 { return nil, false }
-	names, axes := memory.allocator_make_slice(a, []css.Value, int(n)), memory.allocator_make_slice(a, []css.Value, int(n))
+	names, axes := (memory.make_slice([]css.Value, int(n), a) or_else nil), (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	for layer, k in layers {
 		items := split_items(layer, a)
 		if len(items) == 0 || len(items) > 2 { return nil, false }
 		names[k] = items[:1]
 		axes[k] = len(items) == 2 ? items[1:] : idents(a, "block")
 	}
-	res := collections.array_alloc_make(a, Longhand, 0)
-	collections.array_alloc_append_slice(&res, []Longhand{Longhand{.Scroll_Timeline_Name, comma_join(names, a)}, Longhand{.Scroll_Timeline_Axis, comma_join(axes, a)}})
-	return collections.array_alloc_slice(&res), true
+	res := collections.array_make(Longhand, 0, a)
+	collections.append_slice(&res, []Longhand{Longhand{.Scroll_Timeline_Name, comma_join(names, a)}, Longhand{.Scroll_Timeline_Axis, comma_join(axes, a)}})
+	return collections.array_to_slice(&res), true
 }
 
 // view-timeline: [<view-timeline-name> [<view-timeline-inset> || <view-timeline-axis>]?]#
@@ -306,27 +306,27 @@ expand_view_timeline :: proc(vs: []css.Value, a: Allocator) -> ([]Longhand, bool
 	layers := css.split_commas(css.trim_values(vs), a)
 	n := len(layers)
 	if n == 0 { return nil, false }
-	names, axes, insets := memory.allocator_make_slice(a, []css.Value, int(n)), memory.allocator_make_slice(a, []css.Value, int(n)), memory.allocator_make_slice(a, []css.Value, int(n))
+	names, axes, insets := (memory.make_slice([]css.Value, int(n), a) or_else nil), (memory.make_slice([]css.Value, int(n), a) or_else nil), (memory.make_slice([]css.Value, int(n), a) or_else nil)
 	for layer, k in layers {
 		items := split_items(layer, a)
 		if len(items) == 0 || len(items) > 4 { return nil, false }
 		names[k] = items[:1]
-		rest := collections.array_alloc_make(a, css.Value, 0)
+		rest := collections.array_make(css.Value, 0, a)
 		for it, i in items[1:] {
 			if _, is_axis := axis_of(ident_lower(it)); is_axis {
 				if axes[k] != nil { return nil, false }
 				axes[k] = items[1 + i:2 + i]
 				continue
 			}
-			if rest.count > 0 { collections.array_alloc_append(&rest, css.Value{kind = .Token, tok = css.Token{kind = .Whitespace}}) }
-			collections.array_alloc_append(&rest, it)
+			if rest.count > 0 { collections.array_append(&rest, css.Value{kind = .Token, tok = css.Token{kind = .Whitespace}}) }
+			collections.array_append(&rest, it)
 		}
 		if axes[k] == nil { axes[k] = idents(a, "block") }
-		insets[k] = rest.count > 0 ? collections.array_alloc_slice(&rest) : idents(a, "auto")
+		insets[k] = rest.count > 0 ? collections.array_to_slice(&rest) : idents(a, "auto")
 	}
-	res := collections.array_alloc_make(a, Longhand, 0)
-	collections.array_alloc_append_slice(&res, []Longhand{Longhand{.View_Timeline_Name, comma_join(names, a)}, Longhand{.View_Timeline_Axis, comma_join(axes, a)}, Longhand{.View_Timeline_Inset, comma_join(insets, a)}})
-	return collections.array_alloc_slice(&res), true
+	res := collections.array_make(Longhand, 0, a)
+	collections.append_slice(&res, []Longhand{Longhand{.View_Timeline_Name, comma_join(names, a)}, Longhand{.View_Timeline_Axis, comma_join(axes, a)}, Longhand{.View_Timeline_Inset, comma_join(insets, a)}})
+	return collections.array_to_slice(&res), true
 }
 
 ////////////////////////////////
@@ -341,7 +341,7 @@ inset_text :: proc(l: Length, length_text: proc(l: Length) -> string) -> string 
 @(private = "file")
 inset_pair_text :: proc(i: View_Inset, length_text: proc(l: Length) -> string) -> string {
 	a, b := inset_text(i.start, length_text), inset_text(i.end, length_text)
-	return a == b ? a : (strings.concatenate(context.temp_allocator, []string{a, " ", b}) or_else "")
+	return a == b ? a : (strings.concatenate([]string{a, " ", b}, context.temp_allocator) or_else "")
 }
 
 range_text_of :: proc(r: Anim_Range, default_percent: f32, length_text: proc(l: Length) -> string) -> string {
@@ -349,70 +349,70 @@ range_text_of :: proc(r: Anim_Range, default_percent: f32, length_text: proc(l: 
 	offset := length_text(r.offset)
 	if r.name == .Normal { return offset }
 	if r.offset.kind == .Percent && r.offset.v == default_percent { return RANGE_NAMES[r.name] }
-	return (strings.concatenate(context.temp_allocator, []string{RANGE_NAMES[r.name], " ", offset}) or_else "")
+	return (strings.concatenate([]string{RANGE_NAMES[r.name], " ", offset}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
 timeline_text :: proc(t: Anim_Timeline, length_text: proc(l: Length) -> string) -> string {
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	switch t.kind {
 	case .Auto: return "auto"
 	case .None: return "none"
 	case .Named: return t.name
 	case .Scroll:
-		if t.scroller != .Nearest { collections.array_alloc_append(&parts, SCROLLER_NAMES[t.scroller]) }
-		if t.axis != .Block { collections.array_alloc_append(&parts, AXIS_NAMES[t.axis]) }
-		return (strings.concatenate(context.temp_allocator, []string{"scroll(", (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else ""), ")"}) or_else "")
+		if t.scroller != .Nearest { collections.array_append(&parts, SCROLLER_NAMES[t.scroller]) }
+		if t.axis != .Block { collections.array_append(&parts, AXIS_NAMES[t.axis]) }
+		return (strings.concatenate([]string{"scroll(", (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else ""), ")"}, context.temp_allocator) or_else "")
 	case .View:
-		if t.axis != .Block { collections.array_alloc_append(&parts, AXIS_NAMES[t.axis]) }
-		if t.inset != AUTO_INSET { collections.array_alloc_append(&parts, inset_pair_text(t.inset, length_text)) }
-		return (strings.concatenate(context.temp_allocator, []string{"view(", (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), " ") or_else ""), ")"}) or_else "")
+		if t.axis != .Block { collections.array_append(&parts, AXIS_NAMES[t.axis]) }
+		if t.inset != AUTO_INSET { collections.array_append(&parts, inset_pair_text(t.inset, length_text)) }
+		return (strings.concatenate([]string{"view(", (strings.join(collections.array_to_slice(&parts), " ", context.temp_allocator) or_else ""), ")"}, context.temp_allocator) or_else "")
 	}
 	return ""
 }
 
 // The computed value of a Scroll-driven Animations property and of animation-timeline, animation-range-*, "" for any other name.
 timeline_prop_text :: proc(c: ^Computed, name: string, length_text: proc(l: Length) -> string) -> string {
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	parts := collections.array_make(string, 0, context.temp_allocator)
 	switch name {
-	case "animation-timeline": for t in c.animation_timeline { collections.array_alloc_append(&parts, timeline_text(t, length_text)) }
-	case "animation-range-start": for r in c.animation_range_start { collections.array_alloc_append(&parts, range_text_of(r, 0, length_text)) }
-	case "animation-range-end": for r in c.animation_range_end { collections.array_alloc_append(&parts, range_text_of(r, 100, length_text)) }
-	case "scroll-timeline-name": for s in c.scroll_timeline_name { collections.array_alloc_append(&parts, s == "" ? "none" : s) }
-	case "view-timeline-name": for s in c.view_timeline_name { collections.array_alloc_append(&parts, s == "" ? "none" : s) }
-	case "scroll-timeline-axis": for a in c.scroll_timeline_axis { collections.array_alloc_append(&parts, AXIS_NAMES[a]) }
-	case "view-timeline-axis": for a in c.view_timeline_axis { collections.array_alloc_append(&parts, AXIS_NAMES[a]) }
-	case "view-timeline-inset": for i in c.view_timeline_inset { collections.array_alloc_append(&parts, inset_pair_text(i, length_text)) }
+	case "animation-timeline": for t in c.animation_timeline { collections.array_append(&parts, timeline_text(t, length_text)) }
+	case "animation-range-start": for r in c.animation_range_start { collections.array_append(&parts, range_text_of(r, 0, length_text)) }
+	case "animation-range-end": for r in c.animation_range_end { collections.array_append(&parts, range_text_of(r, 100, length_text)) }
+	case "scroll-timeline-name": for s in c.scroll_timeline_name { collections.array_append(&parts, s == "" ? "none" : s) }
+	case "view-timeline-name": for s in c.view_timeline_name { collections.array_append(&parts, s == "" ? "none" : s) }
+	case "scroll-timeline-axis": for a in c.scroll_timeline_axis { collections.array_append(&parts, AXIS_NAMES[a]) }
+	case "view-timeline-axis": for a in c.view_timeline_axis { collections.array_append(&parts, AXIS_NAMES[a]) }
+	case "view-timeline-inset": for i in c.view_timeline_inset { collections.array_append(&parts, inset_pair_text(i, length_text)) }
 	case "timeline-scope":
 		if c.timeline_scope.all { return "all" }
 		if len(c.timeline_scope.names) == 0 { return "none" }
-		collections.array_alloc_append_slice(&parts, c.timeline_scope.names)
+		collections.append_slice(&parts, c.timeline_scope.names)
 	case "scroll-timeline":
 		for s, i in c.scroll_timeline_name {
 			axis := list_at(c.scroll_timeline_axis, i, Timeline_Axis.Block)
 			label := s == "" ? "none" : s
-			collections.array_alloc_append(&parts, axis == .Block ? label : (strings.concatenate(context.temp_allocator, []string{label, " ", AXIS_NAMES[axis]}) or_else ""))
+			collections.array_append(&parts, axis == .Block ? label : (strings.concatenate([]string{label, " ", AXIS_NAMES[axis]}, context.temp_allocator) or_else ""))
 		}
 	case "view-timeline":
 		for s, i in c.view_timeline_name {
 			axis := list_at(c.view_timeline_axis, i, Timeline_Axis.Block)
 			inset := list_at(c.view_timeline_inset, i, AUTO_INSET)
-			one := collections.array_alloc_make(context.temp_allocator, string, 0)
-			collections.array_alloc_append(&one, s == "" ? "none" : s)
-			if axis != .Block { collections.array_alloc_append(&one, AXIS_NAMES[axis]) }
-			if inset != AUTO_INSET { collections.array_alloc_append(&one, inset_pair_text(inset, length_text)) }
-			collections.array_alloc_append(&parts, (strings.join(context.temp_allocator, collections.array_alloc_slice(&one), " ") or_else ""))
+			one := collections.array_make(string, 0, context.temp_allocator)
+			collections.array_append(&one, s == "" ? "none" : s)
+			if axis != .Block { collections.array_append(&one, AXIS_NAMES[axis]) }
+			if inset != AUTO_INSET { collections.array_append(&one, inset_pair_text(inset, length_text)) }
+			collections.array_append(&parts, (strings.join(collections.array_to_slice(&one), " ", context.temp_allocator) or_else ""))
 		}
 	case "animation-range":
 		for r, i in c.animation_range_start {
 			end := list_at(c.animation_range_end, i, Anim_Range{})
 			a, b := range_text_of(r, 0, length_text), range_text_of(end, 100, length_text)
 			same := end == Anim_Range{} || (r.name != .Normal && a == b)   // (the end the start alone stands for)
-			collections.array_alloc_append(&parts, same ? a : (strings.concatenate(context.temp_allocator, []string{a, " ", b}) or_else ""))
+			collections.array_append(&parts, same ? a : (strings.concatenate([]string{a, " ", b}, context.temp_allocator) or_else ""))
 		}
-	case "animation-name": for s in c.animation_name { collections.array_alloc_append(&parts, s == "" ? "none" : s) }
+	case "animation-name": for s in c.animation_name { collections.array_append(&parts, s == "" ? "none" : s) }
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), ", ") or_else "")
+	return (strings.join(collections.array_to_slice(&parts), ", ", context.temp_allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -524,10 +524,10 @@ scope_lists :: proc(s: ^Styled, h: base.Handle, name: string) -> bool {
 // The one element under `scope` that declares `name` (more than one: none), the subtrees of other timeline-scopes of that name aside.
 @(private = "file")
 declared_under :: proc(s: ^Styled, doc: ^dom.Document, scope, root: base.Handle, name: string) -> (src: Timeline_Source, ok: bool) {
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, scope)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.array_append(&stack, scope)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
 		if n == nil { continue }
 		if n.kind == .Element && h != scope {
@@ -537,7 +537,7 @@ declared_under :: proc(s: ^Styled, doc: ^dom.Document, scope, root: base.Handle,
 			}
 			if scope_lists(s, h, name) { continue }
 		}
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
 	return
 }
@@ -552,9 +552,9 @@ named_timeline :: proc(s: ^Styled, doc: ^dom.Document, h, root: base.Handle, nam
 		if d, found := declared_on(s, doc, cur, root, name); found { return d, true }
 		if scope_lists(s, cur, name) { return declared_under(s, doc, cur, root, name) }
 	}
-	if g, known := collections.map_alloc_get(global, name); known { return g.src, g.ok }
+	if g, known := collections.map_get(global, name); known { return g.src, g.ok }
 	src, ok = declared_under(s, doc, doc.root, root, name)
-	collections.map_alloc_set(global, name, {src, ok})
+	collections.map_set(global, name, {src, ok})
 	return
 }
 
@@ -637,10 +637,10 @@ progress_measure :: proc(s: ^Styled, probe: Timeline_Probe, src: Timeline_Source
 // Measures the timelines of the page's CSS animations; true when an animation has something new to show from them.
 timeline_scroll_sample :: proc(tl: ^Timeline, doc: ^dom.Document, s: ^Styled, probe: Timeline_Probe) -> (changed: bool) {
 	if tl == nil || s == nil { return false }
-	global := collections.map_alloc_make(context.temp_allocator, string, Global_Timeline, 4)
+	global := collections.map_make(string, Global_Timeline, 4, context.temp_allocator)
 	for _me0 in tl.elements.entries { if _me0.state != .Occupied do continue; ea := _me0.value;
 		if ea.base == nil { continue }
-		for r in collections.array_alloc_slice(&ea.runs) {
+		for r in collections.array_to_slice(&ea.runs) {
 			if r.timeline.kind == .Auto { continue }
 			was := r.progress
 			r.progress = {}

@@ -3,7 +3,8 @@
 // The arenas of the browser. A normal build has core:mem/virtual's, unchanged (these are its names: nothing is added to
 // the release path). A build with -define:WREN_POISON_MEMORY=true has Poison_Arena (poison.odin), the same calls.
 
-@(require) virtual :: #import "std:os"
+@(require) #import "std:memory"
+@(require) #import "std:os"
 
 #if POISON_MEMORY {
 	Arena :: Poison_Arena
@@ -17,36 +18,74 @@
 	arena_temp_end :: poison_arena_temp_end
 	arena_temp_ignore :: poison_arena_temp_ignore
 } else {
-	Arena :: virtual.Growing_Arena
-	Arena_Temp :: virtual.Growing_Arena_Temp
-	arena_init_growing :: virtual.growing_arena_init
-	arena_allocator :: virtual.growing_arena_allocator
-	arena_allocator_proc :: virtual.growing_arena_allocator_proc
-	arena_free_all :: virtual.growing_arena_free_all
-	arena_destroy :: virtual.growing_arena_destroy
-	arena_temp_begin :: virtual.growing_arena_temp_begin
-	arena_temp_end :: virtual.growing_arena_temp_end
-	arena_temp_ignore :: proc(temp: Arena_Temp) {
-		if temp.arena != nil && temp.arena.temp_count > 0 { temp.arena.temp_count -= 1 }
+	Arena :: memory.Growing_Arena
+	Arena_Temp :: struct {
+		arena: ^Arena,
+		mark:  memory.Growing_Arena_Mark,
+	}
+	arena_init_growing :: proc(a: ^Arena, min_chunk_size: int = 65536) -> bool {
+		if a == nil { return false }
+		a^ = memory.growing_arena_make(os.page_allocator(), min_chunk_size)
+		return true
+	}
+	arena_allocator :: proc(a: ^Arena) -> Allocator {
+		if a != nil && a.backing.procedure == nil {
+			a.backing = os.page_allocator()
+			if a.min_chunk_size <= 0 { a.min_chunk_size = 65536 }
+		}
+		return memory.growing_arena_allocator(a)
+	}
+	arena_allocator_proc :: proc(
+		allocator_data: rawptr,
+		mode:           memory.Allocator_Mode,
+		size:           int,
+		alignment:      int,
+		old_memory:     rawptr,
+		old_size:       int,
+	) -> (data: []u8, err: memory.Allocator_Error) {
+		a := (^Arena)(allocator_data)
+		if a != nil && a.backing.procedure == nil {
+			a.backing = os.page_allocator()
+			if a.min_chunk_size <= 0 { a.min_chunk_size = 65536 }
+		}
+		alloc := memory.growing_arena_allocator(a)
+		cb := transmute(memory.Allocator_Proc)alloc.procedure
+		return cb(alloc.data, mode, size, alignment, old_memory, old_size)
+	}
+	arena_free_all :: memory.growing_arena_clear
+	arena_destroy :: memory.growing_arena_destroy
+	arena_temp_begin :: proc "contextless" (a: ^Arena) -> Arena_Temp {
+		return Arena_Temp{arena = a, mark = memory.growing_arena_mark(a)}
+	}
+	arena_temp_end :: proc(temp: Arena_Temp) {
+		memory.growing_arena_reset(temp.arena, temp.mark)
+	}
+	arena_temp_ignore :: proc "contextless" (temp: Arena_Temp) {
+		_ = temp
 	}
 }
 
 // Whether `a` is one reserved block (what recycling an arena keeps: a growing arena keeps its first block only), and the
 // bytes it has committed.
 arena_one_block :: proc(a: ^Arena) -> bool {
-	#if POISON_MEMORY { return true } else { return a.current != nil && a.current.previous == nil }
+	#if POISON_MEMORY {
+		return true
+	} else {
+		_B :: struct { prev: rawptr, buffer: []u8, used: int }
+		return a.current == nil || (^_B)(rawptr(a.current)).prev == nil
+	}
 }
 
 arena_committed :: proc(a: ^Arena) -> int {
 	#if POISON_MEMORY {
 		return int(a.total_used)
 	} else {
-		_B :: struct { prev: rawptr, cap: int, used: int }
+		_B :: struct { prev: rawptr, buffer: []u8, used: int }
 		tot := 0
 		cur := rawptr(a.current)
 		for cur != nil {
 			b := (^_B)(cur)
-			tot += b.used
+			if b.used > size_of(_B) { tot += b.used - size_of(_B) }
 			cur = b.prev
 		}
 		return tot

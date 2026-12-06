@@ -54,31 +54,31 @@ web_faces_kept :: proc() -> int {
 
 shared_face_acquire :: proc(pf: ^Page_Fonts, data: []byte, family: string, weight: int, style: font.Font_Style) -> (font.Font_Id, bool) {
 	sh := &pf.shared
-	key := fmt.printf_alloc(context.temp_allocator, "%016x %d %s %d %v", fmt.value(xxhash.XXH3_64_default(data)), fmt.value(len(data)), fmt.value(base.ascii_lower(strings.trim_space(family))), fmt.value(weight), fmt.value((proc "contextless" (_v: font.Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(style)))
-	if sf, ok := collections.map_alloc_get(&sh.by_key, key); ok && font.valid(pf.state, sf.id) {
+	key := fmt.temp("{:016x} {} {} {} {}", xxhash.XXH3_64_default(data), len(data), base.ascii_lower(strings.trim_space(family)), weight, (proc "contextless" (_v: font.Font_Style) -> string { #partial switch _v { case .Normal: return "Normal"; case .Italic: return "Italic"; case .Oblique: return "Oblique"; }; return "" })(style))
+	if sf, ok := collections.get(&sh.by_key, key); ok && font.valid(pf.state, sf.id) {
 		sf.refs += 1
 		sh.hits += 1
 		return sf.id, true
 	}
-	copied := memory.allocator_make_slice(context.allocator, byte, len(data))
+	copied := (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(copied, data)
 	id, ok := font.load_memory(pf.state, copied, true, 0, {}, family, weight, style)
 	if !ok { return 0, false }
 	sh.loads += 1
-	sf := memory.allocator_new(context.allocator, Shared_Face)
-	sf.key = strings.clone_or_empty(context.allocator, key)
+	sf := (memory.new(Shared_Face, context.allocator) or_else nil)
+	sf.key = (strings.clone(key, context.allocator) or_else "")
 	sf.id = id
 	sf.refs = 1
-	if (sh.by_key.entries == nil) { sh.by_key = collections.map_alloc_make(context.allocator, string, ^Shared_Face, 0); sh.by_id = collections.map_alloc_make(context.allocator, font.Font_Id, ^Shared_Face, 0) }
-	collections.map_alloc_set(&sh.by_key, sf.key, sf)
-	collections.map_alloc_set(&sh.by_id, id, sf)
+	if (sh.by_key.entries == nil) { sh.by_key = collections.map_make(string, ^Shared_Face, 0, context.allocator); sh.by_id = collections.map_make(font.Font_Id, ^Shared_Face, 0, context.allocator) }
+	collections.set(&sh.by_key, sf.key, sf)
+	collections.set(&sh.by_id, id, sf)
 	return id, true
 }
 
 // A page lets go of web face `id`: kept for later (or unloaded when it is not a shared face).
 shared_face_release :: proc(pf: ^Page_Fonts, id: font.Font_Id) {
 	sh := &pf.shared
-	sf := collections.map_alloc_get(&sh.by_id, id) or_else nil
+	sf := collections.get(&sh.by_id, id) or_else nil
 	if sf == nil || sf.id != id { font.unload(pf.state, id); return }
 	sf.refs -= 1
 	if sf.refs > 0 { return }
@@ -89,7 +89,7 @@ shared_face_release :: proc(pf: ^Page_Fonts, id: font.Font_Id) {
 
 // An instance made from web face `w` (variable axes, synthesis): unloaded with its face.
 own_web :: proc(pf: ^Page_Fonts, w: Web_Face, id: font.Font_Id) {
-	sf := collections.map_alloc_get(&pf.shared.by_id, w.id) or_else nil
+	sf := collections.get(&pf.shared.by_id, w.id) or_else nil
 	if sf == nil || sf.id != w.id { own(pf, w.owner, id); return }
 	attach_derived(&pf.shared, sf, id)
 }
@@ -98,7 +98,7 @@ own_web :: proc(pf: ^Page_Fonts, w: Web_Face, id: font.Font_Id) {
 own_cascade :: proc(pf: ^Page_Fonts, id: font.Font_Id, entries: []font.Cascade_Entry) {
 	attached := false
 	for e in entries {
-		sf := collections.map_alloc_get(&pf.shared.by_id, e.font) or_else nil
+		sf := collections.get(&pf.shared.by_id, e.font) or_else nil
 		if sf == nil { continue }
 		attach_derived(&pf.shared, sf, id)
 		attached = true
@@ -109,9 +109,9 @@ own_cascade :: proc(pf: ^Page_Fonts, id: font.Font_Id, entries: []font.Cascade_E
 @(private = "file")
 attach_derived :: proc(sh: ^Shared_Faces, sf: ^Shared_Face, id: font.Font_Id) {
 	if id == 0 || id == sf.id { return }
-	for d in collections.array_alloc_slice(&sf.derived) { if d == id { return } }
-	collections.array_alloc_append(&sf.derived, id)
-	if !collections.map_alloc_has(&sh.by_id, id) { collections.map_alloc_set(&sh.by_id, id, sf) }
+	for d in collections.to_slice(&sf.derived) { if d == id { return } }
+	collections.append(&sf.derived, id)
+	if !collections.has(&sh.by_id, id) { collections.set(&sh.by_id, id, sf) }
 }
 
 // Keeps at most `kept` faces no page uses.
@@ -133,25 +133,25 @@ shared_faces_trim :: proc(pf: ^Page_Fonts, kept: int) {
 @(private = "file")
 shared_face_unload :: proc(pf: ^Page_Fonts, sf: ^Shared_Face) {
 	sh := &pf.shared
-	for d in collections.array_alloc_slice(&sf.derived) {
-		if (collections.map_alloc_get(&sh.by_id, d) or_else nil) == sf { collections.map_alloc_delete_key(&sh.by_id, d) }
+	for d in collections.to_slice(&sf.derived) {
+		if (collections.get(&sh.by_id, d) or_else nil) == sf { collections.remove(&sh.by_id, d) }
 		font.unload(pf.state, d)
 	}
-	collections.map_alloc_delete_key(&sh.by_id, sf.id)
+	collections.remove(&sh.by_id, sf.id)
 	font.unload(pf.state, sf.id)
-	collections.map_alloc_delete_key(&sh.by_key, sf.key)
-	collections.array_alloc_destroy(&sf.derived)
-	memory.allocator_free_string(context.allocator, sf.key)
-	memory.allocator_free_ptr(context.allocator, sf)
+	collections.remove(&sh.by_key, sf.key)
+	collections.destroy(&sf.derived)
+	memory.free(sf.key, context.allocator)
+	memory.free(sf, context.allocator)
 }
 
 shared_faces_destroy :: proc(pf: ^Page_Fonts) {
 	sh := &pf.shared
-	all := collections.array_alloc_make(context.temp_allocator, ^Shared_Face, 0)
-	for _me0 in sh.by_key.entries { if _me0.state != .Occupied do continue; sf := _me0.value; collections.array_alloc_append(&all, sf) }
-	for sf in collections.array_alloc_slice(&all) { shared_face_unload(pf, sf) }
-	collections.map_alloc_destroy(&sh.by_key)
-	collections.map_alloc_destroy(&sh.by_id)
+	all := collections.array_make(^Shared_Face, 0, context.temp_allocator)
+	for _me0 in sh.by_key.entries { if _me0.state != .Occupied do continue; sf := _me0.value; collections.append(&all, sf) }
+	for sf in collections.to_slice(&all) { shared_face_unload(pf, sf) }
+	collections.destroy(&sh.by_key)
+	collections.destroy(&sh.by_id)
 	sh^ = {}
 }
 
@@ -171,9 +171,9 @@ Blocking_Text :: struct {
 }
 
 blocking_text_destroy :: proc(b: ^Blocking_Text) {
-	for f in collections.array_alloc_slice(&b.families) { memory.allocator_free_string(context.allocator, f) }
-	collections.array_alloc_destroy(&b.families)
-	collections.map_alloc_destroy(&b.memo)
+	for f in collections.to_slice(&b.families) { memory.free(f, context.allocator) }
+	collections.destroy(&b.families)
+	collections.destroy(&b.memo)
 	if b.timer != base.NIL_HANDLE && the_app != nil { host.clear_timer(&the_app.loop, b.timer) }
 	b^ = {}
 }
@@ -181,13 +181,13 @@ blocking_text_destroy :: proc(b: ^Blocking_Text) {
 // The families of `t`'s page that are in their block period now (called before its layout is painted).
 blocking_text_update :: proc(pf: ^Page_Fonts, t: ^Tab) {
 	b := &pf.blocking
-	for f in collections.array_alloc_slice(&b.families) { memory.allocator_free_string(context.allocator, f) }
-	collections.array_alloc_clear(&b.families)
-	collections.map_alloc_clear(&b.memo)
+	for f in collections.to_slice(&b.families) { memory.free(f, context.allocator) }
+	collections.clear(&b.families)
+	collections.clear(&b.memo)
 	b.layout = &t.layout
 	if t.page == nil { return }
 	fams, next_ms := page.fonts_blocking_families(t.page)
-	for f in fams { collections.array_alloc_append(&b.families, strings.clone_or_empty(context.allocator, f)) }
+	for f in fams { collections.append(&b.families, (strings.clone(f, context.allocator) or_else "")) }
 	if next_ms >= 0 && the_app != nil {
 		if b.timer != base.NIL_HANDLE { host.clear_timer(&the_app.loop, b.timer) }
 		b.timer = host.set_timer(&the_app.loop, next_ms + 1, 0, proc(data: rawptr) {
@@ -206,18 +206,18 @@ web_text_invisible :: proc(l: ^Layout, cs: ^style.Computed) -> bool {
 	b := &pf.blocking
 	if b.families.count == 0 || rawptr(l) != b.layout || cs == nil || len(cs.font_family) == 0 { return false }
 	key := rawptr(raw_data(cs.font_family))
-	if v, ok := collections.map_alloc_get(&b.memo, key); ok { return v }
+	if v, ok := collections.get(&b.memo, key); ok { return v }
 	invisible := false
 	walk: for fam in cs.font_family {
 		name := base.ascii_lower(strings.trim_space(fam))
 		has_web := false
-		for w in collections.array_alloc_slice(&pf.web) { if w.family == name && (w.owner == pf.scope || w.owner == nil) { has_web = true; break } }
+		for w in collections.to_slice(&pf.web) { if w.family == name && (w.owner == pf.scope || w.owner == nil) { has_web = true; break } }
 		if has_web { break walk }   // a face of the family is there: it (or the system fallback) draws
-		for p in collections.array_alloc_slice(&b.families) { if p == name { invisible = true; break walk } }
+		for p in collections.to_slice(&b.families) { if p == name { invisible = true; break walk } }
 		for g in GENERIC_FAMILIES { if g == name { break walk } }
 		if font.has_system_family(pf.state, name) { break walk }
 	}
-	collections.map_alloc_set(&b.memo, key, invisible)
+	collections.set(&b.memo, key, invisible)
 	return invisible
 }
 

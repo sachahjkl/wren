@@ -53,7 +53,7 @@ journal_init :: proc(e: ^Engine, s: ^Styled) {
 
 @(private)
 journal_destroy :: proc(s: ^Styled) {
-	collections.array_alloc_destroy(&s.journal.entries)
+	collections.array_destroy(&s.journal.entries)
 	s.journal.entries = nil
 }
 
@@ -62,11 +62,11 @@ journal_add :: proc(s: ^Styled, h: base.Handle, level: Change_Level) {
 	if !j.on || level < .Paint { return }
 	if j.entries.count >= j.max {
 		// too much at once: forget the history; only readers that come after this change can trust the journal
-		collections.array_alloc_clear(&j.entries)
+		collections.array_clear(&j.entries)
 		j.from = JOURNAL_PENDING
 		return
 	}
-	collections.array_alloc_append(&j.entries, Journal_Entry{node = h, level = level})
+	collections.array_append(&j.entries, Journal_Entry{node = h, level = level})
 }
 
 // The styles got serial `s.serial`: the changes recorded meanwhile belong to it.
@@ -81,7 +81,7 @@ journal_stamp :: proc(s: ^Styled) {
 		drop := j.entries.count / 2
 		j.from = j.entries.data[drop - 1].serial
 		for drop < j.entries.count && j.entries.data[drop].serial == j.from { drop += 1 }
-		collections.array_alloc_remove_range(&j.entries, 0, drop)
+		collections.remove_range(&j.entries, 0, drop)
 	}
 }
 
@@ -95,7 +95,7 @@ journal_since :: proc(s: ^Styled, since: u64) -> ([]Journal_Entry, bool) {
 		mid := (lo + hi) / 2
 		if j.entries.data[mid].serial != 0 && j.entries.data[mid].serial <= since { lo = mid + 1 } else { hi = mid }
 	}
-	return collections.array_alloc_slice(&j.entries)[lo:], true
+	return collections.array_to_slice(&j.entries)[lo:], true
 }
 
 ////////////////////////////////
@@ -126,13 +126,13 @@ diff_chunk :: proc(data: rawptr, index: int) {
 		if c == nil { continue }
 		h := job.new.nodes.data[i]
 		old := style_of(job.old, h)
-		if old != nil && job.old.overlaid.count > 0 { if b, ok := collections.map_alloc_get(&job.old.overlaid, h); ok { old = b } }
+		if old != nil && job.old.overlaid.count > 0 { if b, ok := collections.map_get(&job.old.overlaid, h); ok { old = b } }
 		p := &pairs[(u64(uintptr(old) ~ (uintptr(c) << 1)) * JOURNAL_DIFF_PAIR_MIX) >> (64 - JOURNAL_DIFF_PAIR_BITS)]
 		if p.new != c || p.old != old { p^ = {old, c, layout_level(old, c)} }
 		level := p.level
 		if level >= .Layout {
-			if (out.data == nil) { out^ = collections.array_alloc_make(context.allocator, Journal_Entry, 16) }   // heap: the workers' temp memory is freed per round
-			collections.array_alloc_append(out, Journal_Entry{node = h, level = level})
+			if (out.data == nil) { out^ = collections.array_make(Journal_Entry, 16, context.allocator) }   // heap: the workers' temp memory is freed per round
+			collections.array_append(out, Journal_Entry{node = h, level = level})
 		}
 	}
 }
@@ -146,18 +146,18 @@ journal_diff :: proc(old, new: ^Styled, pool: ^host.Thread_Pool = nil) {
 	n := new.by_node.count
 	chunk := JOURNAL_DIFF_CHUNK_NODES
 	count := (n + chunk - 1) / chunk
-	job := Diff_Job{old = old, new = new, n = n, chunk = chunk, out = memory.allocator_make_slice(context.temp_allocator, collections.Array(Journal_Entry), int(count))}
+	job := Diff_Job{old = old, new = new, n = n, chunk = chunk, out = (memory.make_slice(collections.Array(Journal_Entry), int(count), context.temp_allocator) or_else nil)}
 	host.parallel_for(pool, count, diff_chunk, &job)
 	total := 0
 	for &o in job.out { total += o.count }
 	if total > j.max {
-		collections.array_alloc_clear(&j.entries)
+		collections.array_clear(&j.entries)
 		j.from = JOURNAL_PENDING
 	} else {
-		for &o in job.out { collections.array_alloc_append_slice(&j.entries, collections.array_alloc_slice(&o)) }
+		for &o in job.out { collections.append_slice(&j.entries, collections.array_to_slice(&o)) }
 		// changes of the old pass a reader may not have seen are not carried: such a reader is older than `from`
 		j.from = old.serial
-		for &e in collections.array_alloc_slice(&j.entries) { e.serial = new.serial }
+		for &e in collections.array_to_slice(&j.entries) { e.serial = new.serial }
 	}
-	for &o in job.out { collections.array_alloc_destroy(&o) }
+	for &o in job.out { collections.array_destroy(&o) }
 }

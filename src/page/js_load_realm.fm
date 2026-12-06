@@ -68,11 +68,11 @@ in_svg :: proc(d: ^dom.Document, el: base.Handle) -> bool {
 content_handlers_register :: proc(p: ^Page, el: base.Handle) {
 	n := dom.get(p.doc, el)
 	if n == nil || n.kind != .Element || len(n.attrs) == 0 { return }
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	names := collections.array_make(string, 0, context.temp_allocator)
 	for a in n.attrs {
-		if len(a.name) > 2 && a.name[0] == 'o' && a.name[1] == 'n' && a.ns == dom.ATTR_NS_NONE { collections.array_alloc_append(&names, strings.clone_or_empty(context.temp_allocator, a.name)) }
+		if len(a.name) > 2 && a.name[0] == 'o' && a.name[1] == 'n' && a.ns == dom.ATTR_NS_NONE { collections.array_append(&names, (strings.clone(a.name, context.temp_allocator) or_else "")) }
 	}
-	for name in collections.array_alloc_slice(&names) { content_handler_changed(p, el, name) }
+	for name in collections.array_to_slice(&names) { content_handler_changed(p, el, name) }
 }
 
 // A clone was made (cloneNode, importNode): its on* attributes are handlers too, as their source's were (a clone copies
@@ -91,7 +91,7 @@ content_handler_changed :: proc(p: ^Page, el: base.Handle, name: string) {
 	r := js_realm(p)
 	if r == nil { return }
 	value, present := dom.get_attribute(d, el, name)
-	value = strings.clone_or_empty(context.temp_allocator, value)   // the attribute may change while the realm runs
+	value = (strings.clone(value, context.temp_allocator) or_else "")   // the attribute may change while the realm runs
 	window_owner := n.name == "body" || n.name == "frameset"
 	svg := in_svg(d, el)
 	g := Guest_Strings{inst = r.inst}
@@ -117,7 +117,7 @@ follow_javascript_url :: proc(p: ^Page, target: url.URL) -> bool {
 	if !p.settings.js_load.javascript_urls || p.worker != nil || !js_enabled(p) { return true }
 	// the URL serialized, "javascript:" removed, percent-decoded
 	encoded := target.href[len("javascript:"):]
-	bytes := collections.array_alloc_make(context.temp_allocator, byte, len(encoded))
+	bytes := collections.array_make(byte, len(encoded), context.temp_allocator)
 	hex :: proc(c: u8) -> (u8, bool) {
 		switch c {
 		case '0' ..= '9': return c - '0', true
@@ -131,16 +131,16 @@ follow_javascript_url :: proc(p: ^Page, target: url.URL) -> bool {
 		if c == '%' && i + 2 < len(encoded) {
 			hi, ok1 := hex(encoded[i + 1])
 			lo, ok2 := hex(encoded[i + 2])
-			if ok1 && ok2 { collections.array_alloc_append(&bytes, hi << 4 | lo); i += 2; continue }
+			if ok1 && ok2 { collections.array_append(&bytes, hi << 4 | lo); i += 2; continue }
 		}
-		collections.array_alloc_append(&bytes, c)
+		collections.array_append(&bytes, c)
 	}
-	decoded := url.utf8_decode(collections.array_alloc_slice(&bytes), context.temp_allocator)
-	t := memory.allocator_new(context.allocator, Js_Url_Task)
-	t.source = strings.clone_or_empty(context.allocator, decoded)
+	decoded := url.utf8_decode(collections.array_to_slice(&bytes), context.temp_allocator)
+	t := (memory.new(Js_Url_Task, context.allocator) or_else nil)
+	t.source = (strings.clone(decoded, context.allocator) or_else "")
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Js_Url_Task)(data)
-		defer { memory.allocator_free_string(context.allocator, t.source); memory.allocator_free_ptr(context.allocator, t) }
+		defer { memory.free_string(t.source, context.allocator); memory.free_ptr(t, context.allocator) }
 		if pg == nil || pg.closed { return }
 		javascript_url_run(pg, t.source)
 	}, t)
@@ -164,12 +164,12 @@ javascript_url_run :: proc(p: ^Page, source: string) {
 Script_javascriptResult :: proc(c: ^Call, html: string) {
 	p := c.page
 	if p.worker != nil { return }
-	t := memory.allocator_new(context.allocator, Js_Url_Task)
-	t.source = strings.clone_or_empty(context.allocator, html)
+	t := (memory.new(Js_Url_Task, context.allocator) or_else nil)
+	t.source = (strings.clone(html, context.allocator) or_else "")
 	// after the script's task: the document is replaced from a task of its own
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Js_Url_Task)(data)
-		defer { memory.allocator_free_string(context.allocator, t.source); memory.allocator_free_ptr(context.allocator, t) }
+		defer { memory.free_string(t.source, context.allocator); memory.free_ptr(t, context.allocator) }
 		if pg == nil || pg.closed { return }
 		document_replace(pg, t.source)
 	}, t)

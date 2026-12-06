@@ -78,19 +78,19 @@ drag_session_free :: proc(p: ^Page) {
 	if s == nil { return }
 	p.drag = nil
 	if !p.closed { object_release(p, s.store) }
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_ptr(s, context.allocator)
 }
 
 @(private)
 drag_session_new :: proc(p: ^Page, source: base.Handle, kind: Drag_Source_Kind, mode: Drag_Mode) -> ^Drag_Session {
 	drag_session_free(p)
-	s := memory.allocator_new(context.allocator, Drag_Session)
+	s := (memory.new(Drag_Session, context.allocator) or_else nil)
 	s.source, s.kind = source, kind
 	s.store = store_new(p, 0, mode)
 	p.drag = s
 	base.on_close(p.scope, proc(data: rawptr) {
 		pg := (^Page)(data)
-		if s := pg.drag; s != nil { pg.drag = nil; memory.allocator_free_ptr(context.allocator, s) }   // (the store goes with the page's objects)
+		if s := pg.drag; s != nil { pg.drag = nil; memory.free_ptr(s, context.allocator) }   // (the store goes with the page's objects)
 	}, p)
 	return s
 }
@@ -133,13 +133,13 @@ drag_defaults :: proc(p: ^Page, st: ^Drag_Store, source: base.Handle, kind: Drag
 		text := strings.trim_space(dom.text_content(p.doc, source, context.temp_allocator))
 		store_set_string(st, "text/uri-list", u)
 		store_set_string(st, "text/plain", u)
-		store_set_string(st, "text/html", (strings.concatenate(context.temp_allocator, []string{`<a href="`, html_attr_escape(u), `">`, html_text_escape(text != "" ? text : u), "</a>"}) or_else ""))
+		store_set_string(st, "text/html", (strings.concatenate([]string{`<a href="`, html_attr_escape(u), `">`, html_text_escape(text != "" ? text : u), "</a>"}, context.temp_allocator) or_else ""))
 		st.effect_allowed = "uninitialized"
 	case .Image:
 		src, _ := dom.get_attribute(p.doc, source, "src")
 		u := resolve(p, src)
 		store_set_string(st, "text/uri-list", u)
-		store_set_string(st, "text/html", (strings.concatenate(context.temp_allocator, []string{`<img src="`, html_attr_escape(u), `">`}) or_else ""))
+		store_set_string(st, "text/html", (strings.concatenate([]string{`<img src="`, html_attr_escape(u), `">`}, context.temp_allocator) or_else ""))
 	case .Selection:
 		store_set_string(st, "text/plain", selection_text)
 	case .Element, .None:
@@ -148,15 +148,15 @@ drag_defaults :: proc(p: ^Page, st: ^Drag_Store, source: base.Handle, kind: Drag
 
 @(private)
 html_attr_escape :: proc(s: string) -> string {
-	r, _ := strings.replace_all(context.temp_allocator, s, "&", "&amp;")
-	r, _ = strings.replace_all(context.temp_allocator, r, `"`, "&quot;")
+	r, _ := strings.replace_all(s, "&", "&amp;", context.temp_allocator)
+	r, _ = strings.replace_all(r, `"`, "&quot;", context.temp_allocator)
 	return r
 }
 
 @(private)
 html_text_escape :: proc(s: string) -> string {
-	r, _ := strings.replace_all(context.temp_allocator, s, "&", "&amp;")
-	r, _ = strings.replace_all(context.temp_allocator, r, "<", "&lt;")
+	r, _ := strings.replace_all(s, "&", "&amp;", context.temp_allocator)
+	r, _ = strings.replace_all(r, "<", "&lt;", context.temp_allocator)
 	return r
 }
 
@@ -165,8 +165,8 @@ html_text_escape :: proc(s: string) -> string {
 resolve_url :: proc(p: ^Page, v: string) -> (string, bool) {
 	r, ok := resolve_against(v, document_base_url(p))
 	if !ok { return "", false }
-	out := strings.clone_or_empty(context.temp_allocator, r)
-	memory.allocator_free_string(context.allocator, r)
+	out := (strings.clone(r, context.temp_allocator) or_else "")
+	memory.free_string(r, context.allocator)
 	return out, true
 }
 
@@ -321,7 +321,7 @@ drag_update :: proc(p: ^Page, hit: base.Handle, x, y: f64, mods: u32) -> (op: Dr
 
 @(private)
 store_has_text :: proc(st: ^Drag_Store) -> bool {
-	for it in collections.array_alloc_slice(&st.items) { if !it.is_file && (it.type == "text/plain" || it.type == "text/uri-list") { return true } }
+	for it in collections.array_to_slice(&st.items) { if !it.is_file && (it.type == "text/plain" || it.type == "text/uri-list") { return true } }
 	return false
 }
 
@@ -392,21 +392,21 @@ drag_session_payload :: proc(p: ^Page) -> (out: Drag_Payload, allowed: Drag_Ops)
 	if s == nil { return }
 	st := store_get(p, s.store)
 	if st == nil { return }
-	files := collections.array_alloc_make(context.temp_allocator, string, 0)
-	custom := collections.array_alloc_make(context.temp_allocator, Drag_Payload_Entry, 0)
-	for it in collections.array_alloc_slice(&st.items) {
+	files := collections.array_make(string, 0, context.temp_allocator)
+	custom := collections.array_make(Drag_Payload_Entry, 0, context.temp_allocator)
+	for it in collections.array_to_slice(&st.items) {
 		if it.is_file {
-			if it.file.path != "" { collections.array_alloc_append(&files, it.file.path) }
+			if it.file.path != "" { collections.array_append(&files, it.file.path) }
 			continue
 		}
 		switch it.type {
 		case "text/plain": out.text = it.data
 		case "text/uri-list": out.url = uri_list_first(it.data)
 		case "text/html": out.html = it.data
-		case: collections.array_alloc_append(&custom, Drag_Payload_Entry{it.type, it.data})
+		case: collections.array_append(&custom, Drag_Payload_Entry{it.type, it.data})
 		}
 	}
-	out.files, out.custom = collections.array_alloc_slice(&files), collections.array_alloc_slice(&custom)
+	out.files, out.custom = collections.array_to_slice(&files), collections.array_to_slice(&custom)
 	return out, allowed_ops(st.effect_allowed)
 }
 
@@ -421,7 +421,7 @@ drag_image_pixels :: proc(p: ^Page, h: base.Handle, allocator: Allocator = conte
 	if src.status != .Ok { return }
 	bmp := canvas_source_bitmap(&src)
 	if bmp == nil || bmp.w <= 0 || bmp.h <= 0 || len(bmp.pix) < bmp.w * bmp.h * 4 { return }
-	rgba = memory.allocator_make_slice(allocator, u8, int(bmp.w * bmp.h * 4))
+	rgba = (memory.make_slice(u8, int(bmp.w * bmp.h * 4), allocator) or_else nil)
 	for i := 0; i < len(rgba); i += 4 {
 		a := u32(bmp.pix[i + 3])
 		rgba[i + 3] = u8(a)

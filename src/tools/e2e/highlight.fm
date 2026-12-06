@@ -33,7 +33,7 @@ count :: proc(img: e2e.Image, r: e2e.Rect, rgb: [3]u8) -> int {
 // The picture once the script has run and its frame is drawn.
 @(private = "file")
 after :: proc(s: ^e2e.Session, script: string) -> e2e.Image {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "%s; 1", fmt.value(script)))
+	e2e.eval(s, fmt.temp("{}; 1", script))
 	e2e.wait_idle(s)
 	e2e.wait_frames(s)
 	return e2e.capture(s, {target = .Page})
@@ -41,7 +41,7 @@ after :: proc(s: ^e2e.Session, script: string) -> e2e.Image {
 
 @(test)
 a_highlight_is_painted_and_follows_its_ranges :: proc(t: ^testing.T) {
-	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/examples/site/highlight.html", fmt.value(e2e.repo_root())))})
+	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.temp("{}/examples/site/highlight.html", e2e.repo_root()))})
 	defer e2e.stop(s)
 	e2e.wait_idle(s)
 	e2e.wait_frames(s)

@@ -15,6 +15,7 @@
 // objects tolerate their backing being gone.
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:math"
 #import "std:text/strconv"
 #import "std:strings"
@@ -125,7 +126,7 @@ canvas_vt := Object_VTable{
 			webgl_destroy(o)
 			if o.backing != nil && o.backing.ctx_obj == o { o.backing.ctx_obj, o.backing.ctx_handle = nil, 0 }
 		}
-		memory.allocator_free_ptr(context.allocator, o)
+		memory.free_ptr(o, context.allocator)
 	},
 }
 
@@ -166,7 +167,7 @@ lookup_HTMLCanvasElement :: proc(c: ^Call, h: u64) -> ^dom.Node {
 @(private)
 canvas_page :: proc(p: ^Page) -> ^Canvas_Page {
 	if p.canvases != nil { return p.canvases }
-	cp := memory.allocator_new(context.allocator, Canvas_Page)
+	cp := (memory.new(Canvas_Page, context.allocator) or_else nil)
 	p.canvases = cp
 	// runs before page_cleanup frees the objects (registered after it): the backings go first, and the objects that
 	// outlive them see their backing gone
@@ -175,11 +176,11 @@ canvas_page :: proc(p: ^Page) -> ^Canvas_Page {
 		cp := pg.canvases
 		if cp == nil { return }
 		for cp.all.count > 0 { canvas_backing_free(cp.all.data[cp.all.count - 1]) }
-		for _me0 in cp.images.entries { if _me0.state != .Occupied do continue; im := _me0.value; canvas2d.bitmap_destroy(&im.bmp); memory.allocator_free_ptr(context.allocator, im) }
-		collections.map_alloc_destroy(&cp.images)
-		collections.map_alloc_destroy(&cp.backings)
-		collections.array_alloc_destroy(&cp.all)
-		memory.allocator_free_ptr(context.allocator, cp)
+		for _me0 in cp.images.entries { if _me0.state != .Occupied do continue; im := _me0.value; canvas2d.bitmap_destroy(&im.bmp); memory.free_ptr(im, context.allocator) }
+		collections.map_destroy(&cp.images)
+		collections.map_destroy(&cp.backings)
+		collections.array_destroy(&cp.all)
+		memory.free_ptr(cp, context.allocator)
 		pg.canvases = nil
 	}, p)
 	return cp
@@ -275,12 +276,12 @@ canvas_dims :: proc(d: ^dom.Document, node: base.Handle) -> (w, h: int) {
 @(private)
 canvas_backing_new :: proc(p: ^Page, node: base.Handle, w, h: int) -> ^Canvas_Backing {
 	cp := canvas_page(p)
-	b := memory.allocator_new(context.allocator, Canvas_Backing)
-	b.page, b.node, b.id = p, node, (sync.atomic_add(&canvas_next_id, 1) + 1) | CANVAS_TEXTURE_BIT
+	b := (memory.new(Canvas_Backing, context.allocator) or_else nil)
+	b.page, b.node, b.id = p, node, (intrinsics.atomic_add(&canvas_next_id, 1) + 1) | CANVAS_TEXTURE_BIT
 	b.width, b.height = w, h
 	if p.doc != nil { b.seen = p.doc.mutations }
-	collections.array_alloc_append(&cp.all, b)
-	if node != base.NIL_HANDLE { collections.map_alloc_set(&cp.backings, node, b) }
+	collections.array_append(&cp.all, b)
+	if node != base.NIL_HANDLE { collections.map_set(&cp.backings, node, b) }
 	return b
 }
 
@@ -300,7 +301,7 @@ canvas_backing_alloc :: proc(b: ^Canvas_Backing) -> bool {
 	if !ok {
 		b.bmp = {}
 		if b.width > 0 && b.height > 0 {
-			canvas_note(p, b, fmt.printf_alloc(context.temp_allocator, "canvas of %d x %d pixels: no memory for its bitmap (canvas.max_dimension, canvas.max_pixels, canvas.max_page_bytes); drawing on it does nothing", fmt.value(b.width), fmt.value(b.height)))
+			canvas_note(p, b, fmt.temp("canvas of {} x {} pixels: no memory for its bitmap (canvas.max_dimension, canvas.max_pixels, canvas.max_page_bytes); drawing on it does nothing", b.width, b.height))
 		}
 		return false
 	}
@@ -315,8 +316,8 @@ canvas_backing_free :: proc(b: ^Canvas_Backing) {
 	p := b.page
 	placeholder_forget(b)
 	if cp := p.canvases; cp != nil {
-		if b.node != base.NIL_HANDLE { collections.map_alloc_delete_key(&cp.backings, b.node) }
-		for x, i in collections.array_alloc_slice(&cp.all) { if x == b { collections.array_alloc_unordered_remove(&cp.all, i); break } }
+		if b.node != base.NIL_HANDLE { collections.map_remove(&cp.backings, b.node) }
+		for x, i in collections.array_to_slice(&cp.all) { if x == b { collections.unordered_remove(&cp.all, i); break } }
 	}
 	if b.ctx_obj != nil {
 		o := b.ctx_obj
@@ -330,16 +331,16 @@ canvas_backing_free :: proc(b: ^Canvas_Backing) {
 	canvas_bitmap_free(p, &b.bmp)
 	if p.worker == nil {
 		if the_pages.canvas_released.allocator.procedure == nil { the_pages.canvas_released.allocator = base.permanent_allocator() }
-		collections.array_alloc_append(&the_pages.canvas_released, b.id)
+		collections.array_append(&the_pages.canvas_released, b.id)
 	}
-	memory.allocator_free_ptr(context.allocator, b)
+	memory.free_ptr(b, context.allocator)
 }
 
 // The element's backing (made when `create`). The bitmap is allocated with the context, not before.
 @(private)
 canvas_element_backing :: proc(p: ^Page, node: base.Handle, create: bool) -> ^Canvas_Backing {
 	cp := canvas_page(p)
-	if b, ok := collections.map_alloc_get(&cp.backings, node); ok { return b }
+	if b, ok := collections.map_get(&cp.backings, node); ok { return b }
 	if !create || p.doc == nil { return nil }
 	w, h := canvas_dims(p.doc, node)
 	return canvas_backing_new(p, node, w, h)
@@ -413,7 +414,7 @@ canvas_refresh_inherit :: proc(o: ^Canvas_Obj) {
 
 @(private)
 canvas_new_object :: proc(p: ^Page, owner: u32, kind: Canvas_Kind) -> (^Canvas_Obj, u64) {
-	o := memory.allocator_new(context.allocator, Canvas_Obj)
+	o := (memory.new(Canvas_Obj, context.allocator) or_else nil)
 	o.kind, o.page = kind, p
 	o.self = object_create(p, &canvas_vt, o, owner)
 	return o, o.self
@@ -453,7 +454,7 @@ Canvas_View :: struct {
 canvas_view :: proc(p: ^Page, node: base.Handle) -> Canvas_View {
 	cp := p.canvases
 	if cp == nil { return {} }
-	b, found := collections.map_alloc_get(&cp.backings, node)
+	b, found := collections.map_get(&cp.backings, node)
 	if !found || (b.ctx_obj == nil && b.placeholder == nil) { return {} }
 	canvas_sync(b)
 	if b.bmp.w == 0 || b.bmp.h == 0 { return {} }
@@ -466,7 +467,7 @@ canvas_view :: proc(p: ^Page, node: base.Handle) -> Canvas_View {
 canvas_frame :: proc(p: ^Page) {
 	cp := p.canvases
 	if cp == nil { return }
-	for b in collections.array_alloc_slice(&cp.all) {
+	for b in collections.array_to_slice(&cp.all) {
 		if b.ctx_obj != nil && b.ctx_obj.kind == .WebGL { webgl_frame(p, b.ctx_obj) }
 		if b.placeholder != nil {
 			if b.node != base.NIL_HANDLE { placeholder_take(b) } else { placeholder_commit(b) }
@@ -475,8 +476,8 @@ canvas_frame :: proc(p: ^Page) {
 	if cp.backings.count == 0 || p.doc == nil { return }
 	gone: collections.Array(^Canvas_Backing)
 	gone.allocator = context.temp_allocator
-	for _me0 in cp.backings.entries { if _me0.state != .Occupied do continue; node := _me0.key; b := _me0.value; if dom.get(p.doc, node) == nil { collections.array_alloc_append(&gone, b) } }
-	for b in collections.array_alloc_slice(&gone) { canvas_backing_free(b) }
+	for _me0 in cp.backings.entries { if _me0.state != .Occupied do continue; node := _me0.key; b := _me0.value; if dom.get(p.doc, node) == nil { collections.array_append(&gone, b) } }
+	for b in collections.array_to_slice(&gone) { canvas_backing_free(b) }
 	canvas_image_cache_trim(p, p.settings.canvas.max_image_cache_bytes)
 }
 
@@ -485,7 +486,7 @@ canvas_generation :: proc(p: ^Page) -> u64 {
 	cp := p.canvases
 	if cp == nil { return 0 }
 	g: u64
-	for b in collections.array_alloc_slice(&cp.all) {
+	for b in collections.array_to_slice(&cp.all) {
 		g += b.bmp.version
 		if b.ctx_obj != nil && b.ctx_obj.ctx.gpu != nil { g += b.ctx_obj.ctx.gpu.version }
 		if b.ctx_obj != nil && b.ctx_obj.gl != nil { g += b.ctx_obj.gl.version }
@@ -502,8 +503,8 @@ canvas_backing_bitmap :: proc(b: ^Canvas_Backing) -> ^canvas2d.Bitmap {
 
 // Ids of the textures to free.
 canvas_drain_released :: proc(out: ^collections.Array(u64)) {
-	collections.array_alloc_append_slice(out, collections.array_alloc_slice(&the_pages.canvas_released))
-	collections.array_alloc_clear(&the_pages.canvas_released)
+	collections.append_slice(out, collections.array_to_slice(&the_pages.canvas_released))
+	collections.array_clear(&the_pages.canvas_released)
 }
 
 // How many canvas bytes the page holds (for the memory view and tests).
@@ -541,12 +542,12 @@ canvas_color :: proc(o: ^Canvas_Obj, s: string) -> (col: [4]f32, ok: bool) {
 canvas_color_text :: proc(c: [4]f32) -> string {
 	q :: proc(v: f32) -> int { return int(math.round(clamp(v, 0, 1) * 255)) }
 	r, g, b, a := q(c.r), q(c.g), q(c.b), q(c.a)
-	if a == 255 { return fmt.printf_alloc(context.temp_allocator, "#%02x%02x%02x", fmt.value(r), fmt.value(g), fmt.value(b)) }
+	if a == 255 { return fmt.temp("#{:02x}{:02x}{:02x}", r, g, b) }
 	buf: [32]u8
-	text := strings.trim_prefix((strconv.format_float(buf[:], f64(a) / 255, 2) or_else ""), "+")
+	text := strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 2) or_else ""), "+")
 	back, _ := strconv.parse_f64(text)
-	if q(f32(back)) != a { text = strings.trim_prefix((strconv.format_float(buf[:], f64(a) / 255, 3) or_else ""), "+") }
+	if q(f32(back)) != a { text = strings.trim_prefix((strconv.format_f64(buf[:], f64(a) / 255, .Fixed, 3) or_else ""), "+") }
 	text = strings.trim_right(text, "0")
 	text = strings.trim_right(text, ".")
-	return fmt.printf_alloc(context.temp_allocator, "rgba(%d, %d, %d, %s)", fmt.value(r), fmt.value(g), fmt.value(b), fmt.value(text))
+	return fmt.temp("rgba({}, {}, {}, {})", r, g, b, text)
 }

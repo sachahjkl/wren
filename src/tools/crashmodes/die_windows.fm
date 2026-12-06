@@ -53,8 +53,8 @@ die_system :: proc(mode: string) {
 		windows.TerminateProcess(windows.GetCurrentProcess(), 9)
 	case "two_threads":
 		// the threads of a pass reading the same freed block, a moment apart: the report of the first is written while the others fault
-		for _ in 0 ..< FAULTING_THREADS { thread.create_and_start(proc() { for !sync.atomic_load(&go_on) { intrinsics.cpu_relax() }; fault() }) }
-		sync.atomic_store(&go_on, true)
+		for _ in 0 ..< FAULTING_THREADS { thread.create_and_start(proc() { for !go_on.load(.Acquire) { intrinsics.cpu_relax() }; fault() }) }
+		go_on.store(true, .Release)
 		windows.Sleep(WAIT_FOR_THE_END_MS)
 	case "pool":
 		QueueUserWorkItem(proc "system" (_: rawptr) -> u32 { fault(); return 0 }, nil, 0)
@@ -71,7 +71,7 @@ die_system :: proc(mode: string) {
 	case "wild_stack":
 		// a jump to nowhere on a stack written over, frame pointer gone: what a return through a damaged stack looks like. The system needs a stack it can write on to run a handler at all
 		// (with none the thread just ends), so this one is memory, full of nonsense; the walk of the report must not fall on it.
-		t := thread.create_and_start(proc() { for !sync.atomic_load(&go_on) { intrinsics.cpu_relax() } })   // (out of the kernel: a wait would finish before the context counts; a moment, the fault ends it)
+		t := thread.create_and_start(proc() { for !go_on.load(.Acquire) { intrinsics.cpu_relax() } })   // (out of the kernel: a wait would finish before the context counts; a moment, the fault ends it)
 		h := windows.HANDLE(t.handle)
 		windows.Sleep(THREAD_ASLEEP_MS)
 		windows.SuspendThread(h)
@@ -94,7 +94,7 @@ die_system :: proc(mode: string) {
 @(private = "file") DAMAGED_STACK_BYTES :: 1 << 20
 @(private = "file") CONTEXT_FULL :: 0x0010000B
 @(private = "file") HWND_MESSAGE :: windows.HWND(~uintptr(2))   // (HWND)-3
-@(private = "file") go_on: bool
+@(private = "file") go_on: Atomic(bool)
 
 @(private = "file")
 fault :: proc "contextless" () { intrinsics.volatile_store((^int)(nil), 1) }

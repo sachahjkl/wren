@@ -11,17 +11,17 @@ test_io_margin_forms :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, text, "10px 0px 10px 0px")
 	testing.expect_value(t, sides[1], Io_Length{0, false})
-	memory.allocator_free_string(context.allocator, text)
+	memory.free_string(text, context.allocator)
 
 	_, text2, ok2 := parse_margin("  5%  -2.5PX 1px ")
 	testing.expect(t, ok2)
 	testing.expect_value(t, text2, "5% -2.5px 1px -2.5px")
-	memory.allocator_free_string(context.allocator, text2)
+	memory.free_string(text2, context.allocator)
 
 	_, text3, ok3 := parse_margin("-0px")
 	testing.expect(t, ok3)
 	testing.expect_value(t, text3, "0px 0px 0px 0px")
-	memory.allocator_free_string(context.allocator, text3)
+	memory.free_string(text3, context.allocator)
 }
 
 @(test)
@@ -29,8 +29,8 @@ test_io_margin_refused :: proc(t: ^testing.T) {
 	test_pages(t)
 	for bad in ([]string{"", "  ", "1em", "10", "1px 2px 3px 4px 5px", "px", "+3px", "nan", "inf", "1e", "10 px", "calc(1px)"}) {
 		_, text, ok := parse_margin(bad)
-		testing.expectf(t, !ok, "%q must be refused", fmt.value(bad))
-		memory.allocator_free_string(context.allocator, text)
+		testing.expectf(t, !ok, "{:q} must be refused", bad)
+		memory.free_string(text, context.allocator)
 	}
 }
 

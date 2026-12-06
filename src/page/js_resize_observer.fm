@@ -50,12 +50,12 @@ ro_vt := Object_VTable{name = "ResizeObserver", destroy = proc(p: ^Page, data: r
 	ro_clear(p, ro)
 	if p.web != nil {
 		list := &p.web.observers.resize
-		for x, i in collections.array_alloc_slice(list) { if x == ro { collections.array_alloc_ordered_remove(list, i); break } }
+		for x, i in collections.array_to_slice(list) { if x == ro { collections.ordered_remove(list, i); break } }
 		observers_refresh(p)
 	}
-	collections.array_alloc_destroy(&ro.targets)
-	collections.array_alloc_destroy(&ro.pending)
-	memory.allocator_free_ptr(context.allocator, ro)
+	collections.array_destroy(&ro.targets)
+	collections.array_destroy(&ro.pending)
+	memory.free_ptr(ro, context.allocator)
 }}
 
 @(private)
@@ -66,18 +66,18 @@ resize_observer_of :: proc(c: ^Call, h: u64) -> ^Resize_Observer {
 
 @(private)
 ro_clear :: proc(p: ^Page, ro: ^Resize_Observer) {
-	if !p.closed && p.doc != nil { for t in collections.array_alloc_slice(&ro.targets) { dom.unpin(p.doc, t.node) } }
-	collections.array_alloc_clear(&ro.targets)
-	collections.array_alloc_clear(&ro.pending)
+	if !p.closed && p.doc != nil { for t in collections.array_to_slice(&ro.targets) { dom.unpin(p.doc, t.node) } }
+	collections.array_clear(&ro.targets)
+	collections.array_clear(&ro.pending)
 }
 
 ResizeObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	if call_doc(c) == nil { return 0 }
-	ro := memory.allocator_new(context.allocator, Resize_Observer)
+	ro := (memory.new(Resize_Observer, context.allocator) or_else nil)
 	ro.page, ro.instance, ro.notify, ro.user = c.page, c.owner, notify, u32(user)
 	h := object_create(c.page, &ro_vt, ro, c.owner)
 	ro.self = h
-	collections.array_alloc_append(&c.page.web.observers.resize, ro)
+	collections.array_append(&c.page.web.observers.resize, ro)
 	return h
 }
 
@@ -87,7 +87,7 @@ ResizeObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Element, box
 	h := H(target.handle)
 	b := Ro_Box(clamp(box, 0, i32(Ro_Box.Device)))
 	// observing a target again with another box replaces its observation (and it is reported again); with the same, nothing
-	for &t in collections.array_alloc_slice(&ro.targets) {
+	for &t in collections.array_to_slice(&ro.targets) {
 		if t.node != h { continue }
 		if t.box == b { return .None }
 		t.box, t.last = b, {}
@@ -96,7 +96,7 @@ ResizeObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Element, box
 		return .None
 	}
 	if !dom.pin(c.page.doc, h) { return fail(c, .Invalid_Handle, "not a live Element") }
-	collections.array_alloc_append(&ro.targets, Ro_Target{node = h, box = b})
+	collections.array_append(&ro.targets, Ro_Target{node = h, box = b})
 	c.page.web.observers.ro_target_serial += 1
 	c.page.web.ro_active, c.page.web.ro_pending = true, true
 	return .None
@@ -106,9 +106,9 @@ ResizeObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Element) {
 	ro := resize_observer_of(c, observer)
 	if ro == nil { return }
 	h := H(target.handle)
-	for t, i in collections.array_alloc_slice(&ro.targets) {
+	for t, i in collections.array_to_slice(&ro.targets) {
 		if t.node != h { continue }
-		collections.array_alloc_ordered_remove(&ro.targets, i)
+		collections.ordered_remove(&ro.targets, i)
 		dom.unpin(c.page.doc, h)
 		break
 	}
@@ -131,7 +131,7 @@ ResizeObserver_observed :: proc(c: ^Call, observer: u64) -> u32 {
 // The entries of the delivery in progress (the engine asks again with a larger buffer when this did not fit).
 ResizeObserver_takeEntries :: proc(c: ^Call, observer: u64) -> []u8 {
 	ro := resize_observer_of(c, observer)
-	return ro == nil ? nil : collections.array_alloc_slice(&ro.pending)
+	return ro == nil ? nil : collections.array_to_slice(&ro.pending)
 }
 
 @(private)
@@ -159,9 +159,9 @@ ro_measure :: proc(p: ^Page, l: ^lay.Layout, scale: f64, node: base.Handle) -> (
 // box changed since they were reported. Returns how many.
 @(private)
 ro_gather :: proc(p: ^Page, l: ^lay.Layout, scale: f64, ro: ^Resize_Observer) -> int {
-	collections.array_alloc_clear(&ro.pending)
+	collections.array_clear(&ro.pending)
 	n := 0
-	for &t in collections.array_alloc_slice(&ro.targets) {
+	for &t in collections.array_to_slice(&ro.targets) {
 		m := ro_measure(p, l, scale, t.node)
 		size := m.content
 		switch t.box {
@@ -205,19 +205,19 @@ resize_observers_update :: proc(p: ^Page) {
 	delivered := false
 	for _ in 0 ..< passes {
 		delivered = false
-		handles := collections.array_alloc_make(context.temp_allocator, u64, w.observers.resize.count)
-		for ro in collections.array_alloc_slice(&w.observers.resize) { collections.array_alloc_append(&handles, ro.self) }
-		for h in collections.array_alloc_slice(&handles) {
+		handles := collections.array_make(u64, w.observers.resize.count, context.temp_allocator)
+		for ro in collections.array_to_slice(&w.observers.resize) { collections.array_append(&handles, ro.self) }
+		for h in collections.array_to_slice(&handles) {
 			ro := (^Resize_Observer)(object_data(p, h, &ro_vt))
 			if ro == nil || ro.targets.count == 0 { continue }
 			if ro_gather(p, l, vp.scale, ro) == 0 { continue }
 			inst := instance_by_index(p, ro.instance)
-			if inst == nil { collections.array_alloc_clear(&ro.pending); continue }
+			if inst == nil { collections.array_clear(&ro.pending); continue }
 			delivered = true
 			argv := [1]u32{ro.user}
 			call_guest(p, inst, ro.notify, argv[:])
 			if p.closed { return }
-			if (^Resize_Observer)(object_data(p, h, &ro_vt)) == ro { collections.array_alloc_clear(&ro.pending) }
+			if (^Resize_Observer)(object_data(p, h, &ro_vt)) == ro { collections.array_clear(&ro.pending) }
 			l, vp = js_layout_now(p)   // fast path when the callback did not change layout
 		}
 		if !delivered { break }

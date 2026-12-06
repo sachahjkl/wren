@@ -52,7 +52,7 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 
 	dirty(s, url, second)
 	d, _ := api.stats(s)
-	testing.expectf(t, d.tabs == 2 && d.cookies >= 1 && d.storage_sites >= 1 && d.history_visits >= 1 && d.devtools, "the state to put back is there: %d tabs, %d cookies, %d sites, %d visits, devtools %v", fmt.value(d.tabs), fmt.value(d.cookies), fmt.value(d.storage_sites), fmt.value(d.history_visits), fmt.value(d.devtools))
+	testing.expectf(t, d.tabs == 2 && d.cookies >= 1 && d.storage_sites >= 1 && d.history_visits >= 1 && d.devtools, "the state to put back is there: {} tabs, {} cookies, {} sites, {} visits, devtools {}", d.tabs, d.cookies, d.storage_sites, d.history_visits, d.devtools)
 
 	// a client waiting for something that will not come: the reset ends its wait with an error
 	waiter: api.Conn
@@ -62,26 +62,26 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	api.wait_until(s, proc(s: ^api.Session) -> bool { st, _ := api.stats(s); return st.pending_ops >= 1 }, "the wait to be registered")
 
 	r, _ := api.reset(s)
-	testing.expectf(t, r.closed_tabs == 2 && r.cookies >= 1 && r.sites >= 1 && r.prefs_restored >= 2 && r.window_restored, "it says what it removed: closed=%d cookies=%d sites=%d prefs=%d win=%v", fmt.value(r.closed_tabs), fmt.value(r.cookies), fmt.value(r.sites), fmt.value(r.prefs_restored), fmt.value(r.window_restored))
-	line, e := api.read_line(&waiter, time.tick_add(os.tick_now(), api.CALL_WAIT_MS * time.Millisecond))
-	testing.expectf(t, e == .None && strings.contains(line, `"id":7`) && strings.contains(line, "cancelled by a reset"), "a command another client was waiting on ends with an error: %d, %q", fmt.value(int(e)), fmt.value(line))
+	testing.expectf(t, r.closed_tabs == 2 && r.cookies >= 1 && r.sites >= 1 && r.prefs_restored >= 2 && r.window_restored, "it says what it removed: closed={} cookies={} sites={} prefs={} win={}", r.closed_tabs, r.cookies, r.sites, r.prefs_restored, r.window_restored)
+	line, e := api.read_line(&waiter, time.monotonic_advance(time.monotonic_now(), api.CALL_WAIT_MS * time.Millisecond))
+	testing.expectf(t, e == .None && strings.contains(line, `"id":7`) && strings.contains(line, "cancelled by a reset"), "a command another client was waiting on ends with an error: {}, {:q}", int(e), line)
 
 	st, _ := api.stats(s)
 	targets, _ := api.targets(s)
-	testing.expectf(t, len(targets.tabs) == 1 && targets.tabs[0].url == "about:blank", "one blank tab: count=%d", fmt.value(len(targets.tabs)))
-	testing.expectf(t, st.cookies == 0 && st.storage_sites == 0 && st.cache_entries == 0 && st.history_visits == 0 && st.closed_tabs == 0, "nothing left in the numbers: %d %d %d %d %d", fmt.value(st.cookies), fmt.value(st.storage_sites), fmt.value(st.cache_entries), fmt.value(st.history_visits), fmt.value(st.closed_tabs))
+	testing.expectf(t, len(targets.tabs) == 1 && targets.tabs[0].url == "about:blank", "one blank tab: count={}", len(targets.tabs))
+	testing.expectf(t, st.cookies == 0 && st.storage_sites == 0 && st.cache_entries == 0 && st.history_visits == 0 && st.closed_tabs == 0, "nothing left in the numbers: {} {} {} {} {}", st.cookies, st.storage_sites, st.cache_entries, st.history_visits, st.closed_tabs)
 	testing.expect(t, !st.devtools, "developer tools closed")
 	got, _ := api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, line_px)
 	got, _ = api.pref_get(s, SCALE)
 	testing.expect_value(t, got, scale)
 	w1, _ := api.window_bounds(s)
-	testing.expectf(t, w1.width == w0.width && w1.height == w0.height, "the window is the size it had: %dx%d", fmt.value(w1.width), fmt.value(w1.height))
-	testing.expectf(t, abs(w1.page_scale - w1.ui_scale) < SAME_SCALE_WITHIN && abs(w1.ui_scale - w0.ui_scale) < SAME_SCALE_WITHIN, "the page zoom is back: page %v, interface %v, was %v", fmt.value(w1.page_scale), fmt.value(w1.ui_scale), fmt.value(w0.ui_scale))
+	testing.expectf(t, w1.width == w0.width && w1.height == w0.height, "the window is the size it had: {}x{}", w1.width, w1.height)
+	testing.expectf(t, abs(w1.page_scale - w1.ui_scale) < SAME_SCALE_WITHIN && abs(w1.ui_scale - w0.ui_scale) < SAME_SCALE_WITHIN, "the page zoom is back: page {}, interface {}, was {}", w1.page_scale, w1.ui_scale, w0.ui_scale)
 	lines, _ := api.console(s)
 	testing.expect_value(t, len(lines), 0)
 	net, _ := api.network(s)
-	for q in net.requests { testing.expectf(t, !strings.contains(q.url, "fixture") && !strings.contains(q.url, "layout-sized"), "the network log holds nothing of the page before: %s", fmt.value(q.url)) }
+	for q in net.requests { testing.expectf(t, !strings.contains(q.url, "fixture") && !strings.contains(q.url, "layout-sized"), "the network log holds nothing of the page before: {}", q.url) }
 	// what a page sees: the same origin as before holds nothing
 	api.navigate(s, url)
 	seen, _ := api.eval(s, `JSON.stringify([document.cookie, localStorage.getItem("reset_key"), sessionStorage.getItem("reset_session")])`)
@@ -92,9 +92,9 @@ reset_puts_back_all_it_names :: proc(t: ^testing.T, p: ^e2e.Wren_Process, server
 	r, _ = api.reset(s, keep = "prefs,window")
 	w2, _ := api.window_bounds(s)
 	got, _ = api.pref_get(s, LINE_PX)
-	testing.expectf(t, got == "77" && w2.width == SMALL_WINDOW.x && r.closed_tabs == 2 && r.cookies >= 1, "keep prefs,window: they stay, tabs and data go: %s, %d, closed=%d cookies=%d", fmt.value(got), fmt.value(w2.width), fmt.value(r.closed_tabs), fmt.value(r.cookies))
+	testing.expectf(t, got == "77" && w2.width == SMALL_WINDOW.x && r.closed_tabs == 2 && r.cookies >= 1, "keep prefs,window: they stay, tabs and data go: {}, {}, closed={} cookies={}", got, w2.width, r.closed_tabs, r.cookies)
 	e2, why := refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.reset(s, keep = "nonsense"); return e })
-	testing.expectf(t, e2 != .None && strings.contains(why, "keep"), "keep nonsense is refused: %d, %q", fmt.value(int(e2)), fmt.value(why))
+	testing.expectf(t, e2 != .None && strings.contains(why, "keep"), "keep nonsense is refused: {}, {:q}", int(e2), why)
 	api.pref_reset_all(s)
 	got, _ = api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, line_px)
@@ -115,7 +115,7 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	api.pref_set(s, LINE_PX, "51")
 	api.run_command(s, "page.zoom_in")
 	saved, _ := api.checkpoint_save(s, "one")
-	testing.expectf(t, saved.tabs == 2 && saved.cookies == 2 && saved.storage_origins == 1, "it says what it holds: tabs=%d cookies=%d origins=%d", fmt.value(saved.tabs), fmt.value(saved.cookies), fmt.value(saved.storage_origins))
+	testing.expectf(t, saved.tabs == 2 && saved.cookies == 2 && saved.storage_origins == 1, "it says what it holds: tabs={} cookies={} origins={}", saved.tabs, saved.cookies, saved.storage_origins)
 	list, _ := api.checkpoint_list(s)
 	listed := false
 	for c in list { if c.name == "one" { listed = true } }
@@ -130,22 +130,22 @@ checkpoints_restore_what_they_saved :: proc(t: ^testing.T, p: ^e2e.Wren_Process,
 	targets, _ := api.targets(s)
 	testing.expect_value(t, len(targets.tabs), 2)
 	if len(targets.tabs) == 2 {
-		testing.expectf(t, strings.contains(targets.tabs[0].url, "fixture.htm") && strings.contains(targets.tabs[1].url, "layout-sized.htm") && targets.tabs[1].active, "the tabs have their addresses, the current one is the second: %s, %s, active=%v", fmt.value(targets.tabs[0].url), fmt.value(targets.tabs[1].url), fmt.value(targets.tabs[1].active))
+		testing.expectf(t, strings.contains(targets.tabs[0].url, "fixture.htm") && strings.contains(targets.tabs[1].url, "layout-sized.htm") && targets.tabs[1].active, "the tabs have their addresses, the current one is the second: {}, {}, active={}", targets.tabs[0].url, targets.tabs[1].url, targets.tabs[1].active)
 	}
 	got, _ := api.pref_get(s, LINE_PX)
 	testing.expect_value(t, got, "51")
 	s.tab = targets.tabs[0].id
 	seen, _ := api.eval(s, `[document.cookie, localStorage.getItem("cp_key"), localStorage.getItem("cp_new")].join("|")`)
 	s.tab = 0
-	testing.expectf(t, strings.contains(seen, "cp_session=A") && strings.contains(seen, "cp_long=B") && !strings.contains(seen, "cp_other") && !strings.contains(seen, "changed") && strings.has_suffix(seen, "|one|"), "the cookies (the session one too) and the localStorage are the saved ones: %q", fmt.value(seen))
+	testing.expectf(t, strings.contains(seen, "cp_session=A") && strings.contains(seen, "cp_long=B") && !strings.contains(seen, "cp_other") && !strings.contains(seen, "changed") && strings.has_suffix(seen, "|one|"), "the cookies (the session one too) and the localStorage are the saved ones: {:q}", seen)
 	d, _ := api.window_bounds(s)
-	testing.expectf(t, d.page_scale > d.ui_scale, "the zoom of the tab: page %v, interface %v", fmt.value(d.page_scale), fmt.value(d.ui_scale))
+	testing.expectf(t, d.page_scale > d.ui_scale, "the zoom of the tab: page {}, interface {}", d.page_scale, d.ui_scale)
 
 	api.checkpoint_delete(s, "one")
 	e, why := refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.checkpoint_restore(s, "one"); return e })
-	testing.expectf(t, e != .None && strings.contains(why, "no checkpoint"), "deleted, it is gone: %d, %q", fmt.value(int(e)), fmt.value(why))
+	testing.expectf(t, e != .None && strings.contains(why, "no checkpoint"), "deleted, it is gone: {}, {:q}", int(e), why)
 	e, why = refused(s, proc(s: ^api.Session) -> api.Error { _, e := api.checkpoint_save(s, "bad name"); return e })
-	testing.expectf(t, e != .None, "names are plain: %d, %q", fmt.value(int(e)), fmt.value(why))
+	testing.expectf(t, e != .None, "names are plain: {}, {:q}", int(e), why)
 	api.reset(s)
 }
 

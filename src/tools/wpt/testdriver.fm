@@ -52,8 +52,8 @@ Driver :: struct {
 }
 
 driver_destroy :: proc(dr: ^Driver) {
-	for r in collections.array_alloc_slice(&dr.requests) { memory.allocator_free_string(context.allocator, r) }
-	collections.array_alloc_destroy(&dr.requests)
+	for r in collections.to_slice(&dr.requests) { memory.free(r, context.allocator) }
+	collections.destroy(&dr.requests)
 }
 
 // Performs the requests the page made, each answered when done; those an answer makes (a page that asks again at once)
@@ -61,11 +61,11 @@ driver_destroy :: proc(dr: ^Driver) {
 driver_run :: proc(d: ^headless.Doc, dr: ^Driver) {
 	for _ in 0 ..< dr.requests.count {
 		req := dr.requests.data[0]
-		collections.array_alloc_ordered_remove(&dr.requests, 0)
+		collections.ordered_remove(&dr.requests, 0)
 		why := driver_perform(d, dr, req)
-		memory.allocator_free_string(context.allocator, req)
+		memory.free(req, context.allocator)
 		if d.page == nil || d.page.closed { continue }
-		answer := why == "" ? DRIVER_DONE : fmt.printf_alloc(context.temp_allocator, "__wrenTestdriverDone(%q);", fmt.value(why))
+		answer := why == "" ? DRIVER_DONE : fmt.temp("__wrenTestdriverDone({:q});", why)
 		page.js_run(d.page, transmute([]byte)answer, "wpt-testdriver.js")
 	}
 }
@@ -73,22 +73,23 @@ driver_run :: proc(d: ^headless.Doc, dr: ^Driver) {
 // One request: why it failed ("": done).
 @(private = "file")
 driver_perform :: proc(d: ^headless.Doc, dr: ^Driver, text: string) -> (why: string) {
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(text))
+	v, err := json.parse(text, allocator = context.temp_allocator)
 	if err.kind != .None { return "the request is not JSON" }
 	obj, _ := v.(json.Object)
 	sources, _ := (json.object_get(&obj, "sources") or_else nil).(json.Array)
 	ticks := 0
 	for s in json.array_slice(&sources) {
 		so, _ := s.(json.Object)
-		if acts, ok := (json.object_get(&so, "actions") or_else nil).(json.Array); ok { ticks = max(ticks, acts.count) }
+		if acts, ok := (json.object_get(&so, "actions") or_else nil).(json.Array); ok { ticks = max(ticks, json.array_len(&acts)) }
 	}
 	for tick in 0 ..< ticks {
 		pause := 0
 		for s in json.array_slice(&sources) {
 			so, _ := s.(json.Object)
 			acts, _ := (json.object_get(&so, "actions") or_else nil).(json.Array)
-			if tick >= acts.count { continue }
-			a, _ := acts.data[tick].(json.Object)
+			acts_slice := json.array_slice(&acts)
+			if tick >= len(acts_slice) { continue }
+			a, _ := acts_slice[tick].(json.Object)
 			if d.page == nil || d.page.closed { return "" }   // a click that navigated: nothing left to act on
 			kind := json_str((json.object_get(&a, "type") or_else nil))
 			switch kind {
@@ -102,7 +103,7 @@ driver_perform :: proc(d: ^headless.Doc, dr: ^Driver, text: string) -> (why: str
 			case "keyDown": key(d.page, dr, json_str((json.object_get(&a, "value") or_else nil)), true)
 			case "keyUp": key(d.page, dr, json_str((json.object_get(&a, "value") or_else nil)), false)
 			case "scroll": wheel(d.page, dr, json_f64((json.object_get(&a, "x") or_else nil)), json_f64((json.object_get(&a, "y") or_else nil)), json_f64((json.object_get(&a, "deltaX") or_else nil)), json_f64((json.object_get(&a, "deltaY") or_else nil)))
-			case: return fmt.printf_alloc(context.temp_allocator, "the action %q is not implemented by Wren's runner", fmt.value(kind))
+			case: return fmt.temp("the action {:q} is not implemented by Wren's runner", kind)
 			}
 		}
 		// (a tick lasts as long as its longest pause: the page's timers and tasks run meanwhile)
@@ -169,21 +170,21 @@ boundary :: proc(p: ^page.Page, dr: ^Driver, was, now: base.Handle) {
 	contains :: proc(d: ^dom.Document, a, b: base.Handle) -> bool { return a != base.NIL_HANDLE && b != base.NIL_HANDLE && dom.is_ancestor_or_self(d, a, b) }
 	for prefix in ([]string{"pointer", "mouse"}) {
 		if was != base.NIL_HANDLE && dom.get(d, was) != nil {
-			page.dispatch_event(p, was, mouse_event(dr, (strings.concatenate(context.temp_allocator, []string{prefix, "out"}) or_else ""), related = now))
+			page.dispatch_event(p, was, mouse_event(dr, (strings.concatenate([]string{prefix, "out"}, context.temp_allocator) or_else ""), related = now))
 			for cur := was; cur != base.NIL_HANDLE && !contains(d, cur, now); cur = dom.parent_or_host(d, cur) {
 				if n := dom.get(d, cur); n == nil || n.kind != .Element { break }
-				page.dispatch_event(p, cur, mouse_event(dr, (strings.concatenate(context.temp_allocator, []string{prefix, "leave"}) or_else ""), bubbles = false, cancelable = false, related = now))
+				page.dispatch_event(p, cur, mouse_event(dr, (strings.concatenate([]string{prefix, "leave"}, context.temp_allocator) or_else ""), bubbles = false, cancelable = false, related = now))
 			}
 		}
 		if now != base.NIL_HANDLE && dom.get(d, now) != nil {
-			page.dispatch_event(p, now, mouse_event(dr, (strings.concatenate(context.temp_allocator, []string{prefix, "over"}) or_else ""), related = was))
-			entered := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+			page.dispatch_event(p, now, mouse_event(dr, (strings.concatenate([]string{prefix, "over"}, context.temp_allocator) or_else ""), related = was))
+			entered := collections.array_make(base.Handle, 0, context.temp_allocator)
 			for cur := now; cur != base.NIL_HANDLE && !contains(d, cur, was); cur = dom.parent_or_host(d, cur) {
 				if n := dom.get(d, cur); n == nil || n.kind != .Element { break }
-				collections.array_alloc_append(&entered, cur)
+				collections.append(&entered, cur)
 			}
-			#reverse for h in collections.array_alloc_slice(&entered) {
-				page.dispatch_event(p, h, mouse_event(dr, (strings.concatenate(context.temp_allocator, []string{prefix, "enter"}) or_else ""), bubbles = false, cancelable = false, related = was))
+			#reverse for h in collections.to_slice(&entered) {
+				page.dispatch_event(p, h, mouse_event(dr, (strings.concatenate([]string{prefix, "enter"}, context.temp_allocator) or_else ""), bubbles = false, cancelable = false, related = was))
 			}
 		}
 		if p.closed { return }

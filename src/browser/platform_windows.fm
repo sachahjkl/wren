@@ -84,14 +84,14 @@ cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 		case 1: c = .Back      // XBUTTON1
 		case 2: c = .Forward   // XBUTTON2
 		}
-		if c != .None { host.post(&app.loop, app_command_run, (proc(_alloc: Allocator, _val: App_Command_Post) -> ^App_Command_Post { _p := memory.allocator_new(_alloc, App_Command_Post); if _p != nil do _p^ = _val; return _p })(context.allocator, App_Command_Post{app, c}), .Input) }
+		if c != .None { host.post(&app.loop, app_command_run, (memory.new_clone(App_Command_Post{app, c}, context.allocator) or_else nil), .Input) }
 		return 1   // (no WM_APPCOMMAND follows: DefWindowProc is not called)
 	case WM_APPCOMMAND:
 		raw := int(win.HIWORD(u32(lparam)))
 		if raw & FAPPCOMMAND_MOUSE != 0 { break }   // (the buttons above)
 		c = browser_command_of_appcommand(raw & 0x0FFF)
 		if c != .None {
-			host.post(&app.loop, app_command_run, (proc(_alloc: Allocator, _val: App_Command_Post) -> ^App_Command_Post { _p := memory.allocator_new(_alloc, App_Command_Post); if _p != nil do _p^ = _val; return _p })(context.allocator, App_Command_Post{app, c}), .Input)
+			host.post(&app.loop, app_command_run, (memory.new_clone(App_Command_Post{app, c}, context.allocator) or_else nil), .Input)
 			return 1
 		}
 	}
@@ -208,10 +208,10 @@ look_watch_run :: proc(data: rawptr) {
 		events[i + 1] = windows.CreateEventW(nil, false, false, nil)
 		arm(keys[i], events[i + 1])
 	}
-	handles := collections.array_alloc_make(context.temp_allocator, windows.HANDLE, len(events))
-	slot := collections.array_alloc_make(context.temp_allocator, int, len(events))
-	collections.array_alloc_append(&handles, events[0]); collections.array_alloc_append(&slot, -1)
-	for i in 0 ..< len(keys) { if keys[i] != nil && events[i + 1] != nil { collections.array_alloc_append(&handles, events[i + 1]); collections.array_alloc_append(&slot, i) } }
+	handles := collections.array_make(windows.HANDLE, len(events), context.temp_allocator)
+	slot := collections.array_make(int, len(events), context.temp_allocator)
+	collections.append(&handles, events[0]); collections.append(&slot, -1)
+	for i in 0 ..< len(keys) { if keys[i] != nil && events[i + 1] != nil { collections.append(&handles, events[i + 1]); collections.append(&slot, i) } }
 	for {
 		r := windows.WaitForMultipleObjects(windows.DWORD(handles.count), handles.data, false, windows.INFINITE)
 		idx := int(r - windows.WAIT_OBJECT_0)
@@ -284,7 +284,7 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 	}
 	st: win.SYSTEMTIME
 	date_part :: proc(st: ^win.SYSTEMTIME, s: string, with_day: bool) -> bool {
-		parts := strings.split_alloc(context.temp_allocator, s, "-")
+		parts := (strings.split(s, "-", context.temp_allocator) or_else nil)
 		if len(parts) != (with_day ? 3 : 2) { return false }
 		y, ok1 := num(parts[0])
 		m, ok2 := num(parts[1])
@@ -298,7 +298,7 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 		return true
 	}
 	time_part :: proc(st: ^win.SYSTEMTIME, s: string) -> bool {
-		hm := strings.split_alloc(context.temp_allocator, s, ":")
+		hm := (strings.split(s, ":", context.temp_allocator) or_else nil)
 		if len(hm) < 2 || len(hm) > 3 { return false }
 		h, ok1 := num(hm[0])
 		m, ok2 := num(hm[1])
@@ -329,7 +329,7 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 		d := format_date(&st, DATE_SHORTDATE)
 		tm := format_time(&st, st.wSecond == 0 ? TIME_NOSECONDS : 0)
 		if d == "" || tm == "" { return "" }
-		return (strings.concatenate(context.temp_allocator, []string{d, " ", tm}) or_else "")
+		return (strings.concatenate([]string{d, " ", tm}, context.temp_allocator) or_else "")
 	}
 	return ""   // (week: shown as it is, Windows has no week format)
 }
@@ -350,7 +350,7 @@ format_time :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
 
 @(private = "file")
 utf16_string :: proc(w: []u16) -> string {
-	out := memory.allocator_make_slice(context.temp_allocator, u8, len(w) * 3)
+	out := (memory.make_slice(u8, len(w) * 3, context.temp_allocator) or_else nil)
 	n, _ := utf16.utf16_decode_to_utf8(out, w)
 	return string(out[:n])
 }
@@ -392,7 +392,7 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 	if win.MoveFileExW(src, dst, win.MOVEFILE_REPLACE_EXISTING | win.MOVEFILE_COPY_ALLOWED | win.MOVEFILE_WRITE_THROUGH) {
 		return true, ""
 	}
-	return false, fmt.printf_alloc(context.temp_allocator, "error %d", fmt.value(win.GetLastError()))
+	return false, fmt.temp("error {}", win.GetLastError())
 }
 
 // ======== forms_shell_windows.fm ========
@@ -420,7 +420,7 @@ system_mime_of_path :: proc(path: string) -> string {
 		if win.RegGetValueW(win.HKEY_CLASSES_ROOT, ext, win.L("Content Type"), win.RRF_RT_REG_SZ, nil, &buf, &size) == 0 {
 			n := 0
 			for n < len(buf) && buf[n] != 0 { n += 1 }
-			if s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator); err == nil && s != "" { return strings.clone_or_empty(context.allocator, s) }
+			if s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator); err == nil && s != "" { return (strings.clone(s, context.allocator) or_else "") }
 		}
 	}
 	return ""
@@ -493,7 +493,7 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 	case s == "~" || strings.has_prefix(s, `~\`) || strings.has_prefix(s, "~/"):
 		home := user_home()
 		if home == "" { return "", false }
-		s = (strings.concatenate(context.temp_allocator, []string{home, "\\", s[min(2, len(s)):]}) or_else "")
+		s = (strings.concatenate([]string{home, "\\", s[min(2, len(s)):]}, context.temp_allocator) or_else "")
 	case:
 		return "", false
 	}
@@ -580,17 +580,17 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 	if msg != WM_DROPFILES { return DefSubclassProc(hwnd, msg, wparam, lparam) }
 	context = base.process_context()
 	hdrop := win.HDROP(wparam)
-	d := memory.allocator_new(context.allocator, Dropped)
+	d := (memory.new(Dropped, context.allocator) or_else nil)
 	d.app = (^App)(uintptr(ref))
 	count := win.DragQueryFileW(hdrop, 0xFFFF_FFFF, nil, 0)
 	for i in 0 ..< count {
 		n := win.DragQueryFileW(hdrop, i, nil, 0)
 		if n == 0 { continue }
 		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
-		buf := memory.allocator_make_slice(context.allocator, u16, int(n + 1))
+		buf := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 		got := win.DragQueryFileW(hdrop, i, raw_data(buf), n + 1)
-		if s, err := win.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.array_alloc_append(&d.paths, s) }
-		memory.allocator_free_slice(context.allocator, buf)
+		if s, err := win.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.append(&d.paths, s) }
+		memory.free(buf, context.allocator)
 	}
 	DragFinish(hdrop)
 	if d.paths.count > 0 {
@@ -603,9 +603,9 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 
 @(private = "file")
 dropped_free :: proc(d: ^Dropped) {
-	for p in collections.array_alloc_slice(&d.paths) { memory.allocator_free_string(context.allocator, p) }
-	collections.array_alloc_destroy(&d.paths)
-	memory.allocator_free_ptr(context.allocator, d)
+	for p in collections.to_slice(&d.paths) { memory.free(p, context.allocator) }
+	collections.destroy(&d.paths)
+	memory.free(d, context.allocator)
 }
 
 @(private = "file")
@@ -614,7 +614,7 @@ drop_open :: proc(data: rawptr) {
 	defer dropped_free(d)
 	app := d.app
 	if !app.dnd.cfg.open_files { return }
-	open_dropped_paths(app, collections.array_alloc_slice(&d.paths))
+	open_dropped_paths(app, collections.to_slice(&d.paths))
 }
 
 // ======== memcheck_report_windows.fm ========
@@ -687,32 +687,32 @@ Mem_Heap_Entry :: struct {
 memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	heaps: [64]win.HANDLE
 	n := min(int(mem_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
-	sizes := collections.map_alloc_make(context.temp_allocator, u32, [2]i64, 4096)   // size -> {count, bytes}
+	sizes := collections.map_make(u32, [2]i64, 4096, context.temp_allocator)   // size -> {count, bytes}
 	for i in 0 ..< n {
 		e: Mem_Heap_Entry
 		mem_HeapLock(heaps[i])
 		for mem_HeapWalk(heaps[i], &e) {
 			if e.flags & 0x4 == 0 { continue }   // PROCESS_HEAP_ENTRY_BUSY
-			v := collections.map_alloc_get_or_zero(&sizes, e.size)
+			v := (collections.get(&sizes, e.size) or_else {})
 			v[0] += 1
 			v[1] += i64(e.size)
-			collections.map_alloc_set(&sizes, e.size, v)
+			collections.set(&sizes, e.size, v)
 		}
 		mem_HeapUnlock(heaps[i])
 	}
 	Group :: struct { size: u32, count, bytes: i64 }
-	list := collections.array_alloc_make(context.temp_allocator, Group, sizes.count)
-	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; s := _me0.key; v := _me0.value; collections.array_alloc_append(&list, Group{s, v[0], v[1]}) }
-	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Group) -> bool { return a.bytes > b.bytes })
-	b := strings.allocator_builder_make(context.temp_allocator)
+	list := collections.array_make(Group, sizes.count, context.temp_allocator)
+	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; s := _me0.key; v := _me0.value; collections.append(&list, Group{s, v[0], v[1]}) }
+	slice.sort_by(collections.to_slice(&list), proc(a, b: Group) -> bool { return a.bytes > b.bytes })
+	b := strings.builder_make(0, context.temp_allocator)
 	total: i64
-	for g in collections.array_alloc_slice(&list) { total += g.bytes }
-	fmt.printf_builder(&b, "total %.2f MB in %d sizes\n", fmt.value(f64(total) / 1048576), fmt.value(list.count))
-	for g, i in collections.array_alloc_slice(&list) {
+	for g in collections.to_slice(&list) { total += g.bytes }
+	fmt.write(&b, "total {:.2f} MB in {} sizes\n", f64(total) / 1048576, list.count)
+	for g, i in collections.to_slice(&list) {
 		if i >= top { break }
-		fmt.printf_builder(&b, "%d bytes\tx %d\t%.2f MB\n", fmt.value(g.size), fmt.value(g.count), fmt.value(f64(g.bytes) / 1048576))
+		fmt.write(&b, "{} bytes\tx {}\t{:.2f} MB\n", g.size, g.count, f64(g.bytes) / 1048576)
 	}
-	_ = os.write_entire_file(file, transmute([]byte)strings.allocator_builder_to_string(&b))
+	_ = os.write_entire_file(file, transmute([]byte)strings.to_string(&b))
 }
 
 // The biggest private committed allocations (one line each: base, committed MB, kind) and what the kinds add up to, to
@@ -721,24 +721,24 @@ memory_heap_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	Kind :: enum u8 { Other, Heap, Stack, Linear, Exec }
 	Region :: struct { base: uintptr, committed: i64, reserved: i64, kind: Kind, heap: int }
-	regions := collections.map_alloc_make(context.temp_allocator, uintptr, Region, 256)
-	images := collections.map_alloc_make(context.temp_allocator, uintptr, i64, 64)   // what each module may write: the system charges it to the process as private bytes
+	regions := collections.map_make(uintptr, Region, 256, context.temp_allocator)
+	images := collections.map_make(uintptr, i64, 64, context.temp_allocator)   // what each module may write: the system charges it to the process as private bytes
 	mapped: i64
 	mbi: Mem_Basic_Info
 	addr: uintptr
 	for mem_VirtualQuery(addr, &mbi, size_of(mbi)) != 0 {
 		writable := mbi.state == MEM_COMMIT && mbi.protect & MEM_WRITABLE != 0
-		if mbi.kind == MEM_IMAGE && writable { _mk_0 := (mbi.alloc_base); _ = collections.map_alloc_set(&images, _mk_0, collections.map_alloc_get_or_zero(&images, _mk_0) + (i64(mbi.region_size))) }
+		if mbi.kind == MEM_IMAGE && writable { _mk_0 := (mbi.alloc_base); _ = collections.set(&images, _mk_0, (collections.get(&images, _mk_0) or_else {}) + (i64(mbi.region_size))) }
 		if mbi.kind == MEM_MAPPED && writable { mapped += i64(mbi.region_size) }
 		if mbi.kind == MEM_PRIVATE && mbi.alloc_base != 0 {
-			r := collections.map_alloc_get_or_zero(&regions, mbi.alloc_base)
+			r := (collections.get(&regions, mbi.alloc_base) or_else {})
 			r.base = mbi.alloc_base
 			r.reserved += i64(mbi.region_size)
 			if mbi.state == MEM_COMMIT {
 				r.committed += i64(mbi.region_size)
 				if mbi.protect & 0xF0 != 0 { r.kind = .Exec }
 			}
-			collections.map_alloc_set(&regions, mbi.alloc_base, r)
+			collections.set(&regions, mbi.alloc_base, r)
 		}
 		next := mbi.base + uintptr(mbi.region_size)
 		if next <= addr { break }
@@ -747,7 +747,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	mark :: proc(regions: ^collections.Map(uintptr, Region), at: uintptr, kind: Kind, heap: int = 0) {
 		m: Mem_Basic_Info
 		if mem_VirtualQuery(at, &m, size_of(m)) == 0 { return }
-		if r, ok := collections.map_alloc_get_ptr(regions, m.alloc_base); ok { r.kind, r.heap = kind, heap }
+		if r := collections.get_ptr(regions, m.alloc_base); r != nil { r.kind, r.heap = kind, heap }
 	}
 	heaps: [64]win.HANDLE
 	n := min(int(mem_GetProcessHeaps(u32(len(heaps)), &heaps[0])), len(heaps))
@@ -771,7 +771,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 			win.CloseHandle(h)
 		}
 	}
-	list := collections.array_alloc_make(context.temp_allocator, Region, regions.count)
+	list := collections.array_make(Region, regions.count, context.temp_allocator)
 	totals: [Kind]i64
 	counts: [Kind]int
 	for _me0 in regions.entries { if _me0.state != .Occupied do continue; r := _me0.value;
@@ -780,24 +780,24 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		if x.kind == .Other && x.reserved >= WASM_RESERVE_FROM { x.kind = .Linear }
 		totals[x.kind] += x.committed
 		counts[x.kind] += 1
-		collections.array_alloc_append(&list, x)
+		collections.append(&list, x)
 	}
-	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: Region) -> bool { return a.committed > b.committed })
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for total, k in totals { fmt.printf_builder(&b, "%v\t%.2f MB\t%d\n", fmt.value(int(k)), fmt.value(f64(total) / 1048576), fmt.value(counts[k])) }
-	fmt.printf_builder(&b, "Mapped\t%.2f MB\n", fmt.value(f64(mapped) / 1048576))
+	slice.sort_by(collections.to_slice(&list), proc(a, b: Region) -> bool { return a.committed > b.committed })
+	b := strings.builder_make(0, context.temp_allocator)
+	for total, k in totals { fmt.write(&b, "{}\t{:.2f} MB\t{}\n", int(k), f64(total) / 1048576, counts[k]) }
+	fmt.write(&b, "Mapped\t{:.2f} MB\n", f64(mapped) / 1048576)
 	for _me1 in images.entries { if _me1.state != .Occupied do continue; base := _me1.key; bytes := _me1.value;
 		if bytes < MEM_IMAGE_SHOWN_FROM { continue }
 		name: [win.MAX_PATH]u16
 		n := win.GetModuleFileNameW(win.HMODULE(base), &name[0], len(name))
 		text, _ := win.utf16_to_utf8(name[:n], context.temp_allocator)
-		fmt.printf_builder(&b, "Image\t%.2f MB\t%s\n", fmt.value(f64(bytes) / 1048576), fmt.value(text))
+		fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}
-	for r, i in collections.array_alloc_slice(&list) {
+	for r, i in collections.to_slice(&list) {
 		if i >= top { break }
-		fmt.printf_builder(&b, "%x\t%.2f MB committed\t%.2f MB reserved\t%v %d\n", fmt.value(r.base), fmt.value(f64(r.committed) / 1048576), fmt.value(f64(r.reserved) / 1048576), fmt.value(int(r.kind)), fmt.value(r.heap))
+		fmt.write(&b, "{:x}\t{:.2f} MB committed\t{:.2f} MB reserved\t{} {}\n", r.base, f64(r.committed) / 1048576, f64(r.reserved) / 1048576, int(r.kind), r.heap)
 	}
-	_ = os.write_entire_file(file, transmute([]byte)strings.allocator_builder_to_string(&b))
+	_ = os.write_entire_file(file, transmute([]byte)strings.to_string(&b))
 }
 
 // ======== memory_trim_windows.fm ========
@@ -942,10 +942,10 @@ sym_name :: proc(proc_h: win.HANDLE, addr: u64, buf: []u8) -> (name: string, ok:
 		if SymGetLineFromAddr64(proc_h, addr, &line_disp, &line) {
 			file := string(line.FileName)
 			if i := strings.last_index_any(file, "\\/"); i >= 0 { file = file[i + 1:] }
-			return fmt.printf_alloc(context.temp_allocator, "%s:%d", fmt.value(file), fmt.value(line.LineNumber)), true
+			return fmt.temp("{}:{}", file, line.LineNumber), true
 		}
 	}
-	return strings.clone_or_empty(context.temp_allocator, string(cstring(&info.Name[0]))), true
+	return (strings.clone(string(cstring(&info.Name[0])), context.temp_allocator) or_else ""), true
 }
 
 filetime_u64 :: proc(ft: win.FILETIME) -> u64 { return u64(ft.dwHighDateTime) << 32 | u64(ft.dwLowDateTime) }
@@ -963,8 +963,8 @@ prof_sampling_start :: proc(app: ^App) {
 	win.DuplicateHandle(win.GetCurrentProcess(), win.GetCurrentThread(), win.GetCurrentProcess(), &h, 0, false, win.DUPLICATE_SAME_ACCESS)
 	sampler_target = h
 	prof.clock = &app.phase_clock
-	prof.samples = memory.allocator_make_slice(context.allocator, Sample, 400_000)
-	if os.get_env(context.temp_allocator, "WREN_SAMPLE_STACK") == "1" || os.get_env(context.temp_allocator, "WREN_SAMPLE_STACKS") == "1" {   // (the second spelling is the one the DuckDuckGo audit used)
+	prof.samples = (memory.make_slice(Sample, 400_000, context.allocator) or_else nil)
+	if os.get_env("WREN_SAMPLE_STACK", context.temp_allocator) == "1" || os.get_env("WREN_SAMPLE_STACKS", context.temp_allocator) == "1" {   // (the second spelling is the one the DuckDuckGo audit used)
 		prof.stacks = true
 		m := win.GetModuleHandleW(nil)
 		prof.exe_lo = u64(uintptr(m))
@@ -974,9 +974,9 @@ prof_sampling_start :: proc(app: ^App) {
 	prof.sampling = true
 	prof.sampler = thread.create(sampler_proc)
 	thread.start(prof.sampler)
-	if os.get_env(context.temp_allocator, "WREN_SAMPLE_THREADS") == "1" {
+	if os.get_env("WREN_SAMPLE_THREADS", context.temp_allocator) == "1" {
 		prof.main_tid = win.GetCurrentThreadId()
-		prof.osamples = memory.allocator_make_slice(context.allocator, Osample, 600_000)
+		prof.osamples = (memory.make_slice(Osample, 600_000, context.allocator) or_else nil)
 		prof.osampler = thread.create(other_sampler_proc)
 		thread.start(prof.osampler)
 	}
@@ -1005,13 +1005,13 @@ sample_tick :: proc(timer: rawptr) {
 }
 
 sampler_proc :: proc(_: ^thread.Thread) {
-	sync.atomic_store(&sampler_tid, win.GetCurrentThreadId())   // (the other threads' sampler leaves it out)
+	sampler_tid.store(win.GetCurrentThreadId(), .Release)   // (the other threads' sampler leaves it out)
 	timer := pacer_timer_create()
 	defer pacer_timer_destroy(timer)
 	stack: stacks.Stack_Copy
 	if prof.stacks { stacks.stack_copy_init(&stack) }
 	defer stacks.stack_copy_destroy(&stack)
-	for !sync.atomic_load(&prof.stop) {
+	for !prof.stop.load(.Acquire) {
 		sample_tick(timer)
 		if win.SuspendThread(sampler_target) == ~u32(0) { continue }
 		ctx: win.CONTEXT
@@ -1064,18 +1064,18 @@ module_of :: proc(addr: u64) -> string {
 other_sampler_proc :: proc(_: ^thread.Thread) {
 	pid := uintptr(win.GetCurrentProcessId())
 	me := win.GetCurrentThreadId()
-	handles := collections.map_alloc_make(context.allocator, u32, win.HANDLE, 0)
-	followed := collections.array_alloc_make(context.allocator, u32, 64)
-	list := memory.allocator_make_slice(context.allocator, u8, int(SYSTEM_LIST_BYTES))
-	defer memory.allocator_free_slice(context.allocator, list)
+	handles := collections.map_make(u32, win.HANDLE, 0, context.allocator)
+	followed := collections.array_make(u32, 64, context.allocator)
+	list := (memory.make_slice(u8, int(SYSTEM_LIST_BYTES), context.allocator) or_else nil)
+	defer memory.free(list, context.allocator)
 	timer := pacer_timer_create()
 	defer pacer_timer_destroy(timer)
 	stack: stacks.Stack_Copy
 	stacks.stack_copy_init(&stack)
 	defer stacks.stack_copy_destroy(&stack)
-	for !sync.atomic_load(&prof.stop) {
+	for !prof.stop.load(.Acquire) {
 		began := qpc()
-		collections.array_alloc_clear(&followed)
+		collections.clear(&followed)
 		size: u32
 		if NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, raw_data(list), u32(len(list)), &size) >= 0 {
 			entry := uintptr(raw_data(list))
@@ -1088,38 +1088,38 @@ other_sampler_proc :: proc(_: ^thread.Thread) {
 				state := (^u32)(row + LIST_THREAD_STATE)^
 				tid := u32((^uintptr)(row + LIST_THREAD_ID)^)
 				if state != THREAD_RUNNING && state != THREAD_READY && state != THREAD_STANDBY { continue }
-				if tid == me || tid == prof.main_tid || tid == sync.atomic_load(&sampler_tid) { continue }
-				collections.array_alloc_append(&followed, tid)
+				if tid == me || tid == prof.main_tid || tid == sampler_tid.load(.Acquire) { continue }
+				collections.append(&followed, tid)
 			}
 		}
 		took := qpc() - began
 		until := qpc() + took
 		for {
 			for i := followed.count - 1; i >= 0; i -= 1 {
-				if !other_sample(followed.data[i], &handles, &stack) { collections.array_alloc_unordered_remove(&followed, i) }
+				if !other_sample(followed.data[i], &handles, &stack) { collections.unordered_remove(&followed, i) }
 			}
 			sample_tick(timer)
-			if followed.count == 0 || qpc() >= until || sync.atomic_load(&prof.stop) { break }
+			if followed.count == 0 || qpc() >= until || prof.stop.load(.Acquire) { break }
 		}
 	}
 	for _me0 in handles.entries { if _me0.state != .Occupied do continue; h := _me0.value; win.CloseHandle(h) }
-	collections.map_alloc_destroy(&handles)
-	collections.array_alloc_destroy(&followed)
+	collections.destroy(&handles)
+	collections.destroy(&followed)
 }
 
 // A sample of a thread. False: it has left user code, or the process.
 @(private = "file")
 other_sample :: proc(tid: u32, handles: ^collections.Map(u32, win.HANDLE), stack: ^stacks.Stack_Copy) -> bool {
-	h, known := collections.map_alloc_get(handles, tid)
+	h, known := collections.get(handles, tid)
 	if !known {
 		h = win.OpenThread(THREAD_SAMPLED_RIGHTS, false, tid)
 		if h == nil { return false }
-		collections.map_alloc_set(handles, tid, h)
-		collections.map_alloc_set(&prof.names, tid, thread_name(h))
+		collections.set(handles, tid, h)
+		collections.set(&prof.names, tid, thread_name(h))
 	}
 	if win.SuspendThread(h) == ~u32(0) {   // (it ended, and its id may come back)
 		win.CloseHandle(h)
-		collections.map_alloc_delete_key(handles, tid)
+		collections.remove(handles, tid)
 		return false
 	}
 	ctx: win.CONTEXT
@@ -1153,22 +1153,22 @@ thread_name :: proc(h: win.HANDLE) -> string {
 }
 
 @(private = "file")
-sampler_tid: u32
+sampler_tid: Atomic(u32)
 
 // The other threads' samples: per thread, how much of it was spent waiting and the functions it was in when it was not, with who
 // called them. A thread that spins in the kernel (a yield, a zero-timeout wait) shows as "running" in a system call.
-report_threads :: proc(sb: ^strings.Allocator_Builder) {
+report_threads :: proc(sb: ^strings.Builder) {
 	proc_h := win.GetCurrentProcess()
 	SymSetOptions(SYM_OPTIONS)
 	SymInitialize(proc_h, ".;build", true)
 	buf: [768]u8
-	cache := collections.map_alloc_make(context.temp_allocator, u64, string, 0)
+	cache := collections.map_make(u64, string, 0, context.temp_allocator)
 	sym :: proc(addr: u64, proc_h: win.HANDLE, buf: []u8, cache: ^collections.Map(u64, string)) -> string {
-		if s, ok := collections.map_alloc_get(cache, addr); ok { return s }
+		if s, ok := collections.get(cache, addr); ok { return s }
 		name, ok := sym_name(proc_h, addr, buf)
-		r := ok ? fmt.printf_alloc(context.temp_allocator, "%s!%s", fmt.value(module_of(addr)), fmt.value(name)) : fmt.printf_alloc(context.temp_allocator, "%s+0x%x", fmt.value(module_of(addr)), fmt.value(addr & 0xffff))
-		r = strings.clone_or_empty(context.temp_allocator, r)
-		collections.map_alloc_set(cache, addr, r)
+		r := ok ? fmt.temp("{}!{}", module_of(addr), name) : fmt.temp("{}+0x{:x}", module_of(addr), addr & 0xffff)
+		r = (strings.clone(r, context.temp_allocator) or_else "")
+		collections.set(cache, addr, r)
 		return r
 	}
 	waiting :: proc(name: string) -> bool {
@@ -1178,15 +1178,15 @@ report_threads :: proc(sb: ^strings.Allocator_Builder) {
 		return false
 	}
 	Thread_Row :: struct { tid: u32, total, wait: int, by: collections.Map(string, int), incl: collections.Map(string, int) }   // incl: by function anywhere on the stack
-	rows := collections.map_alloc_make(context.temp_allocator, u32, ^Thread_Row, 0)
+	rows := collections.map_make(u32, ^Thread_Row, 0, context.temp_allocator)
 	for s in prof.osamples[:prof.n_osamples] {
-		r, ok := collections.map_alloc_get(&rows, s.tid)
+		r, ok := collections.get(&rows, s.tid)
 		if !ok {
-			r = memory.allocator_new(context.temp_allocator, Thread_Row)
+			r = (memory.new(Thread_Row, context.temp_allocator) or_else nil)
 			r.tid = s.tid
-			r.by = collections.map_alloc_make(context.temp_allocator, string, int, 0)
-			r.incl = collections.map_alloc_make(context.temp_allocator, string, int, 0)
-			collections.map_alloc_set(&rows, s.tid, r)
+			r.by = collections.map_make(string, int, 0, context.temp_allocator)
+			r.incl = collections.map_make(string, int, 0, context.temp_allocator)
+			collections.set(&rows, s.tid, r)
 		}
 		r.total += 1
 		top := sym(s.rip, proc_h, buf[:], &cache)
@@ -1195,9 +1195,9 @@ report_threads :: proc(sb: ^strings.Allocator_Builder) {
 		for j in 0 ..< 3 {
 			a := s.from[j]
 			if a == 0 { break }
-			key = fmt.printf_alloc(context.temp_allocator, "%s <- %s", fmt.value(key), fmt.value(sym(a, proc_h, buf[:], &cache)))
+			key = fmt.temp("{} <- {}", key, sym(a, proc_h, buf[:], &cache))
 		}
-		_mk_0 := (key); _ = collections.map_alloc_set(&r.by, _mk_0, collections.map_alloc_get_or_zero(&r.by, _mk_0) + (1))
+		_mk_0 := (key); _ = collections.set(&r.by, _mk_0, (collections.get(&r.by, _mk_0) or_else {}) + (1))
 		// inclusive: each function once per sample (recursion counted once)
 		seen: [SAMPLE_DEPTH + 1]string
 		n := 0
@@ -1208,34 +1208,34 @@ report_threads :: proc(sb: ^strings.Allocator_Builder) {
 			for k in 0 ..< n { if seen[k] == name { continue frames } }
 			seen[n] = name
 			n += 1
-			_mk_1 := (name); _ = collections.map_alloc_set(&r.incl, _mk_1, collections.map_alloc_get_or_zero(&r.incl, _mk_1) + (1))
+			_mk_1 := (name); _ = collections.set(&r.incl, _mk_1, (collections.get(&r.incl, _mk_1) or_else {}) + (1))
 		}
 	}
-	list := collections.array_alloc_make(context.temp_allocator, ^Thread_Row, 0)
-	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; collections.array_alloc_append(&list, r) }
-	slice.sort_by(collections.array_alloc_slice(&list), proc(a, b: ^Thread_Row) -> bool { return a.total - a.wait > b.total - b.wait })
-	fmt.printf_builder(sb, "\n=== the other threads (WREN_SAMPLE_THREADS=1): %d samples of %d threads; the busiest first (running = not in a wait) ===\n", fmt.value(prof.n_osamples), fmt.value(list.count))
+	list := collections.array_make(^Thread_Row, 0, context.temp_allocator)
+	for _me0 in rows.entries { if _me0.state != .Occupied do continue; r := _me0.value; collections.append(&list, r) }
+	slice.sort_by(collections.to_slice(&list), proc(a, b: ^Thread_Row) -> bool { return a.total - a.wait > b.total - b.wait })
+	fmt.write(sb, "\n=== the other threads (WREN_SAMPLE_THREADS=1): {} samples of {} threads; the busiest first (running = not in a wait) ===\n", prof.n_osamples, list.count)
 	running_all := 0
-	for r in collections.array_alloc_slice(&list) { running_all += r.total - r.wait }
-	fmt.printf_builder(sb, "all threads: %d of %d samples were not in a wait (%.1f %%)\n", fmt.value(running_all), fmt.value(prof.n_osamples), fmt.value(f64(running_all) * 100 / f64(max(prof.n_osamples, 1))))
-	for r, i in collections.array_alloc_slice(&list) {
+	for r in collections.to_slice(&list) { running_all += r.total - r.wait }
+	fmt.write(sb, "all threads: {} of {} samples were not in a wait ({:.1f} %)\n", running_all, prof.n_osamples, f64(running_all) * 100 / f64(max(prof.n_osamples, 1)))
+	for r, i in collections.to_slice(&list) {
 		if i >= 12 { break }
-		fmt.printf_builder(sb, "\n  thread %d %s: %d samples, running %d (%.0f %%)\n", fmt.value(r.tid), fmt.value(collections.map_alloc_get_or_zero(&prof.names, r.tid)), fmt.value(r.total), fmt.value(r.total - r.wait), fmt.value(f64(r.total - r.wait) * 100 / f64(max(r.total, 1))))
+		fmt.write(sb, "\n  thread {} {}: {} samples, running {} ({:.0f} %)\n", r.tid, (collections.get(&prof.names, r.tid) or_else {}), r.total, r.total - r.wait, f64(r.total - r.wait) * 100 / f64(max(r.total, 1)))
 		Row :: struct { k: string, v: int }
-		items := collections.array_alloc_make(context.temp_allocator, Row, 0)
-		for _me1 in r.by.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.array_alloc_append(&items, Row{k, v}) }
-		slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
-		for it, j in collections.array_alloc_slice(&items) {
+		items := collections.array_make(Row, 0, context.temp_allocator)
+		for _me1 in r.by.entries { if _me1.state != .Occupied do continue; k := _me1.key; v := _me1.value; collections.append(&items, Row{k, v}) }
+		slice.sort_by(collections.to_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
+		for it, j in collections.to_slice(&items) {
 			if j >= 7 { break }
-			fmt.printf_builder(sb, "    %5.1f %%  %s\n", fmt.value(f64(it.v) * 100 / f64(max(r.total - r.wait, 1))), fmt.value(it.k))
+			fmt.write(sb, "    {:5.1f} %  {}\n", f64(it.v) * 100 / f64(max(r.total - r.wait, 1)), it.k)
 		}
-		collections.array_alloc_clear(&items)
-		for _me2 in r.incl.entries { if _me2.state != .Occupied do continue; k := _me2.key; v := _me2.value; collections.array_alloc_append(&items, Row{k, v}) }
-		slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
-		fmt.printf_builder(sb, "    on the stack (inclusive):\n")
-		for it, j in collections.array_alloc_slice(&items) {
+		collections.clear(&items)
+		for _me2 in r.incl.entries { if _me2.state != .Occupied do continue; k := _me2.key; v := _me2.value; collections.append(&items, Row{k, v}) }
+		slice.sort_by(collections.to_slice(&items), proc(a, b: Row) -> bool { return a.v > b.v })
+		fmt.write(sb, "    on the stack (inclusive):\n")
+		for it, j in collections.to_slice(&items) {
 			if j >= THREAD_INCLUSIVE_ROWS { break }
-			fmt.printf_builder(sb, "    %5.1f %%  %s\n", fmt.value(f64(it.v) * 100 / f64(max(r.total - r.wait, 1))), fmt.value(it.k))
+			fmt.write(sb, "    {:5.1f} %  {}\n", f64(it.v) * 100 / f64(max(r.total - r.wait, 1)), it.k)
 		}
 	}
 }
@@ -1244,7 +1244,7 @@ report_threads :: proc(sb: ^strings.Allocator_Builder) {
 @(private = "file") THREAD_INCLUSIVE_ROWS :: 30
 
 // Start-up moments since the process was created (its creation time, brought into the QPC time line).
-report_startup :: proc(sb: ^strings.Allocator_Builder) {
+report_startup :: proc(sb: ^strings.Builder) {
 	c, e, k, u: win.FILETIME
 	win.GetProcessTimes(win.GetCurrentProcess(), &c, &e, &k, &u)
 	now_ft: win.FILETIME
@@ -1253,131 +1253,131 @@ report_startup :: proc(sb: ^strings.Allocator_Builder) {
 	since_ms := f64(filetime_u64(now_ft) - filetime_u64(c)) / 1e4
 	created := f64(now_q) - since_ms * prof.freq / 1000   // QPC of the process creation
 	at :: proc(q: i64, created, freq: f64) -> f64 { return (f64(q) - created) * 1000 / freq }
-	fmt.printf_builder(sb, "\n-- start-up (ms since the process was created)\n")
+	fmt.write(sb, "\n-- start-up (ms since the process was created)\n")
 	for m in Startup_Mark {
-		if startup_marks[m] == 0 { fmt.printf_builder(sb, "  %-17v        -\n", fmt.value((proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m))); continue }
-		fmt.printf_builder(sb, "  %-17v %8.1f\n", fmt.value((proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m)), fmt.value("<Page_Cursor>"))
+		if startup_marks[m] == 0 { fmt.write(sb, "  {:<17}        -\n", (proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m)); continue }
+		fmt.write(sb, "  {:<17} {:8.1f}\n", (proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m), "<Page_Cursor>")
 	}
 	if startup_marks[.Navigation] != 0 && startup_marks[.First_Page_Paint] != 0 {
-		fmt.printf_builder(sb, "  navigation -> first page paint: %.1f ms\n", fmt.value(f64(startup_marks[.First_Page_Paint] - startup_marks[.Navigation]) * 1000 / prof.freq))
+		fmt.write(sb, "  navigation -> first page paint: {:.1f} ms\n", f64(startup_marks[.First_Page_Paint] - startup_marks[.Navigation]) * 1000 / prof.freq)
 	}
 	// the page as it ends up: the first frame that paints as many layout items as the last one
 	if n := prof.frames.count; n > 0 && prof.frames.data[n - 1].items > 0 {
 		final := prof.frames.data[n - 1].items
-		for f in collections.array_alloc_slice(&prof.frames) {
+		for f in collections.to_slice(&prof.frames) {
 			if f.items < final { continue }
 			t := at(prof.t0, created, prof.freq) + f64(f.t_ms)
-			fmt.printf_builder(sb, "  first frame with the page's final content (%d items): %.1f ms", fmt.value(final), fmt.value(t))
-			if startup_marks[.Navigation] != 0 { fmt.printf_builder(sb, " (navigation + %.1f ms)", fmt.value(t - at(startup_marks[.Navigation], created, prof.freq))) }
-			strings.allocator_builder_append_byte(sb, '\n')
+			fmt.write(sb, "  first frame with the page's final content ({} items): {:.1f} ms", final, t)
+			if startup_marks[.Navigation] != 0 { fmt.write(sb, " (navigation + {:.1f} ms)", t - at(startup_marks[.Navigation], created, prof.freq)) }
+			strings.builder_write_byte(sb, '\n')
 			break
 		}
 	}
 }
 
-report_samples :: proc(sb: ^strings.Allocator_Builder) {
+report_samples :: proc(sb: ^strings.Builder) {
 	proc_h := win.GetCurrentProcess()
 	SymSetOptions(SYM_OPTIONS)
 	SymInitialize(proc_h, ".;build", true)
 
 	// resolve each distinct address once
 	Sym :: struct { name, module: string }
-	cache := collections.map_alloc_make(context.temp_allocator, u64, Sym, 0)
+	cache := collections.map_make(u64, Sym, 0, context.temp_allocator)
 	buf: [768]u8
 	resolve :: proc(addr: u64, proc_h: win.HANDLE, buf: []u8) -> Sym {
 		mod := module_of(addr)
-		if name, ok := sym_name(proc_h, addr, buf); ok { return {strings.clone_or_empty(context.temp_allocator, name), mod} }
-		return {fmt.printf_alloc(context.temp_allocator, "%s+0x%x", fmt.value(mod), fmt.value(addr & 0xffff)), mod}
+		if name, ok := sym_name(proc_h, addr, buf); ok { return {(strings.clone(name, context.temp_allocator) or_else ""), mod} }
+		return {fmt.temp("{}+0x{:x}", mod, addr & 0xffff), mod}
 	}
 
 	total := prof.n_samples
 	idle := 0
-	by_symbol := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-	by_module := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-	by_phase_symbol := collections.map_alloc_make(context.temp_allocator, Phase, collections.Map(string, int), 0)
-	by_phase := collections.map_alloc_make(context.temp_allocator, Phase, int, 0)
+	by_symbol := collections.map_make(string, int, 0, context.temp_allocator)
+	by_module := collections.map_make(string, int, 0, context.temp_allocator)
+	by_phase_symbol := collections.map_make(Phase, collections.Map(string, int), 0, context.temp_allocator)
+	by_phase := collections.map_make(Phase, int, 0, context.temp_allocator)
 	for s in prof.samples[:prof.n_samples] {
-		sym, ok := collections.map_alloc_get(&cache, s.rip)
-		if !ok { sym = resolve(s.rip, proc_h, buf[:]); collections.map_alloc_set(&cache, s.rip, sym) }
-		key := fmt.printf_alloc(context.temp_allocator, "%s!%s", fmt.value(sym.module), fmt.value(sym.name))
-		_mk_0 := (key); _ = collections.map_alloc_set(&by_symbol, _mk_0, collections.map_alloc_get_or_zero(&by_symbol, _mk_0) + (1))
-		_mk_1 := (sym.module); _ = collections.map_alloc_set(&by_module, _mk_1, collections.map_alloc_get_or_zero(&by_module, _mk_1) + (1))
-		_mk_2 := (s.phase); _ = collections.map_alloc_set(&by_phase, _mk_2, collections.map_alloc_get_or_zero(&by_phase, _mk_2) + (1))
-		m, has := collections.map_alloc_get(&by_phase_symbol, s.phase)
-		if !has { m = collections.map_alloc_make(context.temp_allocator, string, int, 0) }
-		_mk_3 := (key); _ = collections.map_alloc_set(&m, _mk_3, collections.map_alloc_get_or_zero(&m, _mk_3) + (1))
-		collections.map_alloc_set(&by_phase_symbol, s.phase, m)
+		sym, ok := collections.get(&cache, s.rip)
+		if !ok { sym = resolve(s.rip, proc_h, buf[:]); collections.set(&cache, s.rip, sym) }
+		key := fmt.temp("{}!{}", sym.module, sym.name)
+		_mk_0 := (key); _ = collections.set(&by_symbol, _mk_0, (collections.get(&by_symbol, _mk_0) or_else {}) + (1))
+		_mk_1 := (sym.module); _ = collections.set(&by_module, _mk_1, (collections.get(&by_module, _mk_1) or_else {}) + (1))
+		_mk_2 := (s.phase); _ = collections.set(&by_phase, _mk_2, (collections.get(&by_phase, _mk_2) or_else {}) + (1))
+		m, has := collections.get(&by_phase_symbol, s.phase)
+		if !has { m = collections.map_make(string, int, 0, context.temp_allocator) }
+		_mk_3 := (key); _ = collections.set(&m, _mk_3, (collections.get(&m, _mk_3) or_else {}) + (1))
+		collections.set(&by_phase_symbol, s.phase, m)
 		if s.phase == .Idle { idle += 1 }
 	}
 
-	top :: proc(sb: ^strings.Allocator_Builder, m: collections.Map(string, int), n: int, total: int, indent: string) {
+	top :: proc(sb: ^strings.Builder, m: collections.Map(string, int), n: int, total: int, indent: string) {
 		Row :: struct { k: string, v: int }
-		rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
-		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.array_alloc_append(&rows, Row{k, v}) }
-		slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
-		for r, i in collections.array_alloc_slice(&rows) { if i >= n { break }; fmt.printf_builder(sb, "%s%5.1f %%  %6d  %s\n", fmt.value(indent), fmt.value(f64(r.v) * 100 / f64(max(total, 1))), fmt.value(r.v), fmt.value(r.k)) }
+		rows := collections.array_make(Row, 0, context.temp_allocator)
+		for _me0 in m.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; collections.append(&rows, Row{k, v}) }
+		slice.sort_by(collections.to_slice(&rows), proc(a, b: Row) -> bool { return a.v > b.v })
+		for r, i in collections.to_slice(&rows) { if i >= n { break }; fmt.write(sb, "{}{:5.1f} %  {:6d}  {}\n", indent, f64(r.v) * 100 / f64(max(total, 1)), r.v, r.k) }
 	}
 
-	fmt.printf_builder(sb, "\n=== sampling: %d samples (1 ms), %d while idle-waiting (%.1f %%) ===\n", fmt.value(total), fmt.value(idle), fmt.value(f64(idle) * 100 / f64(max(total, 1))))
-	fmt.printf_builder(sb, "\n-- by phase (share of all samples)\n")
-	phases := collections.array_alloc_make(context.temp_allocator, Phase, 0)
-	for _me0 in by_phase.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.array_alloc_append(&phases, p) }
-	slice.sort_by(collections.array_alloc_slice(&phases), proc(a, b: Phase) -> bool { return prof.n_samples > 0 && a < b })
-	for p in collections.array_alloc_slice(&phases) { fmt.printf_builder(sb, "  %5.1f %%  %6d  %v\n", fmt.value(f64(collections.map_alloc_get_or_zero(&by_phase, p)) * 100 / f64(max(total, 1))), fmt.value(collections.map_alloc_get_or_zero(&by_phase, p)), fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p))) }
-	fmt.printf_builder(sb, "\n-- by module\n")
+	fmt.write(sb, "\n=== sampling: {} samples (1 ms), {} while idle-waiting ({:.1f} %) ===\n", total, idle, f64(idle) * 100 / f64(max(total, 1)))
+	fmt.write(sb, "\n-- by phase (share of all samples)\n")
+	phases := collections.array_make(Phase, 0, context.temp_allocator)
+	for _me0 in by_phase.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.append(&phases, p) }
+	slice.sort_by(collections.to_slice(&phases), proc(a, b: Phase) -> bool { return prof.n_samples > 0 && a < b })
+	for p in collections.to_slice(&phases) { fmt.write(sb, "  {:5.1f} %  {:6d}  {}\n", f64((collections.get(&by_phase, p) or_else {})) * 100 / f64(max(total, 1)), (collections.get(&by_phase, p) or_else {}), (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)) }
+	fmt.write(sb, "\n-- by module\n")
 	top(sb, by_module, 12, total, "  ")
-	fmt.printf_builder(sb, "\n-- hottest functions overall\n")
+	fmt.write(sb, "\n-- hottest functions overall\n")
 	top(sb, by_symbol, 35, total, "  ")
-	for p in collections.array_alloc_slice(&phases) {
-		if p == .Idle || p == .None || collections.map_alloc_get_or_zero(&by_phase, p) < 20 { continue }
-		fmt.printf_builder(sb, "\n-- hottest functions in phase %v (%d samples)\n", fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), fmt.value(collections.map_alloc_get_or_zero(&by_phase, p)))
-		top(sb, collections.map_alloc_get_or_zero(&by_phase_symbol, p), 15, collections.map_alloc_get_or_zero(&by_phase, p), "  ")
+	for p in collections.to_slice(&phases) {
+		if p == .Idle || p == .None || (collections.get(&by_phase, p) or_else {}) < 20 { continue }
+		fmt.write(sb, "\n-- hottest functions in phase {} ({} samples)\n", (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p), (collections.get(&by_phase, p) or_else {}))
+		top(sb, (collections.get(&by_phase_symbol, p) or_else {}), 15, (collections.get(&by_phase, p) or_else {}), "  ")
 	}
 
 	// With WREN_SAMPLE_STACK=1: the samples of work (not waiting) by the functions anywhere on the stack, and what ran below
 	// WREN_SAMPLE_UNDER=<function> (its callees, self and inclusive).
 	if prof.stacks {
-		incl := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-		under_name := os.get_env(context.temp_allocator, "WREN_SAMPLE_UNDER")
-		under_self := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-		under_incl := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+		incl := collections.map_make(string, int, 0, context.temp_allocator)
+		under_name := os.get_env("WREN_SAMPLE_UNDER", context.temp_allocator)
+		under_self := collections.map_make(string, int, 0, context.temp_allocator)
+		under_incl := collections.map_make(string, int, 0, context.temp_allocator)
 		under_total, active := 0, 0
-		names := collections.array_alloc_make(context.temp_allocator, string, int(SAMPLE_DEPTH + 2))
+		names := collections.array_make(string, int(SAMPLE_DEPTH + 2), context.temp_allocator)
 		for s in prof.samples[:prof.n_samples] {
 			if s.phase == .Idle || s.phase == .Wait || s.phase == .None { continue }
 			active += 1
-			collections.array_alloc_clear(&names)
-			collections.array_alloc_append(&names, collections.map_alloc_get_or_zero(&cache, s.rip).name)
+			collections.clear(&names)
+			collections.append(&names, (collections.get(&cache, s.rip) or_else {}).name)
 			for a in s.from {
 				if a == 0 { break }
-				cs, ok := collections.map_alloc_get(&cache, a)
-				if !ok { cs = resolve(a, proc_h, buf[:]); collections.map_alloc_set(&cache, a, cs) }
-				collections.array_alloc_append(&names, cs.name)
+				cs, ok := collections.get(&cache, a)
+				if !ok { cs = resolve(a, proc_h, buf[:]); collections.set(&cache, a, cs) }
+				collections.append(&names, cs.name)
 			}
 			at := -1
-			for nm, i in collections.array_alloc_slice(&names) {
+			for nm, i in collections.to_slice(&names) {
 				dup := false
 				for j in 0 ..< i { if names.data[j] == nm { dup = true; break } }
 				if dup { continue }
-				_mk_4 := (nm); _ = collections.map_alloc_set(&incl, _mk_4, collections.map_alloc_get_or_zero(&incl, _mk_4) + (1))
+				_mk_4 := (nm); _ = collections.set(&incl, _mk_4, (collections.get(&incl, _mk_4) or_else {}) + (1))
 				if under_name != "" && at < 0 && nm == under_name { at = i }
 			}
 			if at >= 0 {
 				under_total += 1
-				_mk_5 := (names.data[0]); _ = collections.map_alloc_set(&under_self, _mk_5, collections.map_alloc_get_or_zero(&under_self, _mk_5) + (1))
+				_mk_5 := (names.data[0]); _ = collections.set(&under_self, _mk_5, (collections.get(&under_self, _mk_5) or_else {}) + (1))
 				for i in 0 ..< at {
 					dup := false
 					for j in 0 ..< i { if names.data[j] == names.data[i] { dup = true; break } }
-					if !dup { _mk_6 := (names.data[i]); _ = collections.map_alloc_set(&under_incl, _mk_6, collections.map_alloc_get_or_zero(&under_incl, _mk_6) + (1)) }
+					if !dup { _mk_6 := (names.data[i]); _ = collections.set(&under_incl, _mk_6, (collections.get(&under_incl, _mk_6) or_else {}) + (1)) }
 				}
 			}
 		}
-		fmt.printf_builder(sb, "\n-- functions on the stack of the samples of work, inclusive (%d samples; the executable's frames only)\n", fmt.value(active))
+		fmt.write(sb, "\n-- functions on the stack of the samples of work, inclusive ({} samples; the executable's frames only)\n", active)
 		top(sb, incl, 45, active, "  ")
 		if under_name != "" && under_total > 0 {
-			fmt.printf_builder(sb, "\n-- below %s (%d samples): what ran, self\n", fmt.value(under_name), fmt.value(under_total))
+			fmt.write(sb, "\n-- below {} ({} samples): what ran, self\n", under_name, under_total)
 			top(sb, under_self, 25, under_total, "  ")
-			fmt.printf_builder(sb, "\n-- below %s: callees, inclusive\n", fmt.value(under_name))
+			fmt.write(sb, "\n-- below {}: callees, inclusive\n", under_name)
 			top(sb, under_incl, 30, under_total, "  ")
 		}
 	}
@@ -1385,13 +1385,13 @@ report_samples :: proc(sb: ^strings.Allocator_Builder) {
 	// the frames whose CPU work (without the wait for the screen) ran past WREN_SLOW_MS (30): what they spent it in. The
 	// averages above bury a script that takes 85 ms once in 5 s.
 	slow_ms := 30.0
-	if v := os.get_env(context.temp_allocator, "WREN_SLOW_MS"); v != "" { if f, ok := strconv.parse_f64(v); ok { slow_ms = f } }
+	if v := os.get_env("WREN_SLOW_MS", context.temp_allocator); v != "" { if f, ok := strconv.parse_f64(v); ok { slow_ms = f } }
 	from_ms := 0.0   // (WREN_SLOW_FROM_MS: not the load)
-	if v := os.get_env(context.temp_allocator, "WREN_SLOW_FROM_MS"); v != "" { if f, ok := strconv.parse_f64(v); ok { from_ms = f } }
-	slow := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	if v := os.get_env("WREN_SLOW_FROM_MS", context.temp_allocator); v != "" { if f, ok := strconv.parse_f64(v); ok { from_ms = f } }
+	slow := collections.map_make(string, int, 0, context.temp_allocator)
 	slow_total, slow_frames := 0, 0
 	next := 0
-	for f in collections.array_alloc_slice(&prof.frames) {
+	for f in collections.to_slice(&prof.frames) {
 		work := f64(f.dur[.Frame] - f.dur[.Wait] - f.dur[.Present])
 		if work <= slow_ms || f64(f.t_ms) < from_ms { continue }
 		slow_frames += 1
@@ -1403,22 +1403,22 @@ report_samples :: proc(sb: ^strings.Allocator_Builder) {
 			ms := f64(s.t - prof.t0) * 1000 / prof.freq
 			if ms > end { break }
 			if s.phase == .Wait || s.phase == .Idle || s.phase == .Present { continue }
-			sym := collections.map_alloc_get_or_zero(&cache, s.rip)
-			key := fmt.printf_alloc(context.temp_allocator, "%s!%s [%v]", fmt.value(sym.module), fmt.value(sym.name), fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(s.phase)))
+			sym := (collections.get(&cache, s.rip) or_else {})
+			key := fmt.temp("{}!{} [{}]", sym.module, sym.name, (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(s.phase))
 			if s.from[0] != 0 {
 				for a in s.from[:2] {
 					if a == 0 { break }
-					cs, ok := collections.map_alloc_get(&cache, a)
-					if !ok { cs = resolve(a, proc_h, buf[:]); collections.map_alloc_set(&cache, a, cs) }
-					key = fmt.printf_alloc(context.temp_allocator, "%s <- %s", fmt.value(key), fmt.value(cs.name))
+					cs, ok := collections.get(&cache, a)
+					if !ok { cs = resolve(a, proc_h, buf[:]); collections.set(&cache, a, cs) }
+					key = fmt.temp("{} <- {}", key, cs.name)
 				}
 			}
-			_mk_7 := (key); _ = collections.map_alloc_set(&slow, _mk_7, collections.map_alloc_get_or_zero(&slow, _mk_7) + (1))
+			_mk_7 := (key); _ = collections.set(&slow, _mk_7, (collections.get(&slow, _mk_7) or_else {}) + (1))
 			slow_total += 1
 		}
 	}
 	if slow_frames > 0 {
-		fmt.printf_builder(sb, "\n-- hottest functions in the %d frames with more than %.0f ms of CPU work (%d samples)\n", fmt.value(slow_frames), fmt.value(slow_ms), fmt.value(slow_total))
+		fmt.write(sb, "\n-- hottest functions in the {} frames with more than {:.0f} ms of CPU work ({} samples)\n", slow_frames, slow_ms, slow_total)
 		top(sb, slow, 25, slow_total, "  ")
 	}
 }
@@ -1573,7 +1573,7 @@ Native_Hooks :: struct {
 // Every window of the App off the screen at once (app_stop): the compositor removes a window only once it is destroyed,
 // and the teardown before that can take seconds.
 native_hide_all :: proc(app: ^App) {
-	for w in collections.array_alloc_slice(&app.windows) { if w.win.hwnd != nil { win.ShowWindow(win.HWND(w.win.hwnd), win.SW_HIDE) } }
+	for w in collections.to_slice(&app.windows) { if w.win.hwnd != nil { win.ShowWindow(win.HWND(w.win.hwnd), win.SW_HIDE) } }
 }
 
 // A new window's size while its first size event is still to come: the system's client rectangle (at least 1 x 1).
@@ -1636,12 +1636,12 @@ keep_on_screen :: proc(x, y: int, w: ^Browser_Window) -> (int, int) {
 
 // The browser windows from the topmost down (the system's z-order; a window it does not list, last).
 windows_by_z :: proc(app: ^App) -> []^Browser_Window {
-	out := collections.array_alloc_make(context.temp_allocator, ^Browser_Window, app.windows.count)
+	out := collections.array_make(^Browser_Window, app.windows.count, context.temp_allocator)
 	for h := GetTopWindow(nil); h != nil && out.count < app.windows.count; h = win.GetWindow(h, win.GW_HWNDNEXT) {
-		for w in collections.array_alloc_slice(&app.windows) { if w.win != nil && w.win.hwnd == h { collections.array_alloc_append(&out, w) } }
+		for w in collections.to_slice(&app.windows) { if w.win != nil && w.win.hwnd == h { collections.append(&out, w) } }
 	}
-	for w in collections.array_alloc_slice(&app.windows) { if !slice_has_window(collections.array_alloc_slice(&out), w) { collections.array_alloc_append(&out, w) } }
-	return collections.array_alloc_slice(&out)
+	for w in collections.to_slice(&app.windows) { if !slice_has_window(collections.to_slice(&out), w) { collections.append(&out, w) } }
+	return collections.to_slice(&out)
 }
 
 @(private = "file")
@@ -1672,9 +1672,9 @@ updates_start :: proc(app: ^App) {
 // LoadLibrary("d3d10warp.dll") reuse it before falling through to System32's older WARP. Never compiled into release builds.
 preload_test_warp_dll :: proc() {
 	#if IS_DEV_BUILD {
-		path, ok := os.lookup_env(context.temp_allocator, "WREN_TEST_WARP_DLL")
+		path, ok := os.lookup_env("WREN_TEST_WARP_DLL", context.temp_allocator)
 		if !ok || path == "" { return }
-		norm, _ := strings.replace_all(context.temp_allocator, path, "/", "\\")
+		norm, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
 		_ = win.LoadLibraryW(win.utf8_to_wstring(norm, context.temp_allocator))
 	}
 }

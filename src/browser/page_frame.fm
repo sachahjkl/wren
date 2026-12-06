@@ -94,7 +94,7 @@ page_prepare :: proc(app: ^App, t: ^Tab, size: draw.Vec2) {
 		prof_layout(&t.layout)
 		layout_trace("frame", &t.layout, loaf_style_ms, loaf_layout_ms)
 		if t.layout.inc.verify_failures != failures {
-			tab_log(t, .Warn, fmt.printf_alloc(context.temp_allocator, "layout.incremental.verify: incremental layout differs from a full one: %s", fmt.value(t.layout.inc.verify_report)))
+			tab_log(t, .Warn, fmt.temp("layout.incremental.verify: incremental layout differs from a full one: {}", t.layout.inc.verify_report))
 		}
 	}
 	styled = settle_container_queries(app, t, styled, size, scale, fonts_gen)

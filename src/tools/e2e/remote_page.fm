@@ -70,7 +70,7 @@ what_a_page_does_to_the_answers :: proc(t: ^testing.T) {
 	first, seen_first := hooked_wren(t, page)
 	e2e.quit(first)
 	p, seen := hooked_wren(t, page)
-	testing.expectf(t, seen != "" && seen == seen_first, "the page sees the same prefix in two runs (nothing per run to learn): %q, %q", fmt.value(seen_first), fmt.value(seen))
+	testing.expectf(t, seen != "" && seen == seen_first, "the page sees the same prefix in two runs (nothing per run to learn): {:q}, {:q}", seen_first, seen)
 
 	// a page of tab 2 forges the answer of a question that waits in tab 1
 	targets, _ := api.targets(p.s)
@@ -82,7 +82,7 @@ what_a_page_does_to_the_answers :: proc(t: ^testing.T) {
 	js(p.s, FORGER)
 	p.s.tab = tab1
 	answer := js(p.s, WAITING_QUESTION, await = true)
-	testing.expectf(t, answer == "REAL", "tab 1's question gets the answer of its own page, not tab 2's forgery: got %q", fmt.value(answer))
+	testing.expectf(t, answer == "REAL", "tab 1's question gets the answer of its own page, not tab 2's forgery: got {:q}", answer)
 	p.s.tab = tab2
 	testing.expect_value(t, js(p.s, "String(window.forged)"), FORGED_IDS)
 
@@ -95,8 +95,8 @@ what_a_page_does_to_the_answers :: proc(t: ^testing.T) {
 	reply, err := api.eval(p.s, "3+3")
 	why := api.last_failure().message
 	p.s.on_failure = stop
-	testing.expectf(t, err != .None && reply == "", "a forged value with a line break is an error: %d, got %q", fmt.value(int(err)), fmt.value(reply))
-	testing.expectf(t, strings.contains(why, NOT_JSON) && !strings.contains(why, "\n") && !strings.contains(why, SMUGGLED), "... on one line, nothing of the forged object: %q", fmt.value(why))
+	testing.expectf(t, err != .None && reply == "", "a forged value with a line break is an error: {}, got {:q}", int(err), reply)
+	testing.expectf(t, strings.contains(why, NOT_JSON) && !strings.contains(why, "\n") && !strings.contains(why, SMUGGLED), "... on one line, nothing of the forged object: {:q}", why)
 	js(p.s, "window.own2 = null; 0")
 	testing.expect_value(t, js(p.s, "4+4"), "8")
 }

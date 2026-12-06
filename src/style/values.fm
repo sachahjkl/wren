@@ -148,9 +148,9 @@ parse_length :: proc(cx: ^Cx, input: []css.Value, flags: Len_Flags) -> (Length, 
 
 // Splits a value list at whitespace into its top-level items (each item is one component value).
 split_items :: proc(input: []css.Value, allocator: Allocator = context.temp_allocator) -> []css.Value {
-	out := collections.array_alloc_make(allocator, css.Value, 0)
-	for v in input { if !css.is_ws_value(v) { collections.array_alloc_append(&out, v) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(css.Value, 0, allocator)
+	for v in input { if !css.is_ws_value(v) { collections.array_append(&out, v) } }
+	return collections.array_to_slice(&out)
 }
 
 parse_color :: proc(cx: ^Cx, vs: []css.Value) -> (css.Color, bool) {
@@ -349,7 +349,7 @@ parse_svg_length :: proc(cx: ^Cx, vs: []css.Value, flags: Len_Flags) -> (Length,
 parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 	items := split_items(vs)
 	if len(items) == 0 { return nil, false }
-	out := collections.array_alloc_make(context.temp_allocator, Length, len(items))
+	out := collections.array_make(Length, len(items), context.temp_allocator)
 	expect_val := true
 	for item in items {
 		if item.kind == .Token && item.tok.kind == .Comma {
@@ -359,12 +359,12 @@ parse_dasharray :: proc(cx: ^Cx, vs: []css.Value) -> ([]Length, bool) {
 		}
 		l, ok := parse_svg_length(cx, {item}, {.Percent})
 		if !ok { return nil, false }
-		collections.array_alloc_append(&out, l)
+		collections.array_append(&out, l)
 		expect_val = false
 	}
 	if expect_val || out.count == 0 { return nil, false }
-	res := mem.allocator_make_slice(cx.alloc, Length, out.count)
-	copy(res, collections.array_alloc_slice(&out))
+	res := (mem.make_slice(Length, out.count, cx.alloc) or_else nil)
+	copy(res, collections.array_to_slice(&out))
 	return res, true
 }
 
@@ -434,40 +434,40 @@ generic_family_adjust :: proc(cx: ^Cx) {
 
 @(private)
 parse_font_family :: proc(cx: ^Cx, input: []css.Value) -> ([]string, bool) {
-	out := collections.array_alloc_make(cx.alloc, string, 0)
+	out := collections.array_make(string, 0, cx.alloc)
 	for part in css.split_commas(css.trim_values(input), context.temp_allocator) {
 		items := css.trim_values(part)
 		if len(items) == 0 { return nil, false }
 		if len(items) == 1 && items[0].kind == .Token && items[0].tok.kind == .String {
-			collections.array_alloc_append(&out, strings.clone_or_empty(cx.alloc, items[0].tok.text))
+			collections.array_append(&out, (strings.clone(items[0].tok.text, cx.alloc) or_else ""))
 			continue
 		}
-		sb := strings.allocator_builder_make(context.temp_allocator)
+		sb := strings.builder_make(0, context.temp_allocator)
 		generic := false
 		n := 0
 		for it in items {
 			if css.is_ws_value(it) { continue }
 			if it.kind != .Token || it.tok.kind != .Ident { return nil, false }
-			if n > 0 { strings.allocator_builder_append_byte(&sb, ' ') }
-			strings.allocator_builder_append_string(&sb, it.tok.text)
+			if n > 0 { strings.builder_write_byte(&sb, ' ') }
+			strings.builder_write_string(&sb, it.tok.text)
 			n += 1
 		}
-		name := strings.allocator_builder_to_string(&sb)
+		name := strings.to_string(&sb)
 		switch base.ascii_lower(name) {
 		case "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded", "emoji", "math", "fangsong":
 			generic = true
 		}
-		collections.array_alloc_append(&out, generic ? base.ascii_lower_clone(name, cx.alloc) : strings.clone_or_empty(cx.alloc, name))
+		collections.array_append(&out, generic ? base.ascii_lower_clone(name, cx.alloc) : (strings.clone(name, cx.alloc) or_else ""))
 	}
 	if out.count == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 @(private)
 parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Shadow, bool) {
 	vs := css.trim_values(input)
 	if id, ok := ident_raw(vs); ok && base.ascii_equal_fold(id, "none") { return nil, true }
-	out := collections.array_alloc_make(cx.alloc, Shadow, 0)
+	out := collections.array_make(Shadow, 0, cx.alloc)
 	for part in css.split_commas(vs, context.temp_allocator) {
 		s := Shadow{color = cx.c.color}
 		nums := 0
@@ -496,9 +496,9 @@ parse_shadows :: proc(cx: ^Cx, input: []css.Value, text: bool = false) -> ([]Sha
 		}
 		if nums < 2 { return nil, false }
 		s.x, s.y, s.blur, s.spread = lens[0], lens[1], max(lens[2], 0), lens[3]
-		collections.array_alloc_append(&out, s)
+		collections.array_append(&out, s)
 	}
-	return collections.array_alloc_slice(&out), true
+	return collections.array_to_slice(&out), true
 }
 
 @(private)
@@ -927,7 +927,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_color = col
 	case .Background_Image:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := mem.allocator_make_slice(cx.alloc, Image, len(parts))
+		list := (mem.make_slice(Image, len(parts), cx.alloc) or_else nil)
 		for part, i in parts {
 			img, ok := parse_image(cx, part)
 			if !ok { return false }
@@ -937,7 +937,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_image = list[0]
 	case .Background_Repeat:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := mem.allocator_make_slice(cx.alloc, [2]Repeat, len(parts))
+		list := (mem.make_slice([2]Repeat, len(parts), cx.alloc) or_else nil)
 		for part, i in parts {
 			r, ok := parse_bg_repeat(part)
 			if !ok { return false }
@@ -947,7 +947,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_repeat = list[0]
 	case .Background_Position:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := mem.allocator_make_slice(cx.alloc, [2]Length, len(parts))
+		list := (mem.make_slice([2]Length, len(parts), cx.alloc) or_else nil)
 		for part, i in parts {
 			pos, ok := parse_position(cx, part)
 			if !ok { return false }
@@ -957,7 +957,7 @@ apply_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 		c.background_position = list[0]
 	case .Background_Size:
 		parts := css.split_commas(css.trim_values(vs), context.temp_allocator)
-		list := mem.allocator_make_slice(cx.alloc, Bg_Size, len(parts))
+		list := (mem.make_slice(Bg_Size, len(parts), cx.alloc) or_else nil)
 		for part, i in parts {
 			sz, ok := parse_bg_size(cx, part)
 			if !ok { return false }

@@ -48,12 +48,12 @@ console_command :: proc(args: []string) -> bool {
 
 // Wait or detach, and the arguments for wren.exe.
 decide :: proc(args: []string, allocator: Allocator = context.temp_allocator) -> Plan {
-	kept := collections.array_alloc_make(allocator, string, len(args))
+	kept := collections.array_make(string, len(args), allocator)
 	forced := false
 	for a in args {
-		if a == CLI_FLAG { forced = true } else { collections.array_alloc_append(&kept, a) }
+		if a == CLI_FLAG { forced = true } else { collections.append(&kept, a) }
 	}
-	return Plan{mode = forced || console_command(collections.array_alloc_slice(&kept)) ? .Wait : .Detach, args = collections.array_alloc_slice(&kept)}
+	return Plan{mode = forced || console_command(collections.to_slice(&kept)) ? .Wait : .Detach, args = collections.to_slice(&kept)}
 }
 
 // wren.exe beside the launcher: `<dir>\wren.com` -> `<dir>\wren.exe`. ok false when the launcher is not a `.com` (it was
@@ -62,42 +62,42 @@ target_of :: proc(self: string, allocator: Allocator = context.temp_allocator) -
 	dot := strings.last_index_byte(self, '.')
 	slash := max(strings.last_index_byte(self, '\\'), strings.last_index_byte(self, '/'))
 	if dot <= slash + 1 || !strings.equal_fold(self[dot:], ".com") { return "", false }
-	return (strings.concatenate(allocator, []string{self[:dot], ".exe"}) or_else ""), true
+	return (strings.concatenate([]string{self[:dot], ".exe"}, allocator) or_else ""), true
 }
 
 // One argument as CommandLineToArgvW (and the C runtime) read it back: quotes around what needs them, a backslash
 // doubled only where a quote follows.
 quote_arg :: proc(a: string, allocator: Allocator = context.temp_allocator) -> string {
 	if a != "" && !strings.contains_any(a, " \t\n\v\"") { return a }
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_byte(&sb, '"')
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_byte(&sb, '"')
 	backslashes := 0
 	for c in transmute([]byte)a {
 		switch c {
 		case '\\':
 			backslashes += 1
 		case '"':
-			for _ in 0 ..< backslashes * 2 + 1 { strings.allocator_builder_append_byte(&sb, '\\') }
-			strings.allocator_builder_append_byte(&sb, '"')
+			for _ in 0 ..< backslashes * 2 + 1 { strings.builder_write_byte(&sb, '\\') }
+			strings.builder_write_byte(&sb, '"')
 			backslashes = 0
 		case:
-			for _ in 0 ..< backslashes { strings.allocator_builder_append_byte(&sb, '\\') }
+			for _ in 0 ..< backslashes { strings.builder_write_byte(&sb, '\\') }
 			backslashes = 0
-			strings.allocator_builder_append_byte(&sb, c)
+			strings.builder_write_byte(&sb, c)
 		}
 	}
-	for _ in 0 ..< backslashes * 2 { strings.allocator_builder_append_byte(&sb, '\\') }   // (before the closing quote)
-	strings.allocator_builder_append_byte(&sb, '"')
-	return strings.allocator_builder_to_string(&sb)
+	for _ in 0 ..< backslashes * 2 { strings.builder_write_byte(&sb, '\\') }   // (before the closing quote)
+	strings.builder_write_byte(&sb, '"')
+	return strings.to_string(&sb)
 }
 
 // The command line that starts `exe` with `args`.
 command_line :: proc(exe: string, args: []string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, quote_arg(exe, allocator))
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, quote_arg(exe, allocator))
 	for a in args {
-		strings.allocator_builder_append_byte(&sb, ' ')
-		strings.allocator_builder_append_string(&sb, quote_arg(a, allocator))
+		strings.builder_write_byte(&sb, ' ')
+		strings.builder_write_string(&sb, quote_arg(a, allocator))
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }

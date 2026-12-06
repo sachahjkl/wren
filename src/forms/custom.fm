@@ -16,7 +16,7 @@ face_add :: proc(f: ^Forms, h: base.Handle) {
 	c := control_of(f, h)
 	if c == nil || c.kind == .Custom { return }
 	c.kind = .Custom
-	collections.array_alloc_append(&f.faces, h)
+	collections.append(&f.faces, h)
 	face_sync_one(f, c)
 }
 
@@ -27,7 +27,7 @@ is_face :: proc(f: ^Forms, h: base.Handle) -> bool {
 
 // Tells each form-associated custom element whose form owner or disabledness changed (the page calls it after a mutation).
 face_sync :: proc(f: ^Forms) {
-	for h in collections.array_alloc_slice(&f.faces) { if c := control_peek(f, h); c != nil { face_sync_one(f, c) } }
+	for h in collections.to_slice(&f.faces) { if c := control_peek(f, h); c != nil { face_sync_one(f, c) } }
 }
 
 @(private)
@@ -72,11 +72,11 @@ face_set_validity :: proc(f: ^Forms, h: base.Handle, flags: Validity, message: s
 @(private)
 face_entries :: proc(c: ^Control, name: string, list: ^collections.Array(Entry)) {
 	if c.face_list {
-		for e in collections.array_alloc_slice(&c.face_value) { collections.array_alloc_append(list, entry_clone(e)) }
+		for e in collections.to_slice(&c.face_value) { collections.append(list, entry_clone(e)) }
 		return
 	}
 	if c.face_value.count == 0 || name == "" { return }
 	e := entry_clone(c.face_value.data[0])
 	replace_owned(&e.name, name)
-	collections.array_alloc_append(list, e)
+	collections.append(list, e)
 }

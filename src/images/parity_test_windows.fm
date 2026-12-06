@@ -20,20 +20,20 @@ PARITY_TOLERANCE :: 24
 builtin_decoders_match_wic :: proc(t: ^testing.T) {
 	files := 0
 	for dir in ([]string{"examples/site/images", "examples/site/media"}) {
-		infos, err := os.read_directory_entries_err(context.temp_allocator, dir)
+		infos, err := os.read_directory(dir, context.temp_allocator)
 		if err != .None { continue }
 		for fi in infos {
 			if fi.type != .Regular { continue }
-			data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fi.fullpath)
+			data, rerr := os.read_entire_file(fi.fullpath, context.allocator)
 			if rerr != .None { continue }
-			defer memory.allocator_free_slice(context.allocator, data)
+			defer memory.free(data, context.allocator)
 			f := sniff_signature(data)
 			if raster_code(f) == 0 { continue }
 			files += 1
 			parity_one(t, fi.name, data)
 		}
 	}
-	testing.expectf(t, files >= 10, "fixtures found (%d)", fmt.value(files))
+	testing.expectf(t, files >= 10, "fixtures found ({})", files)
 }
 
 @(private = "file")
@@ -45,13 +45,13 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 	defer image_destroy(a)
 	b, bi, be := decode_now(data, own)
 	defer image_destroy(b)
-	diffs := strings.allocator_builder_make(context.temp_allocator)
-	if ae != be { fmt.printf_builder(&diffs, " error %v / %v", fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(ae)), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(be))) }
+	diffs := strings.builder_make(0, context.temp_allocator)
+	if ae != be { fmt.write(&diffs, " error {} / {}", (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(ae), (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(be)) }
 	if ae == .None && be == .None {
-		if ai.width != bi.width || ai.height != bi.height { fmt.printf_builder(&diffs, " size %dx%d / %dx%d", fmt.value(ai.width), fmt.value(ai.height), fmt.value(bi.width), fmt.value(bi.height)) }
-		if ai.orientation != bi.orientation { fmt.printf_builder(&diffs, " orientation %d / %d", fmt.value(ai.orientation), fmt.value(bi.orientation)) }
-		if len(a.frames) != len(b.frames) { fmt.printf_builder(&diffs, " frames %d / %d", fmt.value(len(a.frames)), fmt.value(len(b.frames))) }
-		if ai.animated && ai.plays != bi.plays { fmt.printf_builder(&diffs, " plays %d / %d", fmt.value(ai.plays), fmt.value(bi.plays)) }
+		if ai.width != bi.width || ai.height != bi.height { fmt.write(&diffs, " size {}x{} / {}x{}", ai.width, ai.height, bi.width, bi.height) }
+		if ai.orientation != bi.orientation { fmt.write(&diffs, " orientation {} / {}", ai.orientation, bi.orientation) }
+		if len(a.frames) != len(b.frames) { fmt.write(&diffs, " frames {} / {}", len(a.frames), len(b.frames)) }
+		if ai.animated && ai.plays != bi.plays { fmt.write(&diffs, " plays {} / {}", ai.plays, bi.plays) }
 		if a.width == b.width && a.height == b.height && len(a.frames) == len(b.frames) {
 			worst := 0
 			for fr, i in a.frames {
@@ -61,16 +61,16 @@ parity_one :: proc(t: ^testing.T, name: string, data: []byte) {
 					if pa[k - k % 4 + 3] == 0 && pb[k - k % 4 + 3] == 0 { continue }
 					worst = max(worst, abs(int(pa[k]) - int(pb[k])))
 				}
-				if fr.delay_ms != b.frames[i].delay_ms { fmt.printf_builder(&diffs, " delay[%d] %d / %d", fmt.value(i), fmt.value(fr.delay_ms), fmt.value(b.frames[i].delay_ms)) }
+				if fr.delay_ms != b.frames[i].delay_ms { fmt.write(&diffs, " delay[{}] {} / {}", i, fr.delay_ms, b.frames[i].delay_ms) }
 			}
-			if worst > PARITY_TOLERANCE { fmt.printf_builder(&diffs, " pixels differ by up to %d", fmt.value(worst)) }
+			if worst > PARITY_TOLERANCE { fmt.write(&diffs, " pixels differ by up to {}", worst) }
 		}
 	}
-	d := strings.allocator_builder_to_string(&diffs)
+	d := strings.to_string(&diffs)
 	if d == "" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "parity %-28s %s %dx%d, %d frame(s): same\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(bi.width), fmt.value(bi.height), fmt.value(b != nil ? len(b.frames) : 0)))
+		_ = os.write_standard_output(fmt.temp("parity {:<28} {} {}x{}, {} frame(s): same\n", name, format_name(bi.format), bi.width, bi.height, b != nil ? len(b.frames) : 0))
 	} else {
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "parity %-28s %s: WIC / built-in:%s\n", fmt.value(name), fmt.value(format_name(bi.format)), fmt.value(d)))
+		_ = os.write_standard_output(fmt.temp("parity {:<28} {}: WIC / built-in:{}\n", name, format_name(bi.format), d))
 	}
-	testing.expectf(t, d == "", "%s: WIC / built-in:%s", fmt.value(name), fmt.value(d))
+	testing.expectf(t, d == "", "{}: WIC / built-in:{}", name, d)
 }

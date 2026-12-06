@@ -48,13 +48,13 @@ server: struct {
 // The repository: a test program is in its build folder (WREN_REPO says otherwise).
 @(private)
 repo_root :: proc() -> string {
-	if r, ok := os.lookup_env(context.temp_allocator, "WREN_REPO"); ok && r != "" { return r }
-	exe, err := os.get_executable_path(context.temp_allocator)
+	if r, ok := os.lookup_env("WREN_REPO", context.temp_allocator); ok && r != "" { return r }
+	exe, err := os.executable_path(context.temp_allocator)
 	if err != .None { return "." }
 	dir := filepath.parent(exe)
 	for _ in 0 ..< 4 {
-		probe := fmt.printf_alloc(context.temp_allocator, "%s/build/%s", fmt.value(dir), fmt.value(LIBRARY))
-		if os.path_exists(probe) { return dir }
+		probe := fmt.temp("{}/build/{}", dir, LIBRARY)
+		if os.exists(probe) { return dir }
 		parent := filepath.parent(dir)
 		if parent == "" || parent == dir { break }
 		dir = parent
@@ -65,8 +65,8 @@ repo_root :: proc() -> string {
 @(private)
 preferred_base_port :: proc(root: string) -> int {
 	h := FNV_OFFSET
-	lower := strings.to_lower_alloc(context.temp_allocator, strings.trim_right(root, `\/`))
-	path, _ := strings.replace_all(context.temp_allocator, lower, "/", `\`)
+	lower, _ := strings.to_lower(strings.trim_right(root, `\/`), context.temp_allocator)
+	path, _ := strings.replace_all(lower, "/", `\`, context.temp_allocator)
 	for b in transmute([]byte)path { h = (h ~ u32(b)) * FNV_PRIME }
 	return PORT_BLOCK_FIRST + int(h % PORT_BLOCKS) * PORT_BLOCK_STEP
 }
@@ -83,17 +83,17 @@ start :: proc() -> (base: int, why: string) {
 		server.state = .Failed
 		allocator := context.allocator
 		root := repo_root()
-		path := fmt.printf_alloc(context.temp_allocator, "%s/build/%s", fmt.value(root), fmt.value(LIBRARY))
+		path := fmt.temp("{}/build/{}", root, LIBRARY)
 		library, loaded := dynlib.load_library(path)
 		if !loaded {
-			server.why = fmt.printf_alloc(allocator, "cannot load %s: %s %s", fmt.value(path), fmt.value(dynlib.last_error()), fmt.value(BUILD_IT))
+			server.why = fmt.to_string("cannot load {}: {} {}", path, dynlib.last_error(), BUILD_IT, allocator = allocator)
 			break
 		}
 		start_at, has_start := dynlib.symbol_address(library, "WrenTestServerStart")
 		reset_at, has_reset := dynlib.symbol_address(library, "WrenTestServerReset")
 		ca_at, has_ca := dynlib.symbol_address(library, "WrenTestServerCA")
 		if !has_start || !has_reset || !has_ca {
-			server.why = fmt.printf_alloc(allocator, "%s is not the test server %s", fmt.value(path), fmt.value(BUILD_IT))
+			server.why = fmt.to_string("{} is not the test server {}", path, BUILD_IT, allocator = allocator)
 			break
 		}
 		server.library = library
@@ -103,7 +103,7 @@ start :: proc() -> (base: int, why: string) {
 		reason: [WHY_BYTES]u8
 		got := start_it(i32(preferred_base_port(root)), &reason[0], WHY_BYTES)
 		if got == 0 {
-			server.why = fmt.printf_alloc(allocator, "the test server could not start: %s", fmt.value(string(cstring(&reason[0]))))
+			server.why = fmt.to_string("the test server could not start: {}", string(cstring(&reason[0])), allocator = allocator)
 			break
 		}
 		server.base, server.state = int(got), .Listening
@@ -119,7 +119,8 @@ ca_pem :: proc(allocator: Allocator = context.allocator) -> string {
 	CA_PEM_MOST :: 8192
 	buf: [CA_PEM_MOST]u8
 	n := server.ca(&buf[0], CA_PEM_MOST)
-	return strings.clone_or_empty(allocator, string(buf[:clamp(int(n), 0, CA_PEM_MOST)]))
+	cloned, _ := strings.clone(string(buf[:clamp(int(n), 0, CA_PEM_MOST)]), allocator)
+	return cloned
 }
 
 // What the server keeps of a load replayed: the n-th line of what is unknown at most.
@@ -133,12 +134,16 @@ replay_start :: proc(folder: string) -> (port: int, why: string) {
 		start_at, has_start := dynlib.symbol_address(server.library, "WrenTestServerReplay")
 		rewind_at, has_rewind := dynlib.symbol_address(server.library, "WrenTestServerReplayRewind")
 		counts_at, has_counts := dynlib.symbol_address(server.library, "WrenTestServerReplayCounts")
-		if !has_start || !has_rewind || !has_counts { return 0, fmt.printf_alloc(context.temp_allocator, "%s has no replay %s", fmt.value(LIBRARY), fmt.value(BUILD_IT)) }
+		if !has_start || !has_rewind || !has_counts { return 0, fmt.temp("{} has no replay {}", LIBRARY, BUILD_IT) }
 		server.replay, server.replay_rewind, server.replay_counts = transmute(proc "c" (dir: cstring, why: [^]u8, why_bytes: i32) -> i32)(start_at), transmute(proc "c" ())(rewind_at), transmute(proc "c" (counts: [^]i32, out: [^]u8, out_bytes: i32) -> i32)(counts_at)
 	}
 	reason: [WHY_BYTES]u8
-	got := server.replay(strings.clone_to_cstring(context.temp_allocator, folder), &reason[0], WHY_BYTES)
-	if got == 0 { return 0, strings.clone_or_empty(context.temp_allocator, string(cstring(&reason[0]))) }
+	folder_c, _ := strings.clone_to_cstring(folder, context.temp_allocator)
+	got := server.replay(folder_c, &reason[0], WHY_BYTES)
+	if got == 0 {
+		why_str, _ := strings.clone(string(cstring(&reason[0])), context.temp_allocator)
+		return 0, why_str
+	}
 	return int(got), ""
 }
 
@@ -148,7 +153,7 @@ replay_rewind :: proc() { server.replay_rewind() }
 // How the asks since the rewind were answered, and the unknown ones, one a line.
 replay_counts :: proc(allocator: Allocator = context.allocator) -> (exact, near, unknown: int, missed: string) {
 	counts: [3]i32
-	text := memory.allocator_make_slice(allocator, u8, int(REPLAY_MISSED_BYTES))
+	text, _ := memory.make_slice(u8, int(REPLAY_MISSED_BYTES), allocator)
 	n := server.replay_counts(&counts[0], raw_data(text), REPLAY_MISSED_BYTES)
 	return int(counts[0]), int(counts[1]), int(counts[2]), string(text[:n])
 }

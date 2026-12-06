@@ -169,7 +169,7 @@ storable :: proc(method: string, status: int, req_cc, resp_cc: Cache_Control, re
 	if req_cc.no_store || resp_cc.no_store { return .No_Store }
 	if authorization && !(resp_cc.public || resp_cc.must_revalidate || resp_cc.s_maxage >= 0) { return .Authorization }
 	if v, ok := http.get_header(resp, "vary"); ok {
-		for f in strings.split_alloc(context.temp_allocator, v, ",") { if strings.trim_space(f) == "*" { return .Vary_Star } }
+		for f in (strings.split(v, ",", context.temp_allocator) or_else nil) { if strings.trim_space(f) == "*" { return .Vary_Star } }
 	}
 	explicit := resp_cc.max_age >= 0 || http.has_header(resp, "expires")
 	validator := http.has_header(resp, "etag") || http.has_header(resp, "last-modified")
@@ -226,7 +226,7 @@ current_age :: proc(resp: http.Headers, times: Response_Times, now: i64) -> i64 
 	age_value: i64 = 0
 	if v, ok := http.get_header(resp, "age"); ok {
 		// the first value; a malformed one is ignored
-		first := strings.trim_space(strings.split_alloc(context.temp_allocator, v, ",")[0])
+		first := strings.trim_space((strings.split(v, ",", context.temp_allocator) or_else nil)[0])
 		if n, good := strconv.parse_i64(first); good && n >= 0 { age_value = n }
 	}
 	date_value, has := response_date(resp)
@@ -296,12 +296,12 @@ is_not_updated_by_304 :: proc(name: string) -> bool {
 merge_304 :: proc(stored, fresh: http.Headers, allocator: Allocator = context.allocator) -> http.Headers {
 	out := http.headers_make(allocator)
 	stored_list := stored.list
-	for e in collections.array_alloc_slice(&stored_list) {
+	for e in collections.to_slice(&stored_list) {
 		if !is_not_updated_by_304(e.name) && http.has_header(fresh, e.name) { continue }
 		http.append_header(&out, e.name, e.value)
 	}
 	fresh_list := fresh.list
-	for e in collections.array_alloc_slice(&fresh_list) {
+	for e in collections.to_slice(&fresh_list) {
 		if is_not_updated_by_304(e.name) || is_hop_by_hop(e.name) || is_never_stored(e.name) { continue }
 		http.append_header(&out, e.name, e.value)
 	}
@@ -324,19 +324,19 @@ is_never_stored :: proc(name: string) -> bool {
 
 // The Vary field names of a response, lower case. `star`: Vary: * (never matches).
 vary_names :: proc(resp: http.Headers, allocator: Allocator = context.temp_allocator) -> (names: []string, star: bool) {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	for v in http.get_all(resp, "vary") {
-		for f in strings.split_alloc(context.temp_allocator, v, ",") {
+		for f in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 			n := strings.trim_space(f)
 			if n == "" { continue }
 			if n == "*" { star = true; continue }
 			l := base.ascii_lower_clone(n, allocator)
 			dup := false
-			for o in collections.array_alloc_slice(&out) { if o == l { dup = true; break } }
-			if !dup { collections.array_alloc_append(&out, l) }
+			for o in collections.to_slice(&out) { if o == l { dup = true; break } }
+			if !dup { collections.append(&out, l) }
 		}
 	}
-	return collections.array_alloc_slice(&out), star
+	return collections.to_slice(&out), star
 }
 
 // The value a request has for a field, normalized for Vary matching (RFC 9111 §4.1: combined, whitespace around
@@ -344,14 +344,14 @@ vary_names :: proc(resp: http.Headers, allocator: Allocator = context.temp_alloc
 vary_value :: proc(req: http.Headers, name: string, allocator: Allocator = context.temp_allocator) -> (value: string, present: bool) {
 	vals := http.get_all(req, name, context.temp_allocator)
 	if len(vals) == 0 { return "", false }
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	n := 0
 	for v in vals {
-		for part in strings.split_alloc(context.temp_allocator, v, ",") {
-			if n > 0 { strings.allocator_builder_append_byte(&sb, ',') }
-			strings.allocator_builder_append_string(&sb, strings.trim_space(part))
+		for part in (strings.split(v, ",", context.temp_allocator) or_else nil) {
+			if n > 0 { strings.builder_write_byte(&sb, ',') }
+			strings.builder_write_string(&sb, strings.trim_space(part))
 			n += 1
 		}
 	}
-	return strings.allocator_builder_to_string(&sb), true
+	return strings.to_string(&sb), true
 }

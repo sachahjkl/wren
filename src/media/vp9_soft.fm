@@ -57,7 +57,7 @@ VP9_MAX_PIXELS :: u64(8192 * 8192)   // VP9 level 6.2's largest picture; the con
 Vp9_Soft :: struct {
 	ctx:   rawptr,
 	track: Track,
-	refs:  int,      // atomic: the decoder itself and every picture handed out; the last one closes the context
+	refs:  Atomic(int),      // atomic: the decoder itself and every picture handed out; the last one closes the context
 }
 
 vp9_soft_supported :: proc() -> Decoder_Support { return {supported = true} }
@@ -65,11 +65,11 @@ vp9_soft_supported :: proc() -> Decoder_Support { return {supported = true} }
 vp9_soft_create :: proc(track: Track) -> ^Video_Decoder {
 	ctx: rawptr
 	if wm_vp9_open(VP9_MAX_PIXELS, &ctx) != 0 || ctx == nil { return nil }
-	v := memory.allocator_new(base.process_allocator(), Vp9_Soft)
+	v := (memory.new(Vp9_Soft, base.process_allocator()) or_else nil)
 	v.ctx = ctx
-	v.refs = 1
+	v.refs.store(1, .Release)
 	v.track = track_clone(track)
-	d := memory.allocator_new(base.process_allocator(), Video_Decoder)
+	d := (memory.new(Video_Decoder, base.process_allocator()) or_else nil)
 	d.impl = v
 	d.name = "VP9 (software)"
 	d.push = vp9_soft_push
@@ -105,9 +105,9 @@ vp9_soft_pull :: proc(d: ^Video_Decoder, out: ^Video_Frame) -> Pull_Result {
 		wm_vp9_release(pic.handle)
 		return .Error
 	}
-	o := memory.allocator_new(base.process_allocator(), Vp9_Frame_Owner)
+	o := (memory.new(Vp9_Frame_Owner, base.process_allocator()) or_else nil)
 	o.v, o.handle = v, pic.handle
-	sync.atomic_add(&v.refs, 1)
+	_ = v.refs.add(1, .Acq_Rel)
 	w, h := int(pic.width), int(pic.height)
 	out^ = Video_Frame{
 		pts = Time(pic.pts), format = pic.bits > 8 ? .I420_10 : .I420,
@@ -127,8 +127,8 @@ vp9_frame_release :: proc(f: ^Video_Frame) {
 	if o == nil { return }
 	v := o.v
 	wm_vp9_release(o.handle)
-	memory.allocator_free_ptr(base.process_allocator(), o)
-	if sync.atomic_sub(&v.refs, 1) == 1 { vp9_soft_free(v) }
+	memory.free(o, base.process_allocator())
+	if v.refs.sub(1, .Acq_Rel) == 1 { vp9_soft_free(v) }
 }
 
 @(private)
@@ -142,12 +142,12 @@ vp9_soft_drain :: proc(d: ^Video_Decoder) {}
 vp9_soft_free :: proc(v: ^Vp9_Soft) {
 	wm_vp9_close(v.ctx)
 	track_destroy(&v.track)
-	memory.allocator_free_ptr(base.process_allocator(), v)
+	memory.free(v, base.process_allocator())
 }
 
 @(private)
 vp9_soft_destroy :: proc(d: ^Video_Decoder) {
 	v := (^Vp9_Soft)(d.impl)
-	memory.allocator_free_ptr(base.process_allocator(), d)
-	if sync.atomic_sub(&v.refs, 1) == 1 { vp9_soft_free(v) }
+	memory.free(d, base.process_allocator())
+	if v.refs.sub(1, .Acq_Rel) == 1 { vp9_soft_free(v) }
 }

@@ -55,7 +55,7 @@ bookmarks_ui_destroy :: proc(app: ^App) {
 	ui.line_edit_destroy(&v.edit_title)
 	ui.line_edit_destroy(&v.edit_url)
 	ui.vlist_destroy(&v.list)
-	collections.map_alloc_destroy(&v.open)
+	collections.destroy(&v.open)
 	v^ = {}
 }
 
@@ -63,8 +63,8 @@ show_bookmarks :: proc(app: ^App, t: ^Tab, address: string) {
 	nav_show_view(app, t, .Bookmarks)
 	layout_reset(&t.layout)
 	console_reset(t)
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, address)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, i18n.tr("Bookmarks"))
+	memory.free(t.url, context.allocator); t.url = (strings.clone(address, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("Bookmarks"), context.allocator) or_else "")
 	set_status(t, BOOKMARKS_URL)
 	app.bview.focus_search = true
 }
@@ -78,7 +78,7 @@ open_bookmarks :: proc(app: ^App) {
 }
 
 bookmark_open :: proc(app: ^App, t: ^Tab, address: string, new_tab: bool) {
-	a := strings.clone_or_empty(context.temp_allocator, address)
+	a := (strings.clone(address, context.temp_allocator) or_else "")
 	if new_tab || t == nil { tab_open(app, a, origin = .User) } else { navigate(app, t, a, origin = .User) }
 }
 
@@ -99,7 +99,7 @@ bookmark_star :: proc(app: ^App, t: ^Tab) {
 
 // Opens the dialog on the bookmark `id`.
 bookmark_edit_open :: proc(app: ^App, id: u64) {
-	i := bookmark_index(collections.array_alloc_slice(&app.bms.items), id)
+	i := bookmark_index(collections.to_slice(&app.bms.items), id)
 	if i < 0 { return }
 	b := app.bms.items.data[i]
 	v := &app.bview
@@ -147,7 +147,7 @@ star_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 bookmark_star_chip :: proc(app: ^App, t: ^Tab) {
 	if !bookmarkable(t) { return }
 	em := ui.font_size()
-	on := bookmark_of_url(collections.array_alloc_slice(&app.bms.items), t.url) >= 0
+	on := bookmark_of_url(collections.to_slice(&app.bms.items), t.url) >= 0
 	s := math.round(ui.dense(em * 1.8))
 	ui.space(ui.TOOL_GAP)
 	ui.next({width = ui.px(s), height = ui.px(s), radius = em * CHROME_BUTTON_RADIUS})
@@ -171,7 +171,7 @@ bookmarks_dialog_build :: proc(app: ^App) {
 		v.edit_open = false
 		request_frames(app, 2)
 	}
-	if v.edit_open && v.edit_id != 0 && bookmark_index(collections.array_alloc_slice(&app.bms.items), v.edit_id) < 0 { v.edit_open = false }   // (removed meanwhile)
+	if v.edit_open && v.edit_id != 0 && bookmark_index(collections.to_slice(&app.bms.items), v.edit_id) < 0 { v.edit_open = false }   // (removed meanwhile)
 	window_view_follow(app, &v.edit_view, BOOKMARK_EDIT_VIEW, app, v.edit_open ? v.edit_serial : 0)
 }
 
@@ -179,7 +179,7 @@ bookmarks_dialog_build :: proc(app: ^App) {
 // its window's build.
 bookmark_edit_view :: proc(view: ^ui.View, app: ^App) {
 	v := &app.bview
-	i := bookmark_index(collections.array_alloc_slice(&app.bms.items), v.edit_id)
+	i := bookmark_index(collections.to_slice(&app.bms.items), v.edit_id)
 	if v.edit_id != 0 && i < 0 { return }   // (removed meanwhile: bookmarks_dialog_build closes it)
 	em := ui.font_size()
 	save, remove, cancel := false, false, false
@@ -220,8 +220,8 @@ bookmark_edit_view :: proc(view: ^ui.View, app: ^App) {
 		} else {
 			b := &app.bms.items.data[i]
 			if name == "" { name = b.folder ? b.title : addr }
-			if b.title != name { memory.allocator_free_string(context.allocator, b.title); b.title = strings.clone_or_empty(context.allocator, name) }
-			if !b.folder && b.url != addr { memory.allocator_free_string(context.allocator, b.url); b.url = strings.clone_or_empty(context.allocator, addr) }
+			if b.title != name { memory.free(b.title, context.allocator); b.title = (strings.clone(name, context.allocator) or_else "") }
+			if !b.folder && b.url != addr { memory.free(b.url, context.allocator); b.url = (strings.clone(addr, context.allocator) or_else "") }
 		}
 		bookmarks_changed(app)
 	}
@@ -241,27 +241,27 @@ Bm_Row :: struct { index, depth: int }
 // The rows shown: the tree with its open folders, or, while searching, every bookmark that matches.
 @(private = "file")
 bookmark_rows :: proc(app: ^App, query: string) -> []Bm_Row {
-	items := collections.array_alloc_slice(&app.bms.items)
-	out := collections.array_alloc_make(context.temp_allocator, Bm_Row, len(items))
+	items := collections.to_slice(&app.bms.items)
+	out := collections.array_make(Bm_Row, len(items), context.temp_allocator)
 	if query != "" {
-		q := strings.to_lower_alloc(context.temp_allocator, query)
+		q := (strings.to_lower(query, context.temp_allocator) or_else "")
 		for b, i in items {
 			if b.folder { continue }
-			if strings.contains(strings.to_lower_alloc(context.temp_allocator, b.title), q) || strings.contains(strings.to_lower_alloc(context.temp_allocator, b.url), q) {
-				collections.array_alloc_append(&out, Bm_Row{i, 0})
+			if strings.contains((strings.to_lower(b.title, context.temp_allocator) or_else ""), q) || strings.contains((strings.to_lower(b.url, context.temp_allocator) or_else ""), q) {
+				collections.append(&out, Bm_Row{i, 0})
 			}
 		}
-		return collections.array_alloc_slice(&out)
+		return collections.to_slice(&out)
 	}
 	add :: proc(app: ^App, out: ^collections.Array(Bm_Row), parent: u64, depth: int) {
-		for b, i in collections.array_alloc_slice(&app.bms.items) {
+		for b, i in collections.to_slice(&app.bms.items) {
 			if b.parent != parent { continue }
-			collections.array_alloc_append(out, Bm_Row{i, depth})
-			if b.folder && collections.map_alloc_get_or_zero(&app.bview.open, b.id) { add(app, out, b.id, depth + 1) }
+			collections.append(out, Bm_Row{i, depth})
+			if b.folder && (collections.get(&app.bview.open, b.id) or_else {}) { add(app, out, b.id, depth + 1) }
 		}
 	}
 	add(app, &out, 0, 0)
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 bookmarks_page :: proc(app: ^App, t: ^Tab) {
@@ -277,7 +277,7 @@ bookmarks_page :: proc(app: ^App, t: ^Tab) {
 			if ui.row(.Center) {
 				ui.space(ui.PAGE_MARGIN)
 				ui.next({width = ui.text_size(0), height = ui.px(ui.dense(em * 2))})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bm_title", fmt.value(i18n.tr("Bookmarks"))))
+				ui.label(fmt.temp("{}###bm_title", i18n.tr("Bookmarks")))
 				ui.space(ui.ITEM_GAP)
 				ui.next({width = ui.px(em * 22), height = ui.px(ui.dense(em * 2))})
 				if builtin_page_types(app) { _ = ui.type_to_field(v.search_key) }   // (just start typing to search)
@@ -295,9 +295,9 @@ bookmarks_page :: proc(app: ^App, t: ^Tab) {
 				ui.spacer(ui.fill())
 				if ui.tags("weak") {
 					n := 0
-					for b in collections.array_alloc_slice(&app.bms.items) { if !b.folder { n += 1 } }
+					for b in collections.to_slice(&app.bms.items) { if !b.folder { n += 1 } }
 					ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
-					ui.label(fmt.printf_alloc(context.temp_allocator, n == 1 ? "%d bookmark###bm_count" : "%d bookmarks###bm_count", fmt.value(n)))
+					ui.label(fmt.temp(n == 1 ? "{} bookmark###bm_count" : "{} bookmarks###bm_count", n))
 				}
 				ui.space(ui.PAGE_MARGIN)
 			}
@@ -306,7 +306,7 @@ bookmarks_page :: proc(app: ^App, t: ^Tab) {
 			bookmarks_list(app, t, menu_key)
 		}
 	}
-	if i := bookmark_index(collections.array_alloc_slice(&app.bms.items), v.menu_id); i >= 0 {
+	if i := bookmark_index(collections.to_slice(&app.bms.items), v.menu_id); i >= 0 {
 		if ui.menu(menu_key) { bookmark_menu_items(app, t, i) }
 	}
 }
@@ -317,8 +317,8 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 	v := &app.bview
 	query := strings.trim_space(ui.line_edit_string(&v.search))
 	rows := bookmark_rows(app, query)
-	ids := memory.allocator_make_slice(context.temp_allocator, u64, len(rows))
-	labels := memory.allocator_make_slice(context.temp_allocator, string, len(rows))
+	ids := (memory.make_slice(u64, len(rows), context.temp_allocator) or_else nil)
+	labels := (memory.make_slice(string, len(rows), context.temp_allocator) or_else nil)
 	for r, k in rows {
 		b := app.bms.items.data[r.index]
 		ids[k] = b.id ~ (u64(r.depth) << 56)
@@ -336,27 +336,27 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 				ui.space(ui.PAGE_MARGIN)
 				if r.depth > 0 { ui.spacer(ui.px(em * 1.4 * f32(r.depth))) }   // (the folder's depth: an indent, not a gap)
 				ui.next({width = ui.px(em * 1.2), height = ui.pct(1), font = app.lucide, font_size = em * 0.9, text_pad = 0})
-				if ui.tags("weak") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmc_%d", fmt.value(b.folder ? (collections.map_alloc_get_or_zero(&v.open, b.id) ? lucide.CHEVRON_DOWN : lucide.CHEVRON_RIGHT) : ""), fmt.value(b.id))) }
+				if ui.tags("weak") { ui.label(fmt.temp("{}###bmc_{}", b.folder ? ((collections.get(&v.open, b.id) or_else {}) ? lucide.CHEVRON_DOWN : lucide.CHEVRON_RIGHT) : "", b.id)) }
 				if tex, has := favicon_of_url(app, b.url); has && !b.folder {
-					favicon_box(tex, fmt.printf_alloc(context.temp_allocator, "###bmi_%d", fmt.value(b.id)), em * 1.6)
+					favicon_box(tex, fmt.temp("###bmi_{}", b.id), em * 1.6)
 				} else {
 					ui.next({width = ui.px(em * 1.6), height = ui.pct(1), font = app.lucide, font_size = em * 1.05, text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmi_%d", fmt.value(b.folder ? lucide.FOLDER : lucide.GLOBE), fmt.value(b.id)))
+					ui.label(fmt.temp("{}###bmi_{}", b.folder ? lucide.FOLDER : lucide.GLOBE, b.id))
 				}
 				ui.space(ui.ICON_GAP)
 				ui.next({width = b.folder ? ui.fill() : ui.pct(0.4), height = ui.pct(1)})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmn_%d", fmt.value(safe_label(b.title, 120)), fmt.value(b.id)))
+				ui.label(fmt.temp("{}###bmn_{}", safe_label(b.title, 120), b.id))
 				if !b.folder {
 					ui.space(ui.ITEM_GAP)
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1)})
-						ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmu_%d", fmt.value(safe_label(b.url, 160)), fmt.value(b.id)))
+						ui.label(fmt.temp("{}###bmu_{}", safe_label(b.url, 160), b.id))
 					}
 				}
 				ui.space(ui.PAGE_MARGIN)
 			}
 			if row.clicked {
-				if b.folder { collections.map_alloc_set(&v.open, b.id, !collections.map_alloc_get_or_zero(&v.open, b.id)); request_frames(app, 2) } else { open_at, new_tab = r.index, .Ctrl in row.mods }
+				if b.folder { collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})); request_frames(app, 2) } else { open_at, new_tab = r.index, .Ctrl in row.mods }
 			}
 			if row.middle_clicked && !b.folder { open_at, new_tab = r.index, true }
 			if row.right_clicked { v.menu_id = b.id; ui.menu_open(menu_key, ui.mouse_pos()) }   // (typing finds an item, a folder of Move to)
@@ -373,7 +373,7 @@ bookmarks_list :: proc(app: ^App, t: ^Tab, menu_key: string) {
 	// Enter on the active row
 	if v.list.activated && v.list.sel >= 0 && v.list.sel < len(rows) {
 		b := app.bms.items.data[rows[v.list.sel].index]
-		if b.folder { collections.map_alloc_set(&v.open, b.id, !collections.map_alloc_get_or_zero(&v.open, b.id)) } else { open_at = rows[v.list.sel].index }
+		if b.folder { collections.set(&v.open, b.id, !(collections.get(&v.open, b.id) or_else {})) } else { open_at = rows[v.list.sel].index }
 	}
 	if v.list.focused && ui.key_press(.Delete) && v.list.sel >= 0 && v.list.sel < len(rows) {
 		bookmark_remove_asked(app, app.bms.items.data[rows[v.list.sel].index].id)
@@ -387,11 +387,11 @@ bookmark_menu_items :: proc(app: ^App, t: ^Tab, i: int) {
 	b := app.bms.items.data[i]
 	if b.folder {
 		n := 0
-		for x in collections.array_alloc_slice(&app.bms.items) { if x.parent == b.id && !x.folder { n += 1 } }
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmm_all", fmt.value(i18n.tr("Open all in new tabs"))), disabled = !(n > 0), icon = lucide.FOLDER).clicked {
-			urls := collections.array_alloc_make(context.temp_allocator, string, int(n))
-			for x in collections.array_alloc_slice(&app.bms.items) { if x.parent == b.id && !x.folder { collections.array_alloc_append(&urls, strings.clone_or_empty(context.temp_allocator, x.url)) } }
-			for u in collections.array_alloc_slice(&urls) { tab_open(app, u, origin = .User) }
+		for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { n += 1 } }
+		if ui.menu_item(fmt.temp("{}###bmm_all", i18n.tr("Open all in new tabs")), disabled = !(n > 0), icon = lucide.FOLDER).clicked {
+			urls := collections.array_make(string, int(n), context.temp_allocator)
+			for x in collections.to_slice(&app.bms.items) { if x.parent == b.id && !x.folder { collections.append(&urls, (strings.clone(x.url, context.temp_allocator) or_else "")) } }
+			for u in collections.to_slice(&urls) { tab_open(app, u, origin = .User) }
 			return
 		}
 		if ui.menu_item(i18n.tr("Rename…"), icon = lucide.PENCIL).clicked { bookmark_edit_open(app, b.id); return }
@@ -404,15 +404,15 @@ bookmark_menu_items :: proc(app: ^App, t: ^Tab, i: int) {
 	ui.menu_separator()
 	if ui.menu_item(i18n.tr("Move up"), icon = lucide.ARROW_UP).clicked { if bookmark_shift(&app.bms.items, b.id, -1) { bookmarks_changed(app) }; return }
 	if ui.menu_item(i18n.tr("Move down"), icon = lucide.ARROW_DOWN).clicked { if bookmark_shift(&app.bms.items, b.id, 1) { bookmarks_changed(app) }; return }
-	if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###bmm_move", fmt.value(i18n.tr("Move to"))), icon = lucide.FOLDER) {
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmm_top", fmt.value(i18n.tr("Top level"))), disabled = b.parent == 0, icon = lucide.FOLDER).clicked {
+	if ui.menu_submenu(fmt.temp("{}###bmm_move", i18n.tr("Move to")), icon = lucide.FOLDER) {
+		if ui.menu_item(fmt.temp("{}###bmm_top", i18n.tr("Top level")), disabled = b.parent == 0, icon = lucide.FOLDER).clicked {
 			if bookmark_move_into(&app.bms.items, b.id, 0) { bookmarks_changed(app) }
 			ui.menu_close()
 			return
 		}
-		for f in collections.array_alloc_slice(&app.bms.items) {
-			if !f.folder || f.id == b.parent || bookmark_within(collections.array_alloc_slice(&app.bms.items), f.id, b.id) { continue }
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmm_to_%d", fmt.value(safe_label(f.title, 60)), fmt.value(f.id)), icon = lucide.FOLDER).clicked {
+		for f in collections.to_slice(&app.bms.items) {
+			if !f.folder || f.id == b.parent || bookmark_within(collections.to_slice(&app.bms.items), f.id, b.id) { continue }
+			if ui.menu_item(fmt.temp("{}###bmm_to_{}", safe_label(f.title, 60), f.id), icon = lucide.FOLDER).clicked {
 				if bookmark_move_into(&app.bms.items, b.id, f.id) { bookmarks_changed(app) }
 				ui.menu_close()
 				return
@@ -452,11 +452,11 @@ bookmarks_export_pick :: proc(app: ^App) { bookmarks_file_job(app, true) }
 bookmarks_file_job :: proc(app: ^App, export: bool) {
 	if app.bview.picking { return }
 	app.bview.picking = true
-	j := memory.allocator_new(context.allocator, File_Job)
+	j := (memory.new(File_Job, context.allocator) or_else nil)
 	j.app, j.export = app, export
 	j.owner = active_window(app).win
-	j.test = strings.clone_or_empty(context.allocator, app.cfg.dialogs_test_answer)
-	if export { j.text = strings.clone_or_empty(context.allocator, bookmarks_serialize(collections.array_alloc_slice(&app.bms.items), app.bms.toolbar)) }
+	j.test = (strings.clone(app.cfg.dialogs_test_answer, context.allocator) or_else "")
+	if export { j.text = (strings.clone(bookmarks_serialize(collections.to_slice(&app.bms.items), app.bms.toolbar), context.allocator) or_else "") }
 	// (a thread of its own, host.run_dialog: the dialog holds it until the user answers)
 	started := host.run_dialog(&app.dialogs, proc(data: rawptr) {
 		j := (^File_Job)(data)
@@ -465,7 +465,7 @@ bookmarks_file_job :: proc(app: ^App, export: bool) {
 		case j.test == "cancel":
 			j.status = .Cancelled
 		case j.test != "":
-			path, j.status = strings.clone_or_empty(context.allocator, j.test), .Chosen
+			path, j.status = (strings.clone(j.test, context.allocator) or_else ""), .Chosen
 		case:
 			d := platform.File_Dialog{owner = j.owner, filters = HTML_FILTERS, all_files = true, start_known = .Documents, remember_id = "bookmarks"}
 			res: platform.Dialog_Result
@@ -477,43 +477,43 @@ bookmarks_file_job :: proc(app: ^App, export: bool) {
 				res = platform.open_file_dialog(d)
 			}
 			j.status = res.status
-			if res.status == .Chosen && len(res.paths) > 0 { path = strings.clone_or_empty(context.allocator, res.paths[0]) }
+			if res.status == .Chosen && len(res.paths) > 0 { path = (strings.clone(res.paths[0], context.allocator) or_else "") }
 			platform.dialog_result_destroy(&res)
 		}
 		j.path = path
 		if j.status != .Chosen || path == "" { return }
 		if j.export {
-			j.ok = os.write_entire_file(path, transmute([]byte)j.text)
+			j.ok = os.write_entire_file(path, transmute([]byte)j.text) == .None
 		} else {
-			data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+			data, err := os.read_entire_file(path, context.allocator)
 			j.ok = err == .None
 			if j.ok { j.text = string(data) }
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}, proc(data: rawptr) {
 		j := (^File_Job)(data)
 		app := j.app
-		defer { memory.allocator_free_string(context.allocator, j.test); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_ptr(context.allocator, j) }
+		defer { memory.free(j.test, context.allocator); memory.free(j.text, context.allocator); memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
 		app.bview.picking = false
 		request_frames(app, 2)
 		if j.status != .Chosen { return }
-		if !j.ok { announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, j.export ? "The bookmarks could not be written to %s" : "%s could not be read", fmt.value(j.path))); return }
+		if !j.ok { announce(app, .Bad, fmt.temp(j.export ? "The bookmarks could not be written to {}" : "{} could not be read", j.path)); return }
 		if j.export {
 			announce(app, .Info, "Bookmarks exported", j.path)
 			return
 		}
 		added, ok := bookmarks_import(&app.bms.items, &app.bms.next_id, j.text, 0, now_ms(), &app.bms.toolbar)
-		if !ok { announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, "%s is not a bookmark file", fmt.value(j.path))); return }
+		if !ok { announce(app, .Bad, fmt.temp("{} is not a bookmark file", j.path)); return }
 		if added > 0 { bookmarks_changed(app) }
-		announce(app, .Info, fmt.printf_alloc(context.temp_allocator, added == 1 ? "%d bookmark imported" : "%d bookmarks imported", fmt.value(added)))
+		announce(app, .Info, fmt.temp(added == 1 ? "{} bookmark imported" : "{} bookmarks imported", added))
 	}, j, proc(data: rawptr) {   // (the browser ended before the answer was read)
 		j := (^File_Job)(data)
-		memory.allocator_free_string(context.allocator, j.test); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.test, context.allocator); memory.free(j.text, context.allocator); memory.free(j.path, context.allocator); memory.free(j, context.allocator)
 	})
 	if !started {
 		app.bview.picking = false
 		announce(app, .Bad, "The file dialog could not be opened")
-		memory.allocator_free_string(context.allocator, j.test); memory.allocator_free_string(context.allocator, j.text); memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.test, context.allocator); memory.free(j.text, context.allocator); memory.free(j, context.allocator)
 	}
 }
 

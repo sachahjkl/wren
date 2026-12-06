@@ -45,7 +45,7 @@ Restore :: struct {
 Traverse_Timing :: struct {
 	active: bool,
 	from_cache: bool,
-	started: time.Tick,
+	started: time.Monotonic_Instant,
 }
 
 // The tab's part of this (one field of Tab).
@@ -63,8 +63,8 @@ Tab_Nav :: struct {
 
 tab_nav_destroy :: proc(app: ^App, t: ^Tab) {
 	restore_stop(app, t)
-	collections.array_alloc_destroy(&t.nav_state.restore.done)
-	memory.allocator_free_string(context.allocator, t.nav_state.last_visit)
+	collections.destroy(&t.nav_state.restore.done)
+	memory.free(t.nav_state.last_visit, context.allocator)
 	t.nav_state = {}
 }
 
@@ -126,8 +126,8 @@ restore_begin :: proc(app: ^App, t: ^Tab, e: ^page.History_Entry) {
 	r.controls_done = !app.hcfg.restore_forms
 	r.load_seen = false
 	r.fragment = !e.scroll_manual
-	collections.array_alloc_clear(&r.done)
-	for _ in collections.array_alloc_slice(&e.persisted.containers) { collections.array_alloc_append(&r.done, e.scroll_manual) }
+	collections.clear(&r.done)
+	for _ in collections.to_slice(&e.persisted.containers) { collections.append(&r.done, e.scroll_manual) }
 	restore_arm(app, t, app.hcfg.restore_max_ms)
 	request_frames(app, 2)
 }
@@ -207,7 +207,7 @@ restore_tick :: proc(app: ^App, t: ^Tab, viewport: [2]f32) {
 	}
 	r.applied, r.applied_x = t.scroll, t.layout.doc_scroll_x
 	all := r.doc_done
-	for &c, i in collections.array_alloc_slice(&ps.containers) {
+	for &c, i in collections.to_slice(&ps.containers) {
 		if i >= r.done.count || r.done.data[i] { continue }
 		h := page.element_from_path(p.doc, c.path)
 		limit, ok := lay.scroll_max(&t.layout, h)
@@ -230,7 +230,7 @@ restore_tick :: proc(app: ^App, t: ^Tab, viewport: [2]f32) {
 
 timing_begin :: proc(t: ^Tab, from_cache: bool) {
 	tm := &t.nav_state.timing
-	tm.active, tm.from_cache, tm.started = true, from_cache, os.tick_now()
+	tm.active, tm.from_cache, tm.started = true, from_cache, time.monotonic_now()
 }
 
 // After a frame painted the tab's document: the first one after a traversal ends its measure (a new document: once
@@ -240,7 +240,7 @@ timing_painted :: proc(t: ^Tab) {
 	if !tm.active || t.page == nil || !t.page.render.painted { return }
 	if !tm.from_cache && t.nav_state.restore.active && !t.nav_state.restore.doc_done { return }
 	tm.active = false
-	ms := time.duration_milliseconds(os.tick_since(tm.started))
+	ms := time.duration_milliseconds(time.monotonic_since(tm.started))
 	how := tm.from_cache ? "from the back/forward cache" : "loaded again"
-	tab_log(t, .Log, fmt.printf_alloc(context.temp_allocator, "history: entry shown in %.1f ms (%s)", fmt.value(ms), fmt.value(how)))
+	tab_log(t, .Log, fmt.temp("history: entry shown in {:.1f} ms ({})", ms, how))
 }

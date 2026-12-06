@@ -13,6 +13,7 @@
 //     reported in `last_error`, and the instance stays usable for the next event.
 #module wasm
 
+#import "base:intrinsics"
 #import "base:runtime"
 fmt :: #import "std:format"
 @(require) #import "std:os"   // (a release has no use of it: the test cache below)
@@ -91,9 +92,9 @@ apply_test_shared_cache :: proc(rs: ^Runtime_Settings) {
 	// hundreds of them, each on a throwaway profile or on none. Never in a release: an address in the environment is not where machine code comes from.
 	#if #config(WREN_CHANNEL, "dev") != "release" {
 		if rs.test_shared_cache {
-			if shared := os.get_env(context.temp_allocator, "WREN_TEST_WASM_CACHE"); shared != "" {
-				memory.allocator_free_string(base.process_allocator(), rs.cache_dir)
-				rs.cache_dir = strings.clone_or_empty(base.process_allocator(), shared)
+			if shared := os.get_env("WREN_TEST_WASM_CACHE", context.temp_allocator); shared != "" {
+				memory.free(rs.cache_dir, base.process_allocator())
+				rs.cache_dir = strings.clone(shared, base.process_allocator()) or_else ""
 			}
 		}
 	}
@@ -145,15 +146,15 @@ Import_Filter :: proc(module_name, field: string) -> bool
 // the caller knows it already (an embedded image instantiated many times: hashing megabytes costs more than
 // instantiating them).
 instance_create :: proc(image: []byte, user: rawptr, scope: ^base.Scope, opt: Options, name: string = "module", filter: Import_Filter = nil, digest: ^Digest = nil) -> (inst: ^Instance, err: string) {
-	if !runtime_init() { return nil, fmt.printf_alloc(context.allocator, "%s: the Wasm engine could not start", fmt.value(name)) }
+	if !runtime_init() { return nil, fmt.to_string("{}: the Wasm engine could not start", name, allocator = context.allocator) }
 	limit := settings.max_instances
-	if n := sync.atomic_add(&live_instances, 1); limit > 0 && n >= limit {
-		sync.atomic_sub(&live_instances, 1)
-		return nil, fmt.printf_alloc(context.allocator, "%s: too many module instances alive (wasm.max_instances = %d)", fmt.value(name), fmt.value(limit))
+	if n := intrinsics.atomic_add(&live_instances, 1); limit > 0 && n >= limit {
+		intrinsics.atomic_sub(&live_instances, 1)
+		return nil, fmt.to_string("{}: too many module instances alive (wasm.max_instances = {})", name, limit, allocator = context.allocator)
 	}
-	inst = memory.allocator_new(context.allocator, Instance)
+	inst, _ = memory.new(Instance, context.allocator)
 	inst.allocator = context.allocator
-	inst.name = strings.clone_or_empty(context.allocator, name)
+	inst.name = strings.clone(name, context.allocator) or_else ""
 	inst.user = user
 	inst.scope = scope
 	inst.opt = opt
@@ -182,12 +183,12 @@ instance_free :: proc(inst: ^Instance) {
 	_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 	inst.dead = true
 	wt_free(inst)
-	sync.atomic_sub(&live_instances, 1)
-	memory.allocator_free_string(context.allocator, inst.name)
-	memory.allocator_free_string(context.allocator, inst.last_error)
-	memory.allocator_free_string(base.process_allocator(), inst.exception_message)
+	intrinsics.atomic_sub(&live_instances, 1)
+	memory.free(inst.name, context.allocator)
+	memory.free(inst.last_error, context.allocator)
+	memory.free(inst.exception_message, base.process_allocator())
 	oversized_drop(inst)
-	memory.allocator_free_ptr(context.allocator, inst)
+	memory.free(inst, context.allocator)
 }
 
 has_export :: proc(inst: ^Instance, name: cstring) -> bool {
@@ -237,8 +238,8 @@ MAX_CELLS :: 64
 set_error :: proc(inst: ^Instance, msg: string) {
 	_ctx_0 := context; _ctx_0.allocator = inst.allocator; context = _ctx_0
 	inst.over_budget += 1
-	memory.allocator_free_string(context.allocator, inst.last_error)
-	inst.last_error = strings.clone_or_empty(context.allocator, msg)
+	memory.free(inst.last_error, context.allocator)
+	inst.last_error = strings.clone(msg, context.allocator) or_else ""
 }
 
 // Validated slice of memory 0 (for host code that got an offset some other way, and tests).

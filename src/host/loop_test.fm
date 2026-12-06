@@ -25,7 +25,7 @@ bump :: proc(data: rawptr) { c := (^Counter)(data); c.n += 1 }
 Tagged :: struct { c: ^Counter, tag: int }
 
 @(private = "file")
-record :: proc(data: rawptr) { t := (^Tagged)(data); collections.array_alloc_append(&t.c.order, t.tag) }
+record :: proc(data: rawptr) { t := (^Tagged)(data); collections.append(&t.c.order, t.tag) }
 
 // The loop's clock is the test's: time moves only when the test says so (clock_move: nothing runs by itself).
 @(private = "file")
@@ -39,7 +39,7 @@ timers_fire_in_deadline_order :: proc(t: ^testing.T) {
 	clock: Virtual_Clock
 	clock_virtual(&l, &clock)
 	c: Counter
-	defer collections.array_alloc_destroy(&c.order)
+	defer collections.destroy(&c.order)
 	a, b, d := Tagged{&c, 1}, Tagged{&c, 2}, Tagged{&c, 3}
 	set_timer(&l, 30, 0, record, &d)
 	set_timer(&l, 10, 0, record, &a)
@@ -58,7 +58,7 @@ timers_fire_in_deadline_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.order.data[2], 3)
 	testing.expect_value(t, next_timeout_ms(&l), -1)
 	// the same deadline: creation order (HTML: timers with the same timeout run in the order they were set)
-	collections.array_alloc_clear(&c.order)
+	collections.clear(&c.order)
 	tags: [16]Tagged
 	for i in 0 ..< len(tags) { tags[i] = Tagged{&c, i}; set_timer(&l, 4, 0, record, &tags[i]) }
 	advance(&l, 4)
@@ -179,11 +179,11 @@ timer_set_by_a_posted_task_runs_after_what_it_posted :: proc(t: ^testing.T) {
 	clock: Virtual_Clock
 	clock_virtual(&l, &clock)
 	State :: struct { l: ^Loop, order: collections.Array(string) }
-	s := State{l = &l, order = collections.array_alloc_make(context.temp_allocator, string, 0)}
+	s := State{l = &l, order = collections.array_make(string, 0, context.temp_allocator)}
 	post(&l, proc(data: rawptr) {
 		s := (^State)(data)
-		set_timer(s.l, 0, 0, proc(data: rawptr) { collections.array_alloc_append(&(^State)(data).order, "timer") }, s)
-		post(s.l, proc(data: rawptr) { collections.array_alloc_append(&(^State)(data).order, "posted") }, s)
+		set_timer(s.l, 0, 0, proc(data: rawptr) { collections.append(&(^State)(data).order, "timer") }, s)
+		post(s.l, proc(data: rawptr) { collections.append(&(^State)(data).order, "posted") }, s)
 	}, &s)
 	for _ in 0 ..< 3 { run_ready(&l) }
 	testing.expect_value(t, s.order.count, 2)
@@ -355,7 +355,7 @@ timer_delays_saturate_and_cleared_timers_go :: proc(t: ^testing.T) {
 		h := set_timer(&l, 1e9, 0, bump, &c)
 		clear_timer(&l, h)
 	}
-	testing.expectf(t, l.queue.count < 200, "%d queue entries", fmt.value(l.queue.count))
+	testing.expectf(t, l.queue.count < 200, "{} queue entries", l.queue.count)
 	run_ready(&l)
 	testing.expect_value(t, c.n, 2)
 }
@@ -381,7 +381,7 @@ posted_tasks_that_will_not_run_are_discarded :: proc(t: ^testing.T) {
 	testing.expect_value(t, ran.order.count, 1)
 	testing.expect_value(t, ran.n, 3)           // and the discarded ones never ran as tasks
 	_ = discarded
-	collections.array_alloc_destroy(&ran.order)
+	collections.destroy(&ran.order)
 }
 
 // Several threads post at once, many thousands of tasks, while the loop runs them and before each turn
@@ -429,8 +429,8 @@ posts_keep_order_lose_nothing_and_discarded_never_run :: proc(t: ^testing.T) {
 	l: Loop
 	loop_init(&l)
 	defer loop_destroy(&l)
-	h := Hammer{l = &l, items = memory.allocator_make_slice(context.allocator, Item, int(HAMMER_THREADS * HAMMER_PER_THREAD))}
-	defer memory.allocator_free_slice(context.allocator, h.items)
+	h := Hammer{l = &l, items = (memory.make_slice(Item, int(HAMMER_THREADS * HAMMER_PER_THREAD), context.allocator) or_else nil)}
+	defer memory.free(h.items, context.allocator)
 	for p in 0 ..< HAMMER_THREADS {
 		h.last[p] = -1
 		h.starts[p] = Start{&h, p, kept, doomed}
@@ -447,10 +447,10 @@ posts_keep_order_lose_nothing_and_discarded_never_run :: proc(t: ^testing.T) {
 			}
 		})
 	}
-	start := os.tick_now()
-	for h.done < len(h.items) && os.tick_since(start) < HAMMER_GIVE_UP {   // (a lost post fails the checks below)
+	start := time.monotonic_now()
+	for h.done < len(h.items) && time.monotonic_since(start) < HAMMER_GIVE_UP {   // (a lost post fails the checks below)
 		// something was posted: what of it is doomed goes before the turn runs the rest
-		(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.sema, HAMMER_WAIT)
+		(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.sema, HAMMER_WAIT)
 		discard_posted(&l, doomed, discard)
 		run_ready(&l)
 	}
@@ -460,7 +460,7 @@ posts_keep_order_lose_nothing_and_discarded_never_run :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.wrong, 0)
 	testing.expect_value(t, h.done, len(h.items))
 	for p in 0 ..< HAMMER_THREADS { testing.expect_value(t, h.last[p], HAMMER_PER_THREAD - 2) }   // the last kept one ran last
-	testing.expectf(t, discarded > 0, "%d doomed tasks discarded before they ran", fmt.value(discarded))
+	testing.expectf(t, discarded > 0, "{} doomed tasks discarded before they ran", discarded)
 	testing.expect_value(t, run_ready(&l), 0)   // nothing left over
 }
 
@@ -477,14 +477,14 @@ clock_advance_fires_what_falls_due_without_waiting :: proc(t: ^testing.T) {
 	clock_virtual(&l, &clock)
 	Seen :: struct { l: ^Loop, at: collections.Array(i64) }
 	seen := Seen{l = &l}
-	defer collections.array_alloc_destroy(&seen.at)
-	note :: proc(data: rawptr) { s := (^Seen)(data); collections.array_alloc_append(&s.at, now_ns(s.l)) }
+	defer collections.destroy(&seen.at)
+	note :: proc(data: rawptr) { s := (^Seen)(data); collections.append(&s.at, now_ns(s.l)) }
 	set_timer(&l, CLOCK_TEST_DELAY_MS, 0, note, &seen)
 	h := set_timer(&l, CLOCK_TEST_PERIOD_MS, CLOCK_TEST_PERIOD_MS, note, &seen)
 	testing.expect_value(t, clock_advance(&l, CLOCK_TEST_TICKS * CLOCK_TEST_PERIOD_MS * time.Millisecond), CLOCK_TEST_TICKS)
 	// a repeating timer ticks at each of its periods, at that time: not a burst at the end (the stalled loop of clock_move)
 	testing.expect_value(t, seen.at.count, CLOCK_TEST_TICKS)
-	for at, i in collections.array_alloc_slice(&seen.at) { testing.expect_value(t, at, i64(i + 1) * CLOCK_TEST_PERIOD_MS * NS_PER_MS) }
+	for at, i in collections.to_slice(&seen.at) { testing.expect_value(t, at, i64(i + 1) * CLOCK_TEST_PERIOD_MS * NS_PER_MS) }
 	clear_timer(&l, h)
 	testing.expect_value(t, clock_advance(&l, CLOCK_TEST_DELAY_MS * time.Millisecond), 1)
 	testing.expect_value(t, seen.at.data[seen.at.count - 1], i64(CLOCK_TEST_DELAY_MS) * NS_PER_MS)
@@ -549,14 +549,14 @@ now_ns_costs_a_test_of_a_pointer :: proc(t: ^testing.T) {
 	best_direct, best_loop := max(f64), max(f64)
 	sink: i64
 	for _ in 0 ..< NOW_BENCH_ROUNDS {
-		t0 := os.tick_now()
-		for _ in 0 ..< NOW_BENCH_CALLS { sink += i64(os.tick_diff(l.origin, os.tick_now())) }
-		best_direct = min(best_direct, f64(time.duration_nanoseconds(os.tick_since(t0))) / NOW_BENCH_CALLS)
-		t1 := os.tick_now()
+		t0 := time.monotonic_now()
+		for _ in 0 ..< NOW_BENCH_CALLS { sink += i64(time.monotonic_diff(l.origin, time.monotonic_now())) }
+		best_direct = min(best_direct, f64(time.duration_nanoseconds(time.monotonic_since(t0))) / NOW_BENCH_CALLS)
+		t1 := time.monotonic_now()
 		for _ in 0 ..< NOW_BENCH_CALLS { sink += now_ns(&l) }
-		best_loop = min(best_loop, f64(time.duration_nanoseconds(os.tick_since(t1))) / NOW_BENCH_CALLS)
+		best_loop = min(best_loop, f64(time.duration_nanoseconds(time.monotonic_since(t1))) / NOW_BENCH_CALLS)
 	}
-	log.info(fmt.printf_alloc(context.temp_allocator, "now_ns: %.2f ns per call, the system's clock alone %.2f ns (%d calls, best of %d; sum %d)", fmt.value(best_loop), fmt.value(best_direct), fmt.value(NOW_BENCH_CALLS), fmt.value(NOW_BENCH_ROUNDS), fmt.value(sink)))
+	log.info(fmt.temp("now_ns: {:.2f} ns per call, the system's clock alone {:.2f} ns ({} calls, best of {}; sum {})", best_loop, best_direct, NOW_BENCH_CALLS, NOW_BENCH_ROUNDS, sink))
 }
 
 // Posts to the loop: how many a second from several threads at once, and how long one takes from post to run when the
@@ -576,7 +576,7 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 		Work :: struct { l: ^Loop, c: Counter, per: int }
 		w := Work{l = l, per = POST_BENCH_POSTS / threads}
 		started: [POST_BENCH_MANY_THREADS]^thread.Thread
-		t0 := os.tick_now()
+		t0 := time.monotonic_now()
 		for i in 0 ..< threads {
 			started[i] = thread.create_and_start_with_data(rawptr(&w), proc(data: rawptr) {
 				w := (^Work)(data)
@@ -584,7 +584,7 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 			})
 		}
 		for w.c.n < w.per * threads { loop_wait(l) }
-		elapsed := time.duration_seconds(os.tick_since(t0))
+		elapsed := time.duration_seconds(time.monotonic_since(t0))
 		for th in started[:threads] { thread.join(th); thread.destroy(th) }
 		return f64(w.per * threads) / elapsed / 1e6
 	}
@@ -592,24 +592,24 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 	many := through(&l, POST_BENCH_MANY_THREADS)
 	// the same posts with the loop not running, then the loop taking them: each side alone
 	c: Counter
-	t1 := os.tick_now()
+	t1 := time.monotonic_now()
 	for _ in 0 ..< POST_BENCH_POSTS { post(&l, bump, &c) }
-	alone_post := time.duration_seconds(os.tick_since(t1))
-	t2 := os.tick_now()
+	alone_post := time.duration_seconds(time.monotonic_since(t1))
+	t2 := time.monotonic_now()
 	run_ready(&l)
-	alone_run := time.duration_seconds(os.tick_since(t2))
+	alone_run := time.duration_seconds(time.monotonic_since(t2))
 
 	// one post at a time, the next once the loop ran it: post to run, the wake of a waiting loop included
-	Ping :: struct { l: ^Loop, back: sync.Sema, sent: time.Tick, lat: [POST_BENCH_ROUND_TRIPS]i64, n: int }
+	Ping :: struct { l: ^Loop, back: sync.Sema, sent: time.Monotonic_Instant, lat: [POST_BENCH_ROUND_TRIPS]i64, n: int }
 	ping: Ping
 	ping.l = &l
 	th := thread.create_and_start_with_data(rawptr(&ping), proc(data: rawptr) {
 		p := (^Ping)(data)
 		for _ in 0 ..< POST_BENCH_ROUND_TRIPS {
-			p.sent = os.tick_now()
+			p.sent = time.monotonic_now()
 			post(p.l, proc(data: rawptr) {
 				p := (^Ping)(data)
-				p.lat[p.n] = i64(os.tick_diff(p.sent, os.tick_now()))
+				p.lat[p.n] = i64(time.monotonic_diff(p.sent, time.monotonic_now()))
 				p.n += 1
 				sync.sema_post(&p.back)
 			}, p)
@@ -620,5 +620,5 @@ post_rate_and_latency :: proc(t: ^testing.T) {
 	thread.join(th)
 	thread.destroy(th)
 	slice.sort(ping.lat[:])
-	log.info(fmt.printf_alloc(context.temp_allocator, "posts through the running loop: %.1f M/s from %d thread, %.1f M/s from %d at once; alone: one thread posts %.1f M/s, the loop takes and runs %.1f M/s; post to run on a waiting loop: median %.2f us, 99th %.2f us", fmt.value(few), fmt.value(POST_BENCH_FEW_THREADS), fmt.value(many), fmt.value(POST_BENCH_MANY_THREADS), fmt.value(POST_BENCH_POSTS / alone_post / 1e6), fmt.value(POST_BENCH_POSTS / alone_run / 1e6), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS / 2]) / 1e3), fmt.value(f64(ping.lat[POST_BENCH_ROUND_TRIPS * 99 / 100]) / 1e3)))
+	log.info(fmt.temp("posts through the running loop: {:.1f} M/s from {} thread, {:.1f} M/s from {} at once; alone: one thread posts {:.1f} M/s, the loop takes and runs {:.1f} M/s; post to run on a waiting loop: median {:.2f} us, 99th {:.2f} us", few, POST_BENCH_FEW_THREADS, many, POST_BENCH_MANY_THREADS, POST_BENCH_POSTS / alone_post / 1e6, POST_BENCH_POSTS / alone_run / 1e6, f64(ping.lat[POST_BENCH_ROUND_TRIPS / 2]) / 1e3, f64(ping.lat[POST_BENCH_ROUND_TRIPS * 99 / 100]) / 1e3))
 }

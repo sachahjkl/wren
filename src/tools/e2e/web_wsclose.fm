@@ -40,7 +40,7 @@ Case :: struct {
 @(private = "file")
 Run :: struct {
 	c:    ^Case,
-	log:  strings.Allocator_Builder,
+	log:  strings.Builder,
 	done: bool,
 }
 
@@ -54,39 +54,39 @@ on_event :: proc(user: rawptr, sock: base.Handle, ev: ^net.Ws_Event) {
 		if c.send != "" { net.websocket_send(&world.client, sock, transmute([]u8)c.send, false) }
 		if c.close_code != 0 && c.close_when == .Upgrade { close_now(r, sock) }
 	case .Message:
-		fmt.printf_builder(&r.log, "msg;")
+		fmt.write(&r.log, "msg;")
 		if c.close_code != 0 && c.close_when == .Message { close_now(r, sock) }
 	case .Sent:
 	case .Closing:
-		fmt.printf_builder(&r.log, "closing:%d:%s;", fmt.value(ev.code), fmt.value(ev.reason))
+		fmt.write(&r.log, "closing:{}:{};", ev.code, ev.reason)
 	case .Closed:
-		fmt.printf_builder(&r.log, "closed:%d:%s:%s", fmt.value(ev.code), fmt.value(ev.reason), fmt.value(ev.clean ? "clean" : "unclean"))
-		if ev.error != 0 { fmt.printf_builder(&r.log, ":err=%d", fmt.value(ev.error)) }
+		fmt.write(&r.log, "closed:{}:{}:{}", ev.code, ev.reason, ev.clean ? "clean" : "unclean")
+		if ev.error != 0 { fmt.write(&r.log, ":err={}", ev.error) }
 		r.done = true
 	case .Failed:
-		fmt.printf_builder(&r.log, "failed:%d", fmt.value(ev.error))
+		fmt.write(&r.log, "failed:{}", ev.error)
 		r.done = true
 	}
 }
 
 @(private = "file")
 close_now :: proc(r: ^Run, sock: base.Handle) {
-	if !net.websocket_close(&world.client, sock, r.c.close_code, r.c.close_reason) { fmt.printf_builder(&r.log, "close-refused;") }
+	if !net.websocket_close(&world.client, sock, r.c.close_code, r.c.close_reason) { fmt.write(&r.log, "close-refused;") }
 }
 
 // What the socket went through, in the test's temporary memory.
 @(private = "file")
 run_case :: proc(t: ^testing.T, c: ^Case) -> string {
-	r := memory.allocator_new(context.temp_allocator, Run)
+	r := (memory.new(Run, context.temp_allocator) or_else nil)
 	r.c = c
-	(&r.log)^ = strings.allocator_builder_make(context.temp_allocator)
+	(&r.log)^ = strings.builder_make(0, context.temp_allocator)
 	limits := LIMITS
 	limits.close_timeout_ms = c.close_timeout
-	sock := net.websocket_open(&world.client, {url = fmt.printf_alloc(context.temp_allocator, "%s%s%stag=%d", fmt.value(testenv.url("ws://127.0.0.1:8765")), fmt.value(c.path), fmt.value(strings.contains(c.path, "?") ? "&" : "?"), fmt.value(os.get_pid())),
+	sock := net.websocket_open(&world.client, {url = fmt.temp("{}{}{}tag={}", testenv.url("ws://127.0.0.1:8765"), c.path, strings.contains(c.path, "?") ? "&" : "?", os.pid()),
 		on_event = on_event, user = r, limits = limits})
 	// every case finishes by itself (the close timeout included)
 	if !wait_until(t, c.path, r, proc(r: ^Run) -> bool { return r.done }) { net.websocket_abort(&world.client, sock); return "timeout" }
-	return strings.allocator_builder_to_string(&r.log)
+	return strings.to_string(&r.log)
 }
 
 // Runs `c` n times; every run must log `want` (and the server must have read `wire` as our close frame, when given); no socket stays.
@@ -97,13 +97,13 @@ repeat :: proc(t: ^testing.T, what: string, c: Case, want: string, n: int, wire:
 	first_bad, first_wire: string
 	for _ in 0 ..< n {
 		got := run_case(t, &c)
-		w := wire != "" ? net_get(t, fmt.printf_alloc(context.temp_allocator, "%s?tag=%d", fmt.value(testenv.url("http://127.0.0.1:8765/ws/last-close")), fmt.value(os.get_pid()))) : ""
+		w := wire != "" ? net_get(t, fmt.temp("{}?tag={}", testenv.url("http://127.0.0.1:8765/ws/last-close"), os.pid())) : ""
 		if got != want || w != wire {
 			if bad == 0 { first_bad, first_wire = got, w }
 			bad += 1
 		}
 	}
-	testing.expectf(t, bad == 0, "%s: %d/%d wrong, first %q (server read %q), want %q (server read %q)", fmt.value(what), fmt.value(bad), fmt.value(n), fmt.value(first_bad), fmt.value(first_wire), fmt.value(want), fmt.value(wire), loc = loc)
+	testing.expectf(t, bad == 0, "{}: {}/{} wrong, first {:q} (server read {:q}), want {:q} (server read {:q})", what, bad, n, first_bad, first_wire, want, wire, loc = loc)
 	testing.expect_value(t, net.websocket_count(&world.client), 0, loc = loc)
 }
 
@@ -170,7 +170,7 @@ wsclose_the_server_never_answers :: proc(t: ^testing.T) {
 	serve(t)
 	repeat(t, "the server never answers our close: 1006, not clean, after websocket.close_timeout_ms",
 		{path = "/ws/echo?closedelay=-1", send = "header:Sec-WebSocket-Version", close_when = .Message, close_code = NORMAL, close_timeout = SHORT_CLOSE_TIMEOUT_MS},
-		fmt.printf_alloc(context.temp_allocator, "msg;closed:1006::unclean:err=%d", fmt.value(net.WS_ERROR_CLOSE_TIMEOUT)), RUNS_OF_NO_ANSWER)
+		fmt.temp("msg;closed:1006::unclean:err={}", net.WS_ERROR_CLOSE_TIMEOUT), RUNS_OF_NO_ANSWER)
 }
 
 @(test)

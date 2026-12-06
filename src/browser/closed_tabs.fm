@@ -27,7 +27,7 @@ closed_path :: proc(app: ^App) -> string { return profile.closed_path(app.profil
 // The session of the run before goes on the list, without the tabs this start already reopened (browser.tabs.restore_pinned).
 @(private = "file")
 closed_take_session :: proc(app: ^App) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, session_path(app))
+	data, err := os.read_entire_file(session_path(app), context.temp_allocator)
 	if err != .None { return }
 	windows, ok := session_windows_of(app, string(data))
 	if !ok { return }
@@ -42,7 +42,7 @@ closed_take_session :: proc(app: ^App) {
 	c := &app.closed
 	if n := len(c.items); n > 0 && c.items.data[n - 1].text == text { return }   // (it went on the list in a run that ended before writing session.txt)
 	front := windows[0].tabs[windows[0].current]
-	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), tabs = tabs, address = strings.clone_or_empty(context.allocator, front.url), title = strings.clone_or_empty(context.allocator, session_tab_title(front)), text = strings.clone_or_empty(context.allocator, text)},
+	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), tabs = tabs, address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
@@ -56,7 +56,7 @@ closed_load :: proc(app: ^App) {
 // The list as it is (the most recent last).
 closed_items :: proc(app: ^App) -> []Closed_Item {
 	closed_load(app)
-	return collections.array_alloc_slice(&app.closed.items)
+	return collections.to_slice(&app.closed.items)
 }
 
 // Writes closed.txt when it changed (session_save), on the blocking pool.
@@ -72,9 +72,9 @@ closed_tab_push :: proc(app: ^App, w: ^Browser_Window, t: ^Tab, index: int) {
 	st := session_tab_of(t)
 	if session_tab_blank(st) { return }
 	groups: []Session_Group
-	if gi := group_index(collections.array_alloc_slice(&w.groups), t.group); gi >= 0 { groups = session_groups_of(collections.array_alloc_slice(&w.groups)[gi:gi + 1]) }
+	if gi := group_index(collections.to_slice(&w.groups), t.group); gi >= 0 { groups = session_groups_of(collections.to_slice(&w.groups)[gi:gi + 1]) }
 	text := session_text_of(app, {{tabs = {st}, groups = groups}})
-	profile.closed_append(&app.closed, {kind = .Tab, at_ms = now_ms(), index = index, tabs = 1, address = strings.clone_or_empty(context.allocator, st.url), title = strings.clone_or_empty(context.allocator, t.title), text = strings.clone_or_empty(context.allocator, text)},
+	profile.closed_append(&app.closed, {kind = .Tab, at_ms = now_ms(), index = index, tabs = 1, address = (strings.clone(st.url, context.allocator) or_else ""), title = (strings.clone(t.title, context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
@@ -88,7 +88,7 @@ closed_window_push :: proc(app: ^App, w: ^Browser_Window) {
 	if !worth { return }
 	front := sw.tabs[sw.current]
 	text := session_text_of(app, {sw}, rects = true)
-	profile.closed_append(&app.closed, {kind = .Window, at_ms = now_ms(), tabs = len(sw.tabs), address = strings.clone_or_empty(context.allocator, front.url), title = strings.clone_or_empty(context.allocator, session_tab_title(front)), text = strings.clone_or_empty(context.allocator, text)},
+	profile.closed_append(&app.closed, {kind = .Window, at_ms = now_ms(), tabs = len(sw.tabs), address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)
 }
 
@@ -113,7 +113,7 @@ closed_item_open :: proc(app: ^App, item: Closed_Item) -> bool {
 		wnd := active_window(app)
 		lone := wnd.tabs.count == 1 && session_tab_blank(session_tab_of(wnd.tabs.data[0])) ? wnd.tabs.data[0] : nil
 		session_open_tabs(app, first.tabs, first.current, first.groups)
-		for t, i in collections.array_alloc_slice(&wnd.tabs) { if t == lone { tab_close(app, i); break } }
+		for t, i in collections.to_slice(&wnd.tabs) { if t == lone { tab_close(app, i); break } }
 		if len(windows) > 1 { session_open_later(app, item.text, from = 1) }
 	}
 	return true
@@ -146,8 +146,8 @@ closed_item_label :: proc(item: Closed_Item) -> string {
 	title := item.title != "" ? item.title : default_tab_title(item.address, context.temp_allocator)
 	switch item.kind {
 	case .Tab:     return title
-	case .Window:  return fmt.printf_alloc(context.temp_allocator, "Window: %s (%d tabs)", fmt.value(title), fmt.value(item.tabs))
-	case .Session: return fmt.printf_alloc(context.temp_allocator, "Previous session (%d tabs)", fmt.value(item.tabs))
+	case .Window:  return fmt.temp("Window: {} ({} tabs)", title, item.tabs)
+	case .Session: return fmt.temp("Previous session ({} tabs)", item.tabs)
 	}
 	return title
 }

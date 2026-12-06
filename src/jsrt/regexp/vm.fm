@@ -11,7 +11,7 @@ uni :: #import "../unicode"
 
 @(private)
 vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
-	code := collections.array_alloc_slice(&vm.re.bytecode)
+	code := collections.to_slice(&vm.re.bytecode)
 	pc := start_pc
 	pos := start_pos
 
@@ -127,10 +127,10 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 			}
 
 		case .Push_Char_Pos:
-			collections.array_alloc_append(&vm.guards, pos)
+			collections.append(&vm.guards, pos)
 
 		case .Check_Advance:
-			last := collections.array_alloc_pop_or_zero(&vm.guards)
+			last := (collections.pop(&vm.guards) or_else {})
 			if pos == last {
 				// Empty iteration: do not loop forever. Fail this path.
 				if !backtrack(vm, &pc, &pos) { return .No_Match }
@@ -183,9 +183,9 @@ vm_run :: proc(vm: ^VM, start_pc: int, start_pos: int) -> Exec_Status {
 @(private)
 push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
 	if vm.stack.count >= vm.max_stack { return false }
-	snap := memory.allocator_make_slice(vm.allocator, int, len(vm.caps))
+	snap := (memory.make_slice(int, len(vm.caps), vm.allocator) or_else nil)
 	copy(snap, vm.caps)
-	collections.array_alloc_append(&vm.stack, Backtrack{pc = pc, pos = pos, caps = snap, guard_len = vm.guards.count})
+	collections.append(&vm.stack, Backtrack{pc = pc, pos = pos, caps = snap, guard_len = vm.guards.count})
 	return true
 }
 
@@ -193,11 +193,11 @@ push_backtrack :: proc(vm: ^VM, pc, pos: int) -> bool {
 @(private)
 backtrack :: proc(vm: ^VM, pc: ^int, pos: ^int) -> bool {
 	if vm.stack.count == 0 { return false }
-	bt := collections.array_alloc_pop_or_zero(&vm.stack)
+	bt := (collections.pop(&vm.stack) or_else {})
 	pc^ = bt.pc
 	pos^ = bt.pos
 	copy(vm.caps, bt.caps)
-	memory.allocator_free_slice(vm.allocator, bt.caps)
-	_ = collections.array_alloc_resize(&vm.guards, bt.guard_len)
+	memory.free(bt.caps, vm.allocator)
+	_ = collections.resize(&vm.guards, bt.guard_len)
 	return true
 }

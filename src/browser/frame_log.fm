@@ -17,7 +17,7 @@ Frame_Log :: struct {
 }
 
 frame_log_presented :: proc(app: ^App, at_once: bool) {
-	app.frame_log.at[app.frame_log.n % FRAME_LOG_CAP] = os.tick_now().nanoseconds
+	app.frame_log.at[app.frame_log.n % FRAME_LOG_CAP] = i64(time.monotonic_now())
 	app.frame_log.n += 1
 	app.frame_log.presented += 1
 	if at_once { app.frame_log.at_once += 1 }
@@ -35,7 +35,7 @@ frame_log_intervals :: proc(app: ^App, allocator: Allocator = context.temp_alloc
 	kept := min(app.frame_log.n, FRAME_LOG_CAP)
 	if kept < 2 { return }
 	first := app.frame_log.n - kept
-	gaps := memory.allocator_make_slice(allocator, f64, int(kept - 1))
+	gaps := (memory.make_slice(f64, int(kept - 1), allocator) or_else nil)
 	for i in 1 ..< kept {
 		a := app.frame_log.at[(first + i - 1) % FRAME_LOG_CAP]
 		b := app.frame_log.at[(first + i) % FRAME_LOG_CAP]

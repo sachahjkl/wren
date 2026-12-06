@@ -13,7 +13,7 @@
 
 #import "trame:flate"
 sha2 :: #import "std:crypto"
-endian :: #import "std:encoding/base"
+endian :: #import "std:bytes"
 #import "std:hash"
 #import "std:os"
 #import "std:strings"
@@ -121,8 +121,8 @@ pb_next :: proc(b: []byte, i: ^int) -> (field: u64, data: []byte, ok: bool) {
 @(private = "file")
 crx_public_key :: proc(header: []byte) -> []byte {
 	crx_id: []byte
-	keys := collections.array_alloc_make(context.temp_allocator, []byte, 4)
-	ecdsa := collections.array_alloc_make(context.temp_allocator, []byte, 2)
+	keys := collections.array_make([]byte, 4, context.temp_allocator)
+	ecdsa := collections.array_make([]byte, 2, context.temp_allocator)
 	i := 0
 	for {
 		field, data, ok := pb_next(header, &i)
@@ -134,7 +134,7 @@ crx_public_key :: proc(header: []byte) -> []byte {
 				f, d, fok := pb_next(data, &j)
 				if !fok { break }
 				if f != 1 || len(d) == 0 { continue }
-				if field == 2 { collections.array_alloc_append(&keys, d) } else { collections.array_alloc_append(&ecdsa, d) }
+				if field == 2 { collections.append(&keys, d) } else { collections.append(&ecdsa, d) }
 			}
 		case 10000:  // signed_header_data: SignedData {1: crx_id}
 			j := 0
@@ -145,9 +145,9 @@ crx_public_key :: proc(header: []byte) -> []byte {
 			}
 		}
 	}
-	collections.array_alloc_append_slice(&keys, collections.array_alloc_slice(&ecdsa))
+	collections.append_slice(&keys, collections.to_slice(&ecdsa))
 	if len(crx_id) == 16 {
-		for k in collections.array_alloc_slice(&keys) {
+		for k in collections.to_slice(&keys) {
 			c: sha2.Sha256_State
 			c = sha2.sha256_init()
 			sha2.sha256_update(&c, k)
@@ -192,8 +192,8 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 	if count == 0xFFFF || cd_size == 0xFFFFFFFF || cd_at == 0xFFFFFFFF { return nil, .Unsupported }
 	if int(count) > s.package_max_files { return nil, .Too_Many_Files }
 	if int(cd_at) + int(cd_size) > len(z) { return nil, .Corrupt }
-	out := collections.array_alloc_make(context.temp_allocator, Zip_Entry, int(count))
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, int(count))
+	out := collections.array_make(Zip_Entry, int(count), context.temp_allocator)
+	seen := collections.map_make(string, bool, int(count), context.temp_allocator)
 	total: i64
 	at := int(cd_at)
 	for _ in 0 ..< int(count) {
@@ -222,14 +222,14 @@ zip_entries :: proc(z: []byte, s: ^Settings) -> ([]Zip_Entry, Archive_Error) {
 		name, nok := package_path_normalize(raw, context.temp_allocator)
 		if !nok || name == "" { return nil, .Bad_Entry }
 		if method != 0 && method != 8 { return nil, .Unsupported }
-		lower := strings.to_lower_alloc(context.temp_allocator, name)
-		if collections.map_alloc_get_or_zero(&seen, lower) { return nil, .Bad_Entry }   // the same file twice (case-insensitive for Windows): which one wins is ambiguous
-		collections.map_alloc_set(&seen, lower, true)
+		lower := (strings.to_lower(name, context.temp_allocator) or_else "")
+		if (collections.get(&seen, lower) or_else {}) { return nil, .Bad_Entry }   // the same file twice (case-insensitive for Windows): which one wins is ambiguous
+		collections.set(&seen, lower, true)
 		total += i64(size)
 		if total > s.package_max_bytes { return nil, .Too_Large }
-		collections.array_alloc_append(&out, Zip_Entry{name = name, method = method, crc = crc, packed = int(packed), size = int(size), local = int(local)})
+		collections.append(&out, Zip_Entry{name = name, method = method, crc = crc, packed = int(packed), size = int(size), local = int(local)})
 	}
-	return collections.array_alloc_slice(&out), .None
+	return collections.to_slice(&out), .None
 }
 
 // The bytes of one entry (inflated, checked against its CRC-32). The caller frees them (allocator).
@@ -246,15 +246,15 @@ archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.a
 	switch {
 	case e.size == 0:
 		if e.packed > 2 { return nil, .Corrupt }   // (an empty file: nothing, or the 2 bytes of an empty deflate block)
-		out = memory.allocator_make_slice(allocator, byte, 0)
+		out = (memory.make_slice(byte, 0, allocator) or_else nil)
 	case e.method == 0:
 		if e.packed != e.size { return nil, .Corrupt }
-		out = memory.allocator_make_slice(allocator, byte, e.size)
+		out = (memory.make_slice(byte, e.size, allocator) or_else nil)
 		copy(out, src)
 	case e.method == 8:
 		inflated, derr := flate.inflate(.Raw, src, e.size, allocator)
 		if derr != .None || len(inflated) != e.size {
-			memory.allocator_free_slice(allocator, inflated)
+			memory.free(inflated, allocator)
 			return nil, .Corrupt
 		}
 		out = inflated
@@ -262,7 +262,7 @@ archive_read :: proc(a: ^Archive, e: Zip_Entry, allocator: Allocator = context.a
 		return nil, .Unsupported
 	}
 	if hash.crc32(out) != e.crc {
-		memory.allocator_free_slice(allocator, out)
+		memory.free(out, allocator)
 		return nil, .Corrupt
 	}
 	return out, .None
@@ -279,10 +279,10 @@ archive_find :: proc(a: ^Archive, name: string) -> (Zip_Entry, bool) {
 // are given back once written: the unpack holds one file at a time, not the whole package.
 archive_unpack :: proc(a: ^Archive, dest: string) -> Archive_Error {
 	rm_tree :: proc(p: string) { _ = base.remove_tree(p) }
-	move_dir :: proc(from, to: string) -> bool { return os.rename_err(from, to) == .None }
+	move_dir :: proc(from, to: string) -> bool { return os.rename(from, to) == .None }
 
-	tmp := (strings.concatenate(context.temp_allocator, []string{dest, ".unpack.", base.unique_name(context.temp_allocator)}) or_else "")
-	if os.make_directory_all_err(tmp) != .None { return .Write_Failed }
+	tmp := (strings.concatenate([]string{dest, ".unpack.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	if os.make_directory_all(tmp) != .None { return .Write_Failed }
 	staged := true
 	defer if staged { rm_tree(tmp) }
 
@@ -290,15 +290,15 @@ archive_unpack :: proc(a: ^Archive, dest: string) -> Archive_Error {
 	for e in a.entries {
 		data, err := archive_read(a, e, pa)
 		if err != .None { return err }
-		path := (strings.concatenate(context.temp_allocator, []string{tmp, "/", e.name}) or_else "")
+		path := (strings.concatenate([]string{tmp, "/", e.name}, context.temp_allocator) or_else "")
 		ok := true
-		if i := strings.last_index_byte(path, '/'); i > len(tmp) { ok = os.make_directory_all_err(path[:i]) == .None }
-		if ok { ok = os.write_entire_file(path, data) }
-		memory.allocator_free_slice(pa, data)
+		if i := strings.last_index_byte(path, '/'); i > len(tmp) { ok = os.make_directory_all(path[:i]) == .None }
+		if ok { ok = os.write_entire_file(path, data) == .None }
+		memory.free(data, pa)
 		if !ok { return .Write_Failed }
 	}
-	if os.path_exists(dest) {
-		bak := (strings.concatenate(context.temp_allocator, []string{dest, ".old.", base.unique_name(context.temp_allocator)}) or_else "")
+	if os.exists(dest) {
+		bak := (strings.concatenate([]string{dest, ".old.", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
 		if move_dir(dest, bak) {
 			if !move_dir(tmp, dest) {
 				_ = move_dir(bak, dest)
@@ -324,7 +324,7 @@ archive_id :: proc(a: ^Archive, abs_path: string, s: ^Settings, allocator: Alloc
 	if a.public_key != nil { return id_from_bytes(a.public_key, allocator) }
 	if e, ok := archive_find(a, "manifest.json"); ok && e.size <= s.manifest_max_bytes {
 		if raw, err := archive_read(a, e, context.temp_allocator); err == .None {
-			probe_problems := collections.array_alloc_make(context.temp_allocator, Problem, 4)
+			probe_problems := collections.array_make(Problem, 4, context.temp_allocator)
 			probe, _ := manifest_parse(string(raw), nil, s, &probe_problems, context.temp_allocator)
 			if probe.key != "" {
 				if kid, kok := id_from_key(probe.key, allocator); kok { return kid }
@@ -337,9 +337,9 @@ archive_id :: proc(a: ^Archive, abs_path: string, s: ^Settings, allocator: Alloc
 // The folder a packed extension is unpacked into: <profile>/extensions/<id>/package, or a folder of the system's
 // temporary folder when the profile is not kept (temp allocator).
 archive_dest :: proc(profile_dir, id: string) -> string {
-	if profile_dir != "" { return (strings.concatenate(context.temp_allocator, []string{extension_profile_dir(profile_dir, id), "/package"}) or_else "") }
+	if profile_dir != "" { return (strings.concatenate([]string{extension_profile_dir(profile_dir, id), "/package"}, context.temp_allocator) or_else "") }
 	tmp := os.temp_directory(context.temp_allocator) or_else "."
-	return (strings.concatenate(context.temp_allocator, []string{tmp, "/wren-extensions/", id, "/package"}) or_else "")
+	return (strings.concatenate([]string{tmp, "/wren-extensions/", id, "/package"}, context.temp_allocator) or_else "")
 }
 
 // Installs a .zip or .crx file (a blocking call): it is read, checked, unpacked, then loaded as image_load loads a
@@ -347,20 +347,20 @@ archive_dest :: proc(profile_dir, id: string) -> string {
 archive_install :: proc(path: string, s: Settings, ui_language: string, profile_dir: string) -> (r: Load_Result) {
 	pa := base.process_allocator()
 	settings := s
-	abs, aerr := os.get_absolute_path(path, context.temp_allocator)
+	abs, aerr := os.absolute_path(path, context.temp_allocator)
 	if aerr != .None { abs = path }
-	abs, _ = strings.replace_all(context.temp_allocator, abs, "\\", "/")
+	abs, _ = strings.replace_all(abs, "\\", "/", context.temp_allocator)
 	fi, serr := os.stat(abs, context.temp_allocator)
-	if serr != .None { r.error = strings.clone_or_empty(pa, archive_error_text(.Unreadable)); return }
-	if fi.size > settings.package_max_bytes { r.error = strings.clone_or_empty(pa, archive_error_text(.Too_Large)); return }
-	data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(pa, abs)
-	if rerr != .None { r.error = strings.clone_or_empty(pa, archive_error_text(.Unreadable)); return }
-	defer memory.allocator_free_slice(pa, data)
+	if serr != .None { r.error = (strings.clone(archive_error_text(.Unreadable), pa) or_else ""); return }
+	if fi.size > settings.package_max_bytes { r.error = (strings.clone(archive_error_text(.Too_Large), pa) or_else ""); return }
+	data, rerr := os.read_entire_file(abs, pa)
+	if rerr != .None { r.error = (strings.clone(archive_error_text(.Unreadable), pa) or_else ""); return }
+	defer memory.free(data, pa)
 	a, err := archive_open(data, &settings)
-	if err != .None { r.error = strings.clone_or_empty(pa, archive_error_text(err)); return }
+	if err != .None { r.error = (strings.clone(archive_error_text(err), pa) or_else ""); return }
 	id := archive_id(&a, abs, &settings, context.temp_allocator)
 	dest := archive_dest(profile_dir, id)
-	if uerr := archive_unpack(&a, dest); uerr != .None { r.error = strings.clone_or_empty(pa, archive_error_text(uerr)); return }
+	if uerr := archive_unpack(&a, dest); uerr != .None { r.error = (strings.clone(archive_error_text(uerr), pa) or_else ""); return }
 	r = image_load(dest, s, ui_language, profile_dir, id)
 	r.source = a.public_key != nil ? .Crx : .Zip
 	return

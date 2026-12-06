@@ -15,11 +15,11 @@
 // is gone, cannot hang the thread or the page. A realm that stays busy past the limit is given up on: Worklet_Stalled tells
 // the page, which stops it (its nodes then fire processorerror).
 
+#import "base:intrinsics"
 #import "std:sync"
 time :: #import "std:temporal"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // What a realtime quantum waits for the realm: half of what is queued ahead of the device, within these bounds.
 WORKLET_DEADLINE_MIN :: 5 * time.Millisecond
@@ -55,7 +55,7 @@ Worklet :: struct {
 	quantum_sent: u64,       // `sent` when the last quantum ended
 	taken:     u64,          // of the one running
 	status:    Worklet_Status,
-	stalled_at: time.Tick,   // when the realm first failed to answer (0: it answers)
+	stalled_at: time.Monotonic_Instant,   // when the realm first failed to answer (0: it answers)
 	stall_told: bool,
 	processor: i32,
 	frame:     i64,
@@ -77,7 +77,7 @@ worklet_attach :: proc(g: ^Graph, stall_limit: time.Duration) -> ^Worklet {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	graph_guard(g)
 	if g.worklet != nil { return nil }
-	w := memory.allocator_new(context.allocator, Worklet)
+	w, _ := memory.new(Worklet, context.allocator)
 	w.refs = 2
 	w.rate = g.rate
 	w.stall_limit = stall_limit
@@ -85,15 +85,15 @@ worklet_attach :: proc(g: ^Graph, stall_limit: time.Duration) -> ^Worklet {
 	return w
 }
 
-worklet_retain :: proc(w: ^Worklet) { sync.atomic_add(&w.refs, 1) }
+worklet_retain :: proc(w: ^Worklet) { intrinsics.atomic_add(&w.refs, 1) }
 
 worklet_release :: proc(w: ^Worklet) {
-	if w == nil || sync.atomic_sub(&w.refs, 1) != 1 { return }
+	if w == nil || intrinsics.atomic_sub(&w.refs, 1) != 1 { return }
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	collections.array_alloc_destroy(&w.layout)
-	collections.array_alloc_destroy(&w.samples)
-	collections.array_alloc_destroy(&w.dropped)
-	memory.allocator_free_ptr(context.allocator, w)
+	collections.destroy(&w.layout)
+	collections.destroy(&w.samples)
+	collections.destroy(&w.dropped)
+	memory.free(w, context.allocator)
 }
 
 // A new node for a registered processor. -1: refused.
@@ -105,12 +105,12 @@ worklet_node_create :: proc(g: ^Graph, inputs, outputs, params: int, processor: 
 	if len(output_channels) != 0 && len(output_channels) != outputs { return -1 }
 	for c in output_channels { if c < 1 || c > MAX_CHANNELS { return -1 } }
 	n := add_node(g, .Worklet, inputs, outputs)
-	d := memory.allocator_new(context.allocator, Worklet_Data)
+	d, _ := memory.new(Worklet_Data, context.allocator)
 	d.processor, d.keep_alive = processor, true
-	d.output_channels = memory.allocator_make_slice(context.allocator, i32, outputs)
+	d.output_channels, _ = memory.make_slice(i32, outputs, context.allocator)
 	copy(d.output_channels, output_channels)
 	n.data = d
-	n.params = memory.allocator_make_slice(context.allocator, Param, params)
+	n.params, _ = memory.make_slice(Param, params, context.allocator)
 	for &p in n.params { param_init(&p, 0, -PARAM_MAX, PARAM_MAX, true) }
 	return n.id
 }
@@ -126,13 +126,13 @@ worklet_data_destroy :: proc(g: ^Graph, d: ^Worklet_Data) {
 	if w := g.worklet; w != nil {
 		sync.mutex_lock(&w.mu)
 		if !w.dead {
-			collections.array_alloc_append(&w.dropped, d.processor)
+			collections.append(&w.dropped, d.processor)
 			if w.wake != nil { w.wake(w.wake_user) }
 		}
 		sync.mutex_unlock(&w.mu)
 	}
-	memory.allocator_free_slice(context.allocator, d.output_channels)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.output_channels, context.allocator)
+	memory.free(d, context.allocator)
 }
 
 // The channels an output gives: what the page asked for, the input's with one input and one output, else one.
@@ -159,7 +159,7 @@ worklet_param_length :: proc(p: ^Param) -> int {
 // (Graph.mu held, the realm not running) One request: the node's inputs and params as the realm will read them.
 @(private = "file")
 worklet_request :: proc(g: ^Graph, n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
-	_ = collections.array_alloc_resize(&w.layout, WORKLET_LAYOUT_HEADER + len(n.inputs) + len(n.outputs) + len(n.params))
+	_ = collections.resize(&w.layout, WORKLET_LAYOUT_HEADER + len(n.inputs) + len(n.outputs) + len(n.params))
 	w.layout.data[0], w.layout.data[1], w.layout.data[2], w.layout.data[3] = d.processor, i32(len(n.inputs)), i32(len(n.outputs)), i32(len(n.params))
 	total := 0
 	at := WORKLET_LAYOUT_HEADER
@@ -182,17 +182,17 @@ worklet_request :: proc(g: ^Graph, n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
 		at += 1
 		total += c * RENDER_QUANTUM
 	}
-	if total > w.samples.count { _ = collections.array_alloc_resize(&w.samples, total) }
+	if total > w.samples.count { _ = collections.resize(&w.samples, total) }
 	pos := 0
 	for &in_put in n.inputs {
 		if in_put.mix.silent { continue }
 		count := in_put.mix.channels * RENDER_QUANTUM
-		copy(collections.array_alloc_slice(&w.samples)[pos:][:count], in_put.mix.data[:count])
+		copy(collections.to_slice(&w.samples)[pos:][:count], in_put.mix.data[:count])
 		pos += count
 	}
 	for &p in n.params {
 		count := worklet_param_length(&p)
-		copy(collections.array_alloc_slice(&w.samples)[pos:][:count], p.values[:count])
+		copy(collections.to_slice(&w.samples)[pos:][:count], p.values[:count])
 		pos += count
 	}
 	w.processor, w.frame = d.processor, g.frame
@@ -208,7 +208,7 @@ worklet_read_outputs :: proc(n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
 		c := int(w.layout.data[WORKLET_LAYOUT_HEADER + len(n.inputs) + len(n.params) + i])
 		bus_prepare(&o, c)
 		count := c * RENDER_QUANTUM
-		copy(o.data[:count], collections.array_alloc_slice(&w.samples)[pos:][:count])
+		copy(o.data[:count], collections.to_slice(&w.samples)[pos:][:count])
 		pos += count
 	}
 }
@@ -217,8 +217,8 @@ worklet_read_outputs :: proc(n: ^Node, d: ^Worklet_Data, w: ^Worklet) {
 @(private = "file")
 worklet_note_miss :: proc(g: ^Graph, w: ^Worklet) {
 	w.missed = true
-	if w.stalled_at == {} { w.stalled_at = os.tick_now(); return }
-	if os.tick_since(w.stalled_at) >= w.stall_limit { worklet_give_up(g, w) }
+	if w.stalled_at == 0 { w.stalled_at = time.monotonic_now(); return }
+	if time.monotonic_since(w.stalled_at) >= w.stall_limit { worklet_give_up(g, w) }
 }
 
 @(private = "file")
@@ -277,17 +277,17 @@ worklet_run :: proc(g: ^Graph, n: ^Node) {
 	}
 	sync.mutex_unlock(&g.mu)
 	limit := g.offline ? w.stall_limit : clamp(time.Duration(f64(g.thread.latency) / g.rate / 2 * f64(time.Second)), WORKLET_DEADLINE_MIN, WORKLET_DEADLINE_MAX)
-	start := os.tick_now()
+	start := time.monotonic_now()
 	answered := false
 	for {
 		if w.done == number && !w.running { answered = true; break }
-		if w.dead || sync.atomic_load(&g.thread.quit) { break }
-		left := limit - os.tick_since(start)
+		if w.dead || intrinsics.atomic_load(&g.thread.quit) { break }
+		left := limit - time.monotonic_since(start)
 		if left <= 0 { break }
 		sync.cond_wait_with_timeout(&w.cond, &w.mu, left)
 	}
 	status := answered ? w.status : Worklet_Status.None
-	if answered { w.stalled_at = {} }
+	if answered { w.stalled_at = 0 }
 	sync.mutex_unlock(&w.mu)
 	sync.mutex_lock(&g.mu)
 	switch status {
@@ -309,7 +309,7 @@ worklet_run :: proc(g: ^Graph, n: ^Node) {
 		worklet_silence(n, d)
 	case .None:
 		sync.mutex_lock(&w.mu)
-		if w.stalled_at == {} { w.stalled_at = start }   // (it has not answered since this wait began)
+		if w.stalled_at == 0 { w.stalled_at = start }   // (it has not answered since this wait began)
 		worklet_note_miss(g, w)
 		sync.mutex_unlock(&w.mu)
 		worklet_silence(n, d)
@@ -392,7 +392,7 @@ worklet_take :: proc(w: ^Worklet) -> bool {
 worklet_layout :: proc(w: ^Worklet, out: []i32) -> int {
 	if !w.running { return 0 }
 	n := w.layout.count
-	if n <= len(out) { copy(out, collections.array_alloc_slice(&w.layout)) }
+	if n <= len(out) { copy(out, collections.to_slice(&w.layout)) }
 	return n
 }
 
@@ -401,12 +401,12 @@ worklet_frame :: proc(w: ^Worklet) -> i64 { return w.frame }
 // The samples of the request taken, from `at` on (in samples): input and params to the realm, outputs from it.
 worklet_read :: proc(w: ^Worklet, at: int, out: []f32) {
 	if !w.running || at < 0 || at + len(out) > w.samples.count { return }
-	copy(out, collections.array_alloc_slice(&w.samples)[at:][:len(out)])
+	copy(out, collections.to_slice(&w.samples)[at:][:len(out)])
 }
 
 worklet_write :: proc(w: ^Worklet, at: int, values: []f32) {
 	if !w.running || at < 0 || at + len(values) > w.samples.count { return }
-	copy(collections.array_alloc_slice(&w.samples)[at:][:len(values)], values)
+	copy(collections.to_slice(&w.samples)[at:][:len(values)], values)
 }
 
 // The answer of the request taken. The render thread reads the buffers from here on.
@@ -423,7 +423,8 @@ worklet_finish :: proc(w: ^Worklet, status: Worklet_Status) {
 worklet_take_dropped :: proc(w: ^Worklet) -> i32 {
 	sync.mutex_lock(&w.mu); defer sync.mutex_unlock(&w.mu)
 	if w.dropped.count == 0 { return -1 }
-	return collections.array_alloc_pop_or_zero(&w.dropped)
+	v, _ := collections.pop(&w.dropped)
+	return v
 }
 
 worklet_dead :: proc(w: ^Worklet) -> bool {

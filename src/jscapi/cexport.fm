@@ -55,7 +55,7 @@ va_f64 :: proc "contextless" (v: ^Va) -> f64 {
 
 @(private)
 format_va :: proc(f: cstring, area: rawptr, alloc: Allocator) -> string {
-	out := collections.array_alloc_make(alloc, u8, 64)
+	out := collections.array_make(u8, 64, alloc)
 	va := Va{uintptr(area)}
 	fs := string(f)
 	i := 0
@@ -63,7 +63,7 @@ format_va :: proc(f: cstring, area: rawptr, alloc: Allocator) -> string {
 		ch := fs[i]
 		i += 1
 		if ch != '%' {
-			collections.array_alloc_append(&out, ch)
+			collections.append(&out, ch)
 			continue
 		}
 		prec := -1
@@ -80,17 +80,17 @@ format_va :: proc(f: cstring, area: rawptr, alloc: Allocator) -> string {
 		spec := fs[i]
 		i += 1
 		switch spec {
-		case '%': collections.array_alloc_append(&out, '%')
+		case '%': collections.append(&out, '%')
 		case 's':
 			p := cast(cstring)rawptr(uintptr(va_i32(&va)))
 			s := p == nil ? "(null)" : string(p)
 			if prec >= 0 && prec < len(s) {s = s[:prec]}
-			collections.array_alloc_append_slice(&out, transmute([]u8)s)
+			collections.append_slice(&out, transmute([]u8)s)
 		case 'd', 'i':
 			put_int(&out, longs >= 2 ? va_i64(&va) : i64(va_i32(&va)), false)
 		case 'u':
 			put_int(&out, longs >= 2 ? va_i64(&va) : i64(u32(va_i32(&va))), true)
-		case 'c': collections.array_alloc_append(&out, u8(va_i32(&va)))
+		case 'c': collections.append(&out, u8(va_i32(&va)))
 		case 'x', 'X':
 			v := longs >= 2 ? u64(va_i64(&va)) : u64(u32(va_i32(&va)))
 			digits := spec == 'X' ? "0123456789ABCDEF" : "0123456789abcdef"
@@ -102,14 +102,14 @@ format_va :: proc(f: cstring, area: rawptr, alloc: Allocator) -> string {
 				v >>= 4
 				if v == 0 {break}
 			}
-			for k := n - 1; k >= 0; k -= 1 {collections.array_alloc_append(&out, tmp[k])}
+			for k := n - 1; k >= 0; k -= 1 {collections.append(&out, tmp[k])}
 		case 'f', 'g', 'e':
 			_ = va_f64(&va) // numbers are not formatted
-			collections.array_alloc_append(&out, '?')
-		case: collections.array_alloc_append_slice(&out, []u8{'%', spec})
+			collections.append(&out, '?')
+		case: collections.append_slice(&out, []u8{'%', spec})
 		}
 	}
-	return string(collections.array_alloc_slice(&out))
+	return string(collections.to_slice(&out))
 }
 
 @(private)

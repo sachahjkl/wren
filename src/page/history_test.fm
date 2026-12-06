@@ -8,7 +8,7 @@ fmt :: #import "std:format"
 @(private = "file")
 urls_of :: proc(sh: ^Session_History) -> string {
 	s := ""
-	for e, i in collections.array_alloc_slice(&sh.entries) { s = fmt.printf_alloc(context.temp_allocator, "%s%s%s%s", fmt.value(s), fmt.value(i > 0 ? " " : ""), fmt.value(i == sh.index ? "*" : ""), fmt.value(e.url)) }
+	for e, i in collections.array_to_slice(&sh.entries) { s = fmt.temp("{}{}{}{}", s, i > 0 ? " " : "", i == sh.index ? "*" : "", e.url) }
 	return s
 }
 
@@ -76,7 +76,7 @@ history_tree_limits :: proc(t: ^testing.T) {
 	sh: Session_History
 	defer session_destroy(&sh)
 	session_set_limits(&sh, 3, 5)
-	for i in 0 ..< 4 { session_push(&sh, fmt.printf_alloc(context.temp_allocator, "p%d", fmt.value(i)), 1, max_entries = 3) }
+	for i in 0 ..< 4 { session_push(&sh, fmt.temp("p{}", i), 1, max_entries = 3) }
 	testing.expect_value(t, urls_of(&sh), "p1 p2 *p3")   // p0 hidden from the web, kept in the tree
 	testing.expect_value(t, sh.count, 4)
 	session_go(&sh, -2)
@@ -102,7 +102,7 @@ history_joint_steps :: proc(t: ^testing.T) {
 	session_push(&sh, "a", 1)
 	session_push(&sh, "a#top", 1)
 	add := proc(sh: ^Session_History, f: ^Navigable, entry: u64) {
-		collections.array_alloc_append(&sh.steps, Joint_Step{top = sh.current.id, nav = f.id, entry = entry, from = entry - 1})
+		collections.array_append(&sh.steps, Joint_Step{top = sh.current.id, nav = f.id, entry = entry, from = entry - 1})
 		sh.frame_at += 1
 	}
 	add(&sh, f, 2)
@@ -110,7 +110,7 @@ history_joint_steps :: proc(t: ^testing.T) {
 	view :: proc(sh: ^Session_History) -> string {
 		tops, cur := joint_view(sh)
 		s := ""
-		for e, i in tops { s = fmt.printf_alloc(context.temp_allocator, "%s%s%s%s", fmt.value(s), fmt.value(i > 0 ? " " : ""), fmt.value(i == cur ? "*" : ""), fmt.value(e.url)) }
+		for e, i in tops { s = fmt.temp("{}{}{}{}", s, i > 0 ? " " : "", i == cur ? "*" : "", e.url) }
 		return s
 	}
 	testing.expect_value(t, view(&sh), "a a#top a#top *a#top")
@@ -129,7 +129,7 @@ history_joint_steps :: proc(t: ^testing.T) {
 	testing.expect_value(t, view(&sh), "a a#top *a#top")
 	// a frame gone: its steps no longer count
 	g := navigable_new()
-	collections.array_alloc_append(&sh.steps, Joint_Step{top = sh.current.id, nav = g.id, entry = 9, from = 8})
+	collections.array_append(&sh.steps, Joint_Step{top = sh.current.id, nav = g.id, entry = 9, from = 8})
 	testing.expect_value(t, view(&sh), "a a#top *a#top a#top")
 	navigable_free(g)
 	testing.expect_value(t, view(&sh), "a a#top *a#top")

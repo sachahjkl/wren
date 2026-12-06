@@ -37,17 +37,17 @@ Side_Item :: struct {
 // tabs of a collapsed group are left out, and the descendants of a folded tab (tab_tree.odin) unless the current tab
 // (`current`) is one of them. `tree` off: every tab at depth 0. Returns the content's height.
 side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^collections.Array(Side_Item), current := -1, tree: bool = false) -> (height: f32) {
-	collections.array_alloc_clear(out)
+	collections.clear(out)
 	y: f32
 	prev: u64
 	hidden := false
-	depths := memory.allocator_make_slice(context.temp_allocator, int, len(tabs))
+	depths := (memory.make_slice(int, len(tabs), context.temp_allocator) or_else nil)
 	if tree { tree_depths(tabs, depths) }
 	// the folded tabs that are ancestors of the current one fold nothing
-	open_chain := collections.map_alloc_make(context.temp_allocator, u64, bool, 8)
+	open_chain := collections.map_make(u64, bool, 8, context.temp_allocator)
 	if tree && current >= 0 && current < len(tabs) {
 		for id := tabs[current].parent; id != 0; {
-			collections.map_alloc_set(&open_chain, id, true)
+			collections.set(&open_chain, id, true)
 			next: u64 = 0
 			for u in tabs { if u.id == id { next = u.parent; break } }
 			id = next
@@ -60,7 +60,7 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			prev, hidden = t.group, false
 			fold_depth = -1
 			if gi := group_index(groups, t.group); gi >= 0 {
-				collections.array_alloc_append(out, Side_Item{.Header, gi, y, hh, 0})
+				collections.append(out, Side_Item{.Header, gi, y, hh, 0})
 				y += hh
 				hidden = groups[gi].collapsed
 			}
@@ -70,9 +70,9 @@ side_list_layout :: proc(tabs: []^Tab, groups: []Tab_Group, rh, hh: f32, out: ^c
 			if depths[i] > fold_depth { continue }
 			fold_depth = -1
 		}
-		collections.array_alloc_append(out, Side_Item{.Tab, i, y, rh, depths[i]})
+		collections.append(out, Side_Item{.Tab, i, y, rh, depths[i]})
 		y += rh
-		if tree && t.fold && !collections.map_alloc_get_or_zero(&open_chain, t.id) && tree_has_children(tabs, i) { fold_depth = depths[i] }
+		if tree && t.fold && !(collections.get(&open_chain, t.id) or_else {}) && tree_has_children(tabs, i) { fold_depth = depths[i] }
 	}
 	return y
 }
@@ -162,15 +162,15 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	if ui.signal(area).right_clicked { bookmarks_bar_menu(app, ui.mouse_pos()) }   // the wheel; a right click where no tab is (bookmarks_bar.odin)
 	own.strip.area_key = area.key
 	tab_press_follows(wnd, own.sidebar.pins_key, area.key)   // (a pinned tab dragged down into the list: unpinned on the way)
-	total := side_list_layout(collections.array_alloc_slice(&wnd.tabs), collections.array_alloc_slice(&wnd.groups), rh, hh, &own.sidebar.items, wnd.current, app.cfg.tabs_tree)
+	total := side_list_layout(collections.to_slice(&wnd.tabs), collections.to_slice(&wnd.groups), rh, hh, &own.sidebar.items, wnd.current, app.cfg.tabs_tree)
 	if cc != nil {
 		// classic: the feet of the current tab reach beyond its row, above the first and below the last: room for them inside the
 		// clip, else they are cut and the tab's outline does not join the panel's edge line
 		lead := tab_dims(side_tab_metrics(em, ui_scale_of(app), rh, rh)).ext
-		for &it in collections.array_alloc_slice(&own.sidebar.items) { it.y += lead }
+		for &it in collections.to_slice(&own.sidebar.items) { it.y += lead }
 		total += lead * 2
 	}
-	items := collections.array_alloc_slice(&own.sidebar.items)
+	items := collections.to_slice(&own.sidebar.items)
 	if app.active != nil { app.active.zone = {rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, n = n, valid = true} }
 	view_h := area.size.y > 0 ? area.size.y : f32(active_window(app).win.size.y)
 	limit := max(total - view_h, 0)
@@ -203,7 +203,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	tree := app.cfg.tabs_tree
 	first, last := side_visible_items(items, area.view_off.y, area.view_target.y, view_h, rh * 2)
 	dragged := -1
-	for t, i in collections.array_alloc_slice(&wnd.tabs) {
+	for t, i in collections.to_slice(&wnd.tabs) {
 		if !t.pinned && t.id == own.strip.dragged { dragged = i; break }
 	}
 	focused := focused_tab_index(app)
@@ -259,17 +259,17 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 	if dragged >= 0 && drag_y >= 0 {
 		t := wnd.tabs.data[dragged]
 		pins := ui.prev_box("###pins")
-		over_pins := ui.mouse_pos().y < area.rect.min.y - (pinned_count(collections.array_alloc_slice(&wnd.tabs)) > 0 ? 0 : rh * 0.4)
+		over_pins := ui.mouse_pos().y < area.rect.min.y - (pinned_count(collections.to_slice(&wnd.tabs)) > 0 ? 0 : rh * 0.4)
 		if over_pins && pins != nil && ui.mouse_pos().y >= pins.rect.min.y - hh * 2 {
 			tab_set_pinned(app, t, true)
 			own.sidebar.pin_grab = {rh * 0.5, rh * 0.5}
 			own.strip.follow_id = t.id
 		} else {
-			to, g := side_drop(items, collections.array_alloc_slice(&wnd.tabs), collections.array_alloc_slice(&wnd.groups), dragged, drag_y + rh * 0.5)
+			to, g := side_drop(items, collections.to_slice(&wnd.tabs), collections.to_slice(&wnd.groups), dragged, drag_y + rh * 0.5)
 			if to != dragged || g != t.group {
 				t.group = g
-				tree_detach(collections.array_alloc_slice(&wnd.tabs), t)   // tab_tree.odin: moved by hand, out of its tree
-				wnd.current = list_move(collections.array_alloc_slice(&wnd.tabs), dragged, to, wnd.current)
+				tree_detach(collections.to_slice(&wnd.tabs), t)   // tab_tree.odin: moved by hand, out of its tree
+				wnd.current = list_move(collections.to_slice(&wnd.tabs), dragged, to, wnd.current)
 				tabs_fix(app, wnd)
 				own.strip.follow_id = wnd.tabs.data[wnd.current].id   // no jump of the scroll while dragging
 				request_frames(app, 2)
@@ -278,16 +278,16 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 			// before, or one of its ancestors); left, less deep
 			if tree {
 				i := -1
-				for x, k in collections.array_alloc_slice(&wnd.tabs) { if x == t { i = k; break } }
+				for x, k in collections.to_slice(&wnd.tabs) { if x == t { i = k; break } }
 				if own.sidebar.drag_tab != t.id {
-					depths := memory.allocator_make_slice(context.temp_allocator, int, wnd.tabs.count)
-					tree_depths(collections.array_alloc_slice(&wnd.tabs), depths)
+					depths := (memory.make_slice(int, wnd.tabs.count, context.temp_allocator) or_else nil)
+					tree_depths(collections.to_slice(&wnd.tabs), depths)
 					own.sidebar.drag_tab, own.sidebar.drag_depth = t.id, i >= 0 ? depths[i] : 0
 				}
 				if i >= 0 {
 					want := max(own.sidebar.drag_depth + int(math.round(own.sidebar.drag_dx / max(tree_step(app), 1))), 0)
-					if p := tree_parent_at_depth(collections.array_alloc_slice(&wnd.tabs), i, want); p != t.parent {
-						tree_detach(collections.array_alloc_slice(&wnd.tabs), t)
+					if p := tree_parent_at_depth(collections.to_slice(&wnd.tabs), i, want); p != t.parent {
+						tree_detach(collections.to_slice(&wnd.tabs), t)
 						t.parent = p
 						tabs_fix(app, wnd)
 						request_frames(app, 2)
@@ -309,7 +309,7 @@ tabs_frame :: proc(app: ^App) {
 	tab_sound_frame(app)   // tab_sound.odin
 	any_turning := false
 	icon_px := tab_icon_px(app)
-	for t in collections.array_alloc_slice(&wnd.tabs) {
+	for t in collections.to_slice(&wnd.tabs) {
 		tab_refresh(app, t, icon_px)
 		any_turning ||= tab_busy(t) && spinner_turning(app, t)
 		// (an icon not drawn this frame is still in use: favicon_evict keeps what the tabs show)
@@ -324,7 +324,7 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 	own := &wnd.own
 	em := ui.font_size()
 	dpi := ui_scale_of(app)
-	np := pinned_count(collections.array_alloc_slice(&wnd.tabs))
+	np := pinned_count(collections.to_slice(&wnd.tabs))
 	cell := ui.dense(math.round(em * app.favs.cfg.side_row_em))
 	inset := math.round(em * 0.35)
 	cols := side_pin_cols(extent - inset * 2, cell)
@@ -345,15 +345,15 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 	cur := wnd.tabs.data[wnd.current]
 	if ui.parent(box) {
 		ui.spacer(ui.px(content), exact = true)
-		order := collections.array_alloc_make(context.temp_allocator, int, np)
-		for k in 0 ..< np { if k != dragged { collections.array_alloc_append(&order, k) } }
-		if dragged >= 0 { collections.array_alloc_append(&order, dragged) }   // (drawn over the others)
-		for k in collections.array_alloc_slice(&order) {
+		order := collections.array_make(int, np, context.temp_allocator)
+		for k in 0 ..< np { if k != dragged { collections.append(&order, k) } }
+		if dragged >= 0 { collections.append(&order, dragged) }   // (drawn over the others)
+		for k in collections.to_slice(&order) {
 			t := wnd.tabs.data[k]
 			on := t == cur
 			slot := side_pin_slot(k, cols, cell)
 			p: [2]f32
-			kx, ky := ui.key_from_string(box.key, fmt.printf_alloc(context.temp_allocator, "px%d", fmt.value(t.id))), ui.key_from_string(box.key, fmt.printf_alloc(context.temp_allocator, "py%d", fmt.value(t.id)))
+			kx, ky := ui.key_from_string(box.key, fmt.temp("px{}", t.id)), ui.key_from_string(box.key, fmt.temp("py{}", t.id))
 			if k == dragged {
 				p = ui.mouse_pos() - box.rect.min + {0, box.view_off.y} - own.sidebar.pin_grab - {margin, 0}
 				_, _ = ui.anim(kx, p.x, 30, p.x), ui.anim(ky, p.y, 30, p.y)
@@ -408,7 +408,7 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 				}
 				to := side_pin_slot_at(p, cols, np, cell)
 				if to != k {
-					wnd.current = list_move(collections.array_alloc_slice(&wnd.tabs), k, to, wnd.current)
+					wnd.current = list_move(collections.to_slice(&wnd.tabs), k, to, wnd.current)
 					recovery_touch(app)
 				}
 			}
@@ -454,12 +454,12 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 	inside := prev != nil && ui.box_contains(prev, ui.mouse_pos()) && draw.rect_contains(area.rect, ui.mouse_pos())
 
 	// a group's tabs: a rail of its colour on the outer side
-	if gi := group_index(collections.array_alloc_slice(&wnd.groups), t.group); gi >= 0 {
+	if gi := group_index(collections.to_slice(&wnd.groups), t.group); gi >= 0 {
 		th := max(math.round(2.5 * dpi), 2)
 		// (the list's edge, not the row's: a child of the tree is indented, its group's rail is not)
 		rx := app.favs.cfg.position == .Left ? math.round((row_x - indent) * 0.5 - th * 0.5) : math.round(row_x + row_w + (inset - th) * 0.5)
 		ui.next({fixed_x = rx, fixed_y = y, width = ui.px(th), height = ui.px(rh), bg = group_color(wnd.groups.data[gi].color)})
-		ui.build_box({.Draw_Background}, fmt.printf_alloc(context.temp_allocator, "###rail_%d", fmt.value(t.id)))
+		ui.build_box({.Draw_Background}, fmt.temp("###rail_{}", t.id))
 	}
 
 	if !on { ui.push_tags("weak") }
@@ -504,13 +504,13 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 		ui.spacer(ui.px(ix))
 		// tab_tree.odin: a tab with children shows, in its icon's place, a chevron that folds them away: while the pointer
 		// is on the row, and always while they are folded (the icons stay in line by depth)
-		if open >= 0.5 && app.cfg.tabs_tree && tree_has_children(collections.array_alloc_slice(&wnd.tabs), i) && (inside || t.fold) {
+		if open >= 0.5 && app.cfg.tabs_tree && tree_has_children(collections.to_slice(&wnd.tabs), i) && (inside || t.fold) {
 			s := math.round(max(isz, em * 1.2))
 			ui.next({width = ui.px(isz), height = ui.pct(1), axis = .X, cross = .Center})
 			ui.push_parent(ui.build_box({}, "###twisty_slot"))
 			ui.spacer(ui.px(math.round((isz - s) * 0.5)))
 			ui.next({width = ui.px(s), height = ui.px(s), font = app.lucide, font_size = math.round(em * 0.95), text_pad = 0, radius = s * 0.5})
-			tw := ui.build_box({.Clickable, .Draw_Text, .Draw_Hot_Effects, .No_Text_Trunc}, fmt.printf_alloc(ui.frame_allocator(), "%s###twisty", fmt.value(t.fold ? lucide.CHEVRON_RIGHT : lucide.CHEVRON_DOWN)))
+			tw := ui.build_box({.Clickable, .Draw_Text, .Draw_Hot_Effects, .No_Text_Trunc}, fmt.to_string("{}###twisty", t.fold ? lucide.CHEVRON_RIGHT : lucide.CHEVRON_DOWN, allocator = ui.frame_allocator()))
 			tw.text_align = .Center
 			ui.a11y_set(tw, {role = .Button, name = t.fold ? i18n.tr("Show the tabs it opened") : i18n.tr("Fold the tabs it opened"), expanded = !t.fold})
 			ui.pop_parent()
@@ -530,10 +530,10 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 			ui.push_parent(ui.build_box({}, "###titles"))
 			defer ui.pop_parent()
 			title := t.title
-			if strings.contains(title, "###") { title, _ = strings.replace_all(context.temp_allocator, title, "###", "# # #") }
+			if strings.contains(title, "###") { title, _ = strings.replace_all(title, "###", "# # #", context.temp_allocator) }
 			ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
 			ui.a11y({ignore = true})   // (the tab's name)
-			ui.build_box({.Draw_Text}, fmt.printf_alloc(ui.frame_allocator(), "%s###title", fmt.value(title)))
+			ui.build_box({.Draw_Text}, fmt.to_string("{}###title", title, allocator = ui.frame_allocator()))
 			if speaker != .None && open >= 0.5 {
 				if ui.tab_stops(false) { _ = tab_speaker_button(app, t, speaker, math.round(em * 1.45), "###speaker") }
 			}
@@ -591,9 +591,9 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 	own := &wnd.own
 	g := wnd.groups.data[it.index]
 	em := ui.font_size()
-	id := fmt.printf_alloc(context.temp_allocator, "###grp_%d", fmt.value(g.id))
-	y := math.round(ui.anim(ui.key_from_string(area.key, fmt.printf_alloc(context.temp_allocator, "g%d", fmt.value(g.id))), it.y, 30, it.y))
-	label := group_label(g, collections.array_alloc_slice(&wnd.tabs))
+	id := fmt.temp("###grp_{}", g.id)
+	y := math.round(ui.anim(ui.key_from_string(area.key, fmt.temp("g{}", g.id)), it.y, 30, it.y))
+	label := group_label(g, collections.to_slice(&wnd.tabs))
 	ui.next({fixed_x = row_x, fixed_y = y, width = ui.px(row_w), height = ui.px(it.h), axis = .X, cross = .Center, radius = em * 0.45})
 	b := ui.build_box({.Clickable, .Focusable, .Middle_Click, .Draw_Hot_Effects, .Hot_Within, .Clip}, id)
 	ui.a11y_set(b, {name = label, expanded = !g.collapsed})
@@ -629,12 +629,12 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 			} else {
 				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
 				ui.a11y({ignore = true})
-				ui.build_box({.Draw_Text}, fmt.printf_alloc(ui.frame_allocator(), "%s###gname", fmt.value(label)))
+				ui.build_box({.Draw_Text}, fmt.to_string("{}###gname", label, allocator = ui.frame_allocator()))
 				if g.collapsed && g.name != "" {
 					n := 0
-					for t in collections.array_alloc_slice(&wnd.tabs) { if t.group == g.id { n += 1 } }
+					for t in collections.to_slice(&wnd.tabs) { if t.group == g.id { n += 1 } }
 					ui.next({width = ui.text_size(em * 0.3), height = ui.pct(1)})
-					if ui.tags("weak") { ui.build_box({.Draw_Text}, fmt.printf_alloc(ui.frame_allocator(), "%d###gcount", fmt.value(n))) }
+					if ui.tags("weak") { ui.build_box({.Draw_Text}, fmt.to_string("{}###gcount", n, allocator = ui.frame_allocator())) }
 				}
 			}
 			ui.spacer(ui.px(math.round(em * 0.35)))
@@ -645,13 +645,13 @@ sidebar_group_row :: proc(app: ^App, it: Side_Item, row_x, row_w, inset, open: f
 	if sig.double_clicked { group_rename_begin(app, g.id); return }
 	if sig.clicked { group_set_collapsed(app, wnd, g.id, !g.collapsed) }
 	if sig.right_clicked { group_context_menu(app, g.id, ui.mouse_pos()) }
-	tip(sig, g.collapsed ? fmt.printf_alloc(context.temp_allocator, i18n.tr("%s: expand the group"), fmt.value(label)) : fmt.printf_alloc(context.temp_allocator, i18n.tr("%s: collapse the group"), fmt.value(label)))
+	tip(sig, g.collapsed ? fmt.temp(i18n.tr("{}: expand the group"), label) : fmt.temp(i18n.tr("{}: collapse the group"), label))
 }
 
 // Starts editing a group's name in its header (the sidebar opens to its titles if it shows only icons).
 group_rename_begin :: proc(app: ^App, id: u64) {
 	wnd := active_window(app)
-	gi := group_index(collections.array_alloc_slice(&wnd.groups), id)
+	gi := group_index(collections.to_slice(&wnd.groups), id)
 	if gi < 0 { return }
 	s := &wnd.own.sidebar
 	s.renaming, s.rename_focused = id, false
@@ -686,10 +686,10 @@ sidebar_tip :: proc(sig: ui.Signal, t: ^Tab) {
 	if ui.tooltip_beside() {
 		em := ui.font_size()
 		ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.7))})
-		ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###tip", fmt.value(t.title)))
+		ui.label(fmt.to_string("{}###tip", t.title, allocator = ui.frame_allocator()))
 		if t.url != "" && t.url != t.title {
 			ui.next({width = ui.text_size(em * 0.7), height = ui.px(ui.dense(em * 1.5))})
-			if ui.tags("weak") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###tip_url", fmt.value(t.url))) }
+			if ui.tags("weak") { ui.label(fmt.to_string("{}###tip_url", t.url, allocator = ui.frame_allocator())) }
 		}
 	}
 }
@@ -728,14 +728,14 @@ tree_step :: proc(app: ^App) -> f32 {
 // to its children's rows, with a rounded elbow to each. `gap`: where a tab carried over the list makes room (-1: none).
 @(private = "file")
 tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, rh, row_x, row_w, open: f32) {
-	depths := memory.allocator_make_slice(context.temp_allocator, int, len(items))
+	depths := (memory.make_slice(int, len(items), context.temp_allocator) or_else nil)
 	any := false
 	for it, k in items {
 		depths[k] = it.kind == .Tab ? it.depth : -1
 		any ||= it.depth > 0
 	}
 	if !any { return }
-	guides := memory.allocator_make_slice(context.temp_allocator, Tree_Guide, len(items))
+	guides := (memory.make_slice(Tree_Guide, len(items), context.temp_allocator) or_else nil)
 	tree_guides(depths, guides)
 	em := ui.font_size()
 	step := tree_step(app)
@@ -753,7 +753,7 @@ tree_guides_build :: proc(app: ^App, items: []Side_Item, first, last: int, gap, 
 			color = {text.r, text.g, text.b, text.a * 0.42 * clamp((open - 0.5) * 2, 0, 1)}, thick = max(math.round(1.5 * dpi), 1),
 			radius = math.round(em * 0.4), gap = max(math.round(em * 0.12), 1)}
 		ui.next({fixed_x = row_x, fixed_y = y, width = ui.px(w), height = ui.px(rh)})
-		b := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###tree_guide_%d", fmt.value(it.index)))
+		b := ui.build_box({}, fmt.temp("###tree_guide_{}", it.index))
 		b.custom, b.custom_user = tree_guide_draw, look
 	}
 }

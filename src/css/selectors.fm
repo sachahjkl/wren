@@ -43,7 +43,7 @@ ns_match_of :: proc(url: string) -> Ns_Match {
 // The URL a prefix names (prefixes are case-sensitive); false when the sheet declares no such prefix.
 namespace_url :: proc(ns: ^Namespaces, prefix: string) -> (string, bool) {
 	if ns == nil { return "", false }
-	#reverse for p in collections.array_alloc_slice(&ns.prefixes) { if p.prefix == prefix { return p.url, true } }   // (the last declaration wins)
+	#reverse for p in collections.to_slice(&ns.prefixes) { if p.prefix == prefix { return p.url, true } }   // (the last declaration wins)
 	return "", false
 }
 
@@ -150,8 +150,8 @@ specificity_add :: proc(x, y: Specificity) -> Specificity { return {x.a + y.a, x
 array_make_exact :: proc(a: Arena_Alloc, $T: typeid, cap: int) -> collections.Array(T) {
 	out := collections.Array(T){allocator = a}
 	if cap > 0 {
-		buf, ok := memory.allocator_allocate_slice(a, T, cap)
-		if ok {
+		buf, err := memory.make_slice(T, cap, a)
+		if err == .None {
 			out.data = raw_data(buf)
 			out.capacity = cap
 		}
@@ -168,10 +168,10 @@ parse_selector_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List,
 		c, good := parse_complex(trim_values(item), a, parent, parent != nil, ns)
 		if !good { return nil, false }
 		if parent != nil { c = with_implicit_nesting(c, a, parent) }
-		collections.array_alloc_append(&out, c)
+		collections.append(&out, c)
 	}
 	if out.count == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.to_slice(&out), true
 }
 
 // A selector list inside a pseudo-class (:not(), :nth-child(... of S)): `&` resolves to the enclosing rule's selectors, but
@@ -183,10 +183,10 @@ parse_inner_selector_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector
 	for item in items {
 		c, good := parse_complex(trim_values(item), a, parent, false, ns)
 		if !good { return nil, false }
-		collections.array_alloc_append(&out, c)
+		collections.append(&out, c)
 	}
 	if out.count == 0 { return nil, false }
-	return collections.array_alloc_slice(&out), true
+	return collections.to_slice(&out), true
 }
 
 // `&` anywhere in the selector, inside pseudo-class arguments too (`.bar:is(&)`)
@@ -205,12 +205,12 @@ uses_nesting :: proc(c: Complex, depth: int = 0) -> bool {
 @(private)
 with_implicit_nesting :: proc(c: Complex, a: Arena_Alloc, parent: ^Selector_List) -> Complex {
 	if c.leading == .Descendant && uses_nesting(c) { out := c; out.relative = false; return out }   // (no combinator first)
-	lst := memory.allocator_new(a, Selector_List)
+	lst := (memory.new(Selector_List, a) or_else nil)
 	lst^ = parent^
-	first := memory.allocator_make_slice(a, Simple, 1)
+	first := (memory.make_slice(Simple, 1, a) or_else nil)
 	first[0] = Simple{kind = .Nesting, list = lst}
-	compounds := memory.allocator_make_slice(a, Compound, len(c.compounds) + 1)
-	combs := memory.allocator_make_slice(a, Combinator, len(c.combinators) + 1)
+	compounds := (memory.make_slice(Compound, len(c.compounds) + 1, a) or_else nil)
+	combs := (memory.make_slice(Combinator, len(c.combinators) + 1, a) or_else nil)
 	compounds[0] = Compound{first}
 	combs[0] = c.leading
 	for comp, i in c.compounds { compounds[i + 1] = comp }
@@ -227,15 +227,15 @@ parse_forgiving_list :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List
 	items := split_commas(vs, a)
 	out := array_make_exact(a, Complex, len(items))
 	for item in items {
-		if c, good := parse_complex(trim_values(item), a, parent, relative, ns); good { collections.array_alloc_append(&out, c) }
+		if c, good := parse_complex(trim_values(item), a, parent, relative, ns); good { collections.append(&out, c) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 split_commas :: proc(vs: []Value, a: Arena_Alloc) -> [][]Value {
 	n := 1
 	for v in vs { if v.kind == .Token && v.tok.kind == .Comma { n += 1 } }
-	out := memory.allocator_make_slice(a, []Value, int(n))
+	out := (memory.make_slice([]Value, int(n), a) or_else nil)
 	start, k := 0, 0
 	for v, i in vs {
 		if v.kind == .Token && v.tok.kind == .Comma { out[k] = vs[start:i]; k += 1; start = i + 1 }
@@ -292,13 +292,13 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 				}
 				if pe == .Slotted || pe == .Part {
 					if pe == .Slotted {
-						c.slotted = memory.allocator_new(a, Compound)
+						c.slotted = (memory.new(Compound, a) or_else nil)
 						c.slotted^ = s.list^[0].compounds[0]
 					} else {
 						c.parts = s.names
 					}
 					// then pseudo-classes (of the part) and one tree-abiding pseudo-element
-					state := collections.array_alloc_make(a, Simple, 0)
+					state := collections.array_make(Simple, 0, a)
 					for i < len(vs) && !is_ws_value(vs[i]) {
 						s2, pe2, n2, g2 := parse_simple(vs[i:], a, parent, ns)
 						if !g2 { return {}, false }
@@ -313,37 +313,37 @@ parse_complex :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, relat
 							continue
 						}
 						if s2.kind != .Pseudo_Class || c.then_pseudo != .None || pe == .Slotted { return {}, false }
-						collections.array_alloc_append(&state, s2)
+						collections.append(&state, s2)
 					}
-					c.part_state = collections.array_alloc_slice(&state)
+					c.part_state = collections.to_slice(&state)
 					break
 				}
 				for i < len(vs) && !is_ws_value(vs[i]) { // only user-action pseudo-classes may follow
 					s2, _, n2, g2 := parse_simple(vs[i:], a, parent, ns)
 					if !g2 || s2.kind != .Pseudo_Class { return {}, false }
-					collections.array_alloc_append(&simples, s2)
+					collections.append(&simples, s2)
 					i += n2
 				}
 				break
 			}
-			collections.array_alloc_append(&simples, s)
+			collections.append(&simples, s)
 		}
 		if simples.count == 0 && c.pseudo_element == .None { return {}, false }
 		// a default namespace holds for a compound without a type selector too (CSS Namespaces §3: `.c` is `*.c`)
 		if m := default_ns(ns); m != .Any && (simples.count == 0 || simples.data[0].kind != .Type && simples.data[0].kind != .Universal) {
-			collections.array_alloc_inject_at(&simples, 0, Simple{kind = .Universal, ns = m})
+			collections.insert(&simples, 0, Simple{kind = .Universal, ns = m})
 		}
 		if compounds.count > 0 {
-			collections.array_alloc_append(&combs, pending.? if pending != nil else .Descendant)
+			collections.append(&combs, pending.? if pending != nil else .Descendant)
 		}
 		pending = nil
-		collections.array_alloc_append(&compounds, Compound{collections.array_alloc_slice(&simples)})
+		collections.append(&compounds, Compound{collections.to_slice(&simples)})
 	}
 	if pending != nil && pending.? != .Descendant { return {}, false }   // a dangling combinator
 	if c.pseudo_element != .None && pseudo_not_last { return {}, false }   // a pseudo-element ends the selector
 	if compounds.count == 0 { return {}, false }
-	c.compounds = collections.array_alloc_slice(&compounds)
-	c.combinators = collections.array_alloc_slice(&combs)
+	c.compounds = collections.to_slice(&compounds)
+	c.combinators = collections.to_slice(&combs)
 	c.specificity = complex_specificity(c)
 	return c, true
 }
@@ -396,7 +396,7 @@ parse_simple :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, ns: ^N
 				return {}, .None, 0, false
 			case "&":
 				if parent == nil { return Simple{kind = .Nesting}, .None, 1, true }   // top-level &: matches :scope
-				lst := memory.allocator_new(a, Selector_List)
+				lst := (memory.new(Selector_List, a) or_else nil)
 				lst^ = parent^
 				return Simple{kind = .Nesting, list = lst}, .None, 1, true
 			case ".":
@@ -410,8 +410,8 @@ parse_simple :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, ns: ^N
 					if elem, good := pseudo_element_of(vs[2].tok.text); good {
 						if elem != .Highlight { return {}, elem, 3, true }
 						// (a highlight the browser makes: its name in the parts, as a custom one's)
-						names := memory.allocator_make_slice(a, string, 1)
-						names[0] = (strings.concatenate(a, []string{"::", base.ascii_lower(vs[2].tok.text)}) or_else "")
+						names := (memory.make_slice(string, 1, a) or_else nil)
+						names[0] = (strings.concatenate([]string{"::", base.ascii_lower(vs[2].tok.text)}, a) or_else "")
 						return Simple{names = names}, elem, 3, true
 					}
 				}
@@ -422,26 +422,26 @@ parse_simple :: proc(vs: []Value, a: Arena_Alloc, parent: ^Selector_List, ns: ^N
 						// ::slotted(<compound-selector>)
 						arg, good := parse_complex(trim_values(vs[2].children), a, nil, false, ns)
 						if !good || len(arg.compounds) != 1 || arg.pseudo_element != .None { return {}, .None, 0, false }
-						lst := memory.allocator_new(a, Selector_List)
-						lst^ = memory.allocator_make_slice(a, Complex, 1)
+						lst := (memory.new(Selector_List, a) or_else nil)
+						lst^ = (memory.make_slice(Complex, 1, a) or_else nil)
 						lst^[0] = arg
 						return Simple{list = lst}, .Slotted, 3, true
 					case "part":
 						// ::part(<ident>+)
-						names := collections.array_alloc_make(a, string, 0)
+						names := collections.array_make(string, 0, a)
 						for pv in vs[2].children {
 							if is_ws_value(pv) { continue }
 							if pv.kind != .Token || pv.tok.kind != .Ident { return {}, .None, 0, false }
-							collections.array_alloc_append(&names, strings.clone_or_empty(a, pv.tok.text))
+							collections.append(&names, (strings.clone(pv.tok.text, a) or_else ""))
 						}
 						if names.count == 0 { return {}, .None, 0, false }
-						return Simple{names = collections.array_alloc_slice(&names)}, .Part, 3, true
+						return Simple{names = collections.to_slice(&names)}, .Part, 3, true
 					case "highlight":
 						// ::highlight(<custom-highlight-name> | *)
 						args := trim_values(vs[2].children)
 						if len(args) != 1 || args[0].kind != .Token || (args[0].tok.kind != .Ident && !(args[0].tok.kind == .Delim && args[0].tok.text == "*")) { return {}, .None, 0, false }
-						names := memory.allocator_make_slice(a, string, 1)
-						names[0] = strings.clone_or_empty(a, args[0].tok.text)
+						names := (memory.make_slice(string, 1, a) or_else nil)
+						names[0] = (strings.clone(args[0].tok.text, a) or_else "")
 						return Simple{names = names}, .Highlight, 3, true
 					}
 					if functional_pseudo_element(vs[2]) { return {}, .Other_Element, 3, true }
@@ -574,36 +574,36 @@ parse_functional_pseudo :: proc(f: Value, a: Arena_Alloc, parent: ^Selector_List
 		lst, good := parse_inner_selector_list(args, a, parent, ns)
 		if !good { return {}, false }
 		s.pseudo = .Not
-		s.list = memory.allocator_new(a, Selector_List); s.list^ = lst
+		s.list = (memory.new(Selector_List, a) or_else nil); s.list^ = lst
 	case "is", "where", "-webkit-any", "matches", "-webkit-matches":
 		s.pseudo = name == "where" ? .Where : .Is
-		s.list = memory.allocator_new(a, Selector_List); s.list^ = parse_forgiving_list(args, a, parent, false, ns)
+		s.list = (memory.new(Selector_List, a) or_else nil); s.list^ = parse_forgiving_list(args, a, parent, false, ns)
 	case "host", "host-context":
 		// :host(<compound-selector>), :host-context(<compound-selector>)
 		arg, good := parse_complex(args, a, nil, false, ns)
 		if !good || len(arg.compounds) != 1 || arg.pseudo_element != .None { return {}, false }
 		s.pseudo = name == "host" ? .Host : .Host_Context
-		s.list = memory.allocator_new(a, Selector_List)
-		s.list^ = memory.allocator_make_slice(a, Complex, 1)
+		s.list = (memory.new(Selector_List, a) or_else nil)
+		s.list^ = (memory.make_slice(Complex, 1, a) or_else nil)
 		s.list^[0] = arg
 	case "state":
 		// :state(<ident>): a custom state of a custom element (ElementInternals.states)
 		if len(args) != 1 || args[0].kind != .Token || args[0].tok.kind != .Ident { return {}, false }
 		s.pseudo = .State
-		s.name = strings.clone_or_empty(a, args[0].tok.text)
+		s.name = (strings.clone(args[0].tok.text, a) or_else "")
 	case "active-view-transition-type", "current":
 		if len(args) == 0 { return {}, false }
 		s.pseudo = .Never
 	case "has":
 		items := split_commas(args, a)
-		out := collections.array_alloc_make(a, Complex, 0)
+		out := collections.array_make(Complex, 0, a)
 		for item in items {
 			c, good := parse_complex(trim_values(item), a, parent, true, ns)
 			if !good { return {}, false }
-			collections.array_alloc_append(&out, c)
+			collections.append(&out, c)
 		}
 		s.pseudo = .Has
-		s.list = memory.allocator_new(a, Selector_List); s.list^ = collections.array_alloc_slice(&out)
+		s.list = (memory.new(Selector_List, a) or_else nil); s.list^ = collections.to_slice(&out)
 	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
 		// An+B [of S]
 		of_idx := -1
@@ -614,7 +614,7 @@ parse_functional_pseudo :: proc(f: Value, a: Arena_Alloc, parent: ^Selector_List
 			formula = trim_values(args[:of_idx])
 			lst, good := parse_inner_selector_list(trim_values(args[of_idx + 1:]), a, parent, ns)
 			if !good { return {}, false }
-			s.list = memory.allocator_new(a, Selector_List); s.list^ = lst
+			s.list = (memory.new(Selector_List, a) or_else nil); s.list^ = lst
 		}
 		na, nb, good := parse_nth(formula)
 		if !good { return {}, false }
@@ -662,25 +662,25 @@ nth_int :: proc(s: string) -> (int, bool) {
 // An+B microsyntax, from the tokens' text.
 @(private)
 parse_nth :: proc(vs: []Value) -> (a, b: int, ok: bool) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for v in vs {
 		if v.kind != .Token { return 0, 0, false }
 		t := v.tok
 		#partial switch t.kind {
 		case .Whitespace:
-		case .Ident: strings.allocator_builder_append_string(&sb, t.text)
+		case .Ident: strings.builder_write_string(&sb, t.text)
 		case .Number:
-			if t.is_int { if t.has_sign && t.num >= 0 { strings.allocator_builder_append_byte(&sb, '+') }; fmt.printf_builder(&sb, "%d", fmt.value(nth_clamp(t.num))) } else { return 0, 0, false }
+			if t.is_int { if t.has_sign && t.num >= 0 { strings.builder_write_byte(&sb, '+') }; fmt.write(&sb, "{}", nth_clamp(t.num)) } else { return 0, 0, false }
 		case .Dimension:
 			if !t.is_int { return 0, 0, false }
-			if t.has_sign && t.num >= 0 { strings.allocator_builder_append_byte(&sb, '+') }
-			fmt.printf_builder(&sb, "%d%s", fmt.value(nth_clamp(t.num)), fmt.value(t.text))
+			if t.has_sign && t.num >= 0 { strings.builder_write_byte(&sb, '+') }
+			fmt.write(&sb, "{}{}", nth_clamp(t.num), t.text)
 		case .Delim:
-			if t.text == "+" || t.text == "-" { strings.allocator_builder_append_string(&sb, t.text) } else { return 0, 0, false }
+			if t.text == "+" || t.text == "-" { strings.builder_write_string(&sb, t.text) } else { return 0, 0, false }
 		case: return 0, 0, false
 		}
 	}
-	s := base.ascii_lower(strings.allocator_builder_to_string(&sb))
+	s := base.ascii_lower(strings.to_string(&sb))
 	switch s {
 	case "even": return 2, 0, true
 	case "odd": return 2, 1, true
@@ -709,10 +709,10 @@ parse_nth :: proc(vs: []Value) -> (a, b: int, ok: bool) {
 
 @(private)
 parse_attribute :: proc(vs: []Value, a: Arena_Alloc) -> (s: Simple, ok: bool) {
-	all := collections.array_alloc_make(context.temp_allocator, Value, 0)
-	for v in vs { if !is_ws_value(v) { collections.array_alloc_append(&all, v) } }
+	all := collections.array_make(Value, 0, context.temp_allocator)
+	for v in vs { if !is_ws_value(v) { collections.append(&all, v) } }
 	// a namespace prefix: `*|` (any namespace) and `|` (none) name the attributes as stored (a prefix in their name)
-	items := collections.array_alloc_slice(&all)
+	items := collections.to_slice(&all)
 	if len(items) > 2 && is_delim(items[0], "*") && is_delim(items[1], "|") { items = items[2:] } else if len(items) > 1 && is_delim(items[0], "|") { items = items[1:] }
 	if len(items) == 0 || items[0].kind != .Token || items[0].tok.kind != .Ident { return {}, false }
 	s.kind = .Attribute
@@ -740,7 +740,7 @@ parse_attribute :: proc(vs: []Value, a: Arena_Alloc) -> (s: Simple, ok: bool) {
 	if i >= len(items) || items[i].kind != .Token { return {}, false }
 	val := items[i].tok
 	if val.kind != .Ident && val.kind != .String { return {}, false }
-	s.value = strings.clone_or_empty(a, val.text)
+	s.value = (strings.clone(val.text, a) or_else "")
 	i += 1
 	if i < len(items) {
 		if items[i].kind == .Token && items[i].tok.kind == .Ident {

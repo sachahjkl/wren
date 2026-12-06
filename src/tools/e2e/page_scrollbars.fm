@@ -40,11 +40,11 @@ pref_f64 :: proc(s: ^e2e.Session, name: string) -> f64 {
 @(test)
 classic_page_bar_takes_room_and_its_arrows_scroll :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "document.open(); document.write(%q); document.close(); 1", fmt.value(PAGE)))
+	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", PAGE))
 	bar := pref_f64(s, WIDTH_PREF)
 	inner := e2e.eval_f64(s, "innerWidth")
 	client := e2e.eval_f64(s, "document.documentElement.clientWidth")
-	testing.expectf(t, inner - client == bar, "clientWidth is innerWidth less the bar: %v, %v", fmt.value(inner), fmt.value(client))
+	testing.expectf(t, inner - client == bar, "clientWidth is innerWidth less the bar: {}, {}", inner, client)
 	height := e2e.eval_f64(s, "innerHeight")
 
 	// at the end of the page: the footer's last column is dark, the bar's first one is not
@@ -53,22 +53,22 @@ classic_page_bar_takes_room_and_its_arrows_scroll :: proc(t: ^testing.T) {
 	img := e2e.capture(s, {target = .Page})
 	y := int(height) - FOOTER_ROW_UP
 	footer, track := e2e.pixel(img, int(client) - 1, y), e2e.pixel(img, int(client + bar / 2), y)
-	testing.expectf(t, footer[0] <= DARK_MAX && footer[1] <= DARK_MAX && footer[2] <= DARK_MAX, "the footer ends at the bar: (%d,%d,%d,%d)", fmt.value(footer[0]), fmt.value(footer[1]), fmt.value(footer[2]), fmt.value(footer[3]))
-	testing.expectf(t, track[0] >= LIGHT_MIN && track[1] >= LIGHT_MIN && track[2] >= LIGHT_MIN, "the bar is past the footer: (%d,%d,%d,%d)", fmt.value(track[0]), fmt.value(track[1]), fmt.value(track[2]), fmt.value(track[3]))
+	testing.expectf(t, footer[0] <= DARK_MAX && footer[1] <= DARK_MAX && footer[2] <= DARK_MAX, "the footer ends at the bar: ({},{},{},{})", footer[0], footer[1], footer[2], footer[3])
+	testing.expectf(t, track[0] >= LIGHT_MIN && track[1] >= LIGHT_MIN && track[2] >= LIGHT_MIN, "the bar is past the footer: ({},{},{},{})", track[0], track[1], track[2], track[3])
 
 	// the down arrow, at the bottom of the bar: a line; held, more
 	e2e.eval(s, "scrollTo(0, 0); 1")
 	line := pref_f64(s, LINE_PREF)
 	down := e2e.Point{inner - bar / 2, height - bar / 2}
 	e2e.click_at(s, down)
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "scrollY == %v", fmt.value(line)))
+	e2e.wait_js(s, fmt.temp("scrollY == {}", line))
 	e2e.press(s, down)
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "scrollY >= %v", fmt.value(line * HELD_LINES)))
+	e2e.wait_js(s, fmt.temp("scrollY >= {}", line * HELD_LINES))
 	e2e.release(s, down)
 	// the up arrow, at its top, back a line from where the held one stopped
 	held, _ := strconv.parse_f64(e2e.eval(s, STILL, await = true))
 	e2e.click_at(s, {inner - bar / 2, bar / 2})
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "scrollY == %v", fmt.value(held - line)))
+	e2e.wait_js(s, fmt.temp("scrollY == {}", held - line))
 
 	// overlay bars take no room
 	e2e.pref_set(s, OVERLAY_PREF, "true")
@@ -87,10 +87,10 @@ answers_the_pointer :: proc(t: ^testing.T, s: ^e2e.Session, at: e2e.Point, what:
 	rest := shown(s, at)
 	e2e.hover(s, at)
 	over := shown(s, at)
-	testing.expectf(t, over != rest, "%s under the pointer: %v as at rest", fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(over[0]), fmt.value(over[1]), fmt.value(over[2]), fmt.value(over[3]))))
+	testing.expectf(t, over != rest, "{} under the pointer: {} as at rest", what, fmt.temp("[{}, {}, {}, {}]", over[0], over[1], over[2], over[3]))
 	e2e.press(s, at)
 	held := shown(s, at)
-	testing.expectf(t, held != over && held != rest, "%s held: %v, %v under the pointer, %v at rest", fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(held[0]), fmt.value(held[1]), fmt.value(held[2]), fmt.value(held[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(over[0]), fmt.value(over[1]), fmt.value(over[2]), fmt.value(over[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(rest[0]), fmt.value(rest[1]), fmt.value(rest[2]), fmt.value(rest[3]))))
+	testing.expectf(t, held != over && held != rest, "{} held: {}, {} under the pointer, {} at rest", what, fmt.temp("[{}, {}, {}, {}]", held[0], held[1], held[2], held[3]), fmt.temp("[{}, {}, {}, {}]", over[0], over[1], over[2], over[3]), fmt.temp("[{}, {}, {}, {}]", rest[0], rest[1], rest[2], rest[3]))
 	e2e.release(s, at)
 	e2e.hover(s, AWAY)
 	testing.expect_value(t, shown(s, at), rest)
@@ -101,7 +101,7 @@ answers_the_pointer :: proc(t: ^testing.T, s: ^e2e.Session, at: e2e.Point, what:
 @(test)
 a_scroll_bar_answers_the_pointer :: proc(t: ^testing.T) {
 	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = "about:blank"})
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "document.open(); document.write(%q); document.close(); 1", fmt.value(BOX_PAGE)))
+	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", BOX_PAGE))
 	bar := pref_f64(s, WIDTH_PREF)
 	inner := e2e.eval_f64(s, "innerWidth")
 	height := e2e.eval_f64(s, "innerHeight")

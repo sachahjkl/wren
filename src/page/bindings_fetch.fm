@@ -63,10 +63,10 @@ body_stream_vt := Object_VTable{
 				}
 			}
 		}
-		collections.array_alloc_destroy(&s.pending)
-		collections.array_alloc_destroy(&s.reads)
-		memory.allocator_free_string(context.allocator, s.error)
-		memory.allocator_free_ptr(context.allocator, s)
+		collections.array_destroy(&s.pending)
+		collections.array_destroy(&s.reads)
+		memory.free_string(s.error, context.allocator)
+		memory.free_ptr(s, context.allocator)
 	},
 }
 
@@ -76,7 +76,7 @@ stream_get :: proc(p: ^Page, h: u64) -> ^Body_Stream { return (^Body_Stream)(obj
 // A buffer object taking ownership of bytes already counted in p.held.
 @(private)
 buffer_adopt_counted :: proc(p: ^Page, bytes: collections.Array(byte), owner: u32) -> u64 {
-	b := memory.allocator_new(context.allocator, Buffer)
+	b := (memory.new(Buffer, context.allocator) or_else nil)
 	b.bytes = bytes
 	return object_create(p, &buffer_vt, b, owner)
 }
@@ -87,7 +87,7 @@ fetch_ext_attach :: proc(p: ^Page, f: ^Fetch) -> bool {
 	e := f.ext
 	if e.signal == 0 { return true }
 	if aborted, code, reason := signal_aborted(p, e.signal); aborted {
-		f.state, f.error_kind, f.error = 3, .Aborted, strings.clone_or_empty(context.allocator, reason)
+		f.state, f.error_kind, f.error = 3, .Aborted, (strings.clone(reason, context.allocator) or_else "")
 		queue_fetch_failure(p, f, code)
 		return false
 	}
@@ -102,8 +102,8 @@ fetch_abort_algorithm :: proc(p: ^Page, data: u64, signal: u64) {
 	if f.ext != nil { f.ext.algo = 0 }
 	fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
 	_, code, reason := signal_aborted(p, signal)
-	memory.allocator_free_string(context.allocator, f.error)
-	f.state, f.error_kind, f.error = 3, .Aborted, strings.clone_or_empty(context.allocator, reason)
+	memory.free_string(f.error, context.allocator)
+	f.state, f.error_kind, f.error = 3, .Aborted, (strings.clone(reason, context.allocator) or_else "")
 	queue_fetch_failure(p, f, code)
 }
 
@@ -114,11 +114,11 @@ Fetch_Fail_Task :: struct { fetch: base.Handle, code: i64 }
 // guest that called abort(); promise rejections are microtasks anyway, but stay in the same order as the callback API.
 @(private)
 queue_fetch_failure :: proc(p: ^Page, f: ^Fetch, code: i64) {
-	t := memory.allocator_new(context.allocator, Fetch_Fail_Task)
+	t := (memory.new(Fetch_Fail_Task, context.allocator) or_else nil)
 	t^ = {f.self, code}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Fetch_Fail_Task)(data)
-		defer memory.allocator_free_ptr(context.allocator, t)
+		defer memory.free_ptr(t, context.allocator)
 		if pg == nil { return }
 		f := base.pool_get(&pg.fetches, t.fetch)
 		if f == nil { return }
@@ -131,7 +131,7 @@ queue_fetch_failure :: proc(p: ^Page, f: ^Fetch, code: i64) {
 fetch_settle_failure :: proc(p: ^Page, fp: ^Fetch, code: i64) {
 	f := fp
 	e := f.ext
-	msg := strings.clone_or_empty(context.temp_allocator, f.error)
+	msg := (strings.clone(f.error, context.temp_allocator) or_else "")
 	if e == nil || !e.promise_mode {
 		fetch_call_guest(p, f)
 		return
@@ -182,9 +182,9 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 	switch ev.kind {
 	case .Response:
 		f.state, f.status, f.type, f.redirected, f.usable = 1, ev.status, ev.type, ev.redirected, ev.usable
-		f.final_url = strings.clone_or_empty(context.allocator, ev.url)
-		f.status_text = strings.clone_or_empty(context.allocator, ev.status_text)
-		f.headers = strings.clone_or_empty(context.allocator, ev.headers)
+		f.final_url = (strings.clone(ev.url, context.allocator) or_else "")
+		f.status_text = (strings.clone(ev.status_text, context.allocator) or_else "")
+		f.headers = (strings.clone(ev.headers, context.allocator) or_else "")
 		if e.promise_mode {
 			// (with integrity metadata, once the body is there and matches: Done)
 			if e.integrity == "" { promise_resolve(p, e.response, i64(u64(self))) }
@@ -201,18 +201,18 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 		if f.usable && len(data) > 0 {
 			if p.held + len(data) > p.settings.max_fetch_bytes {
 				fetch_abort(p, f)   // in a worker the request is the page's: a message cancels it
-				memory.allocator_free_string(context.allocator, f.error)
-				f.state, f.error, f.error_kind = 3, strings.clone_or_empty(context.allocator, "page fetch memory limit reached"), .Body_Too_Large
+				memory.free_string(f.error, context.allocator)
+				f.state, f.error, f.error_kind = 3, (strings.clone("page fetch memory limit reached", context.allocator) or_else ""), .Body_Too_Large
 				fetch_ext_finished(p, f)
 				fetch_settle_failure(p, f, WEB_ERR_NETWORK)
 				return
 			}
 			p.held += len(data)
 			if s := stream_get(p, e.stream); s != nil {
-				collections.array_alloc_append_slice(&s.pending, data)
+				collections.append_slice(&s.pending, data)
 				stream_pump(p, s)
 			} else {
-				collections.array_alloc_append_slice(&f.body, data)
+				collections.append_slice(&f.body, data)
 			}
 		}
 		if ev.kind == .Data {
@@ -223,9 +223,9 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 		fetch_ext_finished(p, f)
 		if e.promise_mode && e.integrity != "" {
 			// Fetch "main fetch" step 22: a body that does not match its integrity metadata is a network error
-			if !integrity_ok(p, e.integrity, collections.array_alloc_slice(&f.body), !f.usable) {
-				memory.allocator_free_string(context.allocator, f.error)
-				f.state, f.error, f.error_kind = 3, strings.clone_or_empty(context.allocator, "TypeError: Failed to fetch: the response does not match its integrity metadata"), .Transport
+			if !integrity_ok(p, e.integrity, collections.array_to_slice(&f.body), !f.usable) {
+				memory.free_string(f.error, context.allocator)
+				f.state, f.error, f.error_kind = 3, (strings.clone("TypeError: Failed to fetch: the response does not match its integrity metadata", context.allocator) or_else ""), .Transport
 				fetch_settle_failure(p, f, WEB_ERR_NETWORK)
 				return
 			}
@@ -240,8 +240,8 @@ fetch_ext_event :: proc(fp: ^Fetch, ev: Fetch_Update) {
 		}
 	case .Failed:
 		f.state, f.task = 3, base.NIL_HANDLE
-		memory.allocator_free_string(context.allocator, f.error)
-		f.error = strings.clone_or_empty(context.allocator, ev.detail)
+		memory.free_string(f.error, context.allocator)
+		f.error = (strings.clone(ev.detail, context.allocator) or_else "")
 		f.error_kind = ev.error
 		if ev.error != .Transport { log(p, .Error, ev.detail) }
 		fetch_ext_finished(p, f)
@@ -267,7 +267,7 @@ fetch_settle_body :: proc(p: ^Page, f: ^Fetch) {
 	switch e.body_kind {
 	case .None:
 	case .Text:
-		text := url.utf8_decode(collections.array_alloc_slice(&f.body), context.temp_allocator)
+		text := url.utf8_decode(collections.array_to_slice(&f.body), context.temp_allocator)
 		promise_resolve(p, bp, i64(len(text)), text)
 	case .Buffer:
 		body := f.body
@@ -292,8 +292,8 @@ fetch_ext_free :: proc(f: ^Fetch) {
 			if !s.ended && !s.failed { stream_fail(p, s, WEB_ERR_ABORT, "AbortError: the response was released") }
 		}
 	}
-	memory.allocator_free_string(context.allocator, e.integrity)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free_string(e.integrity, context.allocator)
+	memory.free_ptr(e, context.allocator)
 }
 
 ////////////////////////////////
@@ -305,7 +305,7 @@ stream_pump :: proc(p: ^Page, s: ^Body_Stream) {
 	for s.reads.count > 0 {
 		if s.pending.count > 0 {
 			r := s.reads.data[0]
-			collections.array_alloc_ordered_remove(&s.reads, 0)
+			collections.ordered_remove(&s.reads, 0)
 			chunk := s.pending
 			s.pending = {}
 			promise_resolve_object(p, r, buffer_adopt_counted(p, chunk, s.owner))
@@ -313,13 +313,13 @@ stream_pump :: proc(p: ^Page, s: ^Body_Stream) {
 		}
 		if s.failed {
 			r := s.reads.data[0]
-			collections.array_alloc_ordered_remove(&s.reads, 0)
+			collections.ordered_remove(&s.reads, 0)
 			promise_reject(p, r, s.code, s.error)
 			continue
 		}
 		if s.ended {
 			r := s.reads.data[0]
-			collections.array_alloc_ordered_remove(&s.reads, 0)
+			collections.ordered_remove(&s.reads, 0)
 			promise_resolve(p, r, 0, "done")
 			continue
 		}
@@ -331,9 +331,9 @@ stream_pump :: proc(p: ^Page, s: ^Body_Stream) {
 stream_fail :: proc(p: ^Page, s: ^Body_Stream, code: i64, msg: string) {
 	if s.failed || s.ended { return }
 	s.failed, s.code = true, code
-	s.error = strings.clone_or_empty(context.allocator, msg)
+	s.error = (strings.clone(msg, context.allocator) or_else "")
 	p.held -= s.pending.count
-	collections.array_alloc_destroy(&s.pending)
+	collections.array_destroy(&s.pending)
 	s.pending = {}
 	stream_pump(p, s)
 }
@@ -344,22 +344,22 @@ stream_fail :: proc(p: ^Page, s: ^Body_Stream, code: i64, msg: string) {
 // The body of a request: the bytes of `body_buffer` when given, else `body`.
 @(private)
 request_body :: proc(body: Maybe([]u8), body_buffer: Api_Buffer) -> []byte {
-	if body_buffer.data != nil { return collections.array_alloc_slice(&body_buffer.data.bytes) }
+	if body_buffer.data != nil { return collections.array_to_slice(&body_buffer.data.bytes) }
 	return body.? or_else nil
 }
 
 Fetch_promise :: proc(c: ^Call, url: string, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions, integrity: string) -> (u64, Api_Error) {
 	p := c.page
 	pr := promise_create(p, c.owner)
-	e := memory.allocator_new(context.allocator, Fetch_Ext)
-	e^ = Fetch_Ext{promise_mode = true, response = pr, signal = signal.handle, integrity = strings.clone_or_empty(context.allocator, integrity)}
+	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
+	e^ = Fetch_Ext{promise_mode = true, response = pr, signal = signal.handle, integrity = (strings.clone(integrity, context.allocator) or_else "")}
 	fetch_begin(p, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), 0, 0, e)
 	return pr, .None
 }
 
 // The callback API with an abort signal and an optional buffer body.
 Fetch_startWithSignal :: proc(c: ^Call, url: string, callback: u32, user: i32, method: string, headers: string, body: Maybe([]u8), body_buffer: Api_Buffer, signal: Api_AbortSignal, options: Api_FetchOptions) -> (u64, Api_Error) {
-	e := memory.allocator_new(context.allocator, Fetch_Ext)
+	e := (memory.new(Fetch_Ext, context.allocator) or_else nil)
 	e^ = Fetch_Ext{signal = signal.handle}
 	return fetch_begin(c.page, c.owner, url, method, headers, request_body(body, body_buffer), fetch_options_pack(options), callback, u32(user), e), .None
 }
@@ -372,7 +372,7 @@ consume_body :: proc(c: ^Call, r: Api_Fetch, kind: Body_Kind) -> u64 {
 	f := r.data
 	if f.ext == nil {
 		if f.state < 2 { promise_reject(p, pr, WEB_ERR_INVALID_STATE, "InvalidStateError: the body is still loading (use Fetch_promise)"); return pr }
-		f.ext = memory.allocator_new(context.allocator, Fetch_Ext)
+		f.ext = (memory.new(Fetch_Ext, context.allocator) or_else nil)
 		f.ext.promise_mode = true
 	}
 	e := f.ext
@@ -398,18 +398,18 @@ Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
 	p := c.page
 	f := response.data
 	if f.ext == nil {
-		f.ext = memory.allocator_new(context.allocator, Fetch_Ext)
+		f.ext = (memory.new(Fetch_Ext, context.allocator) or_else nil)
 		f.ext.promise_mode = true
 	}
 	e := f.ext
 	if e.body_used { return 0, fail(c, .Type, "TypeError: body already used") }
 	e.body_used = true
-	s := memory.allocator_new(context.allocator, Body_Stream)
+	s := (memory.new(Body_Stream, context.allocator) or_else nil)
 	s.page, s.fetch, s.owner = p, f.self, c.owner
 	s.pending = f.body       // what arrived already is the first chunk
 	f.body = {}
 	s.ended = f.state == 2
-	if f.state == 3 { s.failed, s.code, s.error = true, f.error_kind == .Aborted ? WEB_ERR_ABORT : WEB_ERR_NETWORK, strings.clone_or_empty(context.allocator, f.error) }
+	if f.state == 3 { s.failed, s.code, s.error = true, f.error_kind == .Aborted ? WEB_ERR_ABORT : WEB_ERR_NETWORK, (strings.clone(f.error, context.allocator) or_else "") }
 	e.stream = object_create(p, &body_stream_vt, s, s.owner)
 	return e.stream, .None
 }
@@ -417,7 +417,7 @@ Response_body :: proc(c: ^Call, response: Api_Fetch) -> (u64, Api_Error) {
 Stream_read :: proc(c: ^Call, stream: Api_ReadableStream) -> u64 {
 	p := c.page
 	pr := promise_create(p, c.owner)
-	collections.array_alloc_append(&stream.data.reads, pr)
+	collections.array_append(&stream.data.reads, pr)
 	stream_pump(p, stream.data)
 	return pr
 }
@@ -432,7 +432,7 @@ Stream_cancel :: proc(c: ^Call, stream: Api_ReadableStream) {
 		fetch_ext_finished(p, f)
 	}
 	p.held -= s.pending.count
-	collections.array_alloc_destroy(&s.pending)
+	collections.array_destroy(&s.pending)
 	s.pending = {}
 	s.ended = true
 	stream_pump(p, s)

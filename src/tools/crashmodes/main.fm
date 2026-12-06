@@ -45,32 +45,32 @@ die :: proc(mode: string) {
 	// (a build with -define:WREN_POISON_MEMORY=true: test_all's crashmodes_poison)
 	case "freed_read":
 		// a record holding a pointer, freed: what a stale ^Computed of a paint reads
-		kept := memory.allocator_new(context.allocator, Record)
-		kept.value = memory.allocator_new(context.allocator, int)
+		kept := (memory.new(Record, context.allocator) or_else nil)
+		kept.value = (memory.new(int, context.allocator) or_else nil)
 		value := kept.value
-		memory.allocator_free_ptr(context.allocator, kept)
-		memory.allocator_free_ptr(context.allocator, value)
+		memory.free(kept, context.allocator)
+		memory.free(value, context.allocator)
 		_ = intrinsics.volatile_load(kept.value)
 	case "arena_read":
 		// the same in an arena emptied by a new pass
 		arena: base.Arena
 		_ = base.arena_init_growing(&arena)
-		kept := memory.allocator_new(base.arena_allocator(&arena), Record)
-		kept.value = memory.allocator_new(base.arena_allocator(&arena), int)
+		kept := (memory.new(Record, base.arena_allocator(&arena)) or_else nil)
+		kept.value = (memory.new(int, base.arena_allocator(&arena)) or_else nil)
 		base.arena_free_all(&arena)
 		_ = intrinsics.volatile_load(kept.value)
 	case "freed_number":
 		// a plain number of a freed block: a fault with WREN_POISON_PAGES only
-		p := memory.allocator_new(context.allocator, int)
-		memory.allocator_free_ptr(context.allocator, p)
+		p := (memory.new(int, context.allocator) or_else nil)
+		memory.free(p, context.allocator)
 		_ = intrinsics.volatile_load(p)
 	case "double_free":
-		p := memory.allocator_new(context.allocator, int)
-		memory.allocator_free_ptr(context.allocator, p)
-		memory.allocator_free_ptr(context.allocator, p)
+		p := (memory.new(int, context.allocator) or_else nil)
+		memory.free(p, context.allocator)
+		memory.free(p, context.allocator)
 	case "freed_write":
-		p := memory.allocator_new(context.allocator, int)
-		memory.allocator_free_ptr(context.allocator, p)
+		p := (memory.new(int, context.allocator) or_else nil)
+		memory.free(p, context.allocator)
 		intrinsics.volatile_store(p, 1)
 		base.mem_report("crashmodes")
 	case:
@@ -80,7 +80,7 @@ die :: proc(mode: string) {
 
 main :: proc() {
 	context = base.process_context()
-	if len(os.args) < 3 { os.exit_process(2) }
+	if len(os.args) < 3 { os.exit(2) }
 	crash.install({program = "crashmodes", version = "1.0", report_dir = os.args[2], minidump = true})
 	crash.begin_session()
 	die(os.args[1])

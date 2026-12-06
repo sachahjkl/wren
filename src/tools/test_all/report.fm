@@ -21,21 +21,21 @@ SLOWEST_NAME_CHARS :: 110
 Run_Summary :: struct {
 	skipped_ci, skipped_ui, left_out: int,
 	selecting: bool,
-	began:     time.Tick,
+	began:     time.Monotonic_Instant,
 	durations: collections.Map(string, int),
 }
 
 // How many checks a step's output says it made (Odin's runner, the tools' "n passed", the PASS lines of a script, WPT's count): a run can be compared with another (build/test_steps.tsv); and its explicit skips.
 read_log_facts :: proc(r: ^Step_Run) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, r.log)
+	data, err := os.read_entire_file(r.log, context.temp_allocator)
 	if err != .None { return }
 	r.checks = count_checks(string(data))
 	skips: collections.Array(string)
 	text := string(data)
-	for line in strings.split_lines_iterator(&text) {
-		if strings.has_prefix(line, "SKIP [") { collections.array_alloc_append(&skips, strings.clone_or_empty(context.allocator, strings.trim_right_space(line))) }
+	for line in strings.lines_iterator(&text) {
+		if strings.has_prefix(line, "SKIP [") { collections.append(&skips, (strings.clone(strings.trim_right_space(line), context.allocator) or_else "")) }
 	}
-	r.skips = collections.array_alloc_slice(&skips)
+	r.skips = collections.to_slice(&skips)
 }
 
 number_before :: proc(s: string, end: int) -> int {
@@ -48,7 +48,7 @@ number_before :: proc(s: string, end: int) -> int {
 count_checks :: proc(log: string) -> int {
 	n := 0
 	text := log
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		l := strings.trim_left_space(line)
 		if strings.has_prefix(l, "PASS") || strings.has_prefix(l, "ok ") || l == "ok" { n += 1; continue }
 		// "Finished 12 tests", anywhere on the line
@@ -87,45 +87,45 @@ print_step :: proc(s: ^Scheduler, r: ^Step_Run) {
 	switch r.status {
 	case .None:
 	case .Cached:
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "CACHED %s (passed %s, %d s; -NoCache runs it)\n", fmt.value(r.step.name), fmt.value(r.when_passed), fmt.value(r.passed_seconds)))
+		_ = os.write_standard_output(fmt.to_string("CACHED {} (passed {}, {} s; -NoCache runs it)\n", r.step.name, r.when_passed, r.passed_seconds))
 	case .Pass:
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS %s (%.0f s)\n", fmt.value(r.step.name), fmt.value(r.seconds)))
+		_ = os.write_standard_output(fmt.to_string("PASS {} ({:.0f} s)\n", r.step.name, r.seconds))
 	case .Not_Run:
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "NOT RUN %s: %s\n", fmt.value(r.step.name), fmt.value(r.why)))
+		_ = os.write_standard_output(fmt.to_string("NOT RUN {}: {}\n", r.step.name, r.why))
 	case .Flaky:
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FLAKY %s (known to fail at random: not counted)\n", fmt.value(r.step.name)))
-		for l, i in failure_lines(r, FLAKY_LINES) { if i < FLAKY_LINES { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(l))) } }
+		_ = os.write_standard_output(fmt.to_string("FLAKY {} (known to fail at random: not counted)\n", r.step.name))
+		for l, i in failure_lines(r, FLAKY_LINES) { if i < FLAKY_LINES { _ = os.write_standard_output(fmt.to_string("{}\n", l)) } }
 	case .Fail:
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL %s (%.0f s)%s\n", fmt.value(r.step.name), fmt.value(r.seconds), fmt.value(r.why != "" ? (strings.concatenate(context.temp_allocator, []string{": ", r.why}) or_else "") : "")))
-		data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, r.log)
+		_ = os.write_standard_output(fmt.to_string("FAIL {} ({:.0f} s){}\n", r.step.name, r.seconds, r.why != "" ? (strings.concatenate([]string{": ", r.why}, context.temp_allocator) or_else "") : ""))
+		data, _ := os.read_entire_file(r.log, context.temp_allocator)
 		text := strings.trim_right_space(string(data))
 		if !s.cfg.ci {
-			lines := strings.split_lines_alloc(context.temp_allocator, text)
-			text = (strings.join(context.temp_allocator, lines[max(0, len(lines) - FAIL_TAIL_LINES):], "\n") or_else "")
+			lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
+			text = (strings.join(lines[max(0, len(lines) - FAIL_TAIL_LINES):], "\n", context.temp_allocator) or_else "")
 		}
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text)))
+		_ = os.write_standard_output(fmt.to_string("{}\n", text))
 	}
 }
 
 // What names a failure in a log.
 failure_lines :: proc(r: ^Step_Run, most: int) -> []string {
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, r.log)
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	data, _ := os.read_entire_file(r.log, context.temp_allocator)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	text := string(data)
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		l := strings.trim_space(line)
 		if strings.has_prefix(l, "FAIL") || strings.has_prefix(l, "REGRESSION") || strings.has_prefix(l, "- ") && strings.contains(l, ".") || strings.has_prefix(l, "[ERROR]") {
-			collections.array_alloc_append(&out, l)
+			collections.append(&out, l)
 			if out.count >= most { break }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The -define the test runner prints for its failed tests, when it does.
 failed_tests_define :: proc(r: ^Step_Run) -> string {
 	PREFIX :: "-define:ODIN_TEST_NAMES="
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, r.log)
+	data, _ := os.read_entire_file(r.log, context.temp_allocator)
 	text := string(data)
 	at := strings.index_string(text, PREFIX)
 	if at < 0 { return "" }
@@ -135,12 +135,12 @@ failed_tests_define :: proc(r: ^Step_Run) -> string {
 }
 
 regex_escaped :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]u8)s {
-		if strings.index_byte(`\.^$|?*+()[]{}`, c) >= 0 { strings.allocator_builder_append_byte(&b, '\\') }
-		strings.allocator_builder_append_byte(&b, c)
+		if strings.index_byte(`\.^$|?*+()[]{}`, c) >= 0 { strings.builder_write_byte(&b, '\\') }
+		strings.builder_write_byte(&b, c)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The end of a run for whoever reads it (a person, an agent, a CI log): how many steps did what, what failed, its log and how to run it again, where the time went; the same in build/test_report.txt, every step's
@@ -148,7 +148,7 @@ regex_escaped :: proc(s: string) -> string {
 run_report :: proc(s: ^Scheduler, sum: ^Run_Summary) -> (failed: int) {
 	counts: [Status]int
 	checks, skips := 0, 0
-	lines := collections.array_alloc_make(context.allocator, string, 0)
+	lines := collections.array_make(string, 0, context.allocator)
 	cpu, step_seconds := 0.0, 0.0
 	processes := 0
 	for &r in s.runs {
@@ -163,131 +163,131 @@ run_report :: proc(s: ^Scheduler, sum: ^Run_Summary) -> (failed: int) {
 	// (steps left out by the budget or the circuit breaker were not tested: the run fails even if what ran was flaky only)
 	cut_short := s.out_of_budget || s.timeouts >= TIMEOUTS_MOST
 	if cut_short { failed = max(failed, 1) }
-	text := strings.allocator_builder_make(context.allocator)
+	text := strings.builder_make(0, context.allocator)
 	for status in Status {
 		if counts[status] == 0 { continue }
-		fmt.printf_builder(&text, "%s%d %s", fmt.value(strings.builder_len(text) > 0 ? ", " : ""), fmt.value(counts[status]), fmt.value(status_word(status)))
+		fmt.write(&text, "{}{} {}", strings.builder_len(&text) > 0 ? ", " : "", counts[status], status_word(status))
 	}
-	collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "steps: %s; %d checks counted; %d explicit skip(s); skipped by their marks: %d for the CI, %d without -Ui", fmt.value(strings.allocator_builder_to_string(&text)), fmt.value(checks), fmt.value(skips), fmt.value(sum.skipped_ci), fmt.value(sum.skipped_ui)))
-	if s.out_of_budget { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "the run was stopped: it ran for its budget of %d s (-RunTimeoutSec); the steps it stopped say so, the others did not run", fmt.value(s.cfg.run_timeout))) }
-	if s.timeouts >= TIMEOUTS_MOST { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "%d steps ran out of time: no step started after the %dth (most likely one cause: read the first of them)", fmt.value(s.timeouts), fmt.value(TIMEOUTS_MOST))) }
-	for &r in s.runs { for l in r.skips { collections.array_alloc_append(&lines, l) } }
-	if counts[.Cached] > 0 { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "%d step(s) did not run: they passed with exactly these inputs (src\\tools\\test_all\\cache.fm). -NoCache runs them.", fmt.value(counts[.Cached]))) }
-	wall := time.duration_seconds(os.tick_since(sum.began))
-	if s.cfg.use_cache { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "the inputs of the steps were read in %.1f s; the first step started %.1f s after this run's start", fmt.value(s.key_seconds), fmt.value(s.first_start))) }
-	if sum.selecting { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "%d step(s) left out by -Only / -Except / -Failed / -Changed / -Group.", fmt.value(sum.left_out))) }
+	collections.append(&lines, fmt.to_string("steps: {}; {} checks counted; {} explicit skip(s); skipped by their marks: {} for the CI, {} without -Ui", strings.to_string(&text), checks, skips, sum.skipped_ci, sum.skipped_ui))
+	if s.out_of_budget { collections.append(&lines, fmt.to_string("the run was stopped: it ran for its budget of {} s (-RunTimeoutSec); the steps it stopped say so, the others did not run", s.cfg.run_timeout)) }
+	if s.timeouts >= TIMEOUTS_MOST { collections.append(&lines, fmt.to_string("{} steps ran out of time: no step started after the {}th (most likely one cause: read the first of them)", s.timeouts, TIMEOUTS_MOST)) }
+	for &r in s.runs { for l in r.skips { collections.append(&lines, l) } }
+	if counts[.Cached] > 0 { collections.append(&lines, fmt.to_string("{} step(s) did not run: they passed with exactly these inputs (src\\tools\\test_all\\cache.fm). -NoCache runs them.", counts[.Cached])) }
+	wall := time.duration_seconds(time.monotonic_since(sum.began))
+	if s.cfg.use_cache { collections.append(&lines, fmt.to_string("the inputs of the steps were read in {:.1f} s; the first step started {:.1f} s after this run's start", s.key_seconds, s.first_start)) }
+	if sum.selecting { collections.append(&lines, fmt.to_string("{} step(s) left out by -Only / -Except / -Failed / -Changed / -Group.", sum.left_out)) }
 	// (where the time goes: what the machine gave, what waited for what)
 	jobs := s.limits[.Heavy]
 	total := s.busy_slots + s.blocked_slots + s.idle_slots
 	if total > 0 {
-		collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "where the time goes: %.0f s of wall clock, %.0f s of steps (they overlap), %.0f s of CPU in %d processes, %.1f processors on average; of the %d -Jobs slots, %.0f %% busy, %.0f %% free while a step waited for what it needs, %.0f %% free with nothing left to start", fmt.value(wall), fmt.value(step_seconds), fmt.value(cpu), fmt.value(processes), fmt.value(cpu / max(wall, 1)), fmt.value(jobs), fmt.value(100 * s.busy_slots / total), fmt.value(100 * s.blocked_slots / total), fmt.value(100 * s.idle_slots / total)))
+		collections.append(&lines, fmt.to_string("where the time goes: {:.0f} s of wall clock, {:.0f} s of steps (they overlap), {:.0f} s of CPU in {} processes, {:.1f} processors on average; of the {} -Jobs slots, {:.0f} % busy, {:.0f} % free while a step waited for what it needs, {:.0f} % free with nothing left to start", wall, step_seconds, cpu, processes, cpu / max(wall, 1), jobs, 100 * s.busy_slots / total, 100 * s.blocked_slots / total, 100 * s.idle_slots / total))
 	}
 	for &r in s.runs {
 		if r.status != .Fail && r.status != .Flaky && r.status != .Not_Run { continue }
-		collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "%s %s%s", fmt.value(status_word(r.status)), fmt.value(r.step.name), fmt.value(r.why != "" ? (strings.concatenate(context.temp_allocator, []string{": ", r.why}) or_else "") : "")))
+		collections.append(&lines, fmt.to_string("{} {}{}", status_word(r.status), r.step.name, r.why != "" ? (strings.concatenate([]string{": ", r.why}, context.temp_allocator) or_else "") : ""))
 		if r.status == .Not_Run { continue }
-		collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "  log: %s", fmt.value(here(r.log))))
-		collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "  again: build%stest_all%s %s-NoCache -Only \"%s\"", fmt.value(target.OS == .Windows ? "\\" : "/"), fmt.value(tooling.EXE_SUFFIX), fmt.value(s.cfg.again), fmt.value(regex_escaped(short_name(r.step.name)))))
-		if names := failed_tests_define(&r); names != "" { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "  only the failed tests: add %s to its formula test", fmt.value(names))) }
-		for l in failure_lines(&r, FAIL_NAMED_LINES) { collections.array_alloc_append(&lines, fmt.printf_alloc(context.allocator, "  %s", fmt.value(l))) }
+		collections.append(&lines, fmt.to_string("  log: {}", here(r.log)))
+		collections.append(&lines, fmt.to_string("  again: build{}test_all{} {}-NoCache -Only \"{}\"", target.OS == .Windows ? "\\" : "/", tooling.EXE_SUFFIX, s.cfg.again, regex_escaped(short_name(r.step.name))))
+		if names := failed_tests_define(&r); names != "" { collections.append(&lines, fmt.to_string("  only the failed tests: add {} to its formula test", names)) }
+		for l in failure_lines(&r, FAIL_NAMED_LINES) { collections.append(&lines, fmt.to_string("  {}", l)) }
 	}
-	report_text := (strings.join(context.allocator, collections.array_alloc_slice(&lines), "\n") or_else "")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(report_text)))
-	_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(report_text))))
+	report_text := (strings.join(collections.to_slice(&lines), "\n", context.allocator) or_else "")
+	_ = os.write_standard_output(fmt.to_string("{}\n", report_text))
+	_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.temp("{}\n", report_text)))
 	write_step_files(s)
 	summary("Result", report_text)
 	return failed
 }
 
 write_step_files :: proc(s: ^Scheduler) {
-	sorted := memory.allocator_make_slice(context.temp_allocator, ^Step_Run, len(s.runs))
+	sorted := (memory.make_slice(^Step_Run, len(s.runs), context.temp_allocator) or_else nil)
 	for &r, i in s.runs { sorted[i] = &r }
 	slice.sort_by(sorted, proc(a, b: ^Step_Run) -> bool { return a.step.name < b.step.name })
-	tsv := strings.allocator_builder_make(context.temp_allocator)
-	failed := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&tsv, "status\tseconds\tcpu_seconds\tprocesses\tchecks\tname\n")
+	tsv := strings.builder_make(0, context.temp_allocator)
+	failed := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&tsv, "status\tseconds\tcpu_seconds\tprocesses\tchecks\tname\n")
 	for r in sorted {
-		fmt.printf_builder(&tsv, "%s\t%d\t%.1f\t%d\t%d\t%s\n", fmt.value(status_word(r.status)), fmt.value(int(r.seconds)), fmt.value(r.cpu), fmt.value(r.processes), fmt.value(r.checks), fmt.value(r.step.name))
-		if r.status == .Fail || r.status == .Flaky || r.status == .Not_Run { fmt.printf_builder(&failed, "%v\n", fmt.value(r.step.name)) }
+		fmt.write(&tsv, "{}\t{}\t{:.1f}\t{}\t{}\t{}\n", status_word(r.status), int(r.seconds), r.cpu, r.processes, r.checks, r.step.name)
+		if r.status == .Fail || r.status == .Flaky || r.status == .Not_Run { fmt.write(&failed, "{}\n", r.step.name) }
 	}
-	_ = os.write_entire_file(STEPS_FILE, transmute([]u8)(strings.allocator_builder_to_string(&tsv)))
-	_ = os.write_entire_file(FAILED_FILE, transmute([]u8)(strings.allocator_builder_to_string(&failed)))
+	_ = os.write_entire_file(STEPS_FILE, transmute([]u8)(strings.to_string(&tsv)))
+	_ = os.write_entire_file(FAILED_FILE, transmute([]u8)(strings.to_string(&failed)))
 }
 
 // The slowest steps, for a CI log and the job summary of a GitHub run.
 slowest_steps :: proc(s: ^Scheduler) {
-	ran := collections.array_alloc_make(context.temp_allocator, ^Step_Run, 0)
-	for &r in s.runs { if r.seconds > 0 { collections.array_alloc_append(&ran, &r) } }
-	slice.sort_by(collections.array_alloc_slice(&ran), proc(a, b: ^Step_Run) -> bool { return a.seconds > b.seconds })
-	b := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_string(&b, "slowest steps (seconds of wall clock, of CPU; with -Jobs n they overlap):\n")
-	for r, i in collections.array_alloc_slice(&ran) {
+	ran := collections.array_make(^Step_Run, 0, context.temp_allocator)
+	for &r in s.runs { if r.seconds > 0 { collections.append(&ran, &r) } }
+	slice.sort_by(collections.to_slice(&ran), proc(a, b: ^Step_Run) -> bool { return a.seconds > b.seconds })
+	b := strings.builder_make(0, context.allocator)
+	strings.builder_write_string(&b, "slowest steps (seconds of wall clock, of CPU; with -Jobs n they overlap):\n")
+	for r, i in collections.to_slice(&ran) {
 		if i >= SLOWEST_STEPS { break }
-		fmt.printf_builder(&b, "  %5s s %7s s  %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(int(r.seconds)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "%.1f", fmt.value(r.cpu))), fmt.value(r.step.name[:min(SLOWEST_NAME_CHARS, len(r.step.name))]))
+		fmt.write(&b, "  {:>5} s {:>7} s  {}\n", fmt.temp("{}", int(r.seconds)), fmt.temp("{:.1f}", r.cpu), r.step.name[:min(SLOWEST_NAME_CHARS, len(r.step.name))])
 	}
-	text := strings.allocator_builder_to_string(&b)
+	text := strings.to_string(&b)
 	_ = os.write_standard_output(text)
 	summary("Test times", text)
 }
 
 summary :: proc(title, text: string) {
-	path, ok := os.lookup_env(context.temp_allocator, "GITHUB_STEP_SUMMARY")
+	path, ok := os.lookup_env("GITHUB_STEP_SUMMARY", context.temp_allocator)
 	if !ok || path == "" { return }
-	tooling.append_text(path, fmt.printf_alloc(context.temp_allocator, "### %s\n```\n%s\n```\n", fmt.value(title), fmt.value(text)))
+	tooling.append_text(path, fmt.temp("### {}\n```\n{}\n```\n", title, text))
 }
 
 read_durations :: proc() -> (out: collections.Map(string, int)) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, TIMES_FILE)
+	data, err := os.read_entire_file(TIMES_FILE, context.allocator)
 	if err != .None { return }
 	text := string(data)
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		tab := strings.last_index_byte(line, '\t')
 		if tab <= 0 { continue }
-		if v, ok := strconv.parse_int(strings.trim_space(line[tab + 1:])); ok { collections.map_alloc_set(&out, line[:tab], v) }
+		if v, ok := strconv.parse_int(strings.trim_space(line[tab + 1:])); ok { collections.set(&out, line[:tab], v) }
 	}
 	return
 }
 
 write_durations :: proc(s: ^Scheduler, durations: ^collections.Map(string, int)) {
-	for &r in s.runs { if r.status == .Pass || r.status == .Fail || r.status == .Flaky { collections.map_alloc_set(durations, r.step.name, int(r.seconds)) } }
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in durations.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&names, k) }
-	slice.sort(collections.array_alloc_slice(&names))
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for k in collections.array_alloc_slice(&names) { fmt.printf_builder(&b, "%s\t%d\n", fmt.value(k), fmt.value(collections.map_alloc_get_or_zero(durations, k))) }
-	_ = os.write_entire_file(TIMES_FILE, transmute([]u8)(strings.allocator_builder_to_string(&b)))
+	for &r in s.runs { if r.status == .Pass || r.status == .Fail || r.status == .Flaky { collections.set(durations, r.step.name, int(r.seconds)) } }
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in durations.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&names, k) }
+	slice.sort(collections.to_slice(&names))
+	b := strings.builder_make(0, context.temp_allocator)
+	for k in collections.to_slice(&names) { fmt.write(&b, "{}\t{}\n", k, (collections.get(durations, k) or_else {})) }
+	_ = os.write_entire_file(TIMES_FILE, transmute([]u8)(strings.to_string(&b)))
 }
 
 // The whole of a run, from the table to the exit code.
 run_all :: proc(cfg: ^Config, table: []Step) -> int {
-	began := os.tick_now()
-	cache := memory.allocator_new(context.allocator, Cache)
+	began := time.monotonic_now()
+	cache := (memory.new(Cache, context.allocator) or_else nil)
 	if cfg.use_cache || cfg.changed || cfg.list {
-		flags := fmt.printf_alloc(context.allocator, "Quick=%v CI=%v Ui=%v slow=%d NoAsan=%v Jobs1=%v NoCache=%v", fmt.value(cfg.quick), fmt.value(cfg.ci), fmt.value(cfg.ui), fmt.value(cfg.slow), fmt.value(cfg.no_asan), fmt.value(cfg.jobs <= 1), fmt.value(cfg.no_cache))
+		flags := fmt.to_string("Quick={} CI={} Ui={} slow={} NoAsan={} Jobs1={} NoCache={}", cfg.quick, cfg.ci, cfg.ui, cfg.slow, cfg.no_asan, cfg.jobs <= 1, cfg.no_cache)
 		cache_init(cache, ".", flags)
 	}
 	sum := Run_Summary{began = began, durations = read_durations()}
 	sum.selecting = cfg.only != "" || cfg.except != "" || cfg.failed || cfg.changed || cfg.by_group
 	steps := choose_steps(cfg, table, cache, &sum.skipped_ci, &sum.skipped_ui, &sum.left_out)
 	if cfg.list {
-		for s in steps { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%5s inputs  %-6s %s\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(len(step_inputs(cache, s))))), fmt.value(GROUP_NAMES[s.group]), fmt.value(s.name))); memory.allocator_free_all(context.temp_allocator) }
+		for s in steps { _ = os.write_standard_output(fmt.to_string("{:>5} inputs  {:<6} {}\n", fmt.temp("{}", len(step_inputs(cache, s))), GROUP_NAMES[s.group], s.name)); memory.free_all(context.temp_allocator) }
 		return 0
 	}
 	tooling.raise_stack()
 	fetch_emoji_when_missing()
 	fetch_d3d12_when_missing()
 	warn_programs_running()
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "test_all: %s, -Jobs %d, started %s\n", fmt.value(here(".")), fmt.value(cfg.jobs), fmt.value(now_stamp())))
+	_ = os.write_standard_output(fmt.to_string("test_all: {}, -Jobs {}, started {}\n", here("."), cfg.jobs, now_stamp()))
 	s := scheduler_make(cfg, steps, &sum.durations, cache)
 	// while it runs the report file says what is running (progress_text), the end of the run replaces it with the report
 	s.progress_file = REPORT_FILE
-	_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "test_all: started %s, the report comes at the end; meanwhile, every %v:\n", fmt.value(now_stamp()), fmt.value(i64(PROGRESS_INTERVAL)))))
+	_ = os.write_entire_file(REPORT_FILE, transmute([]u8)(fmt.temp("test_all: started {}, the report comes at the end; meanwhile, every {}:\n", now_stamp(), i64(PROGRESS_INTERVAL))))
 	if cfg.profile { s.profile = profile_begin() }
 	schedule(s)
 	if s.profile != nil { profile_end(s.profile) }
 	slowest_steps(s)
 	write_durations(s, &sum.durations)
 	failed := run_report(s, &sum)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "failed steps: %d (%.0f s, -Jobs %d)\n", fmt.value(failed), fmt.value(time.duration_seconds(os.tick_since(began))), fmt.value(cfg.jobs)))
+	_ = os.write_standard_output(fmt.to_string("failed steps: {} ({:.0f} s, -Jobs {})\n", failed, time.duration_seconds(time.monotonic_since(began)), cfg.jobs))
 	return failed
 }

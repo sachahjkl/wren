@@ -146,7 +146,7 @@ Gen :: struct {
 	raw:               collections.Map(string, bool),
 	used_dicts:        []string,
 	imports:           collections.Map(string, ^idl.Decl),      // import name -> function
-	o:                 strings.Allocator_Builder,           // non-uniform glue procedures
+	o:                 strings.Builder,           // non-uniform glue procedures
 	problems:          collections.Array(string),
 	included:          collections.Array(^webidl.Interface),
 	index_of:          collections.Map(string, int),            // interface name -> table index
@@ -164,37 +164,16 @@ Gen :: struct {
 	set_vals:          collections.Array(Set_Val_Desc),
 }
 
-@(private = "file")
-unescape_braces :: proc(format: string) -> string {
-	has_double := false
-	for i := 0; i + 1 < len(format); i += 1 {
-		if (format[i] == '{' && format[i + 1] == '{') || (format[i] == '}' && format[i + 1] == '}') {
-			has_double = true
-			break
-		}
-	}
-	if !has_double { return format }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for i := 0; i < len(format); i += 1 {
-		c := format[i]
-		strings.allocator_builder_append_byte(&b, c)
-		if i + 1 < len(format) && ((c == '{' && format[i + 1] == '{') || (c == '}' && format[i + 1] == '}')) {
-			i += 1
-		}
-	}
-	return strings.allocator_builder_to_string(&b)
-}
-
 @(private)
-w :: proc(b: ^strings.Allocator_Builder, format: string, args: ..fmt.Value) { if len(args) == 0 { strings.allocator_builder_append_string(b, format) } else { fmt.printf_builder(b, unescape_braces(format), ..args) } }
+w :: proc(b: ^strings.Builder, format: string, args: ..any) { if len(args) == 0 { strings.builder_write_string(b, format) } else { fmt.write(b, format, ..args) } }
 @(private)
-wl :: proc(b: ^strings.Allocator_Builder, format: string, args: ..fmt.Value) {
+wl :: proc(b: ^strings.Builder, format: string, args: ..any) {
 	if len(args) == 0 {
-		strings.allocator_builder_append_string(b, format)
+		strings.builder_write_string(b, format)
 	} else {
-		fmt.printf_builder(b, unescape_braces(format), ..args)
+		fmt.write(b, format, ..args)
 	}
-	strings.allocator_builder_append_byte(b, '\n')
+	strings.builder_write_byte(b, '\n')
 }
 
 @(private)
@@ -204,56 +183,56 @@ generate :: proc(api: ^idl.Api, m: ^webidl.Model, raw_impls: []string, odin_pack
 	g := Gen{
 		api        = api,
 		m          = m,
-		raw        = collections.map_alloc_make(context.allocator, string, bool, 0),
+		raw        = collections.map_make(string, bool, 0, context.allocator),
 		used_dicts = used_dicts,
-		imports    = collections.map_alloc_make(context.allocator, string, ^idl.Decl, 0),
-		o          = strings.allocator_builder_make(context.allocator),
-		problems   = collections.array_alloc_make(context.allocator, string, 0),
-		included   = collections.array_alloc_make(context.allocator, ^webidl.Interface, 0),
-		index_of   = collections.map_alloc_make(context.allocator, string, int, 0),
-		supported  = collections.map_alloc_make(context.allocator, string, bool, 0),
-		cov        = collections.map_alloc_make(context.allocator, string, collections.Array(string), 0),
-		counts     = collections.map_alloc_make(context.allocator, string, [2]int, 0),
-		events     = collections.array_alloc_make(context.allocator, Event_Desc, 0),
-		reflects   = collections.array_alloc_make(context.allocator, Reflect_Desc, 0),
-		pfs        = collections.array_alloc_make(context.allocator, Pf_Desc, 0),
-		get_strs   = collections.array_alloc_make(context.allocator, Get_Str_Desc, 0),
-		set_strs   = collections.array_alloc_make(context.allocator, Set_Str_Desc, 0),
-		get_vals   = collections.array_alloc_make(context.allocator, Get_Val_Desc, 0),
-		call0s     = collections.array_alloc_make(context.allocator, Call0_Desc, 0),
-		set_vals   = collections.array_alloc_make(context.allocator, Set_Val_Desc, 0),
+		imports    = collections.map_make(string, ^idl.Decl, 0, context.allocator),
+		o          = strings.builder_make(0, context.allocator),
+		problems   = collections.array_make(string, 0, context.allocator),
+		included   = collections.array_make(^webidl.Interface, 0, context.allocator),
+		index_of   = collections.map_make(string, int, 0, context.allocator),
+		supported  = collections.map_make(string, bool, 0, context.allocator),
+		cov        = collections.map_make(string, collections.Array(string), 0, context.allocator),
+		counts     = collections.map_make(string, [2]int, 0, context.allocator),
+		events     = collections.array_make(Event_Desc, 0, context.allocator),
+		reflects   = collections.array_make(Reflect_Desc, 0, context.allocator),
+		pfs        = collections.array_make(Pf_Desc, 0, context.allocator),
+		get_strs   = collections.array_make(Get_Str_Desc, 0, context.allocator),
+		set_strs   = collections.array_make(Set_Str_Desc, 0, context.allocator),
+		get_vals   = collections.array_make(Get_Val_Desc, 0, context.allocator),
+		call0s     = collections.array_make(Call0_Desc, 0, context.allocator),
+		set_vals   = collections.array_make(Set_Val_Desc, 0, context.allocator),
 	}
-	for r in raw_impls { collections.map_alloc_set(&g.raw, r, true) }
-	for d in collections.array_alloc_slice(&api.functions) { for imp in d.imports { collections.map_alloc_set(&g.imports, imp, d) } }
+	for r in raw_impls { collections.set(&g.raw, r, true) }
+	for d in collections.to_slice(&api.functions) { for imp in d.imports { collections.set(&g.imports, imp, d) } }
 
 	// the interfaces of the table: those exposed in a window or a worker (pre-order kept)
-	for it in collections.array_alloc_slice(&m.ordered) {
+	for it in collections.to_slice(&m.ordered) {
 		if it.kind == .Callback_Interface && !has_constants(it) { continue }
 		if !exposed_any(it.exposed) { continue }
-		collections.map_alloc_set(&g.index_of, it.name, g.included.count)
-		collections.array_alloc_append(&g.included, it)
+		collections.set(&g.index_of, it.name, g.included.count)
+		collections.append(&g.included, it)
 	}
 	// pre-order is kept only if every parent is included too: an excluded parent breaks the range checks
-	for it in collections.array_alloc_slice(&g.included) {
+	for it in collections.to_slice(&g.included) {
 		if it.parent_ref != nil {
-			if _, ok := collections.map_alloc_get(&g.index_of, it.parent_ref.name); !ok {
-				collections.array_alloc_append(&g.problems, fmt.printf_alloc(context.allocator, "%s is exposed but its parent %s is not", fmt.value(it.name), fmt.value(it.parent_ref.name)))
+			if _, ok := collections.get(&g.index_of, it.parent_ref.name); !ok {
+				collections.append(&g.problems, fmt.to_string("{} is exposed but its parent {} is not", it.name, it.parent_ref.name))
 			}
 		}
 	}
 
-	impls := memory.allocator_make_slice(context.allocator, []Member_Impl, g.included.count)
-	for it, i in collections.array_alloc_slice(&g.included) {
-		impls[i] = memory.allocator_make_slice(context.allocator, Member_Impl, it.members.count)
-		for mb, j in collections.array_alloc_slice(&it.members) { impls[i][j] = classify(&g, it, mb) }
+	impls := (memory.make_slice([]Member_Impl, g.included.count, context.allocator) or_else nil)
+	for it, i in collections.to_slice(&g.included) {
+		impls[i] = (memory.make_slice(Member_Impl, it.members.count, context.allocator) or_else nil)
+		for mb, j in collections.to_slice(&it.members) { impls[i][j] = classify(&g, it, mb) }
 	}
 	// supported: something implemented, an element / node interface, always present, or an ancestor of one of those
-	for it, i in collections.array_alloc_slice(&g.included) {
+	for it, i in collections.to_slice(&g.included) {
 		any_impl := false
 		for mi in impls[i] { if mi.kind == .Raw || mi.kind == .Import { any_impl = true; break } }
-		if collections.map_alloc_get_or_zero(&g.raw, fmt.printf_alloc(context.temp_allocator, "wjr_%s_constructor", fmt.value(it.name))) { any_impl = true }
+		if (collections.get(&g.raw, fmt.temp("wjr_{}_constructor", it.name)) or_else {}) { any_impl = true }
 		// an interface of named or indexed properties only (DOMStringMap): its hooks are its implementation
-		if collections.map_alloc_get_or_zero(&g.raw, fmt.printf_alloc(context.temp_allocator, "wjr_%s_named_get", fmt.value(it.name))) || collections.map_alloc_get_or_zero(&g.raw, fmt.printf_alloc(context.temp_allocator, "wjr_%s_index_get", fmt.value(it.name))) { any_impl = true }
+		if (collections.get(&g.raw, fmt.temp("wjr_{}_named_get", it.name)) or_else {}) || (collections.get(&g.raw, fmt.temp("wjr_{}_index_get", it.name)) or_else {}) { any_impl = true }
 		if any_impl || is_node_interface(it.name) || slice.contains(ALWAYS[:], it.name) { mark_supported(&g, it) }
 	}
 
@@ -261,13 +240,13 @@ generate :: proc(api: ^idl.Api, m: ^webidl.Model, raw_impls: []string, odin_pack
 	out.odin_glue = emit_glue_odin(&g, impls)
 	out.odin = emit_odin(&g, odin_package)
 	out.coverage = emit_coverage(&g, impls)
-	out.problems = collections.array_alloc_slice(&g.problems)
+	out.problems = collections.to_slice(&g.problems)
 	return out
 }
 
 @(private)
 mark_supported :: proc(g: ^Gen, it: ^webidl.Interface) {
-	for cur := it; cur != nil; cur = cur.parent_ref { collections.map_alloc_set(&g.supported, cur.name, true) }
+	for cur := it; cur != nil; cur = cur.parent_ref { collections.set(&g.supported, cur.name, true) }
 }
 
 @(private)
@@ -280,7 +259,7 @@ is_node_interface :: proc(name: string) -> bool {
 
 @(private)
 has_constants :: proc(it: ^webidl.Interface) -> bool {
-	for mb in collections.array_alloc_slice(&it.members) { if mb.kind == .Const { return true } }
+	for mb in collections.to_slice(&it.members) { if mb.kind == .Const { return true } }
 	return false
 }
 
@@ -296,26 +275,26 @@ is_event_handler :: proc(g: ^Gen, t: ^webidl.Type) -> bool {
 @(private)
 cap1 :: proc(s: string) -> string {
 	if s == "" { return s }
-	return (strings.concatenate(context.temp_allocator, []string{strings.to_upper_alloc(context.temp_allocator, s[:1]), s[1:]}) or_else "")
+	return (strings.concatenate([]string{(strings.to_upper(s[:1], context.temp_allocator) or_else ""), s[1:]}, context.temp_allocator) or_else "")
 }
 
 // The C identifier of a member function.
 @(private)
 fn_name :: proc(prefix, iface, kind, member: string) -> string {
-	if kind == "" { return fmt.printf_alloc(context.allocator, "%s_%s_%s", fmt.value(prefix), fmt.value(iface), fmt.value(member)) }
-	return fmt.printf_alloc(context.allocator, "%s_%s_%s_%s", fmt.value(prefix), fmt.value(iface), fmt.value(kind), fmt.value(member))
+	if kind == "" { return fmt.to_string("{}_{}_{}", prefix, iface, member) }
+	return fmt.to_string("{}_{}_{}_{}", prefix, iface, kind, member)
 }
 
 // Raw function for a member: on the interface, then on the mixin it came from.
 @(private)
 find_raw :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, kind: string) -> string {
 	n := fn_name("wjr", it.name, kind, mb.name)
-	if collections.map_alloc_get_or_zero(&g.raw, n) { return n }
-	memory.allocator_free_string(context.allocator, n)
+	if (collections.get(&g.raw, n) or_else {}) { return n }
+	memory.free(n, context.allocator)
 	if mb.from_mixin != "" {
 		n = fn_name("wjr", mb.from_mixin, kind, mb.name)
-		if collections.map_alloc_get_or_zero(&g.raw, n) { return n }
-		memory.allocator_free_string(context.allocator, n)
+		if (collections.get(&g.raw, n) or_else {}) { return n }
+		memory.free(n, context.allocator)
 	}
 	return ""
 }
@@ -370,7 +349,7 @@ classify :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> Member_I
 				mi.set_kind, mi.set_fn, mi.set_magic, mi.set_magic_kind = .Import, f.fn, f.magic, f.magic_kind
 			}
 		}
-		if mi.kind != .None && !mb.readonly && mi.set_kind == .None { mi.note = fmt.printf_alloc(context.allocator, "%s (setter not supported)", fmt.value(mi.note)) }
+		if mi.kind != .None && !mb.readonly && mi.set_kind == .None { mi.note = fmt.to_string("{} (setter not supported)", mi.note) }
 	case .Operation:
 		if mb.name == "" { return mi }   // anonymous special: legacy platform object hooks
 		kind := mb.static_ ? "static" : ""
@@ -382,17 +361,17 @@ classify :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> Member_I
 			}
 		}
 	case .Stringifier:
-		if r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_toString", fmt.value(it.name)); collections.map_alloc_get_or_zero(&g.raw, r) { mi.kind, mi.fn, mi.note = .Raw, strings.clone_or_empty(context.allocator, r), r }
+		if r := fmt.temp("wjr_{}_toString", it.name); (collections.get(&g.raw, r) or_else {}) { mi.kind, mi.fn, mi.note = .Raw, (strings.clone(r, context.allocator) or_else ""), r }
 	case .Constructor:
-		if r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_constructor", fmt.value(it.name)); collections.map_alloc_get_or_zero(&g.raw, r) { mi.kind, mi.fn, mi.note = .Raw, strings.clone_or_empty(context.allocator, r), r }
+		if r := fmt.temp("wjr_{}_constructor", it.name); (collections.get(&g.raw, r) or_else {}) { mi.kind, mi.fn, mi.note = .Raw, (strings.clone(r, context.allocator) or_else ""), r }
 	case .Iterable:
 		if mb.key_type == nil && has_indexed_getter(it) {
 			mi.kind, mi.note = .Generic, "array iterator (indexed getter)"
-		} else if r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_entries", fmt.value(it.name)); collections.map_alloc_get_or_zero(&g.raw, r) {
+		} else if r := fmt.temp("wjr_{}_entries", it.name); (collections.get(&g.raw, r) or_else {}) {
 			mi.kind, mi.note = .Raw, "wjr_*_entries/keys/values/forEach"
 		}
 	case .Async_Iterable, .Maplike, .Setlike:
-		if r := fmt.printf_alloc(context.temp_allocator, "wjr_%s_entries", fmt.value(it.name)); collections.map_alloc_get_or_zero(&g.raw, r) { mi.kind, mi.note = .Raw, "wjr_*_entries/keys/values/forEach" }
+		if r := fmt.temp("wjr_{}_entries", it.name); (collections.get(&g.raw, r) or_else {}) { mi.kind, mi.note = .Raw, "wjr_*_entries/keys/values/forEach" }
 	}
 	return mi
 }
@@ -400,14 +379,14 @@ classify :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> Member_I
 @(private)
 count_overloads :: proc(it: ^webidl.Interface, mb: ^webidl.Member) -> int {
 	n := 0
-	for o in collections.array_alloc_slice(&it.members) { if o.kind == .Operation && o.name == mb.name && o.static_ == mb.static_ { n += 1 } }
+	for o in collections.to_slice(&it.members) { if o.kind == .Operation && o.name == mb.name && o.static_ == mb.static_ { n += 1 } }
 	return n
 }
 
 @(private)
 has_indexed_getter :: proc(it: ^webidl.Interface) -> bool {
 	for cur := it; cur != nil; cur = cur.parent_ref {
-		for mb in collections.array_alloc_slice(&cur.members) {
+		for mb in collections.to_slice(&cur.members) {
 			if mb.kind == .Operation && mb.special == .Getter && len(mb.args) == 1 && mb.args[0].type.kind == .Named && mb.args[0].type.name == "unsigned long" { return true }
 		}
 	}
@@ -417,7 +396,7 @@ has_indexed_getter :: proc(it: ^webidl.Interface) -> bool {
 @(private)
 has_named_getter :: proc(it: ^webidl.Interface) -> bool {
 	for cur := it; cur != nil; cur = cur.parent_ref {
-		for mb in collections.array_alloc_slice(&cur.members) {
+		for mb in collections.to_slice(&cur.members) {
 			if mb.kind == .Operation && mb.special == .Getter && len(mb.args) == 1 && mb.args[0].type.kind == .Named && mb.args[0].type.name == "DOMString" { return true }
 		}
 	}
@@ -432,7 +411,7 @@ class_kind_of :: proc(g: ^Gen, it: ^webidl.Interface) -> Class_Kind {
 	if has_indexed_getter(it) { return .Indexed }
 	if !has_named_getter(it) { return .Plain }
 	for cur := it; cur != nil; cur = cur.parent_ref {
-		if collections.map_alloc_get_or_zero(&g.raw, fmt.printf_alloc(context.temp_allocator, "wjr_%s_named_get", fmt.value(cur.name))) { return .Named }
+		if (collections.get(&g.raw, fmt.temp("wjr_{}_named_get", cur.name)) or_else {}) { return .Named }
 	}
 	return .Plain
 }
@@ -472,9 +451,9 @@ emit_reflect :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member) -> (get
 		if !webidl.attr_has(mb.attrs, "ReflectSetter") { return }
 		setter_only = true
 	}
-	content := a.ident != "" ? strings.trim_cutset(a.ident, "\"") : strings.to_lower_alloc(context.temp_allocator, mb.name)
+	content := a.ident != "" ? strings.trim(a.ident, "\"") : (strings.to_lower(mb.name, context.temp_allocator) or_else "")
 	if setter_only {
-		if ra, ok2 := webidl.attr_get(mb.attrs, "ReflectSetter"); ok2 && ra.ident != "" { content = strings.trim_cutset(ra.ident, "\"") }
+		if ra, ok2 := webidl.attr_get(mb.attrs, "ReflectSetter"); ok2 && ra.ident != "" { content = strings.trim(ra.ident, "\"") }
 	}
 	r := webidl.resolve(g.m, mb.type)
 	if r.kind != .Named { return }
@@ -530,24 +509,24 @@ is_css_property :: proc(name: string) -> bool {
 css_name :: proc(attr: string) -> string {
 	if attr == "cssFloat" { return "float" }
 	if strings.contains(attr, "-") { return attr }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	if strings.has_prefix(attr, "webkit") { strings.allocator_builder_append_byte(&b, '-') }
+	b := strings.builder_make(0, context.temp_allocator)
+	if strings.has_prefix(attr, "webkit") { strings.builder_write_byte(&b, '-') }
 	for c in transmute([]u8)attr {
-		if c >= 'A' && c <= 'Z' { strings.allocator_builder_append_byte(&b, '-'); strings.allocator_builder_append_byte(&b, c + 32) } else { strings.allocator_builder_append_byte(&b, c) }
+		if c >= 'A' && c <= 'Z' { strings.builder_write_byte(&b, '-'); strings.builder_write_byte(&b, c + 32) } else { strings.builder_write_byte(&b, c) }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // A C identifier for an IDL name: dashes replaced, C keywords suffixed (inline -> inline_).
 @(private)
 c_ident :: proc(s: string) -> string {
-	out, _ := strings.replace_all(context.temp_allocator, s, "-", "_")
+	out, _ := strings.replace_all(s, "-", "_", context.temp_allocator)
 	switch out {
 	case "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern",
 	     "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed",
 	     "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool",
 	     "true", "false":
-		return (strings.concatenate(context.temp_allocator, []string{out, "_"}) or_else "")
+		return (strings.concatenate([]string{out, "_"}, context.temp_allocator) or_else "")
 	}
 	return out
 }
@@ -565,14 +544,14 @@ conv_of :: proc(g: ^Gen, t: ^webidl.Type) -> (c: Conv, iface: string) {
 	if r == nil { return .Void, "" }
 	if r.kind == .Union {
 		// (TrustedHTML or DOMString) and the like: Trusted Types are not implemented, the value is a string
-		flat := collections.array_alloc_make(context.temp_allocator, ^webidl.Type, 0)
+		flat := collections.array_make(^webidl.Type, 0, context.temp_allocator)
 		flatten :: proc(g: ^Gen, t: ^webidl.Type, out: ^collections.Array(^webidl.Type)) {
 			rt := webidl.resolve(g.m, t)
-			if rt.kind == .Union { for a in rt.args { flatten(g, a, out) } } else { collections.array_alloc_append(out, rt) }
+			if rt.kind == .Union { for a in rt.args { flatten(g, a, out) } } else { collections.append(out, rt) }
 		}
 		flatten(g, r, &flat)
 		all := true
-		for a in collections.array_alloc_slice(&flat) {
+		for a in collections.to_slice(&flat) {
 			ra := webidl.resolve(g.m, a)
 			if ra.kind != .Named { all = false; break }
 			if ra.name == "DOMString" || ra.name == "USVString" || strings.has_prefix(ra.name, "Trusted") { continue }
@@ -581,7 +560,7 @@ conv_of :: proc(g: ^Gen, t: ^webidl.Type) -> (c: Conv, iface: string) {
 		if all { return .String, "" }
 		// (HTMLScriptElement or SVGScriptElement) and the like: a node either way
 		nodes := true
-		for a in collections.array_alloc_slice(&flat) {
+		for a in collections.to_slice(&flat) {
 			ra := webidl.resolve(g.m, a)
 			if ra.kind != .Named || !webidl.inherits(g.m, ra.name, "Node") { nodes = false; break }
 		}
@@ -594,7 +573,7 @@ conv_of :: proc(g: ^Gen, t: ^webidl.Type) -> (c: Conv, iface: string) {
 	}
 	if r.kind != .Named { return .None, "" }
 	// an IDL enum is its string: the browser function takes or returns the value itself
-	if _, is_enum := collections.map_alloc_get(&g.m.enums, r.name); is_enum { return .String, "" }
+	if _, is_enum := collections.get(&g.m.enums, r.name); is_enum { return .String, "" }
 	switch r.name {
 	case "undefined": return .Void, ""
 	case "boolean": return .Bool, ""
@@ -607,7 +586,7 @@ conv_of :: proc(g: ^Gen, t: ^webidl.Type) -> (c: Conv, iface: string) {
 	case "DOMString", "ByteString", "CSSOMString": return .String, ""
 	case "USVString": return .Usv, ""
 	}
-	if it, ok := collections.map_alloc_get(&g.m.interfaces, r.name); ok && it.kind == .Interface {
+	if it, ok := collections.get(&g.m.interfaces, r.name); ok && it.kind == .Interface {
 		if webidl.inherits(g.m, r.name, "Node") { return .Node, r.name }
 		return .Host, r.name
 	}
@@ -638,26 +617,26 @@ widl_scalar_ok :: proc(c: Conv, t: idl.Type) -> bool {
 // Finds a browser function for `mb` and writes its glue; false when there is none, or it does not fit.
 @(private)
 map_import :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, setter: bool) -> (ref: Glue_Ref, note: string, ok: bool) {
-	owners := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&owners, it.name)
-	if mb.from_mixin != "" { collections.array_alloc_append(&owners, mb.from_mixin) }
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for o in collections.array_alloc_slice(&owners) {
+	owners := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&owners, it.name)
+	if mb.from_mixin != "" { collections.append(&owners, mb.from_mixin) }
+	names := collections.array_make(string, 0, context.temp_allocator)
+	for o in collections.to_slice(&owners) {
 		switch {
 		case setter:
-			collections.array_alloc_append_slice(&names, []string{fmt.printf_alloc(context.temp_allocator, "%s_set_%s", fmt.value(o), fmt.value(mb.name)), fmt.printf_alloc(context.temp_allocator, "%s_set%s", fmt.value(o), fmt.value(cap1(mb.name))), fmt.printf_alloc(context.temp_allocator, "%s_%s_set", fmt.value(o), fmt.value(mb.name))})
+			collections.append_slice(&names, []string{fmt.temp("{}_set_{}", o, mb.name), fmt.temp("{}_set{}", o, cap1(mb.name)), fmt.temp("{}_{}_set", o, mb.name)})
 		case mb.kind == .Attribute:
-			collections.array_alloc_append_slice(&names, []string{fmt.printf_alloc(context.temp_allocator, "%s_%s", fmt.value(o), fmt.value(mb.name)), fmt.printf_alloc(context.temp_allocator, "%s_get_%s", fmt.value(o), fmt.value(mb.name)), fmt.printf_alloc(context.temp_allocator, "%s_get%s", fmt.value(o), fmt.value(cap1(mb.name))), fmt.printf_alloc(context.temp_allocator, "%s_%s_get", fmt.value(o), fmt.value(mb.name))})
+			collections.append_slice(&names, []string{fmt.temp("{}_{}", o, mb.name), fmt.temp("{}_get_{}", o, mb.name), fmt.temp("{}_get{}", o, cap1(mb.name)), fmt.temp("{}_{}_get", o, mb.name)})
 		case:
-			collections.array_alloc_append(&names, fmt.printf_alloc(context.temp_allocator, "%s_%s", fmt.value(o), fmt.value(mb.name)))
+			collections.append(&names, fmt.temp("{}_{}", o, mb.name))
 		}
 	}
-	for n in collections.array_alloc_slice(&names) {
-		d, found := collections.map_alloc_get(&g.imports, n)
+	for n in collections.to_slice(&names) {
+		d, found := collections.get(&g.imports, n)
 		if !found { continue }
 		f, why := emit_import_glue(g, it, mb, d, n, setter)
-		if f.fn != "" || f.magic_kind != 0 { return f, fmt.printf_alloc(context.allocator, "%s.%s", fmt.value(d.module.name), fmt.value(n)), true }
-		collections.array_alloc_append(&g.problems, fmt.printf_alloc(context.allocator, "%s.%s%s: %s.%s exists but %s", fmt.value(it.name), fmt.value(mb.name), fmt.value(setter ? " (setter)" : ""), fmt.value(d.module.name), fmt.value(n), fmt.value(why)))
+		if f.fn != "" || f.magic_kind != 0 { return f, fmt.to_string("{}.{}", d.module.name, n), true }
+		collections.append(&g.problems, fmt.to_string("{}.{}{}: {}.{} exists but {}", it.name, mb.name, setter ? " (setter)" : "", d.module.name, n, why))
 	}
 	return {}, "", false
 }
@@ -665,14 +644,14 @@ map_import :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, setter: b
 @(private)
 emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: ^idl.Decl, import_name: string, setter: bool) -> (Glue_Ref, string) {
 	// the IDL side: arguments (a setter's value), result
-	args := collections.array_alloc_make(context.temp_allocator, Glue_Arg, 0)
+	args := collections.array_make(Glue_Arg, 0, context.temp_allocator)
 	result := Conv.Void
 	result_iface := ""
 	result_nullable := false
 	switch {
 	case setter:
 		c, i := conv_of(g, mb.type)
-		collections.array_alloc_append(&args, Glue_Arg{c, i, mb.type, nil})
+		collections.append(&args, Glue_Arg{c, i, mb.type, nil})
 	case mb.kind == .Attribute:
 		result, result_iface = conv_of(g, mb.type)
 		result_nullable = webidl.resolve(g.m, mb.type).nullable
@@ -680,13 +659,13 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 		for a in mb.args {
 			if a.variadic { return {}, "it is variadic" }
 			c, i := conv_of(g, a.type)
-			collections.array_alloc_append(&args, Glue_Arg{c, i, a.type, a})
+			collections.append(&args, Glue_Arg{c, i, a.type, a})
 		}
 		result, result_iface = conv_of(g, mb.type)
 		if mb.type != nil { result_nullable = webidl.resolve(g.m, mb.type).nullable }
 	}
-	for a in collections.array_alloc_slice(&args) { if a.conv == .None || a.conv == .Void || a.conv == .Promise { return {}, fmt.printf_alloc(context.temp_allocator, "an argument of type %s has no conversion", fmt.value(webidl.type_text(a.t))) } }
-	if result == .None { return {}, fmt.printf_alloc(context.temp_allocator, "the result type %s has no conversion", fmt.value(webidl.type_text(mb.type))) }
+	for a in collections.to_slice(&args) { if a.conv == .None || a.conv == .Void || a.conv == .Promise { return {}, fmt.temp("an argument of type {} has no conversion", webidl.type_text(a.t)) } }
+	if result == .None { return {}, fmt.temp("the result type {} has no conversion", webidl.type_text(mb.type)) }
 
 	// the browser function's side: an optional self handle, then one parameter per argument
 	params := d.params
@@ -695,18 +674,18 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 		pt := params[0].type
 		if pt.kind == .Handle || pt.kind == .U64 { has_self = true } else { return {}, "its first parameter is not a handle" }
 	} else if len(params) != args.count {
-		return {}, fmt.printf_alloc(context.temp_allocator, "it takes %d parameters for %d arguments", fmt.value(len(params)), fmt.value(args.count))
+		return {}, fmt.temp("it takes {} parameters for {} arguments", len(params), args.count)
 	}
-	for a, i in collections.array_alloc_slice(&args) {
+	for a, i in collections.to_slice(&args) {
 		p := params[i + (has_self ? 1 : 0)]
-		if p.type.seq { return {}, fmt.printf_alloc(context.temp_allocator, "parameter %s is a sequence", fmt.value(p.name)) }
-		if !widl_scalar_ok(a.conv, p.type) { return {}, fmt.printf_alloc(context.temp_allocator, "parameter %s does not match %s", fmt.value(p.name), fmt.value(webidl.type_text(a.t))) }
+		if p.type.seq { return {}, fmt.temp("parameter {} is a sequence", p.name) }
+		if !widl_scalar_ok(a.conv, p.type) { return {}, fmt.temp("parameter {} does not match {}", p.name, webidl.type_text(a.t)) }
 	}
 	r := d.result
 	// Node.appendChild(node) and the like return their argument: the browser function returns nothing
 	return_arg := -1
 	if (result == .Node || result == .Host) && r.kind == .Void {
-		for a, i in collections.array_alloc_slice(&args) { if a.iface == result_iface { return_arg = i; break } }
+		for a, i in collections.to_slice(&args) { if a.iface == result_iface { return_arg = i; break } }
 		if return_arg < 0 { return {}, "its result is missing" }
 	}
 	if result == .Void || return_arg >= 0 {
@@ -717,7 +696,7 @@ emit_import_glue :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, d: 
 		return {}, "its result type does not match"
 	}
 
-	return emit_import_glue_odin(g, it, mb, d, import_name, setter, collections.array_alloc_slice(&args), result, result_iface, result_nullable, has_self, return_arg)
+	return emit_import_glue_odin(g, it, mb, d, import_name, setter, collections.to_slice(&args), result, result_iface, result_nullable, has_self, return_arg)
 }
 
 // The WJ_HOST_* conversion of the value of a Promise<T> (the settled host promise's i64 / text), "" when T has none.
@@ -752,27 +731,27 @@ idl_int_bits :: proc(name: string) -> int {
 
 @(private)
 member_flags :: proc(g: ^Gen, it: ^webidl.Interface, mb: ^webidl.Member, mi: Member_Impl) -> string {
-	f := collections.array_alloc_make(context.temp_allocator, string, 0)
-	if webidl.attr_has(mb.attrs, "LegacyUnforgeable") || webidl.attr_has(it.attrs, "LegacyUnforgeable") { collections.array_alloc_append(&f, "WJ_F_UNFORGEABLE") }
-	if webidl.attr_has(mb.attrs, "Replaceable") { collections.array_alloc_append(&f, "WJ_F_REPLACEABLE") }
-	if webidl.attr_has(mb.attrs, "SameObject") && mi.kind != .Generic { collections.array_alloc_append(&f, "WJ_F_SAME_OBJECT") }
-	if webidl.attr_has(mb.attrs, "LegacyLenientThis") { collections.array_alloc_append(&f, "WJ_F_LENIENT_THIS") }
-	if webidl.attr_has(mb.attrs, "SecureContext") || webidl.attr_has(it.attrs, "SecureContext") { collections.array_alloc_append(&f, "WJ_F_SECURE") }
+	f := collections.array_make(string, 0, context.temp_allocator)
+	if webidl.attr_has(mb.attrs, "LegacyUnforgeable") || webidl.attr_has(it.attrs, "LegacyUnforgeable") { collections.append(&f, "WJ_F_UNFORGEABLE") }
+	if webidl.attr_has(mb.attrs, "Replaceable") { collections.append(&f, "WJ_F_REPLACEABLE") }
+	if webidl.attr_has(mb.attrs, "SameObject") && mi.kind != .Generic { collections.append(&f, "WJ_F_SAME_OBJECT") }
+	if webidl.attr_has(mb.attrs, "LegacyLenientThis") { collections.append(&f, "WJ_F_LENIENT_THIS") }
+	if webidl.attr_has(mb.attrs, "SecureContext") || webidl.attr_has(it.attrs, "SecureContext") { collections.append(&f, "WJ_F_SECURE") }
 	e := webidl.member_exposure(it, mb)
 	// realms that have the interface but not this member
-	if .Window in it.exposed && .Window not_in e { collections.array_alloc_append(&f, "WJ_F_NOT_WINDOW") }
-	if .Dedicated_Worker in it.exposed && .Dedicated_Worker not_in e { collections.array_alloc_append(&f, "WJ_F_NOT_DEDICATED") }
-	if .Shared_Worker in it.exposed && .Shared_Worker not_in e { collections.array_alloc_append(&f, "WJ_F_NOT_SHARED") }
-	if .Service_Worker in it.exposed && .Service_Worker not_in e { collections.array_alloc_append(&f, "WJ_F_NOT_SERVICE") }
-	if mi.kind != .None && !mb.readonly && mb.kind == .Attribute && mi.set_kind == .None { collections.array_alloc_append(&f, "WJ_F_SETTER_UNSUPPORTED") }
+	if .Window in it.exposed && .Window not_in e { collections.append(&f, "WJ_F_NOT_WINDOW") }
+	if .Dedicated_Worker in it.exposed && .Dedicated_Worker not_in e { collections.append(&f, "WJ_F_NOT_DEDICATED") }
+	if .Shared_Worker in it.exposed && .Shared_Worker not_in e { collections.append(&f, "WJ_F_NOT_SHARED") }
+	if .Service_Worker in it.exposed && .Service_Worker not_in e { collections.append(&f, "WJ_F_NOT_SERVICE") }
+	if mi.kind != .None && !mb.readonly && mb.kind == .Attribute && mi.set_kind == .None { collections.append(&f, "WJ_F_SETTER_UNSUPPORTED") }
 	if f.count == 0 { return "0" }
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&f), " | ") or_else "")
+	return (strings.join(collections.to_slice(&f), " | ", context.temp_allocator) or_else "")
 }
 
 @(private)
 op_length :: proc(it: ^webidl.Interface, mb: ^webidl.Member) -> int {
 	best := -1
-	for o in collections.array_alloc_slice(&it.members) {
+	for o in collections.to_slice(&it.members) {
 		if o.kind != mb.kind || o.name != mb.name || o.static_ != mb.static_ { continue }
 		n := 0
 		for a in o.args { if a.optional || a.variadic { break }; n += 1 }
@@ -785,9 +764,9 @@ op_length :: proc(it: ^webidl.Interface, mb: ^webidl.Member) -> int {
 // included interface's parent is included).
 @(private)
 table_subtree_end :: proc(g: ^Gen, it: ^webidl.Interface) -> int {
-	end := collections.map_alloc_get_or_zero(&g.index_of, it.name) + 1
-	for c in collections.array_alloc_slice(&it.children) {
-		if _, ok := collections.map_alloc_get(&g.index_of, c.name); ok { end = max(end, table_subtree_end(g, c)) }
+	end := (collections.get(&g.index_of, it.name) or_else {}) + 1
+	for c in collections.to_slice(&it.children) {
+		if _, ok := collections.get(&g.index_of, c.name); ok { end = max(end, table_subtree_end(g, c)) }
 	}
 	return end
 }

@@ -134,12 +134,12 @@ Session :: struct {
 	// host), and each of its frames frees its temporary memory, which must not be the one a scenario holds strings in.
 	ctx:     Context,
 	test:    Context,
-	temp:    os.Growing_Arena,
+	temp:    memory.Growing_Arena,
 	thread:  int,
 	allocator: Allocator,   // what made the session (its thread's: the test's own, or one of a thread of the test's)
 	own_thread: bool,
 	pixels:  bool,           // its frames are rasterized (Options.pixels)
-	began:   time.Tick,
+	began:   time.Monotonic_Instant,
 	trace:   bool,           // WREN_E2E_TRACE: each call says when and where on stderr: where the time of a test goes
 }
 
@@ -159,10 +159,10 @@ set_environment :: proc "contextless" () {
 	os.set_env("WREN_SINGLE_INSTANCE", "off")
 	root := repo_root()
 	// (a test's relative paths, and the test server's files, are the repository's)
-	_ = os.set_working_directory(root)
-	if v, _ := os.lookup_env(context.temp_allocator, "WREN_NO_TEST_CACHE"); v != "1" {
-		if c, _ := os.lookup_env(context.temp_allocator, "WREN_TEST_WASM_CACHE"); c == "" {
-			os.set_env("WREN_TEST_WASM_CACHE", fmt.printf_alloc(context.temp_allocator, "%s/build/wasm_cache", fmt.value(root)))
+	_ = os.change_directory(root)
+	if v, _ := os.lookup_env("WREN_NO_TEST_CACHE", context.temp_allocator); v != "1" {
+		if c, _ := os.lookup_env("WREN_TEST_WASM_CACHE", context.temp_allocator); c == "" {
+			os.set_env("WREN_TEST_WASM_CACHE", fmt.temp("{}/build/wasm_cache", root))
 		}
 	}
 	ensure_stack()
@@ -172,22 +172,23 @@ set_environment :: proc "contextless" () {
 // test's process, the program is this one, started again for that and nothing else.
 @(private = "file")
 stacks_command :: proc() {
-	program, err := os.get_executable_path(base.permanent_allocator())
+	program, err := os.executable_path(base.permanent_allocator())
 	if err == .None { host.shutdown_stacks_program = program }
-	if len(os.args) != STACKS_COMMAND_ARGS || os.args[1] != "ctl" || os.args[2] != "stacks" || os.args[4] != "--out" { return }
-	pid, _ := strconv.parse_int(os.args[3])
+	cmd_args, _ := os.command_line_arguments(context.temp_allocator)
+	if len(cmd_args) != STACKS_COMMAND_ARGS || cmd_args[1] != "ctl" || cmd_args[2] != "stacks" || cmd_args[4] != "--out" { return }
+	pid, _ := strconv.parse_int(cmd_args[3])
 	text, ok := api.process_stacks(pid)
-	_ = os.write_entire_file(os.args[5], transmute([]byte)text)
+	_ = os.write_entire_file(cmd_args[5], transmute([]byte)text)
 	host.process_end(ok ? 0 : 1)
 }
 @(private = "file") STACKS_COMMAND_ARGS :: 6
 
 // The repository: this program is in its build folder (WREN_REPO says otherwise).
 repo_root :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	if r, ok := os.lookup_env(allocator, "WREN_REPO"); ok && r != "" { return r }
-	exe, err := os.get_executable_path(context.temp_allocator)
-	if err != .None { return strings.clone_or_empty(allocator, ".") }
-	return strings.clone_or_empty(allocator, filepath.parent(filepath.parent(exe)))
+	if r, ok := os.lookup_env("WREN_REPO", allocator); ok && r != "" { return r }
+	exe, err := os.executable_path(context.temp_allocator)
+	if err != .None { return (strings.clone(".", allocator) or_else "") }
+	return (strings.clone(filepath.parent(filepath.parent(exe)), allocator) or_else "")
 }
 
 // A browser for this test, started in this process, with no window of the system. It ends with the test.
@@ -198,40 +199,40 @@ start :: proc(t: ^testing.T, o: Options = Options{}, loc := #caller_location) ->
 	if o.own_thread && o.profile == "" { stop_test(t, "a browser of a thread of the test's own is given its profile (temp_profile on the test's thread)", loc) }
 	// (first: the cleanups go last to first, and the browser ends before its profile goes)
 	profile := o.profile != "" ? o.profile : temp_profile(t)
-	s := memory.allocator_new(context.allocator, Session)
+	s := (memory.new(Session, context.allocator) or_else nil)
 	s.t = t
 	s.test = context
 	s.own_thread = o.own_thread
 	s.pixels = o.pixels || o.hidden || o.software   // (a real window, or the software rasterizer, is what such a test is about)
-	s.name = o.own_thread ? fmt.printf_alloc(context.allocator, "%s_%d", fmt.value(loc.procedure), fmt.value(sync.current_thread_id())) : strings.clone_or_empty(context.allocator, loc.procedure)   // (its own folder)
-	s.out = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/build/%s/%s", fmt.value(repo_root()), fmt.value(OUT_DIR), fmt.value(s.name)))
+	s.name = o.own_thread ? fmt.to_string("{}_{}", loc.procedure, sync.current_thread_id(), allocator = context.allocator) : (strings.clone(loc.procedure, context.allocator) or_else "")   // (its own folder)
+	s.out = (strings.clone(fmt.temp("{}/build/{}/{}", repo_root(), OUT_DIR, s.name), context.allocator) or_else "")
 	s.thread = sync.current_thread_id()
 	s.allocator = context.allocator
-	s.began = os.tick_now()
-	_, s.trace = os.lookup_env(context.temp_allocator, "WREN_E2E_TRACE")
+	s.began = time.monotonic_now()
+	_, s.trace = os.lookup_env("WREN_E2E_TRACE", context.temp_allocator)
 	base.remove_tree(s.out)
-	_ = os.make_directory_all_err(s.out)
-	os.growing_arena_init(&s.temp)
+	_ = os.make_directory_all(s.out)
+	s.temp = memory.growing_arena_make(os.page_allocator())
 	s.ctx = base.process_context()
-	s.ctx.temp_allocator = os.growing_arena_allocator(&s.temp)
+	s.ctx.temp_allocator = memory.allocator(&s.temp)
 	s.ctx.logger = context.logger
 	current = s
 	if !o.own_thread { testing.cleanup(t, proc(p: rawptr) { end_of_test((^Session)(p)) }, s) }
 
-	args := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&args, []string{o.hidden ? "--hidden" : "--headless", "--no-single-instance", "--profile", profile})
-	if o.dpi > 0 { collections.array_alloc_append_slice(&args, []string{"--pref", fmt.printf_alloc(context.temp_allocator, "browser.ui.scale=%.4f", fmt.value(o.dpi / DPI_ONE))}) }
+	args := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&args, []string{o.hidden ? "--hidden" : "--headless", "--no-single-instance", "--profile", profile})
+	if o.dpi > 0 { collections.append_slice(&args, []string{"--pref", fmt.temp("browser.ui.scale={:.4f}", o.dpi / DPI_ONE)}) }
 	// (nothing of the machine's or the internet's in a test: the content blocker's lists stay where they are; no GPU process a test
 	// does not ask for, which every page's first paint would start ahead)
 	// (the dark version of the theme whatever the system says: the pictures and colours the scenarios check are its)
-	collections.array_alloc_append_slice(&args, []string{"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
-	for p in o.prefs { collections.array_alloc_append_slice(&args, []string{"--pref", p}) }
-	if !o.no_address { collections.array_alloc_append(&args, "about:blank") }
+	collections.append_slice(&args, []string{"--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false", "--pref", "webgl.gpu_start_ahead=false", "--pref", "appearance.mode=dark"})
+	for p in o.prefs { collections.append_slice(&args, []string{"--pref", p}) }
+	if !o.no_address { collections.append(&args, "about:blank") }
 	; {
 		context = s.ctx
 		browser.headless_software = o.software
 		browser.headless_no_pixels = !s.pixels   // (read by every frame of this thread's browser: end_of_browser clears it)
-		s.app = browser.app_start(collections.array_alloc_slice(&args))
+		s.app = browser.app_start(collections.to_slice(&args))
 		browser.headless_software = false
 		if s.app != nil { browser.control_begin(s.app) }
 	}
@@ -256,7 +257,7 @@ browser_stop :: proc(s: ^Session) {
 	app := s.app
 	s.app = nil
 	browser.app_stop(app)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 // A browser again, in this test, after `stop`: with the same profile, what it finds is what the last one left.
@@ -269,7 +270,7 @@ restart :: proc(s: ^Session, o: Options = Options{}, loc := #caller_location) ->
 end_of_browser :: proc(s: ^Session) {
 	browser_stop(s)
 	browser.headless_no_pixels = false
-	os.growing_arena_destroy(&s.temp)   // (`restart`: the session goes on, its browser's temporary memory does not)
+	memory.destroy(&s.temp)   // (`restart`: the session goes on, its browser's temporary memory does not)
 	if current == s { current = nil }
 }
 
@@ -285,16 +286,16 @@ end_of_test :: proc(s: ^Session) {
 	end_of_browser(s)
 	// (the test program is built with every allocation tracked: here nothing of the session may be left; the media players
 	// of its pages end on their own threads, a moment after the pages)
-	#if base.TRACK_MEMORY { if !testing.failed(s.t) && !s.own_thread { testing.expectf(s.t, media.players_settle(DEFAULT_DEADLINE), "%s: a media player's thread is still running", fmt.value(s.name)); testing.expectf(s.t, base.mem_report(s.name) == 0, "%s leaves nothing allocated: the report above", fmt.value(s.name)) } }
+	#if base.TRACK_MEMORY { if !testing.failed(s.t) && !s.own_thread { testing.expectf(s.t, media.players_settle(DEFAULT_DEADLINE), "{}: a media player's thread is still running", s.name); testing.expectf(s.t, base.mem_report(s.name) == 0, "{} leaves nothing allocated: the report above", s.name) } }
 	if !testing.failed(s.t) { base.remove_tree(s.out) }
-	memory.allocator_free_string(s.allocator, s.name)
-	memory.allocator_free_string(s.allocator, s.out)
-	memory.allocator_free_ptr(s.allocator, s)
+	memory.free(s.name, s.allocator)
+	memory.free(s.out, s.allocator)
+	memory.free(s, s.allocator)
 }
 
 // A file of this test's folder (the folder stays only when it fails).
 out_path :: proc(s: ^Session, name: string) -> string {
-	return strings.clone_or_empty(s.test.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(s.out), fmt.value(name)))
+	return (strings.clone(fmt.temp("{}/{}", s.out, name), s.test.temp_allocator) or_else "")
 }
 
 // What a failure is read with: the window as it was, what the page said.
@@ -308,13 +309,13 @@ keep_failure :: proc(s: ^Session) {
 	if t := browser.current_tab(s.app); t != nil {
 		// (a browser that is stuck is why the test failed: the capture has a short limit; a session that draws no pixels has no picture)
 		if s.pixels {
-			rep := browser.control_capture(s.app, &c, t, {path = strings.clone_or_empty(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(s.out), fmt.value(FAILURE_CAPTURE))), timeout_ms = FAILURE_CAPTURE_LIMIT_MS, settle = 0})
+			rep := browser.control_capture(s.app, &c, t, {path = (strings.clone(fmt.temp("{}/{}", s.out, FAILURE_CAPTURE), context.temp_allocator) or_else ""), timeout_ms = FAILURE_CAPTURE_LIMIT_MS, settle = 0})
 			if rep.deferred { _ = browser.control_run(s.app, &o) }
 		}
 		lines := browser.control_console(t)
-		b := strings.allocator_builder_make(context.temp_allocator)
-		for l in lines { fmt.printf_builder(&b, "%s: %s\n", fmt.value(l.level), fmt.value(l.text)) }
-		_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(s.out), fmt.value(FAILURE_CONSOLE)), transmute([]byte)strings.allocator_builder_to_string(&b))
+		b := strings.builder_make(0, context.temp_allocator)
+		for l in lines { fmt.write(&b, "{}: {}\n", l.level, l.text) }
+		_ = os.write_entire_file(fmt.temp("{}/{}", s.out, FAILURE_CONSOLE), transmute([]byte)strings.to_string(&b))
 	}
 }
 @(private) FAILURE_CAPTURE_LIMIT_MS :: 5000
@@ -326,15 +327,15 @@ keep_failure :: proc(s: ^Session) {
 stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> ! {
 	log.error(message)
 	testing.fail(t, loc)
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "FAIL: %s (%s:%d)\n", fmt.value(message), fmt.value(loc.file), fmt.value(loc.line)))
-	os.exit_process(1)
+	_ = os.write_standard_error(fmt.temp("FAIL: {} ({}:{})\n", message, loc.file, loc.line))
+	os.exit(1)
 }
 
 // An action failed: the test ends here, and says what to read.
 @(private)
 failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 	context = s.test
-	message := fmt.printf_alloc(context.temp_allocator, "%s (what it left: %s)", fmt.value(why), fmt.value(s.out))
+	message := fmt.temp("{} (what it left: {})", why, s.out)
 	if s.app != nil && sync.current_thread_id() == s.thread { keep_failure(s) }
 	context = s.test
 	stop_test(s.t, message, loc)
@@ -345,14 +346,14 @@ failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 
 // A folder for this test, gone at its end.
 temp_folder :: proc(t: ^testing.T, what: string = "dir") -> string {
-	dir := strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s/wren-e2e-%s-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(OUT_DIR), fmt.value(what), fmt.value(base.unique_name(context.temp_allocator))))
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.clone(fmt.temp("{}/{}/wren-e2e-{}-{}", base.temp_dir(context.temp_allocator), OUT_DIR, what, base.unique_name(context.temp_allocator)), context.allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	testing.cleanup(t, proc(p: rawptr) {
 		d := (^string)(p)
 		base.remove_tree(d^)
-		memory.allocator_free_string(context.allocator, d^)
-		memory.allocator_free_ptr(context.allocator, d)
-	}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(context.allocator, dir))
+		memory.free(d^, context.allocator)
+		memory.free(d, context.allocator)
+	}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := (memory.new(string, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, dir))
 	return dir
 }
 
@@ -361,11 +362,11 @@ unique :: proc() -> string { return base.unique_name(context.temp_allocator) }
 
 // The paths of the entries of a folder whose names begin (and end) so, in no order.
 files_with_prefix :: proc(dir, prefix: string, suffix: string = "") -> []string {
-	found := collections.array_alloc_make(context.temp_allocator, string, 0)
-	entries, err := os.read_directory_entries_err(context.temp_allocator, dir)
-	if err != .None { return collections.array_alloc_slice(&found) }
-	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { collections.array_alloc_append(&found, e.fullpath) } }
-	return collections.array_alloc_slice(&found)
+	found := collections.array_make(string, 0, context.temp_allocator)
+	entries, err := os.read_directory(dir, context.temp_allocator)
+	if err != .None { return collections.to_slice(&found) }
+	for e in entries { if strings.has_prefix(e.name, prefix) && strings.has_suffix(e.name, suffix) { collections.append(&found, e.fullpath) } }
+	return collections.to_slice(&found)
 }
 
 // A profile folder for this test (for what `restart` must find again), gone at its end.
@@ -373,7 +374,7 @@ temp_profile :: proc(t: ^testing.T) -> string { return temp_folder(t, "profile")
 
 // A `file:` page in `dir`, its text as given.
 file_page :: proc(dir, name, html: string, loc := #caller_location) -> string {
-	path := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(name))
+	path := fmt.temp("{}/{}", dir, name)
 	_ = os.write_entire_file(path, transmute([]byte)html)
 	return file_url(path)
 }
@@ -383,8 +384,8 @@ process_share_users :: proc() -> int { return browser.process_share_users() }
 
 // The `file:` address of a path.
 file_url :: proc(path: string) -> string {
-	p, _ := strings.replace_all(context.temp_allocator, path, `\`, "/")
-	return strings.has_prefix(p, "/") ? fmt.printf_alloc(context.temp_allocator, "file://%s", fmt.value(p)) : fmt.printf_alloc(context.temp_allocator, "file:///%s", fmt.value(p))
+	p, _ := strings.replace_all(path, `\`, "/", context.temp_allocator)
+	return strings.has_prefix(p, "/") ? fmt.temp("file://{}", p) : fmt.temp("file:///{}", p)
 }
 
 // A file's text ("" when there is none). Shared for deletion: a killed Wren may still hold the file it was renaming (crash_recovery.odin read_bounded).
@@ -410,7 +411,7 @@ enter :: proc(s: ^Session, loc: Source_Place) -> (^Session, ^browser.Browser_Win
 @(private = "file")
 __enter_impl :: proc(s: ^Session, loc: Source_Place) -> (^Session, ^browser.Browser_Window) {
 	if s.app == nil { failed(s, "the browser has stopped", loc) }
-	if s.trace { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "e2e %8.1f ms  %s:%d %s\n", fmt.value(time.duration_milliseconds(os.tick_since(s.began))), fmt.value(filepath.base_name(loc.file)), fmt.value(loc.line), fmt.value(loc.procedure))) }
+	if s.trace { _ = os.write_standard_error(fmt.temp("e2e {:8.1f} ms  {}:{} {}\n", time.duration_milliseconds(time.monotonic_since(s.began)), filepath.base_name(loc.file), loc.line, loc.procedure)) }
 	return s, browser.control_enter(s.app, s.window)
 }
 @(private) leave :: proc(s: ^Session, prev: ^browser.Browser_Window) { browser.control_leave(s.app, prev) }
@@ -419,7 +420,7 @@ __enter_impl :: proc(s: ^Session, loc: Source_Place) -> (^Session, ^browser.Brow
 @(private)
 tab_of :: proc(s: ^Session, loc: Source_Place) -> ^browser.Tab {
 	t := browser.control_tab(s.app, s.tab)
-	if t == nil { failed(s, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(s.tab)), loc) }
+	if t == nil { failed(s, fmt.temp("no tab {}", s.tab), loc) }
 	return t
 }
 
@@ -429,14 +430,14 @@ mark_text :: proc(s: ^Session, kind: style.Highlight_Kind, id: string, lo, hi: i
 	enter(s, loc)
 	p := tab_of(s, loc).page
 	el := dom.find_by_id(p.doc, id)
-	if el == base.NIL_HANDLE { failed(s, fmt.printf_alloc(context.temp_allocator, "no element %q", fmt.value(id)), loc) }
+	if el == base.NIL_HANDLE { failed(s, fmt.temp("no element {:q}", id), loc) }
 	text := dom.get(p.doc, el).first_child
 	page.marks_set(p, kind, {{{text, lo}, {text, hi}}})
 }
 
 // A file in another place.
 copy_file :: proc(from, to: string) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, from)
+	data, err := os.read_entire_file(from, context.temp_allocator)
 	if err == .None { _ = os.write_entire_file(to, data) }
 }
 
@@ -444,12 +445,12 @@ copy_file :: proc(from, to: string) {
 @(private)
 answer :: proc(s: ^Session, o: ^browser.Control_Outcome, rep: browser.Reply, what: string, loc: Source_Place) {
 	if !rep.deferred {
-		if rep.code != 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(what), fmt.value(rep.message)), loc) }
+		if rep.code != 0 { failed(s, fmt.temp("{}: {}", what, rep.message), loc) }
 		return
 	}
-	kept := strings.clone_or_empty(s.test.temp_allocator, what)   // (the frames the wait makes empty the temporary memory it was made in)
-	if !browser.control_run(s.app, o) { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: the browser ended meanwhile", fmt.value(kept)), loc) }
-	if o.code != 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(kept), fmt.value(o.message)), loc) }
+	kept := (strings.clone(what, s.test.temp_allocator) or_else "")   // (the frames the wait makes empty the temporary memory it was made in)
+	if !browser.control_run(s.app, o) { failed(s, fmt.temp("{}: the browser ended meanwhile", kept), loc) }
+	if o.code != 0 { failed(s, fmt.temp("{}: {}", kept, o.message), loc) }
 }
 
 // A deadline in the milliseconds of an op.
@@ -506,7 +507,7 @@ wait_selector :: proc(s: ^Session, selector: string, visible: bool = false, dead
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
-	answer(s, &o, browser.control_wait_selector(s.app, &c, t, selector, visible, ms_of(deadline)), fmt.printf_alloc(context.temp_allocator, "wait_selector %s", fmt.value(selector)), loc)
+	answer(s, &o, browser.control_wait_selector(s.app, &c, t, selector, visible, ms_of(deadline)), fmt.temp("wait_selector {}", selector), loc)
 }
 
 // A script's condition holds in the page.
@@ -518,16 +519,16 @@ wait_js :: proc(s: ^Session, condition: string, deadline: time.Duration = DEFAUL
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
-	what := fmt.printf_alloc(context.temp_allocator, "wait_js %s", fmt.value(condition))
+	what := fmt.temp("wait_js {}", condition)
 	rep := browser.control_wait_js(s.app, &c, t, condition, ms_of(deadline))
 	if !rep.deferred {
-		if rep.code != 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(what), fmt.value(rep.message)), loc) }
+		if rep.code != 0 { failed(s, fmt.temp("{}: {}", what, rep.message), loc) }
 		return
 	}
-	kept := strings.clone_or_empty(s.test.temp_allocator, what)   // (the frames the wait makes empty the temporary memory it was made in)
-	if !browser.control_run(s.app, &o) { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: the browser ended meanwhile", fmt.value(kept)), loc) }
+	kept := (strings.clone(what, s.test.temp_allocator) or_else "")   // (the frames the wait makes empty the temporary memory it was made in)
+	if !browser.control_run(s.app, &o) { failed(s, fmt.temp("{}: the browser ended meanwhile", kept), loc) }
 	// (what the page showed then: a wait that never held says nothing of why; a CI run is read from its log)
-	if o.code != 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%s: %s\n  the page then: %s", fmt.value(kept), fmt.value(o.message), fmt.value(page_glimpse(s, t))), loc) }
+	if o.code != 0 { failed(s, fmt.temp("{}: {}\n  the page then: {}", kept, o.message, page_glimpse(s, t)), loc) }
 }
 
 // The page's address and the start of its text, for a failure's message ("(no answer)" when its script engine gives none).
@@ -538,9 +539,9 @@ page_glimpse :: proc(s: ^Session, t: ^browser.Tab) -> string {
 	c := browser.control_call(&o)
 	rep := browser.control_eval(s.app, &c, t, `location.href + " | " + (document.body ? document.body.textContent.replace(/\s+/g, " ").slice(0, 400) : "(no body)")`, false, PAGE_GLIMPSE_MS)
 	// (what the browser knows of the tab without a script: its address and its kind, for a tab whose script gives nothing)
-	tab := t != nil ? fmt.printf_alloc(context.temp_allocator, "the tab at %q (%d)", fmt.value(t.url), fmt.value(int(t.kind))) : "no tab"
-	if !rep.deferred || !browser.control_run(s.app, &o) || o.code != 0 { return fmt.printf_alloc(s.test.temp_allocator, "%s; its script gave no answer", fmt.value(tab)) }
-	return fmt.printf_alloc(s.test.temp_allocator, "%s; %s", fmt.value(tab), fmt.value(o.text))
+	tab := t != nil ? fmt.temp("the tab at {:q} ({})", t.url, int(t.kind)) : "no tab"
+	if !rep.deferred || !browser.control_run(s.app, &o) || o.code != 0 { return fmt.to_string("{}; its script gave no answer", tab, allocator = s.test.temp_allocator) }
+	return fmt.to_string("{}; {}", tab, o.text, allocator = s.test.temp_allocator)
 }
 
 // One turn of the browser's loop, with a frame asked for: what a poll goes round on.
@@ -563,9 +564,9 @@ rest_turns :: proc(s: ^Session, n: int, loc := #caller_location) {
 
 // The browser left alone until it has drawn `frames` in all.
 rest_until_frames :: proc(s: ^Session, frames: int, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for s.app.rates.frames < frames {
-		if os.tick_diff(os.tick_now(), end) <= 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%v passed waiting for %d frames, at %d", fmt.value(i64(deadline)), fmt.value(frames), fmt.value(s.app.rates.frames)), loc) }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed waiting for {} frames, at {}", i64(deadline), frames, s.app.rates.frames), loc) }
 		rest_turns(s, 1, loc)
 	}
 }
@@ -575,19 +576,19 @@ rest_until_frames :: proc(s: ^Session, frames: int, deadline: time.Duration = DE
 // returns after a turn or two. (`moving_ok`: something of it keeps moving, a caret: its timers and its frames are left out; it is at rest
 // when no other timer is due once to run within REST_HORIZON_MS, and no window has another cause to draw.)
 wait_at_rest :: proc(s: ^Session, moving_ok: bool = false, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for {
 		frames := s.app.rates.frames
 		due := timers_due(s, moving_ok)
 		rest_turns(s, 1, loc)   // (a frame asked for is made at the next turn)
 		for timers_pending(s, due) {
-			if os.tick_diff(os.tick_now(), end) <= 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%v passed and %d timers of the loop are still to run", fmt.value(i64(deadline)), fmt.value(len(due))), loc) }
+			if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed and {} timers of the loop are still to run", i64(deadline), len(due)), loc) }
 			rest_turns(s, 1, loc)
 		}
 		// (the status bar's settle arms itself again as it runs while the last frame is recent: armed, it may still draw)
 		quiet := moving_ok ? !one_shot_due(s, moving_ok) : s.app.rates.frames == frames && s.app.hud.settle == base.NIL_HANDLE
 		if quiet && !frame_wanted(s, moving_ok) { return }
-		if os.tick_diff(os.tick_now(), end) <= 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%v passed and the browser still draws, %d frames", fmt.value(i64(deadline)), fmt.value(s.app.rates.frames)), loc) }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed and the browser still draws, {} frames", i64(deadline), s.app.rates.frames), loc) }
 	}
 }
 
@@ -598,13 +599,13 @@ wait_at_rest :: proc(s: ^Session, moving_ok: bool = false, deadline: time.Durati
 timers_due :: proc(s: ^Session, moving_ok: bool) -> []Due_Timer {
 	l := &s.app.loop
 	horizon := host.now_ns(l) + REST_HORIZON_MS * i64(time.Millisecond)
-	due := collections.array_alloc_make(s.test.temp_allocator, Due_Timer, 0)
+	due := collections.array_make(Due_Timer, 0, s.test.temp_allocator)
 	it: u32
 	for h, tm in base.pool_next(&l.timers, &it) {
 		if tm.deadline > horizon || (moving_ok && is_caret_site(tm.by)) { continue }
-		collections.array_alloc_append(&due, Due_Timer{h, tm.deadline})
+		collections.append(&due, Due_Timer{h, tm.deadline})
 	}
-	return collections.array_alloc_slice(&due)
+	return collections.to_slice(&due)
 }
 
 // One of them has not run yet (a timer that runs again has a later deadline once it ran).
@@ -633,7 +634,7 @@ one_shot_due :: proc(s: ^Session, moving_ok: bool) -> bool {
 @(private)
 frame_wanted :: proc(s: ^Session, moving_ok: bool) -> bool {
 	context = s.ctx
-	for w in collections.array_alloc_slice(&s.app.windows) {
+	for w in collections.to_slice(&s.app.windows) {
 		if w.frames_requested != 0 { return true }
 		if w.causes != {} && !(moving_ok && w.causes == {.Caret}) { return true }
 		if len(w.win.injected) > 0 || ui.needs_frame(w.ui) || ui.wake_due(w.ui) { return true }
@@ -648,17 +649,17 @@ is_caret_site :: proc(loc: Source_Place) -> bool { return strings.has_suffix(loc
 // Any condition: `ready(s)` is looked at after each turn of the browser's loop, under the test's context. What it needs comes
 // as `data` in the second form: `ready(s, data)`.
 wait_until_plain :: proc(s: ^Session, ready: proc(s: ^Session) -> bool, what: string = "a condition", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for !ready(s) {
-		if os.tick_diff(os.tick_now(), end) <= 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%v passed waiting for %s", fmt.value(i64(deadline)), fmt.value(what)), loc) }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed waiting for {}", i64(deadline), what), loc) }
 		turn(s, loc)
 	}
 }
 
 wait_until_with :: proc(s: ^Session, data: $D, ready: proc(s: ^Session, data: D) -> bool, what: string = "a condition", deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
-	end := time.tick_add(os.tick_now(), deadline)
+	end := time.monotonic_advance(time.monotonic_now(), deadline)
 	for !ready(s, data) {
-		if os.tick_diff(os.tick_now(), end) <= 0 { failed(s, fmt.printf_alloc(context.temp_allocator, "%v passed waiting for %s", fmt.value(i64(deadline)), fmt.value(what)), loc) }
+		if time.monotonic_diff(time.monotonic_now(), end) <= 0 { failed(s, fmt.temp("{} passed waiting for {}", i64(deadline), what), loc) }
 		turn(s, loc)
 	}
 }
@@ -720,7 +721,7 @@ location :: proc(s: ^Session, loc := #caller_location) -> string {
 	back := s.test.temp_allocator
 	context = s.ctx
 	enter(s, loc)
-	return strings.clone_or_empty(back, tab_of(s, loc).url)
+	return (strings.clone(tab_of(s, loc).url, back) or_else "")
 }
 
 // `text` typed in the address bar, `keys` pressed before Enter, the load waited for: the address it led to.
@@ -752,30 +753,30 @@ eval_result :: proc(s: ^Session, expression: string, await: bool = false, deadli
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
 	rep := browser.control_eval(s.app, &c, t, expression, await, ms_of(deadline))
-	if !rep.deferred { failed(s, fmt.printf_alloc(context.temp_allocator, "eval: %s", fmt.value(rep.message)), loc) }
+	if !rep.deferred { failed(s, fmt.temp("eval: {}", rep.message), loc) }
 	if !browser.control_run(s.app, &o) { failed(s, "eval: the browser ended meanwhile", loc) }
 	if o.code != 0 && !o.has_value && o.kind == "" && o.message == "" { failed(s, "eval: no answer", loc) }
-	return {strings.clone_or_empty(back, o.kind), strings.clone_or_empty(back, o.text), strings.clone_or_empty(back, o.message)}
+	return {(strings.clone(o.kind, back) or_else ""), (strings.clone(o.text, back) or_else ""), (strings.clone(o.message, back) or_else "")}
 }
 
 // The value of a script's expression, as text: a string's value, else its JSON (await: a promise is waited for). An exception ends the test.
 eval :: proc(s: ^Session, expression: string, await: bool = false, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) -> string {
 	r := eval_result(s, expression, await, deadline, loc)
-	if r.thrown != "" { failed(s, fmt.printf_alloc(context.temp_allocator, "the script threw: %s\n  %s", fmt.value(r.thrown), fmt.value(expression)), loc) }
+	if r.thrown != "" { failed(s, fmt.temp("the script threw: {}\n  {}", r.thrown, expression), loc) }
 	return r.value
 }
 
 // A script's value (a promise is waited for) is `want`: `what` says what that means. The test goes on when it is not.
 expect_eval :: proc(s: ^Session, expression, want, what: string, loc := #caller_location) -> bool {
 	got := eval(s, expression, await = true, loc = loc)
-	return testing.expectf(s.t, got == want, "%s: got %q, want %q", fmt.value(what), fmt.value(got), fmt.value(want), loc = loc)
+	return testing.expectf(s.t, got == want, "{}: got {:q}, want {:q}", what, got, want, loc = loc)
 }
 
 // ... as a number.
 eval_f64 :: proc(s: ^Session, expression: string, loc := #caller_location) -> f64 {
 	r := eval(s, expression, loc = loc)
 	f, ok := strconv.parse_f64(r)
-	if !ok { failed(s, fmt.printf_alloc(context.temp_allocator, "%s gave %q, not a number", fmt.value(expression), fmt.value(r)), loc) }
+	if !ok { failed(s, fmt.temp("{} gave {:q}, not a number", expression, r), loc) }
 	return f
 }
 
@@ -789,7 +790,7 @@ key :: proc(s: ^Session, keys: string, repeat: int = 1, loc := #caller_location)
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
-	answer(s, &o, browser.control_key(s.app, &c, keys, repeat), fmt.printf_alloc(context.temp_allocator, "key %s", fmt.value(keys)), loc)
+	answer(s, &o, browser.control_key(s.app, &c, keys, repeat), fmt.temp("key {}", keys), loc)
 }
 
 // Text, as the keyboard's text input.
@@ -810,7 +811,7 @@ click :: proc(s: ^Session, selector: string, button: Button = Button.Left, count
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
-	answer(s, &o, browser.control_click(s.app, &c, t, selector, browser.control_button(button), count, ms_of(deadline)), fmt.printf_alloc(context.temp_allocator, "click %s", fmt.value(selector)), loc)
+	answer(s, &o, browser.control_click(s.app, &c, t, selector, browser.control_button(button), count, ms_of(deadline)), fmt.temp("click {}", selector), loc)
 }
 
 // A click at a point.
@@ -876,7 +877,7 @@ WHEEL_NOTCH :: 100
 drag :: proc(s: ^Session, from, to: Point, d: Drag_Options = Drag_Options{}, deadline: time.Duration = DEFAULT_DEADLINE, loc := #caller_location) {
 	context = s.ctx
 	enter(s, loc)
-	via := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(d.via))
+	via := (memory.make_slice([2]f32, len(d.via), context.temp_allocator) or_else nil)
 	for v, i in d.via { via[i] = browser.control_point(s.app, v, d.space) }
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
@@ -892,7 +893,7 @@ drop :: proc(s: ^Session, at: Point, data: Drop_Data, space: Space = Space.Page,
 	context = s.ctx
 	enter(s, loc)
 	dd := browser.control_drop_data(data)
-	defer collections.array_alloc_destroy(&dd.files)
+	defer collections.destroy(&dd.files)
 	o: browser.Control_Outcome
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
@@ -905,7 +906,7 @@ drop :: proc(s: ^Session, at: Point, data: Drop_Data, space: Space = Space.Page,
 // A test that reads pixels says so when it starts: the frames of the others are not rasterized.
 @(private)
 need_pixels :: proc(s: ^Session, what: string, loc: Source_Place) {
-	if !s.pixels { failed(s, fmt.printf_alloc(context.temp_allocator, "%s reads pixels: start the session with `pixels = true` (e2e.Options)", fmt.value(what)), loc) }
+	if !s.pixels { failed(s, fmt.temp("{} reads pixels: start the session with `pixels = true` (e2e.Options)", what), loc) }
 }
 
 // The pixels of the next frame: the browser's real render.
@@ -919,7 +920,7 @@ capture :: proc(s: ^Session, shot: Shot_Options = Shot_Options{}, loc := #caller
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
 	answer(s, &o, browser.control_capture(s.app, &c, t, browser.control_shot(s.app, shot)), "capture", loc)
-	rgba := memory.allocator_make_slice(back, u8, len(o.rgba))
+	rgba := (memory.make_slice(u8, len(o.rgba), back) or_else nil)
 	copy(rgba, o.rgba)
 	return {rgba, o.size.x, o.size.y}
 }
@@ -935,7 +936,7 @@ shot :: proc(s: ^Session, name: string, shot_options: Shot_Options = Shot_Option
 	defer browser.control_outcome_free(&o)
 	c := browser.control_call(&o)
 	q := browser.control_shot(s.app, shot_options)
-	q.path = fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(s.out), fmt.value(name))
+	q.path = fmt.temp("{}/{}", s.out, name)
 	answer(s, &o, browser.control_capture(s.app, &c, t, q), "shot", loc)
 }
 
@@ -953,8 +954,8 @@ pref_get :: proc(s: ^Session, name: string, loc := #caller_location) -> string {
 	context = s.ctx
 	enter(s, loc)
 	v, ok := browser.control_pref_get(s.app, name)
-	if !ok { failed(s, fmt.printf_alloc(context.temp_allocator, "no preference %q", fmt.value(name)), loc) }
-	return strings.clone_or_empty(back, v)
+	if !ok { failed(s, fmt.temp("no preference {:q}", name), loc) }
+	return (strings.clone(v, back) or_else "")
 }
 
 // Back to what it was when the browser started.
@@ -978,7 +979,7 @@ targets :: proc(s: ^Session, loc := #caller_location) -> Targets {
 // The tab with this title.
 tab_titled :: proc(s: ^Session, title: string, loc := #caller_location) -> Tab {
 	for t in targets(s, loc).tabs { if t.title == title { return t } }
-	failed(s, fmt.printf_alloc(context.temp_allocator, "no tab is titled %q", fmt.value(title)), loc); return {}
+	failed(s, fmt.temp("no tab is titled {:q}", title), loc); return {}
 }
 
 // A new tab: its id. It becomes the window's current tab. Barrier: wait_load (with s.tab on it, or as the current one).
@@ -991,13 +992,13 @@ new_tab :: proc(s: ^Session, url: string = "", background: bool = false, loc := 
 activate_tab :: proc(s: ^Session, id: int, loc := #caller_location) {
 	context = s.ctx
 	enter(s, loc)
-	if !browser.control_activate_tab(s.app, id) { failed(s, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id)), loc) }
+	if !browser.control_activate_tab(s.app, id) { failed(s, fmt.temp("no tab {}", id), loc) }
 }
 
 close_tab :: proc(s: ^Session, id: int, loc := #caller_location) {
 	context = s.ctx
 	enter(s, loc)
-	if !browser.control_close_tab(s.app, id) { failed(s, fmt.printf_alloc(context.temp_allocator, "no tab %d", fmt.value(id)), loc) }
+	if !browser.control_close_tab(s.app, id) { failed(s, fmt.temp("no tab {}", id), loc) }
 }
 // The window the calls are about goes, with its tabs, at the end of the pass.
 close_window :: proc(s: ^Session, loc := #caller_location) {

@@ -58,7 +58,7 @@ menu_of :: proc(pid: int) -> win.HWND {
 @(private = "file")
 rounds_with_the_tabs :: proc(t: ^testing.T, position: string) {
 	profile := e2e.temp_profile(t)
-	p := e2e.launch(t, {hidden = true, dpi = e2e.DPI_ONE, profile = profile, prefs = {"window.system_title=false", fmt.printf_alloc(context.temp_allocator, "browser.tabs.position=%s", fmt.value(position))}})
+	p := e2e.launch(t, {hidden = true, dpi = e2e.DPI_ONE, profile = profile, prefs = {"window.system_title=false", fmt.temp("browser.tabs.position={}", position)}})
 	api.set_window(p.s, {size = WINDOW})
 	who, _ := api.ping(p.s)
 	api.wait_frames(p.s)
@@ -70,19 +70,19 @@ rounds_with_the_tabs :: proc(t: ^testing.T, position: string) {
 		clicker: api.Conn
 		testing.expect(t, api.connect(&clicker, p.wren.name, e2e.PROCESS_WAIT_MS))
 		defer api.disconnect(&clicker)
-		testing.expect_value(t, api.write_line(&clicker, fmt.printf_alloc(context.temp_allocator, `{"id":1,"method":"Wren.click","params":{"button":"left","count":1,"x":%v,"y":%v,"space":"window"}}`, fmt.value(ICON.x), fmt.value(ICON.y)), CLICK_ANSWER_MS), api.Error.None)
-		e2e.wait_for(t, who.pid, proc(pid: int) -> bool { return menu_of(pid) != nil }, fmt.printf_alloc(context.temp_allocator, "the system menu, %s, round %d", fmt.value(position), fmt.value(round)))
+		testing.expect_value(t, api.write_line(&clicker, fmt.temp(`{{"id":1,"method":"Wren.click","params":{{"button":"left","count":1,"x":{},"y":{},"space":"window"}}}}`, ICON.x, ICON.y), CLICK_ANSWER_MS), api.Error.None)
+		e2e.wait_for(t, who.pid, proc(pid: int) -> bool { return menu_of(pid) != nil }, fmt.temp("the system menu, {}, round {}", position, round))
 		// a frame made inside the menu's loop, from the window's own message: answered when it is done, what the crash was
 		painted: win.DWORD_PTR
 		testing.expect(t, SendMessageTimeoutW(hwnd, win.WM_PAINT, 0, 0, SMTO_NORMAL, PAINT_ANSWER_MS, &painted) != 0, "the window paints inside the menu's loop")
 		win.PostMessageW(hwnd, win.WM_KEYDOWN, win.WPARAM(win.VK_ESCAPE), KEY_DOWN_ONCE)
-		e2e.wait_for(t, who.pid, proc(pid: int) -> bool { return menu_of(pid) == nil }, fmt.printf_alloc(context.temp_allocator, "the menu to close, %s, round %d", fmt.value(position), fmt.value(round)))
+		e2e.wait_for(t, who.pid, proc(pid: int) -> bool { return menu_of(pid) == nil }, fmt.temp("the menu to close, {}, round {}", position, round))
 		// and the process goes on: this answer comes from its own loop, and says what the menu's did
 		after, _ := api.stats(p.s)
-		testing.expectf(t, after.modal_loops > before.modal_loops, "%s, round %d: the menu's loop was the system's, in this process: %d, then %d", fmt.value(position), fmt.value(round), fmt.value(before.modal_loops), fmt.value(after.modal_loops))
-		testing.expectf(t, after.frame_gate.violations == 0, "%s, round %d: no frame where none may begin: %s", fmt.value(position), fmt.value(round), fmt.value(after.frame_gate.last_violation))
-		testing.expectf(t, after.paint_frames > before.paint_frames, "%s, round %d: a frame was made in it: %d, then %d", fmt.value(position), fmt.value(round), fmt.value(before.paint_frames), fmt.value(after.paint_frames))
-		testing.expect_value(t, len(e2e.files_with_prefix(fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(profile)), "crash ")), 0)
+		testing.expectf(t, after.modal_loops > before.modal_loops, "{}, round {}: the menu's loop was the system's, in this process: {}, then {}", position, round, before.modal_loops, after.modal_loops)
+		testing.expectf(t, after.frame_gate.violations == 0, "{}, round {}: no frame where none may begin: {}", position, round, after.frame_gate.last_violation)
+		testing.expectf(t, after.paint_frames > before.paint_frames, "{}, round {}: a frame was made in it: {}, then {}", position, round, before.paint_frames, after.paint_frames)
+		testing.expect_value(t, len(e2e.files_with_prefix(fmt.temp("{}/crashes", profile), "crash ")), 0)
 	}
 	testing.expect_value(t, e2e.quit(p), 0)
 }

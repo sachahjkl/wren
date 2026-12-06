@@ -39,8 +39,8 @@ Font_Meta :: struct {
 }
 
 font_meta_free :: proc(m: ^Font_Meta) {
-	memory.allocator_free_string(context.allocator, m.family); memory.allocator_free_string(context.allocator, m.subfamily); memory.allocator_free_string(context.allocator, m.full); memory.allocator_free_string(context.allocator, m.version)
-	memory.allocator_free_string(context.allocator, m.copyright); memory.allocator_free_string(context.allocator, m.trademark); memory.allocator_free_string(context.allocator, m.license); memory.allocator_free_string(context.allocator, m.license_url)
+	memory.free(m.family, context.allocator); memory.free(m.subfamily, context.allocator); memory.free(m.full, context.allocator); memory.free(m.version, context.allocator)
+	memory.free(m.copyright, context.allocator); memory.free(m.trademark, context.allocator); memory.free(m.license, context.allocator); memory.free(m.license_url, context.allocator)
 	m^ = {}
 }
 
@@ -87,8 +87,8 @@ read_name_table :: proc(sfnt: []byte, off, length: int, m: ^Font_Meta) {
 	set :: proc(dst: ^string, score: ^int, cand_score: int, s: string) {
 		if s == "" { return }
 		if dst^ == "" || cand_score > score^ {
-			if dst^ != "" { memory.allocator_free_string(context.allocator, dst^) }
-			dst^ = strings.clone_or_empty(context.allocator, s)
+			if dst^ != "" { memory.free(dst^, context.allocator) }
+			dst^ = (strings.clone(s, context.allocator) or_else "")
 			score^ = cand_score
 		}
 	}
@@ -134,7 +134,7 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 	if is_utf16 {
 		n := len(raw) / 2
 		if n == 0 { return "" }
-		b := strings.allocator_builder_make(context.temp_allocator)
+		b := strings.builder_make(0, context.temp_allocator)
 		for i := 0; i < n; i += 1 {
 			u := u32(raw[2 * i]) << 8 | u32(raw[2 * i + 1])
 			if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
@@ -144,14 +144,14 @@ decode_name_string :: proc(platform: int, raw: []byte) -> string {
 					i += 1
 				}
 			}
-			strings.allocator_builder_append_rune(&b, u)
+			strings.builder_write_rune(&b, rune(u))
 		}
-		return clean_name(strings.allocator_builder_to_string(&b))
+		return clean_name(strings.to_string(&b))
 	}
 	// Macintosh Roman and the rest: treat high bytes as Latin-1 code points.
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for c in raw { strings.allocator_builder_append_rune(&b, u32(rune(c))) }
-	return clean_name(strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	for c in raw { strings.builder_write_rune(&b, rune(u32(rune(c)))) }
+	return clean_name(strings.to_string(&b))
 }
 
 // Trims whitespace and drops NUL and control characters a `name` record may carry.
@@ -162,9 +162,9 @@ clean_name :: proc(s: string) -> string {
 	has_bad := false
 	for c in t { if c < 0x20 && c != '\t' { has_bad = true; break } }
 	if !has_bad { return t }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for c in t { if c >= 0x20 || c == '\t' { strings.allocator_builder_append_rune(&b, u32(c)) } }
-	return strings.trim_space(strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	for c in t { if c >= 0x20 || c == '\t' { strings.builder_write_rune(&b, rune(u32(c))) } }
+	return strings.trim_space(strings.to_string(&b))
 }
 
 ////////////////////////////////

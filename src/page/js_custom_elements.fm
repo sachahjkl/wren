@@ -68,7 +68,7 @@ ce_doc_of :: proc(p: ^Page, h: base.Handle) -> ^dom.Document {
 // The page whose realm reacts for an element of `p`: `p`, or the one that defined it, when it was moved here.
 @(private)
 ce_reacting_page :: proc(p: ^Page, ce: ^Custom_Elements, h: base.Handle) -> ^Page {
-	if owner, moved := collections.map_alloc_get(&ce.moved_in, h); moved { return frames_page_by_id(p, owner) }
+	if owner, moved := collections.map_get(&ce.moved_in, h); moved { return frames_page_by_id(p, owner) }
 	return p
 }
 
@@ -77,12 +77,12 @@ ce_of :: proc(p: ^Page) -> ^Custom_Elements { return p.jsdom != nil ? &p.jsdom.c
 
 @(private)
 ce_destroy :: proc(p: ^Page, ce: ^Custom_Elements) {
-	for _me0 in ce.defined.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&ce.defined)
-	collections.map_alloc_destroy(&ce.state)
-	collections.map_alloc_destroy(&ce.moved_in)
-	for &r in collections.array_alloc_slice(&ce.queue) { ce_reaction_free(p, &r) }
-	collections.array_alloc_destroy(&ce.queue)
+	for _me0 in ce.defined.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+	collections.map_destroy(&ce.defined)
+	collections.map_destroy(&ce.state)
+	collections.map_destroy(&ce.moved_in)
+	for &r in collections.array_to_slice(&ce.queue) { ce_reaction_free(p, &r) }
+	collections.array_destroy(&ce.queue)
 	ce^ = {}
 }
 
@@ -92,24 +92,24 @@ ce_reaction_free :: proc(p: ^Page, r: ^Ce_Reaction) {
 		dom.unpin(d, r.element)
 		if r.form != base.NIL_HANDLE { dom.unpin(d, r.form) }
 	}
-	memory.allocator_free_string(context.allocator, r.name); memory.allocator_free_string(context.allocator, r.old); memory.allocator_free_string(context.allocator, r.value)
+	memory.free_string(r.name, context.allocator); memory.free_string(r.old, context.allocator); memory.free_string(r.value, context.allocator)
 }
 
 @(private)
 ce_queue :: proc(p: ^Page, ce: ^Custom_Elements, r: Ce_Reaction) {
-	if _, moved := collections.map_alloc_get(&ce.moved_in, r.element); moved {
+	if _, moved := collections.map_get(&ce.moved_in, r.element); moved {
 		// an element moved here reacts in the realm that defined it: its queue, its next checkpoint if it is not running
 		owner := ce_reacting_page(p, ce, r.element)
 		if owner == nil || owner.jsdom == nil || !dom.pin(p.doc, r.element) { return }
 		if r.form != base.NIL_HANDLE { dom.pin(p.doc, r.form) }
-		collections.array_alloc_append(&owner.jsdom.ce.queue, r)
+		collections.array_append(&owner.jsdom.ce.queue, r)
 		if owner.objects.depth == 0 { host_post_checkpoint(owner) }
 		return
 	}
 	d := ce_doc_of(p, r.element)
 	if d == nil || !dom.pin(d, r.element) { return }
 	if r.form != base.NIL_HANDLE { dom.pin(d, r.form) }
-	collections.array_alloc_append(&ce.queue, r)
+	collections.array_append(&ce.queue, r)
 }
 
 // The reactions an insertion or a removal causes, for every element of the subtree.
@@ -119,8 +119,8 @@ ce_walk :: proc(p: ^Page, ce: ^Custom_Elements, d: ^dom.Document, root: base.Han
 	for h := root; h != base.NIL_HANDLE; h = dom.next_shadow_including(d, h, root) {
 		n := dom.get(d, h)
 		if n == nil || n.kind != .Element { continue }
-		if _, moved := collections.map_alloc_get(&ce.moved_in, h); !moved && !(collections.map_alloc_has(&ce.defined, n.name)) { continue }
-		st := collections.map_alloc_get_or_zero(&ce.state, h)
+		if _, moved := collections.map_get(&ce.moved_in, h); !moved && !(collections.map_has(&ce.defined, n.name)) { continue }
+		st := (collections.map_get(&ce.state, h) or_else {})
 		switch {
 		case inserted && st == 0: if upgrade { ce_queue(p, ce, Ce_Reaction{kind = CE_UPGRADE, element = h}) }
 		case inserted && st == CE_STATE_CUSTOM && connected: ce_queue(p, ce, Ce_Reaction{kind = CE_CONNECTED, element = h})
@@ -157,11 +157,11 @@ ce_mutation :: proc(p: ^Page, d: ^dom.Document, e: ^dom.Journal_Entry) {
 		root := dom.shadow_including_root(d, e.parent)
 		if rn := dom.get(d, root); root == d.root || (rn != nil && (.As_Document in rn.flags)) { ce_walk(p, ce, d, e.node, false, true) }
 	case .Attribute:
-		if collections.map_alloc_get_or_zero(&ce.state, e.node) == CE_STATE_CUSTOM {
+		if (collections.map_get(&ce.state, e.node) or_else {}) == CE_STATE_CUSTOM {
 			cur, has := dom.get_attribute(d, e.node, e.name)
 			ce_queue(p, ce, Ce_Reaction{
-				kind = CE_ATTRIBUTE, element = e.node, name = strings.clone_or_empty(context.allocator, e.name),
-				old = strings.clone_or_empty(context.allocator, e.old), has_old = e.had_old, value = strings.clone_or_empty(context.allocator, cur), has_new = has,
+				kind = CE_ATTRIBUTE, element = e.node, name = (strings.clone(e.name, context.allocator) or_else ""),
+				old = (strings.clone(e.old, context.allocator) or_else ""), has_old = e.had_old, value = (strings.clone(cur, context.allocator) or_else ""), has_new = has,
 			})
 		}
 	}
@@ -198,7 +198,7 @@ forms_face_callback :: proc(user: rawptr, h: base.Handle, cb: forms.Face_Callbac
 @(private)
 ce_became_custom :: proc(p: ^Page, ce: ^Custom_Elements, h: base.Handle) {
 	n := dom.get(p.doc, h)
-	if n == nil || !collections.map_alloc_get_or_zero(&ce.defined, n.name) || p.formctl == nil { return }
+	if n == nil || !(collections.map_get(&ce.defined, n.name) or_else {}) || p.formctl == nil { return }
 	forms.face_add(p.formctl.model, h)
 }
 
@@ -208,8 +208,8 @@ custom_elements_flush :: proc(p: ^Page) {
 	if ce == nil || ce.queue.count == 0 || ce.depth >= CE_MAX_DEPTH { return }
 	r := p.js
 	if r == nil || r.failed || r.inst == nil || r.inst.dead || p.closed {
-		for &x in collections.array_alloc_slice(&ce.queue) { ce_reaction_free(p, &x) }
-		collections.array_alloc_clear(&ce.queue)
+		for &x in collections.array_to_slice(&ce.queue) { ce_reaction_free(p, &x) }
+		collections.array_clear(&ce.queue)
 		return
 	}
 	// the engine takes the queue until it is empty. A reaction's own DOM calls (a connectedCallback appending a template's
@@ -229,7 +229,7 @@ api_end :: #force_inline proc(c: ^Call) {
 
 CustomElements_define :: proc(c: ^Call, name: string, form_associated: bool) {
 	ce := &js_dom_state(c.page).ce
-	if !(collections.map_alloc_has(&ce.defined, name)) { collections.map_alloc_set(&ce.defined, strings.clone_or_empty(context.allocator, name), form_associated) }
+	if !(collections.map_has(&ce.defined, name)) { collections.map_set(&ce.defined, (strings.clone(name, context.allocator) or_else ""), form_associated) }
 	mo_hook_update(c.page)
 }
 
@@ -238,7 +238,7 @@ CustomElements_pending :: proc(c: ^Call) -> u32 {
 	ce := ce_of(c.page)
 	if ce == nil { return 0 }
 	n := 0
-	for r in collections.array_alloc_slice(&ce.queue) {
+	for r in collections.array_to_slice(&ce.queue) {
 		n += 9
 		switch r.kind {
 		case CE_ATTRIBUTE: n += 13 + len(r.name) + len(r.old) + len(r.value)
@@ -257,9 +257,9 @@ CustomElements_pending :: proc(c: ^Call) -> u32 {
 CustomElements_take :: proc(c: ^Call) -> []u8 {
 	ce := ce_of(c.page)
 	if ce == nil || ce.queue.count == 0 { return nil }
-	b := collections.array_alloc_make(context.temp_allocator, u8, 16 * ce.queue.count)
+	b := collections.array_make(u8, 16 * ce.queue.count, context.temp_allocator)
 	d := c.page.doc
-	for &r in collections.array_alloc_slice(&ce.queue) {
+	for &r in collections.array_to_slice(&ce.queue) {
 		// an element that ended in a template's contents (innerHTML parses into a fragment first) is in an inert
 		// document: no definition applies there
 		if r.kind == CE_UPGRADE {
@@ -287,8 +287,8 @@ CustomElements_take :: proc(c: ^Call) -> []u8 {
 		}
 		ce_reaction_free(c.page, &r)
 	}
-	collections.array_alloc_clear(&ce.queue)
-	return collections.array_alloc_slice(&b)
+	collections.array_clear(&ce.queue)
+	return collections.array_to_slice(&b)
 }
 
 // The engine wrapped the elements of the last take: the pins the take added for that time go.
@@ -303,7 +303,7 @@ CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 	if d == nil { return 0, fail(c, .Invalid_State, "no document") }
 	h := dom.create_element_ns(d, name, .HTML)
 	ce := &js_dom_state(c.page).ce
-	collections.map_alloc_set(&ce.state, h, CE_STATE_CUSTOM)
+	collections.map_set(&ce.state, h, CE_STATE_CUSTOM)
 	dom.custom_element_set_defined(d, h, true)
 	ce_became_custom(c.page, ce, h)
 	return u64(h), .None
@@ -312,7 +312,7 @@ CustomElements_create :: proc(c: ^Call, name: string) -> (u64, Api_Error) {
 Element_setCustomState :: proc(c: ^Call, element: Api_Element, state: u32) {
 	ce := &js_dom_state(c.page).ce
 	h := H(element.handle)
-	if state == 0 { collections.map_alloc_delete_key(&ce.state, h) } else { collections.map_alloc_set(&ce.state, h, u8(state)) }
+	if state == 0 { collections.map_remove(&ce.state, h) } else { collections.map_set(&ce.state, h, u8(state)) }
 	dom.custom_element_set_defined(c.page.doc, h, state == u32(CE_STATE_CUSTOM))
 	if state == u32(CE_STATE_CUSTOM) { ce_became_custom(c.page, ce, h) }
 }
@@ -330,6 +330,6 @@ custom_elements_created :: proc(p: ^Page, h: base.Handle) {
 	ce := ce_of(p)
 	if ce == nil || ce.defined.count == 0 { return }
 	n := dom.get(p.doc, h)
-	if n == nil || !(collections.map_alloc_has(&ce.defined, n.name)) || collections.map_alloc_get_or_zero(&ce.state, h) != 0 { return }
+	if n == nil || !(collections.map_has(&ce.defined, n.name)) || (collections.map_get(&ce.state, h) or_else {}) != 0 { return }
 	ce_queue(p, ce, Ce_Reaction{kind = CE_UPGRADE, element = h})
 }

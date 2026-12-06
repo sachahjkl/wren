@@ -6,7 +6,6 @@
 win :: #import "std:sys/windows"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Windows: the platform's WebAuthn API (webauthn.dll, Windows 10 1903+). Windows draws the whole user interface itself
 // (Windows Hello, security keys over USB / NFC / BLE, a phone over hybrid, and on Windows 11 the passkey managers it
@@ -321,11 +320,11 @@ used_attachment :: proc(used: DWORD) -> Attachment {
 
 @(private="file")
 credential_list :: proc(ds: []Descriptor, allocator: Allocator) -> (^WEBAUTHN_CREDENTIAL_LIST, WEBAUTHN_CREDENTIALS) {
-	list := memory.allocator_new(allocator, WEBAUTHN_CREDENTIAL_LIST)
-	ptrs := memory.allocator_make_slice(allocator, ^WEBAUTHN_CREDENTIAL_EX, len(ds))
-	plain := memory.allocator_make_slice(allocator, WEBAUTHN_CREDENTIAL, len(ds))
+	list, _ := memory.new(WEBAUTHN_CREDENTIAL_LIST, allocator)
+	ptrs, _ := memory.make_slice(^WEBAUTHN_CREDENTIAL_EX, len(ds), allocator)
+	plain, _ := memory.make_slice(WEBAUTHN_CREDENTIAL, len(ds), allocator)
 	for d, i in ds {
-		ex := memory.allocator_new(allocator, WEBAUTHN_CREDENTIAL_EX)
+		ex, _ := memory.new(WEBAUTHN_CREDENTIAL_EX, allocator)
 		ex^ = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = win.L("public-key"), dwTransports = transports_flags(d.transports)}
 		ptrs[i] = ex
 		plain[i] = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = win.L("public-key")}
@@ -336,7 +335,7 @@ credential_list :: proc(ds: []Descriptor, allocator: Allocator) -> (^WEBAUTHN_CR
 
 @(private="file")
 hints_list :: proc(hints: []Hint, allocator: Allocator) -> []LPCWSTR {
-	out := memory.allocator_make_slice(allocator, LPCWSTR, len(hints))
+	out, _ := memory.make_slice(LPCWSTR, len(hints), allocator)
 	for h, i in hints {
 		switch h {
 		case .Security_Key: out[i] = win.L("security-key")
@@ -349,7 +348,7 @@ hints_list :: proc(hints: []Hint, allocator: Allocator) -> []LPCWSTR {
 
 @(private="file")
 salt_of :: proc(v: Prf_Values, allocator: Allocator) -> ^WEBAUTHN_HMAC_SECRET_SALT {
-	s := memory.allocator_new(allocator, WEBAUTHN_HMAC_SECRET_SALT)
+	s, _ := memory.new(WEBAUTHN_HMAC_SECRET_SALT, allocator)
 	s^ = {cbFirst = DWORD(len(v.first)), pbFirst = raw_data(v.first)}
 	if v.has_second { s.cbSecond, s.pbSecond = DWORD(len(v.second)), raw_data(v.second) }
 	return s
@@ -357,7 +356,7 @@ salt_of :: proc(v: Prf_Values, allocator: Allocator) -> ^WEBAUTHN_HMAC_SECRET_SA
 
 @(private="file")
 clone_bytes :: proc(p: [^]u8, n: DWORD, allocator: Allocator) -> []byte {
-	out := memory.allocator_make_slice(allocator, byte, int(n))
+	out, _ := memory.make_slice(byte, int(n), allocator)
 	if n > 0 && p != nil { copy(out, p[:n]) }
 	return out
 }
@@ -403,13 +402,13 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 		dwVersion = 1, cbId = DWORD(len(o.user_id)), pbId = raw_data(o.user_id),
 		pwszName = win.utf8_to_wstring(o.user_name, a), pwszDisplayName = win.utf8_to_wstring(o.user_display_name, a),
 	}
-	params := memory.allocator_make_slice(a, WEBAUTHN_COSE_CREDENTIAL_PARAMETER, o.algorithms.count)
-	for alg, i in collections.array_alloc_slice(&o.algorithms) { params[i] = {dwVersion = 1, pwszCredentialType = win.L("public-key"), lAlg = alg} }
+	params, _ := memory.make_slice(WEBAUTHN_COSE_CREDENTIAL_PARAMETER, o.algorithms.count, a)
+	for alg, i in collections.to_slice(&o.algorithms) { params[i] = {dwVersion = 1, pwszCredentialType = win.L("public-key"), lAlg = alg} }
 	cose := WEBAUTHN_COSE_CREDENTIAL_PARAMETERS{DWORD(len(params)), raw_data(params)}
 	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = win.L("SHA-256")}
 
 	opt := WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS{dwVersion = mc_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
-	excl_list, excl_plain := credential_list(collections.array_alloc_slice(&o.exclude), a)
+	excl_list, excl_plain := credential_list(collections.to_slice(&o.exclude), a)
 	opt.CredentialList = excl_plain
 	opt.pExcludeCredentialList = excl_list
 	opt.dwAuthenticatorAttachment = attachment_flag(rq.attachment)
@@ -427,21 +426,21 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	g: win.GUID
 	if c, has := token_guid(rq.cancel); has { g = c; opt.pCancellationId = &g }
 
-	exts := collections.array_alloc_make(a, WEBAUTHN_EXTENSION, 0)
-	t := memory.allocator_new(a, BOOL)
+	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
+	t, _ := memory.new(BOOL, a)
 	t^ = 1
-	if o.ext.hmac_create_secret { collections.array_alloc_append(&exts, WEBAUTHN_EXTENSION{win.L("hmac-secret"), size_of(BOOL), t}) }
+	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("hmac-secret"), size_of(BOOL), t}) }
 	if o.ext.cred_protect != .None && v >= 2 {
-		cp := memory.allocator_new(a, WEBAUTHN_CRED_PROTECT_EXTENSION_IN)
+		cp, _ := memory.new(WEBAUTHN_CRED_PROTECT_EXTENSION_IN, a)
 		cp^ = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ? 1 : 0}
-		collections.array_alloc_append(&exts, WEBAUTHN_EXTENSION{win.L("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
+		collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
 	}
 	if o.ext.has_cred_blob && v >= 3 {
-		cb := memory.allocator_new(a, WEBAUTHN_CRED_BLOB_EXTENSION)
+		cb, _ := memory.new(WEBAUTHN_CRED_BLOB_EXTENSION, a)
 		cb^ = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
-		collections.array_alloc_append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
+		collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
 	}
-	if o.ext.min_pin_length && v >= 3 { collections.array_alloc_append(&exts, WEBAUTHN_EXTENSION{win.L("minPinLength"), size_of(BOOL), t}) }
+	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("minPinLength"), size_of(BOOL), t}) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 && o.resident_key != .Discouraged {
 		opt.dwLargeBlobSupport = o.ext.large_blob_support == .Required ? 1 : 2
@@ -451,7 +450,7 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 		if o.ext.has_prf_eval && v >= 8 { opt.pPRFGlobalEval = salt_of(o.ext.prf_eval, a) }
 	}
 	if o.hints.count > 0 && v >= 8 {
-		hs := hints_list(collections.array_alloc_slice(&o.hints), a)
+		hs := hints_list(collections.to_slice(&o.hints), a)
 		opt.cCredentialHints, opt.ppwszCredentialHints = DWORD(len(hs)), raw_data(hs)
 	}
 
@@ -515,22 +514,22 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	v := api.version
 	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = win.L("SHA-256")}
 	opt := WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS{dwVersion = ga_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
-	allow_list, allow_plain := credential_list(collections.array_alloc_slice(&o.allow), a)
+	allow_list, allow_plain := credential_list(collections.to_slice(&o.allow), a)
 	opt.CredentialList = allow_plain
 	opt.pAllowCredentialList = allow_list
 	opt.dwAuthenticatorAttachment = attachment_flag(rq.attachment)
 	opt.dwUserVerificationRequirement = uv_flag(o.user_verification)
-	used_appid := memory.allocator_new(a, BOOL)
+	used_appid, _ := memory.new(BOOL, a)
 	if rq.has_appid {
 		opt.pwszU2fAppId = win.utf8_to_wstring(rq.appid, a)
 		opt.pbU2fAppId = used_appid
 	}
 	g: win.GUID
 	if c, has := token_guid(rq.cancel); has { g = c; opt.pCancellationId = &g }
-	exts := collections.array_alloc_make(a, WEBAUTHN_EXTENSION, 0)
-	t := memory.allocator_new(a, BOOL)
+	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
+	t, _ := memory.new(BOOL, a)
 	t^ = 1
-	if o.ext.get_cred_blob && v >= 3 { collections.array_alloc_append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(BOOL), t}) }
+	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(BOOL), t}) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 {
 		if o.ext.large_blob_read { opt.dwCredLargeBlobOperation = LARGE_BLOB_OPERATION_GET }
@@ -540,15 +539,15 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 		}
 	}
 	if o.ext.prf && v >= 6 && (o.ext.has_prf_eval || o.ext.prf_by_credential.count > 0) {
-		sv := memory.allocator_new(a, WEBAUTHN_HMAC_SECRET_SALT_VALUES)
+		sv, _ := memory.new(WEBAUTHN_HMAC_SECRET_SALT_VALUES, a)
 		if o.ext.has_prf_eval { sv.pGlobalHmacSalt = salt_of(o.ext.prf_eval, a) }
-		by := memory.allocator_make_slice(a, WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT, o.ext.prf_by_credential.count)
-		for pc, i in collections.array_alloc_slice(&o.ext.prf_by_credential) { by[i] = {DWORD(len(pc.credential)), raw_data(pc.credential), salt_of(pc.values, a)} }
+		by, _ := memory.make_slice(WEBAUTHN_CRED_WITH_HMAC_SECRET_SALT, o.ext.prf_by_credential.count, a)
+		for pc, i in collections.to_slice(&o.ext.prf_by_credential) { by[i] = {DWORD(len(pc.credential)), raw_data(pc.credential), salt_of(pc.values, a)} }
 		sv.cCredWithHmacSecretSaltList, sv.pCredWithHmacSecretSaltList = DWORD(len(by)), raw_data(by)
 		opt.pHmacSecretSaltValues = sv
 	}
 	if o.hints.count > 0 && v >= 8 {
-		hs := hints_list(collections.array_alloc_slice(&o.hints), a)
+		hs := hints_list(collections.to_slice(&o.hints), a)
 		opt.cCredentialHints, opt.ppwszCredentialHints = DWORD(len(hs)), raw_data(hs)
 	}
 

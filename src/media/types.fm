@@ -82,17 +82,17 @@ Track :: struct {
 track_clone :: proc(t: Track) -> Track {
 	allocator := base.process_allocator()
 	c := t
-	c.config = slice.clone_or_nil(allocator, t.config)
-	c.codec_string = strings.clone_or_empty(allocator, t.codec_string)
-	c.language = strings.clone_or_empty(allocator, t.language)
+	c.config = (slice.clone(t.config, allocator) or_else nil)
+	c.codec_string = (strings.clone(t.codec_string, allocator) or_else "")
+	c.language = (strings.clone(t.language, allocator) or_else "")
 	return c
 }
 
 track_destroy :: proc(t: ^Track) {
 	allocator := base.process_allocator()
-	memory.allocator_free_slice(allocator, t.config)
-	memory.allocator_free_string(allocator, t.codec_string)
-	memory.allocator_free_string(allocator, t.language)
+	memory.free(t.config, allocator)
+	memory.free(t.codec_string, allocator)
+	memory.free(t.language, allocator)
 	t^ = {}
 }
 
@@ -114,7 +114,7 @@ Sample :: struct {
 }
 
 sample_destroy :: proc(s: ^Sample) {
-	memory.allocator_free_slice(base.process_allocator(), s.data)
+	memory.free(s.data, base.process_allocator())
 	s.data = nil
 }
 

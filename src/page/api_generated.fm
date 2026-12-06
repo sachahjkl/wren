@@ -1229,7 +1229,7 @@ _refuse :: #force_no_inline proc(t: ^_Tramp, code: Api_Error, message: string) -
 @(private = "file")
 _utf8 :: #force_no_inline proc(t: ^_Tramp, s: string, arg: string) -> bool {
 	if wasm.valid_utf8(s) { return true }
-	return _refuse(t, .Type, fmt.printf_alloc(context.temp_allocator, "%s: argument %s is not valid UTF-8", fmt.value(t.q), fmt.value(arg)))
+	return _refuse(t, .Type, fmt.temp("{}: argument {} is not valid UTF-8", t.q, arg))
 }
 
 @(private = "file")
@@ -1246,7 +1246,7 @@ _opt_str :: #force_no_inline proc(t: ^_Tramp, b: Maybe([]u8), arg: string) -> (M
 	raw, ok := b.?
 	if !ok { return nil, true }
 	v := string(raw)
-	if !wasm.valid_utf8(v) { return nil, _refuse(t, .Type, fmt.printf_alloc(context.temp_allocator, "%s: argument %s is not valid UTF-8", fmt.value(t.q), fmt.value(arg))) }
+	if !wasm.valid_utf8(v) { return nil, _refuse(t, .Type, fmt.temp("{}: argument {} is not valid UTF-8", t.q, arg)) }
 	return v, true
 }
 
@@ -1259,22 +1259,22 @@ _str_opt :: #force_no_inline proc(t: ^_Tramp, slot: int, arg: string) -> (Maybe(
 
 @(private = "file")
 _fail_enum :: #force_no_inline proc(t: ^_Tramp, arg, kind: string) -> wasm.Trap {
-	return _fail(t, .Invalid_Argument, fmt.printf_alloc(context.temp_allocator, "%s: argument %s is not a %s", fmt.value(t.q), fmt.value(arg), fmt.value(kind)))
+	return _fail(t, .Invalid_Argument, fmt.temp("{}: argument {} is not a {}", t.q, arg, kind))
 }
 
 @(private = "file")
 _fail_flags :: #force_no_inline proc(t: ^_Tramp, arg, kind: string) -> wasm.Trap {
-	return _fail(t, .Invalid_Argument, fmt.printf_alloc(context.temp_allocator, "%s: argument %s has flags %s does not define", fmt.value(t.q), fmt.value(arg), fmt.value(kind)))
+	return _fail(t, .Invalid_Argument, fmt.temp("{}: argument {} has flags {} does not define", t.q, arg, kind))
 }
 
 @(private = "file")
 _fail_field_enum :: #force_no_inline proc(t: ^_Tramp, arg, field, kind: string) -> wasm.Trap {
-	return _fail(t, .Invalid_Argument, fmt.printf_alloc(context.temp_allocator, "%s: field %s.%s is not a %s", fmt.value(t.q), fmt.value(arg), fmt.value(field), fmt.value(kind)))
+	return _fail(t, .Invalid_Argument, fmt.temp("{}: field {}.{} is not a {}", t.q, arg, field, kind))
 }
 
 @(private = "file")
 _fail_handle :: #force_no_inline proc(t: ^_Tramp, arg, kind: string) -> bool {
-	return _refuse(t, .Invalid_Handle, fmt.printf_alloc(context.temp_allocator, "%s: argument %s is not a live %s", fmt.value(t.q), fmt.value(arg), fmt.value(kind)))
+	return _refuse(t, .Invalid_Handle, fmt.temp("{}: argument {} is not a live {}", t.q, arg, kind))
 }
 
 @(private = "file")

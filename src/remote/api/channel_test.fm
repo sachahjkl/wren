@@ -1,6 +1,7 @@
 #module api
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:sync"
 #import "std:testing"
 time :: #import "std:temporal"
@@ -39,12 +40,12 @@ a_call_goes_through_the_channel_and_back :: proc(t: ^testing.T) {
 	loop: host.Loop
 	host.loop_init(&loop)
 	defer host.loop_destroy(&loop)
-	name := fmt.printf_alloc(context.temp_allocator, "unit-chan-%d-%d", fmt.value(this_pid()), fmt.value(time.now()._nsec % 100000))
+	name := fmt.temp("unit-chan-{}-{}", this_pid(), time.instant_to_unix_nanoseconds(time.instant_now()) % 100000)
 	handler :: proc(user: rawptr, conn: u64, line: []byte) {
 		req, _, _ := remote.parse_request(line)
 		if req.method == "Echo" {
 			v, _ := remote.param_string(req.params, "text")
-			remote.send(conn, remote.response_ok(req.id, fmt.printf_alloc(context.temp_allocator, `{"text":%s}`, fmt.value(base.json_quote(v)))))
+			remote.send(conn, remote.response_ok(req.id, fmt.temp(`{{"text":{}}}`, base.json_quote(v))))
 		} else {
 			remote.send(conn, remote.response_error(req.id, remote.ERR_METHOD, "unknown method"))
 		}
@@ -63,10 +64,10 @@ a_call_goes_through_the_channel_and_back :: proc(t: ^testing.T) {
 		}
 		other: Conn
 		if connect(&other, "unit-nobody-listens", NOBODY_WAIT_MS) { disconnect(&other); ex.missing = .None } else { ex.missing = .No_Server }
-		sync.atomic_store(&ex.done, true)
+		intrinsics.atomic_store(&ex.done, true)
 	}, &ex)
-	deadline := time.tick_add(os.tick_now(), EXCHANGE_DEADLINE)
-	for !sync.atomic_load(&ex.done) && os.tick_diff(os.tick_now(), deadline) > 0 { host.loop_wait(&loop, LOOP_WAIT_MS) }
+	deadline := time.monotonic_advance(time.monotonic_now(), EXCHANGE_DEADLINE)
+	for !intrinsics.atomic_load(&ex.done) && time.monotonic_diff(time.monotonic_now(), deadline) > 0 { host.loop_wait(&loop, LOOP_WAIT_MS) }
 	host.thread_join(worker)
 	testing.expect(t, ex.ok, "the answer came")
 	testing.expect(t, ex.echoed, "the answer is the handler's, byte for byte")

@@ -70,12 +70,12 @@ Net_Col_Pos :: struct { col: Net_Col, x, w: f32 }
 network_destroy :: proc(app: ^App) {
 	v := &dev().net
 	dt_list_destroy(&v.list)
-	collections.array_alloc_destroy(&v.rows)
+	collections.destroy(&v.rows)
 	dt_filter_destroy(&v.filter)
-	collections.array_alloc_destroy(&v.cols)
-	collections.array_alloc_destroy(&v.layout)
-	for b in collections.array_alloc_slice(&v.blocked) { memory.allocator_free_string(context.allocator, b) }
-	collections.array_alloc_destroy(&v.blocked)
+	collections.destroy(&v.cols)
+	collections.destroy(&v.layout)
+	for b in collections.to_slice(&v.blocked) { memory.free(b, context.allocator) }
+	collections.destroy(&v.blocked)
 	net_detail_destroy(app, &v.detail)
 	if app.net_media.owner == dev() { net_media_release(app) }
 	net_prof_edit_destroy(&v.prof)
@@ -106,9 +106,9 @@ net_col_default_w :: proc(c: Net_Col) -> f32 {
 
 @(private = "file")
 net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
-	collections.array_alloc_clear(&v.cols)
+	collections.clear(&v.cols)
 	text := app.net_prefs.columns
-	for part in strings.split_alloc(context.temp_allocator, text, ",") {
+	for part in (strings.split(text, ",", context.temp_allocator) or_else nil) {
 		colon := strings.index_byte(part, ':')
 		name, ws := part, ""
 		if colon >= 0 { name, ws = part[:colon], part[colon + 1:] }
@@ -122,11 +122,11 @@ net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
 				w = c == .Waterfall ? 0 : f32(clamp(n, 30, 1200))
 			}
 			dup := false
-			for x in collections.array_alloc_slice(&v.cols) { if x.col == c { dup = true } }
-			if !dup { collections.array_alloc_append(&v.cols, Net_Col_Cfg{c, w}) }
+			for x in collections.to_slice(&v.cols) { if x.col == c { dup = true } }
+			if !dup { collections.append(&v.cols, Net_Col_Cfg{c, w}) }
 		}
 	}
-	if v.cols.count == 0 { collections.array_alloc_append_slice(&v.cols, []Net_Col_Cfg{Net_Col_Cfg{.Name, 260}, Net_Col_Cfg{.Status, 74}, Net_Col_Cfg{.Size, 76}, Net_Col_Cfg{.Time, 70}}) }
+	if v.cols.count == 0 { collections.append_slice(&v.cols, []Net_Col_Cfg{Net_Col_Cfg{.Name, 260}, Net_Col_Cfg{.Status, 74}, Net_Col_Cfg{.Size, 76}, Net_Col_Cfg{.Time, 70}}) }
 	v.cols_ok = true
 	// the sort
 	sort := app.net_prefs.sort
@@ -139,21 +139,21 @@ net_cols_load :: proc(app: ^App, v: ^Dev_Network) {
 
 @(private = "file")
 net_cols_save :: proc(app: ^App, v: ^Dev_Network) {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for c, i in collections.array_alloc_slice(&v.cols) { fmt.printf_builder(&b, "%s%s:%d", fmt.value(i > 0 ? "," : ""), fmt.value(NET_COL_NAMES[c.col]), fmt.value(int(c.w))) }
-	dev_set_pref(app, "browser.devtools.network.columns", strings.allocator_builder_to_string(&b))
+	b := strings.builder_make(0, context.temp_allocator)
+	for c, i in collections.to_slice(&v.cols) { fmt.write(&b, "{}{}:{}", i > 0 ? "," : "", NET_COL_NAMES[c.col], int(c.w)) }
+	dev_set_pref(app, "browser.devtools.network.columns", strings.to_string(&b))
 }
 
 @(private = "file")
 net_sort_save :: proc(app: ^App, v: ^Dev_Network) {
-	dev_set_pref(app, "browser.devtools.network.sort", v.sort_on ? fmt.printf_alloc(context.temp_allocator, "%s:%s", fmt.value(NET_COL_NAMES[v.sort_col]), fmt.value(v.sort_desc ? "desc" : "asc")) : "")
+	dev_set_pref(app, "browser.devtools.network.sort", v.sort_on ? fmt.temp("{}:{}", NET_COL_NAMES[v.sort_col], v.sort_desc ? "desc" : "asc") : "")
 }
 
 network_reset_layout :: proc(app: ^App) {
 	dev_set_pref(app, "browser.devtools.network.columns", "name:260,status:64,type:70,initiator:130,size:76,time:70,waterfall:0")
 	dev_set_pref(app, "browser.devtools.network.sort", "")
 	dev_set_pref(app, "browser.devtools.network.types", "0")
-	dev_set_pref(app, "browser.devtools.network.split", fmt.printf_alloc(context.temp_allocator, "%g", fmt.value(DEV_NET_SPLIT_DEFAULT)))
+	dev_set_pref(app, "browser.devtools.network.split", fmt.temp("{:g}", DEV_NET_SPLIT_DEFAULT))
 	dev().net.cols_ok = false
 }
 
@@ -161,10 +161,10 @@ network_reset_layout :: proc(app: ^App) {
 // columns that do not fit are dropped from the right.
 @(private = "file")
 net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
-	collections.array_alloc_clear(&v.layout)
+	collections.clear(&v.layout)
 	fixed: f32
 	has_wf := false
-	for c in collections.array_alloc_slice(&v.cols) {
+	for c in collections.to_slice(&v.cols) {
 		if c.col == .Waterfall { if app.net_prefs.waterfall { has_wf = true }; continue }
 		fixed += dt_px(c.w)
 	}
@@ -172,7 +172,7 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 	min_wf := dt_px(120)
 	show_wf := has_wf && extra >= min_wf
 	x: f32
-	for c in collections.array_alloc_slice(&v.cols) {
+	for c in collections.to_slice(&v.cols) {
 		w := dt_px(c.w)
 		if c.col == .Waterfall {
 			if !show_wf { continue }
@@ -181,13 +181,13 @@ net_layout :: proc(app: ^App, v: ^Dev_Network, avail: f32) {
 			w += max(extra, 0)
 		}
 		if x + w > avail + 1 && v.layout.count > 1 && c.col != .Name { continue }
-		collections.array_alloc_append(&v.layout, Net_Col_Pos{c.col, x, w})
+		collections.append(&v.layout, Net_Col_Pos{c.col, x, w})
 		x += w
 	}
 	if v.layout.count > 0 && !show_wf {
 		last := &v.layout.data[v.layout.count - 1]
 		// no waterfall: the name column takes what is left
-		for &p in collections.array_alloc_slice(&v.layout) { if p.col == .Name { p.w += max(avail - (last.x + last.w), 0); shift := max(avail - (last.x + last.w), 0); for &q in collections.array_alloc_slice(&v.layout) { if q.x > p.x { q.x += shift } }; break } }
+		for &p in collections.to_slice(&v.layout) { if p.col == .Name { p.w += max(avail - (last.x + last.w), 0); shift := max(avail - (last.x + last.w), 0); for &q in collections.to_slice(&v.layout) { if q.x > p.x { q.x += shift } }; break } }
 	}
 }
 
@@ -203,19 +203,19 @@ net_refresh :: proc(t: ^Tab, v: ^Dev_Network) {
 	key_sort := u64(v.sort_on ? 1 + u64(v.sort_col) * 2 + (v.sort_desc ? 1 : 0) : 0)
 	if v.key_tab == t.id && v.key_ver == t.net.version && v.key_len == t.net.entries.count && v.key_ser == ser && v.key_types == v.types && v.key_sort == key_sort && v.key_data == (v.hide_data ? 1 : 0) { return }
 	v.key_tab, v.key_ver, v.key_len, v.key_ser, v.key_types, v.key_sort, v.key_data = t.id, t.net.version, t.net.entries.count, ser, v.types, key_sort, v.hide_data ? 1 : 0
-	collections.array_alloc_clear(&v.rows)
+	collections.clear(&v.rows)
 	v.pending, v.span_ms = 0, 0
 	active := dt_filter_active(&v.filter)
-	for &e, i in collections.array_alloc_slice(&t.net.entries) {
+	for &e, i in collections.to_slice(&t.net.entries) {
 		if e.ms < 0 { v.pending += 1 }
 		end := f32(e.start_ms - t.net.t0_ms) + (e.ms < 0 ? 0 : e.ms)
 		v.span_ms = max(v.span_ms, end)
 		if v.types != 0 && v.types & type_bit(e.type) == 0 { continue }
 		if v.hide_data && strings.has_prefix(e.url, "data:") { continue }
 		if active && !dt_filter_match(&v.filter, e.url) { continue }
-		collections.array_alloc_append(&v.rows, i)
+		collections.append(&v.rows, i)
 	}
-	if v.sort_on { net_sort(collections.array_alloc_slice(&v.rows), collections.array_alloc_slice(&t.net.entries), v.sort_col, v.sort_desc) }
+	if v.sort_on { net_sort(collections.to_slice(&v.rows), collections.to_slice(&t.net.entries), v.sort_col, v.sort_desc) }
 }
 
 ////////////////////////////////
@@ -477,7 +477,7 @@ net_side_split :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, sel: ^Net_Entry, spl
 @(private = "file")
 net_side_options :: proc(app: ^App, v: ^Dev_Network, room: f32) -> ui.Side_Panel_Options {
 	name_w := dt_px(net_col_default_w(.Name))
-	for c in collections.array_alloc_slice(&v.cols) { if c.col == .Name { name_w = dt_px(c.w) } }
+	for c in collections.to_slice(&v.cols) { if c.col == .Name { name_w = dt_px(c.w) } }
 	return {
 		after = true, unit = room,
 		default_width = 1 - DEV_NET_SPLIT_DEFAULT,
@@ -506,7 +506,7 @@ net_detail_rail :: proc(app: ^App, e: ^Net_Entry) -> (open: bool) {
 	d := ui.frame_new(Rail_Draw)
 	d.icon, d.tone, d.type_col, d.hot = NET_TYPE_ICONS[e.type], net_tone(e), net_type_color(e.type), sig.hovering
 	b.custom, b.custom_user = rail_paint, d
-	dt_tip(sig, fmt.printf_alloc(context.temp_allocator, "%s %s %s", fmt.value(e.method), fmt.value(net_status_text(e)), fmt.value(net_name_of(e.url))))
+	dt_tip(sig, fmt.temp("{} {} {}", e.method, net_status_text(e), net_name_of(e.url)))
 	if sig.clicked { open = true }
 	return
 }
@@ -585,7 +585,7 @@ net_toolbar :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		dc := dt_btn("###dt_net_cache", .None, "Disable cache", tooltip = "Do not use the HTTP cache while the developer tools are open", on = app.net_prefs.disable_cache)
 		if dc.clicked { dev_toggle_pref(app, "browser.devtools.network.disable_cache") }
 		throttled := net_profile_active(prof)
-		tkey := dt_menu_btn("###dt_net_throttle", .Throttle, prof.name, tooltip = throttled ? fmt.printf_alloc(context.temp_allocator, "Network speed. Held to: %s", fmt.value(net_profile_text(prof))) : "Network speed", on = throttled, tone = throttled ? draw.Color{0.93, 0.62, 0.10, 1} : draw.Color{})
+		tkey := dt_menu_btn("###dt_net_throttle", .Throttle, prof.name, tooltip = throttled ? fmt.temp("Network speed. Held to: {}", net_profile_text(prof)) : "Network speed", on = throttled, tone = throttled ? draw.Color{0.93, 0.62, 0.10, 1} : draw.Color{})
 		if ui.menu(tkey, dt_px(220)) { net_speed_menu(app, t, v) }
 		dt_vsep("###dt_nb2")
 		ek := dt_btn("###dt_net_export", .Download, tooltip = "Export the requests as HAR", enabled = t.net.entries.count > 0)
@@ -612,12 +612,12 @@ network_settings_items :: proc(app: ^App, t: ^Tab) {
 columns_menu :: proc(app: ^App, v: ^Dev_Network) {
 	for c in Net_Col {
 		on := false
-		for x in collections.array_alloc_slice(&v.cols) { if x.col == c { on = true } }
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###dt_col_%d", fmt.value(NET_COL_TITLES[c]), fmt.value(int(c))), checked = on, keep_open = true, disabled = c == .Name).clicked {
+		for x in collections.to_slice(&v.cols) { if x.col == c { on = true } }
+		if ui.menu_item(fmt.temp("{}###dt_col_{}", NET_COL_TITLES[c], int(c)), checked = on, keep_open = true, disabled = c == .Name).clicked {
 			if on {
-				for x, i in collections.array_alloc_slice(&v.cols) { if x.col == c { collections.array_alloc_ordered_remove(&v.cols, i); break } }
+				for x, i in collections.to_slice(&v.cols) { if x.col == c { collections.ordered_remove(&v.cols, i); break } }
 			} else {
-				collections.array_alloc_append(&v.cols, Net_Col_Cfg{c, net_col_default_w(c)})
+				collections.append(&v.cols, Net_Col_Cfg{c, net_col_default_w(c)})
 			}
 			net_cols_save(app, v)
 		}
@@ -633,7 +633,7 @@ net_chips :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		if dt_chip("###dt_ch_all", "All", v.types == 0, "Show every request").clicked { net_set_types(app, v, 0) }
 		order := [10]Net_Type{.XHR, .Doc, .CSS, .JS, .Font, .Img, .Media, .WS, .Wasm, .Other}
 		for ty in order {
-			sig := dt_chip(fmt.printf_alloc(context.temp_allocator, "###dt_ch_%d", fmt.value(int(ty))), NET_TYPE_NAMES[ty], v.types & type_bit(ty) != 0, fmt.printf_alloc(context.temp_allocator, "%s (Ctrl+click to add)", fmt.value(NET_TYPE_LONG[ty])))
+			sig := dt_chip(fmt.temp("###dt_ch_{}", int(ty)), NET_TYPE_NAMES[ty], v.types & type_bit(ty) != 0, fmt.temp("{} (Ctrl+click to add)", NET_TYPE_LONG[ty]))
 			if sig.clicked {
 				if .Ctrl in sig.mods { net_set_types(app, v, v.types ~ type_bit(ty)) } else { net_set_types(app, v, v.types == type_bit(ty) ? 0 : type_bit(ty)) }
 			}
@@ -644,7 +644,7 @@ net_chips :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 @(private = "file")
 net_set_types :: proc(app: ^App, v: ^Dev_Network, mask: u32) {
 	v.types = mask
-	dev_set_pref(app, "browser.devtools.network.types", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(mask)))
+	dev_set_pref(app, "browser.devtools.network.types", fmt.temp("{}", mask))
 	v.list.sel = 0
 }
 
@@ -683,7 +683,7 @@ net_table :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, menu_key: string, avail: 
 			ei := v.rows.data[k]
 			e := &t.net.entries.data[ei]
 			d := ui.frame_new(Row_Draw)
-			d.e, d.layout = e, collections.array_alloc_slice(&v.layout)
+			d.e, d.layout = e, collections.to_slice(&v.layout)
 			d.name = dt_frame_str(net_name_of(e.url))
 			d.domain = dt_frame_str(net_host_of(e.url))
 			d.type_label = net_type_label(e)
@@ -700,7 +700,7 @@ net_table :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, menu_key: string, avail: 
 			d.odd = k % 2 == 1
 			d.t0, d.span, d.now_ms, d.dcl, d.load, d.pulse = t.net.t0_ms, span, now, dcl, load, pulse
 			ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-			rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###nr%d", fmt.value(e.id)))
+			rb := ui.build_box({.Clickable}, fmt.temp("###nr{}", e.id))
 			sig := ui.signal(rb)
 			d.selected, d.hot, d.focused = v.has_sel && v.sel_id == e.id, sig.hovering, v.list.focused
 			rb.custom, rb.custom_user = row_paint, d
@@ -709,7 +709,7 @@ net_table :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, menu_key: string, avail: 
 				v.list.sel = k
 				ui.set_focus(v.list.key)
 			}
-			if sig.double_clicked { open_in_new_tab(app, strings.clone_or_empty(context.temp_allocator, e.url), inspected_page(app)) }
+			if sig.double_clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 			if sig.right_clicked {
 				v.has_sel, v.sel_id = true, e.id
 				v.menu_id = e.id
@@ -798,15 +798,15 @@ net_type_color :: proc(t: Net_Type) -> draw.Color {
 net_row_tip :: proc(sig: ui.Signal, e: ^Net_Entry) {
 	if ui.hovered_for(sig) {
 		if ui.tooltip_beside() {
-			text := e.failed ? fmt.printf_alloc(context.temp_allocator, "%s %s\n%s", fmt.value(e.method), fmt.value(e.url), fmt.value(e.error)) : fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(e.method), fmt.value(e.url))
+			text := e.failed ? fmt.temp("{} {}\n{}", e.method, e.url, e.error) : fmt.temp("{} {}", e.method, e.url)
 			w := min(dt_w(the_app.dtm.ui_font, the_app.dtm.fs, e.url) + dt_px(60), dt_px(620))
 			ui.next({width = ui.px(w), height = ui.px(dt_px(22) * (e.failed ? 2 : 1)), axis = .Y})
 			if ui.column(.Center, {}, "###dt_nt") {
 				ui.next({width = ui.text_size(dt_px(7)), height = ui.px(dt_px(20))})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###dt_ntl", fmt.value(dev_line((strings.concatenate(context.temp_allocator, []string{e.method, " ", e.url}) or_else ""), 300))))
+				ui.label(fmt.to_string("{}###dt_ntl", dev_line((strings.concatenate([]string{e.method, " ", e.url}, context.temp_allocator) or_else ""), 300), allocator = ui.frame_allocator()))
 				if e.failed {
 					ui.next({width = ui.text_size(dt_px(7)), height = ui.px(dt_px(20))})
-					ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###dt_nte", fmt.value(dev_line(e.error, 200))))
+					ui.label(fmt.to_string("{}###dt_nte", dev_line(e.error, 200), allocator = ui.frame_allocator()))
 				}
 			}
 			_ = text
@@ -825,8 +825,8 @@ net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		hb := ui.build_box({.Clickable}, "###dt_net_ht")
 		sig := ui.signal(hb)
 		d := ui.frame_new(Head_Draw)
-		d.layout, d.sort_on, d.sort_col, d.desc, d.hot_col = collections.array_alloc_slice(&v.layout), v.sort_on, v.sort_col, v.sort_desc, -1
-		if sig.hovering { for p, i in collections.array_alloc_slice(&v.layout) { if sig.mouse.x >= p.x && sig.mouse.x < p.x + p.w { d.hot_col = i } } }
+		d.layout, d.sort_on, d.sort_col, d.desc, d.hot_col = collections.to_slice(&v.layout), v.sort_on, v.sort_col, v.sort_desc, -1
+		if sig.hovering { for p, i in collections.to_slice(&v.layout) { if sig.mouse.x >= p.x && sig.mouse.x < p.x + p.w { d.hot_col = i } } }
 		hb.custom, hb.custom_user = head_paint, d
 		if sig.clicked && d.hot_col >= 0 {
 			c := v.layout.data[d.hot_col].col
@@ -835,16 +835,16 @@ net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		}
 		if sig.right_clicked { ui.menu_open(cols_key, ui.mouse_pos()) }
 		// the grips
-		for p, i in collections.array_alloc_slice(&v.layout) {
+		for p, i in collections.to_slice(&v.layout) {
 			if i == v.layout.count - 1 && p.col == .Waterfall { continue }
 			edge := p.x + p.w
 			ui.next({fixed_x = edge - dt_px(3), fixed_y = 0, width = ui.px(dt_px(6)), height = ui.pct(1), cursor = .Resize_H})
-			gb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###dt_grip%d", fmt.value(int(p.col))))
+			gb := ui.build_box({.Clickable}, fmt.temp("###dt_grip{}", int(p.col)))
 			gs := ui.signal(gb)
 			if gs.pressed { v.resizing, v.resize_from = int(p.col), net_cfg_w(v, p.col) }
 			if gs.dragging && v.resizing == int(p.col) {
 				w := clamp(v.resize_from + gs.drag_delta.x / app.dtm.sc, 36, 1200)
-				for &c in collections.array_alloc_slice(&v.cols) { if c.col == p.col { c.w = math.round(w) } }
+				for &c in collections.to_slice(&v.cols) { if c.col == p.col { c.w = math.round(w) } }
 				app_invalidate(app, .Chrome)
 			}
 			if !gs.dragging && v.resizing == int(p.col) { v.resizing = -1; net_cols_save(app, v) }
@@ -855,7 +855,7 @@ net_header :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 @(private = "file")
 net_cfg_w :: proc(v: ^Dev_Network, col: Net_Col) -> f32 {
-	for c in collections.array_alloc_slice(&v.cols) { if c.col == col { return c.w } }
+	for c in collections.to_slice(&v.cols) { if c.col == col { return c.w } }
 	return 0
 }
 
@@ -870,18 +870,18 @@ net_summary :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 	total := t.net.entries.count
 	shown := v.rows.count
 	res_bytes: i64
-	for &e in collections.array_alloc_slice(&t.net.entries) { res_bytes += i64(e.bytes) }
-	b := strings.allocator_builder_make(context.temp_allocator)
-	if shown != total { fmt.printf_builder(&b, "%d / %d requests", fmt.value(shown), fmt.value(total)) } else { fmt.printf_builder(&b, "%d requests", fmt.value(total)) }
-	fmt.printf_builder(&b, "   |   %s transferred   |   %s resources", fmt.value(dt_size_text(t.net.bytes)), fmt.value(dt_size_text(res_bytes)))
+	for &e in collections.to_slice(&t.net.entries) { res_bytes += i64(e.bytes) }
+	b := strings.builder_make(0, context.temp_allocator)
+	if shown != total { fmt.write(&b, "{} / {} requests", shown, total) } else { fmt.write(&b, "{} requests", total) }
+	fmt.write(&b, "   |   {} transferred   |   {} resources", dt_size_text(t.net.bytes), dt_size_text(res_bytes))
 	d := ui.frame_new(Sum_Draw)
-	d.text = dt_frame_str(strings.allocator_builder_to_string(&b))
+	d.text = dt_frame_str(strings.to_string(&b))
 	if t.page != nil && t.page.scripts != nil && t.net.t0_ms > 0 {
 		tm := t.page.scripts.timing
-		if tm.dcl_ms > 0 { d.dcl = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "DOMContentLoaded: %s", fmt.value(dt_ms_text(f32(tm.dcl_ms - t.net.t0_ms))))) }
-		if tm.load_ms > 0 { d.load = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "Load: %s", fmt.value(dt_ms_text(f32(tm.load_ms - t.net.t0_ms))))) }
+		if tm.dcl_ms > 0 { d.dcl = dt_frame_str(fmt.temp("DOMContentLoaded: {}", dt_ms_text(f32(tm.dcl_ms - t.net.t0_ms)))) }
+		if tm.load_ms > 0 { d.load = dt_frame_str(fmt.temp("Load: {}", dt_ms_text(f32(tm.load_ms - t.net.t0_ms)))) }
 	}
-	if v.span_ms > 0 && v.pending == 0 { d.finish = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "Finish: %s", fmt.value(dt_ms_text(v.span_ms)))) }
+	if v.span_ms > 0 && v.pending == 0 { d.finish = dt_frame_str(fmt.temp("Finish: {}", dt_ms_text(v.span_ms))) }
 	ui.next({width = ui.fill(), height = ui.px(app.dtm.row + dt_px(2)), bg = app.dtc.bar, border = app.dtc.border})
 	sb := ui.build_box({.Draw_Background, .Draw_Side_Top}, "###dt_net_sum")
 	sb.custom, sb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
@@ -916,7 +916,7 @@ net_row_menu :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, key: string) {
 net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 	e := net_entry_of(&t.net, v.menu_id)
 	if e == nil { ui.menu_close(); return }
-	if ui.menu_item("Open in a new tab###dt_nm_open", icon = lucide.EXTERNAL_LINK).clicked { open_in_new_tab(app, strings.clone_or_empty(context.temp_allocator, e.url), inspected_page(app)) }
+	if ui.menu_item("Open in a new tab###dt_nm_open", icon = lucide.EXTERNAL_LINK).clicked { open_in_new_tab(app, (strings.clone(e.url, context.temp_allocator) or_else ""), inspected_page(app)) }
 	if ui.menu_item("Copy link address###dt_nm_url", icon = lucide.COPY).clicked { clip_set(e.url) }
 	if ui.menu_submenu("Copy###dt_nm_copy", icon = lucide.COPY) {
 		if ui.menu_item("Copy URL###dt_nm_c_url", icon = lucide.COPY).clicked { clip_set(e.url) }
@@ -928,28 +928,28 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 		ui.menu_separator()
 		if ui.menu_item("Copy request headers###dt_nm_c_rq", disabled = e.req_headers == "", icon = lucide.COPY).clicked { clip_set(e.req_headers) }
 		if ui.menu_item("Copy response headers###dt_nm_c_rs", disabled = e.res_headers == "", icon = lucide.COPY).clicked { clip_set(e.res_headers) }
-		if ui.menu_item("Copy response###dt_nm_c_body", disabled = !(e.body.count > 0), icon = lucide.COPY).clicked { clip_set(string(collections.array_alloc_slice(&e.body))) }
+		if ui.menu_item("Copy response###dt_nm_c_body", disabled = !(e.body.count > 0), icon = lucide.COPY).clicked { clip_set(string(collections.to_slice(&e.body))) }
 		ui.menu_separator()
 		if ui.menu_item("Copy all as cURL###dt_nm_c_all", disabled = !(v.rows.count > 0), icon = lucide.COPY).clicked {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for ri in collections.array_alloc_slice(&v.rows) { strings.allocator_builder_append_string(&b, net_curl(&t.net.entries.data[ri])); strings.allocator_builder_append_string(&b, "\n\n") }
-			clip_set(strings.allocator_builder_to_string(&b))
+			b := strings.builder_make(0, context.temp_allocator)
+			for ri in collections.to_slice(&v.rows) { strings.builder_write_string(&b, net_curl(&t.net.entries.data[ri])); strings.builder_write_string(&b, "\n\n") }
+			clip_set(strings.to_string(&b))
 		}
 		if ui.menu_item("Copy all as HAR###dt_nm_c_har", disabled = !(t.net.entries.count > 0), icon = lucide.COPY).clicked { clip_set(net_har(t)) }
 	}
 	ui.menu_separator()
 	host_ := net_host_of(e.url)
 	if ui.menu_item("Block request URL###dt_nm_block", disabled = strings.has_prefix(e.url, "data:"), icon = lucide.SHIELD).clicked { net_block(app, v, e.url) }
-	if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "Block request domain  (%s)###dt_nm_blockd", fmt.value(host_)), disabled = host_ == "", icon = lucide.SHIELD).clicked { net_block(app, v, (strings.concatenate(context.temp_allocator, []string{"*://", host_, "/*"}) or_else "")) }
+	if ui.menu_item(fmt.temp("Block request domain  ({})###dt_nm_blockd", host_), disabled = host_ == "", icon = lucide.SHIELD).clicked { net_block(app, v, (strings.concatenate([]string{"*://", host_, "/*"}, context.temp_allocator) or_else "")) }
 	if v.blocked.count > 0 {
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "Unblock all  (%d patterns)###dt_nm_unblock", fmt.value(v.blocked.count)), icon = lucide.SHIELD).clicked { for b in collections.array_alloc_slice(&v.blocked) { memory.allocator_free_string(context.allocator, b) }; collections.array_alloc_clear(&v.blocked) }
+		if ui.menu_item(fmt.temp("Unblock all  ({} patterns)###dt_nm_unblock", v.blocked.count), icon = lucide.SHIELD).clicked { for b in collections.to_slice(&v.blocked) { memory.free(b, context.allocator) }; collections.clear(&v.blocked) }
 	}
 	ui.menu_separator()
 	replayable := e.type == .XHR && !e.is_ws && !e.is_sse && t.page != nil
 	if ui.menu_item("Replay XHR###dt_nm_replay", disabled = !replayable, icon = lucide.REFRESH_CW).clicked {
-		if page.dev_run_script(t.page, net_fetch_code(e)) { announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "Replaying %s %s", fmt.value(e.method), fmt.value(net_name_of(e.url)))) } else { announce(app, .Warn, "The page cannot run the request (JavaScript is off for it)") }
+		if page.dev_run_script(t.page, net_fetch_code(e)) { announce(app, .Info, fmt.temp("Replaying {} {}", e.method, net_name_of(e.url))) } else { announce(app, .Warn, "The page cannot run the request (JavaScript is off for it)") }
 	}
-	if ui.menu_item("Save response as\u2026###dt_nm_savebody", disabled = !(e.body.count > 0), icon = lucide.SAVE).clicked { save_data_as(app, suggested_name(e.url, "response"), collections.array_alloc_slice(&e.body)) }
+	if ui.menu_item("Save response as\u2026###dt_nm_savebody", disabled = !(e.body.count > 0), icon = lucide.SAVE).clicked { save_data_as(app, suggested_name(e.url, "response"), collections.to_slice(&e.body)) }
 	if ui.menu_item("Save all as HAR\u2026###dt_nm_savehar", disabled = !(t.net.entries.count > 0), icon = lucide.SAVE).clicked { net_export_har(app, t) }
 	ui.menu_separator()
 	if ui.menu_item("Clear the log###dt_nm_clear", icon = lucide.TRASH_2).clicked { net_clear(&t.net); v.has_sel = false }
@@ -957,15 +957,15 @@ net_row_menu_items :: proc(app: ^App, t: ^Tab, v: ^Dev_Network) {
 
 @(private = "file")
 net_block :: proc(app: ^App, v: ^Dev_Network, pattern: string) {
-	for b in collections.array_alloc_slice(&v.blocked) { if b == pattern { return } }
-	collections.array_alloc_append(&v.blocked, strings.clone_or_empty(context.allocator, pattern))
-	announce(app, .Info, fmt.printf_alloc(context.temp_allocator, "Blocking %s", fmt.value(pattern)))
+	for b in collections.to_slice(&v.blocked) { if b == pattern { return } }
+	collections.append(&v.blocked, (strings.clone(pattern, context.allocator) or_else ""))
+	announce(app, .Info, fmt.temp("Blocking {}", pattern))
 }
 
 // `pattern` matches `s`: `*` stands for any run of characters.
 net_glob :: proc(pattern, s: string) -> bool {
 	if !strings.contains_rune(pattern, '*') { return pattern == s }
-	parts := strings.split_alloc(context.temp_allocator, pattern, "*")
+	parts := (strings.split(pattern, "*", context.temp_allocator) or_else nil)
 	pos := 0
 	for part, i in parts {
 		if part == "" { continue }
@@ -980,6 +980,6 @@ net_glob :: proc(pattern, s: string) -> bool {
 
 @(private = "file")
 net_export_har :: proc(app: ^App, t: ^Tab) {
-	host, _ := strings.replace_all(context.temp_allocator, net_host_of(t.url), ":", "_")
-	save_data_as(app, (strings.concatenate(context.temp_allocator, []string{host != "" ? host : "network", ".har"}) or_else ""), transmute([]byte)net_har(t))
+	host, _ := strings.replace_all(net_host_of(t.url), ":", "_", context.temp_allocator)
+	save_data_as(app, (strings.concatenate([]string{host != "" ? host : "network", ".har"}, context.temp_allocator) or_else ""), transmute([]byte)net_har(t))
 }

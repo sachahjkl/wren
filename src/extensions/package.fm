@@ -21,22 +21,22 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 	if len(p) >= 2 && p[1] == ':' { return "", false }
 	rest := strings.trim_prefix(p, "/")
 	if strings.has_prefix(rest, "/") { return "", false }   // "//host": not a path of the package
-	parts := collections.array_alloc_make(context.temp_allocator, string, 8)
+	parts := collections.array_make(string, 8, context.temp_allocator)
 	it := rest
 	for seg in strings.split_iterator(&it, "/") {
 		switch seg {
 		case "", ".":
 		case "..":
 			if parts.count == 0 { return "", false }
-			collections.array_alloc_pop_or_zero(&parts)
+			(collections.pop(&parts) or_else {})
 		case:
-			collections.array_alloc_append(&parts, seg)
+			collections.append(&parts, seg)
 		}
 	}
 	if parts.count == 0 { return "", true }
-	joined := (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), "/") or_else "")
+	joined := (strings.join(collections.to_slice(&parts), "/", context.temp_allocator) or_else "")
 	if joined == p { return p, true }
-	return strings.clone_or_empty(allocator, joined), true
+	return (strings.clone(joined, allocator) or_else ""), true
 }
 
 // Walks `root` into `files` (relative path -> entry; keys allocated with `allocator`). Symbolic links are skipped: a link
@@ -44,27 +44,27 @@ package_path_normalize :: proc(p: string, allocator: Allocator = context.allocat
 package_index_dir :: proc(root: string, s: ^Settings, files: ^collections.Map(string, File_Entry), allocator: Allocator = context.allocator) -> Package_Error {
 	if !os.is_dir(root) { return .Not_Found }
 	total: i64
-	stack := collections.array_alloc_make(context.temp_allocator, string, 16)
-	collections.array_alloc_append(&stack, "")
+	stack := collections.array_make(string, 16, context.temp_allocator)
+	collections.append(&stack, "")
 	for stack.count > 0 {
-		rel := collections.array_alloc_pop_or_zero(&stack)
-		dir := rel == "" ? root : (strings.concatenate(context.temp_allocator, []string{root, "/", rel}) or_else "")
-		infos, err := os.read_directory_entries_err(context.temp_allocator, dir)
+		rel := (collections.pop(&stack) or_else {})
+		dir := rel == "" ? root : (strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else "")
+		infos, err := os.read_directory(dir, context.temp_allocator)
 		if err != .None { return .Unreadable }
 		for fi in infos {
 			name := fi.name
 			if name == "." || name == ".." { continue }
-			child := rel == "" ? strings.clone_or_empty(context.temp_allocator, name) : (strings.concatenate(context.temp_allocator, []string{rel, "/", name}) or_else "")
+			child := rel == "" ? (strings.clone(name, context.temp_allocator) or_else "") : (strings.concatenate([]string{rel, "/", name}, context.temp_allocator) or_else "")
 			#partial switch fi.type {
 			case .Directory:
 				// (a folder Chrome writes into an unpacked extension: not part of it)
 				if rel == "" && name == "_metadata" { continue }
-				collections.array_alloc_append(&stack, child)
+				collections.append(&stack, child)
 			case .Regular:
 				if files.count >= s.package_max_files { return .Too_Many_Files }
 				total += fi.size
 				if total > s.package_max_bytes { return .Too_Large }
-				collections.map_alloc_set(files, strings.clone_or_empty(allocator, child), File_Entry{size = fi.size})
+				collections.set(files, (strings.clone(child, allocator) or_else ""), File_Entry{size = fi.size})
 			}
 		}
 	}
@@ -84,9 +84,9 @@ package_error_text :: proc(e: Package_Error) -> string {
 
 // Reads one file of the package (off the interface thread). Empty and false when it is not in the index or cannot be read.
 package_read :: proc(root: string, files: ^collections.Map(string, File_Entry), rel: string, max_bytes: int, allocator: Allocator = context.allocator) -> ([]byte, bool) {
-	e, ok := collections.map_alloc_get(files, rel)
+	e, ok := collections.get(files, rel)
 	if !ok || e.size > i64(max_bytes) { return nil, false }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(allocator, (strings.concatenate(context.temp_allocator, []string{root, "/", rel}) or_else ""))
+	data, err := os.read_entire_file((strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else ""), allocator)
 	if err != .None { return nil, false }
 	return data, true
 }

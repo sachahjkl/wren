@@ -94,20 +94,20 @@ file_exists :: proc(path: string) -> bool {
 
 // The names of the plain files of a directory that start with `prefix` (temporary memory).
 dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
+	out := collections.array_make(string, 0, context.temp_allocator)
 	fd: win.WIN32_FIND_DATAW
-	h := win.FindFirstFileW(wide((strings.concatenate(context.temp_allocator, []string{dir, "\\*"}) or_else "")), &fd)
-	if h == win.INVALID_HANDLE_VALUE { return collections.array_alloc_slice(&out) }
+	h := win.FindFirstFileW(wide((strings.concatenate([]string{dir, "\\*"}, context.temp_allocator) or_else "")), &fd)
+	if h == win.INVALID_HANDLE_VALUE { return collections.to_slice(&out) }
 	defer win.FindClose(h)
 	for {
 		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 {
 			n := 0
 			for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
 			if name, err := win.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
-				collections.array_alloc_append(&out, name)
+				collections.append(&out, name)
 			}
 		}
 		if !win.FindNextFileW(h, &fd) { break }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }

@@ -145,7 +145,7 @@ history_frozen_timers_wait_then_run :: proc(t: ^testing.T) {
 
 @(private = "file")
 said_prefix :: proc(pr: ^Probe, prefix: string) -> bool {
-	for n in collections.array_alloc_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
+	for n in collections.to_slice(&pr.section.notes) { if strings.has_prefix(n, prefix) { return true } }
 	return false
 }
 
@@ -160,7 +160,7 @@ history_persisted_state_of_form_controls :: proc(t: ^testing.T) {
 	ps: page.Persisted_State
 	defer page.persisted_destroy(&ps)
 	testing.expect_value(t, page.persisted_capture_controls(tab.pr.p, &ps), CONTROLS_CAPTURED)
-	for c in collections.array_alloc_slice(&ps.controls) { testing.expectf(t, !strings.contains(c.path, "pw") && !strings.contains(c.path, "off"), "not captured: password, autocomplete=off (%s)", fmt.value(c.path)) }
+	for c in collections.to_slice(&ps.controls) { testing.expectf(t, !strings.contains(c.path, "pw") && !strings.contains(c.path, "off"), "not captured: password, autocomplete=off ({})", c.path) }
 	shut(&tab, min_checks = 0)
 
 	again: Tab

@@ -85,9 +85,9 @@ Page_Fonts :: struct {
 
 @(private)
 fonts_init :: proc(p: ^Page) {
-	p.fonts.faces = collections.map_alloc_make(context.allocator, string, ^Web_Font, 0)
-	p.fonts.queue = collections.array_alloc_make(context.allocator, ^Web_Font, 0)
-	p.fonts.ready = collections.array_alloc_make(context.allocator, ^Web_Font, 0)
+	p.fonts.faces = collections.map_make(string, ^Web_Font, 0, context.allocator)
+	p.fonts.queue = collections.array_make(^Web_Font, 0, context.allocator)
+	p.fonts.ready = collections.array_make(^Web_Font, 0, context.allocator)
 }
 
 @(private)
@@ -95,30 +95,30 @@ fonts_destroy :: proc(p: ^Page) {
 	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value;
 		if f.task != base.NIL_HANDLE { fetch.cancel(p.loader, f.task) }
 		if f.decoding != nil { f.decoding.font = nil }   // (the job comes back to nothing, and frees itself)
-		for s in f.sources { memory.allocator_free_string(context.allocator, s.url) }
-		memory.allocator_free_slice(context.allocator, f.sources)
-		memory.allocator_free_slice(context.allocator, f.unicode_range)
-		memory.allocator_free_string(context.allocator, f.key); memory.allocator_free_string(context.allocator, f.family)
-		memory.allocator_free_slice(base.process_allocator(), f.data)
-		memory.allocator_free_ptr(context.allocator, f)
+		for s in f.sources { memory.free_string(s.url, context.allocator) }
+		memory.free_slice(f.sources, context.allocator)
+		memory.free_slice(f.unicode_range, context.allocator)
+		memory.free_string(f.key, context.allocator); memory.free_string(f.family, context.allocator)
+		memory.free_slice(f.data, base.process_allocator())
+		memory.free_ptr(f, context.allocator)
 	}
-	collections.map_alloc_destroy(&p.fonts.faces)
-	collections.array_alloc_destroy(&p.fonts.queue)
-	collections.array_alloc_destroy(&p.fonts.ready)
-	collections.array_alloc_destroy(&p.fonts.waiting)
+	collections.map_destroy(&p.fonts.faces)
+	collections.array_destroy(&p.fonts.queue)
+	collections.array_destroy(&p.fonts.ready)
+	collections.array_destroy(&p.fonts.waiting)
 }
 
 // Changes when new faces are ready.
 fonts_generation :: proc(p: ^Page) -> u64 { return p.fonts.generation }
 
 // Every face downloaded and decoded so far, oldest first.
-fonts_ready :: proc(p: ^Page) -> []^Web_Font { return collections.array_alloc_slice(&p.fonts.ready) }
+fonts_ready :: proc(p: ^Page) -> []^Web_Font { return collections.array_to_slice(&p.fonts.ready) }
 
 // The faces the document declares, whatever their state.
 fonts_all :: proc(p: ^Page, allocator: Allocator = context.temp_allocator) -> []^Web_Font {
-	out := collections.array_alloc_make(allocator, ^Web_Font, 0)
-	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value; collections.array_alloc_append(&out, f) }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(^Web_Font, 0, allocator)
+	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value; collections.array_append(&out, f) }
+	return collections.array_to_slice(&out)
 }
 
 // Looks at the @font-face rules and the families in use after a style pass; starts what has to be loaded.
@@ -134,47 +134,47 @@ fonts_sync :: proc(p: ^Page) {
 	p.fonts.rebuilds, p.fonts.styled, p.fonts.pass = e.rebuilds, p.styled.serial, p.styled.pass_id
 	faces := style.engine_font_faces(e)
 	pending := false
-	for &ff in faces { if !collections.map_alloc_has(&p.fonts.faces, ff.key) { pending = true; break } }
+	for &ff in faces { if !collections.map_has(&p.fonts.faces, ff.key) { pending = true; break } }
 	if !pending { return }
 	used: collections.Map(string, bool)
 	if !s.webfont_load_unused {
-		used = collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-		seen := collections.map_alloc_make(context.temp_allocator, rawptr, bool, 0)   // font-family lists are shared by inheritance
+		used = collections.map_make(string, bool, 0, context.temp_allocator)
+		seen := collections.map_make(rawptr, bool, 0, context.temp_allocator)   // font-family lists are shared by inheritance
 		note :: proc(c: ^style.Computed, used: ^collections.Map(string, bool), seen: ^collections.Map(rawptr, bool)) {
-			if c == nil || len(c.font_family) == 0 || collections.map_alloc_has(seen, raw_data(c.font_family)) { return }
-			collections.map_alloc_set(seen, raw_data(c.font_family), true)
-			for fam in c.font_family { collections.map_alloc_set(used, base.ascii_lower(fam), true) }
+			if c == nil || len(c.font_family) == 0 || collections.map_has(seen, raw_data(c.font_family)) { return }
+			collections.map_set(seen, raw_data(c.font_family), true)
+			for fam in c.font_family { collections.map_set(used, base.ascii_lower(fam), true) }
 		}
 		if changes, ok := style.journal_since(p.styled, since); ok && !rebuilt && since != 0 && pass == p.styled.pass_id {
 			for ch in changes { note(style.style_of(p.styled, ch.node), &used, &seen) }
 		} else {
-			for c in collections.array_alloc_slice(&p.styled.by_node) { note(c, &used, &seen) }
+			for c in collections.array_to_slice(&p.styled.by_node) { note(c, &used, &seen) }
 		}
 	}
 	for &ff in faces {
-		if collections.map_alloc_has(&p.fonts.faces, ff.key) { continue }
-		if (used.entries != nil) && !collections.map_alloc_has(&used, base.ascii_lower(ff.family)) { continue }
-		if p.fonts.faces.count >= s.webfont_max_faces { log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "@font-face: more than %d faces, the rest is ignored", fmt.value(s.webfont_max_faces))); break }
-		f := memory.allocator_new(context.allocator, Web_Font)
+		if collections.map_has(&p.fonts.faces, ff.key) { continue }
+		if (used.entries != nil) && !collections.map_has(&used, base.ascii_lower(ff.family)) { continue }
+		if p.fonts.faces.count >= s.webfont_max_faces { log(p, .Warn, fmt.temp("@font-face: more than {} faces, the rest is ignored", s.webfont_max_faces)); break }
+		f := (memory.new(Web_Font, context.allocator) or_else nil)
 		f.page = p
-		f.key, f.family = strings.clone_or_empty(context.allocator, ff.key), strings.clone_or_empty(context.allocator, ff.family)
+		f.key, f.family = (strings.clone(ff.key, context.allocator) or_else ""), (strings.clone(ff.family, context.allocator) or_else "")
 		f.weight, f.font_style, f.stretch, f.display = ff.weight, ff.style, ff.stretch, ff.display
 		f.italic = ff.style != .Normal
 		f.started_ms = now_ms(p)
-		f.unicode_range = memory.allocator_make_slice(context.allocator, [2]u32, len(ff.unicode_range))
+		f.unicode_range = (memory.make_slice([2]u32, len(ff.unicode_range), context.allocator) or_else nil)
 		copy(f.unicode_range, ff.unicode_range)
-		srcs := collections.array_alloc_make(context.allocator, Web_Font_Source, 0)
+		srcs := collections.array_make(Web_Font_Source, 0, context.allocator)
 		for src in ff.sources {
 			if src.kind != .Url { continue }   // local(): the shell's font engine knows the installed fonts
 			abs: string
 			ok: bool
 			if ff.base_url != "" { abs, ok = resolve_against(src.url, ff.base_url) } else { abs, ok = resolve_in_document(p, src.url) }
-			if !ok { log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "@font-face %q: invalid URL %q", fmt.value(ff.family), fmt.value(src.url))); continue }
-			collections.array_alloc_append(&srcs, Web_Font_Source{url = abs, format = src.format, supported = src.supported})
+			if !ok { log(p, .Warn, fmt.temp("@font-face {:q}: invalid URL {:q}", ff.family, src.url)); continue }
+			collections.array_append(&srcs, Web_Font_Source{url = abs, format = src.format, supported = src.supported})
 		}
-		f.sources = collections.array_alloc_slice(&srcs)
-		collections.map_alloc_set(&p.fonts.faces, f.key, f)
-		collections.array_alloc_append(&p.fonts.queue, f)
+		f.sources = collections.array_to_slice(&srcs)
+		collections.map_set(&p.fonts.faces, f.key, f)
+		collections.array_append(&p.fonts.queue, f)
 	}
 	fonts_pump(p)
 }
@@ -183,12 +183,12 @@ fonts_sync :: proc(p: ^Page) {
 fonts_pump :: proc(p: ^Page) {
 	for p.fonts.loading < max(p.settings.style.webfont_max_parallel, 1) && p.fonts.queue.count > 0 {
 		f := p.fonts.queue.data[0]
-		collections.array_alloc_ordered_remove(&p.fonts.queue, 0)
+		collections.ordered_remove(&p.fonts.queue, 0)
 		if font_start(p, f) { p.fonts.loading += 1 }
 	}
 	if p.fonts.loading == 0 && p.fonts.queue.count == 0 {
-		for pr in collections.array_alloc_slice(&p.fonts.waiting) { promise_resolve(p, pr, 0) }
-		collections.array_alloc_clear(&p.fonts.waiting)
+		for pr in collections.array_to_slice(&p.fonts.waiting) { promise_resolve(p, pr, 0) }
+		collections.array_clear(&p.fonts.waiting)
 	}
 }
 
@@ -212,7 +212,7 @@ font_start :: proc(p: ^Page, f: ^Web_Font) -> bool {
 		return true
 	}
 	f.state = .Failed
-	log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "@font-face %q: no source could be loaded", fmt.value(f.family)))
+	log(p, .Warn, fmt.temp("@font-face {:q}: no source could be loaded", f.family))
 	return false
 }
 
@@ -225,12 +225,12 @@ font_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		r := ev.response
 		if r.status < 200 || r.status >= 300 {
 			f.bad_status = true
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "font %s: HTTP %d", fmt.value(f.url), fmt.value(r.status)))
+			log(p, .Warn, fmt.temp("font {}: HTTP {}", f.url, r.status))
 		}
 	case .Data:
 	case .Failed:
 		f.task = base.NIL_HANDLE
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "font %s: %s", fmt.value(f.url), fmt.value(ev.detail)))
+		log(p, .Warn, fmt.temp("font {}: {}", f.url, ev.detail))
 		font_retry(p, f)
 	case .Done:
 		f.task = base.NIL_HANDLE
@@ -242,10 +242,10 @@ font_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 			font_decoded(p, f, sfnt, format, .None)
 			return
 		}
-		j := memory.allocator_new(a, Font_Decode_Job)
+		j := (memory.new(Font_Decode_Job, a) or_else nil)
 		j^ = Font_Decode_Job{font = f, max_bytes = s.webfont_max_bytes, cache_bytes = s.webfont_decoded_cache_bytes}
-		j.url = strings.clone_or_empty(a, f.url)
-		j.data = memory.allocator_make_slice(a, byte, len(ev.data))   // (the event's bytes live as long as this callback)
+		j.url = (strings.clone(f.url, a) or_else "")
+		j.data = (memory.make_slice(byte, len(ev.data), a) or_else nil)   // (the event's bytes live as long as this callback)
 		copy(j.data, ev.data)
 		f.decoding = j
 		if p.loader != nil && p.loader.blocking != nil {
@@ -268,10 +268,10 @@ font_decode_work :: proc(data: rawptr) {
 font_decode_free :: proc(data: rawptr) {
 	j := (^Font_Decode_Job)(data)
 	a := base.process_allocator()
-	memory.allocator_free_string(a, j.url)
-	memory.allocator_free_slice(a, j.data)
-	memory.allocator_free_slice(a, j.sfnt)
-	memory.allocator_free_ptr(a, j)
+	memory.free_string(j.url, a)
+	memory.free_slice(j.data, a)
+	memory.free_slice(j.sfnt, a)
+	memory.free_ptr(j, a)
 }
 
 // The pool ended before the job ran: the face forgets it (it stays Loading: the page goes too).
@@ -299,8 +299,8 @@ font_decode_done :: proc(data: rawptr) {
 @(private)
 font_decoded :: proc(p: ^Page, f: ^Web_Font, sfnt: []byte, format: webfont.Format, err: webfont.Error) {
 	if err != .None {
-		memory.allocator_free_slice(base.process_allocator(), sfnt)
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "font %s: cannot use it (%d, %d)", fmt.value(f.url), fmt.value(int(format)), fmt.value(int(err))))
+		memory.free_slice(sfnt, base.process_allocator())
+		log(p, .Warn, fmt.temp("font {}: cannot use it ({}, {})", f.url, int(format), int(err)))
 		font_retry(p, f)
 		return
 	}
@@ -310,15 +310,15 @@ font_decoded :: proc(p: ^Page, f: ^Web_Font, sfnt: []byte, format: webfont.Forma
 	too_late := (f.display == .Optional && late > s.webfont_short_block_ms) ||
 	            (f.display == .Fallback && late > s.webfont_short_block_ms + s.webfont_swap_ms)
 	if too_late {
-		memory.allocator_free_slice(base.process_allocator(), sfnt)
+		memory.free_slice(sfnt, base.process_allocator())
 		f.state = .Failed
-		log(p, .Log, fmt.printf_alloc(context.temp_allocator, "font %s arrived after %.0f ms: not used by this page (font-display: %d)", fmt.value(f.url), fmt.value(late), fmt.value(int(f.display))))
+		log(p, .Log, fmt.temp("font {} arrived after {:.0f} ms: not used by this page (font-display: {})", f.url, late, int(f.display)))
 		p.fonts.loading -= 1
 		fonts_pump(p)
 		return
 	}
 	f.data, f.format, f.state = sfnt, format, .Ready
-	collections.array_alloc_append(&p.fonts.ready, f)
+	collections.array_append(&p.fonts.ready, f)
 	p.fonts.generation += 1
 	p.fonts.loading -= 1
 	fonts_pump(p)
@@ -340,10 +340,10 @@ font_block_ms :: proc(s: ^style.Settings, f: ^Web_Font) -> f64 {
 // The families (lower case) whose text is to be drawn invisible now: a face of theirs is loading in its block period
 // (style.webfonts.invisible_text). `next_ms`: when the earliest of those periods ends (-1: none).
 fonts_blocking_families :: proc(p: ^Page, allocator: Allocator = context.temp_allocator) -> (families: []string, next_ms: f64) {
-	out := collections.array_alloc_make(allocator, string, 0)
+	out := collections.array_make(string, 0, allocator)
 	next_ms = -1
 	s := &p.settings.style
-	if !s.webfont_invisible_text { return collections.array_alloc_slice(&out), -1 }
+	if !s.webfont_invisible_text { return collections.array_to_slice(&out), -1 }
 	now := now_ms(p)
 	for _me0 in p.fonts.faces.entries { if _me0.state != .Occupied do continue; f := _me0.value;
 		if f.state != .Queued && f.state != .Loading { continue }
@@ -352,10 +352,10 @@ fonts_blocking_families :: proc(p: ^Page, allocator: Allocator = context.temp_al
 		if next_ms < 0 || left < next_ms { next_ms = left }
 		name := base.ascii_lower_clone(strings.trim_space(f.family), allocator)
 		dup := false
-		for o in collections.array_alloc_slice(&out) { if o == name { dup = true; break } }
-		if !dup { collections.array_alloc_append(&out, name) }
+		for o in collections.array_to_slice(&out) { if o == name { dup = true; break } }
+		if !dup { collections.array_append(&out, name) }
 	}
-	return collections.array_alloc_slice(&out), next_ms
+	return collections.array_to_slice(&out), next_ms
 }
 
 // Process exit: the decoded fonts kept for every page.

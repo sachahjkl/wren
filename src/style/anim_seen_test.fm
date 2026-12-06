@@ -35,15 +35,15 @@ open_seen :: proc(src: string, fake: ^Seen_Fake, unseen_tick_ms := UNSEEN_TICK_M
 		begin = proc(user: rawptr) { (^Seen_Fake)(user).begun += 1 },
 		seen = proc(user: rawptr, node: base.Handle, moves_boxes: bool) -> bool {
 			fk := (^Seen_Fake)(user)
-			collections.array_alloc_append(&fk.asked, node)
-			collections.array_alloc_append(&fk.boxes, moves_boxes)
+			collections.array_append(&fk.asked, node)
+			collections.array_append(&fk.boxes, moves_boxes)
 			return fk.seen
 		}})
 	return f
 }
 
 @(private = "file")
-fake_free :: proc(fk: ^Seen_Fake) { collections.array_alloc_destroy(&fk.asked); collections.array_alloc_destroy(&fk.boxes) }
+fake_free :: proc(fk: ^Seen_Fake) { collections.array_destroy(&fk.asked); collections.array_destroy(&fk.boxes) }
 
 @(test)
 an_unseen_animation_asks_for_a_tick_at_the_unseen_rate :: proc(t: ^testing.T) {
@@ -76,7 +76,7 @@ an_unseen_animation_keeps_its_events_on_time :: proc(t: ^testing.T) {
 	timeline_clear_events(f.tl)
 	timeline_tick(f.tl, f.doc, f.st, 900)
 	next := timeline_next_ms(f.tl)
-	testing.expectf(t, next > 100 && next <= 101, "asked for the end of the iteration: %v", fmt.value(next))
+	testing.expectf(t, next > 100 && next <= 101, "asked for the end of the iteration: {}", next)
 	timeline_tick(f.tl, f.doc, f.st, 900 + next)
 	n := 0
 	for e in timeline_events(f.tl) { if e.kind == .Animation_Iteration { n += 1 } }
@@ -125,7 +125,7 @@ a_reading_after_an_unseen_tick_is_behind :: proc(t: ^testing.T) {
 	a := style_of(f.st, dom.find_by_id(f.doc, "a")).transform[0]
 	timeline_tick(f.tl, f.doc, f.st, 300)
 	b := style_of(f.st, dom.find_by_id(f.doc, "a")).transform[0]
-	testing.expectf(t, a != b, "a tick at the reading's instant moves the value: %v, then %v", fmt.value("<Transform_Op>"), fmt.value("<Transform_Op>"))
+	testing.expectf(t, a != b, "a tick at the reading's instant moves the value: {}, then {}", "<Transform_Op>", "<Transform_Op>")
 	fk.seen = true
 	timeline_tick(f.tl, f.doc, f.st, 400)
 	testing.expect(t, !timeline_behind(f.tl, 500), "seen: the frames tick it")
@@ -171,9 +171,9 @@ display_none_ends_an_animation_and_showing_starts_it_again :: proc(t: ^testing.T
 	for e in timeline_events(f.tl) { if e.kind == .Animation_Cancel && e.node == s { cancels += 1 } }
 	testing.expect_value(t, cancels, 1)
 	testing.expect_value(t, len(timeline_css_animations(f.tl, s)), 0)
-	testing.expectf(t, timeline_next_ms(f.tl) < 0 && !timeline_behind(f.tl, 900), "nothing runs, nothing waits for a tick: %v", fmt.value(timeline_next_ms(f.tl)))
+	testing.expectf(t, timeline_next_ms(f.tl) < 0 && !timeline_behind(f.tl, 900), "nothing runs, nothing waits for a tick: {}", timeline_next_ms(f.tl))
 	timeline_clear_events(f.tl)
 	state_at(f, State{}, 900)
 	runs := timeline_css_animations(f.tl, s)
-	testing.expectf(t, len(runs) == 1 && runs[0].current == 0, "shown again, it starts over: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(runs)))))
+	testing.expectf(t, len(runs) == 1 && runs[0].current == 0, "shown again, it starts over: {}", fmt.temp("[len={}]", len(runs)))
 }

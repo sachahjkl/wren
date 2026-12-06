@@ -140,14 +140,14 @@ read_forward_at :: proc(vm: ^VM, pos: int) -> (c: u32, width: int, ok: bool) {
 @(private)
 run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 	// Snapshot captures so a failing/negative sub does not leak its writes.
-	snap := memory.allocator_make_slice(vm.allocator, int, len(vm.caps))
+	snap := (memory.make_slice(int, len(vm.caps), vm.allocator) or_else nil)
 	copy(snap, vm.caps)
-	defer memory.allocator_free_slice(vm.allocator, snap)
+	defer memory.free(snap, vm.allocator)
 
 	saved_stack := vm.stack
 	saved_guards := vm.guards
-	vm.stack = collections.array_alloc_make(vm.allocator, Backtrack, 0)
-	vm.guards = collections.array_alloc_make(vm.allocator, int, 0)
+	vm.stack = collections.array_make(Backtrack, 0, vm.allocator)
+	vm.guards = collections.array_make(int, 0, vm.allocator)
 
 	st: Exec_Status
 	if behind {
@@ -157,9 +157,9 @@ run_sub :: proc(vm: ^VM, sub_start: int, pos: int, behind: bool) -> bool {
 	}
 
 	// Clean up the sub's backtrack stack.
-	for &bt in collections.array_alloc_slice(&vm.stack) { memory.allocator_free_slice(vm.allocator, bt.caps) }
-	collections.array_alloc_destroy(&vm.stack)
-	collections.array_alloc_destroy(&vm.guards)
+	for &bt in collections.to_slice(&vm.stack) { memory.free(bt.caps, vm.allocator) }
+	collections.destroy(&vm.stack)
+	collections.destroy(&vm.guards)
 	vm.stack = saved_stack
 	vm.guards = saved_guards
 

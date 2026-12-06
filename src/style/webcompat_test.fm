@@ -160,9 +160,9 @@ registered_properties :: proc(t: ^testing.T) {
 	testing.expect(t, rgb_near(c.color, 255, 0, 0), "the initial value of a registered property substitutes var()")
 	testing.expect(t, c.padding[.Right].v == 3, "an initial value with em is not computationally independent: the rule is invalid")
 	testing.expect(t, el(d, "e").padding[.Top].v == 4, "<number> | auto")
-	_, ok := collections.map_alloc_get(&d.eng.registered, "--any")
+	_, ok := collections.map_get(&d.eng.registered, "--any")
 	testing.expect(t, ok, "syntax * needs no initial value")
-	_, bad := collections.map_alloc_get(&d.eng.registered, "--bad")
+	_, bad := collections.map_get(&d.eng.registered, "--bad")
 	testing.expect(t, !bad, "--bad is not registered")
 }
 
@@ -243,9 +243,9 @@ container_restyle_given_up :: proc(t: ^testing.T) {
 		@container (width >= 400px) { .t { padding-left: 2px } li { counter-increment: n 2 } }
 	</style><div class=wrap id=a><p class=t id=t></p></div><div><div class=wrap id=b><ol><li>x</li></ol></div></div>`)
 	defer fixture_unload(d)
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "a"), {500, 40})
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "b"), {500, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "a"), {500, 40})
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "b"), {500, 40})
 	engine_set_container_sizes(d.eng, sizes)
 	serial := d.st.serial
 	_, ok := restyle_containers(d.eng, d.doc, d.st)
@@ -276,19 +276,19 @@ container_queries :: proc(t: ^testing.T) {
 	testing.expect(t, el(d, "t2").padding[.Bottom].v == 5, "style() query of the parent's custom property")
 	testing.expect(t, engine_uses_container_queries(d.eng), "the engine knows it depends on container sizes")
 
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {250, 40})
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "s"), {60, 80})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {250, 40})
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "s"), {60, 80})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "new sizes ask for a restyle")
 	testing.expect(t, !d.eng.restyle_needed && d.eng.container_pending.count == 2, "the two containers are restyled, not the document")
 	_, ok := restyle_containers(d.eng, d.doc, d.st)
-	testing.expectf(t, ok && d.eng.container_pending.count == 0, "the containers' subtrees are restyled in place (%s)", fmt.value(d.eng.last_restyle.fallback))
+	testing.expectf(t, ok && d.eng.container_pending.count == 0, "the containers' subtrees are restyled in place ({})", d.eng.last_restyle.fallback)
 	t1 := el(d, "t")
 	testing.expect(t, t1.padding[.Left].v == 1 && t1.padding[.Right].v == 3, "card is 250px wide")
 	testing.expect(t, close_to(t1.font_size, 25), "10cqw of a 250px container")
 	testing.expect(t, el(d, "t2").padding[.Top].v == 4, "named size container, height and orientation")
 	testing.expect(t, !engine_set_container_sizes(d.eng, sizes), "the same sizes change nothing")
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {500, 40})
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {500, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "a wider container")
 	testing.expect(t, d.eng.container_pending.count == 1, "only the container that changed")
 	changed, ok2 := restyle_containers(d.eng, d.doc, d.st)
@@ -301,7 +301,7 @@ container_queries :: proc(t: ^testing.T) {
 	defer styled_destroy(full)
 	for id in ([4]string{"w", "t", "s", "t2"}) {
 		h := dom.find_by_id(d.doc, id)
-		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "%s: the partial restyle equals a full pass", fmt.value(id))
+		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "{}: the partial restyle equals a full pass", id)
 	}
 }
 
@@ -313,8 +313,8 @@ container_queries_whole_document :: proc(t: ^testing.T) {
 	s.cq_partial = false
 	d := open_doc(`<style>.wrap { container-type: inline-size } .t { font-size: 10cqw }</style><div class=wrap id=w><p class=t id=t></p></div>`, &s)
 	defer fixture_unload(d)
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {250, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {250, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "new sizes")
 	testing.expect(t, d.eng.restyle_needed && d.eng.container_pending.count == 0, "the document is restyled")
 	restyle_doc(d)
@@ -328,8 +328,8 @@ container_restyle_leaves_the_rest :: proc(t: ^testing.T) {
 		<div id=o><p id=out>x</p></div><div class=wrap id=w><p class=t id=t></p></div><div id=a><p id=after>y</p></div>`)
 	defer fixture_unload(d)
 	before_out, before_after, before_t := el(d, "out"), el(d, "after"), el(d, "t")
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {300, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {300, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "the container has a size")
 	serial := d.st.serial
 	changed, ok := restyle_containers(d.eng, d.doc, d.st)
@@ -338,7 +338,7 @@ container_restyle_leaves_the_rest :: proc(t: ^testing.T) {
 	testing.expect(t, el(d, "out") == before_out && el(d, "after") == before_after, "outside the container nothing was made again")
 	testing.expect(t, el(d, "t") != before_t && close_to(el(d, "t").font_size, 30), "inside it the style follows the size")
 	// a container that no longer has a box (not in the sizes) cannot be scoped: the whole document is restyled
-	collections.map_alloc_delete_key(&sizes, dom.find_by_id(d.doc, "w"))
+	collections.map_remove(&sizes, dom.find_by_id(d.doc, "w"))
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes) && d.eng.restyle_needed, "a container that left the list asks for a full pass")
 }
 
@@ -348,22 +348,22 @@ container_size_that_flips_nothing_restyles_nothing :: proc(t: ^testing.T) {
 		<div class=wrap id=w><p class=t id=t></p><div class=wrap id=in><p class=t id=u></p></div></div>`)
 	defer fixture_unload(d)
 	w, inner := dom.find_by_id(d.doc, "w"), dom.find_by_id(d.doc, "in")
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, w, [2]f32{100, 40})
-	collections.map_alloc_set(&sizes, inner, [2]f32{80, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, w, [2]f32{100, 40})
+	collections.map_set(&sizes, inner, [2]f32{80, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "first sizes")
 	_, ok := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok && d.eng.container_pending.count == 0, "a first size below the query")
 	testing.expect(t, style_of(d.st, w).containers.size.has_w, "from unknown to below it: a rule holds on true alone, and the size is taken")
 	before, serial := el(d, "t"), d.st.serial
-	collections.map_alloc_set(&sizes, w, {300, 40})
+	collections.map_set(&sizes, w, {300, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "wider, still below the query")
 	changed, ok2 := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok2 && !changed && d.st.serial == serial, "nothing to restyle")
 	testing.expect(t, el(d, "t") == before, "the records stand")
 	testing.expect(t, style_of(d.st, w).containers.size.w == 300, "the container's context has the size all the same")
 	// a descendant restyled later reads that size: past the query, the partial pass and a full one agree
-	collections.map_alloc_set(&sizes, w, {500, 40})
+	collections.map_set(&sizes, w, {500, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "past the query")
 	changed3, ok3 := restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok3 && changed3, "the query flips")
@@ -373,7 +373,7 @@ container_size_that_flips_nothing_restyles_nothing :: proc(t: ^testing.T) {
 	defer styled_destroy(full)
 	for id in ([4]string{"w", "t", "in", "u"}) {
 		h := dom.find_by_id(d.doc, id)
-		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "%s: the same as a full pass", fmt.value(id))
+		testing.expectf(t, computed_equal(style_of(d.st, h), style_of(full, h)), "{}: the same as a full pass", id)
 	}
 }
 
@@ -386,8 +386,8 @@ container_not_of_an_unknown_size :: proc(t: ^testing.T) {
 	}) {
 		d := open_doc(src)
 		defer fixture_unload(d)
-		sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-		collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {200, 40})
+		sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+		collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {200, 40})
 		testing.expect(t, engine_set_container_sizes(d.eng, sizes), "a first size")
 		_, ok := restyle_containers(d.eng, d.doc, d.st)
 		testing.expect(t, ok && el(d, "t").padding[.Left].v == 2, "the condition holds at it")
@@ -409,8 +409,8 @@ container_conditions_go_with_their_sheet :: proc(t: ^testing.T) {
 	_, ok = restyle_departures(d.eng, d.doc, d.st)
 	testing.expect(t, ok, "so is the sheet")
 	testing.expect(t, d.eng.container_conds.count == 0 && d.eng.container_conds_lost, "its conditions went with it")
-	sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
-	collections.map_alloc_set(&sizes, dom.find_by_id(d.doc, "w"), {500, 40})
+	sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
+	collections.map_set(&sizes, dom.find_by_id(d.doc, "w"), {500, 40})
 	testing.expect(t, engine_set_container_sizes(d.eng, sizes), "a size")
 	_, ok = restyle_containers(d.eng, d.doc, d.st)
 	testing.expect(t, ok && el(d, "t").padding[.Left].v == 0, "the walk, and the rule is gone")
@@ -425,12 +425,12 @@ container_units_restyle_at_any_size :: proc(t: ^testing.T) {
 	}) {
 		d := open_doc(src)
 		defer fixture_unload(d)
-		sizes := collections.map_alloc_make(context.temp_allocator, base.Handle, [2]f32, 0)
+		sizes := collections.map_make(base.Handle, [2]f32, 0, context.temp_allocator)
 		w := dom.find_by_id(d.doc, "w")
-		collections.map_alloc_set(&sizes, w, {200, 40})
+		collections.map_set(&sizes, w, {200, 40})
 		testing.expect(t, engine_set_container_sizes(d.eng, sizes), "a size")
 		restyle_containers(d.eng, d.doc, d.st)
-		collections.map_alloc_set(&sizes, w, {300, 40})
+		collections.map_set(&sizes, w, {300, 40})
 		testing.expect(t, engine_set_container_sizes(d.eng, sizes), "another")
 		_, ok := restyle_containers(d.eng, d.doc, d.st)
 		testing.expect(t, ok && close_to(el(d, "t").font_size, 30), "10cqw of 300px")
@@ -461,7 +461,7 @@ tailwind_v4_patterns :: proc(t: ^testing.T) {
 	testing.expect(t, a.max_width.kind == .Px && a.max_width.v == 640, "@media nested in a rule, range syntax with rem")
 	testing.expect(t, a.radius[.Top_Left].h.v > 1e6, "rounded-full")
 	testing.expect(t, a.background_color.a > 0.49 && a.background_color.a < 0.51, "color-mix with a var() color")
-	testing.expectf(t, a.border_width[.Top] == 2 && a.border_width[.Bottom] == 2 && a.border_width[.Left] == 3 && a.border_width[.Right] == 4, "border-block / border-inline-width: %v %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(a.border_width)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(a.border_style)))))
+	testing.expectf(t, a.border_width[.Top] == 2 && a.border_width[.Bottom] == 2 && a.border_width[.Left] == 3 && a.border_width[.Right] == 4, "border-block / border-inline-width: {} {}", fmt.temp("[len={}]", len(a.border_width)), fmt.temp("[len={}]", len(a.border_style)))
 	testing.expect(t, el(d, "i").height.kind == .Px && el(d, "i").height.v == 100, "unlayered beats layered")
 	testing.expect(t, el(d, "h").display == .None, "!important in an early layer beats later layers")
 }
@@ -504,9 +504,9 @@ animated_registered_property :: proc(t: ^testing.T) {
 	defer timeline_destroy(tl, d.st)
 	timeline_restyled(tl, d.doc, nil, d.st, 0)
 	timeline_tick(tl, d.doc, d.st, 0)
-	testing.expectf(t, close_to(el(d, "a").padding[.Left].v, 10), "at 0: --w is 10px (%v)", fmt.value(el(d, "a").padding[.Left].v))
+	testing.expectf(t, close_to(el(d, "a").padding[.Left].v, 10), "at 0: --w is 10px ({})", el(d, "a").padding[.Left].v)
 	timeline_tick(tl, d.doc, d.st, 500)
-	testing.expectf(t, close_to(el(d, "a").padding[.Left].v, 60, 0.5), "at 50%%: interpolated (%v)", fmt.value(el(d, "a").padding[.Left].v))
+	testing.expectf(t, close_to(el(d, "a").padding[.Left].v, 60, 0.5), "at 50%: interpolated ({})", el(d, "a").padding[.Left].v)
 	testing.expect(t, el(d, "a").padding[.Right].v == 2, "an unregistered (*) property does not animate what uses it")
 	testing.expect(t, el(d, "a").margin[.Left].v == 3, "the rest is untouched")
 	timeline_tick(tl, d.doc, d.st, 1500)

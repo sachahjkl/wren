@@ -93,16 +93,16 @@ collapsible_ws_only :: proc(text: string, ws: style.White_Space) -> bool {
 @(private)
 new_box :: proc(c: ^Ctx, kind: Box_Kind, cs: ^style.Computed, node: base.Handle, parent: i32, depth: i32) -> i32 {
 	idx := i32(c.l.boxes.count)
-	collections.array_alloc_append(&c.l.boxes, Box{
+	collections.append(&c.l.boxes, Box{
 		node = node, cs = cs, kind = kind, parent = parent, first = NONE, last = NONE, next = NONE, pos_ref = parent,
 		abs_first = NONE, ifc_root = NONE, fi = -1, baseline = -1, last_baseline = -1, space = 0, clip = NONE,
 		group = NONE,
 	})
 	// (the side records grow with `boxes`: every box has one of each)
-	collections.array_alloc_append(&c.l.cold, Box_Cold{cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, depth = depth})
-	collections.array_alloc_append(&c.l.fin, Box_Finish{clip_owner = NONE, content_space = 0, content_clip = NONE, scroll_space = NONE, layer = NONE})
-	collections.array_alloc_append(&c.l.cache, Box_Cache{})
-	collections.array_alloc_append(&c.l.inc.info, Box_Info{cb = NONE, fcb = NONE, deco_box = NONE})
+	collections.append(&c.l.cold, Box_Cold{cb = NONE, abs_last = NONE, abs_next = NONE, static_ref = NONE, cur_anon = NONE, colspan = 1, rowspan = 1, mc = NONE, depth = depth})
+	collections.append(&c.l.fin, Box_Finish{clip_owner = NONE, content_space = 0, content_clip = NONE, scroll_space = NONE, layer = NONE})
+	collections.append(&c.l.cache, Box_Cache{})
+	collections.append(&c.l.inc.info, Box_Info{cb = NONE, fcb = NONE, deco_box = NONE})
 	// tree order holds while each new box's parent is the previous box or one of its ancestors (each box is passed at
 	// most once on the way up)
 	if c.l.tree_order && idx > 0 {
@@ -120,7 +120,7 @@ new_box :: proc(c: ^Ctx, kind: Box_Kind, cs: ^style.Computed, node: base.Handle,
 }
 
 @(private)
-add_item :: proc(c: ^Ctx, it: Inline_Item) { collections.array_alloc_append(&c.l.inline_items, it) }
+add_item :: proc(c: ^Ctx, it: Inline_Item) { collections.append(&c.l.inline_items, it) }
 
 // Boxes are made from the flat tree (CSS Scoping §2.2): a host's children are its shadow root's, a slot's its assigned
 // nodes. Without shadow trees (c.flat false) that is the node tree, read directly.
@@ -200,7 +200,7 @@ has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32
 	for {
 		if ch == base.NIL_HANDLE {
 			if stack.count == 0 { return false }
-			ch = collections.array_alloc_pop_or_zero(&stack)
+			ch = (collections.pop(&stack) or_else {})
 		}
 		xn := dom.get(c.d, ch)
 		if xn == nil { ch = base.NIL_HANDLE; continue }
@@ -218,8 +218,8 @@ has_block_child :: proc(c: ^Ctx, h: base.Handle, cs: ^style.Computed, depth: i32
 			}
 			if has && display != .None {
 				if display == .Contents {
-					if (stack.data == nil) { stack = collections.array_alloc_make(context.temp_allocator, base.Handle, 8) }
-					if next != base.NIL_HANDLE { collections.array_alloc_append(&stack, next) }
+					if (stack.data == nil) { stack = collections.array_make(base.Handle, 8, context.temp_allocator) }
+					if next != base.NIL_HANDLE { collections.append(&stack, next) }
 					next = kid_first(c, ch, xn)
 				} else if position != .Absolute && position != .Fixed && float == .None {
 					lv := level_of(display)
@@ -243,18 +243,18 @@ push_children :: proc(c: ^Ctx, stack: ^collections.Array(Frame), h: base.Handle,
 	if pseudos && cs != nil && cs.after != nil {
 		g := f
 		g.kind, g.node, g.pcs = .Pseudo, h, cs.after
-		collections.array_alloc_append(stack, g)
+		collections.append(stack, g)
 	}
 	for ch := kid_last(c, h, n); ch != base.NIL_HANDLE; ch = kid_prev(c, ch, dom.get(c.d, ch)) {
 		g := f
 		g.kind, g.node = .Visit, ch
-		collections.array_alloc_append(stack, g)
+		collections.append(stack, g)
 		if c.sums == nil { prefetch_fields(style_addr(c.st, ch), BUILD_FIELDS) } else { prefetch_fields(style_addr(c.st, ch), FONT_FIELDS) }
 	}
 	if pseudos && cs != nil && cs.before != nil {
 		g := f
 		g.kind, g.node, g.pcs = .Pseudo, h, cs.before
-		collections.array_alloc_append(stack, g)
+		collections.append(stack, g)
 	}
 }
 
@@ -318,12 +318,12 @@ build_tree :: proc(c: ^Ctx) {
 	c.root_el, c.body_el = canvas_elements(d)
 	c.l.doc_scroll_y, c.l.doc_scrollable_x = true, true
 
-	stack := collections.array_alloc_make(context.temp_allocator, Frame, 256)
+	stack := collections.array_make(Frame, 256, context.temp_allocator)
 	top := Frame{kind = .Visit, parent = root, mode = .Block, cb = root, fcb = root, depth = 0, ifc = NONE, deco_box = NONE, fi = NONE}
 	; {
 		g := top
 		rn := dom.get(d, d.root)
-		for ch := rn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { g.node = ch; collections.array_alloc_append(&stack, g) }
+		for ch := rn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { g.node = ch; collections.append(&stack, g) }
 	}
 	build_loop(c, &stack)
 	propagate_overflow(c)
@@ -333,7 +333,7 @@ build_tree :: proc(c: ^Ctx) {
 @(private)
 build_loop :: proc(c: ^Ctx, stack: ^collections.Array(Frame)) {
 	for stack.count > 0 {
-		f := collections.array_alloc_pop_or_zero(stack)
+		f := (collections.pop(stack) or_else {})
 		switch f.kind {
 		case .Close: add_item(c, Inline_Item{kind = .Close, box = f.parent, ifc = f.ifc})
 		case .Pseudo: visit_pseudo(c, stack, f)
@@ -387,7 +387,7 @@ propagate_overflow :: proc(c: ^Ctx) {
 // `start`: only the items from there on (those of a partial rebuild, appended at the end) are grouped.
 @(private)
 group_items :: proc(c: ^Ctx, start: int = 0) {
-	items := collections.array_alloc_slice(&c.l.inline_items)[start:]
+	items := collections.to_slice(&c.l.inline_items)[start:]
 	n := len(items)
 	if n == 0 { return }
 	nb := c.l.boxes.count
@@ -402,7 +402,7 @@ group_items :: proc(c: ^Ctx, start: int = 0) {
 		}
 		return
 	}
-	count := memory.allocator_make_slice(context.temp_allocator, i32, int(nb + 1))
+	count := (memory.make_slice(i32, int(nb + 1), context.temp_allocator) or_else nil)
 	// already grouped (no context's items interrupted by another's, the usual case): ranges only, no sort
 	grouped := true
 	for &it, i in items {
@@ -426,8 +426,8 @@ group_items :: proc(c: ^Ctx, start: int = 0) {
 			c.l.boxes.data[bi].items = {base + count[bi], base + count[bi + 1]}
 		}
 	}
-	sorted := memory.allocator_make_slice(context.temp_allocator, Inline_Item, int(n))
-	fill := memory.allocator_make_slice(context.temp_allocator, i32, int(nb))
+	sorted := (memory.make_slice(Inline_Item, int(n), context.temp_allocator) or_else nil)
+	fill := (memory.make_slice(i32, int(nb), context.temp_allocator) or_else nil)
 	for &it in items {
 		sorted[count[it.ifc] + fill[it.ifc]] = it
 		fill[it.ifc] += 1
@@ -438,11 +438,11 @@ group_items :: proc(c: ^Ctx, start: int = 0) {
 // No context's items are interrupted by another's: each context's run starts once.
 @(private)
 items_grouped :: proc(items: []Inline_Item) -> bool {
-	seen := collections.map_alloc_make(context.temp_allocator, i32, struct{}, 16)
+	seen := collections.map_make(i32, struct{}, 16, context.temp_allocator)
 	for &it, i in items {
 		if i > 0 && it.ifc == items[i - 1].ifc { continue }
-		if collections.map_alloc_has(&seen, it.ifc) { return false }
-		collections.map_alloc_set(&seen, it.ifc, {})
+		if collections.has(&seen, it.ifc) { return false }
+		collections.set(&seen, it.ifc, {})
 	}
 	return true
 }
@@ -739,7 +739,7 @@ place_element :: proc(c: ^Ctx, stack: ^collections.Array(Frame), f: Frame, h: ba
 	note_frame(c, bi, g)
 	cf := child_frame(c, bi, g, has_block, sum)
 	if .List_Item in c.l.boxes.data[bi].flags { make_marker(c, bi, h, cf) }
-	if kind == .Inline { collections.array_alloc_append(stack, Frame{kind = .Close, parent = bi, ifc = g.ifc}) }
+	if kind == .Inline { collections.append(stack, Frame{kind = .Close, parent = bi, ifc = g.ifc}) }
 	if pseudo {
 		if c.l.boxes.data[bi].pseudo != .Backdrop { emit_generated(c, h, cs, cf, box_src(&c.l.boxes.data[bi])) }
 		return
@@ -756,7 +756,7 @@ box_src :: proc(b: ^Box) -> Item_Src {
 @(private)
 register_node :: proc(c: ^Ctx, h: base.Handle, bi: i32) {
 	i := int(base.handle_index(h))
-	for c.l.node_box.count <= i { collections.array_alloc_append(&c.l.node_box, NONE) }
+	for c.l.node_box.count <= i { collections.append(&c.l.node_box, NONE) }
 	if c.l.node_box.data[i] == NONE || c.l.boxes.data[c.l.node_box.data[i]].node != h { c.l.node_box.data[i] = bi }
 }
 
@@ -773,7 +773,7 @@ parse_int :: proc(s: string, fallback: int) -> int {
 @(private)
 text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_letter: ^bool) -> string {
 	if t == .None { return text }
-	sb := strings.allocator_builder_make(c.sa, len(text))
+	sb := strings.builder_make(len(text), c.sa)
 	for r in text {
 		out := r
 		switch t {
@@ -785,9 +785,9 @@ text_transform :: proc(c: ^Ctx, text: string, t: style.Text_Transform, prev_lett
 		}
 		prev_letter^ = unicode.is_letter(r) || unicode.is_digit(r) || r == '\''
 		buf, n := utf8.encode_rune(out)
-		strings.allocator_builder_append_bytes(&sb, buf[:n])
+		strings.builder_write_bytes(&sb, buf[:n])
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private)
@@ -827,24 +827,24 @@ visit_text :: proc(c: ^Ctx, f: Frame, n: ^dom.Node) {
 @(private)
 emit_generated :: proc(c: ^Ctx, owner: base.Handle, cs: ^style.Computed, f: Frame, src: Item_Src) {
 	if cs.content.kind != .Items || f.mode != .Inline { return }
-	sb := strings.allocator_builder_make(c.sa)
+	sb := strings.builder_make(0, c.sa)
 	for it in cs.content.items {
 		switch it.kind {
-		case .Text: strings.allocator_builder_append_string(&sb, it.text)
+		case .Text: strings.builder_write_string(&sb, it.text)
 		case .Attr:
-			if v, ok := dom.get_attribute(c.d, owner, it.text); ok { strings.allocator_builder_append_string(&sb, v) }
+			if v, ok := dom.get_attribute(c.d, owner, it.text); ok { strings.builder_write_string(&sb, v) }
 		case .Open_Quote:
-			strings.allocator_builder_append_string(&sb, c.quote_depth % 2 == 0 ? "\u201c" : "\u2018")
+			strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ? "\u201c" : "\u2018")
 			c.quote_depth += 1
 			c.l.inc.quotes = true   // depends on everything before it in the document: no partial rebuilds
 		case .Close_Quote:
 			c.l.inc.quotes = true
 			c.quote_depth = max(c.quote_depth - 1, 0)
-			strings.allocator_builder_append_string(&sb, c.quote_depth % 2 == 0 ? "\u201d" : "\u2019")
+			strings.builder_write_string(&sb, c.quote_depth % 2 == 0 ? "\u201d" : "\u2019")
 		case .Url:
 		}
 	}
-	text := strings.allocator_builder_to_string(&sb)
+	text := strings.to_string(&sb)
 	if text == "" { return }
 	prev := false
 	text = text_transform(c, text, cs.text_transform, &prev)
@@ -878,7 +878,7 @@ make_marker :: proc(c: ^Ctx, bi: i32, h: base.Handle, cf: Frame) {
 			case .Square: s = "\u25aa "
 			}
 		} else {
-			s = (strings.concatenate(c.sa, []string{s, " "}) or_else "")
+			s = (strings.concatenate([]string{s, " "}, c.sa) or_else "")
 		}
 		add_item(c, Inline_Item{kind = .Text, box = NONE, ifc = cf.ifc, fi = b.fi, text = s, cs = cs, node = h})
 		return
@@ -891,7 +891,7 @@ make_marker :: proc(c: ^Ctx, bi: i32, h: base.Handle, cf: Frame) {
 @(private)
 list_ordinal :: proc(c: ^Ctx, h: base.Handle) -> i32 {
 	parent := up(c, h)
-	ctr, ok := collections.map_alloc_get(&c.counters, parent)
+	ctr, ok := collections.get(&c.counters, parent)
 	if !ok {
 		ctr = {1, 1}
 		pn := dom.get(c.d, parent)
@@ -911,7 +911,7 @@ list_ordinal :: proc(c: ^Ctx, h: base.Handle) -> i32 {
 	if v, has := dom.get_attribute(c.d, h, "value"); has { ctr.next = i32(parse_int(v, int(ctr.next))) }
 	ord := ctr.next
 	ctr.next += ctr.step
-	collections.map_alloc_set(&c.counters, parent, ctr)
+	collections.set(&c.counters, parent, ctr)
 	return ord
 }
 
@@ -920,27 +920,27 @@ list_ordinal :: proc(c: ^Ctx, h: base.Handle) -> i32 {
 marker_string :: proc(c: ^Ctx, t: style.List_Style_Type, n: i32) -> string {
 	switch t {
 	case .None, .Disc, .Circle, .Square: return ""
-	case .Decimal: return (strings.concatenate(c.sa, []string{itoa(c, int(n)), "."}) or_else "")
+	case .Decimal: return (strings.concatenate([]string{itoa(c, int(n)), "."}, c.sa) or_else "")
 	case .Decimal_Leading_Zero:
 		s := itoa(c, abs(int(n)))
-		if n >= 0 && n < 10 { return (strings.concatenate(c.sa, []string{"0", s, "."}) or_else "") }
-		return (strings.concatenate(c.sa, []string{n < 0 ? "-" : "", s, "."}) or_else "")
-	case .Lower_Alpha, .Upper_Alpha: return (strings.concatenate(c.sa, []string{alphabetic(c, int(n), t == .Upper_Alpha ? 'A' : 'a', 26), "."}) or_else "")
+		if n >= 0 && n < 10 { return (strings.concatenate([]string{"0", s, "."}, c.sa) or_else "") }
+		return (strings.concatenate([]string{n < 0 ? "-" : "", s, "."}, c.sa) or_else "")
+	case .Lower_Alpha, .Upper_Alpha: return (strings.concatenate([]string{alphabetic(c, int(n), t == .Upper_Alpha ? 'A' : 'a', 26), "."}, c.sa) or_else "")
 	case .Lower_Roman, .Upper_Roman:
-		if n < 1 || n > 3999 { return (strings.concatenate(c.sa, []string{itoa(c, int(n)), "."}) or_else "") }
-		return (strings.concatenate(c.sa, []string{roman(c, int(n), t == .Upper_Roman), "."}) or_else "")
+		if n < 1 || n > 3999 { return (strings.concatenate([]string{itoa(c, int(n)), "."}, c.sa) or_else "") }
+		return (strings.concatenate([]string{roman(c, int(n), t == .Upper_Roman), "."}, c.sa) or_else "")
 	case .Lower_Greek:
-		if n < 1 { return (strings.concatenate(c.sa, []string{itoa(c, int(n)), "."}) or_else "") }
+		if n < 1 { return (strings.concatenate([]string{itoa(c, int(n)), "."}, c.sa) or_else "") }
 		GREEK := [24]rune{'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ', 'λ', 'μ', 'ν', 'ξ', 'ο', 'π', 'ρ', 'σ', 'τ', 'υ', 'φ', 'χ', 'ψ', 'ω'}
 		g := GREEK
 		digits: [16]rune
 		k := 0
 		v := int(n)
 		for v > 0 && k < len(digits) { v -= 1; digits[k] = g[v % 24]; k += 1; v /= 24 }
-		sb := strings.allocator_builder_make(c.sa)
-		for i := k - 1; i >= 0; i -= 1 { strings.allocator_builder_append_rune(&sb, u32(digits[i])) }
-		strings.allocator_builder_append_byte(&sb, '.')
-		return strings.allocator_builder_to_string(&sb)
+		sb := strings.builder_make(0, c.sa)
+		for i := k - 1; i >= 0; i -= 1 { strings.builder_write_rune(&sb, rune(digits[i])) }
+		strings.builder_write_byte(&sb, '.')
+		return strings.to_string(&sb)
 	}
 	return ""
 }
@@ -948,7 +948,7 @@ marker_string :: proc(c: ^Ctx, t: style.List_Style_Type, n: i32) -> string {
 @(private)
 itoa :: proc(c: ^Ctx, n: int) -> string {
 	buf: [24]u8
-	return strings.clone_or_empty(c.sa, (strconv.format_int(buf[:], i64(n), 10) or_else ""))
+	return (strings.clone((strconv.format_i64(buf[:], i64(n), 10) or_else ""), c.sa) or_else "")
 }
 
 @(private)
@@ -958,13 +958,13 @@ alphabetic :: proc(c: ^Ctx, n: int, first: u8, base_n: int) -> string {
 	k := len(buf)
 	v := n
 	for v > 0 && k > 0 { v -= 1; k -= 1; buf[k] = first + u8(v % base_n); v /= base_n }
-	return strings.clone_or_empty(c.sa, string(buf[k:]))
+	return (strings.clone(string(buf[k:]), c.sa) or_else "")
 }
 
 @(private)
 roman :: proc(c: ^Ctx, n: int, upper: bool) -> string {
 	vals := [13]int{1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}
-	sb := strings.allocator_builder_make(c.sa)
+	sb := strings.builder_make(0, c.sa)
 	v := n
 	for i in 0 ..< 13 {
 		sym: string
@@ -983,7 +983,7 @@ roman :: proc(c: ^Ctx, n: int, upper: bool) -> string {
 		case 11: sym = upper ? "IV" : "iv"
 		case 12: sym = upper ? "I"  : "i"
 		}
-		for v >= vals[i] { strings.allocator_builder_append_string(&sb, sym); v -= vals[i] }
+		for v >= vals[i] { strings.builder_write_string(&sb, sym); v -= vals[i] }
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }

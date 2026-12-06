@@ -10,13 +10,13 @@ CYCLES_PER_MS :: 1000.0
 // Samples each 10 ms; the thread is busy for all of a sample where `busy` says so, idle otherwise.
 @(private = "file")
 samples_of :: proc(busy: proc(ms: f64) -> bool, until_ms: f64) -> []Sample {
-	out := collections.array_alloc_make(context.temp_allocator, Sample, 0)
+	out := collections.array_make(Sample, 0, context.temp_allocator)
 	cycles: u64
 	for ms := 0.0; ms <= until_ms; ms += 10 {
-		collections.array_alloc_append(&out, Sample{ms, cycles})
+		collections.append(&out, Sample{ms, cycles})
 		if busy(ms) { cycles += u64(10 * CYCLES_PER_MS) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 @(test)
@@ -38,9 +38,9 @@ a_short_gap_is_not_settled :: proc(t: ^testing.T) {
 
 @(test)
 a_frame_loop_of_a_few_ms_in_each_sixteen_never_settles :: proc(t: ^testing.T) {
-	s := collections.array_alloc_make(context.temp_allocator, Sample, 0)
-	for n in 0 ..= 300 { collections.array_alloc_append(&s, Sample{f64(n) * 10, u64(n) * 4 * u64(CYCLES_PER_MS)}) }   // 40 % busy
-	_, ok := settled_find(collections.array_alloc_slice(&s), 0, CYCLES_PER_MS)
+	s := collections.array_make(Sample, 0, context.temp_allocator)
+	for n in 0 ..= 300 { collections.append(&s, Sample{f64(n) * 10, u64(n) * 4 * u64(CYCLES_PER_MS)}) }   // 40 % busy
+	_, ok := settled_find(collections.to_slice(&s), 0, CYCLES_PER_MS)
 	testing.expect(t, !ok)
 }
 
@@ -49,7 +49,7 @@ PICTURE_CELLS :: 1000
 
 @(private = "file")
 picture :: proc(painted: int, value: u8 = 200, from: int = 0) -> []u8 {
-	p := memory.allocator_make_slice(context.temp_allocator, u8, int(PICTURE_CELLS * 4))
+	p := (memory.make_slice(u8, int(PICTURE_CELLS * 4), context.temp_allocator) or_else nil)
 	for c in from ..< painted { p[c * 4], p[c * 4 + 1], p[c * 4 + 2] = value, value, value }
 	return p
 }
@@ -66,23 +66,23 @@ ready_is_the_first_frame_within_the_share_of_the_last :: proc(t: ^testing.T) {
 @(test)
 a_slow_fade_counts_though_each_step_is_small :: proc(t: ^testing.T) {
 	// each frame moves all the cells by 10, under VISUAL_CELL_DELTA from the frame before: only the last picture says how far it still is
-	frames := collections.array_alloc_make(context.temp_allocator, Frame, 0)
-	for n in 0 ..= 20 { collections.array_alloc_append(&frames, Frame{f64(n) * 16, picture(PICTURE_CELLS, u8(n * 10))}) }
-	ms, _ := visual_ready(collections.array_alloc_slice(&frames), 0)
+	frames := collections.array_make(Frame, 0, context.temp_allocator)
+	for n in 0 ..= 20 { collections.append(&frames, Frame{f64(n) * 16, picture(PICTURE_CELLS, u8(n * 10))}) }
+	ms, _ := visual_ready(collections.to_slice(&frames), 0)
 	testing.expect_value(t, ms, 19 * 16)
 }
 
 @(test)
 a_carousel_is_left_out :: proc(t: ^testing.T) {
 	// 10 % of the viewport flips each 500 ms for ever; the rest is done at 1 000 ms
-	frames := collections.array_alloc_make(context.temp_allocator, Frame, 0)
+	frames := collections.array_make(Frame, 0, context.temp_allocator)
 	for n in 0 ..< 12 {
 		ms := f64(n) * 500
 		p := picture(ms >= 1000 ? 900 : 0)
 		if n % 2 == 1 { for c in 900 ..< PICTURE_CELLS { p[c * 4] = 255 } }
-		collections.array_alloc_append(&frames, Frame{ms, p})
+		collections.append(&frames, Frame{ms, p})
 	}
-	ms, moving := visual_ready(collections.array_alloc_slice(&frames), 1000)
+	ms, moving := visual_ready(collections.to_slice(&frames), 1000)
 	testing.expect_value(t, ms, 1000)
 	testing.expect_value(t, moving, 0.1)
 }

@@ -30,7 +30,7 @@ xpath_select :: proc(d: ^Document, ctx: base.Handle, expr: string) -> (items: []
 	cx := X_Ctx{d = d, item = {ctx == base.NIL_HANDLE ? d.root : ctx, -1}, pos = 1, size = 1}
 	v := x_eval(&cx, e)
 	if cx.err || v.kind != .Nodes { return nil, false }
-	return collections.array_alloc_slice(&v.nodes), true
+	return collections.to_slice(&v.nodes), true
 }
 
 ////////////////////////////////
@@ -77,7 +77,7 @@ X_Expr :: struct {
 
 @(private = "file")
 x_new :: proc(kind: X_Kind) -> ^X_Expr {
-	e := memory.allocator_new(context.temp_allocator, X_Expr)
+	e := (memory.new(X_Expr, context.temp_allocator) or_else nil)
 	e.kind = kind
 	e.kids.allocator, e.steps.allocator = context.temp_allocator, context.temp_allocator
 	return e
@@ -144,10 +144,10 @@ x_union :: proc(p: ^X_Parser) -> ^X_Expr {
 	e := x_or(p)
 	if p.tok.kind != .Pipe { return e }
 	u := x_new(.Union)
-	collections.array_alloc_append(&u.kids, e)
+	collections.append(&u.kids, e)
 	for p.tok.kind == .Pipe && !p.err {
 		x_next(p)
-		collections.array_alloc_append(&u.kids, x_or(p))
+		collections.append(&u.kids, x_or(p))
 	}
 	return u
 }
@@ -158,7 +158,7 @@ x_or :: proc(p: ^X_Parser) -> ^X_Expr {
 	for x_is_word(p, "or") && !p.err {
 		x_next(p)
 		o := x_new(.Or)
-		collections.array_alloc_append_slice(&o.kids, []^X_Expr{e, x_and(p)})
+		collections.append_slice(&o.kids, []^X_Expr{e, x_and(p)})
 		e = o
 	}
 	return e
@@ -170,7 +170,7 @@ x_and :: proc(p: ^X_Parser) -> ^X_Expr {
 	for x_is_word(p, "and") && !p.err {
 		x_next(p)
 		o := x_new(.And)
-		collections.array_alloc_append_slice(&o.kids, []^X_Expr{e, x_cmp(p)})
+		collections.append_slice(&o.kids, []^X_Expr{e, x_cmp(p)})
 		e = o
 	}
 	return e
@@ -183,7 +183,7 @@ x_cmp :: proc(p: ^X_Parser) -> ^X_Expr {
 		o := x_new(.Cmp)
 		o.op = p.tok.text
 		x_next(p)
-		collections.array_alloc_append_slice(&o.kids, []^X_Expr{e, x_unary(p)})
+		collections.append_slice(&o.kids, []^X_Expr{e, x_unary(p)})
 		e = o
 	}
 	return e
@@ -194,7 +194,7 @@ x_unary :: proc(p: ^X_Parser) -> ^X_Expr {
 	if p.tok.kind == .Op && p.tok.text == "-" {
 		x_next(p)
 		n := x_new(.Neg)
-		collections.array_alloc_append(&n.kids, x_unary(p))
+		collections.append(&n.kids, x_unary(p))
 		return n
 	}
 	return x_primary(p)
@@ -226,7 +226,7 @@ x_primary :: proc(p: ^X_Parser) -> ^X_Expr {
 			x_next(p)
 			x_expect(p, .Lparen)
 			for p.tok.kind != .Rparen && !p.err {
-				collections.array_alloc_append(&e.kids, x_union(p))
+				collections.append(&e.kids, x_union(p))
 				if p.tok.kind == .Comma { x_next(p) } else { break }
 			}
 			x_expect(p, .Rparen)
@@ -259,12 +259,12 @@ x_path :: proc(p: ^X_Parser) -> ^X_Expr {
 	case .Slash2:
 		e.absolute = true
 		x_next(p)
-		collections.array_alloc_append(&e.steps, X_Step{axis = .Descendant_Or_Self, test = .Node})
+		collections.append(&e.steps, X_Step{axis = .Descendant_Or_Self, test = .Node})
 	}
 	for !p.err {
 		x_step(p, e)
 		if p.tok.kind == .Slash { x_next(p); continue }
-		if p.tok.kind == .Slash2 { x_next(p); collections.array_alloc_append(&e.steps, X_Step{axis = .Descendant_Or_Self, test = .Node}); continue }
+		if p.tok.kind == .Slash2 { x_next(p); collections.append(&e.steps, X_Step{axis = .Descendant_Or_Self, test = .Node}); continue }
 		break
 	}
 	return e
@@ -275,8 +275,8 @@ x_step :: proc(p: ^X_Parser, e: ^X_Expr) {
 	st := X_Step{axis = .Child, test = .Name}
 	st.preds.allocator = context.temp_allocator
 	#partial switch p.tok.kind {
-	case .Dot:  x_next(p); collections.array_alloc_append(&e.steps, X_Step{axis = .Self, test = .Node}); return
-	case .Dot2: x_next(p); collections.array_alloc_append(&e.steps, X_Step{axis = .Parent, test = .Node}); return
+	case .Dot:  x_next(p); collections.append(&e.steps, X_Step{axis = .Self, test = .Node}); return
+	case .Dot2: x_next(p); collections.append(&e.steps, X_Step{axis = .Parent, test = .Node}); return
 	case .At:   x_next(p); st.axis = .Attribute
 	case .Name:
 		if p.at + 1 < len(p.src) && strings.has_prefix(strings.trim_left_space(p.src[p.at:]), "::") {
@@ -303,10 +303,10 @@ x_step :: proc(p: ^X_Parser, e: ^X_Expr) {
 	}
 	for p.tok.kind == .Lbrack && !p.err {
 		x_next(p)
-		collections.array_alloc_append(&st.preds, x_union(p))
+		collections.append(&st.preds, x_union(p))
 		x_expect(p, .Rbrack)
 	}
-	collections.array_alloc_append(&e.steps, st)
+	collections.append(&e.steps, st)
 }
 
 ////////////////////////////////
@@ -328,7 +328,7 @@ X_Ctx :: struct {
 }
 
 @(private = "file")
-x_nodes :: proc() -> X_Value { return {kind = .Nodes, nodes = collections.array_alloc_make(context.temp_allocator, Xpath_Item, 0)} }
+x_nodes :: proc() -> X_Value { return {kind = .Nodes, nodes = collections.array_make(Xpath_Item, 0, context.temp_allocator)} }
 
 @(private = "file")
 x_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
@@ -342,10 +342,10 @@ x_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	case .Cmp:     return {kind = .Bool, b = x_compare(cx, e.op, x_eval(cx, e.kids.data[0]), x_eval(cx, e.kids.data[1]))}
 	case .Union:
 		out := x_nodes()
-		for k in collections.array_alloc_slice(&e.kids) {
+		for k in collections.to_slice(&e.kids) {
 			v := x_eval(cx, k)
 			if v.kind != .Nodes { cx.err = true; return {} }
-			collections.array_alloc_append_slice(&out.nodes, collections.array_alloc_slice(&v.nodes))
+			collections.append_slice(&out.nodes, collections.to_slice(&v.nodes))
 		}
 		x_sort(cx, &out.nodes)
 		return out
@@ -358,24 +358,24 @@ x_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 @(private = "file")
 x_path_eval :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	cur := x_nodes()
-	collections.array_alloc_append(&cur.nodes, e.absolute ? Xpath_Item{cx.d.root, -1} : cx.item)
-	for &st in collections.array_alloc_slice(&e.steps) {
+	collections.append(&cur.nodes, e.absolute ? Xpath_Item{cx.d.root, -1} : cx.item)
+	for &st in collections.to_slice(&e.steps) {
 		next := x_nodes()
-		for it in collections.array_alloc_slice(&cur.nodes) {
-			found := collections.array_alloc_make(context.temp_allocator, Xpath_Item, 0)
+		for it in collections.to_slice(&cur.nodes) {
+			found := collections.array_make(Xpath_Item, 0, context.temp_allocator)
 			x_axis(cx, it, st, &found)
-			for pred in collections.array_alloc_slice(&st.preds) {
-				kept := collections.array_alloc_make(context.temp_allocator, Xpath_Item, 0)
-				for f, i in collections.array_alloc_slice(&found) {
+			for pred in collections.to_slice(&st.preds) {
+				kept := collections.array_make(Xpath_Item, 0, context.temp_allocator)
+				for f, i in collections.to_slice(&found) {
 					sub := X_Ctx{d = cx.d, item = f, pos = i + 1, size = found.count, order = cx.order}
 					v := x_eval(&sub, pred)
 					cx.order = sub.order
 					if sub.err { cx.err = true; return {} }
-					if v.kind == .Num ? v.n == f64(i + 1) : x_bool(v) { collections.array_alloc_append(&kept, f) }
+					if v.kind == .Num ? v.n == f64(i + 1) : x_bool(v) { collections.append(&kept, f) }
 				}
 				found = kept
 			}
-			collections.array_alloc_append_slice(&next.nodes, collections.array_alloc_slice(&found))
+			collections.append_slice(&next.nodes, collections.to_slice(&found))
 		}
 		x_sort(cx, &next.nodes)
 		cur = next
@@ -389,11 +389,11 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 	d := cx.d
 	if it.attr >= 0 {   // an attribute has a parent (its element) and itself
 		#partial switch st.axis {
-		case .Self: if x_test(d, it, st) { collections.array_alloc_append(out, it) }
+		case .Self: if x_test(d, it, st) { collections.append(out, it) }
 		case .Parent, .Ancestor, .Ancestor_Or_Self:
-			if st.axis == .Ancestor_Or_Self && x_test(d, it, st) { collections.array_alloc_append(out, it) }
+			if st.axis == .Ancestor_Or_Self && x_test(d, it, st) { collections.append(out, it) }
 			for h := it.node; h != base.NIL_HANDLE; {
-				if x_test(d, {h, -1}, st) { collections.array_alloc_append(out, Xpath_Item{h, -1}) }
+				if x_test(d, {h, -1}, st) { collections.append(out, Xpath_Item{h, -1}) }
 				if st.axis == .Parent { break }
 				n := get(d, h)
 				h = n == nil ? base.NIL_HANDLE : n.parent
@@ -403,7 +403,7 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 	}
 	n := get(d, it.node)
 	if n == nil { return }
-	add :: proc(d: ^Document, out: ^collections.Array(Xpath_Item), h: base.Handle, st: X_Step) { if x_test(d, {h, -1}, st) { collections.array_alloc_append(out, Xpath_Item{h, -1}) } }
+	add :: proc(d: ^Document, out: ^collections.Array(Xpath_Item), h: base.Handle, st: X_Step) { if x_test(d, {h, -1}, st) { collections.append(out, Xpath_Item{h, -1}) } }
 	switch st.axis {
 	case .Self: add(d, out, it.node, st)
 	case .Child: for c := n.first_child; c != base.NIL_HANDLE; c = get(d, c).next { add(d, out, c, st) }
@@ -419,7 +419,7 @@ x_axis :: proc(cx: ^X_Ctx, it: Xpath_Item, st: X_Step, out: ^collections.Array(X
 	case .Attribute:
 		if n.kind != .Element { return }
 		for a, i in n.attrs {
-			if st.test == .Any || st.test == .Node || (st.test == .Name && base.ascii_equal_fold(a.name, st.name)) { collections.array_alloc_append(out, Xpath_Item{it.node, i}) }
+			if st.test == .Any || st.test == .Node || (st.test == .Name && base.ascii_equal_fold(a.name, st.name)) { collections.append(out, Xpath_Item{it.node, i}) }
 		}
 	}
 }
@@ -431,7 +431,7 @@ x_descend :: proc(d: ^Document, h: base.Handle, st: X_Step, out: ^collections.Ar
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := get(d, c)
 		if cn == nil { break }
-		if x_test(d, {c, -1}, st) { collections.array_alloc_append(out, Xpath_Item{c, -1}) }
+		if x_test(d, {c, -1}, st) { collections.append(out, Xpath_Item{c, -1}) }
 		x_descend(d, c, st, out)
 		c = cn.next
 	}
@@ -458,10 +458,10 @@ x_test :: proc(d: ^Document, it: Xpath_Item, st: X_Step) -> bool {
 x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 	if items.count < 2 { return }
 	if cx.order.count == 0 {
-		cx.order = collections.map_alloc_make(context.temp_allocator, base.Handle, int, 0)
+		cx.order = collections.map_make(base.Handle, int, 0, context.temp_allocator)
 		k := 0
 		walk :: proc(d: ^Document, h: base.Handle, order: ^collections.Map(base.Handle, int), k: ^int) {
-			collections.map_alloc_set(order, h, k^)
+			collections.set(order, h, k^)
 			k^ += 1
 			n := get(d, h)
 			if n == nil { return }
@@ -475,13 +475,13 @@ x_sort :: proc(cx: ^X_Ctx, items: ^collections.Array(Xpath_Item)) {
 		walk(cx.d, cx.d.root, &cx.order, &k)
 	}
 	Keyed :: struct { it: Xpath_Item, key: [2]int }
-	keyed := memory.allocator_make_slice(context.temp_allocator, Keyed, items.count)
-	for it, i in collections.array_alloc_slice(items) { keyed[i] = {it, {collections.map_alloc_get(&cx.order, it.node) or_else -1, it.attr}} }
+	keyed := (memory.make_slice(Keyed, items.count, context.temp_allocator) or_else nil)
+	for it, i in collections.to_slice(items) { keyed[i] = {it, {collections.get(&cx.order, it.node) or_else -1, it.attr}} }
 	slice.sort_by(keyed, proc(a, b: Keyed) -> bool { return a.key[0] != b.key[0] ? a.key[0] < b.key[0] : a.key[1] < b.key[1] })
-	collections.array_alloc_clear(items)
+	collections.clear(items)
 	for k, i in keyed {
 		if i > 0 && k.key == keyed[i - 1].key { continue }
-		collections.array_alloc_append(items, k.it)
+		collections.append(items, k.it)
 	}
 }
 
@@ -493,11 +493,11 @@ x_string_of :: proc(d: ^Document, it: Xpath_Item) -> string {
 	#partial switch n.kind {
 	case .Text, .Comment: return n.text
 	case .Element, .Document, .Fragment:
-		b := strings.allocator_builder_make(context.temp_allocator)
-		collect :: proc(d: ^Document, h: base.Handle, b: ^strings.Allocator_Builder) {
+		b := strings.builder_make(0, context.temp_allocator)
+		collect :: proc(d: ^Document, h: base.Handle, b: ^strings.Builder) {
 			n := get(d, h)
 			if n == nil { return }
-			if n.kind == .Text { strings.allocator_builder_append_string(b, n.text); return }
+			if n.kind == .Text { strings.builder_write_string(b, n.text); return }
 			for c := n.first_child; c != base.NIL_HANDLE; {
 				cn := get(d, c)
 				if cn == nil { break }
@@ -506,7 +506,7 @@ x_string_of :: proc(d: ^Document, it: Xpath_Item) -> string {
 			}
 		}
 		collect(d, it.node, &b)
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	}
 	return ""
 }
@@ -515,7 +515,7 @@ x_string_of :: proc(d: ^Document, it: Xpath_Item) -> string {
 x_string :: proc(cx: ^X_Ctx, v: X_Value) -> string {
 	switch v.kind {
 	case .Str:   return v.s
-	case .Num:   return (strconv.format_float(memory.allocator_make_slice(context.temp_allocator, u8, 32), v.n, -1) or_else "")
+	case .Num:   return (strconv.format_f64((memory.make_slice(u8, 32, context.temp_allocator) or_else nil), v.n, .Shortest, -1) or_else "")
 	case .Bool:  return v.b ? "true" : "false"
 	case .Nodes: return v.nodes.count > 0 ? x_string_of(cx.d, v.nodes.data[0]) : ""
 	}
@@ -564,10 +564,10 @@ x_compare :: proc(cx: ^X_Ctx, op: string, a, b: X_Value) -> bool {
 		set, other, flipped := a, b, false
 		if a.kind != .Nodes { set, other, flipped = b, a, true }
 		if other.kind == .Bool { return one(op, x_bool(set) ? 1 : 0, other.b ? 1 : 0) }
-		for it in collections.array_alloc_slice(&set.nodes) {
+		for it in collections.to_slice(&set.nodes) {
 			s := X_Value{kind = .Str, s = x_string_of(cx.d, it)}
 			if other.kind == .Nodes {
-				for jt in collections.array_alloc_slice(&other.nodes) {
+				for jt in collections.to_slice(&other.nodes) {
 					t := x_string_of(cx.d, jt)
 					if order ? one(op, x_number(cx, s), x_number(cx, {kind = .Str, s = t})) : (op == "=") == (s.s == t) { return true }
 				}
@@ -589,7 +589,7 @@ x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	arg :: proc(cx: ^X_Ctx, e: ^X_Expr, i: int) -> X_Value {
 		if i < e.kids.count { return x_eval(cx, e.kids.data[i]) }
 		v := x_nodes()   // (none: the context node)
-		collections.array_alloc_append(&v.nodes, cx.item)
+		collections.append(&v.nodes, cx.item)
 		return v
 	}
 	want :: proc(cx: ^X_Ctx, e: ^X_Expr, lo, hi: int) -> bool {
@@ -611,14 +611,14 @@ x_call :: proc(cx: ^X_Ctx, e: ^X_Expr) -> X_Value {
 	case "string":        if want(cx, e, 0, 1) { return {kind = .Str, s = x_string(cx, arg(cx, e, 0))} }
 	case "string-length": if want(cx, e, 0, 1) { return {kind = .Num, n = f64(strings.rune_count(x_string(cx, arg(cx, e, 0))))} }
 	case "normalize-space":
-		if want(cx, e, 0, 1) { return {kind = .Str, s = (strings.join(context.temp_allocator, strings.fields_alloc(context.temp_allocator, x_string(cx, arg(cx, e, 0))), " ") or_else "")} }
+		if want(cx, e, 0, 1) { return {kind = .Str, s = (strings.join((strings.fields(x_string(cx, arg(cx, e, 0)), context.temp_allocator) or_else nil), " ", context.temp_allocator) or_else "")} }
 	case "contains":    if want(cx, e, 2, 2) { return {kind = .Bool, b = strings.contains(x_string(cx, arg(cx, e, 0)), x_string(cx, arg(cx, e, 1)))} }
 	case "starts-with": if want(cx, e, 2, 2) { return {kind = .Bool, b = strings.has_prefix(x_string(cx, arg(cx, e, 0)), x_string(cx, arg(cx, e, 1)))} }
 	case "concat":
 		if want(cx, e, 2, max(int)) {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			for i in 0 ..< e.kids.count { strings.allocator_builder_append_string(&b, x_string(cx, arg(cx, e, i))) }
-			return {kind = .Str, s = strings.allocator_builder_to_string(&b)}
+			b := strings.builder_make(0, context.temp_allocator)
+			for i in 0 ..< e.kids.count { strings.builder_write_string(&b, x_string(cx, arg(cx, e, i))) }
+			return {kind = .Str, s = strings.to_string(&b)}
 		}
 	case "name", "local-name":
 		if want(cx, e, 0, 1) {

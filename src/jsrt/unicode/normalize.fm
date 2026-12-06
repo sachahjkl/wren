@@ -24,17 +24,17 @@ normalize :: proc(src: []u32, form: Normal_Form, allocator: Allocator = context.
 	is_compat := form == .NFKC || form == .NFKD
 	do_compose := form == .NFC || form == .NFKC
 
-	buf := collections.array_alloc_make(allocator, u32, len(src) * 2)
+	buf := collections.array_make(u32, len(src) * 2, allocator)
 	for c in src {
 		decompose_rec(&buf, c, is_compat)
 	}
-	canonical_order(collections.array_alloc_slice(&buf))
+	canonical_order(collections.to_slice(&buf))
 
 	if !do_compose {
-		return collections.array_alloc_slice(&buf)
+		return collections.to_slice(&buf)
 	}
 	compose(&buf)
-	return collections.array_alloc_slice(&buf)
+	return collections.to_slice(&buf)
 }
 
 @(private)
@@ -42,15 +42,15 @@ decompose_rec :: proc(buf: ^collections.Array(u32), c: u32, is_compat: bool) {
 	// Hangul: algorithmic full canonical decomposition.
 	if c >= HANGUL_SBASE && c < HANGUL_SBASE + HANGUL_SCOUNT {
 		s := c - HANGUL_SBASE
-		collections.array_alloc_append(buf, u32(HANGUL_LBASE + s / HANGUL_NCOUNT))
-		collections.array_alloc_append(buf, u32(HANGUL_VBASE + (s % HANGUL_NCOUNT) / HANGUL_TCOUNT))
+		collections.append(buf, u32(HANGUL_LBASE + s / HANGUL_NCOUNT))
+		collections.append(buf, u32(HANGUL_VBASE + (s % HANGUL_NCOUNT) / HANGUL_TCOUNT))
 		t := s % HANGUL_TCOUNT
-		if t != 0 { collections.array_alloc_append(buf, u32(HANGUL_TBASE + t)) }
+		if t != 0 { collections.append(buf, u32(HANGUL_TBASE + t)) }
 		return
 	}
 	if mapped, compat, ok := decomp_lookup(c); ok {
 		if compat && !is_compat {
-			collections.array_alloc_append(buf, c)
+			collections.append(buf, c)
 			return
 		}
 		for m in mapped {
@@ -58,7 +58,7 @@ decompose_rec :: proc(buf: ^collections.Array(u32), c: u32, is_compat: bool) {
 		}
 		return
 	}
-	collections.array_alloc_append(buf, c)
+	collections.append(buf, c)
 }
 
 @(private)
@@ -137,7 +137,7 @@ compose :: proc(buf: ^collections.Array(u32)) {
 		buf.data[out] = c
 		out += 1
 	}
-	_ = collections.array_alloc_resize(buf, out)
+	_ = collections.resize(buf, out)
 }
 
 @(private)

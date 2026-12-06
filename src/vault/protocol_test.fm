@@ -40,7 +40,7 @@ a_request_larger_than_its_reservation_is_refused :: proc(t: ^testing.T) {
 	// (a buffer that grows leaves copies in freed memory: the request is dropped instead)
 	r: Request
 	request_begin(&r, 1, .Login, 1)
-	request_string(&r, "password", strings.repeat_alloc(context.temp_allocator, "x", 4096))
+	request_string(&r, "password", (strings.repeat("x", 4096, context.temp_allocator) or_else ""))
 	frame, ok := request_end(&r)
 	testing.expect(t, !ok)
 	testing.expect(t, frame == nil)

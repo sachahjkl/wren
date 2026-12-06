@@ -13,23 +13,23 @@ fmt :: #import "std:format"
 
 @(private = "file")
 make_blocker :: proc(my_filters: string) -> (b: ^Blocker, prefs: ^config.Prefs) {
-	prefs = memory.allocator_new(context.allocator, config.Prefs)
+	prefs = (memory.new(config.Prefs, context.allocator) or_else nil)
 	prefs^ = config.prefs_make()
 	register_prefs(prefs)
-	b = memory.allocator_new(context.allocator, Blocker)
+	b = (memory.new(Blocker, context.allocator) or_else nil)
 	b.prefs = prefs
 	b.cfg = settings_from_prefs(prefs)
-	b.tabs = collections.map_alloc_make(context.allocator, u64, ^Tab_State, 0)
-	b.tab_scopes = collections.map_alloc_make(context.allocator, ^base.Scope, ^Tab_State, 0)
-	b.docs = collections.map_alloc_make(context.allocator, ^fetch.Environment, ^Doc, 0)
-	b.doc_scopes = collections.map_alloc_make(context.allocator, ^base.Scope, ^Doc, 0)
-	b.conf.sites = collections.map_alloc_make(context.allocator, string, Site_Flags, 0)
+	b.tabs = collections.map_make(u64, ^Tab_State, 0, context.allocator)
+	b.tab_scopes = collections.map_make(^base.Scope, ^Tab_State, 0, context.allocator)
+	b.docs = collections.map_make(^fetch.Environment, ^Doc, 0, context.allocator)
+	b.doc_scopes = collections.map_make(^base.Scope, ^Doc, 0, context.allocator)
+	b.conf.sites = collections.map_make(string, Site_Flags, 0, context.allocator)
 	journal_init(&b.journal, 100)
 	lists := [2]adblock.List_Text{{BASE_LIST_ID, "Wren base list", BASE_LIST_TEXT}, {MY_FILTERS_ID, "My filters", my_filters}}
 	blob := adblock.compile(lists[:])
 	e, _ := adblock.engine_load(blob, true, false)
-	ref := memory.allocator_new(context.allocator, Engine_Ref)
-	ref.engine, ref.texts = e, collections.map_alloc_make(context.allocator, u32, string, 0)
+	ref := (memory.new(Engine_Ref, context.allocator) or_else nil)
+	ref.engine, ref.texts = e, collections.map_make(u32, string, 0, context.allocator)
 	ref.sources = adblock.engine_sources(e)
 	b.engine = ref
 	ref.refs = 1
@@ -43,9 +43,9 @@ free_blocker :: proc(b: ^Blocker, prefs: ^config.Prefs) {
 	journal_destroy(&b.journal)
 	conf_destroy(&b.conf)
 	engine_ref_drop(b, b.engine)
-	collections.map_alloc_destroy(&b.tabs); collections.map_alloc_destroy(&b.tab_scopes); collections.map_alloc_destroy(&b.docs); collections.map_alloc_destroy(&b.doc_scopes)
+	collections.destroy(&b.tabs); collections.destroy(&b.tab_scopes); collections.destroy(&b.docs); collections.destroy(&b.doc_scopes)
 	config.prefs_destroy(prefs)
-	memory.allocator_free_ptr(context.allocator, prefs); memory.allocator_free_ptr(context.allocator, b)
+	memory.free(prefs, context.allocator); memory.free(b, context.allocator)
 	the_blocker = nil
 }
 
@@ -124,12 +124,12 @@ test_conf_roundtrip :: proc(t: ^testing.T) {
 	site_set_flags(b, "example.org", {.Off})
 	site_set_flags(b, "news.test", {.No_Cosmetic, .Hard})
 	dyn_set(&b.dyn, "a.test", "b.test", .Image, .Block)
-	memory.allocator_free_string(context.allocator, b.conf.my_filters)
-	b.conf.my_filters = strings.clone_or_empty(context.allocator, "||x.test^\n##.y\n")
+	memory.free(b.conf.my_filters, context.allocator)
+	b.conf.my_filters = (strings.clone("||x.test^\n##.y\n", context.allocator) or_else "")
 	l := list_add_custom(b, "Mine", "https://example.org/l.txt")
 	testing.expect(t, l != nil && l.custom)
 	text := conf_text(b, false)
-	defer memory.allocator_free_string(context.allocator, text)
+	defer memory.free(text, context.allocator)
 	// an import into a fresh configuration restores the same things
 	b2, prefs2 := make_blocker("")
 	defer free_blocker(b2, prefs2)
@@ -142,7 +142,7 @@ test_conf_roundtrip :: proc(t: ^testing.T) {
 	testing.expect_value(t, dyn_get(&b2.dyn, "a.test", "b.test", .Image), Dyn_Action.Block)
 	testing.expect_value(t, b2.conf.my_filters, "||x.test^\n##.y\n")
 	found := false
-	for x in collections.array_alloc_slice(&b2.conf.lists) { if x.custom && x.url == "https://example.org/l.txt" { found = true } }
+	for x in collections.to_slice(&b2.conf.lists) { if x.custom && x.url == "https://example.org/l.txt" { found = true } }
 	testing.expect(t, found)
 }
 
@@ -168,7 +168,7 @@ test_procedural_parse :: proc(t: ^testing.T) {
 	testing.expect(t, !needs_procedural("a:not(.y)"))
 	s, ok := proc_parse(".post:has-text(/sponsor/i):upward(2):remove()")
 	testing.expect(t, ok)
-	defer { proc_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { proc_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, s.remove)
 	testing.expect_value(t, s.tasks.count, 3)
 	testing.expect_value(t, s.tasks.data[1].kind, Task_Kind.Has_Text)
@@ -193,7 +193,7 @@ test_resources :: proc(t: ^testing.T) {
 	defer resources_destroy()
 	for name in ([]string{"noop.js", "google-analytics_ga.js", "googletagservices_gpt.js", "1x1.gif", "2x2-transparent.png", "32x32.png", "noopmp3-0.1s", "noopmp4-1s", "empty", "noopframe", "noop.css"}) {
 		r, ok := resource_find(name, .Script)
-		testing.expectf(t, ok, "%s must exist", fmt.value(name))
+		testing.expectf(t, ok, "{} must exist", name)
 		_ = r
 	}
 	png, _ := resource_find("32x32.png", .Image)

@@ -18,7 +18,7 @@ clipboard_set_image :: proc(app: ^App, rgba: []u8, w, h, stride: int) -> bool {
 	if w <= 0 || h <= 0 || len(rgba) < stride * (h - 1) + w * 4 { return false }
 	px := rgba
 	if stride != w * 4 {
-		px = memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+		px = (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 		for y in 0 ..< h { copy(px[y * w * 4:][:w * 4], rgba[y * stride:][:w * 4]) }
 	}
 	return platform.clipboard_set_image(active_window(app).win, {rgba = px[:w * h * 4], size = {w, h}})

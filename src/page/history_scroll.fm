@@ -114,7 +114,7 @@ persisted_restore_scroll :: proc(p: ^Page, e: ^History_Entry) {
 	ps := &e.persisted
 	js_layout_now(p)
 	scroll_document_to(p, f64(ps.scroll.x), f64(ps.scroll.y))
-	for c in collections.array_alloc_slice(&ps.containers) {
+	for c in collections.array_to_slice(&ps.containers) {
 		if h := element_from_path(p.doc, c.path); h != base.NIL_HANDLE { scroll_element_to(p, h, f64(c.pos.x), f64(c.pos.y)) }
 	}
 }

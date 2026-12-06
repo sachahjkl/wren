@@ -29,14 +29,14 @@ stack_data :: proc(ctx: ^_Pkg_Context, this: Value, class: Class_ID, check_dispo
 
 @(private = "file")
 stack_add :: proc(ds: ^Disposable_Data, value, method: Value, hint: int) {
-	collections.array_alloc_append_slice(&ds.stack, []Value{value, method, mk_int(i32(hint))})
+	collections.append_slice(&ds.stack, []Value{value, method, mk_int(i32(hint))})
 }
 
 @(private = "file")
 new_stack_object :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID) -> ^Object {
 	o := object_new_proto(ctx, proto, class)
-	ds := memory.allocator_new(rt_allocator(ctx.rt), Disposable_Data)
-	ds.stack = collections.array_alloc_make(rt_allocator(ctx.rt), Value, 0)
+	ds := (memory.new(Disposable_Data, rt_allocator(ctx.rt)) or_else nil)
+	ds.stack = collections.array_make(Value, 0, rt_allocator(ctx.rt))
 	o.data = ds
 	return o
 }
@@ -175,9 +175,9 @@ stack_dispose :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32
 	}
 	ds.disposed = true
 	// take the resources: the stack is empty from now on
-	res := memory.allocator_make_slice(tmp(rt), Value, ds.stack.count)
-	copy(res, collections.array_alloc_slice(&ds.stack))
-	collections.array_alloc_clear(&ds.stack)
+	res := (memory.make_slice(Value, ds.stack.count, tmp(rt)) or_else nil)
+	copy(res, collections.to_slice(&ds.stack))
+	collections.clear(&ds.stack)
 	for v in res {root(rt, v)}
 	n := len(res) / 3
 	if !is_async {

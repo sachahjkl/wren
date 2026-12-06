@@ -15,7 +15,7 @@ OPT :: Parse_Options{max_nesting_depth = 512, max_rules = 100_000, max_errors_ke
 @(test)
 rule_blocks_read_from_tokens :: proc(t: ^testing.T) {
 	s := parse_stylesheet(`@media screen { .a { color: red } @media print { .b { color: blue } } .c { } } .d { }`, OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, len(s.rules), 2)
 	if len(s.rules) != 2 { return }
 	m := s.rules[0]
@@ -31,7 +31,7 @@ rule_blocks_read_from_tokens :: proc(t: ^testing.T) {
 
 	// a rule without a block inside a rule list is dropped at its `}`: the block ends there, the sheet goes on
 	s2 := parse_stylesheet(`@supports (display: grid) { .a } .e { color: red }`, OPT)
-	defer { stylesheet_destroy(s2); memory.allocator_free_ptr(context.allocator, s2) }
+	defer { stylesheet_destroy(s2); memory.free(s2, context.allocator) }
 	testing.expect_value(t, len(s2.rules), 2)
 	if len(s2.rules) == 2 {
 		testing.expect_value(t, len(s2.rules[0].rules), 0)
@@ -40,7 +40,7 @@ rule_blocks_read_from_tokens :: proc(t: ^testing.T) {
 
 	// an @namespace inside a block is refused
 	s3 := parse_stylesheet(`@media all { @namespace svg url(http://www.w3.org/2000/svg); .f { } }`, OPT)
-	defer { stylesheet_destroy(s3); memory.allocator_free_ptr(context.allocator, s3) }
+	defer { stylesheet_destroy(s3); memory.free(s3, context.allocator) }
 	testing.expect(t, len(s3.rules) == 1 && len(s3.rules[0].rules) == 1, "the style rule alone")
 }
 
@@ -50,13 +50,13 @@ rule_blocks_nesting_bounded :: proc(t: ^testing.T) {
 	DEPTH :: 100
 	opt := OPT
 	opt.max_nesting_depth = 64
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	for _ in 0 ..< DEPTH { strings.allocator_builder_append_string(&sb, "@media all { ") }
-	strings.allocator_builder_append_string(&sb, ".x { color: red }")
-	for _ in 0 ..< DEPTH { strings.allocator_builder_append_string(&sb, " }") }
-	strings.allocator_builder_append_string(&sb, " .after { }")
-	s := parse_stylesheet(strings.allocator_builder_to_string(&sb), opt)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	sb := strings.builder_make(0, context.temp_allocator)
+	for _ in 0 ..< DEPTH { strings.builder_write_string(&sb, "@media all { ") }
+	strings.builder_write_string(&sb, ".x { color: red }")
+	for _ in 0 ..< DEPTH { strings.builder_write_string(&sb, " }") }
+	strings.builder_write_string(&sb, " .after { }")
+	s := parse_stylesheet(strings.to_string(&sb), opt)
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect(t, s.errors.count > 0, "the depth limit was reported")
 	testing.expect(t, len(s.rules) == 2 && s.rules[1].selector_text == ".after", "what follows the deep block is read")
 }
@@ -66,7 +66,7 @@ parse_errors_kept_and_counted :: proc(t: ^testing.T) {
 	opt := OPT
 	opt.max_errors_kept = 2
 	s := parse_stylesheet(`!a { } !b { } !c { } !d { } !e { } .ok { }`, opt)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	testing.expect_value(t, s.errors.count, 2)
 	testing.expect_value(t, s.errors_dropped, 3)
 	stylesheet_add_error(s, "late", opt)
@@ -89,7 +89,7 @@ dimension_units_classified :: proc(t: ^testing.T) {
 	n := 0
 	for tok in toks {
 		if tok.kind != .Dimension { continue }
-		if n < len(want) { testing.expectf(t, tok.unit == want[n], "%q: %v", fmt.value(tok.text), fmt.value((proc "contextless" (_v: Dim_Unit) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Other: return "Other"; case .Px: return "Px"; case .Cm: return "Cm"; case .Mm: return "Mm"; case .Q: return "Q"; case .In: return "In"; case .Pt: return "Pt"; case .Pc: return "Pc"; case .Em: return "Em"; case .Rem: return "Rem"; case .Ex: return "Ex"; case .Ch: return "Ch"; case .Lh: return "Lh"; case .Rlh: return "Rlh"; case .Cap: return "Cap"; case .Ic: return "Ic"; case .Rex: return "Rex"; case .Rch: return "Rch"; case .Ric: return "Ric"; case .Rcap: return "Rcap"; case .Vw: return "Vw"; case .Vh: return "Vh"; case .Vi: return "Vi"; case .Vb: return "Vb"; case .Vmin: return "Vmin"; case .Vmax: return "Vmax"; case .Cqw: return "Cqw"; case .Cqh: return "Cqh"; case .Cqmin: return "Cqmin"; case .Cqmax: return "Cqmax"; }; return "" })(tok.unit))) }
+		if n < len(want) { testing.expectf(t, tok.unit == want[n], "{:q}: {}", tok.text, (proc "contextless" (_v: Dim_Unit) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Other: return "Other"; case .Px: return "Px"; case .Cm: return "Cm"; case .Mm: return "Mm"; case .Q: return "Q"; case .In: return "In"; case .Pt: return "Pt"; case .Pc: return "Pc"; case .Em: return "Em"; case .Rem: return "Rem"; case .Ex: return "Ex"; case .Ch: return "Ch"; case .Lh: return "Lh"; case .Rlh: return "Rlh"; case .Cap: return "Cap"; case .Ic: return "Ic"; case .Rex: return "Rex"; case .Rch: return "Rch"; case .Ric: return "Ric"; case .Rcap: return "Rcap"; case .Vw: return "Vw"; case .Vh: return "Vh"; case .Vi: return "Vi"; case .Vb: return "Vb"; case .Vmin: return "Vmin"; case .Vmax: return "Vmax"; case .Cqw: return "Cqw"; case .Cqh: return "Cqh"; case .Cqmin: return "Cqmin"; case .Cqmax: return "Cqmax"; }; return "" })(tok.unit)) }
 		n += 1
 	}
 	testing.expect_value(t, n, len(want))
@@ -131,7 +131,7 @@ split_rules_handles_css_syntax :: proc(t: ^testing.T) {
 
 	// stylesheet_rule_texts matches s.rules 1-to-1 across dropped rules and CRLF input
 	s := parse_stylesheet("/* head */\r\n:-moz-focusring { outline: none }\r\n.\\[a\\:\\'b\\'\\] { color: red }\r\n:root { --x: 1 }\r\n", OPT)
-	defer { stylesheet_destroy(s); memory.allocator_free_ptr(context.allocator, s) }
+	defer { stylesheet_destroy(s); memory.free(s, context.allocator) }
 	texts := stylesheet_rule_texts(s)
 	testing.expect_value(t, len(s.rules), 2)
 	testing.expect_value(t, len(texts), 2)

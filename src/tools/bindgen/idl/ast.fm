@@ -15,7 +15,7 @@
 //   }
 #module idl
 
-vmem :: #import "std:os"
+#import "std:memory"
 #import "std:collections"
 
 Pos :: struct {
@@ -156,7 +156,7 @@ Api :: struct {
 	error_enum: ^Decl,           // `enum Error`: the codes of `raises`
 	namespaces: collections.Array(^Ext_Namespace),   // extension namespaces (ext.odin), in declaration order (files sorted by name)
 	ext_types:  collections.Map(string, ^Ext_Item),      // their enums, structs and unions, shared by every namespace
-	arena:     vmem.Growing_Arena,       // owns all of the above (load, destroy)
+	arena:     memory.Growing_Arena,       // owns all of the above (load, destroy)
 }
 
 attr_find :: proc(attrs: []Attr, name: string) -> (Attr, bool) {

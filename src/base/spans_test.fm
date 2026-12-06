@@ -4,7 +4,6 @@ fmt :: #import "std:format"
 #import "std:os"
 #import "std:strings"
 #import "std:testing"
-#import "std:collections"
 #import "std:memory"
 
 @(private = "file") TEST_SPANS :: 2
@@ -14,13 +13,16 @@ fmt :: #import "std:format"
 // poster and whom it works for; past the table's room nothing is written over.
 @(test)
 spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
-	path := fmt.printf_alloc(process_allocator(), "%s/wren_spans_test_%d.tsv", fmt.value(os.temp_directory(context.temp_allocator) or_else "."), fmt.value(os.get_pid()))
-	defer memory.allocator_free_string(process_allocator(), path)
+	tmp_dir, tmp_err := os.temp_directory(context.temp_allocator)
+	if tmp_err != .None { tmp_dir = "." }
+	path := fmt.to_string("{}/wren_spans_test_{}.tsv", tmp_dir, os.pid(), allocator = process_allocator())
+	defer memory.free(path, process_allocator())
 	defer os.remove(path)
-	spans_open(strings.clone_or_empty(process_allocator(), path), TEST_SPANS, TEST_LABEL_BYTES)
+	cloned_path, _ := strings.clone(path, process_allocator())
+	spans_open(cloned_path, TEST_SPANS, TEST_LABEL_BYTES)
 	defer spans_close()
 
-	label := memory.allocator_make_slice(context.temp_allocator, u8, 4)
+	label, _ := memory.make_slice(u8, 4, context.temp_allocator)
 	copy(label, "a.js")
 	at := span_now()
 	span_add(.Script, at, string(label), copy_label = true)
@@ -29,8 +31,8 @@ spans_keep_what_was_added_and_stop_at_their_room :: proc(t: ^testing.T) {
 	span_add(.Gc, at, "past the room")
 	spans_write()
 
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
-	defer memory.allocator_free_slice(context.allocator, data)
+	data, err := os.read_entire_file(path, context.allocator)
+	defer memory.free(data, context.allocator)
 	testing.expect(t, err == .None, "the file is written")
 	text := string(data)
 	testing.expect(t, strings.count(text, "\n") == TEST_SPANS, "one line a span, the room's worth")

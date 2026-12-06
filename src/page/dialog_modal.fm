@@ -18,7 +18,7 @@
 dialog_is_modal :: proc(p: ^Page, h: base.Handle) -> bool {
 	s := popover_state(p)
 	if s == nil { return false }
-	for m in collections.array_alloc_slice(&s.modals) {
+	for m in collections.array_to_slice(&s.modals) {
 		if m == h {
 			_, open := node_attr(dom.get(p.doc, h), "open")   // (a script may remove the attribute: not modal then)
 			return open && dom.is_connected(p.doc, h)
@@ -32,7 +32,7 @@ dialog_is_modal :: proc(p: ^Page, h: base.Handle) -> bool {
 dialog_top_modal :: proc(p: ^Page) -> base.Handle {
 	s := popover_state(p)
 	if s == nil { return base.NIL_HANDLE }
-	#reverse for m in collections.array_alloc_slice(&s.modals) { if dialog_is_modal(p, m) { return m } }
+	#reverse for m in collections.array_to_slice(&s.modals) { if dialog_is_modal(p, m) { return m } }
 	return base.NIL_HANDLE
 }
 
@@ -77,11 +77,11 @@ dialog_open :: proc(p: ^Page, h: base.Handle, modal: bool) {
 	forms.changed(page_forms(p), h)
 	open_dialogs_add(s, h)
 	if modal {
-		collections.array_alloc_append(&s.modals, h)
+		collections.array_append(&s.modals, h)
 		popover_restyle(p)
 		forms_repaint(p)
 	}
-	if p.formctl.model.focus != base.NIL_HANDLE { collections.map_alloc_set(&s.focus_back, h, p.formctl.model.focus) }
+	if p.formctl.model.focus != base.NIL_HANDLE { collections.map_set(&s.focus_back, h, p.formctl.model.focus) }
 	dialog_focus(p, h, modal)
 }
 
@@ -190,11 +190,11 @@ dialog_note_removed :: proc(p: ^Page) {
 	open_dialogs_prune(p, s)
 	if s.modals.count == 0 { return }
 	kept := 0
-	for m in collections.array_alloc_slice(&s.modals) {
+	for m in collections.array_to_slice(&s.modals) {
 		if dom.is_connected(p.doc, m) { s.modals.data[kept] = m; kept += 1 }
 	}
 	if kept == s.modals.count { return }
-	_ = collections.array_alloc_resize(&s.modals, kept)
+	_ = collections.array_resize(&s.modals, kept)
 	popover_restyle(p)
 }
 
@@ -202,21 +202,21 @@ dialog_note_removed :: proc(p: ^Page) {
 dialog_closed :: proc(p: ^Page, h: base.Handle) {
 	s := popover_state(p)
 	if s == nil { return }
-	for d, i in collections.array_alloc_slice(&s.open_dialogs) {
-		if d == h { collections.array_alloc_ordered_remove(&s.open_dialogs, i); break }
+	for d, i in collections.array_to_slice(&s.open_dialogs) {
+		if d == h { collections.ordered_remove(&s.open_dialogs, i); break }
 	}
 	modal := false
-	for m, i in collections.array_alloc_slice(&s.modals) {
+	for m, i in collections.array_to_slice(&s.modals) {
 		if m != h { continue }
-		collections.array_alloc_ordered_remove(&s.modals, i)
+		collections.ordered_remove(&s.modals, i)
 		popover_restyle(p)
 		modal = true
 		break
 	}
 	// the focus goes back where it was before (HTML's close the dialog): from a modal dialog always, from another only
 	// when it is still in the dialog (flat tree: what moved it out meanwhile decided)
-	back := collections.map_alloc_get(&s.focus_back, h) or_else base.NIL_HANDLE
-	collections.map_alloc_delete_key(&s.focus_back, h)
+	back := collections.map_get(&s.focus_back, h) or_else base.NIL_HANDLE
+	collections.map_remove(&s.focus_back, h)
 	f := p.formctl.model
 	in_dialog := false
 	for cur := f.focus; cur != base.NIL_HANDLE && !in_dialog; cur = dom.flat_parent(p.doc, cur) { in_dialog = cur == h }
@@ -231,11 +231,11 @@ Dialog_Close_Task :: struct { dialog: base.Handle }
 // HTML: "close" is fired from a task (user interaction task source).
 @(private)
 dialog_queue_close :: proc(p: ^Page, h: base.Handle) {
-	t := memory.allocator_new(context.allocator, Dialog_Close_Task)
+	t := (memory.new(Dialog_Close_Task, context.allocator) or_else nil)
 	t.dialog = h
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Dialog_Close_Task)(data)
-		defer memory.allocator_free_ptr(context.allocator, t)
+		defer memory.free_ptr(t, context.allocator)
 		if pg != nil && dom.get(pg.doc, t.dialog) != nil { dispatch_event(pg, t.dialog, dom.Event{type = "close"}) }
 	}, t)
 }
@@ -272,20 +272,20 @@ element_queue_toggle :: proc(p: ^Page, h: base.Handle, old_open, new_open: bool)
 	s.toggle_seq += 1
 	entry := Element_Toggle{element = h, old_open = old_open, new_open = new_open, seq = s.toggle_seq}
 	found := false
-	for &q in collections.array_alloc_slice(&s.element_toggles) {
+	for &q in collections.array_to_slice(&s.element_toggles) {
 		if q.element == h { entry.old_open = q.old_open; q = entry; found = true }
 	}
-	if !found { collections.array_alloc_append(&s.element_toggles, entry) }
-	t := memory.allocator_new(context.allocator, Toggle_Task)
+	if !found { collections.array_append(&s.element_toggles, entry) }
+	t := (memory.new(Toggle_Task, context.allocator) or_else nil)
 	t^ = {element = h, seq = entry.seq}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Toggle_Task)(data)
-		defer memory.allocator_free_ptr(context.allocator, t)
+		defer memory.free_ptr(t, context.allocator)
 		s := pg != nil ? popover_state(pg) : nil
 		if s == nil { return }
-		for q, i in collections.array_alloc_slice(&s.element_toggles) {
+		for q, i in collections.array_to_slice(&s.element_toggles) {
 			if q.element != t.element || q.seq != t.seq { continue }   // (a later toggle replaced it)
-			collections.array_alloc_unordered_remove(&s.element_toggles, i)
+			collections.unordered_remove(&s.element_toggles, i)
 			if dom.get(pg.doc, q.element) != nil {
 				dispatch_event(pg, q.element, dom.Event{type = "toggle", data = q.new_open ? "open" : "closed", text = q.old_open ? "open" : "closed"})
 			}
@@ -337,17 +337,17 @@ dialog_clicked :: proc(p: ^Page, target: base.Handle, x, y: f64) -> base.Handle 
 @(private = "file")
 open_dialogs_prune :: proc(p: ^Page, s: ^Popover_State) {
 	kept := 0
-	for d in collections.array_alloc_slice(&s.open_dialogs) {
+	for d in collections.array_to_slice(&s.open_dialogs) {
 		_, open := node_attr(dom.get(p.doc, d), "open")
 		if open && dom.is_connected(p.doc, d) { s.open_dialogs.data[kept] = d; kept += 1 }
 	}
-	_ = collections.array_alloc_resize(&s.open_dialogs, kept)
+	_ = collections.array_resize(&s.open_dialogs, kept)
 }
 
 @(private = "file")
 open_dialogs_add :: proc(s: ^Popover_State, h: base.Handle) {
-	for d in collections.array_alloc_slice(&s.open_dialogs) { if d == h { return } }
-	collections.array_alloc_append(&s.open_dialogs, h)
+	for d in collections.array_to_slice(&s.open_dialogs) { if d == h { return } }
+	collections.array_append(&s.open_dialogs, h)
 }
 
 // HTML's dialog attribute change and insertion steps: a dialog in the document given its open attribute another way than

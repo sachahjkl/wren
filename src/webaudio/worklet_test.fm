@@ -3,14 +3,13 @@
 // The protocol of worklet.odin with a thread standing in for the realm: what comes back is heard, a realm that hangs or goes
 // costs silence and an event, never a hung render thread.
 
+#import "base:intrinsics"
 #import "std:sync"
 #import "std:testing"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 #import "wb:base"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 @(private = "file") FAKE_GAIN :: f32(0.5)
 @(private = "file") STALL_LIMIT :: 200 * time.Millisecond
@@ -35,14 +34,14 @@ fake_realm_main :: proc(th: ^thread.Thread) {
 	r := (^Fake_Realm)(th.data)
 	values: [64]i32
 	samples: [RENDER_QUANTUM]f32
-	for !sync.atomic_load(&r.stop) {
+	for !intrinsics.atomic_load(&r.stop) {
 		for worklet_take_dropped(r.w) >= 0 { r.dropped += 1 }
 		if !worklet_take(r.w) {
 			thread.yield()
 			continue
 		}
 		r.calls += 1
-		if sync.atomic_load(&r.hang) {
+		if intrinsics.atomic_load(&r.hang) {
 			sync.sema_wait(&r.released)
 			break
 		}
@@ -85,7 +84,7 @@ fake_start :: proc(r: ^Fake_Realm, g: ^Graph, limit := GENEROUS_LIMIT) -> ^threa
 
 @(private = "file")
 fake_stop :: proc(r: ^Fake_Realm, th: ^thread.Thread) {
-	sync.atomic_store(&r.stop, true)
+	intrinsics.atomic_store(&r.stop, true)
 	sync.sema_post(&r.released)
 	thread.join(th)
 	thread.destroy(th)
@@ -129,7 +128,7 @@ a_processors_output_comes_back_into_the_graph :: proc(t: ^testing.T) {
 	constant_into_worklet(g)
 	p := fake_render(g, RENDER_QUANTUM * 4)
 	defer pcm_release(p)
-	for s, i in pcm_channel(p, 0) { if s != FAKE_GAIN { testing.expectf(t, false, "frame %d: %v", fmt.value(i), fmt.value(s)); break } }
+	for s, i in pcm_channel(p, 0) { if s != FAKE_GAIN { testing.expectf(t, false, "frame {}: {}", i, s); break } }
 	testing.expect_value(t, r.calls, 4)
 }
 
@@ -146,7 +145,7 @@ a_processor_that_returns_false_is_called_only_while_an_input_is_active :: proc(t
 	defer pcm_release(p)
 	testing.expect_value(t, r.calls, 1)
 	testing.expect_value(t, count_events(g, .Worklet_Inactive), 1)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(test)
@@ -170,16 +169,16 @@ a_hung_realm_is_given_up_on_and_the_render_goes_on :: proc(t: ^testing.T) {
 	g := graph_new(RATE, 1, true)
 	defer graph_destroy(g)
 	r := Fake_Realm{status = .Keep_Alive}
-	sync.atomic_store(&r.hang, true)
+	intrinsics.atomic_store(&r.hang, true)
 	th := fake_start(&r, g, STALL_LIMIT)
 	defer fake_stop(&r, th)
 	id := constant_into_worklet(g)
-	start := os.tick_now()
+	start := time.monotonic_now()
 	p := fake_render(g, RENDER_QUANTUM * 8)
 	defer pcm_release(p)
-	took := os.tick_since(start)
-	testing.expectf(t, took < GENEROUS_LIMIT, "the render took %v", fmt.value(i64(took)))
-	for s, i in pcm_channel(p, 0) { if s != 0 { testing.expectf(t, false, "frame %d: %v", fmt.value(i), fmt.value(s)); break } }
+	took := time.monotonic_since(start)
+	testing.expectf(t, took < GENEROUS_LIMIT, "the render took {}", i64(took))
+	for s, i in pcm_channel(p, 0) { if s != 0 { testing.expectf(t, false, "frame {}: {}", i, s); break } }
 	events := take_events(g, context.temp_allocator)
 	stalled, errors := 0, 0
 	for e in events {
@@ -188,7 +187,7 @@ a_hung_realm_is_given_up_on_and_the_render_goes_on :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, stalled, 1)
 	testing.expect_value(t, errors, 1)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(test)
@@ -201,12 +200,12 @@ a_realm_that_is_gone_fires_the_error_once_and_gives_silence :: proc(t: ^testing.
 	id := constant_into_worklet(g)
 	p := fake_render(g, RENDER_QUANTUM * 4)
 	defer pcm_release(p)
-	for s, i in pcm_channel(p, 0) { if s != 0 { testing.expectf(t, false, "frame %d: %v", fmt.value(i), fmt.value(s)); break } }
+	for s, i in pcm_channel(p, 0) { if s != 0 { testing.expectf(t, false, "frame {}: {}", i, s); break } }
 	events := take_events(g, context.temp_allocator)
 	errors := 0
 	for e in events { if e.type == .Worklet_Error && e.node == id { errors += 1 } }
 	testing.expect_value(t, errors, 1)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 // (the worst case of a page closing: the render thread is inside its wait)
@@ -214,7 +213,7 @@ a_realm_that_is_gone_fires_the_error_once_and_gives_silence :: proc(t: ^testing.
 stopping_a_context_does_not_wait_for_a_hung_realm :: proc(t: ^testing.T) {
 	g := graph_new(RATE, 1, true)
 	r := Fake_Realm{status = .Keep_Alive}
-	sync.atomic_store(&r.hang, true)
+	intrinsics.atomic_store(&r.hang, true)
 	th := fake_start(&r, g)
 	defer fake_stop(&r, th)
 	sync.mutex_lock(&g.mu)
@@ -222,11 +221,11 @@ stopping_a_context_does_not_wait_for_a_hung_realm :: proc(t: ^testing.T) {
 	sync.mutex_unlock(&g.mu)
 	constant_into_worklet(g)
 	testing.expect(t, offline_start(g, RENDER_QUANTUM * 100), "it starts")
-	base.await(&r, proc(r: ^Fake_Realm) -> bool { return sync.atomic_load(&r.calls) != 0 })
-	start := os.tick_now()
+	base.await(&r, proc(r: ^Fake_Realm) -> bool { return intrinsics.atomic_load(&r.calls) != 0 })
+	start := time.monotonic_now()
 	graph_destroy(g)
-	took := os.tick_since(start)
-	testing.expectf(t, took < GENEROUS_LIMIT / 2, "the graph took %v to go", fmt.value(i64(took)))
+	took := time.monotonic_since(start)
+	testing.expectf(t, took < GENEROUS_LIMIT / 2, "the graph took {} to go", i64(took))
 }
 
 @(test)

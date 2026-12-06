@@ -35,7 +35,7 @@ video_decoder_vt := Object_VTable{
 	destroy = proc(p: ^Page, data: rawptr) {
 		d := (^Video_Decoder_Obj)(data)
 		video_decoder_teardown(d)
-		memory.allocator_free_ptr(context.allocator, d)
+		memory.free_ptr(d, context.allocator)
 	},
 }
 
@@ -54,7 +54,7 @@ video_decoder_teardown :: proc(d: ^Video_Decoder_Obj) {
 VideoDecoder_create :: proc(c: ^Call, output_cb: u32, output_user: i32, error_cb: u32, error_user: i32) -> (u64, Api_Error) {
 	p := c.page
 	if !p.settings.webcodecs.enabled { return 0, fail(c, .Not_Supported, "WebCodecs is disabled.") }
-	d := memory.allocator_new(context.allocator, Video_Decoder_Obj)
+	d := (memory.new(Video_Decoder_Obj, context.allocator) or_else nil)
 	d.page = p
 	d.owner = c.owner
 	d.output_cb, d.output_user = output_cb, u32(output_user)
@@ -113,7 +113,7 @@ VideoDecoder_configure :: proc(c: ^Call, dec: Api_VideoDecoder, codec: string, d
 @(private)
 clone_str_process :: proc(s: string) -> string {
 	if s == "" { return "" }
-	b := memory.allocator_make_slice(base.process_allocator(), u8, len(s))
+	b := (memory.make_slice(u8, len(s), base.process_allocator()) or_else nil)
 	copy(b, s)
 	return string(b)
 }
@@ -121,7 +121,7 @@ clone_str_process :: proc(s: string) -> string {
 @(private)
 clone_bytes_process :: proc(b: []u8) -> []u8 {
 	if len(b) == 0 { return nil }
-	c := memory.allocator_make_slice(base.process_allocator(), u8, len(b))
+	c := (memory.make_slice(u8, len(b), base.process_allocator()) or_else nil)
 	copy(c, b)
 	return c
 }
@@ -135,7 +135,7 @@ VideoDecoder_decode :: proc(c: ^Call, dec: Api_VideoDecoder, key: bool, timestam
 	if d.queue >= d.page.settings.webcodecs.max_decode_queue { return fail(c, .Quota, "QuotaExceededError: the decode queue is full.") }
 
 	s: media.Sample
-	s.data = memory.allocator_make_slice(base.process_allocator(), u8, len(data))
+	s.data = (memory.make_slice(u8, len(data), base.process_allocator()) or_else nil)
 	copy(s.data, data)
 	s.pts = media.Time(timestamp * 1000)       // microseconds -> nanoseconds
 	s.dts = s.pts
@@ -203,10 +203,10 @@ Video_Output :: struct { page: u64, callback, user, instance: u32, frame: u64 }
 
 @(private)
 video_decoder_deliver :: proc(d: ^Video_Decoder_Obj, frame: u64) {
-	gr := (proc(_alloc: Allocator, _val: Video_Output) -> ^Video_Output { _p := memory.allocator_new(_alloc, Video_Output); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Output{page = page_id(d.page), callback = d.output_cb, user = d.output_user, instance = d.owner, frame = frame})
+	gr := (proc(_alloc: Allocator, _val: Video_Output) -> ^Video_Output { _p := (memory.new(Video_Output, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Output{page = page_id(d.page), callback = d.output_cb, user = d.output_user, instance = d.owner, frame = frame})
 	post_page_task(d.page, proc(p: ^Page, data: rawptr) {
 		g := (^Video_Output)(data)
-		defer memory.allocator_free_ptr(context.allocator, g)
+		defer memory.free_ptr(g, context.allocator)
 		if p == nil || p.closed { if p != nil { object_release(p, g.frame) }; return }
 		inst := instance_by_index(p, g.instance)
 		if inst == nil { object_release(p, g.frame); return }
@@ -226,10 +226,10 @@ video_decoder_fire_dequeue :: proc(d: ^Video_Decoder_Obj) {
 @(private)
 video_decoder_error :: proc(d: ^Video_Decoder_Obj, code: Api_Error, msg: string) {
 	if d.error_cb == 0 { log(d.page, .Error, msg); return }
-	gr := (proc(_alloc: Allocator, _val: Video_Error) -> ^Video_Error { _p := memory.allocator_new(_alloc, Video_Error); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Error{page = page_id(d.page), callback = d.error_cb, user = d.error_user, instance = d.owner, code = i32(code)})
+	gr := (proc(_alloc: Allocator, _val: Video_Error) -> ^Video_Error { _p := (memory.new(Video_Error, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Video_Error{page = page_id(d.page), callback = d.error_cb, user = d.error_user, instance = d.owner, code = i32(code)})
 	post_page_task(d.page, proc(p: ^Page, data: rawptr) {
 		g := (^Video_Error)(data)
-		defer memory.allocator_free_ptr(context.allocator, g)
+		defer memory.free_ptr(g, context.allocator)
 		if p == nil || p.closed { return }
 		inst := instance_by_index(p, g.instance)
 		if inst == nil { return }

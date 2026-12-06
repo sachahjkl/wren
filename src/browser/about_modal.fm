@@ -31,7 +31,7 @@ about_modal_open :: proc(app: ^App) {
 about_modal_licence_text :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> string {
 	s := app.licence.status
 	if s.registered {
-		return fmt.printf_alloc(allocator, "%s (%s)", fmt.value(s.licence.name), fmt.value(licence.edition_title(license.WREN, s.licence.edition)))
+		return fmt.to_string("{} ({})", s.licence.name, licence.edition_title(license.WREN, s.licence.edition), allocator = allocator)
 	}
 	if !app.licence.read { return i18n.tr("Reading the license…") }
 	return i18n.tr("Beta (unregistered)")
@@ -40,12 +40,12 @@ about_modal_licence_text :: proc(app: ^App, allocator: Allocator = context.temp_
 @(private)
 about_modal_diagnostics :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> string {
 	_ = app
-	return fmt.printf_alloc(allocator, "Channel: %s\nBuild: %s\nBuilt: %s\nWasmtime: %s\nJavaScript: Wren (after QuickJS-ng %s)", fmt.value(channel_name()), fmt.value(build_description()), fmt.value(build_date_text()), fmt.value(wasm.WASMTIME_VERSION), fmt.value(QUICKJS_VERSION))
+	return fmt.to_string("Channel: {}\nBuild: {}\nBuilt: {}\nWasmtime: {}\nJavaScript: Wren (after QuickJS-ng {})", channel_name(), build_description(), build_date_text(), wasm.WASMTIME_VERSION, QUICKJS_VERSION, allocator = allocator)
 }
 
 // Metadata for ui.about_modal; pure so tests can check the version and diagnostics strings directly.
 about_modal_info :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> ui.About_Info {
-	links := memory.allocator_make_slice(allocator, ui.About_Link, 2)
+	links := (memory.make_slice(ui.About_Link, 2, allocator) or_else nil)
 	links[0] = {label = i18n.tr("Build & licenses"), url = WREN_URL, icon = lucide.INFO}
 	links[1] = {label = i18n.tr("Licenses"), url = LICENSES_URL, icon = lucide.SCROLL_TEXT}
 	info := ui.About_Info{

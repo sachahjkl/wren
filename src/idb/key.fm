@@ -34,7 +34,7 @@ MAX_KEY_DEPTH :: 64   // nesting of arrays
 
 Key_Builder :: struct { data: collections.Array(byte) }
 
-key_builder_destroy :: proc(b: ^Key_Builder) { collections.array_alloc_destroy(&b.data) }
+key_builder_destroy :: proc(b: ^Key_Builder) { collections.destroy(&b.data) }
 
 @(private)
 put_double :: proc(b: ^Key_Builder, tag: byte, v: f64) {
@@ -42,8 +42,8 @@ put_double :: proc(b: ^Key_Builder, tag: byte, v: f64) {
 	if x == 0 { x = 0 }   // -0
 	u := transmute(u64)x
 	u = (~u) if u >> 63 != 0 else (u | 1 << 63)
-	collections.array_alloc_append(&b.data, tag)
-	for i := 7; i >= 0; i -= 1 { collections.array_alloc_append(&b.data, byte(u >> (uint(i) * 8))) }
+	collections.append(&b.data, tag)
+	for i := 7; i >= 0; i -= 1 { collections.append(&b.data, byte(u >> (uint(i) * 8))) }
 }
 
 // False for NaN (not a key).
@@ -60,44 +60,44 @@ key_put_date :: proc(b: ^Key_Builder, v: f64) -> bool {
 }
 
 key_put_units :: proc(b: ^Key_Builder, units: []u16) {
-	collections.array_alloc_append(&b.data, KEY_STRING)
+	collections.append(&b.data, KEY_STRING)
 	for u in units {
 		switch u {
-		case 0xFFFE: collections.array_alloc_append_slice(&b.data, []byte{0xFF, 0xFF, 0x01})
-		case 0xFFFF: collections.array_alloc_append_slice(&b.data, []byte{0xFF, 0xFF, 0x02})
-		case: v := u + 1; collections.array_alloc_append_slice(&b.data, []byte{byte(v >> 8), byte(v)})
+		case 0xFFFE: collections.append_slice(&b.data, []byte{0xFF, 0xFF, 0x01})
+		case 0xFFFF: collections.append_slice(&b.data, []byte{0xFF, 0xFF, 0x02})
+		case: v := u + 1; collections.append_slice(&b.data, []byte{byte(v >> 8), byte(v)})
 		}
 	}
-	collections.array_alloc_append_slice(&b.data, []byte{0, 0})
+	collections.append_slice(&b.data, []byte{0, 0})
 }
 
 // A string given as UTF-8 (its code points become UTF-16 units).
 key_put_string :: proc(b: ^Key_Builder, s: string) {
-	units := collections.array_alloc_make(context.temp_allocator, u16, 0)
+	units := collections.array_make(u16, 0, context.temp_allocator)
 	for r in s {
 		if r >= 0x10000 {
 			v := u32(r) - 0x10000
 			hi := u16(0xD800 + (v >> 10))
 			lo := u16(0xDC00 + (v & 0x3FF))
-			collections.array_alloc_append_slice(&units, []u16{hi, lo})
+			collections.append_slice(&units, []u16{hi, lo})
 		} else {
-			collections.array_alloc_append(&units, u16(r))
+			collections.append(&units, u16(r))
 		}
 	}
-	key_put_units(b, collections.array_alloc_slice(&units))
+	key_put_units(b, collections.to_slice(&units))
 }
 
 key_put_binary :: proc(b: ^Key_Builder, data: []byte) {
-	collections.array_alloc_append(&b.data, KEY_BINARY)
+	collections.append(&b.data, KEY_BINARY)
 	for c in data {
-		collections.array_alloc_append(&b.data, c)
-		if c == 0 { collections.array_alloc_append(&b.data, 0xFF) }
+		collections.append(&b.data, c)
+		if c == 0 { collections.append(&b.data, 0xFF) }
 	}
-	collections.array_alloc_append(&b.data, 0)
+	collections.append(&b.data, 0)
 }
 
-key_begin_array :: proc(b: ^Key_Builder) { collections.array_alloc_append(&b.data, KEY_ARRAY) }
-key_end_array :: proc(b: ^Key_Builder) { collections.array_alloc_append(&b.data, 0) }
+key_begin_array :: proc(b: ^Key_Builder) { collections.append(&b.data, KEY_ARRAY) }
+key_end_array :: proc(b: ^Key_Builder) { collections.append(&b.data, 0) }
 
 // The length of the key starting at data[0], or 0 when it is not a well-formed key (nesting `depth` deep).
 @(private)
@@ -163,9 +163,9 @@ key_number :: proc(data: []byte) -> (v: f64, ok: bool) {
 
 // Key of a number, for the key generator.
 key_of_number :: proc(v: f64, allocator: Allocator = context.allocator) -> []byte {
-	b := Key_Builder{data = collections.array_alloc_make(allocator, byte, 9)}
+	b := Key_Builder{data = collections.array_make(byte, 9, allocator)}
 	key_put_number(&b, v)
-	return collections.array_alloc_slice(&b.data)
+	return collections.to_slice(&b.data)
 }
 
 ////////////////////////////////
@@ -225,49 +225,49 @@ decode_one :: proc(data: []byte, allocator: Allocator) -> (k: Key, n: int) {
 		k.num = transmute(f64)u
 	case KEY_STRING:
 		k.kind = .String
-		out := collections.array_alloc_make(allocator, u16, 0)
+		out := collections.array_make(u16, 0, allocator)
 		i := 1
 		for i + 1 < n {
 			a, c := data[i], data[i + 1]
-			if a == 0xFF && c == 0xFF { collections.array_alloc_append(&out, 0xFFFE if data[i + 2] == 1 else 0xFFFF); i += 3; continue }
+			if a == 0xFF && c == 0xFF { collections.append(&out, 0xFFFE if data[i + 2] == 1 else 0xFFFF); i += 3; continue }
 			if a == 0 && c == 0 { break }
-			collections.array_alloc_append(&out, (u16(a) << 8 | u16(c)) - 1)
+			collections.append(&out, (u16(a) << 8 | u16(c)) - 1)
 			i += 2
 		}
-		k.units = collections.array_alloc_slice(&out)
+		k.units = collections.to_slice(&out)
 	case KEY_BINARY:
 		k.kind = .Binary
-		out := collections.array_alloc_make(allocator, byte, 0)
+		out := collections.array_make(byte, 0, allocator)
 		i := 1
 		for i < n - 1 {
-			collections.array_alloc_append(&out, data[i])
+			collections.append(&out, data[i])
 			i += 2 if data[i] == 0 else 1
 		}
-		k.data = collections.array_alloc_slice(&out)
+		k.data = collections.to_slice(&out)
 	case KEY_ARRAY:
 		k.kind = .Array
-		items := collections.array_alloc_make(allocator, Key, 0)
+		items := collections.array_make(Key, 0, allocator)
 		i := 1
 		for data[i] != 0 {
 			item, m := decode_one(data[i:], allocator)
-			collections.array_alloc_append(&items, item)
+			collections.append(&items, item)
 			i += m
 		}
-		k.items = collections.array_alloc_slice(&items)
+		k.items = collections.to_slice(&items)
 	}
 	return
 }
 
 key_destroy :: proc(k: ^Key, allocator: Allocator = context.allocator) {
-	memory.allocator_free_slice(allocator, k.units)
-	memory.allocator_free_slice(allocator, k.data)
+	memory.free(k.units, allocator)
+	memory.free(k.data, allocator)
 	for &i in k.items { key_destroy(&i, allocator) }
-	memory.allocator_free_slice(allocator, k.items)
+	memory.free(k.items, allocator)
 }
 
 // A string key's text as UTF-8 (tests).
 key_string_text :: proc(k: Key, allocator: Allocator = context.allocator) -> string {
-	out := collections.array_alloc_make(allocator, byte, 0)
+	out := collections.array_make(byte, 0, allocator)
 	i := 0
 	for i < len(k.units) {
 		u := k.units[i]
@@ -280,9 +280,9 @@ key_string_text :: proc(k: Key, allocator: Allocator = context.allocator) -> str
 			i += 1
 		}
 		buf, n := utf8.encode_rune(r)
-		collections.array_alloc_append_slice(&out, buf[:n])
+		collections.append_slice(&out, buf[:n])
 	}
-	return string(collections.array_alloc_slice(&out))
+	return string(collections.to_slice(&out))
 }
 
 // The specification's comparison of two decoded keys (reference for the byte order).

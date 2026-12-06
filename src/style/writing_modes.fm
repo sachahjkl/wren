@@ -81,7 +81,7 @@ is_line_width_value :: proc(v: css.Value) -> bool {
 
 @(private)
 is_logical_name :: proc(name: string) -> bool {
-	_, ok := collections.map_alloc_get(&logical_names, name)
+	_, ok := collections.map_get(&logical_names, name)
 	return ok
 }
 

@@ -45,8 +45,8 @@ Dyn_Rules :: struct {
 dyn_active :: #force_inline proc(d: ^Dyn_Rules) -> bool { return d.rules.count > 0 }
 
 dyn_destroy :: proc(d: ^Dyn_Rules) {
-	for r in collections.array_alloc_slice(&d.rules) { memory.allocator_free_string(context.allocator, r.src); memory.allocator_free_string(context.allocator, r.dst) }
-	collections.array_alloc_destroy(&d.rules); collections.map_alloc_destroy(&d.index); collections.map_alloc_destroy(&d.src_set); collections.map_alloc_destroy(&d.dst_set)
+	for r in collections.to_slice(&d.rules) { memory.free(r.src, context.allocator); memory.free(r.dst, context.allocator) }
+	collections.destroy(&d.rules); collections.destroy(&d.index); collections.destroy(&d.src_set); collections.destroy(&d.dst_set)
 	d^ = {}
 }
 
@@ -62,55 +62,55 @@ dyn_type_from_name :: proc(s: string) -> (Dyn_Type, bool) {
 
 // Sets (or, with Noop, removes) a rule. `src` and `dst` are lower-case hosts or "*".
 dyn_set :: proc(d: ^Dyn_Rules, src, dst: string, t: Dyn_Type, action: Dyn_Action) {
-	if (d.index.entries == nil) { d.index = collections.map_alloc_make(context.allocator, u64, Dyn_Action, 0) }
+	if (d.index.entries == nil) { d.index = collections.map_make(u64, Dyn_Action, 0, context.allocator) }
 	sh, dh := adblock.hash_str(src), adblock.hash_str(dst)
 	key := dyn_key(sh, dh, t)
-	for &r, i in collections.array_alloc_slice(&d.rules) {
+	for &r, i in collections.to_slice(&d.rules) {
 		if r.src == src && r.dst == dst && r.type == t {
 			if action == .Noop {
-				memory.allocator_free_string(context.allocator, r.src); memory.allocator_free_string(context.allocator, r.dst)
-				collections.array_alloc_ordered_remove(&d.rules, i)
-				collections.map_alloc_delete_key(&d.index, key)
-			} else { r.action = action; collections.map_alloc_set(&d.index, key, action) }
+				memory.free(r.src, context.allocator); memory.free(r.dst, context.allocator)
+				collections.ordered_remove(&d.rules, i)
+				collections.remove(&d.index, key)
+			} else { r.action = action; collections.set(&d.index, key, action) }
 			dyn_rebuild_sets(d)
 			d.version += 1
 			return
 		}
 	}
 	if action == .Noop { return }
-	collections.array_alloc_append(&d.rules, Dyn_Rule{strings.clone_or_empty(context.allocator, src), strings.clone_or_empty(context.allocator, dst), t, action})
-	collections.map_alloc_set(&d.index, key, action)
+	collections.append(&d.rules, Dyn_Rule{(strings.clone(src, context.allocator) or_else ""), (strings.clone(dst, context.allocator) or_else ""), t, action})
+	collections.set(&d.index, key, action)
 	dyn_rebuild_sets(d)
 	d.version += 1
 }
 
 dyn_get :: proc(d: ^Dyn_Rules, src, dst: string, t: Dyn_Type) -> Dyn_Action {
-	if a, ok := collections.map_alloc_get(&d.index, dyn_key(adblock.hash_str(src), adblock.hash_str(dst), t)); ok { return a }
+	if a, ok := collections.get(&d.index, dyn_key(adblock.hash_str(src), adblock.hash_str(dst), t)); ok { return a }
 	return .Noop
 }
 
 @(private)
 dyn_rebuild_sets :: proc(d: ^Dyn_Rules) {
-	collections.map_alloc_clear(&d.src_set); collections.map_alloc_clear(&d.dst_set)
-	if (d.index.entries == nil) { d.index = collections.map_alloc_make(context.allocator, u64, Dyn_Action, 0) }
-	if (d.src_set.entries == nil) { d.src_set = collections.map_alloc_make(context.allocator, u32, int, 0) }
-	if (d.dst_set.entries == nil) { d.dst_set = collections.map_alloc_make(context.allocator, u32, int, 0) }
-	for r in collections.array_alloc_slice(&d.rules) {
-		_mk_0 := (adblock.hash_str(r.src)); _ = collections.map_alloc_set(&d.src_set, _mk_0, collections.map_alloc_get_or_zero(&d.src_set, _mk_0) + (1))
-		_mk_1 := (adblock.hash_str(r.dst)); _ = collections.map_alloc_set(&d.dst_set, _mk_1, collections.map_alloc_get_or_zero(&d.dst_set, _mk_1) + (1))
+	collections.clear(&d.src_set); collections.clear(&d.dst_set)
+	if (d.index.entries == nil) { d.index = collections.map_make(u64, Dyn_Action, 0, context.allocator) }
+	if (d.src_set.entries == nil) { d.src_set = collections.map_make(u32, int, 0, context.allocator) }
+	if (d.dst_set.entries == nil) { d.dst_set = collections.map_make(u32, int, 0, context.allocator) }
+	for r in collections.to_slice(&d.rules) {
+		_mk_0 := (adblock.hash_str(r.src)); _ = collections.set(&d.src_set, _mk_0, (collections.get(&d.src_set, _mk_0) or_else {}) + (1))
+		_mk_1 := (adblock.hash_str(r.dst)); _ = collections.set(&d.dst_set, _mk_1, (collections.get(&d.dst_set, _mk_1) or_else {}) + (1))
 	}
 }
 
 dyn_clear :: proc(d: ^Dyn_Rules) {
-	for r in collections.array_alloc_slice(&d.rules) { memory.allocator_free_string(context.allocator, r.src); memory.allocator_free_string(context.allocator, r.dst) }
-	collections.array_alloc_clear(&d.rules); collections.map_alloc_clear(&d.index); collections.map_alloc_clear(&d.src_set); collections.map_alloc_clear(&d.dst_set)
+	for r in collections.to_slice(&d.rules) { memory.free(r.src, context.allocator); memory.free(r.dst, context.allocator) }
+	collections.clear(&d.rules); collections.clear(&d.index); collections.clear(&d.src_set); collections.clear(&d.dst_set)
 	d.version += 1
 }
 
 // Rules sorted for display: by source, destination, kind.
 dyn_sorted :: proc(d: ^Dyn_Rules, allocator: Allocator = context.temp_allocator) -> []Dyn_Rule {
-	out := memory.allocator_make_slice(allocator, Dyn_Rule, d.rules.count)
-	copy(out, collections.array_alloc_slice(&d.rules))
+	out := (memory.make_slice(Dyn_Rule, d.rules.count, allocator) or_else nil)
+	copy(out, collections.to_slice(&d.rules))
 	slice.sort_by(out, proc(a, b: Dyn_Rule) -> bool {
 		if a.src != b.src { return a.src == "*" || (b.src != "*" && a.src < b.src) }
 		if a.dst != b.dst { return a.dst == "*" || (b.dst != "*" && a.dst < b.dst) }
@@ -163,12 +163,12 @@ dyn_eval :: proc(d: ^Dyn_Rules, src_host, dst_host: string, type: adblock.Resour
 	kinds: [5]Dyn_Type
 	nk := kind_candidates(type, third_party, &kinds)
 	for di in 0 ..< dst.n {
-		if _, ok := collections.map_alloc_get(&d.dst_set, dst.h[di]); !ok { continue }
+		if _, ok := collections.get(&d.dst_set, dst.h[di]); !ok { continue }
 		for ki in 0 ..< nk {
 			for si in 0 ..< src.n {
-				if _, ok := collections.map_alloc_get(&d.src_set, src.h[si]); !ok { continue }
-				if a, ok := collections.map_alloc_get(&d.index, dyn_key(src.h[si], dst.h[di], kinds[ki])); ok && a != .Noop {
-					note := fmt.printf_alloc(context.temp_allocator, i18n.tr("rule source, destination, kind, action", "dynamic rule: %s %s %s %s"), fmt.value(src.s[si]), fmt.value(dst.s[di]), fmt.value(DYN_TYPE_NAMES[kinds[ki]]), fmt.value(a == .Block ? i18n.tr("rule action", "block") : i18n.tr("rule action", "allow")))
+				if _, ok := collections.get(&d.src_set, src.h[si]); !ok { continue }
+				if a, ok := collections.get(&d.index, dyn_key(src.h[si], dst.h[di], kinds[ki])); ok && a != .Noop {
+					note := fmt.temp(i18n.tr("rule source, destination, kind, action", "dynamic rule: {} {} {} {}"), src.s[si], dst.s[di], DYN_TYPE_NAMES[kinds[ki]], a == .Block ? i18n.tr("rule action", "block") : i18n.tr("rule action", "allow"))
 					return a == .Block ? .Block : .Allow, note
 				}
 			}

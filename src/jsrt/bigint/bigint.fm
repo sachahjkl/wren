@@ -28,7 +28,7 @@ Int :: struct {
 // Free the magnitude. Safe on a zero/empty value.
 destroy :: proc(a: ^Int) {
 	if a.mag != nil {
-		memory.allocator_free_slice(context.allocator, a.mag)
+		memory.free(a.mag, context.allocator)
 		a.mag = nil
 	}
 	a.neg = false
@@ -39,7 +39,7 @@ clone :: proc(a: Int) -> Int {
 	if len(a.mag) == 0 {
 		return Int{}
 	}
-	m := memory.allocator_make_slice(context.allocator, Limb, len(a.mag))
+	m := (memory.make_slice(Limb, len(a.mag), context.allocator) or_else nil)
 	copy(m, a.mag)
 	return Int{neg = a.neg, mag = m}
 }
@@ -65,11 +65,11 @@ from_u64 :: proc(v: u64) -> Int {
 @(private)
 mag_from_u64 :: proc(v: u64) -> []Limb {
 	if v <= u64(max(Limb)) {
-		m := memory.allocator_make_slice(context.allocator, Limb, 1)
+		m := (memory.make_slice(Limb, 1, context.allocator) or_else nil)
 		m[0] = Limb(v)
 		return m
 	}
-	m := memory.allocator_make_slice(context.allocator, Limb, 2)
+	m := (memory.make_slice(Limb, 2, context.allocator) or_else nil)
 	m[0] = Limb(v)
 	m[1] = Limb(v >> 32)
 	return m
@@ -97,14 +97,14 @@ norm :: proc(neg: bool, mag: []Limb) -> Int {
 		n -= 1
 	}
 	if n == 0 {
-		memory.allocator_free_slice(context.allocator, mag)
+		memory.free(mag, context.allocator)
 		return Int{}
 	}
 	if n != len(mag) {
 		// shrink: keep the same backing but reslice; the extra capacity is released by resizing.
-		shrunk := memory.allocator_make_slice(context.allocator, Limb, int(n))
+		shrunk := (memory.make_slice(Limb, int(n), context.allocator) or_else nil)
 		copy(shrunk, mag[:n])
-		memory.allocator_free_slice(context.allocator, mag)
+		memory.free(mag, context.allocator)
 		return Int{neg = neg, mag = shrunk}
 	}
 	return Int{neg = neg, mag = mag}
@@ -152,7 +152,7 @@ mag_add :: proc(a, b: []Limb) -> []Limb {
 		x, y = y, x
 	}
 	lx, ly := len(x), len(y)
-	r := memory.allocator_make_slice(context.allocator, Limb, int(lx + 1))
+	r := (memory.make_slice(Limb, int(lx + 1), context.allocator) or_else nil)
 	carry: Dlimb = 0
 	for i in 0 ..< lx {
 		s := Dlimb(x[i]) + carry
@@ -169,7 +169,7 @@ mag_add :: proc(a, b: []Limb) -> []Limb {
 // r = a - b (magnitudes), requires a >= b. Returns an owned buffer.
 @(private)
 mag_sub :: proc(a, b: []Limb) -> []Limb {
-	r := memory.allocator_make_slice(context.allocator, Limb, len(a))
+	r := (memory.make_slice(Limb, len(a), context.allocator) or_else nil)
 	borrow: i64 = 0
 	for i in 0 ..< len(a) {
 		d := i64(a[i]) - borrow
@@ -251,7 +251,7 @@ mag_mul :: proc(a, b: []Limb) -> []Limb {
 
 @(private)
 mag_mul_school :: proc(a, b: []Limb) -> []Limb {
-	r := memory.allocator_make_slice(context.allocator, Limb, len(a) + len(b))
+	r := (memory.make_slice(Limb, len(a) + len(b), context.allocator) or_else nil)
 	for j in 0 ..< len(b) {
 		if b[j] == 0 {
 			continue
@@ -287,24 +287,24 @@ mag_mul_karatsuba :: proc(a, b: []Limb) -> []Limb {
 	sa_t := trim_view(sa)
 	sb_t := trim_view(sb)
 	z1 := mag_mul(sa_t, sb_t)
-	memory.allocator_free_slice(context.allocator, sa)
-	memory.allocator_free_slice(context.allocator, sb)
+	memory.free(sa, context.allocator)
+	memory.free(sb, context.allocator)
 
 	// z1 = z1 - z0 - z2
 	z1a := mag_sub_trim(z1, z0)
-	memory.allocator_free_slice(context.allocator, z1)
+	memory.free(z1, context.allocator)
 	z1b := mag_sub_trim(z1a, z2)
-	memory.allocator_free_slice(context.allocator, z1a)
+	memory.free(z1a, context.allocator)
 
 	// result = z0 + (z1b << (n*32)) + (z2 << (2n*32)). Size generously; norm() trims the surplus.
 	total := len(a) + len(b) + 2 * n + 4
-	r := memory.allocator_make_slice(context.allocator, Limb, int(total))
+	r := (memory.make_slice(Limb, int(total), context.allocator) or_else nil)
 	add_shifted(r, z0, 0)
 	add_shifted(r, z1b, n)
 	add_shifted(r, z2, 2 * n)
-	memory.allocator_free_slice(context.allocator, z0)
-	memory.allocator_free_slice(context.allocator, z1b)
-	memory.allocator_free_slice(context.allocator, z2)
+	memory.free(z0, context.allocator)
+	memory.free(z1b, context.allocator)
+	memory.free(z2, context.allocator)
 	return r
 }
 
@@ -358,7 +358,7 @@ shl :: proc(a: Int, n: uint) -> Int {
 	limb_shift := int(n / LIMB_BITS)
 	bit_shift := uint(n % LIMB_BITS)
 	src := a.mag
-	out := memory.allocator_make_slice(context.allocator, Limb, int(len(src) + limb_shift + 1))
+	out := (memory.make_slice(Limb, int(len(src) + limb_shift + 1), context.allocator) or_else nil)
 	if bit_shift == 0 {
 		for i in 0 ..< len(src) {
 			out[i + limb_shift] = src[i]
@@ -405,7 +405,7 @@ mag_shr :: proc(neg: bool, src: []Limb, n: uint) -> Int {
 		return Int{}
 	}
 	out_len := len(src) - limb_shift
-	out := memory.allocator_make_slice(context.allocator, Limb, int(out_len))
+	out := (memory.make_slice(Limb, int(out_len), context.allocator) or_else nil)
 	if bit_shift == 0 {
 		for i in 0 ..< out_len {
 			out[i] = src[i + limb_shift]

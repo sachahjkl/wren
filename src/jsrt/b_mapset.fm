@@ -46,11 +46,11 @@ map_hash :: proc(rt: ^Runtime, v: Value) -> u32 {
 
 map_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID) -> ^Object {
 	o := object_new_proto(ctx, proto, class)
-	ms := memory.allocator_new(rt_allocator(ctx.rt), Map_State)
-	ms.entries = collections.array_alloc_make(rt_allocator(ctx.rt), Map_Entry, 0)
+	ms := (memory.new(Map_State, rt_allocator(ctx.rt)) or_else nil)
+	ms.entries = collections.array_make(Map_Entry, 0, rt_allocator(ctx.rt))
 	ms.is_weak = class == .weakmap || class == .weakset
 	o.data = ms
-	if ms.is_weak {collections.array_alloc_append(&ctx.rt.weak_list, o)}
+	if ms.is_weak {collections.append(&ctx.rt.weak_list, o)}
 	return o
 }
 
@@ -59,10 +59,10 @@ map_new :: proc(ctx: ^_Pkg_Context, proto: ^Object, class: Class_ID) -> ^Object 
 map_rehash :: proc(rt: ^Runtime, ms: ^Map_State, count: int) {
 	size := 16
 	for size < count * 2 + 8 {size *= 2}
-	if ms.index != nil {memory.allocator_free_slice(rt_allocator(rt), ms.index)}
-	ms.index = memory.allocator_make_slice(rt_allocator(rt), i32, int(size))
+	if ms.index != nil {memory.free(ms.index, rt_allocator(rt))}
+	ms.index = (memory.make_slice(i32, int(size), rt_allocator(rt)) or_else nil)
 	mask := u32(size - 1)
-	for &e, i in collections.array_alloc_slice(&ms.entries) {
+	for &e, i in collections.to_slice(&ms.entries) {
 		if e.deleted {continue}
 		h := map_hash(rt, e.key) & mask
 		for ms.index[h] != 0 {h = (h + 1) & mask}
@@ -73,7 +73,7 @@ map_rehash :: proc(rt: ^Runtime, ms: ^Map_State, count: int) {
 // Index of the live entry with `key`, or -1.
 map_find :: proc(rt: ^Runtime, ms: ^Map_State, key: Value) -> int {
 	if ms.index == nil {
-		for &e, i in collections.array_alloc_slice(&ms.entries) {
+		for &e, i in collections.to_slice(&ms.entries) {
 			if !e.deleted && map_key_eq(rt, e.key, key) {return i}
 		}
 		return -1
@@ -124,7 +124,7 @@ map_set :: proc(rt: ^Runtime, ms: ^Map_State, key: Value, val: Value) {
 		ms.entries.data[i].value = val
 		return
 	}
-	collections.array_alloc_append(&ms.entries, Map_Entry{key = k, value = val})
+	collections.append(&ms.entries, Map_Entry{key = k, value = val})
 	ms.live += 1
 	if ms.entries.count > MAP_LINEAR_MAX_ENTRIES {
 		if ms.index == nil || ms.entries.count * 2 > len(ms.index) {
@@ -177,17 +177,17 @@ map_compact :: proc(rt: ^Runtime, ms: ^Map_State) {
 			j += 1
 		}
 	}
-	_ = collections.array_alloc_resize(&ms.entries, j)
+	_ = collections.resize(&ms.entries, j)
 	// (room for half as many again: a loop of delete then set fills the index at the pace it deletes, and the next
 	// compaction must wait for a number of inserts in proportion to the entries it moves)
 	if j > MAP_LINEAR_MAX_ENTRIES {map_rehash(rt, ms, j + j / 2)} else if ms.index != nil {
-		memory.allocator_free_slice(rt_allocator(rt), ms.index)
+		memory.free(ms.index, rt_allocator(rt))
 		ms.index = nil
 	}
 }
 
 map_clear :: proc(rt: ^Runtime, ms: ^Map_State) {
-	for &e in collections.array_alloc_slice(&ms.entries) {
+	for &e in collections.to_slice(&ms.entries) {
 		if !e.deleted {
 			e.deleted = true
 			e.key = UNDEFINED
@@ -196,8 +196,8 @@ map_clear :: proc(rt: ^Runtime, ms: ^Map_State) {
 	}
 	ms.live = 0
 	if ms.iterators == 0 {
-		collections.array_alloc_clear(&ms.entries)
-		if ms.index != nil {memory.allocator_free_slice(rt_allocator(rt), ms.index); ms.index = nil}
+		collections.clear(&ms.entries)
+		if ms.index != nil {memory.free(ms.index, rt_allocator(rt)); ms.index = nil}
 	} else if ms.index != nil {
 		for &v in ms.index {v = 0}
 	}
@@ -207,7 +207,7 @@ map_clear :: proc(rt: ^Runtime, ms: ^Map_State) {
 // map lives. Here and not in its finalizer: the sweep frees cells in the order of their addresses, and the map may be gone by then.
 gc_release_map_iters :: proc(rt: ^Runtime) {
 	kept := 0
-	for it in collections.array_alloc_slice(&rt.map_iters) {
+	for it in collections.to_slice(&rt.map_iters) {
 		st := it.data.(^Iter_State)
 		if st.target.tag != .object {continue} // (done: it let go of its map then)
 		if cell_marked(rt, it) {
@@ -221,7 +221,7 @@ gc_release_map_iters :: proc(rt: ^Runtime) {
 			if ms.iterators > 0 {ms.iterators -= 1}
 		}
 	}
-	_ = collections.array_alloc_resize(&rt.map_iters, kept)
+	_ = collections.resize(&rt.map_iters, kept)
 }
 
 // --- constructors ---
@@ -408,7 +408,7 @@ collection_iter :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 	pcls: Class_ID = class == .jsmap ? .map_iterator : .set_iterator
 	it := iter_state_new(ctx, ctx.class_proto[pcls], pcls, kind, this)
 	ms.iterators += 1
-	collections.array_alloc_append(&ctx.rt.map_iters, it)
+	collections.append(&ctx.rt.map_iters, it)
 	return mk_obj(it)
 }
 
@@ -493,7 +493,7 @@ get_set_record :: proc(ctx: ^_Pkg_Context, v: Value) -> (Set_Record, bool) {
 set_copy :: proc(ctx: ^_Pkg_Context, ms: ^Map_State) -> ^Object {
 	o := map_new(ctx, ctx.class_proto[.set], .set)
 	ns := o.data.(^Map_State)
-	for &e in collections.array_alloc_slice(&ms.entries) {if !e.deleted {map_set(ctx.rt, ns, e.key, UNDEFINED)}}
+	for &e in collections.to_slice(&ms.entries) {if !e.deleted {map_set(ctx.rt, ns, e.key, UNDEFINED)}}
 	return o
 }
 
@@ -729,10 +729,10 @@ weakref_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) -
 	proto, ok := proto_from_ctor(ctx, nt, .weakref)
 	if !ok {return EXCEPTION}
 	o := object_new_proto(ctx, proto, .weakref)
-	d := memory.allocator_new(rt_allocator(ctx.rt), Weak_Ref_Data)
+	d := (memory.new(Weak_Ref_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.target = held_weakly(t)
 	o.data = d
-	collections.array_alloc_append(&ctx.rt.weak_list, o)
+	collections.append(&ctx.rt.weak_list, o)
 	return mk_obj(o)
 }
 
@@ -750,12 +750,12 @@ finrec_ctor :: proc(ctx: ^_Pkg_Context, nt: Value, args: []Value, magic: i32) ->
 	proto, ok := proto_from_ctor(ctx, nt, .finrec)
 	if !ok {return EXCEPTION}
 	o := object_new_proto(ctx, proto, .finrec)
-	d := memory.allocator_new(rt_allocator(ctx.rt), Fin_Rec_Data)
+	d := (memory.new(Fin_Rec_Data, rt_allocator(ctx.rt)) or_else nil)
 	d.callback = cb
 	d.realm = ctx
-	d.cells = collections.array_alloc_make(rt_allocator(ctx.rt), Fin_Rec_Cell, 0)
+	d.cells = collections.array_make(Fin_Rec_Cell, 0, rt_allocator(ctx.rt))
 	o.data = d
-	collections.array_alloc_append(&ctx.rt.weak_list, o)
+	collections.append(&ctx.rt.weak_list, o)
 	return mk_obj(o)
 }
 
@@ -771,7 +771,7 @@ finrec_register :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i
 	if !can_be_held_weakly(rt, t) {return throw_type_error(ctx, "register: invalid target")}
 	if same_value(ctx, t, held) {return throw_type_error(ctx, "register: target and held value must differ")}
 	if !is_undefined(token) && !can_be_held_weakly(rt, token) {return throw_type_error(ctx, "register: invalid unregister token")}
-	collections.array_alloc_append(&d.cells, Fin_Rec_Cell{target = held_weakly(t), held = held, token = held_weakly(token)})
+	collections.append(&d.cells, Fin_Rec_Cell{target = held_weakly(t), held = held, token = held_weakly(token)})
 	return UNDEFINED
 }
 
@@ -785,7 +785,7 @@ finrec_unregister :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic:
 	removed := false
 	for i := 0; i < d.cells.count; {
 		if same_value(ctx, d.cells.data[i].token, token) {
-			collections.array_alloc_ordered_remove(&d.cells, i)
+			collections.ordered_remove(&d.cells, i)
 			removed = true
 		} else {
 			i += 1
@@ -808,7 +808,7 @@ run_finalization_callbacks :: proc(rt: ^Runtime) {
 	for rt.finrec_cleanup.count >= 2 {
 		reg := rt.finrec_cleanup.data[0]
 		held := rt.finrec_cleanup.data[1]
-		collections.array_alloc_remove_range(&rt.finrec_cleanup, 0, 2)
+		collections.remove_range(&rt.finrec_cleanup, 0, 2)
 		d := as_obj(reg).data.(^Fin_Rec_Data)
 		m := temp_mark(rt)
 		root(rt, reg)

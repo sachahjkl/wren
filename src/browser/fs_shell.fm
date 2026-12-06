@@ -41,17 +41,17 @@ fs_shell_init :: proc(app: ^App) {
 
 fs_shell_destroy :: proc(app: ^App) {
 	app.pages.fs_embedder = {}
-	for r in collections.array_alloc_slice(&app.ask_state.queue) { page.fs_ask_done(r, false) }
-	collections.array_alloc_destroy(&app.ask_state.queue)
+	for r in collections.to_slice(&app.ask_state.queue) { page.fs_ask_done(r, false) }
+	collections.destroy(&app.ask_state.queue)
 	app.ask_state = {}
 }
 
 @(private = "file")
 fs_shell_pick :: proc(user: rawptr, p: ^page.Page, req: ^page.Fs_Pick) {
 	app := (^App)(user)
-	j := memory.allocator_new(context.allocator, Pick_Job)
+	j := (memory.new(Pick_Job, context.allocator) or_else nil)
 	j.app, j.req = app, req
-	j.test = strings.clone_or_empty(context.allocator, app.cfg.dialogs_test_answer)
+	j.test = (strings.clone(app.cfg.dialogs_test_answer, context.allocator) or_else "")
 	d := &j.dialog
 	d.owner = active_window(app).win
 	d.multiple = req.multiple
@@ -68,9 +68,9 @@ fs_shell_pick :: proc(user: rawptr, p: ^page.Page, req: ^page.Fs_Pick) {
 	case "videos": d.start_known = .Videos
 	}
 	// the system remembers the folder per site and id (File System Access "id")
-	d.remember_id = (strings.concatenate(context.allocator, []string{page.page_origin(p), "#", req.id}) or_else "")
-	filters := memory.allocator_make_slice(context.allocator, platform.File_Filter, len(req.filters))
-	for f, i in collections.array_alloc_slice(&req.filters) { filters[i] = {name = f.name, patterns = f.patterns} }
+	d.remember_id = (strings.concatenate([]string{page.page_origin(p), "#", req.id}, context.allocator) or_else "")
+	filters := (memory.make_slice(platform.File_Filter, len(req.filters), context.allocator) or_else nil)
+	for f, i in collections.to_slice(&req.filters) { filters[i] = {name = f.name, patterns = f.patterns} }
 	d.filters = filters
 	switch req.kind {
 	case .Open: d.title = i18n.tr("Open")
@@ -89,9 +89,9 @@ pick_work :: proc(data: rawptr) {
 	j := (^Pick_Job)(data)
 	if j.test != "" {
 		if j.test == "cancel" { j.result.status = .Cancelled; return }
-		parts := strings.split_alloc(context.temp_allocator, j.test, "|")
-		paths := memory.allocator_make_slice(context.allocator, string, len(parts))
-		for x, i in parts { paths[i] = strings.clone_or_empty(context.allocator, x) }
+		parts := (strings.split(j.test, "|", context.temp_allocator) or_else nil)
+		paths := (memory.make_slice(string, len(parts), context.allocator) or_else nil)
+		for x, i in parts { paths[i] = (strings.clone(x, context.allocator) or_else "") }
 		j.result = {status = .Chosen, paths = paths}
 		return
 	}
@@ -107,10 +107,10 @@ pick_done :: proc(data: rawptr) {
 	j := (^Pick_Job)(data)
 	defer {
 		platform.dialog_result_destroy(&j.result)
-		memory.allocator_free_slice(context.allocator, j.dialog.filters)
-		memory.allocator_free_string(context.allocator, j.dialog.remember_id)
-		memory.allocator_free_string(context.allocator, j.test)
-		memory.allocator_free_ptr(context.allocator, j)
+		memory.free(j.dialog.filters, context.allocator)
+		memory.free(j.dialog.remember_id, context.allocator)
+		memory.free(j.test, context.allocator)
+		memory.free(j, context.allocator)
 	}
 	page.fs_pick_done(j.req, j.result.status == .Chosen ? j.result.paths : nil)
 	request_frames(j.app, 2)
@@ -120,7 +120,7 @@ pick_done :: proc(data: rawptr) {
 fs_shell_ask :: proc(user: rawptr, p: ^page.Page, req: ^page.Fs_Ask) {
 	app := (^App)(user)
 	switch app.cfg.dialogs_test_answer {
-	case "": collections.array_alloc_append(&app.ask_state.queue, req)
+	case "": collections.append(&app.ask_state.queue, req)
 	case "cancel": page.fs_ask_done(req, false)
 	case: page.fs_ask_done(req, true)
 	}
@@ -132,7 +132,7 @@ fs_shell_build :: proc(app: ^App) {
 	q := &app.ask_state
 	if code, key, ok := window_view_ended(app, &q.view, FS_VIEW); ok && q.queue.count > 0 && key == u64(uintptr(q.queue.data[0])) {
 		req := q.queue.data[0]
-		collections.array_alloc_ordered_remove(&q.queue, 0)
+		collections.ordered_remove(&q.queue, 0)
 		// (Escape, the close cross, a click outside: blocked)
 		page.fs_ask_done(req, code == int(Permission_Answer.Allow))
 		request_frames(app, 2)
@@ -147,8 +147,8 @@ fs_view :: proc(v: ^ui.View, req: ^page.Fs_Ask) {
 	ui.view_icon(v, req.write ? lucide.FOLDER_OPEN : lucide.FOLDER, the_app.lucide)
 	if ui.dialog_body("fs_body") {
 		what := req.write ? i18n.tr("edit") : i18n.tr("view")
-		ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s wants to %s files in"), fmt.value(req.origin), fmt.value(what)), "###fs_what"}) or_else ""))
-		if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{req.what, "###fs_where"}) or_else "")) }
+		ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} wants to {} files in"), req.origin, what), "###fs_what"}, ui.frame_allocator()) or_else ""))
+		if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{req.what, "###fs_where"}, ui.frame_allocator()) or_else "")) }
 	}
 	if ui.dialog_buttons("fs_buttons") {
 		if ui.button("fs_block", i18n.tr("Block"), lucide.SHIELD, {intent = .Danger, width = ui.px(em * 8)}).clicked { ui.view_end(v, int(Permission_Answer.Block)) }

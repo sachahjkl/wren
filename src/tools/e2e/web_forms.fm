@@ -48,17 +48,17 @@ Form :: struct {
 }
 
 @(private = "file")
-keep_submission :: proc(user: rawptr, pg: ^page.Page, s: ^forms.Submission) { collections.array_alloc_append(&(^Form)(user).submissions, s) }
+keep_submission :: proc(user: rawptr, pg: ^page.Page, s: ^forms.Submission) { collections.append(&(^Form)(user).submissions, s) }
 
 // The page, its form focused, the guest running (two checks). When it cannot go on, nothing is left of it.
 @(private = "file")
 open :: proc(t: ^testing.T, fm: ^Form) -> bool {
 	fm.t = t
 	fm.timers = world.loop.timers.count
-	fm.submissions = collections.array_alloc_make(context.allocator, ^forms.Submission, 0)
+	fm.submissions = collections.array_make(^forms.Submission, 0, context.allocator)
 	fm.pr = page_make(t, "forms", testenv.url(ADDRESS))
-	source, herr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, FORMS_HTML)
-	guest, gerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, FORMS_WASM)
+	source, herr := os.read_entire_file(FORMS_HTML, context.temp_allocator)
+	guest, gerr := os.read_entire_file(FORMS_WASM, context.temp_allocator)
 	testing.expect(t, herr == .None && gerr == .None, "cannot read the page and its guest")
 	fm.decoded, _ = html.decode_document(source, "utf-8", world.settings.html.default_encoding)
 	page.load_html(fm.pr.p, fm.decoded.text)
@@ -66,7 +66,7 @@ open :: proc(t: ^testing.T, fm: ^Form) -> bool {
 	fm.f = page.page_forms(fm.pr.p)
 	fm.autofocused = forms.run_autofocus(fm.f)
 	_, ok, err := page.load_module(fm.pr.p, guest, "formstest")
-	check(fm.pr, ok, fmt.printf_alloc(context.temp_allocator, "guest runs %s", fmt.value(err)))
+	check(fm.pr, ok, fmt.temp("guest runs {}", err))
 	if !ok { shut(fm, 0); return false }
 	check(fm.pr, dom.text_content(fm.pr.p.doc, el(fm, "status")) == "guest ready", "guest found the form")
 	return true
@@ -77,9 +77,9 @@ open :: proc(t: ^testing.T, fm: ^Form) -> bool {
 shut :: proc(fm: ^Form, min_checks: int, loc := #caller_location) {
 	close_page(fm.pr, min_checks = min_checks, loc = loc)
 	testing.expect(fm.t, fetch.in_flight(&world.loader) == 0 && world.loop.timers.count == fm.timers, "closing the page released its requests and timers", loc = loc)
-	for s in collections.array_alloc_slice(&fm.submissions) { forms.submission_destroy(s) }
-	collections.array_alloc_destroy(&fm.submissions)
-	memory.allocator_free_slice(context.allocator, fm.decoded.text)
+	for s in collections.to_slice(&fm.submissions) { forms.submission_destroy(s) }
+	collections.destroy(&fm.submissions)
+	memory.free(fm.decoded.text, context.allocator)
 }
 
 @(private = "file")
@@ -101,8 +101,8 @@ fix :: proc(fm: ^Form) { call(fm, "fix") }
 // A file chosen by the user (what the file dialog does), read from disk at submission. Its size.
 @(private = "file")
 choose_file :: proc(fm: ^Form) -> int {
-	theme, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, THEME_CSS)
-	list := []forms.File{{path = strings.clone_or_empty(context.allocator, THEME_CSS), name = strings.clone_or_empty(context.allocator, "theme.css"), mime = strings.clone_or_empty(context.allocator, "text/css"), size = i64(len(theme))}}
+	theme, _ := os.read_entire_file(THEME_CSS, context.temp_allocator)
+	list := []forms.File{{path = (strings.clone(THEME_CSS, context.allocator) or_else ""), name = (strings.clone("theme.css", context.allocator) or_else ""), mime = (strings.clone("text/css", context.allocator) or_else ""), size = i64(len(theme))}}
 	forms.set_files(fm.f, el(fm, "up"), list)
 	return len(theme)
 }
@@ -113,8 +113,8 @@ on_echo :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_context().temp_allocator; context = _ctx_0
 	#partial switch ev.kind {
 	case .Response: e.status = ev.response.status
-	case .Done:     e.body, e.done = strings.clone_or_empty(context.allocator, string(ev.data)), true
-	case .Failed:   e.body, e.done = strings.clone_or_empty(context.allocator, ev.detail), true
+	case .Done:     e.body, e.done = (strings.clone(string(ev.data), context.allocator) or_else ""), true
+	case .Failed:   e.body, e.done = (strings.clone(ev.detail, context.allocator) or_else ""), true
 	}
 }
 
@@ -122,15 +122,15 @@ on_echo :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 @(private = "file")
 perform :: proc(fm: ^Form, s: ^forms.Submission) -> string {
 	fm.echo = {}
-	headers := collections.array_alloc_make(context.temp_allocator, fetch.Header_Pair, 0)
+	headers := collections.array_make(fetch.Header_Pair, 0, context.temp_allocator)
 	if s.method == .Post {
 		ok, msg := forms.encode_submission(s, world.settings.forms)
-		testing.expectf(fm.t, ok, "encode failed: %s", fmt.value(msg))
+		testing.expectf(fm.t, ok, "encode failed: {}", msg)
 		if !ok { return "" }
-		collections.array_alloc_append(&headers, fetch.Header_Pair{"Content-Type", s.content_type})
+		collections.append(&headers, fetch.Header_Pair{"Content-Type", s.content_type})
 	}
 	fetch.start(&world.loader, {
-		request = {url = s.url, method = s.method == .Post ? "POST" : "GET", headers = collections.array_alloc_slice(&headers), body = s.body,
+		request = {url = s.url, method = s.method == .Post ? "POST" : "GET", headers = collections.to_slice(&headers), body = s.body,
 			mode = .Navigate, credentials = .Include, destination = .Document, initiator = &fm.pr.p.env},
 		on_event = on_echo, user = rawptr(&fm.echo), scope = fm.pr.p.scope, collect = true,
 	})
@@ -154,7 +154,7 @@ forms_a_submission_while_the_page_loads_waits_for_the_embedder :: proc(t: ^testi
 	serve(t)
 	fm: Form
 	fm.t = t
-	fm.submissions = collections.array_alloc_make(context.allocator, ^forms.Submission, 0)
+	fm.submissions = collections.array_make(^forms.Submission, 0, context.allocator)
 	pr := open_page(t, "early", EARLY_DOC, testenv.url(EARLY_ADDRESS))
 	fm.pr = pr
 	wait_note(pr, "submitted")
@@ -162,8 +162,8 @@ forms_a_submission_while_the_page_loads_waits_for_the_embedder :: proc(t: ^testi
 	check(pr, wait_submissions(&fm, 1), "its navigation waited, and goes when the embedder comes")
 	check(pr, fm.submissions.count == 1, "one navigation")
 	close_page(pr, min_checks = 2)
-	for s in collections.array_alloc_slice(&fm.submissions) { forms.submission_destroy(s) }
-	collections.array_alloc_destroy(&fm.submissions)
+	for s in collections.to_slice(&fm.submissions) { forms.submission_destroy(s) }
+	collections.destroy(&fm.submissions)
 }
 
 @(test)
@@ -178,7 +178,7 @@ forms_autofocus_and_initial_values :: proc(t: ^testing.T) {
 	check(fm.pr, fm.pr.p.style_state.focus == el(&fm, "name"), "the focus reaches the style state (:focus)")
 	call(&fm, "read_initial")
 	initial := status_attr(&fm, "data-initial")
-	check(fm.pr, initial == INITIAL, fmt.printf_alloc(context.temp_allocator, "initial values as the guest reads them: %q", fmt.value(initial)))
+	check(fm.pr, initial == INITIAL, fmt.temp("initial values as the guest reads them: {:q}", initial))
 	shut(&fm, OPEN_CHECKS + 3)
 }
 
@@ -216,14 +216,14 @@ forms_validation :: proc(t: ^testing.T) {
 	forms.focus_next(fm.f, 1)
 	call(&fm, "validate")
 	v := status_attr(&fm, "data-validity")
-	check(fm.pr, strings.has_prefix(v, "name:0 email:2 code:4 age:64 form:invalid msg:Please include an '@'"), fmt.printf_alloc(context.temp_allocator, "validity flags and message: %q", fmt.value(v)))
+	check(fm.pr, strings.has_prefix(v, "name:0 email:2 code:4 age:64 form:invalid msg:Please include an '@'"), fmt.temp("validity flags and message: {:q}", v))
 	check(fm.pr, status_attr(&fm, "data-custom") == "custom problem", "setCustomValidity / validationMessage")
 	check(fm.pr, strings.contains(status_attr(&fm, "data-events"), "invalid@email"), "checkValidity fired invalid")
 
 	fix(&fm)
 	date_days := forms.days_from_civil(2026, 10, 18)
 	fixed := status_attr(&fm, "data-fixed")
-	check(fm.pr, fixed == fmt.printf_alloc(context.temp_allocator, "name=Ada Byron;sel=4,9;age=38;date=%d;form=valid;", fmt.value(date_days)), fmt.printf_alloc(context.temp_allocator, "selection, setRangeText, stepUp, valueAsDate: %q", fmt.value(fixed)))
+	check(fm.pr, fixed == fmt.temp("name=Ada Byron;sel=4,9;age=38;date={};form=valid;", date_days), fmt.temp("selection, setRangeText, stepUp, valueAsDate: {:q}", fixed))
 
 	choose_file(&fm)
 	check(fm.pr, len(forms.files(fm.f, el(&fm, "up"))) == 1 && forms.value(fm.f, el(&fm, "up")) == "C:\\fakepath\\theme.css", "a file input holds the chosen file")
@@ -241,17 +241,17 @@ forms_form_data_with_fetch :: proc(t: ^testing.T) {
 	fix(&fm)
 	size := choose_file(&fm)
 	for enc in 0 ..< u32(ENCODINGS) { wasm.call_raw(fm.pr.p.instances.data[0], "send", {enc}) }
-	check(fm.pr, status_attr(&fm, "data-formdata") == "size=16;has-extra=1", fmt.printf_alloc(context.temp_allocator, "FormData from the form, formdata event, append/set: %q", fmt.value(status_attr(&fm, "data-formdata"))))
+	check(fm.pr, status_attr(&fm, "data-formdata") == "size=16;has-extra=1", fmt.temp("FormData from the form, formdata event, append/set: {:q}", status_attr(&fm, "data-formdata")))
 	wait_until(t, "the echoes", &fm, proc(fm: ^Form) -> bool {
 		return status_attr(fm, "data-echo-multipart") != "" && status_attr(fm, "data-echo-urlencoded") != "" && status_attr(fm, "data-echo-text") != "" || status_attr(fm, "data-echo-error") != ""
 	})
 	mp := status_attr(&fm, "data-echo-multipart")
 	check(fm.pr, strings.contains(mp, "method=POST\ncontent-type=multipart/form-data; boundary=----WrenFormBoundary"), "multipart Content-Type with a random boundary")
 	lines := [12]string{"field name=Ada Byron\n", "field code=SET01\n", "field age=38\n", "field lang=en\n", "field news=yes\n", "field plan=pro\n",
-		"field bio=Hello\\r\\nworld\n", fmt.printf_alloc(context.temp_allocator, "file up=theme.css;text/css;%d;", fmt.value(size)), "field _charset_=UTF-8\n", "field action=send\n",
+		"field bio=Hello\\r\\nworld\n", fmt.temp("file up=theme.css;text/css;{};", size), "field _charset_=UTF-8\n", "field action=send\n",
 		"field extra=from-formdata\n", "file blob=hello.txt;text/plain;5;hello\n"}
 	for line in lines {
-		check(fm.pr, strings.contains(mp, line), fmt.printf_alloc(context.temp_allocator, "multipart carries %q", fmt.value(strings.trim_space(line))))
+		check(fm.pr, strings.contains(mp, line), fmt.temp("multipart carries {:q}", strings.trim_space(line)))
 	}
 	check(fm.pr, strings.index_string(mp, "field name=") < strings.index_string(mp, "field code=") && strings.index_string(mp, "field action=") < strings.index_string(mp, "field extra="), "entries keep tree order")
 	ue := status_attr(&fm, "data-echo-urlencoded")
@@ -278,16 +278,16 @@ forms_submission :: proc(t: ^testing.T) {
 	check(fm.pr, strings.contains(status_attr(&fm, "data-events"), "submit@f<send>"), "submit event with its submitter")
 	if fm.submissions.count < 1 { shut(&fm, 0); return }
 	s := fm.submissions.data[0]
-	check(fm.pr, s.method == .Post && s.enctype == .Multipart && s.url == testenv.url(ECHO_ADDRESS), fmt.printf_alloc(context.temp_allocator, "POST multipart to the action (%d %d %s)", fmt.value(int(s.method)), fmt.value(int(s.enctype)), fmt.value(s.url)))
+	check(fm.pr, s.method == .Post && s.enctype == .Multipart && s.url == testenv.url(ECHO_ADDRESS), fmt.temp("POST multipart to the action ({} {} {})", int(s.method), int(s.enctype), s.url))
 	body := perform(&fm, s)
-	check(fm.pr, fm.echo.status == 200 && strings.contains(body, "field action=send\n") && strings.contains(body, fmt.printf_alloc(context.temp_allocator, "file up=theme.css;text/css;%d;", fmt.value(size))), "the server received the multipart submission and the file")
+	check(fm.pr, fm.echo.status == 200 && strings.contains(body, "field action=send\n") && strings.contains(body, fmt.temp("file up=theme.css;text/css;{};", size)), "the server received the multipart submission and the file")
 
 	// the GET button: formmethod / formaction, through a user click
 	forms.click(fm.f, el(&fm, "get"), forms.Click_Info{trusted = true})
 	wait_submissions(&fm, 2)
 	if fm.submissions.count < 2 { shut(&fm, 0); return }
 	s = fm.submissions.data[1]
-	check(fm.pr, s.method == .Get && strings.has_prefix(s.url, testenv.url(ECHO_ADDRESS + "?name=Ada+Byron&email=ada%40example.com")), fmt.printf_alloc(context.temp_allocator, "GET replaces the query: %s", fmt.value(s.url)))
+	check(fm.pr, s.method == .Get && strings.has_prefix(s.url, testenv.url(ECHO_ADDRESS + "?name=Ada+Byron&email=ada%40example.com")), fmt.temp("GET replaces the query: {}", s.url))
 	body = perform(&fm, s)
 	check(fm.pr, strings.contains(body, "method=GET\n") && strings.contains(body, "field bio=Hello\\r\\nworld\n") && strings.contains(body, "field up=theme.css\n"), "the server received the GET submission")
 	shut(&fm, OPEN_CHECKS + 6)

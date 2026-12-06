@@ -34,9 +34,9 @@ dialogs_answer_on_the_loop_or_are_discarded :: proc(t: ^testing.T) {
 	b: Dialog_Probe
 	testing.expect(t, run_dialog(&d, work, done, &b, discard))
 	r := d.running.data[0]
-	start := os.tick_now()
-	for sync.atomic_load(&r.state) != DIALOG_ANSWERED && os.tick_since(start) < 30 * time.Second { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
-	testing.expect_value(t, sync.atomic_load(&r.state), DIALOG_ANSWERED)
+	start := time.monotonic_now()
+	for r.state.load(.Acquire) != DIALOG_ANSWERED && time.monotonic_since(start) < 30 * time.Second { threads.sleep(time.Millisecond) }
+	testing.expect_value(t, r.state.load(.Acquire), DIALOG_ANSWERED)
 	dialogs_destroy(&d)
 	testing.expect_value(t, b.done, 0)
 	testing.expect_value(t, b.discarded, 1)

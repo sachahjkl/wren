@@ -114,8 +114,8 @@ drop_slot_list :: proc(items: []Side_Item, tabs: []^Tab, groups: []Tab_Group, y:
 window_drop_slot :: proc(w: ^Browser_Window, p: draw.Vec2, carried: ^Tab) -> Drop_Slot {
 	z := w.zone
 	along := (z.vertical ? p.y - z.rect.min.y : p.x - z.rect.min.x) + z.offset
-	if z.vertical { return drop_slot_list(collections.array_alloc_slice(&w.own.sidebar.items), collections.array_alloc_slice(&w.tabs), collections.array_alloc_slice(&w.groups), along) }
-	return drop_slot_row(collections.array_alloc_slice(&w.tabs), z.pitch, along, carried != nil && carried.pinned)
+	if z.vertical { return drop_slot_list(collections.to_slice(&w.own.sidebar.items), collections.to_slice(&w.tabs), collections.to_slice(&w.groups), along) }
+	return drop_slot_row(collections.to_slice(&w.tabs), z.pitch, along, carried != nil && carried.pinned)
 }
 
 // Whether the pointer has gone far enough from the bar `bar` for the tab to leave it: along the other axis than the bar's, by
@@ -178,12 +178,12 @@ tab_drag_grab :: proc(dpi_scale: f32) -> [2]int {
 // release over one of them detaches the tab.
 TAB_MIME :: "application/x-wren-tab"
 
-tab_drag_payload :: proc(id: u64, allocator: Allocator = context.temp_allocator) -> string { return fmt.printf_alloc(allocator, "%d", fmt.value(id)) }
+tab_drag_payload :: proc(id: u64, allocator: Allocator = context.temp_allocator) -> string { return fmt.to_string("{}", id, allocator = allocator) }
 
 // The tab a drop carries (TAB_MIME), if it is one.
 tab_drag_id_of :: proc(d: ^platform.Drag_Data) -> (u64, bool) {
 	if d == nil { return 0, false }
-	for e in collections.array_alloc_slice(&d.custom) {
+	for e in collections.to_slice(&d.custom) {
 		if e.mime != TAB_MIME { continue }
 		id, ok := strconv.parse_u64(e.data, 10)
 		return id, ok && id != 0
@@ -286,7 +286,7 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 					platform.move_window(carried.win, x, y)
 				}
 			}
-			for w in collections.array_alloc_slice(&app.windows) {
+			for w in collections.to_slice(&app.windows) {
 				if w.dropping && (w != dest || w.drop != slot) { window_request(app, w, 2) }
 				if w != dest { w.dropping = false }
 			}
@@ -308,9 +308,9 @@ tab_drag_events :: proc(app: ^App, events: []platform.Event) {
 @(private = "file")
 tab_drop_target :: proc(app: ^App, carried: ^Browser_Window, t: ^Tab, screen: draw.Vec2) -> (dest: ^Browser_Window, slot: Drop_Slot) {
 	order := windows_by_z(app)
-	origins := memory.allocator_make_slice(context.temp_allocator, draw.Vec2, len(order))
-	zones := memory.allocator_make_slice(context.temp_allocator, Drop_Zone, len(order))
-	covers := memory.allocator_make_slice(context.temp_allocator, draw.Rect, len(order))
+	origins := (memory.make_slice(draw.Vec2, len(order), context.temp_allocator) or_else nil)
+	zones := (memory.make_slice(Drop_Zone, len(order), context.temp_allocator) or_else nil)
+	covers := (memory.make_slice(draw.Rect, len(order), context.temp_allocator) or_else nil)
 	skip := -1
 	for w, i in order {
 		origins[i], zones[i] = client_origin(w), w.zone
@@ -345,10 +345,10 @@ drop_ghost :: proc(app: ^App, area: ^ui.Box, vertical: bool, from, extent, x, w:
 		ui.custom("###ghost_icon", tab_icon_draw, tab_icon_of(app, t, isz))
 		ui.spacer(ui.px(math.round(em * 0.5)))
 		title := t.title
-		if strings.contains(title, "###") { title, _ = strings.replace_all(context.temp_allocator, title, "###", "# # #") }
+		if strings.contains(title, "###") { title, _ = strings.replace_all(title, "###", "# # #", context.temp_allocator) }
 		ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
 		ui.a11y({ignore = true})
-		ui.build_box({.Draw_Text}, fmt.printf_alloc(ui.frame_allocator(), "%s###ghost_title", fmt.value(title)))
+		ui.build_box({.Draw_Text}, fmt.to_string("{}###ghost_title", title, allocator = ui.frame_allocator()))
 	}
 }
 // Builds the Drag_Carry descriptor for a Wayland toplevel drag of `carried`.
@@ -417,11 +417,11 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 	// heap-allocated: nested repaints during blocking drag_start reset context.temp_allocator
 	alloc := base.process_allocator()
 	payload := tab_drag_payload(t.id, alloc)
-	defer memory.allocator_free_string(alloc, payload)
+	defer memory.free(payload, alloc)
 	data: platform.Drag_Data
-	data.custom = collections.array_alloc_make(alloc, platform.Drag_Entry, 1)
-	defer collections.array_alloc_destroy(&data.custom)
-	collections.array_alloc_append(&data.custom, platform.Drag_Entry{TAB_MIME, payload})
+	data.custom = collections.array_make(platform.Drag_Entry, 1, alloc)
+	defer collections.destroy(&data.custom)
+	collections.append(&data.custom, platform.Drag_Entry{TAB_MIME, payload})
 	id := t.id
 	src_id := src.id
 	// End the tab strip press before handing the pointer to the compositor so nested frames on src never re-queue Tear_Off.
@@ -440,9 +440,9 @@ tab_drag_system :: proc(app: ^App, src: ^Browser_Window, t: ^Tab) {
 	carried := made != nil ? made : src
 	app.tab_drag = {active = true, tab = id, window = carried.id, source = src_id, grab = carry.grab}
 	platform.drop_sync_set(src.win, tab_drop_sync, app)
-	app.tab_drop_span = {os.tick_now(), {}}
+	app.tab_drop_span = {time.monotonic_now(), {}}
 	effect, ok := platform.drag_start(src.win, data, {.Move}, carry = carry)
-	app.tab_drop_span[1] = os.tick_now()
+	app.tab_drop_span[1] = time.monotonic_now()
 	if s := window_by_id(app, src_id); s != nil && s.win != nil { platform.drop_sync_set(s.win, nil, nil) }
 	tab_drag_end(app)
 	tab_drag_system_finish(app, id, made_id, effect, ok)
@@ -520,17 +520,17 @@ tab_drop_queued :: proc(app: ^App, ev: platform.Event) -> bool {
 }
 
 // Whether an event made at `stamp` came while the drag of `span` ran (an end of zero: none ran).
-tab_drop_in_span :: proc(span: [2]time.Tick, stamp: time.Tick) -> bool {
+tab_drop_in_span :: proc(span: [2]time.Monotonic_Instant, stamp: time.Monotonic_Instant) -> bool {
 	if span[1] == {} { return false }
-	return os.tick_diff(span[0], stamp) >= 0 && os.tick_diff(stamp, span[1]) >= 0
+	return time.monotonic_diff(span[0], stamp) >= 0 && time.monotonic_diff(stamp, span[1]) >= 0
 }
 
 tab_drag_end :: proc(app: ^App) {
-	for w in collections.array_alloc_slice(&app.windows) { if w.dropping { w.dropping = false; window_request(app, w, 2) } }
+	for w in collections.to_slice(&app.windows) { if w.dropping { w.dropping = false; window_request(app, w, 2) } }
 	for i := app.chrome_frames.actions.count - 1; i >= 0; i -= 1 {
 		if app.chrome_frames.actions.data[i].kind == .Tear_Off {
-			memory.allocator_free_string(context.allocator, app.chrome_frames.actions.data[i].text)
-			collections.array_alloc_ordered_remove(&app.chrome_frames.actions, i)
+			memory.free(app.chrome_frames.actions.data[i].text, context.allocator)
+			collections.ordered_remove(&app.chrome_frames.actions, i)
 		}
 	}
 	app.tab_drag = {}

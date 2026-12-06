@@ -29,7 +29,7 @@ Longhand :: struct {
 @(private) WS_VALUE := css.Value{kind = .Token, tok = {kind = .Whitespace}}
 
 dashed :: proc(enum_name: string) -> string {
-	b := memory.allocator_make_slice(context.allocator, u8, len(enum_name))
+	b := (memory.make_slice(u8, len(enum_name), context.allocator) or_else nil)
 	for i in 0 ..< len(enum_name) {
 		ch := enum_name[i]
 		if ch >= 'A' && ch <= 'Z' { ch += 32 }
@@ -51,30 +51,30 @@ tables_init :: proc() {
 tables_build :: proc() {
 	_ctx_0 := context; _ctx_0.allocator = base.permanent_allocator(); context = _ctx_0   // built once, kept until the process ends
 	tables_ready = true
-	prop_by_name = collections.map_alloc_make(context.allocator, string, Prop, 0)
-	short_by_name = collections.map_alloc_make(context.allocator, string, Short, 0)
-	alias_by_name = collections.map_alloc_make(context.allocator, string, string, 0)
-	logical_names = collections.map_alloc_make(context.allocator, string, bool, 0)
+	prop_by_name = collections.map_make(string, Prop, 0, context.allocator)
+	short_by_name = collections.map_make(string, Short, 0, context.allocator)
+	alias_by_name = collections.map_make(string, string, 0, context.allocator)
+	logical_names = collections.map_make(string, bool, 0, context.allocator)
 	for p in Prop {
 		n := dashed((proc "contextless" (_v: Prop) -> string { #partial switch _v { case .Color_Scheme: return "Color_Scheme"; case .Writing_Mode: return "Writing_Mode"; case .Font_Size: return "Font_Size"; case .Color: return "Color"; case .Font_Family: return "Font_Family"; case .Font_Weight: return "Font_Weight"; case .Font_Style: return "Font_Style"; case .Font_Stretch: return "Font_Stretch"; case .Font_Variant_Caps: return "Font_Variant_Caps"; case .Line_Height: return "Line_Height"; case .Letter_Spacing: return "Letter_Spacing"; case .Word_Spacing: return "Word_Spacing"; case .Text_Align: return "Text_Align"; case .Text_Decoration_Line: return "Text_Decoration_Line"; case .Text_Decoration_Color: return "Text_Decoration_Color"; case .Text_Decoration_Style: return "Text_Decoration_Style"; case .Text_Decoration_Thickness: return "Text_Decoration_Thickness"; case .Text_Underline_Offset: return "Text_Underline_Offset"; case .Text_Underline_Position: return "Text_Underline_Position"; case .Text_Decoration_Skip_Ink: return "Text_Decoration_Skip_Ink"; case .Text_Decoration_Skip_Spaces: return "Text_Decoration_Skip_Spaces"; case .Text_Decoration_Inset: return "Text_Decoration_Inset"; case .Text_Emphasis_Style: return "Text_Emphasis_Style"; case .Text_Emphasis_Color: return "Text_Emphasis_Color"; case .Text_Emphasis_Position: return "Text_Emphasis_Position"; case .Text_Emphasis_Skip: return "Text_Emphasis_Skip"; case .Text_Stroke_Width: return "Text_Stroke_Width"; case .Text_Stroke_Color: return "Text_Stroke_Color"; case .Text_Transform: return "Text_Transform"; case .Text_Indent: return "Text_Indent"; case .Text_Overflow: return "Text_Overflow"; case .White_Space_Collapse: return "White_Space_Collapse"; case .Text_Wrap_Mode: return "Text_Wrap_Mode"; case .Text_Wrap_Style: return "Text_Wrap_Style"; case .Word_Break: return "Word_Break"; case .Overflow_Wrap: return "Overflow_Wrap"; case .Hyphens: return "Hyphens"; case .Tab_Size: return "Tab_Size"; case .Direction: return "Direction"; case .Text_Shadow: return "Text_Shadow"; case .Font_Feature_Settings: return "Font_Feature_Settings"; case .Font_Variation_Settings: return "Font_Variation_Settings"; case .Font_Kerning: return "Font_Kerning"; case .Font_Variant_Ligatures: return "Font_Variant_Ligatures"; case .Font_Variant_Numeric: return "Font_Variant_Numeric"; case .Font_Variant_East_Asian: return "Font_Variant_East_Asian"; case .Font_Variant_Position: return "Font_Variant_Position"; case .Font_Optical_Sizing: return "Font_Optical_Sizing"; case .Text_Rendering: return "Text_Rendering"; case .Unicode_Bidi: return "Unicode_Bidi"; case .Display: return "Display"; case .Position: return "Position"; case .Float: return "Float"; case .Clear: return "Clear"; case .Top: return "Top"; case .Right: return "Right"; case .Bottom: return "Bottom"; case .Left: return "Left"; case .Z_Index: return "Z_Index"; case .Box_Sizing: return "Box_Sizing"; case .Width: return "Width"; case .Height: return "Height"; case .Min_Width: return "Min_Width"; case .Min_Height: return "Min_Height"; case .Max_Width: return "Max_Width"; case .Max_Height: return "Max_Height"; case .Margin_Top: return "Margin_Top"; case .Margin_Right: return "Margin_Right"; case .Margin_Bottom: return "Margin_Bottom"; case .Margin_Left: return "Margin_Left"; case .Padding_Top: return "Padding_Top"; case .Padding_Right: return "Padding_Right"; case .Padding_Bottom: return "Padding_Bottom"; case .Padding_Left: return "Padding_Left"; case .Border_Top_Style: return "Border_Top_Style"; case .Border_Right_Style: return "Border_Right_Style"; case .Border_Bottom_Style: return "Border_Bottom_Style"; case .Border_Left_Style: return "Border_Left_Style"; case .Border_Top_Width: return "Border_Top_Width"; case .Border_Right_Width: return "Border_Right_Width"; case .Border_Bottom_Width: return "Border_Bottom_Width"; case .Border_Left_Width: return "Border_Left_Width"; case .Border_Top_Color: return "Border_Top_Color"; case .Border_Right_Color: return "Border_Right_Color"; case .Border_Bottom_Color: return "Border_Bottom_Color"; case .Border_Left_Color: return "Border_Left_Color"; case .Border_Top_Left_Radius: return "Border_Top_Left_Radius"; case .Border_Top_Right_Radius: return "Border_Top_Right_Radius"; case .Border_Bottom_Right_Radius: return "Border_Bottom_Right_Radius"; case .Border_Bottom_Left_Radius: return "Border_Bottom_Left_Radius"; case .Overflow_X: return "Overflow_X"; case .Overflow_Y: return "Overflow_Y"; case .Visibility: return "Visibility"; case .Opacity: return "Opacity"; case .Vertical_Align: return "Vertical_Align"; case .Aspect_Ratio: return "Aspect_Ratio"; case .Object_Fit: return "Object_Fit"; case .Image_Rendering: return "Image_Rendering"; case .Flex_Direction: return "Flex_Direction"; case .Flex_Wrap: return "Flex_Wrap"; case .Flex_Grow: return "Flex_Grow"; case .Flex_Shrink: return "Flex_Shrink"; case .Flex_Basis: return "Flex_Basis"; case .Justify_Content: return "Justify_Content"; case .Align_Items: return "Align_Items"; case .Align_Self: return "Align_Self"; case .Align_Content: return "Align_Content"; case .Order: return "Order"; case .Row_Gap: return "Row_Gap"; case .Column_Gap: return "Column_Gap"; case .Background_Color: return "Background_Color"; case .Background_Image: return "Background_Image"; case .Background_Repeat: return "Background_Repeat"; case .Background_Position: return "Background_Position"; case .Background_Size: return "Background_Size"; case .Background_Origin: return "Background_Origin"; case .Background_Clip: return "Background_Clip"; case .Background_Attachment: return "Background_Attachment"; case .Box_Shadow: return "Box_Shadow"; case .List_Style_Type: return "List_Style_Type"; case .List_Style_Position: return "List_Style_Position"; case .Cursor: return "Cursor"; case .Pointer_Events: return "Pointer_Events"; case .User_Select: return "User_Select"; case .Content: return "Content"; case .Outline_Width: return "Outline_Width"; case .Outline_Style: return "Outline_Style"; case .Outline_Color: return "Outline_Color"; case .Outline_Offset: return "Outline_Offset"; case .Border_Collapse: return "Border_Collapse"; case .Border_Spacing: return "Border_Spacing"; case .Table_Layout: return "Table_Layout"; case .Transform: return "Transform"; case .Transform_Origin: return "Transform_Origin"; case .Transform_Box: return "Transform_Box"; case .Transform_Style: return "Transform_Style"; case .Translate: return "Translate"; case .Rotate: return "Rotate"; case .Scale: return "Scale"; case .Perspective: return "Perspective"; case .Perspective_Origin: return "Perspective_Origin"; case .Backface_Visibility: return "Backface_Visibility"; case .Transition_Property: return "Transition_Property"; case .Transition_Duration: return "Transition_Duration"; case .Transition_Timing_Function: return "Transition_Timing_Function"; case .Transition_Delay: return "Transition_Delay"; case .Transition_Behavior: return "Transition_Behavior"; case .Animation_Name: return "Animation_Name"; case .Animation_Duration: return "Animation_Duration"; case .Animation_Timing_Function: return "Animation_Timing_Function"; case .Animation_Delay: return "Animation_Delay"; case .Animation_Iteration_Count: return "Animation_Iteration_Count"; case .Animation_Direction: return "Animation_Direction"; case .Animation_Fill_Mode: return "Animation_Fill_Mode"; case .Animation_Play_State: return "Animation_Play_State"; case .Animation_Composition: return "Animation_Composition"; case .Animation_Timeline: return "Animation_Timeline"; case .Animation_Range_Start: return "Animation_Range_Start"; case .Animation_Range_End: return "Animation_Range_End"; case .Scroll_Timeline_Name: return "Scroll_Timeline_Name"; case .Scroll_Timeline_Axis: return "Scroll_Timeline_Axis"; case .View_Timeline_Name: return "View_Timeline_Name"; case .View_Timeline_Axis: return "View_Timeline_Axis"; case .View_Timeline_Inset: return "View_Timeline_Inset"; case .Timeline_Scope: return "Timeline_Scope"; case .Counter_Reset: return "Counter_Reset"; case .Counter_Increment: return "Counter_Increment"; case .Counter_Set: return "Counter_Set"; case .Quotes: return "Quotes"; case .Object_Position: return "Object_Position"; case .Filter: return "Filter"; case .Backdrop_Filter: return "Backdrop_Filter"; case .Clip_Path: return "Clip_Path"; case .Clip: return "Clip"; case .Isolation: return "Isolation"; case .Mix_Blend_Mode: return "Mix_Blend_Mode"; case .Will_Change: return "Will_Change"; case .Contain: return "Contain"; case .Content_Visibility: return "Content_Visibility"; case .Scroll_Behavior: return "Scroll_Behavior"; case .Overflow_Anchor: return "Overflow_Anchor"; case .Overscroll_Behavior_X: return "Overscroll_Behavior_X"; case .Overscroll_Behavior_Y: return "Overscroll_Behavior_Y"; case .Touch_Action: return "Touch_Action"; case .Caret_Color: return "Caret_Color"; case .Accent_Color: return "Accent_Color"; case .Appearance: return "Appearance"; case .Resize: return "Resize"; case .Column_Count: return "Column_Count"; case .Column_Width: return "Column_Width"; case .Column_Span: return "Column_Span"; case .Column_Fill: return "Column_Fill"; case .Column_Rule_Width: return "Column_Rule_Width"; case .Column_Rule_Style: return "Column_Rule_Style"; case .Column_Rule_Color: return "Column_Rule_Color"; case .Break_Before: return "Break_Before"; case .Break_After: return "Break_After"; case .Break_Inside: return "Break_Inside"; case .Orphans: return "Orphans"; case .Widows: return "Widows"; case .Text_Orientation: return "Text_Orientation"; case .Text_Combine_Upright: return "Text_Combine_Upright"; case .Grid_Template_Columns: return "Grid_Template_Columns"; case .Grid_Template_Rows: return "Grid_Template_Rows"; case .Grid_Template_Areas: return "Grid_Template_Areas"; case .Grid_Auto_Columns: return "Grid_Auto_Columns"; case .Grid_Auto_Rows: return "Grid_Auto_Rows"; case .Grid_Auto_Flow: return "Grid_Auto_Flow"; case .Grid_Row_Start: return "Grid_Row_Start"; case .Grid_Row_End: return "Grid_Row_End"; case .Grid_Column_Start: return "Grid_Column_Start"; case .Grid_Column_End: return "Grid_Column_End"; case .Justify_Items: return "Justify_Items"; case .Justify_Self: return "Justify_Self"; case .Container_Type: return "Container_Type"; case .Container_Name: return "Container_Name"; case .Scrollbar_Width: return "Scrollbar_Width"; case .Scrollbar_Color: return "Scrollbar_Color"; case .Scrollbar_Gutter: return "Scrollbar_Gutter"; case .Mask_Image: return "Mask_Image"; case .Mask_Mode: return "Mask_Mode"; case .Mask_Repeat: return "Mask_Repeat"; case .Mask_Position: return "Mask_Position"; case .Mask_Size: return "Mask_Size"; case .Mask_Origin: return "Mask_Origin"; case .Mask_Clip: return "Mask_Clip"; case .Mask_Composite: return "Mask_Composite"; case .Text_Fill_Color: return "Text_Fill_Color"; case .Fill: return "Fill"; case .Stroke: return "Stroke"; case .Stroke_Width: return "Stroke_Width"; case .Stroke_Linecap: return "Stroke_Linecap"; case .Stroke_Linejoin: return "Stroke_Linejoin"; case .Fill_Opacity: return "Fill_Opacity"; case .Stroke_Opacity: return "Stroke_Opacity"; case .Stroke_Dasharray: return "Stroke_Dasharray"; case .Stroke_Dashoffset: return "Stroke_Dashoffset"; case .Anchor_Name: return "Anchor_Name"; case .Anchor_Scope: return "Anchor_Scope"; case .Position_Anchor: return "Position_Anchor"; case .Position_Area: return "Position_Area"; case .Position_Try_Fallbacks: return "Position_Try_Fallbacks"; case .Position_Try_Order: return "Position_Try_Order"; case .Position_Visibility: return "Position_Visibility"; }; return "" })(p))
 		prop_names[p] = n
-		collections.map_alloc_set(&prop_by_name, n, p)
+		collections.map_set(&prop_by_name, n, p)
 	}
 	for s in Short {
 		if s == .None { continue }
-		collections.map_alloc_set(&short_by_name, dashed((proc "contextless" (_v: Short) -> string { #partial switch _v { case .None: return "None"; case .Margin: return "Margin"; case .Padding: return "Padding"; case .Border: return "Border"; case .Border_Width: return "Border_Width"; case .Border_Style: return "Border_Style"; case .Border_Color: return "Border_Color"; case .Border_Top: return "Border_Top"; case .Border_Right: return "Border_Right"; case .Border_Bottom: return "Border_Bottom"; case .Border_Left: return "Border_Left"; case .Border_Radius: return "Border_Radius"; case .Background: return "Background"; case .Font: return "Font"; case .Flex: return "Flex"; case .Flex_Flow: return "Flex_Flow"; case .Gap: return "Gap"; case .Overflow: return "Overflow"; case .Inset: return "Inset"; case .List_Style: return "List_Style"; case .Text_Decoration: return "Text_Decoration"; case .Text_Emphasis: return "Text_Emphasis"; case .Text_Stroke: return "Text_Stroke"; case .Outline: return "Outline"; case .Place_Content: return "Place_Content"; case .Place_Items: return "Place_Items"; case .Place_Self: return "Place_Self"; case .Margin_Block: return "Margin_Block"; case .Margin_Inline: return "Margin_Inline"; case .Padding_Block: return "Padding_Block"; case .Padding_Inline: return "Padding_Inline"; case .Inset_Block: return "Inset_Block"; case .Inset_Inline: return "Inset_Inline"; case .White_Space: return "White_Space"; case .Text_Wrap: return "Text_Wrap"; case .Font_Variant: return "Font_Variant"; case .Transition: return "Transition"; case .Animation: return "Animation"; case .Overscroll_Behavior: return "Overscroll_Behavior"; case .Columns: return "Columns"; case .Column_Rule: return "Column_Rule"; case .Grid_Template: return "Grid_Template"; case .Grid: return "Grid"; case .Grid_Row: return "Grid_Row"; case .Grid_Column: return "Grid_Column"; case .Grid_Area: return "Grid_Area"; case .Container: return "Container"; case .Border_Block: return "Border_Block"; case .Border_Inline: return "Border_Inline"; case .Border_Block_Width: return "Border_Block_Width"; case .Border_Block_Style: return "Border_Block_Style"; case .Border_Block_Color: return "Border_Block_Color"; case .Border_Inline_Width: return "Border_Inline_Width"; case .Border_Inline_Style: return "Border_Inline_Style"; case .Border_Inline_Color: return "Border_Inline_Color"; case .Mask: return "Mask"; case .Position_Try: return "Position_Try"; case .Animation_Range: return "Animation_Range"; case .Scroll_Timeline: return "Scroll_Timeline"; case .View_Timeline: return "View_Timeline"; }; return "" })(s)), s)
+		collections.map_set(&short_by_name, dashed((proc "contextless" (_v: Short) -> string { #partial switch _v { case .None: return "None"; case .Margin: return "Margin"; case .Padding: return "Padding"; case .Border: return "Border"; case .Border_Width: return "Border_Width"; case .Border_Style: return "Border_Style"; case .Border_Color: return "Border_Color"; case .Border_Top: return "Border_Top"; case .Border_Right: return "Border_Right"; case .Border_Bottom: return "Border_Bottom"; case .Border_Left: return "Border_Left"; case .Border_Radius: return "Border_Radius"; case .Background: return "Background"; case .Font: return "Font"; case .Flex: return "Flex"; case .Flex_Flow: return "Flex_Flow"; case .Gap: return "Gap"; case .Overflow: return "Overflow"; case .Inset: return "Inset"; case .List_Style: return "List_Style"; case .Text_Decoration: return "Text_Decoration"; case .Text_Emphasis: return "Text_Emphasis"; case .Text_Stroke: return "Text_Stroke"; case .Outline: return "Outline"; case .Place_Content: return "Place_Content"; case .Place_Items: return "Place_Items"; case .Place_Self: return "Place_Self"; case .Margin_Block: return "Margin_Block"; case .Margin_Inline: return "Margin_Inline"; case .Padding_Block: return "Padding_Block"; case .Padding_Inline: return "Padding_Inline"; case .Inset_Block: return "Inset_Block"; case .Inset_Inline: return "Inset_Inline"; case .White_Space: return "White_Space"; case .Text_Wrap: return "Text_Wrap"; case .Font_Variant: return "Font_Variant"; case .Transition: return "Transition"; case .Animation: return "Animation"; case .Overscroll_Behavior: return "Overscroll_Behavior"; case .Columns: return "Columns"; case .Column_Rule: return "Column_Rule"; case .Grid_Template: return "Grid_Template"; case .Grid: return "Grid"; case .Grid_Row: return "Grid_Row"; case .Grid_Column: return "Grid_Column"; case .Grid_Area: return "Grid_Area"; case .Container: return "Container"; case .Border_Block: return "Border_Block"; case .Border_Inline: return "Border_Inline"; case .Border_Block_Width: return "Border_Block_Width"; case .Border_Block_Style: return "Border_Block_Style"; case .Border_Block_Color: return "Border_Block_Color"; case .Border_Inline_Width: return "Border_Inline_Width"; case .Border_Inline_Style: return "Border_Inline_Style"; case .Border_Inline_Color: return "Border_Inline_Color"; case .Mask: return "Mask"; case .Position_Try: return "Position_Try"; case .Animation_Range: return "Animation_Range"; case .Scroll_Timeline: return "Scroll_Timeline"; case .View_Timeline: return "View_Timeline"; }; return "" })(s)), s)
 	}
-	collections.map_alloc_set(&alias_by_name, "word-wrap", "overflow-wrap")
-	collections.map_alloc_set(&alias_by_name, "grid-gap", "gap")
-	collections.map_alloc_set(&alias_by_name, "grid-row-gap", "row-gap")
-	collections.map_alloc_set(&alias_by_name, "grid-column-gap", "column-gap")
-	collections.map_alloc_set(&alias_by_name, "-webkit-box-shadow", "box-shadow")
-	collections.map_alloc_set(&alias_by_name, "-webkit-user-select", "user-select")
-	collections.map_alloc_set(&alias_by_name, "-moz-user-select", "user-select")
-	collections.map_alloc_set(&alias_by_name, "-webkit-box-sizing", "box-sizing")
-	collections.map_alloc_set(&alias_by_name, "-moz-box-sizing", "box-sizing")
-	collections.map_alloc_set(&alias_by_name, "-webkit-border-radius", "border-radius")
-	collections.map_alloc_set(&alias_by_name, "-moz-tab-size", "tab-size")
+	collections.map_set(&alias_by_name, "word-wrap", "overflow-wrap")
+	collections.map_set(&alias_by_name, "grid-gap", "gap")
+	collections.map_set(&alias_by_name, "grid-row-gap", "row-gap")
+	collections.map_set(&alias_by_name, "grid-column-gap", "column-gap")
+	collections.map_set(&alias_by_name, "-webkit-box-shadow", "box-shadow")
+	collections.map_set(&alias_by_name, "-webkit-user-select", "user-select")
+	collections.map_set(&alias_by_name, "-moz-user-select", "user-select")
+	collections.map_set(&alias_by_name, "-webkit-box-sizing", "box-sizing")
+	collections.map_set(&alias_by_name, "-moz-box-sizing", "box-sizing")
+	collections.map_set(&alias_by_name, "-webkit-border-radius", "border-radius")
+	collections.map_set(&alias_by_name, "-moz-tab-size", "tab-size")
 	for name in ([41]string{
 		"transition", "transition-property", "transition-duration", "transition-timing-function", "transition-delay",
 		"animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay",
@@ -85,24 +85,24 @@ tables_build :: proc() {
 		"background-origin", "user-select", "column-count", "column-width", "columns", "column-gap", "text-decoration",
 		"text-decoration-skip-ink", "text-underline-position",
 	}) {
-		collections.map_alloc_set(&alias_by_name, (strings.concatenate(context.allocator, []string{"-webkit-", name}) or_else ""), name)
-		collections.map_alloc_set(&alias_by_name, (strings.concatenate(context.allocator, []string{"-moz-", name}) or_else ""), name)
+		collections.map_set(&alias_by_name, (strings.concatenate([]string{"-webkit-", name}, context.allocator) or_else ""), name)
+		collections.map_set(&alias_by_name, (strings.concatenate([]string{"-moz-", name}, context.allocator) or_else ""), name)
 	}
-	collections.map_alloc_set(&alias_by_name, "page-break-before", "break-before")
-	collections.map_alloc_set(&alias_by_name, "page-break-after", "break-after")
-	collections.map_alloc_set(&alias_by_name, "page-break-inside", "break-inside")
-	collections.map_alloc_set(&alias_by_name, "-webkit-column-break-before", "break-before")
-	collections.map_alloc_set(&alias_by_name, "-webkit-column-break-after", "break-after")
-	collections.map_alloc_set(&alias_by_name, "-webkit-column-break-inside", "break-inside")
-	collections.map_alloc_set(&alias_by_name, "-webkit-column-rule", "column-rule")
-	collections.map_alloc_set(&alias_by_name, "-moz-column-rule", "column-rule")
+	collections.map_set(&alias_by_name, "page-break-before", "break-before")
+	collections.map_set(&alias_by_name, "page-break-after", "break-after")
+	collections.map_set(&alias_by_name, "page-break-inside", "break-inside")
+	collections.map_set(&alias_by_name, "-webkit-column-break-before", "break-before")
+	collections.map_set(&alias_by_name, "-webkit-column-break-after", "break-after")
+	collections.map_set(&alias_by_name, "-webkit-column-break-inside", "break-inside")
+	collections.map_set(&alias_by_name, "-webkit-column-rule", "column-rule")
+	collections.map_set(&alias_by_name, "-moz-column-rule", "column-rule")
 	for name in ([5]string{"column-span", "column-fill", "column-rule-width", "column-rule-style", "column-rule-color"}) {
-		collections.map_alloc_set(&alias_by_name, (strings.concatenate(context.allocator, []string{"-webkit-", name}) or_else ""), name)
-		collections.map_alloc_set(&alias_by_name, (strings.concatenate(context.allocator, []string{"-moz-", name}) or_else ""), name)
+		collections.map_set(&alias_by_name, (strings.concatenate([]string{"-webkit-", name}, context.allocator) or_else ""), name)
+		collections.map_set(&alias_by_name, (strings.concatenate([]string{"-moz-", name}, context.allocator) or_else ""), name)
 	}
-	collections.map_alloc_set(&alias_by_name, "-webkit-writing-mode", "writing-mode")
-	collections.map_alloc_set(&alias_by_name, "-webkit-text-orientation", "text-orientation")
-	collections.map_alloc_set(&alias_by_name, "-webkit-text-combine", "text-combine-upright")
+	collections.map_set(&alias_by_name, "-webkit-writing-mode", "writing-mode")
+	collections.map_set(&alias_by_name, "-webkit-text-orientation", "text-orientation")
+	collections.map_set(&alias_by_name, "-webkit-text-combine", "text-combine-upright")
 	// logical properties: under their horizontal left-to-right name; a declaration remembers it was written logically
 	// (Pre_Decl.logical), and the cascade maps it for the element's writing mode and direction (writing_modes.odin)
 	for pair in ([38][2]string{
@@ -121,13 +121,13 @@ tables_build :: proc() {
 		{"border-end-end-radius", "border-bottom-right-radius"}, {"border-end-start-radius", "border-bottom-left-radius"},
 		{"border-block-start", "border-top"}, {"border-block-end", "border-bottom"}, {"border-inline-start", "border-left"}, {"border-inline-end", "border-right"},
 	}) {
-		collections.map_alloc_set(&alias_by_name, pair[0], pair[1])
-		collections.map_alloc_set(&logical_names, pair[0], true)
+		collections.map_set(&alias_by_name, pair[0], pair[1])
+		collections.map_set(&logical_names, pair[0], true)
 	}
 	for name in ([14]string{"margin-block", "margin-inline", "padding-block", "padding-inline", "inset-block", "inset-inline",
 		"border-block", "border-inline", "border-block-width", "border-block-style", "border-block-color",
 		"border-inline-width", "border-inline-style", "border-inline-color"}) {
-		collections.map_alloc_set(&logical_names, name, true)
+		collections.map_set(&logical_names, name, true)
 	}
 	mask_names()
 }
@@ -135,9 +135,9 @@ tables_build :: proc() {
 // A property name as written in CSS: a longhand, a shorthand or neither.
 lookup_property :: proc(name: string) -> (p: Prop, s: Short, known: bool) {
 	n := name
-	if a, ok := collections.map_alloc_get(&alias_by_name, n); ok { n = a }
-	if pr, ok := collections.map_alloc_get(&prop_by_name, n); ok { return pr, .None, true }
-	if sh, ok := collections.map_alloc_get(&short_by_name, n); ok { return {}, sh, true }
+	if a, ok := collections.map_get(&alias_by_name, n); ok { n = a }
+	if pr, ok := collections.map_get(&prop_by_name, n); ok { return pr, .None, true }
+	if sh, ok := collections.map_get(&short_by_name, n); ok { return {}, sh, true }
 	return {}, .None, false
 }
 
@@ -288,12 +288,12 @@ is_delim :: proc(v: css.Value, d: string) -> bool { return v.kind == .Token && v
 
 @(private)
 join_items :: proc(items: []css.Value, a: Allocator) -> []css.Value {
-	out := collections.array_alloc_make(a, css.Value, 0)
+	out := collections.array_make(css.Value, 0, a)
 	for it, i in items {
-		if i > 0 { collections.array_alloc_append(&out, WS_VALUE) }
-		collections.array_alloc_append(&out, it)
+		if i > 0 { collections.array_append(&out, WS_VALUE) }
+		collections.array_append(&out, it)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 // 1 to 4 items -> top, right, bottom, left.
@@ -301,7 +301,7 @@ join_items :: proc(items: []css.Value, a: Allocator) -> []css.Value {
 box4 :: proc(items: []css.Value, a: Allocator) -> (out: [4][]css.Value, ok: bool) {
 	n := len(items)
 	if n < 1 || n > 4 { return {}, false }
-	sl := memory.allocator_make_slice(a, css.Value, int(n))
+	sl := (memory.make_slice(css.Value, int(n), a) or_else nil)
 	copy(sl, items)
 	t := sl[0:1]
 	r, b, l := t, t, t
@@ -360,9 +360,9 @@ or_initial :: proc(v: []css.Value) -> []css.Value { return v != nil ? v : INITIA
 
 // Splits a shorthand into longhand declarations. Values are slices of `vs` or of memory from `a`.
 expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand, bool) {
-	res := collections.array_alloc_make(a, Longhand, 0)
+	res := collections.array_make(Longhand, 0, a)
 	items := split_items(vs, a)
-	emit :: proc(res: ^collections.Array(Longhand), p: Prop, v: []css.Value) { collections.array_alloc_append(res, Longhand{p, v}) }
+	emit :: proc(res: ^collections.Array(Longhand), p: Prop, v: []css.Value) { collections.array_append(res, Longhand{p, v}) }
 
 	switch s {
 	case .None: return nil, false
@@ -385,7 +385,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		}
 		for p, i in short_longhands(.Border_Radius) {
 			if slash >= 0 {
-				pair := memory.allocator_make_slice(a, css.Value, 3)
+				pair := (memory.make_slice(css.Value, 3, a) or_else nil)
 				pair[0], pair[1], pair[2] = hb[i][0], WS_VALUE, vb[i][0]
 				emit(&res, p, pair)
 			} else { emit(&res, p, hb[i]) }
@@ -490,13 +490,13 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 			switch base.ascii_lower(items[0].tok.text) {
 			case "none":
 				emit(&res, .Flex_Grow, zero_value(a)); emit(&res, .Flex_Shrink, zero_value(a)); emit(&res, .Flex_Basis, auto_value(a))
-				return collections.array_alloc_slice(&res), true
+				return collections.array_to_slice(&res), true
 			case "auto":
 				emit(&res, .Flex_Grow, one_value(a)); emit(&res, .Flex_Shrink, one_value(a)); emit(&res, .Flex_Basis, auto_value(a))
-				return collections.array_alloc_slice(&res), true
+				return collections.array_to_slice(&res), true
 			case "initial":
 				emit(&res, .Flex_Grow, zero_value(a)); emit(&res, .Flex_Shrink, one_value(a)); emit(&res, .Flex_Basis, auto_value(a))
-				return collections.array_alloc_slice(&res), true
+				return collections.array_to_slice(&res), true
 			}
 		}
 		grow, shrink, basis: []css.Value
@@ -531,7 +531,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 		emit(&res, .List_Style_Type, or_initial(typ)); emit(&res, .List_Style_Position, or_initial(pos))
 
 	case .Text_Decoration:
-		lines := collections.array_alloc_make(a, css.Value, 0)
+		lines := collections.array_make(css.Value, 0, a)
 		col, style, thick: []css.Value
 		lines_at := -1   // (`||`: the words of the line are together)
 		for it, i in items {
@@ -540,7 +540,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 				case "none", "underline", "overline", "line-through", "blink", "spelling-error", "grammar-error":
 					if lines_at >= 0 && lines_at != i - 1 { return nil, false }
 					lines_at = i
-					collections.array_alloc_append(&lines, it)
+					collections.array_append(&lines, it)
 					continue
 				case "solid", "double", "dotted", "dashed", "wavy":
 					if style != nil { return nil, false }
@@ -560,21 +560,21 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 			if col != nil { return nil, false }
 			col = items[i:i + 1]
 		}
-		emit(&res, .Text_Decoration_Line, lines.count > 0 ? join_items(collections.array_alloc_slice(&lines), a) : INITIAL_KW[:])
+		emit(&res, .Text_Decoration_Line, lines.count > 0 ? join_items(collections.array_to_slice(&lines), a) : INITIAL_KW[:])
 		emit(&res, .Text_Decoration_Color, or_initial(col))
 		emit(&res, .Text_Decoration_Style, or_initial(style))
 		emit(&res, .Text_Decoration_Thickness, or_initial(thick))
 
 	case .Text_Emphasis:
 		// (style and color; the position is not reset)
-		style := collections.array_alloc_make(a, css.Value, 0)
+		style := collections.array_make(css.Value, 0, a)
 		col: []css.Value
 		for it, i in items {
-			if is_emphasis_style_item(it) { collections.array_alloc_append(&style, it); continue }
+			if is_emphasis_style_item(it) { collections.array_append(&style, it); continue }
 			if col != nil { return nil, false }
 			col = items[i:i + 1]
 		}
-		emit(&res, .Text_Emphasis_Style, style.count > 0 ? join_items(collections.array_alloc_slice(&style), a) : INITIAL_KW[:])
+		emit(&res, .Text_Emphasis_Style, style.count > 0 ? join_items(collections.array_to_slice(&style), a) : INITIAL_KW[:])
 		emit(&res, .Text_Emphasis_Color, or_initial(col))
 
 	case .Text_Stroke:
@@ -619,7 +619,7 @@ expand_shorthand :: proc(s: Short, vs: []css.Value, a: Allocator) -> ([]Longhand
 	     .Grid_Template, .Grid, .Grid_Row, .Grid_Column, .Grid_Area:
 		return expand_shorthand_more(s, vs, a)
 	}
-	return collections.array_alloc_slice(&res), true
+	return collections.array_to_slice(&res), true
 }
 
 @(private)
@@ -629,19 +629,19 @@ is_calc_function :: proc(v: css.Value) -> bool {
 
 @(private)
 number_value :: proc(n: f64, a: Allocator) -> []css.Value {
-	v := memory.allocator_make_slice(a, css.Value, 1)
+	v := (memory.make_slice(css.Value, 1, a) or_else nil)
 	v[0] = css.Value{kind = .Token, tok = css.Token{kind = .Number, num = n, is_int = n == f64(int(n))}}
 	return v
 }
 @(private) zero_value :: proc(a: Allocator) -> []css.Value { return number_value(0, a) }
 @(private) one_value :: proc(a: Allocator) -> []css.Value { return number_value(1, a) }
 @(private) auto_value :: proc(a: Allocator) -> []css.Value {
-	v := memory.allocator_make_slice(a, css.Value, 1)
+	v := (memory.make_slice(css.Value, 1, a) or_else nil)
 	v[0] = css.Value{kind = .Token, tok = css.Token{kind = .Ident, text = "auto"}}
 	return v
 }
 @(private) zero_percent :: proc(a: Allocator) -> []css.Value {
-	v := memory.allocator_make_slice(a, css.Value, 1)
+	v := (memory.make_slice(css.Value, 1, a) or_else nil)
 	v[0] = css.Value{kind = .Token, tok = css.Token{kind = .Percentage, num = 0}}
 	return v
 }

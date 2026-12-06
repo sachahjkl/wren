@@ -22,28 +22,28 @@ Server :: struct {
 test_server :: proc(t: ^testing.T, loc := #caller_location) -> ^Server {
 	base, why := testserver.start()
 	if base == 0 { stop_test(t, why, loc) }
-	s := memory.allocator_new(context.allocator, Server)
+	s := (memory.new(Server, context.allocator) or_else nil)
 	testing.cleanup(t, proc(ptr: rawptr) {
 		s := (^Server)(ptr)
-		memory.allocator_free_string(context.allocator, s.origin)
-		memory.allocator_free_ptr(context.allocator, s)
+		memory.free(s.origin, context.allocator)
+		memory.free(s, context.allocator)
 	}, s)
 	s.t, s.base = t, base
-	s.origin = fmt.printf_alloc(context.allocator, "http://127.0.0.1:%d", fmt.value(base))
+	s.origin = fmt.to_string("http://127.0.0.1:{}", base, allocator = context.allocator)
 	return s
 }
 
 // An address of the test server: `path` from its root.
-url :: proc(s: ^Server, path: string) -> string { return fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(s.origin), fmt.value(path)) }
+url :: proc(s: ^Server, path: string) -> string { return fmt.temp("{}{}", s.origin, path) }
 
 // What the server holds back with ?gate=name is answered from now on (tools/testserver/gate.go): a slow response whose end the test decides, with no clock in it. It holds when this returns.
 // (Not through the browser: a page held by a navigation has no script any more.)
 open_gate :: proc(s: ^Server, name: string, loc := #caller_location) {
 	socket, dialed := (proc(_ep: struct { address: net.Ip_Address, port: int }) -> (fm_socket.Socket_Handle, fm_socket.Socket_Error) { _s, _err := fm_socket.tcp_connect(net.Socket_Address{address = _ep.address, port = u16(_ep.port)}); return _s.handle, _err })({address = net.IP4_LOOPBACK, port = s.base})
-	if dialed != .None { stop_test(s.t, fmt.printf_alloc(context.temp_allocator, "the test server does not answer: %v", fmt.value(int(dialed))), loc) }
+	if dialed != .None { stop_test(s.t, fmt.temp("the test server does not answer: {}", int(dialed)), loc) }
 	defer (proc(_h: fm_socket.Socket_Handle) { _s := fm_socket.Tcp_Stream{handle = _h}; fm_socket.tcp_close(&_s) })(socket)
-	request := fmt.printf_alloc(context.temp_allocator, "GET /gate/open?name=%s HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n", fmt.value(name))
-	if _, sent := fm_socket.tcp_write(fm_socket.Tcp_Stream{handle = socket}, transmute([]byte)request); sent != .None { stop_test(s.t, fmt.printf_alloc(context.temp_allocator, "the test server does not read: %v", fmt.value(int(sent))), loc) }
+	request := fmt.temp("GET /gate/open?name={} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n", name)
+	if _, sent := fm_socket.tcp_write(fm_socket.Tcp_Stream{handle = socket}, transmute([]byte)request); sent != .None { stop_test(s.t, fmt.temp("the test server does not read: {}", int(sent)), loc) }
 	buf: [GATE_ANSWER_BYTES]byte
 	for {
 		n, received := fm_socket.tcp_read(fm_socket.Tcp_Stream{handle = socket}, buf[:])

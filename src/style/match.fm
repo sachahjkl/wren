@@ -1,6 +1,7 @@
 #module style
 
 #import "std:strings"
+#import "base:intrinsics"
 #import "std:sync"
 #import "wb:base"
 #import "wb:css"
@@ -92,15 +93,15 @@ Has_Key :: struct { anchor: base.Handle, list: rawptr }
 match_ctx_init :: proc(m: ^Match_Ctx, d: ^dom.Document, state: State, allocator: Allocator = context.allocator) {
 	m.doc, m.state = d, state
 	m.max_steps = MATCH_MAX_STEPS_DEFAULT
-	m.sibs = collections.map_alloc_make(allocator, base.Handle, Sib_Info, 0)
-	m.filled = collections.map_alloc_make(allocator, base.Handle, bool, 0)
-	m.has_memo = collections.map_alloc_make(allocator, Has_Key, bool, 0)
+	m.sibs = collections.map_make(base.Handle, Sib_Info, 0, allocator)
+	m.filled = collections.map_make(base.Handle, bool, 0, allocator)
+	m.has_memo = collections.map_make(Has_Key, bool, 0, allocator)
 }
 
 match_ctx_destroy :: proc(m: ^Match_Ctx) {
-	collections.map_alloc_destroy(&m.sibs)
-	collections.map_alloc_destroy(&m.filled)
-	collections.map_alloc_destroy(&m.has_memo)
+	collections.map_destroy(&m.sibs)
+	collections.map_destroy(&m.filled)
+	collections.map_destroy(&m.has_memo)
 }
 
 @(private)
@@ -204,20 +205,20 @@ attr_value_matches :: proc(has: bool, v: string, s: css.Simple) -> bool {
 
 @(private)
 fill_siblings :: proc(m: ^Match_Ctx, parent: base.Handle) {
-	if collections.map_alloc_get_or_zero(&m.filled, parent) { return }
-	collections.map_alloc_set(&m.filled, parent, true)
+	if (collections.map_get(&m.filled, parent) or_else {}) { return }
+	collections.map_set(&m.filled, parent, true)
 	pn := node_of(m, parent)
 	if pn == nil { return }
 	total := 0
-	types := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	types := collections.map_make(string, int, 0, context.temp_allocator)
 	cur := pn.first_child
 	// first pass: indexes from the start
 	for cur != base.NIL_HANDLE {
 		n := node_of(m, cur)
 		if n.kind == .Element {
 			total += 1
-			_mk_0 := (n.name); _ = collections.map_alloc_set(&types, _mk_0, collections.map_alloc_get_or_zero(&types, _mk_0) + (1))
-			collections.map_alloc_set(&m.sibs, cur, Sib_Info{index = total, type_index = collections.map_alloc_get_or_zero(&types, n.name)})
+			_mk_0 := (n.name); _ = collections.map_set(&types, _mk_0, (collections.map_get(&types, _mk_0) or_else {}) + (1))
+			collections.map_set(&m.sibs, cur, Sib_Info{index = total, type_index = (collections.map_get(&types, n.name) or_else {})})
 		}
 		cur = n.next
 	}
@@ -227,10 +228,10 @@ fill_siblings :: proc(m: ^Match_Ctx, parent: base.Handle) {
 	for cur != base.NIL_HANDLE {
 		n := node_of(m, cur)
 		if n.kind == .Element {
-			info := collections.map_alloc_get_or_zero(&m.sibs, cur)
+			info := (collections.map_get(&m.sibs, cur) or_else {})
 			info.index_last = total - info.index + 1
-			info.type_index_last = collections.map_alloc_get_or_zero(&type_totals, n.name) - info.type_index + 1
-			collections.map_alloc_set(&m.sibs, cur, info)
+			info.type_index_last = (collections.map_get(&type_totals, n.name) or_else {}) - info.type_index + 1
+			collections.map_set(&m.sibs, cur, info)
 		}
 		cur = n.next
 	}
@@ -265,7 +266,7 @@ sibling_info :: proc(m: ^Match_Ctx, h: base.Handle) -> Sib_Info {
 		if cur == base.NIL_HANDLE { return info }
 	}
 	fill_siblings(m, n.parent)
-	return collections.map_alloc_get_or_zero(&m.sibs, h)
+	return (collections.map_get(&m.sibs, h) or_else {})
 }
 
 // Whether an element (of h's type, with `same_type`) comes before h. The first-child family stops at the first one met: counting the
@@ -573,7 +574,7 @@ matches_simple :: proc(m: ^Match_Ctx, el: base.Handle, n: ^dom.Node, s: css.Simp
 			bits := word^
 			if bits == 0 {
 				bits = class_bits_of(n)
-				sync.atomic_store_explicit(word, bits, .Relaxed)   // (the threads of a partial pass: whoever writes writes the same)
+				intrinsics.atomic_store_explicit(word, bits, .Relaxed)   // (the threads of a partial pass: whoever writes writes the same)
 			}
 			if (bits >> (s.hash & CLASS_BIT_MASK)) & 1 == 0 { return false }
 		}
@@ -766,12 +767,12 @@ matches_has :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_List)
 	// (not while answering "could it match" with the state ignored, nor for a shadow tree's host: other answers)
 	memo := !m.ignore_state && m.featureless == base.NIL_HANDLE && m.has_memo.allocator.procedure != nil && len(list) > 0
 	key := Has_Key{anchor, raw_data(list)}
-	if memo { if r, ok := collections.map_alloc_get(&m.has_memo, key); ok { return r } }
+	if memo { if r, ok := collections.map_get(&m.has_memo, key); ok { return r } }
 	if m.has_known != nil && !m.ignore_state && m.featureless == base.NIL_HANDLE {
 		if answer, known := m.has_known(m.has_known_user, anchor, list); known { return answer }
 	}
 	r := matches_has_scan(m, anchor, list)
-	if memo && !match_budget_spent(m) { collections.map_alloc_set(&m.has_memo, key, r) }   // (an answer cut short by the budget is not kept for other elements)
+	if memo && !match_budget_spent(m) { collections.map_set(&m.has_memo, key, r) }   // (an answer cut short by the budget is not kept for other elements)
 	return r
 }
 
@@ -820,10 +821,10 @@ matches_has_scan :: proc(m: ^Match_Ctx, anchor: base.Handle, list: css.Selector_
 // Tries every descendant of `root` (not root itself) as the subject of the relative selector.
 @(private)
 has_in_subtree :: proc(m: ^Match_Ctx, anchor, root: base.Handle, c: ^css.Complex) -> bool {
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, root)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.array_append(&stack, root)
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.array_pop(&stack) or_else {})
 		cn := node_of(m, cur)
 		child := cn.last_child
 		for child != base.NIL_HANDLE {
@@ -832,7 +833,7 @@ has_in_subtree :: proc(m: ^Match_Ctx, anchor, root: base.Handle, c: ^css.Complex
 				m.has_steps += 1
 				if chain_matches(m, child, c, anchor, root == anchor) { return true }   // (under the anchor, or under a sibling of it)
 				if match_budget_spent(m) { return false }
-				collections.array_alloc_append(&stack, child)
+				collections.array_append(&stack, child)
 			}
 			child = ch.prev
 		}

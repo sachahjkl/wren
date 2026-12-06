@@ -220,7 +220,7 @@ script_kind_of_text :: proc(ty: string, has_type: bool, lang: string) -> (Script
 	}
 	if lang != "" {
 		l := base.ascii_lower(lang)
-		for m in js_mime_types { if (strings.concatenate(context.temp_allocator, []string{"text/", l}) or_else "") == m { return .Classic, true } }
+		for m in js_mime_types { if (strings.concatenate([]string{"text/", l}, context.temp_allocator) or_else "") == m { return .Classic, true } }
 		return .Classic, false
 	}
 	return .Classic, true
@@ -249,7 +249,7 @@ is_script_src_name :: proc(n: ^dom.Node, name: string) -> bool {
 @(private)
 scripts_of :: proc(p: ^Page) -> ^Page_Scripts {
 	if p.scripts == nil {
-		p.scripts = memory.allocator_new(context.allocator, Page_Scripts)
+		p.scripts = (memory.new(Page_Scripts, context.allocator) or_else nil)
 		p.scripts.parser.stop = -1
 		base.on_close(p.scope, scripts_free, p)
 	}
@@ -261,33 +261,33 @@ scripts_free :: proc(data: rawptr) {
 	p := (^Page)(data)
 	s := p.scripts
 	if s == nil { return }
-	for sc in collections.array_alloc_slice(&s.scripts) { script_free(sc) }
-	collections.array_alloc_destroy(&s.scripts)
-	for f in collections.array_alloc_slice(&s.fetches) { script_fetch_free(p, f) }
-	collections.array_alloc_destroy(&s.fetches)
-	collections.array_alloc_destroy(&s.ahead)
-	collections.map_alloc_destroy(&s.flags)
-	collections.map_alloc_destroy(&s.inserted_links)
-	collections.array_alloc_destroy(&s.parser.queue)
-	collections.array_alloc_destroy(&s.deferred)
-	collections.array_alloc_destroy(&s.in_order)
-	collections.array_alloc_destroy(&s.asap)
+	for sc in collections.array_to_slice(&s.scripts) { script_free(sc) }
+	collections.array_destroy(&s.scripts)
+	for f in collections.array_to_slice(&s.fetches) { script_fetch_free(p, f) }
+	collections.array_destroy(&s.fetches)
+	collections.array_destroy(&s.ahead)
+	collections.map_destroy(&s.flags)
+	collections.map_destroy(&s.inserted_links)
+	collections.array_destroy(&s.parser.queue)
+	collections.array_destroy(&s.deferred)
+	collections.array_destroy(&s.in_order)
+	collections.array_destroy(&s.asap)
 	if s.modules != nil { modules_free(p, s.modules) }
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_ptr(s, context.allocator)
 	p.scripts = nil
 }
 
 @(private)
 script_free :: proc(sc: ^Page_Script) {
-	memory.allocator_free_string(context.allocator, sc.url); collections.array_alloc_destroy(&sc.source); memory.allocator_free_string(context.allocator, sc.integrity); memory.allocator_free_string(context.allocator, sc.charset); memory.allocator_free_string(context.allocator, sc.error); memory.allocator_free_string(context.allocator, sc.nonce)
-	memory.allocator_free_ptr(context.allocator, sc)
+	memory.free_string(sc.url, context.allocator); collections.array_destroy(&sc.source); memory.free_string(sc.integrity, context.allocator); memory.free_string(sc.charset, context.allocator); memory.free_string(sc.error, context.allocator); memory.free_string(sc.nonce, context.allocator)
+	memory.free_ptr(sc, context.allocator)
 }
 
 @(private)
 script_fetch_free :: proc(p: ^Page, f: ^Script_Fetch) {
 	if f.task != base.NIL_HANDLE && !p.closed { fetch.cancel(p.loader, f.task) }
-	memory.allocator_free_string(context.allocator, f.url); memory.allocator_free_string(context.allocator, f.final_url); collections.array_alloc_destroy(&f.bytes); memory.allocator_free_string(context.allocator, f.charset); memory.allocator_free_string(context.allocator, f.error)
-	memory.allocator_free_ptr(context.allocator, f)
+	memory.free_string(f.url, context.allocator); memory.free_string(f.final_url, context.allocator); collections.array_destroy(&f.bytes); memory.free_string(f.charset, context.allocator); memory.free_string(f.error, context.allocator)
+	memory.free_ptr(f, context.allocator)
 }
 
 ////////////////////////////////
@@ -309,12 +309,12 @@ scripts_start :: proc(p: ^Page) {
 	d := p.doc
 
 	// document order, and the first script: what follows it is revealed by the parser as scripts allow
-	order := collections.array_alloc_make(context.temp_allocator, Reveal_Item, int(d.nodes.count))
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for ch := dom.get(d, d.root).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, ch) }
+	order := collections.array_make(Reveal_Item, int(d.nodes.count), context.temp_allocator)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for ch := dom.get(d, d.root).last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
 	first := -1
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.array_pop(&stack) or_else {})
 		n := dom.get(d, cur)
 		if n == nil { continue }
 		if first < 0 && is_script_element(n) {
@@ -324,16 +324,16 @@ scripts_start :: proc(p: ^Page) {
 			scripts_preload(p, cur)
 			compile_inline_ahead(p, cur)
 		}
-		collections.array_alloc_append(&order, Reveal_Item{cur, n.parent})
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, ch) }
+		collections.array_append(&order, Reveal_Item{cur, n.parent})
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_append(&stack, ch) }
 	}
 	// what is there already: its event handler attributes
 	limit := first < 0 ? order.count : first
-	for it in collections.array_alloc_slice(&order)[:limit] { content_handlers_register(p, it.node) }
+	for it in collections.array_to_slice(&order)[:limit] { content_handlers_register(p, it.node) }
 	s.parser.active = true
 	if first >= 0 {
-		_ = collections.array_alloc_resize(&s.parser.queue, order.count - first)
-		copy(collections.array_alloc_slice(&s.parser.queue), collections.array_alloc_slice(&order)[first:])
+		_ = collections.array_resize(&s.parser.queue, order.count - first)
+		copy(collections.array_to_slice(&s.parser.queue), collections.array_to_slice(&order)[first:])
 		s.parser.next = 0
 		s.parser.turn_next = -first   // (what comes before the first script is attached already: it can paint too)
 		for i := order.count - 1; i >= first; i -= 1 { dom.detach(d, order.data[i].node) }
@@ -429,32 +429,32 @@ reveal_run :: proc(p: ^Page, budget_ms: f64 = 0) {
 		if !is_script_element(n) { continue }
 		// the script's text comes with it: the end tag is after its descendants (an SVG script's markup may hold other
 		// SVG scripts, prepared at their own end tags: before it, innermost first)
-		inside := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
-		collections.array_alloc_append(&inside, it.node)
-		for ps.next < end && slice.contains(collections.array_alloc_slice(&inside), ps.queue.data[ps.next].parent) {
+		inside := collections.array_make(base.Handle, 4, context.temp_allocator)
+		collections.array_append(&inside, it.node)
+		for ps.next < end && slice.contains(collections.array_to_slice(&inside), ps.queue.data[ps.next].parent) {
 			reveal_node(p, ps.queue.data[ps.next])
-			collections.array_alloc_append(&inside, ps.queue.data[ps.next].node)
+			collections.array_append(&inside, ps.queue.data[ps.next].node)
 			ps.next += 1
 		}
 		// the custom elements parsed before the script are upgraded (and connected) before it runs
 		custom_elements_flush(p)
 		// (in the order of their end tags: the subtree after its children, children in order)
 		Visit :: struct { node: base.Handle, done: bool }
-		order := collections.array_alloc_make(context.temp_allocator, Visit, inside.count)
-		collections.array_alloc_append(&order, Visit{node = it.node})
+		order := collections.array_make(Visit, inside.count, context.temp_allocator)
+		collections.array_append(&order, Visit{node = it.node})
 		for order.count > 0 {
-			v := collections.array_alloc_pop_or_zero(&order)
+			v := (collections.array_pop(&order) or_else {})
 			x := dom.get(d, v.node)
 			if x == nil || x.kind != .Element { continue }
 			if v.done {
 				if !is_script_element(x) { continue }
-				_mk_0 := (v.node); _ = collections.map_alloc_set(&s.flags, _mk_0, collections.map_alloc_get_or_zero(&s.flags, _mk_0) + ({.Parser_Inserted}))
+				_mk_0 := (v.node); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Parser_Inserted}))
 				script_prepare(p, v.node, parser_inserted = true)
 				if p.closed { return }
 				continue
 			}
-			collections.array_alloc_append(&order, Visit{node = v.node, done = true})
-			for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_alloc_append(&order, Visit{node = c}) }
+			collections.array_append(&order, Visit{node = v.node, done = true})
+			for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(d, c).prev { collections.array_append(&order, Visit{node = c}) }
 		}
 	}
 	if p.closed { return }
@@ -485,7 +485,7 @@ reveal_node :: proc(p: ^Page, it: Reveal_Item) -> bool {
 		content_handlers_register(p, it.node)
 		if n.name == "link" { link_revealed(p, it.node) }
 		if n.name == "meta" {
-			for &pol in collections.array_alloc_slice(&p.env.policies.policies) { if pol.held_by == u64(it.node) { pol.held_by = 0 } }   // (apply_meta)
+			for &pol in collections.array_to_slice(&p.env.policies.policies) { if pol.held_by == u64(it.node) { pol.held_by = 0 } }   // (apply_meta)
 		}
 		if n.name == "iframe" || n.name == "frame" { frames_note_inserted(p, it.node) }
 	}
@@ -499,9 +499,9 @@ parser_finish :: proc(p: ^Page) {
 	s := p.scripts
 	ps := &s.parser
 	ps.active = false
-	for &pol in collections.array_alloc_slice(&p.env.policies.policies) { pol.held_by = 0 }   // (a <meta> a script removed before the parser came to it)
+	for &pol in collections.array_to_slice(&p.env.policies.policies) { pol.held_by = 0 }   // (a <meta> a script removed before the parser came to it)
 	ps.script_created = false
-	collections.array_alloc_clear(&ps.queue)
+	collections.array_clear(&ps.queue)
 	ps.next = 0
 	ps.insert = -1
 	s.timing.parsed_ms = now_ms(p)
@@ -530,34 +530,34 @@ cors_setting :: proc(d: ^dom.Document, el: base.Handle) -> Cors_Setting {
 @(private)
 script_text :: proc(d: ^dom.Document, el: base.Handle, allocator: Allocator = context.temp_allocator) -> string {
 	// the child text content: Text children only
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	n := dom.get(d, el)
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(d, c)
 		if cn == nil { break }
-		if cn.kind == .Text { strings.allocator_builder_append_string(&sb, cn.text) }
+		if cn.kind == .Text { strings.builder_write_string(&sb, cn.text) }
 		c = cn.next
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private)
 script_flags :: proc(p: ^Page, el: base.Handle) -> Script_Flags {
 	s := p.scripts
 	if s == nil { return {} }
-	return collections.map_alloc_get_or_zero(&s.flags, el)
+	return (collections.map_get(&s.flags, el) or_else {})
 }
 
 script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	s := scripts_of(p)
 	d := p.doc
-	flags := collections.map_alloc_get_or_zero(&s.flags, el)
+	flags := (collections.map_get(&s.flags, el) or_else {})
 	if .Already_Started in flags { return }
 	// HTML "prepare the script element" steps 2 to 4: the parser's mark goes until the script starts (step 9), so that one
 	// that does not start now (no text yet, a type that is no script's) is prepared again as a script's own would be, and
 	// is force-async then
 	flags -= {.Parser_Inserted}
-	collections.map_alloc_set(&s.flags, el, flags)
+	collections.map_set(&s.flags, el, flags)
 	n := dom.get(d, el)
 	if n == nil { return }
 	if the_pages.embedder.before_script != nil { the_pages.embedder.before_script(the_pages.embedder.user, p, el); if n = dom.get(d, el); n == nil { return } }
@@ -567,7 +567,7 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 	if !parser_inserted && !dom.is_connected(d, el) { return }
 	kind, ok := script_kind_of(d, el)
 	if !ok { return }
-	collections.map_alloc_set(&s.flags, el, flags + {.Already_Started} + (parser_inserted ? {.Parser_Inserted} : {}))
+	collections.map_set(&s.flags, el, flags + {.Already_Started} + (parser_inserted ? {.Parser_Inserted} : {}))
 	if !js_enabled(p) { return }
 	_, nomodule := dom.get_attribute(d, el, "nomodule")
 	if nomodule && kind == .Classic { return }
@@ -587,33 +587,33 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 		}
 	}
 
-	sc := memory.allocator_new(context.allocator, Page_Script)
+	sc := (memory.new(Page_Script, context.allocator) or_else nil)
 	sc.page = p
 	sc.element = el
 	sc.kind = kind
 	sc.parser_inserted = parser_inserted
 	sc.line = 1
-	sc.nonce = strings.clone_or_empty(context.allocator, nonce)
+	sc.nonce = (strings.clone(nonce, context.allocator) or_else "")
 	sc.cors = cors_setting(d, el)
 	if rp, has := dom.get_attribute(d, el, "referrerpolicy"); has { sc.referrer = fetch.parse_referrer_policy(rp) }
-	if integ, has := dom.get_attribute(d, el, "integrity"); has { sc.integrity = strings.clone_or_empty(context.allocator, integ) }
-	if cs, has := dom.get_attribute(d, el, "charset"); has { sc.charset = strings.clone_or_empty(context.allocator, html.canonical_encoding(cs)) }
+	if integ, has := dom.get_attribute(d, el, "integrity"); has { sc.integrity = (strings.clone(integ, context.allocator) or_else "") }
+	if cs, has := dom.get_attribute(d, el, "charset"); has { sc.charset = (strings.clone(html.canonical_encoding(cs), context.allocator) or_else "") }
 	_, sc.async_ = dom.get_attribute(d, el, "async")
 	_, sc.defer_ = dom.get_attribute(d, el, "defer")
 	is_force_async := !parser_inserted && force_async(flags)
-	collections.array_alloc_append(&s.scripts, sc)
+	collections.array_append(&s.scripts, sc)
 
 	if kind == .Import_Map {
 		// an inline import map is registered when it "executes" (at once); an external one is an error
-		sc.url = strings.clone_or_empty(context.allocator, p.env.location.href)
+		sc.url = (strings.clone(p.env.location.href, context.allocator) or_else "")
 		if has_src {
 			sc.state = .Failed
-			sc.error = strings.clone_or_empty(context.allocator, "an import map cannot be external (src)")
+			sc.error = (strings.clone("an import map cannot be external (src)", context.allocator) or_else "")
 			post_script_event(p, el, "error")
 			log(p, .Error, "<script type=importmap src>: external import maps are not supported by HTML")
 			return
 		}
-		collections.array_alloc_append_slice(&sc.source, transmute([]byte)text)
+		collections.append_slice(&sc.source, transmute([]byte)text)
 		sc.state = .Ready
 		script_execute(p, sc)
 		return
@@ -629,12 +629,12 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 		resolved, okurl := url.parse(src, script_base_url(p), context.temp_allocator)
 		if !okurl {
 			sc.state = .Failed
-			sc.url = strings.clone_or_empty(context.allocator, src)
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "invalid script URL %q", fmt.value(src)))
+			sc.url = (strings.clone(src, context.allocator) or_else "")
+			log(p, .Error, fmt.temp("invalid script URL {:q}", src))
 			post_script_event(p, el, "error")
 			return
 		}
-		sc.url = strings.clone_or_empty(context.allocator, resolved.href)
+		sc.url = (strings.clone(resolved.href, context.allocator) or_else "")
 		if kind == .Classic {
 			sc.download = script_fetch_claim(p, sc.url, sc.cors, sc.nonce, sc.referrer, parser_inserted)
 			sc.state = .Fetching
@@ -643,9 +643,9 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 			sc.graph = module_graph_for_script(p, sc, resolved.href, nil)
 		}
 	} else {
-		sc.url = strings.clone_or_empty(context.allocator, p.env.location.href)
+		sc.url = (strings.clone(p.env.location.href, context.allocator) or_else "")
 		if kind == .Classic {
-			collections.array_alloc_append_slice(&sc.source, transmute([]byte)text)
+			collections.append_slice(&sc.source, transmute([]byte)text)
 			sc.state = .Ready
 		} else {
 			sc.state = .Fetching
@@ -659,14 +659,14 @@ script_prepare :: proc(p: ^Page, el: base.Handle, parser_inserted: bool) {
 		if !sc.async_ && !is_force_async {
 			switch {
 			case parser_inserted && (kind == .Module || sc.defer_):
-				collections.array_alloc_append(&s.deferred, sc)
+				collections.array_append(&s.deferred, sc)
 			case parser_inserted && kind == .Classic:
 				ps.pending = sc
 			case:
-				collections.array_alloc_append(&s.in_order, sc)
+				collections.array_append(&s.in_order, sc)
 			}
 		} else {
-			collections.array_alloc_append(&s.asap, sc)
+			collections.array_append(&s.asap, sc)
 		}
 		return
 	}
@@ -699,11 +699,11 @@ Script_Event_Task :: struct { node: base.Handle, type: string }
 
 @(private)
 post_script_event :: proc(p: ^Page, el: base.Handle, type: string) {
-	t := memory.allocator_new(context.allocator, Script_Event_Task)
+	t := (memory.new(Script_Event_Task, context.allocator) or_else nil)
 	t^ = {el, type}
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		t := (^Script_Event_Task)(data)
-		defer memory.allocator_free_ptr(context.allocator, t)
+		defer memory.free_ptr(t, context.allocator)
 		if pg == nil || pg.closed { return }
 		dispatch_event(pg, t.node, dom.Event{type = t.type})
 		if pg.scripts != nil { scripts_pump(pg) }
@@ -729,7 +729,7 @@ script_ready :: proc(sc: ^Page_Script) -> bool {
 // decode is U+FFFD). The bytes as they came in the usual cases: UTF-8 without a mark, ASCII in any encoding but UTF-16.
 @(private)
 script_decode :: proc(p: ^Page, sc: ^Page_Script, f: ^Script_Fetch) {
-	b := collections.array_alloc_slice(&f.bytes)
+	b := collections.array_to_slice(&f.bytes)
 	fallback := sc.charset != "" ? sc.charset : document_encoding(p)
 	marked := (len(b) >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) || (len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF)
 	enc := html.canonical_encoding(f.charset)
@@ -742,11 +742,11 @@ script_decode :: proc(p: ^Page, sc: ^Page_Script, f: ^Script_Fetch) {
 		for c in b { if c >= 0x80 { as_is = false; break } }
 	}
 	if !marked && as_is {
-		collections.array_alloc_append_slice(&sc.source, b)
+		collections.append_slice(&sc.source, b)
 		return
 	}
 	d, ok := html.decode_document(b, f.charset, fallback, context.temp_allocator, prescan_meta = false)
-	collections.array_alloc_append_slice(&sc.source, (ok ? d.text : b))
+	collections.append_slice(&sc.source, (ok ? d.text : b))
 }
 
 @(private)
@@ -754,7 +754,7 @@ script_execute :: proc(p: ^Page, sc: ^Page_Script) {
 
 	if sc.state == .Done { return }
 	s := p.scripts
-	if .Moved_Out in collections.map_alloc_get_or_zero(&s.flags, sc.element) {
+	if .Moved_Out in (collections.map_get(&s.flags, sc.element) or_else {}) {
 		// (in another document now: neither run nor an error event, HTML "execute the script element" step 2)
 		sc.state = .Done
 		script_retire(p, sc)
@@ -767,9 +767,9 @@ script_execute :: proc(p: ^Page, sc: ^Page_Script) {
 		if f.state == .Failed {
 			sc.state = .Failed
 		} else {
-			if f.final_url != "" && f.final_url != sc.url { memory.allocator_free_string(context.allocator, sc.url); sc.url = strings.clone_or_empty(context.allocator, f.final_url) }
-			if sc.integrity != "" && !integrity_ok(p, sc.integrity, collections.array_alloc_slice(&f.bytes), f.opaque) {
-				log(p, .Error, fmt.printf_alloc(context.temp_allocator, "script %s: its integrity does not match %q (Subresource Integrity): not run", fmt.value(sc.url), fmt.value(sc.integrity)))
+			if f.final_url != "" && f.final_url != sc.url { memory.free_string(sc.url, context.allocator); sc.url = (strings.clone(f.final_url, context.allocator) or_else "") }
+			if sc.integrity != "" && !integrity_ok(p, sc.integrity, collections.array_to_slice(&f.bytes), f.opaque) {
+				log(p, .Error, fmt.temp("script {}: its integrity does not match {:q} (Subresource Integrity): not run", sc.url, sc.integrity))
 				sc.state = .Failed
 			} else {
 				script_decode(p, sc, f)
@@ -781,8 +781,8 @@ script_execute :: proc(p: ^Page, sc: ^Page_Script) {
 		// a graph with an error to rethrow runs (to report it); one that could not be fetched is an error event
 		sc.state = module_graph_failed(sc.graph) && !sc.graph.rethrow ? .Failed : .Ready
 		// the integrity attribute is the root's fetch's (HTML "fetch a module script graph"): a mismatch is a fetch error
-		if root := collections.map_alloc_get_or_zero(&modules_of(p).entries, sc.graph.root); sc.state == .Ready && sc.external && sc.integrity != "" && root != nil && !integrity_ok(p, sc.integrity, collections.array_alloc_slice(&root.source), false) {
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "module script %s: its integrity does not match %q (Subresource Integrity): not run", fmt.value(sc.url), fmt.value(sc.integrity)))
+		if root := (collections.map_get(&modules_of(p).entries, sc.graph.root) or_else {}); sc.state == .Ready && sc.external && sc.integrity != "" && root != nil && !integrity_ok(p, sc.integrity, collections.array_to_slice(&root.source), false) {
+			log(p, .Error, fmt.temp("module script {}: its integrity does not match {:q} (Subresource Integrity): not run", sc.url, sc.integrity))
 			sc.state = .Failed
 		}
 	}
@@ -807,7 +807,7 @@ script_execute :: proc(p: ^Page, sc: ^Page_Script) {
 		ps := &s.parser
 		outer, queued := ps.insert, ps.queue.count
 		if parser { ps.executing += 1; ps.nesting += 1; ps.insert = -1 }
-		js_run(p, collections.array_alloc_slice(&sc.source), sc.url, sc.line, muted = sc.download != nil && sc.download.opaque)
+		js_run(p, collections.array_to_slice(&sc.source), sc.url, sc.line, muted = sc.download != nil && sc.download.opaque)
 		if p.closed { return }
 		if parser { ps.executing -= 1; ps.nesting -= 1; ps.insert = outer >= 0 ? outer + ps.queue.count - queued : -1 }
 		s.current = prev
@@ -818,9 +818,9 @@ script_execute :: proc(p: ^Page, sc: ^Page_Script) {
 		if p.closed { return }
 		s.current = prev
 	case .Import_Map:
-		import_map_register(p, string(collections.array_alloc_slice(&sc.source)), p.env.location.href)
+		import_map_register(p, string(collections.array_to_slice(&sc.source)), p.env.location.href)
 	}
-	collections.array_alloc_destroy(&sc.source)
+	collections.array_destroy(&sc.source)
 	sc.source = nil
 	if sc.external { dispatch_event(p, sc.element, dom.Event{type = "load"}) }
 	if !p.closed { script_retire(p, sc) }
@@ -842,13 +842,13 @@ script_life_spans :: proc(f: ^Script_Fetch, url: string) {
 script_retire :: proc(p: ^Page, sc: ^Page_Script) {
 	s := p.scripts
 	if s == nil { return }
-	for x, i in collections.array_alloc_slice(&s.scripts) { if x == sc { collections.array_alloc_unordered_remove(&s.scripts, i); break } }
+	for x, i in collections.array_to_slice(&s.scripts) { if x == sc { collections.unordered_remove(&s.scripts, i); break } }
 	if f := sc.download; f != nil {
-		for x, i in collections.array_alloc_slice(&s.fetches) { if x == f { collections.array_alloc_unordered_remove(&s.fetches, i); break } }
+		for x, i in collections.array_to_slice(&s.fetches) { if x == f { collections.unordered_remove(&s.fetches, i); break } }
 		script_fetch_free(p, f)
 	}
 	if g := sc.graph; g != nil && s.modules != nil {
-		for x, i in collections.array_alloc_slice(&s.modules.graphs) { if x == g { collections.array_alloc_ordered_remove(&s.modules.graphs, i); break } }
+		for x, i in collections.array_to_slice(&s.modules.graphs) { if x == g { collections.ordered_remove(&s.modules.graphs, i); break } }
 		graph_free(g)
 	}
 	script_free(sc)
@@ -877,10 +877,10 @@ scripts_pump :: proc(p: ^Page) {
 		}
 		switch step {
 		case .Async:
-			for x, i in collections.array_alloc_slice(&s.asap) { if x == sc { collections.array_alloc_ordered_remove(&s.asap, i); break } }
+			for x, i in collections.array_to_slice(&s.asap) { if x == sc { collections.ordered_remove(&s.asap, i); break } }
 			script_execute(p, sc)
 		case .In_Order:
-			collections.array_alloc_ordered_remove(&s.in_order, 0)
+			collections.ordered_remove(&s.in_order, 0)
 			script_execute(p, sc)
 		case .Pending:
 			s.parser.pending = nil
@@ -889,7 +889,7 @@ scripts_pump :: proc(p: ^Page) {
 			// (the parser goes on from its script, unless that spent the slice: npr.org's next inline script waited for the turn)
 			if !p.closed && (slice <= 0 || now_ms(p) - start < slice) { reveal_run(p, slice) }
 		case .Deferred:
-			collections.array_alloc_ordered_remove(&s.deferred, 0)
+			collections.ordered_remove(&s.deferred, 0)
 			script_execute(p, sc)
 		case .Reveal:
 			reveal_run(p, slice)
@@ -909,7 +909,7 @@ scripts_pump :: proc(p: ^Page) {
 pump_next :: proc(p: ^Page) -> (Pump_Step, ^Page_Script) {
 	s := p.scripts
 	ps := &s.parser
-	for sc in collections.array_alloc_slice(&s.asap) { if script_ready(sc) { return .Async, sc } }
+	for sc in collections.array_to_slice(&s.asap) { if script_ready(sc) { return .Async, sc } }
 	if s.in_order.count > 0 && script_ready(s.in_order.data[0]) { return .In_Order, s.in_order.data[0] }
 	if ps.pending != nil {
 		if script_ready(ps.pending) && !script_blocking_style(p) && !compile_ahead_holds(p, ps.pending.element) { return .Pending, ps.pending }
@@ -1016,7 +1016,7 @@ load_delayed :: proc(p: ^Page) -> bool {
 resources_delay_load :: proc(p: ^Page) -> bool {
 	if !p.settings.js_load.load_waits_resources { return false }
 	for _me0 in p.link_loads.entries { if _me0.state != .Occupied do continue; l := _me0.value; if l.task != base.NIL_HANDLE { return true } }
-	for l in collections.array_alloc_slice(&p.import_loads) { if l.task != base.NIL_HANDLE { return true } }
+	for l in collections.array_to_slice(&p.import_loads) { if l.task != base.NIL_HANDLE { return true } }
 	for _me1 in p.fonts.faces.entries { if _me1.state != .Occupied do continue; f := _me1.value; if f.state == .Queued || f.state == .Loading { return true } }
 	pi := &p.images
 	if pi.ready {
@@ -1070,7 +1070,7 @@ poll_progress :: proc(p: ^Page) -> Poll_Progress {
 // What the src of a script is resolved against: the document's base URL (a blank frame written to has its parent's). Temporary.
 @(private)
 script_base_url :: proc(p: ^Page) -> ^url.URL {
-	u := memory.allocator_new(context.temp_allocator, url.URL)
+	u := (memory.new(url.URL, context.temp_allocator) or_else nil)
 	parsed, ok := url.parse(document_base_url(p), nil, context.temp_allocator)
 	u^ = ok ? parsed : p.env.location
 	return u
@@ -1092,7 +1092,7 @@ scripts_preload :: proc(p: ^Page, el: base.Handle) {
 		return
 	}
 	s := p.scripts
-	for f in collections.array_alloc_slice(&s.fetches) { if f.url == resolved.href && !f.claimed { return } }
+	for f in collections.array_to_slice(&s.fetches) { if f.url == resolved.href && !f.claimed { return } }
 	nonce, _ := dom.get_attribute(d, el, "nonce")
 	rp: fetch.Referrer_Policy
 	if v, hv := dom.get_attribute(d, el, "referrerpolicy"); hv { rp = fetch.parse_referrer_policy(v) }
@@ -1102,14 +1102,14 @@ scripts_preload :: proc(p: ^Page, el: base.Handle) {
 @(private)
 script_fetch_start :: proc(p: ^Page, u: string, cors: Cors_Setting, nonce: string, referrer: fetch.Referrer_Policy, parser_inserted: bool) -> ^Script_Fetch {
 	s := p.scripts
-	f := memory.allocator_new(context.allocator, Script_Fetch)
+	f := (memory.new(Script_Fetch, context.allocator) or_else nil)
 	f.page = p
-	f.url = strings.clone_or_empty(context.allocator, u)
+	f.url = (strings.clone(u, context.allocator) or_else "")
 	f.cors = cors
 	f.state = .Fetching
 	f.parser_inserted = parser_inserted
 	f.span_start = base.span_now()
-	collections.array_alloc_append(&s.fetches, f)
+	collections.array_append(&s.fetches, f)
 	mode := cors == .No_Cors ? fetch.Mode.No_Cors : fetch.Mode.Cors
 	cred := cors == .Anonymous ? fetch.Credentials.Same_Origin : fetch.Credentials.Include
 	f.task = fetch.start(p.loader, {
@@ -1124,7 +1124,7 @@ script_fetch_start :: proc(p: ^Page, u: string, cors: Cors_Setting, nonce: strin
 @(private)
 script_fetch_claim :: proc(p: ^Page, u: string, cors: Cors_Setting, nonce: string, referrer: fetch.Referrer_Policy, parser_inserted: bool) -> ^Script_Fetch {
 	s := p.scripts
-	for f in collections.array_alloc_slice(&s.fetches) {
+	for f in collections.array_to_slice(&s.fetches) {
 		if !f.claimed && f.url == u && f.cors == cors && f.parser_inserted == parser_inserted { f.claimed = true; return f }
 	}
 	f := script_fetch_start(p, u, cors, nonce, referrer, parser_inserted)
@@ -1140,19 +1140,19 @@ script_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Response:
 		r := ev.response
 		f.opaque = r.type == .Opaque
-		if r.url != "" { memory.allocator_free_string(context.allocator, f.final_url); f.final_url = strings.clone_or_empty(context.allocator, r.url) }
-		if cs, has := http.mime_param(r.mime, "charset"); r.has_mime && has { memory.allocator_free_string(context.allocator, f.charset); f.charset = strings.clone_or_empty(context.allocator, cs) }
+		if r.url != "" { memory.free_string(f.final_url, context.allocator); f.final_url = (strings.clone(r.url, context.allocator) or_else "") }
+		if cs, has := http.mime_param(r.mime, "charset"); r.has_mime && has { memory.free_string(f.charset, context.allocator); f.charset = (strings.clone(cs, context.allocator) or_else "") }
 		if r.type != .Opaque && (r.status < 200 || r.status >= 300) {
-			memory.allocator_free_string(context.allocator, f.error)
-			f.error = fmt.printf_alloc(context.allocator, "HTTP %d", fmt.value(r.status))
+			memory.free_string(f.error, context.allocator)
+			f.error = fmt.to_string("HTTP {}", r.status, allocator = context.allocator)
 		}
 	case .Done:
 		f.task = base.NIL_HANDLE
 		if f.error != "" {
 			f.state = .Failed
-			log(p, .Error, fmt.printf_alloc(context.temp_allocator, "script %s: %s", fmt.value(f.url), fmt.value(f.error)))
+			log(p, .Error, fmt.temp("script {}: {}", f.url, f.error))
 		} else {
-			collections.array_alloc_append_slice(&f.bytes, ev.data)
+			collections.append_slice(&f.bytes, ev.data)
 			f.state = .Ready
 			f.span_arrived = base.span_now()
 			compile_offthread(p, f)
@@ -1161,9 +1161,9 @@ script_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 	case .Failed:
 		f.task = base.NIL_HANDLE
 		f.state = .Failed
-		memory.allocator_free_string(context.allocator, f.error)
-		f.error = strings.clone_or_empty(context.allocator, ev.detail)
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "script %s: %s", fmt.value(f.url), fmt.value(ev.detail)))
+		memory.free_string(f.error, context.allocator)
+		f.error = (strings.clone(ev.detail, context.allocator) or_else "")
+		log(p, .Error, fmt.temp("script {}: {}", f.url, ev.detail))
 		scripts_pump(p)
 	}
 }
@@ -1180,9 +1180,9 @@ digest_base64 :: proc(algo: string, data: []byte) -> string {
 	case "sha512": a = .SHA512
 	case: return ""
 	}
-	out := memory.allocator_make_slice(context.temp_allocator, byte, digest_size(a))
+	out := (memory.make_slice(byte, digest_size(a), context.temp_allocator) or_else nil)
 	if !digest(a, data, out) { return "" }
-	enc, err := (proc(allocator: Allocator, src: []u8) -> (string, base64.Encoding_Error) { n := base64.base64_encoded_len(len(src), true); buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return "", .Buffer_Too_Small; written, err := base64.base64_encode(buf, src); if err != .None do return "", err; return transmute(string)written, .None })(context.temp_allocator, out)
+	enc, err := base64.base64_encode(out, true, context.temp_allocator)
 	return err == .None ? enc : ""
 }
 
@@ -1239,7 +1239,7 @@ post_page_task_any :: proc(p: ^Page, fn: Page_Task_Proc, data: rawptr) { post_pa
 // Reports what a verdict found, and whether it allows the code.
 @(private)
 csp_report :: proc(p: ^Page, v: csp.Verdict) -> bool {
-	for viol in collections.array_alloc_slice(&v.violations) { csp_violation(p, viol) }
+	for viol in collections.array_to_slice(&v.violations) { csp_violation(p, viol) }
 	return v.allowed
 }
 
@@ -1330,18 +1330,18 @@ hook_inserted :: proc(user: rawptr, d: ^dom.Document, node: base.Handle) {
 	// before an iframe runs before that iframe has its document); frames in its shadow trees too
 	if n.kind != .Element || kinds & {.Script, .Frame, .Link} == {} { return }
 	connected := dom.is_connected(d, node)
-	found := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	found := collections.array_make(base.Handle, 0, context.temp_allocator)
 	own_tree := dom.containing_shadow_root(d, node)
 	for cur := node; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, node) {
 		c := dom.get(d, cur)
-		if _, ok := is_frame_container(c); ok { collections.array_alloc_append(&found, cur); continue }
-		if is_script_element(c) && (d.shadow_roots.count == 0 || dom.containing_shadow_root(d, cur) == own_tree) { collections.array_alloc_append(&found, cur) }
+		if _, ok := is_frame_container(c); ok { collections.array_append(&found, cur); continue }
+		if is_script_element(c) && (d.shadow_roots.count == 0 || dom.containing_shadow_root(d, cur) == own_tree) { collections.array_append(&found, cur) }
 		if c != nil && c.kind == .Element && c.name == "link" && connected && !p.render.painted && s.write_depth == 0 {
 			// one a script inserts before the first paint does not block it (render_blocking.odin; document.write's markup goes through the parser: its links are the parser's)
-			collections.map_alloc_set(&s.inserted_links, cur, true)
+			collections.map_set(&s.inserted_links, cur, true)
 		}
 	}
-	for el in collections.array_alloc_slice(&found) {
+	for el in collections.array_to_slice(&found) {
 		if c := dom.get(d, el); c != nil {
 			if _, ok := is_frame_container(c); ok {
 				frames_note_inserted(p, el)
@@ -1353,7 +1353,7 @@ hook_inserted :: proc(user: rawptr, d: ^dom.Document, node: base.Handle) {
 		}
 		if fragment {
 			// HTML: scripts made by the fragment parsing algorithm are marked "already started": they never run
-			_mk_0 := (el); _ = collections.map_alloc_set(&s.flags, _mk_0, collections.map_alloc_get_or_zero(&s.flags, _mk_0) + ({.Already_Started, .From_Fragment}))
+			_mk_0 := (el); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Already_Started, .From_Fragment}))
 			continue
 		}
 		if !connected || s.moving > 0 { continue }
@@ -1387,7 +1387,7 @@ hook_attribute :: proc(user: rawptr, d: ^dom.Document, el: base.Handle, name: st
 	}
 	if name == "async" {
 		// HTML: setting or removing the async attribute clears "force async"
-		if n := dom.get(d, el); is_script_element(n) { _mk_0 := (el); _ = collections.map_alloc_set(&scripts_of(p).flags, _mk_0, collections.map_alloc_get_or_zero(&scripts_of(p).flags, _mk_0) + ({.Async_Touched})) }
+		if n := dom.get(d, el); is_script_element(n) { _mk_0 := (el); _ = collections.map_set(&scripts_of(p).flags, _mk_0, (collections.map_get(&scripts_of(p).flags, _mk_0) or_else {}) + ({.Async_Touched})) }
 		return
 	}
 	if n := dom.get(d, el); is_script_element(n) && is_script_src_name(n, name) {
@@ -1411,7 +1411,7 @@ HTMLScriptElement_setForceAsync :: proc(c: ^Call, element: u64, value: bool) {
 	if dom.get(c.page.doc, H(element)) == nil { return }
 	s := scripts_of(c.page)
 	// only clearing it exists (the async IDL attribute's setter); setting it back is what a new element is
-	if !value { _mk_0 := (H(element)); _ = collections.map_alloc_set(&s.flags, _mk_0, collections.map_alloc_get_or_zero(&s.flags, _mk_0) + ({.Async_Touched})) }
+	if !value { _mk_0 := (H(element)); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Async_Touched})) }
 }
 
 Script_allowInline :: proc(c: ^Call, element: u64, kind: Api_InlineScriptKind, source: string) -> bool {

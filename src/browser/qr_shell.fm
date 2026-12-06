@@ -14,8 +14,8 @@ QR_SIDE_EM :: 16   // the code's side
 
 // Shows the dialog for `url` (copied).
 qr_open :: proc(app: ^App, url: string) {
-	memory.allocator_free_string(context.allocator, app.qr_url)
-	app.qr_url = strings.clone_or_empty(context.allocator, url)
+	memory.free(app.qr_url, context.allocator)
+	app.qr_url = (strings.clone(url, context.allocator) or_else "")
 	request_frames(app, 2)
 }
 
@@ -23,7 +23,7 @@ qr_open :: proc(app: ^App, url: string) {
 // opens it again).
 qr_build :: proc(app: ^App) {
 	if _, _, ok := window_view_ended(app, &app.qr_view, QR_VIEW); ok {
-		memory.allocator_free_string(context.allocator, app.qr_url)
+		memory.free(app.qr_url, context.allocator)
 		app.qr_url = ""
 		request_frames(app, 2)
 	}

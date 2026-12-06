@@ -57,10 +57,10 @@ Keyed_Reach :: struct {
 
 @(private = "file")
 keyed_free :: proc(k: ^Keyed_Reach) {
-	for _me0 in k.by_class.entries { if _me0.state != .Occupied do continue; key := _me0.key; memory.allocator_free_string(context.allocator, key) }
-	for _me1 in k.by_id.entries { if _me1.state != .Occupied do continue; key := _me1.key; memory.allocator_free_string(context.allocator, key) }
-	for _me2 in k.by_tag.entries { if _me2.state != .Occupied do continue; key := _me2.key; memory.allocator_free_string(context.allocator, key) }
-	collections.map_alloc_destroy(&k.by_class); collections.map_alloc_destroy(&k.by_id); collections.map_alloc_destroy(&k.by_tag)
+	for _me0 in k.by_class.entries { if _me0.state != .Occupied do continue; key := _me0.key; memory.free_string(key, context.allocator) }
+	for _me1 in k.by_id.entries { if _me1.state != .Occupied do continue; key := _me1.key; memory.free_string(key, context.allocator) }
+	for _me2 in k.by_tag.entries { if _me2.state != .Occupied do continue; key := _me2.key; memory.free_string(key, context.allocator) }
+	collections.map_destroy(&k.by_class); collections.map_destroy(&k.by_id); collections.map_destroy(&k.by_tag)
 }
 
 // :is(), :where(), `&` of a parent's list, :nth-child(... of S): the element is one of the alternatives.
@@ -311,41 +311,41 @@ Inv_Index :: struct {
 
 @(private)
 inv_free :: proc(ix: ^Inv_Index) {
-	for _me0 in ix.by_class.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-	for _me1 in ix.by_id.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.allocator_free_string(context.allocator, k) }
-	for _me2 in ix.by_attr.entries { if _me2.state != .Occupied do continue; k := _me2.key; memory.allocator_free_string(context.allocator, k) }
-	for _me3 in ix.attr_other.entries { if _me3.state != .Occupied do continue; k := _me3.key; memory.allocator_free_string(context.allocator, k) }
-	for _me4 in ix.attr_tests.entries { if _me4.state != .Occupied do continue; k := _me4.key; tests := _me4.value; memory.allocator_free_string(context.allocator, k); collections.array_alloc_destroy(&tests) }
-	for _me5 in ix.by_tag.entries { if _me5.state != .Occupied do continue; k := _me5.key; memory.allocator_free_string(context.allocator, k) }
-	for _me6 in ix.has_classes.entries { if _me6.state != .Occupied do continue; k := _me6.key; memory.allocator_free_string(context.allocator, k) }
-	for _me7 in ix.has_ids.entries { if _me7.state != .Occupied do continue; k := _me7.key; memory.allocator_free_string(context.allocator, k) }
-	for _me8 in ix.has_attrs.entries { if _me8.state != .Occupied do continue; k := _me8.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&ix.by_class); collections.map_alloc_destroy(&ix.by_id); collections.map_alloc_destroy(&ix.by_attr); collections.map_alloc_destroy(&ix.attr_other); collections.map_alloc_destroy(&ix.attr_tests); collections.map_alloc_destroy(&ix.by_tag)
+	for _me0 in ix.by_class.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free_string(k, context.allocator) }
+	for _me1 in ix.by_id.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free_string(k, context.allocator) }
+	for _me2 in ix.by_attr.entries { if _me2.state != .Occupied do continue; k := _me2.key; memory.free_string(k, context.allocator) }
+	for _me3 in ix.attr_other.entries { if _me3.state != .Occupied do continue; k := _me3.key; memory.free_string(k, context.allocator) }
+	for _me4 in ix.attr_tests.entries { if _me4.state != .Occupied do continue; k := _me4.key; tests := _me4.value; memory.free_string(k, context.allocator); collections.array_destroy(&tests) }
+	for _me5 in ix.by_tag.entries { if _me5.state != .Occupied do continue; k := _me5.key; memory.free_string(k, context.allocator) }
+	for _me6 in ix.has_classes.entries { if _me6.state != .Occupied do continue; k := _me6.key; memory.free_string(k, context.allocator) }
+	for _me7 in ix.has_ids.entries { if _me7.state != .Occupied do continue; k := _me7.key; memory.free_string(k, context.allocator) }
+	for _me8 in ix.has_attrs.entries { if _me8.state != .Occupied do continue; k := _me8.key; memory.free_string(k, context.allocator) }
+	collections.map_destroy(&ix.by_class); collections.map_destroy(&ix.by_id); collections.map_destroy(&ix.by_attr); collections.map_destroy(&ix.attr_other); collections.map_destroy(&ix.attr_tests); collections.map_destroy(&ix.by_tag)
 	keyed_free(&ix.pos_fwd); keyed_free(&ix.pos_bwd); keyed_free(&ix.edge_first); keyed_free(&ix.edge_last); keyed_free(&ix.sib_rel)
-	for &of in collections.array_alloc_slice(&ix.nth_of) { keyed_free(&of.reach); collections.map_alloc_destroy(&of.reads) }
-	collections.array_alloc_destroy(&ix.nth_of)
-	collections.map_alloc_destroy(&ix.has_classes); collections.map_alloc_destroy(&ix.has_ids); collections.map_alloc_destroy(&ix.has_attrs)
-	for &ha in collections.array_alloc_slice(&ix.has_anchors) {
-		for _me9 in ha.feat.classes.entries { if _me9.state != .Occupied do continue; k := _me9.key; memory.allocator_free_string(context.allocator, k) }
-		for _me10 in ha.feat.ids.entries { if _me10.state != .Occupied do continue; k := _me10.key; memory.allocator_free_string(context.allocator, k) }
-		for _me11 in ha.feat.attrs.entries { if _me11.state != .Occupied do continue; k := _me11.key; memory.allocator_free_string(context.allocator, k) }
-		for _me12 in ha.feat.types.entries { if _me12.state != .Occupied do continue; k := _me12.key; memory.allocator_free_string(context.allocator, k) }
-		if ha.members != nil { collections.map_alloc_destroy(&ha.members.set); collections.array_alloc_destroy(&ha.members.added); collections.array_alloc_destroy(&ha.members.removed); collections.map_alloc_destroy(&ha.members.held); memory.allocator_free_ptr(context.allocator, ha.members) }
-		collections.map_alloc_destroy(&ha.feat.classes); collections.map_alloc_destroy(&ha.feat.ids); collections.map_alloc_destroy(&ha.feat.attrs); collections.map_alloc_destroy(&ha.feat.types)
+	for &of in collections.array_to_slice(&ix.nth_of) { keyed_free(&of.reach); collections.map_destroy(&of.reads) }
+	collections.array_destroy(&ix.nth_of)
+	collections.map_destroy(&ix.has_classes); collections.map_destroy(&ix.has_ids); collections.map_destroy(&ix.has_attrs)
+	for &ha in collections.array_to_slice(&ix.has_anchors) {
+		for _me9 in ha.feat.classes.entries { if _me9.state != .Occupied do continue; k := _me9.key; memory.free_string(k, context.allocator) }
+		for _me10 in ha.feat.ids.entries { if _me10.state != .Occupied do continue; k := _me10.key; memory.free_string(k, context.allocator) }
+		for _me11 in ha.feat.attrs.entries { if _me11.state != .Occupied do continue; k := _me11.key; memory.free_string(k, context.allocator) }
+		for _me12 in ha.feat.types.entries { if _me12.state != .Occupied do continue; k := _me12.key; memory.free_string(k, context.allocator) }
+		if ha.members != nil { collections.map_destroy(&ha.members.set); collections.array_destroy(&ha.members.added); collections.array_destroy(&ha.members.removed); collections.map_destroy(&ha.members.held); memory.free_ptr(ha.members, context.allocator) }
+		collections.map_destroy(&ha.feat.classes); collections.map_destroy(&ha.feat.ids); collections.map_destroy(&ha.feat.attrs); collections.map_destroy(&ha.feat.types)
 	}
-	collections.array_alloc_destroy(&ix.has_anchors)
+	collections.array_destroy(&ix.has_anchors)
 	ix^ = {}
 }
 
 @(private = "file")
 merge :: proc(ix: ^Inv_Index, m: ^collections.Map(string, Reach), key: string, r: Reach) {
-	if old, ok := collections.map_alloc_get(m, key); ok { collections.map_alloc_set(m, key, reach_union(ix.keys, old, r)); return }
-	collections.map_alloc_set(m, strings.clone_or_empty(context.allocator, key), r)
+	if old, ok := collections.map_get(m, key); ok { collections.map_set(m, key, reach_union(ix.keys, old, r)); return }
+	collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), r)
 }
 
 @(private = "file")
 flag :: proc(m: ^collections.Map(string, bool), key: string) {
-	if !collections.map_alloc_has(m, key) { collections.map_alloc_set(m, strings.clone_or_empty(context.allocator, key), true) }
+	if !collections.map_has(m, key) { collections.map_set(m, (strings.clone(key, context.allocator) or_else ""), true) }
 }
 
 @(private = "file")
@@ -373,20 +373,20 @@ inv_index_of :: proc(e: ^Engine, rs: ^Rule_Set) -> ^Inv_Index {
 	ix.ready = true
 	ix.keys = &e.key_sets
 	ix.keys_gen = e.key_sets.gen
-	ix.has_anchors = collections.array_alloc_make(context.allocator, Has_Anchor, 0)
+	ix.has_anchors = collections.array_make(Has_Anchor, 0, context.allocator)
 	inv_visit_index(ix, &rs.index)
 	inv_visit(ix, rs.host_entries)
-	for &ent in collections.array_alloc_slice(&rs.slotted_entries) {
+	for &ent in collections.array_to_slice(&rs.slotted_entries) {
 		analyze_complex(ix, ent.complex, Reach{desc = true}, false, 0)
 		if ent.complex.slotted != nil { analyze_compound(ix, ent.complex.slotted^, Reach{self = true}) }
 	}
-	for &ent in collections.array_alloc_slice(&rs.part_entries) { analyze_complex(ix, ent.complex, Reach{desc = true}, false, 0) }
+	for &ent in collections.array_to_slice(&rs.part_entries) { analyze_complex(ix, ent.complex, Reach{desc = true}, false, 0) }
 	return ix
 }
 
 @(private = "file")
 inv_visit :: proc(ix: ^Inv_Index, list: collections.Array(Entry)) {
-	for &ent in collections.array_alloc_slice(&list) { analyze_complex(ix, ent.complex, Reach{self = true, set = subject_keys(ix.keys, ent.complex)}, false, 0) }
+	for &ent in collections.array_to_slice(&list) { analyze_complex(ix, ent.complex, Reach{self = true, set = subject_keys(ix.keys, ent.complex)}, false, 0) }
 }
 
 @(private = "file")
@@ -504,7 +504,7 @@ positional_add :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 nth_of_add :: proc(ix: ^Inv_Index, list: ^css.Selector_List, back: bool, depth: int, comp: css.Compound, total: Reach) -> bool {
 	// (the same S, from the same edge, in many rules: cnn.com repeats `:nth-last-child(1 of .container)` in rule after rule, and has
 	// `[class]:nth-of-type(1)`, `(2)` and `(3)`: one walk, as far as the farthest reads)
-	for &of in collections.array_alloc_slice(&ix.nth_of) {
+	for &of in collections.array_to_slice(&ix.nth_of) {
 		if of.back != back || (of.list == nil) != (list == nil) || (list != nil && !lists_equal(of.list^, list^)) { continue }
 		keyed_add(ix, &of.reach, comp, total)
 		of.total = reach_union(ix.keys, of.total, total)
@@ -514,14 +514,14 @@ nth_of_add :: proc(ix: ^Inv_Index, list: ^css.Selector_List, back: bool, depth: 
 	if ix.nth_of.count >= NTH_OF_MAX { return false }
 	of := Nth_Of{list = list, back = back, depth = depth, total = total}
 	if list != nil {
-		of.reads = collections.map_alloc_make(context.allocator, string, bool, 0)
+		of.reads = collections.map_make(string, bool, 0, context.allocator)
 		if !local_reads(list^, &of.reads, 0) {
-			collections.map_alloc_destroy(&of.reads)
+			collections.map_destroy(&of.reads)
 			return false
 		}
 	}
 	keyed_add(ix, &of.reach, comp, total)
-	collections.array_alloc_append(&ix.nth_of, of)
+	collections.array_append(&ix.nth_of, of)
 	return true
 }
 
@@ -562,9 +562,9 @@ local_reads :: proc(list: css.Selector_List, reads: ^collections.Map(string, boo
 		for &s in c.compounds[0].simples {
 			#partial switch s.kind {
 			case .Type, .Universal:
-			case .Class: collections.map_alloc_set(reads, "class", true)
-			case .Id: collections.map_alloc_set(reads, "id", true)
-			case .Attribute: collections.map_alloc_set(reads, s.name, true)
+			case .Class: collections.map_set(reads, "class", true)
+			case .Id: collections.map_set(reads, "id", true)
+			case .Attribute: collections.map_set(reads, s.name, true)
 			case .Pseudo_Class:
 				if (s.pseudo != .Not && s.pseudo != .Is && s.pseudo != .Where) || s.list == nil || !local_reads(s.list^, reads, depth + 1) { return false }
 			case: return false
@@ -600,8 +600,8 @@ analyze_simple :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 			attr_dep(ix, s.name, total, true)
 		} else {
 			merge(ix, &ix.by_attr, s.name, total)
-			if !collections.map_alloc_has(&ix.attr_tests, s.name) { collections.map_alloc_set(&ix.attr_tests, strings.clone_or_empty(context.allocator, s.name), collections.array_alloc_make(context.allocator, Attr_Test, 2)) }
-			collections.array_alloc_append((collections.map_alloc_get_ptr(&ix.attr_tests, s.name) or_else nil), Attr_Test{s, total})
+			if !collections.map_has(&ix.attr_tests, s.name) { collections.map_set(&ix.attr_tests, (strings.clone(s.name, context.allocator) or_else ""), collections.array_make(Attr_Test, 2, context.allocator)) }
+			collections.array_append(collections.get_ptr(&ix.attr_tests, s.name), Attr_Test{s, total})
 		}
 		return true
 	case .Nesting:
@@ -650,7 +650,7 @@ analyze_simple :: proc(ix: ^Inv_Index, s: ^css.Simple, comp: css.Compound, total
 						if ok { ha.exact, ha.child_only, ha.chain, ha.cx, ha.arg = true, c.leading == .Child && len(c.compounds) == 1, len(c.compounds) > 1, c, last }
 					}
 				}
-				collections.array_alloc_append(&ix.has_anchors, ha)
+				collections.array_append(&ix.has_anchors, ha)
 			} else {
 				analyze_list(ix, s.list, total, true, depth)
 			}
@@ -786,9 +786,9 @@ key_sets_init :: proc(ks: ^Key_Sets) {
 	if ks.ready { return }
 	_ = base.arena_init_growing(&ks.arena, KEY_SETS_BLOCK)
 	a := base.arena_allocator(&ks.arena)
-	ks.sets = collections.array_alloc_make(a, Key_Set, 0)
-	for &m in ks.single { m = collections.map_alloc_make(a, string, u32, 64) }
-	ks.unions = collections.map_alloc_make(a, u64, u32, 64)
+	ks.sets = collections.array_make(Key_Set, 0, a)
+	for &m in ks.single { m = collections.map_make(string, u32, 64, a) }
+	ks.unions = collections.map_make(u64, u32, 64, a)
 	ks.ready = true
 }
 
@@ -805,10 +805,10 @@ key_sets_union :: proc(ks: ^Key_Sets, x, y: u32) -> u32 {
 	sync.mutex_lock(&ks.mu)
 	defer sync.mutex_unlock(&ks.mu)
 	pair := u64(min(x, y)) << 32 | u64(max(x, y))
-	if n, ok := collections.map_alloc_get(&ks.unions, pair); ok { return n }
-	collections.array_alloc_append(&ks.sets, Key_Set{left = x, right = y})
+	if n, ok := collections.map_get(&ks.unions, pair); ok { return n }
+	collections.array_append(&ks.sets, Key_Set{left = x, right = y})
 	n := u32(ks.sets.count)
-	collections.map_alloc_set(&ks.unions, pair, n)
+	collections.map_set(&ks.unions, pair, n)
 	return n
 }
 
@@ -818,16 +818,16 @@ key_set_each :: proc(ks: ^Key_Sets, n: u32, user: rawptr, each: proc(user: rawpt
 	sync.mutex_lock(&ks.mu)
 	defer sync.mutex_unlock(&ks.mu)
 	if n == 0 || int(n) > ks.sets.count { return }
-	seen := memory.allocator_make_slice(context.temp_allocator, bool, ks.sets.count + 1)   // (the unions share their parts)
-	stack := collections.array_alloc_make(context.temp_allocator, u32, 64)
-	collections.array_alloc_append(&stack, n)
+	seen := (memory.make_slice(bool, ks.sets.count + 1, context.temp_allocator) or_else nil)   // (the unions share their parts)
+	stack := collections.array_make(u32, 64, context.temp_allocator)
+	collections.array_append(&stack, n)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.array_pop(&stack) or_else {})
 		if seen[x] { continue }
 		seen[x] = true
 		s := ks.sets.data[x - 1]
 		if s.left == 0 { each(user, s.key); continue }
-		collections.array_alloc_append_slice(&stack, []u32{s.left, s.right})
+		collections.append_slice(&stack, []u32{s.left, s.right})
 	}
 }
 
@@ -876,11 +876,11 @@ subject_keys :: proc(ks: ^Key_Sets, c: ^css.Complex, depth: int = 0) -> u32 {
 	sync.mutex_lock(&ks.mu)
 	defer sync.mutex_unlock(&ks.mu)
 	key_sets_init(ks)
-	if n, ok := collections.map_alloc_get(&ks.single[best.kind], best.name); ok { return n }
-	name := strings.clone_or_empty(base.arena_allocator(&ks.arena), best.name)
-	collections.array_alloc_append(&ks.sets, Key_Set{key = {best.kind, name}})
+	if n, ok := collections.map_get(&ks.single[best.kind], best.name); ok { return n }
+	name := (strings.clone(best.name, base.arena_allocator(&ks.arena)) or_else "")
+	collections.array_append(&ks.sets, Key_Set{key = {best.kind, name}})
 	n := u32(ks.sets.count)
-	collections.map_alloc_set(&ks.single[best.kind], name, n)
+	collections.map_set(&ks.single[best.kind], name, n)
 	return n
 }
 
@@ -893,7 +893,7 @@ watch_sync :: proc(ix: ^Inv_Index, doc: ^dom.Document, force: bool = false) -> (
 	if !fresh && !force { return }
 	if fresh {
 		dom.watch_reset(doc)
-		for &ha in collections.array_alloc_slice(&ix.has_anchors) {
+		for &ha in collections.array_to_slice(&ix.has_anchors) {
 			m: u64
 			for _me0 in ha.feat.classes.entries { if _me0.state != .Occupied do continue; k := _me0.key; m |= dom.watch_bit(doc, .Class, k) }
 			for _me1 in ha.feat.ids.entries { if _me1.state != .Occupied do continue; k := _me1.key; m |= dom.watch_bit(doc, .Id, k) }
@@ -943,8 +943,8 @@ Members_Index :: struct {
 @(private = "file")
 members_index_add :: proc(x: ^Members_Index, ha: ^Has_Anchor) {
 	put :: proc(m: ^collections.Map(string, collections.Array(^Has_Anchor)), key: string, ha: ^Has_Anchor) {
-		if !collections.map_alloc_has(m, key) { collections.map_alloc_set(m, key, collections.array_alloc_make(context.temp_allocator, ^Has_Anchor, 0)) }
-		collections.array_alloc_append((collections.map_alloc_get_ptr(m, key) or_else nil), ha)
+		if !collections.map_has(m, key) { collections.map_set(m, key, collections.array_make(^Has_Anchor, 0, context.temp_allocator)) }
+		collections.array_append(collections.get_ptr(m, key), ha)
 	}
 	// (the rarest kind of key the compound has)
 	best: ^css.Simple
@@ -956,7 +956,7 @@ members_index_add :: proc(x: ^Members_Index, ha: ^Has_Anchor) {
 		case .Type: if best == nil { best = &sp }
 		}
 	}
-	if best == nil { collections.array_alloc_append(&x.any, ha); return }
+	if best == nil { collections.array_append(&x.any, ha); return }
 	#partial switch best.kind {
 	case .Id:        put(&x.by_id, best.name, ha)
 	case .Class:     put(&x.by_class, best.name, ha)
@@ -968,12 +968,12 @@ members_index_add :: proc(x: ^Members_Index, ha: ^Has_Anchor) {
 // The exact anchors that have their members kept, by the keys of their arguments. In the temporary allocator.
 @(private)
 members_index_make :: proc(ix: ^Inv_Index) -> (keys: Members_Index, any: bool) {
-	keys.by_class = collections.map_alloc_make(context.temp_allocator, string, collections.Array(^Has_Anchor), 0)
-	keys.by_id = collections.map_alloc_make(context.temp_allocator, string, collections.Array(^Has_Anchor), 0)
-	keys.by_attr = collections.map_alloc_make(context.temp_allocator, string, collections.Array(^Has_Anchor), 0)
-	keys.by_tag = collections.map_alloc_make(context.temp_allocator, string, collections.Array(^Has_Anchor), 0)
-	keys.any = collections.array_alloc_make(context.temp_allocator, ^Has_Anchor, 0)
-	for &ha in collections.array_alloc_slice(&ix.has_anchors) {
+	keys.by_class = collections.map_make(string, collections.Array(^Has_Anchor), 0, context.temp_allocator)
+	keys.by_id = collections.map_make(string, collections.Array(^Has_Anchor), 0, context.temp_allocator)
+	keys.by_attr = collections.map_make(string, collections.Array(^Has_Anchor), 0, context.temp_allocator)
+	keys.by_tag = collections.map_make(string, collections.Array(^Has_Anchor), 0, context.temp_allocator)
+	keys.any = collections.array_make(^Has_Anchor, 0, context.temp_allocator)
+	for &ha in collections.array_to_slice(&ix.has_anchors) {
 		if !ha.exact || ha.members == nil { continue }
 		members_index_add(&keys, &ha)
 		any = true
@@ -984,15 +984,15 @@ members_index_make :: proc(ix: ^Inv_Index) -> (keys: Members_Index, any: bool) {
 // Hands `test` the anchors element `h` is a candidate of, list by list.
 @(private)
 members_candidates :: proc(keys: ^Members_Index, h: base.Handle, n: ^dom.Node, user: rawptr, test: proc(user: rawptr, h: base.Handle, list: []^Has_Anchor)) {
-	if keys.any.count > 0 { test(user, h, collections.array_alloc_slice(&keys.any)) }
-	if l, found := collections.map_alloc_get(&keys.by_tag, n.name); found { test(user, h, collections.array_alloc_slice(&l)) }
+	if keys.any.count > 0 { test(user, h, collections.array_to_slice(&keys.any)) }
+	if l, found := collections.map_get(&keys.by_tag, n.name); found { test(user, h, collections.array_to_slice(&l)) }
 	for a in n.attrs {
-		if l, found := collections.map_alloc_get(&keys.by_attr, a.name); found { test(user, h, collections.array_alloc_slice(&l)) }
+		if l, found := collections.map_get(&keys.by_attr, a.name); found { test(user, h, collections.array_to_slice(&l)) }
 		switch a.name {
-		case "id": if l, found := collections.map_alloc_get(&keys.by_id, a.value); found { test(user, h, collections.array_alloc_slice(&l)) }
+		case "id": if l, found := collections.map_get(&keys.by_id, a.value); found { test(user, h, collections.array_to_slice(&l)) }
 		case "class":
 			rest := a.value
-			for c in token_next(&rest) { if l, found := collections.map_alloc_get(&keys.by_class, c); found { test(user, h, collections.array_alloc_slice(&l)) } }
+			for c in token_next(&rest) { if l, found := collections.map_get(&keys.by_class, c); found { test(user, h, collections.array_to_slice(&l)) } }
 		}
 	}
 }
@@ -1000,10 +1000,10 @@ members_candidates :: proc(keys: ^Members_Index, h: base.Handle, n: ^dom.Node, u
 // The members of the exact anchors: one walk of the document.
 @(private = "file")
 members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
-	for &ha in collections.array_alloc_slice(&ix.has_anchors) {
+	for &ha in collections.array_to_slice(&ix.has_anchors) {
 		if !ha.exact { continue }
-		if ha.members == nil { ha.members = memory.allocator_new(context.allocator, Has_Members) }
-		collections.map_alloc_clear(&ha.members.set); collections.array_alloc_clear(&ha.members.added); collections.array_alloc_clear(&ha.members.removed); collections.map_alloc_clear(&ha.members.held)
+		if ha.members == nil { ha.members = (memory.new(Has_Members, context.allocator) or_else nil) }
+		collections.map_clear(&ha.members.set); collections.array_clear(&ha.members.added); collections.array_clear(&ha.members.removed); collections.map_clear(&ha.members.held)
 		ha.members.dirty, ha.members.lost_held, ha.members.head_touched = false, false, false
 	}
 	keys, any := members_index_make(ix)
@@ -1016,20 +1016,20 @@ members_scan :: proc(ix: ^Inv_Index, doc: ^dom.Document) {
 	test :: proc(user: rawptr, h: base.Handle, list: []^Has_Anchor) {
 		s := (^Scan)(user)
 		s.ix.members_tested += len(list)
-		for ha in list { if matches_compound(s.mc, h, ha.arg) { collections.map_alloc_set(&ha.members.set, h, {}) } }
+		for ha in list { if matches_compound(s.mc, h, ha.arg) { collections.map_set(&ha.members.set, h, {}) } }
 	}
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 64)
-	collections.array_alloc_append(&stack, doc.root)
+	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
+	collections.array_append(&stack, doc.root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(doc, h)
 		if n == nil { continue }
 		if n.kind == .Element { members_candidates(&keys, h, n, &scan, test) }
-		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+		for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 	}
-	for &ha in collections.array_alloc_slice(&ix.has_anchors) {
+	for &ha in collections.array_to_slice(&ix.has_anchors) {
 		if !ha.exact || ha.first_mask == 0 { continue }
-		for _me0 in ha.members.set.entries { if _me0.state != .Occupied do continue; x := _me0.key; if chain_head_above(&mc, doc, &ha, dom.get(doc, x).parent) { collections.map_alloc_set(&ha.members.held, x, {}) } }
+		for _me0 in ha.members.set.entries { if _me0.state != .Occupied do continue; x := _me0.key; if chain_head_above(&mc, doc, &ha, dom.get(doc, x).parent) { collections.map_set(&ha.members.held, x, {}) } }
 	}
 }
 

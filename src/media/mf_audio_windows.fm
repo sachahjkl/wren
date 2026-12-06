@@ -66,7 +66,7 @@ mf_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 		if hr_ok(acts[i].ActivateObject(acts[i], &IID_IMFTransform, (^rawptr)(&mft))) && mft != nil { break }
 	}
 	if mft == nil { return nil }
-	a := mem.allocator_new(base.process_allocator(), MF_Audio)
+	a := (mem.new(MF_Audio, base.process_allocator()) or_else nil)
 	a.mft = mft
 	a.track = track_clone(track)
 	a.channels = max(track.channels, 1)
@@ -79,7 +79,7 @@ mf_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 	}
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
 	mft.ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
-	d := mem.allocator_new(base.process_allocator(), Audio_Decoder)
+	d := (mem.new(Audio_Decoder, base.process_allocator()) or_else nil)
 	d.impl = a
 	d.name = "Media Foundation"
 	d.push = mf_audio_push
@@ -106,9 +106,9 @@ mf_audio_input_type :: proc(a: ^MF_Audio, sub: GUID) -> bool {
 		t.SetUINT32(t, &MF_MT_AAC_PAYLOAD_TYPE, 0)   // raw access units
 		t.SetUINT32(t, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)
 		// HEAACWAVEINFO after its WAVEFORMATEX, then the AudioSpecificConfig
-		ud := collections.array_alloc_make(context.temp_allocator, u8, 12 + len(a.track.config))
-		collections.array_alloc_append_slice(&ud, []u8{0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
-		collections.array_alloc_append_slice(&ud, a.track.config)
+		ud := collections.array_make(u8, 12 + len(a.track.config), context.temp_allocator)
+		collections.append_slice(&ud, []u8{0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+		collections.append_slice(&ud, a.track.config)
 		t.SetBlob(t, &MF_MT_USER_DATA, ud.data, u32(ud.count))
 	case .Opus, .FLAC:
 		if len(a.track.config) > 0 { t.SetBlob(t, &MF_MT_USER_DATA, raw_data(a.track.config), u32(len(a.track.config))) }
@@ -170,7 +170,7 @@ mf_audio_push :: proc(d: ^Audio_Decoder, s: ^Sample) -> bool {
 	defer com_release(buf)
 	dst: [^]u8
 	if !hr_ok(buf.Lock(buf, &dst, nil, nil)) { return true }
-	mem.copy_mem(dst, raw_data(s.data), len(s.data))
+	mem.bytes_copy(([^]u8)(dst)[:len(s.data)], ([^]u8)(raw_data(s.data))[:len(s.data)])
 	buf.Unlock(buf)
 	buf.SetCurrentLength(buf, u32(len(s.data)))
 	sample: ^IMFSample
@@ -236,9 +236,9 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 	t: i64
 	have_t := hr_ok(sample.GetSampleTime(sample, &t))
 	pts := have_t ? Time(t * 100) : a.next_pts
-	samples := mem.allocator_make_slice(context.allocator, f32, int(frames * a.channels))
+	samples := (mem.make_slice(f32, int(frames * a.channels), context.allocator) or_else nil)
 	if a.float {
-		mem.copy_mem(raw_data(samples), p, frames * a.channels * 4)
+		mem.bytes_copy(([^]u8)(raw_data(samples))[:frames * a.channels * 4], ([^]u8)(p)[:frames * a.channels * 4])
 	} else {
 		src := ([^]i16)(p)
 		for i in 0 ..< frames * a.channels { samples[i] = f32(src[i]) / 32768 }
@@ -249,11 +249,11 @@ mf_audio_block :: proc(a: ^MF_Audio, sample: ^IMFSample, out: ^Audio_Block) -> b
 		skip = min(frames, int(i64(a.skip_ns) * i64(a.rate) / NS_PER_S))
 		a.skipped = true
 	}
-	if skip >= frames { mem.allocator_free_slice(context.allocator, samples); return false }
+	if skip >= frames { mem.free(samples, context.allocator); return false }
 	if skip > 0 {
-		trimmed := mem.allocator_make_slice(context.allocator, f32, int((frames - skip) * a.channels))
+		trimmed := (mem.make_slice(f32, int((frames - skip) * a.channels), context.allocator) or_else nil)
 		copy(trimmed, samples[skip * a.channels:])
-		mem.allocator_free_slice(context.allocator, samples)
+		mem.free(samples, context.allocator)
 		samples = trimmed
 		pts += Time(i64(skip) * NS_PER_S / i64(a.rate))
 		frames -= skip
@@ -283,11 +283,11 @@ mf_audio_free :: proc(a: ^MF_Audio) {
 		com_release(a.mft)
 	}
 	track_destroy(&a.track)
-	mem.allocator_free_ptr(base.process_allocator(), a)
+	mem.free(a, base.process_allocator())
 }
 
 @(private)
 mf_audio_destroy :: proc(d: ^Audio_Decoder) {
 	mf_audio_free((^MF_Audio)(d.impl))
-	mem.allocator_free_ptr(base.process_allocator(), d)
+	mem.free(d, base.process_allocator())
 }

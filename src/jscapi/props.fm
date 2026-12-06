@@ -365,15 +365,15 @@ JS_GetOwnPropertyNames :: proc "c" (c: ^_Pkg_Context, ptab: ^[^]Property_Enum, p
 	if flags & GPN_STRING_MASK != 0 {filter += {.strings}}
 	if flags & GPN_SYMBOL_MASK != 0 {filter += {.symbols}}
 	if flags & GPN_PRIVATE_MASK != 0 {filter += {.private_}}
-	keys := collections.array_alloc_make(js.tmp(ctx.rt), js.Atom, 16)
+	keys := collections.array_make(js.Atom, 16, js.tmp(ctx.rt))
 	if !js.own_property_keys(ctx, o, &keys, filter) {return -1}
-	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, max(keys.count, 1) * size_of(Property_Enum), JS_ALLOC_ALIGN)
+	raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, max(keys.count, 1) * size_of(Property_Enum), JS_ALLOC_ALIGN)
 	tab := cast([^]Property_Enum)raw
 	n := 0
-	for a in collections.array_alloc_slice(&keys) {
+	for a in collections.to_slice(&keys) {
 		e := js.own_enumerable(ctx, o, a)
 		if e < 0 {
-			mem.allocator_free_ptr(host_allocator, (^u8)(raw))
+			mem.free((^u8)(raw), host_allocator)
 			return -1
 		}
 		enumerable := e == 1
@@ -392,7 +392,7 @@ JS_FreePropertyEnum :: proc "c" (c: ^_Pkg_Context, tab: [^]Property_Enum, len: u
 	context = api_ctx()
 	if tab == nil {return}
 	for i in 0 ..< int(len) {JS_FreeAtom(c, tab[i].atom)}
-	mem.allocator_free_ptr(host_allocator, (^u8)(rawptr(tab)))
+	mem.free((^u8)(rawptr(tab)), host_allocator)
 }
 
 // ---- prototypes ----
@@ -428,7 +428,7 @@ JS_SetPrototype :: proc "c" (c: ^_Pkg_Context, obj: JSValue, proto_val: JSValue)
 @(private)
 args_of :: proc(rt: ^js.Runtime, argc: i32, argv: [^]JSValue, buf: []js.Value) -> []js.Value {
 	vals := buf
-	if int(argc) > len(buf) {vals = mem.allocator_make_slice(js.tmp(rt), js.Value, int(argc))}
+	if int(argc) > len(buf) {vals = (mem.make_slice(js.Value, int(argc), js.tmp(rt)) or_else nil)}
 	vals = vals[:argc]
 	for i in 0 ..< int(argc) {vals[i] = dec(argv[i])}
 	return vals
@@ -569,8 +569,8 @@ JS_WriteObject :: proc "c" (c: ^_Pkg_Context, psize: ^uint, obj: JSValue, flags:
 		}
 		if b != nil {
 			image := b.store.buf
-			raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(host_allocator, len(image), JS_ALLOC_ALIGN)
-			mem.copy_mem(raw, raw_data(image), len(image))
+			raw, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocate_bytes(_sz, _al, _a); return raw_data(_b), _e })(host_allocator, len(image), JS_ALLOC_ALIGN)
+			mem.bytes_copy(([^]u8)(raw)[:len(image)], ([^]u8)(raw_data(image))[:len(image)])
 			if psize != nil {psize^ = uint(len(image))}
 			return cast([^]u8)raw
 		}

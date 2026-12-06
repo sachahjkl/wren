@@ -5,7 +5,7 @@
 
 #import "std:strings"
 #import "std:testing"
-vmem :: #import "std:os"
+#import "std:memory"
 #import "std:collections"
 #import "std:os"
 fmt :: #import "std:format"
@@ -22,9 +22,9 @@ module web {
 
 @(private = "file")
 load_text :: proc(texts: ..string) -> ^Api {
-	files := collections.array_alloc_make(context.temp_allocator, File_Source, 0)
-	for t, i in texts { collections.array_alloc_append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
-	return load(collections.array_alloc_slice(&files))
+	files := collections.array_make(File_Source, 0, context.temp_allocator)
+	for t, i in texts { collections.append(&files, File_Source{name = i == 0 ? "a.widl" : "b.widl", text = t}) }
+	return load(collections.to_slice(&files))
 }
 
 @(private = "file")
@@ -32,11 +32,11 @@ expect_error :: proc(t: ^testing.T, want: string, texts: ..string, loc := #calle
 	api := load_text(..texts)
 	defer destroy(api)
 	found := false
-	for d in collections.array_alloc_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
+	for d in collections.to_slice(&api.diags) { if strings.contains(d.msg, want) { found = true } }
 	if !found {
-		got := strings.allocator_builder_make(context.temp_allocator)
-		for d in collections.array_alloc_slice(&api.diags) { strings.allocator_builder_append_string(&got, d.msg); strings.allocator_builder_append_string(&got, "; ") }
-		testing.expectf(t, false, "expected an error containing %q, got: %s", fmt.value(want), fmt.value(strings.allocator_builder_to_string(&got)), loc = loc)
+		got := strings.builder_make(0, context.temp_allocator)
+		for d in collections.to_slice(&api.diags) { strings.builder_write_string(&got, d.msg); strings.builder_write_string(&got, "; ") }
+		testing.expectf(t, false, "expected an error containing {:q}, got: {}", want, strings.to_string(&got), loc = loc)
 	}
 }
 
@@ -60,12 +60,12 @@ module things {
 }
 `)
 	defer destroy(api)
-	testing.expectf(t, api.diags.count == 0, "no diagnostics: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(api.diags.count))))
+	testing.expectf(t, api.diags.count == 0, "no diagnostics: {}", fmt.temp("[len={}]", api.diags.count))
 	if api.diags.count > 0 { return }
 	testing.expect_value(t, api.functions.count, 6)
 	testing.expect_value(t, api.exports.count, 1)
 	testing.expect_value(t, api.callbacks.count, 1)
-	kind := collections.map_alloc_get_or_zero(&api.types, "Kind")
+	kind := (collections.get(&api.types, "Kind") or_else {})
 	testing.expect(t, kind.members[1].value == 5 && kind.members[2].value == 6, "enum values follow the explicit ones")
 
 	make_fn := api.functions.data[0]
@@ -80,9 +80,9 @@ module things {
 	testing.expect(t, len(poke.imports) == 2 && poke.imports[0] == "One_poke" && poke.host_name == "things_poke" && poke.effects, "[On] and [Effects]")
 	count := api.functions.data[5]
 	testing.expect_value(t, count.abi.params.count, 3)   // a struct by value: one value per field
-	size, align := struct_layout(collections.map_alloc_get_or_zero(&api.types, "Pair"), nil)
+	size, align := struct_layout((collections.get(&api.types, "Pair") or_else {}), nil)
 	testing.expect(t, size == 12 && align == 4, "C layout of a struct")
-	testing.expect(t, handle_checker(collections.map_alloc_get_or_zero(&api.types, "Thing")) == collections.map_alloc_get_or_zero(&api.types, "Thing"), "a handle with a lookup checks itself")
+	testing.expect(t, handle_checker((collections.get(&api.types, "Thing") or_else {})) == (collections.get(&api.types, "Thing") or_else {}), "a handle with a lookup checks itself")
 }
 
 @(test)
@@ -122,11 +122,11 @@ generation_is_deterministic :: proc(t: ^testing.T) {
 	testing.expect(t, a.diags.count == 0 && b.diags.count == 0, "valid")
 	if a.diags.count > 0 { return }
 	// the generated texts are the caller's: this test's arena
-	out: vmem.Growing_Arena
-	defer vmem.growing_arena_destroy(&out)
-	_ctx_0 := context; _ctx_0.allocator = vmem.growing_arena_allocator(&out); context = _ctx_0
+	out := memory.growing_arena_make(os.heap_allocator())
+	defer memory.destroy(&out)
+	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0
 	testing.expect(t, emit_host(a, cfg) == emit_host(b, cfg), "host output is stable")
-	for m, i in collections.array_alloc_slice(&a.modules) { testing.expect(t, emit_guest_module(a, {package_name = "web"}, m) == emit_guest_module(b, {package_name = "web"}, b.modules.data[i]), "guest output is stable") }
+	for m, i in collections.to_slice(&a.modules) { testing.expect(t, emit_guest_module(a, {package_name = "web"}, m) == emit_guest_module(b, {package_name = "web"}, b.modules.data[i]), "guest output is stable") }
 	da, db := emit_docs(a, cfg, {}), emit_docs(b, cfg, {})
 	for f, i in da { testing.expect(t, f.text == db[i].text, "docs are stable") }
 	ca, cb := emit_conformance(a, "g", "h"), emit_conformance(b, "g", "h")
@@ -148,11 +148,11 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	testing.expect(t, api.diags.count == 0 && clash.diags.count == 0, "valid")
 	if api.diags.count > 0 || clash.diags.count > 0 { return }
 	// the generated texts are the caller's: this test's arena
-	out: vmem.Growing_Arena
-	defer vmem.growing_arena_destroy(&out)
-	_ctx_0 := context; _ctx_0.allocator = vmem.growing_arena_allocator(&out); context = _ctx_0
+	out := memory.growing_arena_make(os.heap_allocator())
+	defer memory.destroy(&out)
+	_ctx_0 := context; _ctx_0.allocator = memory.allocator(&out); context = _ctx_0
 	cfg := Guest_Config{collection = "wren", packages = {{name = "core", modules = {"web"}}}}
-	for m in collections.array_alloc_slice(&api.modules) {
+	for m in collections.to_slice(&api.modules) {
 		if m.name != "thing" { continue }
 		text := emit_guest_module(api, cfg, m)
 		testing.expect(t, strings.contains(text, "package thing\n"), "a module is the package of its name")
@@ -168,5 +168,5 @@ guest_packages_qualify_and_import :: proc(t: ^testing.T) {
 	testing.expect(t, guest_name("fetch", "Fetch_map") == "Fetch_map", "a keyword keeps its prefix")
 	testing.expect(t, len(guest_name_clashes(api, cfg)) == 0, "no two names alike")
 	found := guest_name_clashes(clash, cfg)
-	testing.expectf(t, len(found) == 1 && strings.contains(found[0], "thing.count"), "a dropped prefix onto another function's name: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(found)))))
+	testing.expectf(t, len(found) == 1 && strings.contains(found[0], "thing.count"), "a dropped prefix onto another function's name: {}", fmt.temp("[len={}]", len(found)))
 }

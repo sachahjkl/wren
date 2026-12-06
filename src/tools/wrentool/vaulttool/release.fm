@@ -39,7 +39,7 @@ SOURCE_NAME :: "wren-vault-SOURCE.txt"
 cargo_version_set :: proc(text, version: string, allocator: Allocator = context.allocator) -> (out: string, ok: bool) {
 	start, end, found := cargo_version_span(text)
 	if !found { return "", false }
-	return (strings.concatenate(allocator, []string{text[:start], version, text[end:]}) or_else ""), true
+	return (strings.concatenate([]string{text[:start], version, text[end:]}, allocator) or_else ""), true
 }
 
 // The version of [package] in a Cargo.toml.
@@ -66,13 +66,13 @@ cargo_version_span :: proc(text: string) -> (start, end: int, ok: bool) {
 
 // The entry of the package `name` in a Cargo.lock set to `version`.
 lock_version_set :: proc(text, name, version: string, allocator: Allocator = context.allocator) -> (out: string, ok: bool) {
-	head := fmt.printf_alloc(context.temp_allocator, "[[package]]\nname = \"%s\"\nversion = \"", fmt.value(name))
+	head := fmt.temp("[[package]]\nname = \"{}\"\nversion = \"", name)
 	at := strings.index_string(text, head)
 	if at < 0 { return "", false }
 	start := at + len(head)
 	close := strings.index_byte(text[start:], '"')
 	if close <= 0 { return "", false }
-	return (strings.concatenate(allocator, []string{text[:start], version, text[start + close:]}) or_else ""), true
+	return (strings.concatenate([]string{text[:start], version, text[start + close:]}, allocator) or_else ""), true
 }
 
 @(private = "file")
@@ -80,20 +80,20 @@ prepare :: proc(args: []string) -> int {
 	if len(args) != 1 || !update.version_valid(args[0]) { _ = os.write_standard_error("wrentool vault prepare <X.Y.Z>\n"); return 2 }
 	version := args[0]
 	src := deps.vault_source()
-	toml_path, lock_path := fmt.printf_alloc(context.temp_allocator, "%s/Cargo.toml", fmt.value(src)), fmt.printf_alloc(context.temp_allocator, "%s/Cargo.lock", fmt.value(src))
-	toml, e1 := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, toml_path)
-	lock, e2 := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, lock_path)
-	if e1 != .None || e2 != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no wren-vault checkout in %s (Cargo.toml, Cargo.lock; set %s)\n", fmt.value(src), fmt.value(deps.VAULT_SOURCE_ENV))); return 1 }
+	toml_path, lock_path := fmt.temp("{}/Cargo.toml", src), fmt.temp("{}/Cargo.lock", src)
+	toml, e1 := os.read_entire_file(toml_path, context.temp_allocator)
+	lock, e2 := os.read_entire_file(lock_path, context.temp_allocator)
+	if e1 != .None || e2 != .None { _ = os.write_standard_error(fmt.to_string("no wren-vault checkout in {} (Cargo.toml, Cargo.lock; set {})\n", src, deps.VAULT_SOURCE_ENV)); return 1 }
 	new_toml, ok1 := cargo_version_set(string(toml), version, context.temp_allocator)
 	new_lock, ok2 := lock_version_set(string(lock), vault_pin.PRODUCT.name, version, context.temp_allocator)
 	if !ok1 || !ok2 { _ = os.write_standard_error("the version of wren-vault is not found in Cargo.toml or Cargo.lock\n"); return 1 }
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	code := changelog.execute({"-Assemble", "-Version", version, "-Root", src, "-Repo", REPOSITORY_URL}, &out)
-	_ = os.write_standard_output(strings.allocator_builder_to_string(&out))
+	_ = os.write_standard_output(strings.to_string(&out))
 	if code != 0 { return code }
-	if !os.write_entire_file(toml_path, transmute([]u8)(new_toml)) || !os.write_entire_file(lock_path, transmute([]u8)(new_lock)) { _ = os.write_standard_error("cannot write Cargo.toml or Cargo.lock\n"); return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s, %s: version %s\n", fmt.value(toml_path), fmt.value(lock_path), fmt.value(version)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\nnext, in %s:\n  git commit -am \"Release %s\"\n  git tag -a v%s -m \"wren-vault %s\"\n  git push origin HEAD v%s\nthe release workflow builds, signs and publishes it; then, here: wrentool vault pin %s\n", fmt.value(src), fmt.value(version), fmt.value(version), fmt.value(version), fmt.value(version), fmt.value(version)))
+	if os.write_entire_file(toml_path, transmute([]u8)(new_toml)) != .None || os.write_entire_file(lock_path, transmute([]u8)(new_lock)) != .None { _ = os.write_standard_error("cannot write Cargo.toml or Cargo.lock\n"); return 1 }
+	_ = os.write_standard_output(fmt.to_string("{}, {}: version {}\n", toml_path, lock_path, version))
+	_ = os.write_standard_output(fmt.to_string("\nnext, in {}:\n  git commit -am \"Release {}\"\n  git tag -a v{} -m \"wren-vault {}\"\n  git push origin HEAD v{}\nthe release workflow builds, signs and publishes it; then, here: wrentool vault pin {}\n", src, version, version, version, version, version))
 	return 0
 }
 
@@ -102,9 +102,9 @@ check_release :: proc(args: []string) -> int {
 	if len(args) != 1 || !update.version_valid(strings.trim_prefix(args[0], "v")) { _ = os.write_standard_error("wrentool vault check-release <X.Y.Z>\n"); return 2 }
 	version := strings.trim_prefix(args[0], "v")
 	src := deps.vault_source()
-	toml, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/Cargo.toml", fmt.value(src)))
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no Cargo.toml in %s\n", fmt.value(src))); return 1 }
-	if got := cargo_version(string(toml)); got != version { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "Cargo.toml says version %s, not %s (wrentool vault prepare %s)\n", fmt.value(got), fmt.value(version), fmt.value(version))); return 1 }
+	toml, err := os.read_entire_file(fmt.temp("{}/Cargo.toml", src), context.temp_allocator)
+	if err != .None { _ = os.write_standard_error(fmt.to_string("no Cargo.toml in {}\n", src)); return 1 }
+	if got := cargo_version(string(toml)); got != version { _ = os.write_standard_error(fmt.to_string("Cargo.toml says version {}, not {} (wrentool vault prepare {})\n", got, version, version)); return 1 }
 	return changelog.check_release(src, version, REPOSITORY_URL) ? 0 : 1
 }
 
@@ -115,27 +115,27 @@ check_release :: proc(args: []string) -> int {
 // `product`'s public key (which must be the seed's), and SHA256SUMS.txt. "" when all is written, else why not.
 sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, published: string) -> (problem: string) {
 	seed := seed
-	if !update.version_valid(version) { return fmt.printf_alloc(context.temp_allocator, "%q is not an X.Y.Z version", fmt.value(version)) }
+	if !update.version_valid(version) { return fmt.temp("{:q} is not an X.Y.Z version", version) }
 	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
 	if product.public_key == "" { return "no public key is built in (src/vault/pin/pin.fm): wrentool update keygen -Product wren-vault" }
-	if pub != product.public_key { return fmt.printf_alloc(context.temp_allocator, "the key that signs (%s) is not the one built in (%s): no pin could check this release", fmt.value(pub), fmt.value(product.public_key)) }
-	sums := strings.allocator_builder_make(context.temp_allocator)
+	if pub != product.public_key { return fmt.temp("the key that signs ({}) is not the one built in ({}): no pin could check this release", pub, product.public_key) }
+	sums := strings.builder_make(0, context.temp_allocator)
 	for platform in update.PLATFORMS {
 		name := update.expected_file_name(product, version, platform, context.temp_allocator)
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(name)))
-		if err != .None { return fmt.printf_alloc(context.temp_allocator, "%s/%s is missing", fmt.value(dir), fmt.value(name)) }
-		if !update.is_program(data, platform) { return fmt.printf_alloc(context.temp_allocator, "%s is not a program of %s", fmt.value(name), fmt.value(platform)) }
+		data, err := os.read_entire_file(fmt.temp("{}/{}", dir, name), context.temp_allocator)
+		if err != .None { return fmt.temp("{}/{} is missing", dir, name) }
+		if !update.is_program(data, platform) { return fmt.temp("{} is not a program of {}", name, platform) }
 		m := update.manifest_of(product, data, {version = version, platform = platform, published = published}, context.temp_allocator)
 		bytes := update.manifest_bytes(product, m, context.temp_allocator)
 		sig, signed := update.sign(product, seed[:], bytes, context.temp_allocator)
 		if !signed { return "cannot sign with this key" }
-		if _, e := update.verify(product, bytes, sig, {platform = platform}, context.temp_allocator); e != .None { return fmt.printf_alloc(context.temp_allocator, "the manifest of %s does not verify: %s", fmt.value(platform), fmt.value(update.error_text(e))) }
-		path := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(update.manifest_name(platform, "", context.temp_allocator)))
-		if !os.write_entire_file(path, bytes) || !os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s.sig", fmt.value(path)), transmute([]u8)(fmt.printf_alloc(context.temp_allocator, "%s\n", fmt.value(sig)))) { return fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(path)) }
-		fmt.printf_builder(&sums, "%s  %s\n", fmt.value(m.sha256), fmt.value(name))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %s, %d bytes, sha256 %s, signed\n", fmt.value(path), fmt.value(name), fmt.value(m.size), fmt.value(m.sha256)))
+		if _, e := update.verify(product, bytes, sig, {platform = platform}, context.temp_allocator); e != .None { return fmt.temp("the manifest of {} does not verify: {}", platform, update.error_text(e)) }
+		path := fmt.temp("{}/{}", dir, update.manifest_name(platform, "", context.temp_allocator))
+		if os.write_entire_file(path, bytes) != .None || os.write_entire_file(fmt.temp("{}.sig", path), transmute([]u8)(fmt.temp("{}\n", sig))) != .None { return fmt.temp("cannot write {}", path) }
+		fmt.write(&sums, "{}  {}\n", m.sha256, name)
+		_ = os.write_standard_output(fmt.to_string("{}: {}, {} bytes, sha256 {}, signed\n", path, name, m.size, m.sha256))
 	}
-	if !os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(SUMS_FILE)), transmute([]u8)(strings.allocator_builder_to_string(&sums))) { return fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(SUMS_FILE)) }
+	if os.write_entire_file(fmt.temp("{}/{}", dir, SUMS_FILE), transmute([]u8)(strings.to_string(&sums))) != .None { return fmt.temp("cannot write {}", SUMS_FILE) }
 	return ""
 }
 
@@ -144,16 +144,16 @@ sign_release :: proc(product: update.Product, seed: [32]byte, dir, version, publ
 seed_chosen :: proc(file: string) -> (seed: [32]byte, ok: bool) {
 	text := ""
 	if file != "" {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, file)
-		if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot read %s\n", fmt.value(file))); return }
-		for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		data, err := os.read_entire_file(file, context.temp_allocator)
+		if err != .None { _ = os.write_standard_error(fmt.to_string("cannot read {}\n", file)); return }
+		for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 			l := strings.trim_space(line)
 			if l != "" && l[0] != '#' { text = l; break }
 		}
 	} else {
-		text = strings.trim_space(os.get_env(context.temp_allocator, KEY_ENV))
+		text = strings.trim_space(os.get_env(KEY_ENV, context.temp_allocator))
 	}
-	if text == "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no key: pass -Private FILE or set %s\n", fmt.value(KEY_ENV))); return }
+	if text == "" { _ = os.write_standard_error(fmt.to_string("no key: pass -Private FILE or set {}\n", KEY_ENV)); return }
 	seed, ok = signing.key_decode(text)
 	if !ok { _ = os.write_standard_error("the key is not an Ed25519 seed (32 bytes of base64url)\n") }
 	return
@@ -161,8 +161,8 @@ seed_chosen :: proc(file: string) -> (seed: [32]byte, ok: bool) {
 
 @(private = "file")
 today :: proc() -> string {
-	y, m, d := time.time_date(time.now())
-	return fmt.printf_alloc(context.temp_allocator, "%04d-%02d-%02d", fmt.value(y), fmt.value(int(m)), fmt.value(d))
+	y, m, d := time.date(time.instant_now())
+	return fmt.temp("{:04d}-{:02d}-{:02d}", y, int(m), d)
 }
 
 @(private = "file")
@@ -173,7 +173,7 @@ sign :: proc(args: []string) -> int {
 	if dir == "" || version == "" { _ = os.write_standard_error("wrentool vault sign -Dir d -Version X.Y.Z [-Private FILE]\n"); return 2 }
 	seed, got := seed_chosen(tooling.flag(f, "-Private"))
 	if !got { return 1 }
-	if problem := sign_release(vault_pin.PRODUCT, seed, dir, version, today()); problem != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "vault sign: %s\n", fmt.value(problem))); return 1 }
+	if problem := sign_release(vault_pin.PRODUCT, seed, dir, version, today()); problem != "" { _ = os.write_standard_error(fmt.to_string("vault sign: {}\n", problem)); return 1 }
 	return 0
 }
 
@@ -190,15 +190,15 @@ Signed_Manifest :: struct {
 // The pin of `version` from its release's signed manifests, one per platform: each signed by `product`'s key, for its
 // platform, of that version and named as its program. Its strings are in `allocator`.
 pin_of :: proc(product: update.Product, version: string, signed: []Signed_Manifest, allocator: Allocator = context.allocator) -> (p: vault_pin.Pin, problem: string) {
-	if !update.version_valid(version) { return {}, fmt.printf_alloc(context.temp_allocator, "%q is not an X.Y.Z version", fmt.value(version)) }
+	if !update.version_valid(version) { return {}, fmt.temp("{:q} is not an X.Y.Z version", version) }
 	if len(signed) != len(update.PLATFORMS) { return {}, "a manifest is missing" }
-	p.version = strings.clone_or_empty(allocator, version)
+	p.version = (strings.clone(version, allocator) or_else "")
 	for s, i in signed {
 		m, err := update.verify(product, s.manifest, s.signature, {platform = s.platform}, context.temp_allocator)
-		if err != .None { return {}, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(s.platform), fmt.value(update.error_text(err))) }
-		if m.version != version { return {}, fmt.printf_alloc(context.temp_allocator, "%s: the manifest is of version %s, not %s", fmt.value(s.platform), fmt.value(m.version), fmt.value(version)) }
-		if m.file != update.expected_file_name(product, version, s.platform, context.temp_allocator) { return {}, fmt.printf_alloc(context.temp_allocator, "%s: the manifest names %s", fmt.value(s.platform), fmt.value(m.file)) }
-		p.assets[i] = {platform = strings.clone_or_empty(allocator, s.platform), size = m.size, sha256 = strings.clone_or_empty(allocator, m.sha256)}
+		if err != .None { return {}, fmt.temp("{}: {}", s.platform, update.error_text(err)) }
+		if m.version != version { return {}, fmt.temp("{}: the manifest is of version {}, not {}", s.platform, m.version, version) }
+		if m.file != update.expected_file_name(product, version, s.platform, context.temp_allocator) { return {}, fmt.temp("{}: the manifest names {}", s.platform, m.file) }
+		p.assets[i] = {platform = (strings.clone(s.platform, allocator) or_else ""), size = m.size, sha256 = (strings.clone(m.sha256, allocator) or_else "")}
 	}
 	return p, ""
 }
@@ -210,24 +210,24 @@ pin :: proc(args: []string) -> int {
 	f, ok := tooling.parse_flags(args[1:], "-Folder=")
 	if !ok { return 2 }
 	folder := tooling.flag(f, "-Folder", vault_pin.release_folder(version, context.temp_allocator))
-	tmp := fmt.printf_alloc(context.temp_allocator, "build/vault/pin-%s", fmt.value(version))
-	_ = os.make_directory_all_err(tmp)
-	signed := collections.array_alloc_make(context.temp_allocator, Signed_Manifest, 0)
+	tmp := fmt.temp("build/vault/pin-{}", version)
+	_ = os.make_directory_all(tmp)
+	signed := collections.array_make(Signed_Manifest, 0, context.temp_allocator)
 	for platform in update.PLATFORMS {
 		name := update.manifest_name(platform, "", context.temp_allocator)
-		paths := [2]string{fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(tmp), fmt.value(name)), fmt.printf_alloc(context.temp_allocator, "%s/%s.sig", fmt.value(tmp), fmt.value(name))}
+		paths := [2]string{fmt.temp("{}/{}", tmp, name), fmt.temp("{}/{}.sig", tmp, name)}
 		for path, i in paths {
-			url := fmt.printf_alloc(context.temp_allocator, "%s%s%s", fmt.value(folder), fmt.value(name), fmt.value(i == 1 ? ".sig" : ""))
-			if !curl(url, path) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot download %s\n", fmt.value(url))); return 1 }
+			url := fmt.temp("{}{}{}", folder, name, i == 1 ? ".sig" : "")
+			if !curl(url, path) { _ = os.write_standard_error(fmt.to_string("cannot download {}\n", url)); return 1 }
 		}
-		manifest, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, paths[0])
-		sig, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, paths[1])
-		collections.array_alloc_append(&signed, Signed_Manifest{platform = platform, manifest = manifest, signature = string(sig)})
+		manifest, _ := os.read_entire_file(paths[0], context.temp_allocator)
+		sig, _ := os.read_entire_file(paths[1], context.temp_allocator)
+		collections.append(&signed, Signed_Manifest{platform = platform, manifest = manifest, signature = string(sig)})
 	}
-	p, problem := pin_of(vault_pin.PRODUCT, version, collections.array_alloc_slice(&signed), context.temp_allocator)
-	if problem != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "vault pin: %s\n", fmt.value(problem))); return 1 }
-	if !os.write_entire_file(vault_pin.FILE_NAME, transmute([]u8)vault_pin.text_of(p, context.temp_allocator)) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "cannot write %s\n", fmt.value(vault_pin.FILE_NAME))); return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s:\n%s\ncommit it with the change that needs this helper\n", fmt.value(vault_pin.FILE_NAME), fmt.value(vault_pin.text_of(p, context.temp_allocator))))
+	p, problem := pin_of(vault_pin.PRODUCT, version, collections.to_slice(&signed), context.temp_allocator)
+	if problem != "" { _ = os.write_standard_error(fmt.to_string("vault pin: {}\n", problem)); return 1 }
+	if os.write_entire_file(vault_pin.FILE_NAME, transmute([]u8)vault_pin.text_of(p, context.temp_allocator)) != .None { _ = os.write_standard_error(fmt.to_string("cannot write {}\n", vault_pin.FILE_NAME)); return 1 }
+	_ = os.write_standard_output(fmt.to_string("{}:\n{}\ncommit it with the change that needs this helper\n", vault_pin.FILE_NAME, vault_pin.text_of(p, context.temp_allocator)))
 	return 0
 }
 
@@ -245,37 +245,37 @@ Bundle_File :: struct { from, name: string }
 // The files the package puts beside the browser, in `dir` (what fetch wrote): the program, its licence, its source note.
 bundle_files :: proc(dir, platform: string, allocator: Allocator = context.allocator) -> []Bundle_File {
 	program := platform == update.PLATFORM_WINDOWS_X64 ? "wren-vault.exe" : "wren-vault"
-	files := memory.allocator_make_slice(allocator, Bundle_File, 3)
-	files[0] = {fmt.printf_alloc(allocator, "%s/%s", fmt.value(dir), fmt.value(program)), program}
-	files[1] = {fmt.printf_alloc(allocator, "%s/%s", fmt.value(dir), fmt.value(LICENSE_NAME)), LICENSE_NAME}
-	files[2] = {fmt.printf_alloc(allocator, "%s/%s", fmt.value(dir), fmt.value(SOURCE_NAME)), SOURCE_NAME}
+	files := (memory.make_slice(Bundle_File, 3, allocator) or_else nil)
+	files[0] = {fmt.to_string("{}/{}", dir, program, allocator = allocator), program}
+	files[1] = {fmt.to_string("{}/{}", dir, LICENSE_NAME, allocator = allocator), LICENSE_NAME}
+	files[2] = {fmt.to_string("{}/{}", dir, SOURCE_NAME, allocator = allocator), SOURCE_NAME}
 	return files
 }
 
 // What the source note says: the program is a separate one, its licence, where its source is.
 source_note :: proc(version: string, allocator: Allocator = context.allocator) -> string {
-	return fmt.printf_alloc(allocator, `wren-vault %s, the helper of Wren's Vault
+	return fmt.to_string(`wren-vault {}, the helper of Wren's Vault
 
 wren-vault is a separate program, under the GNU General Public License version 3 only (wren-vault-LICENSE.txt).
 Wren starts it and talks to it through a pipe; it contains no code of Wren, and Wren contains none of it.
 
-Its complete source, the one this program was built from, is the tag v%s of %s:
-  %s
+Its complete source, the one this program was built from, is the tag v{} of {}:
+  {}
 It is built with: cargo build --release --locked (its README says more).
-`, fmt.value(version), fmt.value(version), fmt.value(REPOSITORY_URL), fmt.value(vault_pin.source_url(version, context.temp_allocator)))
+`, version, version, REPOSITORY_URL, vault_pin.source_url(version, context.temp_allocator), allocator = allocator)
 }
 
 // The pin of the checkout (vault.version), and its program of `platform`. `problem`: why there is none.
 @(private = "file")
 pin_read :: proc(platform: string) -> (p: vault_pin.Pin, a: vault_pin.Asset, problem: string) {
-	text, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, vault_pin.FILE_NAME)
-	if err != .None { return {}, {}, fmt.printf_alloc(context.temp_allocator, "%s is missing", fmt.value(vault_pin.FILE_NAME)) }
+	text, err := os.read_entire_file(vault_pin.FILE_NAME, context.temp_allocator)
+	if err != .None { return {}, {}, fmt.temp("{} is missing", vault_pin.FILE_NAME) }
 	bad: string
 	p, bad = vault_pin.parse(string(text))
-	if bad != "" { return {}, {}, fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(vault_pin.FILE_NAME), fmt.value(bad)) }
+	if bad != "" { return {}, {}, fmt.temp("{}: {}", vault_pin.FILE_NAME, bad) }
 	pinned: bool
 	a, pinned = vault_pin.asset_of(p, platform)
-	if !pinned { return {}, {}, fmt.printf_alloc(context.temp_allocator, "%s pins no program for %s: wrentool vault pin <version> after its release", fmt.value(vault_pin.FILE_NAME), fmt.value(platform)) }
+	if !pinned { return {}, {}, fmt.temp("{} pins no program for {}: wrentool vault pin <version> after its release", vault_pin.FILE_NAME, platform) }
 	return p, a, ""
 }
 
@@ -290,16 +290,16 @@ pin_names :: proc(platform: string) -> (problem: string) {
 fetch_pinned :: proc(platform: string, dir: string = "") -> (out: string, problem: string) {
 	p, a, why := pin_read(platform)
 	if why != "" { return "", why }
-	out = dir != "" ? dir : fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(PINNED_DIR), fmt.value(p.version))
+	out = dir != "" ? dir : fmt.temp("{}/{}", PINNED_DIR, p.version)
 	files := bundle_files(out, platform, context.temp_allocator)
-	url := fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(vault_pin.release_folder(p.version, context.temp_allocator)), fmt.value(vault_pin.file_name(p.version, platform, context.temp_allocator)))
+	url := fmt.temp("{}{}", vault_pin.release_folder(p.version, context.temp_allocator), vault_pin.file_name(p.version, platform, context.temp_allocator))
 	if !tooling.download_pinned(url, files[0].from, a.sha256) { return "", "the pinned helper could not be fetched" }
 	#if target.OS != .Windows { _ = tooling.run({command = {"chmod", "+x", files[0].from}}) }
-	if !os.path_exists(files[1].from) {
-		licence := fmt.printf_alloc(context.temp_allocator, "https://raw.githubusercontent.com/%s/v%s/LICENSE", fmt.value(vault_pin.REPOSITORY), fmt.value(p.version))
-		if !curl(licence, files[1].from) { _ = os.remove(files[1].from); return "", fmt.printf_alloc(context.temp_allocator, "cannot download %s", fmt.value(licence)) }
+	if !os.exists(files[1].from) {
+		licence := fmt.temp("https://raw.githubusercontent.com/{}/v{}/LICENSE", vault_pin.REPOSITORY, p.version)
+		if !curl(licence, files[1].from) { _ = os.remove(files[1].from); return "", fmt.temp("cannot download {}", licence) }
 	}
-	if !os.write_entire_file(files[2].from, transmute([]u8)(source_note(p.version, context.temp_allocator))) { return "", "cannot write the source note" }
+	if os.write_entire_file(files[2].from, transmute([]u8)(source_note(p.version, context.temp_allocator))) != .None { return "", "cannot write the source note" }
 	return out, ""
 }
 
@@ -309,8 +309,8 @@ fetch :: proc(args: []string) -> int {
 	if !ok { return 2 }
 	platform := tooling.flag(f, "-Platform", update.PLATFORM)
 	out, problem := fetch_pinned(platform, tooling.flag(f, "-Out"))
-	if problem != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "vault fetch: %s\n", fmt.value(problem))); return 1 }
-	for b in bundle_files(out, platform, context.temp_allocator) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value((proc(_p: string, _a: Allocator) -> string { _buf := memory.allocator_make_slice(_a, u8, len(_p) + 64); _ar := memory.arena_make(_buf); _s, _ok := filepath.normalize(&_ar, _p); return _ok ? _s : _p })(b.from, context.temp_allocator)))) }
+	if problem != "" { _ = os.write_standard_error(fmt.to_string("vault fetch: {}\n", problem)); return 1 }
+	for b in bundle_files(out, platform, context.temp_allocator) { _ = os.write_standard_output(fmt.to_string("{}\n", filepath.normalize(b.from, context.temp_allocator))) }
 	return 0
 }
 

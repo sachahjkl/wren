@@ -52,10 +52,10 @@ bookmarks_bar_toggle :: proc(app: ^App) {
 // The bar's items: the bar folder's children, in order (indexes into app.bms.items).
 @(private = "file")
 bar_items :: proc(app: ^App) -> []int {
-	out := collections.array_alloc_make(context.temp_allocator, int, 0)
-	if app.bms.toolbar == 0 { return collections.array_alloc_slice(&out) }
-	for b, i in collections.array_alloc_slice(&app.bms.items) { if b.parent == app.bms.toolbar { collections.array_alloc_append(&out, i) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(int, 0, context.temp_allocator)
+	if app.bms.toolbar == 0 { return collections.to_slice(&out) }
+	for b, i in collections.to_slice(&app.bms.items) { if b.parent == app.bms.toolbar { collections.append(&out, i) } }
+	return collections.to_slice(&out)
 }
 
 // The texture of the site icon of `url` (0: not ready, or none: favicon_cache.odin).
@@ -89,7 +89,7 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 	items := bar_items(app)
 	font := ui.top_style().font
 	// each item's width: icon, title (cut), padding
-	widths := memory.allocator_make_slice(context.temp_allocator, f32, len(items))
+	widths := (memory.make_slice(f32, len(items), context.temp_allocator) or_else nil)
 	for k, n in items {
 		b := app.bms.items.data[k]
 		title := b.title != "" ? b.title : default_tab_title(b.url)
@@ -119,41 +119,41 @@ bookmarks_bar :: proc(app: ^App, t: ^Tab) {
 	v.bar.fits = fits
 	open_k, open_new := -1, false
 	if ui.parent(bar) {
-		slots := memory.allocator_make_slice(context.temp_allocator, f32, len(items))
+		slots := (memory.make_slice(f32, len(items), context.temp_allocator) or_else nil)
 		x: f32 = pad
 		for n in 0 ..< len(items) { slots[n] = x; x += widths[n] + BAR_ITEM_GAP }
 		hi := max(x - pad - BAR_ITEM_GAP, 0)
 		for k, n in items {
 			if n >= fits { break }
 			b := app.bms.items.data[k]
-			key := ui.key_from_string(bar.key, fmt.printf_alloc(context.temp_allocator, "###bmbar_%d", fmt.value(b.id)))
+			key := ui.key_from_string(bar.key, fmt.temp("###bmbar_{}", b.id))
 			pos, dragging := ui.reorder_item_pos(key, slots[n], ui.mouse_pos().x - bar.rect.min.x, pad, hi - widths[n])
 			ui.next({fixed_x = pos, fixed_y = math.round((h - math.round(em * 1.8)) * 0.5), width = ui.px(widths[n]), height = ui.px(math.round(em * 1.8)),
 				axis = .X, cross = .Center, radius = em * CHROME_BUTTON_RADIUS})
 			btn: ^ui.Box
-			if ui.tags("ghost_button") { btn = ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects, .Clip}, fmt.printf_alloc(context.temp_allocator, "###bmbar_%d", fmt.value(b.id))) }
+			if ui.tags("ghost_button") { btn = ui.build_box({.Clickable, .Draw_Background, .Draw_Hot_Effects, .Clip}, fmt.temp("###bmbar_{}", b.id)) }
 			title := b.title != "" ? b.title : default_tab_title(b.url)
 			ui.a11y_set(btn, {role = .Button, name = title})
 			if ui.parent(btn) {
 				ui.spacer(ui.px(pad))
 				if b.folder {
 					ui.next({width = ui.px(em * BAR_ICON_EM), height = ui.pct(1), font = app.lucide, font_size = em * BAR_ICON_EM, text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmbar_ic_%d", fmt.value(lucide.FOLDER), fmt.value(b.id)))
+					ui.label(fmt.temp("{}###bmbar_ic_{}", lucide.FOLDER, b.id))
 				} else if tex := bar_icon_of(app, b.url); tex != 0 {
 					ic := ui.frame_new(Bar_Icon)
 					ic.tex = tex
 					ui.next({width = ui.px(math.round(em * BAR_ICON_EM)), height = ui.pct(1)})
-					ui.custom(fmt.printf_alloc(context.temp_allocator, "###bmbar_ic_%d", fmt.value(b.id)), bar_icon_draw, ic)
+					ui.custom(fmt.temp("###bmbar_ic_{}", b.id), bar_icon_draw, ic)
 				} else {
 					ui.next({width = ui.px(em * BAR_ICON_EM), height = ui.pct(1), font = app.lucide, font_size = em * BAR_ICON_EM, text_pad = 0})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmbar_ic_%d", fmt.value(lucide.GLOBE), fmt.value(b.id)))
+					ui.label(fmt.temp("{}###bmbar_ic_{}", lucide.GLOBE, b.id))
 				}
 				ui.spacer(ui.px(math.round(em * 0.45)))
 				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###bmbar_t_%d", fmt.value(safe_label(title, 40)), fmt.value(b.id)))
+				ui.label(fmt.temp("{}###bmbar_t_{}", safe_label(title, 40), b.id))
 			}
 			sig := ui.signal(btn)
-			if !b.folder && !dragging { tip(sig, fmt.printf_alloc(context.temp_allocator, "%s\n%s", fmt.value(title), fmt.value(b.url))) }
+			if !b.folder && !dragging { tip(sig, fmt.temp("{}\n{}", title, b.url)) }
 			switch {
 			case sig.clicked && b.folder:
 				v.bar.folder, v.bar.overflow = b.id, false
@@ -224,34 +224,34 @@ bookmarks_bar_menu :: proc(app: ^App, pos: [2]f32) {
 @(private = "file")
 folder_menu_items :: proc(app: ^App, t: ^Tab, folder: u64, skip: int = 0) -> (done: bool) {
 	n, seen := 0, 0
-	for b, i in collections.array_alloc_slice(&app.bms.items) {
+	for b, i in collections.to_slice(&app.bms.items) {
 		if b.parent != folder { continue }
 		seen += 1
 		if seen <= skip { continue }
 		n += 1
 		title := safe_label(b.title != "" ? b.title : default_tab_title(b.url), 60)
 		if b.folder {
-			if ui.menu_submenu(fmt.printf_alloc(context.temp_allocator, "%s###bmf_%d", fmt.value(title), fmt.value(b.id)), icon = lucide.FOLDER) {
+			if ui.menu_submenu(fmt.temp("{}###bmf_{}", title, b.id), icon = lucide.FOLDER) {
 				if folder_menu_items(app, t, b.id) { return true }
 			}
-		} else if it := ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmf_%d", fmt.value(title), fmt.value(b.id)), icon = lucide.FOLDER); it.clicked {
-			bookmark_open(app, t, strings.clone_or_empty(context.temp_allocator, app.bms.items.data[i].url), .Ctrl in it.mods)
+		} else if it := ui.menu_item(fmt.temp("{}###bmf_{}", title, b.id), icon = lucide.FOLDER); it.clicked {
+			bookmark_open(app, t, (strings.clone(app.bms.items.data[i].url, context.temp_allocator) or_else ""), .Ctrl in it.mods)
 			ui.menu_close()
 			return true
 		}
 	}
 	if n == 0 {
-		_ = ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmf_empty_%d", fmt.value(i18n.tr("(empty)")), fmt.value(folder)), disabled = true, icon = lucide.FOLDER)
+		_ = ui.menu_item(fmt.temp("{}###bmf_empty_{}", i18n.tr("(empty)"), folder), disabled = true, icon = lucide.FOLDER)
 		return false
 	}
 	links := 0
-	for b in collections.array_alloc_slice(&app.bms.items) { if b.parent == folder && !b.folder { links += 1 } }
+	for b in collections.to_slice(&app.bms.items) { if b.parent == folder && !b.folder { links += 1 } }
 	if links > 1 && skip == 0 {
 		ui.menu_separator()
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###bmf_all_%d", fmt.value(i18n.tr("Open all in new tabs")), fmt.value(folder)), icon = lucide.FOLDER).clicked {
-			urls := collections.array_alloc_make(context.temp_allocator, string, 0)
-			for b in collections.array_alloc_slice(&app.bms.items) { if b.parent == folder && !b.folder { collections.array_alloc_append(&urls, strings.clone_or_empty(context.temp_allocator, b.url)) } }
-			for u in collections.array_alloc_slice(&urls) { tab_open(app, u, origin = .User) }
+		if ui.menu_item(fmt.temp("{}###bmf_all_{}", i18n.tr("Open all in new tabs"), folder), icon = lucide.FOLDER).clicked {
+			urls := collections.array_make(string, 0, context.temp_allocator)
+			for b in collections.to_slice(&app.bms.items) { if b.parent == folder && !b.folder { collections.append(&urls, (strings.clone(b.url, context.temp_allocator) or_else "")) } }
+			for u in collections.to_slice(&urls) { tab_open(app, u, origin = .User) }
 			ui.menu_close()
 			return true
 		}
@@ -273,7 +273,7 @@ bookmarks_bar_menus :: proc(app: ^App) {
 		}
 	}
 	if v.bar.item != 0 {
-		if i := bookmark_index(collections.array_alloc_slice(&app.bms.items), v.bar.item); i >= 0 {
+		if i := bookmark_index(collections.to_slice(&app.bms.items), v.bar.item); i >= 0 {
 			if ui.menu("###bmbar_item_menu") { bookmark_menu_items(app, t, i) } else { v.bar.item = 0 }
 		} else {
 			v.bar.item = 0

@@ -61,11 +61,11 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 			if p > len(bc) {return false}
 		}
 	}
-	starts := mem.allocator_make_slice(scratch, bool, int(end + 1))
+	starts := (mem.make_slice(bool, int(end + 1), scratch) or_else nil)
 	Jump :: struct {
 		at, target: int,
 	}
-	jumps := collections.array_alloc_make(scratch, Jump, 16)
+	jumps := collections.array_make(Jump, 16, scratch)
 	pc := LRE_HEADER_LEN
 	for pc < end {
 		starts[pc] = true
@@ -86,16 +86,16 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 		case .back_reference, .back_reference_i, .backward_back_reference, .backward_back_reference_i:
 			size += int(bc[pc + 1])
 		case .goto, .split_goto_first, .split_next_first, .lookahead, .negative_lookahead:
-			collections.array_alloc_append(&jumps, Jump{pc, pc + 5 + int(i32(rd_u32(bc, pc + 1)))})
+			collections.append(&jumps, Jump{pc, pc + 5 + int(i32(rd_u32(bc, pc + 1)))})
 		case .loop:
 			if int(bc[pc + 1]) >= nreg {return false}
-			collections.array_alloc_append(&jumps, Jump{pc, pc + 6 + int(i32(rd_u32(bc, pc + 2)))})
+			collections.append(&jumps, Jump{pc, pc + 6 + int(i32(rd_u32(bc, pc + 2)))})
 		case .loop_split_goto_first, .loop_split_next_first:
 			if int(bc[pc + 1]) >= nreg {return false}
-			collections.array_alloc_append(&jumps, Jump{pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
+			collections.append(&jumps, Jump{pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .loop_check_adv_split_goto_first, .loop_check_adv_split_next_first:
 			if int(bc[pc + 1]) + 1 >= nreg {return false}
-			collections.array_alloc_append(&jumps, Jump{pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
+			collections.append(&jumps, Jump{pc, pc + 10 + int(i32(rd_u32(bc, pc + 6)))})
 		case .set_i32, .set_char_pos, .check_advance:
 			if int(bc[pc + 1]) >= nreg {return false}
 		case .save_start, .save_end:
@@ -106,7 +106,7 @@ lre_verify :: proc(bc: []u8, scratch: Allocator) -> bool {
 		if pc + size > end {return false}
 		pc += size
 	}
-	for j in collections.array_alloc_slice(&jumps) {
+	for j in collections.to_slice(&jumps) {
 		if j.target < LRE_HEADER_LEN || j.target >= end || !starts[j.target] {return false}
 	}
 	return true
@@ -221,7 +221,7 @@ lre_exec :: proc(ctx: ^_Pkg_Context, capture: []int, bc: []u8, str: ^JS_String, 
 		is_unicode = is_unicode,
 		ctx        = ctx,
 	}
-	e.stack = collections.array_alloc_make(scratch, int, 64)
+	e.stack = collections.array_make(int, 64, scratch)
 	for i in 0 ..< 2 * e.ncap {capture[i] = -1}
 	for i in 2 * e.ncap ..< len(capture) {capture[i] = 0}
 	cptr := cindex
@@ -396,7 +396,7 @@ exec_search :: proc(e: ^Exec, s: ^Subject, bc: []u8, from: int) -> Lre_Status {
 			for cptr < n && !range_has(bc, ranges, cnt, unit(s, cptr)) {cptr += 1}
 			if cptr >= n {return .no_match}
 		}
-		collections.array_alloc_clear(&e.stack)
+		collections.clear(&e.stack)
 		st := exec_backtrack(e, s, bc, start, cptr)
 		if st != .no_match {return st}
 		// what was saved outside any state (no state below it to undo it, as the prefix's was): the captures and registers as they were
@@ -422,7 +422,7 @@ poll :: #force_inline proc(e: ^Exec) -> bool {
 // The backtrack stack as a raw int buffer: pushes and truncations without the generic append / resize calls.
 @(private = "file")
 st_reserve :: #force_no_inline proc(stack: ^collections.Array(int), extra: int) {
-	collections.array_alloc_reserve(stack, max(2 * stack.capacity, stack.count + extra))
+	collections.reserve(stack, max(2 * stack.capacity, stack.count + extra))
 }
 
 @(private = "file")

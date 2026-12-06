@@ -9,7 +9,7 @@ lay :: #import "wb:layout"
 
 @(private = "file")
 sel_page :: proc(src: string) -> ^Page {
-	p := memory.allocator_new(context.allocator, Page)
+	p := (memory.new(Page, context.allocator) or_else nil)
 	p.doc = dom.document_create(nil)
 	html.parse_into(p.doc, p.doc.root, transmute([]byte)src, 1_000_000)
 	p.body = dom.find_first_by_tag(p.doc, "body")
@@ -20,7 +20,7 @@ sel_page :: proc(src: string) -> ^Page {
 @(private = "file")
 sel_free :: proc(p: ^Page) {
 	dom.document_destroy(p.doc)
-	memory.allocator_free_ptr(context.allocator, p)
+	memory.free_ptr(p, context.allocator)
 }
 
 @(private = "file")

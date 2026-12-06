@@ -23,12 +23,12 @@ Wanted :: struct { name: string, bytes: i64 }
 downloads_whole :: proc(t: ^testing.T, backend: string) {
 	server := e2e.test_server(t)
 	dir := e2e.temp_folder(t, "downloads")
-	s := e2e.start(t, {prefs = {fmt.printf_alloc(context.temp_allocator, "network.backend=%s", fmt.value(backend)), "browser.download.ask=false", fmt.printf_alloc(context.temp_allocator, "browser.download.directory=%s", fmt.value(dir))}})
+	s := e2e.start(t, {prefs = {fmt.temp("network.backend={}", backend), "browser.download.ask=false", fmt.temp("browser.download.directory={}", dir)}})
 	wanted := [3]Wanted{{"att.txt", ATTACHMENT_BYTES}, {"blob.bin", BINARY_BYTES}, {"slow", SLOW_BYTES}}
 	addresses := [3]string{
-		fmt.printf_alloc(context.temp_allocator, "/download/attachment?bytes=%d&name=att.txt", fmt.value(ATTACHMENT_BYTES)),
-		fmt.printf_alloc(context.temp_allocator, "/download/binary/blob.bin?bytes=%d", fmt.value(BINARY_BYTES)),
-		fmt.printf_alloc(context.temp_allocator, "/download/slow?bytes=%d&ms=%d", fmt.value(SLOW_BYTES), fmt.value(SLOW_CHUNK_MS)),
+		fmt.temp("/download/attachment?bytes={}&name=att.txt", ATTACHMENT_BYTES),
+		fmt.temp("/download/binary/blob.bin?bytes={}", BINARY_BYTES),
+		fmt.temp("/download/slow?bytes={}&ms={}", SLOW_BYTES, SLOW_CHUNK_MS),
 	}
 	for a, i in addresses {
 		// (the next navigation would cancel a request that has not become a download yet)
@@ -39,14 +39,14 @@ downloads_whole :: proc(t: ^testing.T, backend: string) {
 		for d in e2e.downloads(s) { if !d.finished { return false } }
 		return true
 	}, "the downloads to end")
-	for d in e2e.downloads(s) { testing.expectf(t, d.saved, "%s: %s has been saved: %s", fmt.value(backend), fmt.value(d.name), fmt.value(d.error)) }
+	for d in e2e.downloads(s) { testing.expectf(t, d.saved, "{}: {} has been saved: {}", backend, d.name, d.error) }
 
-	files, err := os.read_directory_entries_err(context.temp_allocator, dir)
+	files, err := os.read_directory(dir, context.temp_allocator)
 	testing.expect_value(t, err, .None)
 	for w in wanted {
 		size := i64(-1)
 		for f in files { if strings.has_prefix(f.name, w.name) && !strings.has_suffix(f.name, PART_SUFFIX) { size = f.size } }
-		testing.expectf(t, size == w.bytes, "%s: %s has %d bytes, want %d", fmt.value(backend), fmt.value(w.name), fmt.value(size), fmt.value(w.bytes))
+		testing.expectf(t, size == w.bytes, "{}: {} has {} bytes, want {}", backend, w.name, size, w.bytes)
 	}
 }
 

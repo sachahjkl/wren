@@ -55,12 +55,13 @@ APP_LOGO_32_PNG := transmute([]u8)string(APP_LOGO_32_PNG_STR)
 
 // The logo as a data: URL for the built-in pages (in the temporary allocator, like the pages' HTML).
 app_logo_url :: proc() -> string {
-	return (strings.concatenate(context.temp_allocator, []string{"data:image/png;base64,", (proc(allocator: Allocator, src: []u8) -> string { n := base64.base64_encoded_len(len(src), true); buf, ok := memory.allocator_allocate_bytes_non_zeroed(allocator, n, 1); if !ok do return ""; written, err := base64.base64_encode(buf, src); if err != .None do return ""; return transmute(string)written })(context.temp_allocator, APP_LOGO_PNG)}) or_else "")
+	enc, _ := base64.base64_encode(APP_LOGO_PNG, true, context.temp_allocator)
+	return (strings.concatenate([]string{"data:image/png;base64,", enc}, context.temp_allocator) or_else "")
 }
 
 // "Wren 0.2.1 (1a2b3c4)", "Wren 0.2.1 dev (1a2b3c4)" (the menu's last line).
 app_identity :: proc(allocator: Allocator = context.temp_allocator) -> string {
-	return fmt.printf_alloc(allocator, "%s %s%s (%s)", fmt.value(APP_NAME), fmt.value(APP_VERSION_SHOWN), fmt.value(IS_DEV_BUILD ? " dev" : ""), fmt.value(app_commit()))
+	return fmt.to_string("{} {}{} ({})", APP_NAME, APP_VERSION_SHOWN, IS_DEV_BUILD ? " dev" : "", app_commit(), allocator = allocator)
 }
 
 Build_Kind :: enum u8 { Release, Debug, Profile }
@@ -83,8 +84,8 @@ build_kind_name :: proc(k: Build_Kind) -> string {
 // first, and only "dev" for the optimized one (it is not the release).
 describe_build :: proc(k: Build_Kind, gpu_timing_define: bool, dev: bool = false) -> string {
 	s := build_kind_name(k)
-	if dev { s = k == .Release ? "dev" : fmt.printf_alloc(context.temp_allocator, "dev %s", fmt.value(s)) }
-	return gpu_timing_define ? fmt.printf_alloc(context.temp_allocator, "%s +gpu-timing", fmt.value(s)) : s
+	if dev { s = k == .Release ? "dev" : fmt.temp("dev {}", s) }
+	return gpu_timing_define ? fmt.temp("{} +gpu-timing", s) : s
 }
 
 build_description :: proc() -> string { return describe_build(BUILD_KIND, render.GPU_TIMING, IS_DEV_BUILD) }
@@ -92,8 +93,8 @@ build_description :: proc() -> string { return describe_build(BUILD_KIND, render
 // "0.2.0 (1a2b3c4, 2026-10-20)", or "0.2.0 (dev)"; the version a user is shown, so with the build's label
 // ("0.4.0-experimental-2026-10-25 (1a2b3c4, 2026-10-25)").
 version_long :: proc() -> string {
-	if APP_COMMIT_DATE != "" { return fmt.printf_alloc(context.temp_allocator, "%s (%s, %s)", fmt.value(APP_VERSION_SHOWN), fmt.value(app_commit()), fmt.value(APP_COMMIT_DATE)) }
-	return fmt.printf_alloc(context.temp_allocator, "%s (%s)", fmt.value(APP_VERSION_SHOWN), fmt.value(app_commit()))
+	if APP_COMMIT_DATE != "" { return fmt.temp("{} ({}, {})", APP_VERSION_SHOWN, app_commit(), APP_COMMIT_DATE) }
+	return fmt.temp("{} ({})", APP_VERSION_SHOWN, app_commit())
 }
 
 HOME_URL :: "about:home"
@@ -189,15 +190,15 @@ HOME_TEMPLATE :: `<!doctype html>
 `
 
 home_html :: proc(app: ^App) -> string {
-	s, _ := strings.replace_all(context.temp_allocator, HOME_TEMPLATE, "$NAME$", APP_NAME)
-	s, _ = strings.replace_all(context.temp_allocator, s, "$VERSION$", APP_VERSION)
-	s, _ = strings.replace_all(context.temp_allocator, s, "$ACCENT$", IS_DEV_BUILD ? "#7fb2ff" : "#ffb84d")
-	s, _ = strings.replace_all(context.temp_allocator, s, "$ACCENT_LIGHT$", IS_DEV_BUILD ? "#1d5aa8" : "#d98200")
-	s, _ = strings.replace_all(context.temp_allocator, s, "$DEV$", dev_badge_html())
-	s, _ = strings.replace_all(context.temp_allocator, s, "$SEARCH$", escape_html(fmt.printf_alloc(context.temp_allocator, "Search with %s or type an address", fmt.value(search_engine_name(app)))))
-	s, _ = strings.replace_all(context.temp_allocator, s, "$FROMENT_URL$", FROMENT_URL)
-	s, _ = strings.replace_all(context.temp_allocator, s, "$FROMENT_LOGO$", png_url(FROMENT_LOGO_PNG))
-	s, _ = strings.replace_all(context.temp_allocator, s, "$LOGO$", app_logo_url())   // last: the longest
+	s, _ := strings.replace_all(HOME_TEMPLATE, "$NAME$", APP_NAME, context.temp_allocator)
+	s, _ = strings.replace_all(s, "$VERSION$", APP_VERSION, context.temp_allocator)
+	s, _ = strings.replace_all(s, "$ACCENT$", IS_DEV_BUILD ? "#7fb2ff" : "#ffb84d", context.temp_allocator)
+	s, _ = strings.replace_all(s, "$ACCENT_LIGHT$", IS_DEV_BUILD ? "#1d5aa8" : "#d98200", context.temp_allocator)
+	s, _ = strings.replace_all(s, "$DEV$", dev_badge_html(), context.temp_allocator)
+	s, _ = strings.replace_all(s, "$SEARCH$", escape_html(fmt.temp("Search with {} or type an address", search_engine_name(app))), context.temp_allocator)
+	s, _ = strings.replace_all(s, "$FROMENT_URL$", FROMENT_URL, context.temp_allocator)
+	s, _ = strings.replace_all(s, "$FROMENT_LOGO$", png_url(FROMENT_LOGO_PNG), context.temp_allocator)
+	s, _ = strings.replace_all(s, "$LOGO$", app_logo_url(), context.temp_allocator)   // last: the longest
 	return s
 }
 
@@ -216,8 +217,8 @@ home_search_words :: proc(target: string) -> (words: string, ok: bool) {
 dev_badge_html :: proc(with_commit: bool = true) -> string {
 	if !IS_DEV_BUILD { return "" }
 	if !with_commit { return "<p class=\"dev\"><b>DEV</b>Development build: not a release</p>" }
-	date := APP_COMMIT_DATE != "" ? fmt.printf_alloc(context.temp_allocator, ", %s", fmt.value(APP_COMMIT_DATE)) : ""
-	return fmt.printf_alloc(context.temp_allocator, "<p class=\"dev\"><b>DEV</b>Development build &middot; commit %s%s</p>", fmt.value(app_commit()), fmt.value(date))
+	date := APP_COMMIT_DATE != "" ? fmt.temp(", {}", APP_COMMIT_DATE) : ""
+	return fmt.temp("<p class=\"dev\"><b>DEV</b>Development build &middot; commit {}{}</p>", app_commit(), date)
 }
 
 // The start page is an ordinary document, styled by the same engine as every other page. When the artistic new tab is
@@ -230,7 +231,7 @@ show_home :: proc(app: ^App, t: ^Tab, want_next: bool = false) {
 	t.scroll = 0
 	console_reset(t)
 	page.load_html(t.page, transmute([]byte)home_html(app))
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, HOME_URL)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "New tab")
-	set_status(t, fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(APP_NAME), fmt.value(APP_VERSION)))
+	memory.free(t.url, context.allocator); t.url = (strings.clone(HOME_URL, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("New tab", context.allocator) or_else "")
+	set_status(t, fmt.temp("{} {}", APP_NAME, APP_VERSION))
 }

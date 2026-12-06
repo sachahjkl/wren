@@ -68,7 +68,7 @@ store_mark_atoms :: proc(rt: ^Runtime, s: ^Bytecode_Store) {
 
 @(private = "file")
 store_new :: proc(rt: ^Runtime, buf: []u8) -> ^Bytecode_Store {
-	s := memory.allocator_new(rt_allocator(rt), Bytecode_Store)
+	s := (memory.new(Bytecode_Store, rt_allocator(rt)) or_else nil)
 	s.buf = buf
 	s.refs = 1
 	return s
@@ -78,10 +78,10 @@ store_release :: proc(rt: ^Runtime, s: ^Bytecode_Store) {
 	s.refs -= 1
 	if s.refs > 0 {return}
 	a := rt_allocator(rt)
-	memory.allocator_free_slice(a, s.buf)
-	memory.allocator_free_slice(a, s.atoms)
-	memory.allocator_free_slice(a, s.atom_at)
-	memory.allocator_free_ptr(a, s)
+	memory.free(s.buf, a)
+	memory.free(s.atoms, a)
+	memory.free(s.atom_at, a)
+	memory.free(s, a)
 }
 
 @(private = "file")
@@ -97,7 +97,7 @@ Reader :: struct {
 
 // Parse a serialized value. Returns a .function_bc / .module / ordinary value, or EXCEPTION.
 read_object :: proc(ctx: ^_Pkg_Context, buf: []u8) -> Value {
-	own := memory.allocator_make_slice(rt_allocator(ctx.rt), u8, len(buf))
+	own := (memory.make_slice(u8, len(buf), rt_allocator(ctx.rt)) or_else nil)
 	copy(own, buf)
 	return read_object_own(ctx, own)
 }
@@ -212,8 +212,8 @@ read_header :: proc(r: ^Reader) -> bool {
 	if r.err {return false}
 	a := rt_allocator(rt)
 	st := r.store
-	st.atoms = memory.allocator_make_slice(a, Atom, n)
-	st.atom_at = memory.allocator_make_slice(a, u32, n)
+	st.atoms = (memory.make_slice(Atom, n, a) or_else nil)
+	st.atom_at = (memory.make_slice(u32, n, a) or_else nil)
 	for i in 0 ..< n {
 		at := r.pos
 		t := u8_(r)
@@ -297,8 +297,8 @@ read_string :: proc(r: ^Reader) -> ^JS_String {
 	need := wide ? n * 2 : n
 	if n > STRING_LEN_MAX || need > len(r.buf) - r.pos {fail(r, "invalid string length"); return nil}
 	if wide {
-		u := memory.allocator_make_slice(rt.allocator, u16, int(n))
-		defer memory.allocator_free_slice(rt.allocator, u)
+		u := (memory.make_slice(u16, int(n), rt.allocator) or_else nil)
+		defer memory.free(u, rt.allocator)
 		for i in 0 ..< n {u[i] = u16(r.buf[r.pos + 2 * i]) | u16(r.buf[r.pos + 2 * i + 1]) << 8}
 		r.pos += need
 		return str_from_u16(rt, u)
@@ -449,7 +449,7 @@ read_function :: proc(r: ^Reader) -> Value {
 	if r.err {return EXCEPTION}
 	if b.closure_var_count > 0 {
 		if int(b.closure_var_count) * 2 > len(r.buf) - r.pos {fail(r, "invalid closure count"); return EXCEPTION}
-		b.closure_vars = memory.allocator_make_slice(a, Closure_Var, int(b.closure_var_count))
+		b.closure_vars = (memory.make_slice(Closure_Var, int(b.closure_var_count), a) or_else nil)
 		for i in 0 ..< int(b.closure_var_count) {
 			cv := &b.closure_vars[i]
 			vi := leb(r)
@@ -485,7 +485,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	if local_count != 0 && local_count != int(b.arg_count) + int(b.var_count) {fail(r, "invalid local count"); return false}
 	if local_count == 0 && int(b.arg_count) + int(b.var_count) != 0 {fail(r, "missing variable definitions"); return false}
 	if local_count > 0 {
-		b.vardefs = memory.allocator_make_slice(a, Var_Def, local_count)
+		b.vardefs = (memory.make_slice(Var_Def, local_count, a) or_else nil)
 		for i in 0 ..< local_count {
 			vd := &b.vardefs[i]
 			vd.name = atom_(r)
@@ -505,7 +505,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 		}
 	}
 	if cpool_count > 0 {
-		b.cpool = memory.allocator_make_slice(a, Value, cpool_count)
+		b.cpool = (memory.make_slice(Value, cpool_count, a) or_else nil)
 		for i in 0 ..< cpool_count {b.cpool[i] = UNDEFINED}
 		for i in 0 ..< cpool_count {
 			v := read_value(r)
@@ -515,7 +515,7 @@ read_body :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	}
 	if code_len == 0 {fail(r, "empty bytecode"); return false}
 	if code_len > len(r.buf) - r.pos {fail(r, "truncated bytecode"); return false}
-	code := memory.allocator_make_slice(a, u8, code_len)
+	code := (memory.make_slice(u8, code_len, a) or_else nil)
 	copy(code, r.buf[r.pos:r.pos + code_len])
 	b.code = code
 	r.pos += code_len
@@ -620,8 +620,8 @@ verify_function :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	n := len(code)
 	// (not the scratch memory: it lasts until the outermost call returns, and a page's first calls of its functions come within one)
 	rt := r.ctx.rt
-	starts := memory.allocator_make_slice(rt.allocator, bool, int(n + 1))
-	defer memory.allocator_free_slice(rt.allocator, starts)
+	starts := (memory.make_slice(bool, int(n + 1), rt.allocator) or_else nil)
+	defer memory.free(starts, rt.allocator)
 	pos := 0
 	for pos < n {
 		starts[pos] = true
@@ -750,20 +750,20 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 	n := len(code)
 	if n == 0 {return bad_code(r, "empty bytecode")}
 	rt := r.ctx.rt
-	level := memory.allocator_make_slice(rt.allocator, i32, int(n))
-	defer memory.allocator_free_slice(rt.allocator, level)
-	catch_tab := memory.allocator_make_slice(rt.allocator, i32, int(n))
-	defer memory.allocator_free_slice(rt.allocator, catch_tab)
+	level := (memory.make_slice(i32, int(n), rt.allocator) or_else nil)
+	defer memory.free(level, rt.allocator)
+	catch_tab := (memory.make_slice(i32, int(n), rt.allocator) or_else nil)
+	defer memory.free(catch_tab, rt.allocator)
 	for i in 0 ..< n {level[i] = -1}
-	work := collections.array_alloc_make(rt.allocator, int, 64)
-	defer collections.array_alloc_destroy(&work)
-	catches := collections.array_alloc_make(rt.allocator, Catch_Level, 4)
+	work := collections.array_make(int, 64, rt.allocator)
+	defer collections.destroy(&work)
+	catches := collections.array_make(Catch_Level, 4, rt.allocator)
 	defer {
 		if catches.count > 0 && b.catch_levels == nil {
-			b.catch_levels = memory.allocator_make_slice(rt_allocator(rt), Catch_Level, catches.count)
-			copy(b.catch_levels, collections.array_alloc_slice(&catches))
+			b.catch_levels = (memory.make_slice(Catch_Level, catches.count, rt_allocator(rt)) or_else nil)
+			copy(b.catch_levels, collections.to_slice(&catches))
 		}
-		collections.array_alloc_destroy(&catches)
+		collections.destroy(&catches)
 	}
 	max_len := 0
 	limit := int(b.stack_size)
@@ -776,14 +776,14 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 		}
 		level[pos] = i32(stack_len)
 		catch_tab[pos] = i32(catch_pos)
-		collections.array_alloc_append(work, pos)
+		collections.append(work, pos)
 		return 0
 	}
 	rd32 :: proc(c: []u8, p: int) -> int {return int(i32(u32(c[p]) | u32(c[p + 1]) << 8 | u32(c[p + 2]) << 16 | u32(c[p + 3]) << 24))}
 	rd16 :: proc(c: []u8, p: int) -> int {return int(c[p]) | int(c[p + 1]) << 8}
 	if check(level, catch_tab, &work, 0, 0, -1) != 0 {return bad(r, "invalid bytecode")}
 	for work.count > 0 {
-		pos := collections.array_alloc_pop_or_zero(&work)
+		pos := (collections.pop(&work) or_else {})
 		stack_len := int(level[pos])
 		catch_pos := int(catch_tab[pos])
 		op := Opcode(code[pos])
@@ -866,8 +866,8 @@ verify_stack :: proc(r: ^Reader, b: ^Function_Bytecode) -> bool {
 			if branch_len < 0 || branch_len > limit {return bad(r, "bytecode stack overflow")}
 			if op == .op_catch {
 				found := false
-				for c in collections.array_alloc_slice(&catches) {if int(c.pos) == branch {found = true}}
-				if !found {collections.array_alloc_append(&catches, Catch_Level{i32(branch), i32(branch_len)})}
+				for c in collections.to_slice(&catches) {if int(c.pos) == branch {found = true}}
+				if !found {collections.append(&catches, Catch_Level{i32(branch), i32(branch_len)})}
 			}
 			bc := op == .op_catch ? int(catch_tab[pos]) : catch_pos
 			if check(level, catch_tab, &work, branch, branch_len, bc) != 0 {return bad(r, "invalid bytecode branch")}
@@ -905,7 +905,7 @@ read_module :: proc(r: ^Reader) -> Value {
 	m := module_new(r.ctx, atom_(r))
 	n := count(r, 1)
 	for _ in 0 ..< n {
-		collections.array_alloc_append(&m.req, request_entry(r.ctx, atom_(r)))
+		collections.append(&m.req, request_entry(r.ctx, atom_(r)))
 	}
 	n = count(r, 2)
 	for _ in 0 ..< n {
@@ -920,13 +920,13 @@ read_module :: proc(r: ^Reader) -> Value {
 		e.export_name = atom_(r)
 		if r.err {return EXCEPTION}
 		if e.kind != 0 && e.req_idx >= m.req.count {fail(r, "invalid module request index"); return EXCEPTION}
-		collections.array_alloc_append(&m.exports, e)
+		collections.append(&m.exports, e)
 	}
 	n = count(r, 1)
 	for _ in 0 ..< n {
 		k := int(leb(r))
 		if k >= m.req.count {fail(r, "invalid module request index"); return EXCEPTION}
-		collections.array_alloc_append(&m.star_exports, k)
+		collections.append(&m.star_exports, k)
 	}
 	n = count(r, 3)
 	for _ in 0 ..< n {
@@ -936,7 +936,7 @@ read_module :: proc(r: ^Reader) -> Value {
 		e.req_idx = int(leb(r))
 		if r.err {return EXCEPTION}
 		if e.req_idx >= m.req.count {fail(r, "invalid module request index"); return EXCEPTION}
-		collections.array_alloc_append(&m.imports, e)
+		collections.append(&m.imports, e)
 	}
 	m.has_tla = u8_(r) != 0
 	fv := read_value(r)
@@ -946,8 +946,8 @@ read_module :: proc(r: ^Reader) -> Value {
 	}
 	m.func_bc = cast(^Function_Bytecode)fv.u.ptr
 	cvc := int(m.func_bc.closure_var_count)
-	for e in collections.array_alloc_slice(&m.exports) {if e.kind == 0 && e.var_idx >= cvc {fail(r, "invalid export index"); return EXCEPTION}}
-	for e in collections.array_alloc_slice(&m.imports) {if e.var_idx >= cvc {fail(r, "invalid import index"); return EXCEPTION}}
+	for e in collections.to_slice(&m.exports) {if e.kind == 0 && e.var_idx >= cvc {fail(r, "invalid export index"); return EXCEPTION}}
+	for e in collections.to_slice(&m.imports) {if e.var_idx >= cvc {fail(r, "invalid import index"); return EXCEPTION}}
 	_ = rt
 	return mk_ptr(.module, m)
 }
@@ -957,7 +957,7 @@ bigint_from_twos_complement :: proc(rt: ^Runtime, bytes: []u8) -> ^JS_BigInt {
 	_ctx_0 := context; _ctx_0.allocator = rt_allocator(rt); context = _ctx_0
 	neg := len(bytes) > 0 && bytes[len(bytes) - 1] & 0x80 != 0
 	n := len(bytes)
-	limbs := memory.allocator_make_slice(context.allocator, u32, int((n + 3) / 4))
+	limbs := (memory.make_slice(u32, int((n + 3) / 4), context.allocator) or_else nil)
 	for i in 0 ..< n {
 		b := bytes[i]
 		if neg {b = ~b}
@@ -977,11 +977,11 @@ bigint_from_twos_complement :: proc(rt: ^Runtime, bytes: []u8) -> ^JS_BigInt {
 	for k > 0 && limbs[k - 1] == 0 {k -= 1}
 	b := bigint_new(rt, {})
 	if k > 0 {
-		mag := memory.allocator_make_slice(context.allocator, u32, int(k))
+		mag := (memory.make_slice(u32, int(k), context.allocator) or_else nil)
 		copy(mag, limbs[:k])
 		b.val.mag = mag
 		b.val.neg = neg
 	}
-	memory.allocator_free_slice(context.allocator, limbs)
+	memory.free(limbs, context.allocator)
 	return b
 }

@@ -29,9 +29,9 @@ Pending_Confirm :: struct {
 
 @(private = "file")
 confirm_clear :: proc(c: ^Pending_Confirm) {
-	memory.allocator_free_string(context.allocator, c.title); memory.allocator_free_string(context.allocator, c.note); memory.allocator_free_string(context.allocator, c.act)
-	for l in collections.array_alloc_slice(&c.lines) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_destroy(&c.lines)
+	memory.free(c.title, context.allocator); memory.free(c.note, context.allocator); memory.free(c.act, context.allocator)
+	for l in collections.to_slice(&c.lines) { memory.free(l, context.allocator) }
+	collections.destroy(&c.lines)
 	// (where it is shown and the count of questions outlive it: the next question replaces the view)
 	c^ = {view = c.view, serial = c.serial}
 }
@@ -44,7 +44,7 @@ confirm_ask :: proc(app: ^App, kind: Confirm_Kind, title, note, act: string) -> 
 	c := &app.confirm
 	c.open, c.kind = true, kind
 	c.serial += 1
-	c.title, c.note, c.act = strings.clone_or_empty(context.allocator, title), strings.clone_or_empty(context.allocator, note), strings.clone_or_empty(context.allocator, act)
+	c.title, c.note, c.act = (strings.clone(title, context.allocator) or_else ""), (strings.clone(note, context.allocator) or_else ""), (strings.clone(act, context.allocator) or_else "")
 	if ui.building() { ui.menu_close() }   // (the menu that asked)
 	request_frames(app, 2)
 	return c
@@ -52,40 +52,40 @@ confirm_ask :: proc(app: ^App, kind: Confirm_Kind, title, note, act: string) -> 
 
 // A bookmark removed: a folder that holds anything is asked about first, the rest goes at once.
 bookmark_remove_asked :: proc(app: ^App, id: u64) {
-	i := bookmark_index(collections.array_alloc_slice(&app.bms.items), id)
+	i := bookmark_index(collections.to_slice(&app.bms.items), id)
 	if i < 0 { return }
 	b := app.bms.items.data[i]
 	n := 0
-	for x in collections.array_alloc_slice(&app.bms.items) { if x.id != id && bookmark_within(collections.array_alloc_slice(&app.bms.items), x.id, id) { n += 1 } }
+	for x in collections.to_slice(&app.bms.items) { if x.id != id && bookmark_within(collections.to_slice(&app.bms.items), x.id, id) { n += 1 } }
 	if !b.folder || n == 0 {
 		_ = bookmark_remove(&app.bms.items, id)
 		bookmarks_changed(app)
 		return
 	}
-	c := confirm_ask(app, .Bookmark_Folder, fmt.printf_alloc(context.temp_allocator, i18n.tr("Remove the folder %q?"), fmt.value(b.title)),
-		fmt.printf_alloc(context.temp_allocator, n == 1 ? i18n.tr("It holds %d item, which goes with it.") : i18n.tr("It holds %d items, which go with it."), fmt.value(n)), i18n.tr("Remove"))
+	c := confirm_ask(app, .Bookmark_Folder, fmt.temp(i18n.tr("Remove the folder {:q}?"), b.title),
+		fmt.temp(n == 1 ? i18n.tr("It holds {} item, which goes with it.") : i18n.tr("It holds {} items, which go with it."), n), i18n.tr("Remove"))
 	c.id = id
-	for x in collections.array_alloc_slice(&app.bms.items) {
-		if x.parent == id { collections.array_alloc_append(&c.lines, strings.clone_or_empty(context.allocator, x.title != "" ? x.title : x.url)) }
+	for x in collections.to_slice(&app.bms.items) {
+		if x.parent == id { collections.append(&c.lines, (strings.clone(x.title != "" ? x.title : x.url, context.allocator) or_else "")) }
 	}
 }
 
 // A downloaded file deleted from the disk (not to the trash).
 download_delete_asked :: proc(app: ^App, d: ^Download) {
 	if d == nil || d.state != .Done || d.path == "" { return }
-	c := confirm_ask(app, .Download_File, fmt.printf_alloc(context.temp_allocator, i18n.tr("Delete %s?"), fmt.value(filepath.base_name(d.path))),
+	c := confirm_ask(app, .Download_File, fmt.temp(i18n.tr("Delete {}?"), filepath.base_name(d.path)),
 		i18n.tr("The file is deleted from the disk, not put in the trash."), i18n.tr("Delete"))
 	c.id = d.id
-	collections.array_alloc_append(&c.lines, strings.clone_or_empty(context.allocator, d.path))
+	collections.append(&c.lines, (strings.clone(d.path, context.allocator) or_else ""))
 }
 
 // The visits between two times deleted (`what`: the range's words, "the last hour").
 history_delete_asked :: proc(app: ^App, from_ms, to_ms: i64, what: string) {
 	n := 0
-	for v in collections.array_alloc_slice(&app.ghist.visits) { if v.at_ms >= from_ms && v.at_ms <= to_ms { n += 1 } }
+	for v in collections.to_slice(&app.ghist.visits) { if v.at_ms >= from_ms && v.at_ms <= to_ms { n += 1 } }
 	if n == 0 { announce(app, .Info, "No visit to delete"); return }
-	c := confirm_ask(app, .History_Range, fmt.printf_alloc(context.temp_allocator, i18n.tr("Delete the history of %s?"), fmt.value(what)),
-		fmt.printf_alloc(context.temp_allocator, n == 1 ? i18n.tr("%d visit is deleted, and the closed tabs of that time.") : i18n.tr("%d visits are deleted, and the closed tabs of that time."), fmt.value(n)), i18n.tr("Delete"))
+	c := confirm_ask(app, .History_Range, fmt.temp(i18n.tr("Delete the history of {}?"), what),
+		fmt.temp(n == 1 ? i18n.tr("{} visit is deleted, and the closed tabs of that time.") : i18n.tr("{} visits are deleted, and the closed tabs of that time."), n), i18n.tr("Delete"))
 	c.from_ms, c.to_ms = from_ms, to_ms
 }
 
@@ -94,7 +94,7 @@ confirm_build :: proc(app: ^App) {
 	c := &app.confirm
 	answer := window_confirm_answer(app, &c.view, CONFIRM_VIEW)
 	if answer != .None && c.open { confirm_act(app, c, answer) }
-	window_confirm_follow(app, &c.view, CONFIRM_VIEW, {title = c.title, note = c.note, lines = collections.array_alloc_slice(&c.lines), act = c.act}, c.open ? c.serial : 0)
+	window_confirm_follow(app, &c.view, CONFIRM_VIEW, {title = c.title, note = c.note, lines = collections.to_slice(&c.lines), act = c.act}, c.open ? c.serial : 0)
 }
 
 @(private = "file")
@@ -109,7 +109,7 @@ confirm_act :: proc(app: ^App, c: ^Pending_Confirm, answer: ui.Confirm_Answer) {
 			_ = bookmark_remove(&app.bms.items, c.id)
 			bookmarks_changed(app)
 		case .Download_File:
-			for d in collections.array_alloc_slice(&app.dls.list) { if d.id == c.id { download_delete_file(app, d); break } }
+			for d in collections.to_slice(&app.dls.list) { if d.id == c.id { download_delete_file(app, d); break } }
 		case .History_Range:
 			global_history_remove_range(app, c.from_ms, c.to_ms)
 		}

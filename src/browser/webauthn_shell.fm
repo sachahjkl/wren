@@ -70,7 +70,7 @@ webauthn_chip :: proc(app: ^App, t: ^Tab) {
 		label := create ? "Creating a passkey" : "Passkey"
 		b := ui.button("webauthn_chip", label)
 		what := create ? "create a passkey for" : "sign in with a passkey of"
-		tip(b, fmt.printf_alloc(context.temp_allocator, "This page asked to %s %s. Follow the passkey prompt, or click here to cancel the request.", fmt.value(what), fmt.value(rp_id)))
+		tip(b, fmt.temp("This page asked to {} {}. Follow the passkey prompt, or click here to cancel the request.", what, rp_id))
 		if b.clicked { page.webauthn_cancel(t.page) }
 	}
 }
@@ -144,12 +144,12 @@ key_pin_view :: proc(v: ^ui.View, app: ^App) {
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###kp_scroll") {
 		if ui.dialog_body("kp_body") {
-			if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s asks for your security key. Type its PIN, then touch the key when it blinks."), fmt.value(q.rp_id)), "###kp_hint"}) or_else "")) }
+			if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} asks for your security key. Type its PIN, then touch the key when it blinks."), q.rp_id), "###kp_hint"}, ui.frame_allocator()) or_else "")) }
 			if q.wrong || (q.retries >= 0 && q.retries <= 3) {
 				ui.space(ui.LINE_GAP)
-				words := q.wrong ? fmt.printf_alloc(context.temp_allocator, i18n.tr("Wrong PIN. %d tries left before the key blocks."), fmt.value(q.retries)) : fmt.printf_alloc(context.temp_allocator, i18n.tr("%d tries left before the key blocks."), fmt.value(q.retries))
+				words := q.wrong ? fmt.temp(i18n.tr("Wrong PIN. {} tries left before the key blocks."), q.retries) : fmt.temp(i18n.tr("{} tries left before the key blocks."), q.retries)
 				if q.retries < 0 { words = i18n.tr("Wrong PIN.") }
-				ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{words, "###kp_wrong"}) or_else ""))
+				ui.paragraph((strings.concatenate([]string{words, "###kp_wrong"}, ui.frame_allocator()) or_else ""))
 			}
 			ui.space(ui.LINE_GAP)
 			// (Enter answers, Escape cancels; a secret: the eye, no edit menu)
@@ -193,13 +193,13 @@ key_choose_view :: proc(v: ^ui.View, app: ^App) {
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###kc_scroll") {
 		if ui.dialog_body("kc_body") {
-			if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("Your security key holds several passkeys of %s. Choose the one to sign in with."), fmt.value(q.rp_id)), "###kc_hint"}) or_else "")) }
+			if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("Your security key holds several passkeys of {}. Choose the one to sign in with."), q.rp_id), "###kc_hint"}, ui.frame_allocator()) or_else "")) }
 			ui.space(ui.LINE_GAP)
 			for a, i in q.accounts {
 				title, detail := a.display_name, a.name
 				if title == "" { title, detail = a.name, "" }
 				if title == "" { title = i18n.tr("Account without a name") }
-				if ui.choice_row(fmt.printf_alloc(context.temp_allocator, "kc_row_%d", fmt.value(i)), i, &d.choose_sel, title, detail, lucide.USER, app.lucide) { chosen = i }
+				if ui.choice_row(fmt.temp("kc_row_{}", i), i, &d.choose_sel, title, detail, lucide.USER, app.lucide) { chosen = i }
 			}
 		}
 	}
@@ -231,7 +231,7 @@ key_touch_view :: proc(v: ^ui.View, app: ^App) {
 			if ui.row(.Center, {}, "###kt_head") {
 				ui.spinner("###vd_spinner", em * 1.3)
 				ui.space(ui.ICON_GAP)
-				if ui.tags("weak") { ui.paragraph((strings.concatenate(ui.frame_allocator(), []string{fmt.printf_alloc(context.temp_allocator, i18n.tr("%s asks for your security key. Touch its button or its gold disc now: it blinks while it waits."), fmt.value(q.rp_id)), "###kt_hint"}) or_else "")) }
+				if ui.tags("weak") { ui.paragraph((strings.concatenate([]string{fmt.temp(i18n.tr("{} asks for your security key. Touch its button or its gold disc now: it blinks while it waits."), q.rp_id), "###kt_hint"}, ui.frame_allocator()) or_else "")) }
 			}
 		}
 	}

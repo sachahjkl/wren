@@ -227,7 +227,7 @@ string_to_number :: proc(rt: ^Runtime, s: ^JS_String) -> f64 {
 		return parse_number_text(text)
 	}
 	d := str_u8(f)
-	buf := memory.allocator_make_slice(tmp(rt), u8, int(n))
+	buf := (memory.make_slice(u8, int(n), tmp(rt)) or_else nil)
 	ascii := true
 	for i in 0 ..< n {
 		buf[i] = d[i]

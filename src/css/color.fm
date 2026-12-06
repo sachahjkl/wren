@@ -289,7 +289,7 @@ Channels :: struct { names: [4]string, vals: [4]f64 }
 
 @(private)
 replace_channels :: proc(vs: []Value, chans: ^Channels, a: Allocator = context.temp_allocator) -> []Value {
-	out := memory.allocator_make_slice(a, Value, len(vs))
+	out := (memory.make_slice(Value, len(vs), a) or_else nil)
 	for v, i in vs {
 		out[i] = v
 		switch v.kind {
@@ -433,11 +433,11 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 	colors := parts
 	head := trim_values(parts[0]) if len(parts) > 0 else nil
 	if len(head) > 0 && head[0].kind == .Token && head[0].tok.kind == .Ident && base.ascii_equal_fold(head[0].tok.text, "in") {
-		words := collections.array_alloc_make(context.temp_allocator, string, 0)
+		words := collections.array_make(string, 0, context.temp_allocator)
 		for v in head[1:] {
 			if is_ws_value(v) { continue }
 			if v.kind != .Token || v.tok.kind != .Ident { return {}, false, false }
-			collections.array_alloc_append(&words, base.ascii_lower(v.tok.text))
+			collections.append(&words, base.ascii_lower(v.tok.text))
 		}
 		if words.count == 0 { return {}, false, false }
 		s, good := color_space_of_name(words.data[0])
@@ -462,20 +462,20 @@ parse_color_mix_sc :: proc(args: []Value, env: ^Color_Env) -> (sc: Space_Color, 
 	Side :: struct { c: Space_Color, p: f64, has_p: bool }
 	sides: [2]Side
 	for i in 0 ..< 2 {
-		rest := collections.array_alloc_make(context.temp_allocator, Value, 0)
+		rest := collections.array_make(Value, 0, context.temp_allocator)
 		for v in trim_values(colors[i]) {
 			if v.kind == .Token && v.tok.kind == .Percentage {
 				if sides[i].has_p || v.tok.num < 0 || v.tok.num > 100 { return {}, false, false }
 				sides[i].p, sides[i].has_p = v.tok.num / 100, true
 			} else if v.kind == .Function && base.ascii_equal_fold(v.tok.text, "calc") {
 				n, good := eval_simple_calc(v)
-				if !good { collections.array_alloc_append(&rest, v); continue }   // a color function named calc does not exist: keep for the color parser
+				if !good { collections.append(&rest, v); continue }   // a color function named calc does not exist: keep for the color parser
 				sides[i].p, sides[i].has_p = n / 100, true
 			} else {
-				collections.array_alloc_append(&rest, v)
+				collections.append(&rest, v)
 			}
 		}
-		c, cur, good := parse_space_color(collections.array_alloc_slice(&rest), env)
+		c, cur, good := parse_space_color(collections.to_slice(&rest), env)
 		if !good || cur { return {}, false, false }
 		sides[i].c = c
 	}

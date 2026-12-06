@@ -50,10 +50,10 @@ EDGE_RESULTS_CLOSE :: "</pre>"
 OCTANE_RUNNER :: `BenchmarkSuite.RunSuites({ NotifyResult: function(n, r) {}, NotifyError: function(n, e) { print("ERROR " + n + " " + e); }, NotifyScore: function(s) { print("SCORE " + s); } });`
 NATIVE_PRELUDE :: "if (typeof read === 'undefined') { var read = function (f) { throw new Error('read() is not available: ' + f); }; }\n"
 // Synchronous, like the shells: base.js steps through setTimeout only when window.setTimeout exists.
-EDGE_OCTANE_PAGE :: `<!doctype html><meta charset=utf-8><title>Octane %s</title><pre id="results"></pre>
-<script>var __st = window.setTimeout; window.setTimeout = undefined; var __out = []; function print(s) { __out.push(s); }</script>
-%s
-<script>%s window.setTimeout = __st; document.getElementById('results').textContent = __out.join('\n');</script>
+EDGE_OCTANE_PAGE :: `<!doctype html><meta charset=utf-8><title>Octane {}</title><pre id="results"></pre>
+<script>var __st = window.setTimeout; window.setTimeout = undefined; var __out = []; function print(s) {{ __out.push(s); }}</script>
+{}
+<script>{} window.setTimeout = __st; document.getElementById('results').textContent = __out.join('\n');</script>
 `
 SCORE_PREFIX :: "SCORE "
 
@@ -68,12 +68,12 @@ bench_js :: proc(o: ^Options) -> int {
 		return 1
 	} else {
 		mode := tooling.flag(o.flags, "-Mode", "all")
-		if mode != "octane" && mode != "dom" && mode != "startup" && mode != "all" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no mode %s (octane, dom, startup, all)\n", fmt.value(mode))); return EXIT_USAGE }
+		if mode != "octane" && mode != "dom" && mode != "startup" && mode != "all" { _ = os.write_standard_error(fmt.to_string("no mode {} (octane, dom, startup, all)\n", mode)); return EXIT_USAGE }
 		engines: bit_set[Engine]
 		for name in tooling.flag_list(o.flags, "-Engines", {"wasm", "native", "edge"}) {
 			found := false
 			for n, e in ENGINE_NAMES { if n == name { engines += {e}; found = true } }
-			if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no engine %s (wasm, native, edge)\n", fmt.value(name))); return EXIT_USAGE }
+			if !found { _ = os.write_standard_error(fmt.to_string("no engine {} (wasm, native, edge)\n", name)); return EXIT_USAGE }
 		}
 		if o.runs <= 0 { o.runs = JS_RUNS }
 		code := 0
@@ -89,23 +89,23 @@ bench_js :: proc(o: ^Options) -> int {
 
 // A program run to its end, what it printed (both streams): ok false when it could not start or passed `limit` (the tree is killed). Waits on the process.
 run_text :: proc(command: []string, limit := time.Duration(RUN_LIMIT)) -> (text: string, ok: bool) {
-	_ = os.make_directory_all_err(OUT_DIR)   // (a fresh checkout has no build/bench)
-	log := fmt.printf_alloc(context.temp_allocator, "%s/run-%s.log", fmt.value(OUT_DIR), fmt.value(base.unique_name(context.temp_allocator)))
+	_ = os.make_directory_all(OUT_DIR)   // (a fresh checkout has no build/bench)
+	log := fmt.temp("{}/run-{}.log", OUT_DIR, base.unique_name(context.temp_allocator))
 	p, why := tooling.spawn({command = command, log = log})
-	if why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s cannot start: %s\n", fmt.value(command[0]), fmt.value(why))); return "", false }
+	if why != "" { _ = os.write_standard_error(fmt.to_string("{} cannot start: {}\n", command[0], why)); return "", false }
 	_, timed_out := tooling.wait(&p, limit)
 	tooling.release(&p)   // (what it started dies with it)
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, log)
+	data, _ := os.read_entire_file(log, context.temp_allocator)
 	_ = os.remove(log)
-	if timed_out { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s did not finish in %d ms\n", fmt.value(command[0]), fmt.value(i64(time.duration_milliseconds(limit))))) }
+	if timed_out { _ = os.write_standard_error(fmt.to_string("{} did not finish in {} ms\n", command[0], i64(time.duration_milliseconds(limit)))) }
 	return string(data), !timed_out
 }
 
 // A tool of src/tools, built with Formula unless it is up to date.
 build_tool :: proc(name: string) -> (exe: string, ok: bool) {
-	exe = fmt.printf_alloc(context.temp_allocator, "build/%s%s", fmt.value(name), fmt.value(tooling.EXE_SUFFIX))
+	exe = fmt.temp("build/{}{}", name, tooling.EXE_SUFFIX)
 	return exe, tooling.formula_build_if_stale({
-		pkg         = fmt.printf_alloc(context.temp_allocator, "src/tools/%s", fmt.value(name)),
+		pkg         = fmt.temp("src/tools/{}", name),
 		out         = exe,
 		release     = true,
 		link_native = true,
@@ -118,10 +118,10 @@ build_tool :: proc(name: string) -> (exe: string, ok: bool) {
 edge_exe :: proc() -> string {
 	#if target.OS == .Windows {
 		for name in EDGE_ROOTS {
-			root, found := os.lookup_env(context.temp_allocator, name)
+			root, found := os.lookup_env(name, context.temp_allocator)
 			if !found { continue }
-			path := (strings.concatenate(context.temp_allocator, []string{root, EDGE_REL}) or_else "")
-			if os.path_exists(path) { return path }
+			path := (strings.concatenate([]string{root, EDGE_REL}, context.temp_allocator) or_else "")
+			if os.exists(path) { return path }
 		}
 	}
 	return ""
@@ -131,7 +131,7 @@ edge_exe :: proc() -> string {
 edge_version :: proc() -> string {
 	exe := edge_exe()
 	if exe == "" { return "not installed" }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, filepath.parent(exe))
+	entries, err := os.read_directory(filepath.parent(exe), context.temp_allocator)
 	if err == .None {
 		for e in entries { if e.type == .Directory && len(e.name) > 0 && e.name[0] >= '0' && e.name[0] <= '9' && strings.contains(e.name, ".") { return e.name } }
 	}
@@ -142,11 +142,11 @@ edge_version :: proc() -> string {
 edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 	profile := scratch("edge")
 	defer base.remove_tree(profile)
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&cmd, edge_exe())
-	collections.array_alloc_append_slice(&cmd, EDGE_ARGS)
-	collections.array_alloc_append_slice(&cmd, []string{"--allow-file-access-from-files", fmt.printf_alloc(context.temp_allocator, "--user-data-dir=%s", fmt.value(profile)), "--dump-dom", file_url(page)})
-	text, finished := run_text(collections.array_alloc_slice(&cmd))
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&cmd, edge_exe())
+	collections.append_slice(&cmd, EDGE_ARGS)
+	collections.append_slice(&cmd, []string{"--allow-file-access-from-files", fmt.temp("--user-data-dir={}", profile), "--dump-dom", file_url(page)})
+	text, finished := run_text(collections.to_slice(&cmd))
 	if !finished { return "", false }
 	start := strings.index_string(text, EDGE_RESULTS_OPEN)
 	if start < 0 { return "", false }
@@ -159,14 +159,14 @@ edge_dump :: proc(page: string) -> (results: string, ok: bool) {
 @(private = "file")
 html_decode :: proc(s: string) -> string {
 	out := s
-	for pair in ([][2]string{{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", `"`}, {"&#39;", "'"}, {"&amp;", "&"}}) { out, _ = strings.replace_all(context.temp_allocator, out, pair[0], pair[1]) }
+	for pair in ([][2]string{{"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", `"`}, {"&#39;", "'"}, {"&amp;", "&"}}) { out, _ = strings.replace_all(out, pair[0], pair[1], context.temp_allocator) }
 	return out
 }
 
 ////////////////////////////////
 // Figures
 
-figure :: proc(x: f64, decimals: int) -> string { return math.is_nan(x) ? "n/a" : fmt.printf_alloc(context.temp_allocator, "%.*f", fmt.value(decimals), fmt.value(x)) }
+figure :: proc(x: f64, decimals: int) -> string { return math.is_nan(x) ? "n/a" : fmt.temp(fmt.temp("{{:.{}f}}", decimals), x) }
 
 ratio :: proc(a, b: f64, decimals: int) -> string { return math.is_nan(a) || math.is_nan(b) || b == 0 ? "n/a" : figure(a / b, decimals) }
 
@@ -181,20 +181,20 @@ geomean :: proc(values: []f64) -> f64 {
 
 // The numbers of a line, in order.
 numbers_in :: proc(line: string) -> []f64 {
-	out := collections.array_alloc_make(context.temp_allocator, f64, 0)
+	out := collections.array_make(f64, 0, context.temp_allocator)
 	for i := 0; i < len(line); {
 		if line[i] < '0' || line[i] > '9' { i += 1; continue }
 		j := i
 		for j < len(line) && (line[j] >= '0' && line[j] <= '9' || line[j] == '.') { j += 1 }
-		if v, ok := strconv.parse_f64(line[i:j]); ok { collections.array_alloc_append(&out, v) }
+		if v, ok := strconv.parse_f64(line[i:j]); ok { collections.append(&out, v) }
 		i = j
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 flat :: proc(text: string) -> string {
-	lines := strings.split_lines_alloc(context.temp_allocator, strings.trim_space(text))
-	return (strings.join(context.temp_allocator, lines, " / ") or_else "")
+	lines := (strings.split_lines(strings.trim_space(text), context.temp_allocator) or_else nil)
+	return (strings.join(lines, " / ", context.temp_allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -203,13 +203,13 @@ flat :: proc(text: string) -> string {
 Octane_Tools :: struct { jsengine, qjs: string }
 
 js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
-	suite := collections.array_alloc_make(context.temp_allocator, tooling.Octane_Benchmark, 0)
+	suite := collections.array_make(tooling.Octane_Benchmark, 0, context.temp_allocator)
 	for name in tooling.flag_list(o.flags, "-Benchmarks", nil) {
 		b, found := tooling.octane_benchmark(name)
-		if !found { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no Octane benchmark %s\n", fmt.value(name))); return EXIT_USAGE }
-		collections.array_alloc_append(&suite, b)
+		if !found { _ = os.write_standard_error(fmt.to_string("no Octane benchmark {}\n", name)); return EXIT_USAGE }
+		collections.append(&suite, b)
 	}
-	if suite.count == 0 { collections.array_alloc_append_slice(&suite, tooling.OCTANE_SUITE) }
+	if suite.count == 0 { collections.append_slice(&suite, tooling.OCTANE_SUITE) }
 	if !tooling.octane_fetch(tooling.OCTANE_DIR, nil) { return 1 }
 	tools: Octane_Tools
 	if .Wasm in engines {
@@ -228,29 +228,29 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	scores: [Engine][]collections.Array(f64)
 	for e in Engine {
 		if e not_in engines { continue }
-		scores[e] = memory.allocator_make_slice(context.temp_allocator, collections.Array(f64), suite.count)
-		for b, i in collections.array_alloc_slice(&suite) {
+		scores[e] = (memory.make_slice(collections.Array(f64), suite.count, context.temp_allocator) or_else nil)
+		for b, i in collections.to_slice(&suite) {
 			for _ in 0 ..< o.runs {
 				out, score, has := octane_once(e, b, tools)
-				tooling.append_text(log, fmt.printf_alloc(context.temp_allocator, "%s %s %s\n", fmt.value(ENGINE_NAMES[e]), fmt.value(b.name), fmt.value(flat(out))))
-				if has { collections.array_alloc_append(&scores[e][i], score) }
+				tooling.append_text(log, fmt.temp("{} {} {}\n", ENGINE_NAMES[e], b.name, flat(out)))
+				if has { collections.append(&scores[e][i], score) }
 			}
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-6s %-14s %v\n", fmt.value(ENGINE_NAMES[e]), fmt.value(b.name), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(collections.array_alloc_slice(&scores[e][i])))))))
+			_ = os.write_standard_output(fmt.to_string("{:<6} {:<14} {}\n", ENGINE_NAMES[e], b.name, fmt.temp("[len={}]", len(collections.to_slice(&scores[e][i])))))
 		}
 	}
 
-	columns := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&columns, "benchmark")
-	for e in Engine { if e in engines { collections.array_alloc_append(&columns, ENGINE_LABELS[e]) } }
-	if engines >= {.Wasm, .Native} { collections.array_alloc_append(&columns, "Wasm / native") }
-	if engines >= {.Wasm, .Edge} { collections.array_alloc_append(&columns, "Wasm / Edge") }
-	r := report_begin("js_octane", ..collections.array_alloc_slice(&columns))
+	columns := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&columns, "benchmark")
+	for e in Engine { if e in engines { collections.append(&columns, ENGINE_LABELS[e]) } }
+	if engines >= {.Wasm, .Native} { collections.append(&columns, "Wasm / native") }
+	if engines >= {.Wasm, .Edge} { collections.append(&columns, "Wasm / Edge") }
+	r := report_begin("js_octane", ..collections.to_slice(&columns))
 	medians: [Engine][]f64
-	for e in Engine { medians[e] = memory.allocator_make_slice(context.temp_allocator, f64, suite.count) }
-	for _, i in collections.array_alloc_slice(&suite) {
-		for e in Engine { if e in engines { medians[e][i] = median_of(collections.array_alloc_slice(&scores[e][i])) } }
+	for e in Engine { medians[e] = (memory.make_slice(f64, suite.count, context.temp_allocator) or_else nil) }
+	for _, i in collections.to_slice(&suite) {
+		for e in Engine { if e in engines { medians[e][i] = median_of(collections.to_slice(&scores[e][i])) } }
 	}
-	for b, i in collections.array_alloc_slice(&suite) {
+	for b, i in collections.to_slice(&suite) {
 		values: [Engine]f64
 		for e in Engine { values[e] = medians[e][i] }
 		octane_row(&r, b.name, engines, values)
@@ -259,18 +259,18 @@ js_octane :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 	for e in Engine { total[e] = geomean(medians[e]) }
 	octane_row(&r, "score (geometric mean)", engines, total)
 	report_end(&r, o)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Octane %s, median of %d runs (a fresh realm or process each); Edge %s headless. A benchmark that fails shows n/a.\n", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(tooling.OCTANE_COMMIT[:OCTANE_COMMIT_SHOWN])))), fmt.value(o.runs), fmt.value(edge_version())))
+	_ = os.write_standard_output(fmt.to_string("Octane {}, median of {} runs (a fresh realm or process each); Edge {} headless. A benchmark that fails shows n/a.\n", fmt.temp("[len={}]", len(tooling.OCTANE_COMMIT[:OCTANE_COMMIT_SHOWN])), o.runs, edge_version()))
 	return 0
 }
 
 @(private = "file")
 octane_row :: proc(r: ^Report, name: string, engines: bit_set[Engine], v: [Engine]f64) {
-	cells := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&cells, name)
-	for e in Engine { if e in engines { collections.array_alloc_append(&cells, figure(v[e], 0)) } }
-	if engines >= {.Wasm, .Native} { collections.array_alloc_append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
-	if engines >= {.Wasm, .Edge} { collections.array_alloc_append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
-	report_row_strings(r, collections.array_alloc_slice(&cells))
+	cells := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&cells, name)
+	for e in Engine { if e in engines { collections.append(&cells, figure(v[e], 0)) } }
+	if engines >= {.Wasm, .Native} { collections.append(&cells, ratio(v[.Wasm], v[.Native], 2)) }
+	if engines >= {.Wasm, .Edge} { collections.append(&cells, ratio(v[.Wasm], v[.Edge], 3)) }
+	report_row_strings(r, collections.to_slice(&cells))
 }
 
 // One run of one benchmark in one engine: what it printed and its score.
@@ -279,28 +279,28 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 	switch e {
 	case .Wasm:
 		text, _ := run_text({tools.jsengine, "bench", "-iterations", WASM_ITERATIONS, tooling.OCTANE_DIR, b.name})
-		for line in strings.split_lines_alloc(context.temp_allocator, text) {
-			fields := strings.fields_alloc(context.temp_allocator, line)
+		for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
+			fields := (strings.fields(line, context.temp_allocator) or_else nil)
 			if len(fields) >= 2 && fields[0] == b.name { score, has = strconv.parse_f64(fields[1]) }
 		}
 		return text, score, has
 	case .Native:
-		script := fmt.printf_alloc(context.temp_allocator, "%s/native_%s.js", fmt.value(OUT_DIR), fmt.value(b.name))
-		text := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&text, NATIVE_PRELUDE)
+		script := fmt.temp("{}/native_{}.js", OUT_DIR, b.name)
+		text := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&text, NATIVE_PRELUDE)
 		write_octane_file(&text, "base.js")
 		for file in b.files { write_octane_file(&text, file) }
-		strings.allocator_builder_append_string(&text, OCTANE_RUNNER)
-		_ = os.write_entire_file(script, transmute([]u8)(strings.allocator_builder_to_string(&text)))
+		strings.builder_write_string(&text, OCTANE_RUNNER)
+		_ = os.write_entire_file(script, transmute([]u8)(strings.to_string(&text)))
 		printed, _ := run_text({tools.qjs, "--script", script})
 		score, has = last_score(printed)
 		return printed, score, has
 	case .Edge:
-		tags := strings.allocator_builder_make(context.temp_allocator)
-		fmt.printf_builder(&tags, `<script src="octane/base.js"></script>`)
-		for file in b.files { fmt.printf_builder(&tags, "\n<script src=\"octane/%s\"></script>", fmt.value(file)) }
-		page := fmt.printf_alloc(context.temp_allocator, "%s/edge_%s.html", fmt.value(OUT_DIR), fmt.value(b.name))
-		_ = os.write_entire_file(page, transmute([]u8)(fmt.printf_alloc(context.temp_allocator, EDGE_OCTANE_PAGE, fmt.value(b.name), fmt.value(strings.allocator_builder_to_string(&tags)), fmt.value(OCTANE_RUNNER))))
+		tags := strings.builder_make(0, context.temp_allocator)
+		fmt.write(&tags, `<script src="octane/base.js"></script>`)
+		for file in b.files { fmt.write(&tags, "\n<script src=\"octane/{}\"></script>", file) }
+		page := fmt.temp("{}/edge_{}.html", OUT_DIR, b.name)
+		_ = os.write_entire_file(page, transmute([]u8)(fmt.temp(EDGE_OCTANE_PAGE, b.name, strings.to_string(&tags), OCTANE_RUNNER)))
 		printed, _ := edge_dump(page)
 		score, has = last_score(printed)
 		return printed, score, has
@@ -309,15 +309,15 @@ octane_once :: proc(e: Engine, b: tooling.Octane_Benchmark, tools: Octane_Tools)
 }
 
 @(private = "file")
-write_octane_file :: proc(b: ^strings.Allocator_Builder, file: string) {
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(tooling.OCTANE_DIR), fmt.value(file)))
-	strings.allocator_builder_append_string(b, string(data))
-	strings.allocator_builder_append_byte(b, '\n')
+write_octane_file :: proc(b: ^strings.Builder, file: string) {
+	data, _ := os.read_entire_file(fmt.temp("{}/{}", tooling.OCTANE_DIR, file), context.temp_allocator)
+	strings.builder_write_string(b, string(data))
+	strings.builder_write_byte(b, '\n')
 }
 
 @(private = "file")
 last_score :: proc(text: string) -> (score: f64, has: bool) {
-	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if strings.has_prefix(line, SCORE_PREFIX) { score, has = strconv.parse_f64(strings.trim_space(line[len(SCORE_PREFIX):])) }
 	}
 	return
@@ -336,46 +336,46 @@ js_dom :: proc(o: ^Options, engines: bit_set[Engine]) -> int {
 		if jspage, good = build_tool("jspage"); !good { _ = os.write_standard_error("building src/tools/jspage failed\n"); return 1 }
 	}
 	if .Edge in use && edge_exe() == "" { _ = os.write_standard_error("Microsoft Edge is not installed\n"); return 1 }
-	order := collections.array_alloc_make(context.temp_allocator, string, 0)
+	order := collections.array_make(string, 0, context.temp_allocator)
 	values: [Engine]collections.Map(string, collections.Array(string))
-	for e in use { values[e] = collections.map_alloc_make(context.temp_allocator, string, collections.Array(string), 0) }
+	for e in use { values[e] = collections.map_make(string, collections.Array(string), 0, context.temp_allocator) }
 	for e in use {
 		for i in 0 ..< o.runs {
 			text: string
 			if e == .Wasm {
-				cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-				collections.array_alloc_append_slice(&cmd, []string{jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
-				for p in o.prefs { collections.array_alloc_append_slice(&cmd, []string{"--pref", p}) }
-				collections.array_alloc_append(&cmd, file_url(DOM_PAGE))
-				text, _ = run_text(collections.array_alloc_slice(&cmd))
+				cmd := collections.array_make(string, 0, context.temp_allocator)
+				collections.append_slice(&cmd, []string{jspage, "-wait", DOM_WAIT_MS, "-until", DOM_DONE})
+				for p in o.prefs { collections.append_slice(&cmd, []string{"--pref", p}) }
+				collections.append(&cmd, file_url(DOM_PAGE))
+				text, _ = run_text(collections.to_slice(&cmd))
 			} else {
 				text, _ = edge_dump(DOM_PAGE)
 			}
-			tooling.append_text(log, fmt.printf_alloc(context.temp_allocator, "%s run %d\n%s\n", fmt.value(ENGINE_NAMES[e]), fmt.value(i), fmt.value(text)))
-			for line in strings.split_lines_alloc(context.temp_allocator, text) {
-				fields := strings.split_alloc(context.temp_allocator, strings.trim_right(line, "\r"), "\t")
+			tooling.append_text(log, fmt.temp("{} run {}\n{}\n", ENGINE_NAMES[e], i, text))
+			for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
+				fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
 				if len(fields) < 3 || fields[0] != "CASE" { continue }
-				if !slice_has(collections.array_alloc_slice(&order), fields[1]) { collections.array_alloc_append(&order, fields[1]) }
+				if !slice_has(collections.to_slice(&order), fields[1]) { collections.append(&order, fields[1]) }
 				cases := &values[e]
-				list := collections.map_alloc_get_or_zero(cases, fields[1])
-				collections.array_alloc_append(&list, fields[2])
-				collections.map_alloc_set(cases, fields[1], list)
+				list := (collections.get(cases, fields[1]) or_else {})
+				collections.append(&list, fields[2])
+				collections.set(cases, fields[1], list)
 			}
 		}
 	}
 
 	r := report_begin("js_dom", "case", "Wren", "Edge", "Wren / Edge")
-	for name in collections.array_alloc_slice(&order) {
-		wren_text, wren_ns := dom_cell(collections.map_alloc_get_or_zero(&values[.Wasm], name))
-		edge_text, edge_ns := dom_cell(collections.map_alloc_get_or_zero(&values[.Edge], name))
+	for name in collections.to_slice(&order) {
+		wren_text, wren_ns := dom_cell((collections.get(&values[.Wasm], name) or_else {}))
+		edge_text, edge_ns := dom_cell((collections.get(&values[.Edge], name) or_else {}))
 		report_row(&r, name, wren_text, edge_text, wren_ns > 0 && edge_ns > 0 ? figure(wren_ns / edge_ns, 1) : "")
 	}
 	// The floor of a call from Wasm to the browser, without JavaScript (src/tools/wasmbench, Cranelift).
 	if .Wasm in use {
-		if floor, has := wasm_call_floor(); has { report_row(&r, "raw call Wasm -> browser, no argument (src/tools/wasmbench)", fmt.printf_alloc(context.temp_allocator, "%s ns", fmt.value(floor)), "", "") }
+		if floor, has := wasm_call_floor(); has { report_row(&r, "raw call Wasm -> browser, no argument (src/tools/wasmbench)", fmt.temp("{} ns", floor), "", "") }
 	}
 	report_end(&r, o)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Time per operation (median of %d runs). Wren: build/jspage (the page loaded as in the browser, without a window); Edge %s headless. A case whose API Wren lacks shows the error it threw.\n", fmt.value(o.runs), fmt.value(edge_version())))
+	_ = os.write_standard_output(fmt.to_string("Time per operation (median of {} runs). Wren: build/jspage (the page loaded as in the browser, without a window); Edge {} headless. A case whose API Wren lacks shows the error it threw.\n", o.runs, edge_version()))
 	return 0
 }
 
@@ -388,25 +388,25 @@ slice_has :: proc(list: []string, s: string) -> bool {
 // The median of the numbers a case gave, in ns; a case that gave none shows its first answer (an error), or n/a.
 @(private = "file")
 dom_cell :: proc(answers: collections.Array(string)) -> (text: string, ns: f64) {
-	numbers := collections.array_alloc_make(context.temp_allocator, f64, 0)
-	for a in collections.array_alloc_slice(&answers) { if v, ok := strconv.parse_f64(a); ok { collections.array_alloc_append(&numbers, v) } }
+	numbers := collections.array_make(f64, 0, context.temp_allocator)
+	for a in collections.to_slice(&answers) { if v, ok := strconv.parse_f64(a); ok { collections.append(&numbers, v) } }
 	if numbers.count > 0 {
-		ns = median(collections.array_alloc_slice(&numbers))
-		return fmt.printf_alloc(context.temp_allocator, "%s ns", fmt.value(figure(ns, 1))), ns
+		ns = median(collections.to_slice(&numbers))
+		return fmt.temp("{} ns", figure(ns, 1)), ns
 	}
 	return answers.count > 0 ? answers.data[0] : "n/a", 0
 }
 
 @(private = "file")
 wasm_call_floor :: proc() -> (ns: string, has: bool) {
-	build := []string{tooling.odin_program(), "build", "examples/wasmbench", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.printf_alloc(context.temp_allocator, "-out:%s", fmt.value(WASMBENCH_WASM)), "-o:speed"}
+	build := []string{tooling.odin_program(), "build", "examples/wasmbench", "-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", fmt.temp("-out:{}", WASMBENCH_WASM), "-o:speed"}
 	if tooling.run({command = build}) != 0 { return }
 	exe, good := build_tool("wasmbench")
 	if !good { return }
 	text, _ := run_text({exe, WASMBENCH_WASM})
-	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if !strings.contains(line, WASMBENCH_ROW) { continue }
-		cells := strings.split_alloc(context.temp_allocator, line, "|")
+		cells := (strings.split(line, "|", context.temp_allocator) or_else nil)
 		if len(cells) > 2 { return strings.trim_space(cells[2]), true }
 	}
 	return
@@ -430,32 +430,32 @@ js_startup :: proc(o: ^Options) -> int {
 	if !good { _ = os.write_standard_error("building src/tools/jsengine failed\n"); return 1 }
 	r := report_begin("js_startup", "measure", "value")
 	text, _ := run_text({engine, "startup", "-n", STARTUP_REALMS})
-	tooling.append_text(OUT_DIR + "/startup.log", fmt.printf_alloc(context.temp_allocator, "startup\n%s\n", fmt.value(text)))
-	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+	tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("startup\n{}\n", text))
+	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		n := numbers_in(line)
 		switch {
 		case strings.has_prefix(line, "first realm") && len(n) >= 1:
-			report_row(&r, "first realm of the process (compiles or reads the code cache)", fmt.printf_alloc(context.temp_allocator, "%s ms", fmt.value(figure(n[0], 2))))
+			report_row(&r, "first realm of the process (compiles or reads the code cache)", fmt.temp("{} ms", figure(n[0], 2)))
 		case strings.has_prefix(line, "realm creation:") && len(n) >= 4:
-			report_row(&r, fmt.printf_alloc(context.temp_allocator, "realm creation (instantiate the pre-initialized image + wj_realm_start), median of %d", fmt.value(int(n[3]))), fmt.printf_alloc(context.temp_allocator, "%s ms (min %s, max %s)", fmt.value(figure(n[0], 3)), fmt.value(figure(n[1], 3)), fmt.value(figure(n[2], 3))))
+			report_row(&r, fmt.temp("realm creation (instantiate the pre-initialized image + wj_realm_start), median of {}", int(n[3])), fmt.temp("{} ms (min {}, max {})", figure(n[0], 3), figure(n[1], 3), figure(n[2], 3)))
 		case strings.has_prefix(line, "private memory per realm:") && len(n) >= 2:
-			report_row(&r, fmt.printf_alloc(context.temp_allocator, "private memory per realm (process, %s realms alive)", fmt.value(STARTUP_REALMS)), fmt.printf_alloc(context.temp_allocator, "%s KiB", fmt.value(figure(n[0], 0))))
-			report_row(&r, "JavaScript heap of a fresh realm", fmt.printf_alloc(context.temp_allocator, "%s KiB", fmt.value(figure(n[1], 0))))
+			report_row(&r, fmt.temp("private memory per realm (process, {} realms alive)", STARTUP_REALMS), fmt.temp("{} KiB", figure(n[0], 0)))
+			report_row(&r, "JavaScript heap of a fresh realm", fmt.temp("{} KiB", figure(n[1], 0)))
 		}
 	}
 	raw, _ := run_text({engine, "startup", "-raw", "-n", STARTUP_RAW_REALMS})
-	tooling.append_text(OUT_DIR + "/startup.log", fmt.printf_alloc(context.temp_allocator, "startup -raw\n%s\n", fmt.value(raw)))
-	for line in strings.split_lines_alloc(context.temp_allocator, raw) {
+	tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("startup -raw\n{}\n", raw))
+	for line in (strings.split_lines(raw, context.temp_allocator) or_else nil) {
 		n := numbers_in(line)
-		if strings.has_prefix(line, "realm creation:") && len(n) >= 1 { report_row(&r, "realm creation without the pre-initialized image (-raw: the engine's start-up runs per realm)", fmt.printf_alloc(context.temp_allocator, "%s ms", fmt.value(figure(n[0], 3)))) }
+		if strings.has_prefix(line, "realm creation:") && len(n) >= 1 { report_row(&r, "realm creation without the pre-initialized image (-raw: the engine's start-up runs per realm)", fmt.temp("{} ms", figure(n[0], 3))) }
 	}
 	if jspage, built := build_tool("jspage"); built {
 		page, _ := run_text({jspage, "-wait", STARTUP_WAIT_MS, "-until", DOM_DONE, "-stats", file_url(STARTUP_PAGE)})
-		tooling.append_text(OUT_DIR + "/startup.log", fmt.printf_alloc(context.temp_allocator, "jspage -stats\n%s\n", fmt.value(page)))
-		for line in strings.split_lines_alloc(context.temp_allocator, page) {
-			fields := strings.split_alloc(context.temp_allocator, strings.trim_right(line, "\r"), "\t")
+		tooling.append_text(OUT_DIR + "/startup.log", fmt.temp("jspage -stats\n{}\n", page))
+		for line in (strings.split_lines(page, context.temp_allocator) or_else nil) {
+			fields := (strings.split(strings.trim_right(line, "\r"), "\t", context.temp_allocator) or_else nil)
 			if len(fields) < 3 || fields[0] != "STAT" { continue }
-			for s in STARTUP_STATS { if s.name == fields[1] { report_row(&r, s.label, fmt.printf_alloc(context.temp_allocator, "%s %s", fmt.value(fields[2]), fmt.value(s.unit))) } }
+			for s in STARTUP_STATS { if s.name == fields[1] { report_row(&r, s.label, fmt.temp("{} {}", fields[2], s.unit)) } }
 		}
 	}
 	report_end(&r, o)

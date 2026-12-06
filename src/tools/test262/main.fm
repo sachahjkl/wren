@@ -56,9 +56,9 @@ cfg: Config
 // ---- run-test262's configuration and name lists ----
 
 compose_path :: proc(base, name: string) -> string {
-	if base == "" || strings.has_prefix(name, "/") { return strings.clone_or_empty(context.allocator, name) }
-	if strings.has_suffix(base, "/") { return (strings.concatenate(context.allocator, []string{base, name}) or_else "") }
-	return (strings.concatenate(context.allocator, []string{base, "/", name}) or_else "")
+	if base == "" || strings.has_prefix(name, "/") { return (strings.clone(name, context.allocator) or_else "") }
+	if strings.has_suffix(base, "/") { return (strings.concatenate([]string{base, name}, context.allocator) or_else "") }
+	return (strings.concatenate([]string{base, "/", name}, context.allocator) or_else "")
 }
 
 get_basename :: proc(filename: string) -> string {
@@ -90,13 +90,13 @@ namelist_cmp :: proc(a, b: string) -> int {
 }
 
 namelist_sort :: proc(l: ^collections.Array(string)) {
-	slice.sort_by(collections.array_alloc_slice(l), proc(a, b: string) -> bool { return namelist_cmp(a, b) < 0 })
+	slice.sort_by(collections.to_slice(l), proc(a, b: string) -> bool { return namelist_cmp(a, b) < 0 })
 	if l.count < 2 { return }
 	n := 1
 	for i in 1 ..< l.count {
 		if namelist_cmp(l.data[n - 1], l.data[i]) != 0 { l.data[n] = l.data[i]; n += 1 }
 	}
-	_ = collections.array_alloc_resize(l, n)
+	_ = collections.resize(l, n)
 }
 
 namelist_find :: proc(l: []string, name: string) -> bool {
@@ -110,17 +110,17 @@ namelist_find :: proc(l: []string, name: string) -> bool {
 }
 
 find_test_files :: proc(path: string) {
-	entries, err := os.read_directory_entries_err(context.temp_allocator, path)
+	entries, err := os.read_directory(path, context.temp_allocator)
 	if err != .None { return }
 	for e in entries {
-		full := fmt.printf_alloc(context.allocator, "%s/%s", fmt.value(strings.trim_right(path, "/\\")), fmt.value(e.name))
+		full := fmt.to_string("{}/{}", strings.trim_right(path, "/\\"), e.name)
 		if e.type == .Directory {
 			find_test_files(full)
-			memory.allocator_free_string(context.allocator, full)
+			memory.free(full, context.allocator)
 		} else if strings.has_suffix(full, ".js") && !strings.has_suffix(full, "_FIXTURE.js") {
-			collections.array_alloc_append(&cfg.tests, full)
+			collections.append(&cfg.tests, full)
 		} else {
-			memory.allocator_free_string(context.allocator, full)
+			memory.free(full, context.allocator)
 		}
 	}
 }
@@ -128,19 +128,19 @@ find_test_files :: proc(path: string) {
 enumerate_tests :: proc(path: string) {
 	start := cfg.tests.count
 	find_test_files(path)
-	part := collections.array_alloc_slice(&cfg.tests)[start:]
+	part := collections.to_slice(&cfg.tests)[start:]
 	slice.sort_by(part, proc(a, b: string) -> bool { return namelist_cmp(a, b) < 0 })
 }
 
 str_strip :: proc(s: string) -> string { return strings.trim_space(s) }
 
 load_config :: proc(filename: string, ignore: string) -> bool {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, filename)
-	if err != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot read %s\n", fmt.value(filename))); return false }
+	data, err := os.read_entire_file(filename, context.allocator)
+	if err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot read {}\n", filename)); return false }
 	base := get_basename(filename)
 	Section :: enum { None, Config, Exclude, Features, Tests }
 	section := Section.None
-	for raw in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+	for raw in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 		p := str_strip(raw)
 		if p == "" || p[0] == '#' || p[0] == ';' { continue }
 		if p[0] == '[' {
@@ -164,14 +164,14 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 		}
 		switch section {
 		case .Config:
-			if !has_value { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: syntax error: %s\n", fmt.value(filename), fmt.value(p))); continue }
+			if !has_value { _ = os.write_standard_error(fmt.to_string("{}: syntax error: {}\n", filename, p)); continue }
 			if ignore != "" && strings.contains(ignore, key) { continue }
 			switch key {
-			case "testdir": dir := compose_path(base, value); enumerate_tests(dir); memory.allocator_free_string(context.allocator, dir)
+			case "testdir": dir := compose_path(base, value); enumerate_tests(dir); memory.free(dir, context.allocator)
 			case "harnessdir": cfg.harness_dir = compose_path(base, value)
-			case "harnessexclude": for w in strings.fields_alloc(context.temp_allocator, value) { collections.array_alloc_append(&cfg.harness_exclude, strings.clone_or_empty(context.allocator, w)) }
-			case "features": for w in strings.fields_alloc(context.temp_allocator, value) { collections.map_alloc_set(&cfg.features, strings.clone_or_empty(context.allocator, w), true) }
-			case "skip-features": for w in strings.fields_alloc(context.temp_allocator, value) { collections.map_alloc_set(&cfg.features, strings.clone_or_empty(context.allocator, w), false) }
+			case "harnessexclude": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.append(&cfg.harness_exclude, (strings.clone(w, context.allocator) or_else "")) }
+			case "features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), true) }
+			case "skip-features": for w in (strings.fields(value, context.temp_allocator) or_else nil) { collections.set(&cfg.features, (strings.clone(w, context.allocator) or_else ""), false) }
 			case "mode":
 				switch value {
 				case "default", "default-nostrict": cfg.mode = .Default_Nostrict
@@ -179,7 +179,7 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 				case "nostrict": cfg.mode = .Nostrict
 				case "strict": cfg.mode = .Strict
 				case "all", "both": cfg.mode = .All
-				case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: unknown test mode: %s\n", fmt.value(value))); return false
+				case: _ = os.write_standard_error(fmt.to_string("test262: unknown test mode: {}\n", value)); return false
 				}
 			case "strict": if value == "skip" || value == "no" { cfg.mode = .Nostrict }
 			case "nostrict": if value == "skip" || value == "no" { cfg.mode = .Strict }
@@ -187,24 +187,24 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 			case "module": cfg.skip_module = value != "yes"
 			case "excludefile":
 				path := compose_path(base, value)
-				if ex, e := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path); e == .None {
+				if ex, e := os.read_entire_file(path, context.allocator); e == .None {
 					eb := get_basename(path)
-					for l in strings.split_lines_alloc(context.temp_allocator, string(ex)) {
+					for l in (strings.split_lines(string(ex), context.temp_allocator) or_else nil) {
 						t := str_strip(l)
 						if t == "" || t[0] == '#' || t[0] == ';' { continue }
-						collections.array_alloc_append(&cfg.excludes, compose_path(eb, t))
+						collections.append(&cfg.excludes, compose_path(eb, t))
 					}
 				}
 			}
 			// (local, verbose, errorfile: run-test262's own business; this tool has its options)
 		case .Exclude:
 			// (a "name=value" line keeps only its name, as run-test262's in-place split does)
-			collections.array_alloc_append(&cfg.excludes, compose_path(base, key))
+			collections.append(&cfg.excludes, compose_path(base, key))
 		case .Features:
 			// "name", "name=yes", "name=!tcc" (enabled: this is not tcc), anything else skipped
-			collections.map_alloc_set(&cfg.features, strings.clone_or_empty(context.allocator, key), !has_value || value == "yes" || value == "!tcc")
+			collections.set(&cfg.features, (strings.clone(key, context.allocator) or_else ""), !has_value || value == "yes" || value == "!tcc")
 		case .Tests:
-			collections.array_alloc_append(&cfg.tests, compose_path(base, key))
+			collections.append(&cfg.tests, compose_path(base, key))
 		case .None:
 		}
 	}
@@ -213,25 +213,25 @@ load_config :: proc(filename: string, ignore: string) -> bool {
 
 // run-test262's update_exclude_dirs + the per-file exclusion: what remains to run.
 apply_excludes :: proc() {
-	dirs := collections.array_alloc_make(context.temp_allocator, string, 0)
-	files := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for e in collections.array_alloc_slice(&cfg.excludes) {
-		if strings.has_suffix(e, "/") { collections.array_alloc_append(&dirs, e) } else { collections.array_alloc_append(&files, e) }
+	dirs := collections.array_make(string, 0, context.temp_allocator)
+	files := collections.array_make(string, 0, context.temp_allocator)
+	for e in collections.to_slice(&cfg.excludes) {
+		if strings.has_suffix(e, "/") { collections.append(&dirs, e) } else { collections.append(&files, e) }
 	}
 	namelist_sort(&dirs)
 	namelist_sort(&cfg.tests)
 	namelist_sort(&files)
-	kept := collections.array_alloc_make(context.allocator, string, 0)
-	for name in collections.array_alloc_slice(&cfg.tests) {
+	kept := collections.array_make(string, 0, context.allocator)
+	for name in collections.to_slice(&cfg.tests) {
 		include, exclude := 0, 0
-		for path in collections.array_alloc_slice(&dirs) {
+		for path in collections.to_slice(&dirs) {
 			if strings.has_prefix(name, path) { exclude = len(path) }
 			if len(path) > 0 && path[0] == '!' && strings.has_prefix(name, path[1:]) { include = len(path) - 1 }
 		}
-		if exclude > include || namelist_find(collections.array_alloc_slice(&files), name) { cfg.excluded += 1; continue }
-		collections.array_alloc_append(&kept, name)
+		if exclude > include || namelist_find(collections.to_slice(&files), name) { cfg.excluded += 1; continue }
+		collections.append(&kept, name)
 	}
-	collections.array_alloc_destroy(&cfg.tests)
+	collections.destroy(&cfg.tests)
 	cfg.tests = kept
 }
 
@@ -272,7 +272,7 @@ get_options :: proc(desc, tag: string, out: ^collections.Array(string)) -> bool 
 		case:
 			q := p
 			for q < len(desc) && strings.index_byte(" \t\r\n,]", desc[q]) < 0 { q += 1 }
-			collections.array_alloc_append(out, desc[p:q])
+			collections.append(out, desc[p:q])
 			p = q
 		}
 	}
@@ -291,21 +291,21 @@ Test_Info :: struct {
 parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 	t.name = name
 	t.can_block = true
-	t.includes = collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&t.includes, []string{"sta.js", "assert.js"})
-	opts := collections.array_alloc_make(context.temp_allocator, string, 0)
+	t.includes = collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&t.includes, []string{"sta.js", "assert.js"})
+	opts := collections.array_make(string, 0, context.temp_allocator)
 	if desc, ok := extract_desc(buf); ok {
-		collections.array_alloc_clear(&opts)
+		collections.clear(&opts)
 		if get_options(desc, "includes:", &opts) {
-			for f in collections.array_alloc_slice(&opts) {
+			for f in collections.to_slice(&opts) {
 				skip_it := false
-				for x in collections.array_alloc_slice(&cfg.harness_exclude) { if x == f { skip_it = true } }
-				if skip_it { t.skip = true } else { collections.array_alloc_append(&t.includes, f) }
+				for x in collections.to_slice(&cfg.harness_exclude) { if x == f { skip_it = true } }
+				if skip_it { t.skip = true } else { collections.append(&t.includes, f) }
 			}
 		}
-		collections.array_alloc_clear(&opts)
+		collections.clear(&opts)
 		if get_options(desc, "flags:", &opts) {
-			for o in collections.array_alloc_slice(&opts) {
+			for o in collections.to_slice(&opts) {
 				switch o {
 				case "noStrict", "raw": t.nostrict = true; t.skip ||= cfg.mode == .Strict
 				case "onlyStrict": t.onlystrict = true; t.skip ||= cfg.mode == .Nostrict
@@ -325,15 +325,15 @@ parse_test :: proc(name, buf: string) -> (t: Test_Info) {
 				t.error_type = q[:e]
 			}
 		}
-		collections.array_alloc_clear(&opts)
+		collections.clear(&opts)
 		if get_options(desc, "features:", &opts) {
-			for f in collections.array_alloc_slice(&opts) {
-				enabled, known := collections.map_alloc_get(&cfg.features, f)
+			for f in collections.to_slice(&opts) {
+				enabled, known := collections.get(&cfg.features, f)
 				if !known || !enabled { t.skip = true }
 			}
 		}
 	}
-	if t.is_async { collections.array_alloc_append(&t.includes, "doneprintHandle.js") }
+	if t.is_async { collections.append(&t.includes, "doneprintHandle.js") }
 	t.uses_agent = strings.contains(buf, "$262.agent")
 	return
 }
@@ -364,8 +364,8 @@ Result :: struct {
 	failures: collections.Array(Failure),
 	// What the worker runs now, for the main thread's watch (atomic): the test's index in the list, and when it began (ns after
 	// origin_tick, plus one; 0: none). The engine's interrupt is cooperative: a native call that does not return is seen only here.
-	current:  int,
-	began_ns: i64,
+	current:  Atomic(int),
+	began_ns: Atomic(i64),
 }
 
 // A test that runs past this many times -timeout has hung where the engine's interrupt cannot reach: the run fails, with its name.
@@ -389,7 +389,7 @@ engine_console :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _:
 	context = base.process_context()
 	if verbose {
 		f := wasm.frame(env, caller)
-		if text, ok := guest_string(&f, a[1], a[2]); ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(text))) }
+		if text, ok := guest_string(&f, a[1], a[2]); ok { _ = os.write_standard_error(fmt.to_string("{}\n", text)) }
 	}
 	return nil
 }
@@ -408,10 +408,10 @@ exception_message :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw,
 	return nil
 }
 
-origin_tick: time.Tick
+origin_tick: time.Monotonic_Instant
 
 performance_now :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
-	d := os.tick_since(origin_tick)
+	d := time.monotonic_since(origin_tick)
 	a[0] = {}
 	a[0].f64 = f64(d) / 1e6
 	return nil
@@ -437,7 +437,7 @@ read_file :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint
 	path, ok := guest_string(&f, a[0], a[1])
 	r: i32 = -1
 	if ok {
-		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path); err == .None {
+		if data, err := os.read_entire_file(path, context.temp_allocator); err == .None {
 			cap := u64(u32(a[3].i32))
 			if out, okb := wasm.span(&f, u64(u32(a[2].i32)), cap); okb && u64(len(data)) <= cap {
 				copy(out[:cap], data)
@@ -531,14 +531,14 @@ eval_in :: proc(inst: ^wasm.Instance, source: []byte, name: string, flags: i32) 
 	defer js.guest_free(inst, nm)
 	argv := [5]u32{src, u32(len(source)), nm, u32(len(name)), u32(flags)}
 	if wasm.call_raw(inst, "wj_t262_eval", argv[:]) != .Ok {
-		return -1, fmt.printf_alloc(context.temp_allocator, "trap: %s", fmt.value(inst.last_error))
+		return -1, fmt.temp("trap: {}", inst.last_error)
 	}
 	code = i32(argv[0])
 	if code != 0 {
 		p, r1 := wasm.call_i32(inst, "wj_t262_message")
 		n, r2 := wasm.call_i32(inst, "wj_t262_message_len")
 		if r1 == .Ok && r2 == .Ok {
-			if b := wasm.guest_bytes(inst, u64(u32(p)), u64(u32(n))); b != nil { message = strings.clone_or_empty(context.temp_allocator, string(b)) }
+			if b := wasm.guest_bytes(inst, u64(u32(p)), u64(u32(n))); b != nil { message = (strings.clone(string(b), context.temp_allocator) or_else "") }
 		}
 	}
 	return
@@ -551,13 +551,13 @@ run_one :: proc(t: ^Test_Info, buf: []byte, strict: bool) -> (failure: string, t
 	opt.max_call_ms = timeout_ms * 2
 	opt.soft_call_ms = timeout_ms
 	inst, err := wasm.instance_create(image, nil, nil, opt, "test262", nil, &image_digest)
-	if inst == nil { return fmt.printf_alloc(context.temp_allocator, "the engine did not start: %s", fmt.value(err)), true }
+	if inst == nil { return fmt.temp("the engine did not start: {}", err), true }
 	defer wasm.destroy(inst)
 	inst.lenient = true
 	seed: u64 = 0x9e3779b97f4a7c15
 	// kind 0: no web interfaces on the global, ECMAScript only
 	if !js.realm_start(inst, {kind = js.Realm_Kind(0), seed = seed, max_heap_bytes = 1 << 30, gc_threshold = 2 << 20}) {
-		return fmt.printf_alloc(context.temp_allocator, "the realm did not start: %s", fmt.value(inst.last_error)), true
+		return fmt.temp("the realm did not start: {}", inst.last_error), true
 	}
 	if jit.enabled { js.jit_configure(inst, jit) }
 	if addr := js.interrupt_address(inst); addr != 0 {
@@ -568,13 +568,13 @@ run_one :: proc(t: ^Test_Info, buf: []byte, strict: bool) -> (failure: string, t
 	res := wasm.call_raw(inst, "wj_t262_setup", argv[:])
 	js.guest_free(inst, nm)
 	if res != .Ok || i32(argv[0]) != 0 { return "wj_t262_setup failed (is this the test image of the engine?)", true }
-	for inc in collections.array_alloc_slice(&t.includes) {
-		data, found := collections.map_alloc_get(&harness_files, inc)
-		if !found { return fmt.printf_alloc(context.temp_allocator, "missing harness file %s", fmt.value(inc)), false }
-		path := fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(cfg.harness_dir), fmt.value(inc))
+	for inc in collections.to_slice(&t.includes) {
+		data, found := collections.get(&harness_files, inc)
+		if !found { return fmt.temp("missing harness file {}", inc), false }
+		path := fmt.temp("{}/{}", cfg.harness_dir, inc)
 		code, msg := eval_in(inst, data, path, 0)
 		if code == -1 { return msg, true }
-		if code != 0 { return fmt.printf_alloc(context.temp_allocator, "error including %s: %s", fmt.value(inc), fmt.value(msg)), false }
+		if code != 0 { return fmt.temp("error including {}: {}", inc, msg), false }
 	}
 	flags: i32 = 0
 	if t.is_module { flags |= T262_EVAL_MODULE }
@@ -589,7 +589,7 @@ run_one :: proc(t: ^Test_Info, buf: []byte, strict: bool) -> (failure: string, t
 		if t.error_type != "" {
 			k := strings.index_byte(msg, ':')
 			class := k < 0 ? msg : msg[:k]
-			if class != t.error_type { return fmt.printf_alloc(context.temp_allocator, "unexpected error type: %s", fmt.value(msg)), false }
+			if class != t.error_type { return fmt.temp("unexpected error type: {}", msg), false }
 		}
 		return "", false
 	case:
@@ -598,8 +598,8 @@ run_one :: proc(t: ^Test_Info, buf: []byte, strict: bool) -> (failure: string, t
 }
 
 Shared :: struct {
-	next:    int,   // atomic
-	done:    int,   // atomic
+	next:    Atomic(int),   // atomic
+	done:    Atomic(int),   // atomic
 	results: []Result,
 	list:    []string,
 	mutex:   sync.Mutex,
@@ -610,13 +610,13 @@ shared: Shared
 worker_main :: proc(data: rawptr) {
 	res := (^Result)(data)
 	for {
-		i := sync.atomic_add(&shared.next, 1)
+		i := shared.next.add(1, .Acq_Rel)
 		if i >= len(shared.list) { break }
 		name := shared.list[i]
-		buf, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, name)
+		buf, err := os.read_entire_file(name, context.allocator)
 		if err != .None {
-			collections.array_alloc_append(&res.failures, Failure{name = name, message = strings.clone_or_empty(context.allocator, "cannot read the test")})
-			sync.atomic_add(&shared.done, 1)
+			collections.append(&res.failures, Failure{name = name, message = (strings.clone("cannot read the test", context.allocator) or_else "")})
+			_ = shared.done.add(1, .Acq_Rel)
 			continue
 		}
 		t := parse_test(name, string(buf))
@@ -635,18 +635,18 @@ worker_main :: proc(data: rawptr) {
 			for strict in ([2]bool{false, true}) {
 				if strict ? !use_strict : !use_nostrict { continue }
 				res.runs += 1
-				sync.atomic_store(&res.current, i)
-				sync.atomic_store(&res.began_ns, i64(os.tick_since(origin_tick)) + 1)
+				res.current.store(i, .Release)
+				res.began_ns.store(i64(time.monotonic_since(origin_tick)) + 1, .Release)
 				msg, trapped := run_one(&t, buf, strict)
-				sync.atomic_store(&res.began_ns, 0)
+				res.began_ns.store(0, .Release)
 				if msg != "" || trapped {
-					collections.array_alloc_append(&res.failures, Failure{name = name, strict = strict, message = strings.clone_or_empty(context.allocator, msg), agent = t.uses_agent, trap = trapped})
+					collections.append(&res.failures, Failure{name = name, strict = strict, message = (strings.clone(msg, context.allocator) or_else ""), agent = t.uses_agent, trap = trapped})
 				}
 			}
 		}
-		memory.allocator_free_slice(context.allocator, buf)
-		memory.allocator_free_all(context.temp_allocator)
-		sync.atomic_add(&shared.done, 1)
+		memory.free(buf, context.allocator)
+		memory.free_all(context.temp_allocator)
+		_ = shared.done.add(1, .Acq_Rel)
 	}
 }
 
@@ -673,10 +673,10 @@ key_equal :: proc(a, b: Key) -> bool {
 
 // The (file, mode) pairs of an error file in run-test262's format.
 read_error_file :: proc(path: string) -> (m: collections.Map(Key, string), ok: bool) {
-	m = collections.map_alloc_make(context.allocator, Key, string, 0, key_hash, key_equal)
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	m = collections.map_make_with_hash(Key, string, key_hash, key_equal, 0, context.allocator)
+	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { return }
-	for line in strings.split_lines_alloc(context.allocator, string(data)) {
+	for line in (strings.split_lines(string(data), context.allocator) or_else nil) {
 		k := strings.index_string(line, ".js:")
 		if k < 0 { continue }
 		name := line[:k + 3]
@@ -685,22 +685,22 @@ read_error_file :: proc(path: string) -> (m: collections.Map(Key, string), ok: b
 		rest = strings.trim_left(rest, " ")
 		strict := strings.has_prefix(rest, "strict mode: ")
 		if strict { rest = rest[len("strict mode: "):] }
-		collections.map_alloc_set(&m, Key{name, strict}, rest)
+		collections.set(&m, Key{name, strict}, rest)
 	}
 	return m, true
 }
 
 usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: test262 [-quick] [-update] [-prepare] [-jit...] [-c file.conf]... [-a] [-image m.wasm] [-threads n] [-stride k] [-timeout ms] [-errors out.txt] [-known failures.txt] [-native errors.txt] [-md table.md] [-v] [files...]\n")
-	os.exit_process(2)
+	os.exit(2)
 }
 
 main :: proc() {
 	jit = js.jit_settings_default()
 	jit.enabled = false   // -jit turns it on
 	args := os.args[1:]
-	confs := collections.array_alloc_make(context.allocator, string, 0)
-	files := collections.array_alloc_make(context.allocator, string, 0)
+	confs := collections.array_make(string, 0, context.allocator)
+	files := collections.array_make(string, 0, context.allocator)
 	image_path := ""
 	threads := max(1, host.processor_count() - 1)
 	stride := 1
@@ -711,7 +711,7 @@ main :: proc() {
 		a := args[i]
 		need :: proc(args: []string, i: ^int) -> string { i^ += 1; if i^ >= len(args) { usage() }; return args[i^] }
 		switch a {
-		case "-c": collections.array_alloc_append(&confs, need(args, &i))
+		case "-c": collections.append(&confs, need(args, &i))
 		case "-a": force_all = true
 		case "-image": image_path = need(args, &i)
 		case "-threads": threads = max(1, tooling.parse_digits(need(args, &i)))
@@ -733,167 +733,167 @@ main :: proc() {
 		case "--pref": i += 1
 		case:
 			if strings.has_prefix(a, "-") { usage() }
-			collections.array_alloc_append(&files, a)
+			collections.append(&files, a)
 		}
 	}
 	// With no -image, the whole of a run: what it needs (prepare.odin), the suite's configuration, the list of known failures.
 	whole_run := image_path == ""
 	if whole_run {
 		root := tooling.repo_root()
-		if os.set_working_directory(root) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot work in %s\n", fmt.value(root))); os.exit_process(2) }
-		if !prepare() { os.exit_process(1) }
-		if prepare_only { os.exit_process(0) }
+		if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot work in {}\n", root)); os.exit(2) }
+		if !prepare() { os.exit(1) }
+		if prepare_only { os.exit(0) }
 		image_path = abs_of(TEST_IMAGE_DIR + "/wren_js.wasm")
 		errors_out = abs_of(jit.enabled ? OUT_DIR + "/" + JIT_ERRORS_FILE : OUT_DIR + "/" + ERRORS_FILE)
 		if !update { known_path = abs_of(KNOWN_FAILURES) }
 		if update { stride = 1 } else if quick && stride == 1 { stride = QUICK_STRIDE }
-		collections.array_alloc_append(&confs, "test262.conf")
+		collections.append(&confs, "test262.conf")
 		force_all = true
-		if os.set_working_directory(RUN_DIR) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot work in %s\n", fmt.value(RUN_DIR))); os.exit_process(2) }
+		if os.change_directory(RUN_DIR) != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot work in {}\n", RUN_DIR)); os.exit(2) }
 	}
 	ignore := files.count > 0 ? "testdir" : ""
-	for c in collections.array_alloc_slice(&confs) { if !load_config(c, ignore) { os.exit_process(2) } }
-	for f in collections.array_alloc_slice(&files) { collections.array_alloc_append(&cfg.tests, strings.clone_or_empty(context.allocator, f)) }
+	for c in collections.to_slice(&confs) { if !load_config(c, ignore) { os.exit(2) } }
+	for f in collections.to_slice(&files) { collections.append(&cfg.tests, (strings.clone(f, context.allocator) or_else "")) }
 	if force_all { cfg.mode = .All }
 	apply_excludes()
-	if cfg.tests.count == 0 { _ = os.write_standard_error("test262: no test to run\n"); os.exit_process(2) }
+	if cfg.tests.count == 0 { _ = os.write_standard_error("test262: no test to run\n"); os.exit(2) }
 
 	// the sample: every stride-th test
-	list := collections.array_alloc_make(context.allocator, string, 0)
-	for t, i in collections.array_alloc_slice(&cfg.tests) { if i % stride == 0 { collections.array_alloc_append(&list, t) } }
+	list := collections.array_make(string, 0, context.allocator)
+	for t, i in collections.to_slice(&cfg.tests) { if i % stride == 0 { collections.append(&list, t) } }
 
 	// harness files, read once
-	if entries, err := os.read_directory_entries_err(context.allocator, cfg.harness_dir); err == .None {
+	if entries, err := os.read_directory(cfg.harness_dir, context.allocator); err == .None {
 		for e in entries {
 			if e.type == .Directory { continue }
-			if data, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, e.fullpath); rerr == .None { collections.map_alloc_set(&harness_files, strings.clone_or_empty(context.allocator, e.name), data) }
+			if data, rerr := os.read_entire_file(e.fullpath, context.allocator); rerr == .None { collections.set(&harness_files, (strings.clone(e.name, context.allocator) or_else ""), data) }
 		}
 	} else {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot read the harness directory %s\n", fmt.value(cfg.harness_dir))); os.exit_process(2)
+		_ = os.write_standard_error(fmt.to_string("test262: cannot read the harness directory {}\n", cfg.harness_dir)); os.exit(2)
 	}
 
-	data, ierr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, image_path)
-	if ierr != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot read %s\n", fmt.value(image_path))); os.exit_process(2) }
+	data, ierr := os.read_entire_file(image_path, context.allocator)
+	if ierr != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot read {}\n", image_path)); os.exit(2) }
 	image = data
 	image_digest, _ = wasm.digest(image)
-	origin_tick = os.tick_now()
+	origin_tick = time.monotonic_now()
 	wasm.configure_from_args(os.args[1:])
-	if !wasm.runtime_init() || !wasm.register_wasi() || !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("test262: the Wasm engine could not start\n"); os.exit_process(1) }
+	if !wasm.runtime_init() || !wasm.register_wasi() || !wasm.register(IMPORTS[:]) { _ = os.write_standard_error("test262: the Wasm engine could not start\n"); os.exit(1) }
 	wasm.wasi_output = proc(inst: ^wasm.Instance, fd: i32, text: []u8) { if verbose { os.write(os.stderr, text) } }
 
-	t0 := os.tick_now()
-	shared.list = collections.array_alloc_slice(&list)
-	shared.results = memory.allocator_make_slice(context.allocator, Result, int(threads))
-	ths := collections.array_alloc_make(context.allocator, ^host.Thread, 0)
+	t0 := time.monotonic_now()
+	shared.list = collections.to_slice(&list)
+	shared.results = (memory.make_slice(Result, int(threads), context.allocator) or_else nil)
+	ths := collections.array_make(^host.Thread, 0, context.allocator)
 	for i in 0 ..< threads {
 		// Wasm calls run on the thread's own stack: room for wasm.wasmtime.max_stack_bytes
 		th := host.thread_start(worker_main, &shared.results[i], tooling.JS_THREAD_STACK_BYTES)
-		if th == nil { _ = os.write_standard_error("test262: cannot start a thread\n"); os.exit_process(1) }
-		collections.array_alloc_append(&ths, th)
+		if th == nil { _ = os.write_standard_error("test262: cannot start a thread\n"); os.exit(1) }
+		collections.append(&ths, th)
 	}
 	last := -1
 	for {
 		finished := true
-		for th in collections.array_alloc_slice(&ths) { if !host.thread_finished(th) { finished = false } }
+		for th in collections.to_slice(&ths) { if !host.thread_finished(th) { finished = false } }
 		if finished { break }
-		d := sync.atomic_load(&shared.done)
-		if d / 1000 != last / 1000 { last = d; _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%d/%d\r", fmt.value(d), fmt.value(list.count))) }
+		d := shared.done.load(.Acquire)
+		if d / 1000 != last / 1000 { last = d; _ = os.write_standard_error(fmt.to_string("{}/{}\r", d, list.count)) }
 		// (the threads are not joined: one that hangs in a native call never would be; the process ends with them)
-		now_ns := i64(os.tick_since(origin_tick))
+		now_ns := i64(time.monotonic_since(origin_tick))
 		for &r in shared.results {
-			began := sync.atomic_load(&r.began_ns)
+			began := r.began_ns.load(.Acquire)
 			if began == 0 || now_ns - (began - 1) <= HUNG_TEST_FACTOR * timeout_ms * i64(time.Millisecond) { continue }
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: %s has run for %.0f s, more than %d times -timeout (%d ms): it hangs where the engine's interrupt cannot reach, the run stops\n", fmt.value(shared.list[sync.atomic_load(&r.current)]), fmt.value(f64(now_ns - (began - 1)) / 1e9), fmt.value(HUNG_TEST_FACTOR), fmt.value(timeout_ms)))
-			os.exit_process(EXIT_HUNG)
+			_ = os.write_standard_error(fmt.to_string("test262: {} has run for {:.0f} s, more than {} times -timeout ({} ms): it hangs where the engine's interrupt cannot reach, the run stops\n", shared.list[r.current.load(.Acquire)], f64(now_ns - (began - 1)) / 1e9, HUNG_TEST_FACTOR, timeout_ms))
+			os.exit(EXIT_HUNG)
 		}
-		fm_threads.sleep_milliseconds(i64(100 * time.Millisecond) / 1_000_000)
+		fm_threads.sleep(100 * time.Millisecond)
 	}
-	for th in collections.array_alloc_slice(&ths) { host.thread_join(th) }
-	elapsed := time.duration_seconds(os.tick_since(t0))
+	for th in collections.to_slice(&ths) { host.thread_join(th) }
+	elapsed := time.duration_seconds(time.monotonic_since(t0))
 
 	runs, skipped := 0, 0
-	all := collections.array_alloc_make(context.allocator, Failure, 0)
+	all := collections.array_make(Failure, 0, context.allocator)
 	for r in shared.results {
 		runs += r.runs
 		skipped += r.skipped
-		collections.array_alloc_append_slice(&all, collections.array_alloc_slice(&r.failures))
+		collections.append_slice(&all, collections.to_slice(&r.failures))
 	}
-	slice.sort_by(collections.array_alloc_slice(&all), proc(a, b: Failure) -> bool {
+	slice.sort_by(collections.to_slice(&all), proc(a, b: Failure) -> bool {
 		c := namelist_cmp(a.name, b.name)
 		return c < 0 || (c == 0 && !a.strict && b.strict)
 	})
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Result: %d/%d errors, %d excluded, %d skipped (%d tests of %d, stride %d, %d threads, %.1f s)\n", fmt.value(all.count), fmt.value(runs), fmt.value(cfg.excluded), fmt.value(skipped), fmt.value(list.count), fmt.value(cfg.tests.count), fmt.value(stride), fmt.value(threads), fmt.value(elapsed)))
+	_ = os.write_standard_output(fmt.to_string("Result: {}/{} errors, {} excluded, {} skipped ({} tests of {}, stride {}, {} threads, {:.1f} s)\n", all.count, runs, cfg.excluded, skipped, list.count, cfg.tests.count, stride, threads, elapsed))
 
 	if errors_out != "" {
-		b := strings.allocator_builder_make(context.allocator)
-		for f in collections.array_alloc_slice(&all) {
-			msg, _ := strings.replace_all(context.temp_allocator, f.message, "\n", " ")
-			fmt.printf_builder(&b, "%s:0: %s%s\n", fmt.value(f.name), fmt.value(f.strict ? "strict mode: " : ""), fmt.value(msg))
+		b := strings.builder_make(0, context.allocator)
+		for f in collections.to_slice(&all) {
+			msg, _ := strings.replace_all(f.message, "\n", " ", context.temp_allocator)
+			fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ? "strict mode: " : "", msg)
 		}
-		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.allocator_builder_to_string(&b))); !err { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot write %s\n", fmt.value(errors_out))) }
+		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.to_string(&b))); !err { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", errors_out)) }
 	}
 
 	status := 0
-	in_list := collections.map_alloc_make(context.allocator, string, bool, 0)
-	for t in collections.array_alloc_slice(&list) { collections.map_alloc_set(&in_list, t, true) }
+	in_list := collections.map_make(string, bool, 0, context.allocator)
+	for t in collections.to_slice(&list) { collections.set(&in_list, t, true) }
 	if known_path != "" {
 		known, ok := read_error_file(known_path)
-		if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot read %s\n", fmt.value(known_path))); os.exit_process(2) }
+		if !ok { _ = os.write_standard_error(fmt.to_string("test262: cannot read {}\n", known_path)); os.exit(2) }
 		regressions, fixed := 0, 0
-		failed := collections.map_alloc_make(context.allocator, Key, bool, 0, key_hash, key_equal)
-		for f in collections.array_alloc_slice(&all) {
-			collections.map_alloc_set(&failed, Key{f.name, f.strict}, true)
-			if !collections.map_alloc_has(&known, (Key{f.name, f.strict})) {
+		failed := collections.map_make_with_hash(Key, bool, key_hash, key_equal, 0, context.allocator)
+		for f in collections.to_slice(&all) {
+			collections.set(&failed, Key{f.name, f.strict}, true)
+			if !collections.has(&known, (Key{f.name, f.strict})) {
 				regressions += 1
-				_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "REGRESSION %s%s: %s\n", fmt.value(f.name), fmt.value(f.strict ? " (strict)" : ""), fmt.value(f.message)))
+				_ = os.write_standard_output(fmt.to_string("REGRESSION {}{}: {}\n", f.name, f.strict ? " (strict)" : "", f.message))
 			}
 		}
 		for _me0 in known.entries { if _me0.state != .Occupied do continue; k := _me0.key;
-			if collections.map_alloc_get_or_zero(&in_list, k.name) && !collections.map_alloc_has(&failed, k) { fixed += 1; if verbose { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "fixed %s%s\n", fmt.value(k.name), fmt.value(k.strict ? " (strict)" : ""))) } }
+			if (collections.get(&in_list, k.name) or_else {}) && !collections.has(&failed, k) { fixed += 1; if verbose { _ = os.write_standard_output(fmt.to_string("fixed {}{}\n", k.name, k.strict ? " (strict)" : "")) } }
 		}
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%d regression(s), %d known failure(s) now passing (refresh %s)\n", fmt.value(regressions), fmt.value(fixed), fmt.value(known_path)))
+		_ = os.write_standard_output(fmt.to_string("{} regression(s), {} known failure(s) now passing (refresh {})\n", regressions, fixed, known_path))
 		if regressions > 0 { status = 1 }
 	}
 
 	if md_out != "" {
-		write_markdown(md_out, collections.array_alloc_slice(&all), runs, skipped, list.count, native_path, in_list, elapsed, threads)
+		write_markdown(md_out, collections.to_slice(&all), runs, skipped, list.count, native_path, in_list, elapsed, threads)
 	}
 	if update && status == 0 {
-		if !copy_file(errors_out, abs_of(KNOWN_FAILURES)) { _ = os.write_standard_error("test262: the list of known failures cannot be written\n"); os.exit_process(1) }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "known failures updated: %s\n", fmt.value(KNOWN_FAILURES)))
+		if !copy_file(errors_out, abs_of(KNOWN_FAILURES)) { _ = os.write_standard_error("test262: the list of known failures cannot be written\n"); os.exit(1) }
+		_ = os.write_standard_output(fmt.to_string("known failures updated: {}\n", KNOWN_FAILURES))
 	}
-	os.exit_process(status)
+	os.exit(status)
 }
 
 write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, native_path: string, in_list: collections.Map(string, bool), elapsed: f64, threads: int) {
-	b := strings.allocator_builder_make(context.allocator)
-	wasm_failed := collections.map_alloc_make(context.allocator, Key, ^Failure, 0, key_hash, key_equal)
-	for &f in all { collections.map_alloc_set(&wasm_failed, Key{f.name, f.strict}, &f) }
-	native := collections.map_alloc_make(context.allocator, Key, string, 0, key_hash, key_equal)
+	b := strings.builder_make(0, context.allocator)
+	wasm_failed := collections.map_make_with_hash(Key, ^Failure, key_hash, key_equal, 0, context.allocator)
+	for &f in all { collections.set(&wasm_failed, Key{f.name, f.strict}, &f) }
+	native := collections.map_make_with_hash(Key, string, key_hash, key_equal, 0, context.allocator)
 	have_native := false
 	if native_path != "" {
 		n, ok := read_error_file(native_path)
 		if ok {
 			have_native = true
-			for _me0 in n.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if collections.map_alloc_get_or_zero(&in_list, k.name) { collections.map_alloc_set(&native, k, v) } }
+			for _me0 in n.entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value; if (collections.get(&in_list, k.name) or_else {}) { collections.set(&native, k, v) } }
 		}
 	}
 	pct :: proc(pass, total: int) -> f64 { return total == 0 ? 0 : 100 * f64(pass) / f64(total) }
-	fmt.printf_builder(&b, "%v\n", fmt.value("| engine | runs (test x mode) | pass | fail | pass rate |"))
-	fmt.printf_builder(&b, "%v\n", fmt.value("|---|---:|---:|---:|---:|"))
-	fmt.printf_builder(&b, "| QuickJS-ng 0.17.0, Wasm (Wren, Wasmtime) | %d | %d | %d | %.2f %% |\n", fmt.value(runs), fmt.value(runs - len(all)), fmt.value(len(all)), fmt.value(pct(runs - len(all), runs)))
+	fmt.write(&b, "{}\n", "| engine | runs (test x mode) | pass | fail | pass rate |")
+	fmt.write(&b, "{}\n", "|---|---:|---:|---:|---:|")
+	fmt.write(&b, "| QuickJS-ng 0.17.0, Wasm (Wren, Wasmtime) | {} | {} | {} | {:.2f} % |\n", runs, runs - len(all), len(all), pct(runs - len(all), runs))
 	if have_native {
-		fmt.printf_builder(&b, "| QuickJS-ng 0.17.0, native (run-test262, x86-64) | %d | %d | %d | %.2f %% |\n", fmt.value(runs), fmt.value(runs - native.count), fmt.value(native.count), fmt.value(pct(runs - native.count, runs)))
+		fmt.write(&b, "| QuickJS-ng 0.17.0, native (run-test262, x86-64) | {} | {} | {} | {:.2f} % |\n", runs, runs - native.count, native.count, pct(runs - native.count, runs))
 	}
-	fmt.printf_builder(&b, "\n%d test files, %d skipped (features off in test262.conf), %d s on %d threads.\n", fmt.value(tests), fmt.value(skipped), fmt.value(int(elapsed)), fmt.value(threads))
+	fmt.write(&b, "\n{} test files, {} skipped (features off in test262.conf), {} s on {} threads.\n", tests, skipped, int(elapsed), threads)
 	if have_native {
-		only_wasm := collections.array_alloc_make(context.temp_allocator, ^Failure, 0)
-		for &f in all { if !collections.map_alloc_has(&native, (Key{f.name, f.strict})) { collections.array_alloc_append(&only_wasm, &f) } }
-		only_native := collections.array_alloc_make(context.temp_allocator, Key, 0)
-		for _me1 in native.entries { if _me1.state != .Occupied do continue; k := _me1.key; if !collections.map_alloc_has(&wasm_failed, k) { collections.array_alloc_append(&only_native, k) } }
-		slice.sort_by(collections.array_alloc_slice(&only_native), proc(a, b: Key) -> bool { return namelist_cmp(a.name, b.name) < 0 })
+		only_wasm := collections.array_make(^Failure, 0, context.temp_allocator)
+		for &f in all { if !collections.has(&native, (Key{f.name, f.strict})) { collections.append(&only_wasm, &f) } }
+		only_native := collections.array_make(Key, 0, context.temp_allocator)
+		for _me1 in native.entries { if _me1.state != .Occupied do continue; k := _me1.key; if !collections.has(&wasm_failed, k) { collections.append(&only_native, k) } }
+		slice.sort_by(collections.to_slice(&only_native), proc(a, b: Key) -> bool { return namelist_cmp(a.name, b.name) < 0 })
 		agent, trap, timeout, other := 0, 0, 0, 0
-		for f in collections.array_alloc_slice(&only_wasm) {
+		for f in collections.to_slice(&only_wasm) {
 			switch {
 			case f.agent: agent += 1
 			case f.trap: trap += 1
@@ -901,23 +901,23 @@ write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, 
 			case: other += 1
 			}
 		}
-		fmt.printf_builder(&b, "\nFailing in Wasm only: %d (uses $262.agent, no threads in the Wasm engine: %d; trap: %d; past the time limit: %d; other: %d). Failing natively only: %d.\n\n", fmt.value(only_wasm.count), fmt.value(agent), fmt.value(trap), fmt.value(timeout), fmt.value(other), fmt.value(only_native.count))
+		fmt.write(&b, "\nFailing in Wasm only: {} (uses $262.agent, no threads in the Wasm engine: {}; trap: {}; past the time limit: {}; other: {}). Failing natively only: {}.\n\n", only_wasm.count, agent, trap, timeout, other, only_native.count)
 		if only_wasm.count > 0 {
-			fmt.printf_builder(&b, "%v\n", fmt.value("| failing in Wasm only | mode | why |"))
-			fmt.printf_builder(&b, "%v\n", fmt.value("|---|---|---|"))
-			for f in collections.array_alloc_slice(&only_wasm) {
+			fmt.write(&b, "{}\n", "| failing in Wasm only | mode | why |")
+			fmt.write(&b, "{}\n", "|---|---|---|")
+			for f in collections.to_slice(&only_wasm) {
 				why := f.agent ? "$262.agent (threads)" : f.trap ? "trap" : ""
-				msg, _ := strings.replace_all(context.temp_allocator, f.message, "|", "\\|")
-				msg, _ = strings.replace_all(context.temp_allocator, msg, "\n", " ")
+				msg, _ := strings.replace_all(f.message, "|", "\\|", context.temp_allocator)
+				msg, _ = strings.replace_all(msg, "\n", " ", context.temp_allocator)
 				if len(msg) > 160 { msg = msg[:160] }
-				fmt.printf_builder(&b, "| `%s` | %s | %s %s |\n", fmt.value(f.name), fmt.value(f.strict ? "strict" : "sloppy"), fmt.value(why), fmt.value(msg))
+				fmt.write(&b, "| `{}` | {} | {} {} |\n", f.name, f.strict ? "strict" : "sloppy", why, msg)
 			}
 		}
 		if only_native.count > 0 {
-			fmt.printf_builder(&b, "%v\n", fmt.value("\n| failing natively only | mode |"))
-			fmt.printf_builder(&b, "%v\n", fmt.value("|---|---|"))
-			for k in collections.array_alloc_slice(&only_native) { fmt.printf_builder(&b, "| `%s` | %s |\n", fmt.value(k.name), fmt.value(k.strict ? "strict" : "sloppy")) }
+			fmt.write(&b, "{}\n", "\n| failing natively only | mode |")
+			fmt.write(&b, "{}\n", "|---|---|")
+			for k in collections.to_slice(&only_native) { fmt.write(&b, "| `{}` | {} |\n", k.name, k.strict ? "strict" : "sloppy") }
 		}
 	}
-	if err := os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&b))); !err { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "test262: cannot write %s\n", fmt.value(path))) }
+	if err := os.write_entire_file(path, transmute([]u8)(strings.to_string(&b))); !err { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", path)) }
 }

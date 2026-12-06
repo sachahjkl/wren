@@ -16,47 +16,47 @@ ordered_matches_a_sorted_reference :: proc(t: ^testing.T) {
 	defer ordered_destroy(&o)
 	gen := rand.random_from_seed(7)
 	_odin2fm_rng := (&gen)
-	ref := collections.map_alloc_make(context.temp_allocator, string, int, 0)
-	vals := collections.array_alloc_make(context.temp_allocator, ^int, 0)
+	ref := collections.map_make(string, int, 0, context.temp_allocator)
+	vals := collections.array_make(^int, 0, context.temp_allocator)
 	for i in 0 ..< 6000 {
-		k := fmt.printf_alloc(context.temp_allocator, "k%04d", fmt.value(int(rand.next_bounded_u64(_odin2fm_rng, u64(2500)))))
-		v := memory.allocator_new(context.temp_allocator, int)
+		k := fmt.temp("k{:04}", int(rand.next_bounded_u64(_odin2fm_rng, u64(2500))))
+		v := (memory.new(int, context.temp_allocator) or_else nil)
 		v^ = i
-		collections.array_alloc_append(&vals, v)
+		collections.append(&vals, v)
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 {
 			old, found := ordered_delete(&o, transmute([]byte)k)
-			_, had := collections.map_alloc_get(&ref, k)
+			_, had := collections.get(&ref, k)
 			testing.expect_value(t, found, had)
-			if found { testing.expect_value(t, (^int)(old)^, collections.map_alloc_get_or_zero(&ref, k)) }
-			collections.map_alloc_delete_key(&ref, k)
+			if found { testing.expect_value(t, (^int)(old)^, (collections.get(&ref, k) or_else {})) }
+			collections.remove(&ref, k)
 		} else {
 			old, replaced := ordered_put(&o, transmute([]byte)k, v)
-			prev, had := collections.map_alloc_get(&ref, k)
+			prev, had := collections.get(&ref, k)
 			testing.expect_value(t, replaced, had)
 			if replaced { testing.expect_value(t, (^int)(old)^, prev) }
-			collections.map_alloc_set(&ref, k, i)
+			collections.set(&ref, k, i)
 		}
 	}
 	testing.expect(t, ordered_check(&o), "invariants")
 	testing.expect_value(t, o.count, ref.count)
-	sorted := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in ref.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&sorted, k) }
-	slice.sort(collections.array_alloc_slice(&sorted))
+	sorted := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in ref.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&sorted, k) }
+	slice.sort(collections.to_slice(&sorted))
 	p := ordered_first(&o)
-	for k in collections.array_alloc_slice(&sorted) {
+	for k in collections.to_slice(&sorted) {
 		testing.expect(t, pos_valid(&o, p), "enough entries")
 		key, val := pos_entry(&o, p)
 		testing.expect_value(t, string(key), k)
-		testing.expect_value(t, (^int)(val)^, collections.map_alloc_get_or_zero(&ref, k))
+		testing.expect_value(t, (^int)(val)^, (collections.get(&ref, k) or_else {}))
 		pos_next(&o, &p)
 	}
 	testing.expect(t, !pos_valid(&o, p), "the end")
 	// seek: first >= and first >
 	for _ in 0 ..< 300 {
-		probe := fmt.printf_alloc(context.temp_allocator, "k%04d", fmt.value(int(rand.next_bounded_u64(_odin2fm_rng, u64(2600)))))
+		probe := fmt.temp("k{:04}", int(rand.next_bounded_u64(_odin2fm_rng, u64(2600))))
 		for strict in ([]bool{false, true}) {
 			want := -1
-			for k, i in collections.array_alloc_slice(&sorted) {
+			for k, i in collections.to_slice(&sorted) {
 				c := bytes_compare(transmute([]byte)k, transmute([]byte)probe)
 				if c > 0 || (c == 0 && !strict) { want = i; break }
 			}

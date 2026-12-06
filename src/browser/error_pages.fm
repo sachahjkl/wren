@@ -71,41 +71,41 @@ classify_load_error :: proc(address: string, kind: fetch.Error_Kind, net_code: u
 	}
 	switch e.kind {
 	case .Dns:
-		e.headline, e.explain = reach, fmt.printf_alloc(context.temp_allocator, "The server address of %s could not be found.", fmt.value(host))
+		e.headline, e.explain = reach, fmt.temp("The server address of {} could not be found.", host)
 		e.advice = "Check the spelling of the address, and that this computer is connected to the network."
 	case .Refused:
-		e.headline, e.explain = reach, fmt.printf_alloc(context.temp_allocator, "%s refused to connect.", fmt.value(host))
+		e.headline, e.explain = reach, fmt.temp("{} refused to connect.", host)
 		e.advice = "The server may be down, or nothing listens on this port. Try again later."
 	case .Timeout:
-		e.headline, e.explain = reach, fmt.printf_alloc(context.temp_allocator, "%s took too long to respond.", fmt.value(host))
+		e.headline, e.explain = reach, fmt.temp("{} took too long to respond.", host)
 		e.advice = "Check the network connection, then try again (F5)."
 	case .Connection:
-		e.headline, e.explain = reach, fmt.printf_alloc(context.temp_allocator, "The connection to %s was interrupted.", fmt.value(host))
+		e.headline, e.explain = reach, fmt.temp("The connection to {} was interrupted.", host)
 		e.advice = "Try again (F5)."
 	case .Tls:
-		e.headline, e.explain = "Your connection is not private", fmt.printf_alloc(context.temp_allocator, "The secure connection to %s could not be established: Windows did not accept its certificate or its encryption.", fmt.value(host))
+		e.headline, e.explain = "Your connection is not private", fmt.temp("The secure connection to {} could not be established: Windows did not accept its certificate or its encryption.", host)
 		e.advice = "Someone may be trying to intercept the connection, or the site is misconfigured. Nothing was sent to it."
 	case .Blocked:
-		e.headline, e.explain = "This page has been blocked", fmt.printf_alloc(context.temp_allocator, "%s blocked this request to protect you.", fmt.value(APP_NAME))
+		e.headline, e.explain = "This page has been blocked", fmt.temp("{} blocked this request to protect you.", APP_NAME)
 		e.advice = "The reason is below."
 	case .Redirects:
-		e.headline, e.explain = "This page isn't working", fmt.printf_alloc(context.temp_allocator, "%s redirected you too many times, or to an address that cannot be opened.", fmt.value(host))
+		e.headline, e.explain = "This page isn't working", fmt.temp("{} redirected you too many times, or to an address that cannot be opened.", host)
 		e.advice = "Clearing the cookies of this site (page information, in the address bar) sometimes helps."
 	case .File_Missing:
 		name := default_tab_title(address)
-		e.headline, e.explain = "Your file couldn't be accessed", fmt.printf_alloc(context.temp_allocator, "%s could not be read.", fmt.value(name))
+		e.headline, e.explain = "Your file couldn't be accessed", fmt.temp("{} could not be read.", name)
 		e.advice = "It may have been moved, renamed or deleted, or this account may not be allowed to read it."
 	case .Too_Large:
 		e.headline, e.explain = "This page is too large", "The document is larger than the browser accepts (network.max_response_bytes)."
 		e.advice = "The limit can be raised in about:config."
 	case .Unsupported:
-		e.headline, e.explain = "This address can't be opened", fmt.printf_alloc(context.temp_allocator, "%s does not open this kind of address.", fmt.value(APP_NAME))
+		e.headline, e.explain = "This address can't be opened", fmt.temp("{} does not open this kind of address.", APP_NAME)
 		e.advice = "Check the address."
 	case .Content:
 		e.headline, e.explain = "This page can't be shown", "The server sent something the browser cannot display here."
 		e.advice = ""
 	case .Generic:
-		e.headline, e.explain = "This page could not be loaded", fmt.printf_alloc(context.temp_allocator, "Something went wrong while loading %s.", fmt.value(host))
+		e.headline, e.explain = "This page could not be loaded", fmt.temp("Something went wrong while loading {}.", host)
 		e.advice = "Try again (F5)."
 	}
 	return e
@@ -133,12 +133,12 @@ p { font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
 
 // The error page's document.
 error_page_html :: proc(e: Error_Text, address, title: string) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title><style>%s</style></head>", fmt.value(escape_html(title)), fmt.value(ERROR_PAGE_CSS))
-	fmt.printf_builder(&sb, "<body class=\"%s\"><main><div class=\"icon\">%s</div><h1>%s</h1><p>%s</p>", fmt.value(e.kind == .Tls ? "tls" : ""), fmt.value(e.kind == .Tls ? "!" : e.kind == .File_Missing ? "?" : ":("), fmt.value(escape_html(e.headline)), fmt.value(escape_html(e.explain)))
-	if e.advice != "" { fmt.printf_builder(&sb, "<p class=\"advice\">%s</p>", fmt.value(escape_html(e.advice))) }
-	fmt.printf_builder(&sb, "<p class=\"where\">%s</p>", fmt.value(escape_html(address)))
-	if e.detail != "" { fmt.printf_builder(&sb, "<p class=\"detail\">%s</p>", fmt.value(escape_html(e.detail))) }
-	strings.allocator_builder_append_string(&sb, "</main></body></html>")
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title><style>{}</style></head>", escape_html(title), ERROR_PAGE_CSS)
+	fmt.write(&sb, "<body class=\"{}\"><main><div class=\"icon\">{}</div><h1>{}</h1><p>{}</p>", e.kind == .Tls ? "tls" : "", e.kind == .Tls ? "!" : e.kind == .File_Missing ? "?" : ":(", escape_html(e.headline), escape_html(e.explain))
+	if e.advice != "" { fmt.write(&sb, "<p class=\"advice\">{}</p>", escape_html(e.advice)) }
+	fmt.write(&sb, "<p class=\"where\">{}</p>", escape_html(address))
+	if e.detail != "" { fmt.write(&sb, "<p class=\"detail\">{}</p>", escape_html(e.detail)) }
+	strings.builder_write_string(&sb, "</main></body></html>")
+	return strings.to_string(&sb)
 }

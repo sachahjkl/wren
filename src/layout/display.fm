@@ -33,7 +33,7 @@ hit_node :: proc(c: ^Ctx, bi: i32) -> base.Handle {
 @(private)
 push_item :: proc(c: ^Ctx, it: Display_Item) {
 	if c.l.frames_on && c.l.spaces.data[it.space].kind == .Flow { push_flow_item(c, it); return }
-	if c.dl_out != nil { collections.array_alloc_append(c.dl_out, it) } else { collections.array_alloc_append(&c.l.items, it) }
+	if c.dl_out != nil { collections.append(c.dl_out, it) } else { collections.append(&c.l.items, it) }
 }
 
 @(private)
@@ -52,7 +52,7 @@ emit_box :: proc(p: ^Paint_Ctx, bi: i32) {
 	if .Root in b.flags { return }
 	if b.kind == .Inline { return }
 	if .Hidden in b.flags {
-		if .Scroll in b.flags && has_bars(c.l, bi) { collections.array_alloc_append(p.scrollers, bi) }
+		if .Scroll in b.flags && has_bars(c.l, bi) { collections.append(p.scrollers, bi) }
 		return
 	}
 	cs := b.cs
@@ -73,8 +73,8 @@ emit_box :: proc(p: ^Paint_Ctx, bi: i32) {
 		push_item(c, it)
 	}
 	if .Multicol in b.fx { emit_column_rules(c, bi) }
-	if cs.outline_width > 0 { collections.array_alloc_append(p.outlines, bi) }
-	if has_bars(c.l, bi) { collections.array_alloc_append(p.scrollers, bi) }
+	if cs.outline_width > 0 { collections.append(p.outlines, bi) }
+	if has_bars(c.l, bi) { collections.append(p.scrollers, bi) }
 }
 
 // A box that scrolls, or has a gutter for its classic bars (overflow: scroll draws its bar with nothing to scroll).
@@ -151,7 +151,7 @@ emit_lines :: proc(p: ^Paint_Ctx, ri: i32, owner: i32) {
 				if .Right_Edge in f.flags { it.flags += {.Right_Edge} }
 				if .Vertical in f.flags { it.flags += {.Vertical} }
 				push_item(c, it)
-				if ib.cs.outline_width > 0 && .Left_Edge in f.flags { collections.array_alloc_append(p.outlines, f.box) }
+				if ib.cs.outline_width > 0 && .Left_Edge in f.flags { collections.append(p.outlines, f.box) }
 			case .Atomic:
 				k := &c.l.boxes.data[f.box]
 				enclosing := NONE
@@ -172,16 +172,16 @@ hoisted :: #force_inline proc(b: ^Box) -> bool { return .Positioned in b.flags |
 paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	c := p.c
 	if c.dl_par && c.dl_out == nil && paint_content_shared(p, root) { return }
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 32)
+	stack := collections.array_make(i32, 32, context.temp_allocator)
 	push_children :: proc(c: ^Ctx, stack: ^collections.Array(i32), x: i32) {
 		n := stack.count
-		for ch := c.l.boxes.data[x].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.array_alloc_append(stack, ch) }
+		for ch := c.l.boxes.data[x].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(stack, ch) }
 		for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 	}
 	// 3: block-level backgrounds and borders, in tree order
 	push_children(c, &stack, root)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
 		if hoisted(b) || .Float in b.flags || .Atomic in b.flags { continue }
 		if b.kind != .Inline { emit_box(p, x) }
@@ -190,7 +190,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	// 4: floats
 	push_children(c, &stack, root)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
 		if hoisted(b) || .Atomic in b.flags { continue }
 		if .Float in b.flags { paint_pseudo(p, x); continue }
@@ -205,7 +205,7 @@ paint_content :: proc(p: ^Paint_Ctx, root: i32) {
 	}
 	push_children(c, &stack, root)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		b := &c.l.boxes.data[x]
 		if hoisted(b) || .Float in b.flags || .Atomic in b.flags { continue }
 		emit_own_lines(p, x)
@@ -226,7 +226,7 @@ emit_own_lines :: proc(p: ^Paint_Ctx, x: i32) {
 		emit_lines(p, x, NONE)
 		inf := &c.l.inc.info.data[x]
 		inf.items, inf.items_gen = {start, i32(out.count)}, c.l.inc.dl_gen
-		if c.dl_fix != nil { collections.array_alloc_append(c.dl_fix, x) }
+		if c.dl_fix != nil { collections.append(c.dl_fix, x) }
 	}
 }
 
@@ -246,8 +246,8 @@ z_less :: proc(a, b: Z_Entry) -> bool { return a.z < b.z }
 paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 	c := p.c
 	if !stack_ok(c) { return }
-	outlines := collections.array_alloc_make(context.temp_allocator, i32, 0)
-	scrollers := collections.array_alloc_make(context.temp_allocator, i32, 0)
+	outlines := collections.array_make(i32, 0, context.temp_allocator)
+	scrollers := collections.array_make(i32, 0, context.temp_allocator)
 	sub := Paint_Ctx{c = c, outlines = &outlines, scrollers = &scrollers}
 	emit_box(&sub, bi)
 
@@ -256,35 +256,35 @@ paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 	zero: []i32
 	kept := bi == 0 ? &c.l.dl_walks : nil
 	if kept != nil && kept.key == dl_walks_key(c.l) {
-		neg, zero, pos = collections.array_alloc_slice(&kept.neg), collections.array_alloc_slice(&kept.zero), collections.array_alloc_slice(&kept.pos)
+		neg, zero, pos = collections.to_slice(&kept.neg), collections.to_slice(&kept.zero), collections.to_slice(&kept.pos)
 	} else {
-		dneg := collections.array_alloc_make(context.temp_allocator, Z_Entry, 0)
-		dzero := collections.array_alloc_make(context.temp_allocator, i32, 0)
-		dpos := collections.array_alloc_make(context.temp_allocator, Z_Entry, 0)
-		stack := collections.array_alloc_make(context.temp_allocator, i32, 32)
-		for ch := c.l.boxes.data[bi].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
-		slice.reverse(collections.array_alloc_slice(&stack))
+		dneg := collections.array_make(Z_Entry, 0, context.temp_allocator)
+		dzero := collections.array_make(i32, 0, context.temp_allocator)
+		dpos := collections.array_make(Z_Entry, 0, context.temp_allocator)
+		stack := collections.array_make(i32, 32, context.temp_allocator)
+		for ch := c.l.boxes.data[bi].first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
+		slice.reverse(collections.to_slice(&stack))
 		for stack.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&stack)
+			x := (collections.pop(&stack) or_else {})
 			b := &c.l.boxes.data[x]
 			if .Stacking in b.flags {
 				z := b.cs.z_auto ? 0 : b.cs.z_index
-				if z < 0 { collections.array_alloc_append(&dneg, Z_Entry{x, z}) } else if z == 0 { collections.array_alloc_append(&dzero, x) } else { collections.array_alloc_append(&dpos, Z_Entry{x, z}) }
+				if z < 0 { collections.append(&dneg, Z_Entry{x, z}) } else if z == 0 { collections.append(&dzero, x) } else { collections.append(&dpos, Z_Entry{x, z}) }
 				continue
 			}
-			if .Positioned in b.flags { collections.array_alloc_append(&dzero, x) }
+			if .Positioned in b.flags { collections.append(&dzero, x) }
 			n := stack.count
-			for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
-			slice.reverse(collections.array_alloc_slice(&stack)[n:])
+			for ch := b.first; ch != NONE; ch = c.l.boxes.data[ch].next { collections.append(&stack, ch) }
+			slice.reverse(collections.to_slice(&stack)[n:])
 		}
-		slice.stable_sort_by(collections.array_alloc_slice(&dneg), z_less)
-		slice.stable_sort_by(collections.array_alloc_slice(&dpos), z_less)
-		neg, zero, pos = collections.array_alloc_slice(&dneg), collections.array_alloc_slice(&dzero), collections.array_alloc_slice(&dpos)
+		slice.stable_sort_by(collections.to_slice(&dneg), z_less)
+		slice.stable_sort_by(collections.to_slice(&dpos), z_less)
+		neg, zero, pos = collections.to_slice(&dneg), collections.to_slice(&dzero), collections.to_slice(&dpos)
 		if kept != nil {
 			kept.key = dl_walks_key(c.l)
 			kept.walk_ok = false
-			collections.array_alloc_clear(&kept.neg); collections.array_alloc_clear(&kept.zero); collections.array_alloc_clear(&kept.pos)
-			collections.array_alloc_append_slice(&kept.neg, neg); collections.array_alloc_append_slice(&kept.zero, zero); collections.array_alloc_append_slice(&kept.pos, pos)
+			collections.clear(&kept.neg); collections.clear(&kept.zero); collections.clear(&kept.pos)
+			collections.append_slice(&kept.neg, neg); collections.append_slice(&kept.zero, zero); collections.append_slice(&kept.pos, pos)
 		}
 	}
 
@@ -295,8 +295,8 @@ paint_stacking :: proc(p: ^Paint_Ctx, bi: i32) {
 	}
 	for e in pos { paint_stacking(&sub, e.box) }
 
-	for x in collections.array_alloc_slice(&scrollers) { emit_scrollbars(c, x) }
-	for x in collections.array_alloc_slice(&outlines) {
+	for x in collections.to_slice(&scrollers) { emit_scrollbars(c, x) }
+	for x in collections.to_slice(&outlines) {
 		b := &c.l.boxes.data[x]
 		r := border_rect(b)
 		it := item_for_box(c, .Outline, x, r)
@@ -354,13 +354,13 @@ dl_walks_key :: proc(l: ^Layout) -> [3]u64 {
 
 @(private)
 dl_walks_destroy :: proc(w: ^Dl_Walks) {
-	collections.array_alloc_destroy(&w.neg); collections.array_alloc_destroy(&w.zero); collections.array_alloc_destroy(&w.pos); collections.array_alloc_destroy(&w.walk); collections.array_alloc_destroy(&w.floats)
+	collections.destroy(&w.neg); collections.destroy(&w.zero); collections.destroy(&w.pos); collections.destroy(&w.walk); collections.destroy(&w.floats)
 	w^ = {}
 }
 
 @(private)
 build_display_list :: proc(c: ^Ctx) {
-	collections.array_alloc_clear(&c.l.items)
+	collections.clear(&c.l.items)
 	c.l.items_ver += 1   // (the item index is made again when a refresh needs it)
 	c.l.inc.dl_gen += 1
 	c.l.dl_shares = 0

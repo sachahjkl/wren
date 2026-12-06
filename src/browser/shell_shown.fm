@@ -31,6 +31,7 @@ lay :: #import "wb:layout"
 #import "wb:page"
 #import "wb:style"
 #import "std:collections"
+#import "std:memory"
 #import "std:os"
 
 // A scroll container of a busy page shown at an offset (device px, within its range in the last layout).
@@ -81,19 +82,19 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 	if app.chrome_frames.page_work == .Layout || t.page == nil || !l.valid { return }
 	sh.set = true
 	sh.scroll = t.scroll
-	sh.mats = collections.array_alloc_make(context.temp_allocator, Shown_Mat, 0)
-	sh.alphas = collections.array_alloc_make(context.temp_allocator, Shown_Alpha, 0)
-	sh.scrolls = collections.array_alloc_make(context.temp_allocator, Shown_Scroll, 0)
-	sh.records = collections.array_alloc_make(context.temp_allocator, Shown_Record, 0)
-	sh.radii = collections.array_alloc_make(context.temp_allocator, Shown_Radii, 0)
-	vals := collections.array_alloc_make(context.temp_allocator, style.Compositor_Value, 0)
+	sh.mats = collections.array_make(Shown_Mat, 0, context.temp_allocator)
+	sh.alphas = collections.array_make(Shown_Alpha, 0, context.temp_allocator)
+	sh.scrolls = collections.array_make(Shown_Scroll, 0, context.temp_allocator)
+	sh.records = collections.array_make(Shown_Record, 0, context.temp_allocator)
+	sh.radii = collections.array_make(Shown_Radii, 0, context.temp_allocator)
+	vals := collections.array_make(style.Compositor_Value, 0, context.temp_allocator)
 	shell_animated(app, t, painting && shell_shown_lays_out(app, t), &vals)
 	t.scroll = shell_shown_scroll(t).y   // (after those: what the chrome frames scrolled is added to the tab's offset, once)
-	for v in collections.array_alloc_slice(&vals) { if style.compositor_lays_out(v.props) { sh.relayout = true } }
-	for v in collections.array_alloc_slice(&vals) {
+	for v in collections.to_slice(&vals) { if style.compositor_lays_out(v.props) { sh.relayout = true } }
+	for v in collections.to_slice(&vals) {
 		if sh.relayout {
 			if v.record != nil {
-				collections.array_alloc_append(&sh.records, Shown_Record{v.record, v.record^})
+				collections.append(&sh.records, Shown_Record{v.record, v.record^})
 				v.record^ = v.cs^
 			}
 			continue
@@ -102,32 +103,32 @@ shell_shown_set :: proc(app: ^App, t: ^Tab, painting: bool = false) -> (sh: Show
 		if bi == lay.NONE || .Foreign in l.boxes.data[bi].flags { continue }
 		records := style.compositor_record_props(v.props)
 		if !style.ps_empty(records) && v.record != nil {
-			collections.array_alloc_append(&sh.records, Shown_Record{v.record, v.record^})
+			collections.append(&sh.records, Shown_Record{v.record, v.record^})
 			v.record^ = v.cs^
 			shell_shown_radii(&sh, l, bi)
 		}
 		moves := style.compositor_moves(v.props)
 		if !style.ps_empty(moves) {
-			for &sp, i in collections.array_alloc_slice(&l.spaces) {
+			for &sp, i in collections.to_slice(&l.spaces) {
 				if sp.kind != .Transform || sp.box != bi || lay.space_is_plane(&sp) { continue }
-				collections.array_alloc_append(&sh.mats, Shown_Mat{i32(i), sp.data.transform.mat})
+				collections.append(&sh.mats, Shown_Mat{i32(i), sp.data.transform.mat})
 				sp.data.transform.mat = lay.box_matrix_of(l, &l.boxes.data[bi], v.cs)
 			}
 		}
 		if style.ps_has(v.props, .Opacity) {
-			for &g, i in collections.array_alloc_slice(&l.groups) {
+			for &g, i in collections.to_slice(&l.groups) {
 				if g.box != bi || .Opacity not_in g.effects { continue }
-				collections.array_alloc_append(&sh.alphas, Shown_Alpha{i32(i), g.alpha})
+				collections.append(&sh.alphas, Shown_Alpha{i32(i), g.alpha})
 				g.alpha = max(v.cs.opacity, 0)
 			}
 		}
 	}
 	if sh.records.count > 0 { l.passes[.Refresh] += 1 }   // (the compositor looks at the paint values of its pictures again, and again once they are put back)
 	if app.chrome_frames.pending_tab == t.id {
-		for b in collections.array_alloc_slice(&app.chrome_frames.boxes) {
-			off, had := collections.map_alloc_get(&l.scroll, b.node)
-			collections.array_alloc_append(&sh.scrolls, Shown_Scroll{b.node, off, had})
-			collections.map_alloc_set(&l.scroll, b.node, b.to)
+		for b in collections.to_slice(&app.chrome_frames.boxes) {
+			off, had := collections.get(&l.scroll, b.node)
+			collections.append(&sh.scrolls, Shown_Scroll{b.node, off, had})
+			collections.set(&l.scroll, b.node, b.to)
 		}
 	}
 	// Space transforms, group alphas, and scroll offsets were patched in place for this chrome frame.
@@ -148,24 +149,24 @@ shell_shown_lays_out :: proc(app: ^App, t: ^Tab) -> bool {
 // was painted (shell_layout_paintable: the document's strings are those the tab's layout holds). Nothing of it outlives the paint.
 shell_shown_layout :: proc(app: ^App, t: ^Tab, sh: ^Shown, size: draw.Vec2) -> ^lay.Layout {
 	if !sh.relayout { return &t.layout }
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	s := &t.shown
 	s.page = t.page
-	collections.map_alloc_clear(&s.layout.scroll)
-	for _me in t.layout.scroll.entries { if _me.state != .Occupied do continue; collections.map_alloc_set(&s.layout.scroll, _me.key, _me.value) }
+	collections.clear(&s.layout.scroll)
+	for _me in t.layout.scroll.entries { if _me.state != .Occupied do continue; collections.set(&s.layout.scroll, _me.key, _me.value) }
 	lay.set_doc_scroll_x(&s.layout, t.layout.doc_scroll_x)
 	input := layout_input(t.page.doc, t.page.styled, &app.measure, &app.page_settings.style, size, page_scale(app), app.cfg.layout_band_px, t.image_sizes, u64(t.web_fonts))
 	lay.run_shown(&s.layout, input)
-	s.ms = time.duration_milliseconds(os.tick_since(t0))
+	s.ms = time.duration_milliseconds(time.monotonic_since(t0))
 	return &s.layout
 }
 
 // The clips of a box whose record changed for this paint take its radii.
 @(private = "file")
 shell_shown_radii :: proc(sh: ^Shown, l: ^lay.Layout, bi: i32) {
-	for &cl, i in collections.array_alloc_slice(&l.clips) {
+	for &cl, i in collections.to_slice(&l.clips) {
 		if cl.box != bi { continue }
-		collections.array_alloc_append(&sh.radii, Shown_Radii{i32(i), cl.radii})
+		collections.append(&sh.radii, Shown_Radii{i32(i), cl.radii})
 		cl.radii = lay.clip_radii(l, &l.boxes.data[bi])
 	}
 }
@@ -175,13 +176,13 @@ shell_shown_put :: proc(sh: ^Shown) {
 	if !sh.set { return }
 	l := &sh.t.layout
 	sh.t.scroll = sh.scroll
-	for m in collections.array_alloc_slice(&sh.mats) { l.spaces.data[m.space].data.transform.mat = m.mat }
-	for a in collections.array_alloc_slice(&sh.alphas) { l.groups.data[a.group].alpha = a.alpha }
-	for r in collections.array_alloc_slice(&sh.records) { r.record^ = r.was }
-	for r in collections.array_alloc_slice(&sh.radii) { l.clips.data[r.clip].radii = r.radii }
+	for m in collections.to_slice(&sh.mats) { l.spaces.data[m.space].data.transform.mat = m.mat }
+	for a in collections.to_slice(&sh.alphas) { l.groups.data[a.group].alpha = a.alpha }
+	for r in collections.to_slice(&sh.records) { r.record^ = r.was }
+	for r in collections.to_slice(&sh.radii) { l.clips.data[r.clip].radii = r.radii }
 	if sh.records.count > 0 { l.passes[.Refresh] += 1 }
-	for s in collections.array_alloc_slice(&sh.scrolls) {
-		if s.had { collections.map_alloc_set(&l.scroll, s.node, s.off) } else { collections.map_alloc_delete_key(&l.scroll, s.node) }
+	for s in collections.to_slice(&sh.scrolls) {
+		if s.had { collections.set(&l.scroll, s.node, s.off) } else { collections.remove(&l.scroll, s.node) }
 	}
 	tab_view_invalidate(sh.t)
 	sh.set = false
@@ -191,10 +192,9 @@ shell_shown_put :: proc(sh: ^Shown) {
 // a container it scrolled, a blinking caret. `moving`: it changes by itself (the next chrome frame shows something new).
 shell_shown_wanted :: proc(app: ^App, t: ^Tab) -> (wanted, moving: bool) {
 	if t.page == nil || app.chrome_frames.page_work == .Layout { return }
-	nested_tmp: os.Growing_Arena
-	_ = os.growing_arena_init(&nested_tmp, 64 * 1024)
-	defer os.growing_arena_destroy(&nested_tmp)
-	_ctx_nested := context; _ctx_nested.temp_allocator = os.growing_arena_allocator(&nested_tmp); context = _ctx_nested
+	nested_tmp := memory.growing_arena_make(os.page_allocator(), 64 * 1024)
+	defer memory.growing_arena_destroy(&nested_tmp)
+	_ctx_nested := context; _ctx_nested.temp_allocator = memory.growing_arena_allocator(&nested_tmp); context = _ctx_nested
 	any: bool
 	moving, any = shell_animated(app, t, shell_shown_lays_out(app, t), nil)
 	wanted = any || (app.chrome_frames.pending_tab == t.id && app.chrome_frames.boxes.count > 0)
@@ -220,13 +220,13 @@ shell_animated :: proc(app: ^App, t: ^Tab, lays_out: bool, out: ^collections.Arr
 shell_shown_offsets :: proc(app: ^App, t: ^Tab) -> []style.Shown_Offset {
 	if app.chrome_frames.pending_tab != t.id { return nil }
 	scale := f64(page_scale(app))
-	out := collections.array_alloc_make(context.temp_allocator, style.Shown_Offset, app.chrome_frames.boxes.count + 1)
+	out := collections.array_make(style.Shown_Offset, app.chrome_frames.boxes.count + 1, context.temp_allocator)
 	if app.chrome_frames.pending_scroll != {} {
 		doc := shell_shown_scroll(t)
-		collections.array_alloc_append(&out, style.Shown_Offset{base.NIL_HANDLE, {f64(doc.x) / scale, f64(doc.y) / scale}})
+		collections.append(&out, style.Shown_Offset{base.NIL_HANDLE, {f64(doc.x) / scale, f64(doc.y) / scale}})
 	}
-	for b in collections.array_alloc_slice(&app.chrome_frames.boxes) { collections.array_alloc_append(&out, style.Shown_Offset{b.node, {f64(b.to.x) / scale, f64(b.to.y) / scale}}) }
-	return collections.array_alloc_slice(&out)
+	for b in collections.to_slice(&app.chrome_frames.boxes) { collections.append(&out, style.Shown_Offset{b.node, {f64(b.to.x) / scale, f64(b.to.y) / scale}}) }
+	return collections.to_slice(&out)
 }
 
 // A chrome frame painting the page from its layout: the caret as the clock has it (the shell's own state: the next full frame
@@ -240,7 +240,7 @@ shell_shown_caret :: proc(app: ^App, t: ^Tab) {
 // Where a container of the tab's page is shown (its offset in the layout, or the one a chrome frame gave it).
 shell_box_shown :: proc(app: ^App, t: ^Tab, node: base.Handle) -> draw.Vec2 {
 	if app.chrome_frames.pending_tab == t.id {
-		for b in collections.array_alloc_slice(&app.chrome_frames.boxes) { if b.node == node { return b.to } }
+		for b in collections.to_slice(&app.chrome_frames.boxes) { if b.node == node { return b.to } }
 	}
 	off, _ := lay.scroll_of(&t.layout, node)
 	return off
@@ -253,10 +253,10 @@ shell_box_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, to: draw.Vec2
 	if !ok { return }
 	lo := lay.scroll_min(&t.layout, node)
 	v := draw.Vec2{clamp(to.x, lo.x, hi.x), clamp(to.y, lo.y, hi.y)}
-	for &b in collections.array_alloc_slice(&app.chrome_frames.boxes) {
+	for &b in collections.to_slice(&app.chrome_frames.boxes) {
 		if b.node == node { b.to = v; return }
 	}
-	collections.array_alloc_append(&app.chrome_frames.boxes, Box_Scroll{node, v})
+	collections.append(&app.chrome_frames.boxes, Box_Scroll{node, v})
 }
 
 // A busy page moved by `d` device px from container `node` out (NIL: the document), as scroll_chain_by: what a container has no room

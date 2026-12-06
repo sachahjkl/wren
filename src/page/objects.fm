@@ -72,7 +72,7 @@ objects_destroy :: proc(p: ^Page) {
 		dom.listeners_free(&o.listeners, nil)
 	}
 	base.pool_destroy(&p.objects.pool)
-	collections.array_alloc_destroy(&p.objects.microtasks)
+	collections.array_destroy(&p.objects.microtasks)
 }
 
 is_object :: #force_inline proc "contextless" (h: u64) -> bool { return h & OBJECT_TAG != 0 }
@@ -136,7 +136,7 @@ object_erase_listeners :: proc(p: ^Page, h: u64) {
 object_has_listener :: proc(p: ^Page, h: u64, type: string) -> bool {
 	o := object_get(p, h)
 	if o == nil { return false }
-	return dom.listeners_have(collections.array_alloc_slice(&o.listeners), type)
+	return dom.listeners_have(collections.array_to_slice(&o.listeners), type)
 }
 
 // Whether some node of the document, or its Window, has a listener of `type`: an event of the user's of that type would
@@ -151,21 +151,21 @@ object_dispatch :: proc(p: ^Page, h: u64, proto: dom.Event) -> bool {
 	o := object_get(p, h)
 	if o == nil || p.closed { return true }
 	ev := proto
-	ev.type = strings.clone_or_empty(context.allocator, proto.type)
-	ev.data = strings.clone_or_empty(context.allocator, proto.data)
-	ev.text = strings.clone_or_empty(context.allocator, proto.text)
+	ev.type = (strings.clone(proto.type, context.allocator) or_else "")
+	ev.data = (strings.clone(proto.data, context.allocator) or_else "")
+	ev.text = (strings.clone(proto.text, context.allocator) or_else "")
 	ev.target = base.Handle(h)
 	ev.current_target = base.Handle(h)
 	ev.phase = .At_Target
 	ev.atom = dom.event_atom(proto.type)
 	eh, _ := base.pool_insert_tagged(&p.dp.events, p.tag, ev)
 	defer {
-		if e := base.pool_get(&p.dp.events, eh); e != nil { memory.allocator_free_string(context.allocator, e.type); memory.allocator_free_string(context.allocator, e.data); memory.allocator_free_string(context.allocator, e.text) }
+		if e := base.pool_get(&p.dp.events, eh); e != nil { memory.free_string(e.type, context.allocator); memory.free_string(e.data, context.allocator); memory.free_string(e.text, context.allocator) }
 		base.pool_remove_tagged(&p.dp.events, eh)
 	}
-	snapshot := collections.array_alloc_make(context.temp_allocator, dom.Listener, 0)
-	dom.listeners_snapshot(collections.array_alloc_slice(&o.listeners), ev.atom, proto.type, false, true, &snapshot)
-	run_object_listeners(p, h, eh, collections.array_alloc_slice(&snapshot), proto.type)
+	snapshot := collections.array_make(dom.Listener, 0, context.temp_allocator)
+	dom.listeners_snapshot(collections.array_to_slice(&o.listeners), ev.atom, proto.type, false, true, &snapshot)
+	run_object_listeners(p, h, eh, collections.array_to_slice(&snapshot), proto.type)
 	if e := base.pool_get(&p.dp.events, eh); e != nil { return !(e.cancelable && e.default_prevented) }
 	return true
 }
@@ -257,7 +257,7 @@ guest_failed :: proc(p: ^Page, inst: ^wasm.Instance) {
 }
 
 queue_microtask :: proc(p: ^Page, m: Microtask) {
-	collections.array_alloc_append(&p.objects.microtasks, m)
+	collections.array_append(&p.objects.microtasks, m)
 	if p.route_busy > 0 { p.checkpoint_owed = true }
 }
 
@@ -277,7 +277,7 @@ microtask_checkpoint :: proc(p: ^Page) {
 	// slotchange (js_shadow.odin) once the jobs and microtasks before it ran: they may signal more
 	q := &p.objects
 	// what was not run (cut at the limit, a halted realm) stays queued, at the front again
-	defer if q.micro_head > 0 && !p.closed { collections.array_alloc_remove_range(&q.microtasks, 0, q.micro_head); q.micro_head = 0 }
+	defer if q.micro_head > 0 && !p.closed { collections.remove_range(&q.microtasks, 0, q.micro_head); q.micro_head = 0 }
 	for q.microtasks.count > q.micro_head || ((p.js != nil || p.worlds.count > 0) && js_checkpoint(p) && q.microtasks.count > q.micro_head) || shadow_signal_slots(p) {
 		if realm_halted(p) { return }   // a terminated worker runs nothing more
 		if q.microtasks.count == q.micro_head {
@@ -287,13 +287,13 @@ microtask_checkpoint :: proc(p: ^Page) {
 			continue
 		}
 		if ran >= limit {
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "more than %d microtasks in one checkpoint: the rest runs later", fmt.value(limit)))
+			log(p, .Warn, fmt.temp("more than {} microtasks in one checkpoint: the rest runs later", limit))
 			host_post_checkpoint(p)
 			break
 		}
 		m := q.microtasks.data[q.micro_head]
 		q.micro_head += 1
-		if q.micro_head == q.microtasks.count { collections.array_alloc_clear(&q.microtasks); q.micro_head = 0 }
+		if q.micro_head == q.microtasks.count { collections.array_clear(&q.microtasks); q.micro_head = 0 }
 		ran += 1
 		inst := instance_by_index(p, m.instance)
 		if inst == nil { continue }

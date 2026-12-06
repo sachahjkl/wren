@@ -62,9 +62,9 @@ winhttp_close :: proc(h: HINTERNET) { WinHttpCloseHandle(h) }
 @(private)
 to_wide :: proc(s: string) -> []u16 {
 	w16 := win.utf8_to_utf16(s, heap())
-	out := memory.allocator_make_slice(heap(), u16, len(w16) + 1)
+	out := (memory.make_slice(u16, len(w16) + 1, heap()) or_else nil)
 	copy(out, w16)
-	memory.allocator_free_slice(heap(), w16)
+	memory.free(w16, heap())
 	return out
 }
 
@@ -162,8 +162,8 @@ query_wide :: proc(h: HINTERNET, level: win.DWORD) -> string {
 	size: win.DWORD
 	WinHttpQueryHeaders(h, level, nil, nil, &size, nil)
 	if size == 0 { return "" }
-	buf := memory.allocator_make_slice(heap(), u16, int(size / 2 + 1))
-	defer memory.allocator_free_slice(heap(), buf)
+	buf := (memory.make_slice(u16, int(size / 2 + 1), heap()) or_else nil)
+	defer memory.free(buf, heap())
 	if !WinHttpQueryHeaders(h, level, nil, raw_data(buf), &size, nil) { return "" }
 	s, _ := win.utf16_to_utf8(buf[:size / 2], heap())
 	return s
@@ -228,11 +228,11 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 		usize: win.DWORD
 		WinHttpQueryOption(h, WINHTTP_OPTION_URL, nil, &usize)
 		if usize > 0 {
-			ubuf := memory.allocator_make_slice(heap(), u16, int(usize / 2 + 1))
+			ubuf := (memory.make_slice(u16, int(usize / 2 + 1), heap()) or_else nil)
 			if WinHttpQueryOption(h, WINHTTP_OPTION_URL, raw_data(ubuf), &usize) {
 				ev.final_url, _ = win.utf16_to_utf8(ubuf[:usize / 2], heap())
 			}
-			memory.allocator_free_slice(heap(), ubuf)
+			memory.free(ubuf, heap())
 		}
 		push_from_job(job, ev)
 		if !WinHttpQueryDataAvailable(h, nil) { fail(job, u32(win.GetLastError())) }
@@ -241,23 +241,23 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 		n := int((^win.DWORD)(info)^)
 		if n == 0 { finish(job); return }
 		n = min(n, job.client.settings.read_chunk)
-		job.cur = memory.allocator_make_slice(heap(), byte, int(n))
+		job.cur = (memory.make_slice(byte, int(n), heap()) or_else nil)
 		if !WinHttpReadData(h, raw_data(job.cur), win.DWORD(n), nil) { fail(job, u32(win.GetLastError())) }
 
 	case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
 		n := int(info_len)
 		buf := job.cur
 		job.cur = nil
-		if n == 0 { memory.allocator_free_slice(heap(), buf); finish(job); return }
+		if n == 0 { memory.free(buf, heap()); finish(job); return }
 		job.total += n
-		if job.total > sync.atomic_load(&job.max_body) { memory.allocator_free_slice(heap(), buf); fail(job, ERROR_BODY_TOO_LARGE); return }
+		if job.total > job.max_body.load(.Acquire) { memory.free(buf, heap()); fail(job, ERROR_BODY_TOO_LARGE); return }
 		push_from_job(job, Event{kind = .Data, data = buf[:n]})
-		if sync.atomic_add(&job.queued, n) + n >= job.client.settings.high_water {
-			sync.atomic_store(&job.paused, true)
+		if job.queued.add(n, .Acq_Rel) + n >= job.client.settings.high_water {
+			job.paused.store(true, .Release)
 			// The consumer may have drained everything between the add and the store: recheck, then exactly one
 			// side (this one or the consumer) wins the b32 and continues.
-			if sync.atomic_load(&job.queued) < job.client.settings.low_water {
-				if _, mine := sync.atomic_compare_exchange_strong(&job.paused, true, false); !mine { return }
+			if job.queued.load(.Acquire) < job.client.settings.low_water {
+				if _, mine := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); !mine { return }
 			} else {
 				return
 			}

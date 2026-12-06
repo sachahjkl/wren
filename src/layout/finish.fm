@@ -12,19 +12,19 @@
 
 @(private)
 preorder :: proc(l: ^Layout) -> []i32 {
-	out := collections.array_alloc_make(context.temp_allocator, i32, l.boxes.count)
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 256)
-	collections.array_alloc_append(&stack, 0)
+	out := collections.array_make(i32, l.boxes.count, context.temp_allocator)
+	stack := collections.array_make(i32, 256, context.temp_allocator)
+	collections.append(&stack, 0)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
-		collections.array_alloc_append(&out, x)
+		x := (collections.pop(&stack) or_else {})
+		collections.append(&out, x)
 		b := &l.boxes.data[x]
 		// children in reverse so the first is visited first
 		n := stack.count
-		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
+		for ch := b.first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
 		for i, j := n, stack.count - 1; i < j; i, j = i + 1, j - 1 { stack.data[i], stack.data[j] = stack.data[j], stack.data[i] }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The box a box is contained in for clipping and scrolling: its containing block for absolutely positioned boxes.
@@ -37,7 +37,7 @@ containing_parent :: proc(l: ^Layout, x: i32) -> i32 {
 // Boxes inside a position: fixed box (they move with the viewport and do not extend the document).
 @(private)
 fixed_boxes :: proc(l: ^Layout, order: []i32) -> []bool {
-	in_fixed := memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
+	in_fixed := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 	for x in order {
 		b := &l.boxes.data[x]
 		if .Root in b.flags { continue }
@@ -80,8 +80,8 @@ with_end_margins :: proc(l: ^Layout, b: ^Box, r, port: Rect, owner: ^style.Compu
 compute_overflow :: proc(l: ^Layout, order: []i32, in_fixed: []bool, vp: Vec2) -> Rect {
 	n := l.boxes.count
 	// inner[x]: maps x's content (and, when x is transformed, its own border box) to its clip owner's coordinates
-	inner := memory.allocator_make_slice(context.temp_allocator, Matrix, int(n))
-	has := memory.allocator_make_slice(context.temp_allocator, bool, int(n))
+	inner := (memory.make_slice(Matrix, int(n), context.temp_allocator) or_else nil)
+	has := (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
 	for x in order {
 		b := &l.boxes.data[x]
 		// an inline box never becomes a scroll container (finish and refresh_overflow only build a scroll space for
@@ -310,7 +310,7 @@ finish :: proc(c: ^Ctx) {
 	order: []i32
 	if l.tree_order {
 		// a full pass made its boxes in tree order, and no partial rebuild since moved any: no walk needed
-		order = memory.allocator_make_slice(context.temp_allocator, i32, l.boxes.count)
+		order = (memory.make_slice(i32, l.boxes.count, context.temp_allocator) or_else nil)
 		for i in 0 ..< len(order) { order[i] = i32(i) }
 	} else {
 		order = preorder(l)
@@ -336,9 +336,9 @@ finish :: proc(c: ^Ctx) {
 	note_doc_extent_x(l, doc, c.vp)
 
 	// spaces, clips, groups
-	collections.array_alloc_clear(&l.spaces); collections.array_alloc_clear(&l.planes); collections.array_alloc_clear(&l.clips); collections.array_alloc_clear(&l.groups)
-	collections.array_alloc_append(&l.spaces, Space{kind = .Document, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
-	collections.array_alloc_append(&l.spaces, Space{kind = .Fixed, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
+	collections.clear(&l.spaces); collections.clear(&l.planes); collections.clear(&l.clips); collections.clear(&l.groups)
+	collections.append(&l.spaces, Space{kind = .Document, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
+	collections.append(&l.spaces, Space{kind = .Fixed, parent = NONE, box = 0, clip = NONE, xform = NONE, plane = NONE})
 	nan := math.nan_f32()
 	isolate := isolated_contexts(l)
 	anchored := anchored_by_box(l)
@@ -363,7 +363,7 @@ finish :: proc(c: ^Ctx) {
 		if .Effects in b.flags { fx += box_effects(b.cs) }
 		if .Plane in b.flags { fx += {.Plane} }
 		if fx != {} {
-			collections.array_alloc_append(&l.groups, Group{parent = b.group, box = x, alpha = max(b.cs.opacity, 0), effects = fx, space = NONE, dest = b.group})
+			collections.append(&l.groups, Group{parent = b.group, box = x, alpha = max(b.cs.opacity, 0), effects = fx, space = NONE, dest = b.group})
 			b.group = i32(l.groups.count - 1)
 		}
 		if .Sticky in b.flags && b.kind != .Inline {
@@ -384,7 +384,7 @@ finish :: proc(c: ^Ctx) {
 				v, ok := definite(c, b.cs.inset[s], base)
 				ins[i] = ok ? v : nan
 			}
-			collections.array_alloc_append(&l.spaces, Space{
+			collections.append(&l.spaces, Space{
 				kind = .Sticky, parent = b.space, box = x, clip = b.clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
 				data = {sticky = {port = border_rect(b), limit = lim, inset = ins, frame = frame}},
 			})
@@ -398,7 +398,7 @@ finish :: proc(c: ^Ctx) {
 				data = {transform = {mat = box_matrix(l, b), plane_data = NONE}},
 			}
 			if .Plane in b.flags { plane_space(l, &sp, si, b) }
-			collections.array_alloc_append(&l.spaces, sp)
+			collections.append(&l.spaces, sp)
 			b = &l.boxes.data[x]
 			b.space = si
 			if .Plane in b.flags && b.group != NONE && .Plane in l.groups.data[b.group].effects { plane_group(l, b.group, si) }
@@ -406,7 +406,7 @@ finish :: proc(c: ^Ctx) {
 		bf := &l.fin.data[x]
 		bf.content_space, bf.content_clip = b.space, b.clip
 		if .Clips in b.flags && .Propagated not_in b.flags && b.kind != .Inline {
-			collections.array_alloc_append(&l.clips, Clip{parent = b.clip, space = b.space, box = x, rect = padding_rect(b), radii = clip_radii(l, b)})
+			collections.append(&l.clips, Clip{parent = b.clip, space = b.space, box = x, rect = padding_rect(b), radii = clip_radii(l, b)})
 			bf.content_clip = i32(l.clips.count - 1)
 		}
 		bf.scroll_space = NONE
@@ -414,13 +414,13 @@ finish :: proc(c: ^Ctx) {
 			port := padding_rect(b)
 			mn, ms := scroll_limits(b, bf.overflow, port)
 			if ms.x > BAR_MIN_OVERFLOW || ms.y > BAR_MIN_OVERFLOW || mn.x < -BAR_MIN_OVERFLOW || mn.y < -BAR_MIN_OVERFLOW {
-				collections.array_alloc_append(&l.spaces, Space{
+				collections.append(&l.spaces, Space{
 					kind = .Scroll, parent = b.space, box = x, clip = bf.content_clip, xform = l.spaces.data[b.space].xform, plane = l.spaces.data[b.space].plane,
 					data = {scroll = {port = port, max_scroll = ms, min_scroll = mn}},
 				})
 				bf.content_space = i32(l.spaces.count - 1)
 				bf.scroll_space = bf.content_space
-				if off, ok := collections.map_alloc_get(&l.scroll, b.node); ok { collections.map_alloc_set(&l.scroll, b.node, {clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y)}) }
+				if off, ok := collections.get(&l.scroll, b.node); ok { collections.set(&l.scroll, b.node, {clamp(off.x, mn.x, ms.x), clamp(off.y, mn.y, ms.y)}) }
 			}
 		}
 		if .Multicol in b.fx { flow_spaces(l, x); b = &l.boxes.data[x] }
@@ -431,14 +431,14 @@ finish :: proc(c: ^Ctx) {
 	}
 	groups_reach(l)
 	// offsets of containers that no longer scroll are forgotten
-	gone := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	gone := collections.array_make(base.Handle, 4, context.temp_allocator)
 	for _me0 in l.scroll.entries { if _me0.state != .Occupied do continue; node := _me0.key;
 		i := int(base.handle_index(node))
 		keep := false
 		if i < l.node_box.count {
 			if bi := l.node_box.data[i]; bi != NONE && l.boxes.data[bi].node == node && l.fin.data[bi].scroll_space != NONE { keep = true }
 		}
-		if !keep { collections.array_alloc_append(&gone, node) }
+		if !keep { collections.append(&gone, node) }
 	}
-	for node in collections.array_alloc_slice(&gone) { collections.map_alloc_delete_key(&l.scroll, node) }
+	for node in collections.to_slice(&gone) { collections.remove(&l.scroll, node) }
 }

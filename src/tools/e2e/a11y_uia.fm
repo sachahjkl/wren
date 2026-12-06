@@ -44,22 +44,22 @@ look :: proc(r: ^Reader, control: uia.Control, name: string, prefix: bool = fals
 // Waits for it: what a reader sees comes after what the frames made.
 @(private = "file")
 wait_element :: proc(r: ^Reader, control: uia.Control, name: string, prefix: bool = false, loc := #caller_location) -> ^uia.Element {
-	end := time.tick_add(os.tick_now(), FIND_LIMIT)
-	for os.tick_diff(os.tick_now(), end) > 0 {
+	end := time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
+	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		if e := look(r, control, name, prefix); e != nil { return e }
 	}
-	e2e.stop_test(r.t, fmt.printf_alloc(context.temp_allocator, "UI Automation does not show the %d %q", fmt.value(int(control)), fmt.value(name)), loc)
+	e2e.stop_test(r.t, fmt.temp("UI Automation does not show the {} {:q}", int(control), name), loc)
 }
 
 @(private = "file")
 wait_gone :: proc(r: ^Reader, control: uia.Control, name: string, loc := #caller_location) {
-	end := time.tick_add(os.tick_now(), FIND_LIMIT)
-	for os.tick_diff(os.tick_now(), end) > 0 {
+	end := time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
+	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		e := look(r, control, name)
 		if e == nil { return }
 		uia.drop(e)
 	}
-	e2e.stop_test(r.t, fmt.printf_alloc(context.temp_allocator, "UI Automation still shows the %d %q", fmt.value(int(control)), fmt.value(name)), loc)
+	e2e.stop_test(r.t, fmt.temp("UI Automation still shows the {} {:q}", int(control), name), loc)
 }
 
 @(test)
@@ -90,8 +90,8 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 
 	address := wait_element(&r, .Edit, "Address and search bar")
 	testing.expect(t, uia.set_value(address, "wren a11y"), "set the address bar")
-	end := time.tick_add(os.tick_now(), FIND_LIMIT)
-	for os.tick_diff(os.tick_now(), end) > 0 {
+	end := time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
+	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		if v, ok := uia.value(address, context.temp_allocator); ok && v == "wren a11y" { break }
 	}
 	v, _ := uia.value(address, context.temp_allocator)
@@ -107,7 +107,7 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 
 	// a page that changes: its tree follows, node by node, each patch compared with a whole tree (accessibility.page.verify)
 	root := e2e.repo_root()
-	api.navigate(p.s, e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/examples/a11y/dynamic.html", fmt.value(root))))
+	api.navigate(p.s, e2e.file_url(fmt.temp("{}/examples/a11y/dynamic.html", root)))
 	uia.drop(wait_element(&r, .Document, "Accessibility updates"))
 	uia.drop(wait_element(&r, .Button, "Inside frame"))
 	s0, _ := api.stats(p.s)
@@ -116,8 +116,8 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	api.eval(p.s, "document.getElementById('later').remove(); 'ok'")
 	wait_gone(&r, .Button, "Added later")
 	s1, _ := api.stats(p.s)
-	testing.expectf(t, s1.a11y.page_builds == s0.a11y.page_builds && s1.a11y.page_patches > s0.a11y.page_patches, "the changes went as patches, not whole trees: builds %d -> %d (%s), patches %d -> %d", fmt.value(s0.a11y.page_builds), fmt.value(s1.a11y.page_builds), fmt.value(s1.a11y.page_fallback), fmt.value(s0.a11y.page_patches), fmt.value(s1.a11y.page_patches))
-	testing.expectf(t, s1.a11y.page_verify_failed == 0, "every patch equals a whole tree: %s", fmt.value(s1.a11y.page_verify_diff))
+	testing.expectf(t, s1.a11y.page_builds == s0.a11y.page_builds && s1.a11y.page_patches > s0.a11y.page_patches, "the changes went as patches, not whole trees: builds {} -> {} ({}), patches {} -> {}", s0.a11y.page_builds, s1.a11y.page_builds, s1.a11y.page_fallback, s0.a11y.page_patches, s1.a11y.page_patches)
+	testing.expectf(t, s1.a11y.page_verify_failed == 0, "every patch equals a whole tree: {}", s1.a11y.page_verify_diff)
 	testing.expect_value(t, s1.a11y.refused + s1.a11y.page_refused, 0)   // no update refused by the adapter
 	testing.expect(t, s1.a11y.page_frames >= 1, "the frame's document is in the page's tree")
 
@@ -126,7 +126,7 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	r0, _ := api.stats(p.s)
 	api.wait_frames(p.s, REST_FRAMES)
 	r1, _ := api.stats(p.s)
-	testing.expectf(t, r1.a11y.page_sends == r0.a11y.page_sends && r1.a11y.page_builds == r0.a11y.page_builds && r1.a11y.page_patches == r0.a11y.page_patches, "nothing built or sent at rest: sends %d -> %d, builds %d -> %d, patches %d -> %d", fmt.value(r0.a11y.page_sends), fmt.value(r1.a11y.page_sends), fmt.value(r0.a11y.page_builds), fmt.value(r1.a11y.page_builds), fmt.value(r0.a11y.page_patches), fmt.value(r1.a11y.page_patches))
+	testing.expectf(t, r1.a11y.page_sends == r0.a11y.page_sends && r1.a11y.page_builds == r0.a11y.page_builds && r1.a11y.page_patches == r0.a11y.page_patches, "nothing built or sent at rest: sends {} -> {}, builds {} -> {}, patches {} -> {}", r0.a11y.page_sends, r1.a11y.page_sends, r0.a11y.page_builds, r1.a11y.page_builds, r0.a11y.page_patches, r1.a11y.page_patches)
 
 	// a frame's button acts in the frame; the text pattern reads a field and selects in it
 	inner := wait_element(&r, .Button, "Inside frame")
@@ -136,14 +136,14 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	api.eval(p.s, "var f = document.getElementById('field'); f.focus(); f.setSelectionRange(0, 5); 'ok'")
 	field := wait_element(&r, .Edit, "Field")
 	sel := ""
-	end = time.tick_add(os.tick_now(), FIND_LIMIT)
-	for sel != "Grace" && os.tick_diff(os.tick_now(), end) > 0 { sel, _ = uia.text_selection(field, context.temp_allocator) }
+	end = time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
+	for sel != "Grace" && time.monotonic_diff(time.monotonic_now(), end) > 0 { sel, _ = uia.text_selection(field, context.temp_allocator) }
 	testing.expect_value(t, sel, "Grace")
 	text, _ := uia.document_text(field, context.temp_allocator)
 	testing.expect_value(t, text, "Grace Hopper")
 	testing.expect(t, uia.select_text(field, SELECT_FROM, SELECT_TO), "select text in the field")
 	uia.drop(field)
-	api.wait_js(p.s, fmt.printf_alloc(context.temp_allocator, "(f => f.selectionStart == %d && f.selectionEnd == %d)(document.getElementById('field'))", fmt.value(SELECT_FROM), fmt.value(SELECT_TO)))
+	api.wait_js(p.s, fmt.temp("(f => f.selectionStart == {} && f.selectionEnd == {})(document.getElementById('field'))", SELECT_FROM, SELECT_TO))
 
 	// a second window: each window shows its own page to the screen readers
 	api.run_command(p.s, "window.new")
@@ -154,7 +154,7 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 	testing.expect(t, !bool(win.IsWindowVisible(win.HWND(uintptr(second.hwnd)))), "a new window is never shown either")
 	; {
 		api.in_window(p.s, second.id)
-		api.navigate(p.s, e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/examples/a11y/page.html", fmt.value(root))))
+		api.navigate(p.s, e2e.file_url(fmt.temp("{}/examples/a11y/page.html", root)))
 	}
 	r2 := Reader{t = t, client = client, hwnd = rawptr(uintptr(second.hwnd))}
 	uia.drop(wait_element(&r2, .Document, "Accessibility sample"))
@@ -166,11 +166,11 @@ a_screen_reader_reads_a_hidden_window :: proc(t: ^testing.T) {
 
 @(private = "file")
 wait_tabs :: proc(p: ^e2e.Wren_Process, n: int) {
-	end := time.tick_add(os.tick_now(), FIND_LIMIT)
-	for os.tick_diff(os.tick_now(), end) > 0 {
+	end := time.monotonic_advance(time.monotonic_now(), FIND_LIMIT)
+	for time.monotonic_diff(time.monotonic_now(), end) > 0 {
 		st, _ := api.stats(p.s)
 		if st.tabs == n { return }
 		api.wait_frames(p.s)
 	}
-	testing.expectf(p.t, false, "%d tabs", fmt.value(n))
+	testing.expectf(p.t, false, "{} tabs", n)
 }

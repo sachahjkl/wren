@@ -175,9 +175,9 @@ effects_of :: proc(o: page.Drag_Ops) -> (out: platform.Drop_Effects) {
 @(private = "file")
 payload_of :: proc(d: ^platform.Drag_Data) -> page.Drag_Payload {
 	if d == nil { return {} }
-	custom := memory.allocator_make_slice(context.temp_allocator, page.Drag_Payload_Entry, d.custom.count)
-	for e, i in collections.array_alloc_slice(&d.custom) { custom[i] = {e.mime, e.data} }
-	return page.Drag_Payload{files = collections.array_alloc_slice(&d.files), text = d.text, html = d.html, url = d.url, custom = custom}
+	custom := (memory.make_slice(page.Drag_Payload_Entry, d.custom.count, context.temp_allocator) or_else nil)
+	for e, i in collections.to_slice(&d.custom) { custom[i] = {e.mime, e.data} }
+	return page.Drag_Payload{files = collections.to_slice(&d.files), text = d.text, html = d.html, url = d.url, custom = custom}
 }
 
 // The address a drop carries for the browser's own default: the first file (as a file: URL), else the link.
@@ -260,7 +260,7 @@ dnd_press :: proc(app: ^App, t: ^Tab, ev: platform.Event, pressed: base.Handle) 
 	if kind == .None { return false }
 	c.source, c.kind = source, kind
 	c.pos, c.local = ev.pos, ev.pos - active_window(app).page_rect.min + doc_scroll_vec(t)
-	c.text = strings.clone_or_empty(context.allocator, text)
+	c.text = (strings.clone(text, context.allocator) or_else "")
 	g.owner, g.candidate = .Drag_Candidate, c
 	return true
 }
@@ -311,11 +311,11 @@ hand_off :: proc(app: ^App, t: ^Tab) {
 	dnd_image_target(nil)
 	pl, allowed := page.drag_session_payload(p)
 	data: platform.Drag_Data
-	defer { collections.array_alloc_destroy(&data.files); collections.array_alloc_destroy(&data.custom) }
-	for f in pl.files { collections.array_alloc_append(&data.files, f) }
+	defer { collections.destroy(&data.files); collections.destroy(&data.custom) }
+	for f in pl.files { collections.append(&data.files, f) }
 	data.text, data.html, data.url = pl.text, pl.html, pl.url
 	if data.url != "" && data.text == "" { data.text = data.url }
-	for e in pl.custom { collections.array_alloc_append(&data.custom, platform.Drag_Entry{e.mime, e.data}) }
+	for e in pl.custom { collections.append(&data.custom, platform.Drag_Entry{e.mime, e.data}) }
 	if platform.drag_data_empty(data) || allowed == {} { end_page_drag(app, t, .None); return }
 	// the remote control's drag goes on through the window's own drop target; a window nobody sees (driven by it)
 	// never runs the system's drag, which would follow the real mouse of the person at the computer
@@ -365,7 +365,7 @@ dnd_sync :: proc(user: rawptr, w: ^platform.Window, ev: platform.Event) -> Maybe
 		g.drag.sync_over = false
 		if !over_page {
 			pl, _ := page.drag_session_payload(p)
-			if pl.url != "" { chrome_open(app, strings.clone_or_empty(context.temp_allocator, pl.url), ev.pos); return .Link }
+			if pl.url != "" { chrome_open(app, (strings.clone(pl.url, context.temp_allocator) or_else ""), ev.pos); return .Link }
 			return nil
 		}
 		hit, cx, cy := page_point(app, t, ev.pos)
@@ -442,7 +442,7 @@ dnd_candidate_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		if abs(d.x) < th.x && abs(d.y) < th.y { return true }
 		p := t.page
 		cx, cy := page_client_xy(t, c.local, page_scale(app))
-		source, kind, text := c.source, c.kind, strings.clone_or_empty(context.temp_allocator, c.text)
+		source, kind, text := c.source, c.kind, (strings.clone(c.text, context.temp_allocator) or_else "")
 		field, fa, fb := c.field, c.a, c.b
 		host, hrange := c.host, c.range
 		press := c.pos
@@ -505,7 +505,7 @@ dnd_drag_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		op := page.Drag_Op.None
 		if g.drag.over_chrome {
 			pl, _ := page.drag_session_payload(p)
-			if pl.url != "" { chrome_open(app, strings.clone_or_empty(context.temp_allocator, pl.url), ev.pos); op = .Link }
+			if pl.url != "" { chrome_open(app, (strings.clone(pl.url, context.temp_allocator) or_else ""), ev.pos); op = .Link }
 		} else {
 			hit, cx, cy := page_point(app, t, ev.pos)
 			op = page.drag_drop(p, hit, cx, cy, dom_mods(ev.mods)).op
@@ -616,12 +616,12 @@ default_drop :: proc(app: ^App, d: ^platform.Drag_Data, pos: [2]f32, over_page: 
 	if d == nil || !default_drop_allowed(app, d) { return }
 	if !over_page {
 		if a, ok := dropped_address(d); ok { chrome_open(app, a, pos) }
-		for f in collections.array_alloc_slice(&d.files)[min(1, d.files.count):] { tab_open(app, fetch.file_url_from_path(f, false, context.temp_allocator), origin = .User) }
+		for f in collections.to_slice(&d.files)[min(1, d.files.count):] { tab_open(app, fetch.file_url_from_path(f, false, context.temp_allocator), origin = .User) }
 		return
 	}
 	if d.files.count > 0 {
-		paths := memory.allocator_make_slice(context.temp_allocator, string, d.files.count)
-		copy(paths, collections.array_alloc_slice(&d.files))
+		paths := (memory.make_slice(string, d.files.count, context.temp_allocator) or_else nil)
+		copy(paths, collections.to_slice(&d.files))
 		open_dropped_paths(app, paths)
 		return
 	}

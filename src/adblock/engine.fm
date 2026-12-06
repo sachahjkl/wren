@@ -66,31 +66,31 @@ engine_load :: proc(blob: []byte, own: bool = false, verify: bool = true, alloca
 	if verify && checksum_bytes(blob[size_of(Header):]) != hdr.checksum { return nil, .Bad_Checksum }
 
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
-	e = mem.allocator_new(context.allocator, Engine)
+	e = (mem.new(Engine, context.allocator) or_else nil)
 	e.allocator = allocator
 	e.blob, e.owned, e.hdr = blob, own, hdr
 	ok: bool
-	if e.pool, ok = section_of(blob, hdr.secs[SEC_STRINGS], u8); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.filters, ok = section_of(blob, hdr.secs[SEC_FILTERS], Filter); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.domains, ok = section_of(blob, hdr.secs[SEC_DOMAINS], u32); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.cos, ok = section_of(blob, hdr.secs[SEC_COS], Cos_Filter); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.cos_key, ok = section_of(blob, hdr.secs[SEC_COS_KEY], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.cos_host, ok = section_of(blob, hdr.secs[SEC_COS_HOST], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.cos_items, ok = section_of(blob, hdr.secs[SEC_COS_ITEMS], Item); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.sources, ok = section_of(blob, hdr.secs[SEC_SOURCES], Source_Entry); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-	if e.source_names, ok = section_of(blob, hdr.secs[SEC_SOURCE_NAMES], u8); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
+	if e.pool, ok = section_of(blob, hdr.secs[SEC_STRINGS], u8); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.filters, ok = section_of(blob, hdr.secs[SEC_FILTERS], Filter); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.domains, ok = section_of(blob, hdr.secs[SEC_DOMAINS], u32); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.cos, ok = section_of(blob, hdr.secs[SEC_COS], Cos_Filter); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.cos_key, ok = section_of(blob, hdr.secs[SEC_COS_KEY], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.cos_host, ok = section_of(blob, hdr.secs[SEC_COS_HOST], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.cos_items, ok = section_of(blob, hdr.secs[SEC_COS_ITEMS], Item); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.sources, ok = section_of(blob, hdr.secs[SEC_SOURCES], Source_Entry); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+	if e.source_names, ok = section_of(blob, hdr.secs[SEC_SOURCE_NAMES], u8); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
 	for c in 0 ..< CLASS_COUNT {
 		b := SEC_CLASS_BASE + c * SEC_CLASS_SECS
 		ix := &e.idx[c]
-		if ix.host, ok = section_of(blob, hdr.secs[b + 0], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-		if ix.tok, ok = section_of(blob, hdr.secs[b + 1], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-		if ix.src, ok = section_of(blob, hdr.secs[b + 2], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-		if ix.gram, ok = section_of(blob, hdr.secs[b + 3], Slot); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
-		if ix.items, ok = section_of(blob, hdr.secs[b + 4], Item); !ok { mem.allocator_free_ptr(context.allocator, e); return nil, .Bad_Section }
+		if ix.host, ok = section_of(blob, hdr.secs[b + 0], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+		if ix.tok, ok = section_of(blob, hdr.secs[b + 1], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+		if ix.src, ok = section_of(blob, hdr.secs[b + 2], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+		if ix.gram, ok = section_of(blob, hdr.secs[b + 3], Slot); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
+		if ix.items, ok = section_of(blob, hdr.secs[b + 4], Item); !ok { mem.free(e, context.allocator); return nil, .Bad_Section }
 		ix.notoken = hdr.notoken[c]
 		build_bloom(ix)
 	}
-	e.regex = collections.map_alloc_make(context.allocator, u32, ^Regex, 0)
+	e.regex = collections.map_make(u32, ^Regex, 0, context.allocator)
 	return e, .None
 }
 
@@ -106,7 +106,7 @@ make_bloom :: proc(tab: []Slot) -> (bits: []u64, shift: u32) {
 	for nb < n * 12 && nb < BLOOM_MAX_BITS { nb <<= 1 }
 	log := u32(0)
 	for (1 << log) < nb { log += 1 }
-	bits = mem.allocator_make_slice(context.allocator, u64, int(nb / 64))
+	bits = (mem.make_slice(u64, int(nb / 64), context.allocator) or_else nil)
 	shift = 32 - log
 	for s in tab {
 		if s.key == 0 { continue }
@@ -124,12 +124,12 @@ build_bloom :: proc(ix: ^Index) {
 engine_destroy :: proc(e: ^Engine) {
 	if e == nil { return }
 	_ctx_0 := context; _ctx_0.allocator = e.allocator; context = _ctx_0
-	for _me0 in e.regex.entries { if _me0.state != .Occupied do continue; r := _me0.value; if r != nil { regex_destroy(r); mem.allocator_free_ptr(context.allocator, r) } }
-	collections.map_alloc_destroy(&e.regex)
+	for _me0 in e.regex.entries { if _me0.state != .Occupied do continue; r := _me0.value; if r != nil { regex_destroy(r); mem.free(r, context.allocator) } }
+	collections.destroy(&e.regex)
 	regex_scratch_destroy(&e.scratch)
-	for &ix in e.idx { mem.allocator_free_slice(context.allocator, ix.bloom); mem.allocator_free_slice(context.allocator, ix.gram_bloom) }
-	if e.owned { mem.allocator_free_slice(context.allocator, e.blob) }
-	mem.allocator_free_ptr(context.allocator, e)
+	for &ix in e.idx { mem.free(ix.bloom, context.allocator); mem.free(ix.gram_bloom, context.allocator) }
+	if e.owned { mem.free(e.blob, context.allocator) }
+	mem.free(e, context.allocator)
 }
 
 engine_filter_count :: proc(e: ^Engine) -> int { return len(e.filters) }
@@ -140,7 +140,7 @@ engine_size :: proc(e: ^Engine) -> int { return len(e.blob) }
 Source_Info :: struct { id: u8, name: string, net, cosmetic, invalid: u32, text_base, text_len: u32 }
 
 engine_sources :: proc(e: ^Engine, allocator: Allocator = context.allocator) -> []Source_Info {
-	out := mem.allocator_make_slice(allocator, Source_Info, len(e.sources))
+	out := (mem.make_slice(Source_Info, len(e.sources), allocator) or_else nil)
 	for s, i in e.sources {
 		out[i] = Source_Info{id = s.id, name = string(e.source_names[s.name_off:s.name_off + s.name_len]), net = s.net, cosmetic = s.cosmetic, invalid = s.invalid, text_base = s.text_base, text_len = s.text_len}
 	}
@@ -214,7 +214,7 @@ ctx_init :: proc(c: ^Ctx, req: ^Request, buf: []u8) {
 	c.party_skip = req.third_party ? META_FIRST_PARTY : META_THIRD_PARTY
 	n := len(req.url)
 	buf := buf
-	if n > len(buf) { buf = mem.allocator_make_slice(context.temp_allocator, u8, int(n)) }
+	if n > len(buf) { buf = (mem.make_slice(u8, int(n), context.temp_allocator) or_else nil) }
 	lower_into(buf[:n], req.url)
 	c.url_l = string(buf[:n])
 	c.url_o = req.url
@@ -230,7 +230,7 @@ ctx_init :: proc(c: ^Ctx, req: ^Request, buf: []u8) {
 		h := FNV_OFFSET
 		for i < n && is_token_char(buf[i]) { h = (h ~ u32(buf[i])) * FNV_PRIME; i += 1 }
 		if c.n_tok == len(toks) {
-			more := mem.allocator_make_slice(context.temp_allocator, u32, 2 * len(toks))
+			more := (mem.make_slice(u32, 2 * len(toks), context.temp_allocator) or_else nil)
 			copy(more, toks)
 			toks = more
 		}
@@ -285,12 +285,12 @@ domain_list_ok :: proc(e: ^Engine, off: u32, hashes: []u32) -> bool {
 
 @(private)
 get_regex :: proc(e: ^Engine, fid: u32) -> ^Regex {
-	if r, ok := collections.map_alloc_get(&e.regex, fid); ok { return r }
+	if r, ok := collections.get(&e.regex, fid); ok { return r }
 	f := &e.filters[fid]
 	re, ok := regex_compile(pattern_of(e, f), .Match_Case not_in f.flags)
-	if !ok { collections.map_alloc_set(&e.regex, fid, nil); return nil }
-	p := (proc(_alloc: Allocator, _val: Regex) -> ^Regex { _p := mem.allocator_new(_alloc, Regex); if _p != nil do _p^ = _val; return _p })(e.allocator, re)
-	collections.map_alloc_set(&e.regex, fid, p)
+	if !ok { collections.set(&e.regex, fid, nil); return nil }
+	p := (mem.new_clone(re, e.allocator) or_else nil)
+	collections.set(&e.regex, fid, p)
 	return p
 }
 
@@ -374,7 +374,7 @@ try_candidate :: proc(e: ^Engine, c: ^Ctx, it: Item, skip_pattern: bool, res: ^S
 		if a != "" && a != o.arg { return false }
 	}
 	if !check_filter(e, c, fid, skip_pattern) { return false }
-	if o.collect != nil { collections.array_alloc_append(o.collect, fid); return false }
+	if o.collect != nil { collections.append(o.collect, fid); return false }
 	if res.any == NO_FILTER { res.any = fid }
 	if .Important in f.flags { res.important = fid; return true }
 	return o.stop_first
@@ -526,9 +526,9 @@ page_flags :: proc(e: ^Engine, page_url: string) -> (flags: Page_Flags, filter: 
 	c.page_mode = true
 	c.type_bit = ~u32(0)
 	c.party_skip = 0
-	found := collections.array_alloc_make(context.temp_allocator, u32, 4)
+	found := collections.array_make(u32, 4, context.temp_allocator)
 	scan(e, .Page, &c, Scan_Opts{collect = &found})
-	for fid in collections.array_alloc_slice(&found) {
+	for fid in collections.to_slice(&found) {
 		t := e.filters[fid].types
 		if .Document in t { flags += {.Document} }
 		if .Elemhide in t { flags += {.Elemhide} }

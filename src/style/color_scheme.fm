@@ -189,12 +189,12 @@ color_pref_defs :: proc() -> []config.Def {
 			if k.light == "system" { hint = " `system` = the color Windows uses." }
 			if k.light == "auto" { hint = " `auto` = black or white, whichever contrasts more with the accent." }
 			color_prefs[i] = config.Def{
-				name = (strings.concatenate(context.allocator, []string{"page.color.", k.key}) or_else ""), kind = .String, default = {s = k.light},
-				description = (strings.concatenate(context.allocator, []string{k.what, " in the light color scheme (CSS color).", hint}) or_else ""),
+				name = (strings.concatenate([]string{"page.color.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.light},
+				description = (strings.concatenate([]string{k.what, " in the light color scheme (CSS color).", hint}, context.allocator) or_else ""),
 			}
 			color_prefs[len(System_Color) + i] = config.Def{
-				name = (strings.concatenate(context.allocator, []string{"page.color.dark.", k.key}) or_else ""), kind = .String, default = {s = k.dark},
-				description = (strings.concatenate(context.allocator, []string{k.what, " in the dark color scheme: pages that declare color-scheme: dark, or light dark when dark is preferred (CSS color).", hint}) or_else ""),
+				name = (strings.concatenate([]string{"page.color.dark.", k.key}, context.allocator) or_else ""), kind = .String, default = {s = k.dark},
+				description = (strings.concatenate([]string{k.what, " in the dark color scheme: pages that declare color-scheme: dark, or light dark when dark is preferred (CSS color).", hint}, context.allocator) or_else ""),
 			}
 		}
 	})
@@ -218,7 +218,7 @@ colors_from_prefs :: proc(p: ^config.Prefs, s: ^Settings) {
 		prefix := scheme == .Dark ? "page.color.dark." : "page.color."
 		autos: [System_Color]bool
 		for k, c in COLOR_KEYS {
-			text := strings.trim_space(config.string_of(p, (strings.concatenate(context.temp_allocator, []string{prefix, k.key}) or_else "")))
+			text := strings.trim_space(config.string_of(p, (strings.concatenate([]string{prefix, k.key}, context.temp_allocator) or_else "")))
 			fallback := scheme == .Dark ? k.dark : k.light
 			switch {
 			case base.ascii_equal_fold(text, "auto"):
@@ -260,9 +260,9 @@ system_value :: proc(look: Os_Appearance, c: System_Color, scheme: Scheme, so_fa
 parse_pref_color :: proc(text: string) -> (css.Color, bool) {
 	arena := context.temp_allocator
 	toks := css.tokenize(text, arena)
-	vals := collections.array_alloc_make(arena, css.Value, 0)
-	for t in toks { collections.array_alloc_append(&vals, css.Value{kind = .Token, tok = t}) }
-	if cv, ok := css.parse_color(collections.array_alloc_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba, true }
+	vals := collections.array_make(css.Value, 0, arena)
+	for t in toks { collections.array_append(&vals, css.Value{kind = .Token, tok = t}) }
+	if cv, ok := css.parse_color(collections.array_to_slice(&vals), nil); ok && cv.kind == .Rgba { return cv.rgba, true }
 	if len(text) > 0 && (strings.contains(text, "(")) {
 		vs := css.parse_component_values(text, {max_nesting_depth = 32, max_rules = 1}, arena)
 		if cv, ok := css.parse_color(vs, nil); ok && cv.kind == .Rgba { return cv.rgba, true }
@@ -367,23 +367,23 @@ scheme_sensitive :: proc(vs: []css.Value) -> bool {
 // can tell whether it concerns them. The document lists its <meta> elements (dom.Document.metas): those in its tree
 // are the candidates, not every node.
 page_color_scheme :: proc(doc: ^dom.Document, metas: ^collections.Array(base.Handle) = nil) -> (v: Color_Scheme_Value, found: bool) {
-	if metas != nil { collections.array_alloc_clear(metas) }
-	in_tree := collections.array_alloc_make(context.temp_allocator, base.Handle, doc.metas.count)
-	for h in collections.array_alloc_slice(&doc.metas) {
+	if metas != nil { collections.array_clear(metas) }
+	in_tree := collections.array_make(base.Handle, doc.metas.count, context.temp_allocator)
+	for h in collections.array_to_slice(&doc.metas) {
 		n := dom.get(doc, h)
 		if n == nil || n.kind != .Element || n.name != dom.META_NAME || !meta_in_tree(doc, n) { continue }
 		// in tree order (a page has one or two)
 		i := in_tree.count
-		collections.array_alloc_append(&in_tree, h)
+		collections.array_append(&in_tree, h)
 		for ; i > 0 && dom.tree_order_compare(doc, in_tree.data[i], in_tree.data[i - 1]) < 0; i -= 1 { in_tree.data[i], in_tree.data[i - 1] = in_tree.data[i - 1], in_tree.data[i] }
 	}
-	for h in collections.array_alloc_slice(&in_tree) {
+	for h in collections.array_to_slice(&in_tree) {
 		n := dom.get(doc, h)
 		name, has_name := attr(n, "name")
-		if !has_name || !base.ascii_equal_fold(strings.trim_cutset(name, " \t\n\r\f"), "color-scheme") { continue }
+		if !has_name || !base.ascii_equal_fold(strings.trim(name, " \t\n\r\f"), "color-scheme") { continue }
 		content, has := attr(n, "content")
 		if !has { continue }
-		if metas != nil { collections.array_alloc_append(metas, h) }
+		if metas != nil { collections.array_append(metas, h) }
 		if !found {
 			vals := css.parse_component_values(content, {max_nesting_depth = 32, max_rules = 1}, context.temp_allocator)
 			if pv, ok := parse_color_scheme(vals); ok { v, found = pv, true }
@@ -416,14 +416,14 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 		case .Insert:
 			n := dom.get(doc, en.node)
 			if n == nil || n.kind != .Element { continue }
-			stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
-			collections.array_alloc_append(&stack, en.node)
+			stack := collections.array_make(base.Handle, 16, context.temp_allocator)
+			collections.array_append(&stack, en.node)
 			for stack.count > 0 {
-				x := collections.array_alloc_pop_or_zero(&stack)
+				x := (collections.array_pop(&stack) or_else {})
 				xn := dom.get(doc, x)
 				if xn == nil || xn.kind != .Element { continue }
 				if xn.name == "meta" { suspect = true; break check }
-				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_alloc_append(&stack, ch) }
+				for ch := xn.first_child; ch != base.NIL_HANDLE; ch = dom.get(doc, ch).next { collections.array_append(&stack, ch) }
 			}
 		case .Remove:
 			removal = true
@@ -434,7 +434,7 @@ meta_scheme_changed :: proc(doc: ^dom.Document, s: ^Styled, entries: []dom.Journ
 		}
 	}
 	if !suspect && removal {
-		for h in collections.array_alloc_slice(&s.scheme_metas) { if !connected(doc, h) { suspect = true; break } }
+		for h in collections.array_to_slice(&s.scheme_metas) { if !connected(doc, h) { suspect = true; break } }
 	}
 	if !suspect { return false }
 	v, _ := page_color_scheme(doc, &s.scheme_metas)

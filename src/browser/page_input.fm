@@ -127,7 +127,7 @@ route_device_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		return page.dispatch_event(p, target, e)
 	}
 	// boundary events when what the pointer is over changes (pointer* only: the emulated mouse makes the mouse ones)
-	was := collections.map_alloc_get_or_zero(&din.over, ev.pointer.id)
+	was := (collections.get(&din.over, ev.pointer.id) or_else {})
 	now := ev.kind == .Pointer_Up || ev.kind == .Pointer_Cancel ? base.NIL_HANDLE : page.pointer_target(p, id, hit)
 	boundary :: proc(p: ^page.Page, proto: dom.Event, was, now: base.Handle) {
 		for e in pointer_plan(p.doc, was, now) {
@@ -146,7 +146,7 @@ route_device_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		page.pointer_set_down(p, id, true)
 		if was != now { boundary(p, proto, was, now) }
 		if t.page != p { return true }
-		collections.map_alloc_set(&din.over, ev.pointer.id, now)
+		collections.set(&din.over, ev.pointer.id, now)
 		page.pointer_capture_process(p, id, proto)
 		fire(p, proto, "pointerdown", page.pointer_target(p, id, hit))
 		if t.page != p { return true }
@@ -158,7 +158,7 @@ route_device_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	case .Pointer_Move:
 		if was != now { boundary(p, proto, was, now) }
 		if t.page != p { return true }
-		collections.map_alloc_set(&din.over, ev.pointer.id, now)
+		collections.set(&din.over, ev.pointer.id, now)
 		page.pointer_capture_process(p, id, proto)
 		fire(p, proto, "pointermove", page.pointer_target(p, id, hit))
 		if t.page != p { return true }
@@ -175,7 +175,7 @@ route_device_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		if t.page != p { return true }
 		page.pointer_up(p, id, proto)
 		boundary(p, proto, was, base.NIL_HANDLE)
-		collections.map_alloc_delete_key(&din.over, ev.pointer.id)
+		collections.remove(&din.over, ev.pointer.id)
 		if t.page != p { return true }
 		if touch {
 			ok := page.touch_dispatch(p, cancel ? .Cancel : .End, tp, proto.mods, scroll)
@@ -186,6 +186,6 @@ route_device_pointer :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	return true
 }
 
-device_input_destroy :: proc(din: ^Device_Input) { collections.map_alloc_destroy(&din.over); din^ = {} }
+device_input_destroy :: proc(din: ^Device_Input) { collections.destroy(&din.over); din^ = {} }
 
 page_input_destroy :: proc(app: ^App) { device_input_destroy(&window_own(app).devices) }

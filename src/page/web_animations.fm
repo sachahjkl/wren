@@ -91,7 +91,7 @@ lookup_Animation :: proc(c: ^Call, h: u64) -> ^Web_Animation { return (^Web_Anim
 
 @(private)
 anims_of :: proc(p: ^Page) -> ^Web_Anims {
-	if p.anim.scripted == nil { p.anim.scripted = memory.allocator_new(context.allocator, Web_Anims) }
+	if p.anim.scripted == nil { p.anim.scripted = (memory.new(Web_Anims, context.allocator) or_else nil) }
 	return p.anim.scripted
 }
 
@@ -101,10 +101,10 @@ web_anims_destroy :: proc(p: ^Page) {
 	w := p.anim.scripted
 	if w == nil { return }
 	if w.timer != base.NIL_HANDLE { host.clear_timer(p.loop, w.timer) }
-	collections.array_alloc_destroy(&w.list)
-	collections.array_alloc_destroy(&w.events)
-	collections.map_alloc_destroy(&w.css)
-	memory.allocator_free_ptr(context.allocator, w)
+	collections.array_destroy(&w.list)
+	collections.array_destroy(&w.events)
+	collections.map_destroy(&w.css)
+	memory.free_ptr(w, context.allocator)
 	p.anim.scripted = nil
 }
 
@@ -113,17 +113,17 @@ web_animation_destroy :: proc(p: ^Page, data: rawptr) {
 	a := (^Web_Animation)(data)
 	if !p.closed {
 		if w := p.anim.scripted; w != nil {
-			for x, i in collections.array_alloc_slice(&w.list) { if x == a { collections.array_alloc_ordered_remove(&w.list, i); break } }
-			for i := w.events.count - 1; i >= 0; i -= 1 { if w.events.data[i].anim == a.self { collections.array_alloc_ordered_remove(&w.events, i) } }
-			if a.css != 0 { collections.map_alloc_delete_key(&w.css, a.css) }
+			for x, i in collections.array_to_slice(&w.list) { if x == a { collections.ordered_remove(&w.list, i); break } }
+			for i := w.events.count - 1; i >= 0; i -= 1 { if w.events.data[i].anim == a.self { collections.ordered_remove(&w.events, i) } }
+			if a.css != 0 { collections.map_remove(&w.css, a.css) }
 		}
 		if p.anim.timeline != nil && a.css == 0 { style.timeline_script_remove(p.anim.timeline, a.id) }
 	}
-	for s in collections.array_alloc_slice(&a.props) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&a.props)
-	collections.array_alloc_destroy(&a.ops)
-	memory.allocator_free_string(context.allocator, a.css_name)
-	memory.allocator_free_ptr(context.allocator, a)
+	for s in collections.array_to_slice(&a.props) { memory.free_string(s, context.allocator) }
+	collections.array_destroy(&a.props)
+	collections.array_destroy(&a.ops)
+	memory.free_string(a.css_name, context.allocator)
+	memory.free_ptr(a, context.allocator)
 }
 
 ////////////////////////////////
@@ -205,7 +205,7 @@ anim_play_state :: proc(a: ^Web_Animation) -> Api_AnimationPlayState {
 anim_timing :: proc(a: ^Web_Animation) -> ^style.Effect_Timing {
 	t := style.timeline_script_timing(a.page.anim.timeline, a.id)
 	if t == nil || a.progress == 0 { return t }
-	n := memory.allocator_new(context.temp_allocator, style.Effect_Timing)
+	n := (memory.new(style.Effect_Timing, context.temp_allocator) or_else nil)
 	r := anim_range_percent(a)
 	n^ = style.effect_timing_normalised(t^, r[1] - r[0])
 	return n
@@ -233,7 +233,7 @@ anim_relevant :: proc(a: ^Web_Animation) -> bool {
 // Promises, the engine, the style timeline
 
 @(private)
-anim_op :: proc(a: ^Web_Animation, op: u8) { collections.array_alloc_append(&a.ops, op) }
+anim_op :: proc(a: ^Web_Animation, op: u8) { collections.array_append(&a.ops, op) }
 
 @(private)
 anim_new_ready :: proc(a: ^Web_Animation) {
@@ -271,7 +271,7 @@ anim_changed :: proc(a: ^Web_Animation) {
 @(private)
 anim_queue_event :: proc(a: ^Web_Animation, type: string, current: f64) {
 	w := anims_of(a.page)
-	collections.array_alloc_append(&w.events, Anim_Queued_Event{anim = a.self, type = type, current = current, timeline = a.timeline ? anims_now(a.page) + anims_zero(a.page) : math.nan_f64()})
+	collections.array_append(&w.events, Anim_Queued_Event{anim = a.self, type = type, current = current, timeline = a.timeline ? anims_now(a.page) + anims_zero(a.page) : math.nan_f64()})
 	a.queued_events += 1
 }
 
@@ -467,34 +467,34 @@ web_animations_update :: proc(p: ^Page) {
 		anims_schedule(p)
 	}
 	now := anims_now(p)
-	snapshot := collections.array_alloc_make(context.temp_allocator, ^Web_Animation, w.list.count)
-	collections.array_alloc_append_slice(&snapshot, collections.array_alloc_slice(&w.list))
-	for a in collections.array_alloc_slice(&snapshot) {
+	snapshot := collections.array_make(^Web_Animation, w.list.count, context.temp_allocator)
+	collections.append_slice(&snapshot, collections.array_to_slice(&w.list))
+	for a in collections.array_to_slice(&snapshot) {
 		ready, active := anim_now(a)
 		if a.progress == 0 { ready = now }
 		if a.pending != .None && active { anim_commit_pending(a, ready) } else { anim_update_finished(a, false, false) }   // (no time yet: pending until there is one)
 	}
 	// removing replaced animations (Web Animations 1 §5.5)
-	later := collections.array_alloc_make(context.temp_allocator, u64, snapshot.count)
+	later := collections.array_make(u64, snapshot.count, context.temp_allocator)
 	for i := snapshot.count - 1; i >= 0; i -= 1 {
 		a := snapshot.data[i]
 		replaceable := a.replace == .Active && a.has_effect && a.timeline && a.target != base.NIL_HANDLE && anim_play_state(a) == .Finished && anim_relevant(a)
 		if !replaceable { continue }
-		if later.count > 0 && style.timeline_script_covered(p.anim.timeline, a.id, collections.array_alloc_slice(&later)) {
+		if later.count > 0 && style.timeline_script_covered(p.anim.timeline, a.id, collections.array_to_slice(&later)) {
 			a.replace = .Removed
 			cur, has := anim_current(a)
 			anim_queue_event(a, "remove", has ? cur : math.nan_f64())
 			continue
 		}
-		collections.array_alloc_append(&later, a.id)
+		collections.array_append(&later, a.id)
 	}
-	for a in collections.array_alloc_slice(&snapshot) { anim_changed(a) }
+	for a in collections.array_to_slice(&snapshot) { anim_changed(a) }
 	// send the events, in the order they were queued
 	if w.events.count > 0 {
 		batch := w.events
-		w.events = collections.array_alloc_make(context.allocator, Anim_Queued_Event, 0)
-		defer collections.array_alloc_destroy(&batch)
-		for e in collections.array_alloc_slice(&batch) {
+		w.events = collections.array_make(Anim_Queued_Event, 0, context.allocator)
+		defer collections.array_destroy(&batch)
+		for e in collections.array_to_slice(&batch) {
 			if p.closed { return }
 			a := (^Web_Animation)(object_data(p, e.anim, &web_animation_vt))
 			if a == nil { continue }
@@ -513,7 +513,7 @@ anims_schedule :: proc(p: ^Page) {
 	due := -1.0   // timeline ms from now
 	want :: proc(due: ^f64, ms: f64) { if due^ < 0 || ms < due^ { due^ = max(ms, 0) } }
 	if w.events.count > 0 { want(&due, 0) }
-	for a in collections.array_alloc_slice(&w.list) {
+	for a in collections.array_to_slice(&w.list) {
 		if a.progress != 0 {
 			if _, active := anim_now(a); active && a.pending != .None { want(&due, 0) }   // (the scroll that moves it brings its frames)
 			continue
@@ -552,7 +552,7 @@ Animation_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	p := c.page
 	if call_doc(c) == nil { return 0 }
 	w := anims_of(p)
-	a := memory.allocator_new(context.allocator, Web_Animation)
+	a := (memory.new(Web_Animation, context.allocator) or_else nil)
 	w.next_id += 1
 	a.page, a.instance, a.notify, a.user, a.id = p, c.owner, notify, u32(user), w.next_id
 	a.timeline = true
@@ -560,7 +560,7 @@ Animation_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	a.ready, a.finished = .Resolved, .Pending
 	a.kept = true   // the engine keeps a new wrapper until told otherwise (`u`)
 	a.self = object_create(p, &web_animation_vt, a, c.owner)
-	collections.array_alloc_append(&w.list, a)
+	collections.array_append(&w.list, a)
 	anim_changed(a)
 	return a.self
 }
@@ -579,15 +579,15 @@ Animation_setEffect :: proc(c: ^Call, animation: Api_Animation, target: Api_Elem
 	}
 	a.has_effect = true
 	a.target = node
-	for s in collections.array_alloc_slice(&a.props) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_clear(&a.props)
+	for s in collections.array_to_slice(&a.props) { memory.free_string(s, context.allocator) }
+	collections.array_clear(&a.props)
 	frames := keyframes
 	for frame in strings.split_iterator(&frames, "\x1e") {
-		fields := strings.split_alloc(context.temp_allocator, frame, "\x1f")
+		fields := (strings.split(frame, "\x1f", context.temp_allocator) or_else nil)
 		for i := 2; i < len(fields); i += 2 {
 			known := false
-			for s in collections.array_alloc_slice(&a.props) { if s == fields[i] { known = true; break } }
-			if !known { collections.array_alloc_append(&a.props, strings.clone_or_empty(context.allocator, fields[i])) }
+			for s in collections.array_to_slice(&a.props) { if s == fields[i] { known = true; break } }
+			if !known { collections.array_append(&a.props, (strings.clone(fields[i], context.allocator) or_else "")) }
 		}
 	}
 	anim_update_finished(a, false, false)
@@ -712,9 +712,9 @@ Animation_commitStyles :: proc(c: ^Call, animation: Api_Animation) -> Api_Error 
 	}
 	el := Api_Element{handle = u64(a.target), data = n}
 	// the values first (setting one restyles the element), then the declarations
-	values := memory.allocator_make_slice(context.temp_allocator, string, a.props.count)
-	for name, i in collections.array_alloc_slice(&a.props) { values[i] = strings.clone_or_empty(context.temp_allocator, ComputedStyle_get(c, el, "", name)) }
-	for name, i in collections.array_alloc_slice(&a.props) {
+	values := (memory.make_slice(string, a.props.count, context.temp_allocator) or_else nil)
+	for name, i in collections.array_to_slice(&a.props) { values[i] = (strings.clone(ComputedStyle_get(c, el, "", name), context.temp_allocator) or_else "") }
+	for name, i in collections.array_to_slice(&a.props) {
 		if values[i] == "" { continue }
 		if err := InlineStyle_setProperty(c, el, name, values[i], ""); err != .None { return err }
 	}
@@ -829,13 +829,13 @@ Animation_replaceState :: proc(c: ^Call, animation: Api_Animation) -> Api_Animat
 Animation_pending :: proc(c: ^Call, animation: Api_Animation) -> bool { return animation.data.pending != .None }
 
 Animation_takeOps :: proc(c: ^Call, animation: Api_Animation) -> string {
-	return strings.clone_or_empty(context.temp_allocator, string(collections.array_alloc_slice(&animation.data.ops)))
+	return (strings.clone(string(collections.array_to_slice(&animation.data.ops)), context.temp_allocator) or_else "")
 }
 
 Animation_dropOps :: proc(c: ^Call, animation: Api_Animation, count: i32) {
 	a := animation.data
 	a.notify_queued = false
-	collections.array_alloc_remove_range(&a.ops, 0, clamp(int(count), 0, a.ops.count))
+	collections.remove_range(&a.ops, 0, clamp(int(count), 0, a.ops.count))
 }
 
 AnimationPlaybackEvent_time :: proc(c: ^Call, event: Api_Event, which: i32) -> f64 {
@@ -860,7 +860,7 @@ Animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -> []u8 {
 	d := call_doc(c)
 	if d == nil { return nil }
 	w := anims_of(p)
-	out := collections.array_alloc_make(context.temp_allocator, u8, 8 * w.list.count)
+	out := collections.array_make(u8, 8 * w.list.count, context.temp_allocator)
 	r := H(root.handle)
 	in_scope :: proc(d: ^dom.Document, target, r: base.Handle, subtree: bool) -> bool {
 		if r == base.NIL_HANDLE { return dom.is_connected(d, target) }
@@ -873,13 +873,13 @@ Animation_relevant :: proc(c: ^Call, root: Api_Node, subtree: bool) -> []u8 {
 	}
 	// CSS transitions, then CSS animations, then the scripts' (Web Animations 1 §5.7 composite order)
 	css_relevant(p, d, r, subtree, in_scope, &out)
-	for a in collections.array_alloc_slice(&w.list) {
+	for a in collections.array_to_slice(&w.list) {
 		if a.target == base.NIL_HANDLE || !anim_relevant(a) || dom.get(d, a.target) == nil { continue }
 		if !in_scope(d, a.target, r, subtree) { continue }
 		v := a.self
-		for k in 0 ..< 8 { collections.array_alloc_append(&out, u8(v >> (8 * uint(k)))) }
+		for k in 0 ..< 8 { collections.array_append(&out, u8(v >> (8 * uint(k)))) }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 DocumentTimeline_currentTime :: proc(c: ^Call) -> f64 {

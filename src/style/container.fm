@@ -47,24 +47,24 @@ Cq_Cond :: struct {
 engine_set_container_sizes :: proc(e: ^Engine, sizes: collections.Map(base.Handle, [2]f32)) -> bool {
 	// the containers whose size is new or differs; one that is gone from the list (hidden, removed) cannot be restyled
 	// by its subtree: the whole document is
-	changed := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	changed := collections.array_make(base.Handle, 4, context.temp_allocator)
 	for _me0 in sizes.entries { if _me0.state != .Occupied do continue; h := _me0.key; s := _me0.value;
-		old, ok := collections.map_alloc_get(&e.container_sizes, h)
-		if !ok || abs(old.x - s.x) > 0.01 || abs(old.y - s.y) > 0.01 { collections.array_alloc_append(&changed, h) }
+		old, ok := collections.map_get(&e.container_sizes, h)
+		if !ok || abs(old.x - s.x) > 0.01 || abs(old.y - s.y) > 0.01 { collections.array_append(&changed, h) }
 	}
 	gone := false
-	for _me1 in e.container_sizes.entries { if _me1.state != .Occupied do continue; h := _me1.key; if !collections.map_alloc_has(&sizes, h) { gone = true; break } }
+	for _me1 in e.container_sizes.entries { if _me1.state != .Occupied do continue; h := _me1.key; if !collections.map_has(&sizes, h) { gone = true; break } }
 	if changed.count == 0 && !gone { return false }
-	collections.map_alloc_clear(&e.container_sizes)
-	for _me2 in sizes.entries { if _me2.state != .Occupied do continue; h := _me2.key; s := _me2.value; collections.map_alloc_set(&e.container_sizes, h, s) }
+	collections.map_clear(&e.container_sizes)
+	for _me2 in sizes.entries { if _me2.state != .Occupied do continue; h := _me2.key; s := _me2.value; collections.map_set(&e.container_sizes, h, s) }
 	if !e.container_dependent { return false }
 	e.cq_settled_layout = nil
 	if gone || !e.settings.cq_partial || !e.settings.inc_enabled {
 		e.restyle_needed, e.restyle_why = true, "a container left the list"
-		collections.array_alloc_clear(&e.container_pending)
+		collections.array_clear(&e.container_pending)
 		return true
 	}
-	for h in collections.array_alloc_slice(&changed) { if !slice.contains(collections.array_alloc_slice(&e.container_pending), h) { collections.array_alloc_append(&e.container_pending, h) } }
+	for h in collections.array_to_slice(&changed) { if !slice.contains(collections.array_to_slice(&e.container_pending), h) { collections.array_append(&e.container_pending, h) } }
 	return true
 }
 
@@ -80,9 +80,9 @@ restyle_containers :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> (chang
 	if s.mutations != doc.mutations { return cq_fail(e, "the document changed") }
 	if base.arena_committed(&s.arena) - int(s.base_used) + s.partial_bytes > e.settings.restyle_waste_bytes { return cq_fail(e, "memory left by partial restyles") }
 	shadows := dom.has_shadow_trees(doc)
-	pending := collections.map_alloc_make(context.temp_allocator, base.Handle, bool, e.container_pending.count)
-	for h in collections.array_alloc_slice(&e.container_pending) { if !cq_size_settled(e, doc, s, h) { collections.map_alloc_set(&pending, h, true) } }
-	collections.array_alloc_clear(&e.container_pending)
+	pending := collections.map_make(base.Handle, bool, e.container_pending.count, context.temp_allocator)
+	for h in collections.array_to_slice(&e.container_pending) { if !cq_size_settled(e, doc, s, h) { collections.map_set(&pending, h, true) } }
+	collections.array_clear(&e.container_pending)
 	if pending.count == 0 { return false, true }
 	p := pass_make(e, s, doc, s.state)
 	defer pass_destroy(p)
@@ -96,7 +96,7 @@ restyle_containers :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled) -> (chang
 		// inside another container's subtree that is restyled anyway
 		covered := false
 		for anc := flat_parent_element(doc, r); anc != base.NIL_HANDLE; anc = flat_parent_element(doc, anc) {
-			if collections.map_alloc_get_or_zero(&pending, anc) { covered = true; break }
+			if (collections.map_get(&pending, anc) or_else {}) { covered = true; break }
 		}
 		if covered { continue }
 		par := flat_parent_element(doc, r)
@@ -130,7 +130,7 @@ cq_size_settled :: proc(e: ^Engine, doc: ^dom.Document, s: ^Styled, h: base.Hand
 	if c == nil || c.containers == nil || c.containers.node != h { return false }
 	ctx := c.containers
 	size := container_size_of(e, h, ctx.type)
-	for cond in collections.array_alloc_slice(&e.container_conds) { if cq_size_flips(cond, ctx.size, size) { return false } }
+	for cond in collections.array_to_slice(&e.container_conds) { if cq_size_flips(cond, ctx.size, size) { return false } }
 	ctx.size = size
 	return true
 }
@@ -182,21 +182,21 @@ engine_cq_mark_settled :: proc(e: ^Engine, layout: rawptr, passes, serial: u64, 
 // The query containers of `s`, cached on `e` by `(s, s.serial)` so unchanged style passes do not rescan `s.by_node`.
 engine_containers :: proc(e: ^Engine, s: ^Styled) -> []base.Handle {
 	if e == nil || s == nil { return nil }
-	if e.cq_containers_styled == rawptr(s) && e.cq_containers_serial == s.serial { return collections.array_alloc_slice(&e.cq_containers) }
-	collections.array_alloc_clear(&e.cq_containers)
-	for c, i in collections.array_alloc_slice(&s.by_node) {
-		if c != nil && c.container_type != .Normal && c.display != .None { collections.array_alloc_append(&e.cq_containers, s.nodes.data[i]) }
+	if e.cq_containers_styled == rawptr(s) && e.cq_containers_serial == s.serial { return collections.array_to_slice(&e.cq_containers) }
+	collections.array_clear(&e.cq_containers)
+	for c, i in collections.array_to_slice(&s.by_node) {
+		if c != nil && c.container_type != .Normal && c.display != .None { collections.array_append(&e.cq_containers, s.nodes.data[i]) }
 	}
 	e.cq_containers_styled = rawptr(s)
 	e.cq_containers_serial = s.serial
-	return collections.array_alloc_slice(&e.cq_containers)
+	return collections.array_to_slice(&e.cq_containers)
 }
 
 // The query containers of a computed style pass: the elements whose container-type is not normal.
 styled_containers :: proc(s: ^Styled, allocator: Allocator = context.temp_allocator) -> []base.Handle {
-	out := collections.array_alloc_make(allocator, base.Handle, 0)
-	for c, i in collections.array_alloc_slice(&s.by_node) { if c != nil && c.container_type != .Normal && c.display != .None { collections.array_alloc_append(&out, s.nodes.data[i]) } }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(base.Handle, 0, allocator)
+	for c, i in collections.array_to_slice(&s.by_node) { if c != nil && c.container_type != .Normal && c.display != .None { collections.array_append(&out, s.nodes.data[i]) } }
+	return collections.array_to_slice(&out)
 }
 
 @(private)
@@ -222,13 +222,13 @@ apply_container_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 	case .Container_Name:
 		items := split_items(vs)
 		if len(items) == 1 && ident_lower(items[0]) == "none" { c.container_name = nil; return true }
-		names := memory.allocator_make_slice(cx.alloc, string, len(items))
+		names := (memory.make_slice(string, len(items), cx.alloc) or_else nil)
 		for it, i in items {
 			if !tok_is(it, .Ident) { return false }
 			switch ident_lower(it) {
 			case "none", "and", "or", "not", "initial", "inherit", "unset", "revert", "revert-layer", "default": return false
 			}
-			names[i] = strings.clone_or_empty(cx.alloc, it.tok.text)
+			names[i] = (strings.clone(it.tok.text, cx.alloc) or_else "")
 		}
 		c.container_name = names
 	case .Scrollbar_Width: return set_enum(vs, &c.scrollbar_width)
@@ -259,7 +259,7 @@ apply_container_prop :: proc(cx: ^Cx, p: Prop, vs: []css.Value) -> bool {
 container_chain :: proc(e: ^Engine, h: base.Handle, c: ^Computed, parent: ^Computed, a: Allocator = context.allocator) -> ^Container_Ctx {
 	up := parent != nil ? parent.containers : nil
 	if c.container_type == .Normal || c.display == .None { return up }
-	ctx := memory.allocator_new(a, Container_Ctx)
+	ctx := (memory.new(Container_Ctx, a) or_else nil)
 	ctx^ = Container_Ctx{node = h, type = c.container_type, names = c.container_name, size = container_size_of(e, h, c.container_type), parent = up}
 	return ctx
 }
@@ -267,7 +267,7 @@ container_chain :: proc(e: ^Engine, h: base.Handle, c: ^Computed, parent: ^Compu
 // The size the embedder measured for container `h`, in the axes its type queries.
 @(private = "file")
 container_size_of :: proc(e: ^Engine, h: base.Handle, type: Container_Type) -> (size: css.Container_Size) {
-	if s, ok := collections.map_alloc_get(&e.container_sizes, h); ok {
+	if s, ok := collections.map_get(&e.container_sizes, h); ok {
 		size.w, size.has_w = f64(s.x), true
 		if type == .Size { size.h, size.has_h = f64(s.y), true }
 	}
@@ -369,12 +369,12 @@ eval_cq :: proc(n: ^css.Cq_Node, size: css.Container_Size, custom: ^Custom_Props
 // Whitespace runs collapsed and trimmed: custom property values compare as token sequences.
 @(private)
 normalize_ws :: proc(s: string) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	space := false
 	for ch in strings.trim_space(s) {
 		if ch == ' ' || ch == '\t' || ch == '\n' { space = true; continue }
-		if space { strings.allocator_builder_append_byte(&sb, ' '); space = false }
-		strings.allocator_builder_append_rune(&sb, u32(ch))
+		if space { strings.builder_write_byte(&sb, ' '); space = false }
+		strings.builder_write_rune(&sb, rune(ch))
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }

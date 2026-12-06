@@ -32,22 +32,22 @@ U3 :: proc(s: string) -> url.URL {
 Got :: struct { done: bool, failed: bool, kind: Error_Kind, body: collections.Array(byte) }
 
 @(private = "file")
-join :: proc(parts: ..string) -> string { return (strings.join(context.temp_allocator, parts, FILE_SEP_STR) or_else "") }
+join :: proc(parts: ..string) -> string { return (strings.join(parts, FILE_SEP_STR, context.temp_allocator) or_else "") }
 
 // A file reached through a link to a folder (a junction on Windows, a symbolic link elsewhere) inside a document's
 // folder is outside the folder: a subresource read is refused.
 @(test)
 link_out_of_the_document_tree :: proc(t: ^testing.T) {
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	base_dir, _ := strings.replace_all(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{cwd, "/build/file_access_test"}) or_else ""), "/", FILE_SEP_STR)
+	cwd, _ := os.working_directory(context.temp_allocator)
+	base_dir, _ := strings.replace_all((strings.concatenate([]string{cwd, "/build/file_access_test"}, context.temp_allocator) or_else ""), "/", FILE_SEP_STR, context.temp_allocator)
 	root := join(base_dir, "root")
 	outside := join(base_dir, "outside")
 	link := join(root, "link")
-	_ = os.make_directory_all_err(root)
-	_ = os.make_directory_all_err(outside)
+	_ = os.make_directory_all(root)
+	_ = os.make_directory_all(outside)
 	_ = os.write_entire_file(join(root, "inside.txt"), transmute([]byte)string("in"))
 	_ = os.write_entire_file(join(outside, "secret.txt"), transmute([]byte)string("secret"))
-	if !os.path_exists(link) { make_folder_link(link, outside) }
+	if !os.exists(link) { make_folder_link(link, outside) }
 	defer {
 		_ = os.remove(link)   // the link itself, not what it points to
 		_ = os.remove(join(root, "inside.txt"))
@@ -56,7 +56,7 @@ link_out_of_the_document_tree :: proc(t: ^testing.T) {
 		_ = os.remove(outside)
 		_ = os.remove(base_dir)
 	}
-	if !os.path_exists(link) { testing.expect(t, false, "the folder link could not be made: the case is not checked"); return }
+	if !os.exists(link) { testing.expect(t, false, "the folder link could not be made: the case is not checked"); return }
 
 	loop: host.Loop
 	host.loop_init(&loop)
@@ -80,7 +80,7 @@ link_out_of_the_document_tree :: proc(t: ^testing.T) {
 			on_event = proc(user: rawptr, task: base.Handle, ev: ^Event) {
 				g := (^Got)(user)
 				#partial switch ev.kind {
-				case .Done:   g.done = true; collections.array_alloc_append_slice(&g.body, ev.data)
+				case .Done:   g.done = true; collections.append_slice(&g.body, ev.data)
 				case .Failed: g.done, g.failed, g.kind = true, true, ev.error
 				}
 			},
@@ -90,9 +90,9 @@ link_out_of_the_document_tree :: proc(t: ^testing.T) {
 		return g
 	}
 	in_tree := read(&l, &loop, &env, join(root, "inside.txt"))
-	defer collections.array_alloc_destroy(&in_tree.body)
-	testing.expect(t, !in_tree.failed && string(collections.array_alloc_slice(&in_tree.body)) == "in", "a file of the tree is read")
+	defer collections.destroy(&in_tree.body)
+	testing.expect(t, !in_tree.failed && string(collections.to_slice(&in_tree.body)) == "in", "a file of the tree is read")
 	through := read(&l, &loop, &env, join(link, "secret.txt"))
-	defer collections.array_alloc_destroy(&through.body)
+	defer collections.destroy(&through.body)
 	testing.expect(t, through.failed && through.body.count == 0, "a file behind a link to another folder is not")
 }

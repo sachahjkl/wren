@@ -154,7 +154,7 @@ monospace_and_keyword_sizes :: proc(t: ^testing.T) {
 	}
 	for w in want {
 		got := at(f, w.id).font_size
-		testing.expectf(t, math.absolute(got - w.px) < 0.01, "%s: %v px, want %v", fmt.value(w.id), fmt.value(got), fmt.value(w.px))
+		testing.expectf(t, math.absolute(got - w.px) < 0.01, "{}: {} px, want {}", w.id, got, w.px)
 	}
 }
 
@@ -272,11 +272,11 @@ custom_properties :: proc(t: ^testing.T) {
 @(test)
 var_expansion_is_bounded :: proc(t: ^testing.T) {
 	// each level doubles the size of the previous one: 2^40 without a limit
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
-	for i in 1 ..= 40 { fmt.printf_builder(&sb, "--v%d: var(--v%d) var(--v%d); ", fmt.value(i), fmt.value(i - 1), fmt.value(i - 1)) }
-	strings.allocator_builder_append_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
-	f := fixture_load(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<style>:root { --v0: aaaaaaaaaaaaaaaa; ")
+	for i in 1 ..= 40 { fmt.write(&sb, "--v{}: var(--v{}) var(--v{}); ", i, i - 1, i - 1) }
+	strings.builder_write_string(&sb, "} #a { font-family: var(--v40); color: green }</style><div id=a></div>")
+	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "a").color, GREEN), "the document is still styled")
 }
@@ -285,16 +285,16 @@ var_expansion_is_bounded :: proc(t: ^testing.T) {
 // element, not part of the pass (each element kept ~100x the text: 200 elements of an 8 KB value were ~0.6 GB).
 @(test)
 var_substitution_memory_is_per_element :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<style>:root { --a: ")
-	for _ in 0 ..< 2_000 { strings.allocator_builder_append_string(&sb, "a b ") }
-	strings.allocator_builder_append_string(&sb, "; --c: green } * { color: var(--a); margin: var(--a); background-color: var(--c) }</style><body>")
-	for _ in 0 ..< 200 { strings.allocator_builder_append_string(&sb, "<div class=d></div>") }
-	strings.allocator_builder_append_string(&sb, "<p id=p></p></body>")
-	f := fixture_load(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<style>:root { --a: ")
+	for _ in 0 ..< 2_000 { strings.builder_write_string(&sb, "a b ") }
+	strings.builder_write_string(&sb, "; --c: green } * { color: var(--a); margin: var(--a); background-color: var(--c) }</style><body>")
+	for _ in 0 ..< 200 { strings.builder_write_string(&sb, "<div class=d></div>") }
+	strings.builder_write_string(&sb, "<p id=p></p></body>")
+	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "p").background_color, GREEN), "the document is styled")
-	testing.expectf(t, base.arena_committed(&f.st.arena) < 4 << 20, "%d bytes kept by the pass", fmt.value(base.arena_committed(&f.st.arena)))
+	testing.expectf(t, base.arena_committed(&f.st.arena) < 4 << 20, "{} bytes kept by the pass", base.arena_committed(&f.st.arena))
 }
 
 @(test)
@@ -682,15 +682,15 @@ settings_change_behaviour :: proc(t: ^testing.T) {
 
 @(test)
 hostile_stylesheets :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<style>")
-	for i in 0 ..< 50_000 { fmt.printf_builder(&sb, ".c%d { color: red } ", fmt.value(i)) }
-	strings.allocator_builder_append_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
-	strings.allocator_builder_append_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<style>")
+	for i in 0 ..< 50_000 { fmt.write(&sb, ".c{} {{ color: red }} ", i) }
+	strings.builder_write_string(&sb, "div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div div { color: blue } ")
+	strings.builder_write_string(&sb, "#a { margin-top: 3px }</style><div id=a class=c777></div>")
 	s := settings_default()
 	s.max_rules_total = 1000
 	s.max_selector_compounds = 8
-	f := fixture_load(strings.allocator_builder_to_string(&sb), {set = &s})
+	f := fixture_load(strings.to_string(&sb), {set = &s})
 	settings_destroy(&s)
 	defer fixture_unload(f)
 	testing.expect(t, f.eng.rule_count <= 1000, "the total rule limit is enforced")
@@ -734,20 +734,20 @@ partial_restyle_matches_a_full_pass :: proc(t: ^testing.T) {
 	<button id=bt1>b</button><span id=frag>f</span>`)
 	defer fixture_unload(f)
 	ids := []string{"c1", "t1", "p1", "b1", "n1", "u1", "l1", "l2", "l3", "d1", "i1", "a1", "x1", "bx1", "p2", "i2", "ti1", "u2", "bt1", "frag"}
-	states := collections.array_alloc_make(context.temp_allocator, State, 0)
-	collections.array_alloc_append(&states, State{})
-	for id in ids { collections.array_alloc_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
-	for id in ids { collections.array_alloc_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
-	collections.array_alloc_append_slice(&states, []State{State{active = dom.find_by_id(f.doc, "bt1")}, State{target_id = "frag"}, State{hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State{}})
+	states := collections.array_make(State, 0, context.temp_allocator)
+	collections.array_append(&states, State{})
+	for id in ids { collections.array_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
+	for id in ids { collections.array_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
+	collections.append_slice(&states, []State{State{active = dom.find_by_id(f.doc, "bt1")}, State{target_id = "frag"}, State{hover = dom.find_by_id(f.doc, "l2"), target_id = "frag"}, State{}})
 	reference_failures := 0
-	for st in collections.array_alloc_slice(&states) {
+	for st in collections.array_to_slice(&states) {
 		changed, ok := restyle_state(f.eng, f.doc, f.st, st)
 		testing.expect(t, ok)
 		_ = changed
 		fresh := compute_styles(f.eng, f.doc, st)
 		for id in ids {
 			h := dom.find_by_id(f.doc, id)
-			if !computed_equal(style_of(f.st, h), style_of(fresh, h)) { reference_failures += 1; testing.expectf(t, false, "state %v: element %s differs from a full pass", fmt.value("<State>"), fmt.value(id)) }
+			if !computed_equal(style_of(f.st, h), style_of(fresh, h)) { reference_failures += 1; testing.expectf(t, false, "state {}: element {} differs from a full pass", "<State>", id) }
 		}
 		styled_destroy(fresh)
 	}
@@ -788,18 +788,18 @@ restyle_state_has :: proc(t: ^testing.T) {
 	<div class=hov id=h1><b id=hb1>x</b></div><div class=other id=o1><b id=ob1>y</b></div>`)
 	defer fixture_unload(f)
 	ids := []string{"c1", "p1", "a1", "c2", "a2", "b2", "l1", "l2", "l3", "r1", "ce1", "lb1", "w1", "i1", "s1", "h1", "hb1", "o1", "ob1"}
-	states := collections.array_alloc_make(context.temp_allocator, State, 0)
-	collections.array_alloc_append(&states, State{})
-	for id in ids { collections.array_alloc_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
-	for id in ids { collections.array_alloc_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
-	collections.array_alloc_append_slice(&states, []State{State{hover = dom.find_by_id(f.doc, "a1")}, State{hover = dom.find_by_id(f.doc, "p1")}, State{hover = dom.find_by_id(f.doc, "l3")}, State{}})
-	for st in collections.array_alloc_slice(&states) {
+	states := collections.array_make(State, 0, context.temp_allocator)
+	collections.array_append(&states, State{})
+	for id in ids { collections.array_append(&states, State{hover = dom.find_by_id(f.doc, id)}) }
+	for id in ids { collections.array_append(&states, State{focus = dom.find_by_id(f.doc, id)}) }
+	collections.append_slice(&states, []State{State{hover = dom.find_by_id(f.doc, "a1")}, State{hover = dom.find_by_id(f.doc, "p1")}, State{hover = dom.find_by_id(f.doc, "l3")}, State{}})
+	for st in collections.array_to_slice(&states) {
 		_, ok := restyle_state(f.eng, f.doc, f.st, st)
-		testing.expectf(t, ok, "state %v: scoped", fmt.value("<State>"))
+		testing.expectf(t, ok, "state {}: scoped", "<State>")
 		fresh := compute_styles(f.eng, f.doc, st)
 		for id in ids {
 			h := dom.find_by_id(f.doc, id)
-			testing.expectf(t, computed_equal(style_of(f.st, h), style_of(fresh, h)), "state %v: element %s differs from a full pass", fmt.value("<State>"), fmt.value(id))
+			testing.expectf(t, computed_equal(style_of(f.st, h), style_of(fresh, h)), "state {}: element {} differs from a full pass", "<State>", id)
 		}
 		styled_destroy(fresh)
 	}
@@ -853,14 +853,14 @@ imports_are_bounded :: proc(t: ^testing.T) {
 		if len(pend) == 0 { break }
 		for pi in pend {
 			loads += 1
-			url := pi.url == "self.css" ? "http://a/self.css" : fmt.printf_alloc(context.temp_allocator, "http://a/other%d.css", fmt.value(loads))
+			url := pi.url == "self.css" ? "http://a/self.css" : fmt.temp("http://a/other{}.css", loads)
 			engine_resolve_import_by_id(e, pi.sheet_id, pi.slot, text, url)
 		}
 	}
-	testing.expectf(t, loads <= 50, "%d imports loaded", fmt.value(loads))
+	testing.expectf(t, loads <= 50, "{} imports loaded", loads)
 	// the direct self-imports are refused: the sheet itself has no imported child that is itself
 	root := e.sheets.data[e.sheets.count - 1]
-	for &slot in collections.array_alloc_slice(&root.imports) {
+	for &slot in collections.array_to_slice(&root.imports) {
 		if slot.rule.url == "self.css" { testing.expect(t, slot.child == nil && slot.failed, "a self import is refused") }
 	}
 }
@@ -868,18 +868,18 @@ imports_are_bounded :: proc(t: ^testing.T) {
 // above: text quadratic in the depth); a counter list longer than style.counters.max_ops is invalid.
 @(test)
 counters_are_bounded :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
-	for _ in 0 ..< 300 { strings.allocator_builder_append_string(&sb, "<div>") }
-	strings.allocator_builder_append_string(&sb, "<div id=deep></div>")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<style>div { counter-reset: c } div::before { content: counters(c, \".\") }</style>")
+	for _ in 0 ..< 300 { strings.builder_write_string(&sb, "<div>") }
+	strings.builder_write_string(&sb, "<div id=deep></div>")
 	s := settings_default()
 	s.counters_max_listed = 50
 	s.counters_max_ops = 3
-	f := fixture_load(strings.allocator_builder_to_string(&sb), {set = &s})
+	f := fixture_load(strings.to_string(&sb), {set = &s})
 	defer fixture_unload(f)
 	b := at(f, "deep").before
 	testing.expect(t, b != nil && len(b.content.items) == 1)
-	if b != nil && len(b.content.items) == 1 { testing.expectf(t, len(b.content.items[0].text) == 50 * 2 - 1, "%d bytes", fmt.value(len(b.content.items[0].text))) }
+	if b != nil && len(b.content.items) == 1 { testing.expectf(t, len(b.content.items[0].text) == 50 * 2 - 1, "{} bytes", len(b.content.items[0].text)) }
 	g := fixture_load(`<style>#a { counter-reset: a b c d } #b { counter-reset: a b c }</style><p id=a></p><p id=b></p>`, {set = &s})
 	settings_destroy(&s)
 	defer fixture_unload(g)
@@ -894,7 +894,7 @@ nesting_inside_pseudo_classes :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	testing.expect(t, same_color(at(f, "a").color, {1, 0, 0, 1}), "the first is not the last child")
 	testing.expect(t, !same_color(at(f, "b").color, {1, 0, 0, 1}), "the last child is the last child")
-	testing.expectf(t, at(f, "a").margin[.Top].v == 3 && at(f, "b").margin[.Top].v != 3, "1 of .x: %v %v", fmt.value("<Length>"), fmt.value("<Length>"))
+	testing.expectf(t, at(f, "a").margin[.Top].v == 3 && at(f, "b").margin[.Top].v != 3, "1 of .x: {} {}", "<Length>", "<Length>")
 	testing.expect(t, at(f, "d").margin[.Left].v == 4 && at(f, "c").margin[.Left].v == 0, ".z:is(&) is .z.y, not .y .z.y")
 }
 // Colors or fonts from pages off: the page's declarations are reverted to the browser's own (headings keep their size,
@@ -909,7 +909,7 @@ author_colors_and_fonts_off_revert :: proc(t: ^testing.T) {
 	defer fixture_unload(f)
 	ref := fixture_load(`<h1 id=h>t</h1><p id=p>x</p>`)
 	defer fixture_unload(ref)
-	testing.expectf(t, near(at(f, "h").font_size, at(ref, "h").font_size), "h1 %v, the browser's %v", fmt.value(at(f, "h").font_size), fmt.value(at(ref, "h").font_size))
+	testing.expectf(t, near(at(f, "h").font_size, at(ref, "h").font_size), "h1 {}, the browser's {}", at(f, "h").font_size, at(ref, "h").font_size)
 	testing.expect(t, same_color(at(f, "h").color, at(ref, "h").color) && same_color(at(f, "p").color, at(ref, "p").color), "no page colors")
 	testing.expect(t, at(f, "p").text_fill_color == at(ref, "p").text_fill_color, "-webkit-text-fill-color is a color too")
 }
@@ -981,7 +981,7 @@ backdrop_styles :: proc(t: ^testing.T) {
 		engine_set_top_layer(g.eng, {ps[top]})
 		restyle(g)
 		for p, i in ps {
-			testing.expectf(t, (style_of(g.st, p).backdrop != nil) == (i == top), "p %d of 3, the top layer's p %d: a backdrop %v", fmt.value(i), fmt.value(top), fmt.value(style_of(g.st, p).backdrop != nil))
+			testing.expectf(t, (style_of(g.st, p).backdrop != nil) == (i == top), "p {} of 3, the top layer's p {}: a backdrop {}", i, top, style_of(g.st, p).backdrop != nil)
 		}
 	}
 }
@@ -989,9 +989,9 @@ backdrop_styles :: proc(t: ^testing.T) {
 // Computed styles stay compact, and common elements share read-only initial groups for cold properties.
 @(test)
 computed_layout_compact_and_group_sharing :: proc(t: ^testing.T) {
-	testing.expectf(t, size_of(Computed) <= 552, "style.Computed grew to %d bytes", fmt.value(size_of(Computed)))
-	testing.expectf(t, size_of(Inherited_Group) <= 568, "style.Inherited_Group grew to %d bytes", fmt.value(size_of(Inherited_Group)))
-	testing.expectf(t, size_of(Transform_Group) <= 176, "style.Transform_Group grew to %d bytes", fmt.value(size_of(Transform_Group)))
+	testing.expectf(t, size_of(Computed) <= 552, "style.Computed grew to {} bytes", size_of(Computed))
+	testing.expectf(t, size_of(Inherited_Group) <= 568, "style.Inherited_Group grew to {} bytes", size_of(Inherited_Group))
+	testing.expectf(t, size_of(Transform_Group) <= 176, "style.Transform_Group grew to {} bytes", size_of(Transform_Group))
 
 	f := fixture_load(`<style>
 		#decor { border-radius: 6px }

@@ -36,13 +36,13 @@ Folder_Stat :: struct {
 // --- running git ------------------------------------------------------------
 
 git :: proc(repo: string, args: ..string) -> (out: string, ok: bool) {
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{"git", "-C", repo})
-	for a in args { collections.array_alloc_append(&cmd, a) }
-	state, stdout, _, err := (proc(_desc: os.Process_Desc, _alloc: Allocator) -> (os.Process_State, []u8, []u8, os.Error) { if len(_desc.command) == 0 do return {}, nil, nil, .Invalid_Command; _buf := memory.allocator_make_slice(_alloc, u8, 256 * 1024); defer memory.allocator_free_slice(_alloc, _buf); _arena := memory.arena_make(_buf); _res, _ok := os.run_process_capture_with_options(&_arena, _desc.command[0], _desc.command[1:], os.Process_Options{working_directory = _desc.working_dir, extra_environment = _desc.env}); if !_ok do return {}, nil, nil, .IO_Error; _out := memory.allocator_make_slice(_alloc, u8, len(_res.stdout_bytes)); if len(_res.stdout_bytes) > 0 do copy(_out, _res.stdout_bytes); _err := memory.allocator_make_slice(_alloc, u8, len(_res.stderr_bytes)); if len(_res.stderr_bytes) > 0 do copy(_err, _res.stderr_bytes); return os.Process_State{exited = true, exit_code = _res.exit_code, success = _res.exit_code == 0}, _out, _err, .None })(os.Process_Desc{command = collections.array_alloc_slice(&cmd)}, context.allocator)
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{"git", "-C", repo})
+	for a in args { collections.append(&cmd, a) }
+	res, err := os.process_run(os.Process_Desc{command = collections.to_slice(&cmd)}, context.allocator)
 	if err != .None { return "", false }
-	if !state.exited || state.exit_code != 0 { return string(stdout), false }
-	return string(stdout), true
+	if res.exit_code != 0 { return string(res.stdout_bytes), false }
+	return string(res.stdout_bytes), true
 }
 
 // --- history ----------------------------------------------------------------
@@ -54,26 +54,26 @@ chart_update := false
 
 wpt_history :: proc(repo: string) -> []Commit {
 	if !chart_update {
-		if data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, CHART_CACHE); err == .None {
-			commits := collections.array_alloc_make(context.allocator, Commit, 0)
-			for line in strings.split_lines_alloc(context.temp_allocator, string(data)) {
+		if data, err := os.read_entire_file(CHART_CACHE, context.allocator); err == .None {
+			commits := collections.array_make(Commit, 0, context.allocator)
+			for line in (strings.split_lines(string(data), context.temp_allocator) or_else nil) {
 				t := strings.trim_right_space(line)
 				if len(t) == 0 || t[0] == '#' { continue }
-				f := strings.split_n_alloc(context.temp_allocator, t, "\t", 7)
+				f := (strings.split_n(t, "\t", 7, context.temp_allocator) or_else nil)
 				if len(f) < 6 { continue }
-				c := Commit{hash = strings.clone_or_empty(context.allocator, f[0]), date = strings.clone_or_empty(context.allocator, f[1]), pass = atoi(f[2]), total = atoi(f[3]), stable_pass = atoi(f[4]), stable_total = atoi(f[5])}
-				if len(f) == 7 { c.subject = strings.clone_or_empty(context.allocator, f[6]) }
-				collections.array_alloc_append(&commits, c)
+				c := Commit{hash = (strings.clone(f[0], context.allocator) or_else ""), date = (strings.clone(f[1], context.allocator) or_else ""), pass = atoi(f[2]), total = atoi(f[3]), stable_pass = atoi(f[4]), stable_total = atoi(f[5])}
+				if len(f) == 7 { c.subject = (strings.clone(f[6], context.allocator) or_else "") }
+				collections.append(&commits, c)
 			}
-			if commits.count > 0 { return collections.array_alloc_slice(&commits) }
+			if commits.count > 0 { return collections.to_slice(&commits) }
 		}
 	}
 	commits := wpt_history_from_git(repo)
 	if len(commits) > 0 {
-		b := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&b, "# one line per commit that touched wpt/expectations: hash, date, passing, total, passing (first folders), total (first folders), subject\n# rebuilt by `docsite -chart-update`\n")
-		for c in commits { fmt.printf_builder(&b, "%s\t%s\t%d\t%d\t%d\t%d\t%s\n", fmt.value(c.hash), fmt.value(c.date), fmt.value(c.pass), fmt.value(c.total), fmt.value(c.stable_pass), fmt.value(c.stable_total), fmt.value(c.subject)) }
-		_ = os.write_entire_file(CHART_CACHE, transmute([]u8)strings.allocator_builder_to_string(&b))
+		b := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&b, "# one line per commit that touched wpt/expectations: hash, date, passing, total, passing (first folders), total (first folders), subject\n# rebuilt by `docsite -chart-update`\n")
+		for c in commits { fmt.write(&b, "{}\t{}\t{}\t{}\t{}\t{}\t{}\n", c.hash, c.date, c.pass, c.total, c.stable_pass, c.stable_total, c.subject) }
+		_ = os.write_entire_file(CHART_CACHE, transmute([]u8)strings.to_string(&b))
 	}
 	return commits
 }
@@ -81,74 +81,74 @@ wpt_history :: proc(repo: string) -> []Commit {
 wpt_history_from_git :: proc(repo: string) -> []Commit {
 	log, ok := git(repo, "log", "--reverse", "--format=%H|%aI|%s", "--", "wpt/expectations")
 	if !ok { return nil }
-	commits := collections.array_alloc_make(context.allocator, Commit, 0)
-	for line in strings.split_lines_alloc(context.temp_allocator, log) {
+	commits := collections.array_make(Commit, 0, context.allocator)
+	for line in (strings.split_lines(log, context.temp_allocator) or_else nil) {
 		t := strings.trim_right_space(line)
 		if len(t) == 0 { continue }
-		parts := strings.split_n_alloc(context.temp_allocator, t, "|", 3)
+		parts := (strings.split_n(t, "|", 3, context.temp_allocator) or_else nil)
 		if len(parts) < 2 { continue }
-		c := Commit{hash = strings.clone_or_empty(context.allocator, parts[0]), date = strings.clone_or_empty(context.allocator, parts[1])}
-		if len(parts) == 3 { c.subject = strings.clone_or_empty(context.allocator, parts[2]) }
-		collections.array_alloc_append(&commits, c)
+		c := Commit{hash = (strings.clone(parts[0], context.allocator) or_else ""), date = (strings.clone(parts[1], context.allocator) or_else "")}
+		if len(parts) == 3 { c.subject = (strings.clone(parts[2], context.allocator) or_else "") }
+		collections.append(&commits, c)
 	}
 	if commits.count == 0 { return nil }
 
 	// First pass: the raw per-folder counts of each commit. Two `git grep -c` passes (every subtest line, then the
 	// PASS lines) over the .txt expectations: one process each, instead of one `git show` per file. The grep output
 	// is "<commit>:<path>:<count>" per file.
-	all_totals := memory.allocator_make_slice(context.temp_allocator, []Folder_Stat, commits.count)
-	all_passes := memory.allocator_make_slice(context.temp_allocator, []Folder_Stat, commits.count)
-	for &c, i in collections.array_alloc_slice(&commits) {
+	all_totals := (memory.make_slice([]Folder_Stat, commits.count, context.temp_allocator) or_else nil)
+	all_passes := (memory.make_slice([]Folder_Stat, commits.count, context.temp_allocator) or_else nil)
+	for &c, i in collections.to_slice(&commits) {
 		all_totals[i] = counts_list(grep_counts(repo, c.hash, false))
 		all_passes[i] = counts_list(grep_counts(repo, c.hash, true))
 	}
 
 	// The "stable" scope is the set of folders measured at the first commit that actually has any passing subtests
 	// (the earliest commits may touch the path before any expectations exist there), matching the reference chart.
-	first_folders := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
+	first_folders := collections.map_make(string, bool, 0, context.temp_allocator)
 	for passes, i in all_passes {
 		sum := 0
 		for s in passes { sum += s.pass }
 		if sum > 0 {
-			for s in all_totals[i] { collections.map_alloc_set(&first_folders, s.name, true) }
+			for s in all_totals[i] { collections.set(&first_folders, s.name, true) }
 			break
 		}
 	}
 
-	for &c, i in collections.array_alloc_slice(&commits) {
+	for &c, i in collections.to_slice(&commits) {
 		pass, total, sp, st := 0, 0, 0, 0
 		for s in all_totals[i] {
 			total += s.total
-			if collections.map_alloc_has(&first_folders, s.name) { st += s.total }
+			if collections.has(&first_folders, s.name) { st += s.total }
 		}
 		for s in all_passes[i] {
 			pass += s.pass
-			if collections.map_alloc_has(&first_folders, s.name) { sp += s.pass }
+			if collections.has(&first_folders, s.name) { sp += s.pass }
 		}
 		c.pass = pass
 		c.total = total
 		c.stable_pass = sp
 		c.stable_total = st
 	}
-	return collections.array_alloc_slice(&commits)
+	return collections.to_slice(&commits)
 }
 
 // Turn a folder-key -> count map into a stable list (the Folder_Stat.pass/total both hold the count; the caller
 // decides which it is).
 counts_list :: proc(m: collections.Map(string, int)) -> []Folder_Stat {
-	out := collections.array_alloc_make(context.temp_allocator, Folder_Stat, 0)
-	for _me0 in m.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value; collections.array_alloc_append(&out, Folder_Stat{name = key, pass = n, total = n}) }
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(Folder_Stat, 0, context.temp_allocator)
+	for _me0 in m.entries { if _me0.state != .Occupied do continue; key := _me0.key; n := _me0.value; collections.append(&out, Folder_Stat{name = key, pass = n, total = n}) }
+	return collections.to_slice(&out)
 }
 
 // Count, per folder, the subtest lines of a commit's expectation files: `pass_only` restricts to lines that end in
 // ": PASS", otherwise every subtest line (a line that begins with a tab). Returns folder-key -> count.
 grep_counts :: proc(repo: string, commit: string, pass_only: bool) -> collections.Map(string, int) {
-	m := collections.map_alloc_make(context.temp_allocator, string, int, 0)
+	m := collections.map_make(string, int, 0, context.temp_allocator)
 	pattern := pass_only ? "^\t.*: PASS$" : "^\t"
 	out, ok := git(repo, "grep", "-c", "-P", pattern, commit, "--", "wpt/expectations/*.txt")
 	if !ok { return m } // grep exits non-zero when there are no matches at all
-	for line in strings.split_lines_alloc(context.temp_allocator, out) {
+	for line in (strings.split_lines(out, context.temp_allocator) or_else nil) {
 		t := strings.trim_right_space(line)
 		if len(t) == 0 { continue }
 		// "<commit>:<path>:<count>"
@@ -159,7 +159,7 @@ grep_counts :: proc(repo: string, commit: string, pass_only: bool) -> collection
 		p := strings.last_index_byte(rest, ':')
 		if p < 0 { continue }
 		path := rest[p + 1:]
-		_mk_0 := (folder_key(path)); _ = collections.map_alloc_set(&m, _mk_0, collections.map_alloc_get_or_zero(&m, _mk_0) + (n))
+		_mk_0 := (folder_key(path)); _ = collections.set(&m, _mk_0, (collections.get(&m, _mk_0) or_else {}) + (n))
 	}
 	return m
 }
@@ -176,8 +176,8 @@ folder_key :: proc(path: string) -> string {
 build_wpt_chart :: proc(repo: string) -> string {
 	commits := wpt_history(repo)
 	// keep only commits with any pass, as the reference does
-	rows := collections.array_alloc_make(context.temp_allocator, Commit, 0)
-	for c in commits { if c.pass > 0 { collections.array_alloc_append(&rows, c) } }
+	rows := collections.array_make(Commit, 0, context.temp_allocator)
+	for c in commits { if c.pass > 0 { collections.append(&rows, c) } }
 	if rows.count < 2 {
 		return "<p class=\"doc-note\">The conformance chart needs the git history of <code>wpt/expectations</code>; it was not available at generation time.</p>"
 	}
@@ -193,7 +193,7 @@ build_wpt_chart :: proc(repo: string) -> string {
 
 	// y range from the data, rounded to a 10k grid
 	ymin_v, ymax_v := rows.data[0].stable_pass, rows.data[0].pass
-	for c in collections.array_alloc_slice(&rows) {
+	for c in collections.to_slice(&rows) {
 		ymin_v = min(ymin_v, min(c.pass, c.stable_pass))
 		ymax_v = max(ymax_v, c.pass)
 	}
@@ -205,23 +205,23 @@ build_wpt_chart :: proc(repo: string) -> string {
 	y := proc(v: int, y_min, y_max, T, ph: f64) -> f64 { return T + ph - (f64(v) - y_min) / (y_max - y_min) * ph }
 
 	last := rows.data[rows.count - 1]
-	b := strings.allocator_builder_make(context.allocator)
-	ws := strings.allocator_builder_append_string
+	b := strings.builder_make(0, context.allocator)
+	ws := strings.builder_write_string
 	ws(&b, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
-	fmt.printf_builder(&b, "%.0f", fmt.value(W))
+	fmt.write(&b, "{:.0f}", W)
 	ws(&b, "\" height=\"")
-	fmt.printf_builder(&b, "%.0f", fmt.value(H))
-	fmt.printf_builder(&b, "\" viewBox=\"0 0 %.0f %.0f\" role=\"img\" aria-label=\"Passing WPT subtests of Wren over time\" font-family=\"Segoe UI, Inter, Arial, sans-serif\">\n", fmt.value(W), fmt.value(H))
-	fmt.printf_builder(&b, "<rect width=\"%.0f\" height=\"%.0f\" fill=\"#0b0b10\"/>\n", fmt.value(W), fmt.value(H))
-	fmt.printf_builder(&b, "<rect x=\"14\" y=\"14\" width=\"%.0f\" height=\"%.0f\" rx=\"22\" fill=\"#101018\" stroke=\"#25252f\"/>\n", fmt.value(W - 28), fmt.value(H - 28))
-	fmt.printf_builder(&b, "<text x=\"%.0f\" y=\"66\" font-size=\"34\" font-weight=\"800\" fill=\"#e7e6ee\"><tspan fill=\"#4cc2ff\">Wren</tspan> passes %s WPT subtests</text>\n", fmt.value(L), fmt.value(group_num(last.pass)))
-	fmt.printf_builder(&b, "<text x=\"%.0f\" y=\"96\" font-size=\"16\" fill=\"#9a99a8\">Passing subtests in the folders Wren measures, one point per commit that touches the expectations</text>\n", fmt.value(L))
+	fmt.write(&b, "{:.0f}", H)
+	fmt.write(&b, "\" viewBox=\"0 0 {:.0f} {:.0f}\" role=\"img\" aria-label=\"Passing WPT subtests of Wren over time\" font-family=\"Segoe UI, Inter, Arial, sans-serif\">\n", W, H)
+	fmt.write(&b, "<rect width=\"{:.0f}\" height=\"{:.0f}\" fill=\"#0b0b10\"/>\n", W, H)
+	fmt.write(&b, "<rect x=\"14\" y=\"14\" width=\"{:.0f}\" height=\"{:.0f}\" rx=\"22\" fill=\"#101018\" stroke=\"#25252f\"/>\n", W - 28, H - 28)
+	fmt.write(&b, "<text x=\"{:.0f}\" y=\"66\" font-size=\"34\" font-weight=\"800\" fill=\"#e7e6ee\"><tspan fill=\"#4cc2ff\">Wren</tspan> passes {} WPT subtests</text>\n", L, group_num(last.pass))
+	fmt.write(&b, "<text x=\"{:.0f}\" y=\"96\" font-size=\"16\" fill=\"#9a99a8\">Passing subtests in the folders Wren measures, one point per commit that touches the expectations</text>\n", L)
 
 	// y grid
 	for v := int(y_min); v <= int(y_max); v += 10000 {
 		yy := y(v, y_min, y_max, T, ph)
-		fmt.printf_builder(&b, "<line x1=\"%.0f\" x2=\"%.1f\" y1=\"%.1f\" y2=\"%.1f\" stroke=\"#23232d\"/>", fmt.value(L), fmt.value(L + pw), fmt.value(yy), fmt.value(yy))
-		fmt.printf_builder(&b, "<text x=\"%.0f\" y=\"%.1f\" font-size=\"14\" fill=\"#7d7c8c\" text-anchor=\"end\">%dk</text>\n", fmt.value(L - 12), fmt.value(yy + 5), fmt.value(v / 1000))
+		fmt.write(&b, "<line x1=\"{:.0f}\" x2=\"{:.1f}\" y1=\"{:.1f}\" y2=\"{:.1f}\" stroke=\"#23232d\"/>", L, L + pw, yy, yy)
+		fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#7d7c8c\" text-anchor=\"end\">{}k</text>\n", L - 12, yy + 5, v / 1000)
 	}
 
 	// x ticks: each day in range
@@ -230,43 +230,43 @@ build_wpt_chart :: proc(repo: string) -> string {
 	for td := start_day; td <= i64(t1); td += day {
 		xx := L + (f64(td) - t0) / (t1 - t0) * pw
 		if xx < L - 1 || xx > L + pw + 1 { continue }
-		fmt.printf_builder(&b, "<line x1=\"%.1f\" x2=\"%.1f\" y1=\"%.0f\" y2=\"%.1f\" stroke=\"#171720\"/>", fmt.value(xx), fmt.value(xx), fmt.value(T), fmt.value(T + ph))
-		fmt.printf_builder(&b, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"13\" fill=\"#7d7c8c\" text-anchor=\"middle\">%s</text>\n", fmt.value(xx), fmt.value(T + ph + 26), fmt.value(short_date(td)))
+		fmt.write(&b, "<line x1=\"{:.1f}\" x2=\"{:.1f}\" y1=\"{:.0f}\" y2=\"{:.1f}\" stroke=\"#171720\"/>", xx, xx, T, T + ph)
+		fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"13\" fill=\"#7d7c8c\" text-anchor=\"middle\">{}</text>\n", xx, T + ph + 26, short_date(td))
 	}
 
 	// the two step paths
 	ws(&b, "<path d=\"")
-	write_step_path(&b, collections.array_alloc_slice(&rows), true, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
+	write_step_path(&b, collections.to_slice(&rows), true, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
 	ws(&b, "\" fill=\"none\" stroke=\"#4f8cff\" stroke-width=\"3\" stroke-linejoin=\"round\"/>\n")
 	ws(&b, "<path d=\"")
-	write_step_path(&b, collections.array_alloc_slice(&rows), false, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
+	write_step_path(&b, collections.to_slice(&rows), false, t0, t1, L, pw, y_min, y_max, T, ph, x, y)
 	ws(&b, "\" fill=\"none\" stroke=\"#b784ff\" stroke-width=\"4\" stroke-linejoin=\"round\"/>\n")
 
 	// end labels
 	lx := L + pw + 16
-	fmt.printf_builder(&b, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"18\" font-weight=\"700\" fill=\"#b784ff\">Wren</text>", fmt.value(lx), fmt.value(y(last.pass, y_min, y_max, T, ph) - 6))
-	fmt.printf_builder(&b, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"14\" fill=\"#c8c7d6\">%s all folders</text>\n", fmt.value(lx), fmt.value(y(last.pass, y_min, y_max, T, ph) + 14), fmt.value(group_num(last.pass)))
-	fmt.printf_builder(&b, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"16\" font-weight=\"700\" fill=\"#4f8cff\">Same folders</text>", fmt.value(lx), fmt.value(y(last.stable_pass, y_min, y_max, T, ph) + 4))
-	fmt.printf_builder(&b, "<text x=\"%.1f\" y=\"%.1f\" font-size=\"14\" fill=\"#c8c7d6\">%s</text>\n", fmt.value(lx), fmt.value(y(last.stable_pass, y_min, y_max, T, ph) + 22), fmt.value(group_num(last.stable_pass)))
+	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"18\" font-weight=\"700\" fill=\"#b784ff\">Wren</text>", lx, y(last.pass, y_min, y_max, T, ph) - 6)
+	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{} all folders</text>\n", lx, y(last.pass, y_min, y_max, T, ph) + 14, group_num(last.pass))
+	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"16\" font-weight=\"700\" fill=\"#4f8cff\">Same folders</text>", lx, y(last.stable_pass, y_min, y_max, T, ph) + 4)
+	fmt.write(&b, "<text x=\"{:.1f}\" y=\"{:.1f}\" font-size=\"14\" fill=\"#c8c7d6\">{}</text>\n", lx, y(last.stable_pass, y_min, y_max, T, ph) + 22, group_num(last.stable_pass))
 
-	fmt.printf_builder(&b, "<text x=\"%.0f\" y=\"%.0f\" font-size=\"13\" fill=\"#6c6b7a\">Purple: every folder measured at the time. Blue: only the folders measured at the first point.</text>\n", fmt.value(L), fmt.value(H - 48))
-	fmt.printf_builder(&b, "<text x=\"%.0f\" y=\"%.0f\" font-size=\"13\" fill=\"#6c6b7a\">A sample of WPT (%s subtests): not comparable with the wpt.fyi totals of other browsers.</text>\n", fmt.value(L), fmt.value(H - 28), fmt.value(group_num(last.total)))
+	fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">Purple: every folder measured at the time. Blue: only the folders measured at the first point.</text>\n", L, H - 48)
+	fmt.write(&b, "<text x=\"{:.0f}\" y=\"{:.0f}\" font-size=\"13\" fill=\"#6c6b7a\">A sample of WPT ({} subtests): not comparable with the wpt.fyi totals of other browsers.</text>\n", L, H - 28, group_num(last.total))
 	ws(&b, "</svg>")
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
-write_step_path :: proc(b: ^strings.Allocator_Builder, rows: []Commit, stable: bool, t0, t1, L, pw, y_min, y_max, T, ph: f64,
+write_step_path :: proc(b: ^strings.Builder, rows: []Commit, stable: bool, t0, t1, L, pw, y_min, y_max, T, ph: f64,
 	xf: proc(string, f64, f64, f64, f64) -> f64, yf: proc(int, f64, f64, f64, f64) -> f64) {
 	for c, i in rows {
 		v := stable ? c.stable_pass : c.pass
 		xx := xf(c.date, t0, t1, L, pw)
 		yy := yf(v, y_min, y_max, T, ph)
 		if i == 0 {
-			fmt.printf_builder(b, "M%.1f,%.1f", fmt.value(xx), fmt.value(yy))
+			fmt.write(b, "M{:.1f},{:.1f}", xx, yy)
 		} else {
 			prev := stable ? rows[i - 1].stable_pass : rows[i - 1].pass
 			py := yf(prev, y_min, y_max, T, ph)
-			fmt.printf_builder(b, " L%.1f,%.1f L%.1f,%.1f", fmt.value(xx), fmt.value(py), fmt.value(xx), fmt.value(yy))
+			fmt.write(b, " L{:.1f},{:.1f} L{:.1f},{:.1f}", xx, py, xx, yy)
 		}
 	}
 }
@@ -276,18 +276,18 @@ write_step_path :: proc(b: ^strings.Allocator_Builder, rows: []Commit, stable: b
 build_wpt_table :: proc(repo: string, report_path: string) -> string {
 	// current folder stats: count PASS over the working-tree expectation files (HEAD is the current branch)
 	files := list_txt_worktree(repo)
-	stats := collections.array_alloc_make(context.temp_allocator, Folder_Stat, 0)
+	stats := collections.array_make(Folder_Stat, 0, context.temp_allocator)
 	grand_pass, grand_total := 0, 0
 	for f in files {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, f)
+		data, err := os.read_entire_file(f, context.allocator)
 		if err != .None { continue }
 		pass, total := count_text(string(data))
 		if total == 0 { continue }
-		fwd, _ := strings.replace_all(context.temp_allocator, f, "\\", "/")
+		fwd, _ := strings.replace_all(f, "\\", "/", context.temp_allocator)
 		// keep only the part after "wpt/expectations/" whatever the absolute prefix
 		if idx := strings.index_string(fwd, "wpt/expectations/"); idx >= 0 { fwd = fwd[idx:] }
 		name := folder_key(fwd)
-		collections.array_alloc_append(&stats, Folder_Stat{name = name, pass = pass, total = total})
+		collections.append(&stats, Folder_Stat{name = name, pass = pass, total = total})
 		grand_pass += pass
 		grand_total += total
 	}
@@ -301,36 +301,36 @@ build_wpt_table :: proc(repo: string, report_path: string) -> string {
 		}
 	}
 
-	b := strings.allocator_builder_make(context.allocator)
-	ws := strings.allocator_builder_append_string
+	b := strings.builder_make(0, context.allocator)
+	ws := strings.builder_write_string
 	ws(&b, "<div class=\"table-box\"><table>\n<thead><tr><th>Folder</th><th style=\"text-align:right\">Passing</th><th style=\"text-align:right\">Subtests</th><th style=\"text-align:right\">Pass rate</th></tr></thead>\n<tbody>\n")
-	for s in collections.array_alloc_slice(&stats) {
+	for s in collections.to_slice(&stats) {
 		pct := s.total > 0 ? f64(s.pass) * 100.0 / f64(s.total) : 0
-		fmt.printf_builder(&b, "<tr><td><code>%s</code></td><td style=\"text-align:right\">%s</td><td style=\"text-align:right\">%s</td><td style=\"text-align:right\">%.0f%%</td></tr>\n", fmt.value(base.escaped(s.name)), fmt.value(group_num(s.pass)), fmt.value(group_num(s.total)), fmt.value(pct))
+		fmt.write(&b, "<tr><td><code>{}</code></td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{}</td><td style=\"text-align:right\">{:.0f}%</td></tr>\n", base.escaped(s.name), group_num(s.pass), group_num(s.total), pct)
 	}
 	gp := grand_total > 0 ? f64(grand_pass) * 100.0 / f64(grand_total) : 0
-	fmt.printf_builder(&b, "<tr><td><strong>All measured folders</strong></td><td style=\"text-align:right\"><strong>%s</strong></td><td style=\"text-align:right\"><strong>%s</strong></td><td style=\"text-align:right\"><strong>%.0f%%</strong></td></tr>\n", fmt.value(group_num(grand_pass)), fmt.value(group_num(grand_total)), fmt.value(gp))
+	fmt.write(&b, "<tr><td><strong>All measured folders</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{}</strong></td><td style=\"text-align:right\"><strong>{:.0f}%</strong></td></tr>\n", group_num(grand_pass), group_num(grand_total), gp)
 	ws(&b, "</tbody>\n</table></div>\n")
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // the .txt expectation files in the working tree
 list_txt_worktree :: proc(repo: string) -> []string {
-	out := collections.array_alloc_make(context.allocator, string, 0)
+	out := collections.array_make(string, 0, context.allocator)
 	walk :: proc(dir: string, out: ^collections.Array(string)) {
-		infos, err := os.read_directory_entries_err(context.allocator, dir)
+		infos, err := os.read_directory(dir, context.allocator)
 		if err != .None { return }
 		for fi in infos {
 			if fi.type == .Directory { walk(fi.fullpath, out); continue }
-			if strings.has_suffix(fi.name, ".txt") { collections.array_alloc_append(out, strings.clone_or_empty(context.allocator, fi.fullpath)) }
+			if strings.has_suffix(fi.name, ".txt") { collections.append(out, (strings.clone(fi.fullpath, context.allocator) or_else "")) }
 		}
 	}
-	walk((strings.concatenate(context.temp_allocator, []string{repo, "/wpt/expectations"}) or_else ""), &out)
-	return collections.array_alloc_slice(&out)
+	walk((strings.concatenate([]string{repo, "/wpt/expectations"}, context.temp_allocator) or_else ""), &out)
+	return collections.to_slice(&out)
 }
 
 count_text :: proc(text: string) -> (pass, total: int) {
-	for line in strings.split_lines_alloc(context.temp_allocator, text) {
+	for line in (strings.split_lines(text, context.temp_allocator) or_else nil) {
 		if len(line) == 0 || line[0] != '\t' { continue }
 		i := strings.last_index_string(line, ": ")
 		if i < 0 { continue }
@@ -375,7 +375,7 @@ short_date :: proc(secs: i64) -> string {
 	days := int(secs / 86400)
 	_, m, d := civil_from_days(days)
 	buf: [8]u8
-	return (strings.concatenate(context.temp_allocator, []string{months[m - 1], " ", (strconv.format_int(buf[:], i64(d), 10) or_else "")}) or_else "")
+	return (strings.concatenate([]string{months[m - 1], " ", (strconv.format_i64(buf[:], i64(d), 10) or_else "")}, context.temp_allocator) or_else "")
 }
 
 civil_from_days :: proc(z0: int) -> (y, m, d: int) {
@@ -404,15 +404,15 @@ atoi :: proc(s: string) -> int {
 // 130123 -> "130,123"
 group_num :: proc(n: int) -> string {
 	buf: [20]u8
-	s := (strconv.format_int(buf[:], i64(n), 10) or_else "")
-	b := strings.allocator_builder_make(context.temp_allocator)
+	s := (strconv.format_i64(buf[:], i64(n), 10) or_else "")
+	b := strings.builder_make(0, context.temp_allocator)
 	neg := strings.has_prefix(s, "-")
 	if neg { s = s[1:] }
 	rem := len(s) % 3
 	for i in 0 ..< len(s) {
-		if i > 0 && (i - rem) % 3 == 0 { strings.allocator_builder_append_byte(&b, ',') }
-		strings.allocator_builder_append_byte(&b, s[i])
+		if i > 0 && (i - rem) % 3 == 0 { strings.builder_write_byte(&b, ',') }
+		strings.builder_write_byte(&b, s[i])
 	}
-	res := strings.allocator_builder_to_string(&b)
-	return neg ? (strings.concatenate(context.temp_allocator, []string{"-", res}) or_else "") : res
+	res := strings.to_string(&b)
+	return neg ? (strings.concatenate([]string{"-", res}, context.temp_allocator) or_else "") : res
 }

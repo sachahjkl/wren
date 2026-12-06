@@ -15,47 +15,47 @@ Flags :: struct {
 // `spec` names the flags, space-separated: `-Check -Version= -Out=` (`=`: it takes a value). A repeated flag joins its values with a comma. ok false: said on standard error.
 parse_flags :: proc(args: []string, spec: string, allocator: Allocator = context.allocator) -> (f: Flags, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
-	known := collections.map_alloc_make(context.temp_allocator, string, bool, 0)   // the name: does it take a value
-	for s in strings.fields_alloc(context.temp_allocator, spec) {
-		name := strings.to_lower_alloc(context.temp_allocator, strings.trim_suffix(s, "="))
-		collections.map_alloc_set(&known, name, strings.has_suffix(s, "="))
+	known := collections.map_make(string, bool, 0, context.temp_allocator)   // the name: does it take a value
+	for s in (strings.fields(spec, context.temp_allocator) or_else nil) {
+		name := (strings.to_lower(strings.trim_suffix(s, "="), context.temp_allocator) or_else "")
+		collections.set(&known, name, strings.has_suffix(s, "="))
 	}
-	rest := collections.array_alloc_make(context.allocator, string, 0)
+	rest := collections.array_make(string, 0, context.allocator)
 	for i := 0; i < len(args); i += 1 {
 		a := args[i]
-		if !strings.has_prefix(a, "-") || len(a) == 1 { collections.array_alloc_append(&rest, a); continue }
-		name := strings.to_lower_alloc(context.allocator, a)
-		takes, is_known := collections.map_alloc_get(&known, name)
-		if !is_known { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "unknown flag %s (%s)\n", fmt.value(a), fmt.value(spec))); return f, false }
+		if !strings.has_prefix(a, "-") || len(a) == 1 { collections.append(&rest, a); continue }
+		name := (strings.to_lower(a, context.allocator) or_else "")
+		takes, is_known := collections.get(&known, name)
+		if !is_known { _ = os.write_standard_error(fmt.to_string("unknown flag {} ({})\n", a, spec)); return f, false }
 		value := ""
 		if takes {
 			i += 1
-			if i >= len(args) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s takes a value\n", fmt.value(a))); return f, false }
+			if i >= len(args) { _ = os.write_standard_error(fmt.to_string("{} takes a value\n", a)); return f, false }
 			value = args[i]
 		}
-		if was, again := collections.map_alloc_get(&f.values, name); again { value = fmt.printf_alloc(context.allocator, "%s,%s", fmt.value(was), fmt.value(value)) }
-		collections.map_alloc_set(&f.values, name, value)
+		if was, again := collections.get(&f.values, name); again { value = fmt.to_string("{},{}", was, value) }
+		collections.set(&f.values, name, value)
 	}
-	f.rest = collections.array_alloc_slice(&rest)
+	f.rest = collections.to_slice(&rest)
 	return f, true
 }
 
-flag_has :: proc(f: Flags, name: string) -> bool { return collections.map_alloc_has(&f.values, strings.to_lower_alloc(context.temp_allocator, name)) }
+flag_has :: proc(f: Flags, name: string) -> bool { return collections.has(&f.values, (strings.to_lower(name, context.temp_allocator) or_else "")) }
 
 flag :: proc(f: Flags, name: string, otherwise: string = "") -> string {
-	if v, ok := collections.map_alloc_get(&f.values, strings.to_lower_alloc(context.temp_allocator, name)); ok { return v }
+	if v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else "")); ok { return v }
 	return otherwise
 }
 
 // A flag's list: `-Only a,b -Only c`.
 flag_list :: proc(f: Flags, name: string, otherwise: []string = nil) -> []string {
-	v, ok := collections.map_alloc_get(&f.values, strings.to_lower_alloc(context.temp_allocator, name))
+	v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else ""))
 	if !ok { return otherwise }
-	return strings.split_alloc(context.allocator, v, ",")
+	return (strings.split(v, ",", context.allocator) or_else nil)
 }
 
 flag_int :: proc(f: Flags, name: string, otherwise: int) -> int {
-	v, ok := collections.map_alloc_get(&f.values, strings.to_lower_alloc(context.temp_allocator, name))
+	v, ok := collections.get(&f.values, (strings.to_lower(name, context.temp_allocator) or_else ""))
 	if !ok { return otherwise }
 	n, good := strconv.parse_int(v)
 	return good ? n : otherwise

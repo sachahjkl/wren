@@ -45,7 +45,7 @@ Usage :: struct {
 
 Process :: struct {
 	using platform: Platform_Process,
-	began: time.Tick,
+	began: time.Monotonic_Instant,
 }
 
 // (One at a time: a file handle made inheritable for one child must not reach another.)
@@ -55,9 +55,9 @@ Process :: struct {
 @(private)
 exe_argument :: proc(path: string, allocator: Allocator = context.temp_allocator) -> string {
 	if !strings.contains_any(path, "/\\") { return path }
-	full, _ := os.path_abs(allocator, path)
+	full, _ := os.absolute_path(path, allocator)
 	#if target.OS == .Windows {
-		slashes, _ := strings.replace_all(allocator, full, "/", "\\")
+		slashes, _ := strings.replace_all(full, "/", "\\", allocator)
 		return slashes
 	} else {
 		return full
@@ -74,16 +74,16 @@ CAPTURE_LIMIT :: 60 * time.Second
 wait :: proc(p: ^Process, limit := time.Duration(0)) -> (code: int, timed_out: bool) {
 	for {
 		if done, c := poll(p); done { return c, false }
-		if task_killed() || (limit > 0 && os.tick_since(p.began) > limit) {
+		if task_killed() || (limit > 0 && time.monotonic_since(p.began) > limit) {
 			kill_tree(p)
-			killed := os.tick_now()
-			for os.tick_since(killed) < KILL_GRACE {
+			killed := time.monotonic_now()
+			for time.monotonic_since(killed) < KILL_GRACE {
 				if done, c := poll(p); done { return c, true }
-				threads.sleep_milliseconds(i64(WAIT_SLICE) / 1_000_000)
+				threads.sleep(time.Duration(i64(WAIT_SLICE) / 1_000_000) * time.Millisecond)
 			}
 			return -1, true
 		}
-		threads.sleep_milliseconds(i64(WAIT_SLICE) / 1_000_000)
+		threads.sleep(time.Duration(i64(WAIT_SLICE) / 1_000_000) * time.Millisecond)
 	}
 }
 
@@ -93,11 +93,11 @@ wait :: proc(p: ^Process, limit := time.Duration(0)) -> (code: int, timed_out: b
 @(thread_local) task_port: rawptr
 // ... and the flag its scheduler sets to stop it. Every process a task starts goes through `wait` (run, capture, a build of package
 // builder or deps on that thread), so the flag reaches each of them without a parameter through every caller.
-@(thread_local) task_kill: ^bool
+@(thread_local) task_kill: ^Atomic(bool)
 
 // Whether the task of this thread was told to stop: what it starts next does not start.
 task_killed :: proc() -> bool {
-	return task_kill != nil && sync.atomic_load(task_kill)
+	return task_kill != nil && task_kill.load(.Acquire)
 }
 
 count_usage :: proc(p: ^Process) {
@@ -110,13 +110,13 @@ count_usage :: proc(p: ^Process) {
 // Starts, waits, lets go. -1: it could not start (said in the log, or on standard error).
 run :: proc(d: Spawn, limit := time.Duration(0)) -> int {
 	if task_killed() {
-		text := fmt.printf_alloc(context.temp_allocator, "%s not started: the step was told to stop\n", fmt.value(d.command[0]))
+		text := fmt.temp("{} not started: the step was told to stop\n", d.command[0])
 		if d.log != "" { append_text(d.log, text) } else { _ = os.write_standard_error(text) }
 		return -1
 	}
 	p, why := spawn(d)
 	if why != "" {
-		text := fmt.printf_alloc(context.temp_allocator, "%s cannot start: %s\n", fmt.value(d.command[0]), fmt.value(why))
+		text := fmt.temp("{} cannot start: {}\n", d.command[0], why)
 		if d.log != "" { append_text(d.log, text) } else { _ = os.write_standard_error(text) }
 		return -1
 	}
@@ -127,17 +127,17 @@ run :: proc(d: Spawn, limit := time.Duration(0)) -> int {
 }
 
 @(private = "file")
-capture_serial: int
+capture_serial: Atomic(int)
 
 // What a command prints, both streams, and its exit code. In `dir` when it says so. Past `limit` its tree is killed (0: no limit, for what
 // legitimately runs long: an upload, a compile).
 capture :: proc(command: []string, dir: string = "", allocator: Allocator = context.allocator, limit := CAPTURE_LIMIT) -> (text: string, code: int) {
-	n := sync.atomic_add(&capture_serial, 1)
-	name := fmt.printf_alloc(context.temp_allocator, "wren_capture_%d_%d.txt", fmt.value(os.get_pid()), fmt.value(n))
+	n := capture_serial.add(1, .Acq_Rel)
+	name := fmt.temp("wren_capture_{}_{}.txt", os.pid(), n)
 	temp, _ := os.temp_directory(context.temp_allocator)
-	path, _ := strings.join(context.temp_allocator, []string{temp, name}, "/")
+	path, _ := strings.join([]string{temp, name}, "/", context.temp_allocator)
 	code = run({command = command, dir = dir, log = path}, limit)
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(allocator, path)
+	data, err := os.read_entire_file(path, allocator)
 	_ = os.remove(path)
 	if err == .None { text = string(data) }
 	return

@@ -47,16 +47,16 @@ decode_cached :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: in
 	sfnt, format, err = decode(data, max_bytes, allocator)
 	if err != .None || len(sfnt) > cache_bytes { return }
 
-	d := memory.allocator_new(a, Decoded)
-	d.key = fmt.printf_alloc(a, "%s", fmt.value(key))
-	d.sfnt = memory.allocator_make_slice(a, byte, len(sfnt))
+	d, _ := memory.new(Decoded, a)
+	d.key = fmt.to_string("{}", key, allocator = a)
+	d.sfnt, _ = memory.make_slice(byte, len(sfnt), a)
 	copy(d.sfnt, sfnt)
 	d.format = format
 	sync.mutex_lock(&cache.mu)
 	defer sync.mutex_unlock(&cache.mu)
-	if (cache.entries.entries == nil) { cache.entries = collections.map_alloc_make(a, string, ^Decoded, 0) }
-	if old, ok := collections.map_alloc_get(&cache.entries, d.key); ok { drop(old) }   // (decoded twice at once)
-	collections.map_alloc_set(&cache.entries, d.key, d)
+	if (cache.entries.entries == nil) { cache.entries = collections.map_make(string, ^Decoded, 0, a) }
+	if old, ok := collections.get(&cache.entries, d.key); ok { drop(old) }   // (decoded twice at once)
+	collections.set(&cache.entries, d.key, d)
 	push_front(d)
 	cache.bytes += len(d.sfnt)
 	for cache.bytes > cache_bytes && cache.tail != nil { drop(cache.tail) }
@@ -71,7 +71,7 @@ decoded_lookup :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: i
 	key := cache_key(url, data)
 	sync.mutex_lock(&cache.mu)
 	defer sync.mutex_unlock(&cache.mu)
-	d, ok := collections.map_alloc_get(&cache.entries, key)
+	d, ok := collections.get(&cache.entries, key)
 	if !ok || len(d.sfnt) > max_bytes {
 		if count_miss { cache.misses += 1 }
 		return nil, .Unknown, false
@@ -79,14 +79,14 @@ decoded_lookup :: proc(url: string, data: []byte, max_bytes: int, cache_bytes: i
 	unlink(d)
 	push_front(d)
 	cache.hits += 1
-	sfnt = memory.allocator_make_slice(allocator, byte, len(d.sfnt))
+	sfnt, _ = memory.make_slice(byte, len(d.sfnt), allocator)
 	copy(sfnt, d.sfnt)
 	return sfnt, d.format, true
 }
 
 @(private = "file")
 cache_key :: proc(url: string, data: []byte) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "%016x %d %s", fmt.value(xxhash.XXH3_64_default(data)), fmt.value(len(data)), fmt.value(url))
+	return fmt.temp("{:016x} {} {}", xxhash.XXH3_64_default(data), len(data), url)
 }
 
 // Hits and misses so far, and what the cache holds.
@@ -101,19 +101,19 @@ decoded_cache_clear :: proc() {
 	sync.mutex_lock(&cache.mu)
 	defer sync.mutex_unlock(&cache.mu)
 	for cache.head != nil { drop(cache.head) }
-	collections.map_alloc_destroy(&cache.entries)
-	cache.entries = nil
+	collections.destroy(&cache.entries)
+	cache.entries = {}
 }
 
 @(private = "file")
 drop :: proc(d: ^Decoded) {
 	a := base.process_allocator()
 	unlink(d)
-	collections.map_alloc_delete_key(&cache.entries, d.key)
+	collections.remove(&cache.entries, d.key)
 	cache.bytes -= len(d.sfnt)
-	memory.allocator_free_string(a, d.key)
-	memory.allocator_free_slice(a, d.sfnt)
-	memory.allocator_free_ptr(a, d)
+	memory.free(d.key, a)
+	memory.free(d.sfnt, a)
+	memory.free(d, a)
 }
 
 @(private = "file")

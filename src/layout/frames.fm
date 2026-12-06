@@ -58,24 +58,24 @@ Frame_Cs_Key :: struct { cs: ^style.Computed, wm: style.Writing_Mode }
 @(private)
 frames_reset :: proc(l: ^Layout) {
 	l.frames_on = false
-	collections.array_alloc_clear(&l.frame_saved)
-	collections.array_alloc_clear(&l.frame_ifcs)
-	collections.array_alloc_clear(&l.frame_lines)
-	collections.array_alloc_clear(&l.frame_frags)
-	for &r in collections.array_alloc_slice(&l.mc_records) { collections.array_alloc_destroy(&r.frags); collections.array_alloc_destroy(&r.rules) }
-	collections.array_alloc_clear(&l.mc_records)
-	collections.array_alloc_clear(&l.flow_frags)
+	collections.clear(&l.frame_saved)
+	collections.clear(&l.frame_ifcs)
+	collections.clear(&l.frame_lines)
+	collections.clear(&l.frame_frags)
+	for &r in collections.to_slice(&l.mc_records) { collections.destroy(&r.frags); collections.destroy(&r.rules) }
+	collections.clear(&l.mc_records)
+	collections.clear(&l.flow_frags)
 }
 
 @(private)
 frames_destroy :: proc(l: ^Layout) {
 	frames_reset(l)
-	collections.array_alloc_destroy(&l.frame_saved)
-	collections.array_alloc_destroy(&l.frame_ifcs)
-	collections.array_alloc_destroy(&l.frame_lines)
-	collections.array_alloc_destroy(&l.frame_frags)
-	collections.array_alloc_destroy(&l.mc_records)
-	collections.array_alloc_destroy(&l.flow_frags)
+	collections.destroy(&l.frame_saved)
+	collections.destroy(&l.frame_ifcs)
+	collections.destroy(&l.frame_lines)
+	collections.destroy(&l.frame_frags)
+	collections.destroy(&l.mc_records)
+	collections.destroy(&l.flow_frags)
 }
 
 // The box whose content a box is laid out in: its containing block in the sense of frames.
@@ -108,8 +108,8 @@ frame_orthogonal :: proc(l: ^Layout, bi: i32) -> bool {
 transposed :: proc(c: ^Ctx, cs: ^style.Computed, wm: style.Writing_Mode) -> ^style.Computed {
 	if !is_vert(wm) { return cs }
 	key := Frame_Cs_Key{cs, wm}
-	if s, ok := collections.map_alloc_get(&c.frame_cs, key); ok { return s }
-	s := (proc(_alloc: Allocator, _val: style.Computed) -> ^style.Computed { _p := memory.allocator_new(_alloc, style.Computed); if _p != nil do _p^ = _val; return _p })(context.temp_allocator, cs^)
+	if s, ok := collections.get(&c.frame_cs, key); ok { return s }
+	s := (proc(_alloc: Allocator, _val: style.Computed) -> ^style.Computed { _p := (memory.new(style.Computed, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.temp_allocator, cs^)
 	style.group_take(s, .Box_Extra, context.temp_allocator)
 	if cs.aspect_ratio > 0 { style.group_take(s, .Rare, context.temp_allocator) }
 	sides := style.flow_sides(wm, false)
@@ -126,7 +126,7 @@ transposed :: proc(c: ^Ctx, cs: ^style.Computed, wm: style.Writing_Mode) -> ^sty
 	s.max_width, s.max_height = cs.max_height, cs.max_width
 	s.overflow_x, s.overflow_y = cs.overflow_y, cs.overflow_x
 	if cs.aspect_ratio > 0 { s.aspect_ratio = 1 / cs.aspect_ratio }
-	collections.map_alloc_set(&c.frame_cs, key, s)
+	collections.set(&c.frame_cs, key, s)
 	return s
 }
 
@@ -162,13 +162,13 @@ principal_rtl :: proc(c: ^Ctx) -> bool {
 @(private)
 frames_to_logical :: proc(c: ^Ctx) -> (vertical: bool) {
 	l := c.l
-	for &s in collections.array_alloc_slice(&l.frame_saved) {
+	for &s in collections.to_slice(&l.frame_saved) {
 		b := &l.boxes.data[s.box]
 		if .Dead in b.flags { continue }
 		b.pos, b.size, b.margin, b.border, b.padding = s.pos, s.size, s.margin, s.border, s.padding
 		l.cold.data[s.box].marker_pos = s.marker_pos
 	}
-	for &s in collections.array_alloc_slice(&l.frame_ifcs) {
+	for &s in collections.to_slice(&l.frame_ifcs) {
 		b := &l.boxes.data[s.box]
 		if .Dead in b.flags || b.lines[1] <= b.lines[0] { continue }
 		li := s.lines[0]
@@ -185,13 +185,13 @@ frames_to_logical :: proc(c: ^Ctx) -> (vertical: bool) {
 			}
 		}
 	}
-	collections.array_alloc_clear(&l.frame_saved)
-	collections.array_alloc_clear(&l.frame_ifcs)
-	collections.array_alloc_clear(&l.frame_lines)
-	collections.array_alloc_clear(&l.frame_frags)
+	collections.clear(&l.frame_saved)
+	collections.clear(&l.frame_ifcs)
+	collections.clear(&l.frame_lines)
+	collections.clear(&l.frame_frags)
 
-	c.frame_cs = collections.map_alloc_make(context.temp_allocator, Frame_Cs_Key, ^style.Computed, 64)
-	c.phys_cs = memory.allocator_make_slice(context.temp_allocator, ^style.Computed, l.boxes.count)
+	c.frame_cs = collections.map_make(Frame_Cs_Key, ^style.Computed, 64, context.temp_allocator)
+	c.phys_cs = (memory.make_slice(^style.Computed, l.boxes.count, context.temp_allocator) or_else nil)
 	c.frame_entered, c.frame_intr = NONE, NONE
 	root_wm := principal_mode(c)
 	l.boxes.data[0].wm = root_wm
@@ -430,7 +430,7 @@ frames_to_physical :: proc(c: ^Ctx) {
 	if c.vp_logical { c.vp = c.vp_phys; l.boxes.data[0].size = c.vp; c.vp_logical = false }
 	order := preorder(l)
 	// what is inside a box that waits for its anchors stays logical until that box is laid out (anchored_pass)
-	waiting := memory.allocator_make_slice(context.temp_allocator, bool, l.boxes.count)
+	waiting := (memory.make_slice(bool, l.boxes.count, context.temp_allocator) or_else nil)
 	for x in order {
 		if x == 0 { continue }
 		b := &l.boxes.data[x]
@@ -447,16 +447,16 @@ frames_to_physical :: proc(c: ^Ctx) {
 frames_anchored_to_physical :: proc(c: ^Ctx, q: i32) {
 	l := c.l
 	frame_box_to_physical(c, q)
-	stack := collections.array_alloc_make(context.temp_allocator, i32, 16)
-	for ch := l.boxes.data[q].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
-	slice.reverse(collections.array_alloc_slice(&stack))
+	stack := collections.array_make(i32, 16, context.temp_allocator)
+	for ch := l.boxes.data[q].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+	slice.reverse(collections.to_slice(&stack))
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		if .Anchored in l.boxes.data[x].fx { continue }
 		frame_box_to_physical(c, x)
 		n := stack.count
-		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.array_alloc_append(&stack, ch) }
-		slice.reverse(collections.array_alloc_slice(&stack)[n:])
+		for ch := l.boxes.data[x].first; ch != NONE; ch = l.boxes.data[ch].next { collections.append(&stack, ch) }
+		slice.reverse(collections.to_slice(&stack)[n:])
 	}
 }
 
@@ -470,7 +470,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 		own := b.wm
 		if !is_vert(f) && !is_vert(own) { return }
 		if is_vert(f) || .List_Item in b.flags {
-			collections.array_alloc_append(&l.frame_saved, Frame_Saved{x, b.pos, b.size, b.margin, b.border, b.padding, l.cold.data[x].marker_pos})
+			collections.append(&l.frame_saved, Frame_Saved{x, b.pos, b.size, b.margin, b.border, b.padding, l.cold.data[x].marker_pos})
 		}
 		if is_vert(f) {
 			log_pos, log_size := b.pos, b.size
@@ -496,7 +496,7 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 			rec.frags[0] = i32(l.frame_frags.count)
 			for k in b.lines[0] ..< b.lines[1] {
 				ln := &l.lines.data[k]
-				collections.array_alloc_append(&l.frame_lines, ln.y)
+				collections.append(&l.frame_lines, ln.y)
 				ly := ln.y
 				switch own {
 				case .Horizontal_Tb:
@@ -505,13 +505,13 @@ frame_box_to_physical :: proc(c: ^Ctx, x: i32) {
 				}
 				for fk in ln.frags[0] ..< ln.frags[1] {
 					fr := &l.frags.data[fk]
-					collections.array_alloc_append(&l.frame_frags, Frame_Saved_Frag{fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
+					collections.append(&l.frame_frags, Frame_Saved_Frag{fr.x, fr.y, fr.w, fr.h, fr.baseline, fr.flags})
 					frag_to_physical(fr, b.size.x, b.size.y, own)
 				}
 			}
 			rec.lines[1] = i32(l.frame_lines.count)
 			rec.frags[1] = i32(l.frame_frags.count)
-			collections.array_alloc_append(&l.frame_ifcs, rec)
+			collections.append(&l.frame_ifcs, rec)
 		}
 	}
 }

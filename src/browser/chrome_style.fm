@@ -148,16 +148,16 @@ tab_slant :: proc(d: Tab_Dims) -> platform.Slant {
 fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]f32)) {
 	n := len(pts)
 	if n == 0 { return }
-	collections.array_alloc_append(out, pts[0])
+	collections.append(out, pts[0])
 	for i in 1 ..< max(n - 1, 1) {
 		p := pts[i]
 		a, b := pts[i - 1] - p, pts[i + 1] - p
 		la, lb := (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(a), (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(b)
 		r := radii[i]
-		if r <= 0 || la < 1e-4 || lb < 1e-4 { collections.array_alloc_append(out, p); continue }
+		if r <= 0 || la < 1e-4 || lb < 1e-4 { collections.append(out, p); continue }
 		ua, ub := a / la, b / lb
 		phi := math.acos(clamp(ua[0] * ub[0] + ua[1] * ub[1], -1, 1))   // the angle inside the corner
-		if phi < 1e-3 || phi > 3.14159265358979323846 - 1e-3 { collections.array_alloc_append(out, p); continue }
+		if phi < 1e-3 || phi > 3.14159265358979323846 - 1e-3 { collections.append(out, p); continue }
 		half := math.tan(phi * 0.5)
 		t := r / half
 		t = min(t, (i - 1 == 0 || radii[i - 1] <= 0) ? la : la * 0.5, (i + 1 == n - 1 || radii[i + 1] <= 0) ? lb : lb * 0.5)
@@ -172,10 +172,10 @@ fillet_polyline :: proc(pts: [][2]f32, radii: []f32, out: ^collections.Array([2]
 		steps := max(int(math.ceiling(abs(delta) / (3.14159265358979323846 * 0.5) * 5)), 2)
 		for k in 0 ..= steps {
 			ang := a1 + delta * f32(k) / f32(steps)
-			collections.array_alloc_append(out, [2]f32{c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
+			collections.append(out, [2]f32{c.x + math.cos(ang) * r, c.y + math.sin(ang) * r})
 		}
 	}
-	if n > 1 { collections.array_alloc_append(out, pts[n - 1]) }
+	if n > 1 { collections.append(out, pts[n - 1]) }
 }
 
 // The polygon of the region under `line` (an outline that runs left to right), the line moved by `delta` along its
@@ -187,10 +187,10 @@ closed_offset :: proc(out: ^collections.Array([2]f32), line: [][2]f32, delta, bo
 		dir := line[min(i + 1, n - 1)] - line[max(i - 1, 0)]
 		l := (proc "contextless" (_v: [2]f32) -> f32 { return linalg.sqrt(_v[0] * _v[0] + _v[1] * _v[1]) })(dir)
 		nrm := l > 1e-6 ? [2]f32{dir.y, -dir.x} / l : [2]f32{0, -1}
-		collections.array_alloc_append(out, line[i] + nrm * delta)
+		collections.append(out, line[i] + nrm * delta)
 	}
-	collections.array_alloc_append(out, [2]f32{line[n - 1].x, bottom})
-	collections.array_alloc_append(out, [2]f32{line[0].x, bottom})
+	collections.append(out, [2]f32{line[n - 1].x, bottom})
+	collections.append(out, [2]f32{line[0].x, bottom})
 }
 
 // The shape of a tab in its box's coordinates (the box's top-left is the origin; the bar's bottom is y = h).
@@ -204,7 +204,7 @@ Tab_Shape :: struct {
 }
 
 tab_shape_clear :: proc(s: ^Tab_Shape) {
-	collections.array_alloc_clear(&s.line); collections.array_alloc_clear(&s.outer); collections.array_alloc_clear(&s.mid); collections.array_alloc_clear(&s.body)
+	collections.clear(&s.line); collections.clear(&s.outer); collections.clear(&s.mid); collections.clear(&s.body)
 }
 
 tab_shape_build :: proc(s: ^Tab_Shape, m: Tab_Metrics) {
@@ -217,13 +217,13 @@ tab_shape_build :: proc(s: ^Tab_Shape, m: Tab_Metrics) {
 	radii := [6]f32{0, m.r_foot, m.r_top, m.r_top, m.r_foot, 0}
 	fillet_polyline(corners[:], radii[:], &s.line)
 	bottom := h + 4 * m.edge   // far enough that the bar's line, and everything below it, is the toolbar's to draw
-	closed_offset(&s.outer, collections.array_alloc_slice(&s.line), m.edge, bottom)
-	closed_offset(&s.mid, collections.array_alloc_slice(&s.line), 0, bottom)
-	closed_offset(&s.body, collections.array_alloc_slice(&s.line), -m.edge, bottom)
+	closed_offset(&s.outer, collections.to_slice(&s.line), m.edge, bottom)
+	closed_offset(&s.mid, collections.to_slice(&s.line), 0, bottom)
+	closed_offset(&s.body, collections.to_slice(&s.line), -m.edge, bottom)
 }
 
 tab_shape_destroy :: proc(s: ^Tab_Shape) {
-	collections.array_alloc_destroy(&s.line); collections.array_alloc_destroy(&s.outer); collections.array_alloc_destroy(&s.mid); collections.array_alloc_destroy(&s.body)
+	collections.destroy(&s.line); collections.destroy(&s.outer); collections.destroy(&s.mid); collections.destroy(&s.body)
 	s^ = {}
 }
 
@@ -258,9 +258,9 @@ tab_shapes_destroy :: proc(cache: ^Shape_Cache) {
 // The order tabs are built in (the last is on top, and gets the clicks): the others left to right, then the current
 // one, then the one being dragged. `order` is filled with tab indices.
 tab_stack_order :: proc(n, current, dragged: int, order: ^collections.Array(int)) {
-	for i in 0 ..< n { if i != current && i != dragged { collections.array_alloc_append(order, i) } }
-	if current >= 0 && current < n && current != dragged { collections.array_alloc_append(order, current) }
-	if dragged >= 0 && dragged < n { collections.array_alloc_append(order, dragged) }
+	for i in 0 ..< n { if i != current && i != dragged { collections.append(order, i) } }
+	if current >= 0 && current < n && current != dragged { collections.append(order, current) }
+	if dragged >= 0 && dragged < n { collections.append(order, dragged) }
 }
 
 ////////////////////////////////
@@ -360,7 +360,7 @@ poly_bounds :: proc(pts: [][2]f32) -> draw.Rect {
 // Calls `fill` with the bounds of `pts` (moved by `at`) while the polygon is the clip.
 @(private = "file")
 with_polygon :: proc(dc: ^draw.Context, pts: [][2]f32, at: draw.Vec2, user: rawptr, fill: proc(dc: ^draw.Context, bounds: draw.Rect, user: rawptr)) {
-	moved := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(pts))
+	moved := (memory.make_slice([2]f32, len(pts), context.temp_allocator) or_else nil)
 	for p, i in pts { moved[i] = p + at }
 	draw.push_clip_polygon(dc, moved)
 	fill(dc, poly_bounds(moved), user)
@@ -392,9 +392,9 @@ classic_tab_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		draw.box_shadow(dc, sh, {t.m.r_top, t.m.r_top, 0, 0}, ui.font_size() * 0.35, ui.tuned({0, 0, 0, c.dark ? 0.7 : 0.38}))
 	}
 	flat :: proc(dc: ^draw.Context, bounds: draw.Rect, user: rawptr) { draw.rect(dc, bounds, (^draw.Color)(user)^) }
-	with_polygon(dc, collections.array_alloc_slice(&s.outer), r.min, &c.edge_dark, flat)
-	with_polygon(dc, collections.array_alloc_slice(&s.mid), r.min, &c.edge_light, flat)
-	with_polygon(dc, collections.array_alloc_slice(&s.body), r.min, t, proc(dc: ^draw.Context, bounds: draw.Rect, user: rawptr) {
+	with_polygon(dc, collections.to_slice(&s.outer), r.min, &c.edge_dark, flat)
+	with_polygon(dc, collections.to_slice(&s.mid), r.min, &c.edge_light, flat)
+	with_polygon(dc, collections.to_slice(&s.body), r.min, t, proc(dc: ^draw.Context, bounds: draw.Rect, user: rawptr) {
 		t := (^Classic_Tab)(user)
 		vgradient(dc, bounds, t.box.rect.min.y, t.box.rect.max.y, t.top, t.bot)
 	})
@@ -584,7 +584,7 @@ side_hover_colors :: proc(c: Classic_Colors) -> (top, bot: draw.Color) {
 
 // `pts` of a shape moved to the screen (temp memory).
 side_polygon :: proc(pts: [][2]f32, pos: Tabs_Position, origin: [2]f32, across: f32) -> [][2]f32 {
-	out := memory.allocator_make_slice(context.temp_allocator, [2]f32, len(pts))
+	out := (memory.make_slice([2]f32, len(pts), context.temp_allocator) or_else nil)
 	for p, i in pts { out[i] = side_point(p, pos, origin, across) }
 	return out
 }
@@ -677,9 +677,9 @@ classic_side_tab_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 	if t.dragging {
 		draw.box_shadow(dc, r, {t.m.r_top, t.m.r_top, t.m.r_top, t.m.r_top}, ui.font_size() * 0.35, ui.tuned({0, 0, 0, c.dark ? 0.7 : 0.3}))
 	}
-	fill(dc, side_polygon(collections.array_alloc_slice(&s.outer), t.pos, origin, across), {color = c.edge_dark})
-	fill(dc, side_polygon(collections.array_alloc_slice(&s.mid), t.pos, origin, across), {color = c.edge_light})
-	fill(dc, side_polygon(collections.array_alloc_slice(&s.body), t.pos, origin, across), {grad = true, top = c.lit_top, bot = c.lit_mid, y0 = r.min.y, y1 = r.max.y})
+	fill(dc, side_polygon(collections.to_slice(&s.outer), t.pos, origin, across), {color = c.edge_dark})
+	fill(dc, side_polygon(collections.to_slice(&s.mid), t.pos, origin, across), {color = c.edge_light})
+	fill(dc, side_polygon(collections.to_slice(&s.body), t.pos, origin, across), {grad = true, top = c.lit_top, bot = c.lit_mid, y0 = r.min.y, y1 = r.max.y})
 	// the panel's edge line (sidebar_edge) goes on through the feet: the strokes of the flares end on it, one line with no gap
 	x0 := outer_l ? r.max.x - lw : r.min.x
 	ext := s.d.ext

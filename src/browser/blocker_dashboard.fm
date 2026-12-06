@@ -77,10 +77,10 @@ dash_destroy :: proc() {
 	ui.line_edit_destroy(&the_app.dash.custom_url); ui.line_edit_destroy(&the_app.dash.custom_name); ui.line_edit_destroy(&the_app.dash.wl_add)
 	ui.line_edit_destroy(&the_app.dash.rule_src); ui.line_edit_destroy(&the_app.dash.rule_dst); ui.line_edit_destroy(&the_app.dash.log_search)
 	ui.vlist_destroy(&the_app.dash.log_list)
-	memory.allocator_free_slice(context.allocator, the_app.dash.my_diag); collections.array_alloc_destroy(&the_app.dash.log_rows); collections.array_alloc_destroy(&the_app.dash.log_ids); collections.array_alloc_destroy(&the_app.dash.log_labels); collections.array_alloc_destroy(&the_app.dash.log_sel)
-	memory.allocator_free_string(context.allocator, the_app.dash.log_query); memory.allocator_free_string(context.allocator, the_app.dash.status); memory.allocator_free_string(context.allocator, the_app.dash.my_checked)
-	for _me0 in the_app.dash.my_errors.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.allocator_free_string(context.allocator, v) }
-	collections.map_alloc_destroy(&the_app.dash.my_errors)
+	memory.free(the_app.dash.my_diag, context.allocator); collections.destroy(&the_app.dash.log_rows); collections.destroy(&the_app.dash.log_ids); collections.destroy(&the_app.dash.log_labels); collections.destroy(&the_app.dash.log_sel)
+	memory.free(the_app.dash.log_query, context.allocator); memory.free(the_app.dash.status, context.allocator); memory.free(the_app.dash.my_checked, context.allocator)
+	for _me0 in the_app.dash.my_errors.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.free(v, context.allocator) }
+	collections.destroy(&the_app.dash.my_errors)
 	the_app.dash = {}
 }
 
@@ -88,10 +88,10 @@ show_blocker :: proc(app: ^App, t: ^Tab, address: string) {
 	nav_show_view(app, t, .Blocker)
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
-	for l in collections.array_alloc_slice(&t.console) { memory.allocator_free_string(context.allocator, l) }
-	collections.array_alloc_clear(&t.console)
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, address)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, i18n.tr("Content blocker"))
+	for l in collections.to_slice(&t.console) { memory.free(l, context.allocator) }
+	collections.clear(&t.console)
+	memory.free(t.url, context.allocator); t.url = (strings.clone(address, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone(i18n.tr("Content blocker"), context.allocator) or_else "")
 	set_status(t, "about:blocker")
 	if i := strings.index_byte(address, '#'); i >= 0 {
 		frag := address[i + 1:]
@@ -116,7 +116,7 @@ section :: proc(text, id: string) {
 	if ui.row(.End) {
 		ui.space(ui.PAGE_MARGIN)
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.5)), font_size = em * 0.95})
-		if ui.tags("weak") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###sec_%s", fmt.value(strings.to_upper_alloc(context.temp_allocator, text)), fmt.value(id))) }
+		if ui.tags("weak") { ui.label(fmt.to_string("{}###sec_{}", (strings.to_upper(text, context.temp_allocator) or_else ""), id, allocator = ui.frame_allocator())) }
 	}
 	ui.hline(ui.fill())
 }
@@ -127,10 +127,10 @@ pref_row :: proc(app: ^App, label, name, id: string) {
 	v := config.bool_of(&app.prefs, name)
 	// (between the page's margins as the other rows, its words across the row: a fixed width cut the longer ones)
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.8))})
-	if ui.row(.Center, {}, fmt.printf_alloc(context.temp_allocator, "###pr_%s", fmt.value(id))) {
+	if ui.row(.Center, {}, fmt.temp("###pr_{}", id)) {
 		ui.space(ui.PAGE_MARGIN)
 		ui.next({width = ui.fill(), height = ui.pct(1)})
-		if ui.toggle(fmt.printf_alloc(context.temp_allocator, "###pt_%s", fmt.value(id)), label, &v) {
+		if ui.toggle(fmt.temp("###pt_{}", id), label, &v) {
 			config.set_from_string(&app.prefs, name, v ? "true" : "false", .User)
 			blocker.touch(&app.bl.b)
 		}
@@ -141,17 +141,17 @@ pref_row :: proc(app: ^App, label, name, id: string) {
 @(private = "file")
 fmt_bytes :: proc(n: int) -> string {
 	switch {
-	case n >= 1 << 20: return fmt.printf_alloc(context.temp_allocator, "%.1f MB", fmt.value(f64(n) / f64(1 << 20)))
-	case n >= 1 << 10: return fmt.printf_alloc(context.temp_allocator, "%.0f KB", fmt.value(f64(n) / f64(1 << 10)))
+	case n >= 1 << 20: return fmt.temp("{:.1f} MB", f64(n) / f64(1 << 20))
+	case n >= 1 << 10: return fmt.temp("{:.0f} KB", f64(n) / f64(1 << 10))
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%d B", fmt.value(n))
+	return fmt.temp("{} B", n)
 }
 
 @(private = "file")
 fmt_date :: proc(unix_s: i64) -> string {
 	if unix_s == 0 { return i18n.tr("never") }
 	lt := local_time(unix_s * MS_PER_SECOND)
-	return fmt.printf_alloc(context.temp_allocator, "%04d-%02d-%02d %02d:%02d", fmt.value(lt.year), fmt.value(lt.month), fmt.value(lt.day), fmt.value(lt.hour), fmt.value(lt.minute))
+	return fmt.temp("{:04d}-{:02d}-{:02d} {:02d}:{:02d}", lt.year, lt.month, lt.day, lt.hour, lt.minute)
 }
 
 ////////////////////////////////
@@ -178,7 +178,7 @@ blocker_page :: proc(app: ^App, t: ^Tab) {
 				_ = state; _ = count
 				if ui.tags("weak") {
 					ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
-					ui.label(tid(fmt.printf_alloc(context.temp_allocator, i18n.tr("state, filter count, total blocked", "%s · %d filters · %d blocked in all"), fmt.value(b.cfg.enabled ? i18n.tr("blocker state", "on") : i18n.tr("blocker state", "off")), fmt.value(rules), fmt.value(b.totals.blocked)), "bd_sub"))
+					ui.label(tid(fmt.temp(i18n.tr("state, filter count, total blocked", "{} · {} filters · {} blocked in all"), b.cfg.enabled ? i18n.tr("blocker state", "on") : i18n.tr("blocker state", "off"), rules, b.totals.blocked), "bd_sub"))
 				}
 				ui.space(ui.PAGE_MARGIN)
 			}
@@ -187,8 +187,8 @@ blocker_page :: proc(app: ^App, t: ^Tab) {
 			// (ui.tabs draws the row's bottom line, out of which the chosen tab rises: no rule under it, no room before the first tab)
 			if ui.row(.Start, {}, "###bd_tabs_row") {
 				if ui.tabs("###bd_tabs", labels, nil, &app.dash.tab) {
-					a := fmt.printf_alloc(context.temp_allocator, "about:blocker#%s", fmt.value(DASH_NAMES[Dash_Tab(app.dash.tab)]))
-					memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, a)
+					a := fmt.temp("about:blocker#{}", DASH_NAMES[Dash_Tab(app.dash.tab)])
+					memory.free(t.url, context.allocator); t.url = (strings.clone(a, context.allocator) or_else "")
 				}
 			}
 			ui.next({width = ui.fill(), height = ui.fill()})
@@ -230,7 +230,7 @@ tab_settings :: proc(app: ^App, t: ^Tab) {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.8))})
 		if ui.row(.Center) {
 			ui.space(ui.PAGE_MARGIN)
-			if ui.tags("weak") { cell(i18n.tr("Large media are blocked on sites that ask for it above"), "bs_lm_l", em * 28, true); cell(fmt.printf_alloc(context.temp_allocator, "%d KB (blocker.large_media_kb)", fmt.value(b.cfg.large_media_kb)), "bs_lm_v", em * 14) }
+			if ui.tags("weak") { cell(i18n.tr("Large media are blocked on sites that ask for it above"), "bs_lm_l", em * 28, true); cell(fmt.temp("{} KB (blocker.large_media_kb)", b.cfg.large_media_kb), "bs_lm_v", em * 14) }
 		}
 		section(i18n.tr("Updates"), "app.upd")
 		pref_row(app, i18n.tr("Download and update the filter lists in the background"), "blocker.update.enabled", "app.upd")
@@ -239,16 +239,16 @@ tab_settings :: proc(app: ^App, t: ^Tab) {
 			ui.space(ui.PAGE_MARGIN)
 			ui.next({width = ui.px(em * 14), height = ui.pct(1)})
 			if ui.tags("weak") { ui.label(tid(i18n.tr("Check the lists every"), "bs_int_l")) }
-			opts := []string{fmt.printf_alloc(context.temp_allocator, i18n.tr(1, "%d hour", "%d hours"), fmt.value(1)), fmt.printf_alloc(context.temp_allocator, i18n.tr(6, "%d hour", "%d hours"), fmt.value(6)), fmt.printf_alloc(context.temp_allocator, i18n.tr(12, "%d hour", "%d hours"), fmt.value(12)), fmt.printf_alloc(context.temp_allocator, i18n.tr(1, "%d day", "%d days"), fmt.value(1)), fmt.printf_alloc(context.temp_allocator, i18n.tr(3, "%d day", "%d days"), fmt.value(3)), fmt.printf_alloc(context.temp_allocator, i18n.tr(7, "%d day", "%d days"), fmt.value(7)), fmt.printf_alloc(context.temp_allocator, i18n.tr(30, "%d day", "%d days"), fmt.value(30))}
+			opts := []string{fmt.temp(i18n.tr(1, "{} hour", "{} hours"), 1), fmt.temp(i18n.tr(6, "{} hour", "{} hours"), 6), fmt.temp(i18n.tr(12, "{} hour", "{} hours"), 12), fmt.temp(i18n.tr(1, "{} day", "{} days"), 1), fmt.temp(i18n.tr(3, "{} day", "{} days"), 3), fmt.temp(i18n.tr(7, "{} day", "{} days"), 7), fmt.temp(i18n.tr(30, "{} day", "{} days"), 30)}
 			hours := []int{1, 6, 12, 24, 72, 168, 720}
 			sel := 3
 			for h, i in hours { if h == b.cfg.update_hours { sel = i } }
 			ui.next({width = ui.px(em * 9), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
-			if ui.dropdown("###bs_interval", opts, &sel) { config.set_from_string(&app.prefs, "blocker.update.interval_hours", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(hours[sel])), .User) }
+			if ui.dropdown("###bs_interval", opts, &sel) { config.set_from_string(&app.prefs, "blocker.update.interval_hours", fmt.temp("{}", hours[sel]), .User) }
 			ui.space(ui.CONTROL_GAP)
 			if ui.button("bs_update_now", i18n.tr("Update now"), lucide.REFRESH_CW, {intent = .Primary, tip = i18n.tr("Ask every enabled list for a newer version now"), width = ui.px(em * 8)}).clicked { blocker.updater_round(b, true) }
 			ui.space(ui.CONTROL_GAP)
-			if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(b.upd.status != "" ? b.upd.status : (b.upd.last_round > 0 ? fmt.printf_alloc(context.temp_allocator, i18n.tr("last check %s"), fmt.value(fmt_date(b.upd.last_round))) : i18n.tr("no check yet")), "bs_upd_st")) }
+			if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(b.upd.status != "" ? b.upd.status : (b.upd.last_round > 0 ? fmt.temp(i18n.tr("last check {}"), fmt_date(b.upd.last_round)) : i18n.tr("no check yet")), "bs_upd_st")) }
 		}
 		section(i18n.tr("Display"), "disp")
 		pref_row(app, i18n.tr("Number of blocked requests on the icon"), "blocker.badge.enabled", "badge")
@@ -303,28 +303,28 @@ tab_lists :: proc(app: ^App, t: ^Tab) {
 		ui.space(ui.CONTROL_GAP)
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.pct(1)})
-			ui.label(tid(fmt.printf_alloc(context.temp_allocator, i18n.tr("status, filters in force, build time", "%s · %d filters in force · built in %.0f ms"), fmt.value(b.upd.status != "" ? b.upd.status : i18n.tr("up to date")), fmt.value(b.engine != nil ? b.engine.rules : 0), fmt.value(b.upd.last_compile_ms)), "bl_status"))
+			ui.label(tid(fmt.temp(i18n.tr("status, filters in force, build time", "{} · {} filters in force · built in {:.0f} ms"), b.upd.status != "" ? b.upd.status : i18n.tr("up to date"), b.engine != nil ? b.engine.rules : 0, b.upd.last_compile_ms), "bl_status"))
 		}
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###bl_scroll") {
 		for group in ([6]string{"Ads", "Privacy", "Malware", "Annoyances", "Regions", "Custom"}) {
-		section(group_title(group), fmt.printf_alloc(context.temp_allocator, "lg_%s", fmt.value(group)))
-		for &l in collections.array_alloc_slice(&b.conf.lists) {
+		section(group_title(group), fmt.temp("lg_{}", group))
+		for &l in collections.to_slice(&b.conf.lists) {
 			if l.group != group { continue }
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.0))})
 			if ui.row(.Center) {
 				ui.space(ui.PAGE_MARGIN)
 				v := l.enabled
 				ui.next({width = ui.px(em * 25), height = ui.pct(1)})
-				if ui.checkbox(fmt.printf_alloc(context.temp_allocator, "###lc_%s", fmt.value(l.id)), l.title, &v) {
+				if ui.checkbox(fmt.temp("###lc_{}", l.id), l.title, &v) {
 					l.enabled = v
 					blocker.conf_save(b)
 					if v { blocker.updater_round(b, false); blocker.rebuild(b) } else { blocker.rebuild(b) }
 				}
-				cell(l.rules > 0 ? fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(l.rules)) : "–", fmt.printf_alloc(context.temp_allocator, "lr_%s", fmt.value(l.id)), em * 5.5, true, .Right)
-				cell(l.size > 0 ? fmt_bytes(l.size) : "–", fmt.printf_alloc(context.temp_allocator, "ls_%s", fmt.value(l.id)), em * 5.5, true, .Right)
-				cell(fmt_date(l.updated), fmt.printf_alloc(context.temp_allocator, "lu_%s", fmt.value(l.id)), em * 10, true, .Right)
+				cell(l.rules > 0 ? fmt.temp("{}", l.rules) : "–", fmt.temp("lr_{}", l.id), em * 5.5, true, .Right)
+				cell(l.size > 0 ? fmt_bytes(l.size) : "–", fmt.temp("ls_{}", l.id), em * 5.5, true, .Right)
+				cell(fmt_date(l.updated), fmt.temp("lu_{}", l.id), em * 10, true, .Right)
 				status := ""
 				switch {
 				case l.error != "": status = l.error
@@ -332,14 +332,14 @@ tab_lists :: proc(app: ^App, t: ^Tab) {
 				case l.state == .Queued: status = i18n.tr("waiting")
 				case l.state == .Compiling: status = i18n.tr("compiling…")
 				case l.enabled && l.size == 0: status = i18n.tr("not downloaded yet")
-				case l.invalid > 0: status = fmt.printf_alloc(context.temp_allocator, i18n.tr(int(l.invalid), "%d line not understood", "%d lines not understood"), fmt.value(l.invalid))
+				case l.invalid > 0: status = fmt.temp(i18n.tr(int(l.invalid), "{} line not understood", "{} lines not understood"), l.invalid)
 				}
 				ui.space(ui.ITEM_GAP)
 				ui.next({width = ui.fill(), height = ui.pct(1), font_size = em * 0.85})
 				l_err := l.error != ""
-				if l_err { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###le_%s", fmt.value(status), fmt.value(l.id))) } else if ui.tags("weak") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###le_%s", fmt.value(status), fmt.value(l.id))) }
-				if l.custom && ui.button((strings.concatenate(ui.frame_allocator(), []string{"###", fmt.printf_alloc(context.temp_allocator, "lx_%s", fmt.value(l.id))}) or_else ""), i18n.tr("Remove"), lucide.TRASH_2, {intent = .Danger, width = ui.px(em * 6)}).clicked {
-					id := strings.clone_or_empty(context.temp_allocator, l.id)
+				if l_err { ui.label(fmt.to_string("{}###le_{}", status, l.id, allocator = ui.frame_allocator())) } else if ui.tags("weak") { ui.label(fmt.to_string("{}###le_{}", status, l.id, allocator = ui.frame_allocator())) }
+				if l.custom && ui.button((strings.concatenate([]string{"###", fmt.temp("lx_{}", l.id)}, ui.frame_allocator()) or_else ""), i18n.tr("Remove"), lucide.TRASH_2, {intent = .Danger, width = ui.px(em * 6)}).clicked {
+					id := (strings.clone(l.id, context.temp_allocator) or_else "")
 					blocker.list_remove(b, id)
 					blocker.conf_save(b)
 					blocker.rebuild(b)
@@ -383,11 +383,11 @@ tab_lists :: proc(app: ^App, t: ^Tab) {
 
 @(private = "file")
 diagnose :: proc(text: string) {
-	memory.allocator_free_slice(context.allocator, the_app.dash.my_diag)
-	for _me0 in the_app.dash.my_errors.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.allocator_free_string(context.allocator, v) }
-	collections.map_alloc_clear(&the_app.dash.my_errors)
-	if (the_app.dash.my_errors.entries == nil) { the_app.dash.my_errors = collections.map_alloc_make(context.allocator, int, string, 0) }
-	diags := collections.array_alloc_make(context.allocator, string, 0)
+	memory.free(the_app.dash.my_diag, context.allocator)
+	for _me0 in the_app.dash.my_errors.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.free(v, context.allocator) }
+	collections.clear(&the_app.dash.my_errors)
+	if (the_app.dash.my_errors.entries == nil) { the_app.dash.my_errors = collections.map_make(int, string, 0, context.allocator) }
+	diags := collections.array_make(string, 0, context.allocator)
 	valid, ignored := 0, 0
 	line_no := 0        // 1-based, for the message
 	para := 0           // 0-based paragraph index, for the editor's underline map
@@ -403,12 +403,12 @@ diagnose :: proc(text: string) {
 		p := adblock.parse_line(t, 0, 0, context.temp_allocator)
 		if p.kind == .None {
 			ignored += 1
-			msg := fmt.printf_alloc(context.allocator, i18n.tr("line number, the line", "line %d: not understood or not supported: %s"), fmt.value(line_no), fmt.value(t[:min(len(t), 70)]))
-			if diags.count < 8 { collections.array_alloc_append(&diags, msg) }
-			collections.map_alloc_set(&the_app.dash.my_errors, para, strings.clone_or_empty(context.allocator, i18n.tr("not understood or not supported (uBlock Origin ignores it too)")))
+			msg := fmt.to_string(i18n.tr("line number, the line", "line {}: not understood or not supported: {}"), line_no, t[:min(len(t), 70)], allocator = context.allocator)
+			if diags.count < 8 { collections.append(&diags, msg) }
+			collections.set(&the_app.dash.my_errors, para, (strings.clone(i18n.tr("not understood or not supported (uBlock Origin ignores it too)"), context.allocator) or_else ""))
 		} else { valid += 1 }
 	}
-	the_app.dash.my_diag = collections.array_alloc_slice(&diags)
+	the_app.dash.my_diag = collections.to_slice(&diags)
 	the_app.dash.my_valid, the_app.dash.my_ignored = valid, ignored
 }
 
@@ -436,7 +436,7 @@ tab_my_filters :: proc(app: ^App, t: ^Tab) {
 		ui.space(ui.CONTROL_GAP)
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.pct(1)})
-			ui.label(tid(app.dash.my_dirty ? fmt.printf_alloc(context.temp_allocator, i18n.tr("filters, lines not understood", "%d filters, %d lines not understood · changes not applied"), fmt.value(app.dash.my_valid), fmt.value(app.dash.my_ignored)) : fmt.printf_alloc(context.temp_allocator, i18n.tr("filters, lines not understood", "%d filters, %d lines not understood"), fmt.value(app.dash.my_valid), fmt.value(app.dash.my_ignored)), "mf_status"))
+			ui.label(tid(app.dash.my_dirty ? fmt.temp(i18n.tr("filters, lines not understood", "{} filters, {} lines not understood · changes not applied"), app.dash.my_valid, app.dash.my_ignored) : fmt.temp(i18n.tr("filters, lines not understood", "{} filters, {} lines not understood"), app.dash.my_valid, app.dash.my_ignored), "mf_status"))
 		}
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
@@ -448,7 +448,7 @@ tab_my_filters :: proc(app: ^App, t: ^Tab) {
 	}
 	// a tooltip over an invalid line: the engine's reason for dropping it
 	if res.hover_line >= 0 {
-		if msg, bad := collections.map_alloc_get(&app.dash.my_errors, res.hover_line); bad {
+		if msg, bad := collections.get(&app.dash.my_errors, res.hover_line); bad {
 			if ui.tooltip() { ui.label(label_text(msg)) }
 		}
 	}
@@ -458,7 +458,7 @@ tab_my_filters :: proc(app: ^App, t: ^Tab) {
 		if ui.column() {
 			for d, i in app.dash.my_diag[:min(len(app.dash.my_diag), 5)] {
 				ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.5)), font_size = em * 0.88})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###mf_d%d", fmt.value(label_text(d)), fmt.value(i)))
+				ui.label(fmt.to_string("{}###mf_d{}", label_text(d), i, allocator = ui.frame_allocator()))
 			}
 		}
 	}
@@ -467,8 +467,8 @@ tab_my_filters :: proc(app: ^App, t: ^Tab) {
 @(private = "file")
 dash_apply_filters :: proc(app: ^App) {
 	b := &app.bl.b
-	memory.allocator_free_string(context.allocator, b.conf.my_filters)
-	b.conf.my_filters = strings.clone_or_empty(context.allocator, ui.text_edit_string(&app.dash.my))
+	memory.free(b.conf.my_filters, context.allocator)
+	b.conf.my_filters = (strings.clone(ui.text_edit_string(&app.dash.my), context.allocator) or_else "")
 	app.dash.my_dirty = false
 	blocker.conf_save(b)
 	blocker.rebuild(b)
@@ -491,7 +491,7 @@ tab_my_rules :: proc(app: ^App, t: ^Tab) {
 		ui.next({width = ui.px(em * 15), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 		ui.line_edit("###mr_dst", &app.dash.rule_dst, {placeholder = i18n.tr("destination host or *")})
 		ui.space(ui.CONTROL_GAP)
-		names := memory.allocator_make_slice(context.temp_allocator, string, len(blocker.DYN_TYPE_NAMES))
+		names := (memory.make_slice(string, len(blocker.DYN_TYPE_NAMES), context.temp_allocator) or_else nil)
 		for n, i in blocker.DYN_TYPE_NAMES { names[i] = n }
 		ui.next({width = ui.px(em * 8.5), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 		ui.dropdown("###mr_type", names, &app.dash.rule_type)
@@ -528,16 +528,16 @@ tab_my_rules :: proc(app: ^App, t: ^Tab) {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 			if ui.row(.Center) {
 				ui.space(ui.PAGE_MARGIN)
-				cell(r.src, fmt.printf_alloc(context.temp_allocator, "mrs_%d", fmt.value(i)), em * 11)
-				cell(r.dst, fmt.printf_alloc(context.temp_allocator, "mrd_%d", fmt.value(i)), em * 15)
-				cell(blocker.DYN_TYPE_NAMES[r.type], fmt.printf_alloc(context.temp_allocator, "mrt_%d", fmt.value(i)), em * 8.5)
+				cell(r.src, fmt.temp("mrs_{}", i), em * 11)
+				cell(r.dst, fmt.temp("mrd_{}", i), em * 15)
+				cell(blocker.DYN_TYPE_NAMES[r.type], fmt.temp("mrt_{}", i), em * 8.5)
 				ui.next({width = ui.px(em * 7), height = ui.pct(1)})
 				if r.action == .Block { ui.next({width = ui.px(em * 7), height = ui.pct(1), fg = BLOCK_RED}) } else { ui.next({width = ui.px(em * 7), height = ui.pct(1), fg = SHIELD_GREEN}) }
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###mra_%d", fmt.value(r.action == .Block ? i18n.tr("rule action", "block") : i18n.tr("rule action", "allow")), fmt.value(i)))
-				if remove_cross(fmt.printf_alloc(context.temp_allocator, "###mrx_%d", fmt.value(i)), true, em, i18n.tr("Remove this rule")).clicked { remove = i }
+				ui.label(fmt.to_string("{}###mra_{}", r.action == .Block ? i18n.tr("rule action", "block") : i18n.tr("rule action", "allow"), i, allocator = ui.frame_allocator()))
+				if remove_cross(fmt.temp("###mrx_{}", i), true, em, i18n.tr("Remove this rule")).clicked { remove = i }
 			}
 		}
-		if remove >= 0 { r := rules[remove]; blocker.dyn_set(&b.dyn, strings.clone_or_empty(context.temp_allocator, r.src), strings.clone_or_empty(context.temp_allocator, r.dst), r.type, .Noop); blocker_rules_saved() }
+		if remove >= 0 { r := rules[remove]; blocker.dyn_set(&b.dyn, (strings.clone(r.src, context.temp_allocator) or_else ""), (strings.clone(r.dst, context.temp_allocator) or_else ""), r.type, .Noop); blocker_rules_saved() }
 		if len(rules) == 0 {
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
 			if ui.tags("weak") { if ui.style({text_align = .Center}) { ui.label(tid(i18n.tr("No rule. Click the cells of the matrix in the panel of the icon, or add one above."), "mr_none")) } }
@@ -570,7 +570,7 @@ tab_whitelist :: proc(app: ^App, t: ^Tab) {
 		if i := strings.index_any(host, "/?#"); i >= 0 { host = host[:i] }
 		if ui.disabled(host == "") {
 			if ui.button("wl_btn", i18n.tr("Add"), lucide.PLUS, {intent = .Success, width = ui.px(em * 5)}).clicked || (res.committed && host != "") {
-				blocker.site_toggle(b, strings.clone_or_empty(context.temp_allocator, host), .Off, true)
+				blocker.site_toggle(b, (strings.clone(host, context.temp_allocator) or_else ""), .Off, true)
 				ui.line_edit_clear(&app.dash.wl_add)
 			}
 		}
@@ -579,24 +579,24 @@ tab_whitelist :: proc(app: ^App, t: ^Tab) {
 	}
 	ui.next({width = ui.fill(), height = ui.fill()})
 	if ui.scroll_y("###wl_scroll") {
-		hosts := collections.array_alloc_make(context.temp_allocator, string, 0)
-		for _me in b.conf.sites.entries { if _me.state != .Occupied do continue; collections.array_alloc_append(&hosts, _me.key) }
-		slice_sort_strings(collections.array_alloc_slice(&hosts))
+		hosts := collections.array_make(string, 0, context.temp_allocator)
+		for _me in b.conf.sites.entries { if _me.state != .Occupied do continue; collections.append(&hosts, _me.key) }
+		slice_sort_strings(collections.to_slice(&hosts))
 		any := false
-		for h, i in collections.array_alloc_slice(&hosts) {
-			f := collections.map_alloc_get_or_zero(&b.conf.sites, h)
+		for h, i in collections.to_slice(&hosts) {
+			f := (collections.get(&b.conf.sites, h) or_else {})
 			if f == {} { continue }
 			any = true
 			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 			if ui.row(.Center) {
 				ui.space(ui.PAGE_MARGIN)
-				cell(h, fmt.printf_alloc(context.temp_allocator, "wlh_%d", fmt.value(i)), em * 24)
-				flags := collections.array_alloc_make(context.temp_allocator, string, 0)
-				for fl in blocker.Site_Flag { if fl in f { collections.array_alloc_append(&flags, blocker.SITE_FLAG_NAMES[fl]) } }
-				cell(.Off in f ? i18n.tr("filtering off") : (strings.join(context.temp_allocator, collections.array_alloc_slice(&flags), ", ") or_else ""), fmt.printf_alloc(context.temp_allocator, "wlf_%d", fmt.value(i)), em * 40, true)
+				cell(h, fmt.temp("wlh_{}", i), em * 24)
+				flags := collections.array_make(string, 0, context.temp_allocator)
+				for fl in blocker.Site_Flag { if fl in f { collections.append(&flags, blocker.SITE_FLAG_NAMES[fl]) } }
+				cell(.Off in f ? i18n.tr("filtering off") : (strings.join(collections.to_slice(&flags), ", ", context.temp_allocator) or_else ""), fmt.temp("wlf_{}", i), em * 40, true)
 				ui.next({width = ui.fill(), height = ui.pct(1)})
 				ui.spacer(ui.fill())
-				if remove_cross(fmt.printf_alloc(context.temp_allocator, "###wlx_%d", fmt.value(i)), true, em, i18n.tr("Remove this site")).clicked {
+				if remove_cross(fmt.temp("###wlx_{}", i), true, em, i18n.tr("Remove this site")).clicked {
 					blocker.site_set_flags(b, h, {})
 					blocker.conf_save(b)
 					break
@@ -656,9 +656,9 @@ log_model :: proc(b: ^blocker.Blocker, query: string) {
 	if the_app.dash.log_pause && query == the_app.dash.log_query { return }
 	if j.version == the_app.dash.log_version && query == the_app.dash.log_query { return }
 	the_app.dash.log_version = j.version
-	memory.allocator_free_string(context.allocator, the_app.dash.log_query); the_app.dash.log_query = strings.clone_or_empty(context.allocator, query)
-	collections.array_alloc_clear(&the_app.dash.log_rows); collections.array_alloc_clear(&the_app.dash.log_ids); collections.array_alloc_clear(&the_app.dash.log_labels); collections.array_alloc_clear(&the_app.dash.log_sel)
-	q := strings.to_lower_alloc(context.temp_allocator, query)
+	memory.free(the_app.dash.log_query, context.allocator); the_app.dash.log_query = (strings.clone(query, context.allocator) or_else "")
+	collections.clear(&the_app.dash.log_rows); collections.clear(&the_app.dash.log_ids); collections.clear(&the_app.dash.log_labels); collections.clear(&the_app.dash.log_sel)
+	q := (strings.to_lower(query, context.temp_allocator) or_else "")
 	n := blocker.journal_len(j)
 	for k := n - 1; k >= 0; k -= 1 {   // newest first
 		e := blocker.journal_get(j, k)
@@ -667,11 +667,11 @@ log_model :: proc(b: ^blocker.Blocker, query: string) {
 			if e.outcome != o { continue }
 		}
 		if the_app.dash.log_type > 0 && e.type != adblock.Resource(the_app.dash.log_type - 1) { continue }
-		if q != "" && !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.url), q) && !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.rule), q) && !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.doc), q) { continue }
-		collections.array_alloc_append(&the_app.dash.log_rows, k)
-		collections.array_alloc_append(&the_app.dash.log_ids, u64(j.total) - u64(n - k))
-		collections.array_alloc_append(&the_app.dash.log_labels, e.url)
-		collections.array_alloc_append(&the_app.dash.log_sel, true)
+		if q != "" && !strings.contains((strings.to_lower(e.url, context.temp_allocator) or_else ""), q) && !strings.contains((strings.to_lower(e.rule, context.temp_allocator) or_else ""), q) && !strings.contains((strings.to_lower(e.doc, context.temp_allocator) or_else ""), q) { continue }
+		collections.append(&the_app.dash.log_rows, k)
+		collections.append(&the_app.dash.log_ids, u64(j.total) - u64(n - k))
+		collections.append(&the_app.dash.log_labels, e.url)
+		collections.append(&the_app.dash.log_sel, true)
 		if the_app.dash.log_rows.count >= 20000 { break }
 	}
 }
@@ -686,13 +686,13 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 		ui.next({width = ui.px(em * 22), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 		ui.line_edit("###lg_search", &app.dash.log_search, {placeholder = i18n.tr("Search URL, rule or document")})
 		ui.space(ui.CONTROL_GAP)
-		outs := memory.allocator_make_slice(context.temp_allocator, string, len(blocker.Outcome) + 1)
+		outs := (memory.make_slice(string, len(blocker.Outcome) + 1, context.temp_allocator) or_else nil)
 		outs[0] = i18n.tr("all outcomes")
 		for o in blocker.Outcome { outs[int(o) + 1] = outcome_name(o) }
 		ui.next({width = ui.px(em * 11), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
 		if ui.dropdown("###lg_outcome", outs, &app.dash.log_outcome) { app.dash.log_version = 0 }
 		ui.space(ui.CONTROL_GAP)
-		types := memory.allocator_make_slice(context.temp_allocator, string, 22)
+		types := (memory.make_slice(string, 22, context.temp_allocator) or_else nil)
 		types[0] = i18n.tr("all types")
 		k := 1
 		for r in adblock.Resource { if r <= .Webrtc { types[k] = adblock.resource_name(r); k += 1 } }
@@ -703,7 +703,7 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 		ui.space(ui.CONTROL_GAP)
 		if ui.button("lg_clear", i18n.tr("Clear"), lucide.TRASH_2, {intent = .Danger, width = ui.px(em * 6)}).clicked { blocker.journal_clear(&b.journal); app.dash.log_version = 0 }
 		ui.space(ui.CONTROL_GAP)
-		if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(fmt.printf_alloc(context.temp_allocator, i18n.tr("rows shown, rows in all", "%d shown of %d"), fmt.value(app.dash.log_rows.count), fmt.value(blocker.journal_len(&b.journal))), "lg_count")) }
+		if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(fmt.temp(i18n.tr("rows shown, rows in all", "{} shown of {}"), app.dash.log_rows.count, blocker.journal_len(&b.journal)), "lg_count")) }
 	}
 	log_model(b, strings.trim_space(ui.line_edit_string(&app.dash.log_search)))
 	// header
@@ -716,7 +716,7 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 	}
 	ui.hline(ui.fill())
 	ui.next({width = ui.fill(), height = ui.fill()})
-	if rows, ok := ui.vlist("###lg_list", &app.dash.log_list, collections.array_alloc_slice(&app.dash.log_ids), collections.array_alloc_slice(&app.dash.log_labels), collections.array_alloc_slice(&app.dash.log_sel)); ok {
+	if rows, ok := ui.vlist("###lg_list", &app.dash.log_list, collections.to_slice(&app.dash.log_ids), collections.to_slice(&app.dash.log_labels), collections.to_slice(&app.dash.log_sel)); ok {
 		for i in rows.first ..< rows.last {
 			e := blocker.journal_get(&b.journal, app.dash.log_rows.data[i])
 			if e == nil { continue }
@@ -725,14 +725,14 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 			if ui.parent(row.box) {
 				ui.space(ui.PAGE_MARGIN)
 				lt := local_time(e.time)
-				cell(fmt.printf_alloc(context.temp_allocator, "%02d:%02d:%02d", fmt.value(lt.hour), fmt.value(lt.minute), fmt.value(lt.second)), fmt.printf_alloc(context.temp_allocator, "lgt_%d", fmt.value(i)), em * 6.5, true)
-				cell(adblock.resource_name(e.type), fmt.printf_alloc(context.temp_allocator, "lgy_%d", fmt.value(i)), em * 6.5, true)
+				cell(fmt.temp("{:02d}:{:02d}:{:02d}", lt.hour, lt.minute, lt.second), fmt.temp("lgt_{}", i), em * 6.5, true)
+				cell(adblock.resource_name(e.type), fmt.temp("lgy_{}", i), em * 6.5, true)
 				col, tone := outcome_color(e.outcome)
 				ui.next({width = ui.px(em * 8.5), height = ui.pct(1), font_size = em * 0.92, fg = tone ? col : ui.color("text")})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###lgo_%d", fmt.value(outcome_name(e.outcome)), fmt.value(i)))
-				cell(e.url, fmt.printf_alloc(context.temp_allocator, "lgu_%d", fmt.value(i)), em * 38)
-				cell(address_host(e.doc), fmt.printf_alloc(context.temp_allocator, "lgd_%d", fmt.value(i)), em * 13, true)
-				cell(e.rule, fmt.printf_alloc(context.temp_allocator, "lgr_%d", fmt.value(i)), em * 20, true)
+				ui.label(fmt.to_string("{}###lgo_{}", outcome_name(e.outcome), i, allocator = ui.frame_allocator()))
+				cell(e.url, fmt.temp("lgu_{}", i), em * 38)
+				cell(address_host(e.doc), fmt.temp("lgd_{}", i), em * 13, true)
+				cell(e.rule, fmt.temp("lgr_{}", i), em * 20, true)
 			}
 			if row.right_clicked {
 				app.dash.log_menu = app.dash.log_rows.data[i]
@@ -761,34 +761,34 @@ journal_menu_items :: proc(app: ^App, t: ^Tab) {
 	if ui.menu_item(i18n.tr("Copy the URL"), icon = lucide.COPY).clicked { clip_set(e.url) }
 	if ui.menu_item(i18n.tr("Copy the rule"), disabled = e.rule == "", icon = lucide.COPY).clicked { clip_set(e.rule) }
 	ui.menu_separator()
-	if ui.menu_item(fmt.printf_alloc(context.temp_allocator, i18n.tr("Create an exception for %s"), fmt.value(host)), disabled = host == "", icon = lucide.SHIELD).clicked {
-		line := fmt.printf_alloc(context.temp_allocator, "@@||%s^%s", fmt.value(host), fmt.value(e.type == .Document ? "$document" : ""))
+	if ui.menu_item(fmt.temp(i18n.tr("Create an exception for {}"), host), disabled = host == "", icon = lucide.SHIELD).clicked {
+		line := fmt.temp("@@||{}^{}", host, e.type == .Document ? "$document" : "")
 		dash_add_filter(app, line)
 	}
-	if ui.menu_item(i18n.tr("Create an exception for this URL only"), disabled = e.url == "", icon = lucide.SHIELD).clicked { dash_add_filter(app, fmt.printf_alloc(context.temp_allocator, "@@%s", fmt.value(e.url))) }
-	if ui.menu_item(fmt.printf_alloc(context.temp_allocator, i18n.tr("Block %s on every site"), fmt.value(host)), disabled = host == "", icon = lucide.SHIELD).clicked { dash_add_filter(app, fmt.printf_alloc(context.temp_allocator, "||%s^", fmt.value(host))) }
-	if ui.menu_item(fmt.printf_alloc(context.temp_allocator, i18n.tr("Allow %s (dynamic rule, every site)"), fmt.value(host)), disabled = host == "", icon = lucide.SHIELD).clicked {
+	if ui.menu_item(i18n.tr("Create an exception for this URL only"), disabled = e.url == "", icon = lucide.SHIELD).clicked { dash_add_filter(app, fmt.temp("@@{}", e.url)) }
+	if ui.menu_item(fmt.temp(i18n.tr("Block {} on every site"), host), disabled = host == "", icon = lucide.SHIELD).clicked { dash_add_filter(app, fmt.temp("||{}^", host)) }
+	if ui.menu_item(fmt.temp(i18n.tr("Allow {} (dynamic rule, every site)"), host), disabled = host == "", icon = lucide.SHIELD).clicked {
 		blocker.dyn_set(&b.dyn, "*", host, .All, .Allow)
 		blocker_rules_saved()
-		announce(app, .Good, fmt.printf_alloc(context.temp_allocator, i18n.tr("Rule added: * %s * allow"), fmt.value(host)))
+		announce(app, .Good, fmt.temp(i18n.tr("Rule added: * {} * allow"), host))
 	}
 	ui.menu_separator()
-	if ui.menu_item(i18n.tr("Open the document"), disabled = e.doc == "", icon = lucide.EXTERNAL_LINK).clicked { tab_open(app, strings.clone_or_empty(context.temp_allocator, e.doc), origin = .Replay) }
+	if ui.menu_item(i18n.tr("Open the document"), disabled = e.doc == "", icon = lucide.EXTERNAL_LINK).clicked { tab_open(app, (strings.clone(e.doc, context.temp_allocator) or_else ""), origin = .Replay) }
 }
 
 dash_add_filter :: proc(app: ^App, line: string) {
 	b := &app.bl.b
-	sb := strings.allocator_builder_make(context.allocator)
-	strings.allocator_builder_append_string(&sb, b.conf.my_filters)
-	if b.conf.my_filters != "" && !strings.has_suffix(b.conf.my_filters, "\n") { strings.allocator_builder_append_byte(&sb, '\n') }
-	strings.allocator_builder_append_string(&sb, line)
-	strings.allocator_builder_append_byte(&sb, '\n')
-	memory.allocator_free_string(context.allocator, b.conf.my_filters)
-	b.conf.my_filters = strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.allocator)
+	strings.builder_write_string(&sb, b.conf.my_filters)
+	if b.conf.my_filters != "" && !strings.has_suffix(b.conf.my_filters, "\n") { strings.builder_write_byte(&sb, '\n') }
+	strings.builder_write_string(&sb, line)
+	strings.builder_write_byte(&sb, '\n')
+	memory.free(b.conf.my_filters, context.allocator)
+	b.conf.my_filters = strings.to_string(&sb)
 	app.dash.my_loaded = false
 	blocker.conf_save(b)
 	blocker.rebuild(b)
-	announce(app, .Good, fmt.printf_alloc(context.temp_allocator, i18n.tr("Filter added to My filters: %s"), fmt.value(line)))
+	announce(app, .Good, fmt.temp(i18n.tr("Filter added to My filters: {}"), line))
 }
 
 ////////////////////////////////
@@ -800,8 +800,8 @@ stat_line :: proc(label, value, id: string) {
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.7))})
 	if ui.row(.Center) {
 		ui.space(ui.PAGE_MARGIN)
-		cell(label, fmt.printf_alloc(context.temp_allocator, "stl_%s", fmt.value(id)), em * 26, true)
-		cell(value, fmt.printf_alloc(context.temp_allocator, "stv_%s", fmt.value(id)), em * 40)
+		cell(label, fmt.temp("stl_{}", id), em * 26, true)
+		cell(value, fmt.temp("stv_{}", id), em * 40)
 	}
 }
 
@@ -812,20 +812,20 @@ tab_statistics :: proc(app: ^App, t: ^Tab) {
 	if ui.scroll_y("###st_scroll") {
 		section(i18n.tr("Since"), "since")
 		stat_line(i18n.tr("Counting since"), fmt_date(b.totals.since), "since")
-		stat_line(i18n.tr("Pages loaded"), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(b.totals.pages)), "pages")
-		stat_line(i18n.tr("Requests blocked"), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(b.totals.blocked)), "blocked")
-		stat_line(fmt.printf_alloc(context.temp_allocator, "  %s", fmt.value(i18n.tr("of which answered with a stand-in"))), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(b.totals.redirected)), "red")
-		stat_line(i18n.tr("Requests allowed"), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(b.totals.allowed)), "allowed")
-		stat_line(i18n.tr("URLs cleaned of tracking parameters"), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(b.totals.rewritten)), "rewritten")
+		stat_line(i18n.tr("Pages loaded"), fmt.temp("{}", b.totals.pages), "pages")
+		stat_line(i18n.tr("Requests blocked"), fmt.temp("{}", b.totals.blocked), "blocked")
+		stat_line(fmt.temp("  {}", i18n.tr("of which answered with a stand-in")), fmt.temp("{}", b.totals.redirected), "red")
+		stat_line(i18n.tr("Requests allowed"), fmt.temp("{}", b.totals.allowed), "allowed")
+		stat_line(i18n.tr("URLs cleaned of tracking parameters"), fmt.temp("{}", b.totals.rewritten), "rewritten")
 		total := b.totals.blocked + b.totals.allowed
-		if total > 0 { stat_line(i18n.tr("Share of requests blocked"), fmt.printf_alloc(context.temp_allocator, "%.1f %%", fmt.value(100 * f64(b.totals.blocked) / f64(total))), "share") }
+		if total > 0 { stat_line(i18n.tr("Share of requests blocked"), fmt.temp("{:.1f} %", 100 * f64(b.totals.blocked) / f64(total)), "share") }
 		section(i18n.tr("Filter engine"), "engine")
 		if b.engine != nil {
-			stat_line(i18n.tr("Filters in force"), fmt.printf_alloc(context.temp_allocator, i18n.tr("total, network, cosmetic", "%d (network %d, cosmetic %d)"), fmt.value(b.engine.rules), fmt.value(adblock.engine_filter_count(b.engine.engine)), fmt.value(adblock.engine_cosmetic_count(b.engine.engine))), "rules")
+			stat_line(i18n.tr("Filters in force"), fmt.temp(i18n.tr("total, network, cosmetic", "{} (network {}, cosmetic {})"), b.engine.rules, adblock.engine_filter_count(b.engine.engine), adblock.engine_cosmetic_count(b.engine.engine)), "rules")
 			stat_line(i18n.tr("Index size"), fmt_bytes(adblock.engine_size(b.engine.engine)), "size")
-			stat_line(i18n.tr("Built in"), fmt.printf_alloc(context.temp_allocator, i18n.tr("%.0f ms (on a background thread; start-up loads the cache)"), fmt.value(b.upd.last_compile_ms)), "built")
+			stat_line(i18n.tr("Built in"), fmt.temp(i18n.tr("{:.0f} ms (on a background thread; start-up loads the cache)"), b.upd.last_compile_ms), "built")
 			for s in b.engine.sources {
-				stat_line(fmt.printf_alloc(context.temp_allocator, "  %s", fmt.value(s.name)), fmt.printf_alloc(context.temp_allocator, i18n.tr("network, cosmetic, lines not understood", "%d network · %d cosmetic · %d lines not understood"), fmt.value(s.net), fmt.value(s.cosmetic), fmt.value(s.invalid)), fmt.printf_alloc(context.temp_allocator, "src%d", fmt.value(s.id)))
+				stat_line(fmt.temp("  {}", s.name), fmt.temp(i18n.tr("network, cosmetic, lines not understood", "{} network · {} cosmetic · {} lines not understood"), s.net, s.cosmetic, s.invalid), fmt.temp("src{}", s.id))
 			}
 		}
 	}

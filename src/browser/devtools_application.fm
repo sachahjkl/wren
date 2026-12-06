@@ -51,7 +51,7 @@ application_destroy :: proc() {
 	dt_list_destroy(&a.value_list)
 	dt_filter_destroy(&a.filter)
 	ui.line_edit_destroy(&a.field)
-	memory.allocator_free_string(context.allocator, a.sel); memory.allocator_free_string(context.allocator, a.edit_key); memory.allocator_free_string(context.allocator, a.menu_key); memory.allocator_free_string(context.allocator, a.menu_value); memory.allocator_free_string(context.allocator, a.menu_dom); memory.allocator_free_string(context.allocator, a.menu_path); memory.allocator_free_string(context.allocator, a.menu_name)
+	memory.free(a.sel, context.allocator); memory.free(a.edit_key, context.allocator); memory.free(a.menu_key, context.allocator); memory.free(a.menu_value, context.allocator); memory.free(a.menu_dom, context.allocator); memory.free(a.menu_path, context.allocator); memory.free(a.menu_name, context.allocator)
 	a^ = {}
 }
 
@@ -60,27 +60,27 @@ App_Row :: struct { key, value, domain, path: string, expires: i64, size: int, h
 
 @(private = "file")
 rows_of :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) -> (rows: []App_Row, ok: bool, why: string) {
-	out := collections.array_alloc_make(context.temp_allocator, App_Row, 64)
+	out := collections.array_make(App_Row, 64, context.temp_allocator)
 	host := t.page != nil ? t.page.env.location.host : ""
 	switch a.area {
 	case .Local, .Session:
 		items, good := page.dev_storage_items(t.page, a.area == .Session)
 		if !good { return nil, false, "This page may not use web storage (an opaque origin, or it is turned off in about:config)." }
-		for it in items { collections.array_alloc_append(&out, App_Row{key = it.key, value = it.value, size = len(it.key) + len(it.value)}) }
+		for it in items { collections.append(&out, App_Row{key = it.key, value = it.value, size = len(it.key) + len(it.value)}) }
 	case .Cookies:
 		for c in cookies.all(&app.profile.jar) {
-			if host == "" || !(c.domain == host || strings.has_suffix(host, (strings.concatenate(context.temp_allocator, []string{".", c.domain}) or_else ""))) { continue }
+			if host == "" || !(c.domain == host || strings.has_suffix(host, (strings.concatenate([]string{".", c.domain}, context.temp_allocator) or_else ""))) { continue }
 			ss := "None"
 			#partial switch c.same_site { case .Lax: ss = "Lax"; case .Strict: ss = "Strict" }
-			collections.array_alloc_append(&out, App_Row{key = c.name, value = c.value, domain = c.domain, path = c.path, expires = c.expires_ms, size = len(c.name) + len(c.value),
+			collections.append(&out, App_Row{key = c.name, value = c.value, domain = c.domain, path = c.path, expires = c.expires_ms, size = len(c.name) + len(c.value),
 				http_only = c.http_only, secure = c.secure, session = c.expires_ms == 0, same_site = ss})
 		}
 	}
-	return collections.array_alloc_slice(&out), true, ""
+	return collections.to_slice(&out), true, ""
 }
 
 @(private = "file")
-row_id :: proc(r: App_Row) -> string { return r.domain == "" ? r.key : fmt.printf_alloc(context.temp_allocator, "%s\x00%s\x00%s", fmt.value(r.key), fmt.value(r.domain), fmt.value(r.path)) }
+row_id :: proc(r: App_Row) -> string { return r.domain == "" ? r.key : fmt.temp("{}\x00{}\x00{}", r.key, r.domain, r.path) }
 
 @(private = "file")
 area_title :: proc(a: App_Area) -> string {
@@ -102,7 +102,7 @@ count_of :: proc(app: ^App, t: ^Tab, a: App_Area) -> int {
 	case .Cookies:
 		host := t.page.env.location.host
 		n := 0
-		for c in cookies.all(&app.profile.jar) { if c.domain == host || strings.has_suffix(host, (strings.concatenate(context.temp_allocator, []string{".", c.domain}) or_else "")) { n += 1 } }
+		for c in cookies.all(&app.profile.jar) { if c.domain == host || strings.has_suffix(host, (strings.concatenate([]string{".", c.domain}, context.temp_allocator) or_else "")) { n += 1 } }
 		return n
 	}
 	return 0
@@ -129,10 +129,10 @@ application_panel :: proc(app: ^App, t: ^Tab) {
 			}, nil)
 			for ar in App_Area {
 				d := ui.frame_new(Side_Draw)
-				d.label, d.count, d.on = area_title(ar), dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(count_of(app, t, ar)))), a.area == ar
+				d.label, d.count, d.on = area_title(ar), dt_frame_str(fmt.temp("{}", count_of(app, t, ar))), a.area == ar
 				d.icon = ar == .Cookies ? .Cookie : .Database
 				ui.next({width = ui.fill(), height = ui.px(app.dtm.row + dt_px(2)), cursor = .Arrow})
-				sb := ui.build_box({.Clickable, .Focusable}, fmt.printf_alloc(context.temp_allocator, "###dt_app_s%d", fmt.value(int(ar))))
+				sb := ui.build_box({.Clickable, .Focusable}, fmt.temp("###dt_app_s{}", int(ar)))
 				sig := ui.signal(sb)
 				d.hot = sig.hovering
 				sb.custom, sb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
@@ -158,7 +158,7 @@ application_panel :: proc(app: ^App, t: ^Tab) {
 			ui.custom("###dt_app_org", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 				s := (^string)(user)^
 				dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs * 0.92, b.rect.min.x + dt_px(10), b.rect.min.y + the_app.dtm.row * 0.5, the_app.dtc.text, s, b.rect.max.x - b.rect.min.x - dt_px(14))
-			}, (proc(_alloc: Allocator, _val: string) -> ^string { _p := memory.allocator_new(_alloc, string); if _p != nil do _p^ = _val; return _p })(ui.frame_allocator(), dt_frame_str(t.page.env.location.href)))
+			}, (memory.new_clone(dt_frame_str(t.page.env.location.href), ui.frame_allocator()) or_else nil))
 		}
 		ui.next({width = ui.px(app.dtm.line), height = ui.fill(), bg = app.dtc.border})
 		ui.build_box({.Draw_Background}, "###dt_app_rule")
@@ -178,7 +178,7 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 		if dt_btn("###dt_app_refresh", .Refresh, tooltip = "Refresh").clicked { app_invalidate(app, .Chrome) }
 		if dt_btn("###dt_app_add", .Plus, tooltip = "Add an item", enabled = ok && a.area != .Cookies).clicked { begin_new_item(a) }
 		if dt_btn("###dt_app_del", .Trash, tooltip = "Delete the chosen item", shortcut = "Del", enabled = a.has_sel).clicked { delete_selected(app, t, a, rows) }
-		if dt_btn("###dt_app_clear", .Clear, tooltip = fmt.printf_alloc(context.temp_allocator, "Clear all %s", fmt.value(area_title(a.area))), enabled = len(rows) > 0).clicked { clear_area(app, t, a) }
+		if dt_btn("###dt_app_clear", .Clear, tooltip = fmt.temp("Clear all {}", area_title(a.area)), enabled = len(rows) > 0).clicked { clear_area(app, t, a) }
 		dt_vsep("###dt_app_b0")
 		ui.next({width = ui.fill(), height = ui.px(app.dtm.bar), axis = .X, cross = .Center})
 		if ui.row(.Center, {}, "###dt_app_fw") { dt_find_here(.Application, dt_search("###dt_app_filter", &a.filter, "Filter by key or value", 0, false), &a.filter) }
@@ -186,10 +186,10 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 	}
 	if !ok { dt_empty("###dt_app_unavail", .Lock, "Storage is not available", why); return }
 	dt_filter_prepare(&a.filter)
-	vis := collections.array_alloc_make(context.temp_allocator, int, len(rows))
+	vis := collections.array_make(int, len(rows), context.temp_allocator)
 	for r, i in rows {
 		if dt_filter_active(&a.filter) && !dt_filter_match(&a.filter, r.key) && !dt_filter_match(&a.filter, r.value) { continue }
-		collections.array_alloc_append(&vis, i)
+		collections.append(&vis, i)
 	}
 	cookie_cols := a.area == .Cookies
 	// the header
@@ -197,7 +197,7 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 	widths := app_widths(a.area, max(w - dt_px(210), dt_px(260)))
 	app_header(a, widths)
 	if vis.count == 0 {
-		dt_empty("###dt_app_empty", cookie_cols ? .Cookie : .Database, len(rows) == 0 ? fmt.printf_alloc(context.temp_allocator, "No %s", fmt.value(strings.to_lower_alloc(context.temp_allocator, area_title(a.area)))) : "No item matches the filter",
+		dt_empty("###dt_app_empty", cookie_cols ? .Cookie : .Database, len(rows) == 0 ? fmt.temp("No {}", (strings.to_lower(area_title(a.area), context.temp_allocator) or_else "")) : "No item matches the filter",
 			len(rows) == 0 ? "Items the page stores appear here. Use + to add one." : "Clear the filter to see every item.")
 		return
 	}
@@ -218,20 +218,20 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 				d.selected = a.has_sel && a.sel == id
 				d.focused = a.list.focused
 				ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-				rb := ui.build_box({.Clickable}, fmt.printf_alloc(context.temp_allocator, "###ar%d", fmt.value(vis.data[k])))
+				rb := ui.build_box({.Clickable}, fmt.temp("###ar{}", vis.data[k]))
 				sig := ui.signal(rb)
 				d.hot = sig.hovering
 				rb.custom, rb.custom_user = cell_paint, d
-				if sig.pressed { memory.allocator_free_string(context.allocator, a.sel); a.sel = strings.clone_or_empty(context.allocator, id); a.has_sel = true; a.list.sel = k; ui.set_focus(a.list.key) }
+				if sig.pressed { memory.free(a.sel, context.allocator); a.sel = (strings.clone(id, context.allocator) or_else ""); a.has_sel = true; a.list.sel = k; ui.set_focus(a.list.key) }
 				if sig.double_clicked && a.area != .Cookies || (sig.double_clicked && a.area == .Cookies) {
 					col := sig.mouse.x < widths[0] ? 0 : 1
 					if a.area == .Cookies && col == 0 { col = 1 }
 					begin_edit(a, r, col)
 				}
 				if sig.right_clicked {
-					memory.allocator_free_string(context.allocator, a.sel); a.sel = strings.clone_or_empty(context.allocator, id); a.has_sel = true
-					memory.allocator_free_string(context.allocator, a.menu_key); memory.allocator_free_string(context.allocator, a.menu_value); memory.allocator_free_string(context.allocator, a.menu_dom); memory.allocator_free_string(context.allocator, a.menu_path); memory.allocator_free_string(context.allocator, a.menu_name)
-					a.menu_key, a.menu_value, a.menu_dom, a.menu_path, a.menu_name = strings.clone_or_empty(context.allocator, id), strings.clone_or_empty(context.allocator, r.value), strings.clone_or_empty(context.allocator, r.domain), strings.clone_or_empty(context.allocator, r.path), strings.clone_or_empty(context.allocator, r.key)
+					memory.free(a.sel, context.allocator); a.sel = (strings.clone(id, context.allocator) or_else ""); a.has_sel = true
+					memory.free(a.menu_key, context.allocator); memory.free(a.menu_value, context.allocator); memory.free(a.menu_dom, context.allocator); memory.free(a.menu_path, context.allocator); memory.free(a.menu_name, context.allocator)
+					a.menu_key, a.menu_value, a.menu_dom, a.menu_path, a.menu_name = (strings.clone(id, context.allocator) or_else ""), (strings.clone(r.value, context.allocator) or_else ""), (strings.clone(r.domain, context.allocator) or_else ""), (strings.clone(r.path, context.allocator) or_else ""), (strings.clone(r.key, context.allocator) or_else "")
 					ui.menu_open(menu_key, ui.mouse_pos())
 				}
 			}
@@ -244,7 +244,7 @@ app_table :: proc(app: ^App, t: ^Tab, a: ^Dev_Application) {
 	if a.list.focused && !a.editing {
 		if dt_list_keys(&a.list, vis.count, 10) {
 			r := rows[vis.data[clamp(a.list.sel, 0, vis.count - 1)]]
-			memory.allocator_free_string(context.allocator, a.sel); a.sel = strings.clone_or_empty(context.allocator, row_id(r)); a.has_sel = true
+			memory.free(a.sel, context.allocator); a.sel = (strings.clone(row_id(r), context.allocator) or_else ""); a.has_sel = true
 		}
 		if ui.key_press(.Delete) && a.has_sel { delete_selected(app, t, a, rows) }
 		if ui.key_press(.C, {.Ctrl}) && a.has_sel { for r in rows { if row_id(r) == a.sel { clip_set(r.value) } } }
@@ -303,12 +303,12 @@ cell_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		n = 7
 		cells[2], cells[3] = d.r.domain, d.r.path
 		cells[4] = d.r.session ? "Session" : dt_frame_str(expiry_text(d.r.expires))
-		cells[5] = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(d.r.size)))
-		flags := strings.allocator_builder_make(context.temp_allocator)
-		if d.r.http_only { strings.allocator_builder_append_string(&flags, "HttpOnly ") }
-		if d.r.secure { strings.allocator_builder_append_string(&flags, "Secure ") }
-		if d.r.same_site != "None" { strings.allocator_builder_append_string(&flags, d.r.same_site) }
-		cells[6] = dt_frame_str(strings.trim_space(strings.allocator_builder_to_string(&flags)))
+		cells[5] = dt_frame_str(fmt.temp("{}", d.r.size))
+		flags := strings.builder_make(0, context.temp_allocator)
+		if d.r.http_only { strings.builder_write_string(&flags, "HttpOnly ") }
+		if d.r.secure { strings.builder_write_string(&flags, "Secure ") }
+		if d.r.same_site != "None" { strings.builder_write_string(&flags, d.r.same_site) }
+		cells[6] = dt_frame_str(strings.trim_space(strings.to_string(&flags)))
 	}
 	for i in 0 ..< n {
 		if i > 0 { draw.rect(dc, {{x, r.min.y}, {x + the_app.dtm.line, r.max.y}}, with_alpha(the_app.dtc.border_soft, 0.5)) }
@@ -326,11 +326,11 @@ expiry_text :: proc(ms: i64) -> string {
 	if ms <= now { return "expired" }
 	secs := (ms - now) / MS_PER_SECOND
 	switch {
-	case secs < SECONDS_PER_HOUR: return fmt.printf_alloc(context.temp_allocator, "in %d min", fmt.value(secs / SECONDS_PER_MINUTE + 1))
-	case secs < SECONDS_PER_DAY: return fmt.printf_alloc(context.temp_allocator, "in %d h", fmt.value(secs / SECONDS_PER_HOUR))
-	case secs < SECONDS_PER_DAY * 400: return fmt.printf_alloc(context.temp_allocator, "in %d days", fmt.value(secs / SECONDS_PER_DAY))
+	case secs < SECONDS_PER_HOUR: return fmt.temp("in {} min", secs / SECONDS_PER_MINUTE + 1)
+	case secs < SECONDS_PER_DAY: return fmt.temp("in {} h", secs / SECONDS_PER_HOUR)
+	case secs < SECONDS_PER_DAY * 400: return fmt.temp("in {} days", secs / SECONDS_PER_DAY)
 	}
-	return fmt.printf_alloc(context.temp_allocator, "in %d years", fmt.value(secs / (SECONDS_PER_DAY * 365)))
+	return fmt.temp("in {} years", secs / (SECONDS_PER_DAY * 365))
 }
 
 @(private = "file")
@@ -345,7 +345,7 @@ value_pane :: proc(a: ^Dev_Application, r: App_Row, h: f32) {
 		lang := Syn_Lang.Plain
 		t0 := strings.trim_space(text)
 		if len(t0) > 1 && (t0[0] == '{' || t0[0] == '[') { lang = .JSON }
-		lines := strings.split_lines_alloc(context.temp_allocator, text)
+		lines := (strings.split_lines(text, context.temp_allocator) or_else nil)
 		n := min(len(lines), 200)
 		if lst, ok := dt_list("###dt_app_vlist", &a.value_list, n, the_app.dtm.row, nil, ui.fill(), ui.fill()); ok {
 			for k in lst.first ..< lst.last {
@@ -354,7 +354,7 @@ value_pane :: proc(a: ^Dev_Application, r: App_Row, h: f32) {
 				if len(ln) > 1500 { ln = ln[:1500] }
 				ld.text, ld.lang = dt_frame_str(ln), lang
 				ui.next({width = ui.fill(), height = ui.px(the_app.dtm.row), cursor = .Text})
-				rb := ui.build_box({}, fmt.printf_alloc(context.temp_allocator, "###avl%d", fmt.value(k)))
+				rb := ui.build_box({}, fmt.temp("###avl{}", k))
 				rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 					d := (^Line_Draw_App)(user)
 					dt_runs(dc, the_app.dtm.mono, the_app.dtm.mono_fs, b.rect.min.x + dt_px(10), (b.rect.min.y + b.rect.max.y) * 0.5, syn_runs(d.text, d.lang), b.rect.max.x - dt_px(6))
@@ -370,16 +370,16 @@ Line_Draw_App :: struct { text: string, lang: Syn_Lang }
 @(private = "file")
 begin_edit :: proc(a: ^Dev_Application, r: App_Row, col: int) {
 	a.editing, a.edit_col, a.focus_set, a.edit_age, a.edit_new = true, col, true, 0, false
-	memory.allocator_free_string(context.allocator, a.edit_key)
-	a.edit_key = strings.clone_or_empty(context.allocator, row_id(r))
+	memory.free(a.edit_key, context.allocator)
+	a.edit_key = (strings.clone(row_id(r), context.allocator) or_else "")
 	ui.line_edit_set(&a.field, col == 0 ? r.key : r.value)
 }
 
 @(private = "file")
 begin_new_item :: proc(a: ^Dev_Application) {
 	a.editing, a.edit_col, a.focus_set, a.edit_age, a.edit_new = true, 0, true, 0, true
-	memory.allocator_free_string(context.allocator, a.edit_key)
-	a.edit_key = strings.clone_or_empty(context.allocator, "")
+	memory.free(a.edit_key, context.allocator)
+	a.edit_key = (strings.clone("", context.allocator) or_else "")
 	ui.line_edit_clear(&a.field)
 }
 
@@ -400,19 +400,19 @@ app_edit_row :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, r: App_Row, widths
 @(private = "file")
 commit_app_edit :: proc(app: ^App, t: ^Tab, a: ^Dev_Application, r: App_Row) {
 	defer { a.editing = false; app_invalidate(app, .Chrome) }
-	text := strings.clone_or_empty(context.temp_allocator, ui.line_edit_string(&a.field))
+	text := (strings.clone(ui.line_edit_string(&a.field), context.temp_allocator) or_else "")
 	if t.page == nil { return }
 	switch a.area {
 	case .Local, .Session:
 		sess := a.area == .Session
 		if a.edit_new {
-			if text != "" { page.dev_storage_set(t.page, sess, text, ""); memory.allocator_free_string(context.allocator, a.sel); a.sel = strings.clone_or_empty(context.allocator, text); a.has_sel = true; a.editing = true; a.edit_new = false; a.edit_col = 1; memory.allocator_free_string(context.allocator, a.edit_key); a.edit_key = strings.clone_or_empty(context.allocator, text); ui.line_edit_clear(&a.field); a.focus_set = true; a.edit_age = 0 }
+			if text != "" { page.dev_storage_set(t.page, sess, text, ""); memory.free(a.sel, context.allocator); a.sel = (strings.clone(text, context.allocator) or_else ""); a.has_sel = true; a.editing = true; a.edit_new = false; a.edit_col = 1; memory.free(a.edit_key, context.allocator); a.edit_key = (strings.clone(text, context.allocator) or_else ""); ui.line_edit_clear(&a.field); a.focus_set = true; a.edit_age = 0 }
 			return
 		}
 		if a.edit_col == 1 { page.dev_storage_set(t.page, sess, r.key, text) } else if text != "" && text != r.key {
 			page.dev_storage_set(t.page, sess, text, r.value)
 			page.dev_storage_remove(t.page, sess, r.key)
-			memory.allocator_free_string(context.allocator, a.sel); a.sel = strings.clone_or_empty(context.allocator, text)
+			memory.free(a.sel, context.allocator); a.sel = (strings.clone(text, context.allocator) or_else "")
 		}
 	case .Cookies:
 		if a.edit_col == 1 { cookies.set_value(&app.profile.jar, r.key, r.domain, r.path, text) }

@@ -35,10 +35,10 @@ main :: proc() {
 		out := len(args) >= 2 ? args[1] : "site/docs/wpt-chart.svg"
 		svg := build_wpt_chart(".")
 		if err := os.write_entire_file(out, transmute([]u8)svg); !err {
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "docsite: cannot write %s: %v\n", fmt.value(out), fmt.value(err)))
-			os.exit_process(1)
+			_ = os.write_standard_error(fmt.to_string("docsite: cannot write {}: {}\n", out, err))
+			os.exit(1)
 		}
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "docsite: wrote %s\n", fmt.value(out)))
+		_ = os.write_standard_output(fmt.to_string("docsite: wrote {}\n", out))
 		return
 	}
 	check_only := false
@@ -47,16 +47,16 @@ main :: proc() {
 		case "-check": check_only = true
 		case "-chart-update": chart_update = true
 		case:
-			_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "docsite: unknown argument %s (usage: docsite [-check] [-chart-update] | docsite -chart out.svg)\n", fmt.value(a)))
-			os.exit_process(2)
+			_ = os.write_standard_error(fmt.to_string("docsite: unknown argument {} (usage: docsite [-check] [-chart-update] | docsite -chart out.svg)\n", a))
+			os.exit(2)
 		}
 	}
 
 	docs = wren_docs(check_only)
-	classic_keep = collections.map_alloc_make(context.allocator, string, bool, 0)
-	if !tk_site.build_docs(&docs) { os.exit_process(1) }
+	classic_keep = collections.map_make(string, bool, 0, context.allocator)
+	if !tk_site.build_docs(&docs) { os.exit(1) }
 	// the classic docs search with the modern docs' index
-	emit(strings.join(context.allocator, []string{CLASSIC_DIR, "docs/search.js"}, "/") or_else "", tk_site.search_js(CLASSIC_SEARCH_INDEX))
+	emit(strings.join([]string{CLASSIC_DIR, "docs/search.js"}, "/", context.allocator) or_else "", tk_site.search_js(CLASSIC_SEARCH_INDEX))
 	// the releases timeline of the site's changelog page, then the classic pages made of the site's pages
 	releases := read_releases()
 	build_changelog_page(releases)
@@ -64,23 +64,23 @@ main :: proc() {
 	tk_site.prune_generated(&docs.writer, CLASSIC_DIR, classic_keep)
 
 	if docs.writer.problems > 0 {
-		if check_only { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "docsite: %d generated file(s) out of date: run docsite (wrentool docs)\n", fmt.value(docs.writer.problems))) }
-		os.exit_process(1)
+		if check_only { _ = os.write_standard_error(fmt.to_string("docsite: {} generated file(s) out of date: run docsite (wrentool docs)\n", docs.writer.problems)) }
+		os.exit(1)
 	}
-	if !check_only { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "docsite: %d file(s) written, site/docs is up to date\n", fmt.value(docs.writer.written))) }
+	if !check_only { _ = os.write_standard_output(fmt.to_string("docsite: {} file(s) written, site/docs is up to date\n", docs.writer.written)) }
 	dead, pages := tk_site.check_links(SITE_DIR, {not_files = {"wren-"}, folders = true})
 	if len(dead) > 0 {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "docsite: %d dead link(s)/anchor(s) in site/:\n", fmt.value(len(dead))))
-		for d in dead { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %s\n", fmt.value(d))) }
-		os.exit_process(1)
+		_ = os.write_standard_output(fmt.to_string("docsite: {} dead link(s)/anchor(s) in site/:\n", len(dead)))
+		for d in dead { _ = os.write_standard_output(fmt.to_string("  {}\n", d)) }
+		os.exit(1)
 	}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "docsite: %d pages of site/, every link, file and anchor resolves\n", fmt.value(pages)))
+	_ = os.write_standard_output(fmt.to_string("docsite: {} pages of site/, every link, file and anchor resolves\n", pages))
 }
 
 // Wren's documentation site. wren-https:, wren-http: and wren-about: are the schemes that open a link in Wren
 // (docs/desktop-integration.md): not files of the site.
 wren_docs :: proc(check_only: bool) -> tk_site.Docs {
-	header := strings.allocator_builder_make(context.allocator)
+	header := strings.builder_make(0, context.allocator)
 	write_header(&header, "Docs")
 	return {
 		source     = DOCS_DIR,
@@ -92,17 +92,17 @@ wren_docs :: proc(check_only: bool) -> tk_site.Docs {
 		note       = GENERATED_NOTE,
 		// icons and CSS live at the site root
 		head       = "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/img/logo-32.png\">\n<link rel=\"stylesheet\" href=\"/style.css\">\n<link rel=\"stylesheet\" href=\"/docs/docs.css\">\n",
-		header     = strings.allocator_builder_to_string(&header),
+		header     = strings.to_string(&header),
 		footer     = proc(d: ^tk_site.Docs, p: ^tk_site.Doc_Page) -> string {
-			b := strings.allocator_builder_make(context.allocator)
-			write_footer(&b, (strings.concatenate(context.temp_allocator, []string{"/classic", tk_site.docs_page_url(p.out_rel)}) or_else ""))
-			return strings.allocator_builder_to_string(&b)
+			b := strings.builder_make(0, context.allocator)
+			write_footer(&b, (strings.concatenate([]string{"/classic", tk_site.docs_page_url(p.out_rel)}, context.temp_allocator) or_else ""))
+			return strings.to_string(&b)
 		},
 		expand     = proc(d: ^tk_site.Docs, p: ^tk_site.Doc_Page, source: string) -> string { return apply_directives(source) },
 		rendered   = proc(d: ^tk_site.Docs, p: ^tk_site.Doc_Page, body: ^tk_site.Markdown) {
-			page := (strings.concatenate(context.allocator, []string{"docs/", p.out_rel}) or_else "")
-			emit(strings.join(context.allocator, []string{CLASSIC_DIR, page}, "/") or_else "", tk_site.site_relative(classic_doc_page(p, body), page))
-			collections.map_alloc_set(&classic_keep, page, true)
+			page := (strings.concatenate([]string{"docs/", p.out_rel}, context.allocator) or_else "")
+			emit(strings.join([]string{CLASSIC_DIR, page}, "/", context.allocator) or_else "", tk_site.site_relative(classic_doc_page(p, body), page))
+			collections.set(&classic_keep, page, true)
 		},
 		languages  = LANGUAGES[:],
 		css        = {note = "/* Generated by src/tools/docsite. Layers over style.css. */", bar = 54, theme = DOCS_THEME, extra = DOCS_CHART_CSS},
@@ -159,18 +159,18 @@ apply_directives :: proc(source: string) -> string {
 	out := source
 	if strings.contains(out, "<!-- docsite:chart -->") {
 		chart := build_wpt_chart(".")
-		block := (strings.concatenate(context.allocator, []string{"<figure class=\"doc-chart\">\n", chart, "\n<figcaption>Passing WPT subtests of Wren over time, rebuilt from the git history.</figcaption>\n</figure>"}) or_else "")
-		out, _ = strings.replace_all(context.allocator, out, "<!-- docsite:chart -->", block)
+		block := (strings.concatenate([]string{"<figure class=\"doc-chart\">\n", chart, "\n<figcaption>Passing WPT subtests of Wren over time, rebuilt from the git history.</figcaption>\n</figure>"}, context.allocator) or_else "")
+		out, _ = strings.replace_all(out, "<!-- docsite:chart -->", block, context.allocator)
 	}
 	if strings.contains(out, "<!-- docsite:wpt-table -->") {
-		out, _ = strings.replace_all(context.allocator, out, "<!-- docsite:wpt-table -->", build_wpt_table(".", "build/wpt/report.md"))
+		out, _ = strings.replace_all(out, "<!-- docsite:wpt-table -->", build_wpt_table(".", "build/wpt/report.md"), context.allocator)
 	}
 	return out
 }
 
 // The site's top bar, with "Docs" marked current here. Kept in step with site/*.html by hand (the brief owns those).
-write_header :: proc(b: ^strings.Allocator_Builder, current: string) {
-	ws := strings.allocator_builder_append_string
+write_header :: proc(b: ^strings.Builder, current: string) {
+	ws := strings.builder_write_string
 	ws(b, "<header class=\"top\">\n<div class=\"wrap\">\n")
 	ws(b, "<a class=\"brand\" href=\"/\"><img src=\"/img/logo-64.png\" alt=\"\" width=\"30\" height=\"30\">Wren</a>\n")
 	ws(b, "<input class=\"menu-check\" type=\"checkbox\" id=\"menu\">\n")
@@ -201,8 +201,8 @@ write_header :: proc(b: ^strings.Allocator_Builder, current: string) {
 }
 
 // `classic` is the address of the page's classic presentation.
-write_footer :: proc(b: ^strings.Allocator_Builder, classic: string) {
-	ws := strings.allocator_builder_append_string
+write_footer :: proc(b: ^strings.Builder, classic: string) {
+	ws := strings.builder_write_string
 	ws(b, "<footer class=\"site-foot\">\n<div class=\"wrap\">\n")
 	ws(b, "<p class=\"foot-line\">Wren · Web browser · by ")
 	ws(b, "<span class=\"maker\"><img src=\"/img/froment-software-64.png\" alt=\"\" width=\"16\" height=\"16\"><a href=\"https://froment.software\">Froment Software</a></span></p>\n")

@@ -43,28 +43,28 @@ first :: proc(t: ^testing.T, profile: string, address: string = "about:config") 
 // A later start, as a person's: hidden too, no channel asked for; it ends by itself when it hands over.
 @(private = "file")
 later :: proc(t: ^testing.T, exe, profile: string, env: []string, extra: ..string) -> ^e2e.Program {
-	args := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&args, []string{exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
-	collections.array_alloc_append_slice(&args, extra)
-	return e2e.program(t, collections.array_alloc_slice(&args), {env = env})
+	args := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&args, []string{exe, "--hidden", "--profile", profile, "--pref", RESTORE_PREF, "--pref", "blocker.update.enabled=false", "--pref", "blocker.welcome_toast=false"})
+	collections.append_slice(&args, extra)
+	return e2e.program(t, collections.to_slice(&args), {env = env})
 }
 
 @(private = "file")
 tabs_of :: proc(p: ^e2e.Wren_Process) -> string {
 	targets, _ := api.targets(p.s)
-	urls := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for tab in targets.tabs { collections.array_alloc_append(&urls, tab.url) }
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&urls), " ") or_else "")
+	urls := collections.array_make(string, 0, context.temp_allocator)
+	for tab in targets.tabs { collections.append(&urls, tab.url) }
+	return (strings.join(collections.to_slice(&urls), " ", context.temp_allocator) or_else "")
 }
 
 // A start that keeps a process of its own has opened its profile for good: the marker it writes says so, with its pid (a start that hands over never gets there).
 @(private = "file")
 keeps_its_own :: proc(t: ^testing.T, p: ^e2e.Program, profile, what: string, loc := #caller_location) {
 	Look :: struct { p: ^e2e.Program, marker: string }
-	e2e.wait_for(t, Look{p, fmt.printf_alloc(context.temp_allocator, "%s/running.txt", fmt.value(profile))}, proc(l: Look) -> bool {
-		return !api.process_alive(&l.p.process) || strings.contains(e2e.read_text(l.marker), fmt.printf_alloc(context.temp_allocator, "pid %d", fmt.value(l.p.pid)))
+	e2e.wait_for(t, Look{p, fmt.temp("{}/running.txt", profile)}, proc(l: Look) -> bool {
+		return !api.process_alive(&l.p.process) || strings.contains(e2e.read_text(l.marker), fmt.temp("pid {}", l.p.pid))
 	}, what, loc = loc)
-	testing.expectf(t, api.process_alive(&p.process), "%s: a process of its own", fmt.value(what), loc = loc)
+	testing.expectf(t, api.process_alive(&p.process), "{}: a process of its own", what, loc = loc)
 }
 
 @(test)
@@ -98,20 +98,20 @@ a_start_with_no_address_brings_the_window_forward :: proc(t: ^testing.T) {
 @(test)
 what_must_not_hand_over_keeps_a_process_of_its_own :: proc(t: ^testing.T) {
 	root := e2e.temp_folder(t)
-	profile := fmt.printf_alloc(context.temp_allocator, "%s/p1", fmt.value(root))
+	profile := fmt.temp("{}/p1", root)
 	a := first(t, profile)
 
 	// (its own folder: two windows do not write one session)
-	own := fmt.printf_alloc(context.temp_allocator, "%s/p1nw", fmt.value(root))
+	own := fmt.temp("{}/p1nw", root)
 	keeps_its_own(t, later(t, e2e.wren_exe(), own, SINGLE_ON, "--new-window", "about:wren"), own, "--new-window")
-	other := fmt.printf_alloc(context.temp_allocator, "%s/p2", fmt.value(root))
+	other := fmt.temp("{}/p2", root)
 	keeps_its_own(t, later(t, e2e.wren_exe(), other, SINGLE_ON, "about:about"), other, "another profile")
 
 	// Setup must be able to replace the installed copy while it runs. (These two share the first one's profile, so its marker stays: the first's tabs are what says.)
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/copy", fmt.value(root))
-	_ = os.make_directory_all_err(dir)
-	copy := fmt.printf_alloc(context.temp_allocator, "%s/wren.exe", fmt.value(dir))
-	testing.expect_value(t, os.copy_file(copy, e2e.wren_exe()), .None)
+	dir := fmt.temp("{}/copy", root)
+	_ = os.make_directory_all(dir)
+	copy := fmt.temp("{}/wren.exe", dir)
+	testing.expect_value(t, os.copy_file(e2e.wren_exe(), copy), .None)
 	another := e2e.launch(t, {exe = copy, hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:wren"}, start = {env = SINGLE_ON}})
 	off := e2e.launch(t, {hidden = true, profile = profile, single_instance = true, prefs = {RESTORE_PREF}, no_address = true, extra = {"about:about"}, start = {env = SINGLE_OFF}})
 	targets, _ := api.targets(a.s)
@@ -127,16 +127,16 @@ a_first_wren_that_does_not_answer_does_not_hold_the_second :: proc(t: ^testing.T
 	a := first(t, profile)
 	api.wait_load(a.s)
 	NtSuspendProcess(a.wren.process.handle)
-	began := os.tick_now()
+	began := time.monotonic_now()
 	b := later(t, e2e.wren_exe(), profile, SINGLE_ON, "about:wren")
 	// (the marker stays the first's: a Wren runs on the profile; the second start says it did not hand over by living past the wait and making its window)
 	e2e.wait_for(t, b.pid, proc(pid: int) -> bool { return has_a_window(pid) }, "the second start's own window")
-	waited := time.duration_milliseconds(os.tick_since(began))
+	waited := time.duration_milliseconds(time.monotonic_since(began))
 	NtResumeProcess(a.wren.process.handle)
 	testing.expect(t, api.process_alive(&b.process), "a process of its own")
-	testing.expectf(t, waited >= UNANSWERED_AT_LEAST_MS, "after about the 3 s it waits, not at once: %.0f ms", fmt.value(waited))
+	testing.expectf(t, waited >= UNANSWERED_AT_LEAST_MS, "after about the 3 s it waits, not at once: {:.0f} ms", waited)
 	if !base.perf_skip("how long a start waits for a first one that does not answer") {
-		testing.expectf(t, waited < UNANSWERED_AT_MOST_MS, "the 3 s it waits and a start up to its window, no more: %.0f ms", fmt.value(waited))
+		testing.expectf(t, waited < UNANSWERED_AT_MOST_MS, "the 3 s it waits and a start up to its window, no more: {:.0f} ms", waited)
 	}
 	e2e.quit(a)
 }
@@ -174,12 +174,12 @@ a_link_opens_as_a_tab_of_the_wren_that_runs :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
 	a := first(t, profile)
 	api.wait_load(a.s)
-	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", (strings.concatenate(context.temp_allocator, []string{"wren-", page}) or_else ""))), 0)
+	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", (strings.concatenate([]string{"wren-", page}, context.temp_allocator) or_else ""))), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { targets, _ := api.targets(s); return len(targets.tabs) == 2 }, "the link's tab")
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", "wren-file:///c:/windows/win.ini")), wren_desktop.LINK_REFUSED_EXIT)
 	testing.expect_value(t, e2e.program_wait(later(t, e2e.wren_exe(), profile, SINGLE_ON, "--open-url", "wren-about:wren")), 0)
 	api.wait_until(a.s, proc(s: ^api.Session) -> bool { targets, _ := api.targets(s); return len(targets.tabs) == 3 }, "about:wren's tab")
-	testing.expect_value(t, tabs_of(a), fmt.printf_alloc(context.temp_allocator, "about:config %s about:wren", fmt.value(page)))
+	testing.expect_value(t, tabs_of(a), fmt.temp("about:config {} about:wren", page))
 	e2e.quit(a)
 }
 
@@ -207,8 +207,8 @@ a_start_while_the_first_one_closes_loses_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, api.process_wait(&a.wren.process, e2e.PROCESS_WAIT_MS), "the first one has closed")
 	a.ended = true
 	testing.expect_value(t, e2e.quit(b), 0)
-	session := e2e.read_text(fmt.printf_alloc(context.temp_allocator, "%s/session.txt", fmt.value(profile)))
-	testing.expectf(t, strings.contains(session, "about:wren"), "the address arrived, whichever kept it: %q", fmt.value(session))
+	session := e2e.read_text(fmt.temp("{}/session.txt", profile))
+	testing.expectf(t, strings.contains(session, "about:wren"), "the address arrived, whichever kept it: {:q}", session)
 }
 
 // The window took a second start's address and that one has ended, told that it is done; the loop ends before its next turn. What decides is the order, so it is made here: without a loop in between.
@@ -219,5 +219,5 @@ an_address_taken_as_the_loop_ends_goes_into_the_session :: proc(t: ^testing.T) {
 	context = s.ctx
 	browser.instance_accept(s.app, {addresses = {ADDRESS}})
 	browser.instance_end(s.app)
-	testing.expectf(t, strings.contains(browser.session_text(s.app), ADDRESS), "the session keeps it: %q", fmt.value(browser.session_text(s.app)))
+	testing.expectf(t, strings.contains(browser.session_text(s.app), ADDRESS), "the session keeps it: {:q}", browser.session_text(s.app))
 }

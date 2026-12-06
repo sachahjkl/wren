@@ -55,10 +55,10 @@ ext_toolbar_destroy :: proc(app: ^App) {
 		images.job_cancel(ic.job)
 		if ic.tex != 0 { render.destroy_texture(&app.r, ic.tex) }
 		if ic.blob != nil { images.blob_release(ic.blob) }
-		memory.allocator_free_string(context.allocator, ic.url)
-		memory.allocator_free_ptr(context.allocator, ic)
+		memory.free(ic.url, context.allocator)
+		memory.free(ic, context.allocator)
 	}
-	collections.map_alloc_destroy(&tb.icons)
+	collections.destroy(&tb.icons)
 	tb^ = {}
 }
 
@@ -66,11 +66,11 @@ ext_toolbar_destroy :: proc(app: ^App) {
 @(private = "file")
 ext_icon_texture :: proc(app: ^App, address: string) -> (render.Texture, bool) {
 	tb := &app.ext.toolbar
-	if ic := collections.map_alloc_get_or_zero(&tb.icons, address); ic != nil { return ic.tex, ic.state == .Ready }
-	ic := memory.allocator_new(context.allocator, Ext_Icon)
+	if ic := (collections.get(&tb.icons, address) or_else {}); ic != nil { return ic.tex, ic.state == .Ready }
+	ic := (memory.new(Ext_Icon, context.allocator) or_else nil)
 	ic.app = app
-	ic.url = strings.clone_or_empty(context.allocator, address)
-	collections.map_alloc_set(&tb.icons, ic.url, ic)
+	ic.url = (strings.clone(address, context.allocator) or_else "")
+	collections.set(&tb.icons, ic.url, ic)
 	// (no initiator: the browser itself asks, which the scheme lets read any file of the extension)
 	ic.task = fetch.start(&app.loader, {
 		request = {url = address, mode = .No_Cors, credentials = .Omit, redirect = .Error, destination = .Image, max_body = EXT_ICON_MAX_BYTES},
@@ -96,7 +96,7 @@ ext_icon_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		tb := &app.ext.toolbar
 		if tb.port == 0 { tb.port = images.port_open(&app.loop, ext_icon_decoded, nil) }
 		if tb.port == 0 { ic.state = .Failed; return }
-		bytes := memory.allocator_make_slice(context.allocator, byte, len(ev.data))
+		bytes := (memory.make_slice(byte, len(ev.data), context.allocator) or_else nil)
 		copy(bytes, ev.data)
 		ic.blob = images.blob_make(bytes)
 		px := int(32 * ui_scale_of(app) + 0.5)
@@ -151,7 +151,7 @@ ext_toolbar_buttons :: proc(app: ^App, t: ^Tab) {
 	reg := ext_reg(app)
 	if !reg.settings.enabled { return }
 	shown := 0
-	for e in collections.array_alloc_slice(&reg.list) {
+	for e in collections.to_slice(&reg.list) {
 		if !e.enabled || e.image == nil || !e.image.ok || !e.image.manifest.has_action { continue }
 		if shown >= reg.settings.toolbar_max_buttons { break }
 		shown += 1
@@ -166,7 +166,7 @@ ext_toolbar_count :: proc(app: ^App) -> int {
 	reg := ext_reg(app)
 	if !reg.settings.enabled { return 0 }
 	shown := 0
-	for e in collections.array_alloc_slice(&reg.list) {
+	for e in collections.to_slice(&reg.list) {
 		if !e.enabled || e.image == nil || !e.image.ok || !e.image.manifest.has_action { continue }
 		if shown >= reg.settings.toolbar_max_buttons { break }
 		shown += 1
@@ -183,14 +183,14 @@ ext_button :: proc(app: ^App, t: ^Tab, e: ^extensions.Extension) {
 	d.app = app
 	if icon != "" { d.tex, d.has_tex = ext_icon_texture(app, extensions.image_url(e.image, icon)) }
 	name := e.image.manifest.short_name != "" ? e.image.manifest.short_name : e.image.manifest.name
-	if r, size := utf8.decode_rune_in_string(name); size > 0 { d.letter = strings.to_upper_alloc(ui.frame_allocator(), utf8.runes_to_string([]rune{r}, context.temp_allocator)) }
+	if r, size := utf8.decode_rune_in_string(name); size > 0 { d.letter = (strings.to_upper(utf8.runes_to_string([]rune{r}, context.temp_allocator), ui.frame_allocator()) or_else "") }
 	// (four characters at most, as in Chrome: a longer text is cut)
 	if n := utf8.rune_count_in_string(badge); n > 4 {
 		cut := 0
 		for _ in 0 ..< 4 { _, s := utf8.decode_rune_in_string(badge[cut:]); cut += s }
 		badge = badge[:cut]
 	}
-	d.badge = strings.clone_or_empty(ui.frame_allocator(), badge)
+	d.badge = (strings.clone(badge, ui.frame_allocator()) or_else "")
 	d.badge_bg = draw.Color{f32(color[0]) / 255, f32(color[1]) / 255, f32(color[2]) / 255, f32(color[3]) / 255}
 	d.ink = ui.color("text")
 	d.focus = ui.color("focus border")
@@ -198,7 +198,7 @@ ext_button :: proc(app: ^App, t: ^Tab, e: ^extensions.Extension) {
 	d.radius = em * CHROME_BUTTON_RADIUS
 	ui.next({width = ui.px(em * 2.3), height = ui.px(ui.dense(em * 2)), radius = d.radius})
 	ui.push_tags("icon_button")
-	b := ui.custom(fmt.printf_alloc(ui.frame_allocator(), "###ext_%s", fmt.value(e.id)), ext_button_draw, d, {.Clickable, .Focusable, .Draw_Background, .Draw_Hot_Effects})
+	b := ui.custom(fmt.to_string("###ext_{}", e.id, allocator = ui.frame_allocator()), ext_button_draw, d, {.Clickable, .Focusable, .Draw_Background, .Draw_Hot_Effects})
 	ui.pop_tags()
 	sig := ui.signal(b)
 	tip(sig, title != "" ? title : e.image.manifest.name)
@@ -208,7 +208,7 @@ ext_button :: proc(app: ^App, t: ^Tab, e: ^extensions.Extension) {
 			ext_open_popup(app, e, popup)
 		} else {
 			// action.onClicked with the tab (its URL only when the extension may see it: page side decides on calls; here the id)
-			page.ext_emit(e.id, "action.onClicked", fmt.printf_alloc(context.temp_allocator, `[{"id":%d}]`, fmt.value(tab_id)))
+			page.ext_emit(e.id, "action.onClicked", fmt.temp(`[{{"id":{}}}]`, tab_id))
 		}
 	}
 }

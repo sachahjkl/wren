@@ -31,47 +31,47 @@ in_list :: proc(name: string, list: [$N]string) -> bool {
 }
 
 @(private = "file")
-write_hex_escape :: proc(sb: ^strings.Allocator_Builder, r: rune) { fmt.printf_builder(sb, "\\%x ", fmt.value(u32(r))) }
+write_hex_escape :: proc(sb: ^strings.Builder, r: rune) { fmt.write(sb, "\\{:x} ", u32(r)) }
 
 // CSSOM "serialize an identifier".
-write_ident :: proc(sb: ^strings.Allocator_Builder, s: string) {
+write_ident :: proc(sb: ^strings.Builder, s: string) {
 	first: rune
 	for r, i in s {
 		if i == 0 { first = r }
 		switch {
-		case r == 0: strings.allocator_builder_append_rune(sb, u32(utf8.RUNE_ERROR))
+		case r == 0: strings.builder_write_rune(sb, rune(utf8.RUNE_ERROR))
 		case (r >= 0x01 && r <= 0x1F) || r == 0x7F: write_hex_escape(sb, r)
 		case r >= '0' && r <= '9' && (i == 0 || (i == 1 && first == '-')): write_hex_escape(sb, r)
-		case i == 0 && r == '-' && len(s) == 1: strings.allocator_builder_append_string(sb, "\\-")
-		case r >= 0x80 || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'): strings.allocator_builder_append_rune(sb, u32(r))
+		case i == 0 && r == '-' && len(s) == 1: strings.builder_write_string(sb, "\\-")
+		case r >= 0x80 || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'): strings.builder_write_rune(sb, rune(r))
 		case:
-			strings.allocator_builder_append_byte(sb, '\\')
-			strings.allocator_builder_append_rune(sb, u32(r))
+			strings.builder_write_byte(sb, '\\')
+			strings.builder_write_rune(sb, rune(r))
 		}
 	}
 }
 
 // CSSOM "serialize a string": in double quotes.
-write_css_string :: proc(sb: ^strings.Allocator_Builder, s: string) {
-	strings.allocator_builder_append_byte(sb, '"')
+write_css_string :: proc(sb: ^strings.Builder, s: string) {
+	strings.builder_write_byte(sb, '"')
 	for r in s {
 		switch {
-		case r == 0: strings.allocator_builder_append_rune(sb, u32(utf8.RUNE_ERROR))
+		case r == 0: strings.builder_write_rune(sb, rune(utf8.RUNE_ERROR))
 		case (r >= 0x01 && r <= 0x1F) || r == 0x7F: write_hex_escape(sb, r)
 		case r == '"' || r == '\\':
-			strings.allocator_builder_append_byte(sb, '\\')
-			strings.allocator_builder_append_rune(sb, u32(r))
-		case: strings.allocator_builder_append_rune(sb, u32(r))
+			strings.builder_write_byte(sb, '\\')
+			strings.builder_write_rune(sb, rune(r))
+		case: strings.builder_write_rune(sb, rune(r))
 		}
 	}
-	strings.allocator_builder_append_byte(sb, '"')
+	strings.builder_write_byte(sb, '"')
 }
 
 // CSSOM "serialize a URL": url("...").
-write_css_url :: proc(sb: ^strings.Allocator_Builder, s: string) {
-	strings.allocator_builder_append_string(sb, "url(")
+write_css_url :: proc(sb: ^strings.Builder, s: string) {
+	strings.builder_write_string(sb, "url(")
 	write_css_string(sb, s)
-	strings.allocator_builder_append_byte(sb, ')')
+	strings.builder_write_byte(sb, ')')
 }
 
 ////////////////////////////////
@@ -82,17 +82,17 @@ write_css_url :: proc(sb: ^strings.Allocator_Builder, s: string) {
 // selector that starts with a combinator or has no & is relative to it and is written with its implied "& " (CSS
 // Nesting §2.1: ".b" is "& .b", "> .b" is "& > .b", "+ .b &" is "& + .b &").
 serialize_selector_list :: proc(vs: []Value, allocator: Allocator = context.allocator, ns: ^Namespaces = nil, nested: bool = false) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	write_selector_list(&sb, vs, true, ns, nested)
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 @(private = "file")
-write_selector_list :: proc(sb: ^strings.Allocator_Builder, vs: []Value, relative: bool, ns: ^Namespaces, nested: bool = false) {
+write_selector_list :: proc(sb: ^strings.Builder, vs: []Value, relative: bool, ns: ^Namespaces, nested: bool = false) {
 	for item, i in split_commas(trim_values(vs), context.temp_allocator) {
-		if i > 0 { strings.allocator_builder_append_string(sb, ", ") }
+		if i > 0 { strings.builder_write_string(sb, ", ") }
 		complex := trim_values(item)
-		if nested && (len(complex) > 0 && is_combinator_value(complex[0]) || !has_nesting_selector(complex)) { strings.allocator_builder_append_string(sb, "& ") }
+		if nested && (len(complex) > 0 && is_combinator_value(complex[0]) || !has_nesting_selector(complex)) { strings.builder_write_string(sb, "& ") }
 		write_complex(sb, complex, relative, ns)
 	}
 }
@@ -113,7 +113,7 @@ is_combinator_value :: proc(v: Value) -> bool {
 }
 
 @(private = "file")
-write_complex :: proc(sb: ^strings.Allocator_Builder, vs: []Value, relative: bool, ns: ^Namespaces) {
+write_complex :: proc(sb: ^strings.Builder, vs: []Value, relative: bool, ns: ^Namespaces) {
 	comb: string    // a combinator read since the last compound
 	space := false  // whitespace since the last compound: a descendant combinator unless another follows
 	wrote := false
@@ -128,9 +128,9 @@ write_complex :: proc(sb: ^strings.Allocator_Builder, vs: []Value, relative: boo
 			continue
 		}
 		switch {
-		case comb != "" && wrote: strings.allocator_builder_append_string(sb, " "); strings.allocator_builder_append_string(sb, comb); strings.allocator_builder_append_string(sb, " ")
-		case comb != "" && relative: strings.allocator_builder_append_string(sb, comb); strings.allocator_builder_append_string(sb, " ")
-		case space && wrote: strings.allocator_builder_append_byte(sb, ' ')
+		case comb != "" && wrote: strings.builder_write_string(sb, " "); strings.builder_write_string(sb, comb); strings.builder_write_string(sb, " ")
+		case comb != "" && relative: strings.builder_write_string(sb, comb); strings.builder_write_string(sb, " ")
+		case space && wrote: strings.builder_write_byte(sb, ' ')
 		}
 		comb, space, wrote = "", false, true
 		if start {
@@ -145,7 +145,7 @@ write_complex :: proc(sb: ^strings.Allocator_Builder, vs: []Value, relative: boo
 // the default namespace is left out, `*|` written only when there is a default namespace, `*` only when nothing else of
 // the compound follows or a prefix was written. How many values it took (0: no type selector there).
 @(private = "file")
-write_type_selector :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Namespaces) -> int {
+write_type_selector :: proc(sb: ^strings.Builder, vs: []Value, ns: ^Namespaces) -> int {
 	is_name :: proc(v: Value) -> bool { return v.kind == .Token && v.tok.kind == .Ident || is_delim(v, "*") }
 	Prefix :: enum u8 { Unwritten, Any, None, Named }
 	prefix := Prefix.Unwritten
@@ -161,15 +161,15 @@ write_type_selector :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Na
 	switch prefix {
 	case .Unwritten:
 	case .Any:
-		if ns != nil && ns.has_default { strings.allocator_builder_append_string(sb, "*|"); wrote_prefix = true }
+		if ns != nil && ns.has_default { strings.builder_write_string(sb, "*|"); wrote_prefix = true }
 	case .None:
-		strings.allocator_builder_append_byte(sb, '|')
+		strings.builder_write_byte(sb, '|')
 		wrote_prefix = true
 	case .Named:
 		url, _ := namespace_url(ns, vs[0].tok.text)
 		if ns == nil || !ns.has_default || url != ns.default_url {
 			write_ident(sb, vs[0].tok.text)
-			strings.allocator_builder_append_byte(sb, '|')
+			strings.builder_write_byte(sb, '|')
 			wrote_prefix = true
 		}
 	}
@@ -178,14 +178,14 @@ write_type_selector :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Na
 	if name.kind == .Token && name.tok.kind == .Ident {
 		write_ident(sb, name.tok.text)
 	} else if wrote_prefix || !more {
-		strings.allocator_builder_append_byte(sb, '*')
+		strings.builder_write_byte(sb, '*')
 	}
 	return at + 1
 }
 
 // One piece of a compound selector at the start of `vs`; how many values it took.
 @(private = "file")
-write_simple :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Namespaces) -> int {
+write_simple :: proc(sb: ^strings.Builder, vs: []Value, ns: ^Namespaces) -> int {
 	v := vs[0]
 	switch v.kind {
 	case .Block:
@@ -200,21 +200,21 @@ write_simple :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Namespace
 	#partial switch v.tok.kind {
 	case .Ident: write_ident(sb, v.tok.text)
 	case .Hash:
-		strings.allocator_builder_append_byte(sb, '#')
+		strings.builder_write_byte(sb, '#')
 		write_ident(sb, v.tok.text)
 	case .Colon:
 		colons := 1
 		if len(vs) > 1 && vs[1].kind == .Token && vs[1].tok.kind == .Colon { colons = 2 }
-		if colons >= len(vs) { strings.allocator_builder_append_byte(sb, ':'); return 1 }
+		if colons >= len(vs) { strings.builder_write_byte(sb, ':'); return 1 }
 		name := vs[colons]
 		lname := base.ascii_lower(name.tok.text)
 		element := colons == 2 || (name.kind == .Token && in_list(lname, LEGACY_PSEUDO_ELEMENTS))
-		strings.allocator_builder_append_string(sb, element ? "::" : ":")
+		strings.builder_write_string(sb, element ? "::" : ":")
 		write_ident(sb, lname)
 		if name.kind == .Function {
-			strings.allocator_builder_append_byte(sb, '(')
+			strings.builder_write_byte(sb, '(')
 			write_pseudo_argument(sb, lname, name.children, ns)
-			strings.allocator_builder_append_byte(sb, ')')
+			strings.builder_write_byte(sb, ')')
 		}
 		return colons + 1
 	case: write_token(sb, v.tok)
@@ -223,7 +223,7 @@ write_simple :: proc(sb: ^strings.Allocator_Builder, vs: []Value, ns: ^Namespace
 }
 
 @(private = "file")
-write_pseudo_argument :: proc(sb: ^strings.Allocator_Builder, name: string, args: []Value, ns: ^Namespaces) {
+write_pseudo_argument :: proc(sb: ^strings.Builder, name: string, args: []Value, ns: ^Namespaces) {
 	switch {
 	case in_list(name, SELECTOR_ARGUMENT_PSEUDOS): write_selector_list(sb, args, name == "has", ns)
 	case in_list(name, NTH_PSEUDOS):
@@ -235,7 +235,7 @@ write_pseudo_argument :: proc(sb: ^strings.Allocator_Builder, name: string, args
 		an_b := of >= 0 ? trim_values(formula[:of]) : formula
 		if a, b, ok := parse_nth(an_b); ok { write_nth(sb, a, b) } else { write_compact(sb, an_b) }
 		if of >= 0 {
-			strings.allocator_builder_append_string(sb, " of ")
+			strings.builder_write_string(sb, " of ")
 			write_selector_list(sb, formula[of + 1:], false, ns)
 		}
 	case: write_compact(sb, args)
@@ -244,48 +244,48 @@ write_pseudo_argument :: proc(sb: ^strings.Allocator_Builder, name: string, args
 
 // CSSOM "serialize an <an+b> value".
 @(private = "file")
-write_nth :: proc(sb: ^strings.Allocator_Builder, a, b: int) {
-	if a == 0 { strings.allocator_builder_append_int(sb, i64(b)); return }
+write_nth :: proc(sb: ^strings.Builder, a, b: int) {
+	if a == 0 { strings.builder_write_i64(sb, i64(i64(b))); return }
 	switch a {
-	case 1: strings.allocator_builder_append_byte(sb, 'n')
-	case -1: strings.allocator_builder_append_string(sb, "-n")
-	case: strings.allocator_builder_append_int(sb, i64(a)); strings.allocator_builder_append_byte(sb, 'n')
+	case 1: strings.builder_write_byte(sb, 'n')
+	case -1: strings.builder_write_string(sb, "-n")
+	case: strings.builder_write_i64(sb, i64(i64(a))); strings.builder_write_byte(sb, 'n')
 	}
-	if b > 0 { strings.allocator_builder_append_byte(sb, '+') }
-	if b != 0 { strings.allocator_builder_append_int(sb, i64(b)) }
+	if b > 0 { strings.builder_write_byte(sb, '+') }
+	if b != 0 { strings.builder_write_i64(sb, i64(i64(b))) }
 }
 
 // [ns|name op "value" flag]
 @(private = "file")
-write_attribute :: proc(sb: ^strings.Allocator_Builder, children: []Value) {
-	strings.allocator_builder_append_byte(sb, '[')
-	items := collections.array_alloc_make(context.temp_allocator, Value, 0)
-	for v in children { if !is_ws_value(v) { collections.array_alloc_append(&items, v) } }
+write_attribute :: proc(sb: ^strings.Builder, children: []Value) {
+	strings.builder_write_byte(sb, '[')
+	items := collections.array_make(Value, 0, context.temp_allocator)
+	for v in children { if !is_ws_value(v) { collections.append(&items, v) } }
 	i := 0
 	if items.count > 1 && is_delim(items.data[0], "|") && !is_delim(items.data[1], "=") { i = 1 }   // (no namespace: an attribute's own, written without)
 	op_at :: proc(items: []Value, i: int) -> bool {
 		if is_delim(items[i], "=") { return true }
 		return i + 1 < len(items) && is_delim(items[i + 1], "=") && items[i].kind == .Token && items[i].tok.kind == .Delim && strings.contains("~|^$*", items[i].tok.text)
 	}
-	for i < items.count && !op_at(collections.array_alloc_slice(&items), i) {
+	for i < items.count && !op_at(collections.to_slice(&items), i) {
 		v := items.data[i]
-		if v.kind == .Token && v.tok.kind == .Ident { write_ident(sb, v.tok.text) } else { write_values(sb, collections.array_alloc_slice(&items)[i:i + 1]) }
+		if v.kind == .Token && v.tok.kind == .Ident { write_ident(sb, v.tok.text) } else { write_values(sb, collections.to_slice(&items)[i:i + 1]) }
 		i += 1
 	}
 	if i < items.count {
 		if !is_delim(items.data[i], "=") { write_token(sb, items.data[i].tok); i += 1 }
-		strings.allocator_builder_append_byte(sb, '=')
+		strings.builder_write_byte(sb, '=')
 		i += 1
 		if i < items.count && items.data[i].kind == .Token && (items.data[i].tok.kind == .Ident || items.data[i].tok.kind == .String) {
 			write_css_string(sb, items.data[i].tok.text)
 			i += 1
 		}
 		for ; i < items.count; i += 1 {
-			strings.allocator_builder_append_byte(sb, ' ')
-			if items.data[i].kind == .Token && items.data[i].tok.kind == .Ident { write_ident(sb, base.ascii_lower(items.data[i].tok.text)) } else { write_values(sb, collections.array_alloc_slice(&items)[i:i + 1]) }
+			strings.builder_write_byte(sb, ' ')
+			if items.data[i].kind == .Token && items.data[i].tok.kind == .Ident { write_ident(sb, base.ascii_lower(items.data[i].tok.text)) } else { write_values(sb, collections.to_slice(&items)[i:i + 1]) }
 		}
 	}
-	strings.allocator_builder_append_byte(sb, ']')
+	strings.builder_write_byte(sb, ']')
 }
 
 ////////////////////////////////
@@ -293,13 +293,13 @@ write_attribute :: proc(sb: ^strings.Allocator_Builder, children: []Value) {
 
 // Component values as CSSOM writes a condition: identifiers and strings escaped, runs of whitespace one space, none
 // inside the brackets' ends, one after a colon and none before; `lower`: the identifiers lower-cased.
-write_compact :: proc(sb: ^strings.Allocator_Builder, input: []Value, lower: bool = false) {
+write_compact :: proc(sb: ^strings.Builder, input: []Value, lower: bool = false) {
 	vs := trim_values(input)
 	for v, i in vs {
 		if is_ws_value(v) {
 			if i + 1 < len(vs) && vs[i + 1].kind == .Token && (vs[i + 1].tok.kind == .Colon || vs[i + 1].tok.kind == .Comma) { continue }
 			if i > 0 && vs[i - 1].kind == .Token && (vs[i - 1].tok.kind == .Colon || vs[i - 1].tok.kind == .Comma) { continue }
-			strings.allocator_builder_append_byte(sb, ' ')
+			strings.builder_write_byte(sb, ' ')
 			continue
 		}
 		switch v.kind {
@@ -307,24 +307,24 @@ write_compact :: proc(sb: ^strings.Allocator_Builder, input: []Value, lower: boo
 			#partial switch v.tok.kind {
 			case .Ident: write_ident(sb, lower ? base.ascii_lower(v.tok.text) : v.tok.text)
 			case .String: write_css_string(sb, v.tok.text)
-			case .Colon: strings.allocator_builder_append_string(sb, ": ")
-			case .Comma: strings.allocator_builder_append_string(sb, ", ")
+			case .Colon: strings.builder_write_string(sb, ": ")
+			case .Comma: strings.builder_write_string(sb, ", ")
 			case: write_token(sb, v.tok)
 			}
 		case .Function:
 			write_ident(sb, base.ascii_lower(v.tok.text))
-			strings.allocator_builder_append_byte(sb, '(')
+			strings.builder_write_byte(sb, '(')
 			write_compact(sb, v.children, lower)
-			strings.allocator_builder_append_byte(sb, ')')
+			strings.builder_write_byte(sb, ')')
 		case .Block:
 			open, close := byte('('), byte(')')
 			#partial switch v.tok.kind {
 			case .Open_Square: open, close = '[', ']'
 			case .Open_Curly: open, close = '{', '}'
 			}
-			strings.allocator_builder_append_byte(sb, open)
+			strings.builder_write_byte(sb, open)
 			write_compact(sb, v.children, lower)
-			strings.allocator_builder_append_byte(sb, close)
+			strings.builder_write_byte(sb, close)
 		}
 	}
 }
@@ -335,17 +335,17 @@ write_compact :: proc(sb: ^strings.Allocator_Builder, input: []Value, lower: boo
 // Media Queries "serialize a media query list" from the values the list was parsed from: a query that does not parse
 // is "not all", `all and` goes before a condition, keywords and feature names are lower-cased.
 serialize_media_list :: proc(vs: []Value, allocator: Allocator = context.allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	if len(trim_values(vs)) == 0 { return "" }
 	for item, i in split_commas(trim_values(vs), context.temp_allocator) {
-		if i > 0 { strings.allocator_builder_append_string(&sb, ", ") }
+		if i > 0 { strings.builder_write_string(&sb, ", ") }
 		q := trim_values(item)
-		if _, ok := parse_media_query(q, context.temp_allocator); !ok { strings.allocator_builder_append_string(&sb, "not all"); continue }
+		if _, ok := parse_media_query(q, context.temp_allocator); !ok { strings.builder_write_string(&sb, "not all"); continue }
 		if len(q) > 2 && q[0].kind == .Token && q[0].tok.kind == .Ident && base.ascii_equal_fold(q[0].tok.text, "all") {
 			rest := trim_values(q[1:])
 			if len(rest) > 0 && rest[0].kind == .Token && rest[0].tok.kind == .Ident && base.ascii_equal_fold(rest[0].tok.text, "and") { q = trim_values(rest[1:]) }
 		}
 		write_compact(&sb, q, lower = true)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }

@@ -23,14 +23,14 @@ config :: #import "trame:config"
 
 hooks_cost :: proc() -> bool {
 	server, why := testserver.start()
-	if server == 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(why))); return false }
+	if server == 0 { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return false }
 	e: headless.Env
 	if !headless.init(&e) { _ = os.write_standard_error("the stack does not start\n"); return false }
 	defer headless.destroy(&e)
-	_ = os.remove_tree(PROFILE)
-	_ = os.make_directory_all_err(PROFILE + "/blocker")
+	_ = os.remove_all(PROFILE)
+	_ = os.make_directory_all(PROFILE + "/blocker")
 	_ = os.write_entire_file(PROFILE + "/blocker/blocker.conf", transmute([]byte)string(CONF + RULES))
-	defer os.remove_tree(PROFILE)
+	defer os.remove_all(PROFILE)
 	prefs := config.prefs_make()
 	defer config.prefs_destroy(&prefs)
 	blocker.register_prefs(&prefs)
@@ -39,16 +39,16 @@ hooks_cost :: proc() -> bool {
 	blocker.start(&b, &e.loop, &e.client, &e.loader, &prefs, PROFILE)
 	defer blocker.shutdown(&b, &e.loader)
 	blocker.tab_register(&b, TAB, e.process)
-	url := fmt.printf_alloc(context.temp_allocator, "http://127.0.0.1:%d/site/blocker/hookbench.html", fmt.value(server))
+	url := fmt.temp("http://127.0.0.1:{}/site/blocker/hookbench.html", server)
 	for mode in MODES {
 		config.set_from_string(&prefs, "blocker.enabled", mode.blocker ? "true" : "false", .User)
 		config.set_from_string(&prefs, "blocker.hooks.native", mode.native ? "true" : "false", .User)
 		d := headless.open(&e, url)
 		defer headless.close(d)
-		if !headless.pump(d, LOAD_LIMIT_MS, headless.loaded) || d.failed != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(url), fmt.value(d.failed != "" ? d.failed : "does not load"))); return false }
+		if !headless.pump(d, LOAD_LIMIT_MS, headless.loaded) || d.failed != "" { _ = os.write_standard_error(fmt.to_string("{}: {}\n", url, d.failed != "" ? d.failed : "does not load")); return false }
 		log := base.NIL_HANDLE
 		for h in dom.ids_all(d.page.doc, LOG_ID) { log = h }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(mode.name), fmt.value(dom.text_content(d.page.doc, log))))
+		_ = os.write_standard_output(fmt.to_string("{}: {}\n", mode.name, dom.text_content(d.page.doc, log)))
 	}
 	return true
 }

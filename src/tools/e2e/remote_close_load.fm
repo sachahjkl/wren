@@ -25,28 +25,28 @@ time :: #import "std:temporal"
 @(private = "file") FORCED_WORDS :: "ending the process"
 
 @(private = "file")
-Load :: struct { stop: bool, threads: collections.Array(^thread.Thread) }
+Load :: struct { stop: Atomic(bool), threads: collections.Array(^thread.Thread) }
 
 // Every processor busy until load_stop.
 @(private = "file")
 load_start :: proc(load: ^Load) {
-	for _ in 0 ..< os.get_processor_core_count() {
+	for _ in 0 ..< os.processor_count() {
 		th := thread.create(proc(th: ^thread.Thread) {
 			l := (^Load)(th.data)
 			n := 0
-			for !sync.atomic_load(&l.stop) { n += 1 }
+			for !l.stop.load(.Acquire) { n += 1 }
 		})
 		th.data = load
 		thread.start(th)
-		collections.array_alloc_append(&load.threads, th)
+		collections.append(&load.threads, th)
 	}
 }
 
 @(private = "file")
 load_stop :: proc(load: ^Load) {
-	sync.atomic_store(&load.stop, true)
-	for th in collections.array_alloc_slice(&load.threads) { thread.destroy(th) }
-	collections.array_alloc_destroy(&load.threads)
+	load.stop.store(true, .Release)
+	for th in collections.to_slice(&load.threads) { thread.destroy(th) }
+	collections.destroy(&load.threads)
 }
 
 @(private = "file")
@@ -83,24 +83,24 @@ closing_with_every_processor_busy :: proc(t: ^testing.T) {
 		p := playing(t, url, profile)
 		listener: api.Conn
 		testing.expect(t, api.connect(&listener, p.wren.name, e2e.PROCESS_WAIT_MS))
-		began := os.tick_now()
+		began := time.monotonic_now()
 		EXIT_CODE :: 3
 		testing.expect_value(t, e2e.quit(p, EXIT_CODE), EXIT_CODE)
-		took := os.tick_since(began)
+		took := time.monotonic_since(began)
 		api.disconnect(&listener)
-		testing.expectf(t, took < CLOSE_LIMIT, "round %d: quit with a client connected and a video playing: %v", fmt.value(round), fmt.value(i64(took)))
-		testing.expect(t, !strings.contains(e2e.read_text(fmt.printf_alloc(context.temp_allocator, "%s/shutdown.log", fmt.value(profile))), FORCED_WORDS), "no forced exit")
+		testing.expectf(t, took < CLOSE_LIMIT, "round {}: quit with a client connected and a video playing: {}", round, i64(took))
+		testing.expect(t, !strings.contains(e2e.read_text(fmt.temp("{}/shutdown.log", profile)), FORCED_WORDS), "no forced exit")
 
 		// the window's button: WM_CLOSE
 		profile = e2e.temp_profile(t)
 		p = playing(t, url, profile)
 		pid := p.wren.pid
-		began = os.tick_now()
+		began = time.monotonic_now()
 		close_all_windows(pid)
 		testing.expect(t, api.process_wait(&p.wren.process, int(e2e.PROCESS_WAIT_MS)), "it ends")
-		took = os.tick_since(began)
+		took = time.monotonic_since(began)
 		p.s.on_failure = nil
-		testing.expectf(t, took < CLOSE_LIMIT, "round %d: the window closed with a video playing: %v", fmt.value(round), fmt.value(i64(took)))
-		testing.expect(t, !strings.contains(e2e.read_text(fmt.printf_alloc(context.temp_allocator, "%s/shutdown.log", fmt.value(profile))), FORCED_WORDS), "no forced exit")
+		testing.expectf(t, took < CLOSE_LIMIT, "round {}: the window closed with a video playing: {}", round, i64(took))
+		testing.expect(t, !strings.contains(e2e.read_text(fmt.temp("{}/shutdown.log", profile)), FORCED_WORDS), "no forced exit")
 	}
 }

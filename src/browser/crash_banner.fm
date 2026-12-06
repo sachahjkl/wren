@@ -22,7 +22,7 @@ path_tail :: proc(path: string, n: int) -> string {
 		if i < 0 { return path }
 		cut = i
 	}
-	return (strings.concatenate(context.temp_allocator, []string{"\u2026", path[cut:]}) or_else "")
+	return (strings.concatenate([]string{"\u2026", path[cut:]}, context.temp_allocator) or_else "")
 }
 
 crash_banner :: proc(app: ^App) {
@@ -31,9 +31,9 @@ crash_banner :: proc(app: ^App) {
 	text: string
 	switch app.recovery.banner {
 	case .Closed:
-		text = app.recovery.restored > 0 ? fmt.printf_alloc(context.temp_allocator, i18n.tr(app.recovery.restored, "Wren closed unexpectedly. Restored %d tab.", "Wren closed unexpectedly. Restored %d tabs."), fmt.value(app.recovery.restored)) : i18n.tr("Wren closed unexpectedly.")
+		text = app.recovery.restored > 0 ? fmt.temp(i18n.tr(app.recovery.restored, "Wren closed unexpectedly. Restored {} tab.", "Wren closed unexpectedly. Restored {} tabs."), app.recovery.restored) : i18n.tr("Wren closed unexpectedly.")
 	case .Twice:
-		text = fmt.printf_alloc(context.temp_allocator, i18n.tr("Wren crashed twice while restoring; your tabs are saved in %s"), fmt.value(path_tail(app.recovery.backup, 2)))
+		text = fmt.temp(i18n.tr("Wren crashed twice while restoring; your tabs are saved in {}"), path_tail(app.recovery.backup, 2))
 	case .None:
 	}
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.6))})
@@ -41,7 +41,7 @@ crash_banner :: proc(app: ^App) {
 	if ui.row(.Center, {.Draw_Background, .Draw_Side_Bottom}, "###crash_banner") {
 		ui.spacer(ui.px(em * 0.8))
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
-		if ui.tags("warn") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###crash_text", fmt.value(text))) }
+		if ui.tags("warn") { ui.label(fmt.to_string("{}###crash_text", text, allocator = ui.frame_allocator())) }
 		ui.space(ui.CONTROL_GAP)
 		primary := app.recovery.banner == .Twice ? i18n.tr("Restore tabs") : i18n.tr("Start fresh")
 		// (restoring brings the tabs back; starting fresh closes the ones restored)

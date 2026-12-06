@@ -8,7 +8,7 @@
 
 add_closure_var :: proc(s: ^Func_Def, closure_type: Closure_Type, var_idx: int, var_name: Atom, is_const, is_lexical: bool, var_kind: Var_Kind) -> int {
 	if s.closure_var.count >= JS_MAX_LOCAL_VARS {return -1}
-	collections.array_alloc_append(&s.closure_var, Closure_Var{
+	collections.append(&s.closure_var, Closure_Var{
 		closure_type = closure_type,
 		is_const = is_const,
 		is_lexical = is_lexical,
@@ -32,14 +32,14 @@ find_closure_var :: proc(s: ^Func_Def, var_name: Atom) -> int {
 closure_search_range :: proc(fd: ^Func_Def, name: Atom) -> (from, to: int) {
 	if fd.closure_var.count < NAME_INDEX_MIN_ENTRIES {return 0, fd.closure_var.count}
 	ix := &fd.closure_index
-	if (ix.names.entries == nil) {ix.names = collections.map_alloc_make(context.allocator, Atom, i32, fd.closure_var.count * 2)}
+	if (ix.names.entries == nil) {ix.names = collections.map_make(Atom, i32, fd.closure_var.count * 2, context.allocator)}
 	for ; ix.upto < fd.closure_var.count; ix.upto += 1 {
 		n := fd.closure_var.data[ix.upto].var_name
 		if n == A__var_ || n == A__arg_var_ || n == A__with_ {ix.mixed = true}
-		if !collections.map_alloc_has(&ix.names, n) {collections.map_alloc_set(&ix.names, n, i32(ix.upto))}
+		if !collections.has(&ix.names, n) {collections.set(&ix.names, n, i32(ix.upto))}
 	}
 	if ix.mixed {return 0, fd.closure_var.count}
-	if i, ok := collections.map_alloc_get(&ix.names, name); ok {return int(i), int(i) + 1}
+	if i, ok := collections.get(&ix.names, name); ok {return int(i), int(i) + 1}
 	return 0, 0
 }
 
@@ -52,7 +52,7 @@ get_closure_var :: proc(s: ^Func_Def, fd: ^Func_Def, closure_type0: Closure_Type
 		if var_idx < 0 {return -1}
 		if closure_type != .global_ref {closure_type = .ref}
 	}
-	for cv, i in collections.array_alloc_slice(&s.closure_var) {
+	for cv, i in collections.to_slice(&s.closure_var) {
 		if cv.var_idx == var_idx && cv.closure_type == closure_type {return i}
 	}
 	return add_closure_var(s, closure_type, var_idx, var_name, is_const, is_lexical, var_kind)
@@ -72,9 +72,9 @@ can_opt_put_ref_value :: proc(bc_buf: []u8, pos: int) -> bool {
 // Bc_Out is the DynBuf the passes write into.
 Bc_Out :: collections.Array(u8)
 
-out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.array_alloc_append(bc, u8(v))}
-out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.array_alloc_append_slice(bc, []u8{u8(v), u8(v >> 8)})}
-out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) {collections.array_alloc_append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+out_u8 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.append(bc, u8(v))}
+out_u16 :: #force_inline proc(bc: ^Bc_Out, v: int) {collections.append_slice(bc, []u8{u8(v), u8(v >> 8)})}
+out_u32 :: #force_inline proc(bc: ^Bc_Out, v: u32) {collections.append_slice(bc, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
 
 optimize_scope_make_ref :: proc(s: ^Func_Def, bc: ^Bc_Out, bc_buf: []u8, ls: ^Label_Slot, pos_next0: int, get_op: int, var_idx: int) -> int {
 	pos_next := pos_next0
@@ -579,7 +579,7 @@ resolve_scope_private_field1 :: proc(pis_ref: ^bool, pvar_kind: ^Var_Kind, s: ^F
 		scope_level = fd.parent_scope_level
 		if fd.parent == nil {
 			if fd.is_eval {
-				for cv, ci in collections.array_alloc_slice(&fd.closure_var) {
+				for cv, ci in collections.to_slice(&fd.closure_var) {
 					if cv.var_name == var_name {
 						var_kind = cv.var_kind
 						is_ref = true

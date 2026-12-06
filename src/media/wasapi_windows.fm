@@ -152,16 +152,16 @@ Wasapi :: struct {
 	buf_frames: u32,
 	ring:       []f32,
 	ring_frames: int,
-	rd, wr:     i64,                // frames, only ever increasing (atomic)
-	gain:       u32,                // f32 bits: the gain asked for
+	rd, wr:     Atomic(i64),        // frames, only ever increasing (atomic)
+	gain:       Atomic(u32),        // f32 bits: the gain asked for
 	applied:    f32,                // the gain at the end of the last buffer
-	start_req, started, quit, failed, flush_req, flush_ack: i32,
+	start_req, started, quit, failed, flush_req, flush_ack: Atomic(i32),
 	thread:     ^thread.Thread,
 	subs:       [256]Submission,
 	sub_n:      int,                // submissions made (index of the next)
 	total, audio_total: i64,
 	// the published position (seqlock)
-	pos_seq:    u32,
+	pos_seq:    Atomic(u32),
 	pos_frames: i64,
 	pos_at:     i64,
 	rate:       int,
@@ -169,9 +169,9 @@ Wasapi :: struct {
 
 audio_open :: proc(rate: int) -> ^Audio_Output {
 	if !mf_startup() { return nil }   // (COM, once)
-	w := memory.allocator_new(base.process_allocator(), Wasapi)
+	w := (memory.new(Wasapi, base.process_allocator()) or_else nil)
 	w.rate = rate
-	w.gain = transmute(u32)f32(1)
+	w.gain.store(transmute(u32)f32(1), .Release)
 	w.applied = 1
 	ok := false
 	defer if !ok { wasapi_free(w) }
@@ -190,8 +190,8 @@ audio_open :: proc(rate: int) -> ^Audio_Output {
 	if !hr_ok(w.client.GetService(w.client, &IID_IAudioRenderClient, (^rawptr)(&w.render))) || w.render == nil { return nil }
 	if !hr_ok(w.client.GetService(w.client, &IID_IAudioClock, (^rawptr)(&w.clock))) || w.clock == nil { return nil }
 	w.ring_frames = max(rate / 2, AUDIO_RING_MIN_FRAMES)   // half a second
-	w.ring = memory.allocator_make_slice(base.process_allocator(), f32, w.ring_frames * 2)
-	w.thread = thread.create_and_start_with_data(rawptr(w), wasapi_thread, context, .High)   // (the context of the creating thread)
+	w.ring = (memory.make_slice(f32, w.ring_frames * 2, base.process_allocator()) or_else nil)
+	w.thread = thread.create_and_start_with_data(rawptr(w), wasapi_thread, context)   // (the context of the creating thread)
 	if w.thread == nil { return nil }
 	ok = true
 	o := &w.out
@@ -204,7 +204,7 @@ audio_open :: proc(rate: int) -> ^Audio_Output {
 @(private)
 wasapi_free :: proc(w: ^Wasapi) {
 	if w.thread != nil {
-		sync.atomic_store(&w.quit, 1)
+		w.quit.store(1, .Release)
 		if w.event != nil { win.SetEvent(w.event) }
 		thread.join(w.thread)
 		thread.destroy(w.thread)
@@ -212,8 +212,8 @@ wasapi_free :: proc(w: ^Wasapi) {
 	if w.client != nil { w.client.Stop(w.client) }
 	com_release(w.clock); com_release(w.render); com_release(w.client); com_release(w.device); com_release(w.enumerator)
 	if w.event != nil { win.CloseHandle(w.event) }
-	memory.allocator_free_slice(base.process_allocator(), w.ring)
-	memory.allocator_free_ptr(base.process_allocator(), w)
+	memory.free(w.ring, base.process_allocator())
+	memory.free(w, base.process_allocator())
 }
 
 @(private)
@@ -223,54 +223,54 @@ wasapi_destroy :: proc(o: ^Audio_Output) { wasapi_free((^Wasapi)(o.impl)) }
 wasapi_write :: proc(o: ^Audio_Output, samples: []f32) -> int {
 	w := (^Wasapi)(o.impl)
 	frames := len(samples) / 2
-	rd := sync.atomic_load(&w.rd)
-	wr := w.wr   // (this thread is the only writer)
+	rd := w.rd.load(.Acquire)
+	wr := w.wr.load(.Relaxed)   // (this thread is the only writer)
 	room := w.ring_frames - int(wr - rd)
 	n := min(frames, room)
 	for i in 0 ..< n {
 		k := int((wr + i64(i)) % i64(w.ring_frames)) * 2
 		w.ring[k], w.ring[k + 1] = samples[i * 2], samples[i * 2 + 1]
 	}
-	sync.atomic_store(&w.wr, wr + i64(n))
+	w.wr.store(wr + i64(n), .Release)
 	return n
 }
 
 @(private)
 wasapi_room :: proc(o: ^Audio_Output) -> int {
 	w := (^Wasapi)(o.impl)
-	return w.ring_frames - int(sync.atomic_load(&w.wr) - sync.atomic_load(&w.rd))
+	return w.ring_frames - int(w.wr.load(.Acquire) - w.rd.load(.Acquire))
 }
 
 @(private)
 wasapi_queued :: proc(o: ^Audio_Output) -> int {
 	w := (^Wasapi)(o.impl)
 	frames, _ := wasapi_position(o)
-	return int(sync.atomic_load(&w.wr) - frames)
+	return int(w.wr.load(.Acquire) - frames)
 }
 
 @(private)
 wasapi_position :: proc(o: ^Audio_Output) -> (frames: i64, at: i64) {
 	w := (^Wasapi)(o.impl)
 	for {
-		s := sync.atomic_load(&w.pos_seq)
+		s := w.pos_seq.load(.Acquire)
 		if s & 1 != 0 { continue }
 		frames, at = w.pos_frames, w.pos_at
-		if sync.atomic_load(&w.pos_seq) == s { break }
+		if w.pos_seq.load(.Acquire) == s { break }
 	}
 	return
 }
 
 @(private)
-wasapi_start :: proc(o: ^Audio_Output) { sync.atomic_store(&(^Wasapi)(o.impl).start_req, 1); win.SetEvent((^Wasapi)(o.impl).event) }
+wasapi_start :: proc(o: ^Audio_Output) { (^Wasapi)(o.impl).start_req.store(1, .Release); win.SetEvent((^Wasapi)(o.impl).event) }
 
 @(private)
 wasapi_stop :: proc(o: ^Audio_Output) {
 	w := (^Wasapi)(o.impl)
-	sync.atomic_store(&w.start_req, 0)
+	w.start_req.store(0, .Release)
 	win.SetEvent(w.event)
 	// the thread stops the client; wait for it so that the caller may flush right after
 	for _ in 0 ..< WASAPI_STOP_WAIT_TRIES {
-		if sync.atomic_load(&w.started) == 0 { break }
+		if w.started.load(.Acquire) == 0 { break }
 		win.Sleep(1)
 	}
 }
@@ -278,20 +278,20 @@ wasapi_stop :: proc(o: ^Audio_Output) {
 @(private)
 wasapi_flush :: proc(o: ^Audio_Output) {
 	w := (^Wasapi)(o.impl)
-	sync.atomic_store(&w.flush_ack, 0)
-	sync.atomic_store(&w.flush_req, 1)
+	w.flush_ack.store(0, .Release)
+	w.flush_req.store(1, .Release)
 	win.SetEvent(w.event)
 	for _ in 0 ..< WASAPI_FLUSH_WAIT_TRIES {
-		if sync.atomic_load(&w.flush_ack) != 0 { break }
+		if w.flush_ack.load(.Acquire) != 0 { break }
 		win.Sleep(1)
 	}
 }
 
 @(private)
-wasapi_set_gain :: proc(o: ^Audio_Output, gain: f32) { sync.atomic_store(&(^Wasapi)(o.impl).gain, transmute(u32)clamp(gain, 0, 4)) }
+wasapi_set_gain :: proc(o: ^Audio_Output, gain: f32) { (^Wasapi)(o.impl).gain.store(transmute(u32)clamp(gain, 0, 4), .Release) }
 
 @(private)
-wasapi_failed :: proc(o: ^Audio_Output) -> bool { return sync.atomic_load(&(^Wasapi)(o.impl).failed) != 0 }
+wasapi_failed :: proc(o: ^Audio_Output) -> bool { return (^Wasapi)(o.impl).failed.load(.Acquire) != 0 }
 
 avrt :: #foreign "system:Avrt.lib"
 @(default_calling_convention = "system", private = "file")
@@ -310,28 +310,28 @@ wasapi_thread :: proc(data: rawptr) {
 	task_index: u32
 	mm := AvSetMmThreadCharacteristicsW(win.L("Pro Audio"), &task_index)
 	defer if mm != nil { AvRevertMmThreadCharacteristics(mm) }
-	for sync.atomic_load(&w.quit) == 0 {
+	for w.quit.load(.Acquire) == 0 {
 		win.WaitForSingleObject(w.event, WASAPI_THREAD_WAIT_MS)
-		if sync.atomic_load(&w.quit) != 0 { break }
-		if sync.atomic_load(&w.flush_req) != 0 {
-			if w.started != 0 { w.client.Stop(w.client); sync.atomic_store(&w.started, 0) }
+		if w.quit.load(.Acquire) != 0 { break }
+		if w.flush_req.load(.Acquire) != 0 {
+			if w.started.load(.Acquire) != 0 { w.client.Stop(w.client); w.started.store(0, .Release) }
 			w.client.Reset(w.client)
-			sync.atomic_store(&w.rd, 0)
-			sync.atomic_store(&w.wr, 0)
+			w.rd.store(0, .Release)
+			w.wr.store(0, .Release)
 			w.total, w.audio_total, w.sub_n = 0, 0, 0
 			publish(w, 0)
-			sync.atomic_store(&w.flush_req, 0)
-			sync.atomic_store(&w.flush_ack, 1)
+			w.flush_req.store(0, .Release)
+			w.flush_ack.store(1, .Release)
 			continue
 		}
-		want := sync.atomic_load(&w.start_req) != 0
+		want := w.start_req.load(.Acquire) != 0
 		if !want {
-			if w.started != 0 { w.client.Stop(w.client); sync.atomic_store(&w.started, 0) }
+			if w.started.load(.Acquire) != 0 { w.client.Stop(w.client); w.started.store(0, .Release) }
 			continue
 		}
 		fill(w)
-		if w.started == 0 {
-			if hr_ok(w.client.Start(w.client)) { sync.atomic_store(&w.started, 1) } else { sync.atomic_store(&w.failed, 1) }
+		if w.started.load(.Acquire) == 0 {
+			if hr_ok(w.client.Start(w.client)) { w.started.store(1, .Release) } else { w.failed.store(1, .Release) }
 		}
 		measure(w)
 	}
@@ -341,16 +341,16 @@ wasapi_thread :: proc(data: rawptr) {
 @(private)
 fill :: proc(w: ^Wasapi) {
 	padding: u32
-	if !hr_ok(w.client.GetCurrentPadding(w.client, &padding)) { sync.atomic_store(&w.failed, 1); return }
+	if !hr_ok(w.client.GetCurrentPadding(w.client, &padding)) { w.failed.store(1, .Release); return }
 	avail := w.buf_frames - padding
 	if avail == 0 { return }
 	data: [^]u8
-	if !hr_ok(w.render.GetBuffer(w.render, avail, &data)) { sync.atomic_store(&w.failed, 1); return }
-	rd := sync.atomic_load(&w.rd)
-	have := int(sync.atomic_load(&w.wr) - rd)
+	if !hr_ok(w.render.GetBuffer(w.render, avail, &data)) { w.failed.store(1, .Release); return }
+	rd := w.rd.load(.Acquire)
+	have := int(w.wr.load(.Acquire) - rd)
 	n := min(int(avail), have)
 	out := ([^]f32)(data)
-	target := transmute(f32)sync.atomic_load(&w.gain)
+	target := transmute(f32)w.gain.load(.Acquire)
 	from := w.applied
 	for i in 0 ..< n {
 		k := int((rd + i64(i)) % i64(w.ring_frames)) * 2
@@ -360,7 +360,7 @@ fill :: proc(w: ^Wasapi) {
 	}
 	w.applied = target
 	for i in n ..< int(avail) { out[i * 2], out[i * 2 + 1] = 0, 0 }
-	sync.atomic_store(&w.rd, rd + i64(n))
+	w.rd.store(rd + i64(n), .Release)
 	w.render.ReleaseBuffer(w.render, avail, n == 0 ? AUDCLNT_BUFFERFLAGS_SILENT : 0)
 	w.total += i64(avail)
 	w.audio_total += i64(n)
@@ -396,8 +396,8 @@ measure :: proc(w: ^Wasapi) {
 
 @(private)
 publish :: proc(w: ^Wasapi, frames: i64, at: i64 = 0) {
-	sync.atomic_add(&w.pos_seq, 1)
+	_ = w.pos_seq.add(1, .Acq_Rel)
 	w.pos_frames = frames
 	w.pos_at = at   // (0: no measurement since the flush: the reader does not extrapolate)
-	sync.atomic_add(&w.pos_seq, 1)
+	_ = w.pos_seq.add(1, .Acq_Rel)
 }

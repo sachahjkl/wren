@@ -16,7 +16,7 @@ time :: #import "std:temporal"
 @(private = "file")
 g_unload :: proc(f: ^Fixture) {
 	fixture_unload(f)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -33,7 +33,7 @@ g_near :: proc(a, b: f32) -> bool { return math.absolute(a - b) <= 0.02 }
 expect_box :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32, loc := #caller_location) {
 	r := g_rect(f, id)
 	ok := g_near(r.min.x, x0) && g_near(r.min.y, y0) && g_near(r.max.x, x1) && g_near(r.max.y, y1)
-	testing.expectf(t, ok, "%s: got (%v, %v)-(%v, %v), want (%v, %v)-(%v, %v)", fmt.value(id), fmt.value(r.min.x), fmt.value(r.min.y), fmt.value(r.max.x), fmt.value(r.max.y), fmt.value(x0), fmt.value(y0), fmt.value(x1), fmt.value(y1), loc = loc)
+	testing.expectf(t, ok, "{}: got ({}, {})-({}, {}), want ({}, {})-({}, {})", id, r.min.x, r.min.y, r.max.x, r.max.y, x0, y0, x1, y1, loc = loc)
 }
 
 // Items with an aspect ratio (Tailwind's aspect-square calendar cells): the width stretches to the column and the height
@@ -73,7 +73,7 @@ grid_controls_stretch :: proc(t: ^testing.T) {
 	defer g_unload(f2)
 	for id in ([]string{"b", "s"}) {
 		r := g_rect(f2, id)
-		testing.expectf(t, g_near(r.min.y, 0) && g_near(r.max.y, 100), "flex %s: %v", fmt.value(id), fmt.value("<Rect>"))
+		testing.expectf(t, g_near(r.min.y, 0) && g_near(r.max.y, 100), "flex {}: {}", id, "<Rect>")
 	}
 }
 
@@ -332,7 +332,7 @@ grid_with_flex :: proc(t: ^testing.T) {
 	expect_box(t, f, "f4", 30, 10, 200, 15)
 	// flex: 1 1 0 parses (basis 0) and min-width: 0 lets the long word overflow: 50 / 50
 	r5 := g_rect(f, "f5")
-	testing.expectf(t, g_near(r5.max.x - r5.min.x, 50), "min-width: 0 flex item: %v", fmt.value("<Rect>"))
+	testing.expectf(t, g_near(r5.max.x - r5.min.x, 50), "min-width: 0 flex item: {}", "<Rect>")
 }
 
 @(test)
@@ -347,10 +347,10 @@ grid_intrinsic_contribution :: proc(t: ^testing.T) {
 	expect_box(t, f, "ig", 0, 0, 30, 10)
 	// max-content with flexible tracks: the fr is the largest max-content contribution (45): 2 x 45
 	r := g_rect(f, "fr")
-	testing.expectf(t, g_near(r.max.x - r.min.x, 90), "inline-grid with fr tracks: %v", fmt.value("<Rect>"))
+	testing.expectf(t, g_near(r.max.x - r.min.x, 90), "inline-grid with fr tracks: {}", "<Rect>")
 	// min-content: the fr is 0, tracks keep their minimum (the min-content widths 20 and 10)
 	r = g_rect(f, "mn")
-	testing.expectf(t, g_near(r.max.x - r.min.x, 30), "min-content grid: %v", fmt.value("<Rect>"))
+	testing.expectf(t, g_near(r.max.x - r.min.x, 30), "min-content grid: {}", "<Rect>")
 	expect_box(t, f, "n2", 84, 40, 400, 40)
 }
 
@@ -389,35 +389,35 @@ grid_hostile :: proc(t: ^testing.T) {
 		defer g_unload(f)
 		// the parser keeps 10000 repetitions: 0.08px tracks
 		r := g_rect(f, "a")
-		testing.expectf(t, g_near(r.max.x - r.min.x, 0.08), "track of repeat(100000, 1fr): %v", fmt.value("<Rect>"))
+		testing.expectf(t, g_near(r.max.x - r.min.x, 0.08), "track of repeat(100000, 1fr): {}", "<Rect>")
 		r = g_rect(f, "b")
-		testing.expectf(t, math.absolute(r.min.x - 799.92) < 0.2, "last column: %v", fmt.value("<Rect>"))   // f32 sums of 10000 tracks
+		testing.expectf(t, math.absolute(r.min.x - 799.92) < 0.2, "last column: {}", "<Rect>")   // f32 sums of 10000 tracks
 		testing.expect(t, g_rect(f, "c").min.x >= 0, "clamped lines still lay out")
 	}
 	; {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&sb, `<body style="margin:0"><div id=g style="display:grid;grid-template-columns:repeat(10,1fr);grid-auto-rows:2px">`)
 		for i in 0 ..< 100_000 {
-			if i == 99_999 { strings.allocator_builder_append_string(&sb, `<i id=last></i>`) } else { strings.allocator_builder_append_string(&sb, "<i></i>") }
+			if i == 99_999 { strings.builder_write_string(&sb, `<i id=last></i>`) } else { strings.builder_write_string(&sb, "<i></i>") }
 		}
-		strings.allocator_builder_append_string(&sb, "</div></body>")
-		t0 := os.tick_now()
-		f := fixture_load(strings.allocator_builder_to_string(&sb))
+		strings.builder_write_string(&sb, "</div></body>")
+		t0 := time.monotonic_now()
+		f := fixture_load(strings.to_string(&sb))
 		defer g_unload(f)
-		ms := time.duration_milliseconds(os.tick_since(t0))
+		ms := time.duration_milliseconds(time.monotonic_since(t0))
 		// 10000 rows of 2px; the last item ends the last row (of a page less its classic scroll bar)
 		w := FIXTURE_VP_W - f.l.doc_bars.x
 		expect_box(t, f, "last", w * 9 / 10, 19998, w, 20000)
-		_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "grid: 100000 items laid out in %.1f ms (parse and style included), layout %v\n", fmt.value(ms), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(f.l.stats))))))
+		_ = os.write_standard_output(fmt.temp("grid: 100000 items laid out in {:.1f} ms (parse and style included), layout {}\n", ms, fmt.temp("[len={}]", len(f.l.stats))))
 	}
 	; {
 		set := settings_default()
 		set.grid_max_items = 1000
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
-		for _ in 0 ..< 1500 { strings.allocator_builder_append_string(&sb, "<i></i>") }
-		strings.allocator_builder_append_string(&sb, `<i id=over></i></div></body>`)
-		f := fixture_load(strings.allocator_builder_to_string(&sb), o = {set = &set})
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&sb, `<body style="margin:0"><div style="display:grid;grid-auto-rows:1px">`)
+		for _ in 0 ..< 1500 { strings.builder_write_string(&sb, "<i></i>") }
+		strings.builder_write_string(&sb, `<i id=over></i></div></body>`)
+		f := fixture_load(strings.to_string(&sb), o = {set = &set})
 		defer g_unload(f)
 		expect_box(t, f, "over", 0, 0, 0, 0)               // past layout.grid.max_items: no box
 	}
@@ -456,13 +456,13 @@ grid_subgrid :: proc(t: ^testing.T) {
 grid_vs_flex_timing :: proc(t: ^testing.T) {
 	if base.perf_skip("grid_vs_flex_timing: the layout time of 10000 items, grid against flex") { return }
 	make_page :: proc(container: string) -> string {
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
-		strings.allocator_builder_append_string(&sb, container)
-		strings.allocator_builder_append_string(&sb, `">`)
-		for i in 0 ..< 10_000 { fmt.printf_builder(&sb, "<div>item %d text</div>", fmt.value(i)) }
-		strings.allocator_builder_append_string(&sb, "</div></body>")
-		return strings.allocator_builder_to_string(&sb)
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&sb, `<body style="margin:0;font-size:10px;line-height:10px"><div style="`)
+		strings.builder_write_string(&sb, container)
+		strings.builder_write_string(&sb, `">`)
+		for i in 0 ..< 10_000 { fmt.write(&sb, "<div>item {} text</div>", i) }
+		strings.builder_write_string(&sb, "</div></body>")
+		return strings.to_string(&sb)
 	}
 	grid := fixture_load(make_page("display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:4px"))
 	gl := grid.l.stats[1]
@@ -470,6 +470,6 @@ grid_vs_flex_timing :: proc(t: ^testing.T) {
 	flex := fixture_load(make_page("display:flex;flex-wrap:wrap;gap:4px"))
 	fl := flex.l.stats[1]
 	g_unload(flex)
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "10000 items: grid layout %.2f ms, flex layout %.2f ms\n", fmt.value(gl), fmt.value(fl)))
-	testing.expectf(t, gl < max(fl * 5, 20), "grid layout %.2f ms vs flex %.2f ms", fmt.value(gl), fmt.value(fl))
+	_ = os.write_standard_output(fmt.temp("10000 items: grid layout {:.2f} ms, flex layout {:.2f} ms\n", gl, fl))
+	testing.expectf(t, gl < max(fl * 5, 20), "grid layout {:.2f} ms vs flex {:.2f} ms", gl, fl)
 }

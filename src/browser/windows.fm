@@ -76,7 +76,7 @@ Browser_Window :: struct {
 	title:   string,              // owned: what its title was set to last (hud.odin hud_title)
 	title_page, title_url: string,   // owned: the tab title and address that title was made with
 	title_ms: f64,                // when it was made (ui.now_ms; 0: at the next frame)
-	opened:  time.Tick,
+	opened:  time.Monotonic_Instant,
 	own:     Window_Own,          // the chrome's state of this window, always here (not exchanged by window_activate)
 	frames:  tk_host.Frame_Ring,  // its last pictures' build and draw times: the settings' Diagnostics page (main.odin frame)
 }
@@ -191,7 +191,7 @@ window_focus :: proc(app: ^App, w: ^Browser_Window, raise: bool = false) {
 // window: forms_shell.odin).
 window_set_front :: proc(app: ^App, w: ^Browser_Window) {
 	if app.front == w { return }
-	if app.front != nil && slice.contains(collections.array_alloc_slice(&app.windows), app.front) { window_invalidate(app.front, .Chrome) }
+	if app.front != nil && slice.contains(collections.to_slice(&app.windows), app.front) { window_invalidate(app.front, .Chrome) }
 	app.front = w
 	if w != nil { window_invalidate(w, .Chrome) }
 }
@@ -202,7 +202,7 @@ window_is_front :: proc(app: ^App) -> bool {
 }
 
 window_by_id :: proc(app: ^App, id: int) -> ^Browser_Window {
-	for w in collections.array_alloc_slice(&app.windows) { if w.id == id { return w } }
+	for w in collections.to_slice(&app.windows) { if w.id == id { return w } }
 	return nil
 }
 
@@ -423,24 +423,24 @@ tab_of_page :: proc(app: ^App, p: ^page.Page) -> ^Tab {
 }
 
 // The tab with this id, whatever its window (nil: none, or freed). Without a list of the tabs: App.tab_ids.
-tab_find :: proc(app: ^App, id: u64) -> ^Tab { return collections.map_alloc_get_or_zero(&app.tab_ids, id) }
+tab_find :: proc(app: ^App, id: u64) -> ^Tab { return (collections.get(&app.tab_ids, id) or_else {}) }
 
 // The window that holds the tab, and its place there.
 window_of_tab :: proc(app: ^App, t: ^Tab) -> (^Browser_Window, int) {
-	for w in collections.array_alloc_slice(&app.windows) {
-		for x, i in collections.array_alloc_slice(window_tabs(app, w)) { if x == t { return w, i } }
+	for w in collections.to_slice(&app.windows) {
+		for x, i in collections.to_slice(window_tabs(app, w)) { if x == t { return w, i } }
 	}
 	return nil, -1
 }
 
 // Every tab of every window (the front window's first), valid until the list changes.
 tabs_all :: proc(app: ^App) -> []^Tab {
-	out := collections.array_alloc_make(context.temp_allocator, ^Tab, active_window(app).tabs.count + 8)
-	if app.windows.count == 0 { collections.array_alloc_append_slice(&out, collections.array_alloc_slice(&app.bare.tabs)); return collections.array_alloc_slice(&out) }   // (a bare App, as the tests make)
+	out := collections.array_make(^Tab, active_window(app).tabs.count + 8, context.temp_allocator)
+	if app.windows.count == 0 { collections.append_slice(&out, collections.to_slice(&app.bare.tabs)); return collections.to_slice(&out) }   // (a bare App, as the tests make)
 	front := window_front(app)
-	if front != nil { collections.array_alloc_append_slice(&out, collections.array_alloc_slice(window_tabs(app, front))) }
-	for w in collections.array_alloc_slice(&app.windows) { if w != front { collections.array_alloc_append_slice(&out, collections.array_alloc_slice(window_tabs(app, w))) } }
-	return collections.array_alloc_slice(&out)
+	if front != nil { collections.append_slice(&out, collections.to_slice(window_tabs(app, front))) }
+	for w in collections.to_slice(&app.windows) { if w != front { collections.append_slice(&out, collections.to_slice(window_tabs(app, w))) } }
+	return collections.to_slice(&out)
 }
 
 // (tab_by_id, bfcache.odin: a tab by its identifier, whatever its window.)
@@ -490,8 +490,8 @@ address_sync :: proc(app: ^App, w: ^Browser_Window, drop_edit: bool = false) {
 	whole := min(field.cursor, field.mark) == 0 && max(field.cursor, field.mark) == len(text)
 	edited := text != a.shown || (focused && !whole)
 	if edited && !drop_edit && (focused || (a.tab == id && a.shown == want)) { return }
-	memory.allocator_free_string(context.allocator, a.shown)
-	a.shown = strings.clone_or_empty(context.allocator, want)
+	memory.free(a.shown, context.allocator)
+	a.shown = (strings.clone(want, context.allocator) or_else "")
 	a.tab = id
 	ui.line_edit_set(field, want)
 	if focused { ui.line_edit_select_all(field) }
@@ -499,7 +499,7 @@ address_sync :: proc(app: ^App, w: ^Browser_Window, drop_edit: bool = false) {
 
 address_destroy :: proc(w: ^Browser_Window) {
 	ui.line_edit_destroy(&w.address)
-	memory.allocator_free_string(context.allocator, w.own.address_text.shown)
+	memory.free(w.own.address_text.shown, context.allocator)
 }
 
 // A navigation of the tab: what was typed and left in its field goes with the next build, even for the same address (Enter on "example.com" at https://example.com/).
@@ -535,7 +535,7 @@ window_asked :: proc(app: ^App, r: Chrome_Request, placed: ^ui.Box = nil) -> boo
 // What the tasks of the loop (and anything else made outside a frame) asked of the active window's frames, for the others too: the
 // browser's own work does not say which window it is about (a page's goes to its window: app_invalidate, request_frames, frame_tasks).
 windows_spill :: proc(app: ^App, n: int) {
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		if w == app.active || w.minimized { continue }
 		w.frames_requested = max(w.frames_requested, n)
 	}
@@ -543,7 +543,7 @@ windows_spill :: proc(app: ^App, n: int) {
 
 windows_spill_causes :: proc(app: ^App, causes: Frame_Causes) {
 	if causes == {} { return }
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		if w == app.active || w.minimized { continue }
 		w.causes += causes
 	}
@@ -556,7 +556,7 @@ windows_spill_causes :: proc(app: ^App, causes: Frame_Causes) {
 // waiting for its slot is woken too (pacing.odin pacer_wake).
 wake_window :: proc(user: rawptr) {
 	app := (^App)(user)
-	if w := (^platform.Window)(sync.atomic_load(&app.wake_target)); w != nil { platform.wake(w) }
+	if w := (^platform.Window)(app.wake_target.load(.Acquire)); w != nil { platform.wake(w) }
 	pacer_wake(app)
 }
 
@@ -564,20 +564,20 @@ wake_window :: proc(user: rawptr) {
 wake_retarget :: proc(app: ^App) {
 	w: rawptr
 	if front := window_front(app); front != nil && front.win != nil { w = front.win }
-	sync.atomic_store(&app.wake_target, w)
+	app.wake_target.store(uintptr(rawptr(w)), .Release)
 }
 
 ////////////////////////////////
 // Opening and closing windows
 
-@(private = "file") window_ids: int   // (atomic: every App of the process numbers its windows from it)
+@(private = "file") window_ids: Atomic(int)   // (atomic: every App of the process numbers its windows from it)
 
 // The first window, opened by main before the renderer: its swap chain is the renderer's own.
 window_adopt_primary :: proc(app: ^App, w: ^platform.Window) -> ^Browser_Window {
-	bw := memory.allocator_new(context.allocator, Browser_Window)
-	bw.id, bw.win, bw.primary, bw.ui = sync.atomic_add(&window_ids, 1) + 1, w, true, memory.allocator_new(context.allocator, ui.State)
-	bw.opened = os.tick_now()
-	collections.array_alloc_append(&app.windows, bw)
+	bw := (memory.new(Browser_Window, context.allocator) or_else nil)
+	bw.id, bw.win, bw.primary, bw.ui = window_ids.add(1) + 1, w, true, (memory.new(ui.State, context.allocator) or_else nil)
+	bw.opened = time.monotonic_now()
+	collections.append(&app.windows, bw)
 	app.made += {.Window}   // app_make.odin: app_free ends the windows
 	w.user = bw
 	app.front = bw
@@ -625,7 +625,7 @@ window_on_frame :: proc(user: rawptr) {
 	prev := app.active
 	window_activate(app, bw)
 	window_frame(app)   // shell_frames.odin
-	if prev != nil && prev != bw && slice.contains(collections.array_alloc_slice(&app.windows), prev) { window_activate(app, prev) }
+	if prev != nil && prev != bw && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
 }
 
 // Shows the window (maximized when a restored session left it so: platform.set_placement).
@@ -646,19 +646,19 @@ window_placement_set :: proc(w: ^Browser_Window, rect: [4]int, maximized: bool) 
 // (physical pixels), else the system centres it. nil when the system could not make the window or its swap chain.
 window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool = true) -> ^Browser_Window {
 	fixed := app.wchrome.cfg.fixed_surface
-	bw := memory.allocator_new(context.allocator, Browser_Window)
+	bw := (memory.new(Browser_Window, context.allocator) or_else nil)
 	nw: ^platform.Window
 	if app.headless {
 		// a headless second window: no HWND, and no per-window render Surface (the renderer is offscreen, one target for all;
 		// the active window's size is applied before its frame, see window_activate). The capture is one window at a time.
 		sc := display_scale_of(app)
 		nw = platform.open_window_offscreen(APP_NAME, {int(f32(size.x) * sc + 0.5), int(f32(size.y) * sc + 0.5)}, dpi_scale = sc, on_frame = window_on_frame)
-		if nw == nil { memory.allocator_free_ptr(context.allocator, bw); return nil }
+		if nw == nil { memory.free(bw, context.allocator); return nil }
 		if p, ok := at.?; ok { platform.move_window(nw, p.x, p.y) }
 		bw.headless_shared = true   // renders into the primary offscreen target (no Surface of its own)
 	} else {
 		nw = platform.open_window(APP_NAME, size, on_frame = window_on_frame, transparent = fixed, integrated_title = app.wchrome.cfg.integrated)
-		if nw == nil { memory.allocator_free_ptr(context.allocator, bw); return nil }
+		if nw == nil { memory.free(bw, context.allocator); return nil }
 		platform.set_square_corners(nw, app.wchrome.cfg.square_corners)
 		dnd_window_attach(nw)   // dnd_shell.odin
 		app_commands_attach(app, nw)   // app_commands_*.odin (the mouse's back / forward buttons; a no-op where the toolkit has none)
@@ -668,13 +668,13 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 		// it is split by LLVM into thousands of scalars whose debug fragments kept `build.bat` (-o:speed -debug) codegen going for an hour
 		ok := render.surface_init(&app.r, &bw.surf, platform.native_surface_handles(nw), nw.size, transparent = fixed, fixed_size = fixed_surface_size(app, nw))   // (in place: see render.surface_create)
 		if !ok {
-			memory.allocator_free_ptr(context.allocator, bw)
+			memory.free(bw, context.allocator)
 			platform.destroy_window(nw)
 			return nil
 		}
 	}
-	bw.id, bw.win, bw.ui = sync.atomic_add(&window_ids, 1) + 1, nw, memory.allocator_new(context.allocator, ui.State)
-	bw.opened = os.tick_now()
+	bw.id, bw.win, bw.ui = window_ids.add(1) + 1, nw, (memory.new(ui.State, context.allocator) or_else nil)
+	bw.opened = time.monotonic_now()
 	nw.user = bw
 	ui.init(bw.ui, &app.fonts, &app.theme)
 	chrome_a11y_init(bw.ui)   // (the caption buttons' names are each interface state's)
@@ -686,7 +686,7 @@ window_open :: proc(app: ^App, size: [2]int, at: Maybe([2]int) = nil, show: bool
 	ui.use(active_window(app).ui)
 	window_invalidate(bw, .Chrome)
 	devtools_view_init(app, &bw.own.devtools, false)   // devtools.odin: closed until asked for in this window (or a tab brings its own)
-	collections.array_alloc_append(&app.windows, bw)
+	collections.append(&app.windows, bw)
 	if show && windows_shown(app) { window_show(bw) }
 	return bw
 }
@@ -701,18 +701,18 @@ window_close :: proc(app: ^App, w: ^Browser_Window) {
 	window_activate(app, w)
 	closed_window_push(app, w)   // closed_tabs.odin
 	for w.tabs.count > 0 {
-		t := collections.array_alloc_pop_or_zero(&w.tabs)
+		t := (collections.pop(&w.tabs) or_else {})
 		tab_discard(app, t)
 	}
 	window_own_destroy(app, &w.own)
 	window_deactivate(app)
-	collections.array_alloc_destroy(&w.tabs)
+	collections.destroy(&w.tabs)
 	tab_groups_destroy(&w.groups)
 	address_destroy(w)
 	// the swap chain: another window's becomes the renderer's own when it is the primary one that goes
 	idx := -1
-	for x, i in collections.array_alloc_slice(&app.windows) { if x == w { idx = i } }
-	collections.array_alloc_ordered_remove(&app.windows, idx)
+	for x, i in collections.to_slice(&app.windows) { if x == w { idx = i } }
+	collections.ordered_remove(&app.windows, idx)
 	heir := app.windows.data[0]
 	// retarget app.licence before freeing w.ui and w.win so multi-window licence actions never use freed pointers
 	licence_retarget(app, w, heir)
@@ -731,12 +731,12 @@ window_close :: proc(app: ^App, w: ^Browser_Window) {
 	}
 	prefs_page.standard_unwatch(&w.standard)
 	ui.destroy(w.ui)
-	memory.allocator_free_ptr(context.allocator, w.ui)
-	memory.allocator_free_string(context.allocator, w.title); memory.allocator_free_string(context.allocator, w.title_page); memory.allocator_free_string(context.allocator, w.title_url)
+	memory.free(w.ui, context.allocator)
+	memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
 	dnd_window_detach(w.win)
 	window_chrome_forget(app, w.win)
 	platform.destroy_window(w.win)
-	memory.allocator_free_ptr(context.allocator, w)
+	memory.free(w, context.allocator)
 	if was_front || app.front == w { app.front = nil }
 	wake_retarget(app)
 	app_invalidate(app, .Chrome)
@@ -765,11 +765,11 @@ window_causes :: proc(app: ^App, w: ^Browser_Window) -> (causes: Loop_Causes) {
 windows_pass :: proc(app: ^App) -> bool {
 	front := window_front(app)
 	// (not the temporary allocator: a frame frees it at its end, and the next window's frame is made after)
-	collections.array_alloc_clear(&app.pass_order); collections.array_alloc_clear(&app.pass_causes)
-	if front != nil { collections.array_alloc_append(&app.pass_order, front) }
-	for w in collections.array_alloc_slice(&app.windows) { if w != front { collections.array_alloc_append(&app.pass_order, w) } }
-	for _ in collections.array_alloc_slice(&app.pass_order) { collections.array_alloc_append(&app.pass_causes, Loop_Causes{}) }
-	order, causes := collections.array_alloc_slice(&app.pass_order), collections.array_alloc_slice(&app.pass_causes)
+	collections.clear(&app.pass_order); collections.clear(&app.pass_causes)
+	if front != nil { collections.append(&app.pass_order, front) }
+	for w in collections.to_slice(&app.windows) { if w != front { collections.append(&app.pass_order, w) } }
+	for _ in collections.to_slice(&app.pass_order) { collections.append(&app.pass_causes, Loop_Causes{}) }
+	order, causes := collections.to_slice(&app.pass_order), collections.to_slice(&app.pass_causes)
 	any_cause := view_windows_busy(app)   // views_external.odin: a view in a window of its own has input, a wake or an animation
 	wake := 0
 	for w, i in order {
@@ -791,13 +791,13 @@ windows_pass :: proc(app: ^App) -> bool {
 		app.rates.sleeps += 1
 	}
 	frames_before := app.rates.frames
-	defer if idled && app.rates.frames == frames_before && the_app == app { loop_rates_barren(&app.rates, app.loop.last_quiet, loop_ms(app, os.tick_now())) }
+	defer if idled && app.rates.frames == frames_before && the_app == app { loop_rates_barren(&app.rates, app.loop.last_quiet, loop_ms(app, time.monotonic_now())) }
 	app.pass_first = true
 	for w, i in order {
 		if w.minimized {
 			window_activate(app, w)
 			platform.poll_events(w.win, false)
-			for tab in collections.array_alloc_slice(&w.tabs) { if tab.page != nil { page.set_page_visible(tab.page, false) } }
+			for tab in collections.to_slice(&w.tabs) { if tab.page != nil { page.set_page_visible(tab.page, false) } }
 			view_windows_after(app, w, false)   // (its views' windows are not minimized with it: they build on their own input)
 			continue
 		}
@@ -812,7 +812,7 @@ windows_pass :: proc(app: ^App) -> bool {
 	if app.quitting { return false }
 	session_open_other_windows(app)   // (windows Ctrl+Shift+T brought back)
 	// a closed window closes; the last one ends the loop
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		if platform.is_closed(w.win) {
 			if app.windows.count == 1 { return false }
 			window_close(app, w)
@@ -836,7 +836,7 @@ windows_pass :: proc(app: ^App) -> bool {
 
 // A tab taken out of its window for good: its page and everything the shell keeps for it go.
 tab_discard :: proc(app: ^App, t: ^Tab) {
-	key := strings.clone_or_empty(context.temp_allocator, tab_key(t))
+	key := (strings.clone(tab_key(t), context.temp_allocator) or_else "")
 	tab_free(app, t)
 	page.storage_drop_session(&app.storage, key)
 }
@@ -849,7 +849,7 @@ tab_discard :: proc(app: ^App, t: ^Tab) {
 // last one; 0 when the list is empty).
 tab_list_take :: proc(tabs: ^collections.Array(^Tab), current, index: int) -> int {
 	if index < 0 || index >= tabs.count { return current }
-	collections.array_alloc_ordered_remove(tabs, index)
+	collections.ordered_remove(tabs, index)
 	switch {
 	case tabs.count == 0: return 0
 	case index < current: return current - 1
@@ -862,7 +862,7 @@ tab_list_take :: proc(tabs: ^collections.Array(^Tab), current, index: int) -> in
 // one when `select`, else the one that was current stays so.
 tab_list_put :: proc(tabs: ^collections.Array(^Tab), current, at: int, t: ^Tab, select: bool) -> (new_current, place: int) {
 	place = at < 0 ? tabs.count : min(at, tabs.count)
-	collections.array_alloc_inject_at(tabs, place, t)
+	collections.insert(tabs, place, t)
 	if select || tabs.count == 1 { return place, place }
 	return place <= current ? current + 1 : current, place
 }
@@ -878,7 +878,7 @@ tab_move :: proc(app: ^App, t: ^Tab, dest: ^Browser_Window, at := -1, devtools_f
 	sc := window_current(app, src)
 	if src == dest {
 		to := at < 0 ? st.count - 1 : min(at, st.count - 1)
-		sc^ = list_move(collections.array_alloc_slice(st), si, to, sc^)
+		sc^ = list_move(collections.to_slice(st), si, to, sc^)
 		tabs_fix(app, src)   // tab_groups.odin: pinned first, groups together
 		return true
 	}
@@ -947,24 +947,24 @@ window_label :: proc(app: ^App, w: ^Browser_Window) -> string {
 // own steps, which read it as the active window's: urlbar_destroy, page_cursor_shutdown, forms_shell_destroy...).
 windows_shutdown_begin :: proc(app: ^App) {
 	front := window_front(app)
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		if w == front { continue }
 		window_activate(app, w)
 		window_own_destroy(app, &w.own)
 	}
 	window_activate(app, front)
-	sync.atomic_store(&app.wake_target, nil)
+	app.wake_target.store(0, .Release)
 }
 
 // Every tab was freed: the lists forget them.
 windows_forget_tabs :: proc(app: ^App) {
-	collections.array_alloc_clear(&app.bare.tabs)
-	for w in collections.array_alloc_slice(&app.windows) { collections.array_alloc_clear(&w.tabs) }   // (the lists are freed with the windows: windows_destroy)
+	collections.clear(&app.bare.tabs)
+	for w in collections.to_slice(&app.windows) { collections.clear(&w.tabs) }   // (the lists are freed with the windows: windows_destroy)
 }
 
 // The toolkit states of every window, and their address fields.
 windows_destroy_ui :: proc(app: ^App) {
-	for w in collections.array_alloc_slice(&app.windows) {
+	for w in collections.to_slice(&app.windows) {
 		licence_retarget(app, w, nil)
 		address_destroy(w)
 		prefs_page.standard_unwatch(&w.standard)
@@ -975,21 +975,21 @@ windows_destroy_ui :: proc(app: ^App) {
 // The swap chains of the windows that are not the renderer's own.
 windows_destroy_surfaces :: proc(app: ^App) {
 	window_deactivate(app)
-	for w in collections.array_alloc_slice(&app.windows) { if !w.primary { render.surface_destroy(&app.r, &w.surf) } }
+	for w in collections.to_slice(&app.windows) { if !w.primary { render.surface_destroy(&app.r, &w.surf) } }
 }
 
 windows_destroy :: proc(app: ^App) {
-	for w in collections.array_alloc_slice(&app.windows) {
-		memory.allocator_free_string(context.allocator, w.title); memory.allocator_free_string(context.allocator, w.title_page); memory.allocator_free_string(context.allocator, w.title_url)
-		collections.array_alloc_destroy(&w.tabs)
+	for w in collections.to_slice(&app.windows) {
+		memory.free(w.title, context.allocator); memory.free(w.title_page, context.allocator); memory.free(w.title_url, context.allocator)
+		collections.destroy(&w.tabs)
 		tab_groups_destroy(&w.groups)
-		memory.allocator_free_ptr(context.allocator, w.ui)
+		memory.free(w.ui, context.allocator)
 		platform.destroy_window(w.win)
-		memory.allocator_free_ptr(context.allocator, w)
+		memory.free(w, context.allocator)
 	}
-	collections.array_alloc_destroy(&app.windows)
+	collections.destroy(&app.windows)
 	tab_groups_destroy(&app.bare.groups)
-	collections.array_alloc_destroy(&app.pass_order); collections.array_alloc_destroy(&app.pass_causes)
+	collections.destroy(&app.pass_order); collections.destroy(&app.pass_causes)
 	app.pass_order, app.pass_causes = nil, nil
 	app.windows = nil
 	app.active, app.front = nil, nil

@@ -43,33 +43,34 @@ Job_Id :: distinct u64   // 0: none (a job refused by submit, or one not submitt
 // that needs it, and kept here for every later raster of it (native.odin).
 Blob :: struct {
 	bytes:     []byte,
-	refs:      i32,   // atomic
+	refs:      Atomic(i32),   // atomic
 	allocator: Allocator,
-	svg_doc:   rawptr,        // atomic: the parsed document (library handle), nil until parsed
+	svg_doc:   Atomic(rawptr),        // atomic: the parsed document (library handle), nil until parsed
 	svg_info:  Info,
-	svg_err:   u8,            // atomic: Error of a parse that failed
+	svg_err:   Atomic(u8),            // atomic: Error of a parse that failed
 	svg_mu:    sync.Mutex,
 }
 
 // Takes ownership of `bytes` (allocated with context.allocator).
 blob_make :: proc(bytes: []byte) -> ^Blob {
-	b := memory.allocator_new(context.allocator, Blob)
-	b.bytes, b.refs, b.allocator = bytes, 1, context.allocator
+	b := (memory.new(Blob, context.allocator) or_else nil)
+	b.bytes, b.allocator = bytes, context.allocator
+	b.refs.store(1, .Release)
 	return b
 }
 
 blob_retain :: proc(b: ^Blob) -> ^Blob {
-	if b != nil { sync.atomic_add(&b.refs, 1) }
+	if b != nil { _ = b.refs.add(1, .Acq_Rel) }
 	return b
 }
 
 blob_release :: proc(b: ^Blob) {
 	if b == nil { return }
-	if sync.atomic_sub(&b.refs, 1) == 1 {
+	if b.refs.sub(1, .Acq_Rel) == 1 {
 		_ctx_0 := context; _ctx_0.allocator = b.allocator; context = _ctx_0
 		svg_doc_free(b)
-		memory.allocator_free_slice(context.allocator, b.bytes)
-		memory.allocator_free_ptr(context.allocator, b)
+		memory.free(b.bytes, context.allocator)
+		memory.free(b, context.allocator)
 	}
 }
 
@@ -117,7 +118,7 @@ Drain_State :: struct {
 	port:      Port_Id,
 	ids:       collections.Array(Job_Id),
 	cancelled: collections.Array(bool),   // atomic per-slot cancel flags parallel to batch
-	closed:    bool,            // atomic: set true by port_close under d.mu
+	closed:    Atomic(bool),            // atomic: set true by port_close under d.mu
 }
 
 @(private)
@@ -154,9 +155,9 @@ Decoder_Stats :: struct {
 @(private)
 Gate :: struct { entered, release: sync.Sema }
 @(private)
-decode_gate: ^Gate
+decode_gate: Atomic(^Gate)
 @(private)
-probe_gate: ^Gate   // ... and the first thread before it probes the optional codecs
+probe_gate: Atomic(^Gate)   // ... and the first thread before it probes the optional codecs
 
 @(private)
 dec: ^Decoder
@@ -167,7 +168,7 @@ dec_mu: sync.Mutex   // start / stop
 // Optional codecs found on this system (the built-in ones are always there). Probed once, by the first decoding thread;
 // codecs_ready is posted then, and again by each one that waited for it.
 @(private)
-codecs: struct { heif, claimed, probed: bool }
+codecs: struct { heif: bool, claimed, probed: Atomic(bool) }
 @(private)
 codecs_ready: sync.Sema
 
@@ -186,10 +187,10 @@ codec_supported :: proc(f: Format) -> bool {
 // probe's COM and imaging factory took 12 ms of the window thread at a page's first image).
 @(private)
 codecs_wait :: proc() {
-	if d := dec; sync.atomic_load(&codecs.probed) || d == nil || d.threads_live == 0 { return }
+	if d := dec; codecs.probed.load(.Acquire) || d == nil || d.threads_live == 0 { return }
 	// (a post can be an earlier pool's: the probe is looked at again)
 	posted := false
-	for !sync.atomic_load(&codecs.probed) && (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&codecs_ready, CODECS_PROBE_WAIT) { posted = true }
+	for !codecs.probed.load(.Acquire) && (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&codecs_ready, CODECS_PROBE_WAIT) { posted = true }
 	if posted { sync.sema_post(&codecs_ready) }
 }
 
@@ -219,13 +220,13 @@ decoder_start :: proc(threads: int, stack_bytes := DECODER_STACK_DEFAULT, idle_m
 	defer sync.mutex_unlock(&dec_mu)
 	if dec != nil { return }
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	d := memory.allocator_new(context.allocator, Decoder)
+	d := (memory.new(Decoder, context.allocator) or_else nil)
 	d.allocator = context.allocator
-	d.queue = collections.array_alloc_make(context.allocator, ^Job, 0)
-	d.running = collections.array_alloc_make(context.allocator, ^Job, 0)
-	d.threads = collections.array_alloc_make(context.allocator, ^host.Thread, 0)
-	d.drains = collections.array_alloc_make(context.allocator, ^Drain_State, 0)
-	d.live = collections.map_alloc_make(context.allocator, Job_Id, ^Job, 0)
+	d.queue = collections.array_make(^Job, 0, context.allocator)
+	d.running = collections.array_make(^Job, 0, context.allocator)
+	d.threads = collections.array_make(^host.Thread, 0, context.allocator)
+	d.drains = collections.array_make(^Drain_State, 0, context.allocator)
+	d.live = collections.map_make(Job_Id, ^Job, 0, context.allocator)
 	d.max_threads, d.stack_bytes, d.idle_ms = max(threads, 1), stack_bytes, max(idle_ms, 0)
 	dec = d
 	sync.mutex_lock(&d.mu)
@@ -250,7 +251,7 @@ spawn_thread :: proc(d: ^Decoder) {
 	reap_threads(d)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	if t := host.thread_start(decoder_thread, d, d.stack_bytes, .Below_Normal, "wren-image-decode"); t != nil {
-		collections.array_alloc_append(&d.threads, t)
+		collections.append(&d.threads, t)
 		d.threads_live += 1
 	}
 }
@@ -259,7 +260,7 @@ spawn_thread :: proc(d: ^Decoder) {
 reap_threads :: proc(d: ^Decoder) {
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	for i := 0; i < d.threads.count; {
-		if host.thread_finished(d.threads.data[i]) { host.thread_join(d.threads.data[i]); collections.array_alloc_unordered_remove(&d.threads, i) } else { i += 1 }
+		if host.thread_finished(d.threads.data[i]) { host.thread_join(d.threads.data[i]); collections.unordered_remove(&d.threads, i) } else { i += 1 }
 	}
 }
 
@@ -286,15 +287,15 @@ decoder_hold :: proc(hold: bool) {
 decoder_settle :: proc(bound: time.Duration) -> bool {
 	d := dec
 	if d == nil { return true }
-	start := os.tick_now()
+	start := time.monotonic_now()
 	for {
 		sync.mutex_lock(&d.mu)
 		busy := false
-		for j in collections.array_alloc_slice(&d.running) { if j.state == .Cancelled { busy = true; break } }
+		for j in collections.to_slice(&d.running) { if j.state == .Cancelled { busy = true; break } }
 		sync.mutex_unlock(&d.mu)
 		if !busy { return true }
-		if os.tick_since(start) > bound { return false }
-		fm_threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000)
+		if time.monotonic_since(start) > bound { return false }
+		fm_threads.sleep(time.Millisecond)
 	}
 }
 
@@ -309,21 +310,21 @@ decoder_stop :: proc() {
 	sync.cond_broadcast(&d.cond)
 	sync.mutex_unlock(&d.mu)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
-	for t in collections.array_alloc_slice(&d.threads) { host.thread_join(t) }
+	for t in collections.to_slice(&d.threads) { host.thread_join(t) }
 	dec = nil
-	for j in collections.array_alloc_slice(&d.queue) { job_free(j) }
+	for j in collections.to_slice(&d.queue) { job_free(j) }
 	it: u32
 	for _, p in base.pool_next(&d.ports, &it) {
-		for j in collections.array_alloc_slice(&p.done) { job_free(j) }
-		collections.array_alloc_destroy(&p.done)
+		for j in collections.to_slice(&p.done) { job_free(j) }
+		collections.destroy(&p.done)
 	}
 	base.pool_destroy(&d.ports)
-	collections.array_alloc_destroy(&d.queue)
-	collections.array_alloc_destroy(&d.running)
-	collections.array_alloc_destroy(&d.threads)
-	collections.array_alloc_destroy(&d.drains)
-	collections.map_alloc_destroy(&d.live)
-	memory.allocator_free_ptr(context.allocator, d)
+	collections.destroy(&d.queue)
+	collections.destroy(&d.running)
+	collections.destroy(&d.threads)
+	collections.destroy(&d.drains)
+	collections.destroy(&d.live)
+	memory.free(d, context.allocator)
 }
 
 // A port delivering on `loop`. 0 when the decoder is not running.
@@ -335,7 +336,7 @@ port_open :: proc(loop: ^host.Loop, on_done: Done_Proc, user: rawptr) -> Port_Id
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	// the loop is the caller's, kept until port_close (rawptr: on purpose)
 	h, p := base.pool_insert(&d.ports, Port{loop = (^host.Loop)(rawptr(loop)), on_done = on_done, user = user})
-	p.done = collections.array_alloc_make(context.allocator, ^Job, 0)
+	p.done = collections.array_make(^Job, 0, context.allocator)
 	return Port_Id(h)
 }
 
@@ -382,7 +383,7 @@ queue_sift_down :: proc(d: ^Decoder, idx: int) {
 @(private)
 queue_push :: proc(d: ^Decoder, j: ^Job) {
 	j.heap_idx = i32(d.queue.count)
-	collections.array_alloc_append(&d.queue, j)
+	collections.append(&d.queue, j)
 	queue_sift_up(d, d.queue.count - 1)
 }
 
@@ -395,7 +396,7 @@ queue_remove_at :: proc(d: ^Decoder, idx: int) -> ^Job {
 		d.queue.data[idx] = d.queue.data[last]
 		d.queue.data[idx].heap_idx = i32(idx)
 	}
-	collections.array_alloc_pop_or_zero(&d.queue)
+	(collections.pop(&d.queue) or_else {})
 	if idx < d.queue.count {
 		queue_sift_up(d, idx)
 		queue_sift_down(d, idx)
@@ -421,10 +422,10 @@ port_close :: proc(id: Port_Id) {
 	defer sync.mutex_unlock(&d.mu)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	w := 0
-	for j in collections.array_alloc_slice(&d.queue) {
+	for j in collections.to_slice(&d.queue) {
 		if j.port == id {
 			j.heap_idx = -1
-			collections.map_alloc_delete_key(&d.live, j.id)
+			collections.remove(&d.live, j.id)
 			job_free(j)
 		} else {
 			j.heap_idx = i32(w)
@@ -433,25 +434,25 @@ port_close :: proc(id: Port_Id) {
 		}
 	}
 	if w != d.queue.count {
-		_ = collections.array_alloc_resize(&d.queue, w)
+		_ = collections.resize(&d.queue, w)
 		queue_heapify(d)
 	}
-	for j in collections.array_alloc_slice(&d.running) { if j.port == id { j.state = .Cancelled; collections.map_alloc_delete_key(&d.live, j.id) } }
-	for ds in collections.array_alloc_slice(&d.drains) {
-		if ds.port == id { sync.atomic_store(&ds.closed, true) }
+	for j in collections.to_slice(&d.running) { if j.port == id { j.state = .Cancelled; collections.remove(&d.live, j.id) } }
+	for ds in collections.to_slice(&d.drains) {
+		if ds.port == id { ds.closed.store(true, .Release) }
 	}
 	if p, ok := base.pool_remove(&d.ports, base.Handle(id)); ok {
-		for j in collections.array_alloc_slice(&p.done) { collections.map_alloc_delete_key(&d.live, j.id); job_free(j) }
-		collections.array_alloc_destroy(&p.done)
+		for j in collections.to_slice(&p.done) { collections.remove(&d.live, j.id); job_free(j) }
+		collections.destroy(&p.done)
 	}
 }
 
 // A job to fill and submit. `data` is retained by the job.
 job_make :: proc(kind: Job_Kind, data: ^Blob, opts: Decode_Options, priority: i32 = 0, user: rawptr = nil, tag: u64 = 0) -> ^Job {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	j := memory.allocator_new(context.allocator, Job)
+	j := (memory.new(Job, context.allocator) or_else nil)
 	j.kind, j.data, j.opts, j.priority, j.user, j.tag, j.heap_idx = kind, blob_retain(data), opts, priority, user, tag, -1
-	j.opts.mime = strings.clone_or_empty(context.allocator, opts.mime)
+	j.opts.mime = (strings.clone(opts.mime, context.allocator) or_else "")
 	return j
 }
 
@@ -461,8 +462,8 @@ job_free :: proc(j: ^Job) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	blob_release(j.data)
 	image_destroy(j.image)
-	memory.allocator_free_string(context.allocator, j.opts.mime)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.opts.mime, context.allocator)
+	memory.free(j, context.allocator)
 }
 
 // Queues `j` on the port and returns its id; from now on the decoder owns the job until it is delivered, cancelled or its port closes
@@ -479,7 +480,7 @@ submit :: proc(id: Port_Id, j: ^Job) -> Job_Id {
 	d.seq += 1
 	j.seq, j.port, j.state = d.seq, id, .Queued
 	j.id = Job_Id(d.seq)
-	collections.map_alloc_set(&d.live, j.id, j)
+	collections.set(&d.live, j.id, j)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	queue_push(d, j)
 	// every thread is busy (or ended while idle): one more, up to the configured number
@@ -495,20 +496,20 @@ job_cancel :: proc(id: Job_Id) {
 	if d == nil || id == 0 { return }
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
-	j, ok := collections.map_alloc_get(&d.live, id)
+	j, ok := collections.get(&d.live, id)
 	if !ok {
 		// a job already swapped into a port_drain batch: match by value Job_Id without touching ^Job
-		for ds in collections.array_alloc_slice(&d.drains) {
-			for jid, k in collections.array_alloc_slice(&ds.ids) {
+		for ds in collections.to_slice(&d.drains) {
+			for jid, k in collections.to_slice(&ds.ids) {
 				if jid == id {
-					sync.atomic_store(&ds.cancelled.data[k], true)
+					(^Atomic(bool))(rawptr(&ds.cancelled.data[k])).store(true, .Release)
 					return
 				}
 			}
 		}
 		return
 	}
-	collections.map_alloc_delete_key(&d.live, id)
+	collections.remove(&d.live, id)
 	_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
 	switch j.state {
 	case .Queued:
@@ -518,7 +519,7 @@ job_cancel :: proc(id: Job_Id) {
 		j.state = .Cancelled   // the thread that runs it frees it
 	case .Finished:
 		if p := base.pool_get(&d.ports, base.Handle(j.port)); p != nil {
-			for x, i in collections.array_alloc_slice(&p.done) { if x == j { collections.array_alloc_ordered_remove(&p.done, i); break } }
+			for x, i in collections.to_slice(&p.done) { if x == j { collections.ordered_remove(&p.done, i); break } }
 		}
 		job_free(j)
 	case .Delivered, .Cancelled:   // (not live: unreachable)
@@ -530,7 +531,7 @@ job_set_priority :: proc(id: Job_Id, priority: i32) {
 	if d == nil || id == 0 { return }
 	sync.mutex_lock(&d.mu)
 	defer sync.mutex_unlock(&d.mu)
-	if j, ok := collections.map_alloc_get(&d.live, id); ok {
+	if j, ok := collections.get(&d.live, id); ok {
 		if j.priority == priority { return }
 		j.priority = priority
 		if j.state == .Queued && j.heap_idx >= 0 {
@@ -547,10 +548,10 @@ decoder_thread :: proc(data: rawptr) {
 	defer if have_codec { codec_destroy(&codec) }
 	// the first thread probes, holding nothing: under d.mu a submit waited for it, the window thread 18 to 21 ms at a page's
 	// first image
-	if !sync.atomic_exchange(&codecs.claimed, true) {
-		if g := sync.atomic_load(&probe_gate); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) }   // (tests: a probe held)
+	if !codecs.claimed.exchange(true, .Acq_Rel) {
+		if g := probe_gate.load(.Acquire); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) }   // (tests: a probe held)
 		if have_codec { probe_codecs() }
-		sync.atomic_store(&codecs.probed, true)
+		codecs.probed.store(true, .Release)
 		sync.sema_post(&codecs_ready)
 	}
 	for {
@@ -567,21 +568,21 @@ decoder_thread :: proc(data: rawptr) {
 		if d.stopping || ended { d.threads_live -= 1; sync.mutex_unlock(&d.mu); return }
 		j := queue_pop(d)
 		j.state = .Running
-		collections.array_alloc_append(&d.running, j)
+		collections.append(&d.running, j)
 		sync.mutex_unlock(&d.mu)
 
-		if g := sync.atomic_load(&decode_gate); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) }   // (tests: a job held while it runs)
-		start := os.tick_now()
+		if g := decode_gate.load(.Acquire); g != nil { sync.sema_post(&g.entered); sync.sema_wait(&g.release) }   // (tests: a job held while it runs)
+		start := time.monotonic_now()
 		; {
 			_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 			// without WIC (no COM on this thread) the built-in formats still decode
 			j.image, j.info, j.err = run_blob(have_codec ? &codec : nil, j.data, j.opts, j.kind == .Probe)
 		}
-		j.ms = time.duration_milliseconds(os.tick_since(start))
-		memory.allocator_free_all(context.temp_allocator)
+		j.ms = time.duration_milliseconds(time.monotonic_since(start))
+		memory.free_all(context.temp_allocator)
 
 		sync.mutex_lock(&d.mu)
-		for x, i in collections.array_alloc_slice(&d.running) { if x == j { collections.array_alloc_unordered_remove(&d.running, i); break } }
+		for x, i in collections.to_slice(&d.running) { if x == j { collections.unordered_remove(&d.running, i); break } }
 		d.stats.jobs += 1
 		if j.err == .None { d.stats.decoded += 1 } else { d.stats.failed += 1 }
 		d.stats.busy_ms += j.ms
@@ -591,7 +592,7 @@ decoder_thread :: proc(data: rawptr) {
 			job_free(j)
 		} else {
 			j.state = .Finished
-			collections.array_alloc_append(&p.done, j)
+			collections.append(&p.done, j)
 			if !p.posted {
 				p.posted = true
 				host.post(p.loop, port_drain, rawptr(uintptr(j.port)), .Arrival)
@@ -603,9 +604,9 @@ decoder_thread :: proc(data: rawptr) {
 
 @(private = "file")
 drain_unregister :: proc(d: ^Decoder, ds: ^Drain_State) {
-	for x, i in collections.array_alloc_slice(&d.drains) {
+	for x, i in collections.to_slice(&d.drains) {
 		if x == ds {
-			collections.array_alloc_unordered_remove(&d.drains, i)
+			collections.unordered_remove(&d.drains, i)
 			return
 		}
 	}
@@ -618,11 +619,11 @@ port_drain :: proc(data: rawptr) {
 	id := Port_Id(uintptr(data))
 	d := dec
 	if d == nil { return }
-	batch := collections.array_alloc_make(d.allocator, ^Job, 0)
+	batch := collections.array_make(^Job, 0, d.allocator)
 	ds := Drain_State{
 		port      = id,
-		ids       = collections.array_alloc_make(d.allocator, Job_Id, 0),
-		cancelled = collections.array_alloc_make(d.allocator, bool, 0),
+		ids       = collections.array_make(Job_Id, 0, d.allocator),
+		cancelled = collections.array_make(bool, 0, d.allocator),
 	}
 	registered := false
 	finished := false
@@ -634,10 +635,10 @@ port_drain :: proc(data: rawptr) {
 					drain_unregister(d2, (^Drain_State)(rawptr(&ds)))
 					registered = false
 				}
-				if !sync.atomic_load(&ds.closed) {
+				if !ds.closed.load(.Acquire) {
 					if p := base.pool_get(&d2.ports, base.Handle(id)); p != nil {
 						if len(p.done) == 0 {
-							collections.array_alloc_clear(&batch)
+							collections.clear(&batch)
 							p.done, batch = batch, p.done
 						}
 						p.posted = false
@@ -646,9 +647,9 @@ port_drain :: proc(data: rawptr) {
 				sync.mutex_unlock(&d2.mu)
 			}
 		}
-		collections.array_alloc_destroy(&batch)
-		collections.array_alloc_destroy(&ds.ids)
-		collections.array_alloc_destroy(&ds.cancelled)
+		collections.destroy(&batch)
+		collections.destroy(&ds.ids)
+		collections.destroy(&ds.cancelled)
 	}
 	for {
 		d = dec
@@ -659,42 +660,42 @@ port_drain :: proc(data: rawptr) {
 			registered = false
 		}
 		p := base.pool_get(&d.ports, base.Handle(id))
-		if p == nil || sync.atomic_load(&ds.closed) {
+		if p == nil || ds.closed.load(.Acquire) {
 			finished = true
 			sync.mutex_unlock(&d.mu)
 			return
 		}
 		if len(p.done) == 0 {
-			collections.array_alloc_clear(&batch)
+			collections.clear(&batch)
 			p.done, batch = batch, p.done
 			p.posted = false
 			finished = true
 			sync.mutex_unlock(&d.mu)
 			return
 		}
-		collections.array_alloc_clear(&batch)
+		collections.clear(&batch)
 		p.done, batch = batch, p.done
-		collections.array_alloc_clear(&ds.ids)
-		collections.array_alloc_clear(&ds.cancelled)
-		collections.array_alloc_reserve(&ds.ids, batch.count)
-		collections.array_alloc_reserve(&ds.cancelled, batch.count)
-		for j in collections.array_alloc_slice(&batch) {
+		collections.clear(&ds.ids)
+		collections.clear(&ds.cancelled)
+		collections.reserve(&ds.ids, batch.count)
+		collections.reserve(&ds.cancelled, batch.count)
+		for j in collections.to_slice(&batch) {
 			j.state = .Delivered
-			collections.map_alloc_delete_key(&d.live, j.id)   // the receiver's now
-			collections.array_alloc_append(&ds.ids, j.id)
-			collections.array_alloc_append(&ds.cancelled, false)
+			collections.remove(&d.live, j.id)   // the receiver's now
+			collections.append(&ds.ids, j.id)
+			collections.append(&ds.cancelled, false)
 		}
-		sync.atomic_store(&ds.closed, false)
+		ds.closed.store(false, .Release)
 		// Unregistered under d.mu before loop re-entry or return on every exit path.
 		_ctx_0 := context; _ctx_0.allocator = d.allocator; context = _ctx_0
-		collections.array_alloc_append(&d.drains, (^Drain_State)(rawptr(&ds)))
+		collections.append(&d.drains, (^Drain_State)(rawptr(&ds)))
 		registered = true
 		fn, user := p.on_done, p.user
 		sync.mutex_unlock(&d.mu)
 
-		for j, i in collections.array_alloc_slice(&batch) {
-			if sync.atomic_load(&ds.closed) {
-				for rem in collections.array_alloc_slice(&batch)[i:] { job_free(rem) }
+		for j, i in collections.to_slice(&batch) {
+			if ds.closed.load(.Acquire) {
+				for rem in collections.to_slice(&batch)[i:] { job_free(rem) }
 				if d2 := dec; d2 != nil {
 					sync.mutex_lock(&d2.mu)
 					drain_unregister(d2, (^Drain_State)(rawptr(&ds)))
@@ -704,7 +705,7 @@ port_drain :: proc(data: rawptr) {
 				finished = true
 				return
 			}
-			if sync.atomic_load(&ds.cancelled.data[i]) {
+			if (^Atomic(bool))(rawptr(&ds.cancelled.data[i])).load(.Acquire) {
 				job_free(j)
 				continue
 			}

@@ -112,29 +112,29 @@ Config_View :: struct {
 
 config_view_destroy :: proc(v: ^Config_View) {
 	ui.line_edit_destroy(&v.search)
-	for _me0 in v.rows.entries { if _me0.state != .Occupied do continue; k := _me0.key; r := _me0.value; ui.line_edit_destroy(&r.field); memory.allocator_free_string(context.allocator, r.synced); memory.allocator_free_string(context.allocator, r.error); memory.allocator_free_ptr(context.allocator, r); memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&v.rows)
+	for _me0 in v.rows.entries { if _me0.state != .Occupied do continue; k := _me0.key; r := _me0.value; ui.line_edit_destroy(&r.field); memory.free(r.synced, context.allocator); memory.free(r.error, context.allocator); memory.free(r, context.allocator); memory.free(k, context.allocator) }
+	collections.destroy(&v.rows)
 	ui.vlist_destroy(&v.list)
 	ui.list_state_destroy(&v.cat_list)
-	for _me1 in v.collapsed.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.allocator_free_string(context.allocator, k) }
-	collections.map_alloc_destroy(&v.collapsed)
-	collections.array_alloc_destroy(&v.model)
-	collections.array_alloc_destroy(&v.ids)
-	for s in collections.array_alloc_slice(&v.labels) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&v.labels)
-	collections.array_alloc_destroy(&v.selectable)
-	collections.array_alloc_destroy(&v.cats)
-	memory.allocator_free_string(context.allocator, v.model_query)
-	memory.allocator_free_string(context.allocator, v.category)
-	memory.allocator_free_string(context.allocator, v.editing)
+	for _me1 in v.collapsed.entries { if _me1.state != .Occupied do continue; k := _me1.key; memory.free(k, context.allocator) }
+	collections.destroy(&v.collapsed)
+	collections.destroy(&v.model)
+	collections.destroy(&v.ids)
+	for s in collections.to_slice(&v.labels) { memory.free(s, context.allocator) }
+	collections.destroy(&v.labels)
+	collections.destroy(&v.selectable)
+	collections.destroy(&v.cats)
+	memory.free(v.model_query, context.allocator)
+	memory.free(v.category, context.allocator)
+	memory.free(v.editing, context.allocator)
 	engines_editor_destroy(&v.engines)
 }
 
 @(private)
 row_for :: proc(v: ^Config_View, name: string) -> ^Row_State {
-	if r, ok := collections.map_alloc_get(&v.rows, name); ok { return r }
-	r := memory.allocator_new(context.allocator, Row_State)
-	collections.map_alloc_set(&v.rows, strings.clone_or_empty(context.allocator, name), r)
+	if r, ok := collections.get(&v.rows, name); ok { return r }
+	r := (memory.new(Row_State, context.allocator) or_else nil)
+	collections.set(&v.rows, (strings.clone(name, context.allocator) or_else ""), r)
 	return r
 }
 
@@ -158,26 +158,26 @@ shown_value :: proc(d: config.Def, v: config.Value) -> string {
 // "4 KiB to 64 MiB": a number's bounds as its values are shown.
 @(private = "file")
 range_text :: proc(d: config.Def) -> string {
-	return fmt.printf_alloc(context.temp_allocator, i18n.tr("%s to %s"), fmt.value(shown_value(d, {i = i64(d.min), f = d.min})), fmt.value(shown_value(d, {i = i64(d.max), f = d.max})))
+	return fmt.temp(i18n.tr("{} to {}"), shown_value(d, {i = i64(d.min), f = d.min}), shown_value(d, {i = i64(d.max), f = d.max}))
 }
 
 // The facts of the details: "Default 30000 ms  ·  0 ms to 3600000 ms  ·  a time: 300 ms, 1.5 s, 2 min, 1 d".
 @(private)
 facts_line :: proc(prefs: ^config.Prefs, r: config.Ref, e: ^config.Entry) -> string {
 	d := e.def
-	parts := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&parts, fmt.printf_alloc(context.temp_allocator, i18n.tr("Default %s"), fmt.value(shown_value(d, d.default))))
-	if d.bounded { collections.array_alloc_append(&parts, range_text(d)) }
-	if len(d.choices) > 0 { collections.array_alloc_append(&parts, (strings.concatenate(context.temp_allocator, []string{i18n.tr("one of "), (strings.join(context.temp_allocator, d.choices, ", ") or_else "")}) or_else "")) }
+	parts := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&parts, fmt.temp(i18n.tr("Default {}"), shown_value(d, d.default)))
+	if d.bounded { collections.append(&parts, range_text(d)) }
+	if len(d.choices) > 0 { collections.append(&parts, (strings.concatenate([]string{i18n.tr("one of "), (strings.join(d.choices, ", ", context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")) }
 	// a size or a time takes its unit's suffixes ("4 MiB", "1.5 s"): say so, with examples
-	if config.is_measure(d.value_kind) && config.value_hint(d) != "" { collections.array_alloc_append(&parts, config.value_hint(d)) }
-	if d.restart { collections.array_alloc_append(&parts, i18n.tr("takes effect at the next start")) }
+	if config.is_measure(d.value_kind) && config.value_hint(d) != "" { collections.append(&parts, config.value_hint(d)) }
+	if d.restart { collections.append(&parts, i18n.tr("takes effect at the next start")) }
 	switch e.source {
-	case .Command_Line: collections.array_alloc_append(&parts, i18n.tr("set on the command line for this run"))
-	case .Policy: collections.array_alloc_append(&parts, i18n.tr("locked by a policy"))
+	case .Command_Line: collections.append(&parts, i18n.tr("set on the command line for this run"))
+	case .Policy: collections.append(&parts, i18n.tr("locked by a policy"))
 	case .Default, .User:
 	}
-	return (strings.join(context.temp_allocator, collections.array_alloc_slice(&parts), "  \u00b7  ") or_else "")
+	return (strings.join(collections.to_slice(&parts), "  \u00b7  ", context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -204,33 +204,33 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 	key := [6]u64{prefs.version, u64(prefs.entries.count), v.serial, u64(v.modified_only), cfg_hash(CFG_HASH_SEED, v.category), u64(with_desktop)}
 	if v.model_valid && key == v.model_key && query == v.model_query { return }
 	v.model_valid, v.model_key = true, key
-	memory.allocator_free_string(context.allocator, v.model_query)
-	v.model_query = strings.clone_or_empty(context.allocator, query)
-	collections.array_alloc_clear(&v.model); collections.array_alloc_clear(&v.ids); collections.array_alloc_clear(&v.selectable); collections.array_alloc_clear(&v.cats)
-	for s in collections.array_alloc_slice(&v.labels) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_clear(&v.labels)
+	memory.free(v.model_query, context.allocator)
+	v.model_query = (strings.clone(query, context.allocator) or_else "")
+	collections.clear(&v.model); collections.clear(&v.ids); collections.clear(&v.selectable); collections.clear(&v.cats)
+	for s in collections.to_slice(&v.labels) { memory.free(s, context.allocator) }
+	collections.clear(&v.labels)
 	v.shown, v.modified, v.desktop_row, v.engines_row = 0, 0, -1, -1
 
 	// by category, then name
 	Item :: struct { cat, name: string, index: int }   // index -1: the desktop row, -2: the search engines' row
-	items := collections.array_alloc_make(context.temp_allocator, Item, prefs.entries.count + 2)
-	for e, i in collections.array_alloc_slice(&prefs.entries) { collections.array_alloc_append(&items, Item{config_category(e.def.name), e.def.name, i}) }
-	if with_desktop { collections.array_alloc_append(&items, Item{"browser", "", -1}) }   // (first of its category)
-	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { collections.array_alloc_append(&items, Item{config_category(SEARCH_ENGINE_PREF), "", -2}) }
-	slice.sort_by(collections.array_alloc_slice(&items), proc(a, b: Item) -> bool { return a.cat != b.cat ? a.cat < b.cat : a.name < b.name })
+	items := collections.array_make(Item, prefs.entries.count + 2, context.temp_allocator)
+	for e, i in collections.to_slice(&prefs.entries) { collections.append(&items, Item{config_category(e.def.name), e.def.name, i}) }
+	if with_desktop { collections.append(&items, Item{"browser", "", -1}) }   // (first of its category)
+	if config.ref_of(prefs, SEARCH_ENGINE_PREF) != config.NO_REF { collections.append(&items, Item{config_category(SEARCH_ENGINE_PREF), "", -2}) }
+	slice.sort_by(collections.to_slice(&items), proc(a, b: Item) -> bool { return a.cat != b.cat ? a.cat < b.cat : a.name < b.name })
 
 	// titles two preferences of a category share once their unit word is dropped: those keep it
-	same := collections.map_alloc_make(context.temp_allocator, string, int, items.count)
-	for it in collections.array_alloc_slice(&items) {
-		if it.index >= 0 { _mk_0 := ((strings.concatenate(context.temp_allocator, []string{it.cat, "\x00", config_title(prefs.entries.data[it.index].def, it.cat)}) or_else "")); _ = collections.map_alloc_set(&same, _mk_0, collections.map_alloc_get_or_zero(&same, _mk_0) + (1)) }
+	same := collections.map_make(string, int, items.count, context.temp_allocator)
+	for it in collections.to_slice(&items) {
+		if it.index >= 0 { _mk_0 := ((strings.concatenate([]string{it.cat, "\x00", config_title(prefs.entries.data[it.index].def, it.cat)}, context.temp_allocator) or_else "")); _ = collections.set(&same, _mk_0, (collections.get(&same, _mk_0) or_else {}) + (1)) }
 	}
 
 	filtering := query != "" || v.modified_only
 	group := ""
 	header := -1
 	folded := false
-	for it in collections.array_alloc_slice(&items) {
-		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { collections.array_alloc_append(&v.cats, Config_Cat{name = it.cat}) }
+	for it in collections.to_slice(&items) {
+		if v.cats.count == 0 || v.cats.data[v.cats.count - 1].name != it.cat { collections.append(&v.cats, Config_Cat{name = it.cat}) }
 		c := &v.cats.data[v.cats.count - 1]
 		r := config.Ref(it.index)
 		def: config.Def
@@ -250,42 +250,42 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 		if v.category != "" && it.cat != v.category { continue }
 		if v.category == "" && (header < 0 || it.cat != group) {
 			group = it.cat
-			folded = !filtering && collections.map_alloc_get_or_zero(&v.collapsed, group)
+			folded = !filtering && (collections.get(&v.collapsed, group) or_else {})
 			header = v.model.count
-			collections.array_alloc_append(&v.model, Config_Row{kind = .Header, name = group, group = group})
-			collections.array_alloc_append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
-			collections.array_alloc_append(&v.labels, config_category_title(group, context.allocator))
-			collections.array_alloc_append(&v.selectable, true)
+			collections.append(&v.model, Config_Row{kind = .Header, name = group, group = group})
+			collections.append(&v.ids, cfg_hash(CFG_HASH_SEED, "\x00group:") ~ cfg_hash(0x84222325cbf29ce4, group))
+			collections.append(&v.labels, config_category_title(group, context.allocator))
+			collections.append(&v.selectable, true)
 		}
 		if header >= 0 && it.index >= 0 { v.model.data[header].count += 1 }
 		if folded { continue }
 		if it.index == -2 {
 			v.engines_row = v.model.count
-			collections.array_alloc_append(&v.model, Config_Row{kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
-			collections.array_alloc_append(&v.ids, 0)   // config_page: from the list and the editor's state, at every frame
-			collections.array_alloc_append(&v.labels, config_title(def, it.cat, context.allocator))
-			collections.array_alloc_append(&v.selectable, true)
+			collections.append(&v.model, Config_Row{kind = .Engines, name = CONFIG_ENGINES_ROW, group = it.cat})
+			collections.append(&v.ids, 0)   // config_page: from the list and the editor's state, at every frame
+			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
+			collections.append(&v.selectable, true)
 			continue
 		}
 		if it.index < 0 {
 			v.desktop_row = v.model.count
-			collections.array_alloc_append(&v.model, Config_Row{kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
-			collections.array_alloc_append(&v.ids, 0)   // config_page: from the row's note, at every frame
-			collections.array_alloc_append(&v.labels, config_title(def, it.cat, context.allocator))
-			collections.array_alloc_append(&v.selectable, true)
+			collections.append(&v.model, Config_Row{kind = .Desktop, name = CONFIG_DESKTOP_ROW, group = it.cat})
+			collections.append(&v.ids, 0)   // config_page: from the row's note, at every frame
+			collections.append(&v.labels, config_title(def, it.cat, context.allocator))
+			collections.append(&v.selectable, true)
 			continue
 		}
-		collections.array_alloc_append(&v.model, Config_Row{kind = .Pref, ref = r, name = it.name, group = it.cat})
+		collections.append(&v.model, Config_Row{kind = .Pref, ref = r, name = it.name, group = it.cat})
 		// what changes the row's height: its flags (source), an error shown under it, its details
 		id := cfg_hash(CFG_HASH_SEED, it.name) ~ (u64(config.entry(prefs, r).source) << 56)
-		if st, ok := collections.map_alloc_get(&v.rows, it.name); ok {
+		if st, ok := collections.get(&v.rows, it.name); ok {
 			if st.error != "" { id = cfg_hash(id, st.error) }
 			if st.expanded { id = cfg_hash(id, "\x00open") }
 		}
-		collections.array_alloc_append(&v.ids, id)
-		shared := collections.map_alloc_get_or_zero(&same, (strings.concatenate(context.temp_allocator, []string{it.cat, "\x00", config_title(def, it.cat)}) or_else "")) > 1
-		collections.array_alloc_append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
-		collections.array_alloc_append(&v.selectable, true)
+		collections.append(&v.ids, id)
+		shared := (collections.get(&same, (strings.concatenate([]string{it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
+		collections.append(&v.labels, config_title(def, it.cat, context.allocator, keep_unit = shared))
+		collections.append(&v.selectable, true)
 	}
 }
 
@@ -294,7 +294,7 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 @(private)
 config_category :: proc(name: string) -> string {
 	// (the name's segments; config.path_of gives the groups' paths, "browser" then "browser.tabs", not the segments)
-	parts := strings.split_alloc(context.temp_allocator, name, ".")
+	parts := (strings.split(name, ".", context.temp_allocator) or_else nil)
 	if len(parts) >= 3 && parts[0] == "browser" { return parts[1] }
 	if len(parts) >= 2 { return parts[0] }
 	return name
@@ -310,11 +310,11 @@ config_category_title :: proc(category: string, allocator: Allocator = context.t
 // under Tabs reads "Sidebar width"), since about:config shows only the category as a heading, not the inner groups.
 @(private)
 config_title :: proc(def: config.Def, category: string, allocator: Allocator = context.temp_allocator, keep_unit: bool = false) -> string {
-	if def.title != "" { return strings.clone_or_empty(allocator, def.title) }
+	if def.title != "" { return (strings.clone(def.title, allocator) or_else "") }
 	rest := def.name
-	if i := strings.index_string(rest, (strings.concatenate(context.temp_allocator, []string{category, "."}) or_else "")); i >= 0 { rest = rest[i + len(category) + 1:] }
+	if i := strings.index_string(rest, (strings.concatenate([]string{category, "."}, context.temp_allocator) or_else "")); i >= 0 { rest = rest[i + len(category) + 1:] }
 	flat := def
-	flat.name, _ = strings.replace_all(context.temp_allocator, rest, ".", "_")
+	flat.name, _ = strings.replace_all(rest, ".", "_", context.temp_allocator)
 	return config.title_of(flat, allocator, keep_unit)
 }
 
@@ -322,8 +322,8 @@ config_title :: proc(def: config.Def, category: string, allocator: Allocator = c
 @(private)
 config_set_category :: proc(v: ^Config_View, category: string) {
 	if category == v.category { return }
-	memory.allocator_free_string(context.allocator, v.category)
-	v.category = strings.clone_or_empty(context.allocator, category)
+	memory.free(v.category, context.allocator)
+	v.category = (strings.clone(category, context.allocator) or_else "")
 	ui.list_select(&v.list.list, -1)
 	ui.vlist_scroll_to(&v.list, 0)
 }
@@ -332,7 +332,7 @@ config_set_category :: proc(v: ^Config_View, category: string) {
 config_page :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	v.editing_seen = false
 	with_desktop := desktop_available()
-	query := strings.to_lower_alloc(context.temp_allocator, strings.trim_space(ui.line_edit_string(&v.search)))
+	query := (strings.to_lower(strings.trim_space(ui.line_edit_string(&v.search)), context.temp_allocator) or_else "")
 	if !v.started { v.started = true; v.list.sel = -1 }
 	if query != v.model_query { ui.list_select(&v.list.list, -1); ui.vlist_scroll_to(&v.list, 0) }   // another search: from the top
 	config_model(v, prefs, query, with_desktop)
@@ -389,11 +389,11 @@ config_header :: proc(v: ^Config_View) {
 			ui.space(ui.ITEM_GAP)
 		} else {
 			// no room for the sidebar: its categories as a choice
-			items := memory.allocator_make_slice(context.temp_allocator, string, v.cats.count + 1)
-			items[0] = fmt.printf_alloc(context.temp_allocator, i18n.tr("All (%d)"), fmt.value(v.shown))
+			items := (memory.make_slice(string, v.cats.count + 1, context.temp_allocator) or_else nil)
+			items[0] = fmt.temp(i18n.tr("All ({})"), v.shown)
 			sel := 0
-			for c, i in collections.array_alloc_slice(&v.cats) {
-				items[i + 1] = fmt.printf_alloc(context.temp_allocator, "%s (%d)", fmt.value(config_category_title(c.name)), fmt.value(c.shown))
+			for c, i in collections.to_slice(&v.cats) {
+				items[i + 1] = fmt.temp("{} ({})", config_category_title(c.name), c.shown)
 				if c.name == v.category { sel = i + 1 }
 			}
 			ui.next({width = ui.px(em * 11), height = ui.px(ui.dense(em * 2))})
@@ -439,7 +439,7 @@ config_sidebar :: proc(v: ^Config_View) {
 	em := ui.font_size()
 	// the active row is the category shown (a click or the keys move it, and that shows it)
 	want := 0
-	for c, i in collections.array_alloc_slice(&v.cats) { if c.name == v.category { want = i + 1 } }
+	for c, i in collections.to_slice(&v.cats) { if c.name == v.category { want = i + 1 } }
 	if !v.cat_list.focused || v.cat_list.sel < 0 { v.cat_list.sel = want }
 	// a margin on the left (the lit row does not touch the window's edge) and, in the list, one on the right for the scroll bar
 	// (the lit row does not go under it)
@@ -452,7 +452,7 @@ config_sidebar :: proc(v: ^Config_View) {
 			// (the sidebar's insets are bare steps: no role names them, spacing.md)
 			ui.space(ui.SPACE_2)
 			cat_item(v, 0, i18n.tr("All"), v.shown, v.modified, false)
-			for c, i in collections.array_alloc_slice(&v.cats) { cat_item(v, i + 1, config_category_title(c.name), c.shown, c.modified, c.shown == 0) }
+			for c, i in collections.to_slice(&v.cats) { cat_item(v, i + 1, config_category_title(c.name), c.shown, c.modified, c.shown == 0) }
 			ui.space(ui.SPACE_2)
 		}
 	}
@@ -475,20 +475,20 @@ cat_item :: proc(v: ^Config_View, i: int, title: string, shown, modified: int, e
 	row := ui.list_row(&v.cat_list, i, title)
 	if ui.parent(row.box) {
 		ui.space(ui.SPACE_3)
-		label := fmt.printf_alloc(context.temp_allocator, "%s###cn_%d", fmt.value(title), fmt.value(i))
+		label := fmt.temp("{}###cn_{}", title, i)
 		ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0})
 		if empty { if ui.tags("weak") { ui.label(label) } } else { ui.label(label) }
 		// the pill column: empty when nothing is modified, so the totals do not move
 		if modified > 0 {
-			modified_badge(fmt.printf_alloc(context.temp_allocator, "%d###cm_%d", fmt.value(modified), fmt.value(i)))
-			tip(row, fmt.printf_alloc(context.temp_allocator, i18n.tr(modified, "%d not at its default", "%d not at their default"), fmt.value(modified)))
+			modified_badge(fmt.temp("{}###cm_{}", modified, i))
+			tip(row, fmt.temp(i18n.tr(modified, "{} not at its default", "{} not at their default"), modified))
 		} else {
 			ui.spacer(ui.px(em * CAT_PILL_EM))
 		}
 		ui.space(ui.SPACE_1)
 		if ui.tags("weak") {
 			ui.next({width = ui.px(em * CAT_COUNT_EM), height = ui.pct(1), text_pad = 0, font_size = em * 0.85, text_align = .Right})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%d###cc_%d", fmt.value(shown), fmt.value(i)))
+			ui.label(fmt.temp("{}###cc_{}", shown, i))
 		}
 		ui.space(ui.SPACE_2)
 	}
@@ -510,7 +510,7 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	em := ui.font_size()
 	ui.next({width = ui.fill(), height = ui.fill()})
 	ui.a11y({name = i18n.tr("Preferences")})
-	if rows, ok := ui.vlist("###cfg_list", &v.list, collections.array_alloc_slice(&v.ids), collections.array_alloc_slice(&v.labels), collections.array_alloc_slice(&v.selectable)); ok {
+	if rows, ok := ui.vlist("###cfg_list", &v.list, collections.to_slice(&v.ids), collections.to_slice(&v.labels), collections.to_slice(&v.selectable)); ok {
 		if v.focus_list { v.focus_list = false; ui.set_focus(v.list.key); if v.list.sel < 0 { ui.list_select(&v.list.list, 0) } }
 		for i in rows.first ..< rows.last {
 			row := v.model.data[i]
@@ -527,7 +527,7 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 				if ui.style({text_align = .Center}) {
 					text := v.modified_only && v.model_query == "" ? i18n.tr("No preference is modified.###cfg_none") : i18n.tr("No preference matches.###cfg_none")
 					if v.category != "" && v.shown > 0 {
-						text = fmt.printf_alloc(context.temp_allocator, i18n.tr("Nothing in %s; %d in the other categories.###cfg_none"), fmt.value(config_category_title(v.category)), fmt.value(v.shown))
+						text = fmt.temp(i18n.tr("Nothing in {}; {} in the other categories.###cfg_none"), config_category_title(v.category), v.shown)
 					}
 					ui.label(text)
 				}
@@ -544,17 +544,17 @@ config_list :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 		}
 	}
 	#if DEBUG_INPUT {
-		if v.list.changed { debug_log(fmt.printf_alloc(context.temp_allocator, "cfg list sel %d of %d focused %v typed %q", fmt.value(v.list.sel), fmt.value(v.list.count), fmt.value(v.list.focused), fmt.value(string(v.list.typed[:v.list.typed_len])))) }
+		if v.list.changed { debug_log(fmt.temp("cfg list sel {} of {} focused {} typed {:q}", v.list.sel, v.list.count, v.list.focused, string(v.list.typed[:v.list.typed_len]))) }
 	}
 }
 
 @(private)
 toggle_group :: proc(v: ^Config_View, group: string, fold: bool) {
-	if fold == collections.map_alloc_get_or_zero(&v.collapsed, group) { return }
+	if fold == (collections.get(&v.collapsed, group) or_else {}) { return }
 	if fold {
-		collections.map_alloc_set(&v.collapsed, strings.clone_or_empty(context.allocator, group), true)
-	} else if k, ok := collections.map_alloc_delete_key_kv(&v.collapsed, group); ok {
-		memory.allocator_free_string(context.allocator, k)
+		collections.set(&v.collapsed, (strings.clone(group, context.allocator) or_else ""), true)
+	} else if k, _, ok := collections.remove_kv(&v.collapsed, group); ok {
+		memory.free(k, context.allocator)
 	}
 	v.model_valid = false
 }
@@ -570,7 +570,7 @@ toggle_details :: proc(v: ^Config_View, name: string, open: bool) {
 @(private = "file")
 group_header :: proc(v: ^Config_View, index: int, r: Config_Row) {
 	em := ui.font_size()
-	folded := collections.map_alloc_get_or_zero(&v.collapsed, r.group) && v.model_query == "" && !v.modified_only
+	folded := (collections.get(&v.collapsed, r.group) or_else {}) && v.model_query == "" && !v.modified_only
 	ui.next({height = ui.px(ui.dense(em * 2.4))})
 	row := ui.list_row(&v.list.list, index, v.labels.data[index])
 	if ui.parent(row.box) {
@@ -578,11 +578,11 @@ group_header :: proc(v: ^Config_View, index: int, r: Config_Row) {
 		if ui.tags("weak") { ui.icon(folded ? lucide.ARROW_RIGHT : lucide.CHEVRON_DOWN, em * 1.4) }
 		ui.space(ui.ICON_GAP)
 		ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0, font_size = em * 1.08})
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###grp_%s", fmt.value(v.labels.data[index]), fmt.value(r.group)))
+		ui.label(fmt.temp("{}###grp_{}", v.labels.data[index], r.group))
 		ui.space(ui.CONTROL_GAP)
 		if ui.tags("weak") {
 			ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.85})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%d###grpn_%s", fmt.value(r.count), fmt.value(r.group)))
+			ui.label(fmt.temp("{}###grpn_{}", r.count, r.group))
 		}
 	}
 	if row.clicked { toggle_group(v, r.group, !folded) }
@@ -593,10 +593,10 @@ group_header :: proc(v: ^Config_View, index: int, r: Config_Row) {
 config_list_keys :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	if (v.list.focused || v.cat_list.focused) && ui.key_press(.F, {.Ctrl}) { v.focus_search = true }
 	if v.list.focused {
-		if ui.key_press(.Left, {.Ctrl}) { for r in collections.array_alloc_slice(&v.model) { if r.kind == .Header { toggle_group(v, r.group, true) } } }
+		if ui.key_press(.Left, {.Ctrl}) { for r in collections.to_slice(&v.model) { if r.kind == .Header { toggle_group(v, r.group, true) } } }
 		if ui.key_press(.Right, {.Ctrl}) {
-			for _me0 in v.collapsed.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(context.allocator, k) }
-			collections.map_alloc_clear(&v.collapsed)
+			for _me0 in v.collapsed.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, context.allocator) }
+			collections.clear(&v.collapsed)
 			v.model_valid = false
 		}
 	}
@@ -605,7 +605,7 @@ config_list_keys :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs) {
 	row := v.model.data[sel]
 	switch row.kind {
 	case .Header:
-		folded := collections.map_alloc_get_or_zero(&v.collapsed, row.group)
+		folded := (collections.get(&v.collapsed, row.group) or_else {})
 		if v.list.activated { toggle_group(v, row.group, !folded) }
 		if v.list.focused && ui.key_press(.Left) { toggle_group(v, row.group, true) }
 		if v.list.focused && ui.key_press(.Right) { toggle_group(v, row.group, false) }
@@ -649,31 +649,31 @@ config_to_header :: proc(v: ^Config_View, sel: int) {
 config_apply :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_State, name, text: string) {
 	err := config.set_from_string(prefs, name, text, .User)
 	had := st.error != ""
-	memory.allocator_free_string(context.allocator, st.error)
+	memory.free(st.error, context.allocator)
 	// what is allowed, beside why it was refused ("out of range: 100 to 1000000")
 	msg := config.set_error_text(err)
 	if r := config.ref_of(prefs, name); r != config.NO_REF {
 		d := config.entry(prefs, r).def
 		#partial switch err {
-		case .Out_Of_Range: if d.bounded { msg = fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(msg), fmt.value(range_text(d))) }
-		case .Bad_Type: if hint := config.value_hint(d); hint != "" { msg = fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(msg), fmt.value(hint)) }
-		case .Not_A_Choice: msg = fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(msg), fmt.value((strings.join(context.temp_allocator, d.choices, ", ") or_else "")))
+		case .Out_Of_Range: if d.bounded { msg = fmt.temp("{}: {}", msg, range_text(d)) }
+		case .Bad_Type: if hint := config.value_hint(d); hint != "" { msg = fmt.temp("{}: {}", msg, hint) }
+		case .Not_A_Choice: msg = fmt.temp("{}: {}", msg, (strings.join(d.choices, ", ", context.temp_allocator) or_else ""))
 		}
 	}
-	st.error = err == .None ? "" : strings.clone_or_empty(context.allocator, msg)
+	st.error = err == .None ? "" : (strings.clone(msg, context.allocator) or_else "")
 	if had || st.error != "" { v.serial += 1 }
 }
 
 @(private = "file")
 row_unsync :: proc(st: ^Row_State) {
-	memory.allocator_free_string(context.allocator, st.synced)
+	memory.free(st.synced, context.allocator)
 	st.synced = ""
 	st.has_synced = false
 }
 
 @(private = "file")
 editing_clear :: proc(v: ^Config_View) {
-	memory.allocator_free_string(context.allocator, v.editing)
+	memory.free(v.editing, context.allocator)
 	v.editing = ""
 	v.editing_seen = false
 }
@@ -684,8 +684,8 @@ config_commit_active :: proc(v: ^Config_View, prefs: ^config.Prefs) {
 	name := v.editing
 	v.editing = ""
 	v.editing_seen = false
-	defer memory.allocator_free_string(context.allocator, name)
-	st, ok := collections.map_alloc_get(&v.rows, name)
+	defer memory.free(name, context.allocator)
+	st, ok := collections.get(&v.rows, name)
 	if !ok { return }
 	st.focused = false
 	r := config.ref_of(prefs, name)
@@ -709,7 +709,7 @@ config_reset :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_State, name
 		ui.line_edit_set(&st.field, config.value_string(prefs, r))
 	}
 	if st.error != "" { v.serial += 1 }
-	memory.allocator_free_string(context.allocator, st.error); st.error = ""
+	memory.free(st.error, context.allocator); st.error = ""
 }
 
 // The dot of a modified preference.
@@ -728,7 +728,7 @@ pill :: proc(text, tag, id: string) {
 	ui.space(ui.ICON_GAP)
 	if ui.tags(tag) {
 		ui.next({width = ui.text_size(em * 0.35), height = ui.px(ui.dense(em * 1.25)), font_size = em * 0.78, radius = em * 0.62})
-		ui.build_box({.Draw_Text, .Draw_Border, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###%s", fmt.value(text), fmt.value(id)))
+		ui.build_box({.Draw_Text, .Draw_Border, .No_Text_Trunc}, fmt.temp("{}###{}", text, id))
 	}
 }
 
@@ -781,7 +781,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 			c := ui.frame_new(draw.Color)
 			if e.source == .User { c^ = ui.color("accent") } else if ui.tags("warn") { c^ = ui.color("text") }
 			ui.next({width = ui.px(em * 0.44), height = ui.px(em * 0.44)})
-			ui.custom(fmt.printf_alloc(context.temp_allocator, "###dot_%s", fmt.value(name)), dot_draw, c)
+			ui.custom(fmt.temp("###dot_{}", name), dot_draw, c)
 		}
 	}
 	ui.next({width = v.text_w > 0 ? ui.px(v.text_w) : ui.fill(), height = ui.children_sum()})
@@ -790,43 +790,43 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.6))})
 		if ui.row(.Center) {
 			ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###t_%s", fmt.value(title), fmt.value(name)))
+			ui.label(fmt.temp("{}###t_{}", title, name))
 			switch e.source {
-			case .Command_Line, .Policy: pill(source_label(e), "warn", fmt.printf_alloc(context.temp_allocator, "src_%s", fmt.value(name)))
+			case .Command_Line, .Policy: pill(source_label(e), "warn", fmt.temp("src_{}", name))
 			case .Default, .User:
 			}
-			if e.def.restart { pill(i18n.tr("restart"), "weak", fmt.printf_alloc(context.temp_allocator, "rst_%s", fmt.value(name))) }
+			if e.def.restart { pill(i18n.tr("restart"), "weak", fmt.temp("rst_{}", name)) }
 		}
 		// the dotted name (a click copies it), and the default while the value is another
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.35))})
 		if ui.row(.Center) {
 			if ui.tags("weak") {
 				ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0, font_size = em * 0.84, font = ui.mono_font()})
-				kb := ui.build_box({.Clickable, .Draw_Text, .No_Text_Trunc}, fmt.printf_alloc(context.temp_allocator, "%s###k_%s", fmt.value(name), fmt.value(name)))
+				kb := ui.build_box({.Clickable, .Draw_Text, .No_Text_Trunc}, fmt.temp("{}###k_{}", name, name))
 				kb.cursor = .Hand
 				ks := ui.signal(kb)
 				tip(ks, i18n.tr("Copy the name"))
-				if ks.clicked { clip_set(name); announce(app, .Info, fmt.printf_alloc(context.temp_allocator, i18n.tr("Copied %s"), fmt.value(name))) }
+				if ks.clicked { clip_set(name); announce(app, .Info, fmt.temp(i18n.tr("Copied {}"), name)) }
 				if e.source != .Default {
 					ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.84})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "   \u00b7   %s###kd_%s", fmt.value(fmt.printf_alloc(context.temp_allocator, i18n.tr("default %s"), fmt.value(shown_value(e.def, e.def.default)))), fmt.value(name)))
+					ui.label(fmt.temp("   \u00b7   {}###kd_{}", fmt.temp(i18n.tr("default {}"), shown_value(e.def, e.def.default)), name))
 				}
 			}
 		}
 		if ui.tags("weak") {
 			if summary != "" {
 				ui.next({width = ui.fill(), text_pad = 0})
-				ui.paragraph(fmt.printf_alloc(context.temp_allocator, "%s###d_%s", fmt.value(summary), fmt.value(name)))
+				ui.paragraph(fmt.temp("{}###d_{}", summary, name))
 			}
 			if st.expanded {
 				ui.space(ui.LINE_GAP)
 				if more != "" {
 					ui.next({width = ui.fill(), text_pad = 0})
-					ui.paragraph(fmt.printf_alloc(context.temp_allocator, "%s###m_%s", fmt.value(more), fmt.value(name)))
+					ui.paragraph(fmt.temp("{}###m_{}", more, name))
 					ui.space(ui.LINE_GAP)
 				}
 				ui.next({width = ui.fill(), text_pad = 0, font_size = em * 0.88})
-				ui.paragraph(fmt.printf_alloc(context.temp_allocator, "%s###f_%s", fmt.value(facts_line(prefs, r, e)), fmt.value(name)))
+				ui.paragraph(fmt.temp("{}###f_{}", facts_line(prefs, r, e), name))
 			}
 		}
 		if v.stacked {
@@ -838,7 +838,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		if st.error != "" {
 			if ui.tags("bad") {
 				ui.next({width = ui.fill(), text_pad = 0})
-				ui.paragraph(fmt.printf_alloc(context.temp_allocator, "%s###err_%s", fmt.value(st.error), fmt.value(name)))
+				ui.paragraph(fmt.temp("{}###err_{}", st.error, name))
 			}
 		}
 		ui.space(ui.ROW_PAD)
@@ -860,7 +860,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 	if ui.column(.Center) {
 		ui.space(ui.ROW_PAD)
 		ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * 1.9)), radius = em * CHROME_BUTTON_RADIUS})
-		ds := ui.button(fmt.printf_alloc(context.temp_allocator, "###x_%s", fmt.value(name)), icon = st.expanded ? lucide.CHEVRON_UP : lucide.CHEVRON_DOWN)
+		ds := ui.button(fmt.temp("###x_{}", name), icon = st.expanded ? lucide.CHEVRON_UP : lucide.CHEVRON_DOWN)
 		tip(ds, st.expanded ? i18n.tr("Hide the details (Left)") : i18n.tr("Show the details (Right)"))
 		if ds.clicked { toggle_details(v, name, !st.expanded) }
 	}
@@ -874,7 +874,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 	em := ui.font_size()
 	name := e.def.name
 	locked := e.source == .Policy || e.source == .Command_Line
-	id := fmt.printf_alloc(context.temp_allocator, "###cfg_%s", fmt.value(name))
+	id := fmt.temp("###cfg_{}", name)
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
 	if ui.row(.Center) {
 		if ui.disabled(locked) {
@@ -883,7 +883,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 			case .Bool:
 				val := e.value.b
 				ui.next({width = ui.px(em * 3.4), height = ui.px(ui.dense(em * 2))})
-				toggle_id := fmt.printf_alloc(context.temp_allocator, "%s###b", fmt.value(id))
+				toggle_id := fmt.temp("{}###b", id)
 				changed := ui.toggle(toggle_id, "", &val)
 				st.editor = ui.prev_box(toggle_id).key
 				if changed { config_apply(v, prefs, st, name, val ? "true" : "false") }
@@ -897,7 +897,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 					for c, i in values { if c == e.value.s { sel = i } }
 					if name == SEARCH_ENGINE_PREF { sel = max(search_default_index(app), 0) }
 					ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2))})
-					dd_id := fmt.printf_alloc(context.temp_allocator, "%s###dd", fmt.value(id))
+					dd_id := fmt.temp("{}###dd", id)
 					if b := ui.prev_box(dd_id); b != nil { st.editor = b.key }
 					if ui.dropdown(dd_id, items, &sel) { config_apply(v, prefs, st, name, values[sel]); v.focus_list = st.focused }
 					if st.want_focus && st.editor != 0 { st.want_focus = false; ui.set_focus(st.editor) }
@@ -911,13 +911,13 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 				// keep the field in step with the registry unless the user is typing in it
 				if (!st.has_synced || st.synced != current) && !st.focused {
 					ui.line_edit_set(&st.field, current)
-					memory.allocator_free_string(context.allocator, st.synced)
-					st.synced = strings.clone_or_empty(context.allocator, current)
+					memory.free(st.synced, context.allocator)
+					st.synced = (strings.clone(current, context.allocator) or_else "")
 					st.has_synced = true
 				}
 				number := e.def.kind != .String
 				ui.next({width = number ? ui.px(em * 9) : ui.fill(), height = ui.px(ui.dense(em * 2))})
-				res := ui.line_edit(fmt.printf_alloc(context.temp_allocator, "%s###e", fmt.value(id)), &st.field)
+				res := ui.line_edit(fmt.temp("{}###e", id), &st.field)
 				st.editor = res.box.key
 				if st.want_focus { st.want_focus = false; ui.set_focus(res.box.key); ui.line_edit_select_all(&st.field) }
 				was_focused := st.focused
@@ -933,12 +933,12 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 					row_unsync(st)
 					st.focused = false
 					if st.error != "" { v.serial += 1 }
-					memory.allocator_free_string(context.allocator, st.error); st.error = ""
+					memory.free(st.error, context.allocator); st.error = ""
 					v.focus_list = true
 				case res.focused:
 					if v.editing != name {
 						config_commit_active(v, prefs)
-						v.editing = strings.clone_or_empty(context.allocator, name)
+						v.editing = (strings.clone(name, context.allocator) or_else "")
 					}
 					v.editing_seen = true
 					st.focused = true
@@ -951,7 +951,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 					ui.space(ui.CONTROL_GAP)
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.9})
-						ui.label(fmt.printf_alloc(context.temp_allocator, "%s###u_%s", fmt.value(config.unit_symbol(e.def)), fmt.value(name)))
+						ui.label(fmt.temp("{}###u_{}", config.unit_symbol(e.def), name))
 					}
 				}
 			}
@@ -960,7 +960,7 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 		ui.space(ui.CONTROL_GAP)
 		if e.source == .User && !locked {
 			ui.next({width = ui.px(em * 2), height = ui.px(ui.dense(em * 2)), radius = em * CHROME_BUTTON_RADIUS})
-			rs := ui.button(fmt.printf_alloc(context.temp_allocator, "###r_%s", fmt.value(name)), icon = lucide.ROTATE_CW)
+			rs := ui.button(fmt.temp("###r_{}", name), icon = lucide.ROTATE_CW)
 			tip(rs, i18n.tr("Reset to the default (Delete)"))
 			if rs.clicked { config_reset(v, prefs, st, name) }
 		} else {
@@ -983,7 +983,7 @@ desktop_row :: proc(app: ^App, v: ^Config_View, index: int) {
 		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.6))})
 		if ui.row(.Center) {
 			ui.next({width = ui.text_size(0), height = ui.pct(1), text_pad = 0})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%s###t_desktop", fmt.value(v.labels.data[index])))
+			ui.label(fmt.temp("{}###t_desktop", v.labels.data[index]))
 			if v.stacked {
 				ui.spacer(ui.fill())
 				if ui.tab_stops(index == v.list.sel) { desktop_config_switch(app) }
@@ -993,13 +993,13 @@ desktop_row :: proc(app: ^App, v: ^Config_View, index: int) {
 		if ui.row(.Center) {
 			if ui.tags("weak") {
 				ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.84})
-				ui.label(fmt.printf_alloc(context.temp_allocator, "%s###k_desktop", fmt.value(desktop_config_targets())))
+				ui.label(fmt.temp("{}###k_desktop", desktop_config_targets()))
 			}
 		}
 		note, tone := desktop_config_note()
 		if ui.tags(tone) {
 			ui.next({width = ui.fill(), text_pad = 0})
-			ui.paragraph(fmt.printf_alloc(ui.frame_allocator(), "%s###desktop_note", fmt.value(note)))
+			ui.paragraph(fmt.to_string("{}###desktop_note", note, allocator = ui.frame_allocator()))
 		}
 		ui.space(ui.LINE_GAP)
 		ui.tab_stops(index == v.list.sel)

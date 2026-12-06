@@ -8,5 +8,5 @@
 #import "std:os"
 
 main :: proc() {
-	os.exit_process(capi_main())
+	os.exit(capi_main())
 }

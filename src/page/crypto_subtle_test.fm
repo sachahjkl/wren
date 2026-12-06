@@ -182,18 +182,18 @@ subtle_ec_p256_p384_roundtrip :: proc(t: ^testing.T) {
 		clen := coord_lens[idx]
 
 		priv_a, pub_a := subtle_ec_generate(kind)
-		defer memory.allocator_free_slice(context.allocator, priv_a)
-		defer memory.allocator_free_slice(context.allocator, pub_a)
+		defer memory.free_slice(priv_a, context.allocator)
+		defer memory.free_slice(pub_a, context.allocator)
 		priv_b, pub_b := subtle_ec_generate(kind)
-		defer memory.allocator_free_slice(context.allocator, priv_b)
-		defer memory.allocator_free_slice(context.allocator, pub_b)
+		defer memory.free_slice(priv_b, context.allocator)
+		defer memory.free_slice(pub_b, context.allocator)
 
 		testing.expect(t, len(priv_a) == clen, "ec priv len")
 		testing.expect(t, len(pub_a) == 1 + 2 * clen && pub_a[0] == 0x04, "ec pub uncompressed")
 
 		// Derive public from private
 		pub_a2 := subtle_ec_public_of(kind, priv_a)
-		defer memory.allocator_free_slice(context.allocator, pub_a2)
+		defer memory.free_slice(pub_a2, context.allocator)
 		testing.expect(t, test_bytes_eq(pub_a, pub_a2), "ec public_of matches keygen")
 
 		// Compressed -> uncompressed SEC 1 decompression
@@ -201,14 +201,14 @@ subtle_ec_p256_p384_roundtrip :: proc(t: ^testing.T) {
 		comp[0] = (pub_a[len(pub_a) - 1] & 1) == 0 ? 0x02 : 0x03
 		for i in 0 ..< clen { comp[1 + i] = pub_a[1 + i] }
 		decomp := subtle_ec_point_uncompressed(kind, comp[:1 + clen])
-		defer memory.allocator_free_slice(context.allocator, decomp)
+		defer memory.free_slice(decomp, context.allocator)
 		testing.expect(t, test_bytes_eq(decomp, pub_a), "ec compressed point decompresses")
 
 		// ECDH shared secret agreement
 		s_ab := subtle_ec_agree(kind, priv_a, pub_b)
-		defer memory.allocator_free_slice(context.allocator, s_ab)
+		defer memory.free_slice(s_ab, context.allocator)
 		s_ba := subtle_ec_agree(kind, priv_b, pub_a)
-		defer memory.allocator_free_slice(context.allocator, s_ba)
+		defer memory.free_slice(s_ba, context.allocator)
 		testing.expect(t, len(s_ab) == clen && test_bytes_eq(s_ab, s_ba), "ecdh shared secret matches")
 
 		// ECDSA sign & verify

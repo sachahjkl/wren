@@ -49,11 +49,11 @@ memcheck_exit :: proc(profile_dir: string) {
 	#if base.TRACK_MEMORY {
 		driver_destroy()
 		file := ""
-		if os.get_env(context.temp_allocator, "WREN_MEMTRACK_REPORT") == "" {
-			file = (strings.concatenate(context.temp_allocator, []string{profile_dir, "/memtrack.txt"}) or_else "")
+		if os.get_env("WREN_MEMTRACK_REPORT", context.temp_allocator) == "" {
+			file = (strings.concatenate([]string{profile_dir, "/memtrack.txt"}, context.temp_allocator) or_else "")
 		}
 		n := base.mem_report("browser", file)
-		if n > 0 && os.get_env(context.temp_allocator, "WREN_MEMTRACK_FAIL") == "1" { os.exit_process(3) }
+		if n > 0 && os.get_env("WREN_MEMTRACK_FAIL", context.temp_allocator) == "1" { os.exit(3) }
 	}
 }
 
@@ -61,7 +61,7 @@ memcheck_exit :: proc(profile_dir: string) {
 memcheck_wake :: proc(timeout: int) -> int {
 	#if base.TRACK_MEMORY {
 		if driver.active && driver.idling {
-			left := max(int(time.duration_milliseconds(os.tick_diff(os.tick_now(), driver.deadline))), 1)
+			left := max(int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), driver.deadline))), 1)
 			return timeout <= 0 ? left : min(timeout, left)
 		}
 	}
@@ -121,11 +121,11 @@ Driver :: struct {
 	next:     int,
 	waiting:  bool,         // the current step is waiting (deadline or frames)
 	idling:   bool,         // ... and lets the loop sleep (idle)
-	deadline: time.Tick,
+	deadline: time.Monotonic_Instant,
 	frames:   int,
 	load_ms:  f64,
-	t0:       time.Tick,
-	stats:    ^os.File,
+	t0:       time.Monotonic_Instant,
+	stats:    os.File,
 	has_stats: bool,
 }
 
@@ -135,25 +135,25 @@ driver: Driver
 @(private = "file")
 driver_start :: proc() {
 	driver.started = true
-	path := os.get_env(context.temp_allocator, "WREN_MEMCHECK_SCRIPT")
+	path := os.get_env("WREN_MEMCHECK_SCRIPT", context.temp_allocator)
 	if path == "" { return }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
+	data, err := os.read_entire_file(path, context.allocator)
 	if err != .None { return }
 	driver.text = data
 	driver.load_ms = MEMCHECK_LOAD_MS
-	if v := os.get_env(context.temp_allocator, "WREN_MEMCHECK_LOAD_MS"); v != "" {
+	if v := os.get_env("WREN_MEMCHECK_LOAD_MS", context.temp_allocator); v != "" {
 		if n, ok := strconv.parse_f64(v); ok && n > 0 { driver.load_ms = n }
 	}
-	lines := strings.split_lines_alloc(context.temp_allocator, string(data))
+	lines := (strings.split_lines(string(data), context.temp_allocator) or_else nil)
 	i := 0
 	driver_parse(lines, &i, 1)
-	if p := os.get_env(context.temp_allocator, "WREN_MEMCHECK_STATS"); p != "" {
+	if p := os.get_env("WREN_MEMCHECK_STATS", context.temp_allocator); p != "" {
 		if h, herr := os.open(p, os.File_Flags{.Write} | os.File_Flags{.Create} | os.File_Flags{.Trunc}); herr == .None {
 			driver.stats, driver.has_stats = h, true
 			_, _ = os.write_string(h, "step,label,ms,live_bytes,live_blocks,peak_bytes,permanent_bytes,private_bytes,working_set,handles,gdi,user,tabs,heap_allocated,heap_committed,vm_rw,vm_exec,wasm_modules,wasm_code_bytes,wasm_instances,js_entries,js_bytes,img_entries,img_bytes,font_entries,font_bytes,gpu_target_bytes,trims\n")
 		}
 	}
-	driver.t0 = os.tick_now()
+	driver.t0 = time.monotonic_now()
 	driver.active = driver.steps.count > 0
 }
 
@@ -175,19 +175,19 @@ driver_parse :: proc(lines: []string, i: ^int, times: int) {
 				n, _ := strconv.parse_int(rest)
 				driver_parse(lines, i, n)
 				continue
-			case "open":    collections.array_alloc_append(&driver.steps, Step{kind = .Open, arg = rest})
-			case "go":      collections.array_alloc_append(&driver.steps, Step{kind = .Go, arg = rest})
-			case "command": collections.array_alloc_append(&driver.steps, Step{kind = .Command, arg = rest})
-			case "palette": collections.array_alloc_append(&driver.steps, Step{kind = .Palette, arg = rest})
-			case "load":    collections.array_alloc_append(&driver.steps, Step{kind = .Load})
-			case "wait":    n, _ := strconv.parse_int(rest); collections.array_alloc_append(&driver.steps, Step{kind = .Wait, n = n})
-			case "frames":  n, _ := strconv.parse_int(rest); collections.array_alloc_append(&driver.steps, Step{kind = .Frames, n = n})
-			case "stats":   collections.array_alloc_append(&driver.steps, Step{kind = .Stats, arg = rest})
-			case "snapshot": collections.array_alloc_append(&driver.steps, Step{kind = .Snapshot, arg = rest})
-			case "vmmap":   collections.array_alloc_append(&driver.steps, Step{kind = .Vmmap, arg = rest})
-			case "trim":    collections.array_alloc_append(&driver.steps, Step{kind = .Trim})
-			case "idle":    n, _ := strconv.parse_int(rest); collections.array_alloc_append(&driver.steps, Step{kind = .Idle, n = n})
-			case "quit":    collections.array_alloc_append(&driver.steps, Step{kind = .Quit})
+			case "open":    collections.append(&driver.steps, Step{kind = .Open, arg = rest})
+			case "go":      collections.append(&driver.steps, Step{kind = .Go, arg = rest})
+			case "command": collections.append(&driver.steps, Step{kind = .Command, arg = rest})
+			case "palette": collections.append(&driver.steps, Step{kind = .Palette, arg = rest})
+			case "load":    collections.append(&driver.steps, Step{kind = .Load})
+			case "wait":    n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step{kind = .Wait, n = n})
+			case "frames":  n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step{kind = .Frames, n = n})
+			case "stats":   collections.append(&driver.steps, Step{kind = .Stats, arg = rest})
+			case "snapshot": collections.append(&driver.steps, Step{kind = .Snapshot, arg = rest})
+			case "vmmap":   collections.append(&driver.steps, Step{kind = .Vmmap, arg = rest})
+			case "trim":    collections.append(&driver.steps, Step{kind = .Trim})
+			case "idle":    n, _ := strconv.parse_int(rest); collections.append(&driver.steps, Step{kind = .Idle, n = n})
+			case "quit":    collections.append(&driver.steps, Step{kind = .Quit})
 			}
 			if word == "end" {
 				if rep == max(times, 1) - 1 { return }
@@ -207,12 +207,12 @@ driver_step :: proc(app: ^App) {
 		t := current_tab(app)
 		if driver.waiting {
 			switch s.kind {
-			case .Wait: if os.tick_diff(driver.deadline, os.tick_now()) < 0 { return }
+			case .Wait: if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
 			case .Idle:
-				if os.tick_diff(driver.deadline, os.tick_now()) < 0 { return }
+				if time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
 				driver.idling = false
 			case .Frames: driver.frames -= 1; if driver.frames > 0 { return }
-			case .Load: if tab_busy(t) && os.tick_diff(driver.deadline, os.tick_now()) < 0 { return }
+			case .Load: if tab_busy(t) && time.monotonic_diff(driver.deadline, time.monotonic_now()) < 0 { return }
 			case .Open, .Go, .Command, .Palette, .Stats, .Snapshot, .Vmmap, .Trim, .Quit:
 			}
 			driver.waiting = false
@@ -229,13 +229,13 @@ driver_step :: proc(app: ^App) {
 		case .Palette:
 			palette_show(app, s.arg)   // (opened at the next build; the toolkit's command is no command of the registry)
 		case .Load:
-			driver.waiting, driver.deadline = true, time.tick_add(os.tick_now(), time.Duration(driver.load_ms * f64(time.Millisecond)))
+			driver.waiting, driver.deadline = true, time.monotonic_advance(time.monotonic_now(), time.Duration(driver.load_ms * f64(time.Millisecond)))
 			return
 		case .Wait:
-			driver.waiting, driver.deadline = true, time.tick_add(os.tick_now(), time.Duration(s.n) * time.Millisecond)
+			driver.waiting, driver.deadline = true, time.monotonic_advance(time.monotonic_now(), time.Duration(s.n) * time.Millisecond)
 			return
 		case .Idle:   // like a wait, but the loop may fall asleep (nothing keeps it turning): what the browser does when left alone
-			driver.waiting, driver.idling, driver.deadline = true, true, time.tick_add(os.tick_now(), time.Duration(s.n) * time.Millisecond)
+			driver.waiting, driver.idling, driver.deadline = true, true, time.monotonic_advance(time.monotonic_now(), time.Duration(s.n) * time.Millisecond)
 			return
 		case .Frames:
 			driver.waiting, driver.frames = true, max(s.n, 1)
@@ -246,7 +246,7 @@ driver_step :: proc(app: ^App) {
 			base.mem_snapshot(s.arg)
 		case .Vmmap:
 			memory_map_report(s.arg)
-			memory_heap_report((strings.concatenate(context.temp_allocator, []string{s.arg, ".heap"}) or_else ""))
+			memory_heap_report((strings.concatenate([]string{s.arg, ".heap"}, context.temp_allocator) or_else ""))
 		case .Trim:
 			memory_trim(app)
 		case .Quit:
@@ -270,14 +270,14 @@ driver_stats :: proc(app: ^App, label: string) {
 	jc := js.cache_stats()
 	is_ := page.images_stats(nil)
 	_, _, fe, fb := webfont.decoded_cache_stats()
-	line := fmt.printf_alloc(context.temp_allocator, "%d,%s,%.0f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", fmt.value(driver.next), fmt.value(label), fmt.value(time.duration_milliseconds(os.tick_since(driver.t0))), fmt.value(m.live_bytes), fmt.value(m.live_blocks), fmt.value(m.peak_bytes), fmt.value(m.permanent_bytes), fmt.value(c.private_bytes), fmt.value(c.working_set), fmt.value(c.handles), fmt.value(c.gdi), fmt.value(c.user), fmt.value(len(tabs_all(app))), fmt.value(sp.heap_allocated), fmt.value(sp.heap_committed), fmt.value(sp.vm_rw), fmt.value(sp.vm_exec), fmt.value(wc.entries), fmt.value(wc.code_bytes), fmt.value(wasm.instances_alive()), fmt.value(jc.entries), fmt.value(jc.bytes), fmt.value(is_.entries), fmt.value(is_.bytes), fmt.value(fe), fmt.value(fb), fmt.value(render.targets_bytes(&app.r)), fmt.value(memory_trim_count(app)))
+	line := fmt.temp("{},{},{:.0f},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n", driver.next, label, time.duration_milliseconds(time.monotonic_since(driver.t0)), m.live_bytes, m.live_blocks, m.peak_bytes, m.permanent_bytes, c.private_bytes, c.working_set, c.handles, c.gdi, c.user, len(tabs_all(app)), sp.heap_allocated, sp.heap_committed, sp.vm_rw, sp.vm_exec, wc.entries, wc.code_bytes, wasm.instances_alive(), jc.entries, jc.bytes, is_.entries, is_.bytes, fe, fb, render.targets_bytes(&app.r), memory_trim_count(app))
 	_, _ = os.write_string(driver.stats, line)
 }
 
 @(private = "file")
 driver_destroy :: proc() {
 	if driver.has_stats { os.close(driver.stats) }
-	collections.array_alloc_destroy(&driver.steps)
-	memory.allocator_free_slice(context.allocator, driver.text)
+	collections.destroy(&driver.steps)
+	memory.free(driver.text, context.allocator)
 	driver = {}
 }

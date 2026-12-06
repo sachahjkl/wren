@@ -34,26 +34,26 @@ noted :: proc(pr: ^Probe, text: string) -> bool { return testhost.noted(&pr.sect
 @(private = "file")
 count_noted :: proc(pr: ^Probe, text: string) -> int {
 	n := 0
-	for l in collections.array_alloc_slice(&pr.section.notes) { if l == text { n += 1 } }
+	for l in collections.to_slice(&pr.section.notes) { if l == text { n += 1 } }
 	return n
 }
 
 @(private = "file")
 index_noted :: proc(pr: ^Probe, text: string) -> int {
-	for l, i in collections.array_alloc_slice(&pr.section.notes) { if l == text { return i } }
+	for l, i in collections.to_slice(&pr.section.notes) { if l == text { return i } }
 	return -1
 }
 
 @(private = "file")
 last_noted_with :: proc(pr: ^Probe, prefix: string) -> string {
-	#reverse for l in collections.array_alloc_slice(&pr.section.notes) { if strings.has_prefix(l, prefix) { return l } }
+	#reverse for l in collections.to_slice(&pr.section.notes) { if strings.has_prefix(l, prefix) { return l } }
 	return ""
 }
 
 // A stylesheet served by the test server (after `ms`), with this text.
 @(private = "file")
 css_url :: proc(text: string, ms: int = 0, status: int = 0) -> string {
-	return fmt.printf_alloc(context.temp_allocator, "/jsload/gen?ms=%d&type=text/css&status=%d&code=%s", fmt.value(ms), fmt.value(status), fmt.value(enc(text)))
+	return fmt.temp("/jsload/gen?ms={}&type=text/css&status={}&code={}", ms, status, enc(text))
 }
 
 @(private = "file") PRELUDE :: `<script>function log(s) { wrenTest.note(String(s)) }</script>`
@@ -65,7 +65,7 @@ load :: proc(t: ^testing.T, name, source: string) -> ^Probe { return open_page(t
 @(private = "file")
 probe_width :: proc(pr: ^Probe, tag: string) {
 	page.styles(pr.p, DESKTOP_W, DESKTOP_H, 1)
-	run(pr, fmt.printf_alloc(context.temp_allocator, `log("%s " + getComputedStyle(document.getElementById("t")).width)`, fmt.value(tag)))
+	run(pr, fmt.temp(`log("{} " + getComputedStyle(document.getElementById("t")).width)`, tag))
 }
 
 @(test)
@@ -74,13 +74,13 @@ sitecompat_link_load_and_error_events :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	src := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><head>`, PRELUDE,
+	src := (strings.concatenate([]string{`<!doctype html><head>`, PRELUDE,
 		`<link id=ok rel=stylesheet href="`, css_url("p { color: red }", SHEET_MS), `" onload="log('ok load ' + (event.target === this))" onerror="log('ok error')">`,
 		`<link id=bad rel=stylesheet href="`, css_url("p {}", 0, 404), `" onload="log('bad load')" onerror="log('bad error')">`,
 		`</head><body><script>
 document.getElementById("ok").addEventListener("load", e => log("listener load " + e.bubbles + " " + e.cancelable));
 window.addEventListener("load", () => log("window load"));
-</script></body>`}) or_else "")
+</script></body>`}, context.temp_allocator) or_else "")
 	pr := load(t, "link events", src)
 	wait_note(pr, "window load")
 	wait_note(pr, "bad error")
@@ -98,7 +98,7 @@ sitecompat_link_inserted_by_a_script :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	src := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><head>`, PRELUDE, `</head><body><script>
+	src := (strings.concatenate([]string{`<!doctype html><head>`, PRELUDE, `</head><body><script>
 function add(name, href) {
   const l = document.createElement("link");
   l.rel = "stylesheet"; l.href = href;
@@ -109,9 +109,9 @@ add("dyn", "`, css_url("p { color: red }"), `");
 add("404", "`, css_url("p {}", 0, 404), `");
 add("mime", "/jsload/gen?type=text/plain&code=p%7B%7D");
 add("scheme", "nonexistent:stylesheet.css");
-add("imp", "`, css_url(fmt.printf_alloc(context.temp_allocator, "@import '%s'; p {}", fmt.value(css_url("b { color: blue }", IMPORT_MS)))), `");
-add("impbad", "`, css_url(fmt.printf_alloc(context.temp_allocator, "@import '%s'; p {}", fmt.value(css_url("b {}", 0, 404)))), `");
-</script></body>`}) or_else "")
+add("imp", "`, css_url(fmt.temp("@import '{}'; p {{}}", css_url("b { color: blue }", IMPORT_MS))), `");
+add("impbad", "`, css_url(fmt.temp("@import '{}'; p {{}}", css_url("b {}", 0, 404))), `");
+</script></body>`}, context.temp_allocator) or_else "")
 	pr := load(t, "links of a script", src)
 	for name in ([]string{"dyn load", "404 error", "mime error", "scheme error", "imp load", "impbad error"}) { wait_note(pr, name) }
 	check(pr, noted(pr, "dyn load") && !noted(pr, "dyn error"), "a <link> a script inserts loads without the page being styled")
@@ -131,9 +131,9 @@ sitecompat_print_media_swapped_on_load :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	src := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><head>`, PRELUDE,
+	src := (strings.concatenate([]string{`<!doctype html><head>`, PRELUDE,
 		`<link rel=stylesheet href="`, css_url("#t { width: 123px }", SHEET_MS), `" media="print" onload="this.media='all'; log('swapped')">`,
-		`</head><body><div id=t></div></body>`}) or_else "")
+		`</head><body><div id=t></div></body>`}, context.temp_allocator) or_else "")
 	pr := load(t, "print media swap", src)
 	wait_note(pr, "swapped")
 	probe_width(pr, "after swap")
@@ -152,9 +152,9 @@ sitecompat_media_changed_while_the_sheet_loads :: proc(t: ^testing.T) {
 	begin(t)
 	defer end()
 	serve(t)
-	src := (strings.concatenate(context.temp_allocator, []string{`<!doctype html><head>`, PRELUDE,
+	src := (strings.concatenate([]string{`<!doctype html><head>`, PRELUDE,
 		`<link id=late rel=stylesheet href="`, css_url("#t { height: 7px }", SHEET_MS), `" media="print" onload="log('arrived')">`,
-		`</head><body><div id=t></div></body>`}) or_else "")
+		`</head><body><div id=t></div></body>`}, context.temp_allocator) or_else "")
 	pr := load(t, "media changed while loading", src)
 	run(pr, `document.getElementById("late").media = "all"`)
 	wait_note(pr, "arrived")
@@ -233,8 +233,8 @@ sitecompat_scroll_events :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	lh := memory.allocator_new(context.allocator, Layout_Host)
-	defer { lay.destroy(&lh.l); memory.allocator_free_ptr(context.allocator, lh) }
+	lh := (memory.new(Layout_Host, context.allocator) or_else nil)
+	defer { lay.destroy(&lh.l); memory.free(lh, context.allocator) }
 	pr := open_laid_out(t, lh, "scroll events", SCROLLING)
 	check(pr, count_noted(pr, "vp scroll 0 false false") == 0 && !noted(pr, "document scroll true true"), "no event before anything scrolled")
 
@@ -292,8 +292,8 @@ sitecompat_fragments_and_back :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	lh := memory.allocator_new(context.allocator, Layout_Host)
-	defer { lay.destroy(&lh.l); memory.allocator_free_ptr(context.allocator, lh) }
+	lh := (memory.new(Layout_Host, context.allocator) or_else nil)
+	defer { lay.destroy(&lh.l); memory.free(lh, context.allocator) }
 	pr := open_laid_out(t, lh, "fragments", FRAGMENTS)
 	run(pr, `location.hash = "t"; at("id")`)
 	check(pr, noted(pr, "id 1000 t"), "a fragment naming an id: its element at the top, :target")
@@ -325,8 +325,8 @@ sitecompat_document_horizontal_scroll :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	begin(t)
 	defer end()
-	lh := memory.allocator_new(context.allocator, Layout_Host)
-	defer { lay.destroy(&lh.l); memory.allocator_free_ptr(context.allocator, lh) }
+	lh := (memory.new(Layout_Host, context.allocator) or_else nil)
+	defer { lay.destroy(&lh.l); memory.free(lh, context.allocator) }
 	pr := open_laid_out(t, lh, "horizontal scroll", WIDE)
 	check(pr, noted(pr, "sw 3000 785"), "scrollWidth is the document's, clientWidth the viewport's less its classic scroll bar")
 

@@ -62,13 +62,13 @@ Timer_Entry :: struct {
 }
 
 Loop :: struct {
-	origin:     time.Tick,
+	origin:     time.Monotonic_Instant,
 	// A mutex on purpose: lock-free queues were measured against it (docs/performance.md, round 3) and moved fewer posts a
 	// second through a running loop from one thread, about as many from four, at the same latency.
 	mu:         sync.Mutex,
 	posted:     collections.Array(Task),
 	scratch:    collections.Array(Task),
-	pending:    b32,   // atomic: a wake has been issued and no run_ready has started since
+	pending:    Atomic(bool),   // atomic: a wake has been issued and no run_ready has started since
 	wake:       proc(user: rawptr),
 	wake_user:  rawptr,
 	sema:       sync.Sema,
@@ -97,10 +97,10 @@ Loop :: struct {
 	last_quiet: Source_Place,   // ... and the last that was (what a wake with no frame names)
 	// Debug builds: the thread that runs the loop (the first one to touch its timers or run it); everything but post and
 	// signal asserts it is that one (loop_owned). 0: none yet.
-	owner:     int,
+	owner:     Atomic(int),
 	// Who the loop's thread works for now (Work_Scope, run_one): what a timer or a task made here inherits. Loop thread only.
 	work:      base.Work,
-	thread:    int,   // atomic: the thread that runs the loop, so that a post from another one inherits nothing (0: none yet)
+	thread:    Atomic(int),   // atomic: the thread that runs the loop, so that a post from another one inherits nothing (0: none yet)
 	origins:   collections.Map(string, u32),   // the numbers of Work.origin (origin_number); as many as the origins this loop's pages ran scripts of
 	scoped:    collections.Map(^base.Scope, ^Scope_Timers),   // the scopes that have timers on this loop (set_timer with a scope)
 }
@@ -126,15 +126,15 @@ work_leave :: proc(l: ^Loop, s: Work_Scope) {
 
 // Loop thread. The number of an origin in this loop's Work records: a span then names it once.
 origin_number :: proc(l: ^Loop, origin: string) -> u32 {
-	if n, known := collections.map_alloc_get(&l.origins, origin); known { return n }
+	if n, known := collections.get(&l.origins, origin); known { return n }
 	n := u32(l.origins.count + 1)
-	collections.map_alloc_set(&l.origins, strings.clone_or_empty(base.process_allocator(), origin), n)
+	collections.set(&l.origins, (strings.clone(origin, base.process_allocator()) or_else ""), n)
 	base.span_add(.Origin, base.span_now(), origin, copy_label = true, work = {origin = n})
 	return n
 }
 
 // Any thread.
-on_loop_thread :: proc(l: ^Loop) -> bool { return sync.atomic_load(&l.thread) == sync.current_thread_id() }
+on_loop_thread :: proc(l: ^Loop) -> bool { return l.thread.load(.Acquire) == sync.current_thread_id() }
 
 // Any thread. What something made now works for: on the loop's thread, who the thread works for; elsewhere the browser. Its class is the maker's to say.
 work_now :: proc(l: ^Loop, class: base.Work_Class) -> (w: base.Work) {
@@ -148,7 +148,7 @@ work_now :: proc(l: ^Loop, class: base.Work_Class) -> (w: base.Work) {
 loop_owned :: #force_inline proc(l: ^Loop, what: string) {
 	#if #config(DEBUG, false) {
 		me := sync.current_thread_id()
-		if prev, ok := sync.atomic_compare_exchange_strong(&l.owner, 0, me); !ok && prev != me {
+		if prev, ok := l.owner.compare_exchange(0, me, .Acq_Rel, .Acquire); !ok && prev != me {
 			panic(what)
 		}
 	}
@@ -168,17 +168,17 @@ CLOCK_ADVANCE_MAX_TURNS :: 100_000
 
 // `wake` may be nil: the loop then wakes `loop_wait` only.
 loop_init :: proc(l: ^Loop, wake: proc(user: rawptr) = nil, wake_user: rawptr = nil) {
-	l.origin = os.tick_now()
+	l.origin = time.monotonic_now()
 	// `post` is called from foreign threads whose context allocator is the process heap: keep these arrays there.
-	l.posted = collections.array_alloc_make(base.process_allocator(), Task, 0)
-	l.scratch = collections.array_alloc_make(base.process_allocator(), Task, 0)
-	l.origins = collections.map_alloc_make(base.process_allocator(), string, u32, 0)
-	l.scoped = collections.map_alloc_make(base.process_allocator(), ^base.Scope, ^Scope_Timers, 0)
-	l.ran_pages = collections.array_alloc_make(base.process_allocator(), u32, 0)
+	l.posted = collections.array_make(Task, 0, base.process_allocator())
+	l.scratch = collections.array_make(Task, 0, base.process_allocator())
+	l.origins = collections.map_make(string, u32, 0, base.process_allocator())
+	l.scoped = collections.map_make(^base.Scope, ^Scope_Timers, 0, base.process_allocator())
+	l.ran_pages = collections.array_make(u32, 0, base.process_allocator())
 	l.wake = wake
 	l.wake_user = wake_user
 	l.timer_slice_ns = DEFAULT_TIMER_SLICE_NS
-	l.queue = collections.array_alloc_make(base.process_allocator(), Timer_Entry, 0)
+	l.queue = collections.array_make(Timer_Entry, 0, base.process_allocator())
 }
 
 @(private = "file")
@@ -188,7 +188,7 @@ timer_entry_less :: #force_inline proc "contextless" (a, b: Timer_Entry) -> bool
 
 @(private = "file")
 timer_queue_push :: proc(q: ^collections.Array(Timer_Entry), e: Timer_Entry) {
-	collections.array_alloc_append(q, e)
+	collections.append(q, e)
 	i := q.count - 1
 	for i > 0 {
 		p := (i - 1) / 2
@@ -219,30 +219,30 @@ timer_queue_pop :: proc(q: ^collections.Array(Timer_Entry)) {
 }
 
 loop_destroy :: proc(l: ^Loop) {
-	collections.array_alloc_destroy(&l.posted)
-	collections.array_alloc_destroy(&l.scratch)
-	for _me0 in l.origins.entries { if _me0.state != .Occupied do continue; origin := _me0.key; memory.allocator_free_string(base.process_allocator(), origin) }
-	collections.map_alloc_destroy(&l.origins)
+	collections.destroy(&l.posted)
+	collections.destroy(&l.scratch)
+	for _me0 in l.origins.entries { if _me0.state != .Occupied do continue; origin := _me0.key; memory.free(origin, base.process_allocator()) }
+	collections.destroy(&l.origins)
 	// scopes that outlive the loop with timers still on it: their cleanup would reach a loop that is gone
 	for _me1 in l.scoped.entries { if _me1.state != .Occupied do continue; scope := _me1.key; st := _me1.value;
 		base.forget_cleanup(scope, st.cleanup)
-		memory.allocator_free_ptr(base.process_allocator(), st)
+		memory.free(st, base.process_allocator())
 	}
-	collections.map_alloc_destroy(&l.scoped)
-	collections.array_alloc_destroy(&l.ran_pages)
-	collections.array_alloc_destroy(&l.queue)
+	collections.destroy(&l.scoped)
+	collections.destroy(&l.ran_pages)
+	collections.destroy(&l.queue)
 	base.pool_destroy(&l.timers)
 }
 
 now_ns :: proc(l: ^Loop) -> i64 {
-	if l.virtual != nil { return sync.atomic_load(&l.virtual.now_ns) }
-	return i64(os.tick_diff(l.origin, os.tick_now()))
+	if l.virtual != nil { return l.virtual.now_ns.load(.Acquire) }
+	return i64(time.monotonic_diff(l.origin, time.monotonic_now()))
 }
 
 // A test's time source: it stands still until the test moves it. It starts at 0, the loop's origin. Give it to the loop
 // (clock_virtual) before the first timer: deadlines made on the other clock mean nothing on this one.
 Virtual_Clock :: struct {
-	now_ns: i64,   // atomic
+	now_ns: Atomic(i64),   // atomic
 }
 
 // Test programs. From now on `l` reads `c`, and a wait of the loop does not count on time passing (loop_wait).
@@ -251,7 +251,7 @@ clock_virtual :: proc(l: ^Loop, c: ^Virtual_Clock) { l.virtual = c }
 // Moves the clock without running anything, as a stalled machine would: what is due runs at the next turn, all at that
 // late time. Any thread; the loop's wait wakes.
 clock_move :: proc(l: ^Loop, d: time.Duration) {
-	sync.atomic_add(&l.virtual.now_ns, i64(d))
+	_ = l.virtual.now_ns.add(i64(d), .Acq_Rel)
 	signal(l)
 }
 
@@ -260,14 +260,14 @@ clock_move :: proc(l: ^Loop, d: time.Duration) {
 // (a repeating timer ticks at each of its periods). Waits for nothing. Returns how many callbacks ran. Only a test whose
 // timers remake themselves for ever at the same instant stops at CLOCK_ADVANCE_MAX_TURNS: the caller's checks then fail.
 clock_advance :: proc(l: ^Loop, d: time.Duration) -> (ran: int) {
-	target := sync.atomic_load(&l.virtual.now_ns) + i64(d)
+	target := l.virtual.now_ns.load(.Acquire) + i64(d)
 	for turn := 0; turn < CLOCK_ADVANCE_MAX_TURNS; turn += 1 {
 		if next_timeout_ms(l) == 0 { ran += run_ready(l); continue }   // what is due at this instant first
 		deadline, ok := next_deadline(l)
 		if !ok || deadline > target { break }
-		sync.atomic_store(&l.virtual.now_ns, deadline)
+		l.virtual.now_ns.store(deadline, .Release)
 	}
-	sync.atomic_store(&l.virtual.now_ns, target)
+	l.virtual.now_ns.store(target, .Release)
 	for turn := 0; turn < CLOCK_ADVANCE_MAX_TURNS && next_timeout_ms(l) == 0; turn += 1 { ran += run_ready(l) }
 	return
 }
@@ -288,14 +288,14 @@ next_deadline :: proc(l: ^Loop) -> (deadline: i64, ok: bool) {
 // destroyed does with the tasks nobody will run: whoever allocated their data frees it). Any thread.
 discard_posted :: proc(l: ^Loop, fn: Task_Proc, discard: proc(data: rawptr)) {
 	sync.mutex_lock(&l.mu)
-	taken := collections.array_alloc_make(context.temp_allocator, rawptr, 0)
+	taken := collections.array_make(rawptr, 0, context.temp_allocator)
 	w := 0
-	for t in collections.array_alloc_slice(&l.posted) {
-		if t.fn == fn { collections.array_alloc_append(&taken, t.data) } else { l.posted.data[w] = t; w += 1 }
+	for t in collections.to_slice(&l.posted) {
+		if t.fn == fn { collections.append(&taken, t.data) } else { l.posted.data[w] = t; w += 1 }
 	}
-	_ = collections.array_alloc_resize(&l.posted, w)
+	_ = collections.resize(&l.posted, w)
 	sync.mutex_unlock(&l.mu)
-	for d in collections.array_alloc_slice(&taken) { discard(d) }
+	for d in collections.to_slice(&taken) { discard(d) }
 }
 
 // Any thread. The task works for whoever posts it (work_now).
@@ -306,14 +306,14 @@ post :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, class: base.Work_Class = bas
 // Any thread. A task for someone other than who posts it.
 post_work :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, work: base.Work, by := #caller_location) {
 	sync.mutex_lock(&l.mu)
-	collections.array_alloc_append(&l.posted, Task{fn, data, by, work})
+	collections.append(&l.posted, Task{fn, data, by, work})
 	sync.mutex_unlock(&l.mu)
 	signal(l)
 }
 
 // Any thread. Cheap when a wake is already pending.
 signal :: proc(l: ^Loop) {
-	if _, swapped := sync.atomic_compare_exchange_strong(&l.pending, false, true); swapped {
+	if _, swapped := l.pending.compare_exchange(false, true, .Acq_Rel, .Acquire); swapped {
 		sync.sema_post(&l.sema)
 		if l.wake != nil { l.wake(l.wake_user) }
 	}
@@ -343,12 +343,12 @@ timer_ns :: proc(ms: f64) -> i64 {
 // Puts timer `h` (`p`) at the head of its scope's list, made with its one cleanup when it is the scope's first timer here.
 @(private)
 scope_timers_link :: proc(l: ^Loop, scope: ^base.Scope, h: base.Handle, p: ^Timer) {
-	st := collections.map_alloc_get_or_zero(&l.scoped, scope)
+	st := (collections.get(&l.scoped, scope) or_else {})
 	if st == nil {
-		st = memory.allocator_new(base.process_allocator(), Scope_Timers)
+		st = (memory.new(Scope_Timers, base.process_allocator()) or_else nil)
 		st.l, st.scope = l, scope
 		st.cleanup = base.on_close(scope, scope_timers_closed, st)
-		collections.map_alloc_set(&l.scoped, scope, st)
+		collections.set(&l.scoped, scope, st)
 	}
 	p.scope, p.next = st, st.head
 	if old := base.pool_get(&l.timers, st.head); old != nil { old.prev = h }
@@ -364,8 +364,8 @@ scope_timers_unlink :: proc(l: ^Loop, t: Timer) {
 	if next := base.pool_get(&l.timers, t.next); next != nil { next.prev = t.prev }
 	if st.head != base.NIL_HANDLE { return }
 	base.forget_cleanup(st.scope, st.cleanup)
-	collections.map_alloc_delete_key(&l.scoped, st.scope)
-	memory.allocator_free_ptr(base.process_allocator(), st)
+	collections.remove(&l.scoped, st.scope)
+	memory.free(st, base.process_allocator())
 }
 
 // The scope is closing: its timers go, with nothing to unregister.
@@ -379,8 +379,8 @@ scope_timers_closed :: proc(data: rawptr) {
 		h = t.next
 		l.stale += 1   // (its queue entry stays until its deadline, as for a cleared timer)
 	}
-	collections.map_alloc_delete_key(&l.scoped, st.scope)
-	memory.allocator_free_ptr(base.process_allocator(), st)
+	collections.remove(&l.scoped, st.scope)
+	memory.free(st, base.process_allocator())
 	if l.stale > l.timers.count + 64 { compact_timers(l) }
 }
 
@@ -402,18 +402,18 @@ clear_timer :: proc(l: ^Loop, h: base.Handle) -> bool {
 compact_timers :: proc(l: ^Loop) {
 	// the entries of live timers, with their creation order (an entry is current when its timer is alive and has its
 	// deadline: a repeating timer's earlier entries were replaced)
-	keep := collections.array_alloc_make(context.temp_allocator, Timer_Entry, int(l.timers.count))
-	for e in collections.array_alloc_slice(&l.queue) {
-		if t := base.pool_get(&l.timers, e.handle); t != nil && t.deadline == e.deadline { collections.array_alloc_append(&keep, e) }
+	keep := collections.array_make(Timer_Entry, int(l.timers.count), context.temp_allocator)
+	for e in collections.to_slice(&l.queue) {
+		if t := base.pool_get(&l.timers, e.handle); t != nil && t.deadline == e.deadline { collections.append(&keep, e) }
 	}
-	collections.array_alloc_clear(&l.queue)
-	for e in collections.array_alloc_slice(&keep) { timer_queue_push(&l.queue, e) }
+	collections.clear(&l.queue)
+	for e in collections.to_slice(&keep) { timer_queue_push(&l.queue, e) }
 	l.stale = 0
 }
 
 // Milliseconds until the next timer, 0 if a wake is already pending or a timer is due, -1 for "no timer".
 next_timeout_ms :: proc(l: ^Loop) -> int {
-	if sync.atomic_load(&l.pending) { return 0 }
+	if l.pending.load(.Acquire) { return 0 }
 	deadline, ok := next_deadline(l)
 	if !ok { return -1 }
 	d := deadline - now_ns(l)
@@ -435,17 +435,17 @@ quiet_take :: proc(l: ^Loop) -> int {
 // Loop thread. Whom the callbacks of the last run_ready that were not quiet worked for: how many were the browser's own, and
 // the pages' numbers (Work.page, each once; valid until the next run). Both start over.
 ran_take :: proc(l: ^Loop) -> (browser: int, pages: []u32) {
-	browser, pages = l.ran_browser, collections.array_alloc_slice(&l.ran_pages)
+	browser, pages = l.ran_browser, collections.to_slice(&l.ran_pages)
 	l.ran_browser = 0
-	collections.array_alloc_clear(&l.ran_pages)   // (the slice stays readable: nothing is written over it before the next run)
+	collections.clear(&l.ran_pages)   // (the slice stays readable: nothing is written over it before the next run)
 	return
 }
 
 @(private = "file")
 ran_note :: proc(l: ^Loop, page: u32) {
 	if page == 0 { l.ran_browser += 1; return }
-	for p in collections.array_alloc_slice(&l.ran_pages) { if p == page { return } }
-	collections.array_alloc_append(&l.ran_pages, page)
+	for p in collections.to_slice(&l.ran_pages) { if p == page { return } }
+	collections.append(&l.ran_pages, page)
 }
 
 @(private = "file")
@@ -462,10 +462,10 @@ run_one :: proc(l: ^Loop, fn: Task_Proc, data: rawptr, by: Source_Place, work: b
 // Loop thread. Runs the posted tasks, then the timers due at this instant. Returns how many callbacks ran.
 run_ready :: proc(l: ^Loop) -> int {
 	loop_owned(l, "host.run_ready off the loop's thread")
-	sync.atomic_store(&l.thread, sync.current_thread_id())
-	sync.atomic_store(&l.pending, false)   // before draining: a post racing with us re-arms the wake
+	l.thread.store(sync.current_thread_id(), .Release)
+	l.pending.store(false, .Release)   // before draining: a post racing with us re-arms the wake
 	l.ran_browser = 0
-	collections.array_alloc_clear(&l.ran_pages)
+	collections.clear(&l.ran_pages)
 	ran := 0
 	// timers set by this turn's callbacks wait for the next turn, even when already due: a timer a posted task sets runs after
 	// what that task posted (HTML: a task queued before the timer's)
@@ -474,8 +474,8 @@ run_ready :: proc(l: ^Loop) -> int {
 	sync.mutex_lock(&l.mu)
 	l.posted, l.scratch = l.scratch, l.posted
 	sync.mutex_unlock(&l.mu)
-	for task in collections.array_alloc_slice(&l.scratch) { run_one(l, task.fn, task.data, task.by, task.work); ran += 1 }
-	collections.array_alloc_clear(&l.scratch)
+	for task in collections.to_slice(&l.scratch) { run_one(l, task.fn, task.data, task.by, task.work); ran += 1 }
+	collections.clear(&l.scratch)
 
 	cutoff := now_ns(l)
 	timers_ran := 0
@@ -514,8 +514,8 @@ loop_drain :: proc(l: ^Loop, max_turns: int = 1000) -> (ran: int) {
 		l.posted, l.scratch = l.scratch, l.posted
 		sync.mutex_unlock(&l.mu)
 		if empty { break }
-		for task in collections.array_alloc_slice(&l.scratch) { task.fn(task.data); ran += 1 }
-		collections.array_alloc_clear(&l.scratch)
+		for task in collections.to_slice(&l.scratch) { task.fn(task.data); ran += 1 }
+		collections.clear(&l.scratch)
 	}
 	return
 }
@@ -527,7 +527,7 @@ loop_wait :: proc(l: ^Loop, max_ms: int = -1) -> int {
 	if l.virtual != nil && timeout > 0 { timeout = -1 }
 	if max_ms >= 0 && (timeout < 0 || max_ms < timeout) { timeout = max_ms }
 	if timeout != 0 {
-		if timeout < 0 { sync.sema_wait(&l.sema) } else { (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if fm_target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if fm_target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.sema, time.Duration(timeout) * time.Millisecond) }
+		if timeout < 0 { sync.sema_wait(&l.sema) } else { (proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if fm_target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if fm_target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&l.sema, time.Duration(timeout) * time.Millisecond) }
 	}
 	return run_ready(l)
 }

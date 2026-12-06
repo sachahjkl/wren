@@ -66,14 +66,14 @@ loop_rates_barren :: proc(r: ^Loop_Rates, by: Source_Place, now_ms: f64) {
 loop_rates_stats :: proc(r: ^Loop_Rates, allocator: Allocator = context.temp_allocator) -> api.Loop_Stats {
 	st := api.Loop_Stats{turns = r.turns, sleeps = r.sleeps, barren = r.barren, frames = r.frames, causes = r.causes}
 	nd, ni := min(r.drawn_n, LOOP_REASONS_KEPT), min(r.idle_n, LOOP_REASONS_KEPT)
-	st.reasons = memory.allocator_make_slice(allocator, api.Loop_Reason, int(nd + ni))
+	st.reasons = (memory.make_slice(api.Loop_Reason, int(nd + ni), allocator) or_else nil)
 	d, i := 0, 0
 	for k in 0 ..< nd + ni {
 		e: Loop_Reason
 		dd := r.drawn[(r.drawn_n - nd + d) % LOOP_REASONS_KEPT]
 		ii := r.idle[(r.idle_n - ni + i) % LOOP_REASONS_KEPT]
 		if i >= ni || (d < nd && dd.at_ms <= ii.at_ms) { e = dd; d += 1 } else { e = ii; i += 1 }
-		who := e.by.file != "" ? fmt.printf_alloc(allocator, "%s:%d", fmt.value(e.by.file), fmt.value(e.by.line)) : ""
+		who := e.by.file != "" ? fmt.to_string("{}:{}", e.by.file, e.by.line, allocator = allocator) : ""
 		st.reasons[k] = {at_ms = e.at_ms, causes = loop_causes_text(e.causes, allocator), by = who}
 	}
 	return st
@@ -81,17 +81,17 @@ loop_rates_stats :: proc(r: ^Loop_Rates, allocator: Allocator = context.temp_all
 
 @(private = "file")
 loop_causes_text :: proc(causes: Loop_Causes, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	for c in causes {
-		if strings.builder_len(b) > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-		fmt.printf_builder(&b, "%v", fmt.value(int(c)))
+		if strings.builder_len(&b) > 0 { strings.builder_write_byte(&b, ' ') }
+		fmt.write(&b, "{}", int(c))
 	}
-	if causes == {} { strings.allocator_builder_append_string(&b, "wake, no frame") }
-	return strings.allocator_builder_to_string(&b)
+	if causes == {} { strings.builder_write_string(&b, "wake, no frame") }
+	return strings.to_string(&b)
 }
 
 // control_stats' `loop` on the channel.
-loop_rates_json :: proc(b: ^strings.Allocator_Builder, st: api.Loop_Stats) {
+loop_rates_json :: proc(b: ^strings.Builder, st: api.Loop_Stats) {
 	j_key(b, "loop"); j_begin(b)
 	j_int(b, "turns", i64(st.turns)); j_int(b, "sleeps", i64(st.sleeps)); j_int(b, "barren", i64(st.barren)); j_int(b, "frames", i64(st.frames))
 	j_key(b, "causes"); j_begin(b)
@@ -99,7 +99,7 @@ loop_rates_json :: proc(b: ^strings.Allocator_Builder, st: api.Loop_Stats) {
 	j_end(b)
 	j_key(b, "reasons"); j_begin(b, '[')
 	for r, i in st.reasons {
-		if i > 0 { strings.allocator_builder_append_byte(b, ',') }
+		if i > 0 { strings.builder_write_byte(b, ',') }
 		j_begin(b)
 		j_num(b, "atMs", r.at_ms); j_str(b, "causes", r.causes); j_str(b, "by", r.by)
 		j_end(b)

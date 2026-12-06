@@ -35,9 +35,9 @@ has_token :: proc(list, token: string) -> bool {
 // `engine_add_sheet(..., from_link = true)`.
 // `keep_missing`: whether the sheet of an owner that is not found stays (part of the document is detached for a while).
 sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, allocator: Allocator = context.temp_allocator, keep_missing: proc(user: rawptr, owner: base.Handle) -> bool = nil, keep_user: rawptr = nil) -> []Linked_Sheet {
-	links := collections.array_alloc_make(allocator, Linked_Sheet, 0)
+	links := collections.array_make(Linked_Sheet, 0, allocator)
 	Style_El :: struct { owner: base.Handle, text, media: string, scope: base.Handle }
-	styles := collections.array_alloc_make(context.temp_allocator, Style_El, 0)
+	styles := collections.array_make(Style_El, 0, context.temp_allocator)
 	// the document and every shadow tree of it (the sheets of a shadow tree are its own: scope.odin)
 	shadows := dom.has_shadow_trees(doc)
 	for h := doc.root; h != base.NIL_HANDLE; h = dom.next_shadow_including(doc, h, doc.root) {
@@ -47,7 +47,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 		case "style":
 			if _, off := attr(n, "disabled"); !off && is_css_type(n) {
 				media, _ := attr(n, "media")
-				collections.array_alloc_append(&styles, Style_El{h, dom.text_content(doc, h), media, shadows ? dom.containing_shadow_root(doc, h) : base.NIL_HANDLE})
+				collections.array_append(&styles, Style_El{h, dom.text_content(doc, h), media, shadows ? dom.containing_shadow_root(doc, h) : base.NIL_HANDLE})
 			}
 		case "link":
 			rel, _ := attr(n, "rel")
@@ -55,7 +55,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 			if has_href && href != "" && has_token(rel, "stylesheet") && !has_token(rel, "alternate") && is_css_type(n) {
 				if _, off := attr(n, "disabled"); !off {
 					media, _ := attr(n, "media")
-					collections.array_alloc_append(&links, Linked_Sheet{h, href, media, shadows ? dom.containing_shadow_root(doc, h) : base.NIL_HANDLE})
+					collections.array_append(&links, Linked_Sheet{h, href, media, shadows ? dom.containing_shadow_root(doc, h) : base.NIL_HANDLE})
 				}
 			}
 		}
@@ -69,7 +69,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 		keep := false
 		found := false
 		if s.from_link {
-			for l in collections.array_alloc_slice(&links) {
+			for l in collections.array_to_slice(&links) {
 				if l.owner == s.owner && l.scope == s.scope {
 					keep = true
 					// (media="print" onload="this.media='all'": the loaded sheet starts applying)
@@ -79,7 +79,7 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 			}
 			found = keep
 		} else {
-			for st in collections.array_alloc_slice(&styles) {
+			for st in collections.array_to_slice(&styles) {
 				if st.owner != s.owner { continue }
 				found = true
 				if st.scope == s.scope && st.text == s.sheet.source && st.media == s.media_text { keep = true; break }
@@ -89,16 +89,16 @@ sync_document_sheets :: proc(e: ^Engine, doc: ^dom.Document, base_url: string, a
 		// the owner is back in the tree: the rebuilds made meanwhile ordered the sheet as if it were nowhere
 		if found && keep && s.detached { s.detached = false; back = true }
 		if !keep {
-			collections.array_alloc_ordered_remove(&e.sheets, i)
+			collections.ordered_remove(&e.sheets, i)
 			sheet_departs(e, s)
 		}
 	}
 	if back && !e.dirty_other && !sheets_sorted(e, doc) { rules_stale(e) }   // (usually they are where the rules say: after the others)
 	// add the new <style> sheets
-	for st in collections.array_alloc_slice(&styles) {
+	for st in collections.array_to_slice(&styles) {
 		have := false
-		for s in collections.array_alloc_slice(&e.sheets) { if s.origin == .Author && !s.from_link && !s.constructed && s.owner == st.owner { have = true; break } }
+		for s in collections.array_to_slice(&e.sheets) { if s.origin == .Author && !s.from_link && !s.constructed && s.owner == st.owner { have = true; break } }
 		if !have { engine_add_sheet(e, st.text, st.owner, st.media, base_url, scope = st.scope) }
 	}
-	return collections.array_alloc_slice(&links)
+	return collections.array_to_slice(&links)
 }

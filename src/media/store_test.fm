@@ -8,7 +8,7 @@
 // A frame through the same overlap pass a SourceBuffer uses before it appends.
 @(private = "file")
 frame :: proc(s: ^Track_Store, pts_ms, dur_ms: i64, key: bool) {
-	data := memory.allocator_make_slice(os.heap_allocator(), u8, 10)
+	data := (memory.make_slice(u8, 10, os.heap_allocator()) or_else nil)
 	flags: Sample_Flags
 	if key { flags += {.Keyframe} }
 	t := Time(pts_ms) * 1_000_000

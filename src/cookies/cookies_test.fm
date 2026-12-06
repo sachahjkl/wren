@@ -80,7 +80,7 @@ parse_attributes :: proc(t: ^testing.T) {
 
 	_, ok = parse_default("=")
 	testing.expect(t, !ok)
-	_, ok = parse_default((strings.concatenate(context.temp_allocator, []string{strings.repeat_alloc(context.temp_allocator, "a", 5000), "=b"}) or_else ""))
+	_, ok = parse_default((strings.concatenate([]string{(strings.repeat("a", 5000, context.temp_allocator) or_else ""), "=b"}, context.temp_allocator) or_else ""))
 	testing.expect(t, !ok, "name+value over 4096 bytes")
 	p, _ = parse_default("a=b; Path=relative; Domain=")
 	testing.expect(t, !p.has_path && !p.has_domain, "invalid Path and empty Domain are ignored")
@@ -259,7 +259,7 @@ eviction :: proc(t: ^testing.T) {
 	for i in 0 ..< 20 {
 		c := ctx_for("https://a.example.com/")
 		c.now_ms = NOW + i64(i)
-		store(&j, fmt.printf_alloc(context.temp_allocator, "c%02d=1", fmt.value(i)), c)
+		store(&j, fmt.temp("c{:02}=1", i), c)
 	}
 	n := 0
 	for c in all(&j) { if strings.has_suffix(c.domain, "example.com") { n += 1 } }
@@ -270,7 +270,7 @@ eviction :: proc(t: ^testing.T) {
 	for i in 0 ..< 10 {
 		c := ctx_for("https://other.org/")
 		c.now_ms = NOW + 100 + i64(i)
-		store(&j, fmt.printf_alloc(context.temp_allocator, "x%02d=1", fmt.value(i)), c)
+		store(&j, fmt.temp("x{:02}=1", i), c)
 	}
 	testing.expect(t, count(&j) <= 8, "global limit")
 }
@@ -278,7 +278,7 @@ eviction :: proc(t: ^testing.T) {
 // What the profile's writer does with the text (host.File_Writer): this package writes nothing itself.
 @(private = "file")
 save_for_test :: proc(j: ^Jar, path: string, now: i64) -> bool {
-	return os.write_entire_file(path, transmute([]byte)serialize(j, now, context.temp_allocator))
+	return os.write_entire_file(path, transmute([]byte)serialize(j, now, context.temp_allocator)) == .None
 }
 
 @(test)
@@ -337,8 +337,8 @@ partitions_keep_third_party_cookies_apart :: proc(t: ^testing.T) {
 	testing.expect_value(t, header_for(&j2, in_b, context.temp_allocator), "id=b")
 	testing.expect_value(t, delete_partition(&j2, "https://a.com"), 1)
 	testing.expect_value(t, count(&j2), 2)
-	v1 := fmt.printf_alloc(context.temp_allocator, "wbcookies 1\nold\tv\ttracker.net\t/\t%d\t%d\t%d\t3\t1\n", fmt.value(NOW + 60_000), fmt.value(NOW), fmt.value(NOW))
-	testing.expect(t, os.write_entire_file(path, transmute([]byte)v1))
+	v1 := fmt.temp("wbcookies 1\nold\tv\ttracker.net\t/\t{}\t{}\t{}\t3\t1\n", NOW + 60_000, NOW, NOW)
+	testing.expect(t, os.write_entire_file(path, transmute([]byte)v1) == .None)
 	j3 := jar_make()
 	defer jar_destroy(&j3)
 	n, ok = load(&j3, path, NOW)

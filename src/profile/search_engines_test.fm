@@ -100,15 +100,15 @@ search_engines_file_round_trip :: proc(t: ^testing.T) {
 	engines_builtin(&se)
 	engines_remove(&se, engines_find(&se, "bing"))
 	_ = engines_add(&se, "Tab\there", "@t", "https://t.test/?q=%s&a=\\b")
-	_ = os.make_directory_all_err("build/tmp")
-	path := (strings.concatenate(context.temp_allocator, []string{"build/tmp/search_engines_", base.unique_name(context.temp_allocator), ".txt"}) or_else "")
+	_ = os.make_directory_all("build/tmp")
+	path := (strings.concatenate([]string{"build/tmp/search_engines_", base.unique_name(context.temp_allocator), ".txt"}, context.temp_allocator) or_else "")
 	defer os.remove(path)
-	testing.expect(t, os.write_entire_file(path, transmute([]byte)engines_serialize(&se)))   // (what the profile's writer does with the text)
+	testing.expect(t, os.write_entire_file(path, transmute([]byte)engines_serialize(&se)) == .None)   // (what the profile's writer does with the text)
 	back: Search_Engines
 	defer engines_destroy(&back)
 	testing.expect(t, engines_load_file(&back, path))
 	testing.expect_value(t, back.list.count, se.list.count)
-	for e, i in collections.array_alloc_slice(&se.list) { testing.expect(t, back.list.data[i] == e, e.id) }
+	for e, i in collections.array_to_slice(&se.list) { testing.expect(t, back.list.data[i] == e, e.id) }
 	testing.expect_value(t, engines_find(&back, "bing"), -1)
 
 	// not such a file, another version: the list stays
@@ -139,8 +139,8 @@ search_engines_migration_and_store :: proc(t: ^testing.T) {
 	testing.expect_value(t, se.list.data[engines_default(&se, "custom")].url, FALLBACK_ENGINE.url)   // its former default
 
 	// Store lifecycle with Store_Host + prefs migration.
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/profile_se_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{"build/tmp/profile_se_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 
 	p := config.prefs_make()
@@ -157,7 +157,7 @@ search_engines_migration_and_store :: proc(t: ^testing.T) {
 	defer engines_destroy(&store)
 	engines_init(&store, h, &p, "custom")
 	testing.expect_value(t, engines_search_url(&store, "custom", "old words"), "https://old.test/s?k=old+words")
-	testing.expect(t, os.path_exists(engines_file_path(h)))
+	testing.expect(t, os.exists(engines_file_path(h)))
 
 	engines_add(&store, "Kagi", "@k", "https://kagi.com/search?q=%s")
 	engines_changed(&store, h, &p, "custom")

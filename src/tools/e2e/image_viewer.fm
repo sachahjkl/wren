@@ -32,7 +32,7 @@ Rect :: struct { x, y, w, h: f64 }
 rect :: proc(s: ^e2e.Session, loc := #caller_location) -> Rect {
 	e2e.wait_frames(s, loc = loc)
 	text := e2e.eval(s, `(r => [r.left, r.top, r.width, r.height].join(","))(document.images[0].getBoundingClientRect())`, loc = loc)
-	parts := strings.split_alloc(context.temp_allocator, text, ",")
+	parts := (strings.split(text, ",", context.temp_allocator) or_else nil)
 	v: [4]f64
 	for p, i in parts[:4] { v[i], _ = strconv.parse_f64(p) }
 	return {v[0], v[1], v[2], v[3]}
@@ -46,7 +46,7 @@ near :: proc(a, b: f64) -> bool { return math.absolute(a - b) <= WITHIN }
 
 @(private = "file")
 expect_size :: proc(t: ^testing.T, r: Rect, want: [2]f64, what: string, loc := #caller_location) {
-	testing.expectf(t, near(r.w, want.x) && near(r.h, want.y), "%s: %.2f x %.2f, want %.2f x %.2f", fmt.value(what), fmt.value(r.w), fmt.value(r.h), fmt.value(want.x), fmt.value(want.y), loc = loc)
+	testing.expectf(t, near(r.w, want.x) && near(r.h, want.y), "{}: {:.2f} x {:.2f}, want {:.2f} x {:.2f}", what, r.w, r.h, want.x, want.y, loc = loc)
 }
 
 // The point of the image under `at` (fractions of its rectangle) is the same before and after.
@@ -54,14 +54,14 @@ expect_size :: proc(t: ^testing.T, r: Rect, want: [2]f64, what: string, loc := #
 expect_anchored :: proc(t: ^testing.T, before, after: Rect, at: e2e.Point, what: string, loc := #caller_location) {
 	fb := [2]f64{(at.x - before.x) / before.w, (at.y - before.y) / before.h}
 	fa := [2]f64{(at.x - after.x) / after.w, (at.y - after.y) / after.h}
-	testing.expectf(t, math.absolute(fb.x - fa.x) * after.w <= WITHIN && math.absolute(fb.y - fa.y) * after.h <= WITHIN, "%s: the point under the pointer moved (%v -> %v)", fmt.value(what), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fb[0]), fmt.value(fb[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(fa[0]), fmt.value(fa[1]))), loc = loc)
+	testing.expectf(t, math.absolute(fb.x - fa.x) * after.w <= WITHIN && math.absolute(fb.y - fa.y) * after.h <= WITHIN, "{}: the point under the pointer moved ({} -> {})", what, fmt.temp("[{}, {}]", fb[0], fb[1]), fmt.temp("[{}, {}]", fa[0], fa[1]), loc = loc)
 }
 
 @(private = "file")
 cursor_is :: proc(t: ^testing.T, s: ^e2e.Session, name, what: string, loc := #caller_location) {
 	e2e.wait_frames(s, loc = loc)
 	got := e2e.stats(s, loc).cursor.name
-	testing.expectf(t, got == name, "%s: the cursor %q, want %q", fmt.value(what), fmt.value(got), fmt.value(name), loc = loc)
+	testing.expectf(t, got == name, "{}: the cursor {:q}, want {:q}", what, got, name, loc = loc)
 }
 
 @(test)
@@ -77,13 +77,13 @@ image_viewer :: proc(t: ^testing.T) {
 	view.y, _ = strconv.parse_f64(view_text[comma + 1:])
 	dpr := e2e.eval_f64(s, "devicePixelRatio")
 	fit := min(1, view.x / NATURAL.x, view.y / NATURAL.y)
-	testing.expectf(t, fit < 1, "the view (%v) is smaller than the image", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(view[0]), fmt.value(view[1]))))
+	testing.expectf(t, fit < 1, "the view ({}) is smaller than the image", fmt.temp("[{}, {}]", view[0], view[1]))
 	mid := e2e.Point{view.x / 2, view.y / 2}
 
 	// fitted and centered; a click would zoom in
 	r0 := rect(s)
 	expect_size(t, r0, NATURAL * fit, "the first view fits")
-	testing.expectf(t, near(center(r0).x, mid.x) && near(center(r0).y, mid.y), "centered: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(center(r0)[0]), fmt.value(center(r0)[1]))))
+	testing.expectf(t, near(center(r0).x, mid.x) && near(center(r0).y, mid.y), "centered: {}", fmt.temp("[{}, {}]", center(r0)[0], center(r0)[1]))
 	e2e.hover(s, mid)
 	cursor_is(t, s, "zoom-in", "over a fitted image larger than the view")
 
@@ -126,20 +126,20 @@ image_viewer :: proc(t: ^testing.T) {
 	cursor_is(t, s, "grabbing", "while dragging")
 	e2e.release(s, {mid.x + DRAG_BY.x, mid.y + DRAG_BY.y})
 	r6 := rect(s)
-	testing.expectf(t, near(r6.x - r5.x, DRAG_BY.x) && near(r6.y - r5.y, DRAG_BY.y), "the drag moved it by [%v, %v], want [%v, %v]", fmt.value(r6.x - r5.x), fmt.value(r6.y - r5.y), fmt.value(DRAG_BY.x), fmt.value(DRAG_BY.y))
-	testing.expectf(t, near(r6.w, r5.w), "a drag does not zoom (%.2f, was %.2f)", fmt.value(r6.w), fmt.value(r5.w))
+	testing.expectf(t, near(r6.x - r5.x, DRAG_BY.x) && near(r6.y - r5.y, DRAG_BY.y), "the drag moved it by [{}, {}], want [{}, {}]", r6.x - r5.x, r6.y - r5.y, DRAG_BY.x, DRAG_BY.y)
+	testing.expectf(t, near(r6.w, r5.w), "a drag does not zoom ({:.2f}, was {:.2f})", r6.w, r5.w)
 
 	// a drag far past the edge: the edge stops at the view's
 	e2e.drag(s, mid, {mid.x + view.x, mid.y})
-	testing.expectf(t, near(rect(s).x, 0), "dragged far right, the left edge stops at the view's: %.2f", fmt.value(rect(s).x))
+	testing.expectf(t, near(rect(s).x, 0), "dragged far right, the left edge stops at the view's: {:.2f}", rect(s).x)
 
 	// the wheel and the arrows move it as they would scroll
 	before := rect(s)
 	e2e.scroll(s, 1, mid)
-	testing.expectf(t, rect(s).y < before.y, "the wheel moves the image up (%.2f, was %.2f)", fmt.value(rect(s).y), fmt.value(before.y))
+	testing.expectf(t, rect(s).y < before.y, "the wheel moves the image up ({:.2f}, was {:.2f})", rect(s).y, before.y)
 	before = rect(s)
 	e2e.key(s, "Right")
-	testing.expectf(t, rect(s).x < before.x, "Right moves it left (%.2f, was %.2f)", fmt.value(rect(s).x), fmt.value(before.x))
+	testing.expectf(t, rect(s).x < before.x, "Right moves it left ({:.2f}, was {:.2f})", rect(s).x, before.x)
 
 	// - zooms out around the center; 0 fits
 	e2e.key(s, "-")
@@ -161,6 +161,6 @@ image_viewer :: proc(t: ^testing.T) {
 	e2e.click_at(s, mid, count = 2)
 	r7 := rect(s)
 	expect_size(t, r7, NATURAL * fit, "a double click resets")
-	testing.expectf(t, strings.contains(e2e.eval(s, "document.images[0].style.transform"), "rotate(0deg)"), "and the turn: %s", fmt.value(e2e.eval(s, "document.images[0].style.transform")))
-	testing.expectf(t, near(center(r7).x, mid.x) && near(center(r7).y, mid.y), "and the place: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(center(r7)[0]), fmt.value(center(r7)[1]))))
+	testing.expectf(t, strings.contains(e2e.eval(s, "document.images[0].style.transform"), "rotate(0deg)"), "and the turn: {}", e2e.eval(s, "document.images[0].style.transform"))
+	testing.expectf(t, near(center(r7).x, mid.x) && near(center(r7).y, mid.y), "and the place: {}", fmt.temp("[{}, {}]", center(r7)[0], center(r7)[1]))
 }

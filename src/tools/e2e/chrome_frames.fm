@@ -51,7 +51,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 write_page :: proc(s: ^e2e.Session, html: string, loc := #caller_location) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "document.open(); document.write(%q); document.close(); 1", fmt.value(html)), loc = loc)
+	e2e.eval(s, fmt.temp("document.open(); document.write({:q}); document.close(); 1", html), loc = loc)
 	e2e.eval(s, HOLD, loc = loc)
 	e2e.wait_frames(s, loc = loc)
 }
@@ -59,11 +59,11 @@ write_page :: proc(s: ^e2e.Session, html: string, loc := #caller_location) {
 // The steps under a script of the tab `s` looks at, then the window's height changes and it ends. Their pictures.
 @(private = "file")
 while_held :: proc(s: ^e2e.Session, steps: []e2e.Busy_Step, hold := HOLD_MUTATES, loc := #caller_location) -> []e2e.Image {
-	all := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	collections.array_alloc_append_slice(&all, steps)
-	collections.array_alloc_append(&all, e2e.busy_resize(SHORTER))
+	all := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	collections.append_slice(&all, steps)
+	collections.append(&all, e2e.busy_resize(SHORTER))
 	e2e.eval(s, hold, loc = loc)
-	e2e.while_busy(s, collections.array_alloc_slice(&all), loc)
+	e2e.while_busy(s, collections.to_slice(&all), loc)
 	e2e.wait_js(s, "window.released === true", loc = loc)
 	testing.expectf(s.t, e2e.busy_left(s, loc) == 0, "every step was taken under the script", loc = loc)
 	return e2e.busy_shots(s, loc)
@@ -159,7 +159,7 @@ the_picture_kept_has_the_hover :: proc(t: ^testing.T) {
 	e2e.wait_frames(s)
 	shots := while_held(s, {e2e.busy_capture()})
 	p := page_pixel(s, shots[0], AT)
-	testing.expectf(t, near(p, RED), "the box as the hover left it: (%d,%d,%d,%d)", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))
+	testing.expectf(t, near(p, RED), "the box as the hover left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
 // 3b. The wheel moved a box: no node changed. The picture has it where it is.
@@ -172,7 +172,7 @@ the_picture_kept_has_a_box_scrolled :: proc(t: ^testing.T) {
 	testing.expect(t, e2e.eval_f64(s, "document.getElementById('s').scrollTop") > 0, "the box scrolled")
 	shots := while_held(s, {e2e.busy_capture()})
 	p := page_pixel(s, shots[0], AT)
-	testing.expectf(t, near(p, GREEN), "the box where the wheel left it: (%d,%d,%d,%d)", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))
+	testing.expectf(t, near(p, GREEN), "the box where the wheel left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
 // 3b. The document scrolled at rest, far from where the picture was taken: what the script's chrome frame shows is the page, not the page's background.
@@ -185,7 +185,7 @@ the_picture_kept_follows_the_document :: proc(t: ^testing.T) {
 	testing.expect(t, e2e.eval_f64(s, "scrollY") > TALL_TOP, "the document scrolled")
 	shots := while_held(s, {e2e.busy_capture()})
 	p := page_pixel(s, shots[0], AT)
-	testing.expectf(t, near(p, GREEN), "the page where the wheel left it: (%d,%d,%d,%d)", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))
+	testing.expectf(t, near(p, GREEN), "the page where the wheel left it: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
 // 3b. A frame that says what the picture says costs no copy of the page, which is a millisecond of GPU and 20 MB of bandwidth, whatever it was made for.
@@ -225,7 +225,7 @@ a_tab_shown_after_a_trim_takes_its_picture_again :: proc(t: ^testing.T) {
 	e2e.wait_frames(s)
 	shots := while_held(s, {e2e.busy_capture()})
 	p := page_pixel(s, shots[0], AT)
-	testing.expectf(t, near(p, GREEN), "the tab's page: (%d,%d,%d,%d)", fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))
+	testing.expectf(t, near(p, GREEN), "the tab's page: ({},{},{},{})", p[0], p[1], p[2], p[3])
 }
 
 // 3d. Every window keeps the picture of the tab it shows, not only the one the trim came in.
@@ -242,7 +242,7 @@ a_trim_keeps_what_every_window_shows :: proc(t: ^testing.T) {
 		e2e.in_window(s, w)
 		shots := while_held(s, {e2e.busy_capture()}, HOLD_IN_ITS_FRAME)
 		p := page_pixel(s, shots[0], AT)
-		testing.expectf(t, near(p, GREEN), "the page of window %d: (%d,%d,%d,%d)", fmt.value(w), fmt.value(p[0]), fmt.value(p[1]), fmt.value(p[2]), fmt.value(p[3]))
+		testing.expectf(t, near(p, GREEN), "the page of window {}: ({},{},{},{})", w, p[0], p[1], p[2], p[3])
 	}
 }
 
@@ -330,7 +330,7 @@ autoscroll_goes_on_under_a_script :: proc(t: ^testing.T) {
 	testing.expect_value(t, e2e.eval(s, "scrollY"), "0")
 	shots := while_held(s, {e2e.busy_capture(), e2e.busy_move(s, FAR_BELOW), e2e.busy_wait(AUTOSCROLL_HELD_MS), e2e.busy_key(s, "Escape", true)})
 	e2e.wait_frames(s)
-	testing.expectf(t, e2e.eval_f64(s, "scrollY") > 0, "the page moved under the script: %v", fmt.value(e2e.eval(s, "scrollY")))
+	testing.expectf(t, e2e.eval_f64(s, "scrollY") > 0, "the page moved under the script: {}", e2e.eval(s, "scrollY"))
 	marked := false
 	for dy in -MARKER_REACH ..= MARKER_REACH {
 		for dx in -MARKER_REACH ..= MARKER_REACH {
@@ -355,11 +355,11 @@ the_frame_rate_is_a_choice :: proc(t: ^testing.T) {
 	e2e.run_command(s, "view.frame_rate.60")
 	testing.expect_value(t, e2e.pref_get(s, "rendering.frame_rate"), "60")
 	e2e.wait_frames(s)
-	for w in collections.array_alloc_slice(&s.app.windows) { testing.expect_value(t, w.pacer.hz, min(auto_hz, 60)) }
+	for w in collections.to_slice(&s.app.windows) { testing.expect_value(t, w.pacer.hz, min(auto_hz, 60)) }
 
 	e2e.run_command(s, "view.frame_rate.uncapped")
 	e2e.wait_frames(s)
-	for w in collections.array_alloc_slice(&s.app.windows) { testing.expect(t, w.pacer.cadence.uncapped, "every window") }
+	for w in collections.to_slice(&s.app.windows) { testing.expect(t, w.pacer.cadence.uncapped, "every window") }
 	d := platform.frame_decision(&browser.active_window(s.app).pacer.cadence, {now_ns = 1, presented = true})
 	testing.expect(t, d.wait_ns == 0 && !d.wait_swap_chain && d.present_at_once, "no slot, no wait for the screen")
 	times := e2e.eval(s, `new Promise(done => { const seen = []; const next = at => { seen.push(at); seen.length < 5 ? requestAnimationFrame(next) : done(String(seen.every((x, i) => !i || x >= seen[i - 1]))) }; requestAnimationFrame(next) })`, await = true)
@@ -367,7 +367,7 @@ the_frame_rate_is_a_choice :: proc(t: ^testing.T) {
 
 	e2e.run_command(s, "view.frame_rate.screen")
 	e2e.wait_frames(s)
-	for w in collections.array_alloc_slice(&s.app.windows) {
+	for w in collections.to_slice(&s.app.windows) {
 		testing.expect(t, !w.pacer.cadence.uncapped, "and back")
 		testing.expect_value(t, w.pacer.hz, auto_hz)
 	}

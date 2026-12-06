@@ -3,7 +3,6 @@
 #import "std:crypto"
 #import "std:strings"
 #import "std:memory"
-#import "std:os"
 
 // The cryptography the client and the virtual authenticator need: SHA-256, random bytes, ECDSA P-256 keys (generate,
 // sign, verify) and RSA PKCS#1 v1.5 verification (tests).
@@ -256,7 +255,7 @@ Ec_Priv :: struct {
 Ec_Key :: struct { key: ^Ec_Priv }
 
 ec_generate :: proc() -> (k: Ec_Key, ok: bool) {
-	priv := memory.allocator_new(context.allocator, Ec_Priv)
+	priv, _ := memory.new(Ec_Priv, context.allocator)
 	for {
 		buf: [32]u8
 		crypto.rand_bytes(buf[:])
@@ -276,7 +275,7 @@ ec_generate :: proc() -> (k: Ec_Key, ok: bool) {
 ec_destroy :: proc(k: ^Ec_Key) {
 	if k.key != nil {
 		crypto.wipe_value(k.key)
-		memory.allocator_free_ptr(context.allocator, k.key)
+		memory.free(k.key, context.allocator)
 	}
 	k.key = nil
 }
@@ -317,11 +316,11 @@ ec_sign :: proc(k: Ec_Key, message: []byte, allocator: Allocator = context.alloc
 
 ecdsa_raw_to_der :: proc(raw: []byte, allocator: Allocator = context.allocator) -> []byte {
 	half := len(raw) / 2
-	inner := strings.allocator_builder_make(context.temp_allocator)
+	inner := strings.builder_make(allocator = context.temp_allocator)
 	der_uint(&inner, raw[:half]); der_uint(&inner, raw[half:])
-	out := strings.allocator_builder_make(allocator)
-	der_tlv(&out, 0x30, strings.allocator_builder_to_bytes(&inner))
-	return strings.allocator_builder_to_bytes(&out)
+	out := strings.builder_make(allocator = allocator)
+	der_tlv(&out, 0x30, transmute([]byte)strings.to_string(&inner))
+	return transmute([]byte)strings.to_string(&out)
 }
 
 // r || s (each `size` bytes) from a DER Ecdsa-Sig-Value; ok = false when malformed.
@@ -475,7 +474,7 @@ rs256_verify :: proc(n, e: []byte, message, signature: []byte) -> bool {
 		}
 	}
 
-	em := memory.allocator_make_slice(context.temp_allocator, u8, k)
+	em, _ := memory.make_slice(u8, k, context.temp_allocator)
 	rsa_to_be(&res, em)
 
 	// EMSA-PKCS1-v1_5 with SHA-256: 0x00 || 0x01 || 0xFF...0xFF (>= 8) || 0x00 || DigestInfo || hash
@@ -499,7 +498,7 @@ rs256_verify :: proc(n, e: []byte, message, signature: []byte) -> bool {
 prf_salt :: proc(v: Prf_Values, out: ^[64]u8) -> int {
 	one :: proc(input: []u8, out: []u8) {
 		label := "WebAuthn PRF"
-		buf := memory.allocator_make_slice(context.temp_allocator, u8, len(label) + 1 + len(input))
+		buf, _ := memory.make_slice(u8, len(label) + 1 + len(input), context.temp_allocator)
 		copy(buf, label)
 		copy(buf[len(label) + 1:], input)
 		h := sha256(buf)

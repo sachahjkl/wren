@@ -145,15 +145,15 @@ canvas_source_of_backing :: proc(s: ^Canvas_Source, b: ^Canvas_Backing) {
 canvas_cached_image :: proc(p: ^Page, px: Canvas_Pixels) -> ^Cached_Image {
 	cp := canvas_page(p)
 	cp.tick += 1
-	if im, ok := collections.map_alloc_get(&cp.images, px.id); ok {
+	if im, ok := collections.map_get(&cp.images, px.id); ok {
 		if im.generation == px.generation && im.bmp.w == px.width && im.bmp.h == px.height {
 			im.used = cp.tick
 			return im
 		}
 		cp.image_bytes -= len(im.bmp.pix)
 		canvas_bitmap_free(p, &im.bmp)
-		memory.allocator_free_ptr(context.allocator, im)
-		collections.map_alloc_delete_key(&cp.images, px.id)
+		memory.free_ptr(im, context.allocator)
+		collections.map_remove(&cp.images, px.id)
 	}
 	bmp, ok := canvas_bitmap(p, px.width, px.height)
 	if !ok { return nil }
@@ -173,9 +173,9 @@ canvas_cached_image :: proc(p: ^Page, px: Canvas_Pixels) -> ^Cached_Image {
 			}
 		}
 	}
-	im := memory.allocator_new(context.allocator, Cached_Image)
+	im := (memory.new(Cached_Image, context.allocator) or_else nil)
 	im.generation, im.bmp, im.used = px.generation, bmp, cp.tick
-	collections.map_alloc_set(&cp.images, px.id, im)
+	collections.map_set(&cp.images, px.id, im)
 	cp.image_bytes += len(bmp.pix)
 	return im
 }
@@ -193,11 +193,11 @@ canvas_image_cache_trim :: proc(p: ^Page, limit: int) {
 			if im.used != cp.tick && im.used < best { oldest, best = id, im.used }
 		}
 		if best == max(u64) { return }
-		im := collections.map_alloc_get_or_zero(&cp.images, oldest)
+		im := (collections.map_get(&cp.images, oldest) or_else {})
 		cp.image_bytes -= len(im.bmp.pix)
 		canvas_bitmap_free(p, &im.bmp)
-		memory.allocator_free_ptr(context.allocator, im)
-		collections.map_alloc_delete_key(&cp.images, oldest)
+		memory.free_ptr(im, context.allocator)
+		collections.map_remove(&cp.images, oldest)
 	}
 }
 
@@ -211,7 +211,7 @@ Canvas_createPattern :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, source
 	case "repeat-x": ry = false
 	case "repeat-y": rx = false
 	case "no-repeat": rx, ry = false, false
-	case: return 0, fail(c, .Syntax, fmt.printf_alloc(context.temp_allocator, "The provided type ('%s') is not recognized.", fmt.value(repetition)))
+	case: return 0, fail(c, .Syntax, fmt.temp("The provided type ('{}') is not recognized.", repetition))
 	}
 	src := canvas_source(c.page, source)
 	switch src.status {
@@ -338,7 +338,7 @@ Canvas_bitmapFromPixels :: proc(c: ^Call, data: []u8, width: i32, height: i32, o
 	if !sok { return 0, fail(c, .Quota, "Not enough memory for the bitmap.") }
 	canvas2d.bitmap_write_straight(&src, data, w, 0, 0, w, h, 0, 0)
 	if opt.flip_y {
-		row := memory.allocator_make_slice(context.temp_allocator, u8, int(w * 4))
+		row := (memory.make_slice(u8, int(w * 4), context.temp_allocator) or_else nil)
 		for y in 0 ..< h / 2 {
 			a, b := src.pix[y * w * 4:][:w * 4], src.pix[(h - 1 - y) * w * 4:][:w * 4]
 			copy(row, a)

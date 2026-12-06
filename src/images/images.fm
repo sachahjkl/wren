@@ -169,9 +169,9 @@ Image :: struct {
 image_destroy :: proc(img: ^Image) {
 	if img == nil { return }
 	_ctx_0 := context; _ctx_0.allocator = img.allocator; context = _ctx_0
-	for f in img.frames { memory.allocator_free_slice(context.allocator, f.pixels) }
-	memory.allocator_free_slice(context.allocator, img.frames)
-	memory.allocator_free_ptr(context.allocator, img)
+	for f in img.frames { memory.free(f.pixels, context.allocator) }
+	memory.free(img.frames, context.allocator)
+	memory.free(img, context.allocator)
 }
 
 Decode_Options :: struct {
@@ -210,7 +210,7 @@ svg_with_target :: proc(data: []byte, fragment: string, allocator: Allocator = c
 	TARGET :: ":target"
 	text := string(data)
 	if !strings.contains(text, TARGET) { return nil }
-	out, _ := strings.replace_all(allocator, text, TARGET, (strings.concatenate(context.temp_allocator, []string{`[id="`, fragment, `"]`}) or_else ""))
+	out, _ := strings.replace_all(text, TARGET, (strings.concatenate([]string{`[id="`, fragment, `"]`}, context.temp_allocator) or_else ""), allocator)
 	return transmute([]byte)out
 }
 
@@ -298,7 +298,7 @@ oriented :: proc(w, h: int, o: u8) -> (int, int) { return o >= 5 && o <= 8 ? h :
 // A new buffer with the pixels of `src` (w x h, tightly packed RGBA) upright. Orientation 1 (or unknown) copies.
 apply_orientation :: proc(src: []u8, w, h: int, o: u8, allocator: Allocator = context.allocator) -> (dst: []u8, dw, dh: int) {
 	dw, dh = oriented(w, h, o)
-	dst = memory.allocator_make_slice(allocator, u8, len(src))
+	dst = (memory.make_slice(u8, len(src), allocator) or_else nil)
 	if o <= 1 || o > 8 || w <= 0 || h <= 0 || len(src) < w * h * 4 { copy(dst, src); return }
 	// where the stored pixel (x, y) lands in the upright image:
 	//   2 mirrored horizontally (w - 1 - x, y)    3 rotated 180 (w - 1 - x, h - 1 - y)    4 mirrored vertically (x, h - 1 - y)
@@ -361,13 +361,13 @@ Composer :: struct {
 
 composer_init :: proc(c: ^Composer, w, h: int, allocator: Allocator = context.allocator) {
 	c.w, c.h = w, h
-	c.canvas = memory.allocator_make_slice(allocator, u8, w * h * 4)   // the background is transparent, as in every browser
+	c.canvas = (memory.make_slice(u8, w * h * 4, allocator) or_else nil)   // the background is transparent, as in every browser
 	c.has_prev = false
 }
 
 composer_destroy :: proc(c: ^Composer, allocator: Allocator = context.allocator) {
-	memory.allocator_free_slice(allocator, c.canvas)
-	memory.allocator_free_slice(allocator, c.saved)
+	memory.free(c.canvas, allocator)
+	memory.free(c.saved, allocator)
 	c^ = {}
 }
 
@@ -382,7 +382,7 @@ composer_add :: proc(c: ^Composer, f: Raw_Frame, allocator: Allocator = context.
 		}
 	}
 	if f.disposal == .Previous {
-		if c.saved == nil { c.saved = memory.allocator_make_slice(allocator, u8, len(c.canvas)) }
+		if c.saved == nil { c.saved = (memory.make_slice(u8, len(c.canvas), allocator) or_else nil) }
 		copy(c.saved, c.canvas)
 	}
 	x0, y0 := max(f.x, 0), max(f.y, 0)

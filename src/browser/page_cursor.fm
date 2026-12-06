@@ -96,14 +96,14 @@ page_cursor_init :: proc(app: ^App) {
 
 // A window's view goes with it (its cursors go with the native window).
 page_cursor_view_destroy :: proc(v: ^Page_Cursor_View) {
-	collections.array_alloc_destroy(&v.cache)
+	collections.destroy(&v.cache)
 	v^ = {}
 }
 
 page_cursor_shutdown :: proc(app: ^App) {
 	platform.set_cursor(active_window(app).win, .Arrow)
 	v := &window_own(app).cursor
-	for e in collections.array_alloc_slice(&v.cache) { platform.custom_cursor_release(active_window(app).win, e.cc) }
+	for e in collections.to_slice(&v.cache) { platform.custom_cursor_release(active_window(app).win, e.cc) }
 	page_cursor_view_destroy(v)
 }
 
@@ -258,7 +258,7 @@ page_cursor_at :: proc(l: ^Layout, d: ^dom.Document, st: ^style.Styled, p, viewp
 
 @(private = "file")
 cache_find :: proc(v: ^Page_Cursor_View, key: u64) -> platform.Custom_Cursor {
-	for &e in collections.array_alloc_slice(&v.cache) {
+	for &e in collections.to_slice(&v.cache) {
 		if e.key == key { v.clock += 1; e.used = v.clock; return e.cc }
 	}
 	return 0
@@ -267,16 +267,16 @@ cache_find :: proc(v: ^Page_Cursor_View, key: u64) -> platform.Custom_Cursor {
 @(private = "file")
 cache_add :: proc(app: ^App, v: ^Page_Cursor_View, key: u64, cc: platform.Custom_Cursor) {
 	v.clock += 1
-	collections.array_alloc_append(&v.cache, Cursor_Cache_Entry{key = key, cc = cc, used = v.clock})
+	collections.append(&v.cache, Cursor_Cache_Entry{key = key, cc = cc, used = v.clock})
 	for v.cache.count > max(app.ccfg.cache_entries, 1) {
 		oldest := -1
-		for e, i in collections.array_alloc_slice(&v.cache) {
+		for e, i in collections.to_slice(&v.cache) {
 			if e.cc == v.shown.custom || e.cc == v.frozen.custom { continue }
 			if oldest < 0 || e.used < v.cache.data[oldest].used { oldest = i }
 		}
 		if oldest < 0 { break }
 		platform.custom_cursor_release(active_window(app).win, v.cache.data[oldest].cc)
-		collections.array_alloc_unordered_remove(&v.cache, oldest)
+		collections.unordered_remove(&v.cache, oldest)
 	}
 }
 
@@ -313,7 +313,7 @@ cursor_image :: proc(app: ^App, t: ^Tab, images: []style.Cursor_Image, pos: [2]f
 		if cc := cache_find(pv, key); cc != 0 && platform.custom_cursor_valid(wnd.win, cc) { return cc }
 		pixels := fp.pixels
 		if fp.stride != fp.width * 4 {
-			pixels = memory.allocator_make_slice(context.temp_allocator, u8, int(fp.width * fp.height * 4))
+			pixels = (memory.make_slice(u8, int(fp.width * fp.height * 4), context.temp_allocator) or_else nil)
 			for y in 0 ..< fp.height { copy(pixels[y * fp.width * 4:][:fp.width * 4], fp.pixels[y * fp.stride:][:fp.width * 4]) }
 		}
 		cc, err := platform.custom_cursor_create(wnd.win, pixels, {fp.width, fp.height}, hot * density, density, key, app.ccfg.image_max_css)

@@ -34,7 +34,7 @@ abs_path :: proc(p: string) -> string {
 // "x,y" or "x,y,w,h" as numbers.
 @(private)
 parse_numbers :: proc(s: string, n: int) -> (v: [4]f64, ok: bool) {
-	parts := strings.split_alloc(context.temp_allocator, s, ",")
+	parts := (strings.split(s, ",", context.temp_allocator) or_else nil)
 	if len(parts) != n { return {}, false }
 	for p, i in parts {
 		f, good := strconv.parse_f64(strings.trim_space(p))
@@ -46,7 +46,7 @@ parse_numbers :: proc(s: string, n: int) -> (v: [4]f64, ok: bool) {
 
 @(private)
 usage :: proc(cmd, text: string) -> int {
-	errln(fmt.printf_alloc(context.temp_allocator, "wren ctl %s: %s", fmt.value(cmd), fmt.value(text)))
+	errln(fmt.temp("wren ctl {}: {}", cmd, text))
 	return EXIT_USAGE
 }
 
@@ -100,10 +100,10 @@ dispatch :: proc(ctx: ^Context, cmd: string, args: []string) -> int {
 	case "scroll":   return cmd_scroll(ctx, args)
 	case "type":
 		if len(args) == 0 { return usage(cmd, "usage: type <text>") }
-		return simple(ctx, api.type_text(s, (strings.join(context.temp_allocator, args, " ") or_else "")))
+		return simple(ctx, api.type_text(s, (strings.join(args, " ", context.temp_allocator) or_else "")))
 	case "key":
 		if len(args) == 0 { return usage(cmd, "usage: key <combo>... (Enter, Ctrl+L, Shift+Tab, F5, a)") }
-		return simple(ctx, api.key(s, (strings.join(context.temp_allocator, args, " ") or_else ""), opt_int(&ctx.o, "repeat", 1)))
+		return simple(ctx, api.key(s, (strings.join(args, " ", context.temp_allocator) or_else ""), opt_int(&ctx.o, "repeat", 1)))
 	case "wait":     return cmd_wait(ctx, args)
 	case "console":  return cmd_console(ctx)
 	case "network":  return cmd_network(ctx)
@@ -149,17 +149,17 @@ dispatch :: proc(ctx: ^Context, cmd: string, args: []string) -> int {
 	case "quit", "close": return cmd_quit(ctx)
 	case "raw":
 		if len(args) != 1 { return usage(cmd, `usage: raw '{"method":"Page.navigate","params":{"url":"about:blank"}}'`) }
-		v, err := json.parse_value(context.temp_allocator, transmute([]byte)args[0])
+		v, err := json.parse(transmute([]byte)args[0], {}, context.temp_allocator)
 		obj, ok := v.(json.Object)
 		method, has := remote.param_string(obj, "method")
 		if err.kind != .None || !ok || !has { return usage(cmd, "the argument is a JSON object with a \"method\"") }
 		params := "{}"
-		if p, has_p := json.object_get(&obj, "params"); has_p { if t, e := json.marshal_value(p, context.temp_allocator); e.kind == .None { params = string(t) } }
+		if p, has_p := json.object_get(&obj, "params"); has_p { if t, e := json.marshal(p, {}, context.temp_allocator); e == .None { params = string(t) } }
 		if _, e := api.call_raw(s, method, params, ctx.s.timeout_ms); e != .None { return failed(ctx, e) }
 		print_answer(ctx)
 		return 0
 	}
-	errln(fmt.printf_alloc(context.temp_allocator, "wren ctl: unknown command %q (wren ctl help)", fmt.value(cmd)))
+	errln(fmt.temp("wren ctl: unknown command {:q} (wren ctl help)", cmd))
 	return EXIT_USAGE
 }
 
@@ -191,22 +191,24 @@ cmd_shot :: proc(ctx: ^Context, args: []string) -> int {
 	interval := time.Duration(opt_int(&ctx.o, "interval", 0)) * time.Millisecond
 	for i in 0 ..< count {
 		if code := shot_one(ctx, numbered_name(args[0], i, count)); code != 0 { return code }
-		if interval > 0 && i + 1 < count { threads.sleep_milliseconds(i64(interval) / 1_000_000) }
+		if interval > 0 && i + 1 < count { threads.sleep(interval) }
 	}
 	return 0
 }
 
 // `name` for picture `i` of `count`: "%d" replaced by the number, else the number before the extension (zero padded to the width of count).
 numbered_name :: proc(name: string, i, count: int) -> string {
-	width := len(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(count - 1)))
-	num := fmt.printf_alloc(context.temp_allocator, "%0*d", fmt.value(width), fmt.value(i))
+	width := len(fmt.temp("{}", count - 1))
+	raw := fmt.temp("{}", i)
+	pad := width > len(raw) ? (strings.repeat("0", width - len(raw), context.temp_allocator) or_else "") : ""
+	num := (strings.concatenate([]string{pad, raw}, context.temp_allocator) or_else "")
 	if strings.contains(name, "%d") {
 		s, _ := strings.replace(name, "%d", num, 1, context.temp_allocator)
 		return s
 	}
 	dot := strings.last_index_byte(name, '.')
-	if dot <= max(strings.last_index_any(name, "\\/"), 0) { return (strings.concatenate(context.temp_allocator, []string{name, "-", num}) or_else "") }
-	return (strings.concatenate(context.temp_allocator, []string{name[:dot], "-", num, name[dot:]}) or_else "")
+	if dot <= max(strings.last_index_any(name, "\\/"), 0) { return (strings.concatenate([]string{name, "-", num}, context.temp_allocator) or_else "") }
+	return (strings.concatenate([]string{name[:dot], "-", num, name[dot:]}, context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -226,14 +228,14 @@ shot_one :: proc(ctx: ^Context, file: string) -> int {
 	r, e := api.screenshot(&ctx.s, abs_path(file), o)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	outln(fmt.printf_alloc(context.temp_allocator, "%s %dx%d", fmt.value(r.path), fmt.value(r.width), fmt.value(r.height)))
+	outln(fmt.temp("{} {}x{}", r.path, r.width, r.height))
 	return 0
 }
 
 @(private)
 cmd_eval :: proc(ctx: ^Context, args: []string) -> int {
 	if len(args) == 0 { return usage("eval", "usage: eval <javascript> [--await]") }
-	v, e := api.eval_value(&ctx.s, (strings.join(context.temp_allocator, args, " ") or_else ""), flag(&ctx.o, "await"), NO_DEADLINE)
+	v, e := api.eval_value(&ctx.s, (strings.join(args, " ", context.temp_allocator) or_else ""), flag(&ctx.o, "await"), NO_DEADLINE)
 	if e == .Script {
 		// (with --json the whole answer, as it came)
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
@@ -263,10 +265,10 @@ cmd_drop :: proc(ctx: ^Context, args: []string) -> int {
 	at, ok := parse_numbers(opt(&ctx.o, "at", "200,200"), 2)
 	if !ok { return usage("drop", "usage: drop [files...] --at x,y [--text t] [--url u] [--html h] [--leave]") }
 	if len(args) == 0 && opt(&ctx.o, "text") == "" && opt(&ctx.o, "url") == "" && opt(&ctx.o, "html") == "" { return usage("drop", "give files, --text, --url or --html") }
-	files := memory.allocator_make_slice(context.temp_allocator, string, len(args))
+	files := (memory.make_slice(string, len(args), context.temp_allocator) or_else nil)
 	for f, i in args {
-		full, err := os.path_abs(context.temp_allocator, f)
-		files[i] = !err ? f : full
+		full, err := os.absolute_path(f, context.temp_allocator)
+		files[i] = err != .None ? f : full
 	}
 	return simple(ctx, api.drop(&ctx.s, {at[0], at[1]}, {files = files, text = opt(&ctx.o, "text"), url = opt(&ctx.o, "url"), html = opt(&ctx.o, "html")}, space_option(ctx), flag(&ctx.o, "leave")))
 }
@@ -277,13 +279,13 @@ cmd_drag :: proc(ctx: ^Context, args: []string) -> int {
 	a, ok1 := parse_numbers(args[0], 2)
 	z, ok2 := parse_numbers(args[len(args) - 1], 2)
 	if !ok1 || !ok2 { return usage("drag", "usage: drag x,y [via-x,via-y ...] x2,y2") }
-	via := collections.array_alloc_make(context.temp_allocator, api.Point, 0)
+	via := collections.array_make(api.Point, 0, context.temp_allocator)
 	for mid in args[1:len(args) - 1] {
 		v, ok := parse_numbers(mid, 2)
 		if !ok { return usage("drag", "every point is x,y") }
-		collections.array_alloc_append(&via, api.Point{v[0], v[1]})
+		collections.array_append(&via, api.Point{v[0], v[1]})
 	}
-	return simple(ctx, api.drag(&ctx.s, {a[0], a[1]}, {z[0], z[1]}, {via = collections.array_alloc_slice(&via), steps = opt_int(&ctx.o, "steps", DEFAULT_DRAG_STEPS), space = space_option(ctx), hold = flag(&ctx.o, "hold"), resume = flag(&ctx.o, "resume")}))
+	return simple(ctx, api.drag(&ctx.s, {a[0], a[1]}, {z[0], z[1]}, {via = collections.array_to_slice(&via), steps = opt_int(&ctx.o, "steps", DEFAULT_DRAG_STEPS), space = space_option(ctx), hold = flag(&ctx.o, "hold"), resume = flag(&ctx.o, "resume")}))
 }
 
 // scroll <notches> [x,y]: the wheel; positive goes down. Without a point, the middle of the page area.
@@ -311,7 +313,7 @@ cmd_wait :: proc(ctx: ^Context, args: []string) -> int {
 		return simple(ctx, api.wait_selector(s, args[1], flag(&ctx.o, "visible"), NO_DEADLINE))
 	case "function":
 		if len(args) < 2 { return usage("wait", "wait function <js>") }
-		return simple(ctx, api.wait_js(s, (strings.join(context.temp_allocator, args[1:], " ") or_else ""), NO_DEADLINE))
+		return simple(ctx, api.wait_js(s, (strings.join(args[1:], " ", context.temp_allocator) or_else ""), NO_DEADLINE))
 	case "frames":
 		n := 2
 		if len(args) > 1 { n, _ = strconv.parse_int(args[1]) }
@@ -332,7 +334,7 @@ cmd_console :: proc(ctx: ^Context) -> int {
 	lines, e := api.console(&ctx.s, opt_int(&ctx.o, "since", 0), flag(&ctx.o, "clear"))
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for l in lines { outln(l.level == "log" ? l.text : fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(l.level), fmt.value(l.text))) }
+	for l in lines { outln(l.level == "log" ? l.text : fmt.temp("{}: {}", l.level, l.text)) }
 	return 0
 }
 
@@ -342,8 +344,8 @@ cmd_network :: proc(ctx: ^Context) -> int {
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
 	for r in net.requests {
-		st := r.failed ? "FAIL" : r.status == 0 ? "..." : fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(r.status))
-		outln(fmt.printf_alloc(context.temp_allocator, "%-4s %-6s %-9s %8d B %7s  %s%s", fmt.value(st), fmt.value(r.method), fmt.value(r.mime == "" ? "-" : r.mime), fmt.value(r.bytes), fmt.value(r.has_ms ? fmt.printf_alloc(context.temp_allocator, "%.0f ms", fmt.value(r.ms)) : "-"), fmt.value(r.url), fmt.value(r.failed ? fmt.printf_alloc(context.temp_allocator, "  (%s)", fmt.value(r.error)) : "")))
+		st := r.failed ? "FAIL" : r.status == 0 ? "..." : fmt.temp("{}", r.status)
+		outln(fmt.temp("{:<4} {:<6} {:<9} {:8d} B {:>7}  {}{}", st, r.method, r.mime == "" ? "-" : r.mime, r.bytes, r.has_ms ? fmt.temp("{:.0f} ms", r.ms) : "-", r.url, r.failed ? fmt.temp("  ({})", r.error) : ""))
 	}
 	return 0
 }
@@ -353,9 +355,10 @@ cmd_stats :: proc(ctx: ^Context) -> int {
 	_, e := api.stats(&ctx.s, flag(&ctx.o, "reset-latency"), flag(&ctx.o, "reset-frames"))
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for _me0 in parse_result(ctx.s.result).entries { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
-		t, _ := json.marshal_value(v, context.temp_allocator)
-		outln(fmt.printf_alloc(context.temp_allocator, "%s: %s", fmt.value(k), fmt.value(t)))
+	parsed := parse_result(ctx.s.result)
+	for _me0 in json.object_entries(&parsed) { if _me0.state != .Occupied do continue; k := _me0.key; v := _me0.value;
+		t, _ := json.marshal(v, {}, context.temp_allocator)
+		outln(fmt.temp("{}: {}", k, t))
 	}
 	return 0
 }
@@ -383,7 +386,7 @@ cmd_pref :: proc(ctx: ^Context, args: []string) -> int {
 		if flag(&ctx.o, "all") {
 			if len(args) != 1 { return usage("pref", "usage: pref reset <name> | pref reset --all") }
 			n, e := api.pref_reset_all(s)
-			return text_answer(ctx, fmt.printf_alloc(context.temp_allocator, "%d preference(s) put back", fmt.value(n)), e)
+			return text_answer(ctx, fmt.temp("{} preference(s) put back", n), e)
 		}
 		if len(args) != 2 { return usage("pref", "usage: pref reset <name> | pref reset --all") }
 		t, e := api.pref_reset(s, args[1])
@@ -392,7 +395,7 @@ cmd_pref :: proc(ctx: ^Context, args: []string) -> int {
 		prefs, e := api.pref_list(s, len(args) > 1 ? args[1] : "")
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-		for p in prefs { outln(fmt.printf_alloc(context.temp_allocator, "%s = %s", fmt.value(p.name), fmt.value(p.text))) }
+		for p in prefs { outln(fmt.temp("{} = {}", p.name, p.text)) }
 		return 0
 	}
 	return usage("pref", "get, set, reset or list")
@@ -403,7 +406,7 @@ cmd_tabs :: proc(ctx: ^Context) -> int {
 	r, e := api.targets(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for t in r.tabs { outln(fmt.printf_alloc(context.temp_allocator, "%d%s w%d %s%s  %s", fmt.value(t.id), fmt.value(t.active ? "*" : " "), fmt.value(t.window), fmt.value(t.loading ? "[loading] " : ""), fmt.value(t.title), fmt.value(t.url))) }
+	for t in r.tabs { outln(fmt.temp("{}{} w{} {}{}  {}", t.id, t.active ? "*" : " ", t.window, t.loading ? "[loading] " : "", t.title, t.url)) }
 	return 0
 }
 
@@ -413,7 +416,7 @@ cmd_windows :: proc(ctx: ^Context) -> int {
 	list, e := api.windows(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	for w in list { outln(fmt.printf_alloc(context.temp_allocator, "%d%s %d tab(s), current %d, %dx%d %s", fmt.value(w.id), fmt.value(w.front ? "*" : " "), fmt.value(w.tabs), fmt.value(w.current_tab), fmt.value(w.width), fmt.value(w.height), fmt.value(w.state))) }
+	for w in list { outln(fmt.temp("{}{} {} tab(s), current {}, {}x{} {}", w.id, w.front ? "*" : " ", w.tabs, w.current_tab, w.width, w.height, w.state)) }
 	return 0
 }
 
@@ -427,7 +430,7 @@ cmd_tab :: proc(ctx: ^Context, args: []string) -> int {
 		if !ok { return EXIT_USAGE }
 		id, e := api.new_tab(s, len(args) > 1 ? args[1] : "", w, false, NO_DEADLINE)
 		if e != .None { return failed(ctx, e) }
-		outln(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(id)))
+		outln(fmt.temp("{}", id))
 		return 0
 	case "activate", "close":
 		if len(args) != 2 { return usage("tab", "tab activate|close <id>") }
@@ -448,7 +451,7 @@ cmd_tab :: proc(ctx: ^Context, args: []string) -> int {
 		}
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-		outln(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(wid)))
+		outln(fmt.temp("{}", wid))
 		return 0
 	}
 	return usage("tab", "new, activate, close or move")
@@ -497,10 +500,10 @@ cmd_cmds :: proc(ctx: ^Context, args: []string) -> int {
 	list, e := api.commands(&ctx.s)
 	if e != .None { return failed(ctx, e) }
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-	filter := len(args) > 0 ? strings.to_lower_alloc(context.temp_allocator, args[0]) : ""
+	filter := len(args) > 0 ? (strings.to_lower(args[0], context.temp_allocator) or_else "") : ""
 	for c in list {
-		line := fmt.printf_alloc(context.temp_allocator, "%-34s %s%s%s", fmt.value(c.name), fmt.value(c.title), fmt.value(c.shortcut != "" ? fmt.printf_alloc(context.temp_allocator, "  [%s]", fmt.value(c.shortcut)) : ""), fmt.value(c.enabled ? "" : "  (not now)"))
-		if filter == "" || strings.contains(strings.to_lower_alloc(context.temp_allocator, line), filter) { outln(line) }
+		line := fmt.temp("{:<34} {}{}{}", c.name, c.title, c.shortcut != "" ? fmt.temp("  [{}]", c.shortcut) : "", c.enabled ? "" : "  (not now)")
+		if filter == "" || strings.contains((strings.to_lower(line, context.temp_allocator) or_else ""), filter) { outln(line) }
 	}
 	return 0
 }
@@ -515,7 +518,7 @@ cmd_record :: proc(ctx: ^Context, args: []string) -> int {
 		text, n, e := api.record_stop(&ctx.s)
 		if e != .None { return failed(ctx, e) }
 		if err := os.write_entire_file(abs_path(args[1]), transmute([]byte)text); !err { errln("cannot write the file"); return EXIT_FAILED }
-		outln(fmt.printf_alloc(context.temp_allocator, "%d events -> %s", fmt.value(n), fmt.value(abs_path(args[1]))))
+		outln(fmt.temp("{} events -> {}", n, abs_path(args[1])))
 		return 0
 	}
 	return usage("record", "start or stop")
@@ -535,8 +538,8 @@ cmd_timeline :: proc(ctx: ^Context, args: []string) -> int {
 		r, e := api.timeline_stop(s, abs_path(args[1]), opt_int(&ctx.o, "cols", DEFAULT_TIMELINE_COLS), flag(&ctx.o, "all"))
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-		outln(fmt.printf_alloc(context.temp_allocator, "%d frames (%d of the chrome's, %d A-B-A: a frame unlike both its neighbours, which are alike) -> %s", fmt.value(r.count), fmt.value(r.chrome), fmt.value(r.aba), fmt.value(args[1])))
-		outln(fmt.printf_alloc(context.temp_allocator, "contact sheet: %s   (red frame: A-B-A, orange: a chrome frame; the folder has every frame and timeline.json)", fmt.value(r.sheet)))
+		outln(fmt.temp("{} frames ({} of the chrome's, {} A-B-A: a frame unlike both its neighbours, which are alike) -> {}", r.count, r.chrome, r.aba, args[1]))
+		outln(fmt.temp("contact sheet: {}   (red frame: A-B-A, orange: a chrome frame; the folder has every frame and timeline.json)", r.sheet))
 		return 0
 	case "status": return simple(ctx, api.timeline_status(s))
 	}
@@ -546,12 +549,12 @@ cmd_timeline :: proc(ctx: ^Context, args: []string) -> int {
 @(private)
 cmd_replay :: proc(ctx: ^Context, args: []string) -> int {
 	if len(args) != 1 { return usage("replay", "usage: replay <file.json> [--speed n]") }
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, abs_path(args[0]))
+	data, err := os.read_entire_file(abs_path(args[0]), context.temp_allocator)
 	if err != .None { errln("cannot read the file"); return EXIT_FAILED }
-	v, perr := json.parse_value(context.temp_allocator, data)
+	v, perr := json.parse(data, {}, context.temp_allocator)
 	obj, ok := v.(json.Object)
 	if perr.kind != .None || !ok { errln("the file is not a recording"); return EXIT_FAILED }
-	evs, _ := json.marshal_value((json.object_get(&obj, "events") or_else nil), context.temp_allocator)
+	evs, _ := json.marshal((json.object_get(&obj, "events") or_else nil), {}, context.temp_allocator)
 	speed := 1.0
 	if t := opt(&ctx.o, "speed"); t != "" { speed, _ = strconv.parse_f64(t) }
 	return simple(ctx, api.replay(&ctx.s, string(evs), speed))
@@ -566,7 +569,7 @@ cmd_stacks :: proc(ctx: ^Context, args: []string) -> int {
 	if !ok { errln(text); return EXIT_FAILED }
 	path := opt(&ctx.o, "out")
 	if path == "" { outln(text); return EXIT_OK }
-	if err := os.write_entire_file(abs_path(path), transmute([]byte)text); !err { errln(fmt.printf_alloc(context.temp_allocator, "cannot write %s", fmt.value(path))); return EXIT_FAILED }
+	if err := os.write_entire_file(abs_path(path), transmute([]byte)text); !err { errln(fmt.temp("cannot write {}", path)); return EXIT_FAILED }
 	return EXIT_OK
 }
 
@@ -574,7 +577,7 @@ cmd_stacks :: proc(ctx: ^Context, args: []string) -> int {
 cmd_quit :: proc(ctx: ^Context) -> int {
 	exit, e := api.quit(&ctx.s, opt_int(&ctx.o, "code", 0))
 	if e != .None { return failed(ctx, e) }
-	if !flag(&ctx.o, "quiet") { outln(fmt.printf_alloc(context.temp_allocator, "exit code %d", fmt.value(exit))) }
+	if !flag(&ctx.o, "quiet") { outln(fmt.temp("exit code {}", exit)) }
 	return 0
 }
 
@@ -593,7 +596,7 @@ cmd_reset :: proc(ctx: ^Context, args: []string) -> int {
 show_reset :: proc(ctx: ^Context, r: api.Reset_Report) -> int {
 	if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
 	if flag(&ctx.o, "quiet") { return 0 }
-	outln(fmt.printf_alloc(context.temp_allocator, "%d tab(s) closed, %d cookie(s), %d site(s) of storage, %d cached response(s), %d visit(s) of history, %d preference(s) put back%s, %d command(s) cancelled", fmt.value(r.closed_tabs), fmt.value(r.cookies), fmt.value(r.sites), fmt.value(r.cache_entries), fmt.value(r.history_visits), fmt.value(r.prefs_restored), fmt.value(r.window_restored ? ", the window put back" : ""), fmt.value(r.cancelled_ops)))
+	outln(fmt.temp("{} tab(s) closed, {} cookie(s), {} site(s) of storage, {} cached response(s), {} visit(s) of history, {} preference(s) put back{}, {} command(s) cancelled", r.closed_tabs, r.cookies, r.sites, r.cache_entries, r.history_visits, r.prefs_restored, r.window_restored ? ", the window put back" : "", r.cancelled_ops))
 	return 0
 }
 
@@ -609,7 +612,7 @@ cmd_checkpoint :: proc(ctx: ^Context, args: []string) -> int {
 		r, e := api.checkpoint_save(s, args[1])
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-		outln(fmt.printf_alloc(context.temp_allocator, "%s: %d tab(s), %d cookie(s), localStorage of %d origin(s)", fmt.value(args[1]), fmt.value(r.tabs), fmt.value(r.cookies), fmt.value(r.storage_origins)))
+		outln(fmt.temp("{}: {} tab(s), {} cookie(s), localStorage of {} origin(s)", args[1], r.tabs, r.cookies, r.storage_origins))
 		return 0
 	case "delete":
 		e := api.checkpoint_delete(s, args[1])
@@ -626,7 +629,7 @@ cmd_checkpoint :: proc(ctx: ^Context, args: []string) -> int {
 		list, e := api.checkpoint_list(s)
 		if e != .None { return failed(ctx, e) }
 		if flag(&ctx.o, "json") { print_answer(ctx); return 0 }
-		for c in list { outln(fmt.printf_alloc(context.temp_allocator, "%-20s %d tab(s), %d cookie(s), localStorage of %d origin(s)", fmt.value(c.name), fmt.value(c.tabs), fmt.value(c.cookies), fmt.value(c.storage_origins))) }
+		for c in list { outln(fmt.temp("{:<20} {} tab(s), {} cookie(s), localStorage of {} origin(s)", c.name, c.tabs, c.cookies, c.storage_origins)) }
 		return 0
 	}
 	return usage("checkpoint", "save, restore, delete or list")

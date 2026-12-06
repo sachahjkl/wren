@@ -192,7 +192,7 @@ document_lists_its_image_elements :: proc(t: ^testing.T) {
 	full := d.images.count
 	create_element(d, "input")
 	testing.expect_value(t, d.images.count, full)   // (the freed clone's dropped, the new one appended)
-	for h in collections.array_alloc_slice(&d.images) { testing.expect(t, get(d, h) != nil, "only live elements") }
+	for h in collections.to_slice(&d.images) { testing.expect(t, get(d, h) != nil, "only live elements") }
 }
 
 @(test)
@@ -243,8 +243,8 @@ invoke :: proc(user: rawptr, l: Listener, eh: base.Handle) -> bool {
 	case 3: label = "stop:"
 	case 4: label = "prevent:"
 	}
-	collections.array_alloc_append(&tr.log, label)
-	collections.array_alloc_append(&tr.log, n.name)
+	collections.append(&tr.log, label)
+	collections.append(&tr.log, n.name)
 	if l.user == 3 { e.stop = true }
 	if l.user == 4 { e.default_prevented = true }
 	return true
@@ -257,7 +257,7 @@ dispatch_phases_stop_and_prevent :: proc(t: ^testing.T) {
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
 	tr := Trace{d = d, dp = &dp}
-	defer collections.array_alloc_destroy(&tr.log)
+	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
 	dp.user = &tr
 
@@ -277,7 +277,7 @@ dispatch_phases_stop_and_prevent :: proc(t: ^testing.T) {
 	testing.expect_value(t, dp.events.count, 0)   // the transient event is gone
 
 	// stopPropagation at the target prevents the bubble phase
-	collections.array_alloc_clear(&tr.log)
+	collections.clear(&tr.log)
 	add_listener(d, inner, "tap", 3, 3, false, false, false)
 	add_listener(d, outer, "tap", 2, 2, false, false, false)
 	dispatch(d, &dp, inner, Event{type = "tap", bubbles = true})
@@ -290,14 +290,14 @@ dispatch_phases_stop_and_prevent :: proc(t: ^testing.T) {
 
 	// a trusted event no listener takes under its name goes to those of its legacy name, an untrusted one does not
 	add_listener(d, inner, "webkitAnimationEnd", 2, 2, false, false, false)
-	collections.array_alloc_clear(&tr.log)
+	collections.clear(&tr.log)
 	dispatch(d, &dp, inner, Event{type = "animationend"})
 	testing.expect_value(t, tr.log.count, 2)
-	collections.array_alloc_clear(&tr.log)
+	collections.clear(&tr.log)
 	dispatch(d, &dp, inner, Event{type = "animationend", untrusted = true})
 	testing.expect_value(t, tr.log.count, 0)
 	add_listener(d, inner, "animationend", 3, 3, false, false, false)
-	collections.array_alloc_clear(&tr.log)
+	collections.clear(&tr.log)
 	dispatch(d, &dp, inner, Event{type = "animationend"})
 	testing.expect_value(t, tr.log.data[0], "stop:")   // the listener of its name, alone
 	testing.expect_value(t, tr.log.count, 2)
@@ -310,7 +310,7 @@ once_and_removal_during_dispatch :: proc(t: ^testing.T) {
 	dp: Dispatcher
 	defer dispatcher_destroy(&dp)
 	tr := Trace{d = d, dp = &dp}
-	defer collections.array_alloc_destroy(&tr.log)
+	defer collections.destroy(&tr.log)
 	dp.invoke = invoke
 	dp.user = &tr
 	n := create_element(d, "n")
@@ -352,7 +352,7 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 	n := create_element(from, "n")
 	append_child(from, from.root, n)
 	tr := Moved_Trace{from = from, to = to, from_dp = &from_dp, to_dp = &to_dp, node = n}
-	defer { collections.array_alloc_destroy(&tr.by_from); collections.array_alloc_destroy(&tr.by_to) }
+	defer { collections.destroy(&tr.by_from); collections.destroy(&tr.by_to) }
 	from_dp.user = &tr
 	to_dp.user = &tr
 	from_dp.other = proc(user: rawptr, node: base.Handle) -> (^Document, ^Dispatcher) {
@@ -360,12 +360,12 @@ event_follows_a_node_moved_to_another_document :: proc(t: ^testing.T) {
 		return x.to, x.to_dp
 	}
 	to_dp.invoke = proc(user: rawptr, l: Listener, event: base.Handle) -> bool {
-		collections.array_alloc_append(&(^Moved_Trace)(user).by_to, l.callback)
+		collections.append(&(^Moved_Trace)(user).by_to, l.callback)
 		return true
 	}
 	from_dp.invoke = proc(user: rawptr, l: Listener, event: base.Handle) -> bool {
 		x := (^Moved_Trace)(user)
-		collections.array_alloc_append(&x.by_from, l.callback)
+		collections.append(&x.by_from, l.callback)
 		moved := create_element(x.to, "n")
 		append_child(x.to, x.to.root, moved)
 		for cur in node_listeners(x.from, x.node) { if !cur.removed { listener_copy(x.to, moved, cur, cur.owner) } }
@@ -409,7 +409,7 @@ listener_churn_is_bounded :: proc(t: ^testing.T) {
 		testing.expect_value(t, err, Error.None)
 		remove_listener(d, a, id)
 	}
-	testing.expectf(t, len(node_listeners(d, a)) <= 4, "%d listener entries", fmt.value(len(node_listeners(d, a))))
+	testing.expectf(t, len(node_listeners(d, a)) <= 4, "{} listener entries", len(node_listeners(d, a)))
 }
 // Templates nested in templates' contents and clonable shadow hosts nested in shadow trees, as deep as a script makes
 // them: cloning walks them with its own stack (it recursed once per level and overflowed the native stack).
@@ -428,7 +428,7 @@ deep_clone_is_iterative :: proc(t: ^testing.T) {
 	copy := clone_node(d, top, true)
 	depth := 0
 	for x := copy; x != base.NIL_HANDLE; depth += 1 {
-		c, ok := collections.map_alloc_get(&d.templates, x)
+		c, ok := collections.get(&d.templates, x)
 		if !ok { break }
 		x = get(d, c).first_child
 	}
@@ -485,8 +485,8 @@ namespaced_attributes_beside_plain_ones :: proc(t: ^testing.T) {
 	d := document_create()
 	defer document_destroy(d)
 	heard: collections.Array(string)
-	defer collections.array_alloc_destroy(&heard)
-	hooks_set(d, Hooks{user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { collections.array_alloc_append((^collections.Array(string))(user), name) }})
+	defer collections.destroy(&heard)
+	hooks_set(d, Hooks{user = &heard, attribute = proc(user: rawptr, d: ^Document, el: base.Handle, name: string, change: Attr_Change) { collections.append((^collections.Array(string))(user), name) }})
 	el := create_element(d, "div")
 	append_child(d, d.root, el)
 	ns := attr_ns_of(d, "https://example.com/attributes")
@@ -523,9 +523,9 @@ namespaced_attributes_beside_plain_ones :: proc(t: ^testing.T) {
 // Node stays compact, attributes grow and free cleanly by tracked capacity, and event listeners use sparse storage.
 @(test)
 node_layout_compact_and_sparse_listeners :: proc(t: ^testing.T) {
-	testing.expectf(t, size_of(Node) <= 136, "dom.Node grew to %d bytes", fmt.value(size_of(Node)))
-	testing.expectf(t, size_of(Listener) <= 56, "dom.Listener grew to %d bytes", fmt.value(size_of(Listener)))
-	testing.expectf(t, size_of(Attr) <= 40, "dom.Attr grew to %d bytes", fmt.value(size_of(Attr)))
+	testing.expectf(t, size_of(Node) <= 136, "dom.Node grew to {} bytes", size_of(Node))
+	testing.expectf(t, size_of(Listener) <= 56, "dom.Listener grew to {} bytes", size_of(Listener))
+	testing.expectf(t, size_of(Attr) <= 40, "dom.Attr grew to {} bytes", size_of(Attr))
 
 	d := document_create()
 	defer document_destroy(d)

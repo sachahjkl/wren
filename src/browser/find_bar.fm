@@ -51,18 +51,18 @@ find_state :: proc(app: ^App) -> ^Find_State { return &window_own(app).find }
 
 find_destroy :: proc(fs: ^Find_State) {
 	ui.line_edit_destroy(&fs.field)
-	memory.allocator_free_string(context.allocator, fs.query)
-	collections.array_alloc_destroy(&fs.matches)
-	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.array_alloc_destroy(&v) }
-	collections.map_alloc_destroy(&fs.spans)
+	memory.free(fs.query, context.allocator)
+	collections.destroy(&fs.matches)
+	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.destroy(&v) }
+	collections.destroy(&fs.spans)
 	fs^ = {}
 }
 
 @(private = "file")
 find_clear_matches :: proc(fs: ^Find_State) {
-	collections.array_alloc_clear(&fs.matches)
-	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.array_alloc_destroy(&v) }
-	collections.map_alloc_clear(&fs.spans)
+	collections.clear(&fs.matches)
+	for _me0 in fs.spans.entries { if _me0.state != .Occupied do continue; v := _me0.value; collections.destroy(&v) }
+	collections.clear(&fs.spans)
 	fs.active = -1
 	fs.truncated = false
 }
@@ -88,7 +88,7 @@ find_close :: proc(app: ^App) {
 		page.selection_set(t.page, m.start, m.end)
 	}
 	find_clear_matches(fs)
-	memory.allocator_free_string(context.allocator, fs.query)
+	memory.free(fs.query, context.allocator)
 	fs.query = ""
 	fs.page = nil
 	request_frames(app, 2)
@@ -98,19 +98,19 @@ find_close :: proc(app: ^App) {
 @(private = "file")
 fold :: proc(s: string, exact: bool) -> (out: string, back: []i32) {
 	if exact {
-		b := memory.allocator_make_slice(context.temp_allocator, i32, len(s) + 1)
+		b := (memory.make_slice(i32, len(s) + 1, context.temp_allocator) or_else nil)
 		for i in 0 ..= len(s) { b[i] = i32(i) }
 		return s, b
 	}
-	sb := strings.allocator_builder_make(context.temp_allocator, len(s))
-	m := collections.array_alloc_make(context.temp_allocator, i32, len(s) + 1)
+	sb := strings.builder_make(len(s), context.temp_allocator)
+	m := collections.array_make(i32, len(s) + 1, context.temp_allocator)
 	for r, i in s {
 		buf, n := utf8.encode_rune(unicode.to_lower(r))
-		strings.allocator_builder_append_bytes(&sb, buf[:n])
-		for _ in 0 ..< n { collections.array_alloc_append(&m, i32(i)) }
+		strings.builder_write_bytes(&sb, buf[:n])
+		for _ in 0 ..< n { collections.append(&m, i32(i)) }
 	}
-	collections.array_alloc_append(&m, i32(len(s)))
-	return strings.allocator_builder_to_string(&sb), collections.array_alloc_slice(&m)
+	collections.append(&m, i32(len(s)))
+	return strings.to_string(&sb), collections.to_slice(&m)
 }
 
 // (Re)computes the matches when the text searched, the page or its content changed.
@@ -129,8 +129,8 @@ find_update :: proc(app: ^App, t: ^Tab) {
 	if same_query && fs.page == p && now - fs.searched_ms < FIND_RESEARCH_MIN_MS { request_frames(app, 2); return }
 	keep := same_query && fs.page == p ? fs.active : -1
 	find_clear_matches(fs)
-	memory.allocator_free_string(context.allocator, fs.query)
-	fs.query = strings.clone_or_empty(context.allocator, q)
+	memory.free(fs.query, context.allocator)
+	fs.query = (strings.clone(q, context.allocator) or_else "")
 	fs.page, fs.mutations, fs.styled, fs.searched_ms = p, p.doc.mutations, styled_serial, now
 	fs.case_sensitive = app.ix.find_case_sensitive
 	if q == "" || p.styled == nil { return }
@@ -153,7 +153,7 @@ find_update :: proc(app: ^App, t: ^Tab) {
 		e, eok := lay.flat_to_pos(ft, b, end = true)
 		if !sok || !eok { continue }
 		idx := fs.matches.count
-		collections.array_alloc_append(&fs.matches, Find_Match{s, e})
+		collections.append(&fs.matches, Find_Match{s, e})
 		// its parts per text node, for the painter
 		for r in ft.runs {
 			if r.out >= b { break }
@@ -163,16 +163,16 @@ find_update :: proc(app: ^App, t: ^Tab) {
 				lo = r.src + max(a - r.out, 0)
 				hi = r.src + min(b - r.out, r.out_len)
 			}
-			list, ok := collections.map_alloc_get_ptr(&fs.spans, r.node)
-			if !ok { collections.map_alloc_set(&fs.spans, r.node, collections.array_alloc_make(context.allocator, Find_Span, 0)); list = (collections.map_alloc_get_ptr(&fs.spans, r.node) or_else nil) }
-			collections.array_alloc_append(list, Find_Span{lo, hi, idx})
+			list := collections.get_ptr(&fs.spans, r.node)
+			if list == nil { collections.set(&fs.spans, r.node, collections.array_make(Find_Span, 0, context.allocator)); list = collections.get_ptr(&fs.spans, r.node) }
+			collections.append(list, Find_Span{lo, hi, idx})
 		}
 	}
 	if fs.matches.count == 0 { return }
 	if keep >= 0 { fs.active = min(keep, fs.matches.count - 1); return }
 	// the first match at or below the top of the view
 	fs.active = 0
-	for m, i in collections.array_alloc_slice(&fs.matches) {
+	for m, i in collections.to_slice(&fs.matches) {
 		n := dom.get(p.doc, m.start.node)
 		if n == nil { continue }
 		el := n.kind == .Text ? n.parent : m.start.node
@@ -216,10 +216,10 @@ find_bar :: proc(app: ^App, t: ^Tab) {
 		ui.space(ui.CONTROL_GAP)
 		count := "No results"
 		if ui.line_edit_string(&fs.field) == "" { count = "" } else if fs.matches.count > 0 {
-			count = fmt.printf_alloc(context.temp_allocator, "%d/%d%s", fmt.value(fs.active + 1), fmt.value(fs.matches.count), fmt.value(fs.truncated ? "+" : ""))
+			count = fmt.temp("{}/{}{}", fs.active + 1, fs.matches.count, fs.truncated ? "+" : "")
 		}
 		ui.next({width = ui.px(em * 7), height = ui.px(ui.dense(em * 2))})
-		if ui.tags(fs.matches.count == 0 && count != "" ? "bad" : "weak") { ui.label(fmt.printf_alloc(context.temp_allocator, "%s###find_count", fmt.value(count))) }
+		if ui.tags(fs.matches.count == 0 && count != "" ? "bad" : "weak") { ui.label(fmt.temp("{}###find_count", count)) }
 		if nav_button("###find_prev", "^", "Previous match (Shift+Enter)", fs.matches.count > 0) { find_step(app, -1) }
 		if nav_button("###find_next", "v", "Next match (Enter)", fs.matches.count > 0) { find_step(app, 1) }
 		ui.spacer(ui.fill())
@@ -240,18 +240,18 @@ find_paint_item :: proc(fs: ^Find_State, l: ^Layout, dc: ^draw.Context, it: ^lay
 	// reached once with the bar closed (find.page nil: an access violation on the 3D transforms demo, 22/10, cause
 	// not found); the painter's state said otherwise: said once in the log, the highlight is skipped
 	if !fs.open || fs.page == nil {
-		if !fs.said_closed { fs.said_closed = true; log.error(fmt.printf_alloc(context.temp_allocator, "find: matches painted with the find bar closed (open %v, page %p)", fmt.value(fs.open), fmt.value(fs.page))) }
+		if !fs.said_closed { fs.said_closed = true; log.error(fmt.temp("find: matches painted with the find bar closed (open {}, page {:p})", fs.open, fs.page)) }
 		return
 	}
 	d := fs.page.doc
 	node, lo, hi, ok := lay.item_source(l, d, idx)
 	if !ok { return }
-	spans, has := collections.map_alloc_get(&fs.spans, node)
+	spans, has := collections.get(&fs.spans, node)
 	if !has { return }
 	bg, _ := parse_pref_color(the_app.ix.find_bg)
 	act, _ := parse_pref_color(the_app.ix.find_active_bg)
 	api := page_text_api(&the_app.page_render.fonts, &the_app.measure, &the_app.page_settings.style)
-	for s in collections.array_alloc_slice(&spans) {
+	for s in collections.to_slice(&spans) {
 		if s.hi <= lo || s.lo >= hi { continue }
 		a, b, rok := lay.item_range(l, d, idx, {node, s.lo}, {node, s.hi})
 		if !rok { continue }

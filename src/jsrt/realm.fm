@@ -188,5 +188,5 @@ realm_init :: proc(ctx: ^_Pkg_Context) {
 	init_atomics_builtins(ctx)
 	init_disposable_builtins(ctx)
 	init_array_from_async(ctx, ctx.array_ctor)
-	collections.array_alloc_clear(&rt.temp_roots)
+	collections.clear(&rt.temp_roots)
 }

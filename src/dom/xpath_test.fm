@@ -40,8 +40,8 @@ x_tree :: proc() -> (x: X_Tree) {
 @(private = "file")
 nodes_of :: proc(d: ^Document, expr: string) -> (out: collections.Array(base.Handle), ok: bool) {
 	items := xpath_select(d, base.NIL_HANDLE, expr) or_return
-	out = collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for it in items { collections.array_alloc_append(&out, it.node) }
+	out = collections.array_make(base.Handle, 0, context.temp_allocator)
+	for it in items { collections.append(&out, it.node) }
 	return out, true
 }
 
@@ -79,11 +79,11 @@ xpath_paths_predicates_and_functions :: proc(t: ^testing.T) {
 		got, ok := nodes_of(x.d, c.expr)
 		same := ok && got.count == len(c.want)
 		for h, i in c.want { if same && got.data[i] != h { same = false } }
-		testing.expectf(t, same, "%s: %v (want %v)", fmt.value(c.expr), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(got.count))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(c.want)))))
+		testing.expectf(t, same, "{}: {} (want {})", c.expr, fmt.temp("[len={}]", got.count), fmt.temp("[len={}]", len(c.want)))
 	}
 	for bad in ([6]string{"//", "//div[", "//div[@id='a'", "foo(", "//div[unknown()]", "'text"}) {
 		_, ok := xpath_select(x.d, base.NIL_HANDLE, bad)
-		testing.expectf(t, !ok, "%q is not an expression it reads", fmt.value(bad))
+		testing.expectf(t, !ok, "{:q} is not an expression it reads", bad)
 	}
 	_, ok := xpath_select(x.d, base.NIL_HANDLE, "1 + 1")
 	testing.expect(t, !ok, "a number is not a node set")

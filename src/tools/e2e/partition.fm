@@ -13,17 +13,17 @@ fmt :: #import "std:format"
 #import "std:os"
 
 @(private = "file") PARTITION_SIZE :: [2]int{1000, 700}
-@(private = "file") THIRD_PARTY :: "http://localhost:%d/site/partition/t.html"
-@(private = "file") TOP_PAGE :: "http://127.0.0.1:%d/site/partition/top.html?t=%s"
+@(private = "file") THIRD_PARTY :: "http://localhost:{}/site/partition/t.html"
+@(private = "file") TOP_PAGE :: "http://127.0.0.1:{}/site/partition/top.html?t={}"
 // The port of a second origin of the same site (tools/testserver/ports.go).
 @(private = "file") SECOND_ORIGIN_OFFSET :: 2
 // A point in the frame: its button fills it.
 @(private = "file") IN_THE_FRAME :: e2e.Point{200, 100}
 
 // What the embedded third party answers (its frame has loaded by then).
-@(private = "file") ask :: proc(m: string) -> string { return fmt.printf_alloc(context.temp_allocator, "loaded.then(() => ask(%s))", fmt.value(m)) }
+@(private = "file") ask :: proc(m: string) -> string { return fmt.temp("loaded.then(() => ask({}))", m) }
 // What the page of the third party answers as a tab of its own.
-@(private = "file") run :: proc(m: string) -> string { return fmt.printf_alloc(context.temp_allocator, "run(%s)", fmt.value(m)) }
+@(private = "file") run :: proc(m: string) -> string { return fmt.temp("run({})", m) }
 
 @(private = "file")
 open_tab :: proc(s: ^e2e.Session, address: string) -> int {
@@ -35,7 +35,7 @@ open_tab :: proc(s: ^e2e.Session, address: string) -> int {
 @(test)
 storage_is_partitioned_by_top_level_site :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
-	third := fmt.printf_alloc(context.temp_allocator, THIRD_PARTY, fmt.value(server.base))
+	third := fmt.temp(THIRD_PARTY, server.base)
 	s := e2e.start(t, {size = PARTITION_SIZE, url = third})
 
 	// T as a tab of its own: its first-party data
@@ -43,14 +43,14 @@ storage_is_partitioned_by_top_level_site :: proc(t: ^testing.T) {
 	s.tab = tab_t
 	e2e.expect_eval(s, run(`{op: "write", v: "first"}`), "written", "the third party writes its first-party data")
 
-	tab_a := open_tab(s, fmt.printf_alloc(context.temp_allocator, TOP_PAGE, fmt.value(server.base), fmt.value(third)))
+	tab_a := open_tab(s, fmt.temp(TOP_PAGE, server.base, third))
 	e2e.expect_eval(s, ask(`{op: "read"}`), "none|none|none|none", "embedded in site A, it sees none of its first-party data (localStorage, sessionStorage, cookie, Cache API)")
 	e2e.eval(s, ask(`{op: "write", v: "a"}`), await = true)
 	e2e.expect_eval(s, ask(`{op: "read"}`), "a|a|a|a", "two partitions: under A")
 	s.tab = tab_t
 	e2e.expect_eval(s, run(`{op: "read"}`), "first|first|first|first", "two partitions: first-party")
 
-	tab_a2 := open_tab(s, fmt.printf_alloc(context.temp_allocator, TOP_PAGE, fmt.value(server.base + SECOND_ORIGIN_OFFSET), fmt.value(third)))
+	tab_a2 := open_tab(s, fmt.temp(TOP_PAGE, server.base + SECOND_ORIGIN_OFFSET, third))
 	e2e.expect_eval(s, ask(`{op: "read"}`), "a|none|a|a", "under another origin of site A it finds the same partition (sessionStorage is per tab)")
 	s.tab = tab_a
 	e2e.expect_eval(s, ask(`{op: "hdr"}`), "none v=a", "a credentialed request of the embedded third party: Sec-Fetch-Storage-Access none and its partition's cookie")

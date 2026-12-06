@@ -241,7 +241,7 @@ shield_draw :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 
 	// the count of blocked requests: in a small badge hung on the shield's top right corner, or inside the shield (blocker.badge.style)
 	if d.count > 0 && the_app.bl.b.cfg.badge && d.state != .Off && d.state != .Idle {
-		text := d.count > 99 ? "99+" : fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(d.count))
+		text := d.count > 99 ? "99+" : fmt.temp("{}", d.count)
 		if the_app.bl.b.cfg.badge_inside && (d.state == .Active || d.state == .Loading) {
 			size := sh * (len(text) > 2 ? 0.40 : 0.50)
 			tw := font.text_width(&d.app.fonts, d.app.ui_font, size, text)
@@ -297,7 +297,7 @@ blocker_button :: proc(app: ^App, t: ^Tab) {
 	b := ui.custom("###blocker_icon", shield_draw, d, {.Clickable, .Focusable, .Draw_Background, .Draw_Hot_Effects})
 	ui.pop_tags()
 	sig := ui.signal(b)
-	key := fmt.printf_alloc(context.temp_allocator, "blocker_panel_%x", fmt.value(u64(b.parent.key)))
+	key := fmt.temp("blocker_panel_{:x}", u64(b.parent.key))
 	if window_asked(app, .Blocker_Panel, b) && !ui.menu_is_open(key) { ui.menu_open(key, b.rect, b.key, align = .End) }
 	if sig.clicked {
 		if ui.menu_is_open(key) { ui.menu_close() } else { ui.menu_open(key, b.rect, b.key, align = .End) }
@@ -305,10 +305,10 @@ blocker_button :: proc(app: ^App, t: ^Tab) {
 	tip_text: string
 	switch state {
 	case .Off: tip_text = i18n.tr("Content blocker: off (blocker.enabled)")
-	case .Site_Off: tip_text = fmt.printf_alloc(context.temp_allocator, i18n.tr("Content blocker: off on this site\n%d blocked on this page before it was switched off"), fmt.value(count))
+	case .Site_Off: tip_text = fmt.temp(i18n.tr("Content blocker: off on this site\n{} blocked on this page before it was switched off"), count)
 	case .Idle: tip_text = i18n.tr("Content blocker: not applicable to this page")
-	case .Loading: tip_text = fmt.printf_alloc(context.temp_allocator, i18n.tr("Content blocker: base list only, the filter lists are not loaded yet\n%d blocked on this page"), fmt.value(count))
-	case .Active: tip_text = fmt.printf_alloc(context.temp_allocator, i18n.tr("this page, then all pages", "%d blocked on this page (%d in all)"), fmt.value(count), fmt.value(app.bl.b.totals.blocked))
+	case .Loading: tip_text = fmt.temp(i18n.tr("Content blocker: base list only, the filter lists are not loaded yet\n{} blocked on this page"), count)
+	case .Active: tip_text = fmt.temp(i18n.tr("this page, then all pages", "{} blocked on this page ({} in all)"), count, app.bl.b.totals.blocked)
 	}
 	if !ui.menu_is_open(key) { tip(sig, tip_text) }
 	// the popup is built where the button is, so its position follows the row
@@ -326,12 +326,12 @@ PANEL_W_EM :: f32(37)
 // (filters and URLs have them: example.com##.banner).
 label_text :: proc(s: string) -> string {
 	if !strings.contains(s, "##") { return s }
-	a, _ := strings.replace_all(context.temp_allocator, s, "##", "#\u200b#")
-	b, _ := strings.replace_all(context.temp_allocator, a, "##", "#\u200b#")
+	a, _ := strings.replace_all(s, "##", "#\u200b#", context.temp_allocator)
+	b, _ := strings.replace_all(a, "##", "#\u200b#", context.temp_allocator)
 	return b
 }
 
-tid :: proc(text, id: string) -> string { return fmt.printf_alloc(ui.frame_allocator(), "%s###%s", fmt.value(label_text(text)), fmt.value(id)) }
+tid :: proc(text, id: string) -> string { return fmt.to_string("{}###{}", label_text(text), id, allocator = ui.frame_allocator()) }
 
 @(private = "file")
 stat_pair :: proc(value, label, id: string, w: f32) {
@@ -339,10 +339,10 @@ stat_pair :: proc(value, label, id: string, w: f32) {
 	ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 2.5))})
 	if ui.column(.Center) {
 		ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 1.4)), text_align = ui.Text_Align.Center, font_size = em * 1.25})
-		ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###sv_%s", fmt.value(value), fmt.value(id)))
+		ui.label(fmt.to_string("{}###sv_{}", value, id, allocator = ui.frame_allocator()))
 		if ui.tags("weak") {
 			ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 1.1)), text_align = ui.Text_Align.Center, font_size = em * 0.8})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###sl_%s", fmt.value(label), fmt.value(id)))
+			ui.label(fmt.to_string("{}###sl_{}", label, id, allocator = ui.frame_allocator()))
 		}
 	}
 }
@@ -408,13 +408,13 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 			ui.label(tid(i18n.tr("hosts"), "mx_h"))
 			for c in COLUMNS {
 				ui.next({width = ui.px(cell_w), height = ui.pct(1), text_align = ui.Text_Align.Center, font_size = em * 0.8})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###mxh_%s", fmt.value(c.label), fmt.value(c.label)))
+				ui.label(fmt.to_string("{}###mxh_{}", c.label, c.label, allocator = ui.frame_allocator()))
 			}
 		}
 	}
-	rows := collections.array_alloc_make(context.temp_allocator, ^blocker.Host_Row, 0)
-	for r in collections.array_alloc_slice(&ts.order) { collections.array_alloc_append(&rows, r) }
-	slice.sort_by(collections.array_alloc_slice(&rows), proc(a, b: ^blocker.Host_Row) -> bool {
+	rows := collections.array_make(^blocker.Host_Row, 0, context.temp_allocator)
+	for r in collections.to_slice(&ts.order) { collections.append(&rows, r) }
+	slice.sort_by(collections.to_slice(&rows), proc(a, b: ^blocker.Host_Row) -> bool {
 		if a.third_party != b.third_party { return a.third_party }
 		ab, bb := 0, 0
 		for r in adblock.Resource { ab += int(a.cells[r].blocked); bb += int(b.cells[r].blocked) }
@@ -424,17 +424,17 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 	shown := min(rows.count, 9)
 	ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 1.55 * f32(max(min(rows.count, 8), 2))))})
 	if ui.scroll_y("###mx_scroll") {
-		for r in collections.array_alloc_slice(&rows) {
+		for r in collections.to_slice(&rows) {
 			ui.next({width = ui.px(w - em * 0.6), height = ui.px(ui.dense(em * 1.55))})
 			if ui.row(.Center) {
 				ui.spacer(ui.px(em * 0.6))
 				ui.next({width = ui.px(host_w), height = ui.pct(1), font_size = em * 0.9})
 				host_label := r.host
-				if len(host_label) > 26 { host_label = (strings.concatenate(context.temp_allocator, []string{"…", host_label[len(host_label) - 25:]}) or_else "") }
+				if len(host_label) > 26 { host_label = (strings.concatenate([]string{"…", host_label[len(host_label) - 25:]}, context.temp_allocator) or_else "") }
 				if r.third_party {
-					if ui.tags("weak") { ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###mxr_%s", fmt.value(host_label), fmt.value(r.host))) }
+					if ui.tags("weak") { ui.label(fmt.to_string("{}###mxr_{}", host_label, r.host, allocator = ui.frame_allocator())) }
 				} else {
-					ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###mxr_%s", fmt.value(host_label), fmt.value(r.host)))
+					ui.label(fmt.to_string("{}###mxr_{}", host_label, r.host, allocator = ui.frame_allocator()))
 				}
 				for c, ci in COLUMNS {
 					allowed, blocked := cell_counts(r, c)
@@ -448,9 +448,9 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 					case blocked > 0: bg = {BLOCK_RED.r, BLOCK_RED.g, BLOCK_RED.b, 0.16}
 					}
 					text := "·"
-					if blocked > 0 { text = fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(blocked)) } else if allowed > 0 { text = fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(allowed)) }
+					if blocked > 0 { text = fmt.temp("{}", blocked) } else if allowed > 0 { text = fmt.temp("{}", allowed) }
 					ui.next({width = ui.px(cell_w - 2), height = ui.px(ui.dense(em * 1.35)), radius = em * 0.25, bg = bg, font_size = em * 0.82, text_align = ui.Text_Align.Center})
-					sig := ui.button(fmt.printf_alloc(context.temp_allocator, "mxc_%s_%d", fmt.value(r.host), fmt.value(ci)), text)
+					sig := ui.button(fmt.temp("mxc_{}_{}", r.host, ci), text)
 					if sig.clicked {
 						// this site's rule: none -> block -> allow -> none (shift: the same for every site)
 						scope_src := (sig.mods & {.Shift}) != {} || app.bl.panel_scope_global ? "*" : src
@@ -460,7 +460,7 @@ matrix_view :: proc(app: ^App, t: ^Tab, ts: ^blocker.Tab_State, page_host, src: 
 						blocker.dyn_set(&app.bl.b.dyn, scope_src, r.host, c.kind, next)
 						blocker_rules_changed(app, t)
 					}
-					tip(sig, fmt.printf_alloc(context.temp_allocator, i18n.tr("host, request type, party, blocked, allowed, site", "%s → %s (%s)\n%d blocked, %d allowed\nClick: block, allow, then reset for %s. Shift+click: the same for all sites."), fmt.value(r.host), fmt.value(c.label), fmt.value(r.third_party ? i18n.tr("third party") : i18n.tr("first party")), fmt.value(blocked), fmt.value(allowed), fmt.value(src)))
+					tip(sig, fmt.temp(i18n.tr("host, request type, party, blocked, allowed, site", "{} → {} ({})\n{} blocked, {} allowed\nClick: block, allow, then reset for {}. Shift+click: the same for all sites."), r.host, c.label, r.third_party ? i18n.tr("third party") : i18n.tr("first party"), blocked, allowed, src))
 				}
 			}
 		}
@@ -515,7 +515,7 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 		ui.next({width = ui.fill(), height = ui.pct(1)})
 		if ui.column(.Center) {
 			ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 1.5)), font_size = em * 1.1})
-			ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###bl_host", fmt.value(has_host ? host : i18n.tr("No site"))))
+			ui.label(fmt.to_string("{}###bl_host", has_host ? host : i18n.tr("No site"), allocator = ui.frame_allocator()))
 			if ui.tags("weak") {
 				status := i18n.tr("Filtering is on for this site")
 				switch {
@@ -525,7 +525,7 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 				case state == .Loading: status = i18n.tr("Base list only: the lists are downloading")
 				}
 				ui.next({width = ui.pct(1), height = ui.px(ui.dense(em * 1.2)), font_size = em * 0.85})
-				ui.label(fmt.printf_alloc(ui.frame_allocator(), "%s###bl_status", fmt.value(status)))
+				ui.label(fmt.to_string("{}###bl_status", status, allocator = ui.frame_allocator()))
 			}
 		}
 		ui.spacer(ui.px(em * 0.8))
@@ -538,15 +538,15 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 	pct := page_total > 0 ? 100 * page_blocked / page_total : 0
 	ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 2.5))})
 	if ui.row(.Center) {
-		stat_pair(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(page_blocked)), i18n.tr("blocked on this page"), "pb", w * 0.28)
-		stat_pair(fmt.printf_alloc(context.temp_allocator, "%d %%", fmt.value(pct)), i18n.tr("of its requests"), "pp", w * 0.2)
-		stat_pair(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(hosts_n)), i18n.tr("hosts"), "ph", w * 0.16)
-		stat_pair(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(app.bl.b.totals.blocked)), i18n.tr("blocked in all"), "pt", w * 0.28)
+		stat_pair(fmt.temp("{}", page_blocked), i18n.tr("blocked on this page"), "pb", w * 0.28)
+		stat_pair(fmt.temp("{} %", pct), i18n.tr("of its requests"), "pp", w * 0.2)
+		stat_pair(fmt.temp("{}", hosts_n), i18n.tr("hosts"), "ph", w * 0.16)
+		stat_pair(fmt.temp("{}", app.bl.b.totals.blocked), i18n.tr("blocked in all"), "pt", w * 0.28)
 	}
 	// graph
 	if ts != nil {
 		g := ui.frame_new(Graph_Draw)
-		g.points = collections.array_alloc_slice(&ts.points)
+		g.points = collections.to_slice(&ts.points)
 		span := u32(0)
 		if len(ts.points) > 0 { span = ts.points.data[len(ts.points) - 1] }
 		g.span_ms = max(span, BLOCKER_GRAPH_MIN_SPAN_MS)

@@ -54,7 +54,7 @@ Page_Animations :: struct {
 animations_init :: proc(p: ^Page) {
 	p.anim.timeline = style.timeline_make(p.engine)
 	animations_seen_install(p)
-	p.anim.pending = collections.array_alloc_make(context.allocator, Pending_Anim_Event, 0)
+	p.anim.pending = collections.array_make(Pending_Anim_Event, 0, context.allocator)
 }
 
 @(private)
@@ -64,8 +64,8 @@ animations_destroy :: proc(p: ^Page) {
 	web_anims_destroy(p)
 	style.timeline_destroy(p.anim.timeline, p.styled)
 	p.anim.timeline = nil
-	for e in collections.array_alloc_slice(&p.anim.pending) { memory.allocator_free_string(context.allocator, e.name) }
-	collections.array_alloc_destroy(&p.anim.pending)
+	for e in collections.to_slice(&p.anim.pending) { memory.free(e.name, context.allocator) }
+	collections.destroy(&p.anim.pending)
 }
 
 // The document clock in milliseconds. As in browsers it holds still during a task of the page (a call into its realm and the
@@ -115,7 +115,7 @@ animations_after_tick :: proc(p: ^Page) {
 	tl := p.anim.timeline
 	evs := style.timeline_events(tl)
 	if len(evs) > 0 {
-		for e in evs { collections.array_alloc_append(&p.anim.pending, Pending_Anim_Event{kind = e.kind, node = e.node, name = strings.clone_or_empty(context.allocator, e.name), elapsed = e.elapsed}) }
+		for e in evs { collections.append(&p.anim.pending, Pending_Anim_Event{kind = e.kind, node = e.node, name = (strings.clone(e.name, context.allocator) or_else ""), elapsed = e.elapsed}) }
 		style.timeline_clear_events(tl)
 		if p.anim.flush_timer == base.NIL_HANDLE {
 			p.anim.flush_timer = host.set_timer(p.loop, 0, 0, flush_anim_events, p, p.scope)
@@ -145,12 +145,12 @@ flush_anim_events :: proc(data: rawptr) {
 	p.anim.flush_timer = base.NIL_HANDLE
 	if p.closed { return }
 	batch := p.anim.pending
-	p.anim.pending = collections.array_alloc_make(context.allocator, Pending_Anim_Event, 0)   // listeners may restyle and queue more
+	p.anim.pending = collections.array_make(Pending_Anim_Event, 0, context.allocator)   // listeners may restyle and queue more
 	defer {
-		for e in collections.array_alloc_slice(&batch) { memory.allocator_free_string(context.allocator, e.name) }
-		collections.array_alloc_destroy(&batch)
+		for e in collections.to_slice(&batch) { memory.free(e.name, context.allocator) }
+		collections.destroy(&batch)
 	}
-	for e in collections.array_alloc_slice(&batch) {
+	for e in collections.to_slice(&batch) {
 		if p.closed { return }
 		if dom.get(p.doc, e.node) == nil { continue }
 		dispatch_event(p, e.node, dom.Event{

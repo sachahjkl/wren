@@ -36,12 +36,12 @@ inc_open :: proc(f: ^Inc, src: string) {
 
 @(private = "file")
 inc_close :: proc(f: ^Inc) {
-	for _me0 in f.held.entries { if _me0.state != .Occupied do continue; k := _me0.value; memory.allocator_free_slice(context.allocator, k) }
-	collections.map_alloc_destroy(&f.held)
+	for _me0 in f.held.entries { if _me0.state != .Occupied do continue; k := _me0.value; memory.free(k, context.allocator) }
+	collections.destroy(&f.held)
 	live_destroy(&f.live)
 	platform.a11y_update_destroy(&f.out)
 	dom.document_destroy(f.doc)
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -57,60 +57,60 @@ inc_update :: proc(f: ^Inc) -> bool {
 	whole := live_update(&f.live, &v, &f.out)
 	u := &f.out
 	if whole {
-		for _me0 in f.held.entries { if _me0.state != .Occupied do continue; k := _me0.value; memory.allocator_free_slice(context.allocator, k) }
-		collections.map_alloc_clear(&f.held)
+		for _me0 in f.held.entries { if _me0.state != .Occupied do continue; k := _me0.value; memory.free(k, context.allocator) }
+		collections.clear(&f.held)
 	}
-	in_update := collections.map_alloc_make(context.temp_allocator, u64, bool, u.nodes.count)
-	for n in collections.array_alloc_slice(&u.nodes) {
-		assert(!collections.map_alloc_has(&in_update, n.id), "a node twice in one update")
-		collections.map_alloc_set(&in_update, n.id, true)
+	in_update := collections.map_make(u64, bool, u.nodes.count, context.temp_allocator)
+	for n in collections.to_slice(&u.nodes) {
+		assert(!collections.has(&in_update, n.id), "a node twice in one update")
+		collections.set(&in_update, n.id, true)
 	}
-	reached := collections.map_alloc_make(context.temp_allocator, u64, bool, 64)
+	reached := collections.map_make(u64, bool, 64, context.temp_allocator)
 	for i in 0 ..< u.nodes.count {
 		for c in platform.a11y_node_children(u, i) {
-			assert(collections.map_alloc_has(&f.held, c) || collections.map_alloc_has(&in_update, c), "a child that is nowhere")
-			collections.map_alloc_set(&reached, c, true)
+			assert(collections.has(&f.held, c) || collections.has(&in_update, c), "a child that is nowhere")
+			collections.set(&reached, c, true)
 		}
 	}
-	for n in collections.array_alloc_slice(&u.nodes) {
-		if n.id != u.root && !collections.map_alloc_has(&f.held, n.id) && !collections.map_alloc_has(&reached, n.id) {
-			_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "orphan node %x\n", fmt.value(n.id)))
+	for n in collections.to_slice(&u.nodes) {
+		if n.id != u.root && !collections.has(&f.held, n.id) && !collections.has(&reached, n.id) {
+			_ = os.write_standard_error(fmt.temp("orphan node {:x}\n", n.id))
 			assert(false, "a new node no parent reaches")
 		}
 	}
 	for i in 0 ..< u.nodes.count {
 		id := u.nodes.data[i].id
-		if old, ok := collections.map_alloc_get(&f.held, id); ok { memory.allocator_free_slice(context.allocator, old) }
+		if old, ok := collections.get(&f.held, id); ok { memory.free(old, context.allocator) }
 		kids := platform.a11y_node_children(u, i)
-		c := memory.allocator_make_slice(context.allocator, u64, len(kids))
+		c := (memory.make_slice(u64, len(kids), context.allocator) or_else nil)
 		copy(c, kids)
-		collections.map_alloc_set(&f.held, id, c)
+		collections.set(&f.held, id, c)
 	}
 	// what the root no longer reaches goes
-	keep := collections.map_alloc_make(context.temp_allocator, u64, bool, f.held.count)
-	stack := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	collections.array_alloc_append(&stack, u.root)
+	keep := collections.map_make(u64, bool, f.held.count, context.temp_allocator)
+	stack := collections.array_make(u64, 0, context.temp_allocator)
+	collections.append(&stack, u.root)
 	for stack.count > 0 {
-		id := collections.array_alloc_pop_or_zero(&stack)
-		if collections.map_alloc_get_or_zero(&keep, id) { continue }
-		collections.map_alloc_set(&keep, id, true)
-		if k, ok := collections.map_alloc_get(&f.held, id); ok { collections.array_alloc_append_slice(&stack, k) }
+		id := (collections.pop(&stack) or_else {})
+		if (collections.get(&keep, id) or_else {}) { continue }
+		collections.set(&keep, id, true)
+		if k, ok := collections.get(&f.held, id); ok { collections.append_slice(&stack, k) }
 	}
-	gone := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	for _me1 in f.held.entries { if _me1.state != .Occupied do continue; id := _me1.key; if !collections.map_alloc_get_or_zero(&keep, id) { collections.array_alloc_append(&gone, id) } }
-	for id in collections.array_alloc_slice(&gone) { memory.allocator_free_slice(context.allocator, collections.map_alloc_get_or_zero(&f.held, id)); collections.map_alloc_delete_key(&f.held, id) }
+	gone := collections.array_make(u64, 0, context.temp_allocator)
+	for _me1 in f.held.entries { if _me1.state != .Occupied do continue; id := _me1.key; if !(collections.get(&keep, id) or_else {}) { collections.append(&gone, id) } }
+	for id in collections.to_slice(&gone) { memory.free((collections.get(&f.held, id) or_else {}), context.allocator); collections.remove(&f.held, id) }
 	return whole
 }
 
 @(private = "file")
 inc_check :: proc(t: ^testing.T, f: ^Inc, what: string, max_nodes: int = 8, loc := #caller_location) {
 	whole := inc_update(f)
-	testing.expectf(t, !whole, "%s: a patch (fell back: %s)", fmt.value(what), fmt.value(f.live.fallback), loc = loc)
+	testing.expectf(t, !whole, "{}: a patch (fell back: {})", what, f.live.fallback, loc = loc)
 	v := inc_view(f)
 	diff := live_verify(&f.live, &v)
-	testing.expectf(t, diff == "", "%s: the patch differs from a whole tree: %s", fmt.value(what), fmt.value(diff), loc = loc)
-	testing.expectf(t, f.held.count == f.live.recs.count, "%s: the adapter holds %d nodes, the records %d", fmt.value(what), fmt.value(f.held.count), fmt.value(f.live.recs.count), loc = loc)
-	testing.expectf(t, f.out.nodes.count <= max_nodes, "%s: %d nodes sent", fmt.value(what), fmt.value(f.out.nodes.count), loc = loc)
+	testing.expectf(t, diff == "", "{}: the patch differs from a whole tree: {}", what, diff, loc = loc)
+	testing.expectf(t, f.held.count == f.live.recs.count, "{}: the adapter holds {} nodes, the records {}", what, f.held.count, f.live.recs.count, loc = loc)
+	testing.expectf(t, f.out.nodes.count <= max_nodes, "{}: {} nodes sent", what, f.out.nodes.count, loc = loc)
 }
 
 @(private = "file")
@@ -232,9 +232,9 @@ patches_survive_many_random_changes :: proc(t: ^testing.T) {
 	inc_open(&f, SAMPLE)
 	defer inc_close(&f)
 	// a deterministic sequence of edits all over the document, each checked against a whole tree
-	els := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	els := collections.array_make(base.Handle, 0, context.temp_allocator)
 	for cur := dom.next_in_tree(f.doc, f.doc.root, f.doc.root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(f.doc, cur, f.doc.root) {
-		if n := dom.get(f.doc, cur); n.kind == .Element && n.name != "html" && n.name != "head" && n.name != "body" { collections.array_alloc_append(&els, cur) }
+		if n := dom.get(f.doc, cur); n.kind == .Element && n.name != "html" && n.name != "head" && n.name != "body" { collections.append(&els, cur) }
 	}
 	seed: u32 = 12345
 	rnd :: proc(s: ^u32, n: int) -> int { s^ = s^ * 1103515245 + 12345; return int((s^ >> 8) % u32(max(n, 1))) }
@@ -253,7 +253,7 @@ patches_survive_many_random_changes :: proc(t: ^testing.T) {
 		case 3:
 			if n := dom.get(f.doc, el); n.first_child != base.NIL_HANDLE { dom.remove_child(f.doc, el, n.first_child) }
 		}
-		inc_check(t, &f, fmt.printf_alloc(context.temp_allocator, "step %d", fmt.value(step)), max_nodes = 1 << 20)
+		inc_check(t, &f, fmt.temp("step {}", step), max_nodes = 1 << 20)
 		if testing.failed(t) { break }
 	}
 }

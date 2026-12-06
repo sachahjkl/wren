@@ -79,8 +79,8 @@ HERO_PAGES := [][2]string{{"hero-css", "site:effects.html"}, {"hero-js", "site:j
 site_base: string
 
 address :: proc(url: string) -> string {
-	if strings.has_prefix(url, SITE) && site_base != "" { return fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(site_base), fmt.value(url[len(SITE):])) }
-	if strings.has_prefix(url, SITE) { return bench.file_url(fmt.printf_alloc(context.temp_allocator, "examples/site/%s", fmt.value(url[len(SITE):]))) }
+	if strings.has_prefix(url, SITE) && site_base != "" { return fmt.temp("{}{}", site_base, url[len(SITE):]) }
+	if strings.has_prefix(url, SITE) { return bench.file_url(fmt.temp("examples/site/{}", url[len(SITE):])) }
 	return url
 }
 
@@ -94,25 +94,25 @@ at_rest :: proc(s: ^api.Session) -> bool {
 
 // `key:Ctrl+T; type:text; click:x,y; dclick:x,y; rclick:x,y`, window points. Each is waited for.
 run_actions :: proc(s: ^api.Session, actions: string) -> bool {
-	for raw in strings.split_alloc(context.temp_allocator, actions, ";") {
+	for raw in (strings.split(actions, ";", context.temp_allocator) or_else nil) {
 		a := strings.trim_space(raw)
 		if a == "" { continue }
 		colon := strings.index_byte(a, ':')
-		if colon < 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is not an action\n", fmt.value(a))); return false }
+		if colon < 0 { _ = os.write_standard_error(fmt.to_string("{} is not an action\n", a)); return false }
 		what, arg := a[:colon], a[colon + 1:]
 		e: api.Error
 		switch what {
 		case "key": e = api.key(s, arg)
 		case "type": e = api.type_text(s, arg)
 		case "click", "dclick", "rclick":
-			xy := strings.split_alloc(context.temp_allocator, arg, ",")
-			if len(xy) != 2 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is not a point\n", fmt.value(arg))); return false }
+			xy := (strings.split(arg, ",", context.temp_allocator) or_else nil)
+			if len(xy) != 2 { _ = os.write_standard_error(fmt.to_string("{} is not a point\n", arg)); return false }
 			x, _ := strconv.parse_f64(xy[0])
 			y, _ := strconv.parse_f64(xy[1])
 			e = api.click_at(s, {x, y}, .Window, what == "rclick" ? .Right : .Left, what == "dclick" ? 2 : 1)
-		case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no action %s\n", fmt.value(what))); return false
+		case: _ = os.write_standard_error(fmt.to_string("no action {}\n", what)); return false
 		}
-		if e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(a), fmt.value(api.last_failure().message))); return false }
+		if e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", a, api.last_failure().message)); return false }
 		_ = at_rest(s)
 	}
 	return true
@@ -120,12 +120,12 @@ run_actions :: proc(s: ^api.Session, actions: string) -> bool {
 
 absolute :: proc(path: string) -> string {
 	if strings.contains(path, ":") || strings.has_prefix(path, "/") { return path }
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(cwd), fmt.value(path))
+	cwd, _ := os.working_directory(context.temp_allocator)
+	return fmt.temp("{}/{}", cwd, path)
 }
 
 take :: proc(s: ^api.Session, path: string, o: api.Shot_Options = api.Shot_Options{}) -> bool {
-	if _, e := api.screenshot(s, absolute(path), o); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(path), fmt.value(api.last_failure().message))); return false }
+	if _, e := api.screenshot(s, absolute(path), o); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", path, api.last_failure().message)); return false }
 	return true
 }
 
@@ -139,7 +139,7 @@ run_capture :: proc(args: []string) -> int {
 	_ = at_rest(&w.session)
 	if !run_actions(&w.session, tooling.flag(f, "-Actions")) { return 1 }
 	if !take(&w.session, tooling.flag(f, "-Out"), {target = tooling.flag_has(f, "-Page") ? .Page : .Window}) { return 1 }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(tooling.flag(f, "-Out"))))
+	_ = os.write_standard_output(fmt.to_string("{}\n", tooling.flag(f, "-Out")))
 	return 0
 }
 
@@ -151,33 +151,33 @@ run_shots :: proc(args: []string) -> int {
 	only := tooling.flag_list(f, "-Only")
 	size := [2]int{tooling.flag_int(f, "-Width", SHOT_WIDTH), tooling.flag_int(f, "-Height", SHOT_HEIGHT)}
 	convert := !tooling.flag_has(f, "-NoConvert")
-	_ = os.make_directory_all_err(RAW_DIR)
-	_ = os.make_directory_all_err("docs/screenshots")
+	_ = os.make_directory_all(RAW_DIR)
+	_ = os.make_directory_all("docs/screenshots")
 	missing := 0
 	for s in SHOTS {
 		if len(only) > 0 && !slice.contains(only, s.name) { continue }
-		png := fmt.printf_alloc(context.temp_allocator, "%s/%s.png", fmt.value(RAW_DIR), fmt.value(s.name))
+		png := fmt.temp("{}/{}.png", RAW_DIR, s.name)
 		w: bench.Wren
 		// (a picture of the browser as a person sees it: not the label of the remote channel that takes it)
-		prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
-		collections.array_alloc_append(&prefs, SHOT_PREFS)
-		collections.array_alloc_append_slice(&prefs, s.prefs)
+		prefs := collections.array_make(string, 0, context.temp_allocator)
+		collections.append(&prefs, SHOT_PREFS)
+		collections.append_slice(&prefs, s.prefs)
 		// (about:demos names where its pages come from: the server's name too, not the path of a checkout)
-		if site_base != "" { collections.array_alloc_append(&prefs, fmt.printf_alloc(context.temp_allocator, "browser.demos.path=%s", fmt.value(site_base))) }
-		env := collections.array_alloc_make(context.temp_allocator, string, 0)
+		if site_base != "" { collections.append(&prefs, fmt.temp("browser.demos.path={}", site_base)) }
+		env := collections.array_make(string, 0, context.temp_allocator)
 		if s.demo != "" {
 			// (the Vault shows nothing while a remote channel drives Wren, and this one takes the picture)
-			collections.array_alloc_append(&prefs, "vault.test.remote=true")
-			collections.array_alloc_append(&env, fmt.printf_alloc(context.temp_allocator, "TRAME_DEVTOOLS=%d", fmt.value(SHOT_DEVTOOLS_PORT)))
+			collections.append(&prefs, "vault.test.remote=true")
+			collections.append(&env, fmt.temp("TRAME_DEVTOOLS={}", SHOT_DEVTOOLS_PORT))
 		}
-		if !bench.start(&w, {exe = exe, size = size, dpi = SHOT_DPI, prefs = collections.array_alloc_slice(&prefs), env = collections.array_alloc_slice(&env), url = address(s.url)}) { return 1 }
+		if !bench.start(&w, {exe = exe, size = size, dpi = SHOT_DPI, prefs = collections.to_slice(&prefs), env = collections.to_slice(&env), url = address(s.url)}) { return 1 }
 		good := at_rest(&w.session) && enter_demo(s) && run_actions(&w.session, s.actions) && take(&w.session, png)
 		bench.stop(&w)
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s %s\n", fmt.value(good ? "shot" : "MISSING"), fmt.value(s.name)))
+		_ = os.write_standard_output(fmt.to_string("{} {}\n", good ? "shot" : "MISSING", s.name))
 		if !good { missing += 1; continue }
 		if convert {
-			_ = os.copy_file(fmt.printf_alloc(context.temp_allocator, "docs/screenshots/%s.png", fmt.value(s.name)), png)
-			if !magick({png, "-quality", WEBP_QUALITY, fmt.printf_alloc(context.temp_allocator, "site/img/%s.webp", fmt.value(s.name))}) || !magick({png, "-resize", WEBP_SMALL_WIDTH, "-quality", WEBP_SMALL_QUALITY, fmt.printf_alloc(context.temp_allocator, "site/img/%s-640.webp", fmt.value(s.name))}) { return 1 }
+			_ = os.copy_file(png, fmt.temp("docs/screenshots/{}.png", s.name))
+			if !magick({png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", s.name)}) || !magick({png, "-resize", WEBP_SMALL_WIDTH, "-quality", WEBP_SMALL_QUALITY, fmt.temp("site/img/{}-640.webp", s.name)}) { return 1 }
 		}
 	}
 	if len(only) == 0 || slice.contains(only, "hero") {
@@ -191,7 +191,7 @@ run_shots :: proc(args: []string) -> int {
 enter_demo :: proc(s: Shot) -> bool {
 	if s.demo == "" { return true }
 	c, ok, _ := cdp.connect_wait(SHOT_DEVTOOLS_PORT, SHOT_DEVTOOLS_LIMIT)
-	if !ok { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: no interface endpoint on port %d (a build without -debug has none)\n", fmt.value(s.name), fmt.value(SHOT_DEVTOOLS_PORT))); return false }
+	if !ok { _ = os.write_standard_error(fmt.to_string("{}: no interface endpoint on port {} (a build without -debug has none)\n", s.name, SHOT_DEVTOOLS_PORT)); return false }
 	defer cdp.close(&c)
 	if !cdp.demo_state(&c, s.demo) { return false }   // (the client said why)
 	if s.click != "" && !cdp.click_name(&c, s.click) { return false }
@@ -200,10 +200,10 @@ enter_demo :: proc(s: Shot) -> bool {
 }
 
 magick :: proc(args: []string) -> bool {
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append(&cmd, "magick")
-	collections.array_alloc_append_slice(&cmd, args)
-	return tooling.run({command = collections.array_alloc_slice(&cmd)}) == 0
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append(&cmd, "magick")
+	collections.append_slice(&cmd, args)
+	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
 // The four pictures of the home page's hero: one window with the same four tabs open, each picture with another tab in front: index.html puts clickable zones over the tabs of the picture.
@@ -214,18 +214,18 @@ hero_shots :: proc(exe: string, size: [2]int, convert: bool) -> bool {
 	s := &w.session
 	_ = at_rest(s)
 	for p in HERO_PAGES[1:] {
-		if _, e := api.new_tab(s, address(p[1]), .Load); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(api.last_failure().message))); return false }
+		if _, e := api.new_tab(s, address(p[1]), .Load); e != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return false }
 		_ = at_rest(s)
 	}
 	list, e := api.targets(s)
-	if e != .None || len(list.tabs) != len(HERO_PAGES) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "expected %d tabs, got %d\n", fmt.value(len(HERO_PAGES)), fmt.value(len(list.tabs)))); return false }
+	if e != .None || len(list.tabs) != len(HERO_PAGES) { _ = os.write_standard_error(fmt.to_string("expected {} tabs, got {}\n", len(HERO_PAGES), len(list.tabs))); return false }
 	for p, i in HERO_PAGES {
-		if api.activate_tab(s, list.tabs[i].id) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(api.last_failure().message))); return false }
+		if api.activate_tab(s, list.tabs[i].id) != .None { _ = os.write_standard_error(fmt.to_string("{}\n", api.last_failure().message)); return false }
 		_ = at_rest(s)
-		png := fmt.printf_alloc(context.temp_allocator, "%s/%s.png", fmt.value(RAW_DIR), fmt.value(p[0]))
+		png := fmt.temp("{}/{}.png", RAW_DIR, p[0])
 		if !take(s, png, {settle = HERO_SETTLE_FRAMES, has_settle = true}) { return false }
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "shot %s\n", fmt.value(p[0])))
-		if convert && !magick({png, "-quality", WEBP_QUALITY, fmt.printf_alloc(context.temp_allocator, "site/img/%s.webp", fmt.value(p[0]))}) { return false }
+		_ = os.write_standard_output(fmt.to_string("shot {}\n", p[0]))
+		if convert && !magick({png, "-quality", WEBP_QUALITY, fmt.temp("site/img/{}.webp", p[0])}) { return false }
 	}
 	return true
 }

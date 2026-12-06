@@ -7,6 +7,7 @@
 // worker's, whose loop looks at its contexts each time round (canvas_worker_tick).
 
 #import "std:sync"
+#import "base:intrinsics"
 #import "std:strings"
 #import "wb:base"
 #import "wb:canvas2d"
@@ -68,9 +69,9 @@ gl_notify :: proc "c" (user: rawptr) {
 		return
 	}
 	// (before getContext has its object there is nothing to look at yet: it looks itself, once it has)
-	self := sync.atomic_load(&tok.self)
+	self := intrinsics.atomic_load(&tok.self)
 	if self == 0 { return }
-	t := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := memory.allocator_new(_alloc, WebGL_Token); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{tok.loop, tok.page_id, self, false})
+	t := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{tok.loop, tok.page_id, self, false})
 	host.post(t.loop, gl_pump, t)
 }
 
@@ -78,7 +79,7 @@ gl_notify :: proc "c" (user: rawptr) {
 gl_pump :: proc(data: rawptr) {
 	t := (^WebGL_Token)(data)
 	id, self := t.page_id, t.self
-	memory.allocator_free_ptr(base.process_allocator(), t)
+	memory.free_ptr(t, base.process_allocator())
 	p := page_by_id(id)
 	if p == nil || p.closed { return }
 	o := canvas_obj_of(p, self)
@@ -152,8 +153,8 @@ webgl_destroy :: proc(o: ^Canvas_Obj) {
 	if gl == nil { return }
 	o.gl = nil
 	webgl.wg_destroy(gl.handle)   // (no callback after this returns)
-	memory.allocator_free_ptr(base.process_allocator(), gl.token)
-	memory.allocator_free_ptr(context.allocator, gl)
+	memory.free_ptr(gl.token, base.process_allocator())
+	memory.free_ptr(gl, context.allocator)
 }
 
 // How many contexts the page holds; the oldest goes when there are too many.
@@ -162,7 +163,7 @@ webgl_make_room :: proc(p: ^Page) {
 	cp := canvas_page(p)
 	count := 0
 	oldest: ^Canvas_Obj
-	for b in collections.array_alloc_slice(&cp.all) {
+	for b in collections.array_to_slice(&cp.all) {
 		o := b.ctx_obj
 		if o == nil || o.kind != .WebGL || o.gl == nil || webgl.wg_is_lost(o.gl.handle) != 0 { continue }
 		count += 1
@@ -196,16 +197,16 @@ webgl_make :: proc(c: ^Call, b: ^Canvas_Backing, flags, notify: u32, user: i32, 
 		hang_ms = s.gpu_hang_ms, max_restarts = s.gpu_max_restarts, restart_window_ms = s.gpu_restart_window_ms, idle_exit_ms = s.gpu_idle_exit_ms, keep_rights = s.gpu_keep_rights ? 1 : 0,
 	}
 	// (whole before wg_create: the device's thread may call from then on, a GPU process dying while this context is made; only its object comes later)
-	token := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := memory.allocator_new(_alloc, WebGL_Token); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{p.loop, page_id(p), 0, p.worker != nil})
+	token := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), WebGL_Token{p.loop, page_id(p), 0, p.worker != nil})
 	attrs.notify, attrs.notify_user = gl_notify, token
 	inf: webgl.Info
 	err: [WEBGL_MESSAGE_BYTES]u8
 	err_len: uint
 	h := webgl.wg_create(&attrs, &inf, &err[0], len(err), &err_len)
 	if h == nil {
-		memory.allocator_free_ptr(base.process_allocator(), token)
+		memory.free_ptr(token, base.process_allocator())
 		set_create_error(string(err[:err_len]))
-		log(p, .Warn, (strings.concatenate(context.temp_allocator, []string{"WebGL: ", string(err[:err_len])}) or_else ""))
+		log(p, .Warn, (strings.concatenate([]string{"WebGL: ", string(err[:err_len])}, context.temp_allocator) or_else ""))
 		return 0
 	}
 	b.opaque = flags & 2 == 0
@@ -213,14 +214,14 @@ webgl_make :: proc(c: ^Call, b: ^Canvas_Backing, flags, notify: u32, user: i32, 
 	canvas_backing_alloc(b)
 	o, handle := canvas_new_object(p, c.owner, .WebGL)
 	o.backing, o.alpha = b, flags & 2 != 0
-	gl := memory.allocator_new(context.allocator, WebGL_State)
+	gl := (memory.new(WebGL_State, context.allocator) or_else nil)
 	gl.handle, gl.callback, gl.user, gl.owner, gl.token = h, notify, u32(user), c.owner, token
 	gl.dirty = true   // (what is shown before anything is drawn: the cleared buffer)
 	o.gl = gl
 	b.ctx_obj, b.ctx_handle = o, handle
-	sync.atomic_store(&token.self, handle)
+	intrinsics.atomic_store(&token.self, handle)
 	if p.worker == nil {
-		first_look := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := memory.allocator_new(_alloc, WebGL_Token); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), token^)   // (what a call found no object for)
+		first_look := (proc(_alloc: Allocator, _val: WebGL_Token) -> ^WebGL_Token { _p := (memory.new(WebGL_Token, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(base.process_allocator(), token^)   // (what a call found no object for)
 		host.post(p.loop, gl_pump, first_look)
 	}
 	if len(info) >= 8 * size_of(i32) {
@@ -278,7 +279,7 @@ query :: proc(c: ^Call, ctx: u64, request, text, reply: []u8, has_text: bool) ->
 	if o.backing != nil { canvas_sync(o.backing) }
 	n: i64
 	if has_text {
-		full := memory.allocator_make_slice(context.temp_allocator, u8, int(len(request) + WORD + (len(text) + WORD - 1) &~ (WORD - 1)))
+		full := (memory.make_slice(u8, int(len(request) + WORD + (len(text) + WORD - 1) &~ (WORD - 1)), context.temp_allocator) or_else nil)
 		copy(full, request)
 		(^u32)(raw_data(full[len(request):]))^ = u32(len(text))
 		copy(full[len(request) + WORD:], text)
@@ -299,7 +300,7 @@ WebGL_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -> (i32, Ap
 	if gl == nil { return 0, .None }
 	p := c.page
 	if len(command) < SOURCE_HEADER_WORDS * WORD { return 0, fail(c, .Invalid_Argument, "texImage2D: a bad command") }
-	head := memory.allocator_make_slice(context.temp_allocator, u8, int(len(command) + WORD))
+	head := (memory.make_slice(u8, int(len(command) + WORD), context.temp_allocator) or_else nil)
 	copy(head, command)
 	words := ([^]i32)(raw_data(head))
 	pixels: []u8
@@ -318,7 +319,7 @@ WebGL_upload :: proc(c: ^Call, ctx: u64, command: []u8, source: u64) -> (i32, Ap
 			if px.stride == w * WORD {
 				pixels = px.pixels[:w * h * WORD]
 			} else {
-				tight := memory.allocator_make_slice(context.temp_allocator, u8, int(w * h * WORD))
+				tight := (memory.make_slice(u8, int(w * h * WORD), context.temp_allocator) or_else nil)
 				for y in 0 ..< h { copy(tight[y * w * WORD:][:w * WORD], px.pixels[y * px.stride:]) }
 				pixels = tight
 			}

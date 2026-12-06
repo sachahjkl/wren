@@ -1,5 +1,6 @@
 #module style
 
+#import "base:intrinsics"
 #import "base:runtime"
 mem :: #import "std:memory"
 virtual :: #import "std:os"
@@ -105,7 +106,7 @@ props_init :: proc() {
 			inherited_list[i] = p
 		}
 		for p in Prop { assert((prop_slots[p].group == .Inherited) == inherited_table[p], "an inherited property outside the inherited group, or the reverse") }
-		computed_fields = collections.array_alloc_make(base.permanent_allocator(), Field_Info, 0)
+		computed_fields = collections.array_make(Field_Info, 0, base.permanent_allocator())
 		starts: [Group]int
 		for g in Group {
 			starts[g] = computed_fields.count
@@ -113,10 +114,10 @@ props_init :: proc() {
 			for i in 0 ..< int(st.field_count) {
 				if g == .Main && len(st.names[i]) >= 6 && st.names[i][len(st.names[i]) - 6:] == "_group" { continue }   // (Main: the group pointers)
 				ft := st.types[i]
-				collections.array_alloc_append(&computed_fields, Field_Info{group = g, offset = st.offsets[i], size = ft.size, ti = ft, plain = is_plain(ft), name = st.names[i]})
+				collections.array_append(&computed_fields, Field_Info{group = g, offset = st.offsets[i], size = ft.size, ti = ft, plain = is_plain(ft), name = st.names[i]})
 			}
 		}
-		for g in Group { group_fields[g] = collections.array_alloc_slice(&computed_fields)[starts[g]:g == max(Group) ? computed_fields.count : starts[Group(int(g) + 1)]] }
+		for g in Group { group_fields[g] = collections.array_to_slice(&computed_fields)[starts[g]:g == max(Group) ? computed_fields.count : starts[Group(int(g) + 1)]] }
 		initial_groups_build()
 	})
 }
@@ -180,9 +181,9 @@ group_take :: proc(c: ^Computed, g: Group, alloc: Allocator) {
 	if g == .Main { return }
 	slot := group_slot(c, g)
 	ti := group_type(g)
-	if slot^ == nil { slot^, _ = (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(alloc, ti.size, ti.align); return }
-	data, _ := mem.allocator_allocate_bytes_err(alloc, ti.size, ti.align)   // (overwritten whole)
-	mem.copy_mem(raw_data(data), slot^, ti.size)
+	if slot^ == nil { raw_bytes, _ := mem.allocate_bytes(ti.size, ti.align, alloc); slot^ = raw_data(raw_bytes); return }
+	data, _ := mem.allocate_bytes(ti.size, ti.align, alloc)   // (overwritten whole)
+	intrinsics.mem_copy(raw_data(data), slot^, ti.size)
 	slot^ = raw_data(data)
 }
 
@@ -281,10 +282,10 @@ is_plain :: proc(ti: ^reflect.Type_Info) -> bool {
 // Field access
 
 @(private)
-fa :: #force_inline proc(p: ^$T) -> reflect.Any { return reflect.Any{data = p, id = typeid_of(T)} }
+fa :: #force_inline proc(p: ^$T) -> any { return any{data = p, id = typeid_of(T)} }
 
 // The field(s) holding property `p` in `c`.
-prop_fields :: proc(c: ^Computed, p: Prop) -> (a: reflect.Any, b: reflect.Any) {
+prop_fields :: proc(c: ^Computed, p: Prop) -> (a: any, b: any) {
 	switch p {
 	case .Color_Scheme: return fa(&c.color_scheme), fa(&c.used_scheme)
 	case .Font_Size: return fa(&c.font_size), fa(&c.font_size_src)
@@ -535,7 +536,7 @@ prop_fields :: proc(c: ^Computed, p: Prop) -> (a: reflect.Any, b: reflect.Any) {
 }
 
 @(private)
-field_size :: #force_inline proc(a: reflect.Any) -> int { return reflect.type_info_of(a.id).size }
+field_size :: #force_inline proc(a: any) -> int { return reflect.type_info_of(a.id).size }
 
 // Copies one property from `src` into `dst` (inherit, initial, unset and inheritance itself all use it). Shallow: pointers
 // are shared, which is right inside one `Styled` arena. A property of a group: `dst` owns its group (cx_take,
@@ -544,8 +545,8 @@ copy_prop :: proc(dst, src: ^Computed, p: Prop) {
 	sl := &prop_slots[p]
 	d, s := group_base(dst, sl.group), group_base(src, sl.group)
 	if d == s { return }
-	mem.copy_mem(rawptr(d + sl.off[0]), rawptr(s + sl.off[0]), sl.size[0])
-	if sl.size[1] > 0 { mem.copy_mem(rawptr(d + sl.off[1]), rawptr(s + sl.off[1]), sl.size[1]) }
+	intrinsics.mem_copy(rawptr(d + sl.off[0]), rawptr(s + sl.off[0]), sl.size[0])
+	if sl.size[1] > 0 { intrinsics.mem_copy(rawptr(d + sl.off[1]), rawptr(s + sl.off[1]), sl.size[1]) }
 }
 
 // Value equality of one property.
@@ -637,14 +638,15 @@ deep_clone :: proc(p: rawptr, ti: ^reflect.Type_Info, alloc: Allocator) {
 		s := (^_Raw_Slice)(p)
 		if s.len == 0 || s.data == nil { s.data = nil; s.len = 0; return }
 		n := s.len * v.elem_size
-		data, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(alloc, n, v.elem.align)
-		mem.copy_mem(data, s.data, n)
+		raw_bytes, _ := mem.allocate_bytes(n, v.elem.align, alloc)
+		data := raw_data(raw_bytes)
+		intrinsics.mem_copy(data, s.data, n)
 		s.data = data
 		for i in 0 ..< s.len { deep_clone(rawptr(uintptr(data) + uintptr(i * v.elem_size)), v.elem, alloc) }
 	case reflect.Type_Info_String:
 		s := (^string)(p)
 		if len(s^) == 0 { s^ = ""; return }
-		b := mem.allocator_make_slice(alloc, u8, len(s^))
+		b := (mem.make_slice(u8, len(s^), alloc) or_else nil)
 		copy(b, s^)
 		s^ = string(b)
 	case reflect.Type_Info_Pointer:
@@ -653,8 +655,9 @@ deep_clone :: proc(p: rawptr, ti: ^reflect.Type_Info, alloc: Allocator) {
 		switch v.elem.id {
 		case Computed, Custom_Props: return
 		}
-		data, _ := (proc(_a: Allocator, _sz: int, _al: int) -> (rawptr, mem.Allocator_Error) { _b, _e := mem.allocator_allocate_bytes_err(_a, _sz, _al); return raw_data(_b), _e })(alloc, v.elem.size, v.elem.align)
-		mem.copy_mem(data, pp^, v.elem.size)
+		raw_bytes, _ := mem.allocate_bytes(v.elem.size, v.elem.align, alloc)
+		data := raw_data(raw_bytes)
+		intrinsics.mem_copy(data, pp^, v.elem.size)
 		pp^ = data
 		deep_clone(data, v.elem, alloc)
 	}

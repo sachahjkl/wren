@@ -28,7 +28,7 @@ matrix_is_similarity :: proc "contextless" (m: Matrix) -> bool {
 // submit is dropped (clip masks made since must stay: the context's state names them).
 @(private)
 gpu_discard_pending :: proc(g: ^Gpu) {
-	for c in collections.array_alloc_slice(&g.cmds) { if c.kind == .Clip_Make || c.kind == .Clip_Free { return } }
+	for c in collections.to_slice(&g.cmds) { if c.kind == .Clip_Make || c.kind == .Clip_Free { return } }
 	if g.cmds.count == 0 { return }
 	g.stats.discarded += g.insts.count
 	gpu_drop_pending(g)
@@ -84,7 +84,7 @@ gpu_clear_rect :: proc(c: ^Context, x, y, w, h: f64) {
 	// the whole canvas, nothing clipping it: a clear
 	if d.clip_id == 0 && d.bx0 == 0 && d.by0 == 0 && d.bx1 == g.w && d.by1 == g.h && gm.box[0] <= 0 && gm.box[1] <= 0 && gm.box[2] >= f64(g.w) && gm.box[3] >= f64(g.h) && abs(gm.inv[1]) < 1e-9 && abs(gm.inv[2]) < 1e-9 {
 		gpu_discard_pending(g)
-		collections.array_alloc_append(&g.cmds, Gpu_Cmd{kind = .Clear, color = {0, 0, 0, g.opaque ? 1 : 0}})
+		collections.append(&g.cmds, Gpu_Cmd{kind = .Clear, color = {0, 0, 0, g.opaque ? 1 : 0}})
 		g.stats.cmds += 1
 		return
 	}
@@ -100,10 +100,10 @@ gpu_clear_rect :: proc(c: ^Context, x, y, w, h: f64) {
 gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 	g := c.gpu
 	gpu_begin(g)
-	polys := collections.array_alloc_make(context.temp_allocator, [][2]f64, c.flat.subs.count)
-	for sp in collections.array_alloc_slice(&c.flat.subs) {
-		pts := collections.array_alloc_slice(&c.flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.array_alloc_append(&polys, pts) }
+	polys := collections.array_make([][2]f64, c.flat.subs.count, context.temp_allocator)
+	for sp in collections.to_slice(&c.flat.subs) {
+		pts := collections.to_slice(&c.flat.pts)[sp.start:sp.end]
+		if len(pts) >= 2 { collections.append(&polys, pts) }
 	}
 	if polys.count == 0 { return }
 	idx, src, pok := gpu_paint_of(c, paint)
@@ -115,7 +115,7 @@ gpu_fill_flat :: proc(c: ^Context, rule: Fill_Rule, paint: ^Paint) {
 			gm, ok = geom_device_rect(x0, y0, x1, y1), true
 		}
 	}
-	if !ok { gm, ok = geom_polys(g, collections.array_alloc_slice(&polys), rule) }
+	if !ok { gm, ok = geom_polys(g, collections.to_slice(&polys), rule) }
 	if !ok { return }
 	gpu_maybe_replace(c, &gm, paint)
 	gpu_draw(c, geoms_of(&gm), idx, src)
@@ -185,10 +185,10 @@ gpu_fill_path :: proc(c: ^Context, p: ^Path, m: Matrix, rule: Fill_Rule, paint: 
 gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 	g := c.gpu
 	gpu_begin(g)
-	list := collections.array_alloc_make(context.temp_allocator, [][2]f64, polys.ends.count)
+	list := collections.array_make([][2]f64, polys.ends.count, context.temp_allocator)
 	start := 0
-	for e in collections.array_alloc_slice(&polys.ends) {
-		if e - start >= 2 { collections.array_alloc_append(&list, collections.array_alloc_slice(&polys.pts)[start:e]) }
+	for e in collections.to_slice(&polys.ends) {
+		if e - start >= 2 { collections.append(&list, collections.to_slice(&polys.pts)[start:e]) }
 		start = e
 	}
 	if list.count == 0 { return }
@@ -200,7 +200,7 @@ gpu_fill_polys :: proc(c: ^Context, polys: ^Polys, paint: ^Paint) {
 	if list.count == 1 && len(list.data[0]) == 4 {
 		gm, ok = rotated_rect_geom(list.data[0])
 	}
-	if !ok { gm, ok = geom_polys(g, collections.array_alloc_slice(&list), .Nonzero) }
+	if !ok { gm, ok = geom_polys(g, collections.to_slice(&list), .Nonzero) }
 	if !ok { return }
 	gpu_draw(c, geoms_of(&gm), idx, src)
 	gpu_after(c)
@@ -238,9 +238,9 @@ gpu_mask_release :: proc(m: ^Gpu_Mask) {
 	m.refs -= 1
 	if m.refs > 0 { return }
 	if m.gpu != nil && m.epoch == m.gpu.clip_epoch {
-		collections.array_alloc_append(&m.gpu.cmds, Gpu_Cmd{kind = .Clip_Free, id = m.id})
+		collections.append(&m.gpu.cmds, Gpu_Cmd{kind = .Clip_Free, id = m.id})
 	}
-	memory.allocator_free_ptr(context.allocator, m)
+	memory.free(m, context.allocator)
 }
 
 gpu_mask_retain :: proc(m: ^Gpu_Mask) -> ^Gpu_Mask {
@@ -255,14 +255,14 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 	gpu_begin(g)
 	old := c.state.clip
 	bx0, by0, bx1, by1 := draw_bounds(c)
-	polys := collections.array_alloc_make(context.temp_allocator, [][2]f64, c.flat.subs.count)
-	for sp in collections.array_alloc_slice(&c.flat.subs) {
-		pts := collections.array_alloc_slice(&c.flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.array_alloc_append(&polys, pts) }
+	polys := collections.array_make([][2]f64, c.flat.subs.count, context.temp_allocator)
+	for sp in collections.to_slice(&c.flat.subs) {
+		pts := collections.to_slice(&c.flat.pts)[sp.start:sp.end]
+		if len(pts) >= 2 { collections.append(&polys, pts) }
 	}
 	nx0, ny0, nx1, ny1 := 0, 0, 0, 0   // an empty path clips everything away
 	b := [4]f64{math.INF_F64, math.INF_F64, -math.INF_F64, -math.INF_F64}
-	for p in collections.array_alloc_slice(&polys) {
+	for p in collections.to_slice(&polys) {
 		bb := box_of_points(p)
 		b = {min(b[0], bb[0]), min(b[1], bb[1]), max(b[2], bb[2]), max(b[3], bb[3])}
 	}
@@ -271,7 +271,7 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 		nx0, ny0 = max(bx0, int(math.floor(b[0]))), max(by0, int(math.floor(b[1])))
 		nx1, ny1 = min(bx1, int(math.ceiling(b[2]))), min(by1, int(math.ceiling(b[3])))
 	}
-	cl := memory.allocator_new(context.allocator, Clip)
+	cl := (memory.new(Clip, context.allocator) or_else nil)
 	cl.refs = 1
 	if nx0 < nx1 && ny0 < ny1 {
 		cl.x0, cl.y0, cl.x1, cl.y1 = nx0, ny0, nx1, ny1
@@ -285,19 +285,19 @@ gpu_clip :: proc(c: ^Context, rule: Fill_Rule) {
 		if aligned {
 			// a pixel-aligned rectangle: the scissor says it all, the old mask (if any) stays in force
 			cl.gmask = gpu_mask_retain(old_mask)
-		} else if gm, ok := geom_polys(g, collections.array_alloc_slice(&polys), rule); ok {
+		} else if gm, ok := geom_polys(g, collections.to_slice(&polys), rule); ok {
 			id := g.next_clip
 			g.next_clip += 1
-			cl.gmask = memory.allocator_new(context.allocator, Gpu_Mask)
+			cl.gmask = (memory.new(Gpu_Mask, context.allocator) or_else nil)
 			cl.gmask^ = Gpu_Mask{refs = 1, id = id, epoch = g.clip_epoch, gpu = g}
 			box := [4]f32{f32(nx0), f32(ny0), f32(nx1), f32(ny1)}
 			// (the paint of a mask instance is never read, but its index must exist)
 			inst := gpu_make_inst(g, &gm, gpu_paint_add(g, Gpu_Paint{kind = GP_SOLID}), 0, 1, false, old_mask != nil, box)
 			inst.ids[0] |= GF_MASK_OUT
 			first := g.insts.count
-			collections.array_alloc_append(&g.insts, inst)
+			collections.append(&g.insts, inst)
 			g.stats.insts += 1
-			collections.array_alloc_append(&g.cmds, Gpu_Cmd{kind = .Clip_Make, id = id, clip = old_mask != nil ? old_mask.id : 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, first = first, count = 1})
+			collections.append(&g.cmds, Gpu_Cmd{kind = .Clip_Make, id = id, clip = old_mask != nil ? old_mask.id : 0, box = {i32(nx0), i32(ny0), i32(nx1), i32(ny1)}, first = first, count = 1})
 		} else {
 			cl.x0, cl.y0, cl.x1, cl.y1 = 0, 0, 0, 0
 		}
@@ -327,7 +327,7 @@ gpu_draw_image :: proc(c: ^Context, src: Gpu_Source, sx, sy, sw, sh, dx, dy, dw,
 		gpu_flush_readers(g)
 		x0, y0 := int(math.floor(sx)) - 1, int(math.floor(sy)) - 1
 		x1, y1 := int(math.ceiling(sx + sw)) + 1, int(math.ceiling(sy + sh)) + 1
-		collections.array_alloc_append(&g.cmds, Gpu_Cmd{kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
+		collections.append(&g.cmds, Gpu_Cmd{kind = .Snapshot, box = {i32(x0), i32(y0), i32(x1), i32(y1)}})
 		si = GPU_SRC_SNAPSHOT
 		size = {g.w, g.h}
 	} else {
@@ -369,8 +369,8 @@ gpu_put_pixels :: proc(c: ^Context, pix: []u8, x, y, w, h: int) {
 	// a block that is the whole canvas replaces everything: earlier work is moot
 	if x == 0 && y == 0 && w == g.w && h == g.h { gpu_discard_pending(g) }
 	off := g.pixels.count
-	collections.array_alloc_append_slice(&g.pixels, pix[:w * h * 4])
-	collections.array_alloc_append(&g.cmds, Gpu_Cmd{kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
+	collections.append_slice(&g.pixels, pix[:w * h * 4])
+	collections.append(&g.cmds, Gpu_Cmd{kind = .Put, box = {i32(x), i32(y), i32(w), i32(h)}, pix = off})
 	if g.pixels.count > GPU_PENDING_PIXELS_MAX_BYTES { gpu_flush(g) }
 }
 
@@ -405,14 +405,14 @@ gpu_get_image_data :: proc(c: ^Context, x, y, w, h: int, out: []u8) {
 	}
 	g := c.gpu
 	gpu_flush(g)
-	buf := memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+	buf := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 	if g.read_cache != nil && g.read_cache_version == g.version && g.last_read == {x, y, w, h} && len(g.read_cache) == len(buf) {
 		copy(buf, g.read_cache)
 	} else {
 		if !g.host.read(g.host.user, g, x, y, w, h, buf) { for i in 0 ..< len(out) { out[i] = 0 }; return }
 		if w * h <= 1 << 22 {
-			memory.allocator_free_slice(context.allocator, g.read_cache)
-			g.read_cache = memory.allocator_make_slice(context.allocator, u8, len(buf))
+			memory.free(g.read_cache, context.allocator)
+			g.read_cache = (memory.make_slice(u8, len(buf), context.allocator) or_else nil)
 			copy(g.read_cache, buf)
 			g.read_cache_version, g.last_read = g.version, {x, y, w, h}
 		}
@@ -429,7 +429,7 @@ gpu_bitmap :: proc(c: ^Context) -> ^Bitmap {
 	if g.mirror_ok && g.mirror == g.version && len(c.bmp.pix) == g.w * g.h * 4 { return c.bmp }
 	gpu_flush(g)
 	if len(c.bmp.pix) != g.w * g.h * 4 {
-		pix, err := memory.allocator_make_slice_err(context.allocator, u8, g.w * g.h * 4)
+		pix, err := memory.make_slice(u8, g.w * g.h * 4, context.allocator)
 		if err != .None { return nil }
 		c.bmp.pix = pix
 		c.bmp.allocator = context.allocator
@@ -445,7 +445,7 @@ gpu_to_software :: proc(c: ^Context) {
 	if g == nil { return }
 	have := gpu_bitmap(c) != nil
 	if !have {
-		pix, err := memory.allocator_make_slice_err(context.allocator, u8, g.w * g.h * 4)
+		pix, err := memory.make_slice(u8, g.w * g.h * 4, context.allocator)
 		if err == .None { c.bmp.pix = pix; c.bmp.allocator = context.allocator }
 		if c.bmp.opaque { bitmap_reset_contents(c.bmp) }
 	}
@@ -454,10 +454,10 @@ gpu_to_software :: proc(c: ^Context) {
 		if cl == nil || cl.gmask == nil { return }
 		g := c.gpu
 		if cl.gmask.epoch == g.clip_epoch && cl.x1 > cl.x0 && cl.y1 > cl.y0 && g.host.read_mask != nil {
-			full := memory.allocator_make_slice(context.temp_allocator, u8, g.w * g.h)
+			full := (memory.make_slice(u8, g.w * g.h, context.temp_allocator) or_else nil)
 			if g.host.read_mask(g.host.user, g, cl.gmask.id, full) {
 				w := cl.x1 - cl.x0
-				cl.mask = memory.allocator_make_slice(context.allocator, u8, int(w * (cl.y1 - cl.y0)))
+				cl.mask = (memory.make_slice(u8, int(w * (cl.y1 - cl.y0)), context.allocator) or_else nil)
 				for y in cl.y0 ..< cl.y1 { copy(cl.mask[(y - cl.y0) * w:][:w], full[y * g.w + cl.x0:][:w]) }
 			}
 		}
@@ -465,15 +465,15 @@ gpu_to_software :: proc(c: ^Context) {
 		gpu_mask_release(cl.gmask)
 		cl.gmask = nil
 	}
-	seen := collections.array_alloc_make(context.temp_allocator, ^Clip, 0)
+	seen := collections.array_make(^Clip, 0, context.temp_allocator)
 	visit :: proc(c: ^Context, cl: ^Clip, seen: ^collections.Array(^Clip)) {
 		if cl == nil { return }
-		for s in collections.array_alloc_slice(seen) { if s == cl { return } }
-		collections.array_alloc_append(seen, cl)
+		for s in collections.to_slice(seen) { if s == cl { return } }
+		collections.append(seen, cl)
 		convert(c, cl)
 	}
 	visit(c, c.state.clip, &seen)
-	for &s in collections.array_alloc_slice(&c.stack) { visit(c, s.clip, &seen) }
+	for &s in collections.to_slice(&c.stack) { visit(c, s.clip, &seen) }
 	gpu_flush(g)
 	c.gpu = nil
 	gpu_destroy(g)
@@ -500,13 +500,13 @@ glyph_shapes: collections.Map(Glyph_Key, ^Shape_Blob)
 
 // Forgets the glyph shapes (the fonts changed).
 gpu_glyphs_clear :: proc() {
-	for _me0 in glyph_shapes.entries { if _me0.state != .Occupied do continue; b := _me0.value; memory.allocator_free_slice(context.allocator, b.heap); memory.allocator_free_ptr(context.allocator, b) }
-	collections.map_alloc_clear(&glyph_shapes)
+	for _me0 in glyph_shapes.entries { if _me0.state != .Occupied do continue; b := _me0.value; memory.free(b.heap, context.allocator); memory.free(b, context.allocator) }
+	collections.clear(&glyph_shapes)
 }
 
 gpu_glyphs_destroy :: proc() {
 	gpu_glyphs_clear()
-	collections.map_alloc_destroy(&glyph_shapes)
+	collections.destroy(&glyph_shapes)
 	glyph_shapes = nil
 }
 
@@ -517,27 +517,27 @@ glyph_blob :: proc(c: ^Context, face: u64, gid: u16, outline: ^Path, px: f64) ->
 	g := c.gpu
 	bucket := u8(clamp(int(math.ceiling(math.log2(max(px, 1)) * 2)), 0, 60))
 	key := Glyph_Key{face, gid, bucket}
-	if b, ok := collections.map_alloc_get(&glyph_shapes, key); ok { g.stats.glyph_hits += 1; return b }
+	if b, ok := collections.get(&glyph_shapes, key); ok { g.stats.glyph_hits += 1; return b }
 	if glyph_shapes.count >= g.opts.glyph_cache_entries { gpu_glyphs_clear() }
 	upper := math.pow(2, f64(bucket) * 0.5)
 	lower := upper * 0.70710678
 	flat := Flat{}
 	defer flat_destroy(&flat)
 	path_flatten(outline, IDENTITY, 0.04 / upper, &flat)
-	polys := collections.array_alloc_make(context.temp_allocator, [][2]f64, flat.subs.count)
-	for sp in collections.array_alloc_slice(&flat.subs) {
-		pts := collections.array_alloc_slice(&flat.pts)[sp.start:sp.end]
-		if len(pts) >= 2 { collections.array_alloc_append(&polys, pts) }
+	polys := collections.array_make([][2]f64, flat.subs.count, context.temp_allocator)
+	for sp in collections.to_slice(&flat.subs) {
+		pts := collections.to_slice(&flat.pts)[sp.start:sp.end]
+		if len(pts) >= 2 { collections.append(&polys, pts) }
 	}
-	tmp := collections.array_alloc_make(context.temp_allocator, [4]u32, 64)
-	_, nb, bounds, ok := shape_build(&tmp, collections.array_alloc_slice(&polys), {}, f32(1.0 / lower), g.opts.max_shape_edges)
-	blob := memory.allocator_new(context.allocator, Shape_Blob)
+	tmp := collections.array_make([4]u32, 64, context.temp_allocator)
+	_, nb, bounds, ok := shape_build(&tmp, collections.to_slice(&polys), {}, f32(1.0 / lower), g.opts.max_shape_edges)
+	blob := (memory.new(Shape_Blob, context.allocator) or_else nil)
 	if ok {
-		blob.heap = memory.allocator_make_slice(context.allocator, [4]u32, tmp.count)
-		copy(blob.heap, collections.array_alloc_slice(&tmp))
+		blob.heap = (memory.make_slice([4]u32, tmp.count, context.allocator) or_else nil)
+		copy(blob.heap, collections.to_slice(&tmp))
 		blob.bands, blob.bounds = nb, bounds
 	}
-	collections.map_alloc_set(&glyph_shapes, key, blob)
+	collections.set(&glyph_shapes, key, blob)
 	g.stats.glyph_builds += 1
 	return blob
 }
@@ -549,9 +549,9 @@ gpu_fill_text :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, paint: ^Paint)
 	e := &c.text
 	idx, src, pok := gpu_paint_of(c, paint)
 	if !pok { return }
-	geoms := collections.array_alloc_make(context.temp_allocator, Gpu_Geom, lo.glyphs.count)
+	geoms := collections.array_make(Gpu_Geom, lo.glyphs.count, context.temp_allocator)
 	big, _ := matrix_scales(c.state.ctm)
-	for gl in collections.array_alloc_slice(&lo.glyphs) {
+	for gl in collections.to_slice(&lo.glyphs) {
 		o := e.outline(e.user, gl.face, gl.gid)
 		if o == nil || path_is_empty(o) { continue }
 		gm := matrix_mul(c.state.ctm, matrix_mul(matrix_translate(ox + f64(gl.x) * k, oy + f64(gl.y)), matrix_scale(f64(lo.size) * k, -f64(lo.size))))
@@ -566,9 +566,9 @@ gpu_fill_text :: proc(c: ^Context, lo: ^Laid_Out, ox, oy, k: f64, paint: ^Paint)
 			kind = GG_SHAPE, geom = bb, inv = {f32(inv.a), f32(inv.b), f32(inv.c), f32(inv.d)}, inv_t = {f32(inv.e), f32(inv.f)},
 			scale = 1, box = box_of_points(cs[:]), blob = blob,
 		}
-		collections.array_alloc_append(&geoms, geom)
+		collections.append(&geoms, geom)
 	}
 	if geoms.count == 0 { return }
-	gpu_draw(c, collections.array_alloc_slice(&geoms), idx, src)
+	gpu_draw(c, collections.to_slice(&geoms), idx, src)
 	gpu_after(c)
 }

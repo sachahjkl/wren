@@ -20,8 +20,8 @@ thread :: #import "std:threads"
 
 @(private = "file")
 read :: proc(t: ^testing.T, name: string) -> []byte {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, fmt.printf_alloc(context.temp_allocator, "examples/site/images/%s", fmt.value(name)))
-	testing.expectf(t, err == .None, "read %s", fmt.value(name))
+	data, err := os.read_entire_file(fmt.temp("examples/site/images/{}", name), context.allocator)
+	testing.expectf(t, err == .None, "read {}", name)
 	return data
 }
 
@@ -43,7 +43,7 @@ near :: proc(a, b: [4]u8, tol: int) -> bool {
 @(private = "file")
 decode_file :: proc(t: ^testing.T, name: string, o: Decode_Options = Decode_Options{}) -> (^Image, Info, Error) {
 	data := read(t, name)
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	op := o
 	if op.limits.max_pixels == 0 { op.limits = LIMITS_DEFAULT }
 	return decode_now(data, op)
@@ -85,15 +85,15 @@ still_formats :: proc(t: ^testing.T) {
 	for c in cases {
 		img, info, err := decode_file(t, c.name)
 		defer image_destroy(img)
-		testing.expectf(t, err == .None, "%s: %v", fmt.value(c.name), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(err)))
+		testing.expectf(t, err == .None, "{}: {}", c.name, (proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Empty: return "Empty"; case .Unknown_Format: return "Unknown_Format"; case .Unsupported_Format: return "Unsupported_Format"; case .Codec_Missing: return "Codec_Missing"; case .Too_Many_Bytes: return "Too_Many_Bytes"; case .Too_Large_Dimension: return "Too_Large_Dimension"; case .Too_Many_Pixels: return "Too_Many_Pixels"; case .Too_Many_Frames: return "Too_Many_Frames"; case .Too_Much_Memory: return "Too_Much_Memory"; case .Corrupt: return "Corrupt"; case .Platform: return "Platform"; case .Cancelled: return "Cancelled"; case .Too_Complex: return "Too_Complex"; case .Internal: return "Internal"; }; return "" })(err))
 		if err != .None { continue }
-		testing.expectf(t, info.format == c.format, "%s: format %v", fmt.value(c.name), fmt.value((proc "contextless" (_v: Format) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Png: return "Png"; case .Jpeg: return "Jpeg"; case .Gif: return "Gif"; case .Webp: return "Webp"; case .Bmp: return "Bmp"; case .Ico: return "Ico"; case .Tiff: return "Tiff"; case .Avif: return "Avif"; case .Heif: return "Heif"; case .Svg: return "Svg"; }; return "" })(info.format)))
-		testing.expectf(t, img.width == c.w && img.height == c.h && info.width == c.w && info.height == c.h, "%s: %dx%d", fmt.value(c.name), fmt.value(img.width), fmt.value(img.height))
-		testing.expectf(t, img.stride == c.w * 4 && len(img.frames) == 1 && len(img.frames[0].pixels) == c.w * c.h * 4, "%s: layout", fmt.value(c.name))
+		testing.expectf(t, info.format == c.format, "{}: format {}", c.name, (proc "contextless" (_v: Format) -> string { #partial switch _v { case .Unknown: return "Unknown"; case .Png: return "Png"; case .Jpeg: return "Jpeg"; case .Gif: return "Gif"; case .Webp: return "Webp"; case .Bmp: return "Bmp"; case .Ico: return "Ico"; case .Tiff: return "Tiff"; case .Avif: return "Avif"; case .Heif: return "Heif"; case .Svg: return "Svg"; }; return "" })(info.format))
+		testing.expectf(t, img.width == c.w && img.height == c.h && info.width == c.w && info.height == c.h, "{}: {}x{}", c.name, img.width, img.height)
+		testing.expectf(t, img.stride == c.w * 4 && len(img.frames) == 1 && len(img.frames[0].pixels) == c.w * c.h * 4, "{}: layout", c.name)
 		for y in 0 ..< c.h {
 			for x in 0 ..< c.w {
 				if !near(pixel(img, 0, x, y), c.color, c.tol) {
-					testing.expectf(t, false, "%s: pixel %d,%d is %v, want %v", fmt.value(c.name), fmt.value(x), fmt.value(y), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(pixel(img, 0, x, y)[0]), fmt.value(pixel(img, 0, x, y)[1]), fmt.value(pixel(img, 0, x, y)[2]), fmt.value(pixel(img, 0, x, y)[3]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(c.color[0]), fmt.value(c.color[1]), fmt.value(c.color[2]), fmt.value(c.color[3]))))
+					testing.expectf(t, false, "{}: pixel {},{} is {}, want {}", c.name, x, y, fmt.temp("[{}, {}, {}, {}]", pixel(img, 0, x, y)[0], pixel(img, 0, x, y)[1], pixel(img, 0, x, y)[2], pixel(img, 0, x, y)[3]), fmt.temp("[{}, {}, {}, {}]", c.color[0], c.color[1], c.color[2], c.color[3]))
 					break
 				}
 			}
@@ -113,7 +113,7 @@ jpeg_orientation :: proc(t: ^testing.T) {
 	testing.expect(t, near(pixel(img, 0, 5, 2), {255, 0, 0, 255}, 40), "red on top after the 90 degree turn")
 	testing.expect(t, near(pixel(img, 0, 5, 17), {0, 0, 255, 255}, 40), "blue at the bottom")
 	data := read(t, "orient6.jpg")
-	defer memory.allocator_free_slice(context.allocator, data)
+	defer memory.free(data, context.allocator)
 	pi, perr := probe_now(data, opts())
 	testing.expect(t, perr == .None && pi.width == 10 && pi.height == 20, "the probe already knows the upright size")
 }
@@ -231,7 +231,7 @@ reduced_decode :: proc(t: ^testing.T) {
 	w, h, r := reduced_size(1000, 500, 100, 100, 0.5)
 	testing.expect(t, r && w == 200 && h == 100, "aspect ratio kept, covering the target")
 	turned, tw, th := apply_orientation([]u8{1, 0, 0, 0, 2, 0, 0, 0}, 2, 1, 8)
-	defer memory.allocator_free_slice(context.allocator, turned)
+	defer memory.free(turned, context.allocator)
 	testing.expect(t, tw == 1 && th == 2 && turned[0] == 2 && turned[4] == 1, "orientation 8: 90 degrees counter-clockwise")
 }
 
@@ -251,11 +251,11 @@ decoding_threads :: proc(t: ^testing.T) {
 	decoder_start(1, idle_ms = DECODER_TEST_IDLE_MS)   // (idle threads end: checked at the end)
 	defer decoder_stop()
 	st: Pool_Test
-	defer { for j in collections.array_alloc_slice(&st.done) { job_free(j) }; collections.array_alloc_destroy(&st.done); collections.array_alloc_destroy(&st.order) }
+	defer { for j in collections.to_slice(&st.done) { job_free(j) }; collections.destroy(&st.done); collections.destroy(&st.order) }
 	port := port_open(&loop, proc(user: rawptr, j: ^Job) {
 		s := (^Pool_Test)(user)
-		collections.array_alloc_append(&s.done, j)
-		collections.array_alloc_append(&s.order, j.tag)
+		collections.append(&s.done, j)
+		collections.append(&s.order, j.tag)
 	}, rawptr(&st))
 	testing.expect(t, port != 0, "port")
 	blob := blob_make(read(t, "anim.gif"))
@@ -268,8 +268,8 @@ decoding_threads :: proc(t: ^testing.T) {
 	decoder_hold(false)
 	for st.done.count < 6 { host.loop_wait(&loop) }   // each finished job posts to the loop: the wait always ends
 	testing.expect_value(t, st.done.count, 6)
-	for j in collections.array_alloc_slice(&st.done) { testing.expect(t, j.err == .None && j.image != nil && len(j.image.frames) == 3, "decoded on a thread") }
-	testing.expect(t, slice.equal(collections.array_alloc_slice(&st.order), []u64{5, 4, 3, 2, 1, 0}), fmt.printf_alloc(context.temp_allocator, "highest priority first, the cancelled job never (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(st.order.count)))))
+	for j in collections.to_slice(&st.done) { testing.expect(t, j.err == .None && j.image != nil && len(j.image.frames) == 3, "decoded on a thread") }
+	testing.expect(t, slice.equal(collections.to_slice(&st.order), []u64{5, 4, 3, 2, 1, 0}), fmt.temp("highest priority first, the cancelled job never ({})", fmt.temp("[len={}]", st.order.count)))
 	// a closed port gets nothing more, and its pending jobs are freed
 	decoder_hold(true)
 	for i in 0 ..< 4 { submit(port, job_make(.Probe, blob, opts(), tag = u64(10 + i))) }
@@ -291,7 +291,7 @@ decoding_threads :: proc(t: ^testing.T) {
 	nothing: Nothing
 	testing.expect(t, base.await(&nothing, proc(_: ^Nothing) -> bool { return decoder_threads() == 0 }), "the idle thread ended")
 	testing.expect_value(t, decoder_threads(), 0)
-	port2 := port_open(&loop, proc(user: rawptr, j: ^Job) { collections.array_alloc_append(&(^Pool_Test)(user).done, j) }, rawptr(&st))
+	port2 := port_open(&loop, proc(user: rawptr, j: ^Job) { collections.append(&(^Pool_Test)(user).done, j) }, rawptr(&st))
 	before := st.done.count
 	testing.expect(t, submit(port2, job_make(.Decode, blob, opts(), tag = 50)) != 0)
 	for st.done.count == before { host.loop_wait(&loop) }
@@ -310,7 +310,7 @@ optional_codecs_asked_after_the_probe :: proc(t: ^testing.T) {
 	decoder_start(1)
 	defer decoder_stop()
 	heif := codec_supported(.Heif)
-	testing.expect(t, sync.atomic_load(&codecs.probed), "the answer came after the probe")
+	testing.expect(t, codecs.probed.load(.Acquire), "the answer came after the probe")
 	testing.expect_value(t, heif, codecs.heif)
 }
 
@@ -324,8 +324,8 @@ a_submit_does_not_wait_for_the_codecs_probe :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&decoder_tests)
 	codecs = {}
 	gate: Gate
-	sync.atomic_store(&probe_gate, &gate)
-	defer sync.atomic_store(&probe_gate, nil)
+	probe_gate.store(&gate, .Release)
+	defer probe_gate.store(nil, .Release)
 	decoder_start(2)
 	defer decoder_stop()
 	sync.sema_wait(&gate.entered)
@@ -337,10 +337,10 @@ a_submit_does_not_wait_for_the_codecs_probe :: proc(t: ^testing.T) {
 		thread.yield()
 	}
 	testing.expect(t, free_now, "the pool's lock is free during the probe")
-	testing.expect(t, !sync.atomic_load(&codecs.probed), "the probe is still held")
+	testing.expect(t, !codecs.probed.load(.Acquire), "the probe is still held")
 	sync.sema_post(&gate.release)
 	testing.expect(t, !codec_supported(.Heif) || codecs.heif, "the answer comes after the probe")
-	testing.expect(t, sync.atomic_load(&codecs.probed), "the probe ended")
+	testing.expect(t, codecs.probed.load(.Acquire), "the probe ended")
 }
 
 // The ownership of a job, in the orders that used to free one twice: the cache keeps a pointer to the job it submitted (to cancel it or to
@@ -408,12 +408,12 @@ job_cancelled_after_its_port_closed_while_running :: proc(t: ^testing.T) {
 	blob := blob_make(read(t, "red.png"))
 	defer blob_release(blob)
 	g: Gate
-	sync.atomic_store(&decode_gate, &g)
+	decode_gate.store(&g, .Release)
 	j := submit(port, job_make(.Decode, blob, opts()))
 	testing.expect(t, j != 0)
 	sync.sema_wait(&g.entered)
 	port_close(port)
-	sync.atomic_store(&decode_gate, nil)
+	decode_gate.store(nil, .Release)
 	sync.sema_post(&g.release)
 	wait_idle()
 	job_cancel(j)
@@ -487,34 +487,34 @@ jobs_cancelled_at_random_moments :: proc(t: ^testing.T) {
 	port := port_open(&loop, on_done, rawptr(&st))
 	rng: u64 = 88172645463325252
 	next :: proc(r: ^u64) -> u64 { r^ ~= r^ << 13; r^ ~= r^ >> 7; r^ ~= r^ << 17; return r^ }
-	held := collections.array_alloc_make(context.allocator, Job_Id, 0)
-	defer collections.array_alloc_destroy(&held)
+	held := collections.array_make(Job_Id, 0, context.allocator)
+	defer collections.destroy(&held)
 	for round in 0 ..< 150 {
 		for _ in 0 ..< 6 {
 			kind := next(&rng) % 3 == 0 ? Job_Kind.Probe : Job_Kind.Decode
 			id := submit(port, job_make(kind, blob, opts(), priority = i32(next(&rng) % 5)))
 			testing.expect(t, id != 0)
-			collections.array_alloc_append(&held, id)
+			collections.append(&held, id)
 		}
 		switch next(&rng) % 4 {
 		case 0: host.run_ready(&loop)                        // deliver what has finished
 		case 1: wait_some_started()
-		case 2: for id in collections.array_alloc_slice(&held) { job_set_priority(id, 9) }
+		case 2: for id in collections.to_slice(&held) { job_set_priority(id, 9) }
 		case: 
 		}
 		// the holder lets go of some, whatever state they are in, and again of some it already let go of or was delivered
-		for id in collections.array_alloc_slice(&held) { if next(&rng) % 3 == 0 { job_cancel(id) } }
-		if next(&rng) % 5 == 0 { for id in collections.array_alloc_slice(&held) { job_cancel(id) } }
+		for id in collections.to_slice(&held) { if next(&rng) % 3 == 0 { job_cancel(id) } }
+		if next(&rng) % 5 == 0 { for id in collections.to_slice(&held) { job_cancel(id) } }
 		if round % 37 == 36 {
 			port_close(port)   // jobs in every state; the holder cancels them afterwards, as the cache does at shutdown
-			for id in collections.array_alloc_slice(&held) { job_cancel(id) }
-			collections.array_alloc_clear(&held)
+			for id in collections.to_slice(&held) { job_cancel(id) }
+			collections.clear(&held)
 			port = port_open(&loop, on_done, rawptr(&st))
 		}
-		if held.count > 200 { collections.array_alloc_clear(&held) }
+		if held.count > 200 { collections.clear(&held) }
 	}
 	port_close(port)
-	for id in collections.array_alloc_slice(&held) { job_cancel(id) }
+	for id in collections.to_slice(&held) { job_cancel(id) }
 	wait_idle()
 	host.run_ready(&loop)
 	sync.mutex_lock(&dec.mu)

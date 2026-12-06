@@ -34,13 +34,13 @@ style_sheets_resolve_against_the_base_url :: proc(t: ^testing.T) {
 	sync_styles(p)
 	owner := dom.find_first_by_tag(p.doc, "style")
 	found := false
-	for s in collections.array_alloc_slice(&p.engine.sheets) {
+	for s in collections.array_to_slice(&p.engine.sheets) {
 		if s.owner != owner { continue }
 		found = true
-		testing.expectf(t, s.base_url == "https://www.example.test/a/", "the sheet's base: %q", fmt.value(s.base_url))
+		testing.expectf(t, s.base_url == "https://www.example.test/a/", "the sheet's base: {:q}", s.base_url)
 		abs, ok := resolve_against("//fonts.example.test/x.ttf", s.base_url)
-		defer memory.allocator_free_string(context.allocator, abs)
-		testing.expectf(t, ok && abs == "https://fonts.example.test/x.ttf", "a scheme-relative source: %q", fmt.value(abs))
+		defer memory.free_string(abs, context.allocator)
+		testing.expectf(t, ok && abs == "https://fonts.example.test/x.ttf", "a scheme-relative source: {:q}", abs)
 	}
 	testing.expect(t, found, "the <style> sheet is registered")
 }

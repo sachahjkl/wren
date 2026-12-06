@@ -17,7 +17,7 @@ storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {
 	for key in ([]string{"https://a.example", "http://127.0.0.1:8765", "https://a.example:8443^https://b.example", "https://[::1]:3000^null"}) {
 		name := filepath.base_name(area_path(&m, key))
 		back, ok := key_of_file(name, ".wls")
-		testing.expect(t, ok && back == key, fmt.printf_alloc(context.temp_allocator, "%q came back as %q", fmt.value(key), fmt.value(back)))
+		testing.expect(t, ok && back == key, fmt.temp("{:q} came back as {:q}", key, back))
 	}
 	_, ok := key_of_file("plain.txt", ".wls")
 	testing.expect(t, !ok, "another extension")
@@ -31,7 +31,7 @@ storage_keys_round_trip_through_file_names :: proc(t: ^testing.T) {
 @(test)
 site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/wren_sites_test", fmt.value(base.temp_dir(context.temp_allocator)))
+	dir := fmt.temp("{}/wren_sites_test", base.temp_dir(context.temp_allocator))
 	base.remove_tree(dir)
 	m: Storage_Manager
 	storage_manager_init(&m, nil, nil, dir)
@@ -79,7 +79,7 @@ site_data_is_listed_and_cleared_by_type :: proc(t: ^testing.T) {
 local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 	test_pages(t)
 	for persisted in ([]bool{true, false}) {
-		dir := fmt.printf_alloc(context.temp_allocator, "%s/wren_images_test_%v", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(persisted))
+		dir := fmt.temp("{}/wren_images_test_{}", base.temp_dir(context.temp_allocator), persisted)
 		base.remove_tree(dir)
 		m: Storage_Manager
 		storage_manager_init(&m, nil, nil, persisted ? dir : "")
@@ -110,16 +110,16 @@ local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 		Want :: struct { key, item, value: string }
 		for want in ([]Want{{"https://a.example", "k", "one"}, {"https://b.example", "x", "y"}}) {
 			key := want.key
-			ar := collections.map_alloc_get_or_zero(&m.areas, key)
+			ar := (collections.map_get(&m.areas, key) or_else {})
 			if ar == nil { ar = area_new(&m, key, key, .Local) }
 			area_load_now(&m, ar)
-			i, ok := collections.map_alloc_get(&ar.index, want.item)
-			testing.expectf(t, ok && ar.items.data[i].value == want.value && ar.items.count == 1, "persisted=%v: %s should hold only %s=%s", fmt.value(persisted), fmt.value(key), fmt.value(want.item), fmt.value(want.value))
+			i, ok := collections.map_get(&ar.index, want.item)
+			testing.expectf(t, ok && ar.items.data[i].value == want.value && ar.items.count == 1, "persisted={}: {} should hold only {}={}", persisted, key, want.item, want.value)
 		}
-		cr := collections.map_alloc_get_or_zero(&m.areas, "https://c.example")
+		cr := (collections.map_get(&m.areas, "https://c.example") or_else {})
 		if cr == nil { cr = area_new(&m, "https://c.example", "https://c.example", .Local) }
 		area_load_now(&m, cr)
-		testing.expectf(t, cr.items.count == 0, "persisted=%v: the origin that did not exist has nothing", fmt.value(persisted))
+		testing.expectf(t, cr.items.count == 0, "persisted={}: the origin that did not exist has nothing", persisted)
 		storage_manager_destroy(&m)
 		base.remove_tree(dir)
 	}
@@ -128,7 +128,7 @@ local_storage_is_put_back_from_its_images :: proc(t: ^testing.T) {
 @(test)
 cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing.T) {
 	test_pages(t)
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/wren_sites_async_clear_%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value(base.unique_name(context.temp_allocator)))
+	dir := fmt.temp("{}/wren_sites_async_clear_{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
 	base.remove_tree(dir)
 	defer base.remove_tree(dir)
 
@@ -152,12 +152,12 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 	pool: host.Blocking_Pool
 	host.blocking_init(&pool, &loop, 1)
 	defer host.blocking_destroy(&pool)
-	writer := memory.allocator_new(context.allocator, host.File_Writer)
+	writer := (memory.new(host.File_Writer, context.allocator) or_else nil)
 	host.file_writer_init(writer, &loop, &pool)
 	defer {
 		host.file_writer_flush(writer)
 		host.file_writer_destroy(writer)
-		memory.allocator_free_ptr(context.allocator, writer)
+		memory.free_ptr(writer, context.allocator)
 	}
 
 	m: Storage_Manager
@@ -171,6 +171,6 @@ cleared_local_storage_is_absent_while_async_write_is_pending :: proc(t: ^testing
 
 	// Even with a stale non-empty .wls on disk and a loaded empty area in memory (e.g. before a delayed write fires),
 	// storage_sites trusts the loaded empty area.
-	area := collections.map_alloc_get_or_zero(&m.areas, "http://127.0.0.1:8765")
+	area := (collections.map_get(&m.areas, "http://127.0.0.1:8765") or_else {})
 	testing.expect(t, area != nil && area.state == .Loaded && area.items.count == 0, "cleared origin stays loaded and empty")
 }

@@ -44,7 +44,7 @@ profile_writer_init :: proc(app: ^App) {
 profile_tell :: proc(user: rawptr, name: string) -> bool {
 	app := (^App)(user)
 	if !profile_can_tell(app) { return false }
-	announce(app, .Bad, fmt.printf_alloc(context.temp_allocator, "Could not save %s in the profile. Wren tries again.", fmt.value(name)))
+	announce(app, .Bad, fmt.temp("Could not save {} in the profile. Wren tries again.", name))
 	return true
 }
 
@@ -80,7 +80,7 @@ profile_writes_destroy :: proc(w: ^Profile_Writes) {
 	host.profile_file_destroy(&w.prefs)
 	host.profile_file_destroy(&w.session)
 	host.profile_file_destroy(&w.pinned)
-	memory.allocator_free_string(context.allocator, w.pinned_last)
+	memory.free(w.pinned_last, context.allocator)
 	w^ = {}
 }
 
@@ -142,16 +142,16 @@ profile_stores_save :: proc(app: ^App, cookie_path, hsts_path: string, force: bo
 		return
 	}
 	if w.stores_busy || (!jar.dirty && !hs.dirty) { return }
-	job := memory.allocator_new(context.allocator, Stores_Job)
+	job := (memory.new(Stores_Job, context.allocator) or_else nil)
 	job.app, job.now_ms = app, fetch.now_ms()
-	job.cookie_path, job.hsts_path = strings.clone_or_empty(context.allocator, cookie_path), strings.clone_or_empty(context.allocator, hsts_path)
+	job.cookie_path, job.hsts_path = (strings.clone(cookie_path, context.allocator) or_else ""), (strings.clone(hsts_path, context.allocator) or_else "")
 	if jar.dirty {
 		job.jar, job.has_cookies = cookies.copy_all(jar), true
 		jar.dirty = false   // (a failed write sets it again)
 	}
 	if hs.dirty {
 		job.hsts, job.has_hsts = fetch.hsts_make(), true
-		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; collections.map_alloc_set(&job.hsts.hosts, strings.clone_or_empty(job.hsts.allocator, _me.key), _me.value) }
+		for _me in hs.hosts.entries { if _me.state != .Occupied do continue; collections.set(&job.hsts.hosts, (strings.clone(_me.key, job.hsts.allocator) or_else ""), _me.value) }
 		hs.dirty = false
 	}
 	if !profile_pool_ready(app) {
@@ -169,10 +169,10 @@ stores_work :: proc(data: rawptr) {
 	if j.has_cookies {
 		// a jar of the copied cookies, only for cookies.serialize to read them (it reads nothing else of it)
 		tmp: cookies.Jar
-		tmp.cookies = collections.array_alloc_make(context.allocator, cookies.Cookie, len(j.jar))
-		collections.array_alloc_append_slice(&tmp.cookies, j.jar)
+		tmp.cookies = collections.array_make(cookies.Cookie, len(j.jar), context.allocator)
+		collections.append_slice(&tmp.cookies, j.jar)
 		j.cookies_ok = host.file_put(&j.app.writer, j.cookie_path, transmute([]byte)cookies.serialize(&tmp, j.now_ms, context.temp_allocator))
-		collections.array_alloc_destroy(&tmp.cookies)
+		collections.destroy(&tmp.cookies)
 	}
 	if j.has_hsts {
 		j.hsts_ok = host.file_put(&j.app.writer, j.hsts_path, transmute([]byte)fetch.hsts_serialize(&j.hsts, j.now_ms, context.temp_allocator))
@@ -187,9 +187,9 @@ stores_discard :: proc(data: rawptr) {
 	app.recovery.writes.stores_busy = false
 	if j.has_cookies { app.profile.jar.dirty = true; cookies.copy_destroy(j.jar) }
 	if j.has_hsts { app.profile.hsts.dirty = true; fetch.hsts_destroy(&j.hsts) }
-	memory.allocator_free_string(context.allocator, j.cookie_path)
-	memory.allocator_free_string(context.allocator, j.hsts_path)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.cookie_path, context.allocator)
+	memory.free(j.hsts_path, context.allocator)
+	memory.free(j, context.allocator)
 }
 
 @(private = "file")
@@ -209,7 +209,7 @@ stores_done :: proc(data: rawptr) {
 		host.file_write_report(&app.writer, &w.hsts, j.hsts_path, j.hsts_ok)
 		fetch.hsts_destroy(&j.hsts)
 	}
-	memory.allocator_free_string(context.allocator, j.cookie_path)
-	memory.allocator_free_string(context.allocator, j.hsts_path)
-	memory.allocator_free_ptr(context.allocator, j)
+	memory.free(j.cookie_path, context.allocator)
+	memory.free(j.hsts_path, context.allocator)
+	memory.free(j, context.allocator)
 }

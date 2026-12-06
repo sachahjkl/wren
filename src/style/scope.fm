@@ -84,26 +84,26 @@ Shadow_Styles :: struct {
 @(private)
 rule_set_clear :: proc(rs: ^Rule_Set) {
 	index_free(&rs.index)
-	collections.array_alloc_destroy(&rs.layers); rs.layers = nil
-	collections.array_alloc_destroy(&rs.state_entries); rs.state_entries = nil
+	collections.array_destroy(&rs.layers); rs.layers = nil
+	collections.array_destroy(&rs.state_entries); rs.state_entries = nil
 	inv_free(&rs.inv)
-	collections.array_alloc_destroy(&rs.host_entries); rs.host_entries = nil
-	collections.array_alloc_destroy(&rs.slotted_entries); rs.slotted_entries = nil
-	collections.array_alloc_destroy(&rs.part_entries); rs.part_entries = nil
-	collections.array_alloc_destroy(&rs.kf_refs); rs.kf_refs = nil
-	collections.map_alloc_destroy(&rs.try_rules); rs.try_rules = nil
+	collections.array_destroy(&rs.host_entries); rs.host_entries = nil
+	collections.array_destroy(&rs.slotted_entries); rs.slotted_entries = nil
+	collections.array_destroy(&rs.part_entries); rs.part_entries = nil
+	collections.array_destroy(&rs.kf_refs); rs.kf_refs = nil
+	collections.map_destroy(&rs.try_rules); rs.try_rules = nil
 	rs.order, rs.rule_count, rs.state_deps, rs.state_uses_has, rs.uses_host_context, rs.conditional = 0, 0, {}, false, false, false
 }
 
 @(private = "file")
 set_free :: proc(rs: ^Rule_Set) {
 	rule_set_clear(rs)
-	for s in collections.array_alloc_slice(&rs.copies) { sheet_free(s) }
-	collections.array_alloc_destroy(&rs.copies)
-	collections.map_alloc_destroy(&rs.kf_sets)
-	memory.allocator_free_string(context.allocator, rs.key)
+	for s in collections.array_to_slice(&rs.copies) { sheet_free(s) }
+	collections.array_destroy(&rs.copies)
+	collections.map_destroy(&rs.kf_sets)
+	memory.free_string(rs.key, context.allocator)
 	base.arena_destroy(&rs.set_arena)
-	memory.allocator_free_ptr(context.allocator, rs)
+	memory.free_ptr(rs, context.allocator)
 }
 
 // Forgets every compiled set (the built-in sheets changed): they are compiled again on demand.
@@ -111,10 +111,10 @@ set_free :: proc(rs: ^Rule_Set) {
 shadow_sets_forget :: proc(e: ^Engine) {
 	sh := &e.shadow
 	for _me0 in sh.sets.entries { if _me0.state != .Occupied do continue; rs := _me0.value; set_free(rs) }
-	collections.map_alloc_clear(&sh.sets)
+	collections.map_clear(&sh.sets)
 	if sh.ua_set != nil { set_free(sh.ua_set); sh.ua_set = nil }
-	for _me1 in sh.of_root.entries { if _me1.state != .Occupied do continue; root := _me1.key; collections.array_alloc_append(&sh.changed, root) }
-	collections.map_alloc_clear(&sh.of_root)
+	for _me1 in sh.of_root.entries { if _me1.state != .Occupied do continue; root := _me1.key; collections.array_append(&sh.changed, root) }
+	collections.map_clear(&sh.of_root)
 	sh.dirty = true
 }
 
@@ -122,14 +122,14 @@ shadow_sets_forget :: proc(e: ^Engine) {
 shadow_styles_destroy :: proc(e: ^Engine) {
 	sh := &e.shadow
 	for _me0 in sh.sets.entries { if _me0.state != .Occupied do continue; rs := _me0.value; set_free(rs) }
-	collections.map_alloc_destroy(&sh.sets)
+	collections.map_destroy(&sh.sets)
 	if sh.ua_set != nil { set_free(sh.ua_set) }
-	collections.map_alloc_destroy(&sh.of_root)
-	for _me1 in sh.adopted.entries { if _me1.state != .Occupied do continue; l := _me1.value; collections.array_alloc_destroy(&l) }
-	collections.map_alloc_destroy(&sh.adopted)
-	collections.array_alloc_destroy(&sh.doc_adopted)
-	collections.array_alloc_destroy(&sh.changed)
-	collections.map_alloc_destroy(&sh.keyframes)
+	collections.map_destroy(&sh.of_root)
+	for _me1 in sh.adopted.entries { if _me1.state != .Occupied do continue; l := _me1.value; collections.array_destroy(&l) }
+	collections.map_destroy(&sh.adopted)
+	collections.array_destroy(&sh.doc_adopted)
+	collections.array_destroy(&sh.changed)
+	collections.map_destroy(&sh.keyframes)
 	sh^ = {}
 }
 
@@ -138,7 +138,7 @@ shadow_styles_destroy :: proc(e: ^Engine) {
 
 @(private)
 adopted_by_document :: proc(e: ^Engine, id: u64) -> bool {
-	for x in collections.array_alloc_slice(&e.shadow.doc_adopted) { if x == id { return true } }
+	for x in collections.array_to_slice(&e.shadow.doc_adopted) { if x == id { return true } }
 	return false
 }
 
@@ -147,7 +147,7 @@ engine_constructed_create :: proc(e: ^Engine, text: string, media: string = "", 
 	t := text
 	if len(t) > e.settings.max_sheet_bytes { t = "" }
 	s := register_sheet(e, css.parse_stylesheet(t, parse_options(&e.settings)), .Author, base.NIL_HANDLE, media, false, "", base_url, constructed = true)
-	collections.array_alloc_clear(&s.imports)
+	collections.array_clear(&s.imports)
 	return s.id
 }
 
@@ -159,9 +159,9 @@ engine_constructed_replace :: proc(e: ^Engine, id: u64, text: string) -> bool {
 	if len(t) > e.settings.max_sheet_bytes { t = "" }
 	cssom_list_free(s)
 	css.stylesheet_destroy(s.sheet)
-	memory.allocator_free_ptr(context.allocator, s.sheet)
+	memory.free_ptr(s.sheet, context.allocator)
 	s.sheet = css.parse_stylesheet(t, parse_options(&e.settings))
-	collections.array_alloc_clear(&s.imports)
+	collections.array_clear(&s.imports)
 	s.version += 1
 	sheet_changed(e, s)
 	return true
@@ -185,8 +185,8 @@ engine_constructed_set_media :: proc(e: ^Engine, id: u64, media: string) {
 // stay parsed, only whether they apply changes.
 sheet_set_media :: proc(e: ^Engine, s: ^Sheet, media: string) {
 	if s.media_text == media { return }
-	memory.allocator_free_string(context.allocator, s.media_text)
-	s.media_text = strings.clone_or_empty(context.allocator, media)
+	memory.free_string(s.media_text, context.allocator)
+	s.media_text = (strings.clone(media, context.allocator) or_else "")
 	s.media = nil
 	if media != "" { s.media = css.parse_media_query_list(css.parse_component_values(media, parse_options(&e.settings), context.temp_allocator), e.alloc) }
 	s.version += 1
@@ -194,7 +194,7 @@ sheet_set_media :: proc(e: ^Engine, s: ^Sheet, media: string) {
 	if s.indexed && s.order_first == s.order_last && s.origin == .Author && !s.constructed && s.scope == base.NIL_HANDLE {
 		s.indexed = false
 		e.dirty = true
-		collections.array_alloc_append(&e.arrived, s)
+		collections.array_append(&e.arrived, s)
 		return
 	}
 	sheet_changed(e, s)
@@ -205,11 +205,11 @@ engine_constructed_destroy :: proc(e: ^Engine, id: u64) {
 	s := engine_find_sheet(e, id)
 	if s == nil || !s.constructed { return }
 	if adopted_by_document(e, id) {
-		for x, i in collections.array_alloc_slice(&e.shadow.doc_adopted) { if x == id { collections.array_alloc_ordered_remove(&e.shadow.doc_adopted, i); break } }
+		for x, i in collections.array_to_slice(&e.shadow.doc_adopted) { if x == id { collections.ordered_remove(&e.shadow.doc_adopted, i); break } }
 		rules_stale(e)
 	}
 	for _me0 in e.shadow.adopted.entries { if _me0.state != .Occupied do continue; l := _me0.value;
-		for i := l.count - 1; i >= 0; i -= 1 { if l.data[i] == id { collections.array_alloc_ordered_remove(&l, i); e.shadow.dirty = true } }
+		for i := l.count - 1; i >= 0; i -= 1 { if l.data[i] == id { collections.ordered_remove(&l, i); e.shadow.dirty = true } }
 	}
 	engine_remove_sheet(e, s)
 }
@@ -224,21 +224,21 @@ engine_sheet_text :: proc(e: ^Engine, id: u64) -> string {
 engine_set_adopted :: proc(e: ^Engine, root: base.Handle, ids: []u64, document: bool) {
 	sh := &e.shadow
 	if document {
-		if slice.equal(collections.array_alloc_slice(&sh.doc_adopted), ids) { return }
-		collections.array_alloc_clear(&sh.doc_adopted)
-		collections.array_alloc_append_slice(&sh.doc_adopted, ids)
+		if slice.equal(collections.array_to_slice(&sh.doc_adopted), ids) { return }
+		collections.array_clear(&sh.doc_adopted)
+		collections.append_slice(&sh.doc_adopted, ids)
 		rules_stale(e)
 		return
 	}
-	old, had := collections.map_alloc_get(&sh.adopted, root)
-	if had && slice.equal(collections.array_alloc_slice(&old), ids) { return }
+	old, had := collections.map_get(&sh.adopted, root)
+	if had && slice.equal(collections.array_to_slice(&old), ids) { return }
 	if len(ids) == 0 {
-		if had { collections.array_alloc_destroy(&old); collections.map_alloc_delete_key(&sh.adopted, root) }
+		if had { collections.array_destroy(&old); collections.map_remove(&sh.adopted, root) }
 	} else {
-		if !had { old = collections.array_alloc_make(context.allocator, u64, 0) }
-		collections.array_alloc_clear(&old)
-		collections.array_alloc_append_slice(&old, ids)
-		collections.map_alloc_set(&sh.adopted, root, old)
+		if !had { old = collections.array_make(u64, 0, context.allocator) }
+		collections.array_clear(&old)
+		collections.append_slice(&old, ids)
+		collections.map_set(&sh.adopted, root, old)
 	}
 	sh.dirty = true
 }
@@ -246,8 +246,8 @@ engine_set_adopted :: proc(e: ^Engine, root: base.Handle, ids: []u64, document: 
 // The adopted sheets of a shadow root that went away.
 engine_forget_shadow_root :: proc(e: ^Engine, root: base.Handle) {
 	sh := &e.shadow
-	if l, ok := collections.map_alloc_get(&sh.adopted, root); ok { collections.array_alloc_destroy(&l); collections.map_alloc_delete_key(&sh.adopted, root); sh.dirty = true }
-	if _, ok := collections.map_alloc_get(&sh.of_root, root); ok { sh.dirty = true }
+	if l, ok := collections.map_get(&sh.adopted, root); ok { collections.array_destroy(&l); collections.map_remove(&sh.adopted, root); sh.dirty = true }
+	if _, ok := collections.map_get(&sh.of_root, root); ok { sh.dirty = true }
 }
 
 ////////////////////////////////
@@ -262,34 +262,34 @@ fnv64 :: proc(s: string) -> u64 {
 
 // What a sheet contributes to a set's key: its contents and those of what it imports.
 @(private = "file")
-sheet_key :: proc(sb: ^strings.Allocator_Builder, s: ^Sheet, depth: int = 0) {
+sheet_key :: proc(sb: ^strings.Builder, s: ^Sheet, depth: int = 0) {
 	src := sheet_rules_text(s)
-	fmt.printf_builder(sb, "{%x:%d|%s|%v%s|%s", fmt.value(fnv64(src)), fmt.value(len(src)), fmt.value(s.media_text), fmt.value(s.in_layer), fmt.value(s.layer), fmt.value(s.base_url))
+	fmt.write(sb, "{{{:x}:{}|{}|{}{}|{}", fnv64(src), len(src), s.media_text, s.in_layer, s.layer, s.base_url)
 	if depth < SHEET_COPY_MAX_DEPTH {
-		for &slot in collections.array_alloc_slice(&s.imports) {
-			if slot.child != nil { sheet_key(sb, slot.child, depth + 1) } else { strings.allocator_builder_append_string(sb, "-") }
+		for &slot in collections.array_to_slice(&s.imports) {
+			if slot.child != nil { sheet_key(sb, slot.child, depth + 1) } else { strings.builder_write_string(sb, "-") }
 		}
 	}
-	strings.allocator_builder_append_string(sb, "}")
+	strings.builder_write_string(sb, "}")
 }
 
 // A copy of a sheet (and of what it imports), parsed again from its text: owned by a rule set.
 @(private = "file")
 sheet_copy :: proc(e: ^Engine, s: ^Sheet, depth: int = 0) -> ^Sheet {
-	c := memory.allocator_new(context.allocator, Sheet)
+	c := (memory.new(Sheet, context.allocator) or_else nil)
 	src := sheet_rules_text(s)
 	c.sheet = css.parse_stylesheet(src, parse_options(&e.settings))
 	c.origin, c.depth, c.order = s.origin, s.depth, s.order
-	c.media_text = strings.clone_or_empty(context.allocator, s.media_text)
-	c.in_layer, c.layer = s.in_layer, strings.clone_or_empty(context.allocator, s.layer)
-	c.base_url = strings.clone_or_empty(context.allocator, s.base_url)
-	c.imports = collections.array_alloc_make(context.allocator, Import_Slot, 0)
+	c.media_text = (strings.clone(s.media_text, context.allocator) or_else "")
+	c.in_layer, c.layer = s.in_layer, (strings.clone(s.layer, context.allocator) or_else "")
+	c.base_url = (strings.clone(s.base_url, context.allocator) or_else "")
+	c.imports = collections.array_make(Import_Slot, 0, context.allocator)
 	k := 0
 	for r in c.sheet.rules {
 		if r.kind != .Import { continue }
 		slot := Import_Slot{rule = r, requested = true}
 		if k < s.imports.count && s.imports.data[k].child != nil && depth < SHEET_COPY_MAX_DEPTH { slot.child = sheet_copy(e, s.imports.data[k].child, depth + 1) }
-		collections.array_alloc_append(&c.imports, slot)
+		collections.array_append(&c.imports, slot)
 		k += 1
 	}
 	return c
@@ -297,8 +297,8 @@ sheet_copy :: proc(e: ^Engine, s: ^Sheet, depth: int = 0) -> ^Sheet {
 
 @(private = "file")
 set_compile :: proc(e: ^Engine, key: string, sheets: []^Sheet) -> ^Rule_Set {
-	rs := memory.allocator_new(context.allocator, Rule_Set)
-	rs.key = strings.clone_or_empty(context.allocator, key)
+	rs := (memory.new(Rule_Set, context.allocator) or_else nil)
+	rs.key = (strings.clone(key, context.allocator) or_else "")
 	_ = base.arena_init_growing(&rs.set_arena)
 	rs.set_alloc = base.arena_allocator(&rs.set_arena)
 	rs.set_env = e.env
@@ -309,18 +309,18 @@ set_compile :: proc(e: ^Engine, key: string, sheets: []^Sheet) -> ^Rule_Set {
 	defer { e.alloc, e.cur = saved_alloc, saved_cur }
 	opt := parse_options(&e.settings)
 	// the browser's and the user's rules (their sheets live until engine_configure, which forgets every set)
-	for s in collections.array_alloc_slice(&e.sheets) { if s.origin != .Author { flatten_sheet(e, s, LayerCtx{rank = UNLAYERED}) } }
+	for s in collections.array_to_slice(&e.sheets) { if s.origin != .Author { flatten_sheet(e, s, LayerCtx{rank = UNLAYERED}) } }
 	for s in sheets {
 		c := sheet_copy(e, s)
-		collections.array_alloc_append(&rs.copies, c)
+		collections.array_append(&rs.copies, c)
 		copy_media :: proc(c: ^Sheet, opt: css.Parse_Options, a: Allocator, depth: int) {
 			if c.media_text != "" { c.media = css.parse_media_query_list(css.parse_component_values(c.media_text, opt, context.temp_allocator), a) }
-			if depth < SHEET_COPY_MAX_DEPTH { for &slot in collections.array_alloc_slice(&c.imports) { if slot.child != nil { copy_media(slot.child, opt, a, depth + 1) } } }
+			if depth < SHEET_COPY_MAX_DEPTH { for &slot in collections.array_to_slice(&c.imports) { if slot.child != nil { copy_media(slot.child, opt, a, depth + 1) } } }
 		}
 		copy_media(c, opt, rs.set_alloc, 0)
 		flatten_sheet(e, c, LayerCtx{rank = UNLAYERED})
 	}
-	compile_keyframes_into(e, collections.array_alloc_slice(&rs.kf_refs), &rs.kf_sets)
+	compile_keyframes_into(e, collections.array_to_slice(&rs.kf_refs), &rs.kf_sets)
 	return rs
 }
 
@@ -332,62 +332,62 @@ scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 	sh.dirty = false
 	sh.resolved_once = true
 	// the sheets of each shadow tree, in tree order (owners' positions in their tree)
-	per_root := collections.map_alloc_make(context.temp_allocator, base.Handle, collections.Array(^Sheet), 16)
-	for s in collections.array_alloc_slice(&e.sheets) {
+	per_root := collections.map_make(base.Handle, collections.Array(^Sheet), 16, context.temp_allocator)
+	for s in collections.array_to_slice(&e.sheets) {
 		if s.origin != .Author || s.scope == base.NIL_HANDLE || s.constructed || s.disabled { continue }
-		l := collections.map_alloc_get_or_zero(&per_root, s.scope)
-		if (l.data == nil) { l = collections.array_alloc_make(context.temp_allocator, ^Sheet, 0) }
-		collections.array_alloc_append(&l, s)
-		collections.map_alloc_set(&per_root, s.scope, l)
+		l := (collections.map_get(&per_root, s.scope) or_else {})
+		if (l.data == nil) { l = collections.array_make(^Sheet, 0, context.temp_allocator) }
+		collections.array_append(&l, s)
+		collections.map_set(&per_root, s.scope, l)
 	}
 	for _me0 in per_root.entries { if _me0.state != .Occupied do continue; root := _me0.key; l := _me0.value;
 		if l.count < 2 { continue }
-		pos := collections.map_alloc_make(context.temp_allocator, base.Handle, int, l.count)
+		pos := collections.map_make(base.Handle, int, l.count, context.temp_allocator)
 		k := 0
-		for cur := dom.next_in_tree(doc, root, root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(doc, cur, root) { collections.map_alloc_set(&pos, cur, k); k += 1 }
-		for s in collections.array_alloc_slice(&l) { s.order = collections.map_alloc_get(&pos, s.owner) or_else 0 }
-		slice.stable_sort_by(collections.array_alloc_slice(&l), proc(a, b: ^Sheet) -> bool { return a.order < b.order })
+		for cur := dom.next_in_tree(doc, root, root); cur != base.NIL_HANDLE; cur = dom.next_in_tree(doc, cur, root) { collections.map_set(&pos, cur, k); k += 1 }
+		for s in collections.array_to_slice(&l) { s.order = collections.map_get(&pos, s.owner) or_else 0 }
+		slice.stable_sort_by(collections.array_to_slice(&l), proc(a, b: ^Sheet) -> bool { return a.order < b.order })
 	}
 	for _me1 in sh.adopted.entries { if _me1.state != .Occupied do continue; root := _me1.key; ids := _me1.value;
-		l := collections.map_alloc_get_or_zero(&per_root, root)
-		if (l.data == nil) { l = collections.array_alloc_make(context.temp_allocator, ^Sheet, 0) }
-		for id in collections.array_alloc_slice(&ids) { if s := engine_find_sheet(e, id); s != nil && !s.disabled { collections.array_alloc_append(&l, s) } }
-		collections.map_alloc_set(&per_root, root, l)
+		l := (collections.map_get(&per_root, root) or_else {})
+		if (l.data == nil) { l = collections.array_make(^Sheet, 0, context.temp_allocator) }
+		for id in collections.array_to_slice(&ids) { if s := engine_find_sheet(e, id); s != nil && !s.disabled { collections.array_append(&l, s) } }
+		collections.map_set(&per_root, root, l)
 	}
-	fresh := collections.map_alloc_make(context.temp_allocator, base.Handle, ^Rule_Set, per_root.count)
+	fresh := collections.map_make(base.Handle, ^Rule_Set, per_root.count, context.temp_allocator)
 	for _me2 in per_root.entries { if _me2.state != .Occupied do continue; root := _me2.key; l := _me2.value;
 		if !dom.is_shadow_root(doc, root) || l.count == 0 { continue }
-		kb := strings.allocator_builder_make(context.temp_allocator)
-		for s in collections.array_alloc_slice(&l) {
+		kb := strings.builder_make(0, context.temp_allocator)
+		for s in collections.array_to_slice(&l) {
 			sheet_key(&kb, s)
 		}
-		key := strings.allocator_builder_to_string(&kb)
-		rs, ok := collections.map_alloc_get(&sh.sets, key)
+		key := strings.to_string(&kb)
+		rs, ok := collections.map_get(&sh.sets, key)
 		if ok && rs.conditional && rs.set_env != e.env {
 			// compiled for another environment: compiled again (the roots using it are listed as changed below)
-			collections.map_alloc_delete_key(&sh.sets, key)
+			collections.map_remove(&sh.sets, key)
 			set_free(rs)
 			ok = false
 		}
 		if !ok {
-			rs = set_compile(e, key, collections.array_alloc_slice(&l))
-			collections.map_alloc_set(&sh.sets, rs.key, rs)
+			rs = set_compile(e, key, collections.array_to_slice(&l))
+			collections.map_set(&sh.sets, rs.key, rs)
 		}
-		collections.map_alloc_set(&fresh, root, rs)
+		collections.map_set(&fresh, root, rs)
 	}
 	if sh.ua_set != nil && sh.ua_set.conditional && sh.ua_set.set_env != e.env { set_free(sh.ua_set); sh.ua_set = nil }
 	// what changed
 	for _me3 in sh.of_root.entries { if _me3.state != .Occupied do continue; root := _me3.key; old := _me3.value;
-		if collections.map_alloc_get_or_zero(&fresh, root) != old { collections.array_alloc_append(&sh.changed, root) }
+		if (collections.map_get(&fresh, root) or_else {}) != old { collections.array_append(&sh.changed, root) }
 	}
-	for _me4 in fresh.entries { if _me4.state != .Occupied do continue; root := _me4.key; if !collections.map_alloc_has(&sh.of_root, root) { collections.array_alloc_append(&sh.changed, root) } }
-	collections.map_alloc_clear(&sh.of_root)
-	for _me5 in fresh.entries { if _me5.state != .Occupied do continue; root := _me5.key; rs := _me5.value; collections.map_alloc_set(&sh.of_root, root, rs) }
+	for _me4 in fresh.entries { if _me4.state != .Occupied do continue; root := _me4.key; if !collections.map_has(&sh.of_root, root) { collections.array_append(&sh.changed, root) } }
+	collections.map_clear(&sh.of_root)
+	for _me5 in fresh.entries { if _me5.state != .Occupied do continue; root := _me5.key; rs := _me5.value; collections.map_set(&sh.of_root, root, rs) }
 	// sets nobody uses go
 	for _me6 in sh.sets.entries { if _me6.state != .Occupied do continue; rs := _me6.value; rs.users = 0 }
 	for _me7 in sh.of_root.entries { if _me7.state != .Occupied do continue; rs := _me7.value; rs.users += 1 }
 	for _me8 in sh.sets.entries { if _me8.state != .Occupied do continue; key := _me8.key; rs := _me8.value;
-		if rs.users == 0 { collections.map_alloc_delete_key(&sh.sets, key); set_free(rs) }
+		if rs.users == 0 { collections.map_remove(&sh.sets, key); set_free(rs) }
 	}
 	shadow_summary(e)
 }
@@ -397,13 +397,13 @@ scopes_resolve :: proc(e: ^Engine, doc: ^dom.Document) {
 shadow_summary :: proc(e: ^Engine) {
 	sh := &e.shadow
 	sh.state_deps, sh.state_uses_has, sh.uses_host_context, sh.media_dependent = {}, false, false, false
-	collections.map_alloc_clear(&sh.keyframes)
+	collections.map_clear(&sh.keyframes)
 	add :: proc(sh: ^Shadow_Styles, rs: ^Rule_Set) {
 		sh.state_deps += rs.state_deps
 		sh.state_uses_has ||= rs.state_uses_has
 		sh.uses_host_context ||= rs.uses_host_context
 		sh.media_dependent ||= rs.conditional
-		for _me0 in rs.kf_sets.entries { if _me0.state != .Occupied do continue; name := _me0.key; kf := _me0.value; if !collections.map_alloc_has(&sh.keyframes, name) { collections.map_alloc_set(&sh.keyframes, name, kf) } }
+		for _me0 in rs.kf_sets.entries { if _me0.state != .Occupied do continue; name := _me0.key; kf := _me0.value; if !collections.map_has(&sh.keyframes, name) { collections.map_set(&sh.keyframes, name, kf) } }
 	}
 	for _me0 in sh.sets.entries { if _me0.state != .Occupied do continue; rs := _me0.value; add(sh, rs) }
 	if sh.ua_set != nil { add(sh, sh.ua_set) }
@@ -411,7 +411,7 @@ shadow_summary :: proc(e: ^Engine) {
 
 // The set of shadow root `root` (the built-in rules alone when its tree has no sheets).
 shadow_set_of :: proc(e: ^Engine, root: base.Handle) -> ^Rule_Set {
-	if rs, ok := collections.map_alloc_get(&e.shadow.of_root, root); ok { return rs }
+	if rs, ok := collections.map_get(&e.shadow.of_root, root); ok { return rs }
 	sh := &e.shadow
 	if sh.ua_set == nil {
 		sh.ua_set = set_compile(e, "", nil)
@@ -478,12 +478,12 @@ ctx_for_root :: proc(p: ^Pass, root: base.Handle) -> Elem_Ctx {
 	doc := p.mc.doc
 	n := dom.get(doc, root)
 	if n == nil || !(.Is_Shadow in n.flags) { return {} }
-	if (p.ctx_cache.entries == nil) { p.ctx_cache = collections.map_alloc_make(context.temp_allocator, base.Handle, Elem_Ctx, 16) }
-	if c, ok := collections.map_alloc_get(&p.ctx_cache, root); ok { return c }
+	if (p.ctx_cache.entries == nil) { p.ctx_cache = collections.map_make(base.Handle, Elem_Ctx, 16, context.temp_allocator) }
+	if c, ok := collections.map_get(&p.ctx_cache, root); ok { return c }
 	host := n.shadow
 	outer := ctx_for_root(p, dom.tree_root(doc, host))
 	c := Elem_Ctx{set = shadow_set_of(p.e, root), root = root, host = host, depth = outer.depth + 1}
-	collections.map_alloc_set(&p.ctx_cache, root, c)
+	collections.map_set(&p.ctx_cache, root, c)
 	return c
 }
 
@@ -505,10 +505,10 @@ child_ctx :: proc(p: ^Pass, parent: base.Handle, pc: Elem_Ctx, child: base.Handl
 	cn := dom.get(doc, child)
 	if cn != nil && cn.slot != base.NIL_HANDLE {
 		// an assigned node: in the tree of its parent, the host
-		if (p.host_ctx.entries == nil) { p.host_ctx = collections.map_alloc_make(context.temp_allocator, base.Handle, Elem_Ctx, 16) }
-		if c, ok := collections.map_alloc_get(&p.host_ctx, cn.parent); ok { return c }
+		if (p.host_ctx.entries == nil) { p.host_ctx = collections.map_make(base.Handle, Elem_Ctx, 16, context.temp_allocator) }
+		if c, ok := collections.map_get(&p.host_ctx, cn.parent); ok { return c }
 		c := node_ctx(p, cn.parent)
-		collections.map_alloc_set(&p.host_ctx, cn.parent, c)
+		collections.map_set(&p.host_ctx, cn.parent, c)
 		return c
 	}
 	return pc
@@ -526,7 +526,7 @@ flat_parent_element :: proc(doc: ^dom.Document, h: base.Handle) -> base.Handle {
 // @keyframes of shadow trees, for animation names the document does not define.
 @(private)
 shadow_keyframes_lookup :: proc(e: ^Engine, name: string) -> ^Keyframes_Set {
-	return collections.map_alloc_get(&e.shadow.keyframes, name) or_else nil
+	return collections.map_get(&e.shadow.keyframes, name) or_else nil
 }
 
 // The `exportparts` mapping of a host applied to `names` (CSS Shadow Parts §4.2): "inner: outer" pairs and bare
@@ -535,8 +535,8 @@ shadow_keyframes_lookup :: proc(e: ^Engine, name: string) -> ^Keyframes_Set {
 export_parts :: proc(n: ^dom.Node, names: []string) -> []string {
 	v, ok := attr(n, "exportparts")
 	if !ok { return nil }
-	out := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for item in strings.split_alloc(context.temp_allocator, v, ",") {
+	out := collections.array_make(string, 0, context.temp_allocator)
+	for item in (strings.split(v, ",", context.temp_allocator) or_else nil) {
 		t := strings.trim_space(item)
 		if t == "" { continue }
 		inner, outer := t, t
@@ -545,9 +545,9 @@ export_parts :: proc(n: ^dom.Node, names: []string) -> []string {
 			outer = strings.trim_space(t[c + 1:])
 		}
 		if inner == "" || outer == "" { continue }
-		for nm in names { if nm == inner { collections.array_alloc_append(&out, outer); break } }
+		for nm in names { if nm == inner { collections.array_append(&out, outer); break } }
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 ////////////////////////////////
@@ -564,7 +564,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 	add :: proc(p: ^Pass, ent: Entry, k: Entry_List, depth: u16) {
 		x := ent
 		x.ctx = depth
-		collections.array_alloc_append(&p.lists[k], x)
+		collections.array_append(&p.lists[k], x)
 	}
 	// The contexts' order (CSS Scoping §3.2: shadow-including tree order of the trees, earlier wins for normal
 	// declarations, later for important ones) for one element: the trees of its host chain (::part), its own tree,
@@ -579,7 +579,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 		sc := ctx_for_root(p, n.shadow)
 		if sc.set.host_entries.count > 0 {
 			m.featureless = el
-			for &ent in collections.array_alloc_slice(&sc.set.host_entries) {
+			for &ent in collections.array_to_slice(&sc.set.host_entries) {
 				if !entry_live(p, &ent) { continue }
 				k, styled := entry_list_of(ent.complex.pseudo_element)
 				if !styled { continue }
@@ -592,7 +592,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 	for slot, hops := n.slot, 0; slot != base.NIL_HANDLE && hops < SLOT_MAX_HOPS && !is_flattened_slot; hops += 1 {
 		sc := ctx_for_root(p, dom.tree_root(doc, slot))
 		if sc.set != nil {
-			for &ent in collections.array_alloc_slice(&sc.set.slotted_entries) {
+			for &ent in collections.array_to_slice(&sc.set.slotted_entries) {
 				if !entry_live(p, &ent) { continue }
 				k, styled := entry_list_of(ent.complex.then_pseudo)
 				if !styled { continue }
@@ -618,7 +618,7 @@ shadow_entries :: proc(p: ^Pass, el: base.Handle, n: ^dom.Node, ctx: Elem_Ctx) {
 				hc = ctx_for_root(p, dom.tree_root(doc, host))
 			}
 			rs := hc.set != nil ? hc.set : &p.e.rules
-			for &ent in collections.array_alloc_slice(&rs.part_entries) {
+			for &ent in collections.array_to_slice(&rs.part_entries) {
 				if !entry_live(p, &ent) { continue }
 				k, styled := entry_list_of(ent.complex.then_pseudo)
 				if !styled { continue }

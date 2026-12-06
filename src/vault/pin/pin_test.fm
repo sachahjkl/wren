@@ -4,7 +4,6 @@
 #import "std:testing"
 update :: #import "trame:update"
 #import "std:os"
-fmt :: #import "std:format"
 
 SHA_A :: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 SHA_B :: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
@@ -59,7 +58,7 @@ what_is_not_a_pin_is_refused :: proc(t: ^testing.T) {
 	}
 	for text in bad {
 		_, problem := parse(text)
-		testing.expectf(t, problem != "", "refused: %q", fmt.value(text))
+		testing.expectf(t, problem != "", "refused: {:q}", text)
 	}
 }
 

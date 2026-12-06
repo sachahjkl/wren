@@ -84,7 +84,7 @@ page_bar_follows_the_content :: proc(t: ^testing.T) {
 		dom.set_attribute(f.doc, grow, "style", step.style)
 		restyle(f)
 		fixture_run(f)
-		testing.expectf(t, (f.l.doc_bars.x > 0) == step.bar, "%s: bars %v", fmt.value(step.style), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(f.l.doc_bars[0]), fmt.value(f.l.doc_bars[1]))))
+		testing.expectf(t, (f.l.doc_bars.x > 0) == step.bar, "{}: bars {}", step.style, fmt.temp("[{}, {}]", f.l.doc_bars[0], f.l.doc_bars[1]))
 		testing.expect_value(t, rects(f, "w").border.max.x, SB_W - f.l.doc_bars.x)
 		testing.expect_value(t, f.l.inc.verify_failures, 0)
 	}
@@ -153,7 +153,7 @@ box_bars_take_room :: proc(t: ^testing.T) {
 	bi := box_index(&f.l, dom.find_by_id(f.doc, "both"))
 	pad := padding_rect(&f.l.boxes.data[bi])
 	found := 0
-	for &it in collections.array_alloc_slice(&f.l.items) {
+	for &it in collections.to_slice(&f.l.items) {
 		if it.kind != .Scrollbar || it.box != bi { continue }
 		found += 1
 		want := .Vertical in it.flags ? Rect{{pad.max.x, pad.min.y}, {pad.max.x + w, pad.max.y}} : Rect{{pad.min.x, pad.max.y}, {pad.max.x, pad.max.y + w}}
@@ -186,7 +186,7 @@ box_scrollbar_gutter :: proc(t: ^testing.T) {
 	testing.expect_value(t, rects(f, "in").border.max.x, BOX_W - w)
 	testing.expect_value(t, gutter(f, "vis"), [4]f32{})
 	// a stable gutter shows no bar while there is nothing to scroll
-	for &it in collections.array_alloc_slice(&f.l.items) { testing.expect(t, it.kind != .Scrollbar, "no bar drawn") }
+	for &it in collections.to_slice(&f.l.items) { testing.expect(t, it.kind != .Scrollbar, "no bar drawn") }
 }
 
 // A bar that makes its content fit (content that narrows with it and gets shorter: an aspect ratio): it stays, after a

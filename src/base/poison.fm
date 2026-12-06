@@ -163,11 +163,11 @@ quarantined_check :: proc "contextless" (b: ^Quarantined) {
 	at := poison_written(b.ptr, b.size)
 	if at < 0 { return }
 	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}   // memcheck: inside the free of any thread, the tracker's own
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: at offset %d of a freed block: %2x\n", fmt.value(at), fmt.value(([^]u8)(b.ptr)[at:min(at + POISON_SHOWN_BYTES, b.size)])))
+	_ = os.write_standard_error(fmt.temp("memory: at offset {} of a freed block: {:02x}\n", at, ([^]u8)(b.ptr)[at:min(at + POISON_SHOWN_BYTES, b.size)]))
 	if want_stacks() {
-		text := strings.allocator_builder_make(heap_alloc())
+		text := strings.builder_make(0, heap_alloc())
 		write_stack(&text, b.freed_by)
-		_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: freed by:\n%s\n", fmt.value(strings.allocator_builder_to_string(&text))))
+		_ = os.write_standard_error(fmt.temp("memory: freed by:\n{}\n", strings.to_string(&text)))
 	}
 	poison_fail("a write to freed memory", rawptr(uintptr(b.ptr) + uintptr(at)), b.size)
 }
@@ -183,7 +183,7 @@ quarantine_pop :: proc "contextless" (q: ^Quarantine, out: ^Quarantined) {
 
 @(private)
 poison_fill :: #force_inline proc "contextless" (p: rawptr, size: int) {
-	mem.set(p, POISON_BYTE, size)
+	if p != nil && size > 0 { mem.bytes_fill(([^]u8)(p)[:size], POISON_BYTE) }
 }
 
 @(private)
@@ -208,7 +208,7 @@ poison_written :: proc "contextless" (p: rawptr, size: int) -> int {
 @(private)
 poison_fail :: proc "contextless" (what: string, ptr: rawptr, size: int) -> ! {
 	context = Context{allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()}   // memcheck: inside the free of any thread, the tracker's own
-	_ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "memory: fatal: %s: %p (block of %d bytes)\n", fmt.value(what), fmt.value(ptr), fmt.value(size)))
+	_ = os.write_standard_error(fmt.temp("memory: fatal: {}: {} (block of {} bytes)\n", what, ptr, size))
 	intrinsics.trap()
 }
 
@@ -241,7 +241,7 @@ poison_arena_free_all :: proc(a: ^Poison_Arena, loc := #caller_location) {
 
 poison_arena_destroy :: proc(a: ^Poison_Arena, loc := #caller_location) {
 	poison_arena_free_all(a, loc)
-	collections.array_alloc_destroy(&a.chunks)
+	collections.destroy(&a.chunks)
 	a.chunks = {}
 }
 
@@ -274,8 +274,11 @@ poison_chunk_allocator :: proc "contextless" () -> Allocator {
 arena_release_from :: proc(a: ^Poison_Arena, first: int) {
 	if first >= a.chunks.count { return }
 	ha := poison_chunk_allocator()
-	for c in collections.array_alloc_slice(&a.chunks)[first:] { _, _ = (proc(_p: rawptr, _d: rawptr, _m: mem.Allocator_Mode, _sz: int, _al: int, _om: rawptr, _os: int) -> ([]u8, mem.Allocator_Error) { if _p == nil do return nil, .Invalid_Argument; _cb := transmute(mem.Allocator_Proc)_p; _res, _ok := _cb(_d, _m, _sz, _al, _om, _os); return _res, .None if _ok else .Out_Of_Memory })(ha.procedure, ha.data, .Free, 0, 0, raw_data(c.data), len(c.data)) }
-	_ = collections.array_alloc_resize(&a.chunks, first)
+	for c in collections.to_slice(&a.chunks)[first:] {
+		cb := transmute(mem.Allocator_Proc)ha.procedure
+		_, _ = cb(ha.data, .Free, 0, 0, raw_data(c.data), len(c.data))
+	}
+	_ = collections.resize(&a.chunks, first)
 }
 
 @(private)
@@ -297,42 +300,42 @@ arena_take :: proc(a: ^Poison_Arena, size, alignment: int, zero: bool) -> ([]byt
 	}
 	ha := poison_chunk_allocator()
 	a.chunks.allocator = ha
-	data, err := (proc(_p: rawptr, _d: rawptr, _m: mem.Allocator_Mode, _sz: int, _al: int, _om: rawptr, _os: int) -> ([]u8, mem.Allocator_Error) { if _p == nil do return nil, .Invalid_Argument; _cb := transmute(mem.Allocator_Proc)_p; _res, _ok := _cb(_d, _m, _sz, _al, _om, _os); return _res, .None if _ok else .Out_Of_Memory })(ha.procedure, ha.data, .Allocate_Non_Zeroed, max(ARENA_CHUNK_BYTES, size + align), align, nil, 0)
+	cb := transmute(mem.Allocator_Proc)ha.procedure
+	data, err := cb(ha.data, .Allocate_Non_Zeroed, max(ARENA_CHUNK_BYTES, size + align), align, nil, 0)
 	if err != .None { return nil, err }
-	collections.array_alloc_append(&a.chunks, Poison_Chunk{data = data})
+	collections.append(&a.chunks, Poison_Chunk{data = data})
 	return arena_take(a, size, alignment, zero)
 }
 
-poison_arena_proc :: proc(data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, bool) {
+poison_arena_proc :: proc(data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, mem.Allocator_Error) {
 	a := (^Poison_Arena)(data)
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
-		b, err := arena_take(a, size, alignment, mode == .Allocate)
-		return b, err == .None
+		return arena_take(a, size, alignment, mode == .Allocate)
 	case .Free:
-		return nil, true
+		return nil, .None
 	case .Free_All:
 		poison_arena_free_all(a)
-		return nil, true
+		return nil, .None
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory != nil && size <= old_size {
 			poison_fill(rawptr(uintptr(old_memory) + uintptr(size)), old_size - size)
-			return ([^]byte)(old_memory)[:size], true
+			return ([^]byte)(old_memory)[:size], .None
 		}
 		sync.mutex_lock(&a.lock); defer sync.mutex_unlock(&a.lock)
 		b, err := arena_take(a, size, alignment, mode == .Resize)
 		if err == .None && old_memory != nil {
-			mem.copy_mem(raw_data(b), old_memory, old_size)
+			_ = mem.bytes_copy(b[:old_size], ([^]u8)(old_memory)[:old_size])
 			poison_fill(old_memory, old_size)   // it moved: whoever kept the old address is told
 		}
-		return b, err == .None
+		return b, err
 	case .Query_Features:
-		return nil, true
+		return nil, .None
 	case .Query_Info:
-		return nil, false
+		return nil, .Mode_Not_Implemented
 	}
-	return nil, true
+	return nil, .None
 }
 
 // The temporary allocator of a thread: what process_context hands out.

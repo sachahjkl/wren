@@ -69,7 +69,7 @@ dev_layout_migrate :: proc(d: ^Devtools, p: ^config.Prefs) -> bool {
 	if !ok || strings.trim_space(tabs) == "" { return false }
 	ui.dock_parse(&d.layout, DEV_LAYOUT_DEFAULT, dev_panel_of, nil)
 	under := ui.DOCK_NONE
-	for n in strings.split_alloc(context.temp_allocator, tabs, ",") {
+	for n in (strings.split(tabs, ",", context.temp_allocator) or_else nil) {
 		id, known := dev_panel_of(nil, strings.trim_space(n))
 		if !known { continue }
 		if under == ui.DOCK_NONE {
@@ -220,15 +220,15 @@ tab_info :: proc(t: ^Tab, p: Dev_Panel) -> (badges: [2]string, tones: [2]draw.Co
 	#partial switch p {
 	case .Console:
 		e, w := console_counts(t)
-		if e > 0 { badges[0], tones[0] = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(e))), the_app.dtc.bad }
-		if w > 0 { badges[1], tones[1] = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(w))), ui.hue(.Yellow) }
+		if e > 0 { badges[0], tones[0] = dt_frame_str(fmt.temp("{}", e)), the_app.dtc.bad }
+		if w > 0 { badges[1], tones[1] = dt_frame_str(fmt.temp("{}", w)), ui.hue(.Yellow) }
 	case .Network:
 		n := t.net.entries.count
 		if n > 0 {
 			errs := 0
-			for &e in collections.array_alloc_slice(&t.net.entries) { if e.failed || e.status >= 400 { errs += 1 } }
-			badges[0], tones[0] = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(n))), with_alpha(the_app.dtc.weak, 0.55)
-			if errs > 0 { badges[1], tones[1] = dt_frame_str(fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(errs))), the_app.dtc.bad }
+			for &e in collections.to_slice(&t.net.entries) { if e.failed || e.status >= 400 { errs += 1 } }
+			badges[0], tones[0] = dt_frame_str(fmt.temp("{}", n)), with_alpha(the_app.dtc.weak, 0.55)
+			if errs > 0 { badges[1], tones[1] = dt_frame_str(fmt.temp("{}", errs)), the_app.dtc.bad }
 		}
 	}
 	return
@@ -310,7 +310,7 @@ dev_strip_end :: proc(user: rawptr, dk: ^ui.Dock, leaf: i32) {
 	if ui.menu(dkey, dt_px(240)) {
 		for d in DEV_DOCK_MENU {
 			if d == .Window { ui.menu_separator() }
-			if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###dt_dock_%d", fmt.value(DEV_DOCK_TITLES[d]), fmt.value(int(d))), cmd_key(app, DEV_DOCK_COMMANDS[d]), checked = dev().dock == d, icon = "").clicked { devtools_set_dock(app, d) }
+			if ui.menu_item(fmt.temp("{}###dt_dock_{}", DEV_DOCK_TITLES[d], int(d)), cmd_key(app, DEV_DOCK_COMMANDS[d]), checked = dev().dock == d, icon = "").clicked { devtools_set_dock(app, d) }
 		}
 		if dev().dock == .Window {
 			if ui.menu_item("Dock back into the browser window###dt_dock_back", icon = lucide.PANEL_BOTTOM).clicked { devtools_reattach(app) }

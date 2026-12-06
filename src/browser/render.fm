@@ -47,7 +47,7 @@ Page_Render :: struct {
 page_render_init :: proc(app: ^App) {
 	page_fonts_init(&app.page_render.fonts, &app.fonts, app.ui_font)
 	config.bind(&app.prefs, "layout.", &app.page_render.settings, lay.settings_from_prefs, on_change = proc(user: rawptr, name: string, p: ^config.Prefs) {
-		for t in collections.array_alloc_slice(&active_window((^App)(user)).tabs) { t.layout.valid = false }
+		for t in collections.to_slice(&active_window((^App)(user)).tabs) { t.layout.valid = false }
 	}, user = app)
 	render_settings_init(app)
 	font_settings_init(app)
@@ -61,7 +61,7 @@ page_render_init :: proc(app: ^App) {
 		a := (^App)(user)
 		page_fonts_forget(&a.page_render.fonts)
 		if name == "appearance.text.system_fallback" {
-			for w in collections.array_alloc_slice(&a.windows) { for t in collections.array_alloc_slice(&w.tabs) { t.layout.valid = false } }
+			for w in collections.to_slice(&a.windows) { for t in collections.to_slice(&w.tabs) { t.layout.valid = false } }
 		}
 		request_frames(a, 2)
 	}, app)
@@ -106,12 +106,12 @@ tab_view_destroy :: proc(t: ^Tab) {
 // Releases the cached lay.View of whichever tab owns layout `l` (called by layout_reset / layout_destroy).
 tab_view_forget :: proc(l: ^Layout) {
 	if l == nil || the_app == nil { return }
-	for w in collections.array_alloc_slice(&the_app.windows) {
-		for t in collections.array_alloc_slice(&w.tabs) {
+	for w in collections.to_slice(&the_app.windows) {
+		for t in collections.to_slice(&w.tabs) {
 			if &t.layout == l { tab_view_destroy(t); return }
 		}
 	}
-	for t in collections.array_alloc_slice(&the_app.bare.tabs) {
+	for t in collections.to_slice(&the_app.bare.tabs) {
 		if &t.layout == l { tab_view_destroy(t); return }
 	}
 	for _me0 in the_app.frame_views.entries { if _me0.state != .Occupied do continue; fv := _me0.value;
@@ -875,13 +875,13 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 			v, _ := dom.get_attribute(d, it.node, "value")
 			c := css.Color{0, 0, 0, 1}
 			toks := css.tokenize(v, context.temp_allocator)
-			vals := collections.array_alloc_make(context.temp_allocator, css.Value, 0)
-			for tk in toks { collections.array_alloc_append(&vals, css.Value{kind = .Token, tok = tk}) }
-			if cv, ok := css.parse_color(collections.array_alloc_slice(&vals), nil); ok && cv.kind == .Rgba { c = cv.rgba }
+			vals := collections.array_make(css.Value, 0, context.temp_allocator)
+			for tk in toks { collections.append(&vals, css.Value{kind = .Token, tok = tk}) }
+			if cv, ok := css.parse_color(collections.to_slice(&vals), nil); ok && cv.kind == .Rgba { c = cv.rgba }
 			draw.rect(dc, draw.rect_pad(r, -2), to_draw(c))
 		case:
 			v, has := dom.get_attribute(d, it.node, "value")
-			if t == "password" && has { v = strings.repeat_alloc(context.temp_allocator, "\u2022", strings.rune_count(v)) }
+			if t == "password" && has { v = (strings.repeat("\u2022", strings.rune_count(v), context.temp_allocator) or_else "") }
 			if !has || v == "" {
 				p, _ := dom.get_attribute(d, it.node, "placeholder")
 				text_in(dc, fid, fi.size, r, mid_base, draw.mix(col, {0.5, 0.5, 0.5, col.a}, 0.6), p, false, fonts)
@@ -894,7 +894,7 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 		y := r.min.y + (fi.line_h - (fi.ascent + fi.descent)) * 0.5 + fi.ascent
 		draw.push_clip(dc, r)
 		rest := v
-		for line in strings.split_lines_iterator(&rest) {
+		for line in strings.lines_iterator(&rest) {
 			draw.text(dc, fid, fi.size, {r.min.x, y}, col, line)
 			y += fi.line_h
 			if y - fi.ascent > r.max.y { break }
@@ -903,13 +903,13 @@ default_control :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, it: ^la
 	case "select":
 		label := ""
 		first := ""
-		stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 8)
-		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, ch) }
+		stack := collections.array_make(base.Handle, 8, context.temp_allocator)
+		for ch := n.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }
 		for stack.count > 0 {
-			x := collections.array_alloc_pop_or_zero(&stack)
+			x := (collections.pop(&stack) or_else {})
 			xn := dom.get(d, x)
 			if xn == nil || xn.kind != .Element { continue }
-			if xn.name == "optgroup" { for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.array_alloc_append(&stack, ch) }; continue }
+			if xn.name == "optgroup" { for ch := xn.last_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).prev { collections.append(&stack, ch) }; continue }
 			if xn.name != "option" { continue }
 			s := strings.trim_space(dom.text_content(d, x))
 			if first == "" { first = s }

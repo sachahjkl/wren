@@ -12,14 +12,14 @@ lay :: #import "wb:layout"
 image_download_queue_min_heap_ordering :: proc(t: ^testing.T) {
 	test_pages(t)
 	pi: Page_Images
-	pi.queue = collections.array_alloc_make(context.allocator, ^Img_Request, 0)
+	pi.queue = collections.array_make(^Img_Request, 0, context.allocator)
 	defer {
-		for r in collections.array_alloc_slice(&pi.queue) { memory.allocator_free_ptr(context.allocator, r) }
-		collections.array_alloc_destroy(&pi.queue)
+		for r in collections.array_to_slice(&pi.queue) { memory.free_ptr(r, context.allocator) }
+		collections.array_destroy(&pi.queue)
 	}
 
 	mk :: proc(dist: f32) -> ^Img_Request {
-		r := memory.allocator_new(context.allocator, Img_Request)
+		r := (memory.new(Img_Request, context.allocator) or_else nil)
 		r.distance = dist
 		r.queue_idx = -1
 		return r
@@ -38,14 +38,14 @@ image_download_queue_min_heap_ordering :: proc(t: ^testing.T) {
 	// Remove a from interior
 	rem := img_queue_remove_at(&pi, int(a.queue_idx))
 	testing.expect(t, rem == a && rem.queue_idx == -1, "interior remove")
-	memory.allocator_free_ptr(context.allocator, rem)
+	memory.free_ptr(rem, context.allocator)
 
 	// Pop order: d (0), b (100, earlier seq), c (100, later seq)
 	p0 := img_queue_pop(&pi)
 	p1 := img_queue_pop(&pi)
 	p2 := img_queue_pop(&pi)
 	testing.expect(t, p0 == d && p1 == b && p2 == c, "min-heap pops nearest distance first with FIFO ties")
-	memory.allocator_free_ptr(context.allocator, p0); memory.allocator_free_ptr(context.allocator, p1); memory.allocator_free_ptr(context.allocator, p2)
+	memory.free_ptr(p0, context.allocator); memory.free_ptr(p1, context.allocator); memory.free_ptr(p2, context.allocator)
 	testing.expect_value(t, pi.queue.count, 0)
 }
 

@@ -33,18 +33,18 @@ user32 :: #foreign "system:User32.lib"
 
 @(private = "file")
 dpi_page :: proc(threshold: f64) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "<!doctype html><title>dpi</title><style>body{margin:0}</style>")
-	for i in 1 ..= PARAGRAPHS { fmt.printf_builder(&b, "<p style='margin:0;height:40px;font:16px sans-serif'>paragraph %d</p>", fmt.value(i)) }
-	fmt.printf_builder(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: %.3fdppx)');mq.addEventListener('change',()=>window.changes++)</script>", fmt.value(threshold))
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "<!doctype html><title>dpi</title><style>body{{margin:0}}</style>")
+	for i in 1 ..= PARAGRAPHS { fmt.write(&b, "<p style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i) }
+	fmt.write(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: {:.3f}dppx)');mq.addEventListener('change',()=>window.changes++)</script>", threshold)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
 expect_never_shown :: proc(t: ^testing.T, s: ^e2e.Session, loc := #caller_location) {
 	for w in e2e.windows(s, loc) {
-		testing.expectf(t, w.hwnd != 0 && !w.headless, "window %d is a window of the system", fmt.value(w.id), loc = loc)
-		testing.expectf(t, !bool(win.IsWindowVisible(win.HWND(uintptr(w.hwnd)))), "window %d was shown", fmt.value(w.id), loc = loc)
+		testing.expectf(t, w.hwnd != 0 && !w.headless, "window {} is a window of the system", w.id, loc = loc)
+		testing.expectf(t, !bool(win.IsWindowVisible(win.HWND(uintptr(w.hwnd)))), "window {} was shown", w.id, loc = loc)
 	}
 }
 
@@ -59,7 +59,7 @@ client_size :: proc(h: win.HWND) -> [2]int {
 @(private = "file")
 to_scale :: proc(s: ^e2e.Session, scale: f64, loc := #caller_location) {
 	e2e.set_window(s, {dpi = int(math.round(e2e.DPI_ONE * scale))}, loc)
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "Math.abs(devicePixelRatio - %v) < %v", fmt.value(scale), fmt.value(SCALE_WITHIN)), loc = loc)
+	e2e.wait_js(s, fmt.temp("Math.abs(devicePixelRatio - {}) < {}", scale, SCALE_WITHIN), loc = loc)
 	e2e.wait_frames(s, LATE_EVENTS_FRAMES, loc = loc)
 }
 
@@ -76,21 +76,21 @@ real_window_changes_monitor :: proc(t: ^testing.T) {
 	testing.expect(t, base > 0 && !e2e.window_bounds(s).headless, "a real window, with its monitor's scale")
 	e2e.navigate(s, e2e.file_page(e2e.temp_folder(t), "dpi.html", dpi_page(base * THRESHOLD_FROM_BASE)))
 	expect_never_shown(t, s)
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "scrollTo(0, %d); 'ok'", fmt.value(SCROLLED_TOP)))
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "Math.round(scrollY) == %d", fmt.value(SCROLLED_TOP)))
+	e2e.eval(s, fmt.temp("scrollTo(0, {}); 'ok'", SCROLLED_TOP))
+	e2e.wait_js(s, fmt.temp("Math.round(scrollY) == {}", SCROLLED_TOP))
 	size0 := client_size(h)
 	width0 := e2e.eval_f64(s, "innerWidth")
 
 	// the threshold crossed: one change event
 	to_scale(s, base * OTHER_MONITOR)
 	b := e2e.window_bounds(s)
-	testing.expectf(t, math.absolute(b.dpi_scale / base - OTHER_MONITOR) < SCALE_WITHIN && math.absolute(b.ui_scale - b.dpi_scale) < SCALE_WITHIN && math.absolute(b.page_scale - b.dpi_scale) < SCALE_WITHIN, "the new scale, its chrome and its page: dpi %v, ui %v, page %v", fmt.value(b.dpi_scale), fmt.value(b.ui_scale), fmt.value(b.page_scale))
+	testing.expectf(t, math.absolute(b.dpi_scale / base - OTHER_MONITOR) < SCALE_WITHIN && math.absolute(b.ui_scale - b.dpi_scale) < SCALE_WITHIN && math.absolute(b.page_scale - b.dpi_scale) < SCALE_WITHIN, "the new scale, its chrome and its page: dpi {}, ui {}, page {}", b.dpi_scale, b.ui_scale, b.page_scale)
 	size1 := client_size(h)
-	testing.expectf(t, math.absolute(f64(size1.x) / f64(size0.x) - OTHER_MONITOR) < SIZE_WITHIN && math.absolute(f64(size1.y) / f64(size0.y) - OTHER_MONITOR) < SIZE_WITHIN, "the window has the rectangle the system suggests: %v -> %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size0[0]), fmt.value(size0[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(size1[0]), fmt.value(size1[1]))))
+	testing.expectf(t, math.absolute(f64(size1.x) / f64(size0.x) - OTHER_MONITOR) < SIZE_WITHIN && math.absolute(f64(size1.y) / f64(size0.y) - OTHER_MONITOR) < SIZE_WITHIN, "the window has the rectangle the system suggests: {} -> {}", fmt.temp("[{}, {}]", size0[0], size0[1]), fmt.temp("[{}, {}]", size1[0], size1[1]))
 	testing.expect_value(t, [2]int{b.width, b.height}, size1)   // the browser took the size the system gave
 	testing.expect_value(t, e2e.eval_f64(s, "Math.round(scrollY)"), f64(SCROLLED_TOP))   // no jump
 	width1 := e2e.eval_f64(s, "innerWidth")
-	testing.expectf(t, math.absolute(width1 - width0) <= width0 * SIZE_WITHIN, "the viewport keeps its CSS width: %v -> %v", fmt.value(width0), fmt.value(width1))
+	testing.expectf(t, math.absolute(width1 - width0) <= width0 * SIZE_WITHIN, "the viewport keeps its CSS width: {} -> {}", width0, width1)
 	testing.expect_value(t, e2e.eval(s, "String(changes)"), "1")
 	testing.expect_value(t, e2e.eval(s, "String(mq.matches)"), "true")
 
@@ -111,7 +111,7 @@ real_window_changes_monitor :: proc(t: ^testing.T) {
 @(test)
 real_window_drop_on_the_topmost :: proc(t: ^testing.T) {
 	dir := e2e.temp_folder(t)
-	page :: proc(dir, title: string) -> string { return e2e.file_page(dir, fmt.printf_alloc(context.temp_allocator, "%s.html", fmt.value(title)), fmt.printf_alloc(context.temp_allocator, "<!doctype html><meta charset=utf-8><title>%s</title><body>%s", fmt.value(title), fmt.value(title))) }
+	page :: proc(dir, title: string) -> string { return e2e.file_page(dir, fmt.temp("{}.html", title), fmt.temp("<!doctype html><meta charset=utf-8><title>{}</title><body>{}", title, title)) }
 	s := e2e.start(t, {size = REAL_SIZE, hidden = true, url = page(dir, "Source"), prefs = {"appearance.animations=off"}})
 	a := e2e.windows(s)[0].id
 	for title in ([]string{"Carried", "Again"}) {
@@ -166,7 +166,7 @@ real_window_drop_on_the_topmost :: proc(t: ^testing.T) {
 			for x in e2e.targets(s).tabs { if x.title == title { for w in e2e.windows(s) { if w.id == x.window { return !w.dropping && len(e2e.windows(s)) == WINDOWS_AT_REST } } } }
 			return false
 		}, "the drop", loc = loc)
-		testing.expectf(t, e2e.tab_titled(s, title, loc).window == top, "%s went to the window on top, %d", fmt.value(title), fmt.value(top), loc = loc)
+		testing.expectf(t, e2e.tab_titled(s, title, loc).window == top, "{} went to the window on top, {}", title, top, loc = loc)
 	}
 	// c was made last, and is raised; then b is raised above it
 	drop_over(t, s, a, c, b, "Carried", "Over")
@@ -213,9 +213,9 @@ real_window_gives_the_system_its_cursor :: proc(t: ^testing.T) {
 	e2e.wait_chrome_still(s)
 	HIT_CLIENT :: 1
 	shown :: proc(s: ^e2e.Session, h: win.HWND, id: string, loc := #caller_location) -> win.HCURSOR {
-		x := e2e.eval_f64(s, fmt.printf_alloc(context.temp_allocator, `(e => { e.scrollIntoView({block: "center"}); return e.getBoundingClientRect().left + 8; })(document.getElementById(%q))`, fmt.value(id)), loc = loc)
+		x := e2e.eval_f64(s, fmt.temp(`(e => {{ e.scrollIntoView({{block: "center"}}); return e.getBoundingClientRect().left + 8; }})(document.getElementById({:q}))`, id), loc = loc)
 		e2e.wait_frames(s, loc = loc)
-		y := e2e.eval_f64(s, fmt.printf_alloc(context.temp_allocator, `(r => r.top + r.height / 2)(document.getElementById(%q).getBoundingClientRect())`, fmt.value(id)), loc = loc)
+		y := e2e.eval_f64(s, fmt.temp(`(r => r.top + r.height / 2)(document.getElementById({:q}).getBoundingClientRect())`, id), loc = loc)
 		e2e.hover(s, {x, y}, loc = loc)
 		e2e.wait_idle(s, loc = loc)
 		e2e.wait_frames(s, loc = loc)
@@ -241,7 +241,7 @@ real_window_gives_the_system_its_cursor :: proc(t: ^testing.T) {
 	px := int(math.round(IMAGE_CSS_PX * scale))
 	image, hot := bitmap_size(shown(s, h, "png"))
 	testing.expect_value(t, image, [2]int{px, px})
-	testing.expectf(t, math.absolute(f64(hot.x) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN && math.absolute(f64(hot.y) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN, "the image's hotspot at its center: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(hot[0]), fmt.value(hot[1]))))
+	testing.expectf(t, math.absolute(f64(hot.x) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN && math.absolute(f64(hot.y) - IMAGE_HOTSPOT * scale) <= HOTSPOT_WITHIN, "the image's hotspot at its center: {}", fmt.temp("[{}, {}]", hot[0], hot[1]))
 }
 @(private = "file") IMAGE_CSS_PX :: 32
 @(private = "file") IMAGE_HOTSPOT :: 16
@@ -260,10 +260,10 @@ real_window_presents_to_its_swap_chain :: proc(t: ^testing.T) {
 	e2e.eval(s, `document.body.style.background = "rgb(200,10,10)"; "ok"`)
 	e2e.wait_frames(s, PRESENT_FRAMES)
 	after := e2e.stats(s)
-	testing.expectf(t, after.frames_presented > before.frames_presented, "frames are presented: %d -> %d", fmt.value(before.frames_presented), fmt.value(after.frames_presented))
+	testing.expectf(t, after.frames_presented > before.frames_presented, "frames are presented: {} -> {}", before.frames_presented, after.frames_presented)
 	shot := e2e.capture(s, {target = .Page})
 	c := e2e.pixel(shot, PAGE_COLOR_POINT, PAGE_COLOR_POINT)
-	testing.expectf(t, c.r == 200 && c.g == 10 && c.b == 10, "the picture of the swap chain is the page's: (%d,%d,%d,%d)", fmt.value(c.r), fmt.value(c.g), fmt.value(c.b), fmt.value(c.a))
+	testing.expectf(t, c.r == 200 && c.g == 10 && c.b == 10, "the picture of the swap chain is the page's: ({},{},{},{})", c.r, c.g, c.b, c.a)
 	smaller := [2]int{REAL_SIZE.x - RESIZE_BY, REAL_SIZE.y - RESIZE_BY}
 	e2e.set_window(s, {size = smaller})
 	e2e.wait_until(s, smaller, proc(s: ^e2e.Session, want: [2]int) -> bool { return e2e.stats(s).surface.size == want }, "the surface to take the new size")

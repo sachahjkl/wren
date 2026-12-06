@@ -22,9 +22,9 @@ Parsed_Type :: struct {
 }
 
 parsed_type_destroy :: proc(t: ^Parsed_Type) {
-	collections.array_alloc_destroy(&t.codecs)
-	for s in collections.array_alloc_slice(&t.codec_strings) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&t.codec_strings)
+	collections.destroy(&t.codecs)
+	for s in collections.to_slice(&t.codec_strings) { memory.free(s, context.allocator) }
+	collections.destroy(&t.codec_strings)
 	t^ = {}
 }
 
@@ -68,12 +68,12 @@ parse_type :: proc(s: string) -> (t: Parsed_Type, ok: bool) {
 			value := strings.trim_space(param[eq + 1:])
 			if len(value) >= 2 && value[0] == '"' && value[len(value) - 1] == '"' { value = value[1:len(value) - 1] }
 			if name != "codecs" { continue }
-			for part in strings.split_alloc(context.temp_allocator, value, ",") {
+			for part in (strings.split(value, ",", context.temp_allocator) or_else nil) {
 				c := strings.trim_space(part)
 				if c == "" { continue }
-				collections.array_alloc_append(&t.codec_strings, strings.clone_or_empty(context.allocator, c))
+				collections.append(&t.codec_strings, (strings.clone(c, context.allocator) or_else ""))
 				codec := codec_of_string(c)
-				if codec == .None { t.unknown_codec = true } else { collections.array_alloc_append(&t.codecs, codec) }
+				if codec == .None { t.unknown_codec = true } else { collections.append(&t.codecs, codec) }
 			}
 		}
 	}
@@ -117,7 +117,7 @@ codec_supported :: proc(c: Codec, s: Settings) -> bool {
 // Which kinds of track a type names: video/* with no codecs both, audio/* audio only, with codecs the kinds of those.
 type_tracks :: proc(t: Parsed_Type) -> (video, audio: bool) {
 	if t.codecs.count == 0 { return t.video, true }
-	for c in collections.array_alloc_slice(&t.codecs) {
+	for c in collections.to_slice(&t.codecs) {
 		#partial switch c {
 		case .H264, .HEVC, .VP8, .VP9, .AV1: video = t.video
 		case: audio = true
@@ -138,7 +138,7 @@ type_support :: proc(type: string, s: Settings) -> Support {
 	case .None, .Audio_Only_MP3, .Ogg, .Wav, .Flac: return .No   // (no demuxer for these yet)
 	}
 	if t.unknown_codec { return .No }
-	for c in collections.array_alloc_slice(&t.codecs) {
+	for c in collections.to_slice(&t.codecs) {
 		if !codec_supported(c, s) { return .No }
 		// a codec in a container that cannot hold it
 		if t.container == .WebM && (c == .H264 || c == .HEVC || c == .AAC || c == .MP3) { return .No }

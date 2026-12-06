@@ -36,7 +36,7 @@ chrome_zoom_end_to_end :: proc(t: ^testing.T) {
 	e2e.scroll(s, ZOOM_IN, ON_THE_TOOLBAR, .Window, ctrl = true)
 	e2e.wait_until(s, m0, page_shorter, "Ctrl+wheel over the interface to zoom it")
 	m2 := measures(s)
-	testing.expectf(t, m2.dpr == m0.dpr, "and it leaves the page's scale alone: %v, was %v", fmt.value(m2.dpr), fmt.value(m0.dpr))
+	testing.expectf(t, m2.dpr == m0.dpr, "and it leaves the page's scale alone: {}, was {}", m2.dpr, m0.dpr)
 	e2e.scroll(s, ZOOM_OUT, ON_THE_TOOLBAR, .Window, ctrl = true)
 	e2e.wait_until(s, m0, page_height_back, "the wheel the other way to bring it back")
 

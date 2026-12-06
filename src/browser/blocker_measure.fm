@@ -15,7 +15,7 @@ time :: #import "std:temporal"
 Load_Measure :: struct {
 	active:    bool,
 	url:       string,
-	start:     time.Tick,
+	start:     time.Monotonic_Instant,
 	paint_ms:  f64,
 	done_ms:   f64,
 	cpu0:      f64,
@@ -28,8 +28,8 @@ Load_Measure :: struct {
 enabled :: proc() -> bool {
 	if !the_app.lm_checked {
 		the_app.lm_checked = true
-		the_app.lm_report_path = os.get_env(context.allocator, "WREN_LOAD_REPORT")
-		if s := os.get_env(context.temp_allocator, "WREN_LOAD_REPORT_MS"); s != "" {
+		the_app.lm_report_path = os.get_env("WREN_LOAD_REPORT", context.allocator)
+		if s := os.get_env("WREN_LOAD_REPORT_MS", context.temp_allocator); s != "" {
 			n := 0
 			for c in s { if c >= '0' && c <= '9' { n = n * 10 + int(c - '0') } }
 			if n > 0 { the_app.lm_settle_ms = f64(n) }
@@ -47,14 +47,14 @@ cpu_ms :: proc() -> f64 {
 load_measure_begin :: proc(app: ^App, t: ^Tab, address: string) {
 	if !enabled() || !(len(address) > 4 && address[:4] == "http") { return }
 	if app.lm.timer != base.NIL_HANDLE { host.clear_timer(&app.loop, app.lm.timer) }
-	memory.allocator_free_string(context.allocator, app.lm.url)
-	app.lm = Load_Measure{active = true, url = fmt.printf_alloc(context.allocator, "%s", fmt.value(address)), start = os.tick_now(), cpu0 = cpu_ms(), tab = t.id}
+	memory.free(app.lm.url, context.allocator)
+	app.lm = Load_Measure{active = true, url = fmt.to_string("{}", address, allocator = context.allocator), start = time.monotonic_now(), cpu0 = cpu_ms(), tab = t.id}
 	app.lm.timer = host.set_timer(&app.loop, app.lm_settle_ms, 0, load_measure_write, app)
 }
 
 load_measure_painted :: proc(t: ^Tab) {
 	if !the_app.lm.active || t.id != the_app.lm.tab || t.page == nil { return }
-	ms := time.duration_milliseconds(os.tick_since(the_app.lm.start))
+	ms := time.duration_milliseconds(time.monotonic_since(the_app.lm.start))
 	if the_app.lm.paint_ms == 0 && t.page.render.painted { the_app.lm.paint_ms = ms }
 	if the_app.lm.done_ms == 0 && t.page.scripts != nil && t.page.scripts.phase == .Complete { the_app.lm.done_ms = ms }
 }
@@ -73,7 +73,7 @@ load_measure_write :: proc(data: rawptr) {
 	if ts := blocker_tab(var_t); ts != nil { blocked = ts.blocked }
 	mem := base.process_memory()
 	on := app.bl.started && app.bl.b.cfg.enabled
-	line := fmt.printf_alloc(context.temp_allocator, "%s\t%s\t%.0f\t%.0f\t%d\t%d\t%d\t%d\t%.0f\t%.1f\n", fmt.value(m.url), fmt.value(on ? "on" : "off"), fmt.value(m.paint_ms), fmt.value(m.done_ms), fmt.value(var_t.net.entries.count), fmt.value(blocked), fmt.value(var_t.net.bytes), fmt.value(var_t.page.doc.nodes.count), fmt.value(cpu_ms() - m.cpu0), fmt.value(f64(mem.resident) / 1e6))
+	line := fmt.temp("{}\t{}\t{:.0f}\t{:.0f}\t{}\t{}\t{}\t{}\t{:.0f}\t{:.1f}\n", m.url, on ? "on" : "off", m.paint_ms, m.done_ms, var_t.net.entries.count, blocked, var_t.net.bytes, var_t.page.doc.nodes.count, cpu_ms() - m.cpu0, f64(mem.resident) / 1e6)
 	if f, err := os.open(app.lm_report_path, {.Write, .Create, .Append}, os.Permissions_Default_File); err == .None {
 		os.write_string(f, line)
 		os.close(f)

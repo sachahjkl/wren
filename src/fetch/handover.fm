@@ -20,17 +20,17 @@ task_hand_over :: proc(l: ^Loader, h: base.Handle, scope: ^base.Scope, on_event:
 	if t == nil { return false }
 	if t.scope != nil {
 		// the old scope's cleanup goes, with its data (what start allocated for it)
-		for c, i in collections.array_alloc_slice(&t.scope.cleanups) {
-			if c.id == t.cleanup { memory.allocator_free_ptr(context.allocator, (^Kick)(c.data)); collections.array_alloc_ordered_remove(&t.scope.cleanups, i); break }
+		for c, i in collections.to_slice(&t.scope.cleanups) {
+			if c.id == t.cleanup { memory.free((^Kick)(c.data), context.allocator); collections.ordered_remove(&t.scope.cleanups, i); break }
 		}
 	}
 	t.scope, t.cleanup = scope, 0
-	if scope != nil { t.cleanup = base.on_close(scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
+	if scope != nil { t.cleanup = base.on_close(scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
 	t.on_event, t.user = on_event, user
 	t.collect, t.peek = collect, false
-	collections.array_alloc_clear(&t.collected)
+	collections.clear(&t.collected)
 	t.cache.store = false   // a download is not kept in the HTTP cache
-	collections.array_alloc_clear(&t.cache.body)
+	collections.clear(&t.cache.body)
 	t.initiator = nil
 	t.max_body = max_body
 	if t.net_req != base.NIL_HANDLE { net.set_max_body(l.net, t.net_req, max_body) }

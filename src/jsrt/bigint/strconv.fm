@@ -95,7 +95,7 @@ digit_value :: proc(c: u8) -> int {
 // Convert to a base-`radix` string (2..36). Owned result; caller deletes it.
 to_string :: proc(a: Int, radix: int) -> string {
 	if is_zero(a) {
-		return strings.clone_or_empty(context.allocator, "0")
+		return (strings.clone("0", context.allocator) or_else "")
 	}
 
 	// Collect digits least-significant first by repeated division by the largest chunk base.
@@ -107,14 +107,14 @@ to_string :: proc(a: Int, radix: int) -> string {
 	for !is_zero(tmp) {
 		qmag, rmag := mag_divmod_1(tmp.mag, base_chunk)
 		rem_val: u64 = len(rmag) > 0 ? u64(rmag[0]) : 0
-		memory.allocator_free_slice(context.allocator, rmag)
+		memory.free(rmag, context.allocator)
 		destroy(&tmp)
 		tmp = norm(false, qmag)
 
 		// emit chunk_digits digits of rem_val (least significant first), but only pad with leading
 		// zeros when there are more chunks to come.
 		for _ in 0 ..< chunk_digits {
-			collections.array_alloc_append(&out, digit_chars[rem_val % u64(radix)])
+			collections.append(&out, digit_chars[rem_val % u64(radix)])
 			rem_val /= u64(radix)
 			if is_zero(tmp) && rem_val == 0 {
 				break
@@ -126,7 +126,7 @@ to_string :: proc(a: Int, radix: int) -> string {
 	// Now `out` holds the digits least-significant first. Build the final string (reversed) with sign.
 	n := out.count
 	total := n + (a.neg ? 1 : 0)
-	buf := memory.allocator_make_slice(context.allocator, u8, int(total))
+	buf := (memory.make_slice(u8, int(total), context.allocator) or_else nil)
 	j := 0
 	if a.neg {
 		buf[0] = '-'
@@ -135,7 +135,7 @@ to_string :: proc(a: Int, radix: int) -> string {
 	for k in 0 ..< n {
 		buf[j + k] = out.data[n - 1 - k]
 	}
-	collections.array_alloc_destroy(&out)
+	collections.destroy(&out)
 	return string(buf)
 }
 

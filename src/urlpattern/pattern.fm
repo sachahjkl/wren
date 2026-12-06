@@ -121,12 +121,12 @@ Pattern_Match_Result :: struct {
 }
 
 pattern_result_destroy :: proc(r: ^Pattern_Match_Result) {
-	for s in collections.array_alloc_slice(&r.inputs) { memory.allocator_free_string(context.allocator, s) }
-	collections.array_alloc_destroy(&r.inputs)
-	for s in r.values { memory.allocator_free_string(context.allocator, s) }
+	for s in collections.to_slice(&r.inputs) { memory.free(s, context.allocator) }
+	collections.destroy(&r.inputs)
+	for s in r.values { memory.free(s, context.allocator) }
 	for caps in r.groups {
-		for c in caps { if c.present { memory.allocator_free_string(context.allocator, c.value) } }
-		memory.allocator_free_slice(context.allocator, caps)
+		for c in caps { if c.present { memory.free(c.value, context.allocator) } }
+		memory.free(caps, context.allocator)
 	}
 	r^ = {}
 }
@@ -189,18 +189,18 @@ finish_match :: proc(p: ^Url_Pattern, mi: Match_Inputs, input: string, base: May
 		if !ok {
 			for w2 in Pattern_Component {
 				if w2 == which { break }
-				for c in all_caps[w2] { if c.present { memory.allocator_free_string(context.allocator, c.value) } }
-				memory.allocator_free_slice(context.allocator, all_caps[w2])
+				for c in all_caps[w2] { if c.present { memory.free(c.value, context.allocator) } }
+				memory.free(all_caps[w2], context.allocator)
 			}
 			return {}, false
 		}
 		all_caps[which] = caps
 	}
-	r.inputs = collections.array_alloc_make(allocator, string, 0)
-	if input != "" { collections.array_alloc_append(&r.inputs, strings.clone_or_empty(allocator, input)) }
-	if b, has := base.?; has { collections.array_alloc_append(&r.inputs, strings.clone_or_empty(allocator, b)) }
+	r.inputs = collections.array_make(string, 0, allocator)
+	if input != "" { collections.append(&r.inputs, (strings.clone(input, allocator) or_else "")) }
+	if b, has := base.?; has { collections.append(&r.inputs, (strings.clone(b, allocator) or_else "")) }
 	for which in Pattern_Component {
-		r.values[which] = strings.clone_or_empty(allocator, mi.values[which])
+		r.values[which] = (strings.clone(mi.values[which], allocator) or_else "")
 		r.groups[which] = all_caps[which]
 	}
 	return r, true
@@ -210,7 +210,7 @@ finish_match :: proc(p: ^Url_Pattern, mi: Match_Inputs, input: string, base: May
 // §2.3 "generate a pattern string": the normalized spelling of a part list (the component getters).
 
 generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(allocator = allocator)
 	for part, index in parts {
 		prev: Maybe(Part) = index > 0 ? parts[index - 1] : nil
 		next: Maybe(Part) = index < len(parts) - 1 ? parts[index + 1] : nil
@@ -219,9 +219,9 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 			if part.modifier == .None {
 				escape_pattern_string(&b, part.value)
 			} else {
-				strings.allocator_builder_append_byte(&b, '{')
+				strings.builder_write_byte(&b, '{')
 				escape_pattern_string(&b, part.value)
-				strings.allocator_builder_append_byte(&b, '}')
+				strings.builder_write_byte(&b, '}')
 				write_modifier(&b, part.modifier)
 			}
 			continue
@@ -248,22 +248,22 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 				if prefix_cp != "" && last == _pf { needs_grouping = true }
 			}
 		}
-		if needs_grouping { strings.allocator_builder_append_byte(&b, '{') }
+		if needs_grouping { strings.builder_write_byte(&b, '{') }
 		escape_pattern_string(&b, part.prefix)
 		if custom_name {
-			strings.allocator_builder_append_byte(&b, ':')
-			strings.allocator_builder_append_string(&b, part.name)
+			strings.builder_write_byte(&b, ':')
+			strings.builder_write_string(&b, part.name)
 		}
 		switch part.kind {
 		case .Regexp:
-			strings.allocator_builder_append_byte(&b, '(')
-			strings.allocator_builder_append_string(&b, part.value)
-			strings.allocator_builder_append_byte(&b, ')')
+			strings.builder_write_byte(&b, '(')
+			strings.builder_write_string(&b, part.value)
+			strings.builder_write_byte(&b, ')')
 		case .Segment_Wildcard:
 			if !custom_name {
-				strings.allocator_builder_append_byte(&b, '(')
-				strings.allocator_builder_append_string(&b, segment_wildcard_regexp(delimiter))
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_byte(&b, '(')
+				strings.builder_write_string(&b, segment_wildcard_regexp(delimiter))
+				strings.builder_write_byte(&b, ')')
 			}
 		case .Full_Wildcard:
 			star := false
@@ -271,43 +271,43 @@ generate_pattern_string :: proc(parts: []Part, delimiter, prefix_cp: string, all
 				if pp, has := prev.?; !has || pp.kind == .Fixed_Text || pp.modifier != .None || needs_grouping || part.prefix != "" { star = true }
 			}
 			if star {
-				strings.allocator_builder_append_byte(&b, '*')
+				strings.builder_write_byte(&b, '*')
 			} else {
-				strings.allocator_builder_append_byte(&b, '(')
-				strings.allocator_builder_append_string(&b, FULL_WILDCARD_REGEXP)
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_byte(&b, '(')
+				strings.builder_write_string(&b, FULL_WILDCARD_REGEXP)
+				strings.builder_write_byte(&b, ')')
 			}
 		case .Fixed_Text:
 		}
 		if part.kind == .Segment_Wildcard && custom_name && part.suffix != "" {
 			first: rune; for _r in part.suffix { first = _r; break }
-			if is_valid_name_code_point(first, false) { strings.allocator_builder_append_byte(&b, '\\') }
+			if is_valid_name_code_point(first, false) { strings.builder_write_byte(&b, '\\') }
 		}
 		escape_pattern_string(&b, part.suffix)
-		if needs_grouping { strings.allocator_builder_append_byte(&b, '}') }
+		if needs_grouping { strings.builder_write_byte(&b, '}') }
 		write_modifier(&b, part.modifier)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
-write_modifier :: proc(b: ^strings.Allocator_Builder, m: Part_Modifier) {
+write_modifier :: proc(b: ^strings.Builder, m: Part_Modifier) {
 	switch m {
-	case .Zero_Or_More: strings.allocator_builder_append_byte(b, '*')
-	case .Optional:     strings.allocator_builder_append_byte(b, '?')
-	case .One_Or_More:  strings.allocator_builder_append_byte(b, '+')
+	case .Zero_Or_More: strings.builder_write_byte(b, '*')
+	case .Optional:     strings.builder_write_byte(b, '?')
+	case .One_Or_More:  strings.builder_write_byte(b, '+')
 	case .None:
 	}
 }
 
 @(private)
-escape_pattern_string :: proc(b: ^strings.Allocator_Builder, input: string) {
+escape_pattern_string :: proc(b: ^strings.Builder, input: string) {
 	for i in 0 ..< len(input) {
 		c := input[i]
 		switch c {
-		case '+', '*', '?', ':', '{', '}', '(', ')', '\\': strings.allocator_builder_append_byte(b, '\\')
+		case '+', '*', '?', ':', '{', '}', '(', ')', '\\': strings.builder_write_byte(b, '\\')
 		}
-		strings.allocator_builder_append_byte(b, c)
+		strings.builder_write_byte(b, c)
 	}
 }
 

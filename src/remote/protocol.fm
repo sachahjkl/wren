@@ -41,7 +41,7 @@ Request :: struct {
 // failure `code` and `message` say why, and `id` is as much of the id as could be read (for the error response).
 parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocator) -> (req: Request, code: int, message: string) {
 	req.id = "null"
-	root, err := json.parse_value(allocator, line)
+	root, err := json.parse(line, {}, allocator)
 	if err.kind != .None { return req, ERR_PARSE, "invalid JSON" }
 	obj, is_obj := root.(json.Object)
 	if !is_obj { return req, ERR_REQUEST, "a request is a JSON object" }
@@ -60,12 +60,12 @@ parse_request :: proc(line: []byte, allocator: Allocator = context.temp_allocato
 @(private)
 id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) -> string {
 	#partial switch x in v {
-	case json.Integer: return fmt.printf_alloc(allocator, "%d", fmt.value(i64(x)))
-	case json.Float:   return fmt.printf_alloc(allocator, "%v", fmt.value(f64(x)))
+	case json.Integer: return fmt.to_string("{}", i64(x), allocator = allocator)
+	case json.Float:   return fmt.to_string("{}", f64(x), allocator = allocator)
 	case json.String:
-		b := strings.allocator_builder_make(allocator)
+		b := strings.builder_make(0, allocator)
 		base.write_json_string(&b, string(x))
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	}
 	return "null"
 }
@@ -75,21 +75,21 @@ id_text :: proc(v: json.Value, allocator: Allocator = context.temp_allocator) ->
 
 // The line (without the final "\n") of a successful response; `result` is JSON text.
 response_ok :: proc(id, result: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate(allocator, []string{`{"id":`, id, `,"result":`, result == "" ? "{}" : result, `}`}) or_else "")
+	return (strings.concatenate([]string{`{"id":`, id, `,"result":`, result == "" ? "{}" : result, `}`}, allocator) or_else "")
 }
 
 // `data`: JSON text or "".
 response_error :: proc(id: string, code: int, message: string, data: string = "", allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	fmt.printf_builder(&b, `{"id":%s,"error":{"code":%d,"message":`, fmt.value(id), fmt.value(code))
+	b := strings.builder_make(0, allocator)
+	fmt.write(&b, `{{"id":{},"error":{{"code":{},"message":`, id, code)
 	base.write_json_string(&b, message)
-	if data != "" { strings.allocator_builder_append_string(&b, `,"data":`); strings.allocator_builder_append_string(&b, data) }
-	strings.allocator_builder_append_string(&b, "}}")
-	return strings.allocator_builder_to_string(&b)
+	if data != "" { strings.builder_write_string(&b, `,"data":`); strings.builder_write_string(&b, data) }
+	strings.builder_write_string(&b, "}}")
+	return strings.to_string(&b)
 }
 
 event_line :: proc(name, params: string, allocator: Allocator = context.temp_allocator) -> string {
-	return (strings.concatenate(allocator, []string{`{"event":`, base.json_quote(name, allocator), `,"params":`, params == "" ? "{}" : params, `}`}) or_else "")
+	return (strings.concatenate([]string{`{"event":`, base.json_quote(name, allocator), `,"params":`, params == "" ? "{}" : params, `}`}, allocator) or_else "")
 }
 
 ////////////////////////////////

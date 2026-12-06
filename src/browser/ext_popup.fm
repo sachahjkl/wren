@@ -137,16 +137,16 @@ ext_open_popup :: proc(app: ^App, e: ^extensions.Extension, popup: string) {
 	}
 	host := current_tab(app)
 	if host == nil { return }
-	ep := memory.allocator_new(context.allocator, Ext_Popup)
+	ep := (memory.new(Ext_Popup, context.allocator) or_else nil)
 	app.ext.popup_serial += 1
 	ep.id = app.ext.popup_serial
-	ep.ext = strings.clone_or_empty(context.allocator, e.id)
+	ep.ext = (strings.clone(e.id, context.allocator) or_else "")
 	ep.window = active_window(app).id
 	ep.fit = popup_fit_make()
 	// a tab of no window: made in the window's list (tab_new appends there), then taken out of it at once
 	t := tab_new(app)
 	list := window_tabs(app, active_window(app))
-	if list.count > 0 && list.data[list.count - 1] == t { collections.array_alloc_pop_or_zero(list) }
+	if list.count > 0 && list.data[list.count - 1] == t { (collections.pop(list) or_else {}) }
 	ep.view = Page_View{tab = t, host = host, scale = display_scale_of(app)}
 	t.view = &ep.view
 	t.top.script_opened = true   // (window.close() of an extension's popup closes it, as in Chrome: page_close_window)
@@ -166,8 +166,8 @@ ext_popup_close :: proc(app: ^App) {
 	t := ep.view.tab
 	if t.page != nil { page_view_forget(app, t.page) }
 	tab_discard(app, t)   // (t.view is still set while it goes: ext_tab_closed reports no tabs.onRemoved for it)
-	memory.allocator_free_string(context.allocator, ep.ext)
-	memory.allocator_free_ptr(context.allocator, ep)
+	memory.free(ep.ext, context.allocator)
+	memory.free(ep, context.allocator)
 	request_frames(app, 2)
 }
 
@@ -300,15 +300,15 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 	if ep == nil || len(events) == 0 || active_window(app).id != ep.window { return events }
 	// (the forms' marks of used events index the list the page gets: what the popup's document marks is not in it)
 	fv := forms_view(app)
-	marks := slice.clone_or_nil(context.temp_allocator, collections.array_alloc_slice(&fv.consumed))
+	marks := (slice.clone(collections.to_slice(&fv.consumed), context.temp_allocator) or_else nil)
 	defer {
-		collections.array_alloc_clear(&fv.consumed)
-		collections.array_alloc_append_slice(&fv.consumed, marks)
+		collections.clear(&fv.consumed)
+		collections.append_slice(&fv.consumed, marks)
 	}
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
 	for ev, index in events {
 		ep = app.ext.popup
-		if ep == nil { collections.array_alloc_append(&out, ev); continue }
+		if ep == nil { collections.append(&out, ev); continue }
 		g := gesture_of(app)
 		captured := g.owner == .Frame && ext_popup_owns(ep, g.frame)
 		rect := ep.fit.shown ? ep.view.rect : draw.Rect{}
@@ -318,17 +318,17 @@ ext_popup_events :: proc(app: ^App, events: []platform.Event) -> []platform.Even
 		switch route {
 		case .Pass:
 			if ev.kind == .Mouse_Move { ext_popup_hover_leave(app, ep) }
-			collections.array_alloc_append(&out, ev)
+			collections.append(&out, ev)
 		case .Close:
 			ext_popup_close(app)
-			collections.array_alloc_append(&out, ev)
+			collections.append(&out, ev)
 		case .Close_Take:
 			ext_popup_close(app)
 		case .Take:
 			ext_popup_input(app, ep, ev, index)
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The pointer left the popup: its :hover goes.

@@ -9,8 +9,8 @@
 // handle at that address in their own memory (the page's cells were broken so, and its engine stopped in a collection).
 @(test)
 an_engine_event_id_goes_only_to_the_instance_that_made_it :: proc(t: ^testing.T) {
-	p := memory.allocator_new(context.allocator, Page)
-	defer memory.allocator_free_ptr(context.allocator, p)
+	p := (memory.new(Page, context.allocator) or_else nil)
+	defer memory.free_ptr(p, context.allocator)
 	ADDRESS :: 0x73d038
 	ev := dom.Event{type = "message", engine_id = ADDRESS, engine_realm = page_id(p), engine_owner = 1}
 	c := Call{page = p, caller = p, owner = 1}

@@ -14,7 +14,9 @@ fmt :: #import "std:format"
 // The decimal text of `n` (a negative one with its '-').
 itoa :: proc(n: int, allocator: Allocator = context.temp_allocator) -> string {
 	buf: [len("-9223372036854775808")]u8
-	return strings.clone_or_empty(allocator, (strconv.format_int(buf[:], i64(n), 10) or_else ""))
+	formatted := strconv.format_int(buf[:], n, 10) or_else ""
+	cloned, _ := strings.clone(formatted, allocator)
+	return cloned
 }
 
 // The value of a hexadecimal digit (a byte or a rune), or -1.
@@ -28,14 +30,14 @@ hex_value :: proc(c: $T) -> int where intrinsics.type_is_integer(T) {
 }
 
 // `key` (an origin, a storage key) as a file name of the profile: every byte outside [a-z0-9.-] as _XX.
-write_file_stem :: proc(b: ^strings.Allocator_Builder, key: string) {
+write_file_stem :: proc(b: ^strings.Builder, key: string) {
 	HEX := "0123456789ABCDEF"
 	for i in 0 ..< len(key) {
 		c := key[i]
 		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
-			strings.allocator_builder_append_byte(b, c)
+			strings.builder_write_byte(b, c)
 		} else {
-			strings.allocator_builder_append_byte(b, '_'); strings.allocator_builder_append_byte(b, HEX[c >> 4]); strings.allocator_builder_append_byte(b, HEX[c & 15])
+			strings.builder_write_byte(b, '_'); strings.builder_write_byte(b, HEX[c >> 4]); strings.builder_write_byte(b, HEX[c & 15])
 		}
 	}
 }
@@ -60,14 +62,14 @@ ascii_lower :: proc(s: string, allocator: Allocator = context.temp_allocator) ->
 
 // `s` in ASCII lowercase, always a copy (one to keep, and free).
 ascii_lower_clone :: proc(s: string, allocator: Allocator = context.allocator) -> string {
-	out := memory.allocator_make_slice(allocator, u8, len(s))
+	out, _ := memory.make_slice(u8, len(s), allocator)
 	for c, k in transmute([]u8)s { out[k] = ascii_lower_byte(c) }
 	return string(out)
 }
 
 // `s` in ASCII uppercase, a copy.
 ascii_upper :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	out := memory.allocator_make_slice(allocator, u8, len(s))
+	out, _ := memory.make_slice(u8, len(s), allocator)
 	for c, k in transmute([]u8)s { out[k] = ascii_upper_byte(c) }
 	return string(out)
 }
@@ -104,74 +106,74 @@ ascii_contains_fold :: proc "contextless" (hay, needle: string) -> bool { return
 
 // A JSON string literal of `s`: invalid UTF-8 becomes U+FFFD (the text must stay valid JSON whatever a page gave), and
 // U+2028 and U+2029 are escaped (it is a JavaScript string literal too).
-write_json_string :: proc(b: ^strings.Allocator_Builder, s: string) {
-	strings.allocator_builder_append_byte(b, '"')
+write_json_string :: proc(b: ^strings.Builder, s: string) {
+	strings.builder_write_byte(b, '"')
 	rest := s
 	for len(rest) > 0 {
 		r, n := utf8.decode_rune_in_string(rest)
 		if r == utf8.RUNE_ERROR && n <= 1 {
-			strings.allocator_builder_append_string(b, "�")
+			strings.builder_write_string(b, "�")
 			rest = rest[max(n, 1):]
 			continue
 		}
 		rest = rest[n:]
 		switch r {
-		case '"':  strings.allocator_builder_append_string(b, "\\\"")
-		case '\\': strings.allocator_builder_append_string(b, "\\\\")
-		case '\n': strings.allocator_builder_append_string(b, "\\n")
-		case '\r': strings.allocator_builder_append_string(b, "\\r")
-		case '\t': strings.allocator_builder_append_string(b, "\\t")
-		case 0 ..< 0x20, 0x2028, 0x2029: fmt.printf_builder(b, "\\u%04x", fmt.value(int(r)))
-		case: strings.allocator_builder_append_rune(b, u32(r))
+		case '"':  strings.builder_write_string(b, "\\\"")
+		case '\\': strings.builder_write_string(b, "\\\\")
+		case '\n': strings.builder_write_string(b, "\\n")
+		case '\r': strings.builder_write_string(b, "\\r")
+		case '\t': strings.builder_write_string(b, "\\t")
+		case 0 ..< 0x20, 0x2028, 0x2029: fmt.write(b, "\\u{:04x}", int(r))
+		case: strings.builder_write_rune(b, r)
 		}
 	}
-	strings.allocator_builder_append_byte(b, '"')
+	strings.builder_write_byte(b, '"')
 }
 
 json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	write_json_string(&b, s)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 ////////////////////////////////
 // Fields of a line of a profile file (history.txt, session.txt, search engines, service workers): backslash, tab, line
 // breaks and NUL escaped
 
-field_escape :: proc(sb: ^strings.Allocator_Builder, s: string) {
+field_escape :: proc(sb: ^strings.Builder, s: string) {
 	for i in 0 ..< len(s) {
 		switch s[i] {
-		case '\\': strings.allocator_builder_append_string(sb, "\\\\")
-		case '\t': strings.allocator_builder_append_string(sb, "\\t")
-		case '\n': strings.allocator_builder_append_string(sb, "\\n")
-		case '\r': strings.allocator_builder_append_string(sb, "\\r")
-		case 0:    strings.allocator_builder_append_string(sb, "\\0")
-		case: strings.allocator_builder_append_byte(sb, s[i])
+		case '\\': strings.builder_write_string(sb, "\\\\")
+		case '\t': strings.builder_write_string(sb, "\\t")
+		case '\n': strings.builder_write_string(sb, "\\n")
+		case '\r': strings.builder_write_string(sb, "\\r")
+		case 0:    strings.builder_write_string(sb, "\\0")
+		case: strings.builder_write_byte(sb, s[i])
 		}
 	}
 }
 
 field_escaped :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator, len(s))
+	sb := strings.builder_make(len(s), allocator)
 	field_escape(&sb, s)
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 field_unescape :: proc(s: string, allocator: Allocator = context.allocator) -> string {
-	if strings.index_byte(s, '\\') < 0 { return strings.clone_or_empty(allocator, s) }
-	sb := strings.allocator_builder_make(allocator)
+	if strings.index_byte(s, '\\') < 0 { cloned, _ := strings.clone(s, allocator); return cloned }
+	sb := strings.builder_make(0, allocator)
 	for i := 0; i < len(s); i += 1 {
-		if s[i] != '\\' || i + 1 >= len(s) { strings.allocator_builder_append_byte(&sb, s[i]); continue }
+		if s[i] != '\\' || i + 1 >= len(s) { strings.builder_write_byte(&sb, s[i]); continue }
 		i += 1
 		switch s[i] {
-		case 't': strings.allocator_builder_append_byte(&sb, '\t')
-		case 'n': strings.allocator_builder_append_byte(&sb, '\n')
-		case 'r': strings.allocator_builder_append_byte(&sb, '\r')
-		case '0': strings.allocator_builder_append_byte(&sb, 0)
-		case: strings.allocator_builder_append_byte(&sb, s[i])
+		case 't': strings.builder_write_byte(&sb, '\t')
+		case 'n': strings.builder_write_byte(&sb, '\n')
+		case 'r': strings.builder_write_byte(&sb, '\r')
+		case '0': strings.builder_write_byte(&sb, 0)
+		case: strings.builder_write_byte(&sb, s[i])
 		}
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -189,7 +191,7 @@ Escapes :: bit_set[Escape; u8]
 
 // Blocks of 16 bytes with none of the bytes to escape are skipped by one test (core:simd); a block with one goes byte by
 // byte. A byte `also` does not ask for is compared as '&' instead, so the test is the same whatever `also` is.
-write_escaped :: proc(b: ^strings.Allocator_Builder, s: string, also: Escapes = {}) {
+write_escaped :: proc(b: ^strings.Builder, s: string, also: Escapes = {}) {
 	amp: V16 = u8('&')
 	lt: V16 = u8('<')
 	gt: V16 = u8('>')
@@ -229,20 +231,20 @@ write_escaped :: proc(b: ^strings.Allocator_Builder, s: string, also: Escapes = 
 				i += 1
 				continue
 			}
-			strings.allocator_builder_append_string(b, s[start:i])
-			strings.allocator_builder_append_string(b, rep)
+			strings.builder_write_string(b, s[start:i])
+			strings.builder_write_string(b, rep)
 			i += width
 			start = i
 		}
 	}
-	strings.allocator_builder_append_string(b, s[start:])
+	strings.builder_write_string(b, s[start:])
 }
 
 @(private = "file") V16 :: #simd[16]u8
 
 // write_escaped byte by byte: the reference utf8_scan_test.odin compares it with.
 @(private)
-write_escaped_scalar :: proc(b: ^strings.Allocator_Builder, s: string, also: Escapes = {}) {
+write_escaped_scalar :: proc(b: ^strings.Builder, s: string, also: Escapes = {}) {
 	start := 0
 	for i := 0; i < len(s); i += 1 {
 		rep := ""
@@ -256,16 +258,16 @@ write_escaped_scalar :: proc(b: ^strings.Allocator_Builder, s: string, also: Esc
 		case 0xC2: if .Nbsp in also && i + 1 < len(s) && s[i + 1] == 0xA0 { rep, width = "&nbsp;", 2 }
 		}
 		if rep == "" { continue }
-		strings.allocator_builder_append_string(b, s[start:i])
-		strings.allocator_builder_append_string(b, rep)
+		strings.builder_write_string(b, s[start:i])
+		strings.builder_write_string(b, rep)
 		i += width - 1
 		start = i + 1
 	}
-	strings.allocator_builder_append_string(b, s[start:])
+	strings.builder_write_string(b, s[start:])
 }
 
 escaped :: proc(s: string, also: Escapes = {}, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator, len(s))
+	b := strings.builder_make(len(s), allocator)
 	write_escaped(&b, s, also)
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

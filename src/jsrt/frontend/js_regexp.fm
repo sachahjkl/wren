@@ -73,12 +73,12 @@ Cr_Op :: enum u8 {union_, inter, xor, sub}
 
 @(private = "file")
 cr_new :: proc(a: Allocator) -> Cr {
-	return Cr{points = collections.array_alloc_make(a, u32, 8)}
+	return Cr{points = collections.array_make(u32, 8, a)}
 }
 
 @(private = "file")
 cr_compress :: proc(cr: ^Cr) {
-	pt := collections.array_alloc_slice(&cr.points)
+	pt := collections.to_slice(&cr.points)
 	n := len(pt)
 	i, k := 0, 0
 	for i + 1 < n {
@@ -93,7 +93,7 @@ cr_compress :: proc(cr: ^Cr) {
 			i = j + 2
 		}
 	}
-	_ = collections.array_alloc_resize(&cr.points, k)
+	_ = collections.resize(&cr.points, k)
 }
 
 @(private = "file")
@@ -124,7 +124,7 @@ cr_op_pts :: proc(cr: ^Cr, a, b: []u32, op: Cr_Op) {
 		case .sub: is_in = (ai & 1) & ((bi & 1) ~ 1)
 		}
 		if is_in != (cr.points.count & 1) {
-			collections.array_alloc_append(&cr.points, v)
+			collections.append(&cr.points, v)
 		}
 	}
 	cr_compress(cr)
@@ -133,13 +133,13 @@ cr_op_pts :: proc(cr: ^Cr, a, b: []u32, op: Cr_Op) {
 @(private = "file")
 cr_op1 :: proc(cr: ^Cr, b: []u32, op: Cr_Op, a: Allocator) {
 	old := cr.points
-	cr.points = collections.array_alloc_make(a, u32, old.count + len(b))
-	cr_op_pts(cr, collections.array_alloc_slice(&old), b, op)
+	cr.points = collections.array_make(u32, old.count + len(b), a)
+	cr_op_pts(cr, collections.to_slice(&old), b, op)
 }
 
 @(private = "file")
 cr_add_interval :: proc(cr: ^Cr, c1, c2: u32) {
-	collections.array_alloc_append_slice(&cr.points, []u32{c1, c2})
+	collections.append_slice(&cr.points, []u32{c1, c2})
 }
 
 // cr_union_interval adds the closed interval [c1, c2].
@@ -152,7 +152,7 @@ cr_union_interval :: proc(cr: ^Cr, c1, c2: u32, a: Allocator) {
 @(private = "file")
 cr_invert :: proc(cr: ^Cr) {
 	n := cr.points.count
-	_ = collections.array_alloc_resize(&cr.points, n + 2)
+	_ = collections.resize(&cr.points, n + 2)
 	for i := n; i > 0; i -= 1 {cr.points.data[i] = cr.points.data[i - 1]}
 	cr.points.data[0] = 0
 	cr.points.data[n + 1] = max(u32)
@@ -167,19 +167,19 @@ CANON_LIMIT :: 0x20000
 cr_regexp_canonicalize :: proc(cr: ^Cr, is_unicode: bool, a: Allocator) {
 	low := [2]u32{0, CANON_LIMIT}
 	inter := cr_new(a)
-	cr_op_pts(&inter, collections.array_alloc_slice(&cr.points), low[:], .inter)
+	cr_op_pts(&inter, collections.to_slice(&cr.points), low[:], .inter)
 	rest := cr_new(a)
-	cr_op_pts(&rest, collections.array_alloc_slice(&cr.points), low[:], .sub)
+	cr_op_pts(&rest, collections.to_slice(&cr.points), low[:], .sub)
 	res := cr_new(a)
 	for i := 0; i < inter.points.count; i += 2 {
 		for c := inter.points.data[i]; c < inter.points.data[i + 1]; c += 1 {
 			d := lre_canonicalize(c, is_unicode)
-			collections.array_alloc_append_slice(&res.points, []u32{d, d + 1})
+			collections.append_slice(&res.points, []u32{d, d + 1})
 		}
 	}
 	cr_sort_and_merge(&res)
-	collections.array_alloc_clear(&cr.points)
-	cr_op_pts(cr, collections.array_alloc_slice(&res.points), collections.array_alloc_slice(&rest.points), .union_)
+	collections.clear(&cr.points)
+	cr_op_pts(cr, collections.to_slice(&res.points), collections.to_slice(&rest.points), .union_)
 }
 
 @(private = "file")
@@ -218,7 +218,7 @@ cr_sort_and_merge :: proc(cr: ^Cr) {
 		cr.points.data[2 * w + 1] = end
 		w += 1
 	}
-	_ = collections.array_alloc_resize(&cr.points, 2 * w)
+	_ = collections.resize(&cr.points, 2 * w)
 }
 
 // lre_canonicalize: unicode mode is the simple case folding, except that libunicode's table stores U+FB05 by
@@ -291,7 +291,7 @@ re_string_find2 :: proc(s: ^Re_Parser, sl: ^Re_String_List, buf: []u32, h0: u32,
 	if !add_flag {return false}
 	if sl.n_strings + 1 > len(sl.hash_table) {
 		new_bits := max(sl.hash_bits + 1, 4)
-		new_table := memory.allocator_make_slice(s.allocator, ^Re_String, int(1 << new_bits))
+		new_table := (memory.make_slice(^Re_String, int(1 << new_bits), s.allocator) or_else nil)
 		for i in 0 ..< len(sl.hash_table) {
 			p := sl.hash_table[i]
 			for p != nil {
@@ -306,8 +306,8 @@ re_string_find2 :: proc(s: ^Re_Parser, sl: ^Re_String_List, buf: []u32, h0: u32,
 		sl.hash_table = new_table
 	}
 	h := h0 >> (32 - sl.hash_bits)
-	p := memory.allocator_new(s.allocator, Re_String)
-	p.buf = memory.allocator_make_slice(s.allocator, u32, len(buf))
+	p := (memory.new(Re_String, s.allocator) or_else nil)
+	p.buf = (memory.make_slice(u32, len(buf), s.allocator) or_else nil)
 	copy(p.buf, buf)
 	p.hash = h0
 	p.next = sl.hash_table[h]
@@ -327,7 +327,7 @@ re_string_add :: proc(s: ^Re_Parser, sl: ^Re_String_List, buf: []u32) {
 
 @(private = "file")
 re_string_list_op :: proc(s: ^Re_Parser, a, b: ^Re_String_List, op: Cr_Op) {
-	cr_op1(&a.cr, collections.array_alloc_slice(&b.cr.points), op, s.allocator)
+	cr_op1(&a.cr, collections.to_slice(&b.cr.points), op, s.allocator)
 	#partial switch op {
 	case .union_:
 		if b.n_strings != 0 {
@@ -380,11 +380,11 @@ cr_init_char_range :: proc(s: ^Re_Parser, sl: ^Re_String_List, c: u32) {
 	rsl_init(s, sl)
 	switch c >> 1 {
 	case 0:
-		collections.array_alloc_append_slice(&sl.cr.points, []u32{0x30, 0x3A})
+		collections.append_slice(&sl.cr.points, []u32{0x30, 0x3A})
 	case 1:
-		collections.array_alloc_append_slice(&sl.cr.points, []u32{0x09, 0x0E, 0x20, 0x21, 0xA0, 0xA1, 0x1680, 0x1681, 0x2000, 0x200B, 0x2028, 0x202A, 0x202F, 0x2030, 0x205F, 0x2060, 0x3000, 0x3001, 0xFEFF, 0xFF00})
+		collections.append_slice(&sl.cr.points, []u32{0x09, 0x0E, 0x20, 0x21, 0xA0, 0xA1, 0x1680, 0x1681, 0x2000, 0x200B, 0x2028, 0x202A, 0x202F, 0x2030, 0x205F, 0x2060, 0x3000, 0x3001, 0xFEFF, 0xFF00})
 	case 2:
-		collections.array_alloc_append_slice(&sl.cr.points, []u32{0x30, 0x3A, 0x41, 0x5B, 0x5F, 0x60, 0x61, 0x7B})
+		collections.append_slice(&sl.cr.points, []u32{0x30, 0x3A, 0x41, 0x5B, 0x5F, 0x60, 0x61, 0x7B})
 	}
 	if (c & 1) != 0 {cr_invert(&sl.cr)}
 }
@@ -421,13 +421,13 @@ re_error :: proc(s: ^Re_Parser, msg: string) -> bool {
 }
 
 @(private = "file")
-re_emit_op :: proc(s: ^Re_Parser, op: REOP) {collections.array_alloc_append(&s.byte_code, u8(op))}
+re_emit_op :: proc(s: ^Re_Parser, op: REOP) {collections.append(&s.byte_code, u8(op))}
 
 @(private = "file")
-re_put_u32 :: proc(s: ^Re_Parser, v: u32) {collections.array_alloc_append_slice(&s.byte_code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
+re_put_u32 :: proc(s: ^Re_Parser, v: u32) {collections.append_slice(&s.byte_code, []u8{u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)})}
 
 @(private = "file")
-re_put_u16 :: proc(s: ^Re_Parser, v: u32) {collections.array_alloc_append_slice(&s.byte_code, []u8{u8(v), u8(v >> 8)})}
+re_put_u16 :: proc(s: ^Re_Parser, v: u32) {collections.append_slice(&s.byte_code, []u8{u8(v), u8(v >> 8)})}
 
 @(private = "file")
 re_emit_op_u32 :: proc(s: ^Re_Parser, op: REOP, val: u32) -> int {
@@ -448,7 +448,7 @@ re_emit_goto :: proc(s: ^Re_Parser, op: REOP, val: u32) -> int {
 @(private = "file")
 re_emit_goto_u8 :: proc(s: ^Re_Parser, op: REOP, arg: u32, val: u32) -> int {
 	re_emit_op(s, op)
-	collections.array_alloc_append(&s.byte_code, u8(arg))
+	collections.append(&s.byte_code, u8(arg))
 	pos := s.byte_code.count
 	re_put_u32(s, val - u32(pos + 4))
 	return pos
@@ -457,7 +457,7 @@ re_emit_goto_u8 :: proc(s: ^Re_Parser, op: REOP, arg: u32, val: u32) -> int {
 @(private = "file")
 re_emit_goto_u8_u32 :: proc(s: ^Re_Parser, op: REOP, arg0, arg1: u32, val: u32) -> int {
 	re_emit_op(s, op)
-	collections.array_alloc_append(&s.byte_code, u8(arg0))
+	collections.append(&s.byte_code, u8(arg0))
 	re_put_u32(s, arg1)
 	pos := s.byte_code.count
 	re_put_u32(s, val - u32(pos + 4))
@@ -467,7 +467,7 @@ re_emit_goto_u8_u32 :: proc(s: ^Re_Parser, op: REOP, arg0, arg1: u32, val: u32) 
 @(private = "file")
 re_emit_op_u8 :: proc(s: ^Re_Parser, op: REOP, val: u32) {
 	re_emit_op(s, op)
-	collections.array_alloc_append(&s.byte_code, u8(val))
+	collections.append(&s.byte_code, u8(val))
 }
 
 @(private = "file")
@@ -479,7 +479,7 @@ re_emit_op_u16 :: proc(s: ^Re_Parser, op: REOP, val: u32) {
 @(private = "file")
 dbuf_insert :: proc(b: ^collections.Array(u8), pos, n: int) {
 	old := b.count
-	_ = collections.array_alloc_resize(b, old + n)
+	_ = collections.resize(b, old + n)
 	for i := old - 1; i >= pos; i -= 1 {
 		b.data[i + n] = b.data[i]
 	}
@@ -646,7 +646,7 @@ re_ucd_runs :: proc(tables: []ucd.Named_Table, name: string) -> []ucd.Range_Run 
 @(private = "file")
 re_add_runs :: proc(s: ^Re_Parser, cr: ^Cr, runs: []ucd.Range_Run) {
 	if len(runs) == 0 {return}
-	pts := memory.allocator_make_slice(s.allocator, u32, 2 * len(runs))
+	pts := (memory.make_slice(u32, 2 * len(runs), s.allocator) or_else nil)
 	for r, i in runs {
 		pts[2 * i] = r.lo
 		pts[2 * i + 1] = r.hi
@@ -695,11 +695,11 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 	CHARCODE_MAX :: 0x10FFFF
 	GC_LU :: 1
 	GC_LL :: 2
-	runs := collections.array_alloc_make(s.allocator, Gc_Run, 4096)
+	runs := collections.array_make(Gc_Run, 4096, s.allocator)
 	for t in ucd.general_category_tables {
 		g := re_find_name(re_gc_names[:30], t.name)
 		if g < 0 {continue}
-		for r in t.runs {collections.array_alloc_append(&runs, Gc_Run{r.lo, r.hi, u8(g)})}
+		for r in t.runs {collections.append(&runs, Gc_Run{r.lo, r.hi, u8(g)})}
 	}
 	// sort by start (shell sort), then fill the gaps with Cn (0) and merge equal neighbours
 	n := runs.count
@@ -714,7 +714,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 			runs.data[j] = x
 		}
 	}
-	full := collections.array_alloc_make(s.allocator, Gc_Run, int(2 * n + 2))
+	full := collections.array_make(Gc_Run, int(2 * n + 2), s.allocator)
 	push :: proc(full: ^collections.Array(Gc_Run), r: Gc_Run) {
 		if r.lo >= r.hi {return}
 		if full.count > 0 {
@@ -724,10 +724,10 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 				return
 			}
 		}
-		collections.array_alloc_append(full, r)
+		collections.append(full, r)
 	}
 	c: u32 = 0
-	for r in collections.array_alloc_slice(&runs) {
+	for r in collections.to_slice(&runs) {
 		if r.lo > c {push(&full, Gc_Run{c, r.lo, 0})}
 		push(&full, r)
 		c = r.hi
@@ -747,7 +747,7 @@ re_gc_ranges :: proc(s: ^Re_Parser, cr: ^Cr, mask: u32) {
 		cnt := full.data[k].hi - i
 		if v == GC_LU {
 			n1: u32 = 1
-			for i + n1 <= CHARCODE_MAX && u32(gc_at(collections.array_alloc_slice(&full), k, i + n1)) == GC_LU + (n1 & 1) {n1 += 1}
+			for i + n1 <= CHARCODE_MAX && u32(gc_at(collections.to_slice(&full), k, i + n1)) == GC_LU + (n1 & 1) {n1 += 1}
 			if n1 > cnt {
 				v = 31
 				cnt = n1
@@ -793,11 +793,11 @@ re_unicode_script :: proc(s: ^Re_Parser, cr: ^Cr, name: string, is_ext: bool) ->
 		listed := cr_new(s.allocator)
 		for t in ucd.script_ext_tables {re_add_runs(s, &listed, t.runs)}
 		cr_invert(&listed)
-		cr_op_pts(cr, collections.array_alloc_slice(&base.points), collections.array_alloc_slice(&listed.points), .inter)
+		cr_op_pts(cr, collections.to_slice(&base.points), collections.to_slice(&listed.points), .inter)
 	} else {
 		ext := cr_new(s.allocator)
 		re_add_runs(s, &ext, re_ucd_runs(ucd.script_ext_tables, code))
-		cr_op_pts(cr, collections.array_alloc_slice(&base.points), collections.array_alloc_slice(&ext.points), .union_)
+		cr_op_pts(cr, collections.to_slice(&base.points), collections.to_slice(&ext.points), .union_)
 	}
 	return true
 }
@@ -916,16 +916,16 @@ parse_class_string_disjunction :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^
 		return re_error(s, "expecting '{' after \\q")
 	}
 	rsl_init(s, sl)
-	str := collections.array_alloc_make(s.allocator, u32, 8)
+	str := collections.array_make(u32, 8, s.allocator)
 	p += 1
 	for {
-		collections.array_alloc_clear(&str)
+		collections.clear(&str)
 		for s.buf[p] != '}' && s.buf[p] != '|' {
 			c := get_class_atom(s, nil, &p, true)
 			if c < 0 {return true}
-			collections.array_alloc_append(&str, u32(c))
+			collections.append(&str, u32(c))
 		}
-		re_string_add(s, sl, collections.array_alloc_slice(&str))
+		re_string_add(s, sl, collections.to_slice(&str))
 		if s.buf[p] == '}' {break}
 		p += 1
 	}
@@ -1108,19 +1108,19 @@ re_emit_string_list :: proc(s: ^Re_Parser, sl: ^Re_String_List) -> bool {
 	if sl.n_strings == 0 {
 		return re_emit_range(s, &sl.cr)
 	}
-	tab := collections.array_alloc_make(s.allocator, ^Re_String, sl.n_strings)
+	tab := collections.array_make(^Re_String, sl.n_strings, s.allocator)
 	has_empty_string := false
 	for i in 0 ..< len(sl.hash_table) {
 		for p := sl.hash_table[i]; p != nil; p = p.next {
 			if len(p.buf) == 0 {
 				has_empty_string = true
 			} else {
-				collections.array_alloc_append(&tab, p)
+				collections.append(&tab, p)
 			}
 		}
 	}
 	// longest strings first; ties keep rqsort's (unstable) order, which the bytecode depends on
-	re_rqsort(collections.array_alloc_slice(&tab))
+	re_rqsort(collections.to_slice(&tab))
 	last_match_pos := -1
 	n := tab.count
 	for i in 0 ..< n {
@@ -1131,7 +1131,7 @@ re_emit_string_list :: proc(s: ^Re_Parser, sl: ^Re_String_List) -> bool {
 		for ch in p.buf {re_emit_char(s, ch)}
 		if !is_last {
 			last_match_pos = re_emit_op_u32(s, .goto, u32(i32(last_match_pos)))
-			put_u32_at(collections.array_alloc_slice(&s.byte_code), split_pos, u32(s.byte_code.count - (split_pos + 4)))
+			put_u32_at(collections.to_slice(&s.byte_code), split_pos, u32(s.byte_code.count - (split_pos + 4)))
 		}
 	}
 	if sl.cr.points.count != 0 {
@@ -1140,12 +1140,12 @@ re_emit_string_list :: proc(s: ^Re_Parser, sl: ^Re_String_List) -> bool {
 		if !is_last {split_pos = re_emit_op_u32(s, .split_next_first, 0)}
 		if re_emit_range(s, &sl.cr) {return true}
 		if !is_last {
-			put_u32_at(collections.array_alloc_slice(&s.byte_code), split_pos, u32(s.byte_code.count - (split_pos + 4)))
+			put_u32_at(collections.to_slice(&s.byte_code), split_pos, u32(s.byte_code.count - (split_pos + 4)))
 		}
 	}
 	for last_match_pos != -1 {
-		next_pos := int(i32(get_u32(collections.array_alloc_slice(&s.byte_code), last_match_pos)))
-		put_u32_at(collections.array_alloc_slice(&s.byte_code), last_match_pos, u32(s.byte_code.count - (last_match_pos + 4)))
+		next_pos := int(i32(get_u32(collections.to_slice(&s.byte_code), last_match_pos)))
+		put_u32_at(collections.to_slice(&s.byte_code), last_match_pos, u32(s.byte_code.count - (last_match_pos + 4)))
 		last_match_pos = next_pos
 	}
 	return false
@@ -1348,7 +1348,7 @@ re_parse_nested_class :: proc(s: ^Re_Parser, sl: ^Re_String_List, pp: ^int) -> b
 							cr2 := cr_new(s.allocator)
 							cr_add_interval(&cr2, u32(c1), u32(c2) + 1)
 							cr_regexp_canonicalize(&cr2, s.is_unicode, s.allocator)
-							cr_op1(&sl.cr, collections.array_alloc_slice(&cr2.points), .union_, s.allocator)
+							cr_op1(&sl.cr, collections.to_slice(&cr2.points), .union_, s.allocator)
 						} else {
 							cr_union_interval(&sl.cr, u32(c1), u32(c2), s.allocator)
 						}
@@ -1455,7 +1455,7 @@ re_need_check_adv_and_capture_init :: proc(pneed_capture_init: ^bool, bc: []u8) 
 @(private = "file")
 re_parse_group_name :: proc(s: ^Re_Parser, pp: ^int) -> (string, bool) {
 	p := pp^
-	out := collections.array_alloc_make(s.allocator, u8, 16)
+	out := collections.array_make(u8, 16, s.allocator)
 	for {
 		c := u32(s.buf[p])
 		if c == '\\' {
@@ -1494,20 +1494,20 @@ re_parse_group_name :: proc(s: ^Re_Parser, pp: ^int) -> (string, bool) {
 	if out.count == 0 {return "", false}
 	p += 1
 	pp^ = p
-	return string(collections.array_alloc_slice(&out)), true
+	return string(collections.to_slice(&out)), true
 }
 
 @(private = "file")
 utf8_append :: proc(out: ^collections.Array(u8), c: u32) {
 	switch {
 	case c < 0x80:
-		collections.array_alloc_append(out, u8(c))
+		collections.append(out, u8(c))
 	case c < 0x800:
-		collections.array_alloc_append_slice(out, []u8{u8(0xC0 | (c >> 6)), u8(0x80 | (c & 0x3F))})
+		collections.append_slice(out, []u8{u8(0xC0 | (c >> 6)), u8(0x80 | (c & 0x3F))})
 	case c < 0x10000:
-		collections.array_alloc_append_slice(out, []u8{u8(0xE0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
+		collections.append_slice(out, []u8{u8(0xE0 | (c >> 12)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
 	case:
-		collections.array_alloc_append_slice(out, []u8{u8(0xF0 | (c >> 18)), u8(0x80 | ((c >> 12) & 0x3F)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
+		collections.append_slice(out, []u8{u8(0xF0 | (c >> 18)), u8(0x80 | ((c >> 12) & 0x3F)), u8(0x80 | ((c >> 6) & 0x3F)), u8(0x80 | (c & 0x3F))})
 	}
 }
 
@@ -1527,7 +1527,7 @@ re_parse_captures :: proc(s: ^Re_Parser, phas_named_captures: ^int, capture_name
 						p += 3
 						name, ok := re_parse_group_name(s, &p)
 						if ok && name == capture_name {
-							if emit_group_index {collections.array_alloc_append(&s.byte_code, u8(capture_index))}
+							if emit_group_index {collections.append(&s.byte_code, u8(capture_index))}
 							n += 1
 						}
 					}
@@ -1569,7 +1569,7 @@ re_has_named_captures :: proc(s: ^Re_Parser) -> bool {
 // group_names: for each capture, the name (or empty) NUL-terminated, then the scope byte.
 @(private = "file")
 find_group_name :: proc(s: ^Re_Parser, name: string, emit_group_index: bool) -> int {
-	g := collections.array_alloc_slice(&s.group_names)
+	g := collections.to_slice(&s.group_names)
 	p := 0
 	capture_index := 1
 	n := 0
@@ -1577,7 +1577,7 @@ find_group_name :: proc(s: ^Re_Parser, name: string, emit_group_index: bool) -> 
 		e := p
 		for g[e] != 0 {e += 1}
 		if string(g[p:e]) == name {
-			if emit_group_index {collections.array_alloc_append(&s.byte_code, u8(capture_index))}
+			if emit_group_index {collections.append(&s.byte_code, u8(capture_index))}
 			n += 1
 		}
 		p = e + LRE_GROUP_NAME_TRAILER_LEN
@@ -1588,7 +1588,7 @@ find_group_name :: proc(s: ^Re_Parser, name: string, emit_group_index: bool) -> 
 
 @(private = "file")
 is_duplicate_group_name :: proc(s: ^Re_Parser, name: string, scope: int) -> bool {
-	g := collections.array_alloc_slice(&s.group_names)
+	g := collections.to_slice(&s.group_names)
 	p := 0
 	for p < len(g) {
 		e := p
@@ -1738,7 +1738,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				p = s.buf_ptr
 				if re_parse_expect(s, &p, ')') {return true}
 				re_emit_op(s, is_neg ? .negative_lookahead_match : .lookahead_match)
-				put_u32_at(collections.array_alloc_slice(&s.byte_code), pos, u32(s.byte_code.count - (pos + 4)))
+				put_u32_at(collections.to_slice(&s.byte_code), pos, u32(s.byte_code.count - (pos + 4)))
 			} else if buf[p + 2] == '<' {
 				p += 3
 				name, ok := re_parse_group_name(s, &p)
@@ -1748,9 +1748,9 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				if is_duplicate_group_name(s, name, s.group_name_scope) {
 					return re_error(s, "duplicate group name")
 				}
-				collections.array_alloc_append_slice(&s.group_names, transmute([]u8)name)
-				collections.array_alloc_append(&s.group_names, 0)
-				collections.array_alloc_append(&s.group_names, u8(s.group_name_scope))
+				collections.append_slice(&s.group_names, transmute([]u8)name)
+				collections.append(&s.group_names, 0)
+				collections.append(&s.group_names, u8(s.group_name_scope))
 				s.has_named_captures = 1
 				if parse_capture(s, &p, &last_atom_start, &last_capture_count, is_backward_dir) {return true}
 			} else {
@@ -1758,7 +1758,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			}
 		} else {
 			p += 1
-			collections.array_alloc_append_slice(&s.group_names, []u8{0, 0})
+			collections.append_slice(&s.group_names, []u8{0, 0})
 			if parse_capture(s, &p, &last_atom_start, &last_capture_count, is_backward_dir) {return true}
 		}
 	case '\\':
@@ -1855,7 +1855,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			last_atom_start = s.byte_code.count
 			last_capture_count = s.capture_count
 			re_emit_op_u8(s, REOP(int(REOP.back_reference) + 2 * bwd + (s.ignore_case ? 1 : 0)), 1)
-			collections.array_alloc_append(&s.byte_code, u8(c))
+			collections.append(&s.byte_code, u8(c))
 		case:
 			next = .class_atom
 		}
@@ -1953,7 +1953,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 			}
 			g := greedy ? 1 : 0
 			need_capture_init: bool
-			add_zero_advance_check := re_need_check_adv_and_capture_init(&need_capture_init, collections.array_alloc_slice(&s.byte_code)[last_atom_start:])
+			add_zero_advance_check := re_need_check_adv_and_capture_init(&need_capture_init, collections.to_slice(&s.byte_code)[last_atom_start:])
 			if need_capture_init && last_capture_count != s.capture_count {
 				dbuf_insert(&s.byte_code, last_atom_start, 3)
 				s.byte_code.data[last_atom_start] = u8(REOP.save_reset)
@@ -1971,13 +1971,13 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 					last_atom_start += 3
 				}
 				if quant_max == 0 {
-					_ = collections.array_alloc_resize(&s.byte_code, last_atom_start)
+					_ = collections.resize(&s.byte_code, last_atom_start)
 				} else if quant_max == 1 || quant_max == int(max(i32)) {
 					has_goto := quant_max == int(max(i32))
 					hg := has_goto ? 1 : 0
 					dbuf_insert(&s.byte_code, last_atom_start, 5 + azc * 2)
 					s.byte_code.data[last_atom_start] = u8(int(REOP.split_goto_first) + g)
-					put_u32_at(collections.array_alloc_slice(&s.byte_code), last_atom_start + 1, u32(l + 5 * hg + azc * 2 * 2))
+					put_u32_at(collections.to_slice(&s.byte_code), last_atom_start + 1, u32(l + 5 * hg + azc * 2 * 2))
 					if add_zero_advance_check {
 						s.byte_code.data[last_atom_start + 1 + 4] = u8(REOP.set_char_pos)
 						s.byte_code.data[last_atom_start + 1 + 4 + 1] = 0
@@ -1990,10 +1990,10 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 					dbuf_insert(&s.byte_code, last_atom_start, 11 + azc * 2)
 					pos := last_atom_start
 					s.byte_code.data[pos] = u8(int(REOP.split_goto_first) + g); pos += 1
-					put_u32_at(collections.array_alloc_slice(&s.byte_code), pos, u32(6 + azc * 2 + l + 10)); pos += 4
+					put_u32_at(collections.to_slice(&s.byte_code), pos, u32(6 + azc * 2 + l + 10)); pos += 4
 					s.byte_code.data[pos] = u8(REOP.set_i32); pos += 1
 					s.byte_code.data[pos] = 0; pos += 1
-					put_u32_at(collections.array_alloc_slice(&s.byte_code), pos, u32(quant_max)); pos += 4
+					put_u32_at(collections.to_slice(&s.byte_code), pos, u32(quant_max)); pos += 4
 					last_atom_start = pos
 					if add_zero_advance_check {
 						s.byte_code.data[pos] = u8(REOP.set_char_pos); pos += 1
@@ -2013,7 +2013,7 @@ re_parse_term :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 				pos := last_atom_start
 				s.byte_code.data[pos] = u8(REOP.set_i32); pos += 1
 				s.byte_code.data[pos] = 0; pos += 1
-				put_u32_at(collections.array_alloc_slice(&s.byte_code), pos, u32(quant_max)); pos += 4
+				put_u32_at(collections.to_slice(&s.byte_code), pos, u32(quant_max)); pos += 4
 				last_atom_start = pos
 				if add_zero_advance_check {
 					s.byte_code.data[pos] = u8(REOP.set_char_pos); pos += 1
@@ -2062,12 +2062,12 @@ re_parse_alternative :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 		if is_backward_dir {
 			end := s.byte_code.count
 			term_size := end - term_start
-			tmp := memory.allocator_make_slice(s.allocator, u8, int(term_size))
-			copy(tmp, collections.array_alloc_slice(&s.byte_code)[term_start:end])
+			tmp := (memory.make_slice(u8, int(term_size), s.allocator) or_else nil)
+			copy(tmp, collections.to_slice(&s.byte_code)[term_start:end])
 			for i := end - 1; i >= start + term_size; i -= 1 {
 				s.byte_code.data[i] = s.byte_code.data[i - term_size]
 			}
-			copy(collections.array_alloc_slice(&s.byte_code)[start:start + term_size], tmp)
+			copy(collections.to_slice(&s.byte_code)[start:start + term_size], tmp)
 		}
 	}
 	return false
@@ -2087,7 +2087,7 @@ re_parse_disjunction :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 		l := s.byte_code.count - start
 		dbuf_insert(&s.byte_code, start, 5)
 		s.byte_code.data[start] = u8(REOP.split_next_first)
-		put_u32_at(collections.array_alloc_slice(&s.byte_code), start + 1, u32(l + 5))
+		put_u32_at(collections.to_slice(&s.byte_code), start + 1, u32(l + 5))
 		pos := re_emit_op_u32(s, .goto, 0)
 		if re_has_named_captures(s) && s.group_name_scope == GROUP_NAME_SCOPE_MAX {
 			return re_error(s, "too many named groups")
@@ -2095,7 +2095,7 @@ re_parse_disjunction :: proc(s: ^Re_Parser, is_backward_dir: bool) -> bool {
 		s.group_name_scope += 1
 		if re_parse_alternative(s, is_backward_dir) {return true}
 		l = s.byte_code.count - (pos + 4)
-		put_u32_at(collections.array_alloc_slice(&s.byte_code), pos, u32(l))
+		put_u32_at(collections.to_slice(&s.byte_code), pos, u32(l))
 	}
 	return false
 }
@@ -2138,7 +2138,7 @@ compute_register_count :: proc(bc_all: []u8) -> int {
 // lre_compile compiles a UTF-8 (unicode mode) or CESU-8 pattern; returns the bytecode or an error message.
 lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: Stack_Guard = Stack_Guard{}) -> (bc: []u8, err: string) {
 	s := Re_Parser{allocator = allocator, stack = stack}
-	buf := memory.allocator_make_slice(allocator, u8, len(pattern) + 8)
+	buf := (memory.make_slice(u8, len(pattern) + 8, allocator) or_else nil)
 	copy(buf, pattern)
 	s.buf = buf
 	s.buf_ptr = 0
@@ -2154,11 +2154,11 @@ lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: S
 	s.capture_count = 1
 	s.total_capture_count = -1
 	s.has_named_captures = -1
-	s.byte_code = collections.array_alloc_make(allocator, u8, 64 + len(pattern) * 4)
-	s.group_names = collections.array_alloc_make(allocator, u8, 16)
+	s.byte_code = collections.array_make(u8, 64 + len(pattern) * 4, allocator)
+	s.group_names = collections.array_make(u8, 16, allocator)
 
 	re_put_u16(&s, u32(re_flags))
-	collections.array_alloc_append_slice(&s.byte_code, []u8{0, 0})
+	collections.append_slice(&s.byte_code, []u8{0, 0})
 	re_put_u32(&s, 0)
 	if !is_sticky {
 		re_emit_op_u32(&s, .split_goto_first, 1 + 5)
@@ -2174,18 +2174,18 @@ lre_compile :: proc(pattern: []u8, re_flags: int, allocator: Allocator, stack: S
 	if s.buf[s.buf_ptr] != 0 {
 		return nil, "extraneous characters at the end"
 	}
-	register_count := compute_register_count(collections.array_alloc_slice(&s.byte_code))
+	register_count := compute_register_count(collections.to_slice(&s.byte_code))
 	if register_count < 0 {
 		return nil, "too many imbricated quantifiers"
 	}
 	s.byte_code.data[2] = u8(s.capture_count)
 	s.byte_code.data[3] = u8(register_count)
-	put_u32_at(collections.array_alloc_slice(&s.byte_code), 4, u32(s.byte_code.count - RE_HEADER_LEN))
+	put_u32_at(collections.to_slice(&s.byte_code), 4, u32(s.byte_code.count - RE_HEADER_LEN))
 	if s.group_names.count > (s.capture_count - 1) * LRE_GROUP_NAME_TRAILER_LEN {
-		collections.array_alloc_append_slice(&s.byte_code, collections.array_alloc_slice(&s.group_names))
-		flags := int(get_u16(collections.array_alloc_slice(&s.byte_code), 0)) | LRE_FLAG_NAMED_GROUPS
+		collections.append_slice(&s.byte_code, collections.to_slice(&s.group_names))
+		flags := int(get_u16(collections.to_slice(&s.byte_code), 0)) | LRE_FLAG_NAMED_GROUPS
 		s.byte_code.data[0] = u8(flags)
 		s.byte_code.data[1] = u8(flags >> 8)
 	}
-	return collections.array_alloc_slice(&s.byte_code), ""
+	return collections.to_slice(&s.byte_code), ""
 }

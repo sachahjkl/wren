@@ -25,7 +25,7 @@ ticker_sleep :: proc(ms: int) {
 			return
 		}
 	}
-	threads.sleep_milliseconds(i64(time.Duration(ms) * time.Millisecond) / 1_000_000)
+	threads.sleep(time.Duration(ms) * time.Millisecond)
 }
 
 // The ticker's timer, when it stops.

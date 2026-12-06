@@ -91,20 +91,20 @@ Parser :: struct {
 
 regex_destroy :: proc(re: ^Regex) {
 	if re == nil { return }
-	for c in collections.array_alloc_slice(&re.classes) { collections.array_alloc_destroy(&c.items); memory.allocator_free_ptr(context.allocator, c) }
-	collections.array_alloc_destroy(&re.classes)
-	collections.array_alloc_destroy(&re.insts)
-	memory.allocator_free_ptr(context.allocator, re)
+	for c in collections.to_slice(&re.classes) { collections.destroy(&c.items); memory.free(c, context.allocator) }
+	collections.destroy(&re.classes)
+	collections.destroy(&re.insts)
+	memory.free(re, context.allocator)
 }
 
 // Compiles `pattern`; nil when it is invalid, unsupported, or bigger than `max_program` instructions.
 regex_compile :: proc(pattern: string, max_program: int) -> ^Regex {
-	re := memory.allocator_new(context.allocator, Regex)
+	re := (memory.new(Regex, context.allocator) or_else nil)
 	p := Parser{src = utf8.string_to_runes(pattern, context.temp_allocator), ok = true, re = re}
 	root := parse_alt(&p, 0)
 	if !p.ok || p.i != len(p.src) { regex_destroy(re); return nil }
 	if !emit(re, root, max_program) { regex_destroy(re); return nil }
-	collections.array_alloc_append(&re.insts, Inst{op = .Match})
+	collections.append(&re.insts, Inst{op = .Match})
 	return re
 }
 
@@ -113,16 +113,16 @@ regex_compile :: proc(pattern: string, max_program: int) -> ^Regex {
 
 @(private)
 node :: proc(k: Node_Kind) -> ^Node {
-	n := memory.allocator_new(context.temp_allocator, Node)
+	n := (memory.new(Node, context.temp_allocator) or_else nil)
 	n.kind = k
-	n.children = collections.array_alloc_make(context.temp_allocator, ^Node, 0)
+	n.children = collections.array_make(^Node, 0, context.temp_allocator)
 	return n
 }
 
 @(private)
 new_class :: proc(p: ^Parser) -> ^Class {
-	c := memory.allocator_new(context.allocator, Class)
-	collections.array_alloc_append(&p.re.classes, c)
+	c := (memory.new(Class, context.allocator) or_else nil)
+	collections.append(&p.re.classes, c)
 	return c
 }
 
@@ -141,10 +141,10 @@ parse_alt :: proc(p: ^Parser, depth: int) -> ^Node {
 	first := parse_concat(p, depth)
 	if peek(p) != '|' { return first }
 	alt := node(.Alt)
-	collections.array_alloc_append(&alt.children, first)
+	collections.append(&alt.children, first)
 	for p.ok && peek(p) == '|' {
 		p.i += 1
-		collections.array_alloc_append(&alt.children, parse_concat(p, depth))
+		collections.append(&alt.children, parse_concat(p, depth))
 	}
 	return alt
 }
@@ -158,7 +158,7 @@ parse_concat :: proc(p: ^Parser, depth: int) -> ^Node {
 		atom := parse_atom(p, depth)
 		if !p.ok { break }
 		atom = parse_quantifier(p, atom)
-		collections.array_alloc_append(&cat.children, atom)
+		collections.append(&cat.children, atom)
 	}
 	return cat
 }
@@ -205,7 +205,7 @@ parse_quantifier :: proc(p: ^Parser, atom: ^Node) -> ^Node {
 	if peek(p) == '*' || peek(p) == '+' || peek(p) == '?' || peek(p) == '{' { return fail(p) }
 	r := node(.Repeat)
 	r.min, r.max = lo, hi
-	collections.array_alloc_append(&r.children, atom)
+	collections.append(&r.children, atom)
 	return r
 }
 
@@ -399,7 +399,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 		p.i += 1
 		it, _ := pred_escape(c)
 		cls := new_class(p)
-		collections.array_alloc_append(&cls.items, it)
+		collections.append(&cls.items, it)
 		n := node(.Class)
 		n.cls = cls
 		return n
@@ -408,7 +408,7 @@ parse_escape_atom :: proc(p: ^Parser) -> ^Node {
 		it, ok := parse_property(p, c == 'P')
 		if !ok { return fail(p) }
 		cls := new_class(p)
-		collections.array_alloc_append(&cls.items, it)
+		collections.append(&cls.items, it)
 		n := node(.Class)
 		n.cls = cls
 		return n
@@ -449,7 +449,7 @@ class_operand :: proc(p: ^Parser, depth: int) -> (item: Class_Item, ok: bool) {
 				ch: rune
 				if peek(p) == '\\' { p.i += 1; r, ok2 := char_escape(p, true); if !ok2 { return {}, false }; ch = r } else { ch = peek(p); p.i += 1 }
 				if peek(p) != '|' && peek(p) != '}' { return {}, false }   // a string of several characters
-				collections.array_alloc_append(&nested.items, Class_Item{lo = ch, hi = ch})
+				collections.append(&nested.items, Class_Item{lo = ch, hi = ch})
 			}
 			p.i += 1
 			return Class_Item{nested = nested}, true
@@ -503,7 +503,7 @@ parse_class :: proc(p: ^Parser, depth: int) -> ^Class {
 		}
 		it, ok := class_operand(p, depth)
 		if !ok { p.ok = false; break }
-		collections.array_alloc_append(&cls.items, it)
+		collections.append(&cls.items, it)
 	}
 	return cls
 }
@@ -516,32 +516,32 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 	if re.insts.count > limit { return false }
 	switch n.kind {
 	case .Empty:
-	case .Char: collections.array_alloc_append(&re.insts, Inst{op = .Char, r = n.r})
-	case .Any: collections.array_alloc_append(&re.insts, Inst{op = .Any})
-	case .Class: collections.array_alloc_append(&re.insts, Inst{op = .Class, cls = n.cls})
-	case .Begin: collections.array_alloc_append(&re.insts, Inst{op = .Begin})
-	case .End: collections.array_alloc_append(&re.insts, Inst{op = .End})
-	case .Word_B: collections.array_alloc_append(&re.insts, Inst{op = .Word_B})
-	case .Not_Word_B: collections.array_alloc_append(&re.insts, Inst{op = .Not_Word_B})
+	case .Char: collections.append(&re.insts, Inst{op = .Char, r = n.r})
+	case .Any: collections.append(&re.insts, Inst{op = .Any})
+	case .Class: collections.append(&re.insts, Inst{op = .Class, cls = n.cls})
+	case .Begin: collections.append(&re.insts, Inst{op = .Begin})
+	case .End: collections.append(&re.insts, Inst{op = .End})
+	case .Word_B: collections.append(&re.insts, Inst{op = .Word_B})
+	case .Not_Word_B: collections.append(&re.insts, Inst{op = .Not_Word_B})
 	case .Concat:
-		for c in collections.array_alloc_slice(&n.children) { if !emit(re, c, limit) { return false } }
+		for c in collections.to_slice(&n.children) { if !emit(re, c, limit) { return false } }
 	case .Alt:
 		// split L1, next; L1: a; jmp end; next: split ... ; last
-		jumps := collections.array_alloc_make(context.temp_allocator, int, 0)
-		for c, i in collections.array_alloc_slice(&n.children) {
+		jumps := collections.array_make(int, 0, context.temp_allocator)
+		for c, i in collections.to_slice(&n.children) {
 			if i < n.children.count - 1 {
 				split := re.insts.count
-				collections.array_alloc_append(&re.insts, Inst{op = .Split})
+				collections.append(&re.insts, Inst{op = .Split})
 				re.insts.data[split].x = re.insts.count
 				if !emit(re, c, limit) { return false }
-				collections.array_alloc_append(&jumps, re.insts.count)
-				collections.array_alloc_append(&re.insts, Inst{op = .Jmp})
+				collections.append(&jumps, re.insts.count)
+				collections.append(&re.insts, Inst{op = .Jmp})
 				re.insts.data[split].y = re.insts.count
 			} else {
 				if !emit(re, c, limit) { return false }
 			}
 		}
-		for j in collections.array_alloc_slice(&jumps) { re.insts.data[j].x = re.insts.count }
+		for j in collections.to_slice(&jumps) { re.insts.data[j].x = re.insts.count }
 	case .Repeat:
 		e := n.children.data[0]
 		// a body that emits nothing (`(?:)`, `a{0}`) never grows the program, so the size limit could not stop
@@ -549,27 +549,27 @@ emit :: proc(re: ^Regex, n: ^Node, limit: int) -> bool {
 		probe := re.insts.count
 		if !emit(re, e, limit) { return false }
 		if re.insts.count == probe { return true }
-		_ = collections.array_alloc_resize(&re.insts, probe)
+		_ = collections.resize(&re.insts, probe)
 		for _ in 0 ..< n.min { if !emit(re, e, limit) { return false } }
 		if n.max < 0 {
 			// L1: split L2, L3; L2: e; jmp L1; L3:
 			l1 := re.insts.count
-			collections.array_alloc_append(&re.insts, Inst{op = .Split})
+			collections.append(&re.insts, Inst{op = .Split})
 			re.insts.data[l1].x = re.insts.count
 			if !emit(re, e, limit) { return false }
-			collections.array_alloc_append(&re.insts, Inst{op = .Jmp, x = l1})
+			collections.append(&re.insts, Inst{op = .Jmp, x = l1})
 			re.insts.data[l1].y = re.insts.count
 		} else {
 			// (e(e(e)?)?)?: every optional copy can skip to the end
-			splits := collections.array_alloc_make(context.temp_allocator, int, 0)
+			splits := collections.array_make(int, 0, context.temp_allocator)
 			for _ in n.min ..< n.max {
 				s := re.insts.count
-				collections.array_alloc_append(&re.insts, Inst{op = .Split})
+				collections.append(&re.insts, Inst{op = .Split})
 				re.insts.data[s].x = re.insts.count
-				collections.array_alloc_append(&splits, s)
+				collections.append(&splits, s)
 				if !emit(re, e, limit) { return false }
 			}
-			for s in collections.array_alloc_slice(&splits) { re.insts.data[s].y = re.insts.count }
+			for s in collections.to_slice(&splits) { re.insts.data[s].y = re.insts.count }
 		}
 	}
 	return re.insts.count <= limit
@@ -632,13 +632,13 @@ class_matches :: proc(c: ^Class, r: rune) -> bool {
 	m: bool
 	switch c.op {
 	case .Union:
-		for it in collections.array_alloc_slice(&c.items) { if item_matches(it, r) { m = true; break } }
+		for it in collections.to_slice(&c.items) { if item_matches(it, r) { m = true; break } }
 	case .Intersect:
 		m = c.items.count > 0
-		for it in collections.array_alloc_slice(&c.items) { if !item_matches(it, r) { m = false; break } }
+		for it in collections.to_slice(&c.items) { if !item_matches(it, r) { m = false; break } }
 	case .Subtract:
 		m = c.items.count > 0 && item_matches(c.items.data[0], r)
-		for it in collections.array_alloc_slice(&c.items)[1:] { if m && item_matches(it, r) { m = false } }
+		for it in collections.to_slice(&c.items)[1:] { if m && item_matches(it, r) { m = false } }
 	}
 	return m != c.negated
 }
@@ -658,28 +658,28 @@ list_has :: proc(l: ^Thread_List, pc: int) -> bool {
 @(private)
 list_add :: proc(l: ^Thread_List, pc: int) {
 	l.sparse[pc] = l.dense.count
-	collections.array_alloc_append(&l.dense, pc)
+	collections.append(&l.dense, pc)
 }
 
 // Follows the epsilon transitions from `pc` at position `pos` (prev / next characters for the assertions).
 @(private)
 add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bool, prev, next: rune, stack: ^collections.Array(int)) {
-	collections.array_alloc_clear(stack)
-	collections.array_alloc_append(stack, start)
+	collections.clear(stack)
+	collections.append(stack, start)
 	for stack.count > 0 {
-		pc := collections.array_alloc_pop_or_zero(stack)
+		pc := (collections.pop(stack) or_else {})
 		if list_has(l, pc) { continue }
 		list_add(l, pc)
 		in_ := re.insts.data[pc]
 		#partial switch in_.op {
-		case .Jmp: collections.array_alloc_append(stack, in_.x)
-		case .Split: collections.array_alloc_append(stack, in_.y); collections.array_alloc_append(stack, in_.x)
-		case .Begin: if at_start { collections.array_alloc_append(stack, pc + 1) }
-		case .End: if at_end { collections.array_alloc_append(stack, pc + 1) }
+		case .Jmp: collections.append(stack, in_.x)
+		case .Split: collections.append(stack, in_.y); collections.append(stack, in_.x)
+		case .Begin: if at_start { collections.append(stack, pc + 1) }
+		case .End: if at_end { collections.append(stack, pc + 1) }
 		case .Word_B, .Not_Word_B:
 			a := !at_start && is_word_char(prev)
 			b := !at_end && is_word_char(next)
-			if (a != b) == (in_.op == .Word_B) { collections.array_alloc_append(stack, pc + 1) }
+			if (a != b) == (in_.op == .Word_B) { collections.append(stack, pc + 1) }
 		}
 	}
 }
@@ -688,17 +688,17 @@ add_thread :: proc(re: ^Regex, l: ^Thread_List, start: int, at_start, at_end: bo
 regex_full_match :: proc(re: ^Regex, s: string, max_steps: int) -> (matched: bool, ok: bool) {
 	runes := utf8.string_to_runes(s, context.temp_allocator)
 	n := re.insts.count
-	cur := Thread_List{dense = collections.array_alloc_make(context.temp_allocator, int, int(n)), sparse = memory.allocator_make_slice(context.temp_allocator, int, int(n))}
-	nxt := Thread_List{dense = collections.array_alloc_make(context.temp_allocator, int, int(n)), sparse = memory.allocator_make_slice(context.temp_allocator, int, int(n))}
-	stack := collections.array_alloc_make(context.temp_allocator, int, 64)
+	cur := Thread_List{dense = collections.array_make(int, int(n), context.temp_allocator), sparse = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)}
+	nxt := Thread_List{dense = collections.array_make(int, int(n), context.temp_allocator), sparse = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)}
+	stack := collections.array_make(int, 64, context.temp_allocator)
 	steps := 0
 	first: rune = len(runes) > 0 ? runes[0] : -1
 	add_thread(re, &cur, 0, true, len(runes) == 0, -1, first, &stack)
 	for i in 0 ..< len(runes) {
 		r := runes[i]
-		collections.array_alloc_clear(&nxt.dense)
+		collections.clear(&nxt.dense)
 		next_r: rune = i + 1 < len(runes) ? runes[i + 1] : -1
-		for pc in collections.array_alloc_slice(&cur.dense) {
+		for pc in collections.to_slice(&cur.dense) {
 			steps += 1
 			in_ := re.insts.data[pc]
 			hit := false
@@ -713,6 +713,6 @@ regex_full_match :: proc(re: ^Regex, s: string, max_steps: int) -> (matched: boo
 		cur, nxt = nxt, cur
 		if cur.dense.count == 0 { return false, true }
 	}
-	for pc in collections.array_alloc_slice(&cur.dense) { if re.insts.data[pc].op == .Match { return true, true } }
+	for pc in collections.to_slice(&cur.dense) { if re.insts.data[pc].op == .Match { return true, true } }
 	return false, true
 }

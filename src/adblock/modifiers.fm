@@ -24,10 +24,10 @@ request_matches :: proc(e: ^Engine, req: ^Request, class, allow: Class) -> (foun
 	c: Ctx
 	ctx_init(&c, req, buf[:])
 	if c.he <= c.hs { return }
-	found = collections.array_alloc_make(context.temp_allocator, u32, 4)
+	found = collections.array_make(u32, 4, context.temp_allocator)
 	collect_matches(e, class, &c, &found)
 	if found.count == 0 { return }
-	allowed = collections.array_alloc_make(context.temp_allocator, u32, 4)
+	allowed = collections.array_make(u32, 4, context.temp_allocator)
 	collect_matches(e, allow, &c, &allowed)
 	return
 }
@@ -39,18 +39,18 @@ request_args :: proc(e: ^Engine, req: ^Request, class, allow: Class, unique: boo
 	if e == nil || class_empty(e, class) { return nil }
 	found, allowed := request_matches(e, req, class, allow)
 	if found.count == 0 { return nil }
-	out := collections.array_alloc_make(allocator, string, found.count)
-	for fid in collections.array_alloc_slice(&found) {
+	out := collections.array_make(string, found.count, allocator)
+	for fid in collections.to_slice(&found) {
 		arg := cstr_at(e, e.filters[fid].arg_off)
 		cancelled := false
-		for a in collections.array_alloc_slice(&allowed) {
+		for a in collections.to_slice(&allowed) {
 			aa := cstr_at(e, e.filters[a].arg_off)
 			if aa == "" || aa == arg { cancelled = true; break }
 		}
-		if cancelled || (unique && slice.contains(collections.array_alloc_slice(&out), arg)) { continue }
-		collections.array_alloc_append(&out, arg)
+		if cancelled || (unique && slice.contains(collections.to_slice(&out), arg)) { continue }
+		collections.append(&out, arg)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Applies the `$removeparam` filters that match the request. Returns the new URL (allocated with `allocator`) and
@@ -65,11 +65,11 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 
 	found, allow := request_matches(e, req, .Removeparam, .Removeparam_Allow)
 	if found.count == 0 { return url, false }
-	for a in collections.array_alloc_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == "" { return url, false } }
+	for a in collections.to_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == "" { return url, false } }
 
 	query := url[q + 1:frag]
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, url[:q])
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, url[:q])
 	kept := 0
 	rest := query
 	for len(rest) > 0 {
@@ -80,21 +80,21 @@ rewrite_url :: proc(e: ^Engine, req: ^Request, allocator: Allocator = context.al
 		remove := false
 		name := param
 		if eq := strings.index_byte(param, '='); eq >= 0 { name = param[:eq] }
-		for fid in collections.array_alloc_slice(&found) {
+		for fid in collections.to_slice(&found) {
 			arg := cstr_at(e, e.filters[fid].arg_off)
 			if !removal_applies(e, fid, arg, name, param) { continue }
 			cancelled := false
-			for a in collections.array_alloc_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == arg { cancelled = true; break } }
+			for a in collections.to_slice(&allow) { if cstr_at(e, e.filters[a].arg_off) == arg { cancelled = true; break } }
 			if !cancelled { remove = true; break }
 		}
 		if remove { changed = true; continue }
-		strings.allocator_builder_append_byte(&sb, kept == 0 ? '?' : '&')
-		strings.allocator_builder_append_string(&sb, param)
+		strings.builder_write_byte(&sb, kept == 0 ? '?' : '&')
+		strings.builder_write_string(&sb, param)
 		kept += 1
 	}
 	if !changed { return url, false }
-	strings.allocator_builder_append_string(&sb, url[frag:])
-	return strings.clone_or_empty(allocator, strings.allocator_builder_to_string(&sb)), true
+	strings.builder_write_string(&sb, url[frag:])
+	return (strings.clone(strings.to_string(&sb), allocator) or_else ""), true
 }
 
 @(private)
@@ -106,11 +106,11 @@ removal_applies :: proc(e: ^Engine, fid: u32, arg, name, param: string) -> bool 
 		if last > 0 {
 			icase := strings.contains(arg[last + 1:], "i")
 			key := fid | 0x80000000
-			re, ok := collections.map_alloc_get(&e.regex, key)
+			re, ok := collections.get(&e.regex, key)
 			if !ok {
 				r, good := regex_compile(arg[1:last], icase)
-				if good { re = (proc(_alloc: Allocator, _val: Regex) -> ^Regex { _p := memory.allocator_new(_alloc, Regex); if _p != nil do _p^ = _val; return _p })(e.allocator, r) }
-				collections.map_alloc_set(&e.regex, key, re)
+				if good { re = (memory.new_clone(r, e.allocator) or_else nil) }
+				collections.set(&e.regex, key, re)
 			}
 			return re != nil && regex_match(re, &e.scratch, param)
 		}
@@ -141,9 +141,9 @@ match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup,
 	c: Ctx
 	ctx_init(&c, req, buf[:])
 	if c.he <= c.hs { return NO_FILTER }
-	found := collections.array_alloc_make(context.temp_allocator, u32, 4)
+	found := collections.array_make(u32, 4, context.temp_allocator)
 	collect_matches(e, .Header, &c, &found)
-	for fid in collections.array_alloc_slice(&found) {
+	for fid in collections.to_slice(&found) {
 		arg := cstr_at(e, e.filters[fid].arg_off)
 		name, want := arg, ""
 		has_value := false
@@ -155,11 +155,11 @@ match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup,
 		if ok && has_value {
 			if len(want) > 2 && want[0] == '/' && want[len(want) - 1] == '/' {
 				key := fid | 0x80000000
-				re, cached := collections.map_alloc_get(&e.regex, key)
+				re, cached := collections.get(&e.regex, key)
 				if !cached {
 					r, good := regex_compile(want[1:len(want) - 1], true)
-					if good { re = (proc(_alloc: Allocator, _val: Regex) -> ^Regex { _p := memory.allocator_new(_alloc, Regex); if _p != nil do _p^ = _val; return _p })(e.allocator, r) }
-					collections.map_alloc_set(&e.regex, key, re)
+					if good { re = (memory.new_clone(r, e.allocator) or_else nil) }
+					collections.set(&e.regex, key, re)
 				}
 				hit = re != nil && regex_match(re, &e.scratch, val)
 			} else {
@@ -169,7 +169,7 @@ match_response_headers :: proc(e: ^Engine, req: ^Request, lookup: Header_Lookup,
 		}
 		if !hit { continue }
 		if !class_empty(e, .Header_Allow) {
-			allow := collections.array_alloc_make(context.temp_allocator, u32, 2)
+			allow := collections.array_make(u32, 2, context.temp_allocator)
 			collect_matches(e, .Header_Allow, &c, &allow)
 			if allow.count > 0 { continue }
 		}

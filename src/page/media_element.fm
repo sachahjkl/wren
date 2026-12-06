@@ -13,6 +13,7 @@
 //   * Preferences: media.* (media/settings.odin).
 
 fmt :: #import "std:format"
+#import "base:intrinsics"
 #import "std:math"
 mem :: #import "std:memory"
 #import "std:slice"
@@ -150,9 +151,9 @@ Media_Notice :: struct {
 @(private)
 media_pm :: proc(p: ^Page) -> ^Page_Media {
 	if p.media == nil {
-		p.media = mem.allocator_new(context.allocator, Page_Media)
-		p.media.elements = collections.map_alloc_make(context.allocator, base.Handle, ^Media_Element, 0)
-		p.media.urls = collections.map_alloc_make(context.allocator, string, u64, 0)
+		p.media = (mem.new(Page_Media, context.allocator) or_else nil)
+		p.media.elements = collections.map_make(base.Handle, ^Media_Element, 0, context.allocator)
+		p.media.urls = collections.map_make(string, u64, 0, context.allocator)
 		p.media.doc = p.doc
 	}
 	return p.media
@@ -161,10 +162,10 @@ media_pm :: proc(p: ^Page) -> ^Page_Media {
 media_destroy :: proc(p: ^Page) {
 	if p.media == nil { return }
 	for _me0 in p.media.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; media_element_free(p, el, true) }
-	collections.map_alloc_destroy(&p.media.elements)
-	collections.map_alloc_destroy(&p.media.urls)
-	collections.array_alloc_destroy(&p.media.audio_graphs)
-	mem.allocator_free_ptr(context.allocator, p.media)
+	collections.map_destroy(&p.media.elements)
+	collections.map_destroy(&p.media.urls)
+	collections.array_destroy(&p.media.audio_graphs)
+	mem.free_ptr(p.media, context.allocator)
 	p.media = nil
 }
 
@@ -184,13 +185,13 @@ media_note_blob :: proc(el: ^Media_Element) {
 	p := el.page
 	ms_named_change(p, el.blob_ms, -1)
 	el.blob_ms = 0
-	mem.allocator_free_string(context.allocator, el.blob_href); el.blob_href = ""
+	mem.free_string(el.blob_href, context.allocator); el.blob_href = ""
 	v, ok := dom.get_attribute(p.doc, el.node, "src")
 	if !ok || p.media == nil || !strings.has_prefix(strings.trim_space(v), "blob:") { return }
 	u, uok := url.parse(strings.trim_space(v), &p.env.location, context.temp_allocator)
 	if !uok { return }
-	if h, found := collections.map_alloc_get(&p.media.urls, u.href); found {
-		el.blob_ms, el.blob_href = h, strings.clone_or_empty(context.allocator, u.href)
+	if h, found := collections.map_get(&p.media.urls, u.href); found {
+		el.blob_ms, el.blob_href = h, (strings.clone(u.href, context.allocator) or_else "")
 		ms_named_change(p, h, 1)
 	}
 }
@@ -203,9 +204,9 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 	if !ok { return nil }
 	pm := media_pm(p)
 	if pm.doc != p.doc { media_document_adopted(p) }
-	if el, found := collections.map_alloc_get(&pm.elements, node); found { return el }
+	if el, found := collections.map_get(&pm.elements, node); found { return el }
 	pm.serial += 1
-	el := mem.allocator_new(context.allocator, Media_Element)
+	el := (mem.new(Media_Element, context.allocator) or_else nil)
 	el.page, el.node, el.serial, el.is_video = p, node, pm.serial, is_video
 	el.paused = true
 	el.autoplay_ok = true
@@ -216,7 +217,7 @@ media_element :: proc(p: ^Page, node: base.Handle) -> ^Media_Element {
 	el.vtrack, el.atrack = -1, -1
 	el.created_ms = page_now_ms(p)
 	el.muted = media_has_attr(p.doc, node, "muted")
-	collections.map_alloc_set(&pm.elements, node, el)
+	collections.map_set(&pm.elements, node, el)
 	// the <track> children the parser made (media_note_inserted only hears of the ones a script inserts)
 	for c := n.first_child; c != base.NIL_HANDLE; {
 		cn := dom.get(p.doc, c)
@@ -253,18 +254,18 @@ lookup_HTMLMediaElement :: proc(c: ^Call, h: u64) -> ^Media_Element {
 media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 	media_teardown(el)
 	ms_named_change(p, el.blob_ms, -1)
-	if el.capture != nil { mem.allocator_free_ptr(base.process_allocator(), el.capture) }
-	for pr in collections.array_alloc_slice(&el.pending_play) { if !page_closing { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the media element was removed") } }
-	collections.array_alloc_destroy(&el.pending_play)
-	collections.array_alloc_destroy(&el.played)
-	collections.array_alloc_destroy(&el.rvfc)
-	mem.allocator_free_string(context.allocator, el.current_src)
-	mem.allocator_free_string(context.allocator, el.blob_href)
-	mem.allocator_free_string(context.allocator, el.err_message)
+	if el.capture != nil { mem.free_ptr(el.capture, base.process_allocator()) }
+	for pr in collections.array_to_slice(&el.pending_play) { if !page_closing { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the media element was removed") } }
+	collections.array_destroy(&el.pending_play)
+	collections.array_destroy(&el.played)
+	collections.array_destroy(&el.rvfc)
+	mem.free_string(el.current_src, context.allocator)
+	mem.free_string(el.blob_href, context.allocator)
+	mem.free_string(el.err_message, context.allocator)
 	if el.src_channel != nil { mse_channel_release(el.src_channel) }
 	if el.tracks != nil { media_tracks_free(p, el, page_closing) }
-	if el.timer != base.NIL_HANDLE { host.clear_timer(p.loop, el.timer); mem.allocator_free_ptr(context.allocator, el.timer_tok) }   // (a timer cleared before it fires does not free its data)
-	mem.allocator_free_ptr(context.allocator, el)
+	if el.timer != base.NIL_HANDLE { host.clear_timer(p.loop, el.timer); mem.free_ptr(el.timer_tok, context.allocator) }   // (a timer cleared before it fires does not free its data)
+	mem.free_ptr(el, context.allocator)
 }
 
 // The document was replaced: the old elements are gone with it; the new tree is scanned for media elements that load by
@@ -272,17 +273,17 @@ media_element_free :: proc(p: ^Page, el: ^Media_Element, page_closing: bool) {
 media_document_adopted :: proc(p: ^Page) {
 	pm := media_pm(p)
 	for _me0 in pm.elements.entries { if _me0.state != .Occupied do continue; el := _me0.value; media_element_free(p, el, true) }
-	collections.map_alloc_clear(&pm.elements)
+	collections.map_clear(&pm.elements)
 	pm.doc = p.doc
 	if !p.settings.media.enabled { return }
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 64)
-	collections.array_alloc_append(&stack, p.doc.root)
+	stack := collections.array_make(base.Handle, 64, context.temp_allocator)
+	collections.array_append(&stack, p.doc.root)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		n := dom.get(p.doc, h)
 		if n == nil { continue }
 		if _, ok := is_media_node(n); ok { media_element(p, h) }
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_alloc_append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
 	}
 }
 
@@ -307,14 +308,14 @@ media_note_inserted :: proc(p: ^Page, node: base.Handle) {
 		if _, ok := is_media_node(parent); ok { media_track_element_added(p, n.parent, node) }
 		return
 	}
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 16)
-	collections.array_alloc_append(&stack, node)
+	stack := collections.array_make(base.Handle, 16, context.temp_allocator)
+	collections.array_append(&stack, node)
 	for stack.count > 0 {
-		h := collections.array_alloc_pop_or_zero(&stack)
+		h := (collections.array_pop(&stack) or_else {})
 		x := dom.get(p.doc, h)
 		if x == nil { continue }
 		if _, ok := is_media_node(x); ok { media_element(p, h) }
-		for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_alloc_append(&stack, c) }
+		for c := x.last_child; c != base.NIL_HANDLE; c = dom.get(p.doc, c).prev { collections.array_append(&stack, c) }
 	}
 }
 
@@ -322,7 +323,7 @@ media_note_attribute :: proc(p: ^Page, node: base.Handle, name: string) {
 	if p.media == nil && !p.settings.media.enabled { return }
 	el: ^Media_Element
 	ok := false
-	if p.media != nil { el, ok = collections.map_alloc_get(&p.media.elements, node) }
+	if p.media != nil { el, ok = collections.map_get(&p.media.elements, node) }
 	if !ok {
 		// an element nothing touched yet (a script did createElement("video") and set src): its state is made now, which
 		// also starts its load
@@ -360,17 +361,17 @@ media_schedule_load :: proc(el: ^Media_Element) {
 	el.load_ticket += 1
 	el.network_state = NETWORK_NO_SOURCE   // (until the algorithm decides)
 	// the synchronous part of the load algorithm: what play() promised before is aborted, the element is paused
-	for pr in collections.array_alloc_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
-	collections.array_alloc_clear(&el.pending_play)
+	for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
+	collections.array_clear(&el.pending_play)
 	el.paused = true
 	post_page_task(p, proc(pg: ^Page, data: rawptr) {
 		tok := (^Media_Notice)(data)
-		defer mem.allocator_free_ptr(context.allocator, tok)
+		defer mem.free_ptr(tok, context.allocator)
 		if pg == nil || pg.closed || pg.media == nil { return }
-		el, ok := collections.map_alloc_get(&pg.media.elements, tok.node)
+		el, ok := collections.map_get(&pg.media.elements, tok.node)
 		if !ok || el.serial != tok.serial || el.load_ticket != tok.ticket { return }   // (a later request supersedes)
 		media_load(el, true)
-	}, (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := mem.allocator_new(_alloc, Media_Notice); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{node = el.node, serial = el.serial, ticket = el.load_ticket}))
+	}, (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{node = el.node, serial = el.serial, ticket = el.load_ticket}))
 }
 // Aborts a load in progress and releases everything it made.
 @(private)
@@ -378,8 +379,8 @@ media_teardown :: proc(el: ^Media_Element) {
 	p := el.page
 	if el.task != base.NIL_HANDLE { fetch.cancel(p.loader, el.task); el.task = base.NIL_HANDLE }
 	if el.player != nil { media.player_destroy(el.player); el.player = nil }
-	if el.mp4 != nil { media.mp4_destroy(el.mp4); mem.allocator_free_ptr(context.allocator, el.mp4); el.mp4 = nil }
-	if el.webm != nil { media.webm_destroy(el.webm); mem.allocator_free_ptr(context.allocator, el.webm); el.webm = nil }
+	if el.mp4 != nil { media.mp4_destroy(el.mp4); mem.free_ptr(el.mp4, context.allocator); el.mp4 = nil }
+	if el.webm != nil { media.webm_destroy(el.webm); mem.free_ptr(el.webm, context.allocator); el.webm = nil }
 	if el.ms != nil { media_source_detach(el) }
 	media.store_release(el.vstore); media.store_release(el.astore)
 	el.vstore, el.astore = nil, nil
@@ -404,15 +405,15 @@ media_load :: proc(el: ^Media_Element, scheduled: bool = false) {
 	// pending play() promises are rejected with AbortError (a scheduled load did that when it was scheduled, and what play()
 	// asked since belongs to this load: video.src = url; video.play() is how every player starts)
 	if !scheduled {
-		for pr in collections.array_alloc_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
-		collections.array_alloc_clear(&el.pending_play)
+		for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a new load request") }
+		collections.array_clear(&el.pending_play)
 	}
 	if had_resource {
 		media_fire(el, "emptied")
 	}
 	el.err_code = 0
 	el.err_shown = false
-	mem.allocator_free_string(context.allocator, el.err_message); el.err_message = ""
+	mem.free_string(el.err_message, context.allocator); el.err_message = ""
 	el.fired = {}
 	el.ready_state = HAVE_NOTHING
 	el.seeking = false
@@ -420,10 +421,10 @@ media_load :: proc(el: ^Media_Element, scheduled: bool = false) {
 	el.waiting_fired = false
 	el.duration = math.nan_f64()
 	el.position = 0
-	collections.array_alloc_clear(&el.played)
+	collections.array_clear(&el.played)
 	if !el.paused && !scheduled { el.paused = true }
 	if !scheduled || el.paused { el.autoplay_ok = true }
-	mem.allocator_free_string(context.allocator, el.current_src); el.current_src = ""
+	mem.free_string(el.current_src, context.allocator); el.current_src = ""
 	el.network_state = NETWORK_NO_SOURCE
 	if !st.enabled {
 		media_error(el, MEDIA_ERR_SRC_NOT_SUPPORTED, "media is disabled (media.enabled)")
@@ -542,11 +543,11 @@ media_error :: proc(el: ^Media_Element, code: i32, message: string) {
 	el.err_shown = false
 	set_string(&el.err_message, message)
 	if code == MEDIA_ERR_SRC_NOT_SUPPORTED { el.network_state = NETWORK_NO_SOURCE } else { el.network_state = NETWORK_IDLE }
-	for pr in collections.array_alloc_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Not_Supported), fmt.printf_alloc(context.temp_allocator, "NotSupportedError: %s", fmt.value(message))) }
-	collections.array_alloc_clear(&el.pending_play)
+	for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Not_Supported), fmt.temp("NotSupportedError: {}", message)) }
+	collections.array_clear(&el.pending_play)
 	el.paused = true
 	el.seeking = false   // (nothing will finish it)
-	log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "media: %s (%s)", fmt.value(message), fmt.value(el.current_src)))
+	log(p, .Warn, fmt.temp("media: {} ({})", message, el.current_src))
 	queue_element_event(p, el.node, "error", media_error = true)
 }
 
@@ -566,7 +567,7 @@ media_fetch_event :: proc(user: rawptr, task: base.Handle, ev: ^fetch.Event) {
 		if r.type != .Opaque && (r.status < 200 || r.status >= 300) {
 			el.task = base.NIL_HANDLE
 			fetch.cancel(p.loader, task)
-			media_failed(el, MEDIA_ERR_SRC_NOT_SUPPORTED, fmt.printf_alloc(context.temp_allocator, "the server answered HTTP %d", fmt.value(r.status)))
+			media_failed(el, MEDIA_ERR_SRC_NOT_SUPPORTED, fmt.temp("the server answered HTTP {}", r.status))
 			return
 		}
 		if v, ok := http.get_header(r.headers, "content-length"); ok { el.content_length = parse_int_or(v, 0) }
@@ -617,10 +618,10 @@ media_feed :: proc(el: ^Media_Element, data: []byte) {
 		}
 		sink := media.Demux_Sink{user = el, tracks = media_sink_tracks, sample = media_sink_sample}
 		if el.is_webm {
-			el.webm = mem.allocator_new(context.allocator, media.Webm_Demuxer)
+			el.webm = (mem.new(media.Webm_Demuxer, context.allocator) or_else nil)
 			media.webm_init(el.webm, sink)
 		} else {
-			el.mp4 = mem.allocator_new(context.allocator, media.Mp4_Demuxer)
+			el.mp4 = (mem.new(media.Mp4_Demuxer, context.allocator) or_else nil)
 			lim := media.MP4_LIMITS_DEFAULT
 			lim.max_retain_bytes = p.settings.media.progressive_max
 			media.mp4_init(el.mp4, sink, lim)
@@ -721,17 +722,17 @@ media_player_notify :: proc(user: rawptr) {
 	p := el.page
 	// one notice in flight is enough: it looks at the whole state when it runs (a decoder thread notifies for every
 	// block it makes)
-	if _, swapped := sync.atomic_compare_exchange_strong(&el.notify_pending, false, true); !swapped { return }
-	tok := mem.allocator_new(context.allocator, Media_Notice)
+	if _, swapped := intrinsics.atomic_compare_exchange_strong(&el.notify_pending, false, true); !swapped { return }
+	tok := (mem.new(Media_Notice, context.allocator) or_else nil)
 	tok^ = Media_Notice{page_id = p.web.id, node = el.node, serial = el.serial}
 	host.post(p.loop, proc(d: rawptr) {
 		tok := (^Media_Notice)(d)
-		defer mem.allocator_free_ptr(context.allocator, tok)
+		defer mem.free_ptr(tok, context.allocator)
 		p := page_by_id(tok.page_id)
 		if p == nil || p.closed || p.media == nil { return }
-		el, ok := collections.map_alloc_get(&p.media.elements, tok.node)
+		el, ok := collections.map_get(&p.media.elements, tok.node)
 		if !ok || el.serial != tok.serial { return }
-		sync.atomic_store(&el.notify_pending, false)   // (before looking: a notice meanwhile posts another)
+		intrinsics.atomic_store(&el.notify_pending, false)   // (before looking: a notice meanwhile posts another)
 		host.quiet_note(p.loop)   // the pictures are drawn on their own timer; what this changes in the page asks for its frame
 		if el.player != nil { media.player_seen(el.player) }
 		media_update(el)
@@ -759,7 +760,7 @@ media_listened :: proc(el: ^Media_Element, type: string) -> bool {
 		for l in dom.node_listeners(d, h) { if !l.removed && l.type == type { return true } }
 		h = n.parent
 	}
-	_, has := dom.get_attribute(d, el.node, (strings.concatenate(context.temp_allocator, []string{"on", type}) or_else ""))
+	_, has := dom.get_attribute(d, el.node, (strings.concatenate([]string{"on", type}, context.temp_allocator) or_else ""))
 	return has
 }
 
@@ -897,7 +898,7 @@ media_note_played :: proc(el: ^Media_Element, from, to: f64) {
 		el.played.data[n - 1][1] = max(el.played.data[n - 1][1], to)
 		el.played.data[n - 1][0] = min(el.played.data[n - 1][0], from)
 	} else {
-		collections.array_alloc_append(&el.played, [2]f64{from, to})
+		collections.array_append(&el.played, [2]f64{from, to})
 	}
 }
 
@@ -933,21 +934,21 @@ media_ready_events :: proc(el: ^Media_Element, old, now: i32, playing, stalled: 
 
 @(private)
 media_resolve_play :: proc(el: ^Media_Element) {
-	for pr in collections.array_alloc_slice(&el.pending_play) { promise_resolve(el.page, pr, 0) }
-	collections.array_alloc_clear(&el.pending_play)
+	for pr in collections.array_to_slice(&el.pending_play) { promise_resolve(el.page, pr, 0) }
+	collections.array_clear(&el.pending_play)
 }
 
 @(private)
 media_arm_timer :: proc(el: ^Media_Element) {
 	p := el.page
 	if el.timer != base.NIL_HANDLE { return }
-	el.timer_tok = (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := mem.allocator_new(_alloc, Media_Notice); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{page_id = p.web.id, node = el.node, serial = el.serial})
+	el.timer_tok = (proc(_alloc: Allocator, _val: Media_Notice) -> ^Media_Notice { _p := (mem.new(Media_Notice, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Media_Notice{page_id = p.web.id, node = el.node, serial = el.serial})
 	el.timer = host.set_timer(p.loop, max(p.settings.media.timeupdate_ms / 2, 8), 0, proc(data: rawptr) {
 		tok := (^Media_Notice)(data)
-		defer mem.allocator_free_ptr(context.allocator, tok)
+		defer mem.free_ptr(tok, context.allocator)
 		p := page_by_id(tok.page_id)
 		if p == nil || p.closed || p.media == nil { return }
-		el, ok := collections.map_alloc_get(&p.media.elements, tok.node)
+		el, ok := collections.map_get(&p.media.elements, tok.node)
 		if !ok || el.serial != tok.serial { return }
 		el.timer = base.NIL_HANDLE
 		el.timer_tok = nil
@@ -995,8 +996,8 @@ media_pause :: proc(el: ^Media_Element) {
 	if !el.paused {
 		el.paused = true
 		el.autoplay_ok = false
-		for pr in collections.array_alloc_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a call to pause()") }
-		collections.array_alloc_clear(&el.pending_play)
+		for pr in collections.array_to_slice(&el.pending_play) { promise_reject(p, pr, i64(Api_Error.Abort), "AbortError: the play() request was interrupted by a call to pause()") }
+		collections.array_clear(&el.pending_play)
 		if el.player != nil {
 			media.player_pause(el.player)
 			el.position = media.time_seconds(media.player_time(el.player))
@@ -1137,13 +1138,13 @@ HTMLMediaElement_play :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u64 {
 		if el.ready_state <= HAVE_CURRENT_DATA {
 			el.waiting_fired = true
 			media_fire(el, "waiting")
-			collections.array_alloc_append(&el.pending_play, pr)
+			collections.array_append(&el.pending_play, pr)
 		} else {
 			media_fire(el, "playing")
 			promise_resolve(p, pr, 0)
 		}
 	} else if el.ready_state <= HAVE_CURRENT_DATA {
-		collections.array_alloc_append(&el.pending_play, pr)
+		collections.array_append(&el.pending_play, pr)
 	} else {
 		promise_resolve(p, pr, 0)
 	}
@@ -1161,7 +1162,7 @@ HTMLVideoElement_videoHeight :: proc(c: ^Call, e: Api_HTMLMediaElement) -> u32 {
 @(private)
 media_buffered_ranges :: proc(el: ^Media_Element) -> [][2]f64 {
 	gap := el.page.settings.media.gap_tolerance
-	out := collections.array_alloc_make(context.temp_allocator, [2]f64, 0)
+	out := collections.array_make([2]f64, 0, context.temp_allocator)
 	var_a, var_b: []media.Range
 	if el.vstore != nil { var_a = media.store_ranges(el.vstore, gap, context.temp_allocator) }
 	if el.astore != nil { var_b = media.store_ranges(el.astore, gap, context.temp_allocator) }
@@ -1171,14 +1172,14 @@ media_buffered_ranges :: proc(el: ^Media_Element) -> [][2]f64 {
 		for a in var_a {
 			for b in var_b {
 				s, e := max(a.start, b.start), min(a.end, b.end)
-				if e > s { collections.array_alloc_append(&out, [2]f64{media.time_seconds(s), media.time_seconds(e)}) }
+				if e > s { collections.array_append(&out, [2]f64{media.time_seconds(s), media.time_seconds(e)}) }
 			}
 		}
-	case el.vstore != nil: for a in var_a { collections.array_alloc_append(&out, [2]f64{media.time_seconds(a.start), media.time_seconds(a.end)}) }
-	case el.astore != nil: for b in var_b { collections.array_alloc_append(&out, [2]f64{media.time_seconds(b.start), media.time_seconds(b.end)}) }
+	case el.vstore != nil: for a in var_a { collections.array_append(&out, [2]f64{media.time_seconds(a.start), media.time_seconds(a.end)}) }
+	case el.astore != nil: for b in var_b { collections.array_append(&out, [2]f64{media.time_seconds(b.start), media.time_seconds(b.end)}) }
 	}
-	slice.sort_by(collections.array_alloc_slice(&out), proc(a, b: [2]f64) -> bool { return a[0] < b[0] })
-	return collections.array_alloc_slice(&out)
+	slice.sort_by(collections.array_to_slice(&out), proc(a, b: [2]f64) -> bool { return a[0] < b[0] })
+	return collections.array_to_slice(&out)
 }
 
 // element.buffered (0), played (1), seekable (2) as (start, end) pairs of f64.
@@ -1189,7 +1190,7 @@ HTMLMediaElement_ranges :: proc(c: ^Call, e: Api_HTMLMediaElement, which: i32) -
 		if el.ms != nil { return ranges_bytes(media_source_buffered(el)) }
 		return ranges_bytes(media_buffered_ranges(el))
 	case 1:
-		return ranges_bytes(collections.array_alloc_slice(&el.played))
+		return ranges_bytes(collections.array_to_slice(&el.played))
 	case 2:
 		if !el.got_tracks { return nil }
 		if el.ms != nil { return ranges_bytes(media_source_seekable(el)) }
@@ -1221,8 +1222,8 @@ HTMLVideoElement_playbackQuality :: proc(c: ^Call, e: Api_HTMLMediaElement) -> [
 	s: media.Player_Stats
 	if el.player != nil { s = media.player_stats(el.player) }
 	q := video_quality_numbers(page_now_ms(c.page), s, el.player != nil)
-	out := mem.allocator_make_slice(context.temp_allocator, u8, size_of(q))
-	mem.copy_mem(raw_data(out), &q, size_of(q))
+	out := (mem.make_slice(u8, size_of(q), context.temp_allocator) or_else nil)
+	intrinsics.mem_copy(raw_data(out), &q, size_of(q))
 	return out
 }
 
@@ -1251,7 +1252,7 @@ Media_View :: struct {
 // What the shell paints for a <video>: the current picture and the state its controls show.
 media_view :: proc(p: ^Page, node: base.Handle, present: bool = true, ahead_ns: i64 = 0) -> (v: Media_View, ok: bool) {
 	if p == nil || p.closed || p.media == nil { return {}, false }
-	el, found := collections.map_alloc_get(&p.media.elements, node)
+	el, found := collections.map_get(&p.media.elements, node)
 	if !found { return {}, false }
 	v.width, v.height = el.vw, el.vh
 	v.ready = el.ready_state >= HAVE_METADATA
@@ -1285,15 +1286,15 @@ media_view :: proc(p: ^Page, node: base.Handle, present: bool = true, ahead_ns: 
 // The player's internal state as text (the profile report).
 media_debug :: proc(p: ^Page, node: base.Handle) -> string {
 	if p == nil || p.media == nil { return "" }
-	el, found := collections.map_alloc_get(&p.media.elements, node)
+	el, found := collections.map_get(&p.media.elements, node)
 	if !found || el.player == nil { return "" }
-	return fmt.printf_alloc(context.temp_allocator, "element: paused %v ready %d network %d load_gen %d pending_play %d | %s", fmt.value(el.paused), fmt.value(el.ready_state), fmt.value(el.network_state), fmt.value(el.load_gen), fmt.value(el.pending_play.count), fmt.value(media.player_debug(el.player)))
+	return fmt.temp("element: paused {} ready {} network {} load_gen {} pending_play {} | {}", el.paused, el.ready_state, el.network_state, el.load_gen, el.pending_play.count, media.player_debug(el.player))
 }
 
 // The shell's "is this a playing video": the intrinsic size for layout, from the metadata.
 media_intrinsic :: proc(p: ^Page, node: base.Handle) -> (w, h: f32, ok: bool) {
 	if p == nil || p.media == nil { return 0, 0, false }
-	el, found := collections.map_alloc_get(&p.media.elements, node)
+	el, found := collections.map_get(&p.media.elements, node)
 	if !found || el.vw <= 0 || el.vh <= 0 { return 0, 0, false }
 	return f32(el.vw), f32(el.vh), true
 }
@@ -1301,7 +1302,7 @@ media_intrinsic :: proc(p: ^Page, node: base.Handle) -> (w, h: f32, ok: bool) {
 // Play / pause / seek / volume from the shell's controls (the same operations a script does).
 media_control :: proc(p: ^Page, node: base.Handle, action: Media_Action, value: f64 = 0) {
 	if p == nil || p.media == nil { return }
-	el, found := collections.map_alloc_get(&p.media.elements, node)
+	el, found := collections.map_get(&p.media.elements, node)
 	if !found { return }
 	switch action {
 	case .Toggle_Play:

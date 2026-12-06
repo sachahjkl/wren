@@ -50,7 +50,7 @@ view :: proc(pr: ^Probe, id: string) -> page.Image_View { return page.image_view
 @(private = "file")
 open :: proc(t: ^testing.T) -> ^Probe {
 	page.images_shutdown()   // (what another test left is not what this one downloads)
-	html, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, FIXTURE)
+	html, err := os.read_entire_file(FIXTURE, context.temp_allocator)
 	testing.expect(t, err == .None, "the page is there: " + FIXTURE)
 	pr := open_page(t, "media", string(html), testenv.url(ORIGIN + "/site/media.html"))
 	wait_until(t, "every image", pr, proc(pr: ^Probe) -> bool {
@@ -138,7 +138,7 @@ media_every_image_is_ready :: proc(t: ^testing.T) {
 	pr := open(t)
 	for id in READY_IDS {
 		v := view(pr, id)
-		check(pr, v.state == .Ready, fmt.printf_alloc(context.temp_allocator, "#%s ready (%d %s)", fmt.value(id), fmt.value(int(v.state)), fmt.value(v.error)))
+		check(pr, v.state == .Ready, fmt.temp("#{} ready ({} {})", id, int(v.state), v.error))
 	}
 	shut(pr, min_checks = len(READY_IDS))
 }
@@ -157,15 +157,15 @@ media_avif_and_webp :: proc(t: ^testing.T) {
 		{"webplossy", 32, 16}, {"webpanim", 10, 10}, {"pic", 32, 16}, {"neg", 32, 16}}
 	for s in sizes {
 		v := view(pr, s.id)
-		check(pr, v.natural == {s.w, s.h}, fmt.printf_alloc(context.temp_allocator, "#%s natural size [%v, %v] (want %vx%v)", fmt.value(s.id), fmt.value(v.natural.x), fmt.value(v.natural.y), fmt.value(s.w), fmt.value(s.h)))
+		check(pr, v.natural == {s.w, s.h}, fmt.temp("#{} natural size [{}, {}] (want {}x{})", s.id, v.natural.x, v.natural.y, s.w, s.h))
 	}
 	check(pr, view(pr, "avifanim").animated && view(pr, "webpanim").animated, "AVIF and WebP animations")
 	r := pixels(pr, view(pr, "rot90").id, 16, 32)
 	check(pr, near(px(r, 2, 2), {0, 0, 255, 255}, COLOR_TOLERANCE) && near(px(r, 13, 29), {0, 255, 0, 255}, COLOR_TOLERANCE), "irot applied (blue top left, lime bottom right)")
 	a := pixels(pr, view(pr, "avif8").id, 32, 16)
-	check(pr, near(px(a, 27, 12), {255, 255, 255, 128}, COLOR_TOLERANCE), fmt.printf_alloc(context.temp_allocator, "AVIF alpha (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(a, 27, 12)[0]), fmt.value(px(a, 27, 12)[1]), fmt.value(px(a, 27, 12)[2]), fmt.value(px(a, 27, 12)[3])))))
+	check(pr, near(px(a, 27, 12), {255, 255, 255, 128}, COLOR_TOLERANCE), fmt.temp("AVIF alpha ({})", fmt.temp("[{}, {}, {}, {}]", px(a, 27, 12)[0], px(a, 27, 12)[1], px(a, 27, 12)[2], px(a, 27, 12)[3])))
 	accept := http_get(t, testenv.url(ORIGIN + "/media/accept?name=quad8a.avif"))
-	check(pr, strings.has_prefix(accept, "image/avif,image/webp,image/svg+xml"), fmt.printf_alloc(context.temp_allocator, "Accept of image requests: %q", fmt.value(accept)))
+	check(pr, strings.has_prefix(accept, "image/avif,image/webp,image/svg+xml"), fmt.temp("Accept of image requests: {:q}", accept))
 	check(pr, view(pr, "neg").natural == {32, 16}, "content negotiation on Accept: the server sent AVIF")
 	check(pr, view(pr, "pic").natural == {32, 16}, "<picture>: the image/avif source is chosen")
 	shut(pr, min_checks = 16)
@@ -179,9 +179,9 @@ media_svg_images :: proc(t: ^testing.T) {
 	serve(t)
 	pr := open(t)
 	v1 := view(pr, "svg1")
-	check(pr, v1.svg && v1.natural == {120, 60} && v1.has_size == {true, true}, fmt.printf_alloc(context.temp_allocator, "shapes.svg: natural 120 x 60 ([%v, %v])", fmt.value(v1.natural.x), fmt.value(v1.natural.y)))
+	check(pr, v1.svg && v1.natural == {120, 60} && v1.has_size == {true, true}, fmt.temp("shapes.svg: natural 120 x 60 ([{}, {}])", v1.natural.x, v1.natural.y))
 	vr := view(pr, "svgratio")
-	check(pr, vr.svg && vr.ratio_only && abs(vr.ratio - 4) < RATIO_TOLERANCE, fmt.printf_alloc(context.temp_allocator, "ratio.svg: a ratio (4) and no size (%v %v)", fmt.value(vr.ratio_only), fmt.value(vr.ratio)))
+	check(pr, vr.svg && vr.ratio_only && abs(vr.ratio - 4) < RATIO_TOLERANCE, fmt.temp("ratio.svg: a ratio (4) and no size ({} {})", vr.ratio_only, vr.ratio))
 	s1 := pixels(pr, v1.id, 120, 60)
 	s3 := pixels(pr, v1.id, 360, 180)
 	check(pr, s1.ok && s3.ok && s1.texture != s3.texture, "rasterised at each size shown: two rasters, two textures")
@@ -193,11 +193,11 @@ media_svg_images :: proc(t: ^testing.T) {
 		return page.css_image_view(pr.p, "/media/f/pattern.svg").state == .Ready && page.css_image_view(pr.p, "/media/f/external.svg").state == .Ready
 	})
 	bg := page.css_image_view(pr.p, "/media/f/pattern.svg")
-	check(pr, bg.state == .Ready && bg.svg && bg.natural == {40, 40}, fmt.printf_alloc(context.temp_allocator, "SVG background image (%d [%v, %v])", fmt.value(int(bg.state)), fmt.value(bg.natural.x), fmt.value(bg.natural.y)))
+	check(pr, bg.state == .Ready && bg.svg && bg.natural == {40, 40}, fmt.temp("SVG background image ({} [{}, {}])", int(bg.state), bg.natural.x, bg.natural.y))
 	bgp := pixels(pr, bg.id, 24, 24)
 	check(pr, bgp.ok && bgp.width == 24, "background tile rendered at its size")
 	ext := page.css_image_view(pr.p, "/media/f/external.svg")
-	check(pr, ext.state == .Ready && ext.ratio_only, fmt.printf_alloc(context.temp_allocator, "::after background external.svg (%d)", fmt.value(int(ext.state))))
+	check(pr, ext.state == .Ready && ext.ratio_only, fmt.temp("::after background external.svg ({})", int(ext.state)))
 	shut(pr, min_checks = 8)
 }
 
@@ -209,22 +209,22 @@ media_inline_svg :: proc(t: ^testing.T) {
 	serve(t)
 	pr := open(t)
 	i5 := inline_svg(pr, "inl5")
-	check(pr, i5.ok && px(i5, ICON_MIDDLE, ICON_MIDDLE) == {0, 255, 0, 255}, fmt.printf_alloc(context.temp_allocator, "currentColor from the element's color (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i5, ICON_MIDDLE, ICON_MIDDLE)[0]), fmt.value(px(i5, ICON_MIDDLE, ICON_MIDDLE)[1]), fmt.value(px(i5, ICON_MIDDLE, ICON_MIDDLE)[2]), fmt.value(px(i5, ICON_MIDDLE, ICON_MIDDLE)[3])))))
+	check(pr, i5.ok && px(i5, ICON_MIDDLE, ICON_MIDDLE) == {0, 255, 0, 255}, fmt.temp("currentColor from the element's color ({})", fmt.temp("[{}, {}, {}, {}]", px(i5, ICON_MIDDLE, ICON_MIDDLE)[0], px(i5, ICON_MIDDLE, ICON_MIDDLE)[1], px(i5, ICON_MIDDLE, ICON_MIDDLE)[2], px(i5, ICON_MIDDLE, ICON_MIDDLE)[3])))
 	// color="currentColor" or style="color:currentColor" on the <svg> itself: the parent's color (DuckDuckGo's icons), not black
 	i6 := inline_svg(pr, "inl6")
-	check(pr, i6.ok && px(i6, ICON_MIDDLE, ICON_MIDDLE) == {0, 0, 255, 255}, fmt.printf_alloc(context.temp_allocator, "<svg color=currentColor>: the parent's color (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i6, ICON_MIDDLE, ICON_MIDDLE)[0]), fmt.value(px(i6, ICON_MIDDLE, ICON_MIDDLE)[1]), fmt.value(px(i6, ICON_MIDDLE, ICON_MIDDLE)[2]), fmt.value(px(i6, ICON_MIDDLE, ICON_MIDDLE)[3])))))
+	check(pr, i6.ok && px(i6, ICON_MIDDLE, ICON_MIDDLE) == {0, 0, 255, 255}, fmt.temp("<svg color=currentColor>: the parent's color ({})", fmt.temp("[{}, {}, {}, {}]", px(i6, ICON_MIDDLE, ICON_MIDDLE)[0], px(i6, ICON_MIDDLE, ICON_MIDDLE)[1], px(i6, ICON_MIDDLE, ICON_MIDDLE)[2], px(i6, ICON_MIDDLE, ICON_MIDDLE)[3])))
 	i7 := inline_svg(pr, "inl7")
-	check(pr, i7.ok && px(i7, ICON_MIDDLE, ICON_MIDDLE) == {0, 0, 255, 255}, fmt.printf_alloc(context.temp_allocator, "<svg style=color:currentColor>: the parent's color (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i7, ICON_MIDDLE, ICON_MIDDLE)[0]), fmt.value(px(i7, ICON_MIDDLE, ICON_MIDDLE)[1]), fmt.value(px(i7, ICON_MIDDLE, ICON_MIDDLE)[2]), fmt.value(px(i7, ICON_MIDDLE, ICON_MIDDLE)[3])))))
+	check(pr, i7.ok && px(i7, ICON_MIDDLE, ICON_MIDDLE) == {0, 0, 255, 255}, fmt.temp("<svg style=color:currentColor>: the parent's color ({})", fmt.temp("[{}, {}, {}, {}]", px(i7, ICON_MIDDLE, ICON_MIDDLE)[0], px(i7, ICON_MIDDLE, ICON_MIDDLE)[1], px(i7, ICON_MIDDLE, ICON_MIDDLE)[2], px(i7, ICON_MIDDLE, ICON_MIDDLE)[3])))
 	i8 := inline_svg(pr, "inl8")
-	check(pr, i8.ok && px(i8, ICON_MIDDLE, ICON_MIDDLE) == {255, 0, 0, 255}, fmt.printf_alloc(context.temp_allocator, "<svg color=#ff0000>: its own color (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i8, ICON_MIDDLE, ICON_MIDDLE)[0]), fmt.value(px(i8, ICON_MIDDLE, ICON_MIDDLE)[1]), fmt.value(px(i8, ICON_MIDDLE, ICON_MIDDLE)[2]), fmt.value(px(i8, ICON_MIDDLE, ICON_MIDDLE)[3])))))
+	check(pr, i8.ok && px(i8, ICON_MIDDLE, ICON_MIDDLE) == {255, 0, 0, 255}, fmt.temp("<svg color=#ff0000>: its own color ({})", fmt.temp("[{}, {}, {}, {}]", px(i8, ICON_MIDDLE, ICON_MIDDLE)[0], px(i8, ICON_MIDDLE, ICON_MIDDLE)[1], px(i8, ICON_MIDDLE, ICON_MIDDLE)[2], px(i8, ICON_MIDDLE, ICON_MIDDLE)[3])))
 	// the page's CSS on the elements inside the <svg>: a class rule beats the fill attribute; light-dark() follows the scheme
 	i9 := inline_svg(pr, "inl9")
-	check(pr, i9.ok && px(i9, ICON_MIDDLE, 8) == {255, 128, 0, 255}, fmt.printf_alloc(context.temp_allocator, "a class rule sets the fill of an inner element (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i9, ICON_MIDDLE, 8)[0]), fmt.value(px(i9, ICON_MIDDLE, 8)[1]), fmt.value(px(i9, ICON_MIDDLE, 8)[2]), fmt.value(px(i9, ICON_MIDDLE, 8)[3])))))
-	check(pr, i9.ok && px(i9, ICON_MIDDLE, 24) == {0, 255, 255, 255}, fmt.printf_alloc(context.temp_allocator, "light-dark() on an inner element's fill (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i9, ICON_MIDDLE, 24)[0]), fmt.value(px(i9, ICON_MIDDLE, 24)[1]), fmt.value(px(i9, ICON_MIDDLE, 24)[2]), fmt.value(px(i9, ICON_MIDDLE, 24)[3])))))
+	check(pr, i9.ok && px(i9, ICON_MIDDLE, 8) == {255, 128, 0, 255}, fmt.temp("a class rule sets the fill of an inner element ({})", fmt.temp("[{}, {}, {}, {}]", px(i9, ICON_MIDDLE, 8)[0], px(i9, ICON_MIDDLE, 8)[1], px(i9, ICON_MIDDLE, 8)[2], px(i9, ICON_MIDDLE, 8)[3])))
+	check(pr, i9.ok && px(i9, ICON_MIDDLE, 24) == {0, 255, 255, 255}, fmt.temp("light-dark() on an inner element's fill ({})", fmt.temp("[{}, {}, {}, {}]", px(i9, ICON_MIDDLE, 24)[0], px(i9, ICON_MIDDLE, 24)[1], px(i9, ICON_MIDDLE, 24)[2], px(i9, ICON_MIDDLE, 24)[3])))
 	i1 := inline_svg(pr, "inl1")
-	check(pr, i1.ok && near(px(i1, ICON_MIDDLE, 14), {0x15, 0x65, 0xc0, 255}, GRADIENT_TOLERANCE), fmt.printf_alloc(context.temp_allocator, "<use href=#i-star> into a hidden sprite, currentColor from the parent (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i1, ICON_MIDDLE, 14)[0]), fmt.value(px(i1, ICON_MIDDLE, 14)[1]), fmt.value(px(i1, ICON_MIDDLE, 14)[2]), fmt.value(px(i1, ICON_MIDDLE, 14)[3])))))
+	check(pr, i1.ok && near(px(i1, ICON_MIDDLE, 14), {0x15, 0x65, 0xc0, 255}, GRADIENT_TOLERANCE), fmt.temp("<use href=#i-star> into a hidden sprite, currentColor from the parent ({})", fmt.temp("[{}, {}, {}, {}]", px(i1, ICON_MIDDLE, 14)[0], px(i1, ICON_MIDDLE, 14)[1], px(i1, ICON_MIDDLE, 14)[2], px(i1, ICON_MIDDLE, 14)[3])))
 	i2 := inline_svg(pr, "inl2")
-	check(pr, i2.ok && near(px(i2, ICON_MIDDLE, 20), {0xc6, 0x28, 0x28, 255}, GRADIENT_TOLERANCE), fmt.printf_alloc(context.temp_allocator, "another symbol, another color (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(i2, ICON_MIDDLE, 20)[0]), fmt.value(px(i2, ICON_MIDDLE, 20)[1]), fmt.value(px(i2, ICON_MIDDLE, 20)[2]), fmt.value(px(i2, ICON_MIDDLE, 20)[3])))))
+	check(pr, i2.ok && near(px(i2, ICON_MIDDLE, 20), {0xc6, 0x28, 0x28, 255}, GRADIENT_TOLERANCE), fmt.temp("another symbol, another color ({})", fmt.temp("[{}, {}, {}, {}]", px(i2, ICON_MIDDLE, 20)[0], px(i2, ICON_MIDDLE, 20)[1], px(i2, ICON_MIDDLE, 20)[2], px(i2, ICON_MIDDLE, 20)[3])))
 	i3 := inline_svg(pr, "inl3")
 	check(pr, i3.ok && near(px(i3, ICON_MIDDLE, 14), {0x2e, 0x7d, 0x32, 255}, GRADIENT_TOLERANCE), "xlink:href")
 	i4 := inline_svg(pr, "inl4", GRADIENT_W, ICON)
@@ -250,6 +250,6 @@ media_inline_svg_drawn_again_after_a_mutation :: proc(t: ^testing.T) {
 	dom.touch(pr.p.doc)
 	turn(pr)
 	after := inline_svg(pr, "inl5")
-	check(pr, after.ok && px(after, ICON_MIDDLE, ICON_MIDDLE) == {255, 0, 0, 255}, fmt.printf_alloc(context.temp_allocator, "drawn again after a mutation (%v)", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v, %v]", fmt.value(px(after, ICON_MIDDLE, ICON_MIDDLE)[0]), fmt.value(px(after, ICON_MIDDLE, ICON_MIDDLE)[1]), fmt.value(px(after, ICON_MIDDLE, ICON_MIDDLE)[2]), fmt.value(px(after, ICON_MIDDLE, ICON_MIDDLE)[3])))))
+	check(pr, after.ok && px(after, ICON_MIDDLE, ICON_MIDDLE) == {255, 0, 0, 255}, fmt.temp("drawn again after a mutation ({})", fmt.temp("[{}, {}, {}, {}]", px(after, ICON_MIDDLE, ICON_MIDDLE)[0], px(after, ICON_MIDDLE, ICON_MIDDLE)[1], px(after, ICON_MIDDLE, ICON_MIDDLE)[2], px(after, ICON_MIDDLE, ICON_MIDDLE)[3])))
 	shut(pr, min_checks = 2)
 }

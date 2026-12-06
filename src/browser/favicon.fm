@@ -151,7 +151,7 @@ Tab_Icon :: struct {
 }
 
 tab_icon_destroy :: proc(i: ^Tab_Icon) {
-	memory.allocator_free_string(context.allocator, i.url)
+	memory.free(i.url, context.allocator)
 	i^ = {}
 }
 
@@ -187,8 +187,8 @@ Favicons :: struct {
 }
 
 favicons_init :: proc(app: ^App) {
-	app.favs.entries = collections.map_alloc_make(context.allocator, string, ^Favicon, 0)
-	app.favs.sites = collections.map_alloc_make(context.allocator, string, ^Favicon_Site, 0)
+	app.favs.entries = collections.map_make(string, ^Favicon, 0, context.allocator)
+	app.favs.sites = collections.map_make(string, ^Favicon_Site, 0, context.allocator)
 }
 
 favicons_destroy :: proc(app: ^App) {
@@ -197,7 +197,7 @@ favicons_destroy :: proc(app: ^App) {
 	favicon_cache_destroy(app)   // (first: a disk job that ends now can still make an entry)
 	if app.favs.port != 0 { images.port_close(app.favs.port) }   // jobs not delivered are freed by the image threads
 	for _me0 in app.favs.entries.entries { if _me0.state != .Occupied do continue; e := _me0.value; favicon_free(app, e) }
-	collections.map_alloc_destroy(&app.favs.entries)
+	collections.destroy(&app.favs.entries)
 	app.favs = {}
 }
 
@@ -209,25 +209,25 @@ favicon_free :: proc(app: ^App, e: ^Favicon) {
 	images.job_cancel(e.job)
 	if e.tex != 0 { render.destroy_texture(&app.r, e.tex) }
 	if e.blob != nil { images.blob_release(e.blob) }
-	memory.allocator_free_string(context.allocator, e.url)
-	memory.allocator_free_string(context.allocator, e.origin)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free(e.url, context.allocator)
+	memory.free(e.origin, context.allocator)
+	memory.free(e, context.allocator)
 }
 
 // Takes `e` out of the cache and frees it.
 favicon_forget :: proc(app: ^App, e: ^Favicon) {
-	collections.map_alloc_delete_key(&app.favs.entries, e.url)
+	collections.remove(&app.favs.entries, e.url)
 	favicon_free(app, e)
 }
 
 // A new entry for the icon at `address`, in the cache (room made first), waiting for its bytes.
 favicon_entry_make :: proc(app: ^App, address: string) -> ^Favicon {
 	favicon_evict(app)
-	e := memory.allocator_new(context.allocator, Favicon)
+	e := (memory.new(Favicon, context.allocator) or_else nil)
 	e.app = app
-	e.url = strings.clone_or_empty(context.allocator, address)
+	e.url = (strings.clone(address, context.allocator) or_else "")
 	e.used = app.favs.frame
-	collections.map_alloc_set(&app.favs.entries, e.url, e)
+	collections.set(&app.favs.entries, e.url, e)
 	return e
 }
 
@@ -245,7 +245,7 @@ favicon_fetch :: proc(app: ^App, e: ^Favicon) -> bool {
 // The icon's bytes came (from the network or from the profile; copied): decoded on the image threads.
 favicon_take_bytes :: proc(app: ^App, e: ^Favicon, data: []byte) {
 	if len(data) == 0 || len(data) > app.favs.cfg.icon_max_bytes { e.state = .Failed; return }
-	bytes := memory.allocator_make_slice(context.allocator, byte, len(data))
+	bytes := (memory.make_slice(byte, len(data), context.allocator) or_else nil)
 	copy(bytes, data)
 	e.blob = images.blob_make(bytes)   // (kept: decoded again for a window of a larger scale)
 	e.state = .Decoding
@@ -267,24 +267,24 @@ favicon_take_bytes :: proc(app: ^App, e: ^Favicon, data: []byte) {
 
 // document.title: the first <title>'s text, ASCII whitespace stripped and collapsed.
 collapse_title :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
-	sb := strings.allocator_builder_make(allocator)
+	sb := strings.builder_make(0, allocator)
 	space := false
 	for r in s {
 		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' {
-			space = strings.builder_len(sb) > 0
+			space = strings.builder_len(&sb) > 0
 			continue
 		}
-		if space { strings.allocator_builder_append_byte(&sb, ' '); space = false }
-		strings.allocator_builder_append_rune(&sb, u32(r))
+		if space { strings.builder_write_byte(&sb, ' '); space = false }
+		strings.builder_write_rune(&sb, rune(u32(r)))
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // What a tab shows for a page without a title: its address without the scheme (and without the root's "/"), a file's
 // name, the address itself for the rest (about:blank, data:...). Like Chrome.
 default_tab_title :: proc(address: string, allocator: Allocator = context.temp_allocator) -> string {
 	s := address
-	if strings.has_prefix(s, VIEW_SOURCE) { return strings.clone_or_empty(allocator, s) }
+	if strings.has_prefix(s, VIEW_SOURCE) { return (strings.clone(s, allocator) or_else "") }
 	if i := strings.index_any(s, "#"); i >= 0 { s = s[:i] }
 	switch {
 	case strings.has_prefix(s, "file:"):
@@ -295,16 +295,16 @@ default_tab_title :: proc(address: string, allocator: Allocator = context.temp_a
 		name := trimmed
 		if i := strings.last_index_byte(trimmed, '/'); i >= 0 { name = trimmed[i + 1:] }
 		if name == "" { name = p }
-		if name == "" { return strings.clone_or_empty(allocator, address) }
+		if name == "" { return (strings.clone(address, allocator) or_else "") }
 		// a folder keeps its trailing slash (file:///C:/dir/ -> "dir/"), a drive its colon
-		if len(trimmed) < len(p) { return (strings.concatenate(allocator, []string{url.percent_decode(name), "/"}) or_else "") }
-		return strings.clone_or_empty(allocator, url.percent_decode(name))
+		if len(trimmed) < len(p) { return (strings.concatenate([]string{url.percent_decode(name), "/"}, allocator) or_else "") }
+		return (strings.clone(url.percent_decode(name), allocator) or_else "")
 	case strings.has_prefix(s, "http://"), strings.has_prefix(s, "https://"):
 		rest := s[strings.index_string(s, "://") + 3:]
 		if strings.has_suffix(rest, "/") && strings.count(rest, "/") == 1 { rest = rest[:len(rest) - 1] }
-		return strings.clone_or_empty(allocator, rest)
+		return (strings.clone(rest, allocator) or_else "")
 	}
-	return strings.clone_or_empty(allocator, address)
+	return (strings.clone(address, allocator) or_else "")
 }
 
 Icon_Link :: struct { href: string, sizes: string, type: string }
@@ -345,7 +345,7 @@ rel_is_icon :: proc(rel: string) -> bool {
 // The icon links of `p`'s document (children of <head>, in tree order).
 @(private = "file")
 icon_links :: proc(p: ^page.Page) -> []Icon_Link {
-	out := collections.array_alloc_make(context.temp_allocator, Icon_Link, 0)
+	out := collections.array_make(Icon_Link, 0, context.temp_allocator)
 	d := p.doc
 	head := p.head
 	if head == base.NIL_HANDLE { head = dom.find_first_by_tag(d, "head") }
@@ -359,12 +359,12 @@ icon_links :: proc(p: ^page.Page) -> []Icon_Link {
 				href, _ := dom.get_attribute(d, c, "href")
 				sizes, _ := dom.get_attribute(d, c, "sizes")
 				ty, _ := dom.get_attribute(d, c, "type")
-				collections.array_alloc_append(&out, Icon_Link{strings.trim_space(href), sizes, ty})
+				collections.append(&out, Icon_Link{strings.trim_space(href), sizes, ty})
 			}
 		}
 		c = n.next
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // The icon URL of `t`'s page ("" = none).
@@ -380,7 +380,7 @@ icon_url_of :: proc(app: ^App, t: ^Tab, want: int) -> string {
 		}
 	}
 	if app.favs.cfg.fallback_ico && (scheme == "http" || scheme == "https") {
-		return (strings.concatenate(context.temp_allocator, []string{url.origin_serialize(p.env.origin, context.temp_allocator), "/favicon.ico"}) or_else "")
+		return (strings.concatenate([]string{url.origin_serialize(p.env.origin, context.temp_allocator), "/favicon.ico"}, context.temp_allocator) or_else "")
 	}
 	return ""
 }
@@ -418,12 +418,12 @@ tab_refresh :: proc(app: ^App, t: ^Tab, icon_px: int) -> (changed: bool) {
 	title := ""
 	if el != base.NIL_HANDLE { title = collapse_title(dom.text_content(p.doc, el)) }
 	if title == "" { title = default_tab_title(t.url) }
-	if title != t.title { memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, title); changed = true }
+	if title != t.title { memory.free(t.title, context.allocator); t.title = (strings.clone(title, context.allocator) or_else ""); changed = true }
 
 	icon := app.favs.cfg.favicons ? icon_url_of(app, t, icon_px) : ""
 	if icon != t.icon.url {
-		memory.allocator_free_string(context.allocator, t.icon.url)
-		t.icon.url = strings.clone_or_empty(context.allocator, icon)
+		memory.free(t.icon.url, context.allocator)
+		t.icon.url = (strings.clone(icon, context.allocator) or_else "")
 		changed = true
 	}
 	if icon != "" { favicon_request(app, t, icon) }
@@ -441,11 +441,11 @@ title_wake :: proc(app: ^App, ms: f64) {
 		app.favs.timer = base.NIL_HANDLE
 		host.quiet_note(&app.loop)   // (what it changes asks for its own frame)
 		px := favicon_decode_px(app)
-		for w in collections.array_alloc_slice(&app.windows) {
-			for t in collections.array_alloc_slice(&w.tabs) { if tab_refresh(app, t, px) { window_request(app, w, 1) } }
+		for w in collections.to_slice(&app.windows) {
+			for t in collections.to_slice(&w.tabs) { if tab_refresh(app, t, px) { window_request(app, w, 1) } }
 		}
 		if app.windows.count == 0 {
-			for t in collections.array_alloc_slice(&app.bare.tabs) { if tab_refresh(app, t, px) { window_request(app, &app.bare, 1) } }
+			for t in collections.to_slice(&app.bare.tabs) { if tab_refresh(app, t, px) { window_request(app, &app.bare, 1) } }
 		}
 	}, app)
 }
@@ -463,7 +463,7 @@ spinner_wake :: proc(app: ^App) {
 
 // The icon at `address` if it is ready to draw (marks it used).
 favicon_texture :: proc(app: ^App, address: string) -> (tex: render.Texture, ok: bool) {
-	e := collections.map_alloc_get_or_zero(&app.favs.entries, address)
+	e := (collections.get(&app.favs.entries, address) or_else {})
 	if e == nil || e.state != .Ready { return {}, false }
 	e.used = app.favs.frame
 	// a window's scale grew past what it was decoded for (it moved to another monitor): decoded again at that size, the picture it
@@ -492,7 +492,7 @@ favicon_frame :: proc(app: ^App) {
 favicon_request :: proc(app: ^App, t: ^Tab, address: string) {
 	// (the page's site takes the icon: the suggestions and the Vault show it, and the profile keeps it)
 	origin := favicon_origin(t.page.env.location.href, context.temp_allocator)
-	if old := collections.map_alloc_get_or_zero(&app.favs.entries, address); old != nil {
+	if old := (collections.get(&app.favs.entries, address) or_else {}); old != nil {
 		// an icon that failed is asked for again by the next navigation that names it (the site may have been down), not
 		// by every refresh of the same one
 		if old.state != .Failed || old.nav == rawptr(t.nav) { favicon_site_seen(app, origin, old); return }
@@ -500,7 +500,7 @@ favicon_request :: proc(app: ^App, t: ^Tab, address: string) {
 	}
 	e := favicon_entry_make(app, address)
 	e.nav = t.nav
-	if origin != "" { e.origin = strings.clone_or_empty(context.allocator, origin) }
+	if origin != "" { e.origin = (strings.clone(origin, context.allocator) or_else "") }
 	favicon_site_seen(app, origin, e)
 	e.scope = t.nav
 	e.task = fetch.start(&app.loader, {
@@ -513,10 +513,10 @@ favicon_request :: proc(app: ^App, t: ^Tab, address: string) {
 	// the page going away cancels the request silently: the entry goes too (another page will ask again)
 	e.cleanup = base.on_close(t.nav, proc(data: rawptr) {
 		f := (^Favicon)(data)
-		collections.map_alloc_delete_key(&f.app.favs.entries, f.url)
-		memory.allocator_free_string(context.allocator, f.url)
-		memory.allocator_free_string(context.allocator, f.origin)
-		memory.allocator_free_ptr(context.allocator, f)
+		collections.remove(&f.app.favs.entries, f.url)
+		memory.free(f.url, context.allocator)
+		memory.free(f.origin, context.allocator)
+		memory.free(f, context.allocator)
 	}, e)
 }
 
@@ -559,7 +559,7 @@ favicon_decoded :: proc(user: rawptr, j: ^images.Job) {
 	// (only an icon that decodes is kept in the profile: a page that names an HTML page as its icon stores nothing)
 	if e.origin != "" && e.blob != nil {
 		favicon_disk_store(app, e.origin, e.url, e.blob.bytes)
-		memory.allocator_free_string(context.allocator, e.origin)
+		memory.free(e.origin, context.allocator)
 		e.origin = ""
 	}
 	request_frames(app, 2)
@@ -569,16 +569,16 @@ favicon_decoded :: proc(user: rawptr, j: ^images.Job) {
 // the tabs out of view are not drawn, and their icons are not marked at each frame for it).
 favicon_evict :: proc(app: ^App) {
 	if app.favs.entries.count < app.favs.cfg.icon_cache { return }
-	in_use := collections.map_alloc_make(context.temp_allocator, string, struct{}, app.tab_ids.count)
-	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; if t.icon.url != "" { collections.map_alloc_set(&in_use, t.icon.url, {}) } }
+	in_use := collections.map_make(string, struct{}, app.tab_ids.count, context.temp_allocator)
+	for _me0 in app.tab_ids.entries { if _me0.state != .Occupied do continue; t := _me0.value; if t.icon.url != "" { collections.set(&in_use, t.icon.url, {}) } }
 	for app.favs.entries.count >= app.favs.cfg.icon_cache {
 		oldest: ^Favicon
 		for _me1 in app.favs.entries.entries { if _me1.state != .Occupied do continue; e := _me1.value;
-			if e.state == .Loading || e.state == .Decoding || collections.map_alloc_has(&in_use, e.url) { continue }
+			if e.state == .Loading || e.state == .Decoding || collections.has(&in_use, e.url) { continue }
 			if oldest == nil || e.used < oldest.used { oldest = e }
 		}
 		if oldest == nil { return }
-		collections.map_alloc_delete_key(&app.favs.entries, oldest.url)
+		collections.remove(&app.favs.entries, oldest.url)
 		favicon_free(app, oldest)
 	}
 }
@@ -590,6 +590,6 @@ tab_icon_px :: proc(app: ^App) -> int { return int(16 * ui_scale_of(app) + 0.5) 
 // of a lower scale rather than blurred in one of a higher).
 favicon_decode_px :: proc(app: ^App) -> int {
 	sc := ui_scale_of(app)
-	for w in collections.array_alloc_slice(&app.windows) { sc = max(sc, ui_scale_of(app, w.win)) }
+	for w in collections.to_slice(&app.windows) { sc = max(sc, ui_scale_of(app, w.win)) }
 	return int(16 * sc + 0.5)
 }

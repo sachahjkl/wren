@@ -12,7 +12,7 @@
 
 #import "std:text/strconv"
 #import "std:strings"
-#import "std:sync"
+#import "base:intrinsics"
 #import "std:memory"
 #import "std:os"
 #import "base:target"
@@ -94,7 +94,7 @@ encode_text :: proc(text: string, encoding: string, allocator: Allocator = conte
 	if len(text) == 0 { in_ptr = &empty_byte }
 	if wb_encode_from_utf8(in_ptr, uint(len(text)), raw_data(encoding), uint(len(encoding)), &out, &n) != 0 { return "", false }
 	defer wb_free(out)
-	return strings.clone_or_empty(allocator, string(out[:n])), true
+	return (strings.clone(string(out[:n]), allocator) or_else ""), true
 }
 
 // Absolute URL only.
@@ -103,7 +103,7 @@ parse_absolute :: proc(input: string, allocator: Allocator = context.allocator) 
 }
 
 destroy :: proc(u: ^URL) {
-	memory.allocator_free_string(context.allocator, u.href)
+	memory.free(u.href, context.allocator)
 	u^ = {}
 }
 
@@ -133,11 +133,11 @@ is_special_scheme :: proc(s: string) -> bool {
 // Splits a canonical serialization.
 @(private)
 split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL, ok: bool) {
-	h := strings.clone_or_empty(allocator, href)
+	h := (strings.clone(href, allocator) or_else "")
 	u.href = h
 	u.port = -1
 	colon := strings.index_byte(h, ':')
-	if colon <= 0 { memory.allocator_free_string(context.allocator, h); return {}, false }
+	if colon <= 0 { memory.free(h, context.allocator); return {}, false }
 	u.scheme = h[:colon]
 	u.special = is_special_scheme(u.scheme)
 	rest := h[colon + 1:]
@@ -166,7 +166,7 @@ split :: proc(href: string, allocator: Allocator = context.allocator) -> (u: URL
 		host := auth
 		if strings.has_prefix(auth, "[") {
 			close := strings.index_byte(auth, ']')
-			if close < 0 { memory.allocator_free_string(context.allocator, h); return {}, false }
+			if close < 0 { memory.free(h, context.allocator); return {}, false }
 			host = auth[:close + 1]
 			if close + 1 < len(auth) && auth[close + 1] == ':' { u.port = parse_port(auth[close + 2:]) }
 			u.host_kind = .IPv6
@@ -223,8 +223,8 @@ without_fragment :: proc(u: URL) -> string {
 // path + "?" + query, as sent in an HTTP request line.
 request_target :: proc(u: URL, allocator: Allocator = context.allocator) -> string {
 	p := u.path == "" ? "/" : u.path
-	if u.has_query { return (strings.concatenate(allocator, []string{p, "?", u.query}) or_else "") }
-	return strings.clone_or_empty(allocator, p)
+	if u.has_query { return (strings.concatenate([]string{p, "?", u.query}, allocator) or_else "") }
+	return (strings.clone(p, allocator) or_else "")
 }
 
 ////////////////////////////////
@@ -243,21 +243,21 @@ Origin :: struct {
 opaque_counter: u64
 
 new_opaque_origin :: proc() -> Origin {
-	return Origin{opaque = true, nonce = sync.atomic_add(&opaque_counter, 1) + 1}
+	return Origin{opaque = true, nonce = intrinsics.atomic_add(&opaque_counter, 1) + 1}
 }
 
 origin_destroy :: proc(o: ^Origin) {
-	memory.allocator_free_string(context.allocator, o.scheme)
-	memory.allocator_free_string(context.allocator, o.host)
-	memory.allocator_free_string(context.allocator, o.domain)
+	memory.free(o.scheme, context.allocator)
+	memory.free(o.host, context.allocator)
+	memory.free(o.domain, context.allocator)
 	o^ = {}
 }
 
 origin_clone :: proc(o: Origin, allocator: Allocator = context.allocator) -> Origin {
 	r := o
-	r.scheme = strings.clone_or_empty(allocator, o.scheme)
-	r.host = strings.clone_or_empty(allocator, o.host)
-	r.domain = o.domain != "" ? strings.clone_or_empty(allocator, o.domain) : ""
+	r.scheme = (strings.clone(o.scheme, allocator) or_else "")
+	r.host = (strings.clone(o.host, allocator) or_else "")
+	r.domain = o.domain != "" ? (strings.clone(o.domain, allocator) or_else "") : ""
 	return r
 }
 
@@ -279,10 +279,10 @@ effective_domain :: proc(o: Origin) -> string {
 origin_of :: proc(u: URL, allocator: Allocator = context.allocator) -> Origin {
 	switch u.scheme {
 	case "http", "https", "ws", "wss", "ftp":
-		return Origin{scheme = strings.clone_or_empty(allocator, u.scheme), host = strings.clone_or_empty(allocator, u.host), port = effective_port(u)}
+		return Origin{scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = effective_port(u)}
 	case "chrome-extension", "moz-extension":
 		// an extension's own documents (docs/extensions.md, section 3.4): a tuple origin, its host the extension's id, no port
-		if u.host != "" { return Origin{scheme = strings.clone_or_empty(allocator, u.scheme), host = strings.clone_or_empty(allocator, u.host), port = -1} }
+		if u.host != "" { return Origin{scheme = (strings.clone(u.scheme, allocator) or_else ""), host = (strings.clone(u.host, allocator) or_else ""), port = -1} }
 	case "blob":
 		// blob:https://example.com/uuid has the origin of the URL it wraps
 		inner, ok := parse(u.path, nil, context.temp_allocator)
@@ -298,17 +298,17 @@ same_origin :: proc(a, b: Origin) -> bool {
 
 // "https://example.com", "http://example.com:8080", or "null" for opaque origins.
 origin_serialize :: proc(o: Origin, allocator: Allocator = context.allocator) -> string {
-	if o.opaque { return strings.clone_or_empty(allocator, "null") }
+	if o.opaque { return (strings.clone("null", allocator) or_else "") }
 	if o.port >= 0 && o.port != default_port(o.scheme) {
-		b := strings.allocator_builder_make(allocator)
-		strings.allocator_builder_append_string(&b, o.scheme)
-		strings.allocator_builder_append_string(&b, "://")
-		strings.allocator_builder_append_string(&b, o.host)
-		strings.allocator_builder_append_byte(&b, ':')
-		strings.allocator_builder_append_int(&b, i64(o.port))
-		return strings.allocator_builder_to_string(&b)
+		b := strings.builder_make(allocator = allocator)
+		strings.builder_write_string(&b, o.scheme)
+		strings.builder_write_string(&b, "://")
+		strings.builder_write_string(&b, o.host)
+		strings.builder_write_byte(&b, ':')
+		strings.builder_write_i64(&b, i64(o.port))
+		return strings.to_string(&b)
 	}
-	return (strings.concatenate(allocator, []string{o.scheme, "://", o.host}) or_else "")
+	return (strings.concatenate([]string{o.scheme, "://", o.host}, allocator) or_else "")
 }
 
 // Parses what `origin_serialize` produces (an `Origin:` header value). "null" gives a fresh opaque origin.
@@ -358,12 +358,12 @@ site_of :: proc(o: Origin, allocator: Allocator = context.allocator) -> Site {
 	if o.opaque { return Site{opaque = true, nonce = o.nonce} }
 	dom := o.host
 	if reg, ok := registrable_domain(o.host); ok { dom = reg }
-	return Site{scheme = strings.clone_or_empty(allocator, o.scheme), domain = strings.clone_or_empty(allocator, dom)}
+	return Site{scheme = (strings.clone(o.scheme, allocator) or_else ""), domain = (strings.clone(dom, allocator) or_else "")}
 }
 
 site_destroy :: proc(s: ^Site) {
-	memory.allocator_free_string(context.allocator, s.scheme)
-	memory.allocator_free_string(context.allocator, s.domain)
+	memory.free(s.scheme, context.allocator)
+	memory.free(s.domain, context.allocator)
 	s^ = {}
 }
 

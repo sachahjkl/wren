@@ -30,7 +30,7 @@ http_cache_start :: proc(app: ^App) {
 	defer httpcache.settings_destroy(&s)
 	dir := ""
 	if app.cfg.persist_profile && s.disk_enabled {
-		dir = s.directory != "" ? s.directory : (strings.concatenate(context.temp_allocator, []string{app.profile_dir, "/cache"}) or_else "")
+		dir = s.directory != "" ? s.directory : (strings.concatenate([]string{app.profile_dir, "/cache"}, context.temp_allocator) or_else "")
 	}
 	app.profile.cache = httpcache.create(&app.loop, s, dir)
 }
@@ -88,7 +88,7 @@ cache_prof_fields :: proc(t: ^Tab) -> string {
 		c = t.page.env.counts
 		ready, all = len(page.fonts_ready(t.page)), len(page.fonts_all(t.page))
 	}
-	return fmt.printf_alloc(context.temp_allocator, "doc=%s\tnet=%d\tcache=%d\t304=%d\tnet_bytes=%d\tfonts=%d/%d", fmt.value(doc), fmt.value(c.network), fmt.value(c.cache), fmt.value(c.revalidated), fmt.value(c.network_bytes), fmt.value(ready), fmt.value(all))
+	return fmt.temp("doc={}\tnet={}\tcache={}\t304={}\tnet_bytes={}\tfonts={}/{}", doc, c.network, c.cache, c.revalidated, c.network_bytes, ready, all)
 }
 
 // Profile build (WREN_PROF set): what the page of `t` cost when it is left (a navigation, the browser closing),
@@ -96,11 +96,11 @@ cache_prof_fields :: proc(t: ^Tab) -> string {
 cache_prof_leave :: proc(t: ^Tab) {
 	#if PROFILE {
 		if !prof.on || t == nil || t.page == nil || t.kind != .Web { return }
-		path := (strings.concatenate(context.temp_allocator, []string{prof.out, ".requests.txt"}) or_else "")
+		path := (strings.concatenate([]string{prof.out, ".requests.txt"}, context.temp_allocator) or_else "")
 		f, err := os.open(path, {.Write, .Create, .Append}, os.Permissions_Default_File)
 		if err != .None { return }
 		defer os.close(f)
-		os.write_string(f, fmt.printf_alloc(context.temp_allocator, "%s\t%s\n", fmt.value(t.page.env.location.href), fmt.value(cache_prof_fields(t))))
+		os.write_string(f, fmt.temp("{}\t{}\n", t.page.env.location.href, cache_prof_fields(t)))
 	}
 }
 
@@ -108,7 +108,7 @@ cache_prof_leave :: proc(t: ^Tab) {
 cache_requests_tip :: proc(t: ^Tab) -> string {
 	if t == nil || t.page == nil { return "Requests of this tab" }
 	c := t.page.env.counts
-	return fmt.printf_alloc(context.temp_allocator, "Requests of this tab (the Network tab's list), %d of them in flight. Subresources of this page: %d from the network (%s), %d from the cache, %d revalidated (304)", fmt.value(t.net.pending), fmt.value(c.network), fmt.value(timefmt.size(c.network_bytes)), fmt.value(c.cache), fmt.value(c.revalidated))
+	return fmt.temp("Requests of this tab (the Network tab's list), {} of them in flight. Subresources of this page: {} from the network ({}), {} from the cache, {} revalidated (304)", t.net.pending, c.network, timefmt.size(c.network_bytes), c.cache, c.revalidated)
 }
 
 is_cache_address :: proc(a: string) -> bool { return a == CACHE_URL || strings.has_prefix(a, CACHE_URL + "?") }
@@ -158,64 +158,63 @@ query_param :: proc(query, name: string) -> string {
 }
 
 @(private = "file")
-stat_box :: proc(sb: ^strings.Allocator_Builder, value, label: string) {
-	fmt.printf_builder(sb, "<div class=\"stat\"><b>%s</b><span>%s</span></div>", fmt.value(escape_html(value)), fmt.value(escape_html(label)))
+stat_box :: proc(sb: ^strings.Builder, value, label: string) {
+	fmt.write(sb, "<div class=\"stat\"><b>{}</b><span>{}</span></div>", escape_html(value), escape_html(label))
 }
 
 cache_page_html :: proc(app: ^App, filter: string, cleared: bool) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>HTTP cache</title>\n<style>")
-	strings.allocator_builder_append_string(&sb, CACHE_PAGE_STYLE)
-	strings.allocator_builder_append_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>HTTP cache</h1>\n")
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>HTTP cache</title>\n<style>")
+	strings.builder_write_string(&sb, CACHE_PAGE_STYLE)
+	strings.builder_write_string(&sb, "</style>\n</head>\n<body>\n<div class=\"main\">\n<h1>HTTP cache</h1>\n")
 	c := app.profile.cache
 	if c == nil {
-		strings.allocator_builder_append_string(&sb, "<p class=\"intro\">There is no HTTP cache in this browser.</p></div></body></html>")
-		return strings.allocator_builder_to_string(&sb)
+		strings.builder_write_string(&sb, "<p class=\"intro\">There is no HTTP cache in this browser.</p></div></body></html>")
+		return strings.to_string(&sb)
 	}
 	s := httpcache.summary(c)
-	where_ := s.directory != "" ? fmt.printf_alloc(context.temp_allocator, "on disk in <code>%s</code>", fmt.value(escape_html(s.directory))) : "in memory only (the profile is not kept, or <code>network.cache.disk.enabled</code> is off)"
-	fmt.printf_builder(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), %s, keyed by the site of the page and the URL. %s%s</p>\n", fmt.value(where_), fmt.value(c.settings.enabled ? "" : "<b>The cache is off</b> (<code>network.cache.enabled</code>). "), fmt.value(cleared ? "<b>The cache was cleared.</b>" : ""))
-	strings.allocator_builder_append_string(&sb, "<div class=\"stats\">")
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.entries)), "entries")
-	stat_box(&sb, timefmt.size(s.disk_bytes), fmt.printf_alloc(context.temp_allocator, "on disk (of %s)", fmt.value(timefmt.size(c.settings.disk_max_bytes))))
-	stat_box(&sb, timefmt.size(s.resident_bytes), fmt.printf_alloc(context.temp_allocator, "in memory, %d entries (of %s)", fmt.value(s.resident), fmt.value(timefmt.size(c.settings.memory_max_bytes))))
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.hits)), "served from the cache")
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.revalidated)), "revalidated (304)")
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.misses)), "fetched")
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.stored)), "stored")
-	stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.evicted)), "evicted")
+	where_ := s.directory != "" ? fmt.temp("on disk in <code>{}</code>", escape_html(s.directory)) : "in memory only (the profile is not kept, or <code>network.cache.disk.enabled</code> is off)"
+	fmt.write(&sb, "<p class=\"intro\">Responses kept by the browser (RFC 9111), {}, keyed by the site of the page and the URL. {}{}</p>\n", where_, c.settings.enabled ? "" : "<b>The cache is off</b> (<code>network.cache.enabled</code>). ", cleared ? "<b>The cache was cleared.</b>" : "")
+	strings.builder_write_string(&sb, "<div class=\"stats\">")
+	stat_box(&sb, fmt.temp("{}", s.entries), "entries")
+	stat_box(&sb, timefmt.size(s.disk_bytes), fmt.temp("on disk (of {})", timefmt.size(c.settings.disk_max_bytes)))
+	stat_box(&sb, timefmt.size(s.resident_bytes), fmt.temp("in memory, {} entries (of {})", s.resident, timefmt.size(c.settings.memory_max_bytes)))
+	stat_box(&sb, fmt.temp("{}", s.stats.hits), "served from the cache")
+	stat_box(&sb, fmt.temp("{}", s.stats.revalidated), "revalidated (304)")
+	stat_box(&sb, fmt.temp("{}", s.stats.misses), "fetched")
+	stat_box(&sb, fmt.temp("{}", s.stats.stored), "stored")
+	stat_box(&sb, fmt.temp("{}", s.stats.evicted), "evicted")
 	stat_box(&sb, timefmt.size(s.stats.bytes_served), "bytes served from the cache")
-	if s.stats.disk_failures > 0 { stat_box(&sb, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(s.stats.disk_failures)), "damaged files dropped") }
+	if s.stats.disk_failures > 0 { stat_box(&sb, fmt.temp("{}", s.stats.disk_failures), "damaged files dropped") }
 	if !s.ready { stat_box(&sb, "loading", "the index") }
-	strings.allocator_builder_append_string(&sb, "</div>\n")
-	fmt.printf_builder(&sb, "<form action=\"%s\" method=\"get\"><input type=\"search\" name=\"q\" value=\"%s\" placeholder=\"Filter by URL or site\"><button type=\"submit\">Filter</button><a class=\"clear\" href=\"%s?clear=1\">Clear the cache</a></form>\n", fmt.value(CACHE_URL), fmt.value(escape_html(filter)), fmt.value(CACHE_URL))
-	strings.allocator_builder_append_string(&sb, "<table><tr><th>URL</th><th>Status</th><th>Size</th><th>Fresh until</th><th>Last used</th><th>Where</th></tr>\n")
+	strings.builder_write_string(&sb, "</div>\n")
+	fmt.write(&sb, "<form action=\"{}\" method=\"get\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Filter by URL or site\"><button type=\"submit\">Filter</button><a class=\"clear\" href=\"{}?clear=1\">Clear the cache</a></form>\n", CACHE_URL, escape_html(filter), CACHE_URL)
+	strings.builder_write_string(&sb, "<table><tr><th>URL</th><th>Status</th><th>Size</th><th>Fresh until</th><th>Last used</th><th>Where</th></tr>\n")
 	now := httpcache.now_s()
 	shown, matching := 0, 0
-	needle := strings.to_lower_alloc(context.temp_allocator, filter)
+	needle := (strings.to_lower(filter, context.temp_allocator) or_else "")
 	for e := httpcache.first(c); e != nil; e = e.next {
-		if needle != "" && !strings.contains(strings.to_lower_alloc(context.temp_allocator, e.key), needle) { continue }
+		if needle != "" && !strings.contains((strings.to_lower(e.key, context.temp_allocator) or_else ""), needle) { continue }
 		matching += 1
 		if shown >= CACHE_PAGE_MAX_ROWS { continue }
 		shown += 1
 		// the key: "1/<top-level site> <frame site> <credentials><n?> <url>"
 		part := ""
-		if f := strings.split_n_alloc(context.temp_allocator, e.key, " ", 4); len(f) == 4 {
-			part = fmt.printf_alloc(context.temp_allocator, "%s · %s · %s", fmt.value(strings.trim_prefix(f[0], "1/")), fmt.value(f[1]), fmt.value(strings.has_prefix(f[2], "c") ? "with credentials" : "anonymous"))
+		if f := (strings.split_n(e.key, " ", 4, context.temp_allocator) or_else nil); len(f) == 4 {
+			part = fmt.temp("{} · {} · {}", strings.trim_prefix(f[0], "1/"), f[1], strings.has_prefix(f[2], "c") ? "with credentials" : "anonymous")
 		}
 		fresh := e.fresh_until > now
-		used := time.time_from_unix_nanoseconds(i64(e.last_used_ms / 1000) * 1_000_000_000 + i64(0))
-		y, mo, d := time.time_date(used)
-		h, mi, sec := time.time_clock(used)
+		used := time.instant_from_unix_seconds(i64(e.last_used_ms / 1000))
+		dt := time.plain_date_time_from_instant_utc(used)
 		where_e := e.resident ? (e.disk == .Stored ? "memory + disk" : (e.disk == .Writing ? "memory, writing" : "memory")) : "disk"
-		fmt.printf_builder(&sb, "<tr><td class=\"url\">%s<div class=\"part\">%s</div></td><td>%d</td><td>%s</td><td class=\"%s\">%s</td><td>%04d-%02d-%02d %02d:%02d:%02d UTC</td><td>%s</td></tr>\n", fmt.value(escape_html(e.url)), fmt.value(escape_html(part)), fmt.value(e.status), fmt.value(timefmt.size(e.body_size)), fmt.value(fresh ? "fresh" : "stale"), fmt.value(fresh ? timefmt.duration(f64(e.fresh_until - now) * 1000) : "stale"), fmt.value(y), fmt.value(int(mo)), fmt.value(d), fmt.value(h), fmt.value(mi), fmt.value(sec), fmt.value(where_e))
+		fmt.write(&sb, "<tr><td class=\"url\">{}<div class=\"part\">{}</div></td><td>{}</td><td>{}</td><td class=\"{}\">{}</td><td>{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d} UTC</td><td>{}</td></tr>\n", escape_html(e.url), escape_html(part), e.status, timefmt.size(e.body_size), fresh ? "fresh" : "stale", fresh ? timefmt.duration(f64(e.fresh_until - now) * 1000) : "stale", dt.date.year, int(dt.date.month), dt.date.day, dt.time.hour, dt.time.minute, dt.time.second, where_e)
 	}
-	strings.allocator_builder_append_string(&sb, "</table>\n")
-	if matching > shown { fmt.printf_builder(&sb, "<p class=\"note\">%d more entries are not listed: filter to find them.</p>\n", fmt.value(matching - shown)) }
-	if matching == 0 { strings.allocator_builder_append_string(&sb, "<p class=\"note\">Nothing stored matches.</p>\n") }
-	strings.allocator_builder_append_string(&sb, "<p class=\"note\">Settings: <code>network.cache.*</code> in about:config. F5 revalidates the page with its server; Ctrl+F5 loads it and everything it uses from the network.</p>\n")
-	strings.allocator_builder_append_string(&sb, "</div>\n</body>\n</html>\n")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, "</table>\n")
+	if matching > shown { fmt.write(&sb, "<p class=\"note\">{} more entries are not listed: filter to find them.</p>\n", matching - shown) }
+	if matching == 0 { strings.builder_write_string(&sb, "<p class=\"note\">Nothing stored matches.</p>\n") }
+	strings.builder_write_string(&sb, "<p class=\"note\">Settings: <code>network.cache.*</code> in about:config. F5 revalidates the page with its server; Ctrl+F5 loads it and everything it uses from the network.</p>\n")
+	strings.builder_write_string(&sb, "</div>\n</body>\n</html>\n")
+	return strings.to_string(&sb)
 }
 
 // about:cache, about:cache?q=filter; about:cache?clear=1 clears the cache when the browser itself or about:cache asks
@@ -244,12 +243,12 @@ show_cache_page :: proc(app: ^App, t: ^Tab, target: string, acts: bool) {
 		httpcache.when_ready(c, proc(user: rawptr, ok: bool) {
 			id := u64(uintptr(user))
 			for tab in tabs_all(the_app) {
-				if tab.id == id && is_cache_address(tab.url) { show_cache_page(the_app, tab, strings.clone_or_empty(context.temp_allocator, tab.url), false); break }
+				if tab.id == id && is_cache_address(tab.url) { show_cache_page(the_app, tab, (strings.clone(tab.url, context.temp_allocator) or_else ""), false); break }
 			}
 			request_frames(the_app, 2)
 		}, rawptr(uintptr(t.id)))
 	}
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, shown)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "HTTP cache")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(shown, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("HTTP cache", context.allocator) or_else "")
 	set_status(t, cleared ? "the HTTP cache was cleared" : CACHE_URL)
 }

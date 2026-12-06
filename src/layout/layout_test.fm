@@ -28,7 +28,7 @@ near :: proc(a, b: f32, eps: f32 = 0.01) -> bool { return math.absolute(a - b) <
 expect_rect :: proc(t: ^testing.T, f: ^Fixture, id: string, x0, y0, x1, y1: f32, loc := #caller_location) {
 	r := rect(f, id)
 	ok := near(r.min.x, x0) && near(r.min.y, y0) && near(r.max.x, x1) && near(r.max.y, y1)
-	testing.expectf(t, ok, "%s: got (%v, %v)-(%v, %v), want (%v, %v)-(%v, %v)", fmt.value(id), fmt.value(r.min.x), fmt.value(r.min.y), fmt.value(r.max.x), fmt.value(r.max.y), fmt.value(x0), fmt.value(y0), fmt.value(x1), fmt.value(y1), loc = loc)
+	testing.expectf(t, ok, "{}: got ({}, {})-({}, {}), want ({}, {})-({}, {})", id, r.min.x, r.min.y, r.max.x, r.max.y, x0, y0, x1, y1, loc = loc)
 }
 
 @(private = "file")
@@ -36,7 +36,7 @@ ifc_lines :: proc(f: ^Fixture, id: string) -> []Line {
 	bi := box_index(&f.l, node(f, id))
 	if bi == NONE { return nil }
 	b := &f.l.boxes.data[bi]
-	return collections.array_alloc_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
+	return collections.to_slice(&f.l.lines)[b.lines[0]:b.lines[1]]
 }
 
 @(private = "file")
@@ -255,7 +255,7 @@ positioning :: proc(t: ^testing.T) {
 @(private = "file")
 item_index :: proc(f: ^Fixture, id: string, kind: Item_Kind = .Box) -> int {
 	h := node(f, id)
-	for &it, i in collections.array_alloc_slice(&f.l.items) { if it.node == h && it.kind == kind { return i } }
+	for &it, i in collections.to_slice(&f.l.items) { if it.node == h && it.kind == kind { return i } }
 	return -1
 }
 
@@ -452,10 +452,10 @@ text_field_line_at_least_normal :: proc(t: ^testing.T) {
 </body>`)
 	defer fixture_unload(f)
 	h :: proc(f: ^Fixture, id: string) -> f32 { r := rect(f, id); return r.max.y - r.min.y }
-	testing.expectf(t, near(h(f, "short"), 12), "line-height 5px: the normal 12, got %v", fmt.value(h(f, "short")))
-	testing.expectf(t, near(h(f, "tall"), 30), "line-height 30px: 30, got %v", fmt.value(h(f, "tall")))
-	testing.expectf(t, near(h(f, "date"), 12), "a date field likewise, got %v", fmt.value(h(f, "date")))
-	testing.expectf(t, near(h(f, "ta"), 10), "a textarea keeps its rows of line-height, got %v", fmt.value(h(f, "ta")))
+	testing.expectf(t, near(h(f, "short"), 12), "line-height 5px: the normal 12, got {}", h(f, "short"))
+	testing.expectf(t, near(h(f, "tall"), 30), "line-height 30px: 30, got {}", h(f, "tall"))
+	testing.expectf(t, near(h(f, "date"), 12), "a date field likewise, got {}", h(f, "date"))
+	testing.expectf(t, near(h(f, "ta"), 10), "a textarea keeps its rows of line-height, got {}", h(f, "ta"))
 }
 
 @(test)
@@ -499,7 +499,7 @@ intrinsic_keywords :: proc(t: ^testing.T) {
 @(test)
 hostile_depth :: proc(t: ^testing.T) {
 	// 100 000 nested elements: built directly (the parser has its own limits), styled and laid out without recursion
-	f := memory.allocator_new(context.allocator, Fixture)
+	f := (memory.new(Fixture, context.allocator) or_else nil)
 	f.doc = dom.document_create(nil)
 	defer fixture_unload(f)
 	htm := dom.create_element(f.doc, "html")
@@ -522,14 +522,14 @@ hostile_depth :: proc(t: ^testing.T) {
 	f.vp = {800, 600}
 	fixture_run(f)
 	max_depth: i32
-	for &c in collections.array_alloc_slice(&f.l.cold) { max_depth = max(max_depth, c.depth) }
+	for &c in collections.to_slice(&f.l.cold) { max_depth = max(max_depth, c.depth) }
 	testing.expect(t, int(max_depth) <= f.set.max_depth, "box depth bounded")
 	found := false
-	for &it in collections.array_alloc_slice(&f.l.inline_items) { if it.kind == .Text && it.text == "deep" { found = true } }
+	for &it in collections.to_slice(&f.l.inline_items) { if it.kind == .Text && it.text == "deep" { found = true } }
 	testing.expect(t, found, "the deepest text is still laid out")
 	testing.expect(t, f.l.valid && f.l.items.count > 0, "display list made")
 	// deep inline nesting is iterative all the way
-	f2 := memory.allocator_new(context.allocator, Fixture)
+	f2 := (memory.new(Fixture, context.allocator) or_else nil)
 	f2.doc = dom.document_create(nil)
 	defer fixture_unload(f2)
 	h2 := dom.create_element(f2.doc, "html")
@@ -570,12 +570,12 @@ hostile_lengths_stay_finite :: proc(t: ^testing.T) {
 		f := fixture_load(s)
 		defer fixture_unload(f)
 		bad := 0
-		for &b in collections.array_alloc_slice(&f.l.boxes) {
+		for &b in collections.to_slice(&f.l.boxes) {
 			if !finite(b.pos.x) || !finite(b.pos.y) || !finite(b.size.x) || !finite(b.size.y) || !finite(b.abs.x) || !finite(b.abs.y) { bad += 1 }
 		}
-		for &fr in collections.array_alloc_slice(&f.l.frags) { if !finite(fr.x) || !finite(fr.w) || !finite(fr.y) { bad += 1 } }
-		for &it in collections.array_alloc_slice(&f.l.items) { if !finite(it.rect.min.x) || !finite(it.rect.max.x) || !finite(it.rect.min.y) || !finite(it.rect.max.y) { bad += 1 } }
-		testing.expectf(t, bad == 0 && finite(f.l.height) && finite(f.l.doc_width), "%s: %d non-finite values, extent %v x %v", fmt.value(s), fmt.value(bad), fmt.value(f.l.doc_width), fmt.value(f.l.height))
+		for &fr in collections.to_slice(&f.l.frags) { if !finite(fr.x) || !finite(fr.w) || !finite(fr.y) { bad += 1 } }
+		for &it in collections.to_slice(&f.l.items) { if !finite(it.rect.min.x) || !finite(it.rect.max.x) || !finite(it.rect.min.y) || !finite(it.rect.max.y) { bad += 1 } }
+		testing.expectf(t, bad == 0 && finite(f.l.height) && finite(f.l.doc_width), "{}: {} non-finite values, extent {} x {}", s, bad, f.l.doc_width, f.l.height)
 		for y in ([]f32{0, 10, 300, 599}) { _ = hit_test(&f.l, {10, y}, f.vp, 0) }
 	}
 }
@@ -583,26 +583,26 @@ hostile_lengths_stay_finite :: proc(t: ^testing.T) {
 // gigabytes per sizing).
 @(test)
 table_columns_are_bounded :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<table><tr>")
-	for _ in 0 ..< 2000 { strings.allocator_builder_append_string(&sb, "<td colspan=1000>x</td>") }
-	strings.allocator_builder_append_string(&sb, "</tr><tr><td>a</td></tr></table>")
-	f := fixture_load(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<table><tr>")
+	for _ in 0 ..< 2000 { strings.builder_write_string(&sb, "<td colspan=1000>x</td>") }
+	strings.builder_write_string(&sb, "</tr><tr><td>a</td></tr></table>")
+	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
 	widest := i32(0)
-	for &b, i in collections.array_alloc_slice(&f.l.boxes) { if b.kind == .Cell { widest = max(widest, f.l.cold.data[i].col + 1) } }
-	testing.expectf(t, int(widest) <= f.set.table_max_columns, "a cell in column %d", fmt.value(widest))
+	for &b, i in collections.to_slice(&f.l.boxes) { if b.kind == .Cell { widest = max(widest, f.l.cold.data[i].col + 1) } }
+	testing.expectf(t, int(widest) <= f.set.table_max_columns, "a cell in column {}", widest)
 }
 // Thousands of overlapping page-high boxes: the spatial index stays linear in the items (each was listed in every band
 // it crossed: gigabytes, then u32 sums that wrapped).
 @(test)
 spatial_index_is_linear :: proc(t: ^testing.T) {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<style>div{position:absolute;top:0;height:1e7px;width:1px;background:red}</style>")
-	for _ in 0 ..< 5000 { strings.allocator_builder_append_string(&sb, "<div></div>") }
-	f := fixture_load(strings.allocator_builder_to_string(&sb))
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<style>div{position:absolute;top:0;height:1e7px;width:1px;background:red}</style>")
+	for _ in 0 ..< 5000 { strings.builder_write_string(&sb, "<div></div>") }
+	f := fixture_load(strings.to_string(&sb))
 	defer fixture_unload(f)
-	testing.expectf(t, f.l.band_items.count <= 16 * f.l.items.count + 8192, "%d entries for %d items", fmt.value(f.l.band_items.count), fmt.value(f.l.items.count))
+	testing.expectf(t, f.l.band_items.count <= 16 * f.l.items.count + 8192, "{} entries for {} items", f.l.band_items.count, f.l.items.count)
 	h := hit_test(&f.l, {8.5, 300}, f.vp, 0)
 	testing.expect(t, h.item != NONE, "still hit")
 }
@@ -619,7 +619,7 @@ inline_block_percent_height_fills_a_fixed_height_parent :: proc(t: ^testing.T) {
 	expect_rect(t, f, "ib", 0, 0, 28, 74)
 	expect_rect(t, f, "tb", 0, 0, 28, 74)
 	r := rect(f, "sq")
-	testing.expectf(t, r.min.y > 20 && r.max.y < 54, "the square is centered in the 74px card: y %v-%v", fmt.value(r.min.y), fmt.value(r.max.y))
+	testing.expectf(t, r.min.y > 20 && r.max.y < 54, "the square is centered in the 74px card: y {}-{}", r.min.y, r.max.y)
 }
 
 // A table (a block formatting context root) beside a float takes its content's width up to the room left, not its
@@ -657,12 +657,12 @@ text_wrap_balance :: proc(t: ^testing.T) {
 @(test)
 grid_item_with_a_stated_minimum_does_not_stretch_flexible_tracks :: proc(t: ^testing.T) {
 	long := "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-	src := fmt.printf_alloc(context.temp_allocator, `<body style="margin:0"><div style="display:grid;grid-template-columns:1fr 5fr;width:600px"><div></div>
-<main id=m style="display:grid;grid-template-columns:4fr 1fr"><div id=c style="min-width:1px"><pre style="margin:0;overflow:auto;white-space:pre">%s</pre></div><div></div></main></div></body>`, fmt.value(long))
+	src := fmt.temp(`<body style="margin:0"><div style="display:grid;grid-template-columns:1fr 5fr;width:600px"><div></div>
+<main id=m style="display:grid;grid-template-columns:4fr 1fr"><div id=c style="min-width:1px"><pre style="margin:0;overflow:auto;white-space:pre">{}</pre></div><div></div></main></div></body>`, long)
 	f := fixture_load(src)
 	defer fixture_unload(f)
 	m := rect(f, "m")
-	testing.expectf(t, near(m.max.x - m.min.x, 500, 1), "the nested grid is its 5fr share of 600 px: %v", fmt.value(m.max.x - m.min.x))
+	testing.expectf(t, near(m.max.x - m.min.x, 500, 1), "the nested grid is its 5fr share of 600 px: {}", m.max.x - m.min.x)
 }
 // getComputedStyle's insets of positioned boxes (CSSOM "resolved value"): a side that is not auto against the containing
 // block, an auto one where the box is (absolute), the opposite negated (relative), auto still (sticky); the percentages of

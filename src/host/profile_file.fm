@@ -81,10 +81,10 @@ file_writer_destroy :: proc(w: ^File_Writer) {
 	if w == nil || !w.ready { return }
 	for _me0 in w.by_path.entries { if _me0.state != .Occupied do continue; f := _me0.value;
 		profile_file_destroy(f)
-		memory.allocator_free_ptr(context.allocator, f)
+		memory.free(f, context.allocator)
 	}
-	collections.map_alloc_destroy(&w.by_path)
-	collections.array_alloc_destroy(&w.files)
+	collections.destroy(&w.by_path)
+	collections.destroy(&w.files)
 	w^ = {}
 }
 
@@ -97,13 +97,13 @@ writer_pool_ready :: proc(w: ^File_Writer) -> bool {
 // only, as at exit when no window may be left). Returns when to try again (0: it worked).
 file_write_report :: proc(w: ^File_Writer, h: ^Write_Health, path: string, ok: bool, tell: bool = true) -> (retry_ms: int) {
 	if ok {
-		if h.failures > 0 { log.info(fmt.printf_alloc(context.temp_allocator, "profile: %s written again after %d failed writes", fmt.value(path), fmt.value(h.failures))) }
+		if h.failures > 0 { log.info(fmt.temp("profile: {} written again after {} failed writes", path, h.failures)) }
 		h^ = {}
 		return 0
 	}
 	h.failures += 1
 	// (base.file_write_atomic says only that it failed: the system's reason is not kept)
-	log.warning(fmt.printf_alloc(context.temp_allocator, "profile: cannot write %s (%d failed writes in a row)", fmt.value(path), fmt.value(h.failures)))
+	log.warn(fmt.temp("profile: cannot write {} ({} failed writes in a row)", path, h.failures))
 	if tell && !h.warned && w != nil && w.ready && w.tell != nil {
 		h.warned = w.tell(w.tell_user, filepath.base_name(path))
 	}
@@ -139,7 +139,7 @@ file_drop :: proc(w: ^File_Writer, path: string, by := #caller_location) -> bool
 // Renames `from` to `to`, replacing it (a file kept aside, a download moved into place). The same threads as file_put.
 file_move :: proc(w: ^File_Writer, from, to: string, by := #caller_location) -> bool {
 	assert_off_interface(w, by)
-	return os.rename_err(from, to) == .None
+	return os.rename(from, to) == .None
 }
 
 // Adds `data` at the end of `path`, which must exist (a journal: the global history's log), on the disk before it
@@ -163,12 +163,12 @@ put_now :: proc(path: string, data: []byte, flush, private: bool) -> bool {
 	if base.file_write_atomic(path, data, {flush = flush, private = private}) { return true }
 	// (a missing folder is made here, off the interface thread, so that no owner makes it on its own thread first)
 	dir := filepath.parent(path)
-	if dir == "" || dir == "." || os.path_exists(dir) || os.make_directory_all_err(dir) != .None { return false }
+	if dir == "" || dir == "." || os.exists(dir) || os.make_directory_all(dir) != .None { return false }
 	return base.file_write_atomic(path, data, {flush = flush, private = private})
 }
 
 @(private = "file")
-drop_now :: proc(path: string) -> bool { return os.remove(path) == .None || !os.path_exists(path) }
+drop_now :: proc(path: string) -> bool { return os.remove(path) == .None || !os.exists(path) }
 
 ////////////////////////////////
 // A file rewritten whole in the background
@@ -191,8 +191,8 @@ Profile_File :: struct {
 profile_file_init :: proc(f: ^Profile_File, w: ^File_Writer, path: string, flush: bool = false, private: bool = false) {
 	if f.path != "" { return }
 	f.writer, f.flush, f.private = w, flush, private
-	f.path = strings.clone_or_empty(context.allocator, path)
-	if w != nil && w.ready { collections.array_alloc_append(&w.files, f) }
+	f.path = (strings.clone(path, context.allocator) or_else "")
+	if w != nil && w.ready { collections.append(&w.files, f) }
 }
 
 // The file is to hold `text` (copied).
@@ -204,10 +204,10 @@ profile_file_remove :: proc(f: ^Profile_File) { profile_file_put(f, "", true) }
 // The file of `path` that the writer keeps, made on first use (loop thread): for an owner that keeps no Profile_File of
 // its own. The first call's `flush` and `private` stay.
 writer_file :: proc(w: ^File_Writer, path: string, flush: bool = false, private: bool = false) -> ^Profile_File {
-	if f, ok := collections.map_alloc_get(&w.by_path, path); ok { return f }
-	f := memory.allocator_new(context.allocator, Profile_File)
+	if f, ok := collections.get(&w.by_path, path); ok { return f }
+	f := (memory.new(Profile_File, context.allocator) or_else nil)
 	profile_file_init(f, w, path, flush, private)
-	collections.map_alloc_set(&w.by_path, f.path, f)
+	collections.set(&w.by_path, f.path, f)
 	return f
 }
 
@@ -235,7 +235,7 @@ profile_remove :: proc(w: ^File_Writer, path: string) {
 // memory meanwhile, so that nothing reads the older file.
 profile_pending :: proc(w: ^File_Writer, path: string) -> bool {
 	if w == nil || !w.ready { return false }
-	f, ok := collections.map_alloc_get(&w.by_path, path)
+	f, ok := collections.get(&w.by_path, path)
 	return ok && (f.busy || f.waiting)
 }
 
@@ -255,23 +255,23 @@ profile_post :: proc(w: ^File_Writer, path, text: string) {
 		return
 	}
 	pa := base.process_allocator()
-	t := memory.allocator_new(pa, Posted_Text)
-	t^ = {w = w, path = strings.clone_or_empty(pa, path), text = strings.clone_or_empty(pa, text)}
+	t := (memory.new(Posted_Text, pa) or_else nil)
+	t^ = {w = w, path = (strings.clone(path, pa) or_else ""), text = (strings.clone(text, pa) or_else "")}
 	post(w.loop, proc(data: rawptr) {
 		t := (^Posted_Text)(data)
 		pa := base.process_allocator()
 		if t.w.ready { profile_write(t.w, t.path, t.text) }
-		memory.allocator_free_string(pa, t.path)
-		memory.allocator_free_string(pa, t.text)
-		memory.allocator_free_ptr(pa, t)
+		memory.free(t.path, pa)
+		memory.free(t.text, pa)
+		memory.free(t, pa)
 	}, t)
 }
 
 @(private = "file")
 profile_file_put :: proc(f: ^Profile_File, text: string, remove: bool) {
 	if f.path == "" { return }
-	memory.allocator_free_string(context.allocator, f.next)
-	f.next, f.remove, f.waiting = strings.clone_or_empty(context.allocator, text), remove, true
+	memory.free(f.next, context.allocator)
+	f.next, f.remove, f.waiting = (strings.clone(text, context.allocator) or_else ""), remove, true
 	profile_file_kick(f)
 }
 
@@ -299,9 +299,9 @@ file_write_discard :: proc(data: rawptr) {
 	j := (^File_Write_Job)(data)
 	f := j.file
 	f.busy = false
-	if f.waiting { memory.allocator_free_string(context.allocator, j.text) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
-	memory.allocator_free_string(context.allocator, j.path)
-	memory.allocator_free_ptr(context.allocator, j)
+	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
+	memory.free(j.path, context.allocator)
+	memory.free(j, context.allocator)
 }
 
 // Hands the text that waits to a write, when none runs and no retry is pending.
@@ -317,11 +317,11 @@ profile_file_kick :: proc(f: ^Profile_File) {
 		// is written here too: what it holds must be on the disk before the owner frees it.)
 		ok := remove ? drop_now(f.path) : put_now(f.path, transmute([]byte)text, f.flush, f.private)
 		file_write_report(w, &f.health, f.path, ok, tell = !at_exit)
-		memory.allocator_free_string(context.allocator, text)
+		memory.free(text, context.allocator)
 		return
 	}
-	job := memory.allocator_new(context.allocator, File_Write_Job)
-	job^ = {file = f, writer = w, path = strings.clone_or_empty(context.allocator, f.path), text = text, remove = remove, flush = f.flush, private = f.private}
+	job := (memory.new(File_Write_Job, context.allocator) or_else nil)
+	job^ = {file = f, writer = w, path = (strings.clone(f.path, context.allocator) or_else ""), text = text, remove = remove, flush = f.flush, private = f.private}
 	f.busy = true
 	run_blocking(w.blocking, file_write_work, file_write_done, job, file_write_discard)
 }
@@ -331,17 +331,17 @@ file_write_done :: proc(data: rawptr) {
 	j := (^File_Write_Job)(data)
 	f := j.file
 	w := j.writer
-	defer { memory.allocator_free_string(context.allocator, j.path); memory.allocator_free_ptr(context.allocator, j) }
+	defer { memory.free(j.path, context.allocator); memory.free(j, context.allocator) }
 	quiet_note(w.loop)   // (the disk, not the screen)
 	f.busy = false
 	retry := file_write_report(w, &f.health, f.path, j.ok)
 	if j.ok {
-		memory.allocator_free_string(context.allocator, j.text)
+		memory.free(j.text, context.allocator)
 		profile_file_kick(f)
 		return
 	}
 	// what failed is written again, unless a newer text came meanwhile; either way not before the delay
-	if f.waiting { memory.allocator_free_string(context.allocator, j.text) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
+	if f.waiting { memory.free(j.text, context.allocator) } else { f.next, f.remove, f.waiting = j.text, j.remove, true }
 	if f.closing || w.closing { profile_file_kick(f); return }
 	f.retry = set_timer(w.loop, f64(retry), 0, proc(data: rawptr) {
 		f := (^Profile_File)(data)
@@ -367,9 +367,9 @@ profile_file_flush :: proc(f: ^Profile_File) {
 // Frees what the file holds, after profile_file_flush (no write out, no retry timer: this may run after the loop ended).
 profile_file_destroy :: proc(f: ^Profile_File) {
 	if w := f.writer; w != nil && w.ready {
-		for g, i in collections.array_alloc_slice(&w.files) { if g == f { collections.array_alloc_unordered_remove(&w.files, i); break } }
+		for g, i in collections.to_slice(&w.files) { if g == f { collections.unordered_remove(&w.files, i); break } }
 	}
-	memory.allocator_free_string(context.allocator, f.path)
-	memory.allocator_free_string(context.allocator, f.next)
+	memory.free(f.path, context.allocator)
+	memory.free(f.next, context.allocator)
 	f^ = {}
 }

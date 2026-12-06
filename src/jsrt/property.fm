@@ -455,12 +455,12 @@ array_truncate :: proc(ctx: ^_Pkg_Context, o: ^Object, old_len, new_len: u32) ->
 		// indices above ATOM_MAX_INT live in the shape even on a fast array
 	}
 	// slow array: collect index keys >= new_len, delete from the highest
-	keys := collections.array_alloc_make(tmp(ctx.rt), u32, 16)
-	for p in collections.array_alloc_slice(&o.shape.props) {
-		if idx, isi := atom_index(ctx.rt, p.atom); isi && idx >= new_len {collections.array_alloc_append(&keys, idx)}
+	keys := collections.array_make(u32, 16, tmp(ctx.rt))
+	for p in collections.to_slice(&o.shape.props) {
+		if idx, isi := atom_index(ctx.rt, p.atom); isi && idx >= new_len {collections.append(&keys, idx)}
 	}
-	sort_u32_desc(collections.array_alloc_slice(&keys))
-	for k in collections.array_alloc_slice(&keys) {
+	sort_u32_desc(collections.to_slice(&keys))
+	for k in collections.to_slice(&keys) {
 		ka := k <= ATOM_MAX_INT ? atom_from_u32(k) : number_to_atom(ctx, f64(k))
 		i := shape_find(o.shape, ka)
 		if i < 0 {continue}
@@ -1104,7 +1104,7 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 		} else if array_holey(o) {
 			ad := o.data.(Array_Data)
 			for i in 0 ..< ad.count {
-				if ad.values[i].tag != .uninitialized {collections.array_alloc_append(out, atom_from_u32(i))}
+				if ad.values[i].tag != .uninitialized {collections.append(out, atom_from_u32(i))}
 			}
 		} else if o.class == .string {
 			if pd, ok := o.data.(^Prim_Data); ok && is_string(pd.v) {n = as_str(pd.v).len}
@@ -1113,24 +1113,24 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 		} else if o.class == .module_ns {
 			return module_ns_own_keys(ctx, o, out, filter)
 		}
-		for i in 0 ..< n {collections.array_alloc_append(out, atom_from_u32(i))}
+		for i in 0 ..< n {collections.append(out, atom_from_u32(i))}
 		// integer keys stored in the shape (slow arrays, ordinary objects), sorted
 		start := out.count
-		for p in collections.array_alloc_slice(&o.shape.props) {
-			if atom_is_int(p.atom) {collections.array_alloc_append(out, p.atom)}
+		for p in collections.to_slice(&o.shape.props) {
+			if atom_is_int(p.atom) {collections.append(out, p.atom)}
 		}
 		if out.count - start > 1 {
-			sort_u32_asc(collections.array_alloc_slice(out)[start:])
+			sort_u32_asc(collections.to_slice(out)[start:])
 		}
 		// string atoms spelling indices above ATOM_MAX_INT sort after the int atoms, by value
 		big_start := out.count
-		for p in collections.array_alloc_slice(&o.shape.props) {
+		for p in collections.to_slice(&o.shape.props) {
 			if !atom_is_int(p.atom) {
-				if _, isi := atom_index(rt, p.atom); isi {collections.array_alloc_append(out, p.atom)}
+				if _, isi := atom_index(rt, p.atom); isi {collections.append(out, p.atom)}
 			}
 		}
 		if out.count - big_start > 1 {
-			big := collections.array_alloc_slice(out)[big_start:]
+			big := collections.to_slice(out)[big_start:]
 			for i in 1 ..< len(big) {
 				for j := i; j > 0; j -= 1 {
 					x, _ := atom_index(rt, big[j - 1])
@@ -1140,20 +1140,20 @@ own_property_keys_collect :: proc(ctx: ^_Pkg_Context, o: ^Object, out: ^collecti
 				}
 			}
 		}
-		for p in collections.array_alloc_slice(&o.shape.props) {
+		for p in collections.to_slice(&o.shape.props) {
 			if !atom_is_int(p.atom) && !atom_is_symbol(rt, p.atom) {
-				if _, isi := atom_index(rt, p.atom); !isi {collections.array_alloc_append(out, p.atom)}
+				if _, isi := atom_index(rt, p.atom); !isi {collections.append(out, p.atom)}
 			}
 		}
 	}
 	if .symbols in filter || .private_ in filter {
-		for p in collections.array_alloc_slice(&o.shape.props) {
+		for p in collections.to_slice(&o.shape.props) {
 			if atom_is_int(p.atom) {continue}
 			k := rt.atoms.data[p.atom].kind
 			if k == .private {
-				if .private_ in filter {collections.array_alloc_append(out, p.atom)}
+				if .private_ in filter {collections.append(out, p.atom)}
 			} else if k != .string && .symbols in filter {
-				collections.array_alloc_append(out, p.atom)
+				collections.append(out, p.atom)
 			}
 		}
 	}
@@ -1202,7 +1202,7 @@ set_prototype_of :: proc(ctx: ^_Pkg_Context, o: ^Object, proto: ^Object, throw_f
 
 @(private = "file")
 is_immutable_proto :: proc(ctx: ^_Pkg_Context, o: ^Object) -> bool {
-	for c in collections.array_alloc_slice(&ctx.rt.contexts) {
+	for c in collections.to_slice(&ctx.rt.contexts) {
 		if c.class_proto[.object] == o {return true}
 	}
 	return false
@@ -1343,11 +1343,11 @@ is_compatible_descriptor :: proc(ctx: ^_Pkg_Context, extensible: bool, d: ^Prop_
 set_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> int {
 	r := prevent_extensions(ctx, o)
 	if r <= 0 {return r}
-	keys := collections.array_alloc_make(tmp(ctx.rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(ctx.rt))
 	if !own_property_keys(ctx, o, &keys) {return -1}
 	// The elements are CWE (fast or holey): sealing or freezing makes them differ, so they become a dictionary's.
 	if (((o.bits >> 2) & 1) != 0) || array_holey(o) {convert_to_slow_array(ctx, o)}
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		if !frozen {
 			d := Prop_Desc{has = {.configurable}}
 			if define_own_property(ctx, o, k, d, true) < 0 {return -1}
@@ -1372,9 +1372,9 @@ test_integrity_level :: proc(ctx: ^_Pkg_Context, o: ^Object, frozen: bool) -> in
 	e := is_extensible(ctx, o)
 	if e < 0 {return -1}
 	if e == 1 {return 0}
-	keys := collections.array_alloc_make(tmp(ctx.rt), Atom, 16)
+	keys := collections.array_make(Atom, 16, tmp(ctx.rt))
 	if !own_property_keys(ctx, o, &keys) {return -1}
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		d: Prop_Desc
 		r := get_own_property(ctx, o, k, &d)
 		if r < 0 {return -1}

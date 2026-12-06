@@ -27,4 +27,4 @@ HTMLImageElement_naturalHeight :: proc(c: ^Call, image: Api_HTMLImageElement) ->
 HTMLImageElement_complete :: proc(c: ^Call, image: Api_HTMLImageElement) -> bool { return element_complete(image.data) }
 HTMLImageElement_currentSrc :: proc(c: ^Call, image: Api_HTMLImageElement) -> string { return image.data.current_url }
 HTMLImageElement_decode :: proc(c: ^Call, image: Api_HTMLImageElement) -> u64 { return element_decode(c.page, image.data, c.owner) }
-Image_decode :: proc(c: ^Call, data: Api_Buffer) -> u64 { return guest_decode_start(c.page, collections.array_alloc_slice(&data.data.bytes), c.owner) }
+Image_decode :: proc(c: ^Call, data: Api_Buffer) -> u64 { return guest_decode_start(c.page, collections.array_to_slice(&data.data.bytes), c.owner) }

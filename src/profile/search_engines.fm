@@ -53,28 +53,28 @@ SEARCH_ENGINES_MAGIC :: "wren-search-engines 1"
 SEARCH_ENGINES_FILE :: "search_engines.txt"
 
 engines_clear :: proc(se: ^Search_Engines) {
-	for e in collections.array_alloc_slice(&se.list) { engine_free(e) }
-	collections.array_alloc_clear(&se.list)
+	for e in collections.array_to_slice(&se.list) { engine_free(e) }
+	collections.array_clear(&se.list)
 	se.serial += 1
 }
 
 engines_destroy :: proc(se: ^Search_Engines) {
-	for e in collections.array_alloc_slice(&se.list) { engine_free(e) }
-	collections.array_alloc_destroy(&se.list)
+	for e in collections.array_to_slice(&se.list) { engine_free(e) }
+	collections.array_destroy(&se.list)
 	se^ = {}
 }
 
 @(private = "file")
-engine_free :: proc(e: Search_Engine) { memory.allocator_free_string(context.allocator, e.id); memory.allocator_free_string(context.allocator, e.name); memory.allocator_free_string(context.allocator, e.keyword); memory.allocator_free_string(context.allocator, e.url) }
+engine_free :: proc(e: Search_Engine) { memory.free_string(e.id, context.allocator); memory.free_string(e.name, context.allocator); memory.free_string(e.keyword, context.allocator); memory.free_string(e.url, context.allocator) }
 
 @(private = "file")
 engine_clone :: proc(id, name, keyword, url: string) -> Search_Engine {
-	return {strings.clone_or_empty(context.allocator, id), strings.clone_or_empty(context.allocator, name), strings.clone_or_empty(context.allocator, keyword), strings.clone_or_empty(context.allocator, url)}
+	return {(strings.clone(id, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else ""), (strings.clone(keyword, context.allocator) or_else ""), (strings.clone(url, context.allocator) or_else "")}
 }
 
 engines_builtin :: proc(se: ^Search_Engines) {
 	engines_clear(se)
-	for b in BUILTIN_ENGINES { collections.array_alloc_append(&se.list, engine_clone(b.id, b.name, b.keyword, b.url)) }
+	for b in BUILTIN_ENGINES { collections.array_append(&se.list, engine_clone(b.id, b.name, b.keyword, b.url)) }
 }
 
 // The built-in engines the list lacks (by id), put back at the end. How many.
@@ -84,7 +84,7 @@ engines_restore_builtins :: proc(se: ^Search_Engines) -> int {
 		if engines_find(se, b.id) >= 0 { continue }
 		kw := b.keyword
 		if engines_keyword_owner(se, kw) >= 0 { kw = "" }   // (another engine took it meanwhile)
-		collections.array_alloc_append(&se.list, engine_clone(b.id, b.name, kw, b.url))
+		collections.array_append(&se.list, engine_clone(b.id, b.name, kw, b.url))
 		n += 1
 	}
 	if n > 0 { se.serial += 1 }
@@ -98,14 +98,14 @@ engines_missing_builtins :: proc(se: ^Search_Engines) -> int {
 }
 
 engines_find :: proc(se: ^Search_Engines, id: string) -> int {
-	for e, i in collections.array_alloc_slice(&se.list) { if e.id == id { return i } }
+	for e, i in collections.array_to_slice(&se.list) { if e.id == id { return i } }
 	return -1
 }
 
 // The engine whose keyword is `kw` (letter case aside), -1: none.
 engines_keyword_owner :: proc(se: ^Search_Engines, kw: string) -> int {
 	if kw == "" { return -1 }
-	for e, i in collections.array_alloc_slice(&se.list) { if e.keyword != "" && strings.equal_fold(e.keyword, kw) { return i } }
+	for e, i in collections.array_to_slice(&se.list) { if e.keyword != "" && strings.equal_fold(e.keyword, kw) { return i } }
 	return -1
 }
 
@@ -122,8 +122,8 @@ engine_at :: proc(se: ^Search_Engines, i: int) -> Search_Engine {
 // The address that searches `words` with engine `e` (temp). An address without %s gets the words at its end.
 engine_url :: proc(e: Search_Engine, words: string) -> string {
 	q := url.percent_encoded(words, url.UNRESERVED, space_plus = true)
-	if !strings.contains(e.url, "%s") { return (strings.concatenate(context.temp_allocator, []string{e.url, q}) or_else "") }
-	out, _ := strings.replace_all(context.temp_allocator, e.url, "%s", q)
+	if !strings.contains(e.url, "%s") { return (strings.concatenate([]string{e.url, q}, context.temp_allocator) or_else "") }
+	out, _ := strings.replace_all(e.url, "%s", q, context.temp_allocator)
 	return out
 }
 
@@ -131,7 +131,7 @@ engine_url :: proc(e: Search_Engine, words: string) -> string {
 engine_initial :: proc(e: Search_Engine) -> string {
 	for r, i in e.name {
 		if r == ' ' || r == '@' { continue }
-		return strings.to_upper_alloc(context.temp_allocator, e.name[i:][:utf8.rune_size(r)])
+		return (strings.to_upper(e.name[i:][:utf8.rune_size(r)], context.temp_allocator) or_else "")
 	}
 	return "?"
 }
@@ -175,25 +175,25 @@ engine_validate :: proc(se: ^Search_Engines, self: int, name, keyword, url: stri
 	if !strings.contains(u, "%s") { return .No_Placeholder }
 	if strings.contains_any(k, " \t") { return .Keyword_Space }
 	if o := engines_keyword_owner(se, k); o >= 0 && o != self { return .Keyword_Taken }
-	for e, i in collections.array_alloc_slice(&se.list) { if i != self && strings.equal_fold(e.name, n) { return .Name_Taken } }
+	for e, i in collections.array_to_slice(&se.list) { if i != self && strings.equal_fold(e.name, n) { return .Name_Taken } }
 	return .None
 }
 
 // A new id from a name: lower case letters, digits and "-", unique in the list.
 @(private = "file")
 engine_new_id :: proc(se: ^Search_Engines, name: string) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]u8)base.ascii_lower(name) {
 		switch {
-		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'): strings.allocator_builder_append_byte(&sb, c)
-		case strings.builder_len(sb) > 0 && sb.data[sb.length - 1] != '-': strings.allocator_builder_append_byte(&sb, '-')
+		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'): strings.builder_write_byte(&sb, c)
+		case strings.builder_len(&sb) > 0 && sb.buffer[sb.length - 1] != '-': strings.builder_write_byte(&sb, '-')
 		}
 	}
-	stem := strings.trim_cutset(strings.allocator_builder_to_string(&sb), "-")
+	stem := strings.trim(strings.to_string(&sb), "-")
 	if stem == "" { stem = "engine" }
 	id := stem
 	for n := 2; engines_find(se, id) >= 0; n += 1 {
-		id = (strings.concatenate(context.temp_allocator, []string{stem, "-", base.itoa(n)}) or_else "")
+		id = (strings.concatenate([]string{stem, "-", base.itoa(n)}, context.temp_allocator) or_else "")
 	}
 	return id
 }
@@ -201,7 +201,7 @@ engine_new_id :: proc(se: ^Search_Engines, name: string) -> string {
 // Adds an engine (checked with engine_validate first); returns its index.
 engines_add :: proc(se: ^Search_Engines, name, keyword, url: string) -> int {
 	n := strings.trim_space(name)
-	collections.array_alloc_append(&se.list, engine_clone(engine_new_id(se, n), n, strings.trim_space(keyword), strings.trim_space(url)))
+	collections.array_append(&se.list, engine_clone(engine_new_id(se, n), n, strings.trim_space(keyword), strings.trim_space(url)))
 	se.serial += 1
 	return se.list.count - 1
 }
@@ -219,7 +219,7 @@ engines_update :: proc(se: ^Search_Engines, i: int, name, keyword, url: string) 
 engines_remove :: proc(se: ^Search_Engines, i: int) {
 	if i < 0 || i >= se.list.count { return }
 	engine_free(se.list.data[i])
-	collections.array_alloc_ordered_remove(&se.list, i)
+	collections.ordered_remove(&se.list, i)
 	se.serial += 1
 }
 
@@ -236,16 +236,16 @@ engines_move :: proc(se: ^Search_Engines, i, dir: int) {
 
 // The file's text: the magic line, then "id <TAB> name <TAB> keyword <TAB> address" per engine, in order (temp).
 engines_serialize :: proc(se: ^Search_Engines) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, SEARCH_ENGINES_MAGIC)
-	strings.allocator_builder_append_string(&sb, "\n# id\tname\tkeyword\taddress (%s: the words searched)\n")
-	for e in collections.array_alloc_slice(&se.list) {
-		base.field_escape(&sb, e.id); strings.allocator_builder_append_byte(&sb, '\t')
-		base.field_escape(&sb, e.name); strings.allocator_builder_append_byte(&sb, '\t')
-		base.field_escape(&sb, e.keyword); strings.allocator_builder_append_byte(&sb, '\t')
-		base.field_escape(&sb, e.url); strings.allocator_builder_append_byte(&sb, '\n')
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, SEARCH_ENGINES_MAGIC)
+	strings.builder_write_string(&sb, "\n# id\tname\tkeyword\taddress (%s: the words searched)\n")
+	for e in collections.array_to_slice(&se.list) {
+		base.field_escape(&sb, e.id); strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.name); strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.keyword); strings.builder_write_byte(&sb, '\t')
+		base.field_escape(&sb, e.url); strings.builder_write_byte(&sb, '\n')
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Reads a file's text into `se` (replacing its list). False, and `se` untouched, when it is not such a file (another
@@ -253,8 +253,8 @@ engines_serialize :: proc(se: ^Search_Engines) -> string {
 engines_parse :: proc(se: ^Search_Engines, text: string) -> bool {
 	rest := text
 	first := true
-	parsed := collections.array_alloc_make(context.temp_allocator, Search_Engine, 0)
-	for raw in strings.split_lines_iterator(&rest) {
+	parsed := collections.array_make(Search_Engine, 0, context.temp_allocator)
+	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_right(raw, "\r")
 		if first {
 			first = false
@@ -262,19 +262,19 @@ engines_parse :: proc(se: ^Search_Engines, text: string) -> bool {
 			continue
 		}
 		if strings.trim_space(line) == "" || line[0] == '#' { continue }
-		parts := strings.split_alloc(context.temp_allocator, line, "\t")
+		parts := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(parts) != 4 { continue }
 		id, name := strings.trim_space(base.field_unescape(parts[0], context.temp_allocator)), strings.trim_space(base.field_unescape(parts[1], context.temp_allocator))
 		kw, url := strings.trim_space(base.field_unescape(parts[2], context.temp_allocator)), strings.trim_space(base.field_unescape(parts[3], context.temp_allocator))
 		if id == "" || name == "" || url == "" { continue }
 		dup := false
-		for p in collections.array_alloc_slice(&parsed) { if p.id == id { dup = true; break } }
+		for p in collections.array_to_slice(&parsed) { if p.id == id { dup = true; break } }
 		if dup { continue }
-		collections.array_alloc_append(&parsed, Search_Engine{id, name, kw, url})
+		collections.array_append(&parsed, Search_Engine{id, name, kw, url})
 	}
 	if first { return false }
 	engines_clear(se)
-	for p in collections.array_alloc_slice(&parsed) { collections.array_alloc_append(&se.list, engine_clone(p.id, p.name, p.keyword, p.url)) }
+	for p in collections.array_to_slice(&parsed) { collections.array_append(&se.list, engine_clone(p.id, p.name, p.keyword, p.url)) }
 	return true
 }
 
@@ -284,13 +284,13 @@ engines_migrate :: proc(se: ^Search_Engines, legacy_engine: string, legacy_custo
 	engines_builtin(se)
 	if legacy_engine != "custom" { return false }
 	url := has_custom_url && strings.trim_space(legacy_custom_url) != "" ? strings.trim_space(legacy_custom_url) : FALLBACK_ENGINE.url
-	collections.array_alloc_append(&se.list, engine_clone("custom", "Custom", "", url))
+	collections.array_append(&se.list, engine_clone("custom", "Custom", "", url))
 	se.serial += 1
 	return true
 }
 
 engines_load_file :: proc(se: ^Search_Engines, path: string) -> bool {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return false }
 	return engines_parse(se, string(data))
 }
@@ -300,7 +300,7 @@ engines_load_file :: proc(se: ^Search_Engines, path: string) -> bool {
 
 engines_file_path :: proc(h: Store_Host, allocator: Allocator = context.temp_allocator) -> string {
 	if !h.persist || h.dir == "" { return "" }
-	return (strings.concatenate(allocator, []string{h.dir, "/", SEARCH_ENGINES_FILE}) or_else "")
+	return (strings.concatenate([]string{h.dir, "/", SEARCH_ENGINES_FILE}, allocator) or_else "")
 }
 
 // Loads the profile's list, or the built-in engines and what a former profile chose.
@@ -312,7 +312,7 @@ engines_init :: proc(se: ^Search_Engines, h: Store_Host, prefs: ^config.Prefs, d
 	if prefs != nil { custom, has_custom = config.user_text(prefs, "browser.search.custom_url") }
 	migrated := engines_migrate(se, default_id, custom, has_custom)
 	// (a file that is there but not read, another version's, is left alone until the user changes the list)
-	if migrated && path != "" && !os.path_exists(path) { engines_save(se, h) }
+	if migrated && path != "" && !os.exists(path) { engines_save(se, h) }
 }
 
 engines_save :: proc(se: ^Search_Engines, h: Store_Host) {

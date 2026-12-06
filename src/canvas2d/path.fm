@@ -24,14 +24,14 @@ Path :: struct {
 Path_Error :: enum u8 { None, Index_Size }
 
 path_destroy :: proc(p: ^Path) {
-	collections.array_alloc_destroy(&p.verbs)
-	collections.array_alloc_destroy(&p.pts)
+	collections.destroy(&p.verbs)
+	collections.destroy(&p.pts)
 	p^ = {}
 }
 
 path_clear :: proc(p: ^Path) {
-	collections.array_alloc_clear(&p.verbs)
-	collections.array_alloc_clear(&p.pts)
+	collections.clear(&p.verbs)
+	collections.clear(&p.pts)
 	p.has, p.closed = false, false
 	p.start, p.cur = {}, {}
 }
@@ -40,10 +40,10 @@ path_is_empty :: proc(p: ^Path) -> bool { return p.verbs.count == 0 }
 
 path_clone :: proc(p: ^Path, allocator: Allocator = context.allocator) -> Path {
 	r := p^
-	r.verbs = (proc(_a: Allocator, _n: int) -> collections.Array(Verb) { _arr := collections.array_alloc_make(_a, Verb, _n); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(allocator, p.verbs.count)
-	r.pts = (proc(_a: Allocator, _n: int) -> collections.Array([2]f64) { _arr := collections.array_alloc_make(_a, [2]f64, _n); _ = collections.array_alloc_resize(&_arr, _n); return _arr })(allocator, p.pts.count)
-	copy(collections.array_alloc_slice(&r.verbs), collections.array_alloc_slice(&p.verbs))
-	copy(collections.array_alloc_slice(&r.pts), collections.array_alloc_slice(&p.pts))
+	r.verbs = (proc(_a: Allocator, _n: int) -> collections.Array(Verb) { _arr := collections.array_make(Verb, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(allocator, p.verbs.count)
+	r.pts = (proc(_a: Allocator, _n: int) -> collections.Array([2]f64) { _arr := collections.array_make([2]f64, _n, _a); _ = collections.resize(&_arr, _n); return _arr })(allocator, p.pts.count)
+	copy(collections.to_slice(&r.verbs), collections.to_slice(&p.verbs))
+	copy(collections.to_slice(&r.pts), collections.to_slice(&p.pts))
 	return r
 }
 
@@ -52,9 +52,9 @@ path_append :: proc(p: ^Path, src: ^Path, m: Matrix) {
 	if !matrix_finite(m) || src.verbs.count == 0 { return }
 	if p.limit > 0 && p.pts.count + src.pts.count > p.limit { return }
 	// the first segment of a path that did not start with a move would join the current subpath: say so
-	if p.closed && src.verbs.count > 0 && src.verbs.data[0] != .Move { collections.array_alloc_append(&p.verbs, Verb.Move); collections.array_alloc_append(&p.pts, p.start) }
-	for v in collections.array_alloc_slice(&src.verbs) { collections.array_alloc_append(&p.verbs, v) }
-	for pt in collections.array_alloc_slice(&src.pts) { collections.array_alloc_append(&p.pts, clamp_pt(matrix_apply(m, pt))) }
+	if p.closed && src.verbs.count > 0 && src.verbs.data[0] != .Move { collections.append(&p.verbs, Verb.Move); collections.append(&p.pts, p.start) }
+	for v in collections.to_slice(&src.verbs) { collections.append(&p.verbs, v) }
+	for pt in collections.to_slice(&src.pts) { collections.append(&p.pts, clamp_pt(matrix_apply(m, pt))) }
 	if src.verbs.count > 0 {
 		p.has = p.has || src.has
 		p.start = clamp_pt(matrix_apply(m, src.start))
@@ -74,8 +74,8 @@ all_finite :: proc "contextless" (vs: ..f64) -> bool {
 
 @(private)
 add_move :: proc(p: ^Path, d: [2]f64) {
-	collections.array_alloc_append(&p.verbs, Verb.Move)
-	collections.array_alloc_append(&p.pts, d)
+	collections.append(&p.verbs, Verb.Move)
+	collections.append(&p.pts, d)
 	p.start, p.cur = d, d
 	p.has, p.closed = true, false
 }
@@ -86,8 +86,8 @@ add_move :: proc(p: ^Path, d: [2]f64) {
 continue_subpath :: proc(p: ^Path) -> bool {
 	if !p.has { return false }
 	if p.closed {
-		collections.array_alloc_append(&p.verbs, Verb.Move)
-		collections.array_alloc_append(&p.pts, p.start)
+		collections.append(&p.verbs, Verb.Move)
+		collections.append(&p.pts, p.start)
 		p.cur, p.closed = p.start, false
 	}
 	return true
@@ -105,8 +105,8 @@ path_line_to :: proc(p: ^Path, m: Matrix, x, y: f64) {
 	if !all_finite(x, y) || full(p) { return }
 	d := clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, d); return }
-	collections.array_alloc_append(&p.verbs, Verb.Line)
-	collections.array_alloc_append(&p.pts, d)
+	collections.append(&p.verbs, Verb.Line)
+	collections.append(&p.pts, d)
 	p.cur = d
 }
 
@@ -114,8 +114,8 @@ path_quad_to :: proc(p: ^Path, m: Matrix, cx, cy, x, y: f64) {
 	if !all_finite(cx, cy, x, y) || full(p) { return }
 	c, d := clamp_pt(matrix_apply(m, {cx, cy})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c) }
-	collections.array_alloc_append(&p.verbs, Verb.Quad)
-	collections.array_alloc_append_slice(&p.pts, [][2]f64{c, d})
+	collections.append(&p.verbs, Verb.Quad)
+	collections.append_slice(&p.pts, [][2]f64{c, d})
 	p.cur = d
 }
 
@@ -123,14 +123,14 @@ path_cubic_to :: proc(p: ^Path, m: Matrix, c1x, c1y, c2x, c2y, x, y: f64) {
 	if !all_finite(c1x, c1y, c2x, c2y, x, y) || full(p) { return }
 	c1, c2, d := clamp_pt(matrix_apply(m, {c1x, c1y})), clamp_pt(matrix_apply(m, {c2x, c2y})), clamp_pt(matrix_apply(m, {x, y}))
 	if !continue_subpath(p) { add_move(p, c1) }
-	collections.array_alloc_append(&p.verbs, Verb.Cubic)
-	collections.array_alloc_append_slice(&p.pts, [][2]f64{c1, c2, d})
+	collections.append(&p.verbs, Verb.Cubic)
+	collections.append_slice(&p.pts, [][2]f64{c1, c2, d})
 	p.cur = d
 }
 
 path_close :: proc(p: ^Path) {
 	if !p.has || p.closed { return }
-	collections.array_alloc_append(&p.verbs, Verb.Close)
+	collections.append(&p.verbs, Verb.Close)
 	p.cur, p.closed = p.start, true
 }
 
@@ -160,8 +160,8 @@ arc_segments :: proc(p: ^Path, to_dev: Matrix, a0, sweep: f64) {
 		c1 := clamp_pt(matrix_apply(to_dev, {ca - k * sa, sa + k * ca}))
 		c2 := clamp_pt(matrix_apply(to_dev, {cb + k * sb, sb - k * cb}))
 		e := clamp_pt(matrix_apply(to_dev, {cb, sb}))
-		collections.array_alloc_append(&p.verbs, Verb.Cubic)
-		collections.array_alloc_append_slice(&p.pts, [][2]f64{c1, c2, e})
+		collections.append(&p.verbs, Verb.Cubic)
+		collections.append_slice(&p.pts, [][2]f64{c1, c2, e})
 		p.cur = e
 	}
 }
@@ -188,8 +188,8 @@ path_ellipse :: proc(p: ^Path, m: Matrix, x, y, rx, ry, rotation, start, end: f6
 	if !matrix_finite(to_dev) { return .None }
 	s := clamp_pt(matrix_apply(to_dev, {math.cos(start), math.sin(start)}))
 	if !continue_subpath(p) { add_move(p, s) } else if p.cur != s {
-		collections.array_alloc_append(&p.verbs, Verb.Line)
-		collections.array_alloc_append(&p.pts, s)
+		collections.append(&p.verbs, Verb.Line)
+		collections.append(&p.pts, s)
 		p.cur = s
 	}
 	arc_segments(p, to_dev, start, sweep)
@@ -283,14 +283,14 @@ Flat :: struct {
 }
 
 flat_destroy :: proc(f: ^Flat) {
-	collections.array_alloc_destroy(&f.pts)
-	collections.array_alloc_destroy(&f.subs)
+	collections.destroy(&f.pts)
+	collections.destroy(&f.subs)
 	f^ = {}
 }
 
 flat_clear :: proc(f: ^Flat) {
-	collections.array_alloc_clear(&f.pts)
-	collections.array_alloc_clear(&f.subs)
+	collections.clear(&f.pts)
+	collections.clear(&f.subs)
 }
 
 // Largest number of line segments one curve is cut into.
@@ -301,7 +301,7 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 	tol := max(tolerance, 1e-4)
 	pi := 0
 	cur: [2]f64
-	begin :: proc(out: ^Flat) { collections.array_alloc_append(&out.subs, Subpath{start = out.pts.count}) }
+	begin :: proc(out: ^Flat) { collections.append(&out.subs, Subpath{start = out.pts.count}) }
 	finish :: proc(out: ^Flat, closed: bool) {
 		if out.subs.count == 0 { return }
 		s := &out.subs.data[out.subs.count - 1]
@@ -310,17 +310,17 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 	}
 	open := false
 	tp :: #force_inline proc "contextless" (m: Matrix, q: [2]f64) -> [2]f64 { return clamp_pt(matrix_apply(m, q)) }
-	for v in collections.array_alloc_slice(&p.verbs) {
+	for v in collections.to_slice(&p.verbs) {
 		switch v {
 		case .Move:
 			if open { finish(out, false) }
 			begin(out)
 			cur = tp(m, p.pts.data[pi]); pi += 1
-			collections.array_alloc_append(&out.pts, cur)
+			collections.append(&out.pts, cur)
 			open = true
 		case .Line:
 			cur = tp(m, p.pts.data[pi]); pi += 1
-			collections.array_alloc_append(&out.pts, cur)
+			collections.append(&out.pts, cur)
 		case .Quad:
 			c, e := tp(m, p.pts.data[pi]), tp(m, p.pts.data[pi + 1])
 			pi += 2
@@ -329,9 +329,9 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 			for i in 1 ..< n {
 				t := f64(i) / f64(n)
 				u := 1 - t
-				collections.array_alloc_append(&out.pts, u * u * cur + 2 * u * t * c + t * t * e)
+				collections.append(&out.pts, u * u * cur + 2 * u * t * c + t * t * e)
 			}
-			collections.array_alloc_append(&out.pts, e)
+			collections.append(&out.pts, e)
 			cur = e
 		case .Cubic:
 			c1, c2, e := tp(m, p.pts.data[pi]), tp(m, p.pts.data[pi + 1]), tp(m, p.pts.data[pi + 2])
@@ -342,9 +342,9 @@ path_flatten :: proc(p: ^Path, m: Matrix, tolerance: f64, out: ^Flat) {
 			for i in 1 ..< n {
 				t := f64(i) / f64(n)
 				u := 1 - t
-				collections.array_alloc_append(&out.pts, u * u * u * cur + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * e)
+				collections.append(&out.pts, u * u * u * cur + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * e)
 			}
-			collections.array_alloc_append(&out.pts, e)
+			collections.append(&out.pts, e)
 			cur = e
 		case .Close:
 			if open {

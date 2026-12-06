@@ -72,7 +72,7 @@ painted_bounds :: proc(pt: Painted) -> draw.Rect {
 forms_control_screen_rect :: proc(app: ^App, f: ^forms.Forms, h: base.Handle) -> (draw.Rect, bool) {
 	fv := forms_view(app)
 	if f == nil || fv.page_id != f.id { return {}, false }
-	pt, ok := collections.map_alloc_get(&fv.painted, h)
+	pt, ok := collections.get(&fv.painted, h)
 	if !ok { return {}, false }
 	return forms_painted_bounds(pt), true
 }
@@ -132,7 +132,7 @@ Forms_View :: struct {
 	consumed:     collections.Array(bool),
 	popup:        Popup,
 	color_pop:    Color_Popover,
-	caret_epoch:  time.Tick,
+	caret_epoch:  time.Monotonic_Instant,
 	blink_on:     bool,
 	blink_timer:  base.Handle,   // wakes this window at the caret's next toggle (each window blinks in its own phase)
 	caret_painted: Caret_Painted,
@@ -157,10 +157,10 @@ forms_view :: proc(app: ^App) -> ^Forms_View { return &window_own(app).forms }
 forms_shell_destroy :: proc(fv: ^Forms_View) {
 	forms_color_popover_detach(&fv.color_pop)
 	ui.color_pick_destroy(&fv.color_pop.pick)
-	memory.allocator_free_string(context.allocator, fv.color_pop.initial)
-	collections.map_alloc_destroy(&fv.painted)
-	collections.map_alloc_destroy(&fv.scroll)
-	collections.array_alloc_destroy(&fv.consumed)
+	memory.free(fv.color_pop.initial, context.allocator)
+	collections.destroy(&fv.painted)
+	collections.destroy(&fv.scroll)
+	collections.destroy(&fv.consumed)
 	fv^ = {}
 }
 
@@ -172,7 +172,7 @@ current_page :: proc(app: ^App) -> (^Tab, ^page.Page, ^forms.Forms) {
 }
 
 @(private = "file")
-caret_reset :: proc(fv: ^Forms_View) { fv.caret_epoch = os.tick_now() }
+caret_reset :: proc(fv: ^Forms_View) { fv.caret_epoch = time.monotonic_now() }
 
 @(private = "file")
 blink_ms :: proc(app: ^App) -> int {
@@ -224,8 +224,8 @@ forms_shell_frame :: proc(app: ^App) {
 		return
 	}
 	if fv.page_id != f.id {
-		collections.map_alloc_clear(&fv.painted)
-		collections.map_alloc_clear(&fv.scroll)
+		collections.clear(&fv.painted)
+		collections.clear(&fv.scroll)
 		fv.page_id = f.id
 		fv.popup.open = false
 		if fv.color_pop.open { forms_color_popover_close(app, commit = false) }
@@ -252,7 +252,7 @@ forms_shell_frame :: proc(app: ^App) {
 	on, caret, period := caret_phase(app, f)
 	fv.blink_on = on
 	if caret && period > 0 && fv.blink_timer == base.NIL_HANDLE {
-		elapsed := time.duration_milliseconds(os.tick_since(fv.caret_epoch))
+		elapsed := time.duration_milliseconds(time.monotonic_since(fv.caret_epoch))
 		next := f64(period) - math.mod(elapsed, f64(period))
 		fv.blink_timer = host.set_timer(&app.loop, max(next, 1), 0, proc(data: rawptr) {
 			// (one frame per toggle: counted as a task as well, it asked for two)
@@ -285,15 +285,15 @@ forms_timer_window :: proc(app: ^App, data: rawptr) -> ^Browser_Window {
 forms_unconsumed_events :: proc(app: ^App, events: []platform.Event) -> []platform.Event {
 	fv := forms_view(app)
 	if fv.consumed.count == 0 { return events }
-	out := collections.array_alloc_make(context.temp_allocator, platform.Event, len(events))
-	for e, i in events { if i >= fv.consumed.count || !fv.consumed.data[i] { collections.array_alloc_append(&out, e) } }
-	collections.array_alloc_clear(&fv.consumed)
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(platform.Event, len(events), context.temp_allocator)
+	for e, i in events { if i >= fv.consumed.count || !fv.consumed.data[i] { collections.append(&out, e) } }
+	collections.clear(&fv.consumed)
+	return collections.to_slice(&out)
 }
 
 consume :: proc(app: ^App, index: int) {
 	fv := forms_view(app)
-	for fv.consumed.count <= index { collections.array_alloc_append(&fv.consumed, false) }
+	for fv.consumed.count <= index { collections.append(&fv.consumed, false) }
 	fv.consumed.data[index] = true
 }
 
@@ -343,7 +343,7 @@ forms_content_painter :: proc(user: rawptr, dc: ^draw.Context, doc: ^dom.Documen
 	p := t.page
 	if t.hold.page != nil && t.hold.page.doc == doc { p = t.hold.page }   // the frame held through a navigation
 	if p == nil || p.doc != doc || p.formctl == nil { return false }
-	paint_control(dc, &app.fonts, font_id != 0 ? font_id : app.ui_font, node, content, border, cs, p, os.tick_now())
+	paint_control(dc, &app.fonts, font_id != 0 ? font_id : app.ui_font, node, content, border, cs, p, time.monotonic_now())
 	return true
 }
 
@@ -373,15 +373,15 @@ Field_Text :: struct {
 @(private = "file")
 field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f32, fid: font.Font_Id, fonts: ^font.State, mask: string, multiline: bool) -> Field_Text {
 	ft: Field_Text
-	starts := memory.allocator_make_slice(context.temp_allocator, int, len(src) + 1)
+	starts := (memory.make_slice(int, len(src) + 1, context.temp_allocator) or_else nil)
 	if mask != "" {
-		sb := strings.allocator_builder_make(context.temp_allocator)
+		sb := strings.builder_make(0, context.temp_allocator)
 		for r, i in src {
-			for k in 0 ..< utf8.rune_size(r) { starts[i + k] = strings.builder_len(sb) }
-			strings.allocator_builder_append_string(&sb, mask)
+			for k in 0 ..< utf8.rune_size(r) { starts[i + k] = strings.builder_len(&sb) }
+			strings.builder_write_string(&sb, mask)
 		}
-		starts[len(src)] = strings.builder_len(sb)
-		ft.display = strings.allocator_builder_to_string(&sb)
+		starts[len(src)] = strings.builder_len(&sb)
+		ft.display = strings.to_string(&sb)
 	} else {
 		for i in 0 ..= len(src) { starts[i] = i }
 		ft.display = src
@@ -389,9 +389,9 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 	ft.starts = starts
 	m := font.metrics(fonts, fid, size)
 	ft.line_h = math.ceiling((m.ascent + m.descent) * 1.25)
-	lines := collections.array_alloc_make(context.temp_allocator, Vis_Line, 0)
+	lines := collections.array_make(Vis_Line, 0, context.temp_allocator)
 	if !multiline {
-		collections.array_alloc_append(&lines, Vis_Line{0, len(ft.display)})
+		collections.append(&lines, Vis_Line{0, len(ft.display)})
 	} else {
 		d := ft.display
 		ls := 0
@@ -402,7 +402,7 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 			s := ls
 			for {
 				if font.text_width(fonts, fid, size, d[s:le]) <= width || s >= le {
-					collections.array_alloc_append(&lines, Vis_Line{s, le})
+					collections.append(&lines, Vis_Line{s, le})
 					break
 				}
 				cut := s
@@ -416,15 +416,15 @@ field_text :: proc(f: ^forms.Forms, h: base.Handle, src: string, width, size: f3
 				}
 				if last_space > s { cut = last_space + 1 }
 				if cut <= s { _, w := utf8.decode_rune_in_string(d[s:]); cut = s + max(w, 1) }
-				collections.array_alloc_append(&lines, Vis_Line{s, cut})
+				collections.append(&lines, Vis_Line{s, cut})
 				s = cut
 			}
 			if le >= len(d) { break }
 			ls = le + 1
 		}
-		if lines.count == 0 { collections.array_alloc_append(&lines, Vis_Line{0, 0}) }
+		if lines.count == 0 { collections.append(&lines, Vis_Line{0, 0}) }
 	}
-	ft.lines = collections.array_alloc_slice(&lines)
+	ft.lines = collections.to_slice(&lines)
 	return ft
 }
 
@@ -471,7 +471,7 @@ layout_field :: proc(app: ^App, f: ^forms.Forms, h: base.Handle, pt: Painted) ->
 	multiline := forms.kind(f, h) == .Textarea
 	w := pt.content.max.x - pt.content.min.x
 	ft = field_text(f, h, forms.edit_text(f, h), w, pt.size, pt.font, &app.fonts, mask_of(app, f, h), multiline)
-	sc := collections.map_alloc_get_or_zero(&forms_view(app).scroll, h)
+	sc := (collections.get(&forms_view(app).scroll, h) or_else {})
 	if multiline {
 		origin = {pt.content.min.x - sc.x, pt.content.min.y - sc.y}
 	} else {
@@ -517,7 +517,7 @@ fit_text :: proc(fonts: ^font.State, id: font.Font_Id, size: f32, s: string, ava
 		end = i + utf8.rune_size(r)
 	}
 	if end == 0 { return "" }
-	return (strings.concatenate(context.temp_allocator, []string{s[:end], ell}) or_else "")
+	return (strings.concatenate([]string{s[:end], ell}, context.temp_allocator) or_else "")
 }
 
 // The field's placeholder as its ::placeholder style says (style/ua.odin: grey unless the page says otherwise): its
@@ -542,7 +542,7 @@ paint_placeholder :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid:
 	text := multiline ? ph : forms.collapse_ws(ph)
 	// (a single line: on the baseline the field's own text would have, centered for its own font)
 	y := multiline ? pt.content.min.y + (line_h - (m.ascent + m.descent)) * 0.5 + m.ascent : control_text_baseline(m, lh, pt.content.min.y, pt.content.max.y - pt.content.min.y)
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		shown := ellipsis ? fit_text(fonts, pfid, size, line, w) : line
 		x := pt.content.min.x + max(w - font.text_width(fonts, pfid, size, shown), 0) * align
 		draw.text(dc, pfid, size, {x, y}, color, shown)
@@ -727,7 +727,7 @@ parse_hex_color :: proc(s: string) -> draw.Color {
 // checkbox or radio, the label of a button, the select's chosen option and arrow (or its rows for a list box), the
 // slider of a range, the swatch of a color input, the file button and names. Box background and borders are the
 // painter's. `content` and `border` (the border box) are in physical pixels, screen space.
-paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, p: ^page.Page, now: time.Tick) {
+paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, node: base.Handle, content, border: draw.Rect, cs: ^style.Computed, p: ^page.Page, now: time.Monotonic_Instant) {
 	if p == nil || p.formctl == nil || cs == nil { return }
 	app := the_app
 	fv := forms_view(app)
@@ -743,9 +743,9 @@ paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, 
 	lh := line_height_px(cs, size, scale)
 	pt := Painted{content = content, xform = xf, inv = inv, size = size, font = fid, line_h = lh, align = align_fraction(cs), frame = fv.frame}
 	pt.proj, pt.proj_inv, pt.proj_ok = painted_projection(dc, xf)
-	if fv.page_id != f.id { collections.map_alloc_clear(&fv.painted); collections.map_alloc_clear(&fv.scroll); fv.page_id = f.id }
+	if fv.page_id != f.id { collections.clear(&fv.painted); collections.clear(&fv.scroll); fv.page_id = f.id }
 	// (a picture of the page painted off the screen, a drag image: not where the pointer finds the control)
-	if !draw.offscreen_active(dc) { collections.map_alloc_set(&fv.painted, node, pt) }
+	if !draw.offscreen_active(dc) { collections.set(&fv.painted, node, pt) }
 	focused := f.focus == node && page_shows_focus(app)
 	disabled := forms.is_disabled(f, node)
 	if disabled { draw.push_alpha(dc, 0.55) }
@@ -806,7 +806,7 @@ paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, 
 			centered_text(dc, fonts, fid, size, b, pal.face_text, label, line_h = lh)
 			fl := forms.files(f, node)
 			names := "No file chosen"
-			if len(fl) == 1 { names = fl[0].name } else if len(fl) > 1 { names = (strings.concatenate(context.temp_allocator, []string{base.itoa(len(fl)), " files"}) or_else "") }
+			if len(fl) == 1 { names = fl[0].name } else if len(fl) > 1 { names = (strings.concatenate([]string{base.itoa(len(fl)), " files"}, context.temp_allocator) or_else "") }
 			draw.push_clip(dc, {{b.max.x + 6 * scale, content.min.y}, content.max})
 			centered_text(dc, fonts, fid, size, {{b.max.x + 6 * scale, content.min.y}, content.max}, fg, names, false, lh)
 			draw.pop_clip(dc)
@@ -820,7 +820,7 @@ paint_control :: proc(dc: ^draw.Context, fonts: ^font.State, fid: font.Font_Id, 
 					icon := draw.Rect{{content.max.x - room, (content.min.y + content.max.y - room) * 0.5}, {content.max.x, (content.min.y + content.max.y + room) * 0.5}}
 					picker_indicator(dc, icon, fg, t == .Time, scale)
 					pt.content.max.x = max(pt.content.min.x, pt.content.max.x - room - 4 * scale)
-					if !draw.offscreen_active(dc) { collections.map_alloc_set(&fv.painted, node, pt) }
+					if !draw.offscreen_active(dc) { collections.set(&fv.painted, node, pt) }
 				}
 				if !focused {
 					if shown := date_field_display(t, forms.value(f, node)); shown != "" {
@@ -883,7 +883,7 @@ paint_text_field :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: 
 	a, b, _ := forms.selection(f, node)
 	cpos := forms.caret(f, node)
 	cxy := caret_xy(ft, cpos, size, fid, fonts)
-	sc := collections.map_alloc_get_or_zero(&fv.scroll, node)
+	sc := (collections.get(&fv.scroll, node) or_else {})
 	w, h := content.max.x - content.min.x, content.max.y - content.min.y
 	if focused {
 		if cxy.x - sc.x > w - 2 { sc.x = cxy.x - w + 2 }
@@ -900,7 +900,7 @@ paint_text_field :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: 
 	sc.x = max(sc.x, 0)
 	sc.y = max(sc.y, 0)
 	if multiline || (ellipsis && !focused) { sc.x = 0 }   // (an ellipsis shows the start)
-	collections.map_alloc_set(&fv.scroll, node, sc)
+	collections.set(&fv.scroll, node, sc)
 	origin = multiline ? {content.min.x, content.min.y - sc.y} : {content.min.x - sc.x + line_shift(app, ft, pt), origin.y}
 
 	draw.push_clip(dc, clip)
@@ -968,7 +968,7 @@ forms_take_selection_press :: proc(app: ^App, p: ^page.Page) -> (field: base.Han
 // The offset (bytes of its edit text) of text field `h` under `pos` (window px), as a press would put the caret: where
 // text dragged over it would be dropped.
 forms_field_offset_at :: proc(app: ^App, f: ^forms.Forms, h: base.Handle, pos: [2]f32) -> (int, bool) {
-	pt, ok := collections.map_alloc_get(&forms_view(app).painted, h)
+	pt, ok := collections.get(&forms_view(app).painted, h)
 	if !ok { return 0, false }
 	ftext, origin := layout_field(app, f, h, pt)
 	return hit_text(ftext, painted_local(pt, pos) - origin, pt.size, pt.font, &app.fonts), true
@@ -985,22 +985,22 @@ Row :: struct {
 
 @(private = "file")
 select_rows :: proc(f: ^forms.Forms, sel: base.Handle) -> []Row {
-	rows := collections.array_alloc_make(context.temp_allocator, Row, 0)
+	rows := collections.array_make(Row, 0, context.temp_allocator)
 	n := dom.get(f.doc, sel)
 	if n == nil { return nil }
 	for ch := n.first_child; ch != base.NIL_HANDLE; ch = dom.get(f.doc, ch).next {
 		cn := dom.get(f.doc, ch)
 		#partial switch forms.kind_of(cn) {
-		case .Option: collections.array_alloc_append(&rows, Row{option = ch, label = forms.option_label(f, ch)})
+		case .Option: collections.append(&rows, Row{option = ch, label = forms.option_label(f, ch)})
 		case .Optgroup:
 			lbl, _ := forms.attr(cn, "label")
-			collections.array_alloc_append(&rows, Row{label = lbl})
+			collections.append(&rows, Row{label = lbl})
 			for g := cn.first_child; g != base.NIL_HANDLE; g = dom.get(f.doc, g).next {
-				if forms.kind(f, g) == .Option { collections.array_alloc_append(&rows, Row{option = g, label = forms.option_label(f, g), indent = true}) }
+				if forms.kind(f, g) == .Option { collections.append(&rows, Row{option = g, label = forms.option_label(f, g), indent = true}) }
 			}
 		}
 	}
-	return collections.array_alloc_slice(&rows)
+	return collections.to_slice(&rows)
 }
 
 @(private = "file")
@@ -1032,7 +1032,7 @@ paint_list_box :: proc(app: ^App, dc: ^draw.Context, fonts: ^font.State, fid: fo
 	rows := select_rows(f, node)
 	m := font.metrics(fonts, fid, pt.size)
 	row_h := math.ceiling((m.ascent + m.descent) * 1.25)
-	sc := collections.map_alloc_get_or_zero(&forms_view(app).scroll, node)
+	sc := (collections.get(&forms_view(app).scroll, node) or_else {})
 	first := clamp(int(sc.y), 0, max(len(rows) - 1, 0))
 	paint_rows(app, dc, fonts, fid, f, rows, first, pt.content, row_h, pt.size, fg, -1, focused, pal)
 }
@@ -1048,7 +1048,7 @@ forms_paint_overlays :: proc(app: ^App, dc: ^draw.Context, page_rect: draw.Rect)
 	fid := app.ui_font
 	if fv.popup.open {
 		pp := &fv.popup
-		pt, ok := collections.map_alloc_get(&fv.painted, pp.sel)
+		pt, ok := collections.get(&fv.painted, pp.sel)
 		if ok {
 			rows := select_rows(f, pp.sel)
 			size := pt.size
@@ -1083,7 +1083,7 @@ forms_paint_overlays :: proc(app: ^App, dc: ^draw.Context, page_rect: draw.Rect)
 		}
 	}
 	if node, msg, shown := forms.current_report(f); shown {
-		pt, ok := collections.map_alloc_get(&fv.painted, node)
+		pt, ok := collections.get(&fv.painted, node)
 		if ok && msg != "" {
 			size := 13 * scale
 			m := font.metrics(&app.fonts, fid, size)
@@ -1138,13 +1138,13 @@ dom_key :: proc(k: platform.Key, shift: bool) -> (code: u32, name: string) {
 		i := u32(k) - u32(platform.Key.A)
 		c := u8('a' + i)
 		if shift { c -= 32 }
-		return 65 + i, strings.clone_or_empty(context.temp_allocator, string([]u8{c}))
+		return 65 + i, (strings.clone(string([]u8{c}), context.temp_allocator) or_else "")
 	case .N0 ..= .N9:
 		i := u32(k) - u32(platform.Key.N0)
-		return 48 + i, strings.clone_or_empty(context.temp_allocator, string([]u8{u8('0' + i)}))
+		return 48 + i, (strings.clone(string([]u8{u8('0' + i)}), context.temp_allocator) or_else "")
 	case .F1 ..= .F12:
 		i := u32(k) - u32(platform.Key.F1)
-		return 112 + i, (strings.concatenate(context.temp_allocator, []string{"F", base.itoa(int(i) + 1)}) or_else "")
+		return 112 + i, (strings.concatenate([]string{"F", base.itoa(int(i) + 1)}, context.temp_allocator) or_else "")
 	case .Escape: return 27, "Escape"
 	case .Return: return 13, "Enter"
 	case .Tab: return 9, "Tab"
@@ -1338,7 +1338,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 			}
 			return true
 		case .V:
-			text := strings.clone_or_empty(context.temp_allocator, clip_get())
+			text := (strings.clone(clip_get(), context.temp_allocator) or_else "")
 			if page.dispatch_event(p, h, dom.Event{type = "paste", bubbles = true, cancelable = true, data = text}) {
 				forms.paste(f, h, text)
 			}
@@ -1347,7 +1347,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 		}
 	}
 	if forms.is_text_field(f, h) && shift && !ctrl && ev.key == .Insert {
-		text := strings.clone_or_empty(context.temp_allocator, clip_get())
+		text := (strings.clone(clip_get(), context.temp_allocator) or_else "")
 		if page.dispatch_event(p, h, dom.Event{type = "paste", bubbles = true, cancelable = true, data = text}) { forms.paste(f, h, text) }
 		return true
 	}
@@ -1359,7 +1359,7 @@ route_key :: proc(app: ^App, t: ^Tab, p: ^page.Page, f: ^forms.Forms, ev: platfo
 	}
 	// textarea Up/Down follow the visual (wrapped) lines
 	if forms.kind(f, h) == .Textarea && !ctrl && !alt && (ev.key == .Up || ev.key == .Down) {
-		if pt, ok := collections.map_alloc_get(&fv.painted, h); ok {
+		if pt, ok := collections.get(&fv.painted, h); ok {
 			ft, _ := layout_field(app, f, h, pt)
 			cur := caret_xy(ft, forms.caret(f, h), pt.size, pt.font, &app.fonts)
 			ny := cur.y + (ev.key == .Up ? -ft.line_h : ft.line_h) + ft.line_h * 0.5
@@ -1406,11 +1406,11 @@ ensure_list_scroll :: proc(fv: ^Forms_View, f: ^forms.Forms, h: base.Handle) {
 	for r, i in rows { if r.option != base.NIL_HANDLE && forms.option_selected(f, r.option) { sel = i } }
 	if sel < 0 { return }
 	visible := forms.display_size(f, h)
-	sc := collections.map_alloc_get_or_zero(&fv.scroll, h)
+	sc := (collections.get(&fv.scroll, h) or_else {})
 	first := int(sc.y)
 	if sel < first { first = sel } else if sel >= first + visible { first = sel - visible + 1 }
 	sc.y = f32(first)
-	collections.map_alloc_set(&fv.scroll, h, sc)
+	collections.set(&fv.scroll, h, sc)
 }
 
 ////////////////////////////////
@@ -1419,7 +1419,7 @@ ensure_list_scroll :: proc(fv: ^Forms_View, f: ^forms.Forms, h: base.Handle) {
 @(private = "file")
 open_popup :: proc(app: ^App, f: ^forms.Forms, sel: base.Handle) {
 	fv := forms_view(app)
-	pt, ok := collections.map_alloc_get(&fv.painted, sel)
+	pt, ok := collections.get(&fv.painted, sel)
 	if !ok { return }
 	rows := select_rows(f, sel)
 	hover := -1
@@ -1519,7 +1519,7 @@ forms_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.
 	if forms.kind(f, ft) != .Label { forms.focus(f, ft) }
 	caret_reset(fv)
 	app_invalidate(app, .Input)
-	pt, painted := collections.map_alloc_get(&fv.painted, ft)
+	pt, painted := collections.get(&fv.painted, ft)
 	if !painted { return true }
 	switch {
 	case forms.is_text_field(f, ft):
@@ -1554,7 +1554,7 @@ forms_pointer_down :: proc(app: ^App, t: ^Tab, ev: platform.Event, target: base.
 			rows := select_rows(f, ft)
 			m := font.metrics(&app.fonts, pt.font, pt.size)
 			row_h := math.ceiling((m.ascent + m.descent) * 1.25)
-			idx := int(collections.map_alloc_get_or_zero(&fv.scroll, ft).y) + int((painted_local(pt, ev.pos).y - pt.content.min.y) / row_h)
+			idx := int((collections.get(&fv.scroll, ft) or_else {}).y) + int((painted_local(pt, ev.pos).y - pt.content.min.y) / row_h)
 			if idx >= 0 && idx < len(rows) && rows[idx].option != base.NIL_HANDLE {
 				forms.choose_option(f, ft, rows[idx].option, extend = .Shift in ev.mods, toggle = .Ctrl in ev.mods)
 			}
@@ -1583,7 +1583,7 @@ pointer_drag :: proc(app: ^App, t: ^Tab, f: ^forms.Forms, pos: [2]f32) {
 	fv := forms_view(app)
 	press := &gesture_of(app).field
 	h := press.node
-	pt, ok := collections.map_alloc_get(&fv.painted, h)
+	pt, ok := collections.get(&fv.painted, h)
 	if !ok || dom.get(f.doc, h) == nil { press.drag = .None; return }
 	switch press.drag {
 	case .Text:
@@ -1688,9 +1688,9 @@ shell_navigate_submission :: proc(user: rawptr, p: ^page.Page, s: ^forms.Submiss
 		forms.submission_destroy(s)
 		return
 	}
-	job := memory.allocator_new(context.allocator, Post_Job)
+	job := (memory.new(Post_Job, context.allocator) or_else nil)
 	job.app, job.tab, job.from, job.sub, job.settings, job.scope = app, t, p, s, app.page_settings.forms, t.nav
-	if !forms.needs_file_reads(collections.array_alloc_slice(&s.entries)) {
+	if !forms.needs_file_reads(collections.to_slice(&s.entries)) {
 		post_work(job)
 		post_done(job)
 		return
@@ -1714,8 +1714,8 @@ post_work :: proc(data: rawptr) {
 post_done :: proc(job: ^Post_Job) {
 	defer {
 		forms.submission_destroy(job.sub)
-		memory.allocator_free_string(context.allocator, job.message)
-		memory.allocator_free_ptr(context.allocator, job)
+		memory.free(job.message, context.allocator)
+		memory.free(job, context.allocator)
 	}
 	if job.cancelled { return }
 	if !job.ok { tab_log(job.tab, .Error, job.message); set_status(job.tab, "form not sent"); return }
@@ -1763,17 +1763,17 @@ frames_take_submission :: proc(app: ^App, p: ^page.Page, s: ^forms.Submission) -
 		t := tab_of_page(app, top)
 		if t == nil { return true }
 		if why := page.navigation_allowed(p, n); why != "" { tab_log(t, .Error, why); return true }
-		if s.method == .Post && !forms.needs_file_reads(collections.array_alloc_slice(&s.entries)) {
-			if ok, msg := forms.encode_submission(s, app.page_settings.forms); !ok { tab_log(t, .Error, msg); memory.allocator_free_string(context.allocator, msg); return true }
+		if s.method == .Post && !forms.needs_file_reads(collections.to_slice(&s.entries)) {
+			if ok, msg := forms.encode_submission(s, app.page_settings.forms); !ok { tab_log(t, .Error, msg); memory.free(msg, context.allocator); return true }
 		}
 		submit_navigate(app, t, p, s)
 		return true
 	}
 	method, ctype := "", ""
 	if s.method == .Post {
-		if forms.needs_file_reads(collections.array_alloc_slice(&s.entries)) { page.log(p, .Warn, "a form with files is not sent to a frame"); return true }
+		if forms.needs_file_reads(collections.to_slice(&s.entries)) { page.log(p, .Warn, "a form with files is not sent to a frame"); return true }
 		ok, msg := forms.encode_submission(s, app.page_settings.forms)
-		defer memory.allocator_free_string(context.allocator, msg)
+		defer memory.free(msg, context.allocator)
 		if !ok { page.log(p, .Error, msg); return true }
 		method, ctype = "POST", s.content_type
 	}
@@ -1785,16 +1785,16 @@ frames_take_submission :: proc(app: ^App, p: ^page.Page, s: ^forms.Submission) -
 // shell may block).
 @(private = "file")
 open_external :: proc(app: ^App, target: string) {
-	w := memory.allocator_new(context.allocator, string)
-	w^ = strings.clone_or_empty(context.allocator, target)
+	w := (memory.new(string, context.allocator) or_else nil)
+	w^ = (strings.clone(target, context.allocator) or_else "")
 	host.run_blocking(&app.blocking, proc(data: rawptr) {
 		s := (^string)(data)
 		platform.open_url(s^)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}, proc(data: rawptr) {
 		s := (^string)(data)
-		memory.allocator_free_string(context.allocator, s^)
-		memory.allocator_free_ptr(context.allocator, s)
+		memory.free(s^, context.allocator)
+		memory.free(s, context.allocator)
 	}, w)
 }
 
@@ -1824,7 +1824,7 @@ start_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle, color: bool) 
 	f := page.page_forms(p)
 	n := dom.get(p.doc, input)
 	if n == nil { return }
-	job := memory.allocator_new(context.allocator, Picker_Job)
+	job := (memory.new(Picker_Job, context.allocator) or_else nil)
 	job.app, job.page, job.input, job.color, job.owner = app, p, input, color, active_window(app).win
 	job.multiple = forms.has_attr(n, "multiple")
 	job.max_files = app.page_settings.forms.upload_max_files
@@ -1846,10 +1846,10 @@ start_picker :: proc(app: ^App, p: ^page.Page, input: base.Handle, color: bool) 
 picker_discard :: proc(data: rawptr) {
 	job := (^Picker_Job)(data)
 	if !job.cancelled { base.forget_cleanup(job.page.scope, job.cleanup) }
-	for &fl in collections.array_alloc_slice(&job.files) { forms.file_destroy(&fl) }
-	collections.array_alloc_destroy(&job.files)
-	memory.allocator_free_string(context.allocator, job.filter)
-	memory.allocator_free_ptr(context.allocator, job)
+	for &fl in collections.to_slice(&job.files) { forms.file_destroy(&fl) }
+	collections.destroy(&job.files)
+	memory.free(job.filter, context.allocator)
+	memory.free(job, context.allocator)
 }
 
 shell_pick_files :: proc(user: rawptr, p: ^page.Page, input: base.Handle) { start_picker((^App)(user), p, input, false) }
@@ -1862,7 +1862,7 @@ forms_hex_of_srgba :: proc(c: ui.Srgba, allocator: Allocator = context.temp_allo
 	b := u8(math.round(clamp(c.b, 0, 1) * 255))
 	HEX := "0123456789abcdef"
 	buf := [7]u8{'#', HEX[r >> 4], HEX[r & 15], HEX[g >> 4], HEX[g & 15], HEX[b >> 4], HEX[b & 15]}
-	return strings.clone_or_empty(allocator, string(buf[:]))
+	return (strings.clone(string(buf[:]), allocator) or_else "")
 }
 
 @(private = "file")
@@ -1889,14 +1889,14 @@ forms_color_popover_open :: proc(app: ^App, p: ^page.Page, input: base.Handle) {
 	c := parse_hex_bytes(v)
 	srgba := ui.Srgba{f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255, 1}
 	ui.color_pick_set(&cp.pick, srgba, {.Hex, false})
-	memory.allocator_free_string(context.allocator, cp.initial)
-	cp.initial = strings.clone_or_empty(context.allocator, v)
+	memory.free(cp.initial, context.allocator)
+	cp.initial = (strings.clone(v, context.allocator) or_else "")
 	cp.open, cp.page, cp.page_id, cp.input, cp.changed = true, p, f.id, input, false
 	if p.scope != nil {
 		cp.scope = p.scope
 		cp.cleanup = base.on_close(p.scope, forms_color_popover_on_page_close, cp)
 	}
-	if pt, ok := collections.map_alloc_get(&fv.painted, input); ok {
+	if pt, ok := collections.get(&fv.painted, input); ok {
 		cp.anchor = painted_bounds(pt)
 	} else {
 		pr := active_window(app).page_rect
@@ -1964,7 +1964,7 @@ forms_color_popover_build :: proc(app: ^App) {
 		forms_color_popover_close(app, commit = false)
 		return
 	}
-	if pt, ok := collections.map_alloc_get(&fv.painted, cp.input); ok { cp.anchor = painted_bounds(pt) }
+	if pt, ok := collections.get(&fv.painted, cp.input); ok { cp.anchor = painted_bounds(pt) }
 	st := ui.current_state()
 	keys_root := st.view_keys_root
 	st.view_keys_root = 0
@@ -2011,26 +2011,26 @@ parse_hex_bytes :: proc(s: string) -> [3]u8 {
 // The dialog's filter from the `accept` attribute: extensions as given, MIME types through a small table.
 @(private = "file")
 accept_filter :: proc(accept: string) -> string {
-	patterns := collections.array_alloc_make(context.temp_allocator, string, 0)
+	patterns := collections.array_make(string, 0, context.temp_allocator)
 	rest := accept
 	for tok in strings.split_iterator(&rest, ",") {
 		t := base.ascii_lower(strings.trim_space(tok))
 		switch {
-		case strings.has_prefix(t, "."): collections.array_alloc_append(&patterns, (strings.concatenate(context.temp_allocator, []string{"*", t}) or_else ""))
-		case t == "image/*": collections.array_alloc_append(&patterns, "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg;*.ico;*.avif")
-		case t == "audio/*": collections.array_alloc_append(&patterns, "*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.opus")
-		case t == "video/*": collections.array_alloc_append(&patterns, "*.mp4;*.webm;*.mkv;*.mov;*.avi")
-		case t == "text/*": collections.array_alloc_append(&patterns, "*.txt;*.csv;*.html;*.htm;*.css;*.md")
-		case t == "application/pdf": collections.array_alloc_append(&patterns, "*.pdf")
-		case t == "application/json": collections.array_alloc_append(&patterns, "*.json")
-		case t == "text/csv": collections.array_alloc_append(&patterns, "*.csv")
-		case t == "text/plain": collections.array_alloc_append(&patterns, "*.txt")
-		case t == "image/png": collections.array_alloc_append(&patterns, "*.png")
-		case t == "image/jpeg": collections.array_alloc_append(&patterns, "*.jpg;*.jpeg")
+		case strings.has_prefix(t, "."): collections.append(&patterns, (strings.concatenate([]string{"*", t}, context.temp_allocator) or_else ""))
+		case t == "image/*": collections.append(&patterns, "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg;*.ico;*.avif")
+		case t == "audio/*": collections.append(&patterns, "*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.opus")
+		case t == "video/*": collections.append(&patterns, "*.mp4;*.webm;*.mkv;*.mov;*.avi")
+		case t == "text/*": collections.append(&patterns, "*.txt;*.csv;*.html;*.htm;*.css;*.md")
+		case t == "application/pdf": collections.append(&patterns, "*.pdf")
+		case t == "application/json": collections.append(&patterns, "*.json")
+		case t == "text/csv": collections.append(&patterns, "*.csv")
+		case t == "text/plain": collections.append(&patterns, "*.txt")
+		case t == "image/png": collections.append(&patterns, "*.png")
+		case t == "image/jpeg": collections.append(&patterns, "*.jpg;*.jpeg")
 		}
 	}
 	// the patterns ";"-joined ("" : any file); the toolkit's dialog adds "All files"
-	return (strings.join(context.allocator, collections.array_alloc_slice(&patterns), ";") or_else "")
+	return (strings.join(collections.to_slice(&patterns), ";", context.allocator) or_else "")
 }
 
 // MIME type of a file from the system (Windows: the registry's HKCR\.ext "Content Type"; elsewhere nothing to ask), else
@@ -2038,7 +2038,7 @@ accept_filter :: proc(accept: string) -> string {
 @(private = "file")
 mime_of_path :: proc(path: string) -> string {
 	if m := system_mime_of_path(path); m != "" { return m }
-	return strings.clone_or_empty(context.allocator, fetch.mime_for_extension(path))
+	return (strings.clone(fetch.mime_for_extension(path), context.allocator) or_else "")
 }
 
 @(private = "file")
@@ -2054,33 +2054,33 @@ picker_work :: proc(data: rawptr) {
 	d := platform.File_Dialog{owner = job.owner, multiple = job.multiple, all_files = true, remember_id = "input-file"}
 	filters: [1]platform.File_Filter
 	if job.filter != "" {
-		filters[0] = {name = "Accepted files", patterns = strings.split_alloc(context.temp_allocator, job.filter, ";")}
+		filters[0] = {name = "Accepted files", patterns = (strings.split(job.filter, ";", context.temp_allocator) or_else nil)}
 		d.filters = filters[:]
 	}
 	res := platform.open_file_dialog(d, context.temp_allocator)
-	if res.status != .Chosen { memory.allocator_free_all(context.temp_allocator); return }
+	if res.status != .Chosen { memory.free_all(context.temp_allocator); return }
 	job.ok = true
 	for path in res.paths {
 		if job.files.count >= job.max_files { break }
 		info, err := os.stat(path, context.temp_allocator)
 		if err != .None { continue }
 		slash := strings.last_index_any(path, "\\/")
-		collections.array_alloc_append(&job.files, forms.File{
-			path = strings.clone_or_empty(context.allocator, path), name = strings.clone_or_empty(context.allocator, path[slash + 1:]), mime = mime_of_path(path), size = info.size,
-			modified_ms = f64((info.modification_time)._nsec) / 1e6,
+		collections.append(&job.files, forms.File{
+			path = (strings.clone(path, context.allocator) or_else ""), name = (strings.clone(path[slash + 1:], context.allocator) or_else ""), mime = mime_of_path(path), size = info.size,
+			modified_ms = f64(i64(info.modification_time)) / 1e6,
 		})
 	}
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 }
 
 @(private = "file")
 picker_done :: proc(data: rawptr) {
 	job := (^Picker_Job)(data)
 	defer {
-		for &fl in collections.array_alloc_slice(&job.files) { forms.file_destroy(&fl) }
-		collections.array_alloc_destroy(&job.files)
-		memory.allocator_free_string(context.allocator, job.filter)
-		memory.allocator_free_ptr(context.allocator, job)
+		for &fl in collections.to_slice(&job.files) { forms.file_destroy(&fl) }
+		collections.destroy(&job.files)
+		memory.free(job.filter, context.allocator)
+		memory.free(job, context.allocator)
 	}
 	if job.cancelled { return }
 	p := job.page
@@ -2100,10 +2100,10 @@ picker_done :: proc(data: rawptr) {
 			page.dispatch_event(p, job.input, dom.Event{type = "change", bubbles = true})
 		}
 	} else {
-		list := collections.array_alloc_slice(&job.files)
+		list := collections.to_slice(&job.files)
 		job.files = nil   // set_files owns them now
 		forms.set_files(f, job.input, list)
-		memory.allocator_free_slice(context.allocator, list)
+		memory.free(list, context.allocator)
 	}
 	app_invalidate(job.app, .Page)
 }

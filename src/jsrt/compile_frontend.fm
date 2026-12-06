@@ -17,9 +17,8 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	rt := ctx.rt
 	span_stage(rt, .compile, true)
 	defer span_stage(rt, .compile, false)
-	arena: os.Growing_Arena
-	os.growing_arena_init(&arena, COMPILE_ARENA_BLOCK_BYTES)
-	defer os.growing_arena_destroy(&arena)
+	arena := mem.growing_arena_make(rt.allocator, COMPILE_ARENA_BLOCK_BYTES)
+	defer mem.destroy(&arena)
 	counter: Compile_Alloc
 	compile_alloc_init(&counter, &arena, rt.allocator)
 	defer compile_alloc_release(&counter)
@@ -51,7 +50,7 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	if kind == .direct_eval {
 		b := req.parent
 		n := int(b.arg_count) + int(b.var_count)
-		vds := mem.allocator_make_slice(a, fe.Eval_Parent_Var, int(n))
+		vds := (mem.make_slice(fe.Eval_Parent_Var, int(n), a) or_else nil)
 		for i in 0 ..< min(n, len(b.vardefs)) {
 			vd := b.vardefs[i]
 			vds[i] = {
@@ -63,7 +62,7 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 				is_lexical  = vd.is_lexical,
 			}
 		}
-		cvs := mem.allocator_make_slice(a, fe.Eval_Parent_Closure, int(b.closure_var_count))
+		cvs := (mem.make_slice(fe.Eval_Parent_Closure, int(b.closure_var_count), a) or_else nil)
 		for i in 0 ..< min(len(cvs), len(b.closure_vars)) {
 			cv := b.closure_vars[i]
 			cvs[i] = {
@@ -102,7 +101,7 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 	// returned for the runtime's heap to reuse instead of adding to it. The functions keep it (Bytecode_Store).
 	bytes := fe.write_object_of(res, rt_allocator(rt))
 	compile_alloc_release(&counter)
-	os.growing_arena_destroy(&arena)
+	mem.destroy(&arena)
 	return read_object_own(ctx, bytes)
 }
 
@@ -110,7 +109,7 @@ frontend_compile :: proc(ctx: ^_Pkg_Context, req: ^Compile_Request) -> Value {
 @(private = "file")
 atom_utf8_alloc :: proc(rt: ^Runtime, at: Atom, a: Allocator) -> string {
 	s := atom_utf8(rt, at)
-	b := mem.allocator_make_slice(a, u8, len(s))
+	b := (mem.make_slice(u8, len(s), a) or_else nil)
 	copy(b, s)
 	return string(b)
 }

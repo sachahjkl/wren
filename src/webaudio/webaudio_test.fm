@@ -1,14 +1,12 @@
 #module webaudio
 
+#import "base:intrinsics"
 #import "std:math"
-#import "std:sync"
 time :: #import "std:temporal"
 #import "std:testing"
 #import "wb:base"
 #import "wb:media"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 RATE :: 48000.0
 TEST_MAX_BYTES :: 1 << 30
@@ -20,7 +18,7 @@ BUSY_GRAPH_MOST_QUANTA :: 10 * BUSY_GRAPH_CALLS   // (each call waits for the en
 @(private = "file")
 near :: proc(t: ^testing.T, got, want: f32, tolerance: f32, what: string, frame: int, loc := #caller_location) -> bool {
 	if abs(got - want) <= tolerance { return true }
-	testing.expectf(t, false, "%s, frame %d: got %v, want %v", fmt.value(what), fmt.value(frame), fmt.value(got), fmt.value(want), loc = loc)
+	testing.expectf(t, false, "{}, frame {}: got {}, want {}", what, frame, got, want, loc = loc)
 	return false
 }
 
@@ -70,10 +68,10 @@ square_and_sawtooth_are_band_limited_with_the_right_shape :: proc(t: ^testing.T)
 		peak = max(peak, abs(s[i]))
 		phase := f64(i) / period
 		phase -= math.floor(phase)
-		if phase > 0.05 && phase < 0.45 { testing.expectf(t, s[i] > 0.5, "frame %d: %v in the high half", fmt.value(i), fmt.value(s[i])) }
-		if phase > 0.55 && phase < 0.95 { testing.expectf(t, s[i] < -0.5, "frame %d: %v in the low half", fmt.value(i), fmt.value(s[i])) }
+		if phase > 0.05 && phase < 0.45 { testing.expectf(t, s[i] > 0.5, "frame {}: {} in the high half", i, s[i]) }
+		if phase > 0.55 && phase < 0.95 { testing.expectf(t, s[i] < -0.5, "frame {}: {} in the low half", i, s[i]) }
 	}
-	testing.expectf(t, peak <= 1.0001, "the peak is %v", fmt.value(peak))
+	testing.expectf(t, peak <= 1.0001, "the peak is {}", peak)
 	// a high note has no partial above Nyquist: its table has few of them
 	w := wave_basic(.Square)
 	defer wave_release(w)
@@ -258,14 +256,14 @@ a_biquad_has_the_response_of_the_cookbook :: proc(t: ^testing.T) {
 	for hz, i in frequencies {
 		w := 2 * 3.14159265358979323846 * f64(hz) / RATE
 		want := reference_response((1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha, w)
-		testing.expectf(t, abs(f64(mag[i]) - want) < 1e-4, "%v Hz: %v, want %v", fmt.value(hz), fmt.value(mag[i]), fmt.value(want))
+		testing.expectf(t, abs(f64(mag[i]) - want) < 1e-4, "{} Hz: {}, want {}", hz, mag[i], want)
 	}
 	// at the cutoff the magnitude is the Q in linear terms
-	testing.expectf(t, abs(mag[2] - f32(math.pow(f64(10), 3.0 / 20))) < 1e-3, "at the cutoff: %v", fmt.value(mag[2]))
+	testing.expectf(t, abs(mag[2] - f32(math.pow(f64(10), 3.0 / 20))) < 1e-3, "at the cutoff: {}", mag[2])
 	// peaking: the gain at its centre
 	c := biquad_coefs(.Peaking, 1000, 2, 6, RATE)
 	m, _ := biquad_response(c, 1000.0 / (RATE / 2))
-	testing.expectf(t, abs(m - math.pow(f64(10), 6.0 / 20)) < 1e-6, "peaking at the centre: %v", fmt.value(m))
+	testing.expectf(t, abs(m - math.pow(f64(10), 6.0 / 20)) < 1e-6, "peaking at the centre: {}", m)
 	// outside 0..Nyquist: NaN
 	out := []f32{-1, 30000}
 	mag2, phase2: [2]f32
@@ -321,7 +319,7 @@ a_buffer_source_plays_loops_and_changes_rate :: proc(t: ^testing.T) {
 		near(t, o[300], 200.0 / 256, 1e-6, "as it is", 300)
 		near(t, o[356], 0, 0, "after the end", 356)
 		evs := take_events(g)
-		defer memory.allocator_free_slice(context.allocator, evs)
+		defer memory.free(evs, context.allocator)
 		testing.expect(t, len(evs) == 1 && evs[0].type == .Ended && evs[0].node == s, "ended, once")
 	}
 	; {
@@ -519,7 +517,7 @@ the_compressor_reduces_and_the_shaper_shapes :: proc(t: ^testing.T) {
 		p := render(g, 4800)
 		defer pcm_release(p)
 		r := node_get(g, k, .Reduction)
-		testing.expectf(t, r < -5 && r > -60, "reduction %v dB at full scale", fmt.value(r))
+		testing.expectf(t, r < -5 && r > -60, "reduction {} dB at full scale", r)
 		testing.expect(t, pcm_channel(p, 0)[10] == 0, "the look-ahead delays by 6 ms")
 		testing.expect(t, pcm_channel(p, 0)[4799] > 0)
 	}
@@ -620,7 +618,7 @@ released_nodes_leave_the_graph_once_silent :: proc(t: ^testing.T) {
 	testing.expect(t, node_of(g, s) == nil, "the source went")
 	testing.expect(t, node_of(g, gain) == nil, "the gain went with it")
 	evs := take_events(g)
-	defer memory.allocator_free_slice(context.allocator, evs)
+	defer memory.free(evs, context.allocator)
 	testing.expect_value(t, len(evs), 1)
 	// a released id can be used again
 	again := node_create(g, .Gain)
@@ -647,7 +645,7 @@ disconnecting_undoes_connecting :: proc(t: ^testing.T) {
 @(private = "file")
 wav_of :: proc(channels, rate, frames: int, sample: proc(c, i: int) -> i16) -> []u8 {
 	data_size := channels * frames * 2
-	b := memory.allocator_make_slice(context.temp_allocator, u8, int(44 + data_size))
+	b, _ := memory.make_slice(u8, int(44 + data_size), context.temp_allocator)
 	put32 :: proc(b: []u8, v: int) { b[0], b[1], b[2], b[3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24) }
 	put16 :: proc(b: []u8, v: int) { b[0], b[1] = u8(v), u8(v >> 8) }
 	copy(b, "RIFF"); put32(b[4:], 36 + data_size); copy(b[8:], "WAVEfmt ")
@@ -706,7 +704,7 @@ a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 	// the clock of the output, plus what is queued ahead (50 ms): it advances; how far in a given time depends on the machine
 	base.await(g, proc(g: ^Graph) -> bool { return graph_time(g) > CONTEXT_ADVANCES_S })
 	now := graph_time(g)
-	testing.expectf(t, now > CONTEXT_ADVANCES_S, "the context is at %v s", fmt.value(now))
+	testing.expectf(t, now > CONTEXT_ADVANCES_S, "the context is at {} s", now)
 	graph_suspend(g)
 	stopped := graph_time(g)
 	// (graph_suspend has joined the thread that moves the time: no waiting shows anything more)
@@ -720,7 +718,7 @@ a_running_context_follows_the_output_and_stops_with_it :: proc(t: ^testing.T) {
 	graph_close(g)
 	testing.expect(t, graph_state(g) == .Closed)
 	evs := take_events(g)
-	defer memory.allocator_free_slice(context.allocator, evs)
+	defer memory.free(evs, context.allocator)
 	testing.expect_value(t, len(evs), 4)     // running, suspended, running, closed
 }
 
@@ -816,15 +814,15 @@ the_page_gets_the_lock_from_a_render_thread_with_no_time_to_spare :: proc(t: ^te
 	}
 	graph_resume(g, RENDER_QUANTUM)
 	base.await(g, proc(g: ^Graph) -> bool { return graph_time(g) > 0 })   // (it runs)
-	first := sync.atomic_load(&g.frame)
-	quanta := proc(g: ^Graph, first: i64) -> i64 { return (sync.atomic_load(&g.frame) - first) / RENDER_QUANTUM }
+	first := intrinsics.atomic_load(&g.frame)
+	quanta := proc(g: ^Graph, first: i64) -> i64 { return (intrinsics.atomic_load(&g.frame) - first) / RENDER_QUANTUM }
 	calls := 0
 	for calls < BUSY_GRAPH_CALLS && quanta(g, first) < BUSY_GRAPH_MOST_QUANTA {
 		// (what a page does between two calls: it lets the lock go long enough for the render thread to take it)
-		for s := os.tick_now(); os.tick_since(s) < BUSY_GRAPH_GAP; {}
+		for s := time.monotonic_now(); time.monotonic_since(s) < BUSY_GRAPH_GAP; {}
 		live_nodes(g)
 		calls += 1
 	}
-	testing.expectf(t, calls == BUSY_GRAPH_CALLS, "%d calls of the page took %d quanta", fmt.value(calls), fmt.value(quanta(g, first)))
+	testing.expectf(t, calls == BUSY_GRAPH_CALLS, "{} calls of the page took {} quanta", calls, quanta(g, first))
 	thread_stop(g)
 }

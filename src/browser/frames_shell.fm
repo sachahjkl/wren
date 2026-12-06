@@ -34,7 +34,7 @@ lay :: #import "wb:layout"
 // The ids of the frames' views (atomic: unique in the process, beside the tabs', which stay below FRAME_TAB_IDS_FROM).
 FRAME_TAB_IDS_FROM :: 1 << 40
 @(private = "file")
-frame_tab_ids: u64 = FRAME_TAB_IDS_FROM
+frame_tab_ids: Atomic(u64)
 
 // A window's pointer and keyboard among the frames of its page (Window_Own.frames).
 Frames_Input :: struct {
@@ -48,28 +48,28 @@ frames_shell_init :: proc(app: ^App) {
 
 frames_shell_destroy :: proc(app: ^App) {
 	app.pages.frame_hooks = {}
-	collections.map_alloc_destroy(&app.frame_views)
+	collections.destroy(&app.frame_views)
 	app.frame_views = nil
-	collections.array_alloc_destroy(&app.paint_stack)
+	collections.destroy(&app.paint_stack)
 	app.paint_stack = nil
 }
 
 // The view of a frame's document (nil: a tab's document, the popup's, or not a frame).
 frame_view_of :: proc(p: ^page.Page) -> ^Page_View {
 	if p == nil { return nil }
-	fv, _ := collections.map_alloc_get(&the_app.frame_views, p)
+	fv, _ := collections.get(&the_app.frame_views, p)
 	return fv
 }
 
 @(private = "file")
 frames_attached :: proc(user: rawptr, child: ^page.Page) {
-	fv := memory.allocator_new(context.allocator, Page_View)
-	fv.tab = tab_alloc_frame(sync.atomic_add(&frame_tab_ids, 1) + 1)
+	fv := (memory.new(Page_View, context.allocator) or_else nil)
+	fv.tab = tab_alloc_frame(FRAME_TAB_IDS_FROM + frame_tab_ids.add(1) + 1)
 	fv.tab.page = child
 	fv.tab.view = fv
 	fv.tab.scope = child.scope
 	fv.scale = 1
-	collections.map_alloc_set(&the_app.frame_views, child, fv)
+	collections.set(&the_app.frame_views, child, fv)
 	base.on_close(child.scope, frame_view_closed, child)
 	page_view_attach_js(fv, child)
 	request_frames(the_app, 2)
@@ -78,16 +78,16 @@ frames_attached :: proc(user: rawptr, child: ^page.Page) {
 @(private = "file")
 frame_view_closed :: proc(data: rawptr) {
 	p := (^page.Page)(data)
-	fv, ok := collections.map_alloc_get(&the_app.frame_views, p)
+	fv, ok := collections.get(&the_app.frame_views, p)
 	if !ok { return }
-	collections.map_alloc_delete_key(&the_app.frame_views, p)
+	collections.remove(&the_app.frame_views, p)
 	page_view_forget(the_app, p)
 	page_fonts_drop(&the_app.page_render.fonts, fv.tab)
 	tab_view_destroy(fv.tab)
 	layout_destroy(&fv.tab.layout)
 	smooth_destroy(&fv.tab.smooth)
-	memory.allocator_free_ptr(context.allocator, fv.tab)
-	memory.allocator_free_ptr(context.allocator, fv)
+	memory.free(fv.tab, context.allocator)
+	memory.free(fv, context.allocator)
 }
 
 // A view's document is gone: the windows' hover and keyboard let go of it.
@@ -97,7 +97,7 @@ page_view_forget :: proc(app: ^App, p: ^page.Page) {
 		keyboard_frame_closed(&own.keyboard, p)
 	}
 	if app == nil { return }
-	for w in collections.array_alloc_slice(&app.windows) { forget(&w.own, p) }
+	for w in collections.to_slice(&app.windows) { forget(&w.own, p) }
 	forget(&app.bare.own, p)
 }
 
@@ -153,14 +153,14 @@ frames_prepare :: proc(app: ^App, t: ^Tab, viewport: draw.Vec2, scale: f32) {
 
 // The document whose layout is being painted (page_paint sets the tab's; frames push theirs).
 frames_paint_begin :: proc(p: ^page.Page) {
-	collections.array_alloc_clear(&the_app.paint_stack)
-	collections.array_alloc_append(&the_app.paint_stack, p)
+	collections.clear(&the_app.paint_stack)
+	collections.append(&the_app.paint_stack, p)
 }
 
 // Empties the paint stack: for a paint that has no live page under it (an inert document rendered on its own, such as the
 // Network tab's HTML preview: with nothing on the stack, frames_paint_content leaves every replaced box to the default
 // painter). frames_paint_begin would push a page; this pushes none.
-frames_paint_reset :: proc() { collections.array_alloc_clear(&the_app.paint_stack) }
+frames_paint_reset :: proc() { collections.clear(&the_app.paint_stack) }
 
 // The content box of a frame element: its document, painted there. False when `node` is not a frame with a document
 // ready to paint (the default painter leaves the box empty).

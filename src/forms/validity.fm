@@ -91,16 +91,16 @@ round_half_up :: proc(x: f64) -> f64 { return math.floor(x + 0.5) }
 
 @(private)
 clear_patterns :: proc(f: ^Forms) {
-	for _me0 in f.patterns.entries { if _me0.state != .Occupied do continue; k := _me0.key; re := _me0.value; memory.allocator_free_string(context.allocator, k); regex_destroy(re) }
-	collections.map_alloc_clear(&f.patterns)
+	for _me0 in f.patterns.entries { if _me0.state != .Occupied do continue; k := _me0.key; re := _me0.value; memory.free(k, context.allocator); regex_destroy(re) }
+	collections.clear(&f.patterns)
 }
 
 @(private)
 compiled_pattern :: proc(f: ^Forms, src: string) -> ^Regex {
-	if re, ok := collections.map_alloc_get(&f.patterns, src); ok { return re }
+	if re, ok := collections.get(&f.patterns, src); ok { return re }
 	if f.patterns.count >= PATTERN_CACHE_MAX { clear_patterns(f) }
 	re := regex_compile(src, f.settings.pattern_max_program)
-	collections.map_alloc_set(&f.patterns, strings.clone_or_empty(context.allocator, src), re)
+	collections.set(&f.patterns, (strings.clone(src, context.allocator) or_else ""), re)
 	return re
 }
 
@@ -269,7 +269,7 @@ validation_message :: proc(f: ^Forms, h: base.Handle, allocator: Allocator = con
 	n := element(f, h)
 	fr := f.settings.language == .French
 	c := control_peek(f, h)
-	if .Custom_Error in v || kind(f, h) == .Custom { return strings.clone_or_empty(allocator, c.custom_error) }
+	if .Custom_Error in v || kind(f, h) == .Custom { return (strings.clone(c.custom_error, allocator) or_else "") }
 	t := input_type_of(n)
 	k := kind_of(n)
 	if .Value_Missing in v {
@@ -298,7 +298,7 @@ validation_message :: proc(f: ^Forms, h: base.Handle, allocator: Allocator = con
 			if has_attr(n, "multiple") { return fr ? "Veuillez saisir une liste d'adresses e-mail séparées par des virgules." : "Please enter a comma-separated list of email addresses." }
 			val := value(f, h)
 			if strings.index_byte(val, '@') < 0 {
-				return fr ? fmt.printf_alloc(allocator, "Veuillez inclure « @ » dans l'adresse e-mail. Il manque un « @ » dans « %s ».", fmt.value(val)) : fmt.printf_alloc(allocator, "Please include an '@' in the email address. '%s' is missing an '@'.", fmt.value(val))
+				return fr ? fmt.to_string("Veuillez inclure « @ » dans l'adresse e-mail. Il manque un « @ » dans « {} ».", val, allocator = allocator) : fmt.to_string("Please include an '@' in the email address. '{}' is missing an '@'.", val, allocator = allocator)
 			}
 			return fr ? "Veuillez saisir une adresse e-mail valide." : "Please enter an email address."
 		}
@@ -306,34 +306,34 @@ validation_message :: proc(f: ^Forms, h: base.Handle, allocator: Allocator = con
 	}
 	if .Pattern_Mismatch in v {
 		if title, ok := attr(n, "title"); ok && title != "" {
-			return fr ? fmt.printf_alloc(allocator, "Veuillez respecter le format requis : %s", fmt.value(title)) : fmt.printf_alloc(allocator, "Please match the requested format: %s", fmt.value(title))
+			return fr ? fmt.to_string("Veuillez respecter le format requis : {}", title, allocator = allocator) : fmt.to_string("Please match the requested format: {}", title, allocator = allocator)
 		}
 		return fr ? "Veuillez respecter le format requis." : "Please match the requested format."
 	}
 	val := value(f, h)
 	if .Too_Long in v {
 		mx := max_length(f, h)
-		return fr ? fmt.printf_alloc(allocator, "Veuillez raccourcir ce texte à %d caractères maximum (actuellement %d).", fmt.value(mx), fmt.value(utf16_len(val))) : fmt.printf_alloc(allocator, "Please shorten this text to %d characters or less (you are currently using %d characters).", fmt.value(mx), fmt.value(utf16_len(val)))
+		return fr ? fmt.to_string("Veuillez raccourcir ce texte à {} caractères maximum (actuellement {}).", mx, utf16_len(val), allocator = allocator) : fmt.to_string("Please shorten this text to {} characters or less (you are currently using {} characters).", mx, utf16_len(val), allocator = allocator)
 	}
 	if .Too_Short in v {
 		mn := min_length(f, h)
-		return fr ? fmt.printf_alloc(allocator, "Veuillez allonger ce texte à %d caractères minimum (actuellement %d).", fmt.value(mn), fmt.value(utf16_len(val))) : fmt.printf_alloc(allocator, "Please lengthen this text to %d characters or more (you are currently using %d characters).", fmt.value(mn), fmt.value(utf16_len(val)))
+		return fr ? fmt.to_string("Veuillez allonger ce texte à {} caractères minimum (actuellement {}).", mn, utf16_len(val), allocator = allocator) : fmt.to_string("Please lengthen this text to {} characters or more (you are currently using {} characters).", mn, utf16_len(val), allocator = allocator)
 	}
 	lim := limits(f, n, t)
 	if .Range_Underflow in v && .Range_Overflow in v {
 		lo, _ := string_from_number(t, lim.min)
 		hi, _ := string_from_number(t, lim.max)
-		return fr ? fmt.printf_alloc(allocator, "La valeur doit être comprise entre %s et %s.", fmt.value(lo), fmt.value(hi)) : fmt.printf_alloc(allocator, "Value must be between %s and %s.", fmt.value(lo), fmt.value(hi))
+		return fr ? fmt.to_string("La valeur doit être comprise entre {} et {}.", lo, hi, allocator = allocator) : fmt.to_string("Value must be between {} and {}.", lo, hi, allocator = allocator)
 	}
 	if .Range_Underflow in v {
 		lo, _ := string_from_number(t, lim.min)
-		if t in DATE_LIKE { return fr ? fmt.printf_alloc(allocator, "La valeur doit être %s ou plus tard.", fmt.value(lo)) : fmt.printf_alloc(allocator, "Value must be %s or later.", fmt.value(lo)) }
-		return fr ? fmt.printf_alloc(allocator, "La valeur doit être supérieure ou égale à %s.", fmt.value(lo)) : fmt.printf_alloc(allocator, "Value must be greater than or equal to %s.", fmt.value(lo))
+		if t in DATE_LIKE { return fr ? fmt.to_string("La valeur doit être {} ou plus tard.", lo, allocator = allocator) : fmt.to_string("Value must be {} or later.", lo, allocator = allocator) }
+		return fr ? fmt.to_string("La valeur doit être supérieure ou égale à {}.", lo, allocator = allocator) : fmt.to_string("Value must be greater than or equal to {}.", lo, allocator = allocator)
 	}
 	if .Range_Overflow in v {
 		hi, _ := string_from_number(t, lim.max)
-		if t in DATE_LIKE { return fr ? fmt.printf_alloc(allocator, "La valeur doit être %s ou plus tôt.", fmt.value(hi)) : fmt.printf_alloc(allocator, "Value must be %s or earlier.", fmt.value(hi)) }
-		return fr ? fmt.printf_alloc(allocator, "La valeur doit être inférieure ou égale à %s.", fmt.value(hi)) : fmt.printf_alloc(allocator, "Value must be less than or equal to %s.", fmt.value(hi))
+		if t in DATE_LIKE { return fr ? fmt.to_string("La valeur doit être {} ou plus tôt.", hi, allocator = allocator) : fmt.to_string("Value must be {} or earlier.", hi, allocator = allocator) }
+		return fr ? fmt.to_string("La valeur doit être inférieure ou égale à {}.", hi, allocator = allocator) : fmt.to_string("Value must be less than or equal to {}.", hi, allocator = allocator)
 	}
 	if .Step_Mismatch in v {
 		x, _ := number_from_string(t, val)
@@ -343,7 +343,7 @@ validation_message :: proc(f: ^Forms, h: base.Handle, allocator: Allocator = con
 		above := below + st
 		a, _ := string_from_number(t, below)
 		b, _ := string_from_number(t, above)
-		return fr ? fmt.printf_alloc(allocator, "Veuillez saisir une valeur valide. Les deux valeurs valides les plus proches sont %s et %s.", fmt.value(a), fmt.value(b)) : fmt.printf_alloc(allocator, "Please enter a valid value. The two nearest valid values are %s and %s.", fmt.value(a), fmt.value(b))
+		return fr ? fmt.to_string("Veuillez saisir une valeur valide. Les deux valeurs valides les plus proches sont {} et {}.", a, b, allocator = allocator) : fmt.to_string("Please enter a valid value. The two nearest valid values are {} and {}.", a, b, allocator = allocator)
 	}
 	return fr ? "Valeur non valide." : "Invalid value."
 }
@@ -357,11 +357,11 @@ validation_scope :: proc(f: ^Forms, h: base.Handle) -> []base.Handle {
 	#partial switch kind(f, h) {
 	case .Form: return form_submittables(f, h)
 	case .Fieldset:
-		out := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-		for e in fieldset_elements(f, h) { if is_submittable(kind(f, e)) { collections.array_alloc_append(&out, e) } }
-		return collections.array_alloc_slice(&out)
+		out := collections.array_make(base.Handle, 0, context.temp_allocator)
+		for e in fieldset_elements(f, h) { if is_submittable(kind(f, e)) { collections.append(&out, e) } }
+		return collections.to_slice(&out)
 	}
-	out := memory.allocator_make_slice(context.temp_allocator, base.Handle, 1)
+	out := (memory.make_slice(base.Handle, 1, context.temp_allocator) or_else nil)
 	out[0] = h
 	return out
 }

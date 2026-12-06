@@ -13,12 +13,12 @@ fmt :: #import "std:format"
 @(private = "file")
 round_trip :: proc(t: ^testing.T, path, want_url: string, directory: bool = false, want_path: string = "") {
 	got := file_url_from_path(path, directory, context.temp_allocator)
-	testing.expectf(t, got == want_url, "%s -> %s, want %s", fmt.value(path), fmt.value(got), fmt.value(want_url))
+	testing.expectf(t, got == want_url, "{} -> {}, want {}", path, got, want_url)
 	u, ok := url.parse_absolute(got, context.temp_allocator)
-	testing.expectf(t, ok, "%s parses", fmt.value(got))
+	testing.expectf(t, ok, "{} parses", got)
 	back, _ := file_path_from_url(u, context.temp_allocator)
 	expect := want_path != "" ? want_path : path
-	testing.expectf(t, back == expect, "%s -> %s -> %s", fmt.value(path), fmt.value(got), fmt.value(back))
+	testing.expectf(t, back == expect, "{} -> {} -> {}", path, got, back)
 }
 
 // The system's paths: Windows' drive letters, UNC and \\?\ forms; elsewhere POSIX paths, where '\' is a name's.
@@ -64,9 +64,9 @@ listing_links_and_redirects :: proc(t: ^testing.T) {
 	base, _ := url.parse_absolute(base_url, context.temp_allocator)
 	for name in ([]string{"a b#1%.txt", "été ☃", "..x", "-"}) {
 		r, ok := url.parse(listing_href(name, false), &base, context.temp_allocator)
-		testing.expectf(t, ok, "%s resolves", fmt.value(name))
+		testing.expectf(t, ok, "{} resolves", name)
 		p, _ := file_path_from_url(r, context.temp_allocator)
-		testing.expectf(t, p == (strings.concatenate(context.temp_allocator, []string{folder, name}) or_else ""), "%s -> %s -> %s", fmt.value(name), fmt.value(r.href), fmt.value(p))
+		testing.expectf(t, p == (strings.concatenate([]string{folder, name}, context.temp_allocator) or_else ""), "{} -> {} -> {}", name, r.href, p)
 	}
 
 	testing.expect_value(t, directory_redirect_href("file", "", "/C:/site", "", "", false, false, context.temp_allocator), "file:///C:/site/")
@@ -133,18 +133,18 @@ U2 :: proc(s: string) -> url.URL {
 @(test)
 folder_listing :: proc(t: ^testing.T) {
 	dir := "build/dirlist_test"
-	_ = os.make_directory_all_err("build/dirlist_test/Sub dir")
+	_ = os.make_directory_all("build/dirlist_test/Sub dir")
 	files := []string{"b.txt", "a10.txt", "a2.txt", "x#y 1%.html", "a&b'c.txt", HIDDEN_NAME, "big.bin"}
-	for f in files { _ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{dir, "/", f}) or_else ""), transmute([]byte)string("12345")) }
-	_ = os.write_entire_file("build/dirlist_test/big.bin", memory.allocator_make_slice(context.temp_allocator, byte, 5000))
+	for f in files { _ = os.write_entire_file((strings.concatenate([]string{dir, "/", f}, context.temp_allocator) or_else ""), transmute([]byte)string("12345")) }
+	_ = os.write_entire_file("build/dirlist_test/big.bin", (memory.make_slice(byte, 5000, context.temp_allocator) or_else nil))
 	defer {
-		for f in files { _ = os.remove((strings.concatenate(context.temp_allocator, []string{dir, "/", f}) or_else "")) }
+		for f in files { _ = os.remove((strings.concatenate([]string{dir, "/", f}, context.temp_allocator) or_else "")) }
 		_ = os.remove("build/dirlist_test/Sub dir")
 		_ = os.remove(dir)
 	}
-	mark_hidden((strings.concatenate(context.temp_allocator, []string{dir, "/", HIDDEN_NAME}) or_else ""))
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	abs, _ := strings.replace_all(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{cwd, "/build/dirlist_test/"}) or_else ""), "/", FILE_SEP_STR)
+	mark_hidden((strings.concatenate([]string{dir, "/", HIDDEN_NAME}, context.temp_allocator) or_else ""))
+	cwd, _ := os.working_directory(context.temp_allocator)
+	abs, _ := strings.replace_all((strings.concatenate([]string{cwd, "/build/dirlist_test/"}, context.temp_allocator) or_else ""), "/", FILE_SEP_STR, context.temp_allocator)
 
 	s := File_Settings{max_entries = 100, folders_first = true}
 	l, st := read_directory(abs, &s)
@@ -153,13 +153,13 @@ folder_listing :: proc(t: ^testing.T) {
 	testing.expect_value(t, l.hidden, 1)
 	testing.expect_value(t, l.entries.count, 7)
 	sort_listing(&l, .Name, false, true)
-	names := memory.allocator_make_slice(context.temp_allocator, string, l.entries.count)
-	for e, i in collections.array_alloc_slice(&l.entries) { names[i] = e.name }
+	names := (memory.make_slice(string, l.entries.count, context.temp_allocator) or_else nil)
+	for e, i in collections.to_slice(&l.entries) { names[i] = e.name }
 	want := []string{"Sub dir", "a&b'c.txt", "a2.txt", "a10.txt", "b.txt", "big.bin", "x#y 1%.html"}
-	testing.expectf(t, slice_eq(names, want), "folders first, then names as Explorer sorts them: %v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(names)))))
+	testing.expectf(t, slice_eq(names, want), "folders first, then names as Explorer sorts them: {}", fmt.temp("[len={}]", len(names)))
 
 	sort_listing(&l, .Size, true, true)
-	testing.expectf(t, l.entries.data[0].name == "Sub dir" && l.entries.data[1].name == "big.bin", "largest first, the folder still leads: %v %v", fmt.value(l.entries.data[0].name), fmt.value(l.entries.data[1].name))
+	testing.expectf(t, l.entries.data[0].name == "Sub dir" && l.entries.data[1].name == "big.bin", "largest first, the folder still leads: {} {}", l.entries.data[0].name, l.entries.data[1].name)
 
 	html := directory_listing_html(abs, &l, .Size, true, context.temp_allocator)
 	testing.expect(t, strings.contains(html, `<title>Index of `), "titled")
@@ -170,8 +170,8 @@ folder_listing :: proc(t: ^testing.T) {
 	; {
 		// (Windows refuses '<' and '>' in names; other file systems reached by a share do not)
 		w := []u16{'<', 'i', '>', 0}
-		fake := Dir_Listing{entries = collections.array_alloc_make(context.temp_allocator, Dir_Entry, 0)}
-		collections.array_alloc_append(&fake.entries, Dir_Entry{name = "<i>.txt", wide = w})
+		fake := Dir_Listing{entries = collections.array_make(Dir_Entry, 0, context.temp_allocator)}
+		collections.append(&fake.entries, Dir_Entry{name = "<i>.txt", wide = w})
 		h := directory_listing_html(abs, &fake, .Name, false, context.temp_allocator)
 		testing.expect(t, strings.contains(h, `&lt;i&gt;.txt`) && strings.contains(h, `href="%3Ci%3E.txt"`) && !strings.contains(h, "<i>"), "no markup from a file name")
 	}
@@ -189,9 +189,9 @@ folder_listing :: proc(t: ^testing.T) {
 	html2 := directory_listing_html(abs, &l2, .Name, false, context.temp_allocator)
 	testing.expect(t, strings.contains(html2, "Showing 3 of 8"), "the cap is said")
 
-	_, missing := read_directory((strings.concatenate(context.temp_allocator, []string{abs, "nope", FILE_SEP_STR}) or_else ""), &s)
+	_, missing := read_directory((strings.concatenate([]string{abs, "nope", FILE_SEP_STR}, context.temp_allocator) or_else ""), &s)
 	testing.expect_value(t, missing, File_Status.Not_Found)
-	_, ast := file_attributes((strings.concatenate(context.temp_allocator, []string{abs, "nope"}) or_else ""))
+	_, ast := file_attributes((strings.concatenate([]string{abs, "nope"}, context.temp_allocator) or_else ""))
 	testing.expect_value(t, ast, File_Status.Not_Found)
 	a, ok := file_attributes(abs)
 	testing.expect(t, ok == .Ok && a.folder)

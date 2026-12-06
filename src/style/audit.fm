@@ -21,21 +21,21 @@ Audit_Entry :: struct {
 
 // Appends what `sheet` uses and the engine does not take. Every rule is visited, whatever its conditions.
 audit_sheet :: proc(e: ^Engine, sheet: ^css.Stylesheet, out: ^collections.Array(Audit_Entry), allocator: Allocator = context.allocator) {
-	for msg in collections.array_alloc_slice(&sheet.errors) { collections.array_alloc_append(out, Audit_Entry{.Parse, strings.clone_or_empty(allocator, msg)}) }
+	for msg in collections.array_to_slice(&sheet.errors) { collections.array_append(out, Audit_Entry{.Parse, (strings.clone(msg, allocator) or_else "")}) }
 	arena: base.Arena
 	_ = base.arena_init_growing(&arena)
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
 	cx := probe_context(e, a)
 	// var(): approximated by the last value each custom property gets anywhere in the sheet
-	customs := memory.allocator_new(a, Custom_Props)
-	customs.values = collections.map_alloc_make(a, string, string, 0)
+	customs := (memory.new(Custom_Props, a) or_else nil)
+	customs.values = collections.map_make(string, string, 0, a)
 	collect :: proc(rules: []^css.Rule, m: ^collections.Map(string, string), a: Allocator) {
 		for r in rules {
 			for d in r.declarations {
 				if r.kind != .Style || !strings.has_prefix(d.name, "--") { continue }
-				if wide_keyword(d.value) != .None { collections.map_alloc_delete_key(m, d.name); continue }   // guaranteed-invalid, mostly
-				collections.map_alloc_set(m, d.name, css.serialize_values(d.value, a))
+				if wide_keyword(d.value) != .None { collections.map_remove(m, d.name); continue }   // guaranteed-invalid, mostly
+				collections.map_set(m, d.name, css.serialize_values(d.value, a))
 			}
 			collect(r.nested, m, a)
 			collect(r.rules, m, a)
@@ -63,14 +63,14 @@ audit_rule :: proc(e: ^Engine, cx: ^Cx, r: ^css.Rule, out: ^collections.Array(Au
 		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
 	case .Supports:
 		if !supports_condition(e, r.supports) {
-			collections.array_alloc_append(out, Audit_Entry{.Supports_False, (strings.concatenate(allocator, []string{"@supports ", css.serialize_values(r.supports, context.temp_allocator)}) or_else "")})
+			collections.array_append(out, Audit_Entry{.Supports_False, (strings.concatenate([]string{"@supports ", css.serialize_values(r.supports, context.temp_allocator)}, allocator) or_else "")})
 		}
 		for n in r.rules { audit_rule(e, cx, n, out, allocator) }
 	case .Keyframes:
 		for k in r.keyframes { audit_declarations(e, cx, k.declarations, out, allocator) }
 	case .Import:
 		if len(r.supports) > 0 && !supports_condition(e, r.supports) {
-			collections.array_alloc_append(out, Audit_Entry{.Supports_False, (strings.concatenate(allocator, []string{"@import supports(", css.serialize_values(r.supports, context.temp_allocator), ")"}) or_else "")})
+			collections.array_append(out, Audit_Entry{.Supports_False, (strings.concatenate([]string{"@import supports(", css.serialize_values(r.supports, context.temp_allocator), ")"}, allocator) or_else "")})
 		}
 	case .Font_Face, .Layer_Statement, .Namespace, .Page, .Margin, .Property, .Position_Try, .Unknown:
 	}
@@ -82,7 +82,7 @@ audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^
 		if strings.has_prefix(d.name, "--") { continue }
 		p, sh, known := lookup_property(d.name)
 		if !known {
-			collections.array_alloc_append(out, Audit_Entry{.Unknown_Property, strings.clone_or_empty(allocator, d.name)})
+			collections.array_append(out, Audit_Entry{.Unknown_Property, (strings.clone(d.name, allocator) or_else "")})
 			continue
 		}
 		value := d.value
@@ -103,8 +103,8 @@ audit_declarations :: proc(e: ^Engine, cx: ^Cx, decls: []css.Declaration, out: ^
 		}
 		if !ok {
 			text := css.serialize_values(d.value, context.temp_allocator)
-			if value_ptr(value) != value_ptr(d.value) { text = (strings.concatenate(context.temp_allocator, []string{text, "  =>  ", css.serialize_values(value, context.temp_allocator)}) or_else "") }
-			collections.array_alloc_append(out, Audit_Entry{.Invalid_Value, (strings.concatenate(allocator, []string{d.name, ": ", text}) or_else "")})
+			if value_ptr(value) != value_ptr(d.value) { text = (strings.concatenate([]string{text, "  =>  ", css.serialize_values(value, context.temp_allocator)}, context.temp_allocator) or_else "") }
+			collections.array_append(out, Audit_Entry{.Invalid_Value, (strings.concatenate([]string{d.name, ": ", text}, allocator) or_else "")})
 		}
 	}
 }

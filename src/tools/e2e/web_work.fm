@@ -28,7 +28,7 @@
 @(private = "file")
 timer_work :: proc(delay_ms: i64) -> (w: base.Work, found: bool) {
 	now := host.now_ns(&world.loop)
-	for e in collections.array_alloc_slice(&world.loop.queue) {
+	for e in collections.to_slice(&world.loop.queue) {
 		t := base.pool_get(&world.loop.timers, e.handle)
 		if t == nil { continue }
 		left := (t.deadline - now) / MS_TO_NS
@@ -49,9 +49,9 @@ work_of_a_timer_is_the_script_that_set_it_and_what_it_scheduled :: proc(t: ^test
 		fetch("/jsload/gen?code=1").finally(function(){ setTimeout(function(){}, 100000); wrenTest.note("answered"); });
 		addEventListener("heard", function(){ setTimeout(function(){}, 50000); });
 	`, url.UNRESERVED)
-	src := testenv.url((strings.concatenate(context.temp_allocator, []string{ANOTHER_SITE, "/jsload/gen?code=", third}) or_else ""))
-	pr := open_page(t, "work", (strings.concatenate(context.temp_allocator, []string{`<!doctype html><script src="`, src, `"></script>
-		<script>setTimeout(function(){}, 400000); dispatchEvent(new Event("heard")); wrenTest.note("own");</script>`}) or_else ""), testenv.url(ADDRESS))
+	src := testenv.url((strings.concatenate([]string{ANOTHER_SITE, "/jsload/gen?code=", third}, context.temp_allocator) or_else ""))
+	pr := open_page(t, "work", (strings.concatenate([]string{`<!doctype html><script src="`, src, `"></script>
+		<script>setTimeout(function(){}, 400000); dispatchEvent(new Event("heard")); wrenTest.note("own");</script>`}, context.temp_allocator) or_else ""), testenv.url(ADDRESS))
 	wait_note(pr, "own")
 	wait_note(pr, "chained")
 	wait_note(pr, "answered")

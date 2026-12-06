@@ -35,7 +35,7 @@ site_of :: proc(address: string, allocator: Allocator = context.temp_allocator) 
 row_matches :: proc(site: Site, saved: string, kind: Match_Kind, equivalent: []string = nil) -> bool {
 	t := strings.trim_space(saved)
 	if t == "" { return false }
-	if !strings.contains(t, "://") { t = (strings.concatenate(context.temp_allocator, []string{"https://", t}) or_else "") }
+	if !strings.contains(t, "://") { t = (strings.concatenate([]string{"https://", t}, context.temp_allocator) or_else "") }
 	u, ok := url.parse_absolute(t, context.temp_allocator)
 	if !ok || (u.scheme != "https" && u.scheme != "http") || u.host == "" { return false }
 	if u.scheme == "https" && site.scheme == "http" { return false }   // an item saved for https never goes to http

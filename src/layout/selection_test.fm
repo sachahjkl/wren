@@ -13,14 +13,14 @@ fmt :: #import "std:format"
 @(private = "file")
 first_text_of :: proc(f: ^Fixture, id: string) -> base.Handle {
 	h := dom.find_by_id(f.doc, id)
-	stack := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	collections.array_alloc_append(&stack, h)
+	stack := collections.array_make(base.Handle, 0, context.temp_allocator)
+	collections.append(&stack, h)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x := (collections.pop(&stack) or_else {})
 		n := dom.get(f.doc, x)
 		if n == nil { continue }
 		if n.kind == .Text { return x }
-		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { collections.array_alloc_append(&stack, c) }
+		for c := n.last_child; c != base.NIL_HANDLE; c = dom.get(f.doc, c).prev { collections.append(&stack, c) }
 	}
 	return base.NIL_HANDLE
 }
@@ -108,7 +108,7 @@ item_ranges :: proc(t: ^testing.T) {
 words :: proc(t: ^testing.T) {
 	check :: proc(t: ^testing.T, text: string, at: int, want: string, eat: bool = false, loc := #caller_location) {
 		a, b := word_bounds(text, at, eat)
-		testing.expectf(t, text[a:b] == want, "%q at %d: got %q, want %q", fmt.value(text), fmt.value(at), fmt.value(text[a:b]), fmt.value(want), loc = loc)
+		testing.expectf(t, text[a:b] == want, "{:q} at {}: got {:q}, want {:q}", text, at, text[a:b], want, loc = loc)
 	}
 	check(t, "hello world", 2, "hello")
 	check(t, "hello world", 5, " ")

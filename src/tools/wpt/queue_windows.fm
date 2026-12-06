@@ -6,16 +6,16 @@ win :: #import "std:sys/windows"
 #import "wb:tools/tooling"
 
 // A handle of this process that no child inherits (os.pipe makes both ends inheritable).
-keep_from_children :: proc(f: ^os.File) {
+keep_from_children :: proc(f: os.File) {
 	win.SetHandleInformation(win.HANDLE(os.fd(f)), win.HANDLE_FLAG_INHERIT, 0)
 }
 
-child_process_start :: proc(cmd: []string, stdin, stdout, stderr: ^os.File) -> (os.Process, os.Error) {
+child_process_start :: proc(cmd: []string, stdin, stdout, stderr: os.File) -> (os.Process, os.Error) {
 	if len(cmd) == 0 do return {}, .Invalid_Command
 	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW), dwFlags = win.STARTF_USESTDHANDLES}
-	si.hStdInput = stdin != nil ? win.HANDLE(os.fd(stdin)) : win.GetStdHandle(win.STD_INPUT_HANDLE)
-	si.hStdOutput = stdout != nil ? win.HANDLE(os.fd(stdout)) : win.GetStdHandle(win.STD_OUTPUT_HANDLE)
-	si.hStdError = stderr != nil ? win.HANDLE(os.fd(stderr)) : win.GetStdHandle(win.STD_ERROR_HANDLE)
+	si.hStdInput = os.file_is_valid(stdin) ? win.HANDLE(os.fd(stdin)) : win.GetStdHandle(win.STD_INPUT_HANDLE)
+	si.hStdOutput = os.file_is_valid(stdout) ? win.HANDLE(os.fd(stdout)) : win.GetStdHandle(win.STD_OUTPUT_HANDLE)
+	si.hStdError = os.file_is_valid(stderr) ? win.HANDLE(os.fd(stderr)) : win.GetStdHandle(win.STD_ERROR_HANDLE)
 	if si.hStdInput != nil && si.hStdInput != win.INVALID_HANDLE_VALUE { win.SetHandleInformation(si.hStdInput, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT) }
 	if si.hStdOutput != nil && si.hStdOutput != win.INVALID_HANDLE_VALUE { win.SetHandleInformation(si.hStdOutput, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT) }
 	if si.hStdError != nil && si.hStdError != win.INVALID_HANDLE_VALUE { win.SetHandleInformation(si.hStdError, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT) }

@@ -29,11 +29,11 @@ fmt :: #import "std:format"
 // A tall page whose paragraphs say where they are, a media query on the resolution, and the count of its changes.
 @(private = "file")
 dpi_page :: proc() -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "<!doctype html><title>dpi</title><style>body{margin:0} #m{position:fixed;right:10px;top:10px;width:60px;height:30px;background:red} @media (min-resolution: 1.4dppx){#m{background:green}}</style><div id=m></div>")
-	for i in 1 ..= PARAGRAPHS { fmt.printf_builder(&b, "<p id=p%d style='margin:0;height:40px;font:16px sans-serif'>paragraph %d</p>", fmt.value(i), fmt.value(i)) }
-	strings.allocator_builder_append_string(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: 1.4dppx)');window.firstAnswer=mq.matches;window.firstWidth=matchMedia('(min-width: '+innerWidth+'px)').matches&&matchMedia('(max-width: '+innerWidth+'px)').matches?innerWidth:0;mq.addEventListener('change',()=>window.changes++)</script>")
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "<!doctype html><title>dpi</title><style>body{margin:0} #m{position:fixed;right:10px;top:10px;width:60px;height:30px;background:red} @media (min-resolution: 1.4dppx){#m{background:green}}</style><div id=m></div>")
+	for i in 1 ..= PARAGRAPHS { fmt.write(&b, "<p id=p{} style='margin:0;height:40px;font:16px sans-serif'>paragraph {}</p>", i, i) }
+	strings.builder_write_string(&b, "<script>window.changes=0;window.mq=matchMedia('(min-resolution: 1.4dppx)');window.firstAnswer=mq.matches;window.firstWidth=matchMedia('(min-width: '+innerWidth+'px)').matches&&matchMedia('(max-width: '+innerWidth+'px)').matches?innerWidth:0;mq.addEventListener('change',()=>window.changes++)</script>")
+	return strings.to_string(&b)
 }
 
 @(private = "file")
@@ -41,8 +41,8 @@ near :: proc(a, b, within: f64) -> bool { return math.absolute(a - b) <= within 
 
 @(private = "file")
 scroll_to :: proc(s: ^e2e.Session, top: int) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "scrollTo(0, %d); 'ok'", fmt.value(top)))
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "Math.round(scrollY) == %d", fmt.value(top)))
+	e2e.eval(s, fmt.temp("scrollTo(0, {}); 'ok'", top))
+	e2e.wait_js(s, fmt.temp("Math.round(scrollY) == {}", top))
 }
 
 @(private = "file") round_scroll :: proc(s: ^e2e.Session) -> f64 { return e2e.eval_f64(s, "Math.round(scrollY)") }
@@ -51,7 +51,7 @@ scroll_to :: proc(s: ^e2e.Session, top: int) {
 @(private = "file")
 to_scale :: proc(s: ^e2e.Session, scale: f64) {
 	e2e.set_window(s, {dpi = int(math.round(e2e.DPI_ONE * scale))})
-	e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "Math.abs(devicePixelRatio - %v) < %v", fmt.value(scale), fmt.value(SCALE_WITHIN)))
+	e2e.wait_js(s, fmt.temp("Math.abs(devicePixelRatio - {}) < {}", scale, SCALE_WITHIN))
 	e2e.wait_frames(s, LATE_EVENTS_FRAMES)
 }
 
@@ -101,14 +101,14 @@ window_dpi_end_to_end :: proc(t: ^testing.T) {
 		// window 1 goes to a monitor of 150 %
 		to_scale(s, base * OTHER_MONITOR)
 		b1 := e2e.window_bounds(s)
-		testing.expectf(t, near(b1.dpi_scale / base, OTHER_MONITOR, SCALE_WITHIN) && near(b1.ui_scale, b1.dpi_scale, SCALE_WITHIN) && near(b1.page_scale, b1.dpi_scale, SCALE_WITHIN), "the window that changed monitor has the new scale, its chrome and its page: dpi %v, ui %v, page %v", fmt.value(b1.dpi_scale), fmt.value(b1.ui_scale), fmt.value(b1.page_scale))
+		testing.expectf(t, near(b1.dpi_scale / base, OTHER_MONITOR, SCALE_WITHIN) && near(b1.ui_scale, b1.dpi_scale, SCALE_WITHIN) && near(b1.page_scale, b1.dpi_scale, SCALE_WITHIN), "the window that changed monitor has the new scale, its chrome and its page: dpi {}, ui {}, page {}", b1.dpi_scale, b1.ui_scale, b1.page_scale)
 		size1, _ := e2e.window_with_id(e2e.windows(s), first)
-		testing.expectf(t, near(f64(size1.width) / f64(size0.width), OTHER_MONITOR, SIZE_WITHIN) && near(f64(size1.height) / f64(size0.height), OTHER_MONITOR, SIZE_WITHIN), "its size follows in proportion: %dx%d -> %dx%d", fmt.value(size0.width), fmt.value(size0.height), fmt.value(size1.width), fmt.value(size1.height))
+		testing.expectf(t, near(f64(size1.width) / f64(size0.width), OTHER_MONITOR, SIZE_WITHIN) && near(f64(size1.height) / f64(size0.height), OTHER_MONITOR, SIZE_WITHIN), "its size follows in proportion: {}x{} -> {}x{}", size0.width, size0.height, size1.width, size1.height)
 		testing.expect_value(t, round_scroll(s), f64(SCROLLED_TOP))   // the document stays where it was scrolled to (no jump)
 		dpr := e2e.eval_f64(s, "devicePixelRatio")
-		testing.expectf(t, near(dpr, base * OTHER_MONITOR, SCALE_WITHIN), "devicePixelRatio follows: %v", fmt.value(dpr))
+		testing.expectf(t, near(dpr, base * OTHER_MONITOR, SCALE_WITHIN), "devicePixelRatio follows: {}", dpr)
 		w := e2e.eval_f64(s, "innerWidth")
-		testing.expectf(t, near(w, before_width, before_width * CSS_WIDTH_WITHIN), "the viewport keeps its CSS width (the window grew with the scale): %v -> %v", fmt.value(before_width), fmt.value(w))
+		testing.expectf(t, near(w, before_width, before_width * CSS_WIDTH_WITHIN), "the viewport keeps its CSS width (the window grew with the scale): {} -> {}", before_width, w)
 		testing.expect_value(t, e2e.eval(s, "String(changes)"), "1")   // the resolution media query's change event came once
 		testing.expect_value(t, e2e.eval(s, "getComputedStyle(m).backgroundColor"), MEDIA_QUERY_MATCHES)   // and it matches
 		e2e.shot(s, "05 window 1 after (150 %).png")
@@ -116,7 +116,7 @@ window_dpi_end_to_end :: proc(t: ^testing.T) {
 	; {
 		e2e.in_window(s, second)
 		b2 := e2e.window_bounds(s)
-		testing.expectf(t, near(b2.dpi_scale, base, SCALE_WITHIN) && near(b2.ui_scale, base, SCALE_WITHIN) && near(b2.page_scale, base, SCALE_WITHIN), "the other window keeps its own: dpi %v, ui %v, page %v", fmt.value(b2.dpi_scale), fmt.value(b2.ui_scale), fmt.value(b2.page_scale))
+		testing.expectf(t, near(b2.dpi_scale, base, SCALE_WITHIN) && near(b2.ui_scale, base, SCALE_WITHIN) && near(b2.page_scale, base, SCALE_WITHIN), "the other window keeps its own: dpi {}, ui {}, page {}", b2.dpi_scale, b2.ui_scale, b2.page_scale)
 		testing.expect_value(t, round_scroll(s), f64(SCROLLED_TOP))   // the other window's page is as it was
 		testing.expect_value(t, e2e.eval_f64(s, "devicePixelRatio"), base)
 		e2e.shot(s, "06 window 2 stayed at 100 %.png")
@@ -132,7 +132,7 @@ window_dpi_end_to_end :: proc(t: ^testing.T) {
 	e2e.move_tab(s, s.tab, second)
 	; {
 		e2e.in_window(s, second)
-		e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, "Math.abs(devicePixelRatio - %v) < %v", fmt.value(base), fmt.value(SCALE_WITHIN)))
+		e2e.wait_js(s, fmt.temp("Math.abs(devicePixelRatio - {}) < {}", base, SCALE_WITHIN))
 		testing.expect_value(t, round_scroll(s), f64(MOVED_TAB_SCROLLED_TOP))   // a tab moved to the window at the other scale takes its scale, at the same place
 	}
 	s.tab = 0

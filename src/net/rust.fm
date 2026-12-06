@@ -176,10 +176,10 @@ rust_config :: proc(c: ^Client, ca: []byte) -> Wn_Config {
 rust_init :: proc(c: ^Client) -> bool {
 	ca: []byte
 	if c.settings.extra_ca_file != "" {
-		data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(heap(), c.settings.extra_ca_file)
+		data, err := os.read_entire_file(c.settings.extra_ca_file, heap())
 		if err == .None { ca = data }
 	}
-	defer memory.allocator_free_slice(heap(), ca)
+	defer memory.free(ca, heap())
 	cfg := rust_config(c, ca)
 	c.rs = wn_net_create(&cfg, rust_notify, c)
 	return c.rs != nil
@@ -217,7 +217,7 @@ rust_begin :: proc(c: ^Client, h: base.Handle, r: ^Request) -> u32 {
 		method = raw_data(job.method), method_len = uint(len(job.method)),
 		headers = raw_data(job.headers), headers_len = uint(len(job.headers)),
 		body = raw_data(job.body), body_len = uint(len(job.body)),
-		max_body = u64(max(sync.atomic_load(&job.max_body), 0)),
+		max_body = u64(max(job.max_body.load(.Acquire), 0)),
 	}
 	r.rid = wn_net_request(c.rs, &d)
 	return r.rid == 0 ? ERROR_START_FAILED : 0
@@ -249,10 +249,10 @@ rust_drain :: proc(data: rawptr) {
 	// does not notify again while its queue is not empty, so a drain that stops early posts the next one itself
 	budget_events := max(c.settings.drain_max_events, 1)
 	budget_ns := i64(max(c.settings.drain_max_ms, 1)) * 1_000_000
-	start := os.tick_now()
+	start := time.monotonic_now()
 	handled := 0
 	for c.rs != nil {
-		if handled >= budget_events || i64(os.tick_since(start)) >= budget_ns {
+		if handled >= budget_events || i64(time.monotonic_since(start)) >= budget_ns {
 			host.post(c.loop, rust_drain, c, .Arrival)
 			return
 		}
@@ -271,8 +271,8 @@ rust_drain :: proc(data: rawptr) {
 		switch we.kind {
 		case WN_HEADERS:
 			ev.kind = .Headers
-			ev.headers = strings.clone_or_empty(heap(), string(we.headers[:we.headers_len]))
-			ev.final_url = strings.clone_or_empty(heap(), string(we.url[:we.url_len]))
+			ev.headers = (strings.clone(string(we.headers[:we.headers_len]), heap()) or_else "")
+			ev.final_url = (strings.clone(string(we.url[:we.url_len]), heap()) or_else "")
 			ev.timing = rust_timing(r.job, we.timing)
 			n := min(int(we.remote_len), len(ev.remote))
 			copy(ev.remote[:], we.remote[:n])
@@ -288,7 +288,7 @@ rust_drain :: proc(data: rawptr) {
 				free_event(&ev)
 				continue
 			}
-			ev.data = memory.allocator_make_slice(heap(), byte, int(we.data_len))
+			ev.data = (memory.make_slice(byte, int(we.data_len), heap()) or_else nil)
 			copy(ev.data, we.data[:we.data_len])
 		case WN_DONE:
 			ev.kind = .Done
@@ -341,17 +341,17 @@ rust_ws_event :: proc(c: ^Client, we: ^Wn_Event) {
 	switch we.kind - WN_WS_FIRST {
 	case 0:
 		r.kind = .Headers
-		r.headers = strings.clone_or_empty(heap(), string(we.headers[:we.headers_len]))
+		r.headers = (strings.clone(string(we.headers[:we.headers_len]), heap()) or_else "")
 	case 1:
 		r.kind = .Handshake_Failed
 	case 2:
 		r.kind = .Fragment
 		r.btype = Web_Socket_Buffer_Type(we.btype)
-		if we.data_len > 0 { r.data = memory.allocator_make_slice(heap(), byte, int(we.data_len)); copy(r.data, we.data[:we.data_len]) }
+		if we.data_len > 0 { r.data = (memory.make_slice(byte, int(we.data_len), heap()) or_else nil); copy(r.data, we.data[:we.data_len]) }
 	case 3:
 		r.kind = .Peer_Close
 		r.code = u16(we.code)
-		r.reason = strings.clone_or_empty(heap(), string(we.data[:we.data_len]))
+		r.reason = (strings.clone(string(we.data[:we.data_len]), heap()) or_else "")
 	case 4:
 		r.kind = .Write_Done
 	case 5:

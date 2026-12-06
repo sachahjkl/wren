@@ -8,11 +8,11 @@
 // navigator.onLine: is an interface other than loopback up (/sys/class/net/<if>/operstate "up", or "unknown" as
 // point-to-point links and some virtual adapters say)? True when the system does not say: offline must be certain.
 network_alive :: proc() -> bool {
-	infos, err := os.read_directory_entries_err(context.temp_allocator, "/sys/class/net")
+	infos, err := os.read_directory("/sys/class/net", context.temp_allocator)
 	if err != .None || len(infos) == 0 { return true }
 	for fi in infos {
 		if fi.name == "lo" { continue }
-		state, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, (strings.concatenate(context.temp_allocator, []string{fi.fullpath, "/operstate"}) or_else ""))
+		state, rerr := os.read_entire_file((strings.concatenate([]string{fi.fullpath, "/operstate"}, context.temp_allocator) or_else ""), context.temp_allocator)
 		if rerr != .None { continue }
 		s := strings.trim_space(string(state))
 		if s == "up" || s == "unknown" { return true }

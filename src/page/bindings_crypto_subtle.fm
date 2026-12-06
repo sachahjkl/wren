@@ -9,6 +9,7 @@
 // a worker has no pool and works on its own thread. The promise settles from a task either way.
 
 #import "std:crypto"
+#import "base:intrinsics"
 #import "std:slice"
 #import "std:sync"
 #import "wb:host"
@@ -34,14 +35,14 @@ Crypto_Key :: struct {
 
 @(private = "file")
 key_new :: proc(kind: Crypto_Kind, is_private, extractable: bool) -> ^Crypto_Key {
-	k := memory.allocator_new(context.allocator, Crypto_Key)
+	k := (memory.new(Crypto_Key, context.allocator) or_else nil)
 	k.refs, k.kind, k.is_private, k.extractable = 1, kind, is_private, extractable
 	return k
 }
 
 @(private = "file")
 key_retain :: proc(k: ^Crypto_Key) -> ^Crypto_Key {
-	sync.atomic_add(&k.refs, 1)
+	intrinsics.atomic_add(&k.refs, 1)
 	return k
 }
 
@@ -52,19 +53,19 @@ wipe :: proc(b: []byte) {
 
 @(private = "file")
 key_release :: proc(k: ^Crypto_Key) {
-	if k == nil || sync.atomic_sub(&k.refs, 1) != 1 { return }
+	if k == nil || intrinsics.atomic_sub(&k.refs, 1) != 1 { return }
 	wipe(k.value)
-	memory.allocator_free_slice(context.allocator, k.value)
-	memory.allocator_free_slice(context.allocator, k.public)
+	memory.free_slice(k.value, context.allocator)
+	memory.free_slice(k.public, context.allocator)
 	if k.rsa_private != nil {
 		subtle_rsa_private_clear(k.rsa_private)
-		memory.allocator_free_ptr(context.allocator, k.rsa_private)
+		memory.free_ptr(k.rsa_private, context.allocator)
 	}
 	if k.rsa_public != nil {
 		subtle_rsa_public_clear(k.rsa_public)
-		memory.allocator_free_ptr(context.allocator, k.rsa_public)
+		memory.free_ptr(k.rsa_public, context.allocator)
 	}
-	memory.allocator_free_ptr(context.allocator, k)
+	memory.free_ptr(k, context.allocator)
 }
 
 @(private)
@@ -130,7 +131,7 @@ curve_key :: proc(kind: Crypto_Kind, value, public_value: []byte, is_private, ex
 			defer crypto.wipe(sk[:])
 			for i in 0 ..< crypto.ED25519_SEED_SIZE { sk[i] = value[i] }
 			pub := crypto.ed25519_public_key(sk)
-			public_bytes = memory.allocator_make_slice(context.allocator, byte, crypto.ED25519_PUBLIC_KEY_SIZE)
+			public_bytes = (memory.make_slice(byte, crypto.ED25519_PUBLIC_KEY_SIZE, context.allocator) or_else nil)
 			for i in 0 ..< crypto.ED25519_PUBLIC_KEY_SIZE { public_bytes[i] = pub[i] }
 		} else if kind == .P521 {
 			if public_bytes = p521_public_of(value); public_bytes == nil { return nil }
@@ -138,11 +139,11 @@ curve_key :: proc(kind: Crypto_Kind, value, public_value: []byte, is_private, ex
 			if public_bytes = subtle_ec_public_of(kind, value); public_bytes == nil { return nil }
 		}
 		if len(public_value) > 0 && !slice.equal(public_value, public_bytes) {
-			memory.allocator_free_slice(context.allocator, public_bytes)
+			memory.free_slice(public_bytes, context.allocator)
 			return nil
 		}
 		k := key_new(kind, true, extractable)
-		k.value, k.public = slice.clone_or_nil(context.allocator, value), public_bytes
+		k.value, k.public = (slice.clone(value, context.allocator) or_else nil), public_bytes
 		return k
 	}
 	public_bytes: []byte
@@ -153,7 +154,7 @@ curve_key :: proc(kind: Crypto_Kind, value, public_value: []byte, is_private, ex
 	case .Ed25519, .X25519:
 		// (any 32 bytes: an Ed25519 value that is no point verifies nothing, a small-order X25519 one derives nothing)
 		if len(value) != 32 { return nil }
-		public_bytes = slice.clone_or_nil(context.allocator, value)
+		public_bytes = (slice.clone(value, context.allocator) or_else nil)
 	case .Secret, .RSA:
 		return nil
 	}
@@ -173,15 +174,15 @@ trim_zeros :: proc(b: []byte) -> []byte {
 @(private = "file")
 rsa_key :: proc(n, e, d, p, q, dp, dq, qi: []byte, extractable: bool) -> ^Crypto_Key {
 	if len(d) == 0 {
-		pk := memory.allocator_new(context.allocator, Subtle_Rsa_Public)
-		if !subtle_rsa_public_set_bytes(pk, trim_zeros(n), trim_zeros(e)) { memory.allocator_free_ptr(context.allocator, pk); return nil }
+		pk := (memory.new(Subtle_Rsa_Public, context.allocator) or_else nil)
+		if !subtle_rsa_public_set_bytes(pk, trim_zeros(n), trim_zeros(e)) { memory.free_ptr(pk, context.allocator); return nil }
 		k := key_new(.RSA, false, true)
 		k.rsa_public = pk
 		return k
 	}
-	sk := memory.allocator_new(context.allocator, Subtle_Rsa_Private)
+	sk := (memory.new(Subtle_Rsa_Private, context.allocator) or_else nil)
 	if !subtle_rsa_private_set_bytes(sk, trim_zeros(n), trim_zeros(e), trim_zeros(d), trim_zeros(p), trim_zeros(q), trim_zeros(dp), trim_zeros(dq), trim_zeros(qi)) {
-		memory.allocator_free_ptr(context.allocator, sk)
+		memory.free_ptr(sk, context.allocator)
 		return nil
 	}
 	return rsa_private_key(sk, extractable)
@@ -192,7 +193,7 @@ rsa_key :: proc(n, e, d, p, q, dp, dq, qi: []byte, extractable: bool) -> ^Crypto
 rsa_private_key :: proc(sk: ^Subtle_Rsa_Private, extractable: bool) -> ^Crypto_Key {
 	k := key_new(.RSA, true, extractable)
 	k.rsa_private = sk
-	k.rsa_public = memory.allocator_new(context.allocator, Subtle_Rsa_Public)
+	k.rsa_public = (memory.new(Subtle_Rsa_Public, context.allocator) or_else nil)
 	k.rsa_public^ = sk.pub
 	return k
 }
@@ -202,7 +203,7 @@ CryptoKey_importRaw :: proc(c: ^Call, kind: string, value, public_value: []u8, i
 	if !ok || k == .RSA { return 0 }
 	if k == .Secret {
 		key := key_new(.Secret, false, extractable)
-		key.value = slice.clone_or_nil(context.allocator, value)
+		key.value = (slice.clone(value, context.allocator) or_else nil)
 		return key_object(c, key)
 	}
 	return key_object(c, curve_key(k, value, public_value, is_private, extractable))
@@ -217,10 +218,10 @@ CryptoKey_publicOf :: proc(c: ^Call, key: Api_CryptoKeyData) -> u64 {
 	if !k.is_private { return 0 }
 	out := key_new(k.kind, false, true)
 	if k.kind == .RSA {
-		out.rsa_public = memory.allocator_new(context.allocator, Subtle_Rsa_Public)
+		out.rsa_public = (memory.new(Subtle_Rsa_Public, context.allocator) or_else nil)
 		out.rsa_public^ = k.rsa_public^
 	} else {
-		out.public = slice.clone_or_nil(context.allocator, k.public)
+		out.public = (slice.clone(k.public, context.allocator) or_else nil)
 	}
 	return key_object(c, out)
 }
@@ -228,7 +229,7 @@ CryptoKey_publicOf :: proc(c: ^Call, key: Api_CryptoKeyData) -> u64 {
 CryptoKey_modulusBits :: proc(c: ^Call, key: Api_CryptoKeyData) -> i32 {
 	k := key.data
 	if k.rsa_public == nil { return 0 }
-	n := memory.allocator_make_slice(context.temp_allocator, byte, k.rsa_public.size_bytes)
+	n := (memory.make_slice(byte, k.rsa_public.size_bytes, context.temp_allocator) or_else nil)
 	got := subtle_big_export(&k.rsa_public.n, n)
 	v := trim_zeros(n[:got])
 	if len(v) == 0 { return 0 }
@@ -292,25 +293,25 @@ der_read_bits :: proc(d: ^[]byte) -> (value: []byte, ok: bool) {
 
 @(private = "file")
 der_put :: proc(out: ^collections.Array(byte), tag: u8, content: []byte) {
-	collections.array_alloc_append(out, tag)
+	collections.array_append(out, tag)
 	n := len(content)
 	switch {
-	case n < 0x80: collections.array_alloc_append(out, u8(n))
-	case n < 0x100: collections.array_alloc_append_slice(out, []byte{0x81, u8(n)})
-	case n < 0x10000: collections.array_alloc_append_slice(out, []byte{0x82, u8(n >> 8), u8(n)})
-	case: collections.array_alloc_append_slice(out, []byte{0x83, u8(n >> 16), u8(n >> 8), u8(n)})
+	case n < 0x80: collections.array_append(out, u8(n))
+	case n < 0x100: collections.append_slice(out, []byte{0x81, u8(n)})
+	case n < 0x10000: collections.append_slice(out, []byte{0x82, u8(n >> 8), u8(n)})
+	case: collections.append_slice(out, []byte{0x83, u8(n >> 16), u8(n >> 8), u8(n)})
 	}
-	collections.array_alloc_append_slice(out, content)
+	collections.append_slice(out, content)
 }
 
 @(private = "file")
 der_put_int :: proc(out: ^collections.Array(byte), value: []byte) {
 	v := trim_zeros(value)
 	if len(v) == 0 || v[0] & 0x80 != 0 {
-		tmp := collections.array_alloc_make(context.temp_allocator, byte, len(v) + 1)
-		collections.array_alloc_append(&tmp, 0)
-		collections.array_alloc_append_slice(&tmp, v)
-		der_put(out, DER_INTEGER, collections.array_alloc_slice(&tmp))
+		tmp := collections.array_make(byte, len(v) + 1, context.temp_allocator)
+		collections.array_append(&tmp, 0)
+		collections.append_slice(&tmp, v)
+		der_put(out, DER_INTEGER, collections.array_to_slice(&tmp))
 		return
 	}
 	der_put(out, DER_INTEGER, v)
@@ -318,16 +319,16 @@ der_put_int :: proc(out: ^collections.Array(byte), value: []byte) {
 
 @(private = "file")
 der_put_bits :: proc(out: ^collections.Array(byte), value: []byte) {
-	tmp := collections.array_alloc_make(context.temp_allocator, byte, len(value) + 1)
-	collections.array_alloc_append(&tmp, 0)
-	collections.array_alloc_append_slice(&tmp, value)
-	der_put(out, DER_BIT_STRING, collections.array_alloc_slice(&tmp))
+	tmp := collections.array_make(byte, len(value) + 1, context.temp_allocator)
+	collections.array_append(&tmp, 0)
+	collections.append_slice(&tmp, value)
+	der_put(out, DER_BIT_STRING, collections.array_to_slice(&tmp))
 }
 
 // The AlgorithmIdentifier of `kind`.
 @(private = "file")
 der_put_algorithm :: proc(out: ^collections.Array(byte), kind: Crypto_Kind) {
-	a := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	a := collections.array_make(byte, 0, context.temp_allocator)
 	switch kind {
 	case .RSA:
 		der_put(&a, DER_OID, OID_RSA)
@@ -345,7 +346,7 @@ der_put_algorithm :: proc(out: ^collections.Array(byte), kind: Crypto_Kind) {
 	case .X25519:  der_put(&a, DER_OID, OID_X25519)
 	case .Secret:
 	}
-	der_put(out, DER_SEQUENCE, collections.array_alloc_slice(&a))
+	der_put(out, DER_SEQUENCE, collections.array_to_slice(&a))
 }
 
 // Reads an AlgorithmIdentifier: whether it is the one of `kind`.
@@ -452,11 +453,11 @@ RSA_Parts :: struct { n, e, d, p, q, dp, dq, qi: []byte }
 @(private = "file")
 rsa_parts_of :: proc(k: ^Crypto_Key) -> (parts: RSA_Parts) {
 	size := k.rsa_public.size_bytes
-	buf :: proc(size: int) -> []byte { return memory.allocator_make_slice(context.temp_allocator, byte, size) }
+	buf :: proc(size: int) -> []byte { return (memory.make_slice(byte, size, context.temp_allocator) or_else nil) }
 	parts.n = buf(size)
 	parts.n = parts.n[:subtle_big_export(&k.rsa_public.n, parts.n)]
 	e := subtle_rsa_public_e(k.rsa_public)
-	parts.e = trim_zeros(slice.clone_or_nil(context.temp_allocator, []byte{u8(e >> 24), u8(e >> 16), u8(e >> 8), u8(e)}))
+	parts.e = trim_zeros((slice.clone([]byte{u8(e >> 24), u8(e >> 16), u8(e >> 8), u8(e)}, context.temp_allocator) or_else nil))
 	if sk := k.rsa_private; sk != nil {
 		parts.d = buf(size); parts.d = parts.d[:subtle_big_export(&sk.d, parts.d)]
 		parts.p = buf(size); parts.p = parts.p[:subtle_big_export(&sk.p, parts.p)]
@@ -470,53 +471,53 @@ rsa_parts_of :: proc(k: ^Crypto_Key) -> (parts: RSA_Parts) {
 
 @(private = "file")
 spki_of :: proc(k: ^Crypto_Key) -> []byte {
-	info := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	info := collections.array_make(byte, 0, context.temp_allocator)
 	der_put_algorithm(&info, k.kind)
 	if k.kind == .RSA {
 		parts := rsa_parts_of(k)
-		seq := collections.array_alloc_make(context.temp_allocator, byte, 0)
+		seq := collections.array_make(byte, 0, context.temp_allocator)
 		der_put_int(&seq, parts.n)
 		der_put_int(&seq, parts.e)
-		bits := collections.array_alloc_make(context.temp_allocator, byte, 0)
-		der_put(&bits, DER_SEQUENCE, collections.array_alloc_slice(&seq))
-		der_put_bits(&info, collections.array_alloc_slice(&bits))
+		bits := collections.array_make(byte, 0, context.temp_allocator)
+		der_put(&bits, DER_SEQUENCE, collections.array_to_slice(&seq))
+		der_put_bits(&info, collections.array_to_slice(&bits))
 	} else {
 		der_put_bits(&info, k.public)
 	}
-	out := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	der_put(&out, DER_SEQUENCE, collections.array_alloc_slice(&info))
-	return collections.array_alloc_slice(&out)
+	out := collections.array_make(byte, 0, context.temp_allocator)
+	der_put(&out, DER_SEQUENCE, collections.array_to_slice(&info))
+	return collections.array_to_slice(&out)
 }
 
 @(private = "file")
 pkcs8_of :: proc(k: ^Crypto_Key) -> []byte {
-	body := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	body := collections.array_make(byte, 0, context.temp_allocator)
 	switch k.kind {
 	case .RSA:
 		parts := rsa_parts_of(k)
-		seq := collections.array_alloc_make(context.temp_allocator, byte, 0)
+		seq := collections.array_make(byte, 0, context.temp_allocator)
 		der_put_int(&seq, nil)
 		for x in ([8][]byte{parts.n, parts.e, parts.d, parts.p, parts.q, parts.dp, parts.dq, parts.qi}) { der_put_int(&seq, x) }
-		der_put(&body, DER_SEQUENCE, collections.array_alloc_slice(&seq))
+		der_put(&body, DER_SEQUENCE, collections.array_to_slice(&seq))
 	case .P256, .P384, .P521:
-		seq := collections.array_alloc_make(context.temp_allocator, byte, 0)
+		seq := collections.array_make(byte, 0, context.temp_allocator)
 		der_put(&seq, DER_INTEGER, []byte{1})
 		der_put(&seq, DER_OCTET_STRING, k.value)
-		bits := collections.array_alloc_make(context.temp_allocator, byte, 0)
+		bits := collections.array_make(byte, 0, context.temp_allocator)
 		der_put_bits(&bits, k.public)
-		der_put(&seq, DER_CONTEXT_1, collections.array_alloc_slice(&bits))
-		der_put(&body, DER_SEQUENCE, collections.array_alloc_slice(&seq))
+		der_put(&seq, DER_CONTEXT_1, collections.array_to_slice(&bits))
+		der_put(&body, DER_SEQUENCE, collections.array_to_slice(&seq))
 	case .Ed25519, .X25519:
 		der_put(&body, DER_OCTET_STRING, k.value)
 	case .Secret:
 	}
-	info := collections.array_alloc_make(context.temp_allocator, byte, 0)
+	info := collections.array_make(byte, 0, context.temp_allocator)
 	der_put(&info, DER_INTEGER, []byte{0})
 	der_put_algorithm(&info, k.kind)
-	der_put(&info, DER_OCTET_STRING, collections.array_alloc_slice(&body))
-	out := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	der_put(&out, DER_SEQUENCE, collections.array_alloc_slice(&info))
-	return collections.array_alloc_slice(&out)
+	der_put(&info, DER_OCTET_STRING, collections.array_to_slice(&body))
+	out := collections.array_make(byte, 0, context.temp_allocator)
+	der_put(&out, DER_SEQUENCE, collections.array_to_slice(&info))
+	return collections.array_to_slice(&out)
 }
 
 // A part of a key, if it has it. secret: whether it is what an unextractable key does not give.
@@ -571,12 +572,12 @@ CryptoKey_export :: proc(c: ^Call, key: Api_CryptoKeyData, part: string) -> ([]u
 
 CryptoKey_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -> []u8 {
 	k := key.data
-	out := collections.array_alloc_make(context.temp_allocator, byte, 0)
-	collections.array_alloc_append_slice(&out, []byte{u8(k.kind), k.is_private ? 1 : 0, k.extractable ? 1 : 0})
+	out := collections.array_make(byte, 0, context.temp_allocator)
+	collections.append_slice(&out, []byte{u8(k.kind), k.is_private ? 1 : 0, k.extractable ? 1 : 0})
 	put :: proc(out: ^collections.Array(byte), v: []byte) {
 		n := u32(len(v))
-		collections.array_alloc_append_slice(out, []byte{u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
-		collections.array_alloc_append_slice(out, v)
+		collections.append_slice(out, []byte{u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)})
+		collections.append_slice(out, v)
 	}
 	if k.kind == .RSA {
 		parts := rsa_parts_of(k)
@@ -585,7 +586,7 @@ CryptoKey_serialize :: proc(c: ^Call, key: Api_CryptoKeyData) -> []u8 {
 		put(&out, k.value)
 		put(&out, k.public)
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.array_to_slice(&out)
 }
 
 CryptoKey_deserialize :: proc(c: ^Call, data: []u8) -> u64 {
@@ -614,7 +615,7 @@ CryptoKey_deserialize :: proc(c: ^Call, data: []u8) -> u64 {
 	if !ok1 || !ok2 { return 0 }
 	if kind == .Secret {
 		k := key_new(.Secret, false, extractable)
-		k.value = slice.clone_or_nil(context.allocator, value)
+		k.value = (slice.clone(value, context.allocator) or_else nil)
 		return key_object(c, k)
 	}
 	return key_object(c, curve_key(kind, is_private ? value : public_value, public_value, is_private, extractable))
@@ -657,14 +658,14 @@ work_gcm :: proc(j: ^Crypto_Job) {
 	tag_size := j.n
 	if !aes_key_ok(j.key) || len(j.iv) == 0 || tag_size < 4 || tag_size > AES_GCM_TAG_SIZE { return }
 	if j.encrypt {
-		j.out = memory.allocator_make_slice(context.allocator, byte, len(j.data) + tag_size)
+		j.out = (memory.make_slice(byte, len(j.data) + tag_size, context.allocator) or_else nil)
 		subtle_aes_gcm_seal(j.key.value, j.iv, j.aad, j.data, j.out[:len(j.data)], j.out[len(j.data):])
 		j.ok = true
 		return
 	}
 	if len(j.data) < tag_size { return }
 	text, given := j.data[:len(j.data) - tag_size], j.data[len(j.data) - tag_size:]
-	j.out = memory.allocator_make_slice(context.allocator, byte, len(text))
+	j.out = (memory.make_slice(byte, len(text), context.allocator) or_else nil)
 	j.ok = subtle_aes_gcm_open(j.key.value, j.iv, j.aad, text, given, j.out)
 }
 
@@ -676,7 +677,7 @@ work_cbc :: proc(j: ^Crypto_Job) {
 	defer subtle_aes_clear(&ctx)
 	if j.encrypt {
 		pad := AES_BLOCK_SIZE - len(j.data) % AES_BLOCK_SIZE
-		out := memory.allocator_make_slice(context.allocator, byte, int(len(j.data) + pad))
+		out := (memory.make_slice(byte, int(len(j.data) + pad), context.allocator) or_else nil)
 		copy(out, j.data)
 		for i in len(j.data) ..< len(out) { out[i] = u8(pad) }
 		prev := j.iv
@@ -690,7 +691,7 @@ work_cbc :: proc(j: ^Crypto_Job) {
 		return
 	}
 	if len(j.data) == 0 || len(j.data) % AES_BLOCK_SIZE != 0 { return }
-	out := memory.allocator_make_slice(context.allocator, byte, len(j.data))
+	out := (memory.make_slice(byte, len(j.data), context.allocator) or_else nil)
 	prev := j.iv
 	for at := 0; at < len(out); at += AES_BLOCK_SIZE {
 		block, source := out[at:at + AES_BLOCK_SIZE], j.data[at:at + AES_BLOCK_SIZE]
@@ -703,7 +704,7 @@ work_cbc :: proc(j: ^Crypto_Job) {
 	if valid {
 		for x in out[len(out) - pad:] { if int(x) != pad { valid = false } }
 	}
-	if !valid { wipe(out); memory.allocator_free_slice(context.allocator, out); return }
+	if !valid { wipe(out); memory.free_slice(out, context.allocator); return }
 	j.out, j.ok = out[:len(out) - pad], true
 }
 
@@ -712,7 +713,7 @@ work_cbc :: proc(j: ^Crypto_Job) {
 @(private = "file")
 work_ctr :: proc(j: ^Crypto_Job) {
 	if !aes_key_ok(j.key) || len(j.iv) != AES_BLOCK_SIZE || j.n < 1 || j.n > 128 { return }
-	block := memory.allocator_make_slice(context.temp_allocator, byte, int(AES_BLOCK_SIZE))
+	block := (memory.make_slice(byte, int(AES_BLOCK_SIZE), context.temp_allocator) or_else nil)
 	copy(block, j.iv)
 	blocks := u128((len(j.data) + AES_BLOCK_SIZE - 1) / AES_BLOCK_SIZE)
 	first := len(j.data)
@@ -724,7 +725,7 @@ work_ctr :: proc(j: ^Crypto_Job) {
 		left := size - (counter & (size - 1))
 		if blocks > left { first = int(left) * AES_BLOCK_SIZE }
 	}
-	j.out = memory.allocator_make_slice(context.allocator, byte, len(j.data))
+	j.out = (memory.make_slice(byte, len(j.data), context.allocator) or_else nil)
 	ctx: Subtle_Aes_Ctx
 	subtle_aes_init(&ctx, j.key.value)
 	defer subtle_aes_clear(&ctx)
@@ -752,7 +753,7 @@ work_kw :: proc(j: ^Crypto_Job) {
 	defer crypto.wipe(block[:])
 	if j.encrypt {
 		n := len(j.data) / 8
-		out := memory.allocator_make_slice(context.allocator, byte, len(j.data) + 8)
+		out := (memory.make_slice(byte, len(j.data) + 8, context.allocator) or_else nil)
 		copy(out, IV[:])
 		copy(out[8:], j.data)
 		for round in 0 ..< 6 {
@@ -770,7 +771,7 @@ work_kw :: proc(j: ^Crypto_Job) {
 		return
 	}
 	n := len(j.data) / 8 - 1
-	out := memory.allocator_make_slice(context.allocator, byte, len(j.data))
+	out := (memory.make_slice(byte, len(j.data), context.allocator) or_else nil)
 	copy(out, j.data)
 	for round := 5; round >= 0; round -= 1 {
 		for i := n; i >= 1; i -= 1 {
@@ -783,7 +784,7 @@ work_kw :: proc(j: ^Crypto_Job) {
 			copy(r, block[8:])
 		}
 	}
-	if !crypto.constant_time_equal(out[:8], IV[:]) { wipe(out); memory.allocator_free_slice(context.allocator, out); return }
+	if !crypto.constant_time_equal(out[:8], IV[:]) { wipe(out); memory.free_slice(out, context.allocator); return }
 	// (out begins with the IV: the plaintext is moved to its start, so that the block stays the allocator's)
 	copy(out, out[8:])
 	j.out, j.ok = out[:len(out) - 8], true
@@ -795,14 +796,14 @@ work_oaep :: proc(j: ^Crypto_Job) {
 	if j.encrypt {
 		if j.key.rsa_public == nil { return }
 		size := j.key.rsa_public.size_bytes
-		j.out = memory.allocator_make_slice(context.allocator, byte, size)
+		j.out = (memory.make_slice(byte, size, context.allocator) or_else nil)
 		j.ok = subtle_rsa_encrypt_oaep(j.key.rsa_public, j.alg, j.data, j.out, j.iv)
 		return
 	}
 	if j.key.rsa_private == nil { return }
-	dst := memory.allocator_make_slice(context.allocator, byte, j.key.rsa_private.pub.size_bytes)
+	dst := (memory.make_slice(byte, j.key.rsa_private.pub.size_bytes, context.allocator) or_else nil)
 	plain, ok := subtle_rsa_decrypt_oaep(j.key.rsa_private, j.alg, j.data, dst, j.iv)
-	if !ok { wipe(dst); memory.allocator_free_slice(context.allocator, dst); return }
+	if !ok { wipe(dst); memory.free_slice(dst, context.allocator); return }
 	j.out, j.ok = dst[:len(plain)], true
 }
 
@@ -812,19 +813,19 @@ work_sign :: proc(j: ^Crypto_Job) {
 	case .Invalid:
 	case .Hmac:
 		if j.key.kind != .Secret || j.alg == .Invalid { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, digest_size(j.alg))
+		j.out = (memory.make_slice(byte, digest_size(j.alg), context.allocator) or_else nil)
 		subtle_hmac_sum(j.alg, j.out, j.data, j.key.value)
 		j.ok = true
 	case .Ecdsa:
 		if j.key.kind == .P521 {
 			if !j.key.is_private || j.alg == .Invalid { return }
-			j.out = memory.allocator_make_slice(context.allocator, byte, int(P521_SIGNATURE_BYTES))
+			j.out = (memory.make_slice(byte, int(P521_SIGNATURE_BYTES), context.allocator) or_else nil)
 			j.ok = p521_sign(j.key.value, j.alg, j.data, j.out)
 			return
 		}
 		if (j.key.kind != .P256 && j.key.kind != .P384) || !j.key.is_private || j.alg == .Invalid { return }
 		sig_len := j.key.kind == .P256 ? 64 : 96
-		j.out = memory.allocator_make_slice(context.allocator, byte, sig_len)
+		j.out = (memory.make_slice(byte, sig_len, context.allocator) or_else nil)
 		j.ok = subtle_ecdsa_sign_raw(j.key.kind, j.key.value, j.alg, j.data, j.out)
 	case .Ed25519:
 		if j.key.kind != .Ed25519 || !j.key.is_private || len(j.key.value) != crypto.ED25519_SEED_SIZE { return }
@@ -832,16 +833,16 @@ work_sign :: proc(j: ^Crypto_Job) {
 		defer crypto.wipe(sk[:])
 		for i in 0 ..< crypto.ED25519_SEED_SIZE { sk[i] = j.key.value[i] }
 		sig := crypto.ed25519_sign(sk, j.data)
-		j.out = memory.allocator_make_slice(context.allocator, byte, crypto.ED25519_SIGNATURE_SIZE)
+		j.out = (memory.make_slice(byte, crypto.ED25519_SIGNATURE_SIZE, context.allocator) or_else nil)
 		for i in 0 ..< crypto.ED25519_SIGNATURE_SIZE { j.out[i] = sig[i] }
 		j.ok = true
 	case .Pkcs1:
 		if j.key.rsa_private == nil || j.alg == .Invalid { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, j.key.rsa_private.pub.size_bytes)
+		j.out = (memory.make_slice(byte, j.key.rsa_private.pub.size_bytes, context.allocator) or_else nil)
 		j.ok = subtle_rsa_sign_pkcs1(j.key.rsa_private, j.alg, j.data, j.out)
 	case .Pss:
 		if j.key.rsa_private == nil || j.alg == .Invalid || j.n < 0 { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, j.key.rsa_private.pub.size_bytes)
+		j.out = (memory.make_slice(byte, j.key.rsa_private.pub.size_bytes, context.allocator) or_else nil)
 		j.ok = subtle_rsa_sign_pss(j.key.rsa_private, j.alg, j.n, j.data, j.out)
 	}
 }
@@ -873,7 +874,7 @@ work_verify :: proc(j: ^Crypto_Job) {
 work_agree :: proc(j: ^Crypto_Job) {
 	if j.key.kind == .P521 {
 		if j.peer.kind != .P521 || !j.key.is_private || j.peer.is_private { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, int(P521_SECRET_BYTES))
+		j.out = (memory.make_slice(byte, int(P521_SECRET_BYTES), context.allocator) or_else nil)
 		j.ok = p521_agree(j.key.value, j.peer.public, j.out)
 		return
 	}
@@ -888,11 +889,11 @@ work_derive :: proc(j: ^Crypto_Job) {
 	if j.key.kind != .Secret || j.alg == .Invalid || j.n < 0 { return }
 	if j.kind == .Pbkdf2 {
 		if j.iterations == 0 { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, j.n)
+		j.out = (memory.make_slice(byte, j.n, context.allocator) or_else nil)
 		subtle_pbkdf2(j.alg, j.key.value, j.iv, j.iterations, j.out)
 	} else {
 		if j.n > 255 * digest_size(j.alg) { return }
-		j.out = memory.allocator_make_slice(context.allocator, byte, j.n)
+		j.out = (memory.make_slice(byte, j.n, context.allocator) or_else nil)
 		subtle_hkdf(j.alg, j.iv, j.key.value, j.aad, j.out)
 	}
 	j.ok = true
@@ -903,14 +904,14 @@ work_generate :: proc(j: ^Crypto_Job) {
 	switch j.make_kind {
 	case .Secret:
 		if j.n < 1 { return }
-		value := memory.allocator_make_slice(context.allocator, byte, (j.n + 7) / 8)
+		value := (memory.make_slice(byte, (j.n + 7) / 8, context.allocator) or_else nil)
 		crypto.rand_bytes(value)
 		if j.n % 8 != 0 { value[len(value) - 1] &= u8(0xFF) << uint(8 - j.n % 8) }
 		j.made = key_new(.Secret, false, j.encrypt)
 		j.made.value = value
 	case .RSA:
-		sk := memory.allocator_new(context.allocator, Subtle_Rsa_Private)
-		if !subtle_rsa_private_generate(sk, j.n) { memory.allocator_free_ptr(context.allocator, sk); return }
+		sk := (memory.new(Subtle_Rsa_Private, context.allocator) or_else nil)
+		if !subtle_rsa_private_generate(sk, j.n) { memory.free_ptr(sk, context.allocator); return }
 		j.made = rsa_private_key(sk, j.encrypt)
 	case .P521:
 		value, public_value := p521_generate()
@@ -928,8 +929,8 @@ work_generate :: proc(j: ^Crypto_Job) {
 		crypto.rand_bytes(sk[:])
 		pub := crypto.ed25519_public_key(sk)
 		j.made = key_new(.Ed25519, true, j.encrypt)
-		j.made.value = memory.allocator_make_slice(context.allocator, byte, crypto.ED25519_SEED_SIZE)
-		j.made.public = memory.allocator_make_slice(context.allocator, byte, crypto.ED25519_PUBLIC_KEY_SIZE)
+		j.made.value = (memory.make_slice(byte, crypto.ED25519_SEED_SIZE, context.allocator) or_else nil)
+		j.made.public = (memory.make_slice(byte, crypto.ED25519_PUBLIC_KEY_SIZE, context.allocator) or_else nil)
 		for i in 0 ..< crypto.ED25519_SEED_SIZE { j.made.value[i] = sk[i] }
 		for i in 0 ..< crypto.ED25519_PUBLIC_KEY_SIZE { j.made.public[i] = pub[i] }
 	}
@@ -954,7 +955,7 @@ job_work :: proc(data: rawptr) {
 	// (a failure leaves nothing that was computed)
 	if !j.ok && j.kind != .Verify && j.out != nil {
 		wipe(j.out)
-		memory.allocator_free_slice(context.allocator, j.out)
+		memory.free_slice(j.out, context.allocator)
 		j.out = nil
 	}
 }
@@ -963,16 +964,16 @@ job_work :: proc(data: rawptr) {
 job_settle :: proc(pg: ^Page, j: ^Crypto_Job) {
 	defer {
 		wipe(j.out)
-		memory.allocator_free_slice(context.allocator, j.out)
+		memory.free_slice(j.out, context.allocator)
 		wipe(j.data)
-		memory.allocator_free_slice(context.allocator, j.data)
-		memory.allocator_free_slice(context.allocator, j.iv)
-		memory.allocator_free_slice(context.allocator, j.aad)
-		memory.allocator_free_slice(context.allocator, j.signature)
+		memory.free_slice(j.data, context.allocator)
+		memory.free_slice(j.iv, context.allocator)
+		memory.free_slice(j.aad, context.allocator)
+		memory.free_slice(j.signature, context.allocator)
 		key_release(j.key)
 		key_release(j.peer)
 		key_release(j.made)
-		memory.allocator_free_ptr(context.allocator, j)
+		memory.free_ptr(j, context.allocator)
 	}
 	if pg == nil { return }
 	pg.crypto_jobs -= 1
@@ -1011,11 +1012,11 @@ job_start :: proc(p: ^Page, j: ^Crypto_Job, heavy: bool) -> u64 {
 
 @(private = "file")
 job_new :: proc(c: ^Call, kind: Job_Kind, key, peer: ^Crypto_Key, data: []byte, iv: []byte = nil, aad: []byte = nil, signature: []byte = nil) -> ^Crypto_Job {
-	j := memory.allocator_new(context.allocator, Crypto_Job)
+	j := (memory.new(Crypto_Job, context.allocator) or_else nil)
 	j.promise, j.owner, j.kind = promise_create(c.page, c.owner), c.owner, kind
 	j.key = key != nil ? key_retain(key) : nil
 	j.peer = peer != nil ? key_retain(peer) : nil
-	j.data, j.iv, j.aad, j.signature = slice.clone_or_nil(context.allocator, data), slice.clone_or_nil(context.allocator, iv), slice.clone_or_nil(context.allocator, aad), slice.clone_or_nil(context.allocator, signature)
+	j.data, j.iv, j.aad, j.signature = (slice.clone(data, context.allocator) or_else nil), (slice.clone(iv, context.allocator) or_else nil), (slice.clone(aad, context.allocator) or_else nil), (slice.clone(signature, context.allocator) or_else nil)
 	return j
 }
 

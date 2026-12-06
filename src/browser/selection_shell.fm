@@ -175,7 +175,7 @@ start_gesture :: proc(app: ^App, t: ^Tab, ev: platform.Event) {
 	pos, ok := position_of(app, t, ev.pos)
 	#if DEBUG_INPUT {
 		n := dom.get(p.doc, pos.node)
-		debug_log(fmt.printf_alloc(context.temp_allocator, "press %v page_rect %v scroll %v -> %v %q", fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(ev.pos[0]), fmt.value(ev.pos[1]))), fmt.value("<Rect>"), fmt.value(t.scroll), fmt.value(pos), fmt.value(n != nil ? n.text : "")))
+		debug_log(fmt.temp("press {} page_rect {} scroll {} -> {} {:q}", fmt.temp("[{}, {}]", ev.pos[0], ev.pos[1]), "<Rect>", t.scroll, pos, n != nil ? n.text : ""))
 	}
 	if !ok { page.selection_clear(p); return }
 	g.owner = .Selecting
@@ -328,7 +328,7 @@ selection_preview_frame :: proc(app: ^App) {
 	t := current_tab(app)
 	g := gesture_of(app)
 	if t == nil || t.page == nil || !preview_drags(app, t) { return }
-	now := os.tick_now()
+	now := time.monotonic_now()
 	dt := autoscroll_dt(g.last_tick, now)
 	g.last_tick = now
 	port := active_window(app).page_rect
@@ -364,7 +364,7 @@ preview_possible :: proc(app: ^App, t: ^Tab) -> bool {
 
 // A frame's time for automatic scrolling: since the last one, at most AUTOSCROLL_MAX_STEP_S (the frames may have stopped).
 @(private = "file")
-autoscroll_dt :: proc(last, now: time.Tick) -> f32 { return f32(clamp(time.duration_seconds(os.tick_diff(last, now)), 0, AUTOSCROLL_MAX_STEP_S)) }
+autoscroll_dt :: proc(last, now: time.Monotonic_Instant) -> f32 { return f32(clamp(time.duration_seconds(time.monotonic_diff(last, now)), 0, AUTOSCROLL_MAX_STEP_S)) }
 
 // How fast a drag scrolls with the pointer at `m` (window pixels) and `port` the view it scrolls, in pixels a second.
 @(private = "file")
@@ -395,7 +395,7 @@ scroller_of :: proc(t: ^Tab, node: base.Handle) -> base.Handle {
 selection_shell_frame :: proc(app: ^App) {
 	wnd := active_window(app)
 	g := gesture_of(app)
-	now := os.tick_now()
+	now := time.monotonic_now()
 	dt := autoscroll_dt(g.last_tick, now)
 	g.last_tick = now
 	t := current_tab(app)
@@ -700,9 +700,9 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 	out: collections.Array(Text_Overlay)
 	if hl := sp.highlights; hl != nil {
 		if node, _, _, ok := lay.item_source(l, sp.doc, idx); ok {
-			if spans, has := collections.map_alloc_get(&hl.spans, node); has {
-				sp_slice := collections.array_alloc_slice(&spans)
-				out = collections.array_alloc_make(context.temp_allocator, Text_Overlay, len(sp_slice) + 1)
+			if spans, has := collections.get(&hl.spans, node); has {
+				sp_slice := collections.to_slice(&spans)
+				out = collections.array_make(Text_Overlay, len(sp_slice) + 1, context.temp_allocator)
 				for s in sp_slice {
 					a, b, in_item := lay.item_range(l, sp.doc, idx, {node, s.lo}, {node, s.hi})
 					if !in_item || a == b { continue }
@@ -713,28 +713,28 @@ selection_overlays :: proc(tp: ^Text_Paint) -> []Text_Overlay {
 						o.color, o.has_color = to_draw(style.settings_color(&the_app.page_settings.style, .Mark_Text, it.cs.used_scheme)), true
 						o.background = to_draw(style.settings_color(&the_app.page_settings.style, .Mark, it.cs.used_scheme))
 					}
-					collections.array_alloc_append(&out, o)
+					collections.append(&out, o)
 				}
 			}
 		}
 	}
 	if sp.on {
 		if a, b, ok := lay.item_range(l, sp.doc, idx, sp.start, sp.end); ok && lay.is_selectable(sp.doc, sp.styled, it.node) {
-			if (out.data == nil) { out = collections.array_alloc_make(context.temp_allocator, Text_Overlay, 1) }
+			if (out.data == nil) { out = collections.array_make(Text_Overlay, 1, context.temp_allocator) }
 			o := selection_paint_of(it.node)
 			o.a, o.b, o.rect, o.selection = a, b, selection_rect(tp, idx, a, b), true
-			collections.array_alloc_append(&out, o)
+			collections.append(&out, o)
 		}
 	}
 	// (currentcolor: of the next layer below, where they overlap)
-	for &o, i in collections.array_alloc_slice(&out) {
+	for &o, i in collections.to_slice(&out) {
 		if o.has_color { continue }
 		o.color = to_draw(it.cs.color)
 		for k := i - 1; k >= 0; k -= 1 {
 			if out.data[k].has_color && out.data[k].a < o.b && o.a < out.data[k].b { o.color = out.data[k].color; break }
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // Their backgrounds, each with its text-shadow, then find's matches and the selection above them (§3.6.1, §3.6.2).
@@ -777,11 +777,11 @@ Text_Part :: struct {
 // The item cut where its highlights begin and end; nil: it is whole.
 selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Text_Part {
 	if len(overlays) == 0 { return nil }
-	cuts := collections.array_alloc_make(context.temp_allocator, int, len(overlays) * 2 + 2)
-	collections.array_alloc_append_slice(&cuts, []int{0, len(tp.it.text)})
-	for o in overlays { collections.array_alloc_append_slice(&cuts, []int{o.a, o.b}) }
-	slice.sort(collections.array_alloc_slice(&cuts))
-	parts := collections.array_alloc_make(context.temp_allocator, Text_Part, cuts.count)
+	cuts := collections.array_make(int, len(overlays) * 2 + 2, context.temp_allocator)
+	collections.append_slice(&cuts, []int{0, len(tp.it.text)})
+	for o in overlays { collections.append_slice(&cuts, []int{o.a, o.b}) }
+	slice.sort(collections.to_slice(&cuts))
+	parts := collections.array_make(Text_Part, cuts.count, context.temp_allocator)
 	api := text_api(the_app)
 	at := tp.vertical ? tp.r.min.y : tp.r.min.x
 	over := tp.fi.size * PART_OVERHANG_EMS
@@ -812,9 +812,9 @@ selection_text_parts :: proc(tp: ^Text_Paint, overlays: []Text_Overlay) -> []Tex
 			if hp.has_stroke { p.ink.stroke = to_draw(hp.stroke) }
 			if hp.has_stroke_width { p.ink.width = hp.stroke_width * tp.l.scale }
 		}
-		collections.array_alloc_append(&parts, p)
+		collections.append(&parts, p)
 	}
-	return collections.array_alloc_slice(&parts)
+	return collections.to_slice(&parts)
 }
 
 // The lines of kind `line`: of the boxes that decorate the item, in the color of what is over them, then of each highlight, in the order of its layer (§3.6.3).

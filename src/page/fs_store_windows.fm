@@ -5,6 +5,6 @@
 
 @(private)
 fs_file_truncate :: proc(f: ^os.File, size: i64) -> bool {
-	if f == nil || !f.open { return false }
-	return windows.file_truncate(windows.Handle(f.handle), size)
+	if f == nil || f.kind == .Closed { return false }
+	return os.truncate(f^, size) == .None
 }

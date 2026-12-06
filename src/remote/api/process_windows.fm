@@ -49,8 +49,8 @@ identity_of :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) 
 // `wren ctl`) names nobody.
 same_process :: proc(recorded, now: Identity) -> bool {
 	if recorded.created == 0 || recorded.image == "" || recorded.created != now.created { return false }
-	a, _ := strings.replace_all(context.temp_allocator, recorded.image, "/", `\`)
-	b, _ := strings.replace_all(context.temp_allocator, now.image, "/", `\`)
+	a, _ := strings.replace_all(recorded.image, "/", `\`, context.temp_allocator)
+	b, _ := strings.replace_all(now.image, "/", `\`, context.temp_allocator)
 	return strings.equal_fold(a, b)
 }
 
@@ -73,19 +73,19 @@ process_stacks :: proc(pid: int, minidump: string = "") -> (text: string, ok: bo
 @(private)
 quote_arg :: proc(s: string) -> string {
 	if s != "" && !strings.contains_any(s, " \t\"") { return s }
-	return (strings.concatenate(context.temp_allocator, []string{`"`, strings.trim_right(s, `\`), `"`}) or_else "")
+	return (strings.concatenate([]string{`"`, strings.trim_right(s, `\`), `"`}, context.temp_allocator) or_else "")
 }
 
 // The command line of `args`. The program as Windows spells a path: CreateProcessW does not find a relative one written with forward slashes (error 2).
 @(private)
 command_line :: proc(args: []string) -> string {
-	line := strings.allocator_builder_make(context.temp_allocator)
+	line := strings.builder_make(0, context.temp_allocator)
 	for a, i in args {
-		if i > 0 { strings.allocator_builder_append_byte(&line, ' ') }
-		program, _ := strings.replace_all(context.temp_allocator, a, "/", `\`)
-		strings.allocator_builder_append_string(&line, quote_arg(i == 0 ? program : a))
+		if i > 0 { strings.builder_write_byte(&line, ' ') }
+		program, _ := strings.replace_all(a, "/", `\`, context.temp_allocator)
+		strings.builder_write_string(&line, quote_arg(i == 0 ? program : a))
 	}
-	return strings.allocator_builder_to_string(&line)
+	return strings.to_string(&line)
 }
 
 // Starts `args` (args[0] the program). err "": started.
@@ -113,7 +113,7 @@ process_start :: proc(args: []string, o: Start_Options = Start_Options{}) -> (p:
 	if !win.CreateProcessW(nil, wline, nil, nil, win.BOOL(redirected), flags, block, cwd, &si, &pi) {
 		code := win.GetLastError()
 		process_release(&p)
-		return {}, 0, fmt.printf_alloc(context.temp_allocator, "error %d", fmt.value(code))
+		return {}, 0, fmt.temp("error {}", code)
 	}
 	win.CloseHandle(pi.hThread)
 	p.handle = pi.hProcess
@@ -139,32 +139,32 @@ output_of_child :: proc(o: Output, read: ^win.HANDLE) -> win.HANDLE {
 // This process's environment with `over` on it: UTF-16, each "NAME=value" ended by a zero, a zero at the end.
 @(private = "file")
 environment_block :: proc(over: []string) -> [^]u16 {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	name_of :: proc(v: string) -> string { i := strings.index_byte(v[1:], '='); return i < 0 ? v : v[:i + 1] }   // (a name of the system's may begin with =)
 	vars, _ := os.environ_list(context.temp_allocator)
 	outer: for v in vars {
 		for n in over { if strings.equal_fold(name_of(v), name_of(n)) { continue outer } }
-		strings.allocator_builder_append_string(&b, v); strings.allocator_builder_append_byte(&b, 0)
+		strings.builder_write_string(&b, v); strings.builder_write_byte(&b, 0)
 	}
-	for n in over { if !strings.has_suffix(n, "=") { strings.allocator_builder_append_string(&b, n); strings.allocator_builder_append_byte(&b, 0) } }
-	strings.allocator_builder_append_byte(&b, 0)
-	return raw_data(win.utf8_to_utf16(strings.allocator_builder_to_string(&b), context.temp_allocator))
+	for n in over { if !strings.has_suffix(n, "=") { strings.builder_write_string(&b, n); strings.builder_write_byte(&b, 0) } }
+	strings.builder_write_byte(&b, 0)
+	return raw_data(win.utf8_to_utf16(strings.to_string(&b), context.temp_allocator))
 }
 
 // What the program wrote to its pipes since the last look, without waiting (the program may go on, and what it started may hold the pipes for ever).
 process_output :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) -> (out, err: string) {
 	drain :: proc(pipe: win.HANDLE, allocator: Allocator = context.allocator) -> string {
 		if pipe == nil { return "" }
-		b := strings.allocator_builder_make(allocator)
+		b := strings.builder_make(0, allocator)
 		for {
 			there: win.DWORD
 			if !win.PeekNamedPipe(pipe, nil, 0, nil, &there, nil) || there == 0 { break }
-			chunk := memory.allocator_make_slice(context.temp_allocator, byte, int(there))
+			chunk := (memory.make_slice(byte, int(there), context.temp_allocator) or_else nil)
 			n: win.DWORD
 			if !win.ReadFile(pipe, raw_data(chunk), there, &n, nil) || n == 0 { break }
-			strings.allocator_builder_append_bytes(&b, chunk[:n])
+			strings.builder_write_bytes(&b, chunk[:n])
 		}
-		return strings.allocator_builder_to_string(&b)
+		return strings.to_string(&b)
 	}
 	return drain(p.out, allocator), drain(p.err, allocator)
 }

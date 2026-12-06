@@ -76,15 +76,15 @@ io_vt := Object_VTable{name = "IntersectionObserver", destroy = proc(p: ^Page, d
 	io_clear_queue(p, io)
 	if p.web != nil {
 		list := &p.web.observers.intersection
-		for x, i in collections.array_alloc_slice(list) { if x == io { collections.array_alloc_ordered_remove(list, i); break } }
+		for x, i in collections.array_to_slice(list) { if x == io { collections.ordered_remove(list, i); break } }
 		observers_refresh(p)
 	}
-	collections.array_alloc_destroy(&io.targets)
-	collections.array_alloc_destroy(&io.queue)
-	memory.allocator_free_string(context.allocator, io.margin_text)
-	memory.allocator_free_string(context.allocator, io.scroll_text)
-	memory.allocator_free_slice(context.allocator, io.thresholds)
-	memory.allocator_free_ptr(context.allocator, io)
+	collections.array_destroy(&io.targets)
+	collections.array_destroy(&io.queue)
+	memory.free_string(io.margin_text, context.allocator)
+	memory.free_string(io.scroll_text, context.allocator)
+	memory.free_slice(io.thresholds, context.allocator)
+	memory.free_ptr(io, context.allocator)
 }}
 
 @(private)
@@ -95,14 +95,14 @@ intersection_observer_of :: proc(c: ^Call, h: u64) -> ^Intersection_Observer {
 
 @(private)
 io_clear_targets :: proc(p: ^Page, io: ^Intersection_Observer) {
-	if !p.closed && p.doc != nil { for t in collections.array_alloc_slice(&io.targets) { dom.unpin(p.doc, t.node) } }
-	collections.array_alloc_clear(&io.targets)
+	if !p.closed && p.doc != nil { for t in collections.array_to_slice(&io.targets) { dom.unpin(p.doc, t.node) } }
+	collections.array_clear(&io.targets)
 }
 
 @(private)
 io_clear_queue :: proc(p: ^Page, io: ^Intersection_Observer) {
-	if !p.closed && p.doc != nil { for r in collections.array_alloc_slice(&io.queue) { dom.unpin(p.doc, r.target) } }
-	collections.array_alloc_clear(&io.queue)
+	if !p.closed && p.doc != nil { for r in collections.array_to_slice(&io.queue) { dom.unpin(p.doc, r.target) } }
+	collections.array_clear(&io.queue)
 	io.taken = 0
 }
 
@@ -110,7 +110,7 @@ io_clear_queue :: proc(p: ^Page, io: ^Intersection_Observer) {
 // text is the serialization the attribute gives: four sides, each as a number and its unit.
 @(private)
 parse_margin :: proc(text: string) -> (sides: [4]Io_Length, canonical: string, ok: bool) {
-	parts := strings.fields_alloc(context.temp_allocator, text)
+	parts := (strings.fields(text, context.temp_allocator) or_else nil)
 	if len(parts) == 0 || len(parts) > 4 { return }
 	got: [4]Io_Length
 	for part, i in parts {
@@ -141,13 +141,13 @@ parse_margin :: proc(text: string) -> (sides: [4]Io_Length, canonical: string, o
 	case 2: got[2], got[3] = got[0], got[1]
 	case 3: got[3] = got[1]
 	}
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for s, i in got {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ' ') }
+		if i > 0 { strings.builder_write_byte(&b, ' ') }
 		v := s.v == 0 ? 0 : s.v   // -0 serializes as 0
-		fmt.printf_builder(&b, "%v%s", fmt.value(v), fmt.value(s.pct ? "%" : "px"))
+		fmt.write(&b, "{}{}", v, s.pct ? "%" : "px")
 	}
-	return got, strings.clone_or_empty(context.allocator, strings.allocator_builder_to_string(&b)), true
+	return got, (strings.clone(strings.to_string(&b), context.allocator) or_else ""), true
 }
 
 IntersectionObserver_create :: proc(c: ^Call, notify: u32, user: i32, root: u64, root_margin: string, scroll_margin: string, thresholds: []u8) -> (u64, Api_Error) {
@@ -156,20 +156,20 @@ IntersectionObserver_create :: proc(c: ^Call, notify: u32, user: i32, root: u64,
 	if !ok { return 0, fail(c, .Syntax, "Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.") }
 	scroll, stext, sok := parse_margin(scroll_margin)
 	if !sok {
-		memory.allocator_free_string(context.allocator, mtext)
+		memory.free_string(mtext, context.allocator)
 		return 0, fail(c, .Syntax, "Failed to construct 'IntersectionObserver': scrollMargin must be specified in pixels or percent.")
 	}
-	io := memory.allocator_new(context.allocator, Intersection_Observer)
+	io := (memory.new(Intersection_Observer, context.allocator) or_else nil)
 	io.page, io.instance, io.notify, io.user = c.page, c.owner, notify, u32(user)
 	io.margin, io.scroll, io.margin_text, io.scroll_text = margin, scroll, mtext, stext
-	io.thresholds = memory.allocator_make_slice(context.allocator, f64, len(thresholds) / 8)
+	io.thresholds = (memory.make_slice(f64, len(thresholds) / 8, context.allocator) or_else nil)
 	for i in 0 ..< len(io.thresholds) {
 		bits: u64
 		for k in 0 ..< 8 { bits |= u64(thresholds[i * 8 + k]) << (8 * uint(k)) }
 		io.thresholds[i] = transmute(f64)bits
 	}
 	slice.sort(io.thresholds)
-	if len(io.thresholds) == 0 { io.thresholds = memory.allocator_make_slice(context.allocator, f64, 1) }
+	if len(io.thresholds) == 0 { io.thresholds = (memory.make_slice(f64, 1, context.allocator) or_else nil) }
 	if root != 0 {
 		if n := lookup_Node(c, root); n != nil && (n.kind == .Element || n.kind == .Document) {
 			io.root, io.root_element = H(root), n.kind == .Element   // (the script's observer holds the root's wrapper, which pins it)
@@ -177,7 +177,7 @@ IntersectionObserver_create :: proc(c: ^Call, notify: u32, user: i32, root: u64,
 	}
 	h := object_create(c.page, &io_vt, io, c.owner)
 	io.self = h
-	collections.array_alloc_append(&c.page.web.observers.intersection, io)
+	collections.array_append(&c.page.web.observers.intersection, io)
 	return h, .None
 }
 
@@ -195,9 +195,9 @@ IntersectionObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Elemen
 	io := intersection_observer_of(c, observer)
 	if io == nil { return fail(c, .Invalid_Handle, "not an IntersectionObserver") }
 	h := H(target.handle)
-	for t in collections.array_alloc_slice(&io.targets) { if t.node == h { return .None } }
+	for t in collections.array_to_slice(&io.targets) { if t.node == h { return .None } }
 	if !dom.pin(c.page.doc, h) { return fail(c, .Invalid_Handle, "not a live Element") }
-	collections.array_alloc_append(&io.targets, Io_Target{node = h, index = -1})
+	collections.array_append(&io.targets, Io_Target{node = h, index = -1})
 	c.page.web.observers.io_target_serial += 1
 	c.page.web.io_active, c.page.web.io_pending = true, true
 	return .None
@@ -207,9 +207,9 @@ IntersectionObserver_unobserve :: proc(c: ^Call, observer: u64, target: Api_Elem
 	io := intersection_observer_of(c, observer)
 	if io == nil { return }
 	h := H(target.handle)
-	for t, i in collections.array_alloc_slice(&io.targets) {
+	for t, i in collections.array_to_slice(&io.targets) {
 		if t.node != h { continue }
-		collections.array_alloc_ordered_remove(&io.targets, i)
+		collections.ordered_remove(&io.targets, i)
 		dom.unpin(c.page.doc, h)
 		break
 	}
@@ -235,8 +235,8 @@ IntersectionObserver_observed :: proc(c: ^Call, observer: u64) -> u32 {
 IntersectionObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8 {
 	io := intersection_observer_of(c, observer)
 	if io == nil { return nil }
-	b := collections.array_alloc_make(context.temp_allocator, u8, int(IO_RECORD_SIZE * io.queue.count))
-	for &r in collections.array_alloc_slice(&io.queue) {
+	b := collections.array_make(u8, int(IO_RECORD_SIZE * io.queue.count), context.temp_allocator)
+	for &r in collections.array_to_slice(&io.queue) {
 		put_u64(&b, u64(r.target))
 		put_u64(&b, transmute(u64)r.time)
 		put_u64(&b, transmute(u64)r.ratio)
@@ -247,7 +247,7 @@ IntersectionObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8 {
 		for v in r.intersect { put_u64(&b, transmute(u64)v) }
 	}
 	io.taken = io.queue.count
-	return collections.array_alloc_slice(&b)
+	return collections.array_to_slice(&b)
 }
 
 // The engine made the entries it took: they leave the queue (and the pins of their targets go).
@@ -256,7 +256,7 @@ IntersectionObserver_release :: proc(c: ^Call, observer: u64) {
 	if io == nil { return }
 	n := min(io.taken, io.queue.count)
 	for i in 0 ..< n { dom.unpin(c.page.doc, io.queue.data[i].target) }
-	collections.array_alloc_remove_range(&io.queue, 0, n)
+	collections.remove_range(&io.queue, 0, n)
 	io.taken = 0
 }
 
@@ -321,7 +321,7 @@ io_update :: proc(p: ^Page, f: ^Obs_Frame, io: ^Intersection_Observer, time: f64
 	}
 	root = io_grow(root, io.margin)
 	root_connected := io.root == base.NIL_HANDLE || dom.is_connected(d, io.root)
-	for &t in collections.array_alloc_slice(&io.targets) {
+	for &t in collections.array_to_slice(&io.targets) {
 		g := obs_geometry(f, t.node)
 		// HTML "is rendered": connected, with a box, and inside its root element
 		rendered := dom.is_connected(d, t.node) && root_connected && g.ok &&
@@ -343,7 +343,7 @@ io_update :: proc(p: ^Page, f: ^Obs_Frame, io: ^Intersection_Observer, time: f64
 		if intersecting { rec.flags |= 1; rec.intersect = io_rect_values(inter) }
 		if rendered || io.root == base.NIL_HANDLE { rec.flags |= 4; rec.root = io_rect_values(root) }
 		dom.pin(d, t.node)
-		collections.array_alloc_append(&io.queue, rec)
+		collections.array_append(&io.queue, rec)
 		queued = true
 	}
 	return
@@ -373,7 +373,7 @@ intersection_observers_update :: proc(p: ^Page) {
 	time := page_now_ms(p)
 	queued := false
 	// (no script runs here: the list cannot change under the loop)
-	for io in collections.array_alloc_slice(&w.observers.intersection) {
+	for io in collections.array_to_slice(&w.observers.intersection) {
 		if io.targets.count > 0 && io_update(p, &f, io, time) { queued = true }
 	}
 	w.observers.io_key = key
@@ -390,9 +390,9 @@ io_deliver :: proc(p: ^Page, _: rawptr) {
 	if p == nil || p.closed || p.web == nil { return }
 	w := p.web
 	w.observers.io_task = false
-	handles := collections.array_alloc_make(context.temp_allocator, u64, w.observers.intersection.count)
-	for io in collections.array_alloc_slice(&w.observers.intersection) { if io.queue.count > 0 && io.targets.count > 0 { collections.array_alloc_append(&handles, io.self) } }
-	for h in collections.array_alloc_slice(&handles) {
+	handles := collections.array_make(u64, w.observers.intersection.count, context.temp_allocator)
+	for io in collections.array_to_slice(&w.observers.intersection) { if io.queue.count > 0 && io.targets.count > 0 { collections.array_append(&handles, io.self) } }
+	for h in collections.array_to_slice(&handles) {
 		io := (^Intersection_Observer)(object_data(p, h, &io_vt))
 		if io == nil || io.queue.count == 0 { continue }
 		inst := instance_by_index(p, io.instance)

@@ -25,13 +25,13 @@ prefs_page :: #import "trame:prefs_page"
 
 @(private = "file")
 answer_line :: proc(id: int, value: string) -> string {
-	return (strings.concatenate(context.temp_allocator, []string{REMOTE_ANSWER, `{"t":"string","v":`, value, `,"ok":1,"id":`, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(id)), `}`}) or_else "")
+	return (strings.concatenate([]string{REMOTE_ANSWER, `{"t":"string","v":`, value, `,"ok":1,"id":`, fmt.temp("{}", id), `}`}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
 reset_remote :: proc() {
 	r := &the_app.remote
-	memory.allocator_free_string(context.allocator, r.sync_text); memory.allocator_free_string(context.allocator, r.stash_text)
+	memory.free(r.sync_text, context.allocator); memory.free(r.stash_text, context.allocator)
 	r^ = {}
 }
 
@@ -42,7 +42,7 @@ only_marked_lines_are_answers :: proc(t: ^testing.T) {
 	testing.expect(t, !remote_take_console("hello", 1))
 	testing.expect(t, !remote_take_console(`{"id":1}`, 1))
 	testing.expect(t, remote_take_console(answer_line(1, `"x"`), 1), "a marked line never reaches the console")
-	testing.expect(t, remote_take_console((strings.concatenate(context.temp_allocator, []string{REMOTE_ANSWER, "not json"}) or_else ""), 1))
+	testing.expect(t, remote_take_console((strings.concatenate([]string{REMOTE_ANSWER, "not json"}, context.temp_allocator) or_else ""), 1))
 	the_app.remote.active = false
 	testing.expect(t, !remote_take_console(answer_line(1, `"x"`), 1), "with no remote control, a page's line is a page's line")
 }
@@ -75,7 +75,7 @@ an_answer_counts_for_its_own_tab_and_its_first_time_only :: proc(t: ^testing.T) 
 	testing.expect(t, strings.contains(r.stash_text, `"first"`), r.stash_text)
 
 	// and nothing is kept when nothing is starting
-	memory.allocator_free_string(context.allocator, r.stash_text); r.stash_text, r.stash_id, r.start_id = "", 0, 0
+	memory.free(r.stash_text, context.allocator); r.stash_text, r.stash_id, r.start_id = "", 0, 0
 	testing.expect(t, remote_take_console(answer_line(9, `"late"`), 1))
 	testing.expect_value(t, r.stash_id, 0)
 }
@@ -85,10 +85,10 @@ an_op_waiting_in_another_tab_is_left_alone :: proc(t: ^testing.T) {
 	defer reset_remote()
 	r := &the_app.remote
 	r.active = true
-	op := memory.allocator_new(context.allocator, Remote_Op)
+	op := (memory.new(Remote_Op, context.allocator) or_else nil)
 	op.kind, op.eval_id, op.tab = .Eval, 12, 1
-	collections.array_alloc_append(&r.ops, op)
-	defer { collections.array_alloc_destroy(&r.ops); memory.allocator_free_ptr(context.allocator, op) }
+	collections.append(&r.ops, op)
+	defer { collections.destroy(&r.ops); memory.free(op, context.allocator) }
 	testing.expect(t, remote_take_console(answer_line(12, `"forged by tab 2"`), 2))
 	testing.expect_value(t, r.ops.count, 1)   // still waiting for its own tab's answer
 }
@@ -109,17 +109,17 @@ a_value_is_one_json_value_on_one_line :: proc(t: ^testing.T) {
 		`0`, `-1`, `1.5`, `-0.25e+10`, `1E3`, `"a"`, `""`, `"a\"b\\c\/d\b\f\n\r\t\u00e9\uD83D"`, `"é€😀"`, `null`, `true`, `false`,
 		`[]`, `{}`, `[1,2,3]`, `{"a":1}`, `{"a":[{"b":null},"c"],"d":{}}`, `[ 1 , 2 ]`, `{ "a" : 1 }`, `"\u2028"`,
 	}
-	for s in good { testing.expectf(t, json_value_line(s), "%q is JSON", fmt.value(s)) }
+	for s in good { testing.expectf(t, json_value_line(s), "{:q} is JSON", s) }
 	bad := []string{
 		``, ` `, "1\n", "\n1", "1\r", "\t1", "[1,\n2]", "\"a\nb\"", "\"a\tb\"", "\"a\x01b\"", "\"\x7f\"" + "\x00",
 		"1\n{\"id\":999,\"result\":{\"x\":1}}", `1 2`, `1,2`, `{"a":1}{"b":2}`, `{"a":1} x`, `[1,]`, `{"a":1,}`, `{a:1}`, `{'a':1}`, `'x'`,
 		`01`, `+1`, `.5`, `1.`, `1e`, `1e+`, `-`, `--1`, `NaN`, `Infinity`, `-Infinity`, `undefined`, `tru`, `nul`, `"abc`, `"\x"`, `"\u12"`, `"\u12g4"`,
 		`[`, `{`, `{"a"`, `{"a":`, `{"a":1`, `[1`, `/* c */1`, `1 // c`, "\"\xff\"", "\"\xc3\"", "\xef\xbb\xbf1",
 	}
-	for s in bad { testing.expectf(t, !json_value_line(s), "%q is not one JSON value on one line", fmt.value(s)) }
-	deep := (strings.concatenate(context.temp_allocator, []string{strings.repeat_alloc(context.temp_allocator, "[", 600), strings.repeat_alloc(context.temp_allocator, "]", 600)}) or_else "")
+	for s in bad { testing.expectf(t, !json_value_line(s), "{:q} is not one JSON value on one line", s) }
+	deep := (strings.concatenate([]string{(strings.repeat("[", 600, context.temp_allocator) or_else ""), (strings.repeat("]", 600, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 	testing.expect(t, !json_value_line(deep), "nesting is bounded")
-	ok := (strings.concatenate(context.temp_allocator, []string{strings.repeat_alloc(context.temp_allocator, "[", 100), strings.repeat_alloc(context.temp_allocator, "]", 100)}) or_else "")
+	ok := (strings.concatenate([]string{(strings.repeat("[", 100, context.temp_allocator) or_else ""), (strings.repeat("]", 100, context.temp_allocator) or_else "")}, context.temp_allocator) or_else "")
 	testing.expect(t, json_value_line(ok))
 }
 
@@ -180,13 +180,13 @@ scaling_a_picture_averages_what_a_pixel_covers :: proc(t: ^testing.T) {
 		0, 100, 0, 255, 100, 100, 0, 255,
 	}
 	out, w, h := scale_rgba(src, 2, 2, 0.5)
-	defer memory.allocator_free_slice(context.allocator, out)
+	defer memory.free(out, context.allocator)
 	testing.expect_value(t, w, 1)
 	testing.expect_value(t, h, 1)
 	testing.expect_value(t, out[0], 50)
 	testing.expect_value(t, out[1], 50)
 	up, uw, uh := scale_rgba(src, 2, 2, 2)
-	defer memory.allocator_free_slice(context.allocator, up)
+	defer memory.free(up, context.allocator)
 	testing.expect_value(t, uw, 4)
 	testing.expect_value(t, uh, 4)
 	testing.expect_value(t, up[(3 * 4 + 3) * 4], 100)   // the far corner is the source's
@@ -205,7 +205,7 @@ a_scaled_capture_is_encoded_from_the_scaled_picture :: proc(t: ^testing.T) {
 		rep := capture_reply(&op, src, {2, 2})
 		testing.expect_value(t, rep.code, 0)
 		w := sc == 2 ? 4 : 1
-		testing.expectf(t, contains_all(rep.result, {fmt.printf_alloc(context.temp_allocator, `"width":%d`, fmt.value(w)), fmt.printf_alloc(context.temp_allocator, `"height":%d`, fmt.value(w))}), "scale %v: %s", fmt.value(sc), fmt.value(rep.result))
+		testing.expectf(t, contains_all(rep.result, {fmt.temp(`"width":{}`, w), fmt.temp(`"height":{}`, w)}), "scale {}: {}", sc, rep.result)
 	}
 }
 
@@ -240,7 +240,7 @@ keep_lists_name_the_parts_to_leave_alone :: proc(t: ^testing.T) {
 	keep, bad := keep_parse(json.String("tabs, data"))
 	testing.expect_value(t, keep, Keep{.Tabs, .Data})
 	testing.expect_value(t, bad, "")
-	arr := json.Array{allocator = context.temp_allocator}
+	arr := json.array_make(0, context.temp_allocator)
 	_ = json.array_append(&arr, json.String("prefs"))
 	_ = json.array_append(&arr, json.String("window"))
 	_ = json.array_append(&arr, json.String("history"))
@@ -249,7 +249,7 @@ keep_lists_name_the_parts_to_leave_alone :: proc(t: ^testing.T) {
 	testing.expect_value(t, bad, "")
 	_, bad = keep_parse(json.String("tabs,cookies"))
 	testing.expect_value(t, bad, "cookies")
-	arr.count = 0
+	collections.clear(&arr.items)
 	_ = json.array_append(&arr, json.Integer(3))
 	_, bad = keep_parse(arr)
 	testing.expect(t, bad != "")
@@ -365,7 +365,7 @@ session_round_trip :: proc(t: ^testing.T) {
 		testing.expect_value(t, urls[2], "file:///C:/x.html")
 	}
 	// addresses that cannot be written are left out, and `current` follows its tab
-	text = session_serialize({"", "https://a/\nb", strings.repeat_alloc(context.temp_allocator, "x", 50), "https://kept/"}, 3, 40)
+	text = session_serialize({"", "https://a/\nb", (strings.repeat("x", 50, context.temp_allocator) or_else ""), "https://kept/"}, 3, 40)
 	urls, cur, ok = session_parse(text, 100, 1024)
 	testing.expect(t, ok)
 	testing.expect_value(t, len(urls), 1)
@@ -387,10 +387,10 @@ session_damaged_files :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(urls), 1)
 	testing.expect_value(t, cur, 0)
 	// the tab count is capped
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "wren-session 1\n")
-	for _ in 0 ..< 50 { strings.allocator_builder_append_string(&sb, "tab https://a/\n") }
-	urls, _, _ = session_parse(strings.allocator_builder_to_string(&sb), 10, 1024)
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "wren-session 1\n")
+	for _ in 0 ..< 50 { strings.builder_write_string(&sb, "tab https://a/\n") }
+	urls, _, _ = session_parse(strings.to_string(&sb), 10, 1024)
 	testing.expect_value(t, len(urls), 10)
 	// a header and nothing else: a session with no tab
 	urls, cur, ok = session_parse("wren-session 1\n", 10, 1024)
@@ -407,21 +407,21 @@ settings_pages_name_registered_preferences :: proc(t: ^testing.T) {
 	p := config.prefs_make()
 	defer config.prefs_destroy(&p)
 	register_all_prefs(&p)
-	pages := collections.map_alloc_make(context.temp_allocator, string, bool, 0)
-	named := collections.map_alloc_make(context.temp_allocator, string, string, 0)
+	pages := collections.map_make(string, bool, 0, context.temp_allocator)
+	named := collections.map_make(string, string, 0, context.temp_allocator)
 	for pg in SETTINGS_PAGES {
-		testing.expect(t, !collections.map_alloc_get_or_zero(&pages, pg.category), pg.category)
-		collections.map_alloc_set(&pages, pg.category, true)
+		testing.expect(t, !(collections.get(&pages, pg.category) or_else {}), pg.category)
+		collections.set(&pages, pg.category, true)
 		for name in pg.names {
 			// (registered on Windows alone: elsewhere Slug is the only text renderer, and Wren does not update itself
 			// (updates.odin); the page skips them)
 			#if target.OS != .Windows {
 				if name == "appearance.text.renderer" || name == "appearance.text.rendering" || name == "update.auto" { continue }
 			}
-			_, ok := collections.map_alloc_get(&p.index, name)
-			testing.expectf(t, ok, "about:settings lists %s, which is not registered", fmt.value(name))
-			if other, twice := collections.map_alloc_get(&named, name); twice { testing.expectf(t, false, "%s is on %q and %q", fmt.value(name), fmt.value(other), fmt.value(pg.category)) }
-			collections.map_alloc_set(&named, name, pg.category)
+			_, ok := collections.get(&p.index, name)
+			testing.expectf(t, ok, "about:settings lists {}, which is not registered", name)
+			if other, twice := collections.get(&named, name); twice { testing.expectf(t, false, "{} is on {:q} and {:q}", name, other, pg.category) }
+			collections.set(&named, name, pg.category)
 		}
 	}
 }
@@ -443,7 +443,7 @@ standard_settings_have_wren_defaults :: proc(t: ^testing.T) {
 		testing.expect_value(t, config.bool_of(&p, "update.auto"), false)
 		testing.expect_value(t, config.string_of(&p, "update.base_url"), "")   // (the updater's own folder: the latest release)
 	} else {
-		testing.expect(t, !collections.map_alloc_has(&p.index, "update.auto"), "no Updates set where Wren does not update itself")
+		testing.expect(t, !collections.has(&p.index, "update.auto"), "no Updates set where Wren does not update itself")
 	}
 	testing.expect_value(t, config.float_of(&p, "scrolling.autoscroll.max_speed"), AUTOSCROLL_TOP_SPEED)
 	testing.expect_value(t, config.float_of(&p, "scrolling.autoscroll.full_dist"), AUTOSCROLL_FULL_DISTANCE)
@@ -461,7 +461,7 @@ standard_settings_have_wren_defaults :: proc(t: ^testing.T) {
 		"browser.frame.present_mode", "paint.effects.blur_full_resolution_px", "paint.effects.filter_precision",
 		"text.backend", "text.emoji", "text.emoji.raster_samples", "text.emoji.outline_cache", "render.blend_space", "render.text.curve",
 		"render.text.gamma", "render.text.contrast", "render.text.coverage_exponent"}) {
-		testing.expectf(t, !collections.map_alloc_has(&p.index, gone), "%s says what a standard setting says", fmt.value(gone))
+		testing.expectf(t, !collections.has(&p.index, gone), "{} says what a standard setting says", gone)
 	}
 }
 
@@ -479,7 +479,7 @@ setup_portable_marker :: proc(t: ^testing.T) {
 setup_choices_follow_the_preferences :: proc(t: ^testing.T) {
 	app := test_app(t)
 	app_prefs_init(app)
-	defer { memory.allocator_free_string(context.allocator, app.stp.file_types); app.stp = {} }   // (setup_shutdown's part: a test's App has no end of process)
+	defer { memory.free(app.stp.file_types, context.allocator); app.stp = {} }   // (setup_shutdown's part: a test's App has no end of process)
 	testing.expect_value(t, config.set_from_string(&app.prefs, "browser.desktop_integration.register_browser", "false", .User), config.Set_Error.None)
 	o := setup_config(app)
 	testing.expect_value(t, len(o.choices), SETUP_CHOICES)
@@ -530,7 +530,7 @@ simulate :: proc(c: ui.Scroll_Curve, start, step, limit: f64, notches: int, gap_
 	period := 1000.0 / 180
 	a: Axis_Anim
 	pos := start
-	positions = collections.array_alloc_make(context.temp_allocator, f64, 0)
+	positions = collections.array_make(f64, 0, context.temp_allocator)
 	next_notch := 0.0
 	given := 0
 	for f in 0 ..< frames {
@@ -554,7 +554,7 @@ simulate :: proc(c: ui.Scroll_Curve, start, step, limit: f64, notches: int, gap_
 			pos = clamp(p, 0, limit)
 			if done { a.active = false }
 		}
-		collections.array_alloc_append(&positions, pos)
+		collections.append(&positions, pos)
 	}
 	return positions, a.to
 }
@@ -565,13 +565,13 @@ smooth_single_notch_lands_exactly :: proc(t: ^testing.T) {
 	for c in CURVES {
 		positions, _ := simulate(c, 100, 48, 10_000, 1, 0, 180, 120)
 		last := positions.data[positions.count - 1]
-		testing.expectf(t, last == 148, "%v: lands on 148 exactly (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(last))
-		for p in collections.array_alloc_slice(&positions) { testing.expectf(t, p >= 100 && p <= 148, "%v: no overshoot (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(p)) }
+		testing.expectf(t, last == 148, "{}: lands on 148 exactly ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), last)
+		for p in collections.to_slice(&positions) { testing.expectf(t, p >= 100 && p <= 148, "{}: no overshoot ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), p) }
 		// it moves on the first frame (no frame of latency) and keeps moving every frame until it lands
-		testing.expectf(t, positions.data[0] > 100, "%v: the first frame moves", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)))
+		testing.expectf(t, positions.data[0] > 100, "{}: the first frame moves", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c))
 		frames_moving := 0
 		for i in 1 ..< positions.count { if positions.data[i] != positions.data[i - 1] { frames_moving += 1 } }
-		testing.expectf(t, frames_moving >= 25, "%v: drawn over many frames at 180 Hz (%d)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(frames_moving))
+		testing.expectf(t, frames_moving >= 25, "{}: drawn over many frames at 180 Hz ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), frames_moving)
 	}
 }
 
@@ -581,15 +581,15 @@ smooth_notches_add_up_without_stopping :: proc(t: ^testing.T) {
 	for c in CURVES {
 		// 10 notches 30 ms apart (a fast spin): the end is the sum, the motion never stops nor goes back on the way
 		positions, to := simulate(c, 0, 48, 100_000, 10, 30, 180, 400)
-		testing.expectf(t, to == 480, "%v: 10 notches add up to 480 (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(to))
-		testing.expectf(t, positions.data[positions.count - 1] == 480, "%v: lands on 480", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)))
+		testing.expectf(t, to == 480, "{}: 10 notches add up to 480 ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), to)
+		testing.expectf(t, positions.data[positions.count - 1] == 480, "{}: lands on 480", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c))
 		landed := false
 		for i in 1 ..< positions.count {
 			d := positions.data[i] - positions.data[i - 1]
-			testing.expectf(t, d >= 0, "%v: never back (frame %d: %v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(i), fmt.value(d))
+			testing.expectf(t, d >= 0, "{}: never back (frame {}: {})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), i, d)
 			if positions.data[i] == 480 { landed = true }
 			// while notches keep coming it keeps moving
-			if f64(i) * 1000 / 180 < 300 { testing.expectf(t, d > 0, "%v: moving at frame %d", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(i)) }
+			if f64(i) * 1000 / 180 < 300 { testing.expectf(t, d > 0, "{}: moving at frame {}", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), i) }
 		}
 		testing.expect(t, landed)
 	}
@@ -601,13 +601,13 @@ smooth_stays_within_the_range :: proc(t: ^testing.T) {
 	for c in CURVES {
 		// toward the end: notches past it pile up on the limit, not beyond
 		positions, to := simulate(c, 900, 48, 1000, 8, 20, 180, 300)
-		testing.expectf(t, to == 1000, "%v: the end is the limit (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(to))
-		for p in collections.array_alloc_slice(&positions) { testing.expectf(t, p <= 1000, "%v: never past the end (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(p)) }
+		testing.expectf(t, to == 1000, "{}: the end is the limit ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), to)
+		for p in collections.to_slice(&positions) { testing.expectf(t, p <= 1000, "{}: never past the end ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), p) }
 		testing.expect(t, positions.data[positions.count - 1] == 1000)
 		// toward the top
 		up, to_up := simulate(c, 60, -48, 1000, 5, 20, 180, 300)
-		testing.expectf(t, to_up == 0, "%v: the start is 0 (%v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(to_up))
-		for p in collections.array_alloc_slice(&up) { testing.expectf(t, p >= 0, "%v: never before the start", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c))) }
+		testing.expectf(t, to_up == 0, "{}: the start is 0 ({})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), to_up)
+		for p in collections.to_slice(&up) { testing.expectf(t, p >= 0, "{}: never before the start", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)) }
 		testing.expect(t, up.data[up.count - 1] == 0)
 	}
 }
@@ -622,11 +622,11 @@ smooth_speed_carries_over :: proc(t: ^testing.T) {
 		p, v, _ := axis_sample(&a, 20)
 		axis_retarget(&a, p, v, 1048, 20, 180, c, 5)
 		p2, v2, _ := axis_sample(&a, 20)
-		testing.expectf(t, abs(p2 - p) < 1e-9, "%v: continuous position", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)))
-		testing.expectf(t, v2 >= v * 0.999, "%v: no brake (%v -> %v)", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)), fmt.value(v), fmt.value(v2))
+		testing.expectf(t, abs(p2 - p) < 1e-9, "{}: continuous position", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c))
+		testing.expectf(t, v2 >= v * 0.999, "{}: no brake ({} -> {})", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c), v, v2)
 		for ms := 20.0; ms <= 400; ms += 1 {
 			q, _, _ := axis_sample(&a, ms)
-			testing.expectf(t, q <= 1048 + 1e-9, "%v: never past the end", fmt.value((proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c)))
+			testing.expectf(t, q <= 1048 + 1e-9, "{}: never past the end", (proc "contextless" (_v: ui.Scroll_Curve) -> string { #partial switch _v { case .Impulse: return "Impulse"; case .Ease_Out: return "Ease_Out"; case .Exponential: return "Exponential"; }; return "" })(c))
 		}
 		end, _, done := axis_sample(&a, 1000)
 		testing.expect(t, done && end == 1048)
@@ -685,11 +685,11 @@ start_error_formats_renderer_failure_and_skips_box_with_stderr :: proc(t: ^testi
 	r.failure.error = .Shader_Model
 	r.failure.detail_len = copy(r.failure.detail[:], detail)
 	why := render_init_error_text(&r, "renderer init failed")
-	testing.expectf(t, strings.contains(why, detail), "renderer failure carries driver detail: %q", fmt.value(why))
-	testing.expectf(t, strings.contains(why, "too old"), "renderer failure states why shaders failed: %q", fmt.value(why))
+	testing.expectf(t, strings.contains(why, detail), "renderer failure carries driver detail: {:q}", why)
+	testing.expectf(t, strings.contains(why, "too old"), "renderer failure states why shaders failed: {:q}", why)
 
 	line := start_error_line(why)
-	testing.expectf(t, strings.has_prefix(line, APP_NAME + ": ") && strings.contains(line, detail), "stderr line prefixes APP_NAME: %q", fmt.value(line))
+	testing.expectf(t, strings.has_prefix(line, APP_NAME + ": ") && strings.contains(line, detail), "stderr line prefixes APP_NAME: {:q}", line)
 
 	// Under a test runner stderr is attached, so start_error_box returns immediately without opening a modal dialog.
 	testing.expect(t, start_error_has_stderr(), "test runner has stderr attached")
@@ -726,13 +726,13 @@ status_left_items_yield :: proc(t: ^testing.T) {
 
 	mid := mk()
 	status_left_fit(mid[:], 480, SEP, measure)   // full: 560 + 40; short cookies -> 520 + 40; short nodes -> 490 + 40; short requests -> 450 + 40...
-	testing.expectf(t, width(mid[:], SEP) <= 480, "fits: %v", fmt.value(width(mid[:], SEP)))
+	testing.expectf(t, width(mid[:], SEP) <= 480, "fits: {}", width(mid[:], SEP))
 	testing.expect(t, mid[3].text == "3 ck." && mid[4].text == "2060 n.", "the lowest priorities are shortened first")
 	for it in mid { testing.expect(t, it.shown, "nothing left out while short forms suffice") }
 
 	narrow := mk()
 	status_left_fit(narrow[:], 260, SEP, measure)
-	testing.expectf(t, width(narrow[:], SEP) <= 260, "fits: %v", fmt.value(width(narrow[:], SEP)))
+	testing.expectf(t, width(narrow[:], SEP) <= 260, "fits: {}", width(narrow[:], SEP))
 	testing.expect(t, narrow[0].shown && narrow[1].shown, "the state and the origin stay")
 	testing.expect(t, !narrow[3].shown, "cookies (lowest priority) left out first")
 

@@ -46,22 +46,22 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 	cooked_list: collections.Array(Maybe(String_Value))
 	raw_list: collections.Array(String_Value)
 	if call {
-		template_object = memory.allocator_new(s.allocator, Template_Object)
+		template_object = (memory.new(Template_Object, s.allocator) or_else nil)
 		emit_push_const(s, template_object, false)
-		cooked_list = collections.array_alloc_make(s.allocator, Maybe(String_Value), 0)
-		raw_list = collections.array_alloc_make(s.allocator, String_Value, 0)
+		cooked_list = collections.array_make(Maybe(String_Value), 0, s.allocator)
+		raw_list = collections.array_make(String_Value, 0, s.allocator)
 	}
 	depth := 0
 	for s.token.val == TOK_TEMPLATE {
 		p := s.token.ptr + 1
 		cooked: JS_Token
 		if call {
-			collections.array_alloc_append(&raw_list, s.token.str)
+			collections.append(&raw_list, s.token.str)
 			_, failed := js_parse_string(s, '`', false, p, &cooked)
 			if failed {
-				collections.array_alloc_append(&cooked_list, nil)
+				collections.append(&cooked_list, nil)
 			} else {
-				collections.array_alloc_append(&cooked_list, cooked.str)
+				collections.append(&cooked_list, cooked.str)
 			}
 		} else {
 			_, failed := js_parse_string(s, '`', true, p, &cooked)
@@ -81,8 +81,8 @@ js_parse_template :: proc(s: ^Parse_State, call: bool, argc: ^int) -> bool {
 		}
 		if s.token.sep == '`' {
 			if call {
-				template_object.cooked = collections.array_alloc_slice(&cooked_list)
-				template_object.raw = collections.array_alloc_slice(&raw_list)
+				template_object.cooked = collections.to_slice(&cooked_list)
+				template_object.raw = collections.to_slice(&raw_list)
 				argc^ = depth + 1
 			} else {
 				emit_op(s, O(.call_method))
@@ -205,13 +205,13 @@ set_object_name :: proc(s: ^Parse_State, name: Atom) {
 	fd := s.cur_func
 	opcode := get_prev_opcode(fd)
 	if opcode == O(.set_name) {
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		fd.last_opcode_pos = -1
 		emit_op(s, O(.set_name))
 		emit_atom(s, name)
 	} else if opcode == OP_set_class_name {
-		define_class_pos := fd.last_opcode_pos + 1 - int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-		put_u32(collections.array_alloc_slice(&fd.byte_code), define_class_pos + 1, u32(name))
+		define_class_pos := fd.last_opcode_pos + 1 - int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		put_u32(collections.to_slice(&fd.byte_code), define_class_pos + 1, u32(name))
 		fd.last_opcode_pos = -1
 	}
 }
@@ -220,11 +220,11 @@ set_object_name_computed :: proc(s: ^Parse_State) {
 	fd := s.cur_func
 	opcode := get_prev_opcode(fd)
 	if opcode == O(.set_name) {
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		fd.last_opcode_pos = -1
 		emit_op(s, O(.set_name_computed))
 	} else if opcode == OP_set_class_name {
-		define_class_pos := fd.last_opcode_pos + 1 - int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		define_class_pos := fd.last_opcode_pos + 1 - int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		fd.byte_code.data[define_class_pos] = u8(O(.define_class_computed))
 		fd.last_opcode_pos = -1
 	}
@@ -718,7 +718,7 @@ js_parse_class :: proc(s: ^Parse_State, is_class_expr: bool, export_flag: Parse_
 	if ctor_fd == nil {
 		if js_parse_class_default_ctor(s, (class_flags & JS_DEFINE_CLASS_HAS_HERITAGE) != 0, &ctor_fd) {return true}
 	}
-	put_u32(collections.array_alloc_slice(&fd.byte_code), ctor_cpool_offset, u32(ctor_fd.parent_cpool_idx))
+	put_u32(collections.to_slice(&fd.byte_code), ctor_cpool_offset, u32(ctor_fd.parent_cpool_idx))
 	// the class source is stored in the constructor
 	if s.keep_source {ctor_fd.source = s.buf[class_start_ptr:s.buf_ptr]}
 
@@ -894,8 +894,8 @@ get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel:
 	invalid := false
 	switch opcode {
 	case OP_scope_get_var:
-		name = Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-		scope = int(get_u16(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 5))
+		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		scope = int(get_u16(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 5))
 		if (name == A_arguments || name == A_eval) && fd.is_strict_mode {
 			return js_parse_error(s, "invalid lvalue in strict mode")
 		}
@@ -907,11 +907,11 @@ get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel:
 			depth = 0
 		}
 	case O(.get_field):
-		name = Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		depth = 1
 	case OP_scope_get_private_field:
-		name = Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-		scope = int(get_u16(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 5))
+		name = Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		scope = int(get_u16(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 5))
 		depth = 1
 	case O(.get_array_el):
 		depth = 2
@@ -930,7 +930,7 @@ get_lvalue :: proc(s: ^Parse_State, popcode, pscope: ^int, pname: ^Atom, plabel:
 		}
 		return js_parse_error(s, "invalid assignment left-hand side")
 	}
-	_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+	_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 	fd.last_opcode_pos = -1
 
 	if keep {
@@ -1096,12 +1096,12 @@ js_emit_spread_code :: proc(s: ^Parse_State, depth: int) {
 
 js_parse_check_duplicate_parameter :: proc(s: ^Parse_State, name: Atom) -> bool {
 	fd := s.cur_func
-	for a in collections.array_alloc_slice(&fd.args) {
+	for a in collections.to_slice(&fd.args) {
 		if a.var_name == name {
 			return js_parse_error(s, "Duplicate parameter name not allowed in this context")
 		}
 	}
-	for v in collections.array_alloc_slice(&fd.vars) {
+	for v in collections.to_slice(&fd.vars) {
 		if v.var_name == name {
 			return js_parse_error(s, "Duplicate parameter name not allowed in this context")
 		}

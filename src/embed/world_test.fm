@@ -61,17 +61,17 @@ process_share_lifecycle :: proc(t: ^testing.T) {
 	// Concurrent threads joining and leaving one Process_Share.
 	Concurrent :: struct {
 		share:  ^Process_Share,
-		begins: int,
-		ends:   int,
+		begins: Atomic(int),
+		ends:   Atomic(int),
 	}
 	c_begin :: proc(user: rawptr) -> bool {
 		c := (^Concurrent)(user)
-		sync.atomic_add(&c.begins, 1)
+		_ = c.begins.add(1, .Acq_Rel)
 		return true
 	}
 	c_end :: proc(user: rawptr) {
 		c := (^Concurrent)(user)
-		sync.atomic_add(&c.ends, 1)
+		_ = c.ends.add(1, .Acq_Rel)
 	}
 	conc := Concurrent{share = &share}
 	workers: [4]^host.Thread
@@ -88,8 +88,8 @@ process_share_lifecycle :: proc(t: ^testing.T) {
 	}
 	for th in workers { host.thread_join(th) }
 	testing.expect_value(t, process_share_users(&share), 0)
-	testing.expect(t, sync.atomic_load(&conc.begins) >= 1, "at least one begin ran")
-	testing.expect_value(t, sync.atomic_load(&conc.begins), sync.atomic_load(&conc.ends))
+	testing.expect(t, conc.begins.load(.Acquire) >= 1, "at least one begin ran")
+	testing.expect_value(t, conc.begins.load(.Acquire), conc.ends.load(.Acquire))
 }
 
 @(test)
@@ -121,7 +121,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		}
 		on_console :: proc(user: rawptr, level: page.Log_Level, message: string) {
 			cap := (^Log_Capture)(user)
-			collections.array_alloc_append(&cap.lines, strings.clone_or_empty(context.allocator, message))
+			collections.append(&cap.lines, (strings.clone(message, context.allocator) or_else ""))
 		}
 
 		w := world_make({blocking_threads = 1})
@@ -148,8 +148,8 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 			}
 
 			page.page_close(p)
-			for l in collections.array_alloc_slice(&cap.lines) { memory.allocator_free_string(context.allocator, l) }
-			collections.array_alloc_destroy(&cap.lines)
+			for l in collections.to_slice(&cap.lines) { memory.free(l, context.allocator) }
+			collections.destroy(&cap.lines)
 			world_free(w)
 			testing.expect(t, page.the_pages == nil, "page.the_pages unbound after world_free")
 		}
@@ -157,7 +157,7 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 
 	// 3. Upgrade network_only -> pages + lazy storage + reset/clear settings.
 	; {
-		storage_dir := fmt.printf_alloc(context.temp_allocator, "build/embed_test_storage_%d", fmt.value(os.get_pid()))
+		storage_dir := fmt.temp("build/embed_test_storage_{}", os.pid())
 		testenv.remove_tree(storage_dir)
 		defer testenv.remove_tree(storage_dir)
 
@@ -212,6 +212,6 @@ world_lifecycle_and_js :: proc(t: ^testing.T) {
 		testing.expect_value(t, counts.ends, 1)
 	}
 
-	memory.allocator_free_all(context.temp_allocator)
+	memory.free_all(context.temp_allocator)
 	testing.expect_value(t, testenv.mem_check("embed"), 0)
 }

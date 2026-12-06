@@ -99,7 +99,7 @@ set_forms_embedder :: proc(p: ^Page, e: Forms_Embedder) {
 
 @(private)
 forms_attach :: proc(p: ^Page) {
-	pf := memory.allocator_new(context.allocator, Page_Forms)
+	pf := (memory.new(Page_Forms, context.allocator) or_else nil)
 	p.formctl = pf
 	pf.model = forms.forms_create(p.doc, &p.settings.forms, forms.Host{
 		user = p,
@@ -148,11 +148,11 @@ forms_detach :: proc(p: ^Page) {
 	pf := p.formctl
 	if pf == nil { return }
 	page_login_left(p)   // (a tab closed: no unload ran before)
-	for e in collections.array_alloc_slice(&pf.pending) { forms.submission_destroy(e.s) }
-	collections.array_alloc_destroy(&pf.pending)
+	for e in collections.array_to_slice(&pf.pending) { forms.submission_destroy(e.s) }
+	collections.array_destroy(&pf.pending)
 	forms.forms_destroy(pf.model)
 	popover_state_destroy(p, &pf.popover)
-	memory.allocator_free_ptr(context.allocator, pf)
+	memory.free_ptr(pf, context.allocator)
 	p.formctl = nil
 }
 
@@ -164,9 +164,9 @@ forms_plan_navigation :: proc(user: rawptr, s: ^forms.Submission) {
 	pf := p.formctl
 	if i := planned_for(pf, s.target); i >= 0 {
 		forms.submission_destroy(pf.pending.data[i].s)
-		collections.array_alloc_ordered_remove(&pf.pending, i)
+		collections.ordered_remove(&pf.pending, i)
 	}
-	collections.array_alloc_append(&pf.pending, Planned_Navigation{s = s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
+	collections.array_append(&pf.pending, Planned_Navigation{s = s, replace = p.scripts != nil && p.scripts.timing.load_end_ms == 0})
 	forms_navigation_soon(p)
 }
 
@@ -175,7 +175,7 @@ forms_plan_navigation :: proc(user: rawptr, s: ^forms.Submission) {
 planned_for :: proc(pf: ^Page_Forms, target: string) -> int {
 	key :: proc(target: string) -> string { t := strings.trim_space(target); return base.ascii_equal_fold(t, "_self") ? "" : t }
 	k := key(target)
-	for e, i in collections.array_alloc_slice(&pf.pending) { if key(e.s.target) == k { return i } }
+	for e, i in collections.array_to_slice(&pf.pending) { if key(e.s.target) == k { return i } }
 	return -1
 }
 
@@ -194,13 +194,13 @@ forms_navigation_soon :: proc(p: ^Page) {
 			pf := p.formctl
 			e := pf.pending.data[waiting]
 			if !e.announced {
-				collections.array_alloc_ordered_remove(&pf.pending, waiting)
+				collections.ordered_remove(&pf.pending, waiting)
 				if !navigation_form(p, e.s, e.replace) { forms.submission_destroy(e.s); continue }   // the navigate event took it (navigation.odin)
 				if p.closed || p.formctl == nil { forms.submission_destroy(e.s); return }
 				pf = p.formctl
 				if planned_for(pf, e.s.target) >= 0 { forms.submission_destroy(e.s); continue }   // the event's listener submitted again there: that one goes
 				e.announced = true
-				collections.array_alloc_inject_at(&pf.pending, waiting, e)
+				collections.insert(&pf.pending, waiting, e)
 			}
 			// (a frame of the tab: neither the tab's concern nor its embedder's)
 			s := e.s
@@ -210,21 +210,21 @@ forms_navigation_soon :: proc(p: ^Page) {
 			n := frames_find_target(p, target, feat.noopener)
 			// a GET to a new window (_blank, a name nothing has) opens it as a link would (auxiliary.odin); a POST is the shell's
 			if n == nil && s.method != .Post && !s.mailto {
-				collections.array_alloc_ordered_remove(&pf.pending, waiting)
+				collections.ordered_remove(&pf.pending, waiting)
 				auxiliary_open(p, s.url, target, feat)
 				forms.submission_destroy(s)
 				if p.closed { return }
 				continue
 			}
 			if n != nil && n.parent != nil && !s.mailto {
-				collections.array_alloc_ordered_remove(&pf.pending, waiting)
+				collections.ordered_remove(&pf.pending, waiting)
 				forms_navigate_frame(p, n, s, e.replace)
 				forms.submission_destroy(s)
 				if p.closed { return }
 				continue
 			}
 			if pf.embedder.navigate == nil { waiting += 1; continue }
-			collections.array_alloc_ordered_remove(&pf.pending, waiting)
+			collections.ordered_remove(&pf.pending, waiting)
 			pf.embedder.navigate(pf.embedder.user, p, s)
 			return   // (the tab goes elsewhere)
 		}
@@ -238,12 +238,12 @@ forms_navigate_frame :: proc(p: ^Page, n: ^Navigable, s: ^forms.Submission, repl
 	}
 	method, ctype := "", ""
 	if s.method == .Post {
-		if forms.needs_file_reads(collections.array_alloc_slice(&s.entries)) {
+		if forms.needs_file_reads(collections.array_to_slice(&s.entries)) {
 			log(p, .Warn, "a form with files is not sent to a frame")
 			return
 		}
 		ok, msg := forms.encode_submission(s, p.settings.forms)
-		defer memory.allocator_free_string(context.allocator, msg)
+		defer memory.free_string(msg, context.allocator)
 		if !ok {
 			log(p, .Error, msg)
 			return
@@ -625,12 +625,12 @@ Element_setFormValue :: proc(c: ^Call, element: Api_Element, kind: u32, value: s
 	switch kind {
 	case FACE_VALUE_NULL:
 	case FACE_VALUE_STRING:
-		collections.array_alloc_append(&list, forms.Entry{name = strings.clone_or_empty(context.allocator, ""), value = strings.clone_or_empty(context.allocator, value)})
+		collections.array_append(&list, forms.Entry{name = (strings.clone("", context.allocator) or_else ""), value = (strings.clone(value, context.allocator) or_else "")})
 	case FACE_VALUE_ENTRIES, FACE_VALUE_FILE:
 		fd := formdata_get(c.page, entries)
 		if fd == nil { break }
-		for e in collections.array_alloc_slice(&fd.entries) {
-			collections.array_alloc_append(&list, forms.entry_clone(e))
+		for e in collections.array_to_slice(&fd.entries) {
+			collections.array_append(&list, forms.entry_clone(e))
 			if kind == FACE_VALUE_FILE { break }
 		}
 	}

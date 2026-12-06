@@ -23,28 +23,28 @@ Preflight_Cache :: struct {
 	entries: collections.Array(Preflight_Entry),
 }
 
-preflight_cache_make :: proc() -> Preflight_Cache { return {entries = collections.array_alloc_make(context.allocator, Preflight_Entry, 0)} }
+preflight_cache_make :: proc() -> Preflight_Cache { return {entries = collections.array_make(Preflight_Entry, 0, context.allocator)} }
 
 @(private)
 free_entry :: proc(e: ^Preflight_Entry) {
-	memory.allocator_free_string(context.allocator, e.origin); memory.allocator_free_string(context.allocator, e.url)
-	for m in collections.array_alloc_slice(&e.methods) { memory.allocator_free_string(context.allocator, m) }
-	for h in collections.array_alloc_slice(&e.headers) { memory.allocator_free_string(context.allocator, h) }
-	collections.array_alloc_destroy(&e.methods); collections.array_alloc_destroy(&e.headers)
+	memory.free(e.origin, context.allocator); memory.free(e.url, context.allocator)
+	for m in collections.to_slice(&e.methods) { memory.free(m, context.allocator) }
+	for h in collections.to_slice(&e.headers) { memory.free(h, context.allocator) }
+	collections.destroy(&e.methods); collections.destroy(&e.headers)
 	e^ = {}
 }
 
 preflight_cache_destroy :: proc(c: ^Preflight_Cache) {
-	for &e in collections.array_alloc_slice(&c.entries) { free_entry(&e) }
-	collections.array_alloc_destroy(&c.entries)
+	for &e in collections.to_slice(&c.entries) { free_entry(&e) }
+	collections.destroy(&c.entries)
 	c^ = {}
 }
 
 // Forgets every authorisation (`wren ctl reset`); returns how many there were.
 preflight_cache_clear :: proc(c: ^Preflight_Cache) -> int {
 	n := c.entries.count
-	for &e in collections.array_alloc_slice(&c.entries) { free_entry(&e) }
-	collections.array_alloc_clear(&c.entries)
+	for &e in collections.to_slice(&c.entries) { free_entry(&e) }
+	collections.clear(&c.entries)
 	return n
 }
 
@@ -52,15 +52,15 @@ preflight_cache_clear :: proc(c: ^Preflight_Cache) -> int {
 preflight_cache_allows :: proc(c: ^Preflight_Cache, origin, request_url: string, credentials: bool, method: string, unsafe_headers: []string, now: i64) -> bool {
 	for i := c.entries.count - 1; i >= 0; i -= 1 {
 		e := &c.entries.data[i]
-		if e.expires_ms <= now { free_entry(e); collections.array_alloc_ordered_remove(&c.entries, i); continue }
+		if e.expires_ms <= now { free_entry(e); collections.ordered_remove(&c.entries, i); continue }
 		if e.origin != origin || e.url != request_url || e.credentials != credentials { continue }
 		method_ok := http.is_safelisted_method(method)
-		for m in collections.array_alloc_slice(&e.methods) { if m == method || (m == "*" && !credentials) { method_ok = true } }
+		for m in collections.to_slice(&e.methods) { if m == method || (m == "*" && !credentials) { method_ok = true } }
 		if !method_ok { continue }
 		all_headers := true
 		for h in unsafe_headers {
 			found := false
-			for a in collections.array_alloc_slice(&e.headers) { if a == h || (a == "*" && !credentials && h != "authorization") { found = true; break } }
+			for a in collections.to_slice(&e.headers) { if a == h || (a == "*" && !credentials && h != "authorization") { found = true; break } }
 			if !found { all_headers = false; break }
 		}
 		if !all_headers { continue }
@@ -76,20 +76,20 @@ preflight_cache_store :: proc(c: ^Preflight_Cache, origin, request_url: string, 
 	// replace an entry for the same key
 	for i := c.entries.count - 1; i >= 0; i -= 1 {
 		e := &c.entries.data[i]
-		if e.origin == origin && e.url == request_url && e.credentials == credentials { free_entry(e); collections.array_alloc_ordered_remove(&c.entries, i) }
+		if e.origin == origin && e.url == request_url && e.credentials == credentials { free_entry(e); collections.ordered_remove(&c.entries, i) }
 	}
 	for c.entries.count >= max_entries {
 		oldest := 0
-		for e, i in collections.array_alloc_slice(&c.entries) { if e.used_ms < c.entries.data[oldest].used_ms { oldest = i } }
+		for e, i in collections.to_slice(&c.entries) { if e.used_ms < c.entries.data[oldest].used_ms { oldest = i } }
 		free_entry(&c.entries.data[oldest])
-		collections.array_alloc_ordered_remove(&c.entries, oldest)
+		collections.ordered_remove(&c.entries, oldest)
 	}
 	e := Preflight_Entry{
-		origin = strings.clone_or_empty(context.allocator, origin), url = strings.clone_or_empty(context.allocator, request_url), credentials = credentials,
+		origin = (strings.clone(origin, context.allocator) or_else ""), url = (strings.clone(request_url, context.allocator) or_else ""), credentials = credentials,
 		expires_ms = now + i64(min(max_age_s, age_cap_s)) * 1000, used_ms = now,
 	}
-	for m in methods { collections.array_alloc_append(&e.methods, strings.clone_or_empty(context.allocator, m)) }
-	for h in headers { collections.array_alloc_append(&e.headers, base.ascii_lower_clone(h)) }
-	collections.array_alloc_append(&c.entries, e)
+	for m in methods { collections.append(&e.methods, (strings.clone(m, context.allocator) or_else "")) }
+	for h in headers { collections.append(&e.headers, base.ascii_lower_clone(h)) }
+	collections.append(&c.entries, e)
 }
 

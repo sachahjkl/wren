@@ -29,13 +29,13 @@ test_root :: proc() -> string {
 	sync.once_do(&test_root_once, proc() {
 		_ctx_0 := context; _ctx_0.allocator = os.heap_allocator(); context = _ctx_0   // (kept for the whole run: no test's tracker sees it)
 		tmp := base.temp_dir(context.temp_allocator)
-		if entries, err := os.read_directory_entries_err(context.temp_allocator, tmp); err == .None {
+		if entries, err := os.read_directory(tmp, context.temp_allocator); err == .None {
 			for e in entries {
-				if e.type == .Directory && strings.has_prefix(e.name, TEST_ROOT_PREFIX) && time.time_diff(e.modification_time, time.now()) > TEST_ROOT_STALE { base.remove_tree(e.fullpath) }
+				if e.type == .Directory && strings.has_prefix(e.name, TEST_ROOT_PREFIX) && time.instant_difference(e.modification_time, time.instant_now()) > TEST_ROOT_STALE { base.remove_tree(e.fullpath) }
 			}
 		}
-		test_root_dir = fmt.printf_alloc(context.allocator, "%s/%s%s", fmt.value(tmp), fmt.value(TEST_ROOT_PREFIX), fmt.value(base.unique_name(context.temp_allocator)))
-		_ = os.make_directory_all_err(test_root_dir)
+		test_root_dir = fmt.to_string("{}/{}{}", tmp, TEST_ROOT_PREFIX, base.unique_name(context.temp_allocator), allocator = context.allocator)
+		_ = os.make_directory_all(test_root_dir)
 	})
 	return test_root_dir
 }
@@ -49,14 +49,14 @@ jobs: collections.Array(Job)
 clock: f64
 
 @(private)
-test_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.array_alloc_append(&jobs, Job{work, done, data}) }
+test_submit :: proc(user: rawptr, work, done: proc(data: rawptr), data: rawptr) { collections.append(&jobs, Job{work, done, data}) }
 
 @(private)
 run_jobs :: proc() -> int {
 	n := 0
 	for jobs.count > 0 {
 		j := jobs.data[0]
-		collections.array_alloc_ordered_remove(&jobs, 0)
+		collections.ordered_remove(&jobs, 0)
 		j.work(j.data)
 		j.done(j.data)
 		n += 1
@@ -69,7 +69,7 @@ run_jobs :: proc() -> int {
 run_next_job :: proc() -> bool {
 	if jobs.count == 0 { return false }
 	j := jobs.data[0]
-	collections.array_alloc_ordered_remove(&jobs, 0)
+	collections.ordered_remove(&jobs, 0)
 	j.work(j.data)
 	j.done(j.data)
 	return true
@@ -86,25 +86,25 @@ Harness :: struct {
 
 @(private)
 harness_init :: proc(h: ^Harness, name: string, async: bool = false, settings: Maybe(Settings) = nil, fresh: bool = true) {
-	h.dir = fmt.printf_alloc(context.allocator, "%s/%s", fmt.value(test_root()), fmt.value(name))
+	h.dir = fmt.to_string("{}/{}", test_root(), name, allocator = context.allocator)
 	if fresh {
-		base.remove_tree(fmt.printf_alloc(context.temp_allocator, "%s/idb", fmt.value(h.dir)))
+		base.remove_tree(fmt.temp("{}/idb", h.dir))
 	}
 	s, ok := settings.?
 	if !ok { s = settings_default() }
 	if async { s.sync_write_bytes = 0 }   // (the write is a job of the pool: the tests run it when they choose)
-	collections.array_alloc_clear(&jobs)
+	collections.clear(&jobs)
 	manager_init(&h.m, s, h.dir, test_submit if async else nil, nil, test_now, context.allocator)
-	h.events = collections.map_alloc_make(context.allocator, u64, collections.Array(Event), 0)
+	h.events = collections.map_make(u64, collections.Array(Event), 0, context.allocator)
 }
 
 @(private)
 harness_destroy :: proc(h: ^Harness) {
-	for _me0 in h.events.entries { if _me0.state != .Occupied do continue; list := _me0.value; for &e in collections.array_alloc_slice(&list) { memory.allocator_free_slice(context.allocator, e.data) }; collections.array_alloc_destroy(&list) }
-	collections.map_alloc_destroy(&h.events)
+	for _me0 in h.events.entries { if _me0.state != .Occupied do continue; list := _me0.value; for &e in collections.to_slice(&list) { memory.free(e.data, context.allocator) }; collections.destroy(&list) }
+	collections.destroy(&h.events)
 	manager_destroy(&h.m)
-	collections.array_alloc_destroy(&jobs); jobs = nil
-	memory.allocator_free_string(context.allocator, h.dir)
+	collections.destroy(&jobs); jobs = nil
+	memory.free(h.dir, context.allocator)
 }
 
 @(private)
@@ -117,29 +117,31 @@ new_client :: proc(h: ^Harness, origin: string = "http://a.test") -> ^Client {
 @(private = "file") SCRIBBLED :: 0xFF
 
 @(private = "file")
-scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
+scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, memory.Allocator_Error) {
 	s := (^Scribble)(data)
 	if old_memory != nil && (mode == .Free || mode == .Resize || mode == .Resize_Non_Zeroed) {
-		if mode == .Free { slice.fill(([^]byte)(old_memory)[:collections.map_alloc_get_or_zero(&s.sizes, old_memory)], SCRIBBLED) }
-		collections.map_alloc_delete_key(&s.sizes, old_memory)
+		if mode == .Free { slice.fill(([^]byte)(old_memory)[:(collections.get(&s.sizes, old_memory) or_else {})], SCRIBBLED) }
+		collections.remove(&s.sizes, old_memory)
 	}
-	out, err := (proc(_p: rawptr, _d: rawptr, _m: memory.Allocator_Mode, _sz: int, _al: int, _om: rawptr, _os: int) -> ([]u8, memory.Allocator_Error) { if _p == nil do return nil, .Invalid_Argument; _cb := transmute(memory.Allocator_Proc)_p; _res, _ok := _cb(_d, _m, _sz, _al, _om, _os); return _res, .None if _ok else .Out_Of_Memory })(s.inner.procedure, s.inner.data, mode, size, alignment, old_memory, old_size)
-	if err == .None && raw_data(out) != nil { collections.map_alloc_set(&s.sizes, raw_data(out), len(out)) }
+	if s.inner.procedure == nil { return nil, .Invalid_Argument }
+	cb := transmute(memory.Allocator_Proc)s.inner.procedure
+	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size)
+	if err == .None && raw_data(out) != nil { collections.set(&s.sizes, raw_data(out), len(out)) }
 	return out, err
 }
 
 @(private = "file")
 scribble_make :: proc(s: ^Scribble) -> Allocator {
 	s.inner = context.allocator
-	s.sizes = collections.map_alloc_make(context.allocator, rawptr, int, 0)
-	return Allocator{transmute(rawptr)(proc(_d: rawptr, _m: memory.Allocator_Mode, _sz, _al: int, _old: rawptr, _osz: int) -> ([]u8, bool) { _b, _e := scribble_proc(_d, _m, _sz, _al, _old, _osz); return _b, _e == .None }), s}
+	s.sizes = collections.map_make(rawptr, int, 0, context.allocator)
+	return Allocator{transmute(rawptr)scribble_proc, s}
 }
 
 // The deferred unlock of client_destroy read the manager from the client it had just freed: a segmentation fault on Linux when a page with a database closed (github.com, npr.org).
 @(test)
 a_client_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 	s: Scribble
-	defer collections.map_alloc_destroy(&s.sizes)
+	defer collections.destroy(&s.sizes)
 	_ctx_0 := context; _ctx_0.allocator = scribble_make(&s); context = _ctx_0
 	h: Harness
 	harness_init(&h, "scribble")
@@ -152,7 +154,7 @@ a_client_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 @(test)
 a_connection_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 	s: Scribble
-	defer collections.map_alloc_destroy(&s.sizes)
+	defer collections.destroy(&s.sizes)
 	_ctx_0 := context; _ctx_0.allocator = scribble_make(&s); context = _ctx_0
 	h: Harness
 	harness_init(&h, "scribble_conn")
@@ -160,7 +162,7 @@ a_connection_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 	c := new_client(&h)
 	defer client_destroy(c)
 	conn, evs := open_and_upgrade(&h, c, "d", 1, true, nil)
-	collections.array_alloc_destroy(&evs)
+	collections.destroy(&evs)
 	testing.expect_value(t, close_connection(c, conn), Error.None)
 	testing.expect_value(t, h.m.conns.count, 0)
 }
@@ -168,14 +170,14 @@ a_connection_is_not_read_once_it_is_freed :: proc(t: ^testing.T) {
 // Everything that arrived for the client since the last call, as "kind req/conn/tx" strings.
 @(private)
 drain :: proc(h: ^Harness, c: ^Client) -> collections.Array(Event) {
-	out := collections.array_alloc_make(context.temp_allocator, Event, 0)
+	out := collections.array_make(Event, 0, context.temp_allocator)
 	for {
 		ev, ok := client_pop(c)
 		if !ok { break }
 		// the data is copied to the temp allocator and the event released
 		cp := ev
-		cp.data = slice.clone_or_nil(context.temp_allocator, ev.data)
-		collections.array_alloc_append(&out, cp)
+		cp.data = (slice.clone(ev.data, context.temp_allocator) or_else nil)
+		collections.append(&out, cp)
 		event_free(c, &ev)
 	}
 	return out
@@ -183,24 +185,24 @@ drain :: proc(h: ^Harness, c: ^Client) -> collections.Array(Event) {
 
 @(private)
 kinds :: proc(evs: collections.Array(Event)) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	for e, i in collections.array_alloc_slice(&evs) {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ' ') }
-		strings.allocator_builder_append_string(&b, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind))))
+	b := strings.builder_make(0, context.temp_allocator)
+	for e, i in collections.to_slice(&evs) {
+		if i > 0 { strings.builder_write_byte(&b, ' ') }
+		strings.builder_write_string(&b, fmt.temp("{}", (proc "contextless" (_v: Event_Kind) -> string { #partial switch _v { case .None: return "None"; case .Task: return "Task"; case .Open_Upgrade: return "Open_Upgrade"; case .Open_Done: return "Open_Done"; case .Open_Error: return "Open_Error"; case .Blocked: return "Blocked"; case .Version_Change: return "Version_Change"; case .Delete_Done: return "Delete_Done"; case .Delete_Error: return "Delete_Error"; case .Tx_Started: return "Tx_Started"; case .Tx_Complete: return "Tx_Complete"; case .Tx_Aborted: return "Tx_Aborted"; case .Conn_Closed: return "Conn_Closed"; case .List: return "List"; }; return "" })(e.kind)))
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
 last_of :: proc(evs: collections.Array(Event), k: Event_Kind) -> Event {
-	#reverse for e in collections.array_alloc_slice(&evs) { if e.kind == k { return e } }
+	#reverse for e in collections.to_slice(&evs) { if e.kind == k { return e } }
 	return {}
 }
 
 // Request builders
 @(private)
 rq :: proc(op: Request_Op) -> Writer {
-	w := Writer{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
+	w := Writer{data = collections.array_make(byte, 0, context.temp_allocator)}
 	w_u8(&w, u8(op))
 	return w
 }
@@ -210,9 +212,9 @@ w_all :: proc(w: ^Writer) { w_u8(w, 0) }   // an empty range
 
 @(private)
 call :: proc(c: ^Client, tx: u64, w: Writer) -> (reply: []byte, err: Error) {
-	out := Writer{data = collections.array_alloc_make(context.temp_allocator, byte, 0)}
-	err = tx_exec(c, tx, collections.array_alloc_slice(&w.data), &out)
-	return collections.array_alloc_slice(&out.data), err
+	out := Writer{data = collections.array_make(byte, 0, context.temp_allocator)}
+	err = tx_exec(c, tx, collections.to_slice(&w.data), &out)
+	return collections.to_slice(&out.data), err
 }
 
 @(private)
@@ -268,7 +270,7 @@ open_and_upgrade :: proc(h: ^Harness, c: ^Client, name: string, version: u64, ha
 		if upgrade != nil { upgrade(c, up.tx) }
 		tx_commit(c, up.tx)
 		run_jobs()
-		_ra_0 := drain(h, c); for e in collections.array_alloc_slice(&_ra_0) { collections.array_alloc_append(&evs, e) }
+		_ra_0 := drain(h, c); for e in collections.to_slice(&_ra_0) { collections.append(&evs, e) }
 	}
 	return last_of(evs, .Open_Done).conn, evs
 }
@@ -438,26 +440,26 @@ transactions_start_in_creation_order :: proc(t: ^testing.T) {
 	r1 := txn(c, conn, {sa}, .Read_Only)
 	other := txn(c, conn, {sb}, .Read_Write)
 	both := txn(c, conn, {sa, sb}, .Read_Only)
-	started := collections.array_alloc_make(context.temp_allocator, u64, 0)
-	collect :: proc(started: ^collections.Array(u64), evs: collections.Array(Event)) { for e in collections.array_alloc_slice(&evs) { if e.kind == .Tx_Started { collections.array_alloc_append(started, e.tx) } } }
+	started := collections.array_make(u64, 0, context.temp_allocator)
+	collect :: proc(started: ^collections.Array(u64), evs: collections.Array(Event)) { for e in collections.to_slice(&evs) { if e.kind == .Tx_Started { collections.append(started, e.tx) } } }
 	collect(&started, drain(&h, c))
 	// w1 and the transaction on the other store start; w2 waits for w1, r1 for w2, both for other and w2
 	testing.expect_value(t, started.count, 2)
 	testing.expect(t, started.data[0] == w1 && started.data[1] == other, "first wave")
 	tx_commit(c, w1)
 	run_jobs()
-	started = collections.array_alloc_make(context.temp_allocator, u64, 0)
+	started = collections.array_make(u64, 0, context.temp_allocator)
 	collect(&started, drain(&h, c))
 	testing.expect(t, started.count == 1 && started.data[0] == w2, "w2 after w1")
 	tx_commit(c, w2)
 	run_jobs()
-	started = collections.array_alloc_make(context.temp_allocator, u64, 0)
+	started = collections.array_make(u64, 0, context.temp_allocator)
 	collect(&started, drain(&h, c))
 	testing.expect_value(t, started.count, 1)   // r1 starts; "both" waits for the write on b
 	testing.expect(t, started.data[0] == r1, "r1 after w2")
 	tx_commit(c, other)
 	run_jobs()
-	started = collections.array_alloc_make(context.temp_allocator, u64, 0)
+	started = collections.array_make(u64, 0, context.temp_allocator)
 	collect(&started, drain(&h, c))
 	testing.expect(t, started.count == 1 && started.data[0] == both, "readers share")
 	// read-only transactions never hold each other up
@@ -513,14 +515,14 @@ a_failed_write_rolls_the_transaction_back :: proc(t: ^testing.T) {
 	drain(&h, c)
 	put(c, w, store, str_key("k"), "v")
 	// make the file unwritable: the journal is closed and its path becomes a directory
-	path := fmt.printf_alloc(context.temp_allocator, "%s.widb", fmt.value(origin_stem(&h.m, "http://a.test")))
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
+	path := fmt.temp("{}.widb", origin_stem(&h.m, "http://a.test"))
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	// (one handle under two names, as origin_shutdown does it: closed twice, the second close took the handle of whatever another
 	// test thread had opened in between, and that test found its file gone, or crashed)
 	file_close(&o.vsrc.files[o.jgen & 1])
 	o.jfile = {}
 	os.remove(path)
-	os.make_directory_err(path)
+	os.make_directory(path)
 	defer base.remove_tree(path)
 	tx_commit(c, w)
 	evs := drain(&h, c)
@@ -601,7 +603,7 @@ the_quota_is_enforced_per_origin :: proc(t: ^testing.T) {
 	store := test_store
 	tx := txn(c, conn, {store}, .Read_Write)
 	drain(&h, c)
-	big := strings.repeat_alloc(context.temp_allocator, "x", 700)
+	big := (strings.repeat("x", 700, context.temp_allocator) or_else "")
 	testing.expect_value(t, put(c, tx, store, str_key("a"), big), Error.None)
 	testing.expect_value(t, put(c, tx, store, str_key("b"), big), Error.None)
 	testing.expect_value(t, put(c, tx, store, str_key("c"), big), Error.Quota)
@@ -632,12 +634,12 @@ the_journal_is_compacted_when_dead_records_pile_up :: proc(t: ^testing.T) {
 	for i in 0 ..< 60 {
 		tx := txn(c, conn, {store}, .Read_Write)
 		drain(&h, c)
-		put(c, tx, store, str_key("same"), strings.repeat_alloc(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(i % 10)), 300))
+		put(c, tx, store, str_key("same"), (strings.repeat(fmt.temp("{}", i % 10), 300, context.temp_allocator) or_else ""))
 		tx_commit(c, tx)
 		drain(&h, c)
 	}
 	testing.expect(t, h.m.stats.snapshots > 0, "compacted at least once")
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	testing.expect(t, o.file_len < 20_000, "the file stays small")
 	// and the data are intact after reading the file again
 	client_destroy(c)
@@ -697,8 +699,8 @@ clearing_site_data_closes_everything :: proc(t: ^testing.T) {
 	l := Reader{data = last_of(drain(&h, c), .List).data}
 	testing.expect_value(t, r_uv(&l), 0)
 	// nothing is left on the disk
-	path := fmt.printf_alloc(context.temp_allocator, "%s.widb", fmt.value(origin_stem(&h.m, "http://a.test")))
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	path := fmt.temp("{}.widb", origin_stem(&h.m, "http://a.test"))
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect(t, err != .None || len(data) <= HEADER_SIZE, "the file is empty")
 }
 @(test)
@@ -714,7 +716,7 @@ a_page_closing_during_a_deletions_write_is_safe :: proc(t: ^testing.T) {
 	testing.expect_value(t, jobs.count, 1)
 	client_destroy(c)           // the page is gone before the write finished
 	run_jobs()                  // the deletion completes for nobody (the tracker finds a double free or a leak)
-	o := collections.map_alloc_get_or_zero(&h.m.origins, "http://a.test")
+	o := (collections.get(&h.m.origins, "http://a.test") or_else {})
 	testing.expect_value(t, o.data.dbs.count, 0)
 }
 @(test)
@@ -738,7 +740,7 @@ databases_lists_what_was_committed :: proc(t: ^testing.T) {
 	testing.expect_value(t, r_uv(&r), 1)
 	testing.expect_value(t, r_str(&r), "old")
 	testing.expect_value(t, r_uv(&r), 2)   // the version before the upgrade
-	for e in collections.array_alloc_slice(&ups) { tx_commit(a, e.tx) }
+	for e in collections.to_slice(&ups) { tx_commit(a, e.tx) }
 	run_jobs()
 	drain(&h, a)
 	list_databases(b)

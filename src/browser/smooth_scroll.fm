@@ -167,7 +167,7 @@ smooth_init :: proc(app: ^App) {
 smooth_shutdown :: proc(app: ^App) {}
 
 smooth_destroy :: proc(s: ^Smooth_Scroll) {
-	collections.array_alloc_destroy(&s.anims)
+	collections.destroy(&s.anims)
 	s^ = {}
 }
 
@@ -186,7 +186,7 @@ smooth_allowed :: proc(app: ^App) -> bool {
 smooth_of :: proc(t: ^Tab) -> ^Smooth_Scroll {
 	s := &t.smooth
 	if s.page != rawptr(t.page) {
-		collections.array_alloc_clear(&s.anims)
+		collections.clear(&s.anims)
 		s.page = t.page
 	}
 	return s
@@ -194,7 +194,7 @@ smooth_of :: proc(t: ^Tab) -> ^Smooth_Scroll {
 
 @(private = "file")
 find_anim :: proc(s: ^Smooth_Scroll, node: base.Handle) -> ^Scroller_Anim {
-	for &a in collections.array_alloc_slice(&s.anims) { if a.node == node { return &a } }
+	for &a in collections.to_slice(&s.anims) { if a.node == node { return &a } }
 	return nil
 }
 
@@ -256,7 +256,7 @@ smooth_scroll_to :: proc(app: ^App, t: ^Tab, node: base.Handle, target: [2]f32, 
 		return true
 	}
 	if a == nil {
-		collections.array_alloc_append(&s.anims, Scroller_Anim{node = node, applied = cur})
+		collections.append(&s.anims, Scroller_Anim{node = node, applied = cur})
 		a = &s.anims.data[s.anims.count - 1]
 	}
 	pacer := pacer_of(app)
@@ -286,7 +286,7 @@ smooth_scroll_by :: proc(app: ^App, t: ^Tab, node: base.Handle, delta: [2]f32, d
 
 // Stops the animations of a tab where they are (a new document, a jump).
 smooth_stop :: proc(t: ^Tab) {
-	collections.array_alloc_clear(&t.smooth.anims)
+	collections.clear(&t.smooth.anims)
 }
 
 // Every frame, before the page is drawn: moves the animated scrollers to their place at the frame's time. True while
@@ -307,11 +307,11 @@ smooth_tick :: proc(app: ^App, t: ^Tab) -> bool {
 		cur, limit, ok := scroller_state(app, t, a.node)
 		// gone, or moved by someone else: that wins
 		if !ok || abs(cur.x - a.applied.x) > 0.5 || abs(cur.y - a.applied.y) > 0.5 {
-			#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v\n", fmt.value("smooth: dropped"), fmt.value(ok), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(cur[0]), fmt.value(cur[1]))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(a.applied[0]), fmt.value(a.applied[1]))))) }
-			collections.array_alloc_unordered_remove(&s.anims, i)
+			#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {}\n", "smooth: dropped", ok, fmt.temp("[{}, {}]", cur[0], cur[1]), fmt.temp("[{}, {}]", a.applied[0], a.applied[1]))) }
+			collections.unordered_remove(&s.anims, i)
 			continue
 		}
-		#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v\n", fmt.value("smooth: tick"), fmt.value(now), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(cur[0]), fmt.value(cur[1]))), fmt.value("<Axis_Anim>"))) }
+		#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {}\n", "smooth: tick", now, fmt.temp("[{}, {}]", cur[0], cur[1]), "<Axis_Anim>")) }
 		lo := scroller_low(t, a.node)
 		next := cur
 		busy := false
@@ -325,7 +325,7 @@ smooth_tick :: proc(app: ^App, t: ^Tab) -> bool {
 			if done { ax.active = false } else { busy = true }
 		}
 		a.applied = scroller_set(t, a.node, next)
-		if !busy { collections.array_alloc_unordered_remove(&s.anims, i) }
+		if !busy { collections.unordered_remove(&s.anims, i) }
 	}
 	return s.anims.count > 0 || held
 }
@@ -376,16 +376,16 @@ scroller_axes_under :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (node: base.Han
 	h := lay.hit_test_view(l, v, p)
 	// walk the hit element's box and its scroll spaces, as wheel_scroller does: the first that can move anywhere is the
 	// one the session starts from, the axes are those of all of them
-	chain := collections.array_alloc_make(context.temp_allocator, base.Handle, 4)
+	chain := collections.array_make(base.Handle, 4, context.temp_allocator)
 	if h.item != lay.NONE {
-		if l.fin.data[h.box].scroll_space != lay.NONE { collections.array_alloc_append(&chain, l.boxes.data[h.box].node) }
+		if l.fin.data[h.box].scroll_space != lay.NONE { collections.append(&chain, l.boxes.data[h.box].node) }
 		for s := l.items.data[h.item].space; s != lay.NONE; s = l.spaces.data[s].parent {
-			if l.spaces.data[s].kind == .Scroll { collections.array_alloc_append(&chain, l.boxes.data[l.spaces.data[s].box].node) }
+			if l.spaces.data[s].kind == .Scroll { collections.append(&chain, l.boxes.data[l.spaces.data[s].box].node) }
 		}
 	}
-	collections.array_alloc_append(&chain, base.NIL_HANDLE)   // the document
+	collections.append(&chain, base.NIL_HANDLE)   // the document
 	node, is_doc = base.NIL_HANDLE, true
-	for n, i in collections.array_alloc_slice(&chain) {
+	for n, i in collections.to_slice(&chain) {
 		x := can_axis(app, t, n, {1, 0}) || can_axis(app, t, n, {-1, 0})
 		y := can_axis(app, t, n, {0, 1}) || can_axis(app, t, n, {0, -1})
 		if (x || y) && !found { node, is_doc, found = n, i == chain.count - 1, true }
@@ -571,7 +571,7 @@ scrollbar_press :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 	if !gesture_free(g) { return false }
 	p := ev.pos - wnd.page_rect.min
 	hit, ok := scrollbar_at(app, t, p)
-	#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v\n", fmt.value("scrollbar press"), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value(ok), fmt.value("<Bar_Hit>"))) }
+	#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {}\n", "scrollbar press", fmt.temp("[{}, {}]", p[0], p[1]), ok, "<Bar_Hit>")) }
 	if !ok { return false }
 	if hit.limit <= hit.lo { gesture_take(app, t, .Spent, .Left); return true }   // a classic bar with nothing to scroll still takes its press
 	ax := hit.vertical ? 1 : 0
@@ -624,7 +624,7 @@ scrollbar_thumb_event :: proc(app: ^App, t: ^Tab, ev: platform.Event) -> bool {
 		if !ok { gesture_cancel(app); return false }
 		cur[ax] = dr.lo + f * (dr.limit - dr.lo)
 		scroller_set(t, dr.node, cur)
-		#if PACING_DEBUG { _ = os.write_standard_error(fmt.printf_alloc(context.temp_allocator, "%v %v %v %v\n", fmt.value("scrollbar drag"), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(p[0]), fmt.value(p[1]))), fmt.value(f), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(cur[0]), fmt.value(cur[1]))))) }
+		#if PACING_DEBUG { _ = os.write_standard_error(fmt.temp("{} {} {} {}\n", "scrollbar drag", fmt.temp("[{}, {}]", p[0], p[1]), f, fmt.temp("[{}, {}]", cur[0], cur[1]))) }
 		request_frames(app, 2)
 		return true
 	case .Mouse_Release:

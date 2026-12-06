@@ -11,8 +11,6 @@ time :: #import "std:temporal"
 config :: #import "trame:config"
 #import "wb:url"
 #import "std:memory"
-#import "std:os"
-fmt :: #import "std:format"
 
 // A waiting operation, once cancelled, must have returned within the deadline.
 @(private="file")
@@ -20,8 +18,8 @@ CANCEL_DEADLINE_S :: 10
 
 @(private="file")
 unhex :: proc(s: string) -> []byte {
-	b, ok := (proc(_src: []u8, _alloc: Allocator) -> ([]u8, bool) { _n, _lerr := hex.hex_decoded_len(len(_src)); if _lerr != .None do return nil, false; _dst, _ok := memory.allocator_allocate_bytes_non_zeroed(_alloc, _n, 1); if !_ok do return nil, false; _out, _err := hex.hex_decode(_dst, _src); if _err != .None { memory.allocator_free_bytes(_alloc, _dst); return nil, false }; return _out, true })(transmute([]byte)s, context.temp_allocator)
-	assert(ok)
+	b, err := hex.hex_decode(s, context.temp_allocator)
+	assert(err == .None)
 	return b
 }
 
@@ -36,7 +34,7 @@ caller :: proc(origin: string) -> Caller {
 @(test)
 base64url_round_trip :: proc(t: ^testing.T) {
 	for n in 0 ..< 40 {
-		data := memory.allocator_make_slice(context.temp_allocator, byte, int(n))
+		data, _ := memory.make_slice(byte, int(n), context.temp_allocator)
 		for i in 0 ..< n { data[i] = u8(i * 37 + 250) }
 		s := base64url_encode(data, context.temp_allocator)
 		testing.expect(t, !strings.contains_any(s, "+/="), s)
@@ -74,11 +72,11 @@ client_data_json_is_exact :: proc(t: ^testing.T) {
 rp_id_rules :: proc(t: ^testing.T) {
 	ok :: proc(t: ^testing.T, origin, rp: string, want: string, loc := #caller_location) {
 		id, st := resolve_rp_id(caller(origin), rp, rp != "", context.temp_allocator)
-		testing.expectf(t, st.error == .None && id == want, "%s claims %q: got %q (%v)", fmt.value(origin), fmt.value(rp), fmt.value(id), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Type: return "Type"; case .Not_Allowed: return "Not_Allowed"; case .Invalid_State: return "Invalid_State"; case .Not_Supported: return "Not_Supported"; case .Security: return "Security"; case .Abort: return "Abort"; case .Encoding: return "Encoding"; case .Constraint: return "Constraint"; case .Syntax: return "Syntax"; }; return "" })(st.error)), loc = loc)
+		testing.expectf(t, st.error == .None && id == want, "{} claims {:q}: got {:q} ({})", origin, rp, id, error_name(st.error), loc = loc)
 	}
 	ko :: proc(t: ^testing.T, origin, rp: string, want: Error, loc := #caller_location) {
 		_, st := resolve_rp_id(caller(origin), rp, true, context.temp_allocator)
-		testing.expectf(t, st.error == want, "%s claims %q: %v, wanted %v", fmt.value(origin), fmt.value(rp), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Type: return "Type"; case .Not_Allowed: return "Not_Allowed"; case .Invalid_State: return "Invalid_State"; case .Not_Supported: return "Not_Supported"; case .Security: return "Security"; case .Abort: return "Abort"; case .Encoding: return "Encoding"; case .Constraint: return "Constraint"; case .Syntax: return "Syntax"; }; return "" })(st.error)), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Type: return "Type"; case .Not_Allowed: return "Not_Allowed"; case .Invalid_State: return "Invalid_State"; case .Not_Supported: return "Not_Supported"; case .Security: return "Security"; case .Abort: return "Abort"; case .Encoding: return "Encoding"; case .Constraint: return "Constraint"; case .Syntax: return "Syntax"; }; return "" })(want)), loc = loc)
+		testing.expectf(t, st.error == want, "{} claims {:q}: {}, wanted {}", origin, rp, error_name(st.error), error_name(want), loc = loc)
 	}
 	ok(t, "https://login.example.com", "", "login.example.com")
 	ok(t, "https://login.example.com", "example.com", "example.com")
@@ -116,7 +114,7 @@ attestation_object_and_public_keys :: proc(t: ^testing.T) {
 	key, kok := parse_cose_key(a.public_key)
 	testing.expect(t, kok && key.kty == 2 && key.crv == 1, "EC2 P-256 COSE key")
 	// the assertion of the same vector verifies with that key (BCrypt)
-	msg := (strings.concatenate(context.temp_allocator, []string{string(unhex(VEC_ES256_NONE_AUTH_AUTHENTICATORDATA)), string(sha256_of(unhex(VEC_ES256_NONE_AUTH_CLIENTDATAJSON)))}) or_else "")
+	msg := (strings.concatenate([]string{string(unhex(VEC_ES256_NONE_AUTH_AUTHENTICATORDATA)), string(sha256_of(unhex(VEC_ES256_NONE_AUTH_CLIENTDATAJSON)))}, context.temp_allocator) or_else "")
 	testing.expect(t, es256_verify(key.x, key.y, transmute([]byte)msg, unhex(VEC_ES256_NONE_AUTH_SIGNATURE)), "the §16.2 assertion signature verifies")
 	testing.expect(t, !es256_verify(key.x, key.y, transmute([]byte)string("x"), unhex(VEC_ES256_NONE_AUTH_SIGNATURE)), "... and not over other bytes")
 
@@ -128,7 +126,7 @@ attestation_object_and_public_keys :: proc(t: ^testing.T) {
 	a, _ = parse_auth_data(f.auth_data)
 	key, kok = parse_cose_key(a.public_key)
 	testing.expect(t, kok && key.kty == 3 && len(key.n) == 436 && len(key.e) == 3, "RSA COSE key")
-	msg = (strings.concatenate(context.temp_allocator, []string{string(unhex(VEC_RS256_AUTH_AUTHENTICATORDATA)), string(sha256_of(unhex(VEC_RS256_AUTH_CLIENTDATAJSON)))}) or_else "")
+	msg = (strings.concatenate([]string{string(unhex(VEC_RS256_AUTH_AUTHENTICATORDATA)), string(sha256_of(unhex(VEC_RS256_AUTH_CLIENTDATAJSON)))}, context.temp_allocator) or_else "")
 	testing.expect(t, rs256_verify(key.n, key.e, transmute([]byte)msg, unhex(VEC_RS256_AUTH_SIGNATURE)), "the §16.10 assertion signature verifies")
 
 	// Ed25519
@@ -150,7 +148,7 @@ attestation_object_and_public_keys :: proc(t: ^testing.T) {
 @(private="file")
 sha256_of :: proc(b: []byte) -> []byte {
 	h := sha256(b)
-	out := memory.allocator_make_slice(context.temp_allocator, byte, 32)
+	out, _ := memory.make_slice(byte, 32, context.temp_allocator)
 	copy(out, h[:])
 	return out
 }
@@ -182,14 +180,14 @@ creation_options_from_json :: proc(t: ^testing.T) {
 	check :: proc(t: ^testing.T, text: string, want: Error, loc := #caller_location) {
 		x: Creation_Options
 		st := parse_creation_options(text, &x, context.temp_allocator)
-		testing.expectf(t, st.error == want, "%v, wanted %v (%s)", fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Type: return "Type"; case .Not_Allowed: return "Not_Allowed"; case .Invalid_State: return "Invalid_State"; case .Not_Supported: return "Not_Supported"; case .Security: return "Security"; case .Abort: return "Abort"; case .Encoding: return "Encoding"; case .Constraint: return "Constraint"; case .Syntax: return "Syntax"; }; return "" })(st.error)), fmt.value((proc "contextless" (_v: Error) -> string { #partial switch _v { case .None: return "None"; case .Type: return "Type"; case .Not_Allowed: return "Not_Allowed"; case .Invalid_State: return "Invalid_State"; case .Not_Supported: return "Not_Supported"; case .Security: return "Security"; case .Abort: return "Abort"; case .Encoding: return "Encoding"; case .Constraint: return "Constraint"; case .Syntax: return "Syntax"; }; return "" })(want)), fmt.value(st.message), loc = loc)
+		testing.expectf(t, st.error == want, "{}, wanted {} ({})", error_name(st.error), error_name(want), st.message, loc = loc)
 	}
 	BASE :: `"rp":{"name":"x"},"user":{"id":"dQ","name":"u","displayName":"U"},"challenge":"AA"`
 	check(t, `{` + BASE + `,"pubKeyCredParams":[]}`, .None)
 	check(t, `{"rp":{"name":"x"},"user":{"id":"dQ","name":"u","displayName":"U"},"pubKeyCredParams":[]}`, .Type)   // no challenge
 	check(t, `{"rp":{},"user":{"id":"dQ","name":"u","displayName":"U"},"challenge":"AA","pubKeyCredParams":[]}`, .Type)   // rp.name
 	check(t, `{"rp":{"name":"x"},"user":{"id":"","name":"u","displayName":"U"},"challenge":"AA","pubKeyCredParams":[]}`, .Type)   // user.id empty
-	check(t, (strings.concatenate(context.temp_allocator, []string{`{"rp":{"name":"x"},"user":{"id":"`, strings.repeat_alloc(context.temp_allocator, "A", 88), `","name":"u","displayName":"U"},"challenge":"AA","pubKeyCredParams":[]}`}) or_else ""), .Type)   // 66 bytes
+	check(t, (strings.concatenate([]string{`{"rp":{"name":"x"},"user":{"id":"`, strings.repeat("A", 88, context.temp_allocator) or_else "", `","name":"u","displayName":"U"},"challenge":"AA","pubKeyCredParams":[]}`}, context.temp_allocator) or_else ""), .Type)   // 66 bytes
 	check(t, `{` + BASE + `,"pubKeyCredParams":[{"type":"x","alg":-7}]}`, .Not_Supported)
 	check(t, `{` + BASE + `,"pubKeyCredParams":[{"type":"public-key"}]}`, .Type)
 	check(t, `{"rp":{"name":"x"},"user":{"id":"dQ","name":"u","displayName":"U"},"challenge":"A*","pubKeyCredParams":[]}`, .Encoding)
@@ -197,7 +195,7 @@ creation_options_from_json :: proc(t: ^testing.T) {
 	check(t, `{` + BASE + `,"pubKeyCredParams":[],"extensions":{"prf":{"evalByCredential":{"AQ":{"first":"AA"}}}}}`, .Not_Supported)
 	check(t, `[1]`, .Type)
 	check(t, `{`, .Type)
-	check(t, strings.repeat_alloc(context.temp_allocator, "[", 100), .Type)
+	check(t, strings.repeat("[", 100, context.temp_allocator) or_else "", .Type)
 
 	x: Creation_Options
 	parse_creation_options(`{` + BASE + `,"pubKeyCredParams":[]}`, &x, context.temp_allocator)
@@ -293,22 +291,23 @@ virtual_ceremonies :: proc(t: ^testing.T) {
 		k, _ := cbor_text(&ar)
 		if k == "sig" { sig, _ = cbor_bytes(&ar) } else { cbor_skip(&ar) }
 	}
-	att_msg := (strings.concatenate(context.temp_allocator, []string{string(o.auth_data), string(sha256_of(r.client_data_json))}) or_else "")
+	att_msg := (strings.concatenate([]string{string(o.auth_data), string(sha256_of(r.client_data_json))}, context.temp_allocator) or_else "")
 	testing.expect(t, es256_verify(key.x, key.y, transmute([]byte)att_msg, sig), "self attestation verifies")
 	reg := credential_json(r, context.temp_allocator)
-	v, jerr := json.parse_value(context.temp_allocator, transmute([]u8)(reg))
+	v, jerr := json.parse(transmute([]u8)(reg), allocator = context.temp_allocator)
 	testing.expect_value(t, jerr, json.Parse_Error{})
 	ro := v.(json.Object)
 	testing.expect(t, (json.object_get(&ro, "type") or_else nil).(json.String) == "public-key" && (json.object_get(&ro, "authenticatorAttachment") or_else nil).(json.String) == "platform", "toJSON")
 	resp := (json.object_get(&ro, "response") or_else nil).(json.Object)
-	testing.expect(t, (json.object_get(&resp, "publicKeyAlgorithm") or_else nil).(json.Integer) == -7 && ((json.object_get(&resp, "transports") or_else nil).(json.Array)).count == 1, "toJSON response")
+	transports_arr := (json.object_get(&resp, "transports") or_else nil).(json.Array)
+	testing.expect(t, (json.object_get(&resp, "publicKeyAlgorithm") or_else nil).(json.Integer) == -7 && json.array_len(&transports_arr) == 1, "toJSON response")
 	testing.expect_value(t, extension_outputs_json(r.ext, context.temp_allocator), `{"credProps":{"rk":true}}`)
 	id := base64url_encode(r.raw_id, context.temp_allocator)
 
 	// the same credential again in excludeCredentials: InvalidStateError
 	c2 := ceremony_make(.Create)
 	defer ceremony_destroy(c2)
-	st = prepare_create(c2, (strings.concatenate(context.temp_allocator, []string{`{"rp":{"name":"Ex","id":"example.com"},"user":{"id":"dXNlcjE","name":"alice","displayName":"Alice"},"challenge":"AA","pubKeyCredParams":[],"excludeCredentials":[{"type":"public-key","id":"`, id, `"}]}`}) or_else ""), who, &s)
+	st = prepare_create(c2, (strings.concatenate([]string{`{"rp":{"name":"Ex","id":"example.com"},"user":{"id":"dXNlcjE","name":"alice","displayName":"Alice"},"challenge":"AA","pubKeyCredParams":[],"excludeCredentials":[{"type":"public-key","id":"`, id, `"}]}`}, context.temp_allocator) or_else ""), who, &s)
 	testing.expect_value(t, st.error, Error.None)
 	run(c2, platform_for(&s))
 	testing.expect_value(t, c2.status.error, Error.Invalid_State)
@@ -324,7 +323,7 @@ virtual_ceremonies :: proc(t: ^testing.T) {
 	testing.expect(t, string(gr.raw_id) == string(r.raw_id) && gr.has_user_handle && string(gr.user_handle) == "user1", "discoverable credential found, user handle")
 	ga, _ := parse_auth_data(gr.authenticator_data)
 	testing.expect(t, ga.sign_count == 1 && string(ga.rp_id_hash) == string(rp_hash[:]), "counter and rpIdHash")
-	msg := (strings.concatenate(context.temp_allocator, []string{string(gr.authenticator_data), string(sha256_of(gr.client_data_json))}) or_else "")
+	msg := (strings.concatenate([]string{string(gr.authenticator_data), string(sha256_of(gr.client_data_json))}, context.temp_allocator) or_else "")
 	testing.expect(t, es256_verify(key.x, key.y, transmute([]byte)msg, gr.signature), "assertion signature verifies")
 	testing.expect(t, strings.has_prefix(string(gr.client_data_json), `{"type":"webauthn.get","challenge":"BBBB","origin":"https://login.example.com","crossOrigin":false}`), "clientDataJSON of the assertion")
 
@@ -361,12 +360,12 @@ virtual_cancellation :: proc(t: ^testing.T) {
 	Nothing :: struct {}
 	nothing: Nothing
 	testing.expect(t, base.await(&nothing, proc(_: ^Nothing) -> bool { return virtual_delay_waiting() > 0 }), "the operation waits for its user")
-	start := os.tick_now()
+	start := time.monotonic_now()
 	cancel(pl, &c.cancel, .Abort)
 	thread.join(th)
 	thread.destroy(th)
 	testing.expect_value(t, c.status.error, Error.Abort)
-	testing.expect(t, time.duration_seconds(os.tick_since(start)) < CANCEL_DEADLINE_S, "the waiting operation returns once cancelled")
+	testing.expect(t, time.duration_seconds(time.monotonic_since(start)) < CANCEL_DEADLINE_S, "the waiting operation returns once cancelled")
 	testing.expect_value(t, virtual_credential_count(), 0)
 }
 

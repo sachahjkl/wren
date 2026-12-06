@@ -69,43 +69,43 @@ Platform_Process :: struct {
 }
 
 // As the C runtime reads a command line back: quotes when there is a space, a tab or a quote; a backslash doubled only before a quote.
-quote_argument :: proc(b: ^strings.Allocator_Builder, a: string) {
-	if a != "" && !strings.contains_any(a, " \t\"") { strings.allocator_builder_append_string(b, a); return }
-	strings.allocator_builder_append_byte(b, '"')
+quote_argument :: proc(b: ^strings.Builder, a: string) {
+	if a != "" && !strings.contains_any(a, " \t\"") { strings.builder_write_string(b, a); return }
+	strings.builder_write_byte(b, '"')
 	slashes := 0
 	for i := 0; i < len(a); i += 1 {
 		c := a[i]
 		switch c {
 		case '\\': slashes += 1
 		case '"':
-			for _ in 0 ..< slashes + 1 { strings.allocator_builder_append_byte(b, '\\') }
+			for _ in 0 ..< slashes + 1 { strings.builder_write_byte(b, '\\') }
 			slashes = 0
 		case: slashes = 0
 		}
-		strings.allocator_builder_append_byte(b, c)
+		strings.builder_write_byte(b, c)
 	}
-	for _ in 0 ..< slashes { strings.allocator_builder_append_byte(b, '\\') }
-	strings.allocator_builder_append_byte(b, '"')
+	for _ in 0 ..< slashes { strings.builder_write_byte(b, '\\') }
+	strings.builder_write_byte(b, '"')
 }
 
 command_line :: proc(command: []string, allocator: Allocator = context.temp_allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	for a, i in command {
-		if i > 0 { strings.allocator_builder_append_byte(&b, ' ') }
+		if i > 0 { strings.builder_write_byte(&b, ' ') }
 		quote_argument(&b, i == 0 ? exe_argument(a, allocator) : a)
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private = "file")
 environment_block :: proc(add: []string) -> [^]u16 {
-	b := collections.array_alloc_make(context.temp_allocator, u16, 0)
+	b := collections.array_make(u16, 0, context.temp_allocator)
 	for e in toolbox.env_with(nil, ..add) {
 		w := win.utf8_to_utf16(e, context.temp_allocator)
-		collections.array_alloc_append_slice(&b, w)
-		collections.array_alloc_append(&b, 0)
+		collections.append_slice(&b, w)
+		collections.append(&b, 0)
 	}
-	collections.array_alloc_append(&b, 0)
+	collections.append(&b, 0)
 	return b.data
 }
 
@@ -162,7 +162,7 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 	if p.job != nil { AssignProcessToJobObject(p.job, pi.hProcess) }
 	win.ResumeThread(pi.hThread)
 	p.process, p.thread = pi.hProcess, pi.hThread
-	p.began = os.tick_now()
+	p.began = time.monotonic_now()
 	return p, ""
 }
 
@@ -170,7 +170,7 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 last_error_text :: proc() -> string {
 	code := win.GetLastError()
 	if code == win.ERROR_FILE_NOT_FOUND { return "it is not on the PATH" }
-	return (strings.concatenate(context.temp_allocator, []string{"system error ", digits(int(code))}) or_else "")
+	return (strings.concatenate([]string{"system error ", digits(int(code))}, context.temp_allocator) or_else "")
 }
 
 @(private = "file")
@@ -184,7 +184,7 @@ digits :: proc(v: int) -> string {
 		n /= 10
 		if n == 0 { break }
 	}
-	return strings.clone_or_empty(context.temp_allocator, string(buf[i:]))
+	return (strings.clone(string(buf[i:]), context.temp_allocator) or_else "")
 }
 
 // Whether it has ended, and with what. (What it started may still run: `kill_tree`, or `release`, ends that.)
@@ -222,7 +222,7 @@ tree_pids :: proc(p: ^Process, allocator: Allocator = context.temp_allocator) ->
 	List :: struct { assigned, in_list: u32, ids: [JOB_PIDS_MAX]uint }
 	list: List
 	if !QueryInformationJobObject(p.job, JOB_PROCESS_ID_LIST, &list, size_of(list), nil) { return nil }
-	out := memory.allocator_make_slice(allocator, int, int(list.in_list))
+	out := (memory.make_slice(int, int(list.in_list), allocator) or_else nil)
 	for i in 0 ..< int(list.in_list) { out[i] = int(list.ids[i]) }
 	return out
 }

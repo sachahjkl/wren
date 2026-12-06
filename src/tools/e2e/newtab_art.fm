@@ -28,42 +28,42 @@ fmt :: #import "std:format"
 // What art_encode_work leaves: a flat painting and its JSON file.
 @(private = "file")
 leave_painting :: proc(dir, stem: string, format: int, fetched: i64, colour: [3]u8) {
-	rgba := memory.allocator_make_slice(context.temp_allocator, u8, int(SOURCE_W * SOURCE_H * 4))
+	rgba := (memory.make_slice(u8, int(SOURCE_W * SOURCE_H * 4), context.temp_allocator) or_else nil)
 	for i in 0 ..< SOURCE_W * SOURCE_H { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = colour.r, colour.g, colour.b, 255 }
 	data, _ := images.encode_rgba(rgba, SOURCE_W, SOURCE_H, .Jpeg, SOURCE_QUALITY, false, context.temp_allocator)
-	file := (strings.concatenate(context.temp_allocator, []string{stem, ".jpg"}) or_else "")
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{dir, "/", file}) or_else ""), data)
+	file := (strings.concatenate([]string{stem, ".jpg"}, context.temp_allocator) or_else "")
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/", file}, context.temp_allocator) or_else ""), data)
 	it := browser.Art_Item{format = format, id = stem, file = file, source = "test", title = stem, width = SOURCE_W, height = SOURCE_H, bytes = i64(len(data)), fetched = fetched}
-	meta := fmt.printf_alloc(context.temp_allocator, `{"format":%d,"id":"%s","file":"%s","source":"%s","title":"%s","width":%d,"height":%d,"bytes":%d,"fetched":%d}`, fmt.value(it.format), fmt.value(it.id), fmt.value(it.file), fmt.value(it.source), fmt.value(it.title), fmt.value(it.width), fmt.value(it.height), fmt.value(it.bytes), fmt.value(it.fetched))
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{dir, "/", stem, ".json"}) or_else ""), transmute([]u8)meta)
+	meta := fmt.temp(`{{"format":{},"id":"{}","file":"{}","source":"{}","title":"{}","width":{},"height":{},"bytes":{},"fetched":{}}}`, it.format, it.id, it.file, it.source, it.title, it.width, it.height, it.bytes, it.fetched)
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/", stem, ".json"}, context.temp_allocator) or_else ""), transmute([]u8)meta)
 }
 
 @(private = "file")
-in_folder :: proc(dir, name: string) -> bool { return os.path_exists((strings.concatenate(context.temp_allocator, []string{dir, "/", name}) or_else "")) }
+in_folder :: proc(dir, name: string) -> bool { return os.exists((strings.concatenate([]string{dir, "/", name}, context.temp_allocator) or_else "")) }
 
 // A painting of a source goes through the decoder and a worker: it is kept at its shorter side's size, as a smaller JPEG with its JSON file beside it.
 @(test)
 art_a_painting_is_kept_reduced :: proc(t: ^testing.T) {
-	s := e2e.start(t, {size = ART_SIZE, prefs = {fmt.printf_alloc(context.temp_allocator, "browser.newtab.art.short_side_px=%d", fmt.value(KEPT_SHORT_SIDE)), fmt.printf_alloc(context.temp_allocator, "browser.newtab.art.min_width_px=%d", fmt.value(KEPT_SHORT_SIDE))}})
+	s := e2e.start(t, {size = ART_SIZE, prefs = {fmt.temp("browser.newtab.art.short_side_px={}", KEPT_SHORT_SIDE), fmt.temp("browser.newtab.art.min_width_px={}", KEPT_SHORT_SIDE)}})
 	// a picture with detail: a flat one would come out no smaller
-	rgba := memory.allocator_make_slice(context.temp_allocator, u8, int(SOURCE_W * SOURCE_H * 4))
+	rgba := (memory.make_slice(u8, int(SOURCE_W * SOURCE_H * 4), context.temp_allocator) or_else nil)
 	for i in 0 ..< SOURCE_W * SOURCE_H { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = u8(i * 7), u8(i / SOURCE_W), u8(i * 13), 255 }
 	source, ok := images.encode_rgba(rgba, SOURCE_W, SOURCE_H, .Jpeg, SOURCE_QUALITY, false, context.temp_allocator)
 	testing.expect(t, ok, "the source is encoded")
-	path := (strings.concatenate(context.temp_allocator, []string{e2e.profile_dir(s), "/source.jpg"}) or_else "")
-	testing.expect(t, os.write_entire_file(path, source), "the source is written")
+	path := (strings.concatenate([]string{e2e.profile_dir(s), "/source.jpg"}, context.temp_allocator) or_else "")
+	testing.expect(t, os.write_entire_file(path, source) == .None, "the source is written")
 	address := fetch.file_url_from_path(path, allocator = context.temp_allocator)
 	; {
 		context = s.ctx
-		browser.art_download({id = strings.clone_or_empty(context.allocator, "test:1"), image_url = strings.clone_or_empty(context.allocator, address), source = strings.clone_or_empty(context.allocator, "test"), title = strings.clone_or_empty(context.allocator, "t")})
+		browser.art_download({id = (strings.clone("test:1", context.allocator) or_else ""), image_url = (strings.clone(address, context.allocator) or_else ""), source = (strings.clone("test", context.allocator) or_else ""), title = (strings.clone("t", context.allocator) or_else "")})
 	}
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return len(s.app.art.ready) == 1 }, "the painting is kept")
-	it := collections.array_alloc_slice(&s.app.art.ready)[0]
+	it := collections.to_slice(&s.app.art.ready)[0]
 	testing.expect_value(t, it.height, KEPT_SHORT_SIDE)
 	testing.expect_value(t, it.width, KEPT_W)
-	testing.expectf(t, it.bytes < i64(len(source)), "%d bytes kept of %d", fmt.value(it.bytes), fmt.value(len(source)))
-	testing.expect(t, strings.has_suffix(it.file, ".jpg") && os.path_exists(it.file), "the file is there")
-	testing.expect(t, in_folder((strings.concatenate(context.temp_allocator, []string{e2e.profile_dir(s), FOLDER}) or_else ""), "test_1.json"), "and its JSON file")
+	testing.expectf(t, it.bytes < i64(len(source)), "{} bytes kept of {}", it.bytes, len(source))
+	testing.expect(t, strings.has_suffix(it.file, ".jpg") && os.exists(it.file), "the file is there")
+	testing.expect(t, in_folder((strings.concatenate([]string{e2e.profile_dir(s), FOLDER}, context.temp_allocator) or_else ""), "test_1.json"), "and its JSON file")
 }
 
 // What an earlier session left: the newest painting comes back and the first new tab shows it from its file; a shown one leaves the disk; the
@@ -71,17 +71,17 @@ art_a_painting_is_kept_reduced :: proc(t: ^testing.T) {
 @(test)
 art_the_first_new_tab_shows_what_a_session_left :: proc(t: ^testing.T) {
 	profile := e2e.temp_profile(t)
-	dir := (strings.concatenate(context.temp_allocator, []string{profile, FOLDER}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{profile, FOLDER}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	leave_painting(dir, "newest", browser.ART_CACHE_FORMAT, 2, PAINTED)
 	leave_painting(dir, "older", browser.ART_CACHE_FORMAT, 1, OTHER)
 	leave_painting(dir, "old_format", browser.ART_CACHE_FORMAT - 1, 3, OTHER)
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{dir, "/stray.jpg"}) or_else ""), []byte{1})
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/stray.jpg"}, context.temp_allocator) or_else ""), []byte{1})
 	s := e2e.start(t, {pixels = true, size = ART_SIZE, profile = profile, prefs = {"browser.newtab.art.enabled=true", "browser.newtab.art.window=1"}})
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return s.app.art.scan == .Done }, "the scan")
 	testing.expect_value(t, len(s.app.art.ready), 1)
 	testing.expect(t, in_folder(dir, "newest.jpg") && in_folder(dir, "newest.json"), "the newest stays")
-	for gone in ([]string{"older.jpg", "older.json", "old_format.jpg", "old_format.json", "stray.jpg"}) { testing.expectf(t, !in_folder(dir, gone), "%s goes", fmt.value(gone)) }
+	for gone in ([]string{"older.jpg", "older.json", "old_format.jpg", "old_format.json", "stray.jpg"}) { testing.expectf(t, !in_folder(dir, gone), "{} goes", gone) }
 	s.app.loader.hold = true   // (the window refills once this one is shown: no request)
 	e2e.navigate_begin(s, "about:home")
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool {

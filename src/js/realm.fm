@@ -173,8 +173,8 @@ collect :: proc(inst: ^wasm.Instance) { wasm.call_raw(inst, "wj_gc") }
 // The version string of an engine image, for cache keys: its SHA-256 in hex.
 image_version :: proc(image: []byte, allocator: Allocator = context.allocator) -> string {
 	d, _ := wasm.digest(image)
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	hex := "0123456789abcdef"
-	for x in d { strings.allocator_builder_append_byte(&b, hex[x >> 4]); strings.allocator_builder_append_byte(&b, hex[x & 15]) }
-	return strings.allocator_builder_to_string(&b)
+	for x in d { strings.builder_write_byte(&b, hex[x >> 4]); strings.builder_write_byte(&b, hex[x & 15]) }
+	return strings.to_string(&b)
 }

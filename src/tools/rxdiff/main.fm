@@ -58,7 +58,7 @@ main :: proc() {
 	if len(os.args) > 1 { if v, ok := parse_u64(os.args[1]); ok { seed = v } }
 	if len(os.args) > 2 { if v, ok := parse_u64(os.args[2]); ok { fuzz = int(v) } }
 
-	skip_c = os.get_env(context.temp_allocator, "RXDIFF_NO_C") != ""
+	skip_c = os.get_env("RXDIFF_NO_C", context.temp_allocator) != ""
 	r := Report{}
 	_ = os.write_standard_output("== Unicode: canonicalize / case / predicates ==\n")
 	check_unicode_scalars(&r)
@@ -68,17 +68,17 @@ main :: proc() {
 	check_normalization(&r, seed)
 	_ = os.write_standard_output("== Regexp: literal corpus ==\n")
 	check_regexp_corpus(&r)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "== Regexp: fuzz (%d patterns) ==\n", fmt.value(fuzz)))
+	_ = os.write_standard_output(fmt.to_string("== Regexp: fuzz ({} patterns) ==\n", fuzz))
 	check_regexp_fuzz(&r, seed, fuzz)
 
 	_ = os.write_standard_output("\n")
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "checks=%d mismatches=%d reference_crashes=%d\n", fmt.value(r.checks), fmt.value(r.mismatches), fmt.value(ref_crashes)))
-	for s in collections.array_alloc_slice(&r.first_fails) {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  FAIL: %s\n", fmt.value(s)))
+	_ = os.write_standard_output(fmt.to_string("checks={} mismatches={} reference_crashes={}\n", r.checks, r.mismatches, ref_crashes))
+	for s in collections.to_slice(&r.first_fails) {
+		_ = os.write_standard_output(fmt.to_string("  FAIL: {}\n", s))
 	}
 	if ref_crashes > 0 {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  (reference crashed on %d inputs; QuickJS-ng 0.17 lre_exec bug, not the Odin engine)\n", fmt.value(ref_crashes)))
-		for s in collections.array_alloc_slice(&ref_crash_samples) { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "    ref-crash: %s\n", fmt.value(s))) }
+		_ = os.write_standard_output(fmt.to_string("  (reference crashed on {} inputs; QuickJS-ng 0.17 lre_exec bug, not the Odin engine)\n", ref_crashes))
+		for s in collections.to_slice(&ref_crash_samples) { _ = os.write_standard_output(fmt.to_string("    ref-crash: {}\n", s)) }
 	}
 	os.flush(os.stdout)
 
@@ -87,12 +87,12 @@ main :: proc() {
 	bench_speed()
 	os.flush(os.stdout)
 
-	if r.mismatches > 0 { os.exit_process(1) }
+	if r.mismatches > 0 { os.exit(1) }
 }
 
 note_fail :: proc(r: ^Report, msg: string) {
 	r.mismatches += 1
-	if r.first_fails.count < 40 { collections.array_alloc_append(&r.first_fails, strings.clone_or_empty(context.allocator, msg)) }
+	if r.first_fails.count < 40 { collections.append(&r.first_fails, (strings.clone(msg, context.allocator) or_else "")) }
 }
 
 parse_u64 :: proc(s: string) -> (u64, bool) {
@@ -115,7 +115,7 @@ check_unicode_scalars :: proc(r: ^Report) {
 			got := u32(ucd.canonicalize(c, um == 1))
 			want := u32(cshim_canonicalize(c, i32(um)))
 			if got != want {
-				note_fail(r, fmt.printf_alloc(context.temp_allocator, "canonicalize(U+%04X, u=%d): odin=%04X c=%04X", fmt.value(c), fmt.value(um), fmt.value(got), fmt.value(want)))
+				note_fail(r, fmt.temp("canonicalize(U+{:04X}, u={}): odin={:04X} c={:04X}", c, um, got, want))
 			}
 		}
 		// predicates
@@ -132,7 +132,7 @@ check_unicode_scalars :: proc(r: ^Report) {
 			ores: [3]u32
 			on := ucd.full_case(&ores, c, ucd.Case_Conv(conv))
 			if int(cn) != on || !eq_prefix(ores[:], cres[:], on) {
-				note_fail(r, fmt.printf_alloc(context.temp_allocator, "case_conv(U+%04X, conv=%d): odin=%v(%d) c=%v(%d)", fmt.value(c), fmt.value(conv), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(ores[0]), fmt.value(ores[1]), fmt.value(ores[2]))), fmt.value(on), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v, %v]", fmt.value(cres[0]), fmt.value(cres[1]), fmt.value(cres[2]))), fmt.value(cn)))
+				note_fail(r, fmt.temp("case_conv(U+{:04X}, conv={}): odin={}({}) c={}({})", c, conv, fmt.temp("[{}, {}, {}]", ores[0], ores[1], ores[2]), on, fmt.temp("[{}, {}, {}]", cres[0], cres[1], cres[2]), cn))
 			}
 		}
 	}
@@ -141,7 +141,7 @@ check_unicode_scalars :: proc(r: ^Report) {
 check_pred :: proc(r: ^Report, name: string, c: u32, got, want: bool) {
 	r.checks += 1
 	if got != want {
-		note_fail(r, fmt.printf_alloc(context.temp_allocator, "%s(U+%04X): odin=%v c=%v", fmt.value(name), fmt.value(c), fmt.value(got), fmt.value(want)))
+		note_fail(r, fmt.temp("{}(U+{:04X}): odin={} c={}", name, c, got, want))
 	}
 }
 
@@ -159,7 +159,7 @@ check_unicode_ranges :: proc(r: ^Report) {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
 		ok := ucd.general_category(&cr, name)
-		compare_range(r, fmt.printf_alloc(context.temp_allocator, "gc=%s", fmt.value(name)), &cr, ok, proc_gc, name)
+		compare_range(r, fmt.temp("gc={}", name), &cr, ok, proc_gc, name)
 		ucd.cr_destroy(&cr)
 	}
 	props := []string{"White_Space", "Alphabetic", "Uppercase", "Lowercase", "Cased", "Case_Ignorable",
@@ -168,7 +168,7 @@ check_unicode_ranges :: proc(r: ^Report) {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
 		ok := ucd.binary_property(&cr, name)
-		compare_range(r, fmt.printf_alloc(context.temp_allocator, "prop=%s", fmt.value(name)), &cr, ok, proc_prop, name)
+		compare_range(r, fmt.temp("prop={}", name), &cr, ok, proc_prop, name)
 		ucd.cr_destroy(&cr)
 	}
 	scripts := []string{"Latin", "Greek", "Cyrillic", "Han", "Hiragana", "Katakana", "Arabic", "Hebrew", "Common", "Inherited"}
@@ -176,29 +176,29 @@ check_unicode_ranges :: proc(r: ^Report) {
 		cr: ucd.Char_Range
 		ucd.cr_init(&cr, context.allocator)
 		ok := ucd.script(&cr, name, false)
-		compare_range(r, fmt.printf_alloc(context.temp_allocator, "script=%s", fmt.value(name)), &cr, ok, proc_script, name)
+		compare_range(r, fmt.temp("script={}", name), &cr, ok, proc_script, name)
 		ucd.cr_destroy(&cr)
 	}
 }
 
 proc_gc :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
-	cn := strings.clone_to_cstring(context.temp_allocator, name)
+	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_general_category(cn, out, cap)
 }
 proc_prop :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
-	cn := strings.clone_to_cstring(context.temp_allocator, name)
+	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_prop(cn, out, cap)
 }
 proc_script :: proc(name: string, out: [^]u32, cap: i32) -> i32 {
-	cn := strings.clone_to_cstring(context.temp_allocator, name)
+	cn := (strings.clone_to_cstring(name, context.temp_allocator) or_else nil)
 	return cshim_script(cn, 0, out, cap)
 }
 
 compare_range :: proc(r: ^Report, label: string, cr: ^ucd.Char_Range, odin_ok: bool,
                       cproc: proc(string, [^]u32, i32) -> i32, name: string) {
 	r.checks += 1
-	buf := memory.allocator_make_slice(context.allocator, u32, 1 << 20)
-	defer memory.allocator_free_slice(context.allocator, buf)
+	buf := (memory.make_slice(u32, 1 << 20, context.allocator) or_else nil)
+	defer memory.free(buf, context.allocator)
 	cn := cproc(name, raw_data(buf), i32(len(buf)))
 	if cn < 0 {
 		// C does not know this name; only report if odin claims it does and produced content.
@@ -208,19 +208,19 @@ compare_range :: proc(r: ^Report, label: string, cr: ^ucd.Char_Range, odin_ok: b
 		return
 	}
 	if !odin_ok {
-		note_fail(r, fmt.printf_alloc(context.temp_allocator, "%s: odin unknown but C known", fmt.value(label)))
+		note_fail(r, fmt.temp("{}: odin unknown but C known", label))
 		return
 	}
 	// Compare interval sets by sampling every boundary and a few interior points.
 	cints := int(cn)
 	// Build a membership comparison: walk both as sorted boundary lists.
 	if ucd.cr_len(cr) != cints {
-		note_fail(r, fmt.printf_alloc(context.temp_allocator, "%s: interval count odin=%d c=%d", fmt.value(label), fmt.value(ucd.cr_len(cr)), fmt.value(cints)))
+		note_fail(r, fmt.temp("{}: interval count odin={} c={}", label, ucd.cr_len(cr), cints))
 		return
 	}
 	for i in 0 ..< cints * 2 {
 		if cr.points.data[i] != buf[i] {
-			note_fail(r, fmt.printf_alloc(context.temp_allocator, "%s: boundary %d odin=%X c=%X", fmt.value(label), fmt.value(i), fmt.value(cr.points.data[i]), fmt.value(buf[i])))
+			note_fail(r, fmt.temp("{}: boundary {} odin={:X} c={:X}", label, i, cr.points.data[i], buf[i]))
 			return
 		}
 	}
@@ -234,7 +234,7 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 	forms := []ucd.Normal_Form{.NFC, .NFD, .NFKC, .NFKD}
 	for iter in 0 ..< 5000 {
 		n := 1 + int(rand.next_u32(_odin2fm_rng) % 6)
-		src := memory.allocator_make_slice(context.temp_allocator, u32, int(n))
+		src := (memory.make_slice(u32, int(n), context.temp_allocator) or_else nil)
 		for i in 0 ..< n {
 			// Mix of Latin, combining marks, Hangul, and compatibility chars.
 			choice := rand.next_u32(_odin2fm_rng) % 4
@@ -248,14 +248,14 @@ check_normalization :: proc(r: ^Report, seed: u64) {
 		for form, fi in forms {
 			r.checks += 1
 			og := ucd.normalize(src, form, context.temp_allocator)
-			cout := memory.allocator_make_slice(context.temp_allocator, u32, 64)
+			cout := (memory.make_slice(u32, 64, context.temp_allocator) or_else nil)
 			cn := cshim_normalize(raw_data(src), i32(n), i32(fi), raw_data(cout), 64)
 			if cn < 0 { continue }
 			if len(og) != int(cn) || !slice_eq(og, cout[:int(cn)]) {
-				note_fail(r, fmt.printf_alloc(context.temp_allocator, "normalize(form=%d, %v): odin=%v c=%v", fmt.value(fi), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(src)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(og)))), fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(cout[:int(cn)]))))))
+				note_fail(r, fmt.temp("normalize(form={}, {}): odin={} c={}", fi, fmt.temp("[len={}]", len(src)), fmt.temp("[len={}]", len(og)), fmt.temp("[len={}]", len(cout[:int(cn)]))))
 			}
 		}
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
@@ -315,9 +315,9 @@ check_regexp_fuzz :: proc(r: ^Report, seed: u64, count: int) {
 		pat := random_pattern(context.temp_allocator)
 		subj := random_subject(context.temp_allocator)
 		flags := flag_sets[rand.next_u32(_odin2fm_rng) % u32(len(flag_sets))]
-		#if #config(DEBUG, false) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "[fuzz %d] /%s/%s on %q\n", fmt.value(iter), fmt.value(pat), fmt.value(flags), fmt.value(subj))) }
+		#if #config(DEBUG, false) { _ = os.write_standard_error(fmt.to_string("[fuzz {}] /{}/{} on {:q}\n", iter, pat, flags, subj)) }
 		check_one_regexp(r, pat, flags, subj)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }
 
@@ -326,44 +326,44 @@ check_regexp_fuzz :: proc(r: ^Report, seed: u64, count: int) {
 // combined with `+`/`*` (e.g. (a|b)+) is run repeatedly, so for the C-differential pass we never quantify a
 // group. The Odin engine is additionally fuzzed over the unrestricted grammar in -NoC mode, where it is robust.
 random_pattern :: proc(allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	n := 1 + int(rand.next_u32(&_odin2fm_default_rng) % 5)
 	atoms := []string{"a", "b", "c", ".", "[ab]", "[a-c]", "\\d", "\\w"}
 	groups := []string{"(a|b)", "(?:bc)"}
 	for i in 0 ..< n {
 		if !skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// A (possibly-anchored) group with no quantifier, safe for the reference.
-			strings.allocator_builder_append_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
+			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
 			continue
 		}
 		if skip_c && rand.next_u32(&_odin2fm_default_rng) % 5 == 0 {
 			// Odin-only mode: exercise the crash-triggering group+quantifier too.
-			strings.allocator_builder_append_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
+			strings.builder_write_string(&b, groups[rand.next_u32(&_odin2fm_default_rng) % u32(len(groups))])
 			q := []string{"*", "+", "?", "*?", "+?"}
-			strings.allocator_builder_append_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
+			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 			continue
 		}
-		strings.allocator_builder_append_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
+		strings.builder_write_string(&b, atoms[rand.next_u32(&_odin2fm_default_rng) % u32(len(atoms))])
 		if rand.next_u32(&_odin2fm_default_rng) % 4 == 0 {
 			q := []string{"*", "+", "?", "*?", "+?"}
-			strings.allocator_builder_append_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
+			strings.builder_write_string(&b, q[rand.next_u32(&_odin2fm_default_rng) % u32(len(q))])
 		}
 	}
 	// A leading/trailing anchor sometimes.
 	if rand.next_u32(&_odin2fm_default_rng) % 6 == 0 {
-		return (strings.concatenate(allocator, []string{"^", strings.allocator_builder_to_string(&b)}) or_else "")
+		return (strings.concatenate([]string{"^", strings.to_string(&b)}, allocator) or_else "")
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 random_subject :: proc(allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(0, allocator)
 	n := int(rand.next_u32(&_odin2fm_default_rng) % 12)
 	alpha := "abcxyz0123 \n"
 	for i in 0 ..< n {
-		strings.allocator_builder_append_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
+		strings.builder_write_byte(&b, alpha[rand.next_u32(&_odin2fm_default_rng) % u32(len(alpha))])
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // Compile and exec both engines; compare the whole-match span and all captures at every valid start position.
@@ -390,14 +390,14 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 	cflags := to_lre_flags(oflags)
 	errbuf: [128]u8
 	clen: i32
-	cpat := strings.clone_to_cstring(context.temp_allocator, pattern)
+	cpat := (strings.clone_to_cstring(pattern, context.temp_allocator) or_else nil)
 	cbc := cshim_compile(cpat, i32(len(pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
 	c_compiled := cbc != nil
 	defer if c_compiled { cshim_free_bc(cbc) }
 
 	if odin_compiled != c_compiled {
 		// Compile-agreement divergences are common where Annex B leniency differs; record but do not over-report.
-		note_fail(r, fmt.printf_alloc(context.temp_allocator, "compile disagree /%s/%s: odin=%v c=%v (%s)", fmt.value(pattern), fmt.value(flags_str), fmt.value(odin_compiled), fmt.value(c_compiled), fmt.value(string(cstring(raw_data(errbuf[:]))))))
+		note_fail(r, fmt.temp("compile disagree /{}/{}: odin={} c={} ({})", pattern, flags_str, odin_compiled, c_compiled, string(cstring(raw_data(errbuf[:])))))
 		return
 	}
 	if !odin_compiled { return }
@@ -405,7 +405,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 	// Build a UTF-16 subject (JS semantics) for both engines.
 	units := utf16_of(subject, context.temp_allocator)
 	ccap := int(cshim_capture_count(cbc))
-	cout := memory.allocator_make_slice(context.temp_allocator, i32, int(ccap * 2))
+	cout := (memory.make_slice(i32, int(ccap * 2), context.temp_allocator) or_else nil)
 
 	// Try each start position.
 	for start := 0; start <= len(units); start += 1 {
@@ -415,7 +415,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 			// The reference faulted on this input (a QuickJS 0.17 bug). Record and move on without comparing.
 			ref_crashes += 1
 			if ref_crash_samples.count < 20 {
-				collections.array_alloc_append(&ref_crash_samples, strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "/%s/%s @%d on %q", fmt.value(pattern), fmt.value(flags_str), fmt.value(start), fmt.value(subject))))
+				collections.append(&ref_crash_samples, (strings.clone(fmt.temp("/{}/{} @{} on {:q}", pattern, flags_str, start, subject), context.allocator) or_else ""))
 			}
 			break
 		}
@@ -426,7 +426,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 		c_match := cret == 1
 		o_match := ost == .Match
 		if c_match != o_match {
-			note_fail(r, fmt.printf_alloc(context.temp_allocator, "exec match disagree /%s/%s @%d on %q: odin=%v c=%v", fmt.value(pattern), fmt.value(flags_str), fmt.value(start), fmt.value(subject), fmt.value(o_match), fmt.value(c_match)))
+			note_fail(r, fmt.temp("exec match disagree /{}/{} @{} on {:q}: odin={} c={}", pattern, flags_str, start, subject, o_match, c_match))
 			break
 		}
 		if c_match {
@@ -436,7 +436,7 @@ check_one_regexp :: proc(r: ^Report, pattern, flags_str, subject: string) {
 				cs := int(cout[2 * g]); ce := int(cout[2 * g + 1])
 				os_ := ocaps.groups.data[g].start; oe := ocaps.groups.data[g].end
 				if cs != os_ || ce != oe {
-					note_fail(r, fmt.printf_alloc(context.temp_allocator, "exec caps disagree /%s/%s @%d on %q grp %d: odin=[%d,%d] c=[%d,%d]", fmt.value(pattern), fmt.value(flags_str), fmt.value(start), fmt.value(subject), fmt.value(g), fmt.value(os_), fmt.value(oe), fmt.value(cs), fmt.value(ce)))
+					note_fail(r, fmt.temp("exec caps disagree /{}/{} @{} on {:q} grp {}: odin=[{},{}] c=[{},{}]", pattern, flags_str, start, subject, g, os_, oe, cs, ce))
 					break
 				}
 			}
@@ -459,18 +459,18 @@ to_lre_flags :: proc(f: rx.Flags) -> i32 {
 }
 
 utf16_of :: proc(s: string, allocator: Allocator = context.allocator) -> []u16 {
-	out := collections.array_alloc_make(allocator, u16, 0)
+	out := collections.array_make(u16, 0, allocator)
 	for r in s {
 		c := u32(r)
 		if c <= 0xFFFF {
-			collections.array_alloc_append(&out, u16(c))
+			collections.append(&out, u16(c))
 		} else {
 			c -= 0x10000
-			collections.array_alloc_append(&out, u16(0xD800 + (c >> 10)))
-			collections.array_alloc_append(&out, u16(0xDC00 + (c & 0x3FF)))
+			collections.append(&out, u16(0xD800 + (c >> 10)))
+			collections.append(&out, u16(0xDC00 + (c & 0x3FF)))
 		}
 	}
-	return collections.array_alloc_slice(&out)
+	return collections.to_slice(&out)
 }
 
 // ---- Speed --------------------------------------------------------------------------------------------------
@@ -488,41 +488,41 @@ bench_speed :: proc() {
 	}
 	iters := 100000
 	for p in patterns {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "[bench] /%s/\n", fmt.value(p.pattern)))
+		_ = os.write_standard_error(fmt.to_string("[bench] /{}/\n", p.pattern))
 		oflags, _ := rx.parse_flags(p.flags)
 		ore, _ := rx.compile(p.pattern, oflags, context.allocator)
 		units := utf16_of(p.subject, context.allocator)
 
 		// Odin timing.
-		t0 := time.now()
+		t0 := time.instant_now()
 		for _ in 0 ..< iters {
 			ocaps: rx.Captures
 			_ = rx.exec_search(&ore, rx.input_utf16(units), 0, &ocaps, {}, context.temp_allocator)
-			memory.allocator_free_all(context.temp_allocator)
+			memory.free_all(context.temp_allocator)
 		}
-		odin_ns := f64(time.duration_nanoseconds(time.time_diff(t0, time.now()))) / f64(iters)
+		odin_ns := f64(time.duration_nanoseconds(time.instant_difference(t0, time.instant_now()))) / f64(iters)
 
 		// C timing.
 		cflags := to_lre_flags(oflags)
 		errbuf: [128]u8
 		clen: i32
-		cpat := strings.clone_to_cstring(context.allocator, p.pattern)
+		cpat := (strings.clone_to_cstring(p.pattern, context.allocator) or_else nil)
 		cbc := cshim_compile(cpat, i32(len(p.pattern)), cflags, raw_data(errbuf[:]), 128, &clen)
 		ccap := int(cshim_capture_count(cbc))
-		cout := memory.allocator_make_slice(context.allocator, i32, int(ccap * 2))
-		t1 := time.now()
+		cout := (memory.make_slice(i32, int(ccap * 2), context.allocator) or_else nil)
+		t1 := time.instant_now()
 		for _ in 0 ..< iters {
 			_ = cshim_exec(cbc, raw_data(units), 0, i32(len(units)), 1, raw_data(cout), i32(ccap))
 		}
-		c_ns := f64(time.duration_nanoseconds(time.time_diff(t1, time.now()))) / f64(iters)
+		c_ns := f64(time.duration_nanoseconds(time.instant_difference(t1, time.instant_now()))) / f64(iters)
 		cshim_free_bc(cbc)
 
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  /%s/ : odin=%.0f ns  c=%.0f ns  (%.1fx)\n", fmt.value(p.pattern), fmt.value(odin_ns), fmt.value(c_ns), fmt.value(odin_ns / c_ns)))
+		_ = os.write_standard_output(fmt.to_string("  /{}/ : odin={:.0f} ns  c={:.0f} ns  ({:.1f}x)\n", p.pattern, odin_ns, c_ns, odin_ns / c_ns))
 		os.flush(os.stdout)
 
 		rx.destroy(&ore)
-		memory.allocator_free_slice(context.allocator, units)
-		memory.allocator_free_slice(context.allocator, cout)
+		memory.free(units, context.allocator)
+		memory.free(cout, context.allocator)
 	}
 }
 

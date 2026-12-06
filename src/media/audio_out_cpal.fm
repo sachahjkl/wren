@@ -35,7 +35,7 @@ Cpal_Audio :: struct {
 cpal_audio_open :: proc(rate: int) -> ^Audio_Output {
 	ctx: rawptr
 	if wm_aout_open(u32(rate), &ctx) != 0 || ctx == nil { return nil }
-	c := memory.allocator_new(base.process_allocator(), Cpal_Audio)
+	c := (memory.new(Cpal_Audio, base.process_allocator()) or_else nil)
 	c.ctx = ctx
 	o := &c.out
 	o.impl, o.rate = c, rate
@@ -82,5 +82,5 @@ cpal_failed :: proc(o: ^Audio_Output) -> bool { return wm_aout_failed((^Cpal_Aud
 cpal_destroy :: proc(o: ^Audio_Output) {
 	c := (^Cpal_Audio)(o.impl)
 	wm_aout_close(c.ctx)
-	memory.allocator_free_ptr(base.process_allocator(), c)
+	memory.free(c, base.process_allocator())
 }

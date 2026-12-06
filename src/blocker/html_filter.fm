@@ -47,9 +47,9 @@ Html_Rule :: struct {
 }
 
 html_rule_destroy :: proc(r: ^Html_Rule) {
-	memory.allocator_free_string(context.allocator, r.tag)
-	for &o in collections.array_alloc_slice(&r.ops) { memory.allocator_free_string(context.allocator, o.text); memory.allocator_free_string(context.allocator, o.attr); memory.allocator_free_string(context.allocator, o.want); memory.allocator_free_string(context.allocator, o.re_src); memory.allocator_free_string(context.allocator, o.re_flags); jsre_destroy(o.re) }
-	collections.array_alloc_destroy(&r.ops)
+	memory.free(r.tag, context.allocator)
+	for &o in collections.to_slice(&r.ops) { memory.free(o.text, context.allocator); memory.free(o.attr, context.allocator); memory.free(o.want, context.allocator); memory.free(o.re_src, context.allocator); memory.free(o.re_flags, context.allocator); jsre_destroy(o.re) }
+	collections.destroy(&r.ops)
 }
 
 // Parses one `##^` selector into a rule. ok = false for a selector this native path does not support (it is then ignored,
@@ -99,20 +99,20 @@ html_rule_parse :: proc(selector: string) -> (r: Html_Rule, ok: bool) {
 @(private = "file")
 html_add_text :: proc(r: ^Html_Rule, arg: string, negate: bool) {
 	o := Html_Op{kind = .Has_Text, negate = negate}
-	a := strings.trim_cutset(arg, "\"'")
+	a := strings.trim(arg, "\"'")
 	if len(a) >= 2 && a[0] == '/' {
 		if last := strings.last_index_byte(a, '/'); last > 0 {
 			if re := jsre_compile(a[1:last], a[last + 1:]); re != nil {
 				o.re = re
-				o.re_src = strings.clone_or_empty(context.allocator, a[1:last])
-				o.re_flags = strings.clone_or_empty(context.allocator, a[last + 1:])
-				collections.array_alloc_append(&r.ops, o)
+				o.re_src = (strings.clone(a[1:last], context.allocator) or_else "")
+				o.re_flags = (strings.clone(a[last + 1:], context.allocator) or_else "")
+				collections.append(&r.ops, o)
 				return
 			}
 		}
 	}
-	o.text = strings.clone_or_empty(context.allocator, a)
-	collections.array_alloc_append(&r.ops, o)
+	o.text = (strings.clone(a, context.allocator) or_else "")
+	collections.append(&r.ops, o)
 }
 
 @(private = "file")
@@ -127,11 +127,11 @@ html_add_attr :: proc(r: ^Html_Rule, test: string, negate: bool) -> bool {
 		o.attr = base.ascii_lower_clone(strings.trim_space(t))
 	} else {
 		o.attr = base.ascii_lower_clone(strings.trim_space(t[:opi]))
-		want = strings.trim_cutset(strings.trim_space(t[opi + len(op):]), "\"'")
+		want = strings.trim(strings.trim_space(t[opi + len(op):]), "\"'")
 	}
-	if o.attr == "" { memory.allocator_free_string(context.allocator, o.attr); return false }
-	o.want = strings.clone_or_empty(context.allocator, want)
-	collections.array_alloc_append(&r.ops, o)
+	if o.attr == "" { memory.free(o.attr, context.allocator); return false }
+	o.want = (strings.clone(want, context.allocator) or_else "")
+	collections.append(&r.ops, o)
 	return true
 }
 
@@ -179,7 +179,7 @@ is_void_name :: proc(name: string) -> bool {
 html_element_end :: proc(text, name: string, from: int) -> int {
 	raw := base.ascii_equal_fold(name, "script") || base.ascii_equal_fold(name, "style") || base.ascii_equal_fold(name, "textarea") || base.ascii_equal_fold(name, "title")
 	if raw {
-		close := (strings.concatenate(context.temp_allocator, []string{"</", name}) or_else "")
+		close := (strings.concatenate([]string{"</", name}, context.temp_allocator) or_else "")
 		i := from
 		for {
 			k := base.ascii_index_fold(text[i:], close)
@@ -289,7 +289,7 @@ html_attr :: proc(attrs, name: string) -> (value: string, has: bool) {
 @(private = "file")
 html_rule_matches :: proc(r: ^Html_Rule, t: ^Html_Tag, content: string) -> bool {
 	if r.tag != "*" && !base.ascii_equal_fold(r.tag, t.name) { return false }
-	for &o in collections.array_alloc_slice(&r.ops) {
+	for &o in collections.to_slice(&r.ops) {
 		hit := false
 		switch o.kind {
 		case .Has_Text:
@@ -330,12 +330,12 @@ Html_Doc_Filter :: struct {
 @(private = "file")
 html_doc_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)) {
 	f := (^Html_Doc_Filter)(user)
-	if f.through { collections.array_alloc_append_slice(out, chunk); return }
-	collections.array_alloc_append_slice(&f.hold, chunk)
+	if f.through { collections.append_slice(out, chunk); return }
+	collections.append_slice(&f.hold, chunk)
 	if f.hold.count > f.max {
 		f.through = true
-		collections.array_alloc_append_slice(out, collections.array_alloc_slice(&f.hold))
-		collections.array_alloc_clear(&f.hold)
+		collections.append_slice(out, collections.to_slice(&f.hold))
+		collections.clear(&f.hold)
 	}
 }
 
@@ -343,18 +343,18 @@ html_doc_push :: proc(user: rawptr, chunk: []byte, out: ^collections.Array(byte)
 html_doc_finish :: proc(user: rawptr, out: ^collections.Array(byte)) {
 	f := (^Html_Doc_Filter)(user)
 	if f.through || f.hold.count == 0 { return }
-	text := string(collections.array_alloc_slice(&f.hold))
+	text := string(collections.to_slice(&f.hold))
 	emit := html_apply(f, text)
-	collections.array_alloc_append_slice(out, transmute([]byte)emit)
-	collections.array_alloc_clear(&f.hold)
+	collections.append_slice(out, transmute([]byte)emit)
+	collections.clear(&f.hold)
 }
 
 @(private = "file")
 html_doc_destroy :: proc(user: rawptr) {
 	f := (^Html_Doc_Filter)(user)
-	for &r in collections.array_alloc_slice(&f.rules) { html_rule_destroy(&r) }
-	collections.array_alloc_destroy(&f.rules); collections.array_alloc_destroy(&f.hold); memory.allocator_free_string(context.allocator, f.doc_url)
-	memory.allocator_free_ptr(context.allocator, f)
+	for &r in collections.to_slice(&f.rules) { html_rule_destroy(&r) }
+	collections.destroy(&f.rules); collections.destroy(&f.hold); memory.free(f.doc_url, context.allocator)
+	memory.free(f, context.allocator)
 }
 
 // The body with every element that a rule matches deleted (its `<...>...</...>` byte range removed). Overlapping removals
@@ -364,9 +364,9 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 	// first collect the byte ranges to delete, in order; matching needs the element's text, which for `:has-text` is
 	// decoded to UTF-8 (the stream itself is left in its original charset)
 	Range :: struct { start, end: int }
-	ranges := collections.array_alloc_make(context.temp_allocator, Range, 0)
+	ranges := collections.array_make(Range, 0, context.temp_allocator)
 	need_text := false
-	for &r in collections.array_alloc_slice(&f.rules) { for &o in collections.array_alloc_slice(&r.ops) { if o.kind == .Has_Text { need_text = true } } }
+	for &r in collections.to_slice(&f.rules) { for &o in collections.to_slice(&r.ops) { if o.kind == .Has_Text { need_text = true } } }
 	i := 0
 	for i < len(text) {
 		lt := strings.index_byte(text[i:], '<')
@@ -382,7 +382,7 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 		if !ok { i += 1; continue }
 		// does any rule's tag match? (cheap gate before computing the element's text)
 		any_tag := false
-		for &r in collections.array_alloc_slice(&f.rules) { if r.tag == "*" || base.ascii_equal_fold(r.tag, t.name) { any_tag = true; break } }
+		for &r in collections.to_slice(&f.rules) { if r.tag == "*" || base.ascii_equal_fold(r.tag, t.name) { any_tag = true; break } }
 		if !any_tag { i = t.content; continue }
 
 		end := t.content
@@ -400,9 +400,9 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 			} else { content = raw }
 		}
 		matched := false
-		for &r in collections.array_alloc_slice(&f.rules) { if html_rule_matches(&r, &t, content) { matched = true; break } }
+		for &r in collections.to_slice(&f.rules) { if html_rule_matches(&r, &t, content) { matched = true; break } }
 		if matched {
-			collections.array_alloc_append(&ranges, Range{t.open, end})
+			collections.append(&ranges, Range{t.open, end})
 			if f.on_hit != nil { f.on_hit(f.user, f.doc_url, t.name) }
 			i = end
 		} else {
@@ -410,44 +410,44 @@ html_apply :: proc(f: ^Html_Doc_Filter, text: string) -> string {
 		}
 	}
 	if ranges.count == 0 { return text }
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	at := 0
-	for rg in collections.array_alloc_slice(&ranges) {
+	for rg in collections.to_slice(&ranges) {
 		if rg.start < at { continue }   // inside an already-removed range
-		strings.allocator_builder_append_string(&sb, text[at:rg.start])
+		strings.builder_write_string(&sb, text[at:rg.start])
 		at = rg.end
 	}
-	strings.allocator_builder_append_string(&sb, text[at:])
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, text[at:])
+	return strings.to_string(&sb)
 }
 
 // Builds the document body filter for a host's HTML rules, or the zero filter when there is none. `max` is the size cap;
 // `on_hit` (may be nil) is called once per element removed, with the document URL and the element's tag name.
 html_doc_filter_make :: proc(rules: []Html_Rule, max: int, doc_url: string, on_hit: proc(user: rawptr, doc_url, tag: string), user: rawptr) -> fetch.Body_Filter {
 	if len(rules) == 0 { return {} }
-	f := memory.allocator_new(context.allocator, Html_Doc_Filter)
+	f := (memory.new(Html_Doc_Filter, context.allocator) or_else nil)
 	f.max = max
-	f.doc_url = strings.clone_or_empty(context.allocator, doc_url)
+	f.doc_url = (strings.clone(doc_url, context.allocator) or_else "")
 	f.on_hit = on_hit
 	f.user = user
-	for r in rules { collections.array_alloc_append(&f.rules, html_rule_clone(r)) }
+	for r in rules { collections.append(&f.rules, html_rule_clone(r)) }
 	return fetch.Body_Filter{user = f, push = html_doc_push, finish = html_doc_finish, destroy = html_doc_destroy}
 }
 
 @(private = "file")
 html_rule_clone :: proc(r: Html_Rule) -> Html_Rule {
-	c := Html_Rule{tag = strings.clone_or_empty(context.allocator, r.tag)}
-	for o in collections.array_alloc_slice(&r.ops) {
+	c := Html_Rule{tag = (strings.clone(r.tag, context.allocator) or_else "")}
+	for o in collections.to_slice(&r.ops) {
 		no := Html_Op{kind = o.kind, negate = o.negate, op = o.op}
-		no.text = strings.clone_or_empty(context.allocator, o.text)
-		no.attr = strings.clone_or_empty(context.allocator, o.attr)
-		no.want = strings.clone_or_empty(context.allocator, o.want)
+		no.text = (strings.clone(o.text, context.allocator) or_else "")
+		no.attr = (strings.clone(o.attr, context.allocator) or_else "")
+		no.want = (strings.clone(o.want, context.allocator) or_else "")
 		if o.re != nil {
-			no.re_src = strings.clone_or_empty(context.allocator, o.re_src)
-			no.re_flags = strings.clone_or_empty(context.allocator, o.re_flags)
+			no.re_src = (strings.clone(o.re_src, context.allocator) or_else "")
+			no.re_flags = (strings.clone(o.re_flags, context.allocator) or_else "")
 			no.re = jsre_compile(no.re_src, no.re_flags)
 		}
-		collections.array_alloc_append(&c.ops, no)
+		collections.append(&c.ops, no)
 	}
 	return c
 }

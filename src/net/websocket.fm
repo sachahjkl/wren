@@ -109,15 +109,15 @@ Out_Msg :: struct { data: []byte, binary: bool }
 Ws_Job :: struct {
 	mgr:          ^Ws_Manager,
 	sock:         base.Handle,
-	refs:         i32,          // atomic: WinHTTP handles carrying this job as context
+	refs:         Atomic(i32),          // atomic: WinHTTP handles carrying this job as context
 	port:         u16,
 	secure:       bool,
 	host_w, target_w, headers_w: []u16,
-	hws:          uintptr,      // atomic: the WebSocket handle, once upgraded
+	hws:          Atomic(uintptr),      // atomic: the WebSocket handle, once upgraded
 	recv:         []byte,
-	queued:       int,          // atomic
-	paused:       b32,          // atomic
-	terminal:     b32,          // atomic: the handshake failed already
+	queued:       Atomic(int),          // atomic
+	paused:       Atomic(bool),         // atomic
+	terminal:     Atomic(bool),         // atomic: the handshake failed already
 	high_water, low_water: int,
 	send_buf:     []byte,       // the message being sent (loop thread, or HANDLE_CLOSING once released)
 	close_reason: [WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON]u8,
@@ -190,7 +190,7 @@ Ws_Manager :: struct {
 	events:        collections.Array(Raw),
 	scratch:       collections.Array(Raw),
 	drain_pending: bool,
-	live_jobs:     int,   // atomic
+	live_jobs:     Atomic(int),   // atomic
 }
 
 @(private)
@@ -199,12 +199,12 @@ Ws_Owner :: struct { m: ^Ws_Manager, h: base.Handle }
 @(private)
 ws_manager :: proc(c: ^Client) -> ^Ws_Manager {
 	if c.ws == nil {
-		m := memory.allocator_new(heap(), Ws_Manager)
+		m := (memory.new(Ws_Manager, heap()) or_else nil)
 		m.client = c
-		m.events = collections.array_alloc_make(heap(), Raw, 0)
-		m.scratch = collections.array_alloc_make(heap(), Raw, 0)
-		m.waiting = collections.array_alloc_make(heap(), base.Handle, 0)
-		m.connecting = collections.map_alloc_make(heap(), string, int, 0)
+		m.events = collections.array_make(Raw, 0, heap())
+		m.scratch = collections.array_make(Raw, 0, heap())
+		m.waiting = collections.array_make(base.Handle, 0, heap())
+		m.connecting = collections.map_make(string, int, 0, heap())
 		c.ws = m
 	}
 	return c.ws
@@ -221,27 +221,27 @@ websockets_destroy :: proc(c: ^Client) {
 	sync.mutex_lock(&m.mu)
 	m.shutting_down = true   // no new handshake starts, late callbacks are dropped
 	sync.mutex_unlock(&m.mu)
-	handles := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	handles := collections.array_make(base.Handle, 0, context.temp_allocator)
 	it: u32
-	for h, _ in base.pool_next(&m.sockets, &it) { collections.array_alloc_append(&handles, h) }
-	for h in collections.array_alloc_slice(&handles) { ws_release(m, h) }
-	start := os.tick_now()
-	for sync.atomic_load(&m.live_jobs) > 0 && time.duration_seconds(os.tick_since(start)) < NET_STOP_DRAIN_S { threads.sleep_milliseconds(i64(time.Millisecond) / 1_000_000) }
+	for h, _ in base.pool_next(&m.sockets, &it) { collections.append(&handles, h) }
+	for h in collections.to_slice(&handles) { ws_release(m, h) }
+	start := time.monotonic_now()
+	for m.live_jobs.load(.Acquire) > 0 && time.duration_seconds(time.monotonic_since(start)) < NET_STOP_DRAIN_S { threads.sleep(time.Millisecond) }
 	sync.mutex_lock(&m.mu)
-	for &r in collections.array_alloc_slice(&m.events) { raw_free(&r) }
-	collections.array_alloc_clear(&m.events)
+	for &r in collections.to_slice(&m.events) { raw_free(&r) }
+	collections.clear(&m.events)
 	pending := m.drain_pending
 	m.orphaned = pending
 	sync.mutex_unlock(&m.mu)
 	base.pool_destroy(&m.sockets)
-	for _me0 in m.connecting.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(heap(), k) }
-	collections.map_alloc_destroy(&m.connecting)
-	collections.array_alloc_destroy(&m.waiting)
+	for _me0 in m.connecting.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, heap()) }
+	collections.destroy(&m.connecting)
+	collections.destroy(&m.waiting)
 	c.ws = nil
 	if pending { return }   // a drain is still posted to the loop: it must find a live (empty) manager
-	collections.array_alloc_destroy(&m.events)
-	collections.array_alloc_destroy(&m.scratch)
-	memory.allocator_free_ptr(heap(), m)
+	collections.destroy(&m.events)
+	collections.destroy(&m.scratch)
+	memory.free(m, heap())
 }
 
 ////////////////////////////////
@@ -256,7 +256,7 @@ websocket_open :: proc(c: ^Client, d: Ws_Desc) -> base.Handle {
 	s.limits.max_connecting_per_host = max(s.limits.max_connecting_per_host, 1)
 	s.limits.low_water = min(s.limits.low_water, s.limits.high_water)
 	h, sp := base.pool_insert(&m.sockets, s)
-	if d.scope != nil { sp.cleanup = base.on_close(d.scope, ws_scope_closed, (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := memory.allocator_new(_alloc, Ws_Owner); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})) }
+	if d.scope != nil { sp.cleanup = base.on_close(d.scope, ws_scope_closed, (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := (memory.new(Ws_Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})) }
 
 	u, ok := url.parse_absolute(d.url, context.temp_allocator)
 	if !ok || !(u.scheme == "ws" || u.scheme == "wss") {
@@ -267,22 +267,22 @@ websocket_open :: proc(c: ^Client, d: Ws_Desc) -> base.Handle {
 		ws_push(m, Raw{kind = .Handshake_Failed, sock = h, error = WS_ERROR_TOO_MANY})
 		return h
 	}
-	job := memory.allocator_new(heap(), Ws_Job)
+	job := (memory.new(Ws_Job, heap()) or_else nil)
 	job.mgr = m
 	job.sock = h
 	job.port = u16(url.effective_port(u))
 	job.secure = u.scheme == "wss"
 	if c.rs != nil {
-		job.url = strings.clone_or_empty(heap(), d.url)
-		job.headers = strings.clone_or_empty(heap(), d.headers)
+		job.url = (strings.clone(d.url, heap()) or_else "")
+		job.headers = (strings.clone(d.headers, heap()) or_else "")
 	} else {
 		winhttp_ws_prepare(job, u, d.headers)
 	}
 	job.high_water, job.low_water = sp.limits.high_water, sp.limits.low_water
-	sync.atomic_add(&m.live_jobs, 1)
+	_ = m.live_jobs.add(1, .Acq_Rel)
 	sp.job = job
-	sp.host_key = (strings.concatenate(heap(), []string{u.host, ":", base.itoa(url.effective_port(u))}) or_else "")
-	collections.array_alloc_append(&m.waiting, h)
+	sp.host_key = (strings.concatenate([]string{u.host, ":", base.itoa(url.effective_port(u))}, heap()) or_else "")
+	collections.append(&m.waiting, h)
 	ws_pump(m)
 	return h
 }
@@ -326,7 +326,7 @@ websocket_send :: proc(c: ^Client, h: base.Handle, data: []byte, binary: bool) -
 		return false
 	}
 	msg := Out_Msg{binary = binary}
-	if len(data) > 0 { msg.data = memory.allocator_make_slice(heap(), byte, len(data)); copy(msg.data, data) }
+	if len(data) > 0 { msg.data = (memory.make_slice(byte, len(data), heap()) or_else nil); copy(msg.data, data) }
 	fifo_push(&s.out, msg)
 	s.out_bytes += len(data)
 	ws_pump_send(m, h, s)
@@ -357,7 +357,7 @@ out_take :: proc(s: ^Socket) -> Out_Msg {
 // Every waiting message dropped.
 @(private)
 out_clear :: proc(s: ^Socket) {
-	for o in fifo_slice(&s.out) { memory.allocator_free_slice(heap(), o.data) }
+	for o in fifo_slice(&s.out) { memory.free(o.data, heap()) }
 	fifo_clear(&s.out)
 	s.out_bytes = 0
 }
@@ -389,7 +389,7 @@ websocket_abort :: proc(c: ^Client, h: base.Handle) -> bool {
 ws_scope_closed :: proc(data: rawptr) {
 	o := (^Ws_Owner)(data)
 	ws_release(o.m, o.h)
-	memory.allocator_free_ptr(context.allocator, o)
+	memory.free(o, context.allocator)
 }
 
 @(private)
@@ -400,23 +400,23 @@ ws_pump :: proc(m: ^Ws_Manager) {
 		h := m.waiting.data[i]
 		s := base.pool_get(&m.sockets, h)
 		if s == nil || s.state != .Waiting { continue }
-		if collections.map_alloc_get_or_zero(&m.connecting, s.host_key) < s.limits.max_connecting_per_host {
+		if (collections.get(&m.connecting, s.host_key) or_else {}) < s.limits.max_connecting_per_host {
 			ws_begin(m, h, s)
 		} else {
 			m.waiting.data[w] = h
 			w += 1
 		}
 	}
-	_ = collections.array_alloc_resize(&m.waiting, w)
+	_ = collections.resize(&m.waiting, w)
 }
 
 @(private)
 ws_begin :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 	s.state = .Connecting
-	if n, ok := collections.map_alloc_get(&m.connecting, s.host_key); ok { collections.map_alloc_set(&m.connecting, s.host_key, n + 1) } else { collections.map_alloc_set(&m.connecting, strings.clone_or_empty(heap(), s.host_key), 1) }
+	if n, ok := collections.get(&m.connecting, s.host_key); ok { collections.set(&m.connecting, s.host_key, n + 1) } else { collections.set(&m.connecting, (strings.clone(s.host_key, heap()) or_else ""), 1) }
 	s.counted = true
 	if s.limits.handshake_timeout_ms > 0 {
-		s.timer_data = (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := memory.allocator_new(_alloc, Ws_Owner); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})
+		s.timer_data = (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := (memory.new(Ws_Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})
 		s.timer = host.set_timer(m.client.loop, f64(s.limits.handshake_timeout_ms), 0, ws_timeout, s.timer_data)
 	}
 	if code := ws_send_handshake(m, h, s); code != 0 {
@@ -434,7 +434,7 @@ ws_send_handshake :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> u32 {
 @(private)
 ws_timeout :: proc(data: rawptr) {
 	o := (^Ws_Owner)(data)
-	defer memory.allocator_free_ptr(context.allocator, o)
+	defer memory.free(o, context.allocator)
 	s := base.pool_get(&o.m.sockets, o.h)
 	if s == nil || s.timer_data != o { return }
 	s.timer, s.timer_data = base.NIL_HANDLE, nil
@@ -451,7 +451,7 @@ ws_timeout :: proc(data: rawptr) {
 ws_clear_timer :: proc(m: ^Ws_Manager, s: ^Socket) {
 	if s.timer_data == nil { return }
 	host.clear_timer(m.client.loop, s.timer)
-	memory.allocator_free_ptr(context.allocator, s.timer_data)
+	memory.free(s.timer_data, context.allocator)
 	s.timer, s.timer_data = base.NIL_HANDLE, nil
 }
 
@@ -459,27 +459,27 @@ ws_clear_timer :: proc(m: ^Ws_Manager, s: ^Socket) {
 ws_leave_connecting :: proc(m: ^Ws_Manager, s: ^Socket) {
 	if !s.counted { return }
 	s.counted = false
-	if n := collections.map_alloc_get_or_zero(&m.connecting, s.host_key); n <= 1 {
-		k, _ := collections.map_alloc_delete_key_kv(&m.connecting, s.host_key)
-		memory.allocator_free_string(heap(), k)
+	if n := (collections.get(&m.connecting, s.host_key) or_else {}); n <= 1 {
+		k, _, _ := collections.remove_kv(&m.connecting, s.host_key)
+		memory.free(k, heap())
 	} else {
-		collections.map_alloc_set(&m.connecting, s.host_key, n - 1)
+		collections.set(&m.connecting, s.host_key, n - 1)
 	}
 }
 
 @(private)
 ws_job_unref :: proc(job: ^Ws_Job) {
-	if sync.atomic_sub(&job.refs, 1) == 1 { ws_free_job(job) }
+	if job.refs.sub(1, .Acq_Rel) == 1 { ws_free_job(job) }
 }
 
 @(private)
 ws_free_job :: proc(job: ^Ws_Job) {
 	a := heap()
-	memory.allocator_free_slice(a, job.host_w); memory.allocator_free_slice(a, job.target_w); memory.allocator_free_slice(a, job.headers_w)
-	memory.allocator_free_slice(a, job.recv); memory.allocator_free_slice(a, job.send_buf)
-	memory.allocator_free_string(a, job.url); memory.allocator_free_string(a, job.headers)
-	sync.atomic_sub(&job.mgr.live_jobs, 1)
-	memory.allocator_free_ptr(a, job)
+	memory.free(job.host_w, a); memory.free(job.target_w, a); memory.free(job.headers_w, a)
+	memory.free(job.recv, a); memory.free(job.send_buf, a)
+	memory.free(job.url, a); memory.free(job.headers, a)
+	_ = job.mgr.live_jobs.sub(1, .Acq_Rel)
+	memory.free(job, a)
 }
 
 // Removes the socket and closes its handles. The only place that closes them.
@@ -487,10 +487,10 @@ ws_free_job :: proc(job: ^Ws_Job) {
 ws_release :: proc(m: ^Ws_Manager, h: base.Handle) -> bool {
 	s, ok := base.pool_remove(&m.sockets, h)
 	if !ok { return false }
-	if s.timer_data != nil { host.clear_timer(m.client.loop, s.timer); memory.allocator_free_ptr(context.allocator, s.timer_data) }
+	if s.timer_data != nil { host.clear_timer(m.client.loop, s.timer); memory.free(s.timer_data, context.allocator) }
 	if s.job != nil {
 		// read before closing: once a handle closes, its HANDLE_CLOSING may free the job on another thread
-		handed := sync.atomic_load(&s.job.refs) > 0
+		handed := s.job.refs.load(.Acquire) > 0
 		if !handed { ws_free_job(s.job) }
 	}
 	if s.rid != 0 { wn_net_cancel(m.client.rs, s.rid) }
@@ -499,11 +499,11 @@ ws_release :: proc(m: ^Ws_Manager, h: base.Handle) -> bool {
 	if s.hconnect != nil { winhttp_close(s.hconnect) }
 	freed_slot := s.counted
 	ws_leave_connecting(m, &s)
-	memory.allocator_free_string(heap(), s.host_key)
-	memory.allocator_free_string(heap(), s.peer_reason)
+	memory.free(s.host_key, heap())
+	memory.free(s.peer_reason, heap())
 	out_clear(&s)
 	fifo_destroy(&s.out)
-	collections.array_alloc_destroy(&s.msg)
+	collections.destroy(&s.msg)
 	if s.scope != nil { base.run_cleanup(s.scope, s.cleanup) }
 	if s.free_user != nil { s.free_user(s.user) }
 	if freed_slot { ws_pump(m) }
@@ -572,7 +572,7 @@ ws_try_close :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 	s.close_issued = true
 	if s.limits.close_timeout_ms > 0 {
 		ws_clear_timer(m, s)
-		s.timer_data = (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := memory.allocator_new(_alloc, Ws_Owner); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})
+		s.timer_data = (proc(_alloc: Allocator, _val: Ws_Owner) -> ^Ws_Owner { _p := (memory.new(Ws_Owner, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Ws_Owner{m, h})
 		s.timer = host.set_timer(m.client.loop, f64(s.limits.close_timeout_ms), 0, ws_timeout, s.timer_data)
 	}
 	job := s.job
@@ -594,9 +594,9 @@ ws_close_progress :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) {
 @(private)
 raw_free :: proc(r: ^Raw) {
 	a := heap()
-	memory.allocator_free_string(a, r.headers)
-	memory.allocator_free_slice(a, r.data)
-	memory.allocator_free_string(a, r.reason)
+	memory.free(r.headers, a)
+	memory.free(r.data, a)
+	memory.free(r.reason, a)
 	r^ = {}
 }
 
@@ -609,7 +609,7 @@ ws_push :: proc(m: ^Ws_Manager, r: Raw) {
 		raw_free(&r)
 		return
 	}
-	collections.array_alloc_append(&m.events, r)
+	collections.append(&m.events, r)
 	post := !m.drain_pending
 	m.drain_pending = true
 	sync.mutex_unlock(&m.mu)
@@ -625,16 +625,16 @@ ws_drain :: proc(data: rawptr) {
 	done := m.shutting_down
 	orphaned := m.orphaned
 	sync.mutex_unlock(&m.mu)
-	for &r in collections.array_alloc_slice(&m.scratch) {
+	for &r in collections.to_slice(&m.scratch) {
 		if !done { ws_handle(m, &r) }
 		raw_free(&r)
 	}
-	collections.array_alloc_clear(&m.scratch)
+	collections.clear(&m.scratch)
 	if orphaned {
 		// the client was destroyed while this drain was posted
-		collections.array_alloc_destroy(&m.events)
-		collections.array_alloc_destroy(&m.scratch)
-		memory.allocator_free_ptr(heap(), m)
+		collections.destroy(&m.events)
+		collections.destroy(&m.scratch)
+		memory.free(m, heap())
 	}
 }
 
@@ -659,8 +659,8 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 		n := len(r.data)
 		if s.rid != 0 {
 			wn_net_consumed(m.client.rs, s.rid, u64(n))
-		} else if q := sync.atomic_sub(&job.queued, n) - n; q < job.low_water && s.hws != nil {
-			if _, resumed := sync.atomic_compare_exchange_strong(&job.paused, true, false); resumed {
+		} else if q := job.queued.sub(n, .Acq_Rel) - n; q < job.low_water && s.hws != nil {
+			if _, resumed := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); resumed {
 				if err := winhttp_ws_receive(job, s.hws); err != 0 { ws_fail(m, h, s, err); return }
 			}
 		}
@@ -672,14 +672,14 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 			ws_fail(m, h, s, WS_ERROR_PROTOCOL); return
 		}
 		if s.msg.count + n > s.limits.max_message { ws_fail(m, h, s, WS_ERROR_MESSAGE_TOO_BIG); return }
-		collections.array_alloc_append_slice(&s.msg, r.data)
+		collections.append_slice(&s.msg, r.data)
 		if r.btype == .Binary_Fragment || r.btype == .Utf8_Fragment { return }
-		if !binary && !utf8.is_valid_string(string(collections.array_alloc_slice(&s.msg))) { ws_fail(m, h, s, WS_ERROR_INVALID_UTF8); return }
-		ev := Ws_Event{kind = .Message, sock = h, data = collections.array_alloc_slice(&s.msg), binary = binary}
+		if !binary && !utf8.is_valid_string(string(collections.to_slice(&s.msg))) { ws_fail(m, h, s, WS_ERROR_INVALID_UTF8); return }
+		ev := Ws_Event{kind = .Message, sock = h, data = collections.to_slice(&s.msg), binary = binary}
 		ws_deliver(s, &ev)
 		if s = base.pool_get(&m.sockets, h); s == nil { return }
 		s.msg_open = false
-		if s.msg.capacity > WS_MSG_KEEP_CHUNKS * s.limits.receive_chunk { collections.array_alloc_destroy(&s.msg); s.msg = {} } else { collections.array_alloc_clear(&s.msg) }
+		if s.msg.capacity > WS_MSG_KEEP_CHUNKS * s.limits.receive_chunk { collections.destroy(&s.msg); s.msg = {} } else { collections.clear(&s.msg) }
 
 	case .Peer_Close:
 		was_open := s.state == .Open
@@ -709,7 +709,7 @@ ws_handle :: proc(m: ^Ws_Manager, r: ^Raw) {
 		s.send_len = 0
 		job := s.job
 		if s.has_cur && s.send_off >= len(job.send_buf) {
-			memory.allocator_free_slice(heap(), job.send_buf)
+			memory.free(job.send_buf, heap())
 			job.send_buf = nil
 			s.send_off = 0
 			s.has_cur = false

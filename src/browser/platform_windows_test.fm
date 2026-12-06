@@ -46,7 +46,7 @@ env_close :: proc(e: ^Env) {
 	canvas_gpu_teardown(the_app)
 	render.destroy(&e.r)
 	for p in ([2]^^canvas2d.Path{&test_glyph_a, &test_glyph_o}) {
-		if p^ != nil { canvas2d.path_destroy(p^); memory.allocator_free_ptr(context.allocator, p^); p^ = nil }
+		if p^ != nil { canvas2d.path_destroy(p^); memory.free(p^, context.allocator); p^ = nil }
 	}
 }
 
@@ -73,7 +73,7 @@ render_both :: proc(e: ^Env, w, h: int, sc: Scenario, opaque: bool = false) -> (
 	canvas2d.context_init(&sc_ctx, &sb, opts)
 	sc_ctx.text = test_text_engine()
 	sc(&sc_ctx)
-	sw = memory.allocator_make_slice(context.allocator, u8, len(sb.pix))
+	sw = (memory.make_slice(u8, len(sb.pix), context.allocator) or_else nil)
 	copy(sw, sb.pix)
 	canvas2d.context_destroy(&sc_ctx)
 
@@ -87,7 +87,7 @@ render_both :: proc(e: ^Env, w, h: int, sc: Scenario, opaque: bool = false) -> (
 	sc(&g_ctx)
 	bm := canvas2d.gpu_bitmap(&g_ctx)
 	if bm == nil { canvas2d.context_destroy(&g_ctx); canvas2d.bitmap_destroy(&gb); return }
-	gpu = memory.allocator_make_slice(context.allocator, u8, len(bm.pix))
+	gpu = (memory.make_slice(u8, len(bm.pix), context.allocator) or_else nil)
 	copy(gpu, bm.pix)
 	canvas2d.context_destroy(&g_ctx)
 	canvas2d.bitmap_destroy(&gb)
@@ -113,7 +113,7 @@ write_png :: proc(path: string, pix: []u8, w, h: int) {
 	// premultiplied over black is what the canvas shows over a black page: encode as is (straight conversion for the encoder)
 	bytes, ok := images.encode_rgba(pix, w, h, .Png, 1, true)
 	if !ok { return }
-	defer memory.allocator_free_slice(context.allocator, bytes)
+	defer memory.free(bytes, context.allocator)
 	_ = os.write_entire_file(path, bytes)
 }
 
@@ -131,26 +131,26 @@ compare :: proc(t: ^testing.T, name: string, w, h: int, sc: Scenario, tol: int =
 	defer env_close(&e)
 	sw, gpu, ok := render_both(&e, w, h, sc, opaque)
 	if !ok { testing.fail_now(t, "the contexts could not be made") }
-	defer memory.allocator_free_slice(context.allocator, sw)
-	defer memory.allocator_free_slice(context.allocator, gpu)
+	defer memory.free(sw, context.allocator)
+	defer memory.free(gpu, context.allocator)
 	d := diff_of(sw, gpu, w, h, tol)
 	frac := f64(d.bad) / f64(w * h)
 	pass := frac <= bad_frac && d.mean <= mean
 	if !pass {
 		dir := "build/tmp"
-		os.make_directory_err(dir)
-		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_sw.png", fmt.value(dir), fmt.value(name)), sw, w, h)
-		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_gpu.png", fmt.value(dir), fmt.value(name)), gpu, w, h)
-		df := memory.allocator_make_slice(context.temp_allocator, u8, w * h * 4)
+		os.make_directory(dir)
+		write_png(fmt.temp("{}/canvas_gpu_{}_sw.png", dir, name), sw, w, h)
+		write_png(fmt.temp("{}/canvas_gpu_{}_gpu.png", dir, name), gpu, w, h)
+		df := (memory.make_slice(u8, w * h * 4, context.temp_allocator) or_else nil)
 		for i in 0 ..< w * h {
 			m := 0
 			for k in 0 ..< 4 { m = max(m, abs(int(sw[i * 4 + k]) - int(gpu[i * 4 + k]))) }
 			v := u8(min(m * 4, 255))
 			df[i * 4], df[i * 4 + 1], df[i * 4 + 2], df[i * 4 + 3] = v, v, v, 255
 		}
-		write_png(fmt.printf_alloc(context.temp_allocator, "%s/canvas_gpu_%s_diff.png", fmt.value(dir), fmt.value(name)), df, w, h)
+		write_png(fmt.temp("{}/canvas_gpu_{}_diff.png", dir, name), df, w, h)
 	}
-	testing.expectf(t, pass, "%s: %.2f%% of the pixels differ by more than %d (allowed %.2f%%), mean %.2f (allowed %.2f), worst %d at %v", fmt.value(name), fmt.value(frac * 100), fmt.value(tol), fmt.value(bad_frac * 100), fmt.value(d.mean), fmt.value(mean), fmt.value(d.max_diff), fmt.value(fmt.printf_alloc(context.temp_allocator, "[%v, %v]", fmt.value(d.worst[0]), fmt.value(d.worst[1]))))
+	testing.expectf(t, pass, "{}: {:.2f}% of the pixels differ by more than {} (allowed {:.2f}%), mean {:.2f} (allowed {:.2f}), worst {} at {}", name, frac * 100, tol, bad_frac * 100, d.mean, mean, d.max_diff, fmt.temp("[{}, {}]", d.worst[0], d.worst[1]))
 }
 
 ////////////////////////////////
@@ -267,12 +267,12 @@ canvas_gpu_strokes :: proc(t: ^testing.T) {
 		}
 		c.state.line_width = 2
 		c.state.cap = .Butt
-		dash := memory.allocator_make_slice(context.allocator, f64, 2)
+		dash := (memory.make_slice(f64, 2, context.allocator) or_else nil)
 		dash[0], dash[1] = 6, 4
 		c.state.dash = dash
 		stroke_style(c, 0.4, 0.9, 1)
 		begin(c); move(c, 10, 70); line(c, 190, 80); stroke_path(c)
-		memory.allocator_free_slice(context.allocator, c.state.dash)
+		memory.free(c.state.dash, context.allocator)
 		c.state.dash = nil
 		c.state.line_width = 1
 		stroke_style(c, 1, 0.5, 0.5)
@@ -372,7 +372,7 @@ canvas_gpu_patterns_and_images :: proc(t: ^testing.T) {
 canvas_gpu_operators :: proc(t: ^testing.T) {
 	test_app(t)
 	for op in canvas2d.Composite_Op {
-		name := fmt.printf_alloc(context.temp_allocator, "op_%s", fmt.value(canvas2d.OP_NAMES[op]))
+		name := fmt.temp("op_{}", canvas2d.OP_NAMES[op])
 		compare_op(t, name, op)
 	}
 }
@@ -449,7 +449,7 @@ canvas_gpu_shadows_and_filters :: proc(t: ^testing.T) {
 canvas_gpu_pixels :: proc(t: ^testing.T) {
 	test_app(t)
 	compare(t, "pixels", 64, 48, proc(c: ^canvas2d.Context) {
-		data := memory.allocator_make_slice(context.temp_allocator, u8, 16 * 12 * 4)
+		data := (memory.make_slice(u8, 16 * 12 * 4, context.temp_allocator) or_else nil)
 		for i in 0 ..< 16 * 12 {
 			data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3] = u8(i * 7), u8(255 - i), u8(i * 3), u8(60 + i)
 		}
@@ -485,13 +485,13 @@ test_glyph_o: ^canvas2d.Path
 @(private = "file")
 test_text_engine :: proc() -> canvas2d.Text_Engine {
 	if test_glyph_a == nil {
-		test_glyph_a = memory.allocator_new(context.allocator, canvas2d.Path)
+		test_glyph_a = (memory.new(canvas2d.Path, context.allocator) or_else nil)
 		a := test_glyph_a
 		canvas2d.path_move_to(a, canvas2d.IDENTITY, 0.05, 0)
 		canvas2d.path_line_to(a, canvas2d.IDENTITY, 0.55, 0)
 		canvas2d.path_quad_to(a, canvas2d.IDENTITY, 0.3, 1.0, 0.05, 0)
 		canvas2d.path_close(a)
-		test_glyph_o = memory.allocator_new(context.allocator, canvas2d.Path)
+		test_glyph_o = (memory.new(canvas2d.Path, context.allocator) or_else nil)
 		o := test_glyph_o
 		canvas2d.path_move_to(o, canvas2d.IDENTITY, 0.05, 0)
 		canvas2d.path_line_to(o, canvas2d.IDENTITY, 0.55, 0)
@@ -509,7 +509,7 @@ test_text_engine :: proc() -> canvas2d.Text_Engine {
 		shape = proc(user: rawptr, font: u64, size: f32, text: string, rtl: bool, ls, ws: f32, glyphs: ^collections.Array(canvas2d.Placed_Glyph)) -> f32 {
 			x: f32
 			for r in text {
-				collections.array_alloc_append(glyphs, canvas2d.Placed_Glyph{face = 1, gid = u16(r), x = x, y = 0})
+				collections.append(glyphs, canvas2d.Placed_Glyph{face = 1, gid = u16(r), x = x, y = 0})
 				x += size * 0.65
 			}
 			return x
@@ -567,11 +567,11 @@ HELD_LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries
 @(test)
 snapshot_held_by_a_killed_start_is_kept :: proc(t: ^testing.T) {
 	test_app(t)
-	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_held"}) or_else "")
+	dir := (strings.concatenate([]string{os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_held"}, context.temp_allocator) or_else "")
 	base.remove_tree(dir)
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
-	snap := (strings.concatenate(context.temp_allocator, []string{dir, "/", SNAPSHOT_FILE}) or_else "")
+	snap := (strings.concatenate([]string{dir, "/", SNAPSHOT_FILE}, context.temp_allocator) or_else "")
 	tabs := session_serialize({"https://a.example/", "https://b.example/"}, 0, HELD_LIMITS.max_url_bytes)
 	_ = os.write_entire_file(snap, transmute([]byte)tabs)
 	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
@@ -600,13 +600,13 @@ a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
 	app := test_app(t)
 	clock: host.Virtual_Clock
 	host.clock_virtual(&app.loop, &clock)
-	dir := (strings.concatenate(context.temp_allocator, []string{os.get_env(context.temp_allocator, "TEMP"), "/wren_recovery_test_reader"}) or_else "")
+	dir := (strings.concatenate([]string{os.get_env("TEMP", context.temp_allocator), "/wren_recovery_test_reader"}, context.temp_allocator) or_else "")
 	base.remove_tree(dir)
-	_ = os.make_directory_all_err(dir)
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 	testing.expect(t, recovery_mark(dir, {pid = 101, created = 2, restoring = true}))
 	app.recovery = {active = true, dir = dir, self = {pid = 101, created = 2, restoring = true}}
-	marker := (strings.concatenate(context.temp_allocator, []string{dir, "/", MARKER_FILE}) or_else "")
+	marker := (strings.concatenate([]string{dir, "/", MARKER_FILE}, context.temp_allocator) or_else "")
 
 	reader := win.CreateFileW(win.utf8_to_wstring(marker, context.temp_allocator), win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 	testing.expect(t, reader != win.INVALID_HANDLE_VALUE)
@@ -618,7 +618,7 @@ a_marker_held_by_a_reader_is_written_when_it_lets_go :: proc(t: ^testing.T) {
 	host.clock_advance(&app.loop, RECOVERY_WRITE_RETRY_MS * time.Millisecond)
 	testing.expect(t, !app.recovery.self.restoring, "the reader gone, the run is stable")
 	text, _ := read_bounded(marker, MARKER_MAX_BYTES)
-	testing.expectf(t, strings.contains(text, "restoring 0"), "and the marker says so: %q", fmt.value(text))
+	testing.expectf(t, strings.contains(text, "restoring 0"), "and the marker says so: {:q}", text)
 }
 
 // The same of a snapshot: nothing else asks for it again until the next change.
@@ -628,8 +628,8 @@ a_snapshot_refused_is_written_again :: proc(t: ^testing.T) {
 	clock: host.Virtual_Clock
 	host.clock_virtual(&app.loop, &clock)
 	app.recovery = {active = true, inflight = true}
-	j := memory.allocator_new(context.allocator, Snapshot_Job)
-	j.path, j.data, j.ok = strings.clone_or_empty(context.allocator, "recovery.txt"), strings.clone_or_empty(context.allocator, "tabs"), false
+	j := (memory.new(Snapshot_Job, context.allocator) or_else nil)
+	j.path, j.data, j.ok = (strings.clone("recovery.txt", context.allocator) or_else ""), (strings.clone("tabs", context.allocator) or_else ""), false
 	snapshot_done(j)
 	testing.expect(t, app.recovery.dirty && app.recovery.snap_timer != base.NIL_HANDLE, "it is due again")
 	host.clear_timer(&app.loop, app.recovery.snap_timer)
@@ -661,12 +661,12 @@ typed_paths_become_file_urls :: proc(t: ^testing.T) {
 	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), raw_data(home[:]), u32(len(home))); n > 0 {
 		h, _ := win.utf16_to_utf8(home[:n], context.temp_allocator)
 		u := path_url(`~\Documents`)
-		testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/Documents"), "~ is the user's folder: %s (%s)", fmt.value(u), fmt.value(h))
+		testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/Documents"), "~ is the user's folder: {} ({})", u, h)
 		testing.expect(t, strings.has_suffix(path_url("~"), "/"), "~ alone is the folder")
 	}
 
 	for s in ([]string{"docs\\a.html", "example.com", "https://a.test/", "about:demos", "C:foo", "hello world", `\\`, `\\\x`, "", "~user", `C:\a|b`}) {
-		testing.expectf(t, path_url(s) == "<not a path>", "%q is not a local path", fmt.value(s))
+		testing.expectf(t, path_url(s) == "<not a path>", "{:q} is not a local path", s)
 	}
 }
 
@@ -690,9 +690,9 @@ address_bar_rules :: proc(t: ^testing.T) {
 command_line_relative_paths :: proc(t: ^testing.T) {
 	test_app(t)
 	u := command_line_address("examples")
-	testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/examples"), "an existing folder: %s", fmt.value(u))
+	testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/examples"), "an existing folder: {}", u)
 	u = command_line_address(`examples\site\counter.html`)
-	testing.expectf(t, strings.has_suffix(u, "/examples/site/counter.html"), "an existing file: %s", fmt.value(u))
+	testing.expectf(t, strings.has_suffix(u, "/examples/site/counter.html"), "an existing file: {}", u)
 	testing.expect_value(t, command_line_address("no_such_thing_here.test"), "no_such_thing_here.test")
 	testing.expect_value(t, command_line_address("https://a.test/"), "https://a.test/")
 	testing.expect_value(t, command_line_address("about:demos"), "about:demos")
@@ -706,7 +706,7 @@ command_line_relative_paths :: proc(t: ^testing.T) {
 @(private = "file")
 Slot_Probe :: struct {
 	loop:     ^host.Loop,
-	waiting:  ^bool,  // the pacer's flag: the poster posts once the frame waits for its slot
+	waiting:  ^Atomic(bool),  // the pacer's flag: the poster posts once the frame waits for its slot
 	posted:   i64,    // ticks (ns) the task and the timer ran at, 0: not yet
 	timed:    i64,
 	poster:   ^thread.Thread,
@@ -721,32 +721,32 @@ the_loop_tasks_run_while_a_frame_waits_for_its_slot :: proc(t: ^testing.T) {
 	w := platform.open_window_offscreen("slot", {64, 64})
 	defer platform.destroy_window(w)
 	app.bare.win = w
-	app.wake_target = w
+	app.wake_target.store(uintptr(rawptr(w)), .Release)
 	app.pacing.timer = pacer_timer_create()
 	defer pacer_timer_destroy(app.pacing.timer)
 
 	probe := Slot_Probe{loop = &app.loop, waiting = &app.pacing.waiting}
-	host.set_timer(&app.loop, TIMER_AFTER_MS, 0, proc(data: rawptr) { (^Slot_Probe)(data).timed = os.tick_now().nanoseconds }, &probe)
+	host.set_timer(&app.loop, TIMER_AFTER_MS, 0, proc(data: rawptr) { (^Slot_Probe)(data).timed = i64(time.monotonic_now()) }, &probe)
 	probe.poster = thread.create_and_start_with_data(rawptr(&probe), proc(data: rawptr) {
 		p := (^Slot_Probe)(data)
-		start := os.tick_now()
-		for !sync.atomic_load(p.waiting) && os.tick_since(start) < SLOT_MS * time.Millisecond { thread.sleep_milliseconds(i64(POLL_MS * time.Millisecond) / 1_000_000) }
-		host.post(p.loop, proc(data: rawptr) { (^Slot_Probe)(data).posted = os.tick_now().nanoseconds }, p)
+		start := time.monotonic_now()
+		for !p.waiting.load(.Acquire) && time.monotonic_since(start) < SLOT_MS * time.Millisecond { thread.sleep(POLL_MS * time.Millisecond) }
+		host.post(p.loop, proc(data: rawptr) { (^Slot_Probe)(data).posted = i64(time.monotonic_now()) }, p)
 	})
 	defer thread.destroy(probe.poster)
 
 	app.pass_first = true
-	until := os.tick_now().nanoseconds + SLOT_MS * NS_PER_MS
+	until := i64(time.monotonic_now()) + SLOT_MS * NS_PER_MS
 	pacer_slot_wait(app, until)
-	ended := os.tick_now().nanoseconds
+	ended := i64(time.monotonic_now())
 	thread.join(probe.poster)
 
-	testing.expectf(t, probe.posted != 0 && probe.posted < until, "the task posted during the wait ran before the slot: %d ns before it", fmt.value(until - probe.posted))
-	testing.expectf(t, probe.timed != 0 && probe.timed < until, "the timer due during the wait ran before the slot: %d ns before it", fmt.value(until - probe.timed))
+	testing.expectf(t, probe.posted != 0 && probe.posted < until, "the task posted during the wait ran before the slot: {} ns before it", until - probe.posted)
+	testing.expectf(t, probe.timed != 0 && probe.timed < until, "the timer due during the wait ran before the slot: {} ns before it", until - probe.timed)
 	testing.expect_value(t, app.bare.pacer.ran, 2)
 	testing.expect(t, !app.bare.pacer.first_paint)   // (no tab: no first paint ends the wait)
-	testing.expectf(t, ended >= until, "the wait went on to its slot: it ended %d ns early", fmt.value(until - ended))
-	testing.expect(t, !sync.atomic_load(&app.pacing.waiting))
+	testing.expectf(t, ended >= until, "the wait went on to its slot: it ended {} ns early", until - ended)
+	testing.expect(t, !app.pacing.waiting.load(.Acquire))
 }
 
 // ======== session_windows_test.fm ========
@@ -858,8 +858,8 @@ wheel_step_follows_windows :: proc(t: ^testing.T) {
 // Tabs with no page in a list of their own (in no window): the App frees them (app_free).
 @(private = "file")
 fake_list :: proc(app: ^App, urls: ..string) -> collections.Array(^Tab) {
-	l := collections.array_alloc_make(context.allocator, ^Tab, 0)
-	for u in urls { collections.array_alloc_append(&l, tab_new_bare(app, nil, u)) }
+	l := collections.array_make(^Tab, 0, context.allocator)
+	for u in urls { collections.append(&l, tab_new_bare(app, nil, u)) }
 	return l
 }
 
@@ -873,7 +873,7 @@ fake_tabs :: proc(app: ^App, w: ^Browser_Window, urls: ..string) {
 tab_list_take_keeps_the_current_tab_right :: proc(t: ^testing.T) {
 	app := test_app(t)   // (the tabs go with it)
 	l := fake_list(app, "a", "b", "c", "d")
-	defer collections.array_alloc_destroy(&l)
+	defer collections.destroy(&l)
 	// before the current one: the current index follows its tab
 	cur := tab_list_take(&l, 2, 0)
 	testing.expect_value(t, cur, 1)
@@ -896,7 +896,7 @@ tab_list_take_keeps_the_current_tab_right :: proc(t: ^testing.T) {
 tab_list_put_places_and_selects :: proc(t: ^testing.T) {
 	app := test_app(t)   // (the tabs go with it)
 	l := fake_list(app, "a", "b", "c")
-	defer collections.array_alloc_destroy(&l)
+	defer collections.destroy(&l)
 	n := tab_new_bare(app, nil, "n")
 	cur, at := tab_list_put(&l, 1, 1, n, true)
 	testing.expect_value(t, cur, 1)
@@ -922,20 +922,20 @@ tab_list_put_places_and_selects :: proc(t: ^testing.T) {
 @(private = "file")
 two_windows :: proc(t: ^testing.T) -> (app: ^App, a, b: ^Browser_Window) {
 	app = test_app(t)
-	a, b = memory.allocator_new(context.allocator, Browser_Window), memory.allocator_new(context.allocator, Browser_Window)
+	a, b = (memory.new(Browser_Window, context.allocator) or_else nil), (memory.new(Browser_Window, context.allocator) or_else nil)
 	a.id, b.id = 1, 2
-	collections.array_alloc_append_slice(&app.windows, []^Browser_Window{a, b})
+	collections.append_slice(&app.windows, []^Browser_Window{a, b})
 	return
 }
 
 @(private = "file")
 free_windows :: proc(app: ^App, a, b: ^Browser_Window) {
 	for w in ([]^Browser_Window{a, b}) {
-		collections.array_alloc_destroy(&w.ctx.tabs)
+		collections.destroy(&w.ctx.tabs)
 		ui.line_edit_destroy(&w.ctx.address)
-		memory.allocator_free_ptr(context.allocator, w)
+		memory.free(w, context.allocator)
 	}
-	collections.array_alloc_destroy(&app.windows)
+	collections.destroy(&app.windows)
 	app.windows = nil   // (app_free takes the tabs out of the strips it finds)
 }
 
@@ -1052,13 +1052,13 @@ window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^te
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
 	if !testing.expect(t, ok, "embedded UI font") { return }
 
-	state := memory.allocator_new(context.allocator, ui.State)
+	state := (memory.new(ui.State, context.allocator) or_else nil)
 	theme: ui.Theme
 	defer {
 		ui.destroy(state)
-		memory.allocator_free_ptr(context.allocator, state)
+		memory.free(state, context.allocator)
 		ui.theme_destroy(&theme)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	ui.init(state, &app.fonts, &theme)
 
@@ -1118,7 +1118,7 @@ window_layout_followup_is_bounded_and_preserves_errands :: proc(t: ^testing.T) {
 	window_invalidate(a, .Chrome)
 	window_frame_begin(a, {.Asked})
 	for i in 0 ..< MAX_LAYOUT_FOLLOWUPS {
-		testing.expectf(t, window_note_layout(a, u64(100 + i)), "follow-up %d allowed", fmt.value(i + 1))
+		testing.expectf(t, window_note_layout(a, u64(100 + i)), "follow-up {} allowed", i + 1)
 		testing.expect(t, .Layout in a.causes, "follow-up records .Layout")
 		window_frame_begin(a, {.Asked})
 	}
@@ -1156,11 +1156,11 @@ window_layout_followup_is_bounded_and_preserves_errands :: proc(t: ^testing.T) {
 @(test)
 tab_stable_ignores_errand_and_continuous_causes_but_waits_for_active_work :: proc(t: ^testing.T) {
 	app := test_app(t)
-	state := memory.allocator_new(context.allocator, ui.State)
+	state := (memory.new(ui.State, context.allocator) or_else nil)
 	theme: ui.Theme
 	defer {
 		ui.destroy(state)
-		memory.allocator_free_ptr(context.allocator, state)
+		memory.free(state, context.allocator)
 		ui.theme_destroy(&theme)
 	}
 	ui.init(state, &app.fonts, &theme)
@@ -1174,7 +1174,7 @@ tab_stable_ignores_errand_and_continuous_causes_but_waits_for_active_work :: pro
 	// Errands and continuous motion (.Animation, .Media) do not block tab_stable.
 	for c in ([]Frame_Cause{.Caret, .Status_Bar, .Reader, .Animation, .Media}) {
 		w.causes = {c}
-		testing.expectf(t, tab_stable(app, tab), "tab_stable ignores cause %v", fmt.value((proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c)))
+		testing.expectf(t, tab_stable(app, tab), "tab_stable ignores cause {}", (proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c))
 	}
 	w.causes = FRAME_ERRAND_CAUSES + FRAME_CONTINUOUS_CAUSES
 	testing.expect(t, tab_stable(app, tab), "tab_stable ignores combined errand and continuous causes")
@@ -1182,7 +1182,7 @@ tab_stable_ignores_errand_and_continuous_causes_but_waits_for_active_work :: pro
 	// Active unsettled work blocks tab_stable.
 	for c in ([]Frame_Cause{.Input, .Layout, .Style, .Page, .Chrome, .Remote}) {
 		w.causes = {c}
-		testing.expectf(t, !tab_stable(app, tab), "tab_stable waits for active cause %v", fmt.value((proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c)))
+		testing.expectf(t, !tab_stable(app, tab), "tab_stable waits for active cause {}", (proc "contextless" (_v: Frame_Cause) -> string { #partial switch _v { case .Input: return "Input"; case .Layout: return "Layout"; case .Style: return "Style"; case .Page: return "Page"; case .Chrome: return "Chrome"; case .Animation: return "Animation"; case .Media: return "Media"; case .Caret: return "Caret"; case .Status_Bar: return "Status_Bar"; case .Reader: return "Reader"; case .Remote: return "Remote"; }; return "" })(c))
 	}
 	w.causes = {}
 }
@@ -1196,7 +1196,7 @@ window_layout_followup_stays_bounded_during_continuous_animation :: proc(t: ^tes
 	window_invalidate(a, .Animation)
 	window_frame_begin(a, {.Asked, .Page})
 	for i in 0 ..< MAX_LAYOUT_FOLLOWUPS {
-		testing.expectf(t, window_note_layout(a, u64(200 + i)), "animated follow-up %d allowed", fmt.value(i + 1))
+		testing.expectf(t, window_note_layout(a, u64(200 + i)), "animated follow-up {} allowed", i + 1)
 		window_invalidate(a, .Animation)
 		window_frame_begin(a, {.Asked, .Page})
 	}
@@ -1219,13 +1219,13 @@ centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
 	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
 	if !testing.expect(t, ok, "embedded UI font") { return }
 
-	state := memory.allocator_new(context.allocator, ui.State)
+	state := (memory.new(ui.State, context.allocator) or_else nil)
 	theme: ui.Theme
 	defer {
 		ui.destroy(state)
-		memory.allocator_free_ptr(context.allocator, state)
+		memory.free(state, context.allocator)
 		ui.theme_destroy(&theme)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 	ui.init(state, &app.fonts, &theme)
 
@@ -1262,6 +1262,6 @@ centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
 	_ = step(&w, ui_font) // frame 1: prev_box absent, establishes ###toolbar_end size
 	_ = step(&w, ui_font) // frame 2: applies ###toolbar_end size.x
 	for i in 0 ..< 5 {
-		testing.expectf(t, !step(&w, ui_font), "toolbar must stay settled on frame %d", fmt.value(i + 3))
+		testing.expectf(t, !step(&w, ui_font), "toolbar must stay settled on frame {}", i + 3)
 	}
 }

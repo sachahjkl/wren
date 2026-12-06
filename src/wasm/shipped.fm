@@ -15,12 +15,12 @@
 // nothing else depends on it. The embedded fallback Wasm image is stored compressed (WRENWZ01, zlib via core:compress/deflate)
 // and is only inflated when a fallback compile is actually needed.
 
+#import "base:intrinsics"
 #import "trame:flate"
 fmt :: #import "std:format"
 mem :: #import "std:memory"
 #import "std:sync"
 #import "std:collections"
-#import "std:os"
 #import "base:target"
 
 @(private) SHIPPED_MAGIC :: "WRENCD02"
@@ -97,7 +97,7 @@ is_packed_image :: proc(image: []byte) -> bool {
 @(private)
 packed_header_parse :: proc(image: []byte) -> (h: Packed_Header, meta: Shipped_Meta, ok: bool) {
 	if len(image) <= size_of(Packed_Header) || string(image[:len(PACKED_MAGIC)]) != PACKED_MAGIC { return }
-	mem.copy_mem(&h, raw_data(image), size_of(h))
+	intrinsics.mem_copy(&h, raw_data(image), size_of(h))
 	if h.codec != PACKED_CODEC_ZLIB || h.raw_size == 0 || int(h.raw_size) > PACKED_MAX_BYTES { return }
 	if int(h.mem_len) > SHIPPED_NAME_MAX || int(h.table_len) > SHIPPED_NAME_MAX { return }
 	meta = Shipped_Meta{
@@ -114,7 +114,7 @@ packed_header_parse :: proc(image: []byte) -> (h: Packed_Header, meta: Shipped_M
 @(private)
 shipped_header_parse :: proc(blob: []byte) -> (h: Shipped_Header, meta: Shipped_Meta, ok: bool) {
 	if len(blob) <= size_of(Shipped_Header) || string(blob[:len(SHIPPED_MAGIC)]) != SHIPPED_MAGIC { return }
-	mem.copy_mem(&h, raw_data(blob), size_of(h))
+	intrinsics.mem_copy(&h, raw_data(blob), size_of(h))
 	if int(h.mem_len) > SHIPPED_NAME_MAX || int(h.table_len) > SHIPPED_NAME_MAX { return }
 	meta = Shipped_Meta{
 		memory_export = string(blob[offset_of(Shipped_Header, memory_export):][:h.mem_len]),
@@ -152,9 +152,9 @@ pack_image :: proc(image: []byte, fast: bool = false, allocator: Allocator = con
 
 	_ = fast
 	compressed := flate.deflate(.Zlib, image, allocator)
-	defer mem.allocator_free_slice(allocator, compressed)
-	packed = mem.allocator_make_slice(allocator, byte, size_of(h) + len(compressed))
-	mem.copy_mem(raw_data(packed), &h, size_of(h))
+	defer mem.free(compressed, allocator)
+	packed, _ = mem.make_slice(byte, size_of(h) + len(compressed), allocator)
+	intrinsics.mem_copy(raw_data(packed), &h, size_of(h))
 	copy(packed[size_of(h):], compressed)
 	return packed, ""
 }
@@ -167,12 +167,12 @@ unpack_image :: proc(packed: []byte, allocator: Allocator = context.allocator) -
 	payload := packed[size_of(Packed_Header):]
 	out, ierr := flate.inflate(.Zlib, payload, int(h.raw_size), allocator)
 	if ierr != .None || len(out) != int(h.raw_size) {
-		mem.allocator_free_slice(allocator, out)
+		mem.free(out, allocator)
 		return nil, "compressed Wasm image failed to decompress"
 	}
 	got, _ := sha256(out)
 	if got != h.raw_digest {
-		mem.allocator_free_slice(allocator, out)
+		mem.free(out, allocator)
 		return nil, "compressed Wasm image digest mismatch"
 	}
 	return out, ""
@@ -221,10 +221,10 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 	if engine == nil { return nil, "the engine could not start" }
 	defer wasm_engine_delete(engine)
 	patched, copied := patch_image(image, info)
-	defer if copied { mem.allocator_free_slice(context.allocator, patched) }
+	defer if copied { mem.free(patched, context.allocator) }
 	module: wt_module
 	if e := wasmtime_module_new(engine, raw_data(patched), uint(len(patched)), &module); e != nil {
-		text := fmt.printf_alloc(context.temp_allocator, "compile failed: %s", fmt.value(wt_error_text(e, context.temp_allocator)))
+		text := fmt.temp("compile failed: {}", wt_error_text(e, context.temp_allocator))
 		wasmtime_error_delete(e)
 		return nil, text
 	}
@@ -249,14 +249,14 @@ shipped_make :: proc(image: []byte, polled: bool, features: []string = nil, nati
 	h.table_len = u8(len(info.table_export))
 	copy(h.memory_export[:], info.memory_export)
 	copy(h.table_export[:], info.table_export)
-	blob = mem.allocator_make_slice(allocator, byte, size_of(h) + int(v.size))
-	mem.copy_mem(raw_data(blob), &h, size_of(h))
+	blob, _ = mem.make_slice(byte, size_of(h) + int(v.size), allocator)
+	intrinsics.mem_copy(raw_data(blob), &h, size_of(h))
 	code_src := v.data[:v.size]
 	if !has_name_section(image) {
 		if stripped, ok := strip_cwasm_symtab(code_src, context.temp_allocator); ok {
-			mem.allocator_free_slice(allocator, blob)
-			blob = mem.allocator_make_slice(allocator, byte, size_of(h) + len(stripped))
-			mem.copy_mem(raw_data(blob), &h, size_of(h))
+			mem.free(blob, allocator)
+			blob, _ = mem.make_slice(byte, size_of(h) + len(stripped), allocator)
+			intrinsics.mem_copy(raw_data(blob), &h, size_of(h))
 			code_src = stripped
 		}
 	}
@@ -308,7 +308,7 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 	drop_min_off := u64(len(elf))
 	kept_max_end := u64(ELF64_HDR_SIZE)
 	dropped := 0
-	kept := collections.array_alloc_make(context.temp_allocator, int, int(shnum))
+	kept := collections.array_make(int, int(shnum), context.temp_allocator)
 	for i in 0 ..< shnum {
 		h := int(shoff) + i * ELF64_SHDR_SIZE
 		sh_type := rd_u32(elf, h + 4)
@@ -327,7 +327,7 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 			if sh_offset > u64(len(elf)) || sh_size > u64(len(elf)) - sh_offset { return nil, false }
 			if sh_offset + sh_size > kept_max_end { kept_max_end = sh_offset + sh_size }
 		}
-		collections.array_alloc_append(&kept, i)
+		collections.append(&kept, i)
 	}
 	if dropped == 0 || drop_min_off < kept_max_end || drop_min_off > u64(len(elf)) { return nil, false }
 
@@ -336,11 +336,11 @@ strip_cwasm_symtab :: proc(elf: []byte, allocator: Allocator = context.allocator
 	total := new_shoff + u64(kept.count) * ELF64_SHDR_SIZE
 	if total >= u64(len(elf)) { return nil, false }
 
-	out = mem.allocator_make_slice(allocator, byte, int(total))
+	out, _ = mem.make_slice(byte, int(total), allocator)
 	copy(out[:drop_min_off], elf[:drop_min_off])
 	copy(out[new_shstr_off:new_shstr_off + shstr_sz], shstr)
 	new_shstrndx := 0
-	for old_i, new_i in collections.array_alloc_slice(&kept) {
+	for old_i, new_i in collections.to_slice(&kept) {
 		src_h := int(shoff) + old_i * ELF64_SHDR_SIZE
 		dst_h := int(new_shoff) + new_i * ELF64_SHDR_SIZE
 		copy(out[dst_h:dst_h + ELF64_SHDR_SIZE], elf[src_h:src_h + ELF64_SHDR_SIZE])

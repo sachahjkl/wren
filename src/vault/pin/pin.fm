@@ -41,25 +41,25 @@ Pin :: struct {
 parse :: proc(text: string) -> (p: Pin, problem: string) {
 	rest := text
 	n := 0
-	for line in strings.split_lines_iterator(&rest) {
+	for line in strings.lines_iterator(&rest) {
 		l := strings.trim_space(line)
 		if l == "" || l[0] == '#' { continue }
-		words := strings.fields_alloc(context.temp_allocator, l)
+		words := (strings.fields(l, context.temp_allocator) or_else nil)
 		switch {
 		case len(words) == 2 && words[0] == "version":
 			if p.version != "" { return {}, "two version lines" }
-			if !update.version_valid(words[1]) { return {}, fmt.printf_alloc(context.temp_allocator, "%q is not an X.Y.Z version", fmt.value(words[1])) }
+			if !update.version_valid(words[1]) { return {}, fmt.temp("{:q} is not an X.Y.Z version", words[1]) }
 			p.version = words[1]
 		case len(words) == 3:
-			if platform_index(words[0]) < 0 { return {}, fmt.printf_alloc(context.temp_allocator, "%q is not a platform", fmt.value(words[0])) }
-			if _, has := asset_of(p, words[0]); has { return {}, fmt.printf_alloc(context.temp_allocator, "two lines for %s", fmt.value(words[0])) }
+			if platform_index(words[0]) < 0 { return {}, fmt.temp("{:q} is not a platform", words[0]) }
+			if _, has := asset_of(p, words[0]); has { return {}, fmt.temp("two lines for {}", words[0]) }
 			size, ok := strconv.parse_i64(words[1], 10)
-			if !ok || size < update.MIN_BINARY || size > update.MAX_BINARY { return {}, fmt.printf_alloc(context.temp_allocator, "%s: %q is not the size of a program", fmt.value(words[0]), fmt.value(words[1])) }
-			if !update.hex_digest_ok(words[2]) { return {}, fmt.printf_alloc(context.temp_allocator, "%s: %q is not a SHA-256", fmt.value(words[0]), fmt.value(words[2])) }
+			if !ok || size < update.MIN_BINARY || size > update.MAX_BINARY { return {}, fmt.temp("{}: {:q} is not the size of a program", words[0], words[1]) }
+			if !update.hex_digest_ok(words[2]) { return {}, fmt.temp("{}: {:q} is not a SHA-256", words[0], words[2]) }
 			p.assets[n] = {platform = words[0], size = size, sha256 = words[2]}
 			n += 1
 		case:
-			return {}, fmt.printf_alloc(context.temp_allocator, "%q is not a line of a pin", fmt.value(l))
+			return {}, fmt.temp("{:q} is not a line of a pin", l)
 		}
 	}
 	if p.version == "" { return {}, "no version line" }
@@ -68,14 +68,14 @@ parse :: proc(text: string) -> (p: Pin, problem: string) {
 
 // The pin's text, as `wrentool vault pin` writes it.
 text_of :: proc(p: Pin, allocator: Allocator = context.allocator) -> string {
-	b := strings.allocator_builder_make(allocator)
-	fmt.printf_builder(&b, "%v\n", fmt.value("# wren-vault, the Vault's helper, that this Wren runs and ships (src/md/features/vault-helper-delivery.md)."))
-	fmt.printf_builder(&b, "%v\n", fmt.value("# Written by `wrentool vault pin <version>` from the signed manifests of the release: do not edit by hand."))
-	fmt.printf_builder(&b, "version %s\n", fmt.value(p.version))
+	b := strings.builder_make(allocator = allocator)
+	fmt.writeln(&b, "# wren-vault, the Vault's helper, that this Wren runs and ships (src/md/features/vault-helper-delivery.md).")
+	fmt.writeln(&b, "# Written by `wrentool vault pin <version>` from the signed manifests of the release: do not edit by hand.")
+	fmt.writeln(&b, "version {}", p.version)
 	for a in p.assets {
-		if a.platform != "" { fmt.printf_builder(&b, "%s %d %s\n", fmt.value(a.platform), fmt.value(a.size), fmt.value(a.sha256)) }
+		if a.platform != "" { fmt.writeln(&b, "{} {} {}", a.platform, a.size, a.sha256) }
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 @(private)
@@ -96,12 +96,12 @@ built_in :: proc() -> (p: Pin, problem: string) { return parse(PIN_TEXT) }
 
 // The folder of the release's files, "/" at the end.
 release_folder :: proc(version: string, allocator: Allocator = context.allocator) -> string {
-	return fmt.printf_alloc(allocator, "https://github.com/%s/releases/download/v%s/", fmt.value(REPOSITORY), fmt.value(version))
+	return fmt.to_string("https://github.com/{}/releases/download/v{}/", REPOSITORY, version, allocator = allocator)
 }
 
 // Where the source of that release is (the tag).
 source_url :: proc(version: string, allocator: Allocator = context.allocator) -> string {
-	return fmt.printf_alloc(allocator, "https://github.com/%s/tree/v%s", fmt.value(REPOSITORY), fmt.value(version))
+	return fmt.to_string("https://github.com/{}/tree/v{}", REPOSITORY, version, allocator = allocator)
 }
 
 // The release asset of a platform's program: `wren-vault-<version>-<platform>[.exe]`.
@@ -112,6 +112,6 @@ file_name :: proc(version, platform: string, allocator: Allocator = context.allo
 // What the toolkit's checks take (update.check_binary, update.place): the pinned program as a manifest, its strings in
 // `allocator` (update.manifest_destroy).
 manifest_of :: proc(version: string, a: Asset, allocator: Allocator = context.allocator) -> update.Manifest {
-	return {version = strings.clone_or_empty(allocator, version), platform = strings.clone_or_empty(allocator, a.platform), file = file_name(version, a.platform, allocator),
-		sha256 = strings.clone_or_empty(allocator, a.sha256), size = a.size}
+	return {version = (strings.clone(version, allocator) or_else ""), platform = (strings.clone(a.platform, allocator) or_else ""), file = file_name(version, a.platform, allocator),
+		sha256 = (strings.clone(a.sha256, allocator) or_else ""), size = a.size}
 }

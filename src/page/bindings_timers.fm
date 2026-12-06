@@ -83,7 +83,7 @@ timer_fire :: proc(data: rawptr) {
 	t := (^Timer)(data)
 	p := t.page
 	t.handle = base.NIL_HANDLE   // the loop's one-shot is spent
-	if p.web.frozen { collections.array_alloc_append(&p.web.frozen_timers, t.self); return }   // in the back/forward cache: runs when thawed
+	if p.web.frozen { collections.array_append(&p.web.frozen_timers, t.self); return }   // in the back/forward cache: runs when thawed
 	s := &p.settings.web
 	if !p.web.visible && s.throttle_background && !t.throttled {
 		if wait := background_wait_ms(f64(host.now_ns(p.loop)) / 1e6, s.background_align_ms); wait >= 1 {
@@ -167,18 +167,18 @@ requestAnimationFrame :: proc(c: ^Call, callback: u32, user: i32) -> u64 {
 	w := p.web
 	if w.frames.count >= p.settings.web.max_frame_callbacks { return 0 }
 	w.next_frame_id += 1
-	collections.array_alloc_append(&w.frames, Frame_Callback{id = w.next_frame_id, instance = c.owner, callback = callback, user = u32(user), work = page_work(p, .Input)})
+	collections.array_append(&w.frames, Frame_Callback{id = w.next_frame_id, instance = c.owner, callback = callback, user = u32(user), work = page_work(p, .Input)})
 	return w.next_frame_id
 }
 
 cancelAnimationFrame :: proc(c: ^Call, id: u64) -> Api_Error {
 	w := c.page.web
-	for f, i in collections.array_alloc_slice(&w.frames) {
-		if f.id == id { collections.array_alloc_ordered_remove(&w.frames, i); return .None }
+	for f, i in collections.array_to_slice(&w.frames) {
+		if f.id == id { collections.ordered_remove(&w.frames, i); return .None }
 	}
 	// cancelled from a callback of the frame being run: it must not run
 	if w.running_frames != nil {
-		for &f in collections.array_alloc_slice(w.running_frames) { if f.id == id && !f.cancelled { f.cancelled = true; return .None } }
+		for &f in collections.array_to_slice(w.running_frames) { if f.id == id && !f.cancelled { f.cancelled = true; return .None } }
 	}
 	return .Not_Found
 }
@@ -223,7 +223,7 @@ run_animation_frames :: proc(p: ^Page, now_ms: f64) -> int {
 	w := p.web
 	ts := base.test_world.on ? page_script_now_ms(p) : now_ms - f64(w.origin_ns) / 1e6
 	batch := w.frames
-	w.frames = collections.array_alloc_make(context.allocator, Frame_Callback, 0)
+	w.frames = collections.array_make(Frame_Callback, 0, context.allocator)
 	w.running_frames = (^collections.Array(Frame_Callback))(rawptr(&batch))   // (for the loop below: forgotten after it, or gone with the web)
 	ran := 0
 	for i in 0 ..< batch.count {
@@ -241,7 +241,7 @@ run_animation_frames :: proc(p: ^Page, now_ms: f64) -> int {
 		if p.closed { break }
 	}
 	if !p.closed { w.running_frames = nil }
-	collections.array_alloc_destroy(&batch)
+	collections.array_destroy(&batch)
 	return ran
 }
 
@@ -257,15 +257,15 @@ requestIdleCallback :: proc(c: ^Call, callback: u32, user: i32, timeout_ms: f64)
 	if !math.is_nan(timeout_ms) && timeout_ms > 0 {
 		ic.timeout_ns = host.now_ns(p.loop) + i64(min(timeout_ms, f64(max(i32))) * 1e6)
 	}
-	collections.array_alloc_append(&w.idle, ic)
+	collections.array_append(&w.idle, ic)
 	idle_schedule(p)
 	return w.next_idle_id
 }
 
 cancelIdleCallback :: proc(c: ^Call, id: u64) -> Api_Error {
 	p := c.page
-	for ic, i in collections.array_alloc_slice(&p.web.idle) {
-		if ic.id == id { collections.array_alloc_ordered_remove(&p.web.idle, i); idle_schedule(p); return .None }
+	for ic, i in collections.array_to_slice(&p.web.idle) {
+		if ic.id == id { collections.ordered_remove(&p.web.idle, i); idle_schedule(p); return .None }
 	}
 	return .Not_Found
 }
@@ -285,7 +285,7 @@ idle_schedule :: proc(p: ^Page) {
 	if w.idle.count == 0 || p.closed { return }
 	delay := p.settings.web.idle_poll_ms
 	now := host.now_ns(p.loop)
-	for c in collections.array_alloc_slice(&w.idle) {
+	for c in collections.array_to_slice(&w.idle) {
 		if c.timeout_ns != 0 { delay = min(delay, max(f64(c.timeout_ns - now) / 1e6, 0)) }
 	}
 	w.idle_timer = host.set_timer(p.loop, delay, 0, idle_scan, p, p.scope)
@@ -305,7 +305,7 @@ idle_scan :: proc(data: rawptr) {
 	for i < w.idle.count {
 		c := w.idle.data[i]
 		if c.timeout_ns == 0 || c.timeout_ns > now { i += 1; continue }
-		collections.array_alloc_ordered_remove(&w.idle, i)
+		collections.ordered_remove(&w.idle, i)
 		idle_invoke(p, c, page_now_ms(p), true)
 		if p.closed { return }
 	}
@@ -323,7 +323,7 @@ idle_scan :: proc(data: rawptr) {
 		for k := 0; k < count && w.idle.count > 0; k += 1 {
 			if page_now_ms(p) >= deadline { break }
 			c := w.idle.data[0]
-			collections.array_alloc_ordered_remove(&w.idle, 0)
+			collections.ordered_remove(&w.idle, 0)
 			idle_invoke(p, c, deadline, false)
 			if p.closed { return }
 		}

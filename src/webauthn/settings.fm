@@ -5,7 +5,6 @@
 config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // Everything about passkeys a user or an administrator may want to decide (about:config, `security.webauthn.*`).
 // Pages get a plain copy (page.Settings.webauthn), rebuilt when a preference changes.
@@ -93,12 +92,12 @@ settings_from_prefs :: proc(p: ^config.Prefs, allocator: Allocator = context.all
 	s.timeout_default_ms = int(config.int_of(p, "security.webauthn.timeout.default_ms"))
 	s.timeout_default_discouraged_ms = int(config.int_of(p, "security.webauthn.timeout.default_discouraged_ms"))
 	s.attestation = config.string_of(p, "security.webauthn.attestation") == "none" ? .None : .Allow
-	ids := collections.array_alloc_make(allocator, string, 0)
-	for part in strings.split_alloc(context.temp_allocator, config.string_of(p, "security.webauthn.enterprise_rp_ids"), ",") {
+	ids := collections.array_make(string, 0, allocator)
+	for part in (strings.split(config.string_of(p, "security.webauthn.enterprise_rp_ids"), ",", context.temp_allocator) or_else nil) {
 		t := base.ascii_lower(strings.trim_space(part))
-		if t != "" { collections.array_alloc_append(&ids, strings.clone_or_empty(allocator, t)) }
+		if t != "" { collections.append(&ids, strings.clone(t, allocator) or_else "") }
 	}
-	s.enterprise_rp_ids = collections.array_alloc_slice(&ids)
+	s.enterprise_rp_ids = collections.to_slice(&ids)
 	s.max_options_bytes = int(config.int_of(p, "security.webauthn.max_options_bytes"))
 	s.max_list_entries = int(config.int_of(p, "security.webauthn.max_list_entries"))
 	s.cancel_grace_ms = int(config.int_of(p, "security.webauthn.cancel_grace_ms"))
@@ -121,8 +120,8 @@ settings_default :: proc(allocator: Allocator = context.allocator) -> Settings {
 }
 
 settings_destroy :: proc(s: ^Settings) {
-	for id in s.enterprise_rp_ids { memory.allocator_free_string(context.allocator, id) }
-	memory.allocator_free_slice(context.allocator, s.enterprise_rp_ids)
+	for id in s.enterprise_rp_ids { memory.free(id, context.allocator) }
+	memory.free(s.enterprise_rp_ids, context.allocator)
 	s.enterprise_rp_ids = nil
 }
 

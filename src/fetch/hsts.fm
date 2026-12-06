@@ -35,7 +35,7 @@ HSTS_MAX_AGE_S :: 365 * 86_400
 // `max_entries` / `max_age_s` 0: the defaults.
 hsts_make :: proc(max_entries: int = 0, max_age_s: i64 = 0, allocator: Allocator = context.allocator) -> Hsts {
 	return Hsts{
-		hosts = collections.map_alloc_make(allocator, string, Hsts_Entry, 0), allocator = allocator,
+		hosts = collections.map_make(string, Hsts_Entry, 0, allocator), allocator = allocator,
 		max_entries = max_entries > 0 ? max_entries : HSTS_MAX_ENTRIES,
 		max_age_ms = (max_age_s > 0 ? max_age_s : HSTS_MAX_AGE_S) * 1000,
 	}
@@ -44,7 +44,7 @@ hsts_make :: proc(max_entries: int = 0, max_age_s: i64 = 0, allocator: Allocator
 // Sets the entry of `host`, making room first when it is a new host and the store is full.
 @(private)
 hsts_put :: proc(h: ^Hsts, host: string, entry: Hsts_Entry, now: i64) {
-	if v, exists := collections.map_alloc_get_ptr(&h.hosts, host); exists { v^ = entry; return }
+	if v := collections.get_ptr(&h.hosts, host); v != nil { v^ = entry; return }
 	if h.hosts.count >= h.max_entries {
 		hsts_purge(h, now)
 		// still full: the entry that expires first is the one the store would lose soonest anyway
@@ -52,29 +52,29 @@ hsts_put :: proc(h: ^Hsts, host: string, entry: Hsts_Entry, now: i64) {
 			first_key := ""
 			first_exp := max(i64)
 			for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.expires_ms < first_exp { first_key, first_exp = k, e.expires_ms } }
-			key, _ := collections.map_alloc_delete_key_kv(&h.hosts, first_key)
-			memory.allocator_free_string(h.allocator, key)
+			key, _, _ := collections.remove_kv(&h.hosts, first_key)
+			memory.free(key, h.allocator)
 		}
 	}
-	collections.map_alloc_set(&h.hosts, strings.clone_or_empty(h.allocator, host), entry)
+	collections.set(&h.hosts, (strings.clone(host, h.allocator) or_else ""), entry)
 }
 
 hsts_destroy :: proc(h: ^Hsts) {
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(h.allocator, k) }
-	collections.map_alloc_destroy(&h.hosts)
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, h.allocator) }
+	collections.destroy(&h.hosts)
 	h^ = {}
 }
 
 // Forgets every host (`wren ctl reset`); returns how many there were.
 hsts_clear :: proc(h: ^Hsts) -> int {
 	n := h.hosts.count
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.allocator_free_string(h.allocator, k) }
-	collections.map_alloc_clear(&h.hosts)
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; memory.free(k, h.allocator) }
+	collections.clear(&h.hosts)
 	if n > 0 { h.dirty = true }
 	return n
 }
 
-now_ms :: proc() -> i64 { return (base.wall_now())._nsec / 1_000_000 }
+now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 
 // Processes a Strict-Transport-Security header received over a secure connection from `host`.
 // Returns true when the store changed.
@@ -83,7 +83,7 @@ hsts_note :: proc(h: ^Hsts, host: string, header: string, now: i64) -> bool {
 	max_age: i64 = -1
 	include := false
 	seen_max_age := false
-	for directive in strings.split_alloc(context.temp_allocator, header, ";") {
+	for directive in (strings.split(header, ";", context.temp_allocator) or_else nil) {
 		d := strings.trim_space(directive)
 		if d == "" { continue }
 		name, value := d, ""
@@ -102,7 +102,7 @@ hsts_note :: proc(h: ^Hsts, host: string, header: string, now: i64) -> bool {
 	}
 	if max_age < 0 { return false }   // max-age is required
 	if max_age == 0 {
-		if k, _ := collections.map_alloc_delete_key_kv(&h.hosts, host); k != "" { memory.allocator_free_string(h.allocator, k); h.dirty = true; return true }
+		if k, _, _ := collections.remove_kv(&h.hosts, host); k != "" { memory.free(k, h.allocator); h.dirty = true; return true }
 		return false
 	}
 	// (in seconds first: a huge max-age times 1000 would overflow)
@@ -126,7 +126,7 @@ hsts_should_upgrade :: proc(h: ^Hsts, host: string, now: i64) -> bool {
 	rest := host
 	first := true
 	for rest != "" {
-		if e, ok := collections.map_alloc_get(&h.hosts, rest); ok {
+		if e, ok := collections.get(&h.hosts, rest); ok {
 			if e.expires_ms > now && (first || e.include_subdomains) { return true }
 		}
 		dot := strings.index_byte(rest, '.')
@@ -139,11 +139,11 @@ hsts_should_upgrade :: proc(h: ^Hsts, host: string, now: i64) -> bool {
 
 // Drops expired entries.
 hsts_purge :: proc(h: ^Hsts, now: i64) {
-	expired := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.expires_ms <= now { collections.array_alloc_append(&expired, k) } }
-	for k in collections.array_alloc_slice(&expired) {
-		key, _ := collections.map_alloc_delete_key_kv(&h.hosts, k)
-		memory.allocator_free_string(h.allocator, key)
+	expired := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; if e.expires_ms <= now { collections.append(&expired, k) } }
+	for k in collections.to_slice(&expired) {
+		key, _, _ := collections.remove_kv(&h.hosts, k)
+		memory.free(key, h.allocator)
 		h.dirty = true
 	}
 }
@@ -154,21 +154,21 @@ HSTS_MAGIC :: "wbhsts 1"
 // (host.File_Writer).
 hsts_serialize :: proc(h: ^Hsts, now: i64, allocator: Allocator = context.allocator) -> string {
 	hsts_purge(h, now)
-	sb := strings.allocator_builder_make(allocator)
-	strings.allocator_builder_append_string(&sb, HSTS_MAGIC)
-	strings.allocator_builder_append_byte(&sb, '\n')
-	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; fmt.printf_builder(&sb, "%s\t%d\t%d\n", fmt.value(k), fmt.value(e.expires_ms), fmt.value(e.include_subdomains ? 1 : 0)) }
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, allocator)
+	strings.builder_write_string(&sb, HSTS_MAGIC)
+	strings.builder_write_byte(&sb, '\n')
+	for _me0 in h.hosts.entries { if _me0.state != .Occupied do continue; k := _me0.key; e := _me0.value; fmt.write(&sb, "{}\t{}\t{}\n", k, e.expires_ms, e.include_subdomains ? 1 : 0) }
+	return strings.to_string(&sb)
 }
 
 hsts_load :: proc(h: ^Hsts, path: string, now: i64) -> (loaded: int, ok: bool) {
-	data, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != .None { return 0, false }
 	text := string(data)
 	first := true
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.lines_iterator(&text) {
 		if first { first = false; if line != HSTS_MAGIC { return 0, false }; continue }
-		f := strings.split_alloc(context.temp_allocator, line, "\t")
+		f := (strings.split(line, "\t", context.temp_allocator) or_else nil)
 		if len(f) != 3 { continue }
 		exp, ok1 := strconv.parse_i64(f[1], 10)
 		inc, ok2 := strconv.parse_int(f[2], 10)
@@ -183,17 +183,17 @@ hsts_load :: proc(h: ^Hsts, path: string, now: i64) -> (loaded: int, ok: bool) {
 // The URL with plain http replaced by https (port 80 becomes the default https port). Input must be an http URL.
 upgrade_to_https :: proc(u: url.URL, allocator: Allocator = context.allocator) -> (url.URL, bool) {
 	port := u.port
-	s := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&s, "https://")
+	s := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&s, "https://")
 	if u.username != "" {
-		strings.allocator_builder_append_string(&s, u.username)
-		if u.password != "" { strings.allocator_builder_append_byte(&s, ':'); strings.allocator_builder_append_string(&s, u.password) }
-		strings.allocator_builder_append_byte(&s, '@')
+		strings.builder_write_string(&s, u.username)
+		if u.password != "" { strings.builder_write_byte(&s, ':'); strings.builder_write_string(&s, u.password) }
+		strings.builder_write_byte(&s, '@')
 	}
-	strings.allocator_builder_append_string(&s, u.host)
-	if port >= 0 && port != 80 { strings.allocator_builder_append_byte(&s, ':'); strings.allocator_builder_append_int(&s, i64(port)) }
-	strings.allocator_builder_append_string(&s, u.path)
-	if u.has_query { strings.allocator_builder_append_byte(&s, '?'); strings.allocator_builder_append_string(&s, u.query) }
-	if u.has_fragment { strings.allocator_builder_append_byte(&s, '#'); strings.allocator_builder_append_string(&s, u.fragment) }
-	return url.parse_absolute(strings.allocator_builder_to_string(&s), allocator)
+	strings.builder_write_string(&s, u.host)
+	if port >= 0 && port != 80 { strings.builder_write_byte(&s, ':'); strings.builder_write_i64(&s, i64(i64(port))) }
+	strings.builder_write_string(&s, u.path)
+	if u.has_query { strings.builder_write_byte(&s, '?'); strings.builder_write_string(&s, u.query) }
+	if u.has_fragment { strings.builder_write_byte(&s, '#'); strings.builder_write_string(&s, u.fragment) }
+	return url.parse_absolute(strings.to_string(&s), allocator)
 }

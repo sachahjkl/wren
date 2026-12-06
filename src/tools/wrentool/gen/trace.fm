@@ -25,25 +25,25 @@ run_trace :: proc(args: []string) -> int {
 	switch args[0] {
 	case "start":  command = {wpr, "-start", TRACE_PROFILE, "-filemode"}
 	case "stop":
-		_ = os.make_directory_all_err(filepath.parent(out))
+		_ = os.make_directory_all(filepath.parent(out))
 		command = {wpr, "-stop", out, "Wren"}
 	case "cancel": command = {wpr, "-cancel"}
-	case: _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool trace: no %s (start, stop, cancel)\n", fmt.value(args[0]))); return EXIT_USAGE
+	case: _ = os.write_standard_error(fmt.to_string("wrentool trace: no {} (start, stop, cancel)\n", args[0])); return EXIT_USAGE
 	}
 	if code := tooling.run({command = command}, COMMAND_LIMIT); code != 0 {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s failed (exit code %d). Recording needs an elevated prompt; another recording may be running (wrentool trace cancel).\n", fmt.value(wpr), fmt.value(code)))
+		_ = os.write_standard_error(fmt.to_string("{} failed (exit code {}). Recording needs an elevated prompt; another recording may be running (wrentool trace cancel).\n", wpr, code))
 		return 1
 	}
 	if args[0] == "stop" {
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s written. Open it in WPA (wpa.exe %s), then Trace > Load Symbols (_NT_SYMBOL_PATH: docs/performance.md) and\n", fmt.value(out), fmt.value(out)))
-		_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "Trace > Trace Properties > Regions of Interest: %s (Wren's phases as regions)\n", fmt.value(TRACE_REGIONS)))
+		_ = os.write_standard_output(fmt.to_string("{} written. Open it in WPA (wpa.exe {}), then Trace > Load Symbols (_NT_SYMBOL_PATH: docs/performance.md) and\n", out, out))
+		_ = os.write_standard_output(fmt.to_string("Trace > Trace Properties > Regions of Interest: {} (Wren's phases as regions)\n", TRACE_REGIONS))
 	}
 	return 0
 }
 
 @(private = "file")
 wpr_program :: proc() -> string {
-	programs, _ := os.lookup_env(context.temp_allocator, "ProgramFiles(x86)")
-	wpt := fmt.printf_alloc(context.temp_allocator, "%s/%s/wpr.exe", fmt.value(programs), fmt.value(WPT_FOLDER))
-	return os.path_exists(wpt) ? wpt : "wpr.exe"
+	programs, _ := os.lookup_env("ProgramFiles(x86)", context.temp_allocator)
+	wpt := fmt.temp("{}/{}/wpr.exe", programs, WPT_FOLDER)
+	return os.exists(wpt) ? wpt : "wpr.exe"
 }

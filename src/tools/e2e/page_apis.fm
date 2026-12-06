@@ -42,7 +42,7 @@ a_layout_read_by_a_script_uses_this_pages_images :: proc(t: ^testing.T) {
 	s := e2e.start(t, {size = LAYOUT_WINDOW, dpi = e2e.DPI_ONE, url = e2e.url(server, "/site/remote/layout-sized.htm")})
 	e2e.navigate(s, e2e.url(server, "/site/remote/layout-first.htm"))
 	first := e2e.eval(s, "window.first")
-	testing.expectf(t, first != "" && first[0] >= '0' && first[0] <= '9' && !strings.has_prefix(first, "77:"), "the image's width is this page's, not the page before's 77: %q", fmt.value(first))
+	testing.expectf(t, first != "" && first[0] >= '0' && first[0] <= '9' && !strings.has_prefix(first, "77:"), "the image's width is this page's, not the page before's 77: {:q}", first)
 }
 
 // A wait for load waits for the document's readyState complete (examples/site/remote/late-script.htm): its parser-blocking script takes 1.5 s, and until it is there the page
@@ -58,10 +58,10 @@ a_wait_for_load_waits_for_a_page_whose_script_engine_is_not_there_yet :: proc(t:
 	for r in e2e.network(s).requests {
 		if !r.has_ms { pending += 1 } else if strings.contains(r.url, LATE_SCRIPT_IMAGE) && r.status == 200 { images += 1 }   // (not the favicon)
 	}
-	testing.expectf(t, pending == 0 && images == LATE_SCRIPT_IMAGES, "every image arrived: %d of %d, %d requests on their way", fmt.value(images), fmt.value(LATE_SCRIPT_IMAGES), fmt.value(pending))
-	testing.expect_value(t, e2e.eval(s, `[...document.images].filter((i) => i.complete && i.naturalWidth > 0).length`), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(LATE_SCRIPT_IMAGES)))
+	testing.expectf(t, pending == 0 && images == LATE_SCRIPT_IMAGES, "every image arrived: {} of {}, {} requests on their way", images, LATE_SCRIPT_IMAGES, pending)
+	testing.expect_value(t, e2e.eval(s, `[...document.images].filter((i) => i.complete && i.naturalWidth > 0).length`), fmt.temp("{}", LATE_SCRIPT_IMAGES))
 	// the load event waited for them (HTML "delay the load event"): the parsed <img> elements counted before their requests started
-	testing.expect_value(t, e2e.eval(s, `String(window.atLoad)`), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(LATE_SCRIPT_IMAGES)))
+	testing.expect_value(t, e2e.eval(s, `String(window.atLoad)`), fmt.temp("{}", LATE_SCRIPT_IMAGES))
 }
 
 // A script ticks every 20 ms and touches nothing, which draws no frame (frames_at_rest.odin); a timer that turns the box blue then reaches the screen.
@@ -74,7 +74,7 @@ a_timer_that_changes_the_page_reaches_the_screen :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `getComputedStyle(document.getElementById("box")).backgroundColor === "rgb(0, 0, 255)"`)
 	e2e.wait_stable(s)
 	px := e2e.pixel(e2e.capture(s, {target = .Selector, selector = "#box"}), INSIDE_A_BOX.x, INSIDE_A_BOX.y)
-	testing.expectf(t, near(px, BLUE, FLAT_TOLERANCE), "a timer that changes the page is drawn: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, BLUE, FLAT_TOLERANCE), "a timer that changes the page is drawn: ({},{},{},{})", px[0], px[1], px[2], px[3])
 }
 
 // examples/site/web-animations.html: element.animate() drawn by the shell (a paused effect seen in a capture: the probe bar is half its 200 px), a short animation whose `finished`
@@ -88,7 +88,7 @@ web_animations_are_painted_and_finish_on_the_loop :: proc(t: ^testing.T) {
 	e2e.wait_stable(s)
 	track := e2e.capture(s, {target = .Selector, selector = "#probe-track"})
 	left, right := e2e.pixel(track, TRACK_PAINTED.x, TRACK_PAINTED.y), e2e.pixel(track, TRACK_EMPTY.x, TRACK_EMPTY.y)
-	testing.expectf(t, near(left, BLUE, TOLERANCE) && near(right, WHITE, TOLERANCE), "a paused effect is painted, blue up to half the bar: (%d,%d,%d,%d) then (%d,%d,%d,%d)", fmt.value(left[0]), fmt.value(left[1]), fmt.value(left[2]), fmt.value(left[3]), fmt.value(right[0]), fmt.value(right[1]), fmt.value(right[2]), fmt.value(right[3]))
+	testing.expectf(t, near(left, BLUE, TOLERANCE) && near(right, WHITE, TOLERANCE), "a paused effect is painted, blue up to half the bar: ({},{},{},{}) then ({},{},{},{})", left[0], left[1], left[2], left[3], right[0], right[1], right[2], right[3])
 	e2e.eval(s, `window.short = "running"; document.getElementById("probe").animate({ opacity: [1, 0] }, 120).finished.then((a) => { window.short = a.playState; }); 1`)
 	e2e.wait_js(s, `window.short === "finished"`)
 }
@@ -105,7 +105,7 @@ popovers_are_in_the_top_layer :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `document.getElementById("menu").matches(":popover-open")`)
 	e2e.wait_stable(s)
 	px := e2e.pixel(e2e.capture(s, {target = .Selector, selector = "#menu"}), MENU_BACKGROUND.x, MENU_BACKGROUND.y)
-	testing.expectf(t, near(px, POPOVER_OPEN, TOLERANCE), "it is painted with its :popover-open style: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, POPOVER_OPEN, TOLERANCE), "it is painted with its :popover-open style: ({},{},{},{})", px[0], px[1], px[2], px[3])
 	e2e.click(s, "#more")
 	e2e.wait_js(s, `document.getElementById("submenu").matches(":popover-open")`)
 	e2e.key(s, "Escape")
@@ -119,7 +119,7 @@ popovers_are_in_the_top_layer :: proc(t: ^testing.T) {
 	e2e.wait_stable(s)
 	page := e2e.capture(s, {target = .Page})
 	centre := e2e.pixel(page, page.width / 2, page.height / 2)
-	testing.expectf(t, near(centre, GREEN, TOLERANCE), "above a z-index 1000 cover, not clipped by its 10 px ancestor: (%d,%d,%d,%d)", fmt.value(centre[0]), fmt.value(centre[1]), fmt.value(centre[2]), fmt.value(centre[3]))
+	testing.expectf(t, near(centre, GREEN, TOLERANCE), "above a z-index 1000 cover, not clipped by its 10 px ancestor: ({},{},{},{})", centre[0], centre[1], centre[2], centre[3])
 }
 
 // examples/site/dialog.html: a modal dialog's ::backdrop covers the viewport under it, the UA's rgba(0, 0, 0, 0.1) or the page's blue at 50 %, and a real click on
@@ -134,18 +134,18 @@ a_modal_dialog_has_a_backdrop :: proc(t: ^testing.T) {
 	e2e.wait_js(s, `document.getElementById("plain").matches(":modal")`)
 	e2e.wait_stable(s)
 	px := e2e.pixel(e2e.capture(s, {target = .Page}), PAGE_CORNER.x, PAGE_CORNER.y)
-	testing.expectf(t, near(px, DEFAULT_BACKDROP, FLAT_TOLERANCE), "the default backdrop over the white page: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, DEFAULT_BACKDROP, FLAT_TOLERANCE), "the default backdrop over the white page: ({},{},{},{})", px[0], px[1], px[2], px[3])
 	e2e.click(s, "#close-plain")
 	e2e.click(s, "#open-tinted")
 	e2e.wait_js(s, `document.getElementById("tinted").matches(":modal")`)
 	e2e.wait_stable(s)
 	px = e2e.pixel(e2e.capture(s, {target = .Page}), PAGE_CORNER.x, PAGE_CORNER.y)
-	testing.expectf(t, near(px, TINTED_BACKDROP, FLAT_TOLERANCE), "the page's backdrop: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, TINTED_BACKDROP, FLAT_TOLERANCE), "the page's backdrop: ({},{},{},{})", px[0], px[1], px[2], px[3])
 	e2e.click_at(s, corner)
 	e2e.wait_js(s, `window.backdropClicks === 1 && !document.getElementById("tinted").open`)
 	e2e.wait_stable(s)
 	px = e2e.pixel(e2e.capture(s, {target = .Page}), PAGE_CORNER.x, PAGE_CORNER.y)
-	testing.expectf(t, near(px, WHITE, FLAT_TOLERANCE), "closed: no backdrop: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, WHITE, FLAT_TOLERANCE), "closed: no backdrop: ({},{},{},{})", px[0], px[1], px[2], px[3])
 }
 
 // examples/site/navigation.html: a real click on a link is intercepted by the page's navigate listener (the document stays: its marker too), a navigation to another page carries its
@@ -157,25 +157,25 @@ the_navigation_api_with_the_browsers_own_buttons :: proc(t: ^testing.T) {
 	s := e2e.start(t, {url = e2e.url(e2e.test_server(t), "/site/navigation.html")})
 	e2e.wait_idle(s)
 	marker := e2e.eval(s, "String(window.marker)")
-	same_marker := fmt.printf_alloc(context.temp_allocator, `String(window.marker) === "%s"`, fmt.value(marker))
+	same_marker := fmt.temp(`String(window.marker) === "{}"`, marker)
 	base := int(e2e.eval_f64(s, "navigation.currentEntry.index"))
 
 	e2e.click(s, "#link-about")
 	e2e.wait_js(s, `location.search === "?view=about" && window.navCount === 1`)
-	testing.expect_value(t, e2e.eval(s, "[location.search, navigation.currentEntry.index, navigation.canGoForward, window.lastNav].join()"), fmt.printf_alloc(context.temp_allocator, "?view=about,%d,false,push:true", fmt.value(base + 1)))
+	testing.expect_value(t, e2e.eval(s, "[location.search, navigation.currentEntry.index, navigation.canGoForward, window.lastNav].join()"), fmt.temp("?view=about,{},false,push:true", base + 1))
 	testing.expect_value(t, e2e.eval(s, same_marker), "true")
 
 	e2e.eval(s, `navigation.navigate("remote/fixture.htm", { state: { from: "demo" } }); 1`)
 	e2e.wait_js(s, `location.pathname.endsWith("/fixture.htm") && document.readyState === "complete"`)
-	testing.expect_value(t, e2e.eval(s, "[navigation.currentEntry.getState() && navigation.currentEntry.getState().from, navigation.currentEntry.index, navigation.entries()[navigation.currentEntry.index - 1].sameDocument].join()"), fmt.printf_alloc(context.temp_allocator, "demo,%d,false", fmt.value(base + 2)))
+	testing.expect_value(t, e2e.eval(s, "[navigation.currentEntry.getState() && navigation.currentEntry.getState().from, navigation.currentEntry.index, navigation.entries()[navigation.currentEntry.index - 1].sameDocument].join()"), fmt.temp("demo,{},false", base + 2))
 
 	e2e.run_command(s, "nav.back")
 	e2e.wait_js(s, `location.search === "?view=about" && document.readyState === "complete"`)
-	testing.expect_value(t, e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `[%s, navigation.currentEntry.index, navigation.canGoForward, navigation.entries()[navigation.currentEntry.index + 1].getState().from].join()`, fmt.value(same_marker))), fmt.printf_alloc(context.temp_allocator, "true,%d,true,demo", fmt.value(base + 1)))
+	testing.expect_value(t, e2e.eval(s, fmt.temp(`[{}, navigation.currentEntry.index, navigation.canGoForward, navigation.entries()[navigation.currentEntry.index + 1].getState().from].join()`, same_marker)), fmt.temp("true,{},true,demo", base + 1))
 
 	e2e.run_command(s, "nav.back")
 	e2e.wait_js(s, `location.search === "" && window.lastNav === "traverse:true"`)
-	testing.expect_value(t, e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `[window.lastNav, navigation.currentEntry.index, %s].join()`, fmt.value(same_marker))), fmt.printf_alloc(context.temp_allocator, "traverse:true,%d,true", fmt.value(base)))
+	testing.expect_value(t, e2e.eval(s, fmt.temp(`[window.lastNav, navigation.currentEntry.index, {}].join()`, same_marker)), fmt.temp("traverse:true,{},true", base))
 
 	e2e.eval(s, `navigation.navigate("remote/fixture.htm?act"); 1`)
 	e2e.wait_js(s, `location.search === "?act" && document.readyState === "complete"`)
@@ -207,5 +207,5 @@ an_xhtml_page_is_parsed_as_xml :: proc(t: ^testing.T) {
 	testing.expect_value(t, e2e.eval(s, "String(window.xhtml)"), "application/xhtml+xml,p,id dataName,0,myElement")
 	e2e.wait_stable(s)
 	px := e2e.pixel(e2e.capture(s, {target = .Selector, selector = "#box"}), INSIDE_A_BOX.x, INSIDE_A_BOX.y)
-	testing.expectf(t, near(px, BLUE, TOLERANCE), "its style applies: (%d,%d,%d,%d)", fmt.value(px[0]), fmt.value(px[1]), fmt.value(px[2]), fmt.value(px[3]))
+	testing.expectf(t, near(px, BLUE, TOLERANCE), "its style applies: ({},{},{},{})", px[0], px[1], px[2], px[3])
 }

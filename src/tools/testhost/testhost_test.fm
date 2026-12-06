@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 has :: proc(problems: collections.Array(string), what: string) -> bool {
-	for p in collections.array_alloc_slice(&problems) { if strings.contains(p, what) { return true } }
+	for p in collections.to_slice(&problems) { if strings.contains(p, what) { return true } }
 	return false
 }
 
@@ -20,7 +20,7 @@ has :: proc(problems: collections.Array(string), what: string) -> bool {
 a_section_that_ran_what_it_declares_passes :: proc(t: ^testing.T) {
 	s := Section{begun = DECLARED_TESTS, ended = DECLARED_TESTS, checks = DECLARED_CHECKS, finished = true}
 	problems, skips := judge(&s, tests = DECLARED_TESTS, min_checks = DECLARED_CHECKS)
-	testing.expectf(t, problems.count == 0, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(problems.count))))
+	testing.expectf(t, problems.count == 0, "{}", fmt.temp("[len={}]", problems.count))
 	testing.expect_value(t, skips.count, 0)
 }
 
@@ -56,8 +56,8 @@ fewer_checks_than_declared_fail :: proc(t: ^testing.T) {
 // A skip: counted when the machine says the same, a failure whatever else it says or when nobody can tell.
 @(test)
 a_skip_holds_only_when_the_machine_says_so :: proc(t: ^testing.T) {
-	skip_list := collections.array_alloc_make(context.temp_allocator, Skip, 0)
-	collections.array_alloc_append(&skip_list, Skip{reason = .WebglAdapter, why = "null"})
+	skip_list := collections.array_make(Skip, 0, context.temp_allocator)
+	collections.append(&skip_list, Skip{reason = .WebglAdapter, why = "null"})
 	s := Section{skipped = true, finished = true, skips = skip_list}
 	problems, skips := judge(&s, tests = DECLARED_TESTS, verify_skip = proc(_: page.Test_Skip_Reason) -> (Skip_Verdict, string) { return .Absent, "none" })
 	testing.expect_value(t, problems.count, 0)

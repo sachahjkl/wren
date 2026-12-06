@@ -29,19 +29,19 @@ Gradient :: struct {
 }
 
 gradient_linear :: proc(x0, y0, x1, y1: f64) -> ^Gradient {
-	g := memory.allocator_new(context.allocator, Gradient)
+	g := (memory.new(Gradient, context.allocator) or_else nil)
 	g.refs, g.kind, g.x0, g.y0, g.x1, g.y1 = 1, .Linear, x0, y0, x1, y1
 	return g
 }
 
 gradient_radial :: proc(x0, y0, r0, x1, y1, r1: f64) -> ^Gradient {
-	g := memory.allocator_new(context.allocator, Gradient)
+	g := (memory.new(Gradient, context.allocator) or_else nil)
 	g.refs, g.kind, g.x0, g.y0, g.r0, g.x1, g.y1, g.r1 = 1, .Radial, x0, y0, r0, x1, y1, r1
 	return g
 }
 
 gradient_conic :: proc(angle, x, y: f64) -> ^Gradient {
-	g := memory.allocator_new(context.allocator, Gradient)
+	g := (memory.new(Gradient, context.allocator) or_else nil)
 	g.refs, g.kind, g.x0, g.y0, g.r0 = 1, .Conic, x, y, angle
 	return g
 }
@@ -55,8 +55,8 @@ gradient_release :: proc(g: ^Gradient) {
 	if g == nil { return }
 	g.refs -= 1
 	if g.refs <= 0 {
-		collections.array_alloc_destroy(&g.stops)
-		memory.allocator_free_ptr(context.allocator, g)
+		collections.destroy(&g.stops)
+		memory.free(g, context.allocator)
 	}
 }
 
@@ -68,7 +68,7 @@ gradient_add_stop :: proc(g: ^Gradient, offset: f64, color: [4]f32) {
 	if g.stops.count >= MAX_STOPS { return }
 	i := g.stops.count
 	for i > 0 && g.stops.data[i - 1].offset > offset { i -= 1 }
-	collections.array_alloc_inject_at(&g.stops, i, Color_Stop{offset, color})
+	collections.insert(&g.stops, i, Color_Stop{offset, color})
 }
 
 // The straight color at position t (not clamped: before the first stop and after the last, the end colors).
@@ -151,7 +151,7 @@ Pattern :: struct {
 pattern_create :: proc(src: ^Bitmap, repeat_x, repeat_y: bool, max_bytes := max(int)) -> ^Pattern {
 	bmp, ok := bitmap_clone(src, max_bytes)
 	if !ok { return nil }
-	p := memory.allocator_new(context.allocator, Pattern)
+	p := (memory.new(Pattern, context.allocator) or_else nil)
 	p.refs, p.bmp, p.repeat_x, p.repeat_y, p.transform = 1, bmp, repeat_x, repeat_y, IDENTITY
 	return p
 }
@@ -166,7 +166,7 @@ pattern_release :: proc(p: ^Pattern) {
 	p.refs -= 1
 	if p.refs <= 0 {
 		bitmap_destroy(&p.bmp)
-		memory.allocator_free_ptr(context.allocator, p)
+		memory.free(p, context.allocator)
 	}
 }
 

@@ -24,28 +24,28 @@ env_at :: proc(href: string) -> Environment {
 @(private = "file")
 test_registry :: proc(reg: ^extensions.Registry) {
 	extensions.registry_init(reg, extensions.settings_default(), "", "en-US")
-	im := memory.allocator_new(base.process_allocator(), extensions.Image)
+	im := (memory.new(extensions.Image, base.process_allocator()) or_else nil)
 	im.refs = 1
 	_ = base.arena_init_growing(&im.arena)
 	a := base.arena_allocator(&im.arena)
 	im.ok = true
-	im.id = strings.clone_or_empty(a, EXT_ID)
-	im.base_url = strings.clone_or_empty(a, "chrome-extension://" + EXT_ID + "/")
-	im.files = collections.map_alloc_make(a, string, extensions.File_Entry, 4)
-	collections.map_alloc_set(&im.files, "popup.html", extensions.File_Entry{size = 1})
-	collections.map_alloc_set(&im.files, "img/logo.png", extensions.File_Entry{size = 1})
-	war := memory.allocator_make_slice(a, extensions.Web_Resource, 1)
-	res := memory.allocator_make_slice(a, string, 1)
+	im.id = (strings.clone(EXT_ID, a) or_else "")
+	im.base_url = (strings.clone("chrome-extension://" + EXT_ID + "/", a) or_else "")
+	im.files = collections.map_make(string, extensions.File_Entry, 4, a)
+	collections.set(&im.files, "popup.html", extensions.File_Entry{size = 1})
+	collections.set(&im.files, "img/logo.png", extensions.File_Entry{size = 1})
+	war := (memory.make_slice(extensions.Web_Resource, 1, a) or_else nil)
+	res := (memory.make_slice(string, 1, a) or_else nil)
 	res[0] = "img/*"
-	pats := memory.allocator_make_slice(a, extensions.Pattern, 1)
+	pats := (memory.make_slice(extensions.Pattern, 1, a) or_else nil)
 	pats[0], _ = extensions.pattern_parse("https://allowed.example/*")
 	war[0] = {resources = res, matches = pats}
 	im.manifest.web_accessible = war
-	e := memory.allocator_new(context.allocator, extensions.Extension)
-	e.id = strings.clone_or_empty(context.allocator, EXT_ID)
+	e := (memory.new(extensions.Extension, context.allocator) or_else nil)
+	e.id = (strings.clone(EXT_ID, context.allocator) or_else "")
 	e.enabled = true
 	e.image = im
-	collections.array_alloc_append(&reg.list, e)
+	collections.append(&reg.list, e)
 }
 
 @(test)

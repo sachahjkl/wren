@@ -56,7 +56,7 @@ first_paint_done :: proc(p: ^Page) {
 	timeline_painted(p)   // first-paint (timeline.odin)
 	if p.scripts != nil {
 		p.scripts.timing.paint_ms = now_ms(p)
-		collections.map_alloc_clear(&p.scripts.inserted_links)
+		collections.map_clear(&p.scripts.inserted_links)
 		paint_turn_over(p)
 	}
 }
@@ -84,7 +84,7 @@ render_blocking_candidate :: proc(p: ^Page, owner: base.Handle) -> bool {
 		for tok in strings.fields_iterator(&rest) { if base.ascii_equal_fold(tok, "render") { return true } }
 	}
 	// one a script inserted does not (a chunk loader's: DuckDuckGo's first paint waited for a feedback dialog's CSS)
-	if p.scripts != nil && collections.map_alloc_has(&p.scripts.inserted_links, owner) { return false }
+	if p.scripts != nil && collections.map_has(&p.scripts.inserted_links, owner) { return false }
 	return p.render.collecting && !p.render.painted
 }
 
@@ -101,10 +101,10 @@ media_text_matches :: proc(e: ^style.Engine, media: string) -> bool {
 top_sheet_of :: proc(e: ^style.Engine, id: u64) -> ^style.Sheet {
 	holds :: proc(s: ^style.Sheet, id: u64) -> bool {
 		if s.id == id { return true }
-		for &slot in collections.array_alloc_slice(&s.imports) { if slot.child != nil && holds(slot.child, id) { return true } }
+		for &slot in collections.array_to_slice(&s.imports) { if slot.child != nil && holds(slot.child, id) { return true } }
 		return false
 	}
-	for s in collections.array_alloc_slice(&e.sheets) { if holds(s, id) { return s } }
+	for s in collections.array_to_slice(&e.sheets) { if holds(s, id) { return s } }
 	return nil
 }
 
@@ -119,7 +119,7 @@ pending_blocking_sheet :: proc(p: ^Page) -> string {
 		if l.task == base.NIL_HANDLE && style.engine_sheet_of_owner(e, owner) != nil { continue }
 		return l.url
 	}
-	for l in collections.array_alloc_slice(&p.import_loads) {
+	for l in collections.array_to_slice(&p.import_loads) {
 		if !l.parser || l.failed { continue }
 		parent := style.engine_find_sheet(e, l.sheet_id)
 		if parent == nil || l.slot < 0 || l.slot >= len(parent.imports) { continue }   // the importing sheet went away
@@ -154,7 +154,7 @@ first_paint_state :: proc(p: ^Page) -> (state: First_Paint_State, why: string) {
 	if now - p.render.adopted_ms < p.settings.style.render_block_ms {
 		if u := pending_blocking_sheet(p); u != "" { return .Blocked, u }
 	}
-	if f := pending_blocking_font(p, now); f != "" { return .Blocked, fmt.printf_alloc(context.temp_allocator, "font %q", fmt.value(f)) }
+	if f := pending_blocking_font(p, now); f != "" { return .Blocked, fmt.temp("font {:q}", f) }
 	return .Ready, ""
 }
 

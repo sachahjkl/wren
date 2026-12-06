@@ -31,8 +31,8 @@ Range_createContextualFragment :: proc(c: ^Call, start: Api_Node, markup: string
 	s := scripts_of(p)
 	for cur := frag; cur != base.NIL_HANDLE; cur = dom.next_shadow_including(d, cur, frag) {
 		if !is_script_element(dom.get(d, cur)) { continue }
-		if cur == unclosed { _mk_0 := (cur); _ = collections.map_alloc_set(&s.flags, _mk_0, collections.map_alloc_get_or_zero(&s.flags, _mk_0) + ({.Already_Started})); continue }
-		if f, ok := collections.map_alloc_get(&s.flags, cur); ok { collections.map_alloc_set(&s.flags, cur, f - {.Already_Started}) }
+		if cur == unclosed { _mk_0 := (cur); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Already_Started})); continue }
+		if f, ok := collections.map_get(&s.flags, cur); ok { collections.map_set(&s.flags, cur, f - {.Already_Started}) }
 	}
 	return u64(frag), .None
 }
@@ -57,8 +57,8 @@ unclosed_script :: proc(d: ^dom.Document, frag: base.Handle, markup: string) -> 
 	text := script_text(d, script)
 	src := markup
 	if strings.contains_rune(src, '\r') {
-		src, _ = strings.replace_all(context.temp_allocator, src, "\r\n", "\n")
-		src, _ = strings.replace_all(context.temp_allocator, src, "\r", "\n")
+		src, _ = strings.replace_all(src, "\r\n", "\n", context.temp_allocator)
+		src, _ = strings.replace_all(src, "\r", "\n", context.temp_allocator)
 	}
 	if !strings.has_suffix(src, text) { return base.NIL_HANDLE }
 	head := src[:len(src) - len(text)]
@@ -80,7 +80,7 @@ scripts_cloned :: proc(p: ^Page, src, clone: base.Handle) {
 	d := p.doc
 	a, b := src, clone
 	for a != base.NIL_HANDLE && b != base.NIL_HANDLE {
-		if is_script_element(dom.get(d, a)) && .Already_Started in collections.map_alloc_get_or_zero(&s.flags, a) { _mk_0 := (b); _ = collections.map_alloc_set(&s.flags, _mk_0, collections.map_alloc_get_or_zero(&s.flags, _mk_0) + ({.Already_Started})) }
+		if is_script_element(dom.get(d, a)) && .Already_Started in (collections.map_get(&s.flags, a) or_else {}) { _mk_0 := (b); _ = collections.map_set(&s.flags, _mk_0, (collections.map_get(&s.flags, _mk_0) or_else {}) + ({.Already_Started})) }
 		a = dom.next_in_tree(d, a, src)
 		b = dom.next_in_tree(d, b, clone)
 	}

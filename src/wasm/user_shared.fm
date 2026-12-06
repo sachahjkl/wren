@@ -18,7 +18,6 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 // The numbers of shared memories start here, among the numbers of a store's memories.
 USER_SHARED_BASE :: i32(1 << 20)
@@ -62,42 +61,42 @@ user_cluster_new :: proc() -> u64 {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
 	shared_tokens.next += 1
-	collections.map_alloc_set(&shared_tokens.clusters, shared_tokens.next, 1)
+	collections.set(&shared_tokens.clusters, shared_tokens.next, 1)
 	return shared_tokens.next
 }
 
 user_cluster_retain :: proc(id: u64) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
-	if collections.map_alloc_has(&shared_tokens.clusters, id) { _mk_0 := (id); _ = collections.map_alloc_set(&shared_tokens.clusters, _mk_0, collections.map_alloc_get_or_zero(&shared_tokens.clusters, _mk_0) + (1)) }
+	if prev, ok := collections.get(&shared_tokens.clusters, id); ok { _ = collections.set(&shared_tokens.clusters, id, prev + 1) }
 }
 
 // A realm has gone. With the last one, what they sent goes: nobody can receive it any more.
 user_cluster_release :: proc(id: u64) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	gone := collections.array_alloc_make(context.temp_allocator, Shared_Token, 0)
+	gone := collections.array_make(Shared_Token, 0, context.temp_allocator)
 	; {
 		sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
-		n, ok := collections.map_alloc_get(&shared_tokens.clusters, id)
+		n, ok := collections.get(&shared_tokens.clusters, id)
 		if !ok { return }
 		if n > 1 {
-			collections.map_alloc_set(&shared_tokens.clusters, id, n - 1)
+			collections.set(&shared_tokens.clusters, id, n - 1)
 			return
 		}
-		collections.map_alloc_delete_key(&shared_tokens.clusters, id)
+		collections.remove(&shared_tokens.clusters, id)
 		for _me0 in shared_tokens.tokens.entries { if _me0.state != .Occupied do continue; token := _me0.key; t := _me0.value;
 			if t.cluster != id { continue }
-			collections.array_alloc_append(&gone, t)
-			collections.map_alloc_delete_key(&shared_tokens.tokens, token)
+			collections.append(&gone, t)
+			collections.remove(&shared_tokens.tokens, token)
 		}
 		// (no cluster left: nothing of this stays allocated)
 		if shared_tokens.clusters.count == 0 {
-			collections.map_alloc_destroy(&shared_tokens.clusters)
-			collections.map_alloc_destroy(&shared_tokens.tokens)
-			shared_tokens.clusters, shared_tokens.tokens = nil, nil
+			collections.destroy(&shared_tokens.clusters)
+			collections.destroy(&shared_tokens.tokens)
+			shared_tokens.clusters, shared_tokens.tokens = {}, {}
 		}
 	}
-	for t in collections.array_alloc_slice(&gone) {
+	for t in collections.to_slice(&gone) {
 		if t.memory != nil { shared_memory_release(t.memory) }
 		if t.module != nil { user_module_delete(t.module) }
 	}
@@ -107,26 +106,26 @@ user_cluster_release :: proc(id: u64) {
 token_new :: proc(t: Shared_Token) -> u64 {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
-	if !collections.map_alloc_has(&shared_tokens.clusters, t.cluster) { return 0 }
+	if !collections.has(&shared_tokens.clusters, t.cluster) { return 0 }
 	token: u64
 	for {
 		crypto.rand_bytes(([^]u8)(&token)[:8])
-		if token != 0 && !collections.map_alloc_has(&shared_tokens.tokens, token) { break }
+		if token != 0 && !collections.has(&shared_tokens.tokens, token) { break }
 	}
-	collections.map_alloc_set(&shared_tokens.tokens, token, t)
+	collections.set(&shared_tokens.tokens, token, t)
 	return token
 }
 
 @(private = "file")
 token_get :: proc(token, cluster: u64) -> (t: Shared_Token, ok: bool) {
 	sync.mutex_lock(&shared_tokens.mu); defer sync.mutex_unlock(&shared_tokens.mu)
-	t, ok = collections.map_alloc_get(&shared_tokens.tokens, token)
+	t, ok = collections.get(&shared_tokens.tokens, token)
 	return t, ok && t.cluster == cluster
 }
 
 // A module for another agent of the cluster (it goes with the cluster, or with the receivers' objects).
 user_module_share :: proc(m: ^User_Module, cluster: u64) -> u64 {
-	sync.atomic_add(&m.refs, 1)
+	intrinsics.atomic_add(&m.refs, 1)
 	token := token_new(Shared_Token{cluster = cluster, module = m})
 	if token == 0 { user_module_delete(m) }
 	return token
@@ -136,7 +135,7 @@ user_module_share :: proc(m: ^User_Module, cluster: u64) -> u64 {
 user_module_adopt :: proc(token, cluster: u64) -> ^User_Module {
 	t, ok := token_get(token, cluster)
 	if !ok || t.module == nil { return nil }
-	sync.atomic_add(&t.module.refs, 1)
+	intrinsics.atomic_add(&t.module.refs, 1)
 	return t.module
 }
 
@@ -144,15 +143,15 @@ user_module_adopt :: proc(token, cluster: u64) -> ^User_Module {
 
 @(private = "file")
 shared_memory_release :: proc(m: ^Shared_Memory) {
-	if sync.atomic_sub(&m.refs, 1) != 1 { return }
+	if intrinsics.atomic_sub(&m.refs, 1) != 1 { return }
 	wasmtime_sharedmemory_delete(m.handle)
-	memory.allocator_free_ptr(base.process_allocator(), m)
+	memory.free(m, base.process_allocator())
 }
 
 // Takes `handle`.
 @(private = "file")
 shared_memory_wrap :: proc(handle: rawptr, byte_length: int) -> ^Shared_Memory {
-	m := memory.allocator_new(base.process_allocator(), Shared_Memory)
+	m, _ := memory.new(Shared_Memory, base.process_allocator())
 	m.handle, m.data, m.byte_length, m.refs = handle, wasmtime_sharedmemory_data(handle), byte_length, 1
 	return m
 }
@@ -160,7 +159,7 @@ shared_memory_wrap :: proc(handle: rawptr, byte_length: int) -> ^Shared_Memory {
 // Takes one reference of `m`.
 @(private = "file")
 store_add_shared :: proc(s: ^User_Store, m: ^Shared_Memory) -> i32 {
-	collections.array_alloc_append(&s.shared, User_Shared{memory = m, uses = 1})
+	collections.append(&s.shared, User_Shared{memory = m, uses = 1})
 	return USER_SHARED_BASE + i32(s.shared.count - 1)
 }
 
@@ -172,8 +171,8 @@ shared_at :: proc(s: ^User_Store, id: i32) -> ^User_Shared {
 }
 
 user_store_delete_shared :: proc(s: ^User_Store) {
-	for &x in collections.array_alloc_slice(&s.shared) { if x.memory != nil { shared_memory_release(x.memory) } }
-	collections.array_alloc_destroy(&s.shared)
+	for &x in collections.to_slice(&s.shared) { if x.memory != nil { shared_memory_release(x.memory) } }
+	collections.destroy(&s.shared)
 }
 
 user_memory_is_shared :: proc(id: i32) -> bool { return id >= USER_SHARED_BASE }
@@ -193,7 +192,7 @@ user_shared_new :: proc(s: ^User_Store, initial, maximum: i64, byte_length: i64 
 @(private)
 user_shared_id :: proc(s: ^User_Store, handle: rawptr) -> i32 {
 	data := wasmtime_sharedmemory_data(handle)
-	for &x, i in collections.array_alloc_slice(&s.shared) {
+	for &x, i in collections.to_slice(&s.shared) {
 		if x.memory != nil && x.memory.data == data {
 			wasmtime_sharedmemory_delete(handle)
 			return USER_SHARED_BASE + i32(i)
@@ -226,7 +225,7 @@ user_shared_pages :: proc(s: ^User_Store, id: i32) -> i64 {
 
 user_shared_byte_length :: proc(s: ^User_Store, id: i32) -> i64 {
 	x := shared_at(s, id)
-	return x != nil ? i64(sync.atomic_load(&x.memory.byte_length)) : -1
+	return x != nil ? i64(intrinsics.atomic_load(&x.memory.byte_length)) : -1
 }
 
 user_shared_grow :: proc(s: ^User_Store, id: i32, delta: i64) -> (prev: i64, f: User_Failure) {
@@ -237,7 +236,7 @@ user_shared_grow :: proc(s: ^User_Store, id: i32, delta: i64) -> (prev: i64, f: 
 		wasmtime_error_delete(e)
 		return 0, fail(s, .Range, "Maximum memory size exceeded")
 	}
-	sync.atomic_store(&x.memory.byte_length, int(wasmtime_sharedmemory_data_size(x.memory.handle)))
+	intrinsics.atomic_store(&x.memory.byte_length, int(wasmtime_sharedmemory_data_size(x.memory.handle)))
 	return i64(p), .None
 }
 
@@ -255,9 +254,9 @@ user_shared_grow_bytes :: proc(s: ^User_Store, id: i32, bytes: i64) -> bool {
 		}
 	}
 	for {
-		old := sync.atomic_load(&x.memory.byte_length)
+		old := intrinsics.atomic_load(&x.memory.byte_length)
 		if i64(old) >= bytes { return true }
-		if _, ok := sync.atomic_compare_exchange_strong(&x.memory.byte_length, old, int(bytes)); ok { return true }
+		if _, ok := intrinsics.atomic_compare_exchange_strong(&x.memory.byte_length, old, int(bytes)); ok { return true }
 	}
 }
 
@@ -285,7 +284,7 @@ user_shared_write :: proc(s: ^User_Store, id: i32, offset: i64, bytes: []u8) -> 
 user_shared_share :: proc(s: ^User_Store, id: i32, cluster: u64) -> u64 {
 	x := shared_at(s, id)
 	if x == nil { return 0 }
-	sync.atomic_add(&x.memory.refs, 1)
+	intrinsics.atomic_add(&x.memory.refs, 1)
 	token := token_new(Shared_Token{cluster = cluster, memory = x.memory})
 	if token == 0 { shared_memory_release(x.memory) }
 	return token
@@ -295,13 +294,13 @@ user_shared_share :: proc(s: ^User_Store, id: i32, cluster: u64) -> u64 {
 user_shared_adopt :: proc(s: ^User_Store, token, cluster: u64) -> i32 {
 	t, ok := token_get(token, cluster)
 	if !ok || t.memory == nil { return -1 }
-	for &x, i in collections.array_alloc_slice(&s.shared) {
+	for &x, i in collections.to_slice(&s.shared) {
 		if x.memory == t.memory {
 			x.uses += 1
 			return USER_SHARED_BASE + i32(i)
 		}
 	}
-	sync.atomic_add(&t.memory.refs, 1)
+	intrinsics.atomic_add(&t.memory.refs, 1)
 	return store_add_shared(s, t.memory)
 }
 
@@ -318,18 +317,18 @@ user_shared_atomic :: proc(s: ^User_Store, id: i32, op: Shared_Atomic_Op, offset
 	if offset < 0 || offset + i64(size) > end || offset & i64(size - 1) != 0 { return 0 }
 	run :: proc(p: ^$T, op: Shared_Atomic_Op, a, b: u64) -> u64 {
 		switch op {
-		case .Add: return u64(sync.atomic_add(p, T(a)))
+		case .Add: return u64(intrinsics.atomic_add(p, T(a)))
 		case .And: return u64(intrinsics.atomic_and(p, T(a)))
 		case .Compare_Exchange:
-			old, _ := sync.atomic_compare_exchange_strong(p, T(a), T(b))
+			old, _ := intrinsics.atomic_compare_exchange_strong(p, T(a), T(b))
 			return u64(old)
-		case .Exchange: return u64(sync.atomic_exchange(p, T(a)))
-		case .Load: return u64(sync.atomic_load(p))
+		case .Exchange: return u64(intrinsics.atomic_exchange(p, T(a)))
+		case .Load: return u64(intrinsics.atomic_load(p))
 		case .Or: return u64(intrinsics.atomic_or(p, T(a)))
 		case .Store:
-			sync.atomic_store(p, T(a))
+			intrinsics.atomic_store(p, T(a))
 			return a
-		case .Sub: return u64(sync.atomic_sub(p, T(a)))
+		case .Sub: return u64(intrinsics.atomic_sub(p, T(a)))
 		case .Xor: return u64(intrinsics.atomic_xor(p, T(a)))
 		}
 		return 0
@@ -419,7 +418,7 @@ call_cell :: proc(s: ^User_Store, fn: ^wt_func, args: []wt_val) -> (result: i32,
 user_shared_wait :: proc(s: ^User_Store, id: i32, offset: i64, size: i32, expected: u64, timeout_ms: f64) -> i32 {
 	x := shared_at(s, id)
 	if x == nil || !wait_functions(s, x) { return 2 }
-	limit := os.tick_now()
+	limit := time.monotonic_now()
 	remaining := i64(-1)
 	if timeout_ms >= 0 { remaining = timeout_ms >= 9e12 ? max(i64) : i64(timeout_ms * 1e6) }
 	first := true
@@ -436,9 +435,9 @@ user_shared_wait :: proc(s: ^User_Store, id: i32, offset: i64, size: i32, expect
 		case 1: return first ? 1 : 0   // (it changed while between two slices: what a notify would have told)
 		}
 		first = false
-		if stop := s.inst.opt.stop; stop != nil && sync.atomic_load(stop) { return 2 }
+		if stop := s.inst.opt.stop; stop != nil && intrinsics.atomic_load(stop) { return 2 }
 		if remaining >= 0 {
-			remaining = i64(timeout_ms * 1e6) - i64(os.tick_since(limit))
+			remaining = i64(timeout_ms * 1e6) - i64(time.monotonic_since(limit))
 			if remaining <= 0 { return 2 }
 		}
 	}

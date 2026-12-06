@@ -22,53 +22,53 @@ TEST_ROOT_PREFIX :: "changelog-test-"
 
 // A throwaway checkout, made fresh under the temporary folder (named by the test, they run in parallel).
 fresh :: proc(name: string) -> string {
-	tmp := os.get_env(context.temp_allocator, "TEMP")
+	tmp := os.get_env("TEMP", context.temp_allocator)
 	if tmp == "" { tmp, _ = os.temp_directory(context.temp_allocator) }
-	root := fmt.printf_alloc(context.temp_allocator, "%s/%s%s", fmt.value(tmp), fmt.value(TEST_ROOT_PREFIX), fmt.value(name))
-	_ = os.remove_tree(root)
-	_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{root, "/", FRAGMENT_DIR}) or_else ""))
-	_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{root, "/src/browser"}) or_else ""))
+	root := fmt.temp("{}/{}{}", tmp, TEST_ROOT_PREFIX, name)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all((strings.concatenate([]string{root, "/", FRAGMENT_DIR}, context.temp_allocator) or_else ""))
+	_ = os.make_directory_all((strings.concatenate([]string{root, "/src/browser"}, context.temp_allocator) or_else ""))
 	write(root, SOURCE_VERSION_FILE, TEST_SOURCES)
 	write(root, CHANGELOG_FILE, TEST_CHANGELOG)
 	return root
 }
 
 write :: proc(root, file, text: string) {
-	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(file)), transmute([]u8)(text))
+	_ = os.write_entire_file(fmt.temp("{}/{}", root, file), transmute([]u8)(text))
 }
 
 read :: proc(root, file: string) -> string {
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(file)))
+	data, _ := os.read_entire_file(fmt.temp("{}/{}", root, file), context.temp_allocator)
 	return string(data)
 }
 
-fragment :: proc(root, name, text: string) { write(root, (strings.concatenate(context.temp_allocator, []string{FRAGMENT_DIR, "/", name}) or_else ""), text) }
+fragment :: proc(root, name, text: string) { write(root, (strings.concatenate([]string{FRAGMENT_DIR, "/", name}, context.temp_allocator) or_else ""), text) }
 
-drop_fragment :: proc(root, name: string) { _ = os.remove(fmt.printf_alloc(context.temp_allocator, "%s/%s/%s", fmt.value(root), fmt.value(FRAGMENT_DIR), fmt.value(name))) }
+drop_fragment :: proc(root, name: string) { _ = os.remove(fmt.temp("{}/{}/{}", root, FRAGMENT_DIR, name)) }
 
 fragment_count :: proc(root: string) -> int {
-	entries, _ := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(FRAGMENT_DIR)))
+	entries, _ := os.read_directory(fmt.temp("{}/{}", root, FRAGMENT_DIR), context.temp_allocator)
 	return len(entries)
 }
 
 Result :: struct { code: int, out: string }
 
 tool :: proc(root: string, args: ..string) -> Result {
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&all, args)
-	collections.array_alloc_append_slice(&all, []string{"-Root", root})
-	out := strings.allocator_builder_make(context.temp_allocator)
-	code := execute(collections.array_alloc_slice(&all), &out)
-	return {code, strings.allocator_builder_to_string(&out)}
+	all := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&all, args)
+	collections.append_slice(&all, []string{"-Root", root})
+	out := strings.builder_make(0, context.temp_allocator)
+	code := execute(collections.to_slice(&all), &out)
+	return {code, strings.to_string(&out)}
 }
 
 // The tool refused: a failing code, and `said` among what it said.
 refuses :: proc(t: ^testing.T, r: Result, said: string, loc := #caller_location) {
-	testing.expectf(t, r.code != 0 && strings.contains(r.out, said), "wanted a failure saying %q, got code %d: %s", fmt.value(said), fmt.value(r.code), fmt.value(r.out), loc = loc)
+	testing.expectf(t, r.code != 0 && strings.contains(r.out, said), "wanted a failure saying {:q}, got code {}: {}", said, r.code, r.out, loc = loc)
 }
 
 passes :: proc(t: ^testing.T, r: Result, said: string = "", loc := #caller_location) {
-	testing.expectf(t, r.code == 0 && strings.contains(r.out, said), "wanted success saying %q, got code %d: %s", fmt.value(said), fmt.value(r.code), fmt.value(r.out), loc = loc)
+	testing.expectf(t, r.code == 0 && strings.contains(r.out, said), "wanted success saying {:q}, got code {}: {}", said, r.code, r.out, loc = loc)
 }
 
 LF_ONLY :: "\n"
@@ -125,7 +125,7 @@ test_fragments_malformed :: proc(t: ^testing.T) {
 	fragment(root, "20261026-100007-orphan.md", "type: Added\n\n**Old thing**: shipped.\n")
 	refuses(t, tool(root, "-Check"), "already in a released section")
 	drop_fragment(root, "20261026-100007-orphan.md")
-	_ = os.make_directory_all_err(fmt.printf_alloc(context.temp_allocator, "%s/%s/sub", fmt.value(root), fmt.value(FRAGMENT_DIR)))
+	_ = os.make_directory_all(fmt.temp("{}/{}/sub", root, FRAGMENT_DIR))
 	refuses(t, tool(root, "-Check"), "a folder (fragments are files)")
 }
 
@@ -142,8 +142,8 @@ test_six_types_in_order :: proc(t: ^testing.T) {
 	out := tool(root, "-Assemble").out
 	last := -1
 	for type in TYPE_NAMES {
-		at := strings.index_string(out, (strings.concatenate(context.temp_allocator, []string{"### ", type}) or_else ""))
-		testing.expectf(t, at > last, "### %s comes after the one before it (at %d, after %d)", fmt.value(type), fmt.value(at), fmt.value(last))
+		at := strings.index_string(out, (strings.concatenate([]string{"### ", type}, context.temp_allocator) or_else ""))
+		testing.expectf(t, at > last, "### {} comes after the one before it (at {}, after {})", type, at, last)
 		last = at
 	}
 }
@@ -153,8 +153,8 @@ test_new :: proc(t: ^testing.T) {
 	root := fresh("new")
 	r := tool(root, "-New", "-Type", "Removed", "-Subject", "Old Pref!", "-Text", "The `x.y` preference.")
 	path := strings.trim_space(r.out)
-	testing.expectf(t, r.code == 0 && strings.has_suffix(path, "-old-pref.md"), "-New names the fragment after its subject: %s", fmt.value(r.out))
-	testing.expect_value(t, read(root, (strings.concatenate(context.temp_allocator, []string{FRAGMENT_DIR, "/", path[strings.last_index_byte(path, '/') + 1:]}) or_else "")),
+	testing.expectf(t, r.code == 0 && strings.has_suffix(path, "-old-pref.md"), "-New names the fragment after its subject: {}", r.out)
+	testing.expect_value(t, read(root, (strings.concatenate([]string{FRAGMENT_DIR, "/", path[strings.last_index_byte(path, '/') + 1:]}, context.temp_allocator) or_else "")),
 		"type: Removed\r\n\r\nThe `x.y` preference.\r\n")   // the CHANGELOG is CRLF: so is the fragment
 	passes(t, tool(root, "-Check"), "1 fragments")
 	refuses(t, tool(root, "-New", "-Type", "Nope", "-Text", "x"), "-Type is one of")
@@ -172,7 +172,7 @@ test_slug :: proc(t: ^testing.T) {
 	testing.expect_value(t, slug("  ...  "), SLUG_DEFAULT)
 	long := slug("the quick brown fox jumps over the lazy dog again and again and again")
 	testing.expect_value(t, long, "the-quick-brown-fox-jumps-over-the-lazy-dog")   // cut at the last '-' before 48
-	testing.expect_value(t, len(slug(strings.repeat_alloc(context.allocator, "a", 100))), SLUG_MAX)       // nothing to cut at
+	testing.expect_value(t, len(slug((strings.repeat("a", 100, context.allocator) or_else ""))), SLUG_MAX)       // nothing to cut at
 }
 
 // The fixture of the release: five fragments of four types, released as TEST_RELEASE.
@@ -197,7 +197,7 @@ test_release :: proc(t: ^testing.T) {
 	cl := read(root, CHANGELOG_FILE)
 	testing.expect(t, strings.contains(cl, "## [9.9.9] - 2026-10-27\r\n\r\n### Fixed\r\n- **A fix**.\r\n\r\n## [0.6.24] - 2026-01-01"), "the section above the last one")
 	testing.expect_value(t, fragment_count(root), 0)
-	bare, _ := strings.replace_all(context.temp_allocator, cl, "\r\n", "")
+	bare, _ := strings.replace_all(cl, "\r\n", "", context.temp_allocator)
 	testing.expect(t, !strings.contains(bare, "\n"), "the CHANGELOG keeps its CRLF")
 	testing.expect(t, strings.contains(cl, "[Unreleased]: " + REPO_URL + "/compare/v9.9.9...HEAD\r\n"), "the Unreleased link moves")
 	testing.expect(t, strings.contains(cl, "[9.9.9]: " + REPO_URL + "/compare/v" + TEST_BASE + "...v9.9.9\r\n"), "the link of the version")
@@ -217,7 +217,7 @@ test_release :: proc(t: ^testing.T) {
 test_release_of_another_repository :: proc(t: ^testing.T) {
 	OTHER :: "https://github.com/sachahjkl/wren-vault"
 	root := fresh("other")
-	_ = os.remove(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(root), fmt.value(SOURCE_VERSION_FILE)))
+	_ = os.remove(fmt.temp("{}/{}", root, SOURCE_VERSION_FILE))
 	write(root, CHANGELOG_FILE, "# Changelog\n\nIntro.\n\n## [Unreleased]\n")
 	fragment(root, "20261026-100000-fix.md", "type: Fixed\n\n**A fix**.\n")
 	passes(t, tool(root, "-Assemble", "-Version", TEST_RELEASE, "-Date", TEST_DATE, "-Repo", OTHER), "section 9.9.9")
@@ -281,13 +281,13 @@ test_form_refused :: proc(t: ^testing.T) {
 		{"links out of order",         "[Unreleased]: " + REPO_URL + "/compare/v9.9.9...HEAD\r\n", "", "link reference is missing"},
 	}
 	for c in cases {
-		testing.expectf(t, strings.contains(good, c.from), "the fixture holds %q", fmt.value(c.from))
-		write(root, CHANGELOG_FILE, (strings.concatenate(context.temp_allocator, []string{good[:strings.index_string(good, c.from)], c.to, good[strings.index_string(good, c.from) + len(c.from):]}) or_else ""))
+		testing.expectf(t, strings.contains(good, c.from), "the fixture holds {:q}", c.from)
+		write(root, CHANGELOG_FILE, (strings.concatenate([]string{good[:strings.index_string(good, c.from)], c.to, good[strings.index_string(good, c.from) + len(c.from):]}, context.temp_allocator) or_else ""))
 		r := tool(root, "-Check")
-		testing.expectf(t, r.code != 0 && strings.contains(r.out, c.said), "-Check refuses %s (wanted %q): %s", fmt.value(c.what), fmt.value(c.said), fmt.value(r.out))
+		testing.expectf(t, r.code != 0 && strings.contains(r.out, c.said), "-Check refuses {} (wanted {:q}): {}", c.what, c.said, r.out)
 	}
 	// the references in the wrong order
-	swapped := fmt.printf_alloc(context.temp_allocator, "%s[%s]: %s/releases/tag/v%s\r\n[9.9.9]: %s/compare/v%s...v9.9.9\r\n", fmt.value(good[:strings.index_string(good, "[9.9.9]: ")]), fmt.value(TEST_BASE), fmt.value(REPO_URL), fmt.value(TEST_BASE), fmt.value(REPO_URL), fmt.value(TEST_BASE))
+	swapped := fmt.temp("{}[{}]: {}/releases/tag/v{}\r\n[9.9.9]: {}/compare/v{}...v9.9.9\r\n", good[:strings.index_string(good, "[9.9.9]: ")], TEST_BASE, REPO_URL, TEST_BASE, REPO_URL, TEST_BASE)
 	write(root, CHANGELOG_FILE, swapped)
 	refuses(t, tool(root, "-Check"), "not in the order of the versions")
 	write(root, CHANGELOG_FILE, good)
@@ -322,10 +322,10 @@ test_unreleased_and_migrate :: proc(t: ^testing.T) {
 test_usage_and_flags :: proc(t: ^testing.T) {
 	root := fresh("usage")
 	refuses(t, tool(root), "wrentool changelog: -New, -Check, -Assemble, -Section or -Migrate")
-	out := strings.allocator_builder_make(context.temp_allocator)
+	out := strings.builder_make(0, context.temp_allocator)
 	testing.expect_value(t, execute({"-Nope", "-Root", root}, &out), 1)
 	testing.expect_value(t, execute({"-Check", "-Root", "/nowhere/at/all"}, &out), 1)
-	testing.expect(t, strings.contains(strings.allocator_builder_to_string(&out), "error: cannot read CHANGELOG.md"), "a checkout without CHANGELOG.md")
+	testing.expect(t, strings.contains(strings.to_string(&out), "error: cannot read CHANGELOG.md"), "a checkout without CHANGELOG.md")
 }
 
 @(test)
@@ -333,7 +333,7 @@ test_dates :: proc(t: ^testing.T) {
 	_ctx_0 := context; _ctx_0.allocator = context.temp_allocator; context = _ctx_0
 	testing.expect(t, is_iso_date("2026-02-28") && !is_iso_date("2026-02-30") && is_iso_date("2028-02-29"), "real days only")
 	testing.expect(t, !is_iso_date("2026-2-28") && !is_iso_date("27/10/2026") && !is_iso_date("2026-13-01") && !is_iso_date("abcd-ef-gh"), "yyyy-MM-dd only")
-	when_ := time.Time{}
+	when_ := time.Instant{}
 	testing.expect_value(t, stamp_of(when_), "19700101-000000")
 	testing.expect_value(t, date_of(when_), "1970-01-01")
 }

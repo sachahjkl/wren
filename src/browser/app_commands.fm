@@ -48,7 +48,7 @@ App_Command_Post :: struct { app: ^App, cmd: Browser_Command }
 app_command_run :: proc(data: rawptr) {
 	post := (^App_Command_Post)(data)
 	app, cmd := post.app, post.cmd
-	memory.allocator_free_ptr(context.allocator, post)
+	memory.free(post, context.allocator)
 	if !app.cfg.back_forward_buttons { return }
 	t := current_tab(app)
 	if t == nil { return }

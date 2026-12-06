@@ -24,7 +24,6 @@
 #import "wb:base"
 #import "std:collections"
 #import "std:memory"
-#import "std:os"
 
 @(private = "file")
 FIDO_OK :: 0
@@ -128,7 +127,7 @@ fido2_load :: proc() {
 	flags := posix.RTLD_LOCAL + {.NOW}
 	h: posix.Symbol_Table
 	for name in FIDO2_SONAMES {
-		c := strings.clone_to_cstring(context.temp_allocator, name)
+		c, _ := strings.clone_to_cstring(name, context.temp_allocator)
 		h = posix.dlopen(c, flags)
 		if h != nil { break }
 	}
@@ -137,7 +136,7 @@ fido2_load :: proc() {
 	l.handle = h
 	ok := true
 	sym :: proc(h: posix.Symbol_Table, name: string, ok: ^bool) -> rawptr {
-		c := strings.clone_to_cstring(context.temp_allocator, name)
+		c, _ := strings.clone_to_cstring(name, context.temp_allocator)
 		p := posix.dlsym(h, c)
 		if p == nil { ok^ = false }
 		return p
@@ -248,7 +247,7 @@ Fido2_Op :: struct {
 
 @(private)
 fido2_prepare_cancel :: proc(pl: ^Platform, token: ^Cancel_Token) {
-	op := memory.allocator_new(base.process_allocator(), Fido2_Op)
+	op, _ := memory.new(Fido2_Op, base.process_allocator())
 	// store the op in the token's platform id slot (a pointer, little-endian) so cancel can find it
 	ptr := uintptr(op)
 	sync.mutex_lock(&token.mu)
@@ -273,7 +272,7 @@ fido2_destroy_cancel :: proc(token: ^Cancel_Token) {
 	token.has_platform = false
 	token.cleanup = nil
 	sync.mutex_unlock(&token.mu)
-	if op := (^Fido2_Op)(ptr); op != nil { memory.allocator_free_ptr(base.process_allocator(), op) }
+	if op := (^Fido2_Op)(ptr); op != nil { memory.free(op, base.process_allocator()) }
 }
 
 @(private = "file")
@@ -342,7 +341,8 @@ fido2_close :: proc(op: ^Fido2_Op) {
 
 @(private = "file")
 cstr :: proc(s: string, allocator: Allocator) -> cstring {
-	return strings.clone_to_cstring(allocator, s)
+	c, _ := strings.clone_to_cstring(s, allocator)
+	return c
 }
 
 @(private = "file")
@@ -381,7 +381,7 @@ fido2_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential
 	if fido2.fido_cred_set_user(cred, raw_data(uid), c.size_t(len(uid)), cstr(o.user_name, context.temp_allocator), cstr(o.user_display_name, context.temp_allocator), nil) != FIDO_OK { return fail(.Not_Allowed, "NotAllowedError: bad user") }
 	fido2.fido_cred_set_rk(cred, o.resident_key == .Required ? FIDO_OPT_TRUE : FIDO_OPT_OMIT)
 	fido2.fido_cred_set_uv(cred, o.user_verification == .Required ? FIDO_OPT_TRUE : FIDO_OPT_OMIT)
-	for d in collections.array_alloc_slice(&o.exclude) { if len(d.id) > 0 { fido2.fido_cred_exclude(cred, raw_data(d.id), c.size_t(len(d.id))) } }
+	for d in collections.to_slice(&o.exclude) { if len(d.id) > 0 { fido2.fido_cred_exclude(cred, raw_data(d.id), c.size_t(len(d.id))) } }
 	if o.ext.prf { fido2.fido_cred_set_extensions(cred, FIDO_EXT_HMAC_SECRET) }
 
 	need_pin := bool(fido2.fido_dev_has_pin(dev)) && o.user_verification != .Discouraged
@@ -432,7 +432,7 @@ fido2_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, a
 	if o.ext.prf {
 		if o.ext.prf_by_credential.count > 0 {
 			held := o.allow.data[0].id if o.allow.count == 1 else probe_held(dev, rq, hash[:])
-			for pc in collections.array_alloc_slice(&o.ext.prf_by_credential) {
+			for pc in collections.to_slice(&o.ext.prf_by_credential) {
 				if string(pc.credential) == string(held) { prf_values, has_prf = pc.values, true; allow_only = held }
 			}
 		}
@@ -441,7 +441,7 @@ fido2_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, a
 	if allow_only != nil {
 		fido2.fido_assert_allow_cred(as, raw_data(allow_only), c.size_t(len(allow_only)))
 	} else {
-		for d in collections.array_alloc_slice(&o.allow) { if len(d.id) > 0 { fido2.fido_assert_allow_cred(as, raw_data(d.id), c.size_t(len(d.id))) } }
+		for d in collections.to_slice(&o.allow) { if len(d.id) > 0 { fido2.fido_assert_allow_cred(as, raw_data(d.id), c.size_t(len(d.id))) } }
 	}
 	if has_prf {
 		salt: [64]u8
@@ -544,11 +544,11 @@ probe_held :: proc(dev: rawptr, rq: ^Get_Request, hash: []u8) -> []byte {
 	defer { a := as; fido2.fido_assert_free(&a) }
 	fido2.fido_assert_set_rp(as, cstr(rq.rp_id, context.temp_allocator))
 	fido2.fido_assert_set_clientdata_hash(as, raw_data(hash), c.size_t(len(hash)))
-	for d in collections.array_alloc_slice(&rq.options.allow) { if len(d.id) > 0 { fido2.fido_assert_allow_cred(as, raw_data(d.id), c.size_t(len(d.id))) } }
+	for d in collections.to_slice(&rq.options.allow) { if len(d.id) > 0 { fido2.fido_assert_allow_cred(as, raw_data(d.id), c.size_t(len(d.id))) } }
 	fido2.fido_assert_set_up(as, FIDO_OPT_FALSE)
 	if fido2.fido_dev_get_assert(dev, as, nil) != FIDO_OK || fido2.fido_assert_count(as) == 0 { return nil }
 	id := ptr_slice(fido2.fido_assert_id_ptr(as, 0), fido2.fido_assert_id_len(as, 0))
-	for d in collections.array_alloc_slice(&rq.options.allow) { if string(d.id) == string(id) { return d.id } }
+	for d in collections.to_slice(&rq.options.allow) { if string(d.id) == string(id) { return d.id } }
 	return nil
 }
 
@@ -586,17 +586,17 @@ cred_attestation_object :: proc(cred: rawptr, authdata: []byte, allocator: Alloc
 	fmt_c := fido2.fido_cred_fmt(cred)
 	fmt := fmt_c != nil ? string(fmt_c) : "none"
 	attstmt := ptr_slice(fido2.fido_cred_attstmt_ptr(cred), fido2.fido_cred_attstmt_len(cred))
-	b := strings.allocator_builder_make(allocator)
+	b := strings.builder_make(allocator = allocator)
 	cbor_write_head(&b, .Map, 3)
 	cbor_write_text(&b, "fmt"); cbor_write_text(&b, fmt)
 	cbor_write_text(&b, "attStmt")
 	if len(attstmt) > 0 {
-		strings.allocator_builder_append_bytes(&b, attstmt)   // already a CBOR map
+		strings.builder_write_bytes(&b, attstmt)   // already a CBOR map
 	} else {
 		cbor_write_head(&b, .Map, 0)       // empty attStmt (fmt "none")
 	}
 	cbor_write_text(&b, "authData"); cbor_write_bytes(&b, authdata)
-	return strings.allocator_builder_to_bytes(&b)
+	return transmute([]byte)strings.to_string(&b)
 }
 
 @(private = "file")
@@ -608,7 +608,7 @@ ptr_slice :: proc(p: [^]u8, n: c.size_t) -> []u8 {
 @(private = "file")
 clone_bytes_wa :: proc(b: []u8, allocator: Allocator) -> []u8 {
 	if len(b) == 0 { return nil }
-	c := memory.allocator_make_slice(allocator, u8, len(b))
+	c, _ := memory.make_slice(u8, len(b), allocator)
 	copy(c, b)
 	return c
 }

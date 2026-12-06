@@ -41,7 +41,7 @@ jp_fail :: proc(p: ^JSON_Parser, msg: string) -> Value {
 		// where it failed, and a few characters around it (what a page's developer needs to find the text that did not parse)
 		at := min(p.pos, p.n)
 		from, to := max(at - JSON_ERROR_CONTEXT_CHARS, 0), min(at + JSON_ERROR_CONTEXT_CHARS, p.n)
-		text := memory.allocator_make_slice(tmp(p.ctx.rt), u8, int(to - from))
+		text := (memory.make_slice(u8, int(to - from), tmp(p.ctx.rt)) or_else nil)
 		for i in from ..< to {
 			c := str_at(p.s, i)
 			text[i - from] = c >= 0x20 && c < 0x7f ? u8(c) : '?'
@@ -53,7 +53,7 @@ jp_fail :: proc(p: ^JSON_Parser, msg: string) -> Value {
 
 @(private = "file")
 digits_of :: proc(ctx: ^_Pkg_Context, v: int) -> string {
-	buf := memory.allocator_make_slice(tmp(ctx.rt), u8, 20)
+	buf := (memory.make_slice(u8, 20, tmp(ctx.rt)) or_else nil)
 	n := len(buf)
 	x := v
 	for {
@@ -79,7 +79,7 @@ Parse_Record :: struct {
 @(private = "file")
 jp_record :: proc(p: ^JSON_Parser) -> ^Parse_Record {
 	if !p.with_source {return nil}
-	return memory.allocator_new(tmp(p.ctx.rt), Parse_Record)
+	return (memory.new(Parse_Record, tmp(p.ctx.rt)) or_else nil)
 }
 
 @(private = "file")
@@ -105,7 +105,7 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 	case '{':
 		p.pos += 1
 		o := new_plain_object(ctx)
-		if rec != nil {rec.keys = collections.map_alloc_make(tmp(rt), Atom, ^Parse_Record, 8)}
+		if rec != nil {rec.keys = collections.map_make(Atom, ^Parse_Record, 8, tmp(rt))}
 		jp_ws(p)
 		if jp_peek(p) == '}' {p.pos += 1; return mk_obj(o)}
 		for {
@@ -120,7 +120,7 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 			v := jp_value(p, depth + 1, sub)
 			if is_exception(v) {return EXCEPTION}
 			a := atom_from_string(rt, as_str(k))
-			if rec != nil {collections.map_alloc_set(&rec.keys, a, sub)}
+			if rec != nil {collections.set(&rec.keys, a, sub)}
 			if a == pa(.A___proto__) {
 				define_own_property(ctx, o, a, data_desc(v, CWE), false)
 			} else {
@@ -136,14 +136,14 @@ jp_value_inner :: proc(p: ^JSON_Parser, depth: int, rec: ^Parse_Record) -> Value
 	case '[':
 		p.pos += 1
 		a := array_new(ctx)
-		if rec != nil {rec.elements = collections.array_alloc_make(tmp(rt), ^Parse_Record, 0)}
+		if rec != nil {rec.elements = collections.array_make(^Parse_Record, 0, tmp(rt))}
 		jp_ws(p)
 		if jp_peek(p) == ']' {p.pos += 1; return mk_obj(a)}
 		for {
 			sub := jp_record(p)
 			v := jp_value(p, depth + 1, sub)
 			if is_exception(v) {return EXCEPTION}
-			if rec != nil {collections.array_alloc_append(&rec.elements, sub)}
+			if rec != nil {collections.append(&rec.elements, sub)}
 			array_push_fast(rt, a, v)
 			jp_ws(p)
 			c2 := jp_peek(p)
@@ -197,7 +197,7 @@ jp_number :: proc(p: ^JSON_Parser) -> Value {
 		if !(jp_peek(p) >= '0' && jp_peek(p) <= '9') {return jp_fail(p, "invalid number")}
 		for jp_peek(p) >= '0' && jp_peek(p) <= '9' {p.pos += 1}
 	}
-	buf := memory.allocator_make_slice(tmp(p.ctx.rt), u8, p.pos - start)
+	buf := (memory.make_slice(u8, p.pos - start, tmp(p.ctx.rt)) or_else nil)
 	for i in 0 ..< len(buf) {buf[i] = u8(str_at(p.s, start + i))}
 	return mk_number(numconv.parse_float(string(buf)))
 }
@@ -280,7 +280,7 @@ internalize :: proc(ctx: ^_Pkg_Context, holder: Value, a: Atom, reviver: Value, 
 		if parent.value.tag == .object && as_obj(parent.value).class == .array {
 			if idx, isi := atom_array_index(a); isi && int(idx) < parent.elements.count {rec = parent.elements.data[idx]}
 		} else if (parent.keys.entries != nil) {
-			rec = collections.map_alloc_get_or_zero(&parent.keys, a)
+			rec = (collections.get(&parent.keys, a) or_else {})
 		}
 		if rec != nil && !same_value(ctx, rec.value, val) {rec = nil}
 	}
@@ -301,16 +301,16 @@ internalize :: proc(ctx: ^_Pkg_Context, holder: Value, a: Atom, reviver: Value, 
 				}
 			}
 		} else {
-			keys := collections.array_alloc_make(tmp(rt), Atom, 8)
+			keys := collections.array_make(Atom, 8, tmp(rt))
 			if !own_property_keys(ctx, as_obj(val), &keys, {.strings}) {return EXCEPTION}
 			// EnumerableOwnProperties: the key list is fixed before any reviver call
 			n := 0
-			for k in collections.array_alloc_slice(&keys) {
+			for k in collections.to_slice(&keys) {
 				e := own_enumerable(ctx, as_obj(val), k)
 				if e < 0 {return EXCEPTION}
 				if e == 1 {keys.data[n] = k; n += 1}
 			}
-			for k in collections.array_alloc_slice(&keys)[:n] {
+			for k in collections.to_slice(&keys)[:n] {
 				ne := internalize(ctx, val, k, reviver, depth + 1, src, rec)
 				if is_exception(ne) {return EXCEPTION}
 				if is_undefined(ne) {
@@ -345,8 +345,8 @@ json_parse :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) -
 	if !is_callable(reviver) {return v}
 	root_obj := new_plain_object(ctx)
 	create_data_property(ctx, root_obj, pa(.A_empty_string), v, false)
-	holder_rec := Parse_Record{value = mk_obj(root_obj), keys = collections.map_alloc_make(tmp(rt), Atom, ^Parse_Record, 1)}
-	collections.map_alloc_set(&holder_rec.keys, pa(.A_empty_string), top)
+	holder_rec := Parse_Record{value = mk_obj(root_obj), keys = collections.map_make(Atom, ^Parse_Record, 1, tmp(rt))}
+	collections.set(&holder_rec.keys, pa(.A_empty_string), top)
 	return internalize(ctx, mk_obj(root_obj), pa(.A_empty_string), reviver, 0, f, &holder_rec)
 }
 
@@ -477,7 +477,7 @@ json_property :: proc(w: ^JSON_Writer, holder: Value, key: Atom, val_in: Value) 
 
 @(private = "file")
 json_enter :: proc(w: ^JSON_Writer, o: ^Object) -> bool {
-	for x in collections.array_alloc_slice(&w.stack) {
+	for x in collections.to_slice(&w.stack) {
 		if x == o {
 			throw_type_error(w.ctx, "circular reference in JSON.stringify")
 			return false
@@ -487,7 +487,7 @@ json_enter :: proc(w: ^JSON_Writer, o: ^Object) -> bool {
 		throw_range_error(w.ctx, "JSON.stringify: too deeply nested")
 		return false
 	}
-	collections.array_alloc_append(&w.stack, o)
+	collections.append(&w.stack, o)
 	return true
 }
 
@@ -495,7 +495,7 @@ json_enter :: proc(w: ^JSON_Writer, o: ^Object) -> bool {
 json_newline :: proc(w: ^JSON_Writer) {
 	if w.gap.len == 0 {return}
 	sb_unit(&w.sb, '\n')
-	for c in collections.array_alloc_slice(&w.indent) {sb_unit(&w.sb, c)}
+	for c in collections.to_slice(&w.indent) {sb_unit(&w.sb, c)}
 }
 
 @(private = "file")
@@ -504,28 +504,28 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 	rt := ctx.rt
 	o := as_obj(v)
 	if !json_enter(w, o) {return -1}
-	defer collections.array_alloc_pop_or_zero(&w.stack)
+	defer (collections.pop(&w.stack) or_else {})
 	old_indent := w.indent.count
 	gf := str_flat(rt, w.gap)
-	for i in 0 ..< int(gf.len) {collections.array_alloc_append(&w.indent, str_at(gf, i))}
-	defer _ = collections.array_alloc_resize(&w.indent, old_indent)
+	for i in 0 ..< int(gf.len) {collections.append(&w.indent, str_at(gf, i))}
+	defer _ = collections.resize(&w.indent, old_indent)
 	keys: collections.Array(Atom)
 	if w.has_list {
 		keys = w.prop_list
 	} else {
-		all := collections.array_alloc_make(tmp(rt), Atom, 8)
+		all := collections.array_make(Atom, 8, tmp(rt))
 		if !own_property_keys(ctx, o, &all, {.strings}) {return -1}
 		// EnumerableOwnProperties: fixed before any getter or replacer runs
-		keys = collections.array_alloc_make(tmp(rt), Atom, all.count)
-		for k in collections.array_alloc_slice(&all) {
+		keys = collections.array_make(Atom, all.count, tmp(rt))
+		for k in collections.to_slice(&all) {
 			e := own_enumerable(ctx, o, k)
 			if e < 0 {return -1}
-			if e == 1 {collections.array_alloc_append(&keys, k)}
+			if e == 1 {collections.append(&keys, k)}
 		}
 	}
 	sb_unit(&w.sb, '{')
 	first := true
-	for k in collections.array_alloc_slice(&keys) {
+	for k in collections.to_slice(&keys) {
 		pv := get(ctx, v, k)
 		if is_exception(pv) {return -1}
 		mark := w.sb.len
@@ -544,7 +544,7 @@ json_object :: proc(w: ^JSON_Writer, v: Value) -> int {
 		first = false
 	}
 	if !first {
-		_ = collections.array_alloc_resize(&w.indent, old_indent)
+		_ = collections.resize(&w.indent, old_indent)
 		json_newline(w)
 	}
 	sb_unit(&w.sb, '}')
@@ -557,12 +557,12 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 	rt := ctx.rt
 	o := as_obj(v)
 	if !json_enter(w, o) {return -1}
-	defer collections.array_alloc_pop_or_zero(&w.stack)
+	defer (collections.pop(&w.stack) or_else {})
 	n, ok := length_of_array_like(ctx, v)
 	if !ok {return -1}
 	old_indent := w.indent.count
 	gf := str_flat(rt, w.gap)
-	for i in 0 ..< int(gf.len) {collections.array_alloc_append(&w.indent, str_at(gf, i))}
+	for i in 0 ..< int(gf.len) {collections.append(&w.indent, str_at(gf, i))}
 	sb_unit(&w.sb, '[')
 	for i in 0 ..< n {
 		if i > 0 {sb_unit(&w.sb, ',')}
@@ -574,7 +574,7 @@ json_array :: proc(w: ^JSON_Writer, v: Value) -> int {
 		if r < 0 {return -1}
 		if r == 0 {sb_ascii(&w.sb, "null")}
 	}
-	_ = collections.array_alloc_resize(&w.indent, old_indent)
+	_ = collections.resize(&w.indent, old_indent)
 	if n > 0 {json_newline(w)}
 	sb_unit(&w.sb, ']')
 	return 1
@@ -584,8 +584,8 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 	rt := ctx.rt
 	w := JSON_Writer{ctx = ctx, replacer = UNDEFINED, gap = rt.empty_string}
 	w.sb = sb_init(rt)
-	w.indent = collections.array_alloc_make(tmp(rt), u16, 0)
-	w.stack = collections.array_alloc_make(tmp(rt), ^Object, 0)
+	w.indent = collections.array_make(u16, 0, tmp(rt))
+	w.stack = collections.array_make(^Object, 0, tmp(rt))
 	if is_callable(replacer) {
 		w.replacer = replacer
 	} else if replacer.tag == .object {
@@ -593,7 +593,7 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 		if ia < 0 {return EXCEPTION}
 		if ia == 1 {
 			w.has_list = true
-			w.prop_list = collections.array_alloc_make(tmp(rt), Atom, 0)
+			w.prop_list = collections.array_make(Atom, 0, tmp(rt))
 			n, ok := length_of_array_like(ctx, replacer)
 			if !ok {return EXCEPTION}
 			for i in 0 ..< n {
@@ -611,8 +611,8 @@ json_stringify_value :: proc(ctx: ^_Pkg_Context, v: Value, replacer: Value, spac
 				if item == nil {continue}
 				a := atom_from_string(rt, item)
 				dup := false
-				for x in collections.array_alloc_slice(&w.prop_list) {if x == a {dup = true; break}}
-				if !dup {collections.array_alloc_append(&w.prop_list, a)}
+				for x in collections.to_slice(&w.prop_list) {if x == a {dup = true; break}}
+				if !dup {collections.append(&w.prop_list, a)}
 			}
 		}
 	}

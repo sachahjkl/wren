@@ -50,7 +50,7 @@ Page_A11y :: struct {
 	frames:   collections.Array(^Doc_Tree),
 	grafted:  u64,       // the tab whose tree the chrome's build grafted (0: none this build)
 	round:    u64,
-	sent_at:  time.Tick, // when the trees were last brought up to date
+	sent_at:  time.Monotonic_Instant, // when the trees were last brought up to date
 	wake:     base.Handle,   // the timer of the frame that sends what the wait held back
 	cost:     time.Duration,   // what that took
 	// statistics (wren ctl stats)
@@ -66,9 +66,9 @@ Page_A11y_Stats :: struct {
 
 page_a11y_destroy :: proc(pa: ^Page_A11y) {
 	doc_tree_free(pa.top)
-	for d in collections.array_alloc_slice(&pa.frames) { doc_tree_free(d) }
-	collections.array_alloc_destroy(&pa.frames)
-	memory.allocator_free_string(context.allocator, pa.verify_diff)
+	for d in collections.to_slice(&pa.frames) { doc_tree_free(d) }
+	collections.destroy(&pa.frames)
+	memory.free(pa.verify_diff, context.allocator)
 	pa^ = {}
 }
 
@@ -78,7 +78,7 @@ doc_tree_free :: proc(d: ^Doc_Tree) {
 	a11y.live_destroy(&d.live)
 	platform.a11y_update_destroy(&d.full)
 	platform.a11y_diff_destroy(&d.diff)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d, context.allocator)
 }
 
 // The tree id of tab (or frame stand-in tab) `id`'s document (not zero: zero is the window's own tree).
@@ -111,7 +111,7 @@ page_a11y_frame :: proc(app: ^App) {
 	if !ui.a11y_active(wnd.ui) || t == nil || grafted != t.id {
 		// no graft this build (no reader, no page, another view): the adapter dropped the page's trees with it
 		if pa.top != nil { pa.top.sent = false }
-		for d in collections.array_alloc_slice(&pa.frames) { d.sent = false }
+		for d in collections.to_slice(&pa.frames) { d.sent = false }
 		return
 	}
 	if t.page == nil || t.kind != .Web || t.page.formctl == nil { return }
@@ -120,14 +120,14 @@ page_a11y_frame :: proc(app: ^App) {
 	if pa.tab_id != t.id {
 		// another page under the graft: its trees are new to the adapter
 		doc_tree_free(pa.top)
-		for d in collections.array_alloc_slice(&pa.frames) { doc_tree_free(d) }
-		collections.array_alloc_clear(&pa.frames)
+		for d in collections.to_slice(&pa.frames) { doc_tree_free(d) }
+		collections.clear(&pa.frames)
 		pa.top = nil
 		pa.tab_id = t.id
 	}
 	if pa.top == nil || pa.top.page != t.page {
 		doc_tree_free(pa.top)
-		pa.top = memory.allocator_new(context.allocator, Doc_Tree)
+		pa.top = (memory.new(Doc_Tree, context.allocator) or_else nil)
 		pa.top.page = t.page
 		pa.top.tree = page_tree_id(t.id)
 	}
@@ -137,14 +137,14 @@ page_a11y_frame :: proc(app: ^App) {
 	// the requests, to the document whose tree they name
 	for r in ui.a11y_requests() {
 		if r.tree == pa.top.tree { page_a11y_request(app, t, t.page, r); continue }
-		for d in collections.array_alloc_slice(&pa.frames) { if r.tree == d.tree && d.tab != nil { page_a11y_request(app, d.tab, d.page, r); break } }
+		for d in collections.to_slice(&pa.frames) { if r.tree == d.tree && d.tab != nil { page_a11y_request(app, d.tab, d.page, r); break } }
 	}
 
 	// Ten updates a second are plenty for a reader, and any program that once asked UI Automation (a screenshot tool, PowerToys) keeps the
 	// tree alive: on a page that changes every frame the updates were up to a quarter of the CPU time. A costly update (a whole tree of a page
 	// that changes too much to patch) waits longer (PAGE_A11Y_COST_FACTOR). A request above goes through at once.
 	wait := max(time.Duration(set.interval_ms) * time.Millisecond, PAGE_A11Y_COST_FACTOR * pa.cost)
-	if since := os.tick_since(pa.sent_at); pa.top.sent && len(ui.a11y_requests()) == 0 && since < wait {
+	if since := time.monotonic_since(pa.sent_at); pa.top.sent && len(ui.a11y_requests()) == 0 && since < wait {
 		// (the page may stop changing: one later frame sends what is left. A frame asked for at each frame drew the whole wait at the
 		// screen's rate, on a page at rest as well.)
 		if pa.wake == base.NIL_HANDLE {
@@ -156,8 +156,8 @@ page_a11y_frame :: proc(app: ^App) {
 		}
 		return
 	}
-	pa.sent_at = os.tick_now()
-	defer pa.cost = os.tick_since(pa.sent_at)
+	pa.sent_at = time.monotonic_now()
+	defer pa.cost = time.monotonic_since(pa.sent_at)
 
 	// where the keyboard is: the frame documents down to the one that has it
 	chain := focus_chain(app, t.page)
@@ -167,31 +167,31 @@ page_a11y_frame :: proc(app: ^App) {
 	frames_update(app, pa, pa.top, t, size, chain, set)
 	// frames that went: their trees went with their graft nodes
 	k := 0
-	for d in collections.array_alloc_slice(&pa.frames) {
+	for d in collections.to_slice(&pa.frames) {
 		if d.seen == pa.round { pa.frames.data[k] = d; k += 1 } else { doc_tree_free(d) }
 	}
-	_ = collections.array_alloc_resize(&pa.frames, k)
+	_ = collections.resize(&pa.frames, k)
 }
 
 // The documents from the page down to the frame document that has the keyboard (the page alone when none does).
 @(private = "file")
 focus_chain :: proc(app: ^App, top: ^page.Page) -> []^page.Page {
-	out := collections.array_alloc_make(context.temp_allocator, ^page.Page, 4)
-	collections.array_alloc_append(&out, top)
+	out := collections.array_make(^page.Page, 4, context.temp_allocator)
+	collections.append(&out, top)
 	target := keyboard_of(app).frame
-	if target == nil || target == top { return collections.array_alloc_slice(&out) }
+	if target == nil || target == top { return collections.to_slice(&out) }
 	find :: proc(p, target: ^page.Page, out: ^collections.Array(^page.Page)) -> bool {
 		if p.frames == nil { return false }
 		for n in page.frames_children(p) {
 			if n.page == nil { continue }
-			collections.array_alloc_append(out, n.page)
+			collections.append(out, n.page)
 			if n.page == target || find(n.page, target, out) { return true }
-			collections.array_alloc_pop_or_zero(out)
+			(collections.pop(out) or_else {})
 		}
 		return false
 	}
-	if !find(top, target, &out) { _ = collections.array_alloc_resize(&out, 1) }
-	return collections.array_alloc_slice(&out)
+	if !find(top, target, &out) { _ = collections.resize(&out, 1) }
+	return collections.to_slice(&out)
 }
 
 // The frame element of `child` in `parent` (NIL: none).
@@ -247,9 +247,9 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 	if set.verify && !whole {
 		if diff := a11y.live_verify(&d.live, &v); diff != "" {
 			pa.verify_failed += 1
-			memory.allocator_free_string(context.allocator, pa.verify_diff)
-			pa.verify_diff = strings.clone_or_empty(context.allocator, diff)
-			page.log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "accessibility.page.verify: an update differs from a whole tree: %s", fmt.value(diff)))
+			memory.free(pa.verify_diff, context.allocator)
+			pa.verify_diff = (strings.clone(diff, context.allocator) or_else "")
+			page.log(p, .Warn, fmt.temp("accessibility.page.verify: an update differs from a whole tree: {}", diff))
 			a11y.live_reset(&d.live)
 		}
 	}
@@ -262,7 +262,7 @@ doc_tree_update :: proc(app: ^App, pa: ^Page_A11y, d: ^Doc_Tree, t: ^Tab, viewpo
 		return true
 	case .Invalid:
 		pa.refused += 1
-		page.log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "accessibility: the adapter refused an update of %d nodes (%s)", fmt.value(out.nodes.count), fmt.value(whole ? "whole" : "patch")))
+		page.log(p, .Warn, fmt.temp("accessibility: the adapter refused an update of {} nodes ({})", out.nodes.count, whole ? "whole" : "patch"))
 		fallthrough
 	case .Inactive, .Failed:
 		d.sent = false
@@ -285,7 +285,7 @@ frames_update :: proc(app: ^App, pa: ^Page_A11y, parent: ^Doc_Tree, t: ^Tab, vie
 		if fv == nil || !fv.ready || !fv.tab.layout.valid { continue }
 		// the frame's content box in its parent's document coordinates (the parent's transform does the rest)
 		// (only under a graft node the adapter has: an element hidden from the tree grafts nothing)
-		if er, has := collections.map_alloc_get(&parent.live.recs, u64(n.element)); !has || !er.graft { continue }
+		if er, has := collections.get(&parent.live.recs, u64(n.element)); !has || !er.graft { continue }
 		r, ok := lay.box_of(&t.layout, n.element, viewport, 0)
 		if !ok { continue }
 		d := frame_doc_tree(pa, n.page, fv)
@@ -298,10 +298,10 @@ frames_update :: proc(app: ^App, pa: ^Page_A11y, parent: ^Doc_Tree, t: ^Tab, vie
 @(private = "file")
 frame_doc_tree :: proc(pa: ^Page_A11y, p: ^page.Page, fv: ^Page_View) -> ^Doc_Tree {
 	tree := page_tree_id(fv.tab.id)
-	for d in collections.array_alloc_slice(&pa.frames) { if d.page == p && d.tree == tree { d.tab = fv.tab; return d } }
-	d := memory.allocator_new(context.allocator, Doc_Tree)
+	for d in collections.to_slice(&pa.frames) { if d.page == p && d.tree == tree { d.tab = fv.tab; return d } }
+	d := (memory.new(Doc_Tree, context.allocator) or_else nil)
 	d.page, d.tab, d.tree = p, fv.tab, tree
-	collections.array_alloc_append(&pa.frames, d)
+	collections.append(&pa.frames, d)
 	return d
 }
 
@@ -355,7 +355,7 @@ page_a11y_request :: proc(app: ^App, t: ^Tab, p: ^page.Page, r: platform.A11y_Re
 		if r.data == .Value {
 			forms.set_value(f, h, r.value, by_user = true)
 		} else if r.data == .Numeric_Value {
-			forms.set_value(f, h, fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(r.num)), by_user = true)
+			forms.set_value(f, h, fmt.temp("{}", r.num), by_user = true)
 		}
 	case .Set_Text_Selection:
 		page_a11y_select_text(f, p, h, r)

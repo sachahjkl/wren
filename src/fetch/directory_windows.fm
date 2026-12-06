@@ -30,9 +30,9 @@ FINAL_PATH_MAX_UNITS :: 1024
 // dot segments (it comes from a parsed URL).
 win_path :: proc(path: string, allocator: Allocator = context.temp_allocator) -> win.wstring {
 	p := path
-	if len(p) == 2 && p[1] == ':' { p = (strings.concatenate(context.temp_allocator, []string{p, "\\"}) or_else "") }   // "C:" is the drive's current folder
+	if len(p) == 2 && p[1] == ':' { p = (strings.concatenate([]string{p, "\\"}, context.temp_allocator) or_else "") }   // "C:" is the drive's current folder
 	if len(p) >= WIN_LONG_PATH_LEN && !strings.has_prefix(p, `\\?\`) {
-		p = strings.has_prefix(p, `\\`) ? (strings.concatenate(context.temp_allocator, []string{`\\?\UNC\`, p[2:]}) or_else "") : (strings.concatenate(context.temp_allocator, []string{`\\?\`, p}) or_else "")
+		p = strings.has_prefix(p, `\\`) ? (strings.concatenate([]string{`\\?\UNC\`, p[2:]}, context.temp_allocator) or_else "") : (strings.concatenate([]string{`\\?\`, p}, context.temp_allocator) or_else "")
 	}
 	return win.utf8_to_wstring(p, allocator)
 }
@@ -73,17 +73,17 @@ final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (s
 	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return "", false }
 	switch {
-	case strings.has_prefix(s, `\\?\UNC\`): s = (strings.concatenate(context.temp_allocator, []string{`\\`, s[8:]}) or_else "")
+	case strings.has_prefix(s, `\\?\UNC\`): s = (strings.concatenate([]string{`\\`, s[8:]}, context.temp_allocator) or_else "")
 	case strings.has_prefix(s, `\\?\`):     s = s[4:]
 	}
-	return strings.clone_or_empty(allocator, s), true
+	return (strings.clone(s, allocator) or_else ""), true
 }
 
 // The entries of a folder (FindFirstFile: names, sizes and dates in one pass), without "." and "..".
 read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = context.allocator) -> (l: Dir_Listing, st: File_Status) {
 	_ctx_0 := context; _ctx_0.allocator = allocator; context = _ctx_0
-	l.entries = collections.array_alloc_make(context.allocator, Dir_Entry, 0)
-	pattern := (strings.concatenate(context.temp_allocator, []string{strings.trim_right(path, "\\/"), "\\*"}) or_else "")
+	l.entries = collections.array_make(Dir_Entry, 0, context.allocator)
+	pattern := (strings.concatenate([]string{strings.trim_right(path, "\\/"), "\\*"}, context.temp_allocator) or_else "")
 	fd: win.WIN32_FIND_DATAW
 	h := win.FindFirstFileW(win_path(pattern), &fd)
 	if h == win.INVALID_HANDLE_VALUE {
@@ -106,9 +106,9 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 				l.found += 1
 				if l.entries.count < limit {
 					name, _ := win.utf16_to_utf8(w, allocator)
-					wide := memory.allocator_make_slice(context.allocator, u16, int(n + 1))
+					wide := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 					copy(wide, w)
-					collections.array_alloc_append(&l.entries, Dir_Entry{
+					collections.append(&l.entries, Dir_Entry{
 						name = name, wide = wide,
 						folder = attrs & win.FILE_ATTRIBUTE_DIRECTORY != 0,
 						link = attrs & win.FILE_ATTRIBUTE_REPARSE_POINT != 0,
@@ -145,5 +145,5 @@ local_time_text :: proc(ft: u64, allocator: Allocator = context.temp_allocator) 
 	utc, loc: win.SYSTEMTIME
 	if !FileTimeToSystemTime(&f, &utc) { return "" }
 	if !SystemTimeToTzSpecificLocalTime(nil, &utc, &loc) { loc = utc }
-	return fmt.printf_alloc(allocator, "%04d-%02d-%02d %02d:%02d", fmt.value(loc.wYear), fmt.value(loc.wMonth), fmt.value(loc.wDay), fmt.value(loc.wHour), fmt.value(loc.wMinute))
+	return fmt.to_string("{:04}-{:02}-{:02} {:02}:{:02}", loc.wYear, loc.wMonth, loc.wDay, loc.wHour, loc.wMinute, allocator = allocator)
 }

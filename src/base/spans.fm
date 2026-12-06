@@ -68,10 +68,10 @@ Spans :: struct {
 	on:     bool,
 	path:   string,
 	table:  []Span,
-	count:  int,      // atomic
+	count:  Atomic(int),
 	labels: []u8,
-	used:   int,      // atomic
-	origin: time.Tick,
+	used:   Atomic(int),
+	origin: time.Monotonic_Instant,
 }
 
 @(private = "file")
@@ -79,27 +79,27 @@ spans: Spans
 
 // From main, before anything to measure: nothing without WREN_SPANS.
 spans_start :: proc() {
-	prefix := os.get_env(context.temp_allocator, SPANS_ENV)
+	prefix := os.get_env(SPANS_ENV, context.temp_allocator)
 	if prefix == "" { return }
-	spans_open(fmt.printf_alloc(process_allocator(), "%s.%d.tsv", fmt.value(prefix), fmt.value(os.get_pid())), SPANS_MAX, SPANS_LABEL_BYTES)
+	spans_open(fmt.to_string("{}.{}.tsv", prefix, os.pid(), allocator = process_allocator()), SPANS_MAX, SPANS_LABEL_BYTES)
 }
 
 // Recording starts, for `path` (owned), with room for `max_spans` spans and `label_bytes` of copied labels.
 @(private)
 spans_open :: proc(path: string, max_spans, label_bytes: int) {
 	spans.path = path
-	spans.table = memory.allocator_make_slice(process_allocator(), Span, max_spans)
-	spans.labels = memory.allocator_make_slice(process_allocator(), u8, label_bytes)
-	spans.origin = os.tick_now()
+	spans.table, _ = memory.make_slice(Span, max_spans, process_allocator())
+	spans.labels, _ = memory.make_slice(u8, label_bytes, process_allocator())
+	spans.origin = time.monotonic_now()
 	spans.on = true
 }
 
 // Recording ends and what it held goes.
 @(private)
 spans_close :: proc() {
-	memory.allocator_free_string(process_allocator(), spans.path)
-	memory.allocator_free_slice(process_allocator(), spans.table)
-	memory.allocator_free_slice(process_allocator(), spans.labels)
+	memory.free(spans.path, process_allocator())
+	memory.free(spans.table, process_allocator())
+	memory.free(spans.labels, process_allocator())
 	spans = {}
 }
 
@@ -108,7 +108,7 @@ spans_enabled :: #force_inline proc "contextless" () -> bool { return spans.on }
 // The start of a span: what span_add takes. 0 when spans are off.
 span_now :: #force_inline proc "contextless" () -> i64 {
 	if !spans.on { return 0 }
-	return i64(os.tick_diff(spans.origin, os.tick_now()))
+	return i64(time.monotonic_diff(spans.origin, time.monotonic_now()))
 }
 
 // A span from `start` (span_now) to now. A string that does not outlive the call is copied (`copy_label`).
@@ -119,11 +119,11 @@ span_add :: proc "contextless" (kind: Span_Kind, start: i64, label: string, line
 
 span_add_until :: proc "contextless" (kind: Span_Kind, start, end: i64, label: string, line: i32 = 0, copy_label: bool = false, work: Work = Work{}) {
 	if !spans.on { return }
-	i := sync.atomic_add(&spans.count, 1)
+	i := spans.count.add(1)
 	if i >= len(spans.table) { return }
 	text := label
 	if copy_label {
-		at := sync.atomic_add(&spans.used, len(label))
+		at := spans.used.add(len(label))
 		text = ""
 		if at + len(label) <= len(spans.labels) {
 			text = string(spans.labels[at:][:len(label)])
@@ -138,14 +138,14 @@ span_mark :: proc "contextless" (label: string) { span_add(.Mark, span_now(), la
 // Process end.
 spans_write :: proc() {
 	if !spans.on { return }
-	n := min(sync.atomic_load(&spans.count), len(spans.table))
-	b := strings.allocator_builder_make(process_allocator())
-	defer strings.allocator_builder_destroy(&b)
+	n := min(spans.count.load(), len(spans.table))
+	b := strings.builder_make(0, process_allocator())
+	defer strings.destroy(&b)
 	for s in spans.table[:n] {
-		fmt.printf_builder(&b, "%.3f\t%.3f\t%d\t%v\t%s", fmt.value(f64(s.start) / NS_PER_MS), fmt.value(f64(s.ns) / NS_PER_MS), fmt.value(s.thread), fmt.value((proc "contextless" (_v: Span_Kind) -> string { #partial switch _v { case .Mark: return "Mark"; case .Phase: return "Phase"; case .Task: return "Task"; case .Script: return "Script"; case .Realm: return "Realm"; case .Guest: return "Guest"; case .Host: return "Host"; case .Compile: return "Compile"; case .Deserialize: return "Deserialize"; case .Gc: return "Gc"; case .Jit: return "Jit"; case .Fetch: return "Fetch"; case .Compile_Wait: return "Compile_Wait"; case .Turn_Wait: return "Turn_Wait"; case .Off_Thread: return "Off_Thread"; case .Work: return "Work"; case .Origin: return "Origin"; }; return "" })(s.kind)), fmt.value(s.label))
-		if s.line != 0 { fmt.printf_builder(&b, ":%d", fmt.value(s.line)) }
-		if s.kind == .Task || s.kind == .Work || s.kind == .Origin || s.kind == .Realm { fmt.printf_builder(&b, "\t%v\t%d\t%d\t%v", fmt.value((proc "contextless" (_v: Work_Class) -> string { #partial switch _v { case .Background: return "Background"; case .Arrival: return "Arrival"; case .Input: return "Input"; }; return "" })(s.work.class)), fmt.value(s.work.page), fmt.value(s.work.origin), fmt.value(s.work.third_party)) }
-		strings.allocator_builder_append_byte(&b, '\n')
+		fmt.write(&b, "{:.3f}\t{:.3f}\t{}\t{}\t{}", f64(s.start) / NS_PER_MS, f64(s.ns) / NS_PER_MS, s.thread, s.kind, s.label)
+		if s.line != 0 { fmt.write(&b, ":{}", s.line) }
+		if s.kind == .Task || s.kind == .Work || s.kind == .Origin || s.kind == .Realm { fmt.write(&b, "\t{}\t{}\t{}\t{}", s.work.class, s.work.page, s.work.origin, s.work.third_party) }
+		strings.builder_write_byte(&b, '\n')
 	}
-	_ = os.write_entire_file(spans.path, transmute([]byte)strings.allocator_builder_to_string(&b))
+	_ = os.write_entire_file(spans.path, transmute([]byte)strings.to_string(&b))
 }

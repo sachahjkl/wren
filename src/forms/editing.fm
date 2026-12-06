@@ -267,10 +267,10 @@ push_undo :: proc(f: ^Forms, c: ^Control, text: string, a, b: int, kind: u8) {
 		last := &c.undo.data[c.undo.count - 1]
 		if last.kind == UNDO_TYPING && t - last.ms <= f.settings.undo_merge_ms { last.ms = t; undo_clear(&c.redo); return }
 	}
-	collections.array_alloc_append(&c.undo, Undo_Step{text = strings.clone_or_empty(context.allocator, text), sel_start = a, sel_end = b, kind = kind, ms = t})
+	collections.append(&c.undo, Undo_Step{text = (strings.clone(text, context.allocator) or_else ""), sel_start = a, sel_end = b, kind = kind, ms = t})
 	for c.undo.count > f.settings.undo_depth {
-		memory.allocator_free_string(context.allocator, c.undo.data[0].text)
-		collections.array_alloc_ordered_remove(&c.undo, 0)
+		memory.free(c.undo.data[0].text, context.allocator)
+		collections.ordered_remove(&c.undo, 0)
 	}
 	undo_clear(&c.redo)
 }
@@ -295,7 +295,7 @@ plan_edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> (
 		room_bytes := f.settings.max_value_bytes - (len(s) - (b - a))
 		if len(ins) > room_bytes { ins = cap_bytes(ins, max(room_bytes, 0)) }
 		if ins == "" && a == b { return }
-		out = (strings.concatenate(context.temp_allocator, []string{s[:a], ins, s[b:]}) or_else "")
+		out = (strings.concatenate([]string{s[:a], ins, s[b:]}, context.temp_allocator) or_else "")
 		return out, a + len(ins), ins, true
 	case .Delete_Backward, .Delete_Forward, .Delete_Word_Backward, .Delete_Word_Forward, .Delete_Line_Backward, .Delete_Line_Forward, .Delete_By_Cut, .Delete_By_Drag:
 		da, db := a, b
@@ -311,7 +311,7 @@ plan_edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string) -> (
 			}
 		}
 		if da == db { return }
-		out = (strings.concatenate(context.temp_allocator, []string{s[:da], s[db:]}) or_else "")
+		out = (strings.concatenate([]string{s[:da], s[db:]}, context.temp_allocator) or_else "")
 		return out, da, "", true
 	case .History_Undo, .History_Redo:
 		return
@@ -333,7 +333,7 @@ edit :: proc(f: ^Forms, h: base.Handle, kind: Edit_Kind, text: string = "") -> b
 	c := control_of(f, h)
 	a, b, _ := selection(f, h)
 	push_undo(f, c, edit_text(f, h), a, b, kind == .Insert_Text ? UNDO_TYPING : UNDO_OTHER)
-	before := strings.clone_or_empty(context.temp_allocator, value(f, h))
+	before := (strings.clone(value(f, h), context.temp_allocator) or_else "")
 	set_edit_text(f, h, out)
 	set_selection(f, h, pos, pos)
 	c.changed_since_focus = true
@@ -353,12 +353,12 @@ history :: proc(f: ^Forms, h: base.Handle, undo: bool) -> bool {
 	if !fire(f, h, "beforeinput", bubbles = true, cancelable = true, text = EDIT_INPUT_TYPES[kind]) { return false }
 	c = control_peek(f, h)
 	if c == nil || from.count == 0 { return false }
-	step := collections.array_alloc_pop_or_zero(from)
+	step := (collections.pop(from) or_else {})
 	a, b, _ := selection(f, h)
-	collections.array_alloc_append(to, Undo_Step{text = strings.clone_or_empty(context.allocator, edit_text(f, h)), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
+	collections.append(to, Undo_Step{text = (strings.clone(edit_text(f, h), context.allocator) or_else ""), sel_start = a, sel_end = b, kind = UNDO_OTHER, ms = now(f)})
 	set_edit_text(f, h, step.text)
 	set_selection(f, h, step.sel_start, step.sel_end)
-	memory.allocator_free_string(context.allocator, step.text)
+	memory.free(step.text, context.allocator)
 	c.changed_since_focus = true
 	changed(f, h)
 	fire(f, h, "input", bubbles = true, text = EDIT_INPUT_TYPES[kind])
@@ -376,7 +376,7 @@ copy_text :: proc(f: ^Forms, h: base.Handle) -> string {
 
 // Cut: the selected text (to put on the clipboard) and the deletion as a user edit.
 cut :: proc(f: ^Forms, h: base.Handle) -> string {
-	t := strings.clone_or_empty(context.temp_allocator, copy_text(f, h))
+	t := (strings.clone(copy_text(f, h), context.temp_allocator) or_else "")
 	if t == "" { return "" }
 	if !edit(f, h, .Delete_By_Cut) { return "" }
 	return t
@@ -419,7 +419,7 @@ Select_Mode :: enum u8 { Preserve, Select, Start, End }
 // setRangeText(replacement, start, end, mode) (§4.10.18.6). start/end < 0 mean "the selection".
 set_range_text :: proc(f: ^Forms, h: base.Handle, replacement: string, start, end: int, mode: Select_Mode) -> Error {
 	if !selection_applies(f, h) { return .Invalid_State }
-	s := strings.clone_or_empty(context.temp_allocator, edit_text(f, h))
+	s := (strings.clone(edit_text(f, h), context.temp_allocator) or_else "")
 	sa, sb, _ := selection(f, h)
 	len16 := utf16_len(s)
 	st16, en16: int
@@ -432,7 +432,7 @@ set_range_text :: proc(f: ^Forms, h: base.Handle, replacement: string, start, en
 	sel_start16, sel_end16 := byte_to_utf16(s, sa), byte_to_utf16(s, sb)
 	a, b := utf16_to_byte(s, st16), utf16_to_byte(s, en16)
 	repl := is_multiline(f, h) ? normalize_newlines(replacement) : replacement
-	out := (strings.concatenate(context.temp_allocator, []string{s[:a], repl, s[b:]}) or_else "")
+	out := (strings.concatenate([]string{s[:a], repl, s[b:]}, context.temp_allocator) or_else "")
 	c := control_of(f, h)
 	if kind(f, h) == .Textarea || input_type(f, h) in TEXT_LIKE { set_value(f, h, out) } else { set_edit_text(f, h, out) }
 	out_s := edit_text(f, h)

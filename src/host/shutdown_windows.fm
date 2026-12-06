@@ -27,7 +27,7 @@ shutdown_force_exit :: proc() -> ! {
 // read before it goes, whatever else the machine is doing.
 @(private)
 shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
-	line := fmt.printf_alloc(context.temp_allocator, `"%s" ctl stacks %d --out "%s"`, fmt.value(program), fmt.value(win.GetCurrentProcessId()), fmt.value(path))
+	line := fmt.temp(`"{}" ctl stacks {} --out "{}"`, program, win.GetCurrentProcessId(), path)
 	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
 	if !win.CreateProcessW(nil, win.utf8_to_wstring(line, context.temp_allocator), nil, nil, false, win.CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, nil, nil, &si, &pi) { return }

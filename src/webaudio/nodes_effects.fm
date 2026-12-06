@@ -53,11 +53,11 @@ Panner_Data :: struct {
 }
 
 panner_init :: proc(n: ^Node) {
-	d := memory.allocator_new(context.allocator, Panner_Data)
+	d, _ := memory.new(Panner_Data, context.allocator)
 	d.model, d.ref, d.max_d, d.rolloff = .Inverse, 1, 10000, 1
 	d.cone_inner, d.cone_outer, d.cone_gain = 360, 360, 0
 	n.data = d
-	n.params = memory.allocator_make_slice(context.allocator, Param, 6)
+	n.params, _ = memory.make_slice(Param, 6, context.allocator)
 	defaults := [6]f32{0, 0, 0, 1, 0, 0}
 	for &p, i in n.params { param_init(&p, defaults[i], -PARAM_MAX, PARAM_MAX, true) }
 }
@@ -213,10 +213,10 @@ Compressor_Data :: struct {
 }
 
 compressor_init :: proc(n: ^Node) {
-	d := memory.allocator_new(context.allocator, Compressor_Data)
+	d, _ := memory.new(Compressor_Data, context.allocator)
 	d.env = 1
 	n.data = d
-	n.params = memory.allocator_make_slice(context.allocator, Param, 5)
+	n.params, _ = memory.make_slice(Param, 5, context.allocator)
 	param_init(&n.params[0], -24, -100, 0, false, true)   // threshold
 	param_init(&n.params[1], 30, 0, 40, false, true)      // knee
 	param_init(&n.params[2], 12, 1, 20, false, true)      // ratio
@@ -225,8 +225,8 @@ compressor_init :: proc(n: ^Node) {
 }
 
 compressor_destroy :: proc(d: ^Compressor_Data) {
-	memory.allocator_free_slice(context.allocator, d.ring)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.ring, context.allocator)
+	memory.free(d, context.allocator)
 }
 
 @(private = "file") db_of :: #force_inline proc "contextless" (x: f64) -> f64 { return x > 0 ? 20 * math.log10(x) : -1000 }
@@ -271,10 +271,10 @@ compressor_run :: proc(g: ^Graph, n: ^Node) {
 	o := &n.outputs[0]
 	channels := in_mix.channels
 	if d.ring == nil || channels != d.channels {
-		memory.allocator_free_slice(context.allocator, d.ring)
+		memory.free(d.ring, context.allocator)
 		d.frames = max(int(COMPRESSOR_LOOKAHEAD_S * g.rate), 1)
 		d.channels = channels
-		d.ring = memory.allocator_make_slice(context.allocator, f32, channels * d.frames)
+		d.ring, _ = memory.make_slice(f32, channels * d.frames, context.allocator)
 		d.pos = 0
 	}
 	now := [3]f32{param_at(&n.params[0], 0), param_at(&n.params[1], 0), param_at(&n.params[2], 0)}
@@ -314,15 +314,15 @@ Shaper_Data :: struct {
 
 shaper_set_curve :: proc(g: ^Graph, id: i32, curve: []f32) {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
-	c := memory.allocator_make_slice(context.allocator, f32, len(curve))
+	c, _ := memory.make_slice(f32, len(curve), context.allocator)
 	copy(c, curve)
 	graph_guard(g)
 	n := node_of(g, id)
 	d: ^Shaper_Data
 	ok: bool
 	if n != nil { d, ok = n.data.(^Shaper_Data) }
-	if !ok { memory.allocator_free_slice(context.allocator, c); return }
-	memory.allocator_free_slice(context.allocator, d.curve)
+	if !ok { memory.free(c, context.allocator); return }
+	memory.free(d.curve, context.allocator)
 	d.curve = c
 }
 
@@ -371,19 +371,19 @@ Analyser_Data :: struct {
 }
 
 analyser_new :: proc() -> ^Analyser_Data {
-	d := memory.allocator_new(context.allocator, Analyser_Data)
-	d.ring = memory.allocator_make_slice(context.allocator, f32, int(ANALYSER_MAX_FFT))
-	d.smoothed = memory.allocator_make_slice(context.allocator, f64, int(ANALYSER_MAX_FFT / 2))
+	d, _ := memory.new(Analyser_Data, context.allocator)
+	d.ring, _ = memory.make_slice(f32, int(ANALYSER_MAX_FFT), context.allocator)
+	d.smoothed, _ = memory.make_slice(f64, int(ANALYSER_MAX_FFT / 2), context.allocator)
 	d.fft_size, d.min_db, d.max_db, d.smoothing = 2048, -100, -30, 0.8
 	d.smoothed_for = -1
 	return d
 }
 
 analyser_destroy :: proc(d: ^Analyser_Data) {
-	memory.allocator_free_slice(context.allocator, d.ring)
-	memory.allocator_free_slice(context.allocator, d.smoothed)
+	memory.free(d.ring, context.allocator)
+	memory.free(d.smoothed, context.allocator)
 	bus_destroy(&d.mono)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d, context.allocator)
 }
 
 analyser_run :: proc(g: ^Graph, n: ^Node) {
@@ -422,8 +422,9 @@ analyser_read :: proc(g: ^Graph, id: i32, what: Analyser_Read, out: []u8) -> int
 		return count
 	case .Float_Frequency, .Byte_Frequency:
 		if d.smoothed_for != g.frame {
-			re, im := memory.allocator_make_slice(context.allocator, f64, size), memory.allocator_make_slice(context.allocator, f64, size)
-			defer { memory.allocator_free_slice(context.allocator, re); memory.allocator_free_slice(context.allocator, im) }
+			re, _ := memory.make_slice(f64, size, context.allocator)
+			im, _ := memory.make_slice(f64, size, context.allocator)
+			defer { memory.free(re, context.allocator); memory.free(im, context.allocator) }
 			start := (d.pos - size + ANALYSER_MAX_FFT) % ANALYSER_MAX_FFT
 			a0, a1, a2 := (1 - BLACKMAN_ALPHA) / 2, 0.5, BLACKMAN_ALPHA / 2
 			for i in 0 ..< size {
@@ -506,12 +507,16 @@ Convolver_Data :: struct {
 }
 
 @(private = "file")
-spectra_make :: proc(n: int) -> Conv_Spectra { return {memory.allocator_make_slice(context.allocator, f32, n), memory.allocator_make_slice(context.allocator, f32, n)} }
+spectra_make :: proc(n: int) -> Conv_Spectra {
+	re, _ := memory.make_slice(f32, n, context.allocator)
+	im, _ := memory.make_slice(f32, n, context.allocator)
+	return {re, im}
+}
 
 @(private = "file")
 spectra_free :: proc(s: ^Conv_Spectra) {
-	memory.allocator_free_slice(context.allocator, s.re)
-	memory.allocator_free_slice(context.allocator, s.im)
+	memory.free(s.re, context.allocator)
+	memory.free(s.im, context.allocator)
 	s^ = {}
 }
 
@@ -522,16 +527,16 @@ convolver_free_content :: proc(d: ^Convolver_Data) {
 		for &k in st.kernels { spectra_free(&k) }
 		for &x in st.inputs { spectra_free(&x) }
 		for &a in st.acc { spectra_free(&a) }
-		for t in st.time { memory.allocator_free_slice(context.allocator, t) }
+		for t in st.time { memory.free(t, context.allocator) }
 	}
-	memory.allocator_free_slice(context.allocator, d.stages)
-	memory.allocator_free_slice(context.allocator, d.out[0]); memory.allocator_free_slice(context.allocator, d.out[1]); memory.allocator_free_slice(context.allocator, d.work_re); memory.allocator_free_slice(context.allocator, d.work_im)
+	memory.free(d.stages, context.allocator)
+	memory.free(d.out[0], context.allocator); memory.free(d.out[1], context.allocator); memory.free(d.work_re, context.allocator); memory.free(d.work_im, context.allocator)
 	d.stages, d.out, d.work_re, d.work_im = nil, {}, nil, nil
 }
 
 convolver_destroy :: proc(d: ^Convolver_Data) {
 	convolver_free_content(d)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d, context.allocator)
 }
 
 // `buffer = pcm`: the spectra are made before the lock is taken (a long impulse takes a moment). nil: none. Only the
@@ -577,7 +582,7 @@ conv_build :: proc(d: ^Convolver_Data, pcm: ^Pcm, length: int) {
 		if block < CONV_MAX_BLOCK { block *= 2 }
 		stages += 1
 	}
-	d.stages = memory.allocator_make_slice(context.allocator, Conv_Stage, int(stages))
+	d.stages, _ = memory.make_slice(Conv_Stage, int(stages), context.allocator)
 	off, block = 0, RENDER_QUANTUM
 	biggest := RENDER_QUANTUM
 	for &st in d.stages {
@@ -588,13 +593,14 @@ conv_build :: proc(d: ^Convolver_Data, pcm: ^Pcm, length: int) {
 		for p in 0 ..< 2 {
 			st.inputs[p] = spectra_make(st.count * st.stride)
 			st.acc[p] = spectra_make(st.stride)
-			st.time[p] = memory.allocator_make_slice(context.allocator, f64, int(2 * block))
+			st.time[p], _ = memory.make_slice(f64, int(2 * block), context.allocator)
 		}
 		off += st.count * block
 		biggest = block
 		if block < CONV_MAX_BLOCK { block *= 2 }
 	}
-	d.work_re, d.work_im = memory.allocator_make_slice(context.allocator, f64, int(2 * biggest)), memory.allocator_make_slice(context.allocator, f64, int(2 * biggest))
+	d.work_re, _ = memory.make_slice(f64, int(2 * biggest), context.allocator)
+	d.work_im, _ = memory.make_slice(f64, int(2 * biggest), context.allocator)
 	for &st in d.stages {
 		re, im := d.work_re[:2 * st.block], d.work_im[:2 * st.block]
 		for c in 0 ..< pcm.channels {
@@ -612,7 +618,8 @@ conv_build :: proc(d: ^Convolver_Data, pcm: ^Pcm, length: int) {
 	// the ring reaches from the current quantum to the end of what the last stage writes (its offset + 128)
 	ring := RENDER_QUANTUM
 	for ring < off + 2 * biggest + RENDER_QUANTUM { ring *= 2 }
-	d.out[0], d.out[1] = memory.allocator_make_slice(context.allocator, f32, int(ring)), memory.allocator_make_slice(context.allocator, f32, int(ring))
+	d.out[0], _ = memory.make_slice(f32, int(ring), context.allocator)
+	d.out[1], _ = memory.make_slice(f32, int(ring), context.allocator)
 	d.tail_frames = off + 2 * biggest
 }
 
@@ -783,15 +790,15 @@ Element_Data :: struct {
 }
 
 element_new :: proc(g: ^Graph) -> ^Element_Data {
-	d := memory.allocator_new(context.allocator, Element_Data)
+	d, _ := memory.new(Element_Data, context.allocator)
 	d.rate = g.rate
-	d.ring = memory.allocator_make_slice(context.allocator, f32, int(g.rate * ELEMENT_RING_SECONDS) * 2)
+	d.ring, _ = memory.make_slice(f32, int(g.rate * ELEMENT_RING_SECONDS) * 2, context.allocator)
 	return d
 }
 
 element_destroy :: proc(d: ^Element_Data) {
-	memory.allocator_free_slice(context.allocator, d.ring)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.ring, context.allocator)
+	memory.free(d, context.allocator)
 }
 
 // From the player's thread: interleaved stereo at `rate`, converted to the context's rate (linear).
@@ -855,17 +862,18 @@ Script_Data :: struct {
 }
 
 script_new :: proc(size, in_ch, out_ch: int) -> ^Script_Data {
-	d := memory.allocator_new(context.allocator, Script_Data)
+	d, _ := memory.new(Script_Data, context.allocator)
 	d.size, d.in_ch, d.out_ch = size, in_ch, out_ch
-	d.in_ring, d.out_ring = memory.allocator_make_slice(context.allocator, f32, int(SCRIPT_RING_BLOCKS * in_ch * size)), memory.allocator_make_slice(context.allocator, f32, int(SCRIPT_RING_BLOCKS * out_ch * size))
+	d.in_ring, _ = memory.make_slice(f32, int(SCRIPT_RING_BLOCKS * in_ch * size), context.allocator)
+	d.out_ring, _ = memory.make_slice(f32, int(SCRIPT_RING_BLOCKS * out_ch * size), context.allocator)
 	d.out_w = SCRIPT_PREFILL_BLOCKS
 	return d
 }
 
 script_destroy :: proc(d: ^Script_Data) {
-	memory.allocator_free_slice(context.allocator, d.in_ring)
-	memory.allocator_free_slice(context.allocator, d.out_ring)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.in_ring, context.allocator)
+	memory.free(d.out_ring, context.allocator)
+	memory.free(d, context.allocator)
 }
 
 @(private = "file")
@@ -898,7 +906,7 @@ script_run :: proc(g: ^Graph, n: ^Node) {
 		// An offline rendering has all the time: it waits for the answer, which then comes exactly a block later.
 		if g.offline {
 			want := d.out_w + 1
-			for d.out_w < want && !sync.atomic_load(&g.thread.quit) { sync.cond_wait(&g.thread.wake, &g.mu) }
+			for d.out_w < want && !intrinsics.atomic_load(&g.thread.quit) { sync.cond_wait(&g.thread.wake, &g.mu) }
 		}
 	}
 }
@@ -942,11 +950,11 @@ IIR_Data :: struct {
 IIR_HISTORY :: 32
 
 iir_destroy :: proc(d: ^IIR_Data) {
-	memory.allocator_free_slice(context.allocator, d.feedforward)
-	memory.allocator_free_slice(context.allocator, d.feedback)
-	collections.array_alloc_destroy(&d.x)
-	collections.array_alloc_destroy(&d.y)
-	memory.allocator_free_ptr(context.allocator, d)
+	memory.free(d.feedforward, context.allocator)
+	memory.free(d.feedback, context.allocator)
+	collections.destroy(&d.x)
+	collections.destroy(&d.y)
+	memory.free(d, context.allocator)
 }
 
 iir_set :: proc(g: ^Graph, id: i32, feedforward, feedback: []f64) {
@@ -956,9 +964,10 @@ iir_set :: proc(g: ^Graph, id: i32, feedforward, feedback: []f64) {
 	if n == nil { return }
 	d, ok := n.data.(^IIR_Data)
 	if !ok || len(feedback) == 0 { return }
-	memory.allocator_free_slice(context.allocator, d.feedforward)
-	memory.allocator_free_slice(context.allocator, d.feedback)
-	d.feedforward, d.feedback = memory.allocator_make_slice(context.allocator, f64, len(feedforward)), memory.allocator_make_slice(context.allocator, f64, len(feedback))
+	memory.free(d.feedforward, context.allocator)
+	memory.free(d.feedback, context.allocator)
+	d.feedforward, _ = memory.make_slice(f64, len(feedforward), context.allocator)
+	d.feedback, _ = memory.make_slice(f64, len(feedback), context.allocator)
 	for v, i in feedforward { d.feedforward[i] = v / feedback[0] }
 	for v, i in feedback { d.feedback[i] = v / feedback[0] }
 }
@@ -969,8 +978,8 @@ iir_run :: proc(n: ^Node) {
 	o := &n.outputs[0]
 	channels := in_mix.channels
 	for d.x.count < channels * IIR_HISTORY {
-		collections.array_alloc_append(&d.x, 0)
-		collections.array_alloc_append(&d.y, 0)
+		collections.append(&d.x, 0)
+		collections.append(&d.y, 0)
 	}
 	bus_prepare(o, channels)
 	o.silent = false
@@ -978,7 +987,7 @@ iir_run :: proc(n: ^Node) {
 	start := d.pos
 	for c in 0 ..< channels {
 		s, t := bus_ch(in_mix, c), bus_ch(o, c)
-		xs, ys := collections.array_alloc_slice(&d.x)[c * IIR_HISTORY:][:IIR_HISTORY], collections.array_alloc_slice(&d.y)[c * IIR_HISTORY:][:IIR_HISTORY]
+		xs, ys := collections.to_slice(&d.x)[c * IIR_HISTORY:][:IIR_HISTORY], collections.to_slice(&d.y)[c * IIR_HISTORY:][:IIR_HISTORY]
 		at := start
 		for i in 0 ..< RENDER_QUANTUM {
 			xs[at] = f64(s[i])

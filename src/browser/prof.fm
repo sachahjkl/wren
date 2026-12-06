@@ -65,7 +65,7 @@ phase_sites: [Phase]trace.Site
 trace_start :: proc() {
 	#if trace.ON {
 		trace.start()
-		for p in Phase { trace.site_init(&phase_sites[p], fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p))), base.permanent_allocator()) }
+		for p in Phase { trace.site_init(&phase_sites[p], fmt.temp("{}", (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), base.permanent_allocator()) }
 	}
 }
 
@@ -173,7 +173,7 @@ Prof :: struct {
 	sampling:  bool,
 	samples:   []Sample,
 	n_samples: int,
-	stop:      bool,
+	stop:      Atomic(bool),
 	clock:     ^Phase_Clock,   // the App's (App.phase_clock): the sampler reads its phase from its own thread
 	sampler:   ^thread.Thread,
 	stacks:    bool,             // the sampler also unwinds the stack (WREN_SAMPLE_STACK=1)
@@ -198,13 +198,13 @@ Window_Rec :: struct { t_ms, dur_ms, present_ms: f32 }
 prof_window_frame :: proc(start, present_start: i64) {
 	if !prof.on { return }
 	now := qpc()
-	collections.array_alloc_append(&prof.dtwin, Window_Rec{t_ms = f32(f64(now - prof.t0) * 1000 / prof.freq), dur_ms = f32(f64(now - start) * 1000 / prof.freq), present_ms = f32(f64(now - present_start) * 1000 / prof.freq)})
+	collections.append(&prof.dtwin, Window_Rec{t_ms = f32(f64(now - prof.t0) * 1000 / prof.freq), dur_ms = f32(f64(now - start) * 1000 / prof.freq), present_ms = f32(f64(now - present_start) * 1000 / prof.freq)})
 }
 
 // A frame on screen (hud_displayed): input latency (< 0: none) and missed refreshes, for the report.
 prof_displayed :: proc(d: render.Displayed_Frame, latency_ms: f32) {
 	if !prof.on { return }
-	collections.array_alloc_append(&prof.shown, Shown_Rec{t_ms = f32(f64(qpc() - prof.t0) * 1000 / prof.freq), latency_ms = latency_ms, missed = d.missed})
+	collections.append(&prof.shown, Shown_Rec{t_ms = f32(f64(qpc() - prof.t0) * 1000 / prof.freq), latency_ms = latency_ms, missed = d.missed})
 }
 
 prof: Prof
@@ -217,7 +217,7 @@ startup_marks: [Startup_Mark]i64
 prof_mark :: proc(m: Startup_Mark) {
 	if startup_marks[m] != 0 { return }
 	startup_marks[m] = qpc()
-	#if trace.ON { trace.mark(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m)))) }
+	#if trace.ON { trace.mark(fmt.temp("{}", (proc "contextless" (_v: Startup_Mark) -> string { #partial switch _v { case .Main: return "Main"; case .Prefs: return "Prefs"; case .Window: return "Window"; case .Shell: return "Shell"; case .Navigation: return "Navigation"; case .Renderer: return "Renderer"; case .UI_Fonts: return "UI_Fonts"; case .Loop: return "Loop"; case .First_Frame: return "First_Frame"; case .First_Present: return "First_Present"; case .First_Page_Paint: return "First_Page_Paint"; }; return "" })(m))) }
 }
 
 // The layout pass just run (after layout_document).
@@ -235,16 +235,16 @@ prof_layout :: proc(l: ^lay.Layout) {
 
 prof_init :: proc(app: ^App) {
 	if prof.on { return }   // (the process's profiler: the first App's thread, WREN_PROF is for a process of one App)
-	out := os.get_env(context.allocator, "WREN_PROF")
+	out := os.get_env("WREN_PROF", context.allocator)
 	if out == "" { return }
 	prof.on, prof.out = true, out
 	prof.freq = qpc_frequency()
 	prof.t0 = qpc()
-	prof.frames = collections.array_alloc_make(context.allocator, Frame_Rec, 1 << 16)
+	prof.frames = collections.array_make(Frame_Rec, 1 << 16, context.allocator)
 	prof.cpu0_user, prof.cpu0_kernel = process_cpu()
 	prof.wall0 = prof.t0
 
-	if os.get_env(context.temp_allocator, "WREN_SAMPLE") == "1" { prof_sampling_start(app) }   // (the system's file: a sampler where there is one)
+	if os.get_env("WREN_SAMPLE", context.temp_allocator) == "1" { prof_sampling_start(app) }   // (the system's file: a sampler where there is one)
 }
 
 // One frame into the record (prof_frame_end). GPU times arrive a few frames late: each goes to the frame whose
@@ -260,13 +260,13 @@ prof_record :: proc(app: ^App, items, elements: int) {
 	rec.ui_boxes = i32(ui.boxes_built(active_window(app).ui))
 	if n := render.gpu_next_frame(&app.r); n > prof.gpu_next { rec.gpu_index = n - 1 }
 	prof.gpu_next = render.gpu_next_frame(&app.r)
-	collections.array_alloc_append(&prof.frames, rec)
+	collections.append(&prof.frames, rec)
 	if ms, index, ok := render.gpu_result(&app.r); ok {
 		for k := prof.frames.count - 1; k >= max(0, prof.frames.count - 16); k -= 1 {
 			if prof.frames.data[k].gpu_index == index { prof.frames.data[k].gpu_ms = ms; break }
 		}
 	}
-	gpu_steps_attach(app, collections.array_alloc_slice(&prof.frames))
+	gpu_steps_attach(app, collections.to_slice(&prof.frames))
 }
 
 ////////////////////////////////
@@ -276,7 +276,7 @@ Stat :: struct { n: int, mean, p50, p95, p99, max, sum: f64 }
 
 stat_of :: proc(v: []f64) -> Stat {
 	if len(v) == 0 { return {} }
-	s := slice.clone_or_nil(context.temp_allocator, v)
+	s := (slice.clone(v, context.temp_allocator) or_else nil)
 	slice.sort(s)
 	st := Stat{n = len(s), max = s[len(s) - 1]}
 	for x in s { st.sum += x }
@@ -288,73 +288,73 @@ stat_of :: proc(v: []f64) -> Stat {
 prof_report :: proc(app: ^App) {
 	if !prof.on { return }
 	latency_probe_report()   // shell_latency.odin
-	sync.atomic_store(&prof.stop, true)
+	prof.stop.store(true, .Release)
 	if prof.sampler != nil { thread.join(prof.sampler) }
 	if prof.osampler != nil { thread.join(prof.osampler) }
 	wall := f64(qpc() - prof.wall0) / prof.freq
 	u, k := process_cpu()
 	cpu_user, cpu_kernel := f64(u - prof.cpu0_user) / 1e7, f64(k - prof.cpu0_kernel) / 1e7
 
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&sb, "wall %.2f s | cpu user %.2f s + kernel %.2f s = %.1f %% of one core | frames %d (%.1f/s)\n\n", fmt.value(wall), fmt.value(cpu_user), fmt.value(cpu_kernel), fmt.value((cpu_user + cpu_kernel) / wall * 100), fmt.value(prof.frames.count), fmt.value(f64(prof.frames.count) / wall))
+	sb := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&sb, "wall {:.2f} s | cpu user {:.2f} s + kernel {:.2f} s = {:.1f} % of one core | frames {} ({:.1f}/s)\n\n", wall, cpu_user, cpu_kernel, (cpu_user + cpu_kernel) / wall * 100, prof.frames.count, f64(prof.frames.count) / wall)
 
 	ds := images.decoder_stats()
-	fmt.printf_builder(&sb, "image decoder threads: %d jobs, %d failed, %.1f ms busy (all threads), longest job %.1f ms\n", fmt.value(ds.jobs), fmt.value(ds.failed), fmt.value(ds.busy_ms), fmt.value(ds.longest_ms))
+	fmt.write(&sb, "image decoder threads: {} jobs, {} failed, {:.1f} ms busy (all threads), longest job {:.1f} ms\n", ds.jobs, ds.failed, ds.busy_ms, ds.longest_ms)
 	report_pacing(app, &sb)
-	fmt.printf_builder(&sb, "%-12s %7s %8s %8s %8s %8s %9s\n", fmt.value("phase (ms)"), fmt.value("n"), fmt.value("mean"), fmt.value("p50"), fmt.value("p95"), fmt.value("p99"), fmt.value("max"))
+	fmt.write(&sb, "{:<12} {:>7} {:>8} {:>8} {:>8} {:>8} {:>9}\n", "phase (ms)", "n", "mean", "p50", "p95", "p99", "max")
 	for p in Phase {
 		if p == .None || p == .Idle { continue }
-		v := collections.array_alloc_make(context.temp_allocator, f64, 0)
-		for f in collections.array_alloc_slice(&prof.frames) { if f.dur[p] > 0 { collections.array_alloc_append(&v, f64(f.dur[p])) } }
-		s := stat_of(collections.array_alloc_slice(&v))
-		fmt.printf_builder(&sb, "%-12v %7d %8.3f %8.3f %8.3f %8.3f %9.3f\n", fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)), fmt.value(s.n), fmt.value(s.mean), fmt.value(s.p50), fmt.value(s.p95), fmt.value(s.p99), fmt.value(s.max))
+		v := collections.array_make(f64, 0, context.temp_allocator)
+		for f in collections.to_slice(&prof.frames) { if f.dur[p] > 0 { collections.append(&v, f64(f.dur[p])) } }
+		s := stat_of(collections.to_slice(&v))
+		fmt.write(&sb, "{:<12} {:7d} {:8.3f} {:8.3f} {:8.3f} {:8.3f} {:9.3f}\n", (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p), s.n, s.mean, s.p50, s.p95, s.p99, s.max)
 	}
-	gv := collections.array_alloc_make(context.temp_allocator, f64, 0)
-	for f in collections.array_alloc_slice(&prof.frames) { if f.gpu_ms > 0 { collections.array_alloc_append(&gv, f64(f.gpu_ms)) } }
-	gs := stat_of(collections.array_alloc_slice(&gv))
-	fmt.printf_builder(&sb, "%-12s %7d %8.3f %8.3f %8.3f %8.3f %9.3f\n", fmt.value("GPU draw"), fmt.value(gs.n), fmt.value(gs.mean), fmt.value(gs.p50), fmt.value(gs.p95), fmt.value(gs.p99), fmt.value(gs.max))
-	gpu_steps_report(app, &sb, collections.array_alloc_slice(&prof.frames))
+	gv := collections.array_make(f64, 0, context.temp_allocator)
+	for f in collections.to_slice(&prof.frames) { if f.gpu_ms > 0 { collections.append(&gv, f64(f.gpu_ms)) } }
+	gs := stat_of(collections.to_slice(&gv))
+	fmt.write(&sb, "{:<12} {:7d} {:8.3f} {:8.3f} {:8.3f} {:8.3f} {:9.3f}\n", "GPU draw", gs.n, gs.mean, gs.p50, gs.p95, gs.p99, gs.max)
+	gpu_steps_report(app, &sb, collections.to_slice(&prof.frames))
 	last: Frame_Rec
 	if prof.frames.count > 0 { last = prof.frames.data[prof.frames.count - 1] }
-	fmt.printf_builder(&sb, "\nlast frame: %d layout items, %d instances, %d batches, %d styled elements\n", fmt.value(last.items), fmt.value(last.insts), fmt.value(last.batches), fmt.value(last.elements))
+	fmt.write(&sb, "\nlast frame: {} layout items, {} instances, {} batches, {} styled elements\n", last.items, last.insts, last.batches, last.elements)
 	report_startup(&sb)
 	report_layout_passes(&sb)
 	video_shell_report(&sb, prof.freq)
-	fmt.printf_builder(&sb, "\n-- %s\n", fmt.value(page.styles_stats_text()))
-	fmt.printf_builder(&sb, "%s\n", fmt.value(page.styles_stats_why()))
+	fmt.write(&sb, "\n-- {}\n", page.styles_stats_text())
+	fmt.write(&sb, "{}\n", page.styles_stats_why())
 
 	if prof.sampling && prof.n_samples > 0 { report_samples(&sb) }
 	if prof.n_osamples > 0 { report_threads(&sb) }
 
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".txt"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&sb))
+	_ = os.write_entire_file((strings.concatenate([]string{prof.out, ".txt"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&sb))
 
-	csv := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&csv, "t_ms,budget_ms,gpu_ms,items,insts,batches,elements,ui_boxes")
-	for p in Phase { fmt.printf_builder(&csv, ",%v", fmt.value((proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p))) }
-	strings.allocator_builder_append_string(&csv, ",lay_pass,lay_tree,lay_layout,lay_finish,lay_display,lay_bands,lay_ahead,lay_taken")
+	csv := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&csv, "t_ms,budget_ms,gpu_ms,items,insts,batches,elements,ui_boxes")
+	for p in Phase { fmt.write(&csv, ",{}", (proc "contextless" (_v: Phase) -> string { #partial switch _v { case .None: return "None"; case .Idle: return "Idle"; case .Frame: return "Frame"; case .Wait: return "Wait"; case .Events: return "Events"; case .Loop: return "Loop"; case .Input: return "Input"; case .Build_UI: return "Build_UI"; case .UI_Draw: return "UI_Draw"; case .Styles: return "Styles"; case .Layout: return "Layout"; case .Paint_Items: return "Paint_Items"; case .Submit: return "Submit"; case .Present: return "Present"; case .Animation: return "Animation"; case .Tex_Create: return "Tex_Create"; case .Tex_Upload: return "Tex_Upload"; }; return "" })(p)) }
+	strings.builder_write_string(&csv, ",lay_pass,lay_tree,lay_layout,lay_finish,lay_display,lay_bands,lay_ahead,lay_taken")
 	gpu_steps_csv_header(&csv)
-	strings.allocator_builder_append_byte(&csv, '\n')
-	for f in collections.array_alloc_slice(&prof.frames) {
-		fmt.printf_builder(&csv, "%.3f,%.3f,%.3f,%d,%d,%d,%d,%d", fmt.value(f.t_ms), fmt.value(f.budget), fmt.value(f.gpu_ms), fmt.value(f.items), fmt.value(f.insts), fmt.value(f.batches), fmt.value(f.elements), fmt.value(f.ui_boxes))
-		for p in Phase { fmt.printf_builder(&csv, ",%.3f", fmt.value(f.dur[p])) }
-		fmt.printf_builder(&csv, ",%v", fmt.value(f.lay_pass))
-		for s in f.lay_steps { fmt.printf_builder(&csv, ",%.3f", fmt.value(s)) }
-		fmt.printf_builder(&csv, ",%d,%d", fmt.value(f.lay_pre[0]), fmt.value(f.lay_pre[1]))
+	strings.builder_write_byte(&csv, '\n')
+	for f in collections.to_slice(&prof.frames) {
+		fmt.write(&csv, "{:.3f},{:.3f},{:.3f},{},{},{},{},{}", f.t_ms, f.budget, f.gpu_ms, f.items, f.insts, f.batches, f.elements, f.ui_boxes)
+		for p in Phase { fmt.write(&csv, ",{:.3f}", f.dur[p]) }
+		fmt.write(&csv, ",{}", f.lay_pass)
+		for s in f.lay_steps { fmt.write(&csv, ",{:.3f}", s) }
+		fmt.write(&csv, ",{},{}", f.lay_pre[0], f.lay_pre[1])
 		gpu_steps_csv_row(&csv, f.gpu_steps)
-		strings.allocator_builder_append_byte(&csv, '\n')
+		strings.builder_write_byte(&csv, '\n')
 	}
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".csv"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&csv))
+	_ = os.write_entire_file((strings.concatenate([]string{prof.out, ".csv"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&csv))
 	// frames on screen (swap chain statistics): <prefix>.shown.csv
-	sc := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sc, "t_ms,latency_ms,missed\n")
-	for s in collections.array_alloc_slice(&prof.shown) { fmt.printf_builder(&sc, "%.3f,%.3f,%d\n", fmt.value(s.t_ms), fmt.value(s.latency_ms), fmt.value(s.missed)) }
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".shown.csv"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&sc))
+	sc := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sc, "t_ms,latency_ms,missed\n")
+	for s in collections.to_slice(&prof.shown) { fmt.write(&sc, "{:.3f},{:.3f},{}\n", s.t_ms, s.latency_ms, s.missed) }
+	_ = os.write_entire_file((strings.concatenate([]string{prof.out, ".shown.csv"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&sc))
 	// frames of the developer tools' window: <prefix>.dtwin.csv
 	if prof.dtwin.count > 0 {
-		wc := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&wc, "t_ms,dur_ms,present_ms\n")
-		for w in collections.array_alloc_slice(&prof.dtwin) { fmt.printf_builder(&wc, "%.3f,%.3f,%.3f\n", fmt.value(w.t_ms), fmt.value(w.dur_ms), fmt.value(w.present_ms)) }
-		_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{prof.out, ".dtwin.csv"}) or_else ""), transmute([]byte)strings.allocator_builder_to_string(&wc))
+		wc := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&wc, "t_ms,dur_ms,present_ms\n")
+		for w in collections.to_slice(&prof.dtwin) { fmt.write(&wc, "{:.3f},{:.3f},{:.3f}\n", w.t_ms, w.dur_ms, w.present_ms) }
+		_ = os.write_entire_file((strings.concatenate([]string{prof.out, ".dtwin.csv"}, context.temp_allocator) or_else ""), transmute([]byte)strings.to_string(&wc))
 	}
 }
 
@@ -362,62 +362,62 @@ prof_report :: proc(app: ^App) {
 // wait for the screen and without Present: Present returns at once, except when the compositor has not taken the
 // previous frame yet (a frame right after idle time, started between two vblanks): then it blocks until the next vblank,
 // which is waiting, not work (the frame shows at the same vblank either way). Present is reported on its own.
-report_pacing :: proc(app: ^App, sb: ^strings.Allocator_Builder) {
+report_pacing :: proc(app: ^App, sb: ^strings.Builder) {
 	pacer := pacer_of(app)
 	d := pacer.display
 	budget := f64(frame_budget_ms(app))
-	how := pacer.timed ? "timed" : fmt.printf_alloc(context.temp_allocator, "sync interval %d", fmt.value(pacer.interval))
-	fmt.printf_builder(sb, "pacing: display %.3f Hz (top mode %.0f Hz%s, %v), target %.3f Hz (%s, %s), budget %.3f ms\n", fmt.value(d.hz), fmt.value(d.max_hz), fmt.value(pacer.variable ? ", variable" : ""), fmt.value(int(d.source)), fmt.value(pacer.hz), fmt.value(how), fmt.value(pacer.tearing ? "tearing" : "vsync"), fmt.value(budget))
-	cpu := collections.array_alloc_make(context.temp_allocator, f64, prof.frames.count)
-	gpu := collections.array_alloc_make(context.temp_allocator, f64, prof.frames.count)
-	pres := collections.array_alloc_make(context.temp_allocator, f64, prof.frames.count)
+	how := pacer.timed ? "timed" : fmt.temp("sync interval {}", pacer.interval)
+	fmt.write(sb, "pacing: display {:.3f} Hz (top mode {:.0f} Hz{}, {}), target {:.3f} Hz ({}, {}), budget {:.3f} ms\n", d.hz, d.max_hz, pacer.variable ? ", variable" : "", int(d.source), pacer.hz, how, pacer.tearing ? "tearing" : "vsync", budget)
+	cpu := collections.array_make(f64, prof.frames.count, context.temp_allocator)
+	gpu := collections.array_make(f64, prof.frames.count, context.temp_allocator)
+	pres := collections.array_make(f64, prof.frames.count, context.temp_allocator)
 	over, gover := 0, 0
-	for f in collections.array_alloc_slice(&prof.frames) {
+	for f in collections.to_slice(&prof.frames) {
 		w := f64(f.dur[.Frame] - f.dur[.Wait] - f.dur[.Present])
-		collections.array_alloc_append(&cpu, w)
-		collections.array_alloc_append(&pres, f64(f.dur[.Present]))
+		collections.append(&cpu, w)
+		collections.append(&pres, f64(f.dur[.Present]))
 		if w > f64(f.budget) { over += 1 }
-		if f.gpu_ms > 0 { collections.array_alloc_append(&gpu, f64(f.gpu_ms)); if f.gpu_ms > f.budget { gover += 1 } }
+		if f.gpu_ms > 0 { collections.append(&gpu, f64(f.gpu_ms)); if f.gpu_ms > f.budget { gover += 1 } }
 	}
-	cs, gs, ps := stat_of(collections.array_alloc_slice(&cpu)), stat_of(collections.array_alloc_slice(&gpu)), stat_of(collections.array_alloc_slice(&pres))
-	fmt.printf_builder(sb, "  CPU work  n %d  mean %.3f  p50 %.3f  p95 %.3f  p99 %.3f  max %.3f ms | over budget %d (%.2f %%)\n", fmt.value(cs.n), fmt.value(cs.mean), fmt.value(cs.p50), fmt.value(cs.p95), fmt.value(cs.p99), fmt.value(cs.max), fmt.value(over), fmt.value(f64(over) * 100 / f64(max(cs.n, 1))))
-	fmt.printf_builder(sb, "  Present   p50 %.3f  p95 %.3f  p99 %.3f  max %.3f ms\n", fmt.value(ps.p50), fmt.value(ps.p95), fmt.value(ps.p99), fmt.value(ps.max))
-	fmt.printf_builder(sb, "  GPU draw  n %d  mean %.3f  p50 %.3f  p95 %.3f  p99 %.3f  max %.3f ms | over budget %d (%.2f %%)\n", fmt.value(gs.n), fmt.value(gs.mean), fmt.value(gs.p50), fmt.value(gs.p95), fmt.value(gs.p99), fmt.value(gs.max), fmt.value(gover), fmt.value(f64(gover) * 100 / f64(max(gs.n, 1))))
-	lat := collections.array_alloc_make(context.temp_allocator, f64, prof.shown.count)
+	cs, gs, ps := stat_of(collections.to_slice(&cpu)), stat_of(collections.to_slice(&gpu)), stat_of(collections.to_slice(&pres))
+	fmt.write(sb, "  CPU work  n {}  mean {:.3f}  p50 {:.3f}  p95 {:.3f}  p99 {:.3f}  max {:.3f} ms | over budget {} ({:.2f} %)\n", cs.n, cs.mean, cs.p50, cs.p95, cs.p99, cs.max, over, f64(over) * 100 / f64(max(cs.n, 1)))
+	fmt.write(sb, "  Present   p50 {:.3f}  p95 {:.3f}  p99 {:.3f}  max {:.3f} ms\n", ps.p50, ps.p95, ps.p99, ps.max)
+	fmt.write(sb, "  GPU draw  n {}  mean {:.3f}  p50 {:.3f}  p95 {:.3f}  p99 {:.3f}  max {:.3f} ms | over budget {} ({:.2f} %)\n", gs.n, gs.mean, gs.p50, gs.p95, gs.p99, gs.max, gover, f64(gover) * 100 / f64(max(gs.n, 1)))
+	lat := collections.array_make(f64, prof.shown.count, context.temp_allocator)
 	missed := 0
-	for s in collections.array_alloc_slice(&prof.shown) {
+	for s in collections.to_slice(&prof.shown) {
 		missed += int(s.missed)
-		if s.latency_ms >= 0 { collections.array_alloc_append(&lat, f64(s.latency_ms)) }
+		if s.latency_ms >= 0 { collections.append(&lat, f64(s.latency_ms)) }
 	}
-	ls := stat_of(collections.array_alloc_slice(&lat))
-	fmt.printf_builder(sb, "  on screen %d, missed refreshes %d | input -> screen n %d  mean %.2f  p50 %.2f  p95 %.2f  max %.2f ms | measured %.3f Hz\n\n", fmt.value(prof.shown.count), fmt.value(missed), fmt.value(ls.n), fmt.value(ls.mean), fmt.value(ls.p50), fmt.value(ls.p95), fmt.value(ls.max), fmt.value(render.measured_refresh_hz(&app.r)))
+	ls := stat_of(collections.to_slice(&lat))
+	fmt.write(sb, "  on screen {}, missed refreshes {} | input -> screen n {}  mean {:.2f}  p50 {:.2f}  p95 {:.2f}  max {:.2f} ms | measured {:.3f} Hz\n\n", prof.shown.count, missed, ls.n, ls.mean, ls.p50, ls.p95, ls.max, render.measured_refresh_hz(&app.r))
 }
 
 // Layout passes by kind: how many, and their steps (ms).
-report_layout_passes :: proc(sb: ^strings.Allocator_Builder) {
+report_layout_passes :: proc(sb: ^strings.Builder) {
 	STEPS := [5]string{"tree", "layout", "finish", "display", "bands"}
 	steps := STEPS
-	fmt.printf_builder(sb, "\n-- layout passes (ms): %-8s %7s %8s %8s %8s\n", fmt.value("step"), fmt.value("n"), fmt.value("p50"), fmt.value("mean"), fmt.value("max"))
+	fmt.write(sb, "\n-- layout passes (ms): {:<8} {:>7} {:>8} {:>8} {:>8}\n", "step", "n", "p50", "mean", "max")
 	for kind in lay.Pass_Kind {
 		if kind == .None { continue }
 		n := 0
-		for f in collections.array_alloc_slice(&prof.frames) { if f.lay_pass == kind { n += 1 } }
+		for f in collections.to_slice(&prof.frames) { if f.lay_pass == kind { n += 1 } }
 		if n == 0 { continue }
 		for name, si in steps {
-			v := collections.array_alloc_make(context.temp_allocator, f64, 0)
-			for f in collections.array_alloc_slice(&prof.frames) { if f.lay_pass == kind { collections.array_alloc_append(&v, f64(f.lay_steps[si])) } }
-			s := stat_of(collections.array_alloc_slice(&v))
-			fmt.printf_builder(sb, "  %-11v %-8s %7d %8.3f %8.3f %8.3f\n", fmt.value(kind), fmt.value(name), fmt.value(s.n), fmt.value(s.p50), fmt.value(s.mean), fmt.value(s.max))
+			v := collections.array_make(f64, 0, context.temp_allocator)
+			for f in collections.to_slice(&prof.frames) { if f.lay_pass == kind { collections.append(&v, f64(f.lay_steps[si])) } }
+			s := stat_of(collections.to_slice(&v))
+			fmt.write(sb, "  {:<11} {:<8} {:7d} {:8.3f} {:8.3f} {:8.3f}\n", kind, name, s.n, s.p50, s.mean, s.max)
 		}
 	}
 	// every full pass, with the paragraphs laid out ahead on the layout threads
 	shown := 0
-	for f in collections.array_alloc_slice(&prof.frames) {
+	for f in collections.to_slice(&prof.frames) {
 		if f.lay_pass != .Full || shown >= 20 { continue }
 		shown += 1
 		total: f32
 		for s in f.lay_steps { total += s }
-		fmt.printf_builder(sb, "  full pass at %8.1f ms: %7.2f ms = tree %.2f + layout %.2f + finish %.2f + display %.2f + bands %.2f; paragraphs ahead %d, taken %d%s\n", fmt.value(f.t_ms), fmt.value(total), fmt.value(f.lay_steps[0]), fmt.value(f.lay_steps[1]), fmt.value(f.lay_steps[2]), fmt.value(f.lay_steps[3]), fmt.value(f.lay_steps[4]), fmt.value(f.lay_pre[0]), fmt.value(f.lay_pre[1]), fmt.value(f.lay_why != "" ? fmt.printf_alloc(context.temp_allocator, " (not incremental: %s)", fmt.value(f.lay_why)) : ""))
+		fmt.write(sb, "  full pass at {:8.1f} ms: {:7.2f} ms = tree {:.2f} + layout {:.2f} + finish {:.2f} + display {:.2f} + bands {:.2f}; paragraphs ahead {}, taken {}{}\n", f.t_ms, total, f.lay_steps[0], f.lay_steps[1], f.lay_steps[2], f.lay_steps[3], f.lay_steps[4], f.lay_pre[0], f.lay_pre[1], f.lay_why != "" ? fmt.temp(" (not incremental: {})", f.lay_why) : "")
 	}
 }
 

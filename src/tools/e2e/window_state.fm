@@ -25,7 +25,7 @@ fmt :: #import "std:format"
 @(private = "file")
 win :: proc(t: ^testing.T, s: ^e2e.Session, id: int, loc := #caller_location) -> e2e.Window {
 	w, ok := e2e.window_with_id(e2e.windows(s), id)
-	if !ok { testing.fail_now(t, fmt.printf_alloc(context.temp_allocator, "no window %d", fmt.value(id)), loc) }
+	if !ok { testing.fail_now(t, fmt.temp("no window {}", id), loc) }
 	return w
 }
 
@@ -66,7 +66,7 @@ caret_blinks_only_in_front :: proc(t: ^testing.T, s: ^e2e.Session, front, back: 
 		if f.caret_shown != w.last { w.turns += 1; w.last = f.caret_shown }
 		return w.turns >= CARET_TURNS
 	}, "the caret of the window in front to blink")
-	testing.expectf(t, w.front_stopped == 0 && w.back_shown == 0 && w.back_timer == 0, "window %d in front: its field's caret blinks, window %d shows none and keeps no timer: front stopped %d, back shown %d, back timer %d", fmt.value(front), fmt.value(back), fmt.value(w.front_stopped), fmt.value(w.back_shown), fmt.value(w.back_timer))
+	testing.expectf(t, w.front_stopped == 0 && w.back_shown == 0 && w.back_timer == 0, "window {} in front: its field's caret blinks, window {} shows none and keeps no timer: front stopped {}, back shown {}, back timer {}", front, back, w.front_stopped, w.back_shown, w.back_timer)
 }
 
 @(test)
@@ -76,7 +76,7 @@ window_state_end_to_end :: proc(t: ^testing.T) {
 	page := e2e.file_page(dir, "page.html", WINDOW_STATE_PAGE)
 	profile := e2e.temp_profile(t)
 	s := e2e.start(t, {size = WINDOW_STATE_SIZE, dpi = WINDOW_STATE_DPI, profile = profile, url = page, prefs = {CARET_BLINK_PREF}})
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "scrollTo(0, %d); 'ok'", fmt.value(SCROLLED_TO)))
+	e2e.eval(s, fmt.temp("scrollTo(0, {}); 'ok'", SCROLLED_TO))
 	e2e.click(s, "#b")
 	// (the change's events wait for the page laid out at the new size)
 	e2e.wait_js(s, `document.title != ""`)
@@ -92,8 +92,8 @@ window_state_end_to_end :: proc(t: ^testing.T) {
 		e2e.in_window(s, first)
 		testing.expect_value(t, e2e.eval(s, FS_STATE), "fs on|v")   // the first window's page is still in full screen
 		e2e.key(s, "Escape")
-		e2e.wait_js(s, fmt.printf_alloc(context.temp_allocator, `document.title == "fs off" && Math.round(scrollY) == %d`, fmt.value(SCROLLED_TO)))
-		testing.expect_value(t, e2e.eval(s, fmt.printf_alloc(context.temp_allocator, `document.title + "|" + (document.fullscreenElement ? "still" : "none") + "|" + Math.round(scrollY)`)), fmt.printf_alloc(context.temp_allocator, "fs off|none|%d", fmt.value(SCROLLED_TO)))   // Escape in that window leaves it, and the scroll comes back
+		e2e.wait_js(s, fmt.temp(`document.title == "fs off" && Math.round(scrollY) == {}`, SCROLLED_TO))
+		testing.expect_value(t, e2e.eval(s, fmt.temp(`document.title + "|" + (document.fullscreenElement ? "still" : "none") + "|" + Math.round(scrollY)`)), fmt.temp("fs off|none|{}", SCROLLED_TO))   // Escape in that window leaves it, and the scroll comes back
 	}
 
 	// the developer tools: each window has its own, docked or in a window of their own; they go with the tab they show to another window, and close with their window
@@ -135,7 +135,7 @@ window_state_end_to_end :: proc(t: ^testing.T) {
 	caret_blinks_only_in_front(t, s, third, first)
 	caret_blinks_only_in_front(t, s, first, third)
 
-	files, _ := os.read_directory_entries_err(context.temp_allocator, fmt.printf_alloc(context.temp_allocator, "%s/crashes", fmt.value(profile)))
-	for f in files { testing.expectf(t, !strings.has_prefix(f.name, "crash "), "no crash report: %s", fmt.value(f.name)) }
+	files, _ := os.read_directory(fmt.temp("{}/crashes", profile), context.temp_allocator)
+	for f in files { testing.expectf(t, !strings.has_prefix(f.name, "crash "), "no crash report: {}", f.name) }
 	testing.expect_value(t, e2e.stats(s).frame_gate.violations, 0)   // no violation of the frame gate
 }

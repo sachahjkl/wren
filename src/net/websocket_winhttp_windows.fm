@@ -70,7 +70,7 @@ winhttp_ws_handshake :: proc(m: ^Ws_Manager, s: ^Socket) -> u32 {
 	s.hconnect = WinHttpConnect(c.session, win.LPCWSTR(raw_data(job.host_w)), job.port, 0)
 	if s.hconnect == nil { return u32(win.GetLastError()) }
 	get := to_wide("GET")
-	defer memory.allocator_free_slice(heap(), get)
+	defer memory.free(get, heap())
 	flags: win.DWORD = job.secure ? WINHTTP_FLAG_SECURE : 0
 	s.hrequest = WinHttpOpenRequest(s.hconnect, win.LPCWSTR(raw_data(get)), win.LPCWSTR(raw_data(job.target_w)), nil, nil, nil, flags)
 	if s.hrequest == nil { return u32(win.GetLastError()) }
@@ -80,7 +80,7 @@ winhttp_ws_handshake :: proc(m: ^Ws_Manager, s: ^Socket) -> u32 {
 	}
 	ctx := win.DWORD_PTR(uintptr(job))
 	if !WinHttpSetOption(s.hrequest, WINHTTP_OPTION_CONTEXT_VALUE, &ctx, size_of(ctx)) { return ERROR_START_FAILED }
-	sync.atomic_store(&job.refs, 1)
+	job.refs.store(1, .Release)
 	cookies: win.DWORD = WINHTTP_DISABLE_COOKIES
 	WinHttpSetOption(s.hrequest, WINHTTP_OPTION_DISABLE_FEATURE, &cookies, size_of(cookies))
 	if !WinHttpSetOption(s.hrequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nil, 0) { return u32(win.GetLastError()) }
@@ -108,9 +108,9 @@ winhttp_ws_accept :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> bool {
 		ws_push(m, Raw{kind = .Handshake_Failed, sock = h, error = u32(win.GetLastError())})
 		return false
 	}
-	sync.atomic_add(&job.refs, 1)
+	_ = job.refs.add(1, .Acq_Rel)
 	s.hws = hws
-	sync.atomic_store(&job.hws, uintptr(hws))
+	job.hws.store(uintptr(hws), .Release)
 	WinHttpSetStatusCallback(hws, ws_status_callback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0)
 	if s.limits.keepalive_ms > 0 {
 		v := win.DWORD(s.limits.keepalive_ms)
@@ -121,7 +121,7 @@ winhttp_ws_accept :: proc(m: ^Ws_Manager, h: base.Handle, s: ^Socket) -> bool {
 	ws_clear_timer(m, s)
 	ws_leave_connecting(m, s)
 	s.state = .Open
-	job.recv = memory.allocator_make_slice(heap(), byte, s.limits.receive_chunk)
+	job.recv = (memory.make_slice(byte, s.limits.receive_chunk, heap()) or_else nil)
 	if err := winhttp_ws_receive(job, hws); err != 0 {
 		ws_push(m, Raw{kind = .Error, sock = h, error = err, op = .Receive})
 	}
@@ -181,7 +181,7 @@ ws_query_close :: proc(hws: HINTERNET) -> (code: u16, reason: string) {
 	buf: [WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON]u8
 	used: win.DWORD
 	if WinHttpWebSocketQueryCloseStatus(hws, &code, &buf[0], win.DWORD(len(buf)), &used) != 0 { return WINHTTP_WEB_SOCKET_EMPTY_CLOSE_STATUS, "" }
-	return code, strings.clone_or_empty(heap(), string(buf[:min(int(used), len(buf))]))
+	return code, (strings.clone(string(buf[:min(int(used), len(buf))]), heap()) or_else "")
 }
 
 @(private)
@@ -189,7 +189,7 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 	if ctx == 0 { return }
 	context = base.process_context()
 	job := (^Ws_Job)(uintptr(ctx))
-	is_ws := uintptr(rawptr(h)) == sync.atomic_load(&job.hws)
+	is_ws := uintptr(rawptr(h)) == job.hws.load(.Acquire)
 
 	switch status {
 	case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
@@ -214,13 +214,13 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 		}
 		n := int(st.bytes_transferred)
 		data: []byte
-		if n > 0 { data = memory.allocator_make_slice(heap(), byte, int(n)); copy(data, job.recv[:n]) }
+		if n > 0 { data = (memory.make_slice(byte, int(n), heap()) or_else nil); copy(data, job.recv[:n]) }
 		ws_push_job(job, Raw{kind = .Fragment, data = data, btype = st.buffer_type})
-		if sync.atomic_add(&job.queued, n) + n >= job.high_water {
-			sync.atomic_store(&job.paused, true)
+		if job.queued.add(n, .Acq_Rel) + n >= job.high_water {
+			job.paused.store(true, .Release)
 			// same race as the HTTP client: whoever wins the b32 continues reading
-			if sync.atomic_load(&job.queued) < job.low_water {
-				if _, mine := sync.atomic_compare_exchange_strong(&job.paused, true, false); !mine { return }
+			if job.queued.load(.Acquire) < job.low_water {
+				if _, mine := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); !mine { return }
 			} else {
 				return
 			}
@@ -249,6 +249,6 @@ ws_status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, in
 
 @(private)
 ws_handshake_fail :: proc(job: ^Ws_Job, code: u32) {
-	if _, first := sync.atomic_compare_exchange_strong(&job.terminal, false, true); !first { return }
+	if _, first := job.terminal.compare_exchange(false, true, .Acq_Rel, .Acquire); !first { return }
 	ws_push_job(job, Raw{kind = .Handshake_Failed, error = code, secure_flags = job.secure_flags})
 }

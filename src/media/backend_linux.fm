@@ -15,7 +15,7 @@ Audio_Backend :: enum u8 { Cpal, Null }
 @(private)
 audio_backend: Audio_Backend
 
-set_audio_backend :: proc(b: Audio_Backend) { sync.atomic_store((^u8)(&audio_backend), u8(b)) }
+set_audio_backend :: proc(b: Audio_Backend) { (^Atomic(u8))(rawptr(&audio_backend)).store(u8(b), .Release) }
 
 // Applies the media.audio.backend preference (settings_from_prefs; neutral name, a no-op on Windows).
 apply_audio_backend_pref :: proc(name: string) {
@@ -36,7 +36,7 @@ backend_video_decoder :: proc(t: Track, prefer_gpu: bool) -> ^Video_Decoder {
 backend_audio_decoder :: proc(t: Track) -> ^Audio_Decoder { return rust_audio_create(t) }
 
 backend_audio_output :: proc(rate: int) -> ^Audio_Output {
-	if Audio_Backend(sync.atomic_load((^u8)(&audio_backend))) == .Cpal && !audio_output_silenced() {
+	if Audio_Backend((^Atomic(u8))(rawptr(&audio_backend)).load(.Acquire)) == .Cpal && !audio_output_silenced() {
 		if o := cpal_audio_open(rate); o != nil { return o }
 	}
 	// No device, cpal failed to open, or the preference asks for silence: let audio go by at the pace of the clock.

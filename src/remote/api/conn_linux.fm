@@ -23,22 +23,22 @@ Conn :: struct {
 connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
 	if _, safe := remote.socket_dir(); !safe { return false }   // (a folder another user could own: never talk there)
 	path := remote.pipe_path(name)
-	deadline := time.tick_add(os.tick_now(), time.Duration(wait_ms) * time.Millisecond)
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(wait_ms) * time.Millisecond)
 	delay := 1
 	for {
 		if s := remote.unix_connect(path); s >= 0 {
 			c.sock, c.open = s, true
 			return true
 		}
-		if os.tick_diff(os.tick_now(), deadline) <= 0 { return false }
-		threads.sleep_milliseconds(i64(time.Duration(delay) * time.Millisecond) / 1_000_000)
+		if time.monotonic_diff(time.monotonic_now(), deadline) <= 0 { return false }
+		threads.sleep(time.Duration(delay) * time.Millisecond)
 		delay = min(delay * 2, 25)
 	}
 }
 
 disconnect :: proc(c: ^Conn) {
 	if c.open { linux.close(c.sock) }
-	collections.array_alloc_destroy(&c.pending)
+	collections.array_destroy(&c.pending)
 	c^ = {}
 }
 
@@ -54,10 +54,10 @@ ready :: proc(s: i32, ev: linux.Fd_Poll_Events, ms: int) -> bool {
 }
 
 write_line :: proc(c: ^Conn, line: string, timeout_ms: int) -> Error {
-	data := transmute([]byte)(strings.concatenate(context.temp_allocator, []string{line, "\n"}) or_else "")
-	deadline := time.tick_add(os.tick_now(), time.Duration(timeout_ms) * time.Millisecond)
+	data := transmute([]byte)(strings.concatenate([]string{line, "\n"}, context.temp_allocator) or_else "")
+	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(timeout_ms) * time.Millisecond)
 	for len(data) > 0 {
-		left := int(time.duration_milliseconds(os.tick_diff(os.tick_now(), deadline)))
+		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
 		if left <= 0 || !ready(c.sock, {.OUT}, left) { return .Timeout }
 		n, err := linux.send(c.sock, data[:min(len(data), 1 << 20)], {.NOSIGNAL, .DONTWAIT})
 		if err == .EINTR || err == .EAGAIN { continue }
@@ -68,21 +68,21 @@ write_line :: proc(c: ^Conn, line: string, timeout_ms: int) -> Error {
 }
 
 // The next line (without its newline), waiting at most until `deadline`.
-read_line :: proc(c: ^Conn, deadline: time.Tick) -> (line: string, err: Error) {
+read_line :: proc(c: ^Conn, deadline: time.Monotonic_Instant) -> (line: string, err: Error) {
 	buf: [64 << 10]byte
 	for {
 		if l, ok := take_line(&c.pending); ok { return l, .None }
-		left := int(time.duration_milliseconds(os.tick_diff(os.tick_now(), deadline)))
+		left := int(time.duration_milliseconds(time.monotonic_diff(time.monotonic_now(), deadline)))
 		if left <= 0 || !ready(c.sock, {.IN}, left) { return "", .Timeout }
 		n, rerr := linux.recv(c.sock, buf[:], {.DONTWAIT})
 		if rerr == .EINTR || rerr == .EAGAIN { continue }
 		if rerr != .NONE || n <= 0 { return "", .Closed }
-		collections.array_alloc_append_slice(&c.pending, buf[:n])
+		collections.append_slice(&c.pending, buf[:n])
 	}
 }
 
 // Removes the socket of a Wren that has ended. A Wren that closes removes its own; one that was killed (`stop` of a
 // throwaway profile, `run` or `start` that gave up) cannot, and its socket stayed in the folder for good.
 channel_forget :: proc(name: string) {
-	linux.unlink(strings.clone_to_cstring(context.temp_allocator, remote.pipe_path(name)))
+	linux.unlink((strings.clone_to_cstring(remote.pipe_path(name), context.temp_allocator) or_else nil))
 }

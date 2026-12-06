@@ -24,14 +24,14 @@ fmt :: #import "std:format"
 
 @(private = "file")
 scripted :: proc(t: ^testing.T, prefs: []string) -> ^e2e.Wren_Process {
-	all := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&all, SCRIPTS_TO_COMPILE_THREADS)
-	collections.array_alloc_append_slice(&all, prefs)
-	p := e2e.launch(t, {profile = e2e.temp_profile(t), prefs = collections.array_alloc_slice(&all), start = {env = NO_SHARED_CACHE}})
+	all := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&all, SCRIPTS_TO_COMPILE_THREADS)
+	collections.append_slice(&all, prefs)
+	p := e2e.launch(t, {profile = e2e.temp_profile(t), prefs = collections.to_slice(&all), start = {env = NO_SHARED_CACHE}})
 	dir := e2e.temp_folder(t)
-	page := fmt.printf_alloc(context.temp_allocator, "%s/page.html", fmt.value(dir))
+	page := fmt.temp("{}/page.html", dir)
 	e2e.write_text(page, PAGE)
-	e2e.write_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(dir), fmt.value(EXTERNAL_SCRIPT)), EXTERNAL_SOURCE)
+	e2e.write_text(fmt.temp("{}/{}", dir, EXTERNAL_SCRIPT), EXTERNAL_SOURCE)
 	_ = api.navigate(p.s, e2e.file_url(page), .Load)
 	got, _ := api.eval(p.s, SCRIPT)
 	testing.expect_value(t, got, SCRIPT_RESULT)
@@ -44,7 +44,7 @@ a_new_profile_runs_scripts_on_the_shipped_code_and_compiles_nothing :: proc(t: ^
 	p := scripted(t, nil)
 	st, _ := api.stats(p.s)
 	m := st.memory
-	testing.expectf(t, m.wasm_shipped_hits == 1 && m.wasm_compiles == 0 && m.wasm_shipped_refused == 0, "the engine from the program: %d taken, %d compiled, %d refused", fmt.value(m.wasm_shipped_hits), fmt.value(m.wasm_compiles), fmt.value(m.wasm_shipped_refused))
+	testing.expectf(t, m.wasm_shipped_hits == 1 && m.wasm_compiles == 0 && m.wasm_shipped_refused == 0, "the engine from the program: {} taken, {} compiled, {} refused", m.wasm_shipped_hits, m.wasm_compiles, m.wasm_shipped_refused)
 }
 
 @(test)
@@ -52,5 +52,5 @@ another_configuration_passes_the_shipped_code_by_and_scripts_run :: proc(t: ^tes
 	p := scripted(t, {OTHER_CONFIGURATION})
 	st, _ := api.stats(p.s)
 	m := st.memory
-	testing.expectf(t, m.wasm_shipped_hits == 0 && m.wasm_compiles == 1 && m.wasm_shipped_refused == 1, "%s", fmt.value(fmt.printf_alloc(context.temp_allocator, "compiled once, however many threads wanted it: %d taken, %d compiled, %d refused", fmt.value(m.wasm_shipped_hits), fmt.value(m.wasm_compiles), fmt.value(m.wasm_shipped_refused))))
+	testing.expectf(t, m.wasm_shipped_hits == 0 && m.wasm_compiles == 1 && m.wasm_shipped_refused == 1, "{}", fmt.temp("compiled once, however many threads wanted it: {} taken, {} compiled, {} refused", m.wasm_shipped_hits, m.wasm_compiles, m.wasm_shipped_refused))
 }

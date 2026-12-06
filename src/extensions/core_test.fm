@@ -45,8 +45,8 @@ test_catalogue_messages :: proc(t: ^testing.T) {
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
 	c: Catalogue
-	c.messages = collections.map_alloc_make(a, string, Message, 4)
-	c.fallback = collections.map_alloc_make(a, string, Message, 4)
+	c.messages = collections.map_make(string, Message, 4, a)
+	c.fallback = collections.map_make(string, Message, 4, a)
 	c.locale = "fr"
 	testing.expect(t, catalogue_parse(`{
 	  // comments are allowed
@@ -78,7 +78,7 @@ test_manifest_localize :: proc(t: ^testing.T) {
 	defer base.arena_destroy(&arena)
 	a := base.arena_allocator(&arena)
 	c: Catalogue
-	c.messages = collections.map_alloc_make(a, string, Message, 4)
+	c.messages = collections.map_make(string, Message, 4, a)
 	_ = catalogue_parse(`{"extName": {"message": "Say \"hi\"\\"}}`, &c.messages, a)
 	out := manifest_localize(`{"name": "__MSG_extName__", "d": "__MSG_absent__"}`, &c, "id")
 	testing.expect_value(t, out, `{"name": "Say \"hi\"\\", "d": ""}`)
@@ -115,49 +115,49 @@ test_package_path_normalize :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		got, ok := package_path_normalize(c.in_, context.temp_allocator)
-		testing.expectf(t, ok == c.ok && (!ok || got == c.out), "%q: %q %v, expected %q %v", fmt.value(c.in_), fmt.value(got), fmt.value(ok), fmt.value(c.out), fmt.value(c.ok))
+		testing.expectf(t, ok == c.ok && (!ok || got == c.out), "{:q}: {:q} {}, expected {:q} {}", c.in_, got, ok, c.out, c.ok)
 	}
 }
 
 @(private = "file")
 temp_package :: proc(name: string) -> string {
-	root := fmt.printf_alloc(context.temp_allocator, "%s/wren_ext_test_%s_%d", fmt.value(os.temp_directory(context.temp_allocator) or_else "."), fmt.value(name), fmt.value(os.get_pid()))
-	_ = os.remove_tree(root)
-	_ = os.make_directory_all_err((strings.concatenate(context.temp_allocator, []string{root, "/sub"}) or_else ""))
+	root := fmt.temp("{}/wren_ext_test_{}_{}", os.temp_directory(context.temp_allocator) or_else ".", name, os.pid())
+	_ = os.remove_all(root)
+	_ = os.make_directory_all((strings.concatenate([]string{root, "/sub"}, context.temp_allocator) or_else ""))
 	return root
 }
 
 @(private = "file")
 put :: proc(root, rel, text: string) {
-	_ = os.write_entire_file((strings.concatenate(context.temp_allocator, []string{root, "/", rel}) or_else ""), transmute([]byte)text)
+	_ = os.write_entire_file((strings.concatenate([]string{root, "/", rel}, context.temp_allocator) or_else ""), transmute([]byte)text)
 }
 
 @(test)
 test_package_index_and_limits :: proc(t: ^testing.T) {
 	root := temp_package("index")
-	defer { _ = os.remove_tree(root) }
+	defer { _ = os.remove_all(root) }
 	put(root, "manifest.json", "{}")
 	put(root, "sub/a.js", "12345")
 	put(root, "sub/b.js", "12345")
 	s := settings_default()
-	files := collections.map_alloc_make(context.temp_allocator, string, File_Entry, 8)
+	files := collections.map_make(string, File_Entry, 8, context.temp_allocator)
 	testing.expect_value(t, package_index_dir(root, &s, &files, context.temp_allocator), Package_Error.None)
 	testing.expect_value(t, files.count, 3)
-	testing.expect(t, collections.map_alloc_has(&files, "sub/a.js"))
+	testing.expect(t, collections.has(&files, "sub/a.js"))
 	data, ok := package_read(root, &files, "sub/a.js", 100, context.temp_allocator)
 	testing.expect(t, ok && string(data) == "12345")
 	_, absent := package_read(root, &files, "sub/c.js", 100, context.temp_allocator)
 	testing.expect(t, !absent)   // (a file not in the index is never read, even if it appears later)
 
 	s.package_max_files = 2
-	few := collections.map_alloc_make(context.temp_allocator, string, File_Entry, 8)
+	few := collections.map_make(string, File_Entry, 8, context.temp_allocator)
 	testing.expect_value(t, package_index_dir(root, &s, &few, context.temp_allocator), Package_Error.Too_Many_Files)
 	s = settings_default()
 	s.package_max_bytes = 8
-	small := collections.map_alloc_make(context.temp_allocator, string, File_Entry, 8)
+	small := collections.map_make(string, File_Entry, 8, context.temp_allocator)
 	testing.expect_value(t, package_index_dir(root, &s, &small, context.temp_allocator), Package_Error.Too_Large)
-	none := collections.map_alloc_make(context.temp_allocator, string, File_Entry, 8)
-	testing.expect_value(t, package_index_dir((strings.concatenate(context.temp_allocator, []string{root, "/absent"}) or_else ""), &s, &none, context.temp_allocator), Package_Error.Not_Found)
+	none := collections.map_make(string, File_Entry, 8, context.temp_allocator)
+	testing.expect_value(t, package_index_dir((strings.concatenate([]string{root, "/absent"}, context.temp_allocator) or_else ""), &s, &none, context.temp_allocator), Package_Error.Not_Found)
 }
 
 // The fixture extension loads as a whole: id from its path, catalogue, localized manifest, background script.
@@ -165,7 +165,7 @@ test_package_index_and_limits :: proc(t: ^testing.T) {
 test_image_load_fixture :: proc(t: ^testing.T) {
 	r := image_load("examples/extensions/hello", settings_default(), "en-US", "")
 	defer load_result_destroy(&r)
-	if !testing.expectf(t, r.image != nil && r.image.ok, "the fixture must load: %s", fmt.value(r.error)) { return }
+	if !testing.expectf(t, r.image != nil && r.image.ok, "the fixture must load: {}", r.error) { return }
 	im := r.image
 	testing.expect(t, id_valid(im.id))
 	testing.expect_value(t, im.id, id_from_path(r.path, context.temp_allocator))
@@ -182,7 +182,7 @@ test_image_load_fixture :: proc(t: ^testing.T) {
 @(test)
 test_image_load_errors :: proc(t: ^testing.T) {
 	root := temp_package("errors")
-	defer { _ = os.remove_tree(root) }
+	defer { _ = os.remove_all(root) }
 	r := image_load(root, settings_default(), "en-US", "")
 	testing.expect(t, r.error != "")   // no manifest.json
 	load_result_destroy(&r)
@@ -234,8 +234,8 @@ test_area_roundtrip :: proc(t: ^testing.T) {
 	defer area_destroy(&b)
 	area_load(&b, text)
 	testing.expect_value(t, b.items.count, 2)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&b.items, "b"), `{"x":[1,2]}`)
-	testing.expect_value(t, collections.map_alloc_get_or_zero(&b.items, "a\tkey"), `"text\nwith escapes"`)
+	testing.expect_value(t, (collections.get(&b.items, "b") or_else {}), `{"x":[1,2]}`)
+	testing.expect_value(t, (collections.get(&b.items, "a\tkey") or_else {}), `"text\nwith escapes"`)
 	testing.expect_value(t, b.bytes, a.bytes)
 	c: Area
 	defer area_destroy(&c)

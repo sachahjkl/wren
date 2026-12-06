@@ -24,7 +24,7 @@ Text_Directive :: struct {
 // One `text=` value; ok false: it does not read as one.
 @(private = "file")
 directive_parse :: proc(value: string) -> (d: Text_Directive, ok: bool) {
-	parts := strings.split_alloc(context.temp_allocator, value, ",")
+	parts := (strings.split(value, ",", context.temp_allocator) or_else nil)
 	first, last := 0, len(parts)
 	if first < last && strings.has_suffix(parts[first], "-") {
 		d.prefix = url.percent_decode(parts[first][:len(parts[first]) - 1])
@@ -49,8 +49,8 @@ Flat_Text :: struct {
 
 @(private = "file")
 flat_text_of :: proc(p: ^Page) -> (f: Flat_Text) {
-	f.text = collections.array_alloc_make(context.temp_allocator, u8, 0)
-	f.at = collections.array_alloc_make(context.temp_allocator, lay.Text_Pos, 0)
+	f.text = collections.array_make(u8, 0, context.temp_allocator)
+	f.at = collections.array_make(lay.Text_Pos, 0, context.temp_allocator)
 	d := p.doc
 	for cur := d.root; cur != base.NIL_HANDLE; cur = dom.next_in_tree(d, cur, d.root) {
 		n := dom.get(d, cur)
@@ -63,8 +63,8 @@ flat_text_of :: proc(p: ^Page) -> (f: Flat_Text) {
 				if f.text.count == 0 || f.text.data[f.text.count - 1] == ' ' { continue }
 				c = ' '
 			} else if c >= 'A' && c <= 'Z' { c += 'a' - 'A' }
-			collections.array_alloc_append(&f.text, c)
-			collections.array_alloc_append(&f.at, lay.Text_Pos{cur, i})
+			collections.array_append(&f.text, c)
+			collections.array_append(&f.at, lay.Text_Pos{cur, i})
 		}
 	}
 	return
@@ -73,15 +73,15 @@ flat_text_of :: proc(p: ^Page) -> (f: Flat_Text) {
 // `s` folded as the text is.
 @(private = "file")
 flat_needle :: proc(s: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]u8)strings.trim_space(s) {
 		switch {
-		case c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f': if b.length > 0 && b.data[b.length - 1] != ' ' { strings.allocator_builder_append_byte(&b, ' ') }
-		case c >= 'A' && c <= 'Z': strings.allocator_builder_append_byte(&b, c + 'a' - 'A')
-		case: strings.allocator_builder_append_byte(&b, c)
+		case c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f': if b.length > 0 && b.buffer[b.length - 1] != ' ' { strings.builder_write_byte(&b, ' ') }
+		case c >= 'A' && c <= 'Z': strings.builder_write_byte(&b, c + 'a' - 'A')
+		case: strings.builder_write_byte(&b, c)
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // The passage of `d` in `text`: its first bytes and past its last. The end of `start` and of `end` are at word boundaries or not: the directive says what it says.
@@ -119,21 +119,21 @@ text_directive_apply :: proc(p: ^Page) -> (first: lay.Text_Pos, found: bool) {
 	if i < 0 { return }
 	cut := strings.index_string(href[i:], DIRECTIVE_DELIMITER)
 	if cut < 0 { return }
-	directive := strings.clone_or_empty(context.temp_allocator, href[i + cut + len(DIRECTIVE_DELIMITER):])
-	_ = set_document_url(p, strings.clone_or_empty(context.temp_allocator, href[:i + cut]))
+	directive := (strings.clone(href[i + cut + len(DIRECTIVE_DELIMITER):], context.temp_allocator) or_else "")
+	_ = set_document_url(p, (strings.clone(href[:i + cut], context.temp_allocator) or_else ""))
 	if page_top(p) != p || p.styled == nil { return }
 	js_layout_now(p)
 	flat := flat_text_of(p)
-	text := string(collections.array_alloc_slice(&flat.text))
-	ranges := collections.array_alloc_make(context.temp_allocator, [2]lay.Text_Pos, 0)
-	for piece in strings.split_alloc(context.temp_allocator, directive, "&") {
+	text := string(collections.array_to_slice(&flat.text))
+	ranges := collections.array_make([2]lay.Text_Pos, 0, context.temp_allocator)
+	for piece in (strings.split(directive, "&", context.temp_allocator) or_else nil) {
 		if !strings.has_prefix(piece, TEXT_PREFIX) { continue }
 		d := directive_parse(piece[len(TEXT_PREFIX):]) or_continue
 		lo, hi := directive_find(text, d) or_continue
 		last := flat.at.data[hi - 1]
-		collections.array_alloc_append(&ranges, [2]lay.Text_Pos{flat.at.data[lo], {last.node, last.offset + 1}})
+		collections.array_append(&ranges, [2]lay.Text_Pos{flat.at.data[lo], {last.node, last.offset + 1}})
 	}
-	marks_set(p, .Target_Text, collections.array_alloc_slice(&ranges))
+	marks_set(p, .Target_Text, collections.array_to_slice(&ranges))
 	if ranges.count == 0 { return }
 	return ranges.data[0][0], true
 }

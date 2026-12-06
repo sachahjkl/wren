@@ -312,7 +312,7 @@ js_parse_destructuring_element :: proc(s: ^Parse_State, tok: int, is_arg: bool, 
 			js_parse_error(s, "too complicated destructuring expression")
 			return -1
 		}
-		bc := collections.array_alloc_slice(&s.cur_func.byte_code)
+		bc := collections.to_slice(&s.cur_func.byte_code)
 		for i in start_addr ..< assign_addr {bc[i] = u8(O(.nop))}
 		s.cur_func.label_slots.data[label_parse].ref_count -= 1
 	}
@@ -595,9 +595,9 @@ js_parse_postfix_expr :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 					fd.byte_code.data[fd.last_opcode_pos] = u8(O(.get_field2))
 					drop_count = 2
 				case OP_get_field_opt_chain:
-					opt_chain_label := int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 4 + 1))
+					opt_chain_label := int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 4 + 1))
 					fd.byte_code.data[fd.last_opcode_pos] = u8(O(.get_field2))
-					_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos + 1 + 4)
+					_ = collections.resize(&fd.byte_code, fd.last_opcode_pos + 1 + 4)
 					next_label := emit_goto(s, O(.goto), -1)
 					emit_label(s, opt_chain_label)
 					emit_op(s, O(.undefined))
@@ -611,9 +611,9 @@ js_parse_postfix_expr :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 					fd.byte_code.data[fd.last_opcode_pos] = u8(O(.get_array_el2))
 					drop_count = 2
 				case OP_get_array_el_opt_chain:
-					opt_chain_label := int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 1))
+					opt_chain_label := int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 1))
 					fd.byte_code.data[fd.last_opcode_pos] = u8(O(.get_array_el2))
-					_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos + 1)
+					_ = collections.resize(&fd.byte_code, fd.last_opcode_pos + 1)
 					next_label := emit_goto(s, O(.goto), -1)
 					emit_label(s, opt_chain_label)
 					emit_op(s, O(.undefined))
@@ -621,8 +621,8 @@ js_parse_postfix_expr :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 					drop_count = 2
 					opcode = O(.get_array_el)
 				case OP_scope_get_var:
-					name := Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-					scope := int(get_u16(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 5))
+					name := Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+					scope := int(get_u16(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 5))
 					if name == A_eval && call_type == .normal && !has_optional_chain {
 						opcode = O(.eval)
 					} else {
@@ -797,8 +797,8 @@ js_parse_postfix_expr :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 				emit_op(s, O(.get_super_value))
 			} else if get_prev_opcode(fd) == O(.push_atom_value) {
 				// a["b"] is a.b: no atom to find at each run, and a site for the JIT (what an obfuscator writes)
-				name := Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-				_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+				name := Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+				_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 				emit_op(s, O(.get_field))
 				emit_atom(s, name)
 			} else {
@@ -828,10 +828,10 @@ js_parse_delete :: proc(s: ^Parse_State) -> bool {
 	case O(.get_field), OP_get_field_opt_chain:
 		opt_chain_label := -1
 		if opcode == OP_get_field_opt_chain {
-			opt_chain_label = int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 4 + 1))
+			opt_chain_label = int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 4 + 1))
 		}
-		name := Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		name := Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		emit_push_const(s, atom_to_string(s.atoms, name), true)
 		emit_op(s, O(.delete_))
 		if opt_chain_label >= 0 {
@@ -843,12 +843,12 @@ js_parse_delete :: proc(s: ^Parse_State) -> bool {
 		}
 		fd.last_opcode_pos = -1
 	case O(.get_array_el):
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		fd.last_opcode_pos = -1
 		emit_op(s, O(.delete_))
 	case OP_get_array_el_opt_chain:
-		opt_chain_label := int(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 1))
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		opt_chain_label := int(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1 + 1))
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		emit_op(s, O(.delete_))
 		next_label := emit_goto(s, O(.goto), -1)
 		emit_label(s, opt_chain_label)
@@ -857,7 +857,7 @@ js_parse_delete :: proc(s: ^Parse_State) -> bool {
 		emit_label(s, next_label)
 		fd.last_opcode_pos = -1
 	case OP_scope_get_var:
-		name := Atom(get_u32(collections.array_alloc_slice(&fd.byte_code), fd.last_opcode_pos + 1))
+		name := Atom(get_u32(collections.to_slice(&fd.byte_code), fd.last_opcode_pos + 1))
 		if name == A_this || name == A_new_target {
 			emit_op(s, O(.drop))
 			emit_op(s, O(.push_true))
@@ -869,7 +869,7 @@ js_parse_delete :: proc(s: ^Parse_State) -> bool {
 	case OP_scope_get_private_field:
 		return js_parse_error(s, "cannot delete a private class field")
 	case O(.get_super_value):
-		_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+		_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 		fd.last_opcode_pos = -1
 		emit_op(s, O(.throw_error))
 		emit_atom(s, JS_ATOM_NULL)
@@ -1251,7 +1251,7 @@ js_parse_assign_expr2 :: proc(s: ^Parse_State, parse_flags: int) -> bool {
 		if get_lvalue(s, &opcode, &scope, &name, &label, nil, op != '=', op) {return true}
 		if op == '=' && opcode == O(.get_array_el) {
 			fd := s.cur_func
-			_ = collections.array_alloc_resize(&fd.byte_code, fd.last_opcode_pos)
+			_ = collections.resize(&fd.byte_code, fd.last_opcode_pos)
 			fd.last_opcode_pos = -1
 			emit_op(s, O(.swap))
 			emit_op(s, O(.dup))

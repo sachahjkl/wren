@@ -9,6 +9,7 @@
 // format is a straight copy) and converts on demand (to RGBA for drawing, between YUV planes for copyTo of another
 // format). A frame built from a canvas / image is RGBA; one built from the media decoder keeps its I420 / NV12 planes.
 
+#import "base:intrinsics"
 mem :: #import "std:memory"
 #import "wb:media"
 #import "std:os"
@@ -136,7 +137,7 @@ frame_pixels_alloc :: proc(p: ^Page, format: Frame_Format, coded_w, coded_h: int
 	total, strides, offsets, n := frame_layout(format, coded_w, coded_h)
 	if total <= 0 || total > limit { return }
 	if p.held + total > p.settings.max_fetch_bytes { return }
-	fp.pix = mem.allocator_make_slice(context.allocator, u8, total)
+	fp.pix = (mem.make_slice(u8, total, context.allocator) or_else nil)
 	fp.format = format
 	fp.coded_w, fp.coded_h = coded_w, coded_h
 	fp.vis_x, fp.vis_y, fp.vis_w, fp.vis_h = 0, 0, coded_w, coded_h
@@ -150,7 +151,7 @@ frame_pixels_alloc :: proc(p: ^Page, format: Frame_Format, coded_w, coded_h: int
 frame_pixels_free :: proc(p: ^Page, fp: ^Video_Pixels) {
 	if fp.pix != nil {
 		if !p.closed { p.held -= len(fp.pix) }
-		mem.allocator_free_slice(context.allocator, fp.pix)
+		mem.free_slice(fp.pix, context.allocator)
 		fp.pix = nil
 	}
 	fp^ = {}
@@ -390,7 +391,7 @@ frame_copy_to :: proc(fp: ^Video_Pixels, dst: []u8, format: Frame_Format, rect_x
 		if stride == rect_w * 4 && off + rect_w * rect_h * 4 <= len(dst) {
 			frame_to_rgba(fp, dst[off:], bgr, opaque)
 		} else {
-			tmp := mem.allocator_make_slice(context.temp_allocator, u8, rect_w * rect_h * 4)
+			tmp := (mem.make_slice(u8, rect_w * rect_h * 4, context.temp_allocator) or_else nil)
 			frame_to_rgba(fp, tmp, bgr, opaque)
 			for y in 0 ..< rect_h { copy(dst[off + y * stride:][:rect_w * 4], tmp[y * rect_w * 4:][:rect_w * 4]) }
 		}
@@ -411,7 +412,7 @@ frame_copy_to :: proc(fp: ^Video_Pixels, dst: []u8, format: Frame_Format, rect_x
 		for r in 0 ..< rows {
 			src_y := rect_y / planes[i].sub_y + r
 			src := fp.pix[fp.offsets[i] + src_y * src_stride + src_x:]
-			mem.copy_mem(&dst[layout[i].offset + r * dst_stride], &src[0], row_bytes)
+			intrinsics.mem_copy(&dst[layout[i].offset + r * dst_stride], &src[0], row_bytes)
 		}
 	}
 	return true
@@ -423,7 +424,7 @@ frame_pixels_clone :: proc(p: ^Page, src: ^Video_Pixels) -> (fp: Video_Pixels, o
 	fp.pix = nil
 	limit := p.settings.webcodecs.max_frame_bytes
 	if len(src.pix) > limit || p.held + len(src.pix) > p.settings.max_fetch_bytes { return Video_Pixels{}, false }
-	fp.pix = mem.allocator_make_slice(context.allocator, u8, len(src.pix))
+	fp.pix = (mem.make_slice(u8, len(src.pix), context.allocator) or_else nil)
 	copy(fp.pix, src.pix)
 	p.held += len(fp.pix)
 	return fp, true

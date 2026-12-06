@@ -20,7 +20,7 @@ fmt :: #import "std:format"
 
 @(private = "file")
 open :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^e2e.Session {
-	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, prefs = prefs, url = e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/examples/site/scroll_driven_probe.html", fmt.value(e2e.repo_root())))}, loc)
+	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, prefs = prefs, url = e2e.file_url(fmt.temp("{}/examples/site/scroll_driven_probe.html", e2e.repo_root()))}, loc)
 	e2e.wait_idle(s)
 	e2e.wait_frames(s)
 	return s
@@ -29,22 +29,22 @@ open :: proc(t: ^testing.T, prefs: []string = nil, loc := #caller_location) -> ^
 @(private = "file")
 number :: proc(s: ^e2e.Session, js: string, loc := #caller_location) -> f64 {
 	text := e2e.eval(s, js, loc = loc)
-	text = strings.trim_suffix(strings.trim_cutset(text, "\""), "px")
+	text = strings.trim_suffix(strings.trim(text, "\""), "px")
 	v, ok := strconv.parse_f64(text)
-	testing.expectf(s.t, ok, "%s is a number, not %q", fmt.value(js), fmt.value(text), loc = loc)
+	testing.expectf(s.t, ok, "{} is a number, not {:q}", js, text, loc = loc)
 	return v
 }
 
 @(private = "file")
 scroll_to :: proc(s: ^e2e.Session, y: int, loc := #caller_location) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "window.scrollTo(0, %d); 1", fmt.value(y)), loc = loc)
+	e2e.eval(s, fmt.temp("window.scrollTo(0, {}); 1", y), loc = loc)
 	e2e.wait_frames(s, loc = loc)
 	e2e.wait_frames(s, loc = loc)
 }
 
 @(private = "file")
 near :: proc(t: ^testing.T, got, want: f64, what: string, loc := #caller_location) {
-	testing.expectf(t, abs(got - want) <= WITHIN_PX, "%s: %v, not %v", fmt.value(what), fmt.value(got), fmt.value(want), loc = loc)
+	testing.expectf(t, abs(got - want) <= WITHIN_PX, "{}: {}, not {}", what, got, want, loc = loc)
 }
 
 // The width of the bar (0 to 600px), a transform and an opacity, at the top, half way and at the end of the document.
@@ -113,7 +113,7 @@ scripts_see_the_timelines :: proc(t: ^testing.T) {
 	near(t, number(s, "bar.getAnimations()[0].currentTime.value"), 25, "its current time")
 	testing.expect_value(t, e2e.eval(s, "post.getAnimations()[0].timeline instanceof ViewTimeline"), "true")
 	testing.expect_value(t, e2e.eval(s, "post.getAnimations()[0].timeline.subject === post"), "true")
-	testing.expect_value(t, e2e.eval(s, "new ViewTimeline({subject: post}).startOffset.value"), fmt.printf_alloc(context.temp_allocator, "%v", fmt.value(1500 - int(number(s, "innerHeight")))))
+	testing.expect_value(t, e2e.eval(s, "new ViewTimeline({subject: post}).startOffset.value"), fmt.temp("{}", 1500 - int(number(s, "innerHeight"))))
 }
 
 // A named timeline: on an ancestor's sibling through timeline-scope; none: no effect.
@@ -184,11 +184,11 @@ follows_the_wheel :: proc(t: ^testing.T, prefs: []string) {
 	near(t, number(s, "getComputedStyle(fade).opacity * 100"), 100, "opaque at the top")
 	corner := e2e.box_model(s, "#sticky").window   // (the pictures are of the window; the box is held at its inset from the page's corner)
 	ox, oy := int(corner.x) - STICKY_LEFT, int(corner.y) - STICKY_TOP
-	notches := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	collections.array_alloc_append(&notches, e2e.busy_capture())
-	for _ in 0 ..< NOTCHES { collections.array_alloc_append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
-	collections.array_alloc_append(&notches, e2e.busy_capture())
-	shots := while_held(s, &short, collections.array_alloc_slice(&notches))
+	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	collections.append(&notches, e2e.busy_capture())
+	for _ in 0 ..< NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	collections.append(&notches, e2e.busy_capture())
+	shots := while_held(s, &short, collections.to_slice(&notches))
 	near(t, number(s, "scrolled_in_task"), 0, "the task saw no scroll")
 	testing.expect_value(t, e2e.eval(s, "width_in_task"), "0px")
 	e2e.wait_frames(s)
@@ -199,14 +199,14 @@ follows_the_wheel :: proc(t: ^testing.T, prefs: []string) {
 
 	before, after := shots[0], shots[1]
 	x0, x1 := left_of(before, oy + ROW_SLIDE, SLIDE_COLOR) - ox, left_of(after, oy + ROW_SLIDE, SLIDE_COLOR) - ox
-	testing.expectf(t, x0 == 0, "the slide at its start: %d", fmt.value(x0))
-	testing.expectf(t, abs(f64(x1) - SLIDE_PX * p) <= SHOWN_WITHIN_PX, "the slide follows under the task: x %d, the scroll puts it at %v", fmt.value(x1), fmt.value(SLIDE_PX * p))
+	testing.expectf(t, x0 == 0, "the slide at its start: {}", x0)
+	testing.expectf(t, abs(f64(x1) - SLIDE_PX * p) <= SHOWN_WITHIN_PX, "the slide follows under the task: x {}, the scroll puts it at {}", x1, SLIDE_PX * p)
 	// the fade: white shows through its green; the tint: red gives way to blue
 	fade, tint := e2e.pixel(after, ox + FADE_X, oy + ROW_FADE), e2e.pixel(after, ox + TINT_X, oy + ROW_TINT)
-	testing.expectf(t, abs(f64(fade.r) - 255 * p) <= SHOWN_WITHIN_LEVEL, "the fade follows under the task: red %d, the scroll says %v", fmt.value(fade.r), fmt.value(255 * p))
-	testing.expectf(t, abs(f64(tint.b) - 255 * p) <= SHOWN_WITHIN_LEVEL, "the tint follows under the task: blue %d, the scroll says %v", fmt.value(tint.b), fmt.value(255 * p))
+	testing.expectf(t, abs(f64(fade.r) - 255 * p) <= SHOWN_WITHIN_LEVEL, "the fade follows under the task: red {}, the scroll says {}", fade.r, 255 * p)
+	testing.expectf(t, abs(f64(tint.b) - 255 * p) <= SHOWN_WITHIN_LEVEL, "the tint follows under the task: blue {}, the scroll says {}", tint.b, 255 * p)
 	// the sticky box stays where its inset holds it
-	testing.expectf(t, top_of(after, ox + STICKY_X, STICKY_COLOR) == oy + STICKY_TOP, "a sticky box holds under the wheel: y %d", fmt.value(top_of(after, ox + STICKY_X, STICKY_COLOR) - oy))
+	testing.expectf(t, top_of(after, ox + STICKY_X, STICKY_COLOR) == oy + STICKY_TOP, "a sticky box holds under the wheel: y {}", top_of(after, ox + STICKY_X, STICKY_COLOR) - oy)
 	// the page's turn: the same values
 	near(t, number(s, "new DOMMatrix(getComputedStyle(slide).transform).m41"), f64(x1), "the page's turn goes on from there")
 }
@@ -253,11 +253,11 @@ layout_values_of_a_timeline_follow_the_wheel_under_a_task :: proc(t: ^testing.T)
 	short := false
 	corner := e2e.box_model(s, "#sticky").window
 	ox, oy := int(corner.x) - STICKY_LEFT, int(corner.y) - STICKY_TOP
-	notches := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	collections.array_alloc_append(&notches, e2e.busy_capture())
-	for _ in 0 ..< NOTCHES { collections.array_alloc_append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
-	collections.array_alloc_append(&notches, e2e.busy_capture())
-	shots := while_held(s, &short, collections.array_alloc_slice(&notches))
+	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	collections.append(&notches, e2e.busy_capture())
+	for _ in 0 ..< NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	collections.append(&notches, e2e.busy_capture())
+	shots := while_held(s, &short, collections.to_slice(&notches))
 	testing.expect_value(t, e2e.eval(s, "width_in_task"), "0px")
 	e2e.wait_frames(s)
 	e2e.wait_frames(s)
@@ -266,10 +266,10 @@ layout_values_of_a_timeline_follow_the_wheel_under_a_task :: proc(t: ^testing.T)
 	before, after := shots[0], shots[1]
 	testing.expectf(t, run_right(before, oy + ROW_BAR, ox, BAR_COLOR) == 0, "the bar starts empty")
 	bar := run_right(after, oy + ROW_BAR, ox, BAR_COLOR)
-	testing.expectf(t, abs(f64(bar) - BAR_PX * p) <= SHOWN_WITHIN_PX, "the bar's width follows under the task: %d, the scroll says %v", fmt.value(bar), fmt.value(BAR_PX * p))
+	testing.expectf(t, abs(f64(bar) - BAR_PX * p) <= SHOWN_WITHIN_PX, "the bar's width follows under the task: {}, the scroll says {}", bar, BAR_PX * p)
 	head := run_down(after, ox + HEAD_X, oy + HEAD_TOP, HEAD_BG)
 	want := HEAD_FROM + (HEAD_TO - HEAD_FROM) * p
-	testing.expectf(t, abs(f64(head) - want) <= SHOWN_WITHIN_PX, "the header's height follows under the task: %d, the scroll says %v", fmt.value(head), fmt.value(want))
+	testing.expectf(t, abs(f64(head) - want) <= SHOWN_WITHIN_PX, "the header's height follows under the task: {}, the scroll says {}", head, want)
 	near(t, number(s, "parseFloat(getComputedStyle(bar).width)"), f64(bar), "the page's turn goes on from there")
 }
 
@@ -294,10 +294,10 @@ a_colour_and_what_inherits_it_go_on_under_a_task :: proc(t: ^testing.T) {
 	from := number(s, "ink_from")
 	for shot, i in shots {
 		p := (from + at[i]) / INK_MS
-		testing.expectf(t, p < 1, "the second picture falls inside the animation: %v ms", fmt.value(from + at[i]))
+		testing.expectf(t, p < 1, "the second picture falls inside the animation: {} ms", from + at[i])
 		c := e2e.pixel(shot, ox + INK_X, oy + INK_ROW)
 		red, blue := 255 * (1 - p), 255 * p
-		testing.expectf(t, abs(f64(c.r) - red) <= INK_WITHIN_LEVEL && abs(f64(c.b) - blue) <= INK_WITHIN_LEVEL, "the inherited colour under the task, %v ms in: red %d blue %d, the clock says %.1f and %.1f", fmt.value(from + at[i]), fmt.value(c.r), fmt.value(c.b), fmt.value(red), fmt.value(blue))
+		testing.expectf(t, abs(f64(c.r) - red) <= INK_WITHIN_LEVEL && abs(f64(c.b) - blue) <= INK_WITHIN_LEVEL, "the inherited colour under the task, {} ms in: red {} blue {}, the clock says {:.1f} and {:.1f}", from + at[i], c.r, c.b, red, blue)
 	}
 }
 
@@ -328,10 +328,10 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 	corner := e2e.box_model(s, "#sticky").window
 	ox, oy := int(corner.x) - STICKY_LEFT, int(corner.y) - STICKY_TOP
 	e2e.eval(s, "window.mutate = true; 1")
-	notches := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	for _ in 0 ..< NOTCHES { collections.array_alloc_append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
-	collections.array_alloc_append(&notches, e2e.busy_capture())
-	shots := while_held(s, &short, collections.array_alloc_slice(&notches))
+	notches := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	for _ in 0 ..< NOTCHES { collections.append(&notches, e2e.busy_wheel(s, 1, WHEEL_AT)) }
+	collections.append(&notches, e2e.busy_capture())
+	shots := while_held(s, &short, collections.to_slice(&notches))
 	testing.expectf(t, run_right(shots[0], oy + ROW_BAR, ox, BAR_COLOR) == 0, "the bar stays as it was painted")
 	testing.expect_value(t, e2e.eval(s, "document.querySelector('#head').textContent"), "changed")
 }
@@ -339,7 +339,7 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 @(private = "file") PERF_NOTCH :: 0.25         // a quarter of a notch at every frame
 @(private = "file") PERF_STEPS :: 240
 @(private = "file") PERF_FRAMES :: 600
-@(private = "file") PERF_OUT :: "build/scroll_driven_frames_%d.tsv"
+@(private = "file") PERF_OUT :: "build/scroll_driven_frames_{}.tsv"
 @(private = "file") PERF_TASKS_MS :: [3]int{50, 200, 500}
 @(private = "file") PERF_BAR_ROW :: 2
 @(private = "file") PERF_HEADER_X :: 6   // inside the reading bar; inside the header, left of what it holds
@@ -350,7 +350,7 @@ a_task_that_changes_the_document_stops_the_layout_values :: proc(t: ^testing.T) 
 @(test)
 the_demo_frame_by_frame_under_tasks :: proc(t: ^testing.T) {
 	if base.perf_skip("scroll-driven animations frame by frame") { return }
-	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.printf_alloc(context.temp_allocator, "%s/examples/site/scroll_driven.html", fmt.value(e2e.repo_root())))})
+	s := e2e.start(t, {pixels = true, size = SIZE, dpi = e2e.DPI_ONE, url = e2e.file_url(fmt.temp("{}/examples/site/scroll_driven.html", e2e.repo_root()))})
 	e2e.wait_load(s)
 	e2e.wait_frames(s)
 	for ms in PERF_TASKS_MS { measure_tasks(t, s, ms) }
@@ -358,23 +358,23 @@ the_demo_frame_by_frame_under_tasks :: proc(t: ^testing.T) {
 
 @(private = "file")
 measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
-	e2e.eval(s, fmt.printf_alloc(context.temp_allocator, "document.getElementById('load').value = '%d'; window.scrollTo(0, 0); 1", fmt.value(task_ms)))
+	e2e.eval(s, fmt.temp("document.getElementById('load').value = '{}'; window.scrollTo(0, 0); 1", task_ms))
 	e2e.wait_frames(s)
 	corner := e2e.box_model(s, "#bar").window
 	ox, oy := int(corner.x), int(corner.y)
 	range_px := number(s, "document.documentElement.scrollHeight - innerHeight")
 	width := number(s, "innerWidth")
-	steps := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	for _ in 0 ..< PERF_STEPS { collections.array_alloc_append(&steps, e2e.busy_wheel(s, PERF_NOTCH, WHEEL_AT)) }
+	steps := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	for _ in 0 ..< PERF_STEPS { collections.append(&steps, e2e.busy_wheel(s, PERF_NOTCH, WHEEL_AT)) }
 	context = s.ctx
 	browser.control_timeline_start(s.app, 1, PERF_FRAMES, every = true)
-	e2e.while_busy(s, collections.array_alloc_slice(&steps))
+	e2e.while_busy(s, collections.to_slice(&steps))
 	e2e.wait_until_plain(s, proc(s: ^e2e.Session) -> bool { return e2e.busy_left(s) == 0 }, "the steps taken")
 	browser.timeline_end(s.app)
 	defer browser.timeline_free(&s.app.remote.tl)
-	frames := collections.array_alloc_slice(&s.app.remote.tl.frames)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "%v\n", fmt.value("frame\tms\tgap_ms\tchrome\tscroll\tbar_px\tbar_wanted\theader_px"))
+	frames := collections.to_slice(&s.app.remote.tl.frames)
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "{}\n", "frame\tms\tgap_ms\tchrome\tscroll\tbar_px\tbar_wanted\theader_px")
 	worst_gap, worst_lag, lag_sum, chrome, moved, last_ms := 0.0, 0.0, 0.0, 0, 0, 0.0
 	last_bar := -1
 	for f, i in frames {
@@ -394,7 +394,7 @@ measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
 		wanted := width * f64(f.scroll) / range_px
 		gap := i > 0 ? f.ms - last_ms : 0
 		last_ms = f.ms
-		fmt.printf_builder(&b, "%d\t%.1f\t%.1f\t%v\t%.0f\t%d\t%.0f\t%d\n", fmt.value(f.n), fmt.value(f.ms), fmt.value(gap), fmt.value(f.nested), fmt.value(f.scroll), fmt.value(bar), fmt.value(wanted), fmt.value(header))
+		fmt.write(&b, "{}\t{:.1f}\t{:.1f}\t{}\t{:.0f}\t{}\t{:.0f}\t{}\n", f.n, f.ms, gap, f.nested, f.scroll, bar, wanted, header)
 		worst_gap = max(worst_gap, gap)
 		worst_lag = max(worst_lag, abs(f64(bar) - wanted))
 		lag_sum += abs(f64(bar) - wanted)
@@ -402,22 +402,22 @@ measure_tasks :: proc(t: ^testing.T, s: ^e2e.Session, task_ms: int) {
 		if bar != last_bar { moved += 1 }
 		last_bar = bar
 	}
-	_ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, PERF_OUT, fmt.value(task_ms)), transmute([]u8)strings.allocator_builder_to_string(&b))
+	_ = os.write_entire_file(fmt.temp(PERF_OUT, task_ms), transmute([]u8)strings.to_string(&b))
 	span := len(frames) > 1 ? frames[len(frames) - 1].ms - frames[0].ms : 0
 	tab := browser.current_tab(s.app)
-	_ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "the demo under %d ms tasks: %d frames in %.0f ms (%.1f a second), %d made under a task, %d with a new width of the bar; worst gap %.1f ms, the bar %.1f px at worst and %.1f px on average from where the scroll puts it; a whole layout %.2f ms, the last one made in a chrome frame %.2f ms\n", fmt.value(task_ms), fmt.value(len(frames)), fmt.value(span), fmt.value(f64(len(frames)) * 1000 / max(span, 1)), fmt.value(chrome), fmt.value(moved), fmt.value(worst_gap), fmt.value(worst_lag), fmt.value(lag_sum / f64(max(len(frames), 1))), fmt.value(tab.full_layout_ms), fmt.value(tab.shown.ms)))
+	_ = os.write_standard_output(fmt.temp("the demo under {} ms tasks: {} frames in {:.0f} ms ({:.1f} a second), {} made under a task, {} with a new width of the bar; worst gap {:.1f} ms, the bar {:.1f} px at worst and {:.1f} px on average from where the scroll puts it; a whole layout {:.2f} ms, the last one made in a chrome frame {:.2f} ms\n", task_ms, len(frames), span, f64(len(frames)) * 1000 / max(span, 1), chrome, moved, worst_gap, worst_lag, lag_sum / f64(max(len(frames), 1)), tab.full_layout_ms, tab.shown.ms))
 }
 
 // While the task holds the thread, then the page takes the scroll: the pictures of the capture steps.
 @(private = "file")
 while_held :: proc(s: ^e2e.Session, short: ^bool, steps: []e2e.Busy_Step, hold: string = "hold()", loc := #caller_location) -> []e2e.Image {
 	short^ = !short^
-	all := collections.array_alloc_make(context.temp_allocator, e2e.Busy_Step, 0)
-	collections.array_alloc_append_slice(&all, steps)
-	collections.array_alloc_append(&all, e2e.busy_resize(short^ ? SHORTER : SIZE))
+	all := collections.array_make(e2e.Busy_Step, 0, context.temp_allocator)
+	collections.append_slice(&all, steps)
+	collections.append(&all, e2e.busy_resize(short^ ? SHORTER : SIZE))
 	e2e.wait_frames(s, loc = loc)
 	e2e.eval(s, hold, loc = loc)
-	e2e.while_busy(s, collections.array_alloc_slice(&all), loc)
+	e2e.while_busy(s, collections.to_slice(&all), loc)
 	e2e.wait_js(s, "window.released === true", loc = loc)
 	testing.expectf(s.t, e2e.busy_left(s, loc) == 0, "every step was taken under the task", loc = loc)
 	return e2e.busy_shots(s, loc)

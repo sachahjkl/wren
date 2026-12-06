@@ -52,45 +52,45 @@ asan_prepare :: proc(log: string) -> ^Asan_Tools {
 	if a.ready { return a }
 	a.ready = true
 	text, code := tooling.capture({VSWHERE, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"})
-	if code != 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "vswhere: %s\n", fmt.value(text))); a.failed = true; return a }
+	if code != 0 { tooling.say(log, fmt.temp("vswhere: {}\n", text)); a.failed = true; return a }
 	vs := strings.trim_space(text)
-	tools_dir := fmt.printf_alloc(context.temp_allocator, "%s/VC/Tools/MSVC", fmt.value(vs))
-	entries, err := os.read_directory_entries_err(context.temp_allocator, tools_dir)
-	if err != .None || len(entries) == 0 { tooling.say(log, fmt.printf_alloc(context.temp_allocator, "no MSVC in %s\n", fmt.value(tools_dir))); a.failed = true; return a }
+	tools_dir := fmt.temp("{}/VC/Tools/MSVC", vs)
+	entries, err := os.read_directory(tools_dir, context.temp_allocator)
+	if err != .None || len(entries) == 0 { tooling.say(log, fmt.temp("no MSVC in {}\n", tools_dir)); a.failed = true; return a }
 	slice.sort_by(entries, proc(x, y: os.File_Info) -> bool { return x.name > y.name })
 	msvc := entries[0].fullpath
-	a.link = fmt.printf_alloc(context.allocator, "%s/bin/Hostx64/x64/link.exe", fmt.value(msvc))
-	a.runtime_lib = fmt.printf_alloc(context.allocator, "%s/lib/x64/clang_rt.asan_dynamic-x86_64.lib", fmt.value(msvc))
-	a.thunk_lib = fmt.printf_alloc(context.allocator, "%s/lib/x64/clang_rt.asan_dynamic_runtime_thunk-x86_64.lib", fmt.value(msvc))
-	dll := fmt.printf_alloc(context.temp_allocator, "%s/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll", fmt.value(msvc))
-	if !os.path_exists(dll) {
+	a.link = fmt.to_string("{}/bin/Hostx64/x64/link.exe", msvc)
+	a.runtime_lib = fmt.to_string("{}/lib/x64/clang_rt.asan_dynamic-x86_64.lib", msvc)
+	a.thunk_lib = fmt.to_string("{}/lib/x64/clang_rt.asan_dynamic_runtime_thunk-x86_64.lib", msvc)
+	dll := fmt.temp("{}/bin/Hostx64/x64/clang_rt.asan_dynamic-x86_64.dll", msvc)
+	if !os.exists(dll) {
 		tooling.say(log, "SKIP MSVC has no AddressSanitizer runtime (the \"C++ AddressSanitizer\" component of Visual Studio): nothing checked\n")
 		a.skip = true
 		return a
 	}
-	_ = os.make_directory_all_err(ASAN_DIR)
-	if content, rerr := read_file_bytes(context.temp_allocator, dll); rerr == .None { _ = os.write_entire_file(fmt.printf_alloc(context.temp_allocator, "%s/clang_rt.asan_dynamic-x86_64.dll", fmt.value(ASAN_DIR)), content) }
+	_ = os.make_directory_all(ASAN_DIR)
+	if content, rerr := read_file_bytes(context.temp_allocator, dll); rerr == .None { _ = os.write_entire_file(fmt.temp("{}/clang_rt.asan_dynamic-x86_64.dll", ASAN_DIR), content) }
 	copy_d3d12_test_dlls(ASAN_DIR)
 	plan := tooling.formula_build_plan({
 		pkg         = "src/browser",
-		out         = fmt.printf_alloc(context.temp_allocator, "%s/browser_flags.exe", fmt.value(ASAN_DIR)),
+		out         = fmt.temp("{}/browser_flags.exe", ASAN_DIR),
 		target      = "windows",
 		link_native = true,
 		link_lexbor = true,
 	}, context.temp_allocator)
-	libs := collections.array_alloc_make(context.allocator, string, len(plan.link_cmd))
-	seen := collections.map_alloc_make(context.temp_allocator, string, bool, 64)
+	libs := collections.array_make(string, len(plan.link_cmd), context.allocator)
+	seen := collections.map_make(string, bool, 64, context.temp_allocator)
 	for tok in plan.link_cmd {
 		if strings.has_suffix(tok, ".lib") && !strings.contains(tok, "clang_rt") {
 			lib := dynamic_crt(tok)
-			if !collections.map_alloc_has(&seen, lib) {
-				collections.map_alloc_set(&seen, lib, true)
-				collections.array_alloc_append(&libs, strings.clone_or_empty(context.allocator, lib))
+			if !collections.has(&seen, lib) {
+				collections.set(&seen, lib, true)
+				collections.append(&libs, (strings.clone(lib, context.allocator) or_else ""))
 			}
 		}
 	}
 	if libs.count == 0 { tooling.say(log, "FAIL cannot read the browser's libraries from formula_build_plan\n"); a.failed = true; return a }
-	a.libs = collections.array_alloc_slice(&libs)
+	a.libs = collections.to_slice(&libs)
 	return a
 }
 
@@ -107,23 +107,23 @@ dynamic_crt :: proc(lib: string) -> string {
 
 // Compiles `path` with Formula (`--emit-obj --target windows`), links it with the dynamic ASan and C runtimes: the executable, or "".
 asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string, extra: []string, subsystem: string, tools: ^Asan_Tools) -> string {
-	objects := fmt.printf_alloc(context.temp_allocator, "%s/obj_%s", fmt.value(ASAN_DIR), fmt.value(name))
-	_ = os.remove_tree(objects)
-	_ = os.make_directory_all_err(objects)
-	program := fmt.printf_alloc(context.temp_allocator, "%s/%s.exe", fmt.value(ASAN_DIR), fmt.value(name))
+	objects := fmt.temp("{}/obj_{}", ASAN_DIR, name)
+	_ = os.remove_all(objects)
+	_ = os.make_directory_all(objects)
+	program := fmt.temp("{}/{}.exe", ASAN_DIR, name)
 	test_flag := verb == "test" ? []string{"--test"} : nil
-	agility_flag := os.path_exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
-	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, agility_flag, extra, {"-o", fmt.printf_alloc(context.temp_allocator, "%s/%s.obj", fmt.value(objects), fmt.value(name))})) != 0 { return "" }
-	entries, err := os.read_directory_entries_err(context.temp_allocator, objects)
+	agility_flag := os.exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
+	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, agility_flag, extra, {"-o", fmt.temp("{}/{}.obj", objects, name)})) != 0 { return "" }
+	entries, err := os.read_directory(objects, context.temp_allocator)
 	if err != .None { return "" }
-	link := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&link, []string{tools.link, "/nologo"})
-	for e in entries { if strings.has_suffix(e.name, ".obj") { collections.array_alloc_append(&link, e.fullpath) } }
-	collections.array_alloc_append_slice(&link, []string{fmt.printf_alloc(context.temp_allocator, "/OUT:%s", fmt.value(program)), "/DEBUG", fmt.printf_alloc(context.temp_allocator, "/SUBSYSTEM:%s", fmt.value(subsystem)), "/MACHINE:X64", "/INCREMENTAL:NO", "/FORCE:MULTIPLE", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/NODEFAULTLIB:libvcruntime", "/DEFAULTLIB:msvcrt"})
-	collections.array_alloc_append_slice(&link, tools.libpaths)
-	collections.array_alloc_append_slice(&link, []string{tools.runtime_lib, tools.thunk_lib})
-	collections.array_alloc_append_slice(&link, tools.libs)
-	if run(collections.array_alloc_slice(&link)) != 0 { return "" }
+	link := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&link, []string{tools.link, "/nologo"})
+	for e in entries { if strings.has_suffix(e.name, ".obj") { collections.append(&link, e.fullpath) } }
+	collections.append_slice(&link, []string{fmt.temp("/OUT:{}", program), "/DEBUG", fmt.temp("/SUBSYSTEM:{}", subsystem), "/MACHINE:X64", "/INCREMENTAL:NO", "/FORCE:MULTIPLE", ASAN_STACK, "/NODEFAULTLIB:libcmt", "/NODEFAULTLIB:libucrt", "/NODEFAULTLIB:libvcruntime", "/DEFAULTLIB:msvcrt"})
+	collections.append_slice(&link, tools.libpaths)
+	collections.append_slice(&link, []string{tools.runtime_lib, tools.thunk_lib})
+	collections.append_slice(&link, tools.libs)
+	if run(collections.to_slice(&link)) != 0 { return "" }
 	return program
 }
 
@@ -135,12 +135,12 @@ task_asan_package :: proc(t: ^Task_Run) -> bool {
 	@(thread_local) current: ^Task_Run
 	current = t
 	run_it :: proc(command: []string) -> int { return task_exec(current, command) }
-	program := asan_build(run_it, "test", fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(t.arg)), fmt.printf_alloc(context.temp_allocator, "%s_asan_test", fmt.value(t.arg)), join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}), "CONSOLE", tools)
+	program := asan_build(run_it, "test", fmt.temp("src/{}", t.arg), fmt.temp("{}_asan_test", t.arg), join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}), "CONSOLE", tools)
 	if program == "" { return false }
 	offset := tooling.file_size(t.log)
 	code := task_exec(t, {program}, {ASAN_OPTIONS})
 	if code != 0 {
-		tooling.append_text(t.log, fmt.printf_alloc(context.temp_allocator, "(exit code %d: 0x%08X)\n", fmt.value(code), fmt.value(u32(i32(code)))))
+		tooling.append_text(t.log, fmt.temp("(exit code {}: 0x{:08X})\n", code, u32(i32(code))))
 	}
 	data, err := read_file_bytes(context.temp_allocator, t.log)
 	if err != .None { return false }
@@ -158,7 +158,7 @@ task_asan_package :: proc(t: ^Task_Run) -> bool {
 
 asan_steps :: proc(t: ^collections.Array(Step), cfg: ^Config) {
 	for pkg in ASAN_PACKAGES {
-		collections.array_alloc_append(t, Step{name = fmt.printf_alloc(context.allocator, "unit tests under AddressSanitizer: %s (overflows, use after free, double frees)", fmt.value(pkg)), actions = slice_of(Task{"asan", task_asan_package, pkg}), marks = {.Asan}, needs = COMMON_NEEDS, inputs = .Tree, limit = suite_limit(cfg)})
+		collections.append(t, Step{name = fmt.to_string("unit tests under AddressSanitizer: {} (overflows, use after free, double frees)", pkg), actions = slice_of(Task{"asan", task_asan_package, pkg}), marks = {.Asan}, needs = COMMON_NEEDS, inputs = .Tree, limit = suite_limit(cfg)})
 	}
 }
 
@@ -167,28 +167,28 @@ asan_by_hand :: proc(cfg: ^Config) -> bool {
 	h := cfg.asan
 	if !h.browser && h.program == "" && h.packages == "" { return false }
 	tools := asan_prepare("")
-	if tools.failed { os.exit_process(1) }
+	if tools.failed { os.exit(1) }
 	if tools.skip { return true }
 	run_it :: proc(command: []string) -> int { return tooling.run({command = command}) }
 	failed := 0
 	if h.browser {
 		// (with the tracker of the check build: its script driver runs the sessions of src/tools/e2e/memcheck.fm and src/tools/endurance)
 		built := asan_build(run_it, "build", "src/browser", "browser_asan", join({"--define", "WREN_CHANNEL=dev"}, TRACK), h.console ? "CONSOLE" : "WINDOWS", tools)
-		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "built %s (%s when you run it)\n", fmt.value(built), fmt.value(ASAN_OPTIONS))) }
+		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.to_string("built {} ({} when you run it)\n", built, ASAN_OPTIONS)) }
 	}
 	if h.program != "" {
-		built := asan_build(run_it, "build", h.program, fmt.printf_alloc(context.temp_allocator, "%s_asan", fmt.value(filepath.base_name(strings.trim_right(h.program, "/\\")))), nil, "CONSOLE", tools)
-		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "built %s\n", fmt.value(built))) }
+		built := asan_build(run_it, "build", h.program, fmt.temp("{}_asan", filepath.base_name(strings.trim_right(h.program, "/\\"))), nil, "CONSOLE", tools)
+		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.to_string("built {}\n", built)) }
 	}
 	if h.packages != "" {
-		for pkg in strings.split_alloc(context.allocator, h.packages, ",") {
-			flags := collections.array_alloc_make(context.allocator, string, 0)
-			collections.array_alloc_append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
-			if h.names != "" { collections.array_alloc_append_slice(&flags, []string{"--define", fmt.printf_alloc(context.allocator, "ODIN_TEST_NAMES=%s", fmt.value(h.names))}) }
-			built := asan_build(run_it, "test", fmt.printf_alloc(context.temp_allocator, "src/%s", fmt.value(pkg)), fmt.printf_alloc(context.temp_allocator, "%s_asan_test", fmt.value(pkg)), collections.array_alloc_slice(&flags), "CONSOLE", tools)
-			if built == "" || tooling.run({command = {built}, env = {ASAN_OPTIONS}}) != 0 { failed += 1; _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "FAIL unit tests of %s under AddressSanitizer\n", fmt.value(pkg))) } else { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "PASS unit tests of %s under AddressSanitizer\n", fmt.value(pkg))) }
+		for pkg in (strings.split(h.packages, ",", context.allocator) or_else nil) {
+			flags := collections.array_make(string, 0, context.allocator)
+			collections.append_slice(&flags, join(ONE_THREAD, {"--define", "ODIN_TEST_FANCY=false", "--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}))
+			if h.names != "" { collections.append_slice(&flags, []string{"--define", fmt.to_string("ODIN_TEST_NAMES={}", h.names)}) }
+			built := asan_build(run_it, "test", fmt.temp("src/{}", pkg), fmt.temp("{}_asan_test", pkg), collections.to_slice(&flags), "CONSOLE", tools)
+			if built == "" || tooling.run({command = {built}, env = {ASAN_OPTIONS}}) != 0 { failed += 1; _ = os.write_standard_output(fmt.to_string("FAIL unit tests of {} under AddressSanitizer\n", pkg)) } else { _ = os.write_standard_output(fmt.to_string("PASS unit tests of {} under AddressSanitizer\n", pkg)) }
 		}
 	}
-	os.exit_process(failed > 0 ? 1 : 0)
+	os.exit(failed > 0 ? 1 : 0)
 	return true
 }

@@ -26,10 +26,10 @@ Collector :: struct {
 
 @(private = "file")
 collector_destroy :: proc(c: ^Collector) {
-	for &t in collections.array_alloc_slice(&c.tracks) { media.track_destroy(&t) }
-	collections.array_alloc_destroy(&c.tracks)
-	for &s in collections.array_alloc_slice(&c.samples) { media.sample_destroy(&s) }
-	collections.array_alloc_destroy(&c.samples)
+	for &t in collections.to_slice(&c.tracks) { media.track_destroy(&t) }
+	collections.destroy(&c.tracks)
+	for &s in collections.to_slice(&c.samples) { media.sample_destroy(&s) }
+	collections.destroy(&c.samples)
 }
 
 @(private = "file")
@@ -39,7 +39,7 @@ sink_tracks :: proc(user: rawptr, tracks: []media.Track, duration: media.Time) {
 	if c.tracks.count > 0 { return }
 	c.duration = duration
 	for t, i in tracks {
-		collections.array_alloc_append(&c.tracks, media.track_clone(t))
+		collections.append(&c.tracks, media.track_clone(t))
 		if c.track < 0 && t.kind == .Audio { c.track = i }
 	}
 }
@@ -50,26 +50,26 @@ sink_sample :: proc(user: rawptr, track: int, s: media.Sample) {
 	c := (^Collector)(user)
 	s := s
 	if track != c.track { media.sample_destroy(&s); return }
-	collections.array_alloc_append(&c.samples, s)
+	collections.append(&c.samples, s)
 }
 
 // A packet of the formats cut here.
 @(private = "file")
 add_packet :: proc(c: ^Collector, packet: []u8, pts: i64) {
 	s: media.Sample
-	s.data = memory.allocator_make_slice(alloc(), u8, len(packet))
+	s.data, _ = memory.make_slice(u8, len(packet), alloc())
 	copy(s.data, packet)
 	s.pts = media.Time(pts)
 	s.dts = s.pts
 	s.flags = {.Keyframe}
-	collections.array_alloc_append(&c.samples, s)
+	collections.append(&c.samples, s)
 }
 
 @(private = "file")
 set_track :: proc(c: ^Collector, codec: media.Codec, rate, channels: int, config: []u8 = nil, delay: media.Time = 0) {
 	t: media.Track
 	t.kind, t.codec, t.sample_rate, t.channels, t.timescale, t.config, t.codec_delay = .Audio, codec, rate, channels, 1_000_000, config, delay
-	collections.array_alloc_append(&c.tracks, media.track_clone(t))
+	collections.append(&c.tracks, media.track_clone(t))
 	c.track = 0
 }
 
@@ -357,12 +357,12 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 	_ctx_0 := context; _ctx_0.allocator = alloc(); context = _ctx_0
 	at := 0
 	packet: collections.Array(u8)
-	defer collections.array_alloc_destroy(&packet)
+	defer collections.destroy(&packet)
 	serial := -1
 	count := 0
 	codec := media.Codec.None
 	vorbis_headers: collections.Array(u8)   // the three headers
-	defer collections.array_alloc_destroy(&vorbis_headers)
+	defer collections.destroy(&vorbis_headers)
 	vorbis_sizes: [3]int
 	vrate, vchannels := 0, 0
 	pts: i64
@@ -385,12 +385,12 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 		for v, i in lacing {
 			run += int(v)
 			if v == 255 && i < len(lacing) - 1 { continue }
-			collections.array_alloc_append_slice(&packet, body[off:off + run])
+			collections.append_slice(&packet, body[off:off + run])
 			off += run
 			complete := v != 255
 			run = 0
 			if !complete { continue }
-			p := collections.array_alloc_slice(&packet)
+			p := collections.to_slice(&packet)
 			switch {
 			case count == 0 && is_tag(p, "OpusHead") && len(p) >= 19:
 				codec = .Opus
@@ -399,34 +399,34 @@ cut_ogg :: proc(data: []u8, c: ^Collector) -> bool {
 				codec = .Vorbis
 				vchannels, vrate = int(p[11]), le32(p[12:])
 				vorbis_sizes[0] = len(p)
-				collections.array_alloc_append_slice(&vorbis_headers, p)
+				collections.append_slice(&vorbis_headers, p)
 			case count == 0:
 				return false
 			case codec == .Opus && count == 1:   // OpusTags
 			case codec == .Vorbis && count <= 2:
 				vorbis_sizes[count] = len(p)
-				collections.array_alloc_append_slice(&vorbis_headers, p)
+				collections.append_slice(&vorbis_headers, p)
 				if count == 2 {
 					// as WebM stores them: 2, the sizes of the first two (lacing), the headers
 					cfg: collections.Array(u8)
-					defer collections.array_alloc_destroy(&cfg)
-					collections.array_alloc_append(&cfg, 2)
+					defer collections.destroy(&cfg)
+					collections.append(&cfg, 2)
 					for k in 0 ..< 2 {
 						n := vorbis_sizes[k]
-						for n >= 255 { collections.array_alloc_append(&cfg, 255); n -= 255 }
-						collections.array_alloc_append(&cfg, u8(n))
+						for n >= 255 { collections.append(&cfg, 255); n -= 255 }
+						collections.append(&cfg, u8(n))
 					}
-					collections.array_alloc_append_slice(&cfg, collections.array_alloc_slice(&vorbis_headers))
-					set_track(c, .Vorbis, vrate, vchannels, collections.array_alloc_slice(&cfg))
+					collections.append_slice(&cfg, collections.to_slice(&vorbis_headers))
+					set_track(c, .Vorbis, vrate, vchannels, collections.to_slice(&cfg))
 				}
 			case:
 				add_packet(c, p, pts)
 				pts += 1
 			}
 			count += 1
-			collections.array_alloc_clear(&packet)
+			collections.clear(&packet)
 		}
-		if run > 0 { collections.array_alloc_append_slice(&packet, body[off:off + run]) }
+		if run > 0 { collections.append_slice(&packet, body[off:off + run]) }
 	}
 	return codec != .None && c.track >= 0
 }
@@ -444,7 +444,7 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 	if dec == nil { return nil }
 	defer dec.destroy(dec)
 	out: collections.Array(f32)
-	defer collections.array_alloc_destroy(&out)
+	defer collections.destroy(&out)
 	channels, rate := 0, 0
 	drain :: proc(dec: ^media.Audio_Decoder, out: ^collections.Array(f32), channels, rate: ^int) -> bool {
 		for {
@@ -452,11 +452,11 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 			r := dec.pull(dec, &block)
 			switch r {
 			case .Frame:
-				defer memory.allocator_free_slice(alloc(), block.samples)
+				defer memory.free(block.samples, alloc())
 				if block.frames <= 0 || block.channels <= 0 { continue }
 				if channels^ == 0 { channels^, rate^ = block.channels, block.rate }
 				if block.channels == channels^ {
-					collections.array_alloc_append_slice(out, block.samples[:block.frames * block.channels])
+					collections.append_slice(out, block.samples[:block.frames * block.channels])
 				}
 			case .Format_Changed:
 				media.audio_block_destroy(&block)
@@ -468,7 +468,7 @@ run_decoder :: proc(c: ^Collector, target: f64, max_bytes: int) -> ^Pcm {
 		}
 	}
 	failed := 0
-	for &s in collections.array_alloc_slice(&c.samples) {
+	for &s in collections.to_slice(&c.samples) {
 		if !dec.push(dec, &s) {
 			if !drain(dec, &out, &channels, &rate) { failed += 1 }
 			dec.push(dec, &s)
@@ -501,8 +501,8 @@ pcm_to_rate :: proc(in_pcm: ^Pcm, rate: f64) -> ^Pcm {
 	cutoff := min(ratio, 1)
 	half := int(math.ceiling(RESAMPLE_HALF_WIDTH / cutoff))
 	taps := 2 * half
-	table := memory.allocator_make_slice(context.allocator, f32, int((RESAMPLE_PHASES + 1) * taps))
-	defer memory.allocator_free_slice(context.allocator, table)
+	table, _ := memory.make_slice(f32, int((RESAMPLE_PHASES + 1) * taps), context.allocator)
+	defer memory.free(table, context.allocator)
 	for ph in 0 ..= RESAMPLE_PHASES {
 		frac := f64(ph) / RESAMPLE_PHASES
 		sum := 0.0

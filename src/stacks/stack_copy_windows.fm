@@ -130,7 +130,7 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 	win.SymSetOptions(win.SYMOPT_LOAD_LINES | win.SYMOPT_DEFERRED_LOADS)
 	win.SymInitialize(process, nil, true)
 	buf: [8192]u8
-	emit(fmt.printf_buffer(buf[:], "\n*** stack of %s", fmt.value(what)))
+	emit((fmt.to_buffer(buf[:], "\n*** stack of {}", what) or_else ""))
 	for pc, i in pcs[:n] {
 		raw: [size_of(win.SYMBOL_INFOW) + SYMBOL_NAME_CHARS * size_of(u16)]u8
 		sym := (^win.SYMBOL_INFOW)(&raw[0])
@@ -139,9 +139,9 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 		disp: u64
 		if win.SymFromAddrW(process, pc, &disp, sym) {
 			name, _ := win.utf16_to_utf8(([^]u16)(&sym.Name[0])[:sym.NameLen], context.temp_allocator)
-			emit(fmt.printf_buffer(buf[:], "  #%02d %s+0x%X", fmt.value(i), fmt.value(name), fmt.value(disp)))
+			emit((fmt.to_buffer(buf[:], "  #{:02d} {}+0x{:X}", i, name, disp) or_else ""))
 		} else {
-			emit(fmt.printf_buffer(buf[:], "  #%02d 0x%X", fmt.value(i), fmt.value(pc)))
+			emit((fmt.to_buffer(buf[:], "  #{:02d} 0x{:X}", i, pc) or_else ""))
 		}
 	}
 	emit("*** end of the stack\n")

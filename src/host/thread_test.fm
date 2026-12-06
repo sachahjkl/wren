@@ -30,7 +30,7 @@ thread_with_its_own_stack_and_temp_allocator :: proc(t: ^testing.T) {
 	th := thread_start(proc(data: rawptr) {
 		p := (^Probe)(data)
 		p.depth = recurse(3000)   // ~3 MiB of stack: more than the default thread stack
-		s := memory.allocator_make_slice(context.temp_allocator, u8, 1 << 20)
+		s := (memory.make_slice(u8, 1 << 20, context.temp_allocator) or_else nil)
 		p.temp_ok = len(s) == 1 << 20
 	}, &pr, 8 << 20, .Below_Normal)
 	testing.expect(t, th != nil)
@@ -71,10 +71,10 @@ Round :: struct { hits: []int }
 thread_pool_rounds_back_to_back :: proc(t: ^testing.T) {
 	pool := thread_pool_make(7)
 	defer thread_pool_destroy(pool)
-	hits := memory.allocator_make_slice(context.allocator, int, 16)
-	defer memory.allocator_free_slice(context.allocator, hits)
-	other := memory.allocator_make_slice(context.allocator, int, 16)
-	defer memory.allocator_free_slice(context.allocator, other)
+	hits := (memory.make_slice(int, 16, context.allocator) or_else nil)
+	defer memory.free(hits, context.allocator)
+	other := (memory.make_slice(int, 16, context.allocator) or_else nil)
+	defer memory.free(other, context.allocator)
 	bad := 0
 	for r in 0 ..< 20_000 {
 		n := 1 + r % 16
@@ -94,7 +94,7 @@ thread_pool_rounds_back_to_back :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-sync_add :: proc(s: []int, i: int) -> int { return sync.atomic_add(&s[i], 1) }
+sync_add :: proc(s: []int, i: int) -> int { return (^Atomic(int))(rawptr(&s[i])).add(1, .Acq_Rel) }
 
 Round64 :: struct { hits: [64]i32 }
 
@@ -107,10 +107,10 @@ parallel_for_rounds_back_to_back :: proc(t: ^testing.T) {
 	for round in 0 ..< 3000 {
 		r: Round64
 		count := 1 + (round * 7) % len(r.hits)
-		parallel_for(pool, count, proc(data: rawptr, i: int) { sync.atomic_add(&(^Round64)(data).hits[i], 1) }, &r)
+		parallel_for(pool, count, proc(data: rawptr, i: int) { _ = (^Atomic(i32))(rawptr(&(^Round64)(data).hits[i])).add(1, .Acq_Rel) }, &r)
 		for i in 0 ..< len(r.hits) {
 			want := i32(i < count ? 1 : 0)
-			if r.hits[i] != want { testing.expectf(t, false, "round %d item %d ran %d times (count %d)", fmt.value(round), fmt.value(i), fmt.value(r.hits[i]), fmt.value(count)); return }
+			if r.hits[i] != want { testing.expectf(t, false, "round {} item {} ran {} times (count {})", round, i, r.hits[i], count); return }
 		}
 	}
 }
@@ -123,27 +123,27 @@ parallel_for_wait_hook :: proc(t: ^testing.T) {
 	defer thread_pool_destroy(pool)
 	Job :: struct { done: [64]int, hooks, helpers: int, caller: int, measuring: bool }
 	job := Job{caller = sync.current_thread_id(), measuring = base.perf_enabled()}
-	set_parallel_wait_hook(proc(user: rawptr) { sync.atomic_add(&(^Job)(user).hooks, 1) }, rawptr(&job), WAIT_HOOK_EVERY_NS)   // (until the deferred reset)
+	set_parallel_wait_hook(proc(user: rawptr) { _ = (^Atomic(int))(rawptr(&(^Job)(user).hooks)).add(1, .Acq_Rel) }, rawptr(&job), WAIT_HOOK_EVERY_NS)   // (until the deferred reset)
 	defer set_parallel_wait_hook(nil, nil, 0)
 	parallel_for(pool, len(job.done), proc(data: rawptr, i: int) {
 		j := (^Job)(data)
-		sync.atomic_add(&j.done[i], 1)
+		_ = (^Atomic(int))(rawptr(&j.done[i])).add(1, .Acq_Rel)
 		// (a performance run looks at how often the hook runs in real time: there an item truly takes that time)
-		if j.measuring { fm_threads.sleep_milliseconds(i64(WAIT_HOOK_ITEM_TIME) / 1_000_000); return }
+		if j.measuring { fm_threads.sleep(WAIT_HOOK_ITEM_TIME); return }
 		// The barrier: an item of a helper ends once the hook has run, which only the calling thread does; an item of the
 		// calling thread once a helper is inside one, so that it cannot take them all before anyone waits.
 		if sync.current_thread_id() == j.caller {
-			base.await(j, proc(j: ^Job) -> bool { return sync.atomic_load(&j.helpers) > 0 })
+			base.await(j, proc(j: ^Job) -> bool { return (^Atomic(int))(rawptr(&j.helpers)).load(.Acquire) > 0 })
 		} else {
-			sync.atomic_add(&j.helpers, 1)
-			base.await(j, proc(j: ^Job) -> bool { return sync.atomic_load(&j.hooks) > 0 })
+			_ = (^Atomic(int))(rawptr(&j.helpers)).add(1, .Acq_Rel)
+			base.await(j, proc(j: ^Job) -> bool { return (^Atomic(int))(rawptr(&j.hooks)).load(.Acquire) > 0 })
 		}
 	}, &job)
-	for d, i in job.done { testing.expectf(t, d == 1, "item %d ran %d times", fmt.value(i), fmt.value(d)) }
-	testing.expectf(t, job.hooks >= 1, "the hook ran while the items did (%d times)", fmt.value(job.hooks))
+	for d, i in job.done { testing.expectf(t, d == 1, "item {} ran {} times", i, d) }
+	testing.expectf(t, job.hooks >= 1, "the hook ran while the items did ({} times)", job.hooks)
 	// how often it ran in the ~40 ms the items took depends on the scheduler: a performance test
 	if !base.perf_skip("parallel_for_wait_hook: the hook runs at least 5 times in the items' ~40 ms") {
-		testing.expectf(t, job.hooks >= 5, "the hook ran every 0.2 ms while the items did (%d times)", fmt.value(job.hooks))
+		testing.expectf(t, job.hooks >= 5, "the hook ran every 0.2 ms while the items did ({} times)", job.hooks)
 	}
 }
 // What a round of parallel_for costs when its items cost nothing: the hand-over to the pool's threads and back. Numbers
@@ -156,11 +156,11 @@ parallel_for_round_cost :: proc(t: ^testing.T) {
 	pool := thread_pool_make(ROUND_BENCH_THREADS)
 	defer thread_pool_destroy(pool)
 	hits: [ROUND_BENCH_THREADS + 1]int
-	t0 := os.tick_now()
+	t0 := time.monotonic_now()
 	for _ in 0 ..< ROUND_BENCH_ROUNDS {
-		parallel_for(pool, len(hits), proc(data: rawptr, i: int) { sync.atomic_add(&(^[ROUND_BENCH_THREADS + 1]int)(data)[i], 1) }, &hits)
+		parallel_for(pool, len(hits), proc(data: rawptr, i: int) { _ = (^Atomic(int))(rawptr(&(^[ROUND_BENCH_THREADS + 1]int)(data)[i])).add(1, .Acq_Rel) }, &hits)
 	}
-	us := time.duration_microseconds(os.tick_since(t0)) / ROUND_BENCH_ROUNDS
+	us := time.duration_microseconds(time.monotonic_since(t0)) / ROUND_BENCH_ROUNDS
 	testing.expect_value(t, hits[0], ROUND_BENCH_ROUNDS)
-	log.info(fmt.printf_alloc(context.temp_allocator, "parallel_for: %.2f us a round of %d empty items on %d threads", fmt.value(us), fmt.value(len(hits)), fmt.value(ROUND_BENCH_THREADS)))
+	log.info(fmt.temp("parallel_for: {:.2f} us a round of {} empty items on {} threads", us, len(hits), ROUND_BENCH_THREADS))
 }

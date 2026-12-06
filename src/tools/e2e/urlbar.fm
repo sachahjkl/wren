@@ -30,19 +30,19 @@ write_history :: proc(profile, origin: string) {
 		{ODIN_REPOSITORY, "GitHub - odin-lang/Odin", 4},
 		{"https://gitlab.com/", "GitLab", 6},
 		{"https://git-scm.com/docs/git-rebase", "Git - git-rebase Documentation", 2},
-		{fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(origin), fmt.value(SITE_INDEX)), "Wren demos and tests", SITE_VISITS},
+		{fmt.temp("{}{}", origin, SITE_INDEX), "Wren demos and tests", SITE_VISITS},
 	}
-	now := (time.now())._nsec / i64(time.Millisecond)
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, "wren-history 2\n")
+	now := i64(time.instant_to_unix_nanoseconds(time.instant_now())) / i64(time.Millisecond)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, "wren-history 2\n")
 	id := 0
 	for k in known {
 		for _ in 0 ..< k.visits {
 			id += 1
-			fmt.printf_builder(&b, "v\t%d\t%d\t%s\t%s\t\n", fmt.value(id), fmt.value(now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS)), fmt.value(k.url), fmt.value(k.title))
+			fmt.write(&b, "v\t{}\t{}\t{}\t{}\t\n", id, now - HISTORY_AGE_MS + i64(id * VISIT_APART_MS), k.url, k.title)
 		}
 	}
-	e2e.write_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(profile), fmt.value(HISTORY_FILE)), strings.allocator_builder_to_string(&b))
+	e2e.write_text(fmt.temp("{}/{}", profile, HISTORY_FILE), strings.to_string(&b))
 }
 
 // The field gets the keyboard from a click on it, a click of its own however soon after the last.
@@ -73,11 +73,11 @@ urlbar_suggestions :: proc(t: ^testing.T) {
 
 	// the inline completion of an address of the test server, and Enter
 	click_field(s)
-	type_until_completed(s, fmt.printf_alloc(context.temp_allocator, "%s/site/ind", fmt.value(strings.trim_prefix(server.origin, "http://"))), SITE_INDEX)
+	type_until_completed(s, fmt.temp("{}/site/ind", strings.trim_prefix(server.origin, "http://")), SITE_INDEX)
 	e2e.shot(s, "01 completion.png")
 	e2e.key(s, "Enter")
 	e2e.wait_load(s)
-	testing.expect_value(t, e2e.location(s), fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(server.origin), fmt.value(SITE_INDEX)))
+	testing.expect_value(t, e2e.location(s), fmt.temp("{}{}", server.origin, SITE_INDEX))
 
 	// Shift+Delete on the completed row
 	click_field(s)
@@ -88,10 +88,10 @@ urlbar_suggestions :: proc(t: ^testing.T) {
 
 	// (the browser ends here: what it keeps is written)
 	e2e.stop(s)
-	history := e2e.read_text(fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(profile), fmt.value(HISTORY_FILE)))
+	history := e2e.read_text(fmt.temp("{}/{}", profile, HISTORY_FILE))
 	visits := 0
-	site := fmt.printf_alloc(context.temp_allocator, "\t%s%s\t", fmt.value(server.origin), fmt.value(SITE_INDEX))
-	for line in strings.split_lines_alloc(context.temp_allocator, history) {
+	site := fmt.temp("\t{}{}\t", server.origin, SITE_INDEX)
+	for line in (strings.split_lines(history, context.temp_allocator) or_else nil) {
 		if strings.has_prefix(line, "v\t") && strings.contains(line, site) { visits += 1 }
 	}
 	testing.expect_value(t, visits, SITE_VISITS_AFTER)   // Enter on the completed address of the test server opened it: one more visit
@@ -132,7 +132,7 @@ new_tab_takes_the_letters :: proc(t: ^testing.T, s: ^e2e.Session, what: string) 
 	e2e.key(s, "Ctrl+T")
 	e2e.type_text(s, NEW_TAB_TYPED)
 	e2e.wait_chrome_still(s)
-	testing.expectf(t, e2e.urlbar(s).text == NEW_TAB_TYPED, "%s: the address bar has %q", fmt.value(what), fmt.value(e2e.urlbar(s).text))
+	testing.expectf(t, e2e.urlbar(s).text == NEW_TAB_TYPED, "{}: the address bar has {:q}", what, e2e.urlbar(s).text)
 }
 
 @(test)
@@ -158,11 +158,11 @@ ctrl_t_gives_the_keyboard_to_the_address_bar :: proc(t: ^testing.T) {
 a_home_page_that_arrives_leaves_the_keyboard_in_the_address_bar :: proc(t: ^testing.T) {
 	server := e2e.test_server(t)
 	s := e2e.start(t, {size = URLBAR_SIZE, url = "about:blank"})
-	e2e.pref_set(s, "browser.homepage", (strings.concatenate(context.temp_allocator, []string{server.origin, SLOW_HOME}) or_else ""))
+	e2e.pref_set(s, "browser.homepage", (strings.concatenate([]string{server.origin, SLOW_HOME}, context.temp_allocator) or_else ""))
 	e2e.key(s, "Ctrl+T")
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return strings.contains(e2e.location(s), SLOW_HOME) }, "the home page's document")
 	e2e.wait_chrome_still(s)
 	e2e.type_text(s, NEW_TAB_TYPED)
 	e2e.wait_chrome_still(s)
-	testing.expectf(t, strings.has_prefix(e2e.urlbar(s).text, NEW_TAB_TYPED), "the address bar has %q", fmt.value(e2e.urlbar(s).text))
+	testing.expectf(t, strings.has_prefix(e2e.urlbar(s).text, NEW_TAB_TYPED), "the address bar has {:q}", e2e.urlbar(s).text)
 }

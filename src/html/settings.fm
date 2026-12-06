@@ -34,8 +34,8 @@ register_prefs :: proc(p: ^config.Prefs) { config.register(p, PREFS[:]) }
 options_from_prefs :: proc(p: ^config.Prefs) -> Options {
 	return Options{
 		max_nodes = int(config.int_of(p, "html.max_nodes")),
-		default_encoding = strings.clone_or_empty(context.allocator, config.string_of(p, "html.default_encoding")),
-		module_script_type = strings.clone_or_empty(context.allocator, config.string_of(p, "html.module_script_type")),
+		default_encoding = (strings.clone(config.string_of(p, "html.default_encoding"), context.allocator) or_else ""),
+		module_script_type = (strings.clone(config.string_of(p, "html.module_script_type"), context.allocator) or_else ""),
 		preload_scanner = config.bool_of(p, "html.preload.enabled"),
 		preload_max_requests = int(config.int_of(p, "html.preload.max_requests")),
 		preload_max_images = int(config.int_of(p, "html.preload.max_images")),
@@ -49,7 +49,7 @@ options_default :: proc() -> Options {
 }
 
 options_destroy :: proc(o: ^Options) {
-	memory.allocator_free_string(context.allocator, o.default_encoding)
-	memory.allocator_free_string(context.allocator, o.module_script_type)
+	memory.free(o.default_encoding, context.allocator)
+	memory.free(o.module_script_type, context.allocator)
 	o^ = {}
 }

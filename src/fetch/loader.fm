@@ -45,8 +45,8 @@ hold_requests :: proc(l: ^Loader, on: bool) {
 	if l == nil || l.hold == on { return }
 	l.hold = on
 	if on { return }
-	for h in collections.array_alloc_slice(&l.held) { host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival) }
-	collections.array_alloc_clear(&l.held)
+	for h in collections.to_slice(&l.held) { host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival) }
+	collections.clear(&l.held)
 }
 
 loader_init :: proc(l: ^Loader, loop: ^host.Loop, client: ^net.Client, blocking: ^host.Blocking_Pool, profile: ^Profile) {
@@ -56,14 +56,14 @@ loader_init :: proc(l: ^Loader, loop: ^host.Loop, client: ^net.Client, blocking:
 loader_destroy :: proc(l: ^Loader) {
 	sync_destroy(l)
 	it: u32
-	handles := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for h, _ in base.pool_next(&l.tasks, &it) { collections.array_alloc_append(&handles, h) }
-	for h in collections.array_alloc_slice(&handles) { release(l, h) }
+	handles := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for h, _ in base.pool_next(&l.tasks, &it) { collections.append(&handles, h) }
+	for h in collections.to_slice(&handles) { release(l, h) }
 	base.pool_destroy(&l.tasks)
 	revalidations_destroy(l)
-	collections.array_alloc_destroy(&l.observers)
-	collections.array_alloc_destroy(&l.held)
-	collections.map_alloc_destroy(&l.ws_ctx)
+	collections.destroy(&l.observers)
+	collections.destroy(&l.held)
+	collections.destroy(&l.ws_ctx)
 	l.ws_ctx = nil
 }
 
@@ -161,7 +161,7 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	}
 	t.headers = http.headers_make()
 	t.raw_headers = http.headers_make()
-	t.nonce = strings.clone_or_empty(context.allocator, r.nonce)
+	t.nonce = (strings.clone(r.nonce, context.allocator) or_else "")
 	t.method = http.normalize_method(r.method == "" ? "GET" : r.method)
 
 	if r.mode == .Navigate && r.destination == .Document { base.span_mark("navigate") }
@@ -181,7 +181,7 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 			http.append_header(&t.headers, p.name, p.value)
 		}
 	}
-	if len(r.body) > 0 { t.body = memory.allocator_make_slice(context.allocator, byte, len(r.body)); copy(t.body, r.body) }
+	if len(r.body) > 0 { t.body = (memory.make_slice(byte, len(r.body), context.allocator) or_else nil); copy(t.body, r.body) }
 	cache_task_init(&t, r)
 	if r.initiator != nil { t.origin = url.origin_clone(r.initiator.origin) } else { t.origin = url.new_opaque_origin() }
 	t.policy_origin = url.origin_clone(t.origin)
@@ -193,22 +193,22 @@ start :: proc(l: ^Loader, d: Start_Desc) -> base.Handle {
 	tp.obs_id = l.next_obs
 	if tp.early_error == .None { tp.follows = spec_claim(l, d) }
 	if tp.follows != nil {
-		collections.array_alloc_append(&tp.follows.followers, h)
+		collections.append(&tp.follows.followers, h)
 		tp.obs_done = true   // (the row is the one of the request made ahead)
 	} else if observing(l) {
 		init_url := r.initiator != nil ? r.initiator.location.href : ""
 		observe(tp, Observed{kind = .Started, scope = d.scope, initiator = r.initiator, method = tp.method, url = ok ? tp.target.href : r.url, destination = r.destination, mode = r.mode,
 			navigate = r.mode == .Navigate, parser = r.parser_inserted, initiator_url = init_url})
 	}
-	if d.scope != nil { tp.cleanup = base.on_close(d.scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
-	host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival)
+	if d.scope != nil { tp.cleanup = base.on_close(d.scope, task_scope_closed, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h})) }
+	host.post(l.loop, kick, (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, h}), .Arrival)
 	return h
 }
 
 @(private)
 kick :: proc(data: rawptr) {
 	k := (^Kick)(data)
-	defer memory.allocator_free_ptr(context.allocator, k)
+	defer memory.free(k, context.allocator)
 	t := base.pool_get(&k.l.tasks, k.h)
 	if t == nil { return }
 	if t.early_error != .None {
@@ -220,7 +220,7 @@ kick :: proc(data: rawptr) {
 		return
 	}
 	if k.l.hold && (t.target.scheme == "http" || t.target.scheme == "https") {
-		collections.array_alloc_append(&k.l.held, k.h)
+		collections.append(&k.l.held, k.h)
 		return
 	}
 	run_hop(t)
@@ -241,7 +241,7 @@ early_detail :: proc(k: Error_Kind) -> string {
 task_scope_closed :: proc(data: rawptr) {
 	k := (^Kick)(data)
 	release(k.l, k.h)
-	memory.allocator_free_ptr(context.allocator, k)
+	memory.free(k, context.allocator)
 }
 
 // Silent. False if the task already finished (or there is no loader: a worker's requests are made by its page).
@@ -260,11 +260,11 @@ release :: proc(l: ^Loader, h: base.Handle) -> bool {
 	url.origin_destroy(&t.policy_origin)
 	http.headers_destroy(&t.headers)
 	http.headers_destroy(&t.raw_headers)
-	memory.allocator_free_string(context.allocator, t.method)
-	memory.allocator_free_string(context.allocator, t.nonce)
-	memory.allocator_free_slice(context.allocator, t.body)
-	collections.array_alloc_destroy(&t.collected)
-	collections.array_alloc_destroy(&t.filtered)
+	memory.free(t.method, context.allocator)
+	memory.free(t.nonce, context.allocator)
+	memory.free(t.body, context.allocator)
+	collections.destroy(&t.collected)
+	collections.destroy(&t.filtered)
 	if t.filter.destroy != nil { t.filter.destroy(t.filter.user) }
 	if t.scope != nil { base.run_cleanup(t.scope, t.cleanup) }
 	return true
@@ -278,7 +278,7 @@ cancel_net :: proc(l: ^Loader, t: ^Task) {
 	t.net_req = base.NIL_HANDLE
 	#partial switch t.stage {
 	case .Preflight: if t.net_user != nil { free_preflight((^Preflight)(t.net_user)) }
-	case .Fetching:  memory.allocator_free_ptr(context.allocator, (^u8)(t.net_user))
+	case .Fetching:  memory.free((^u8)(t.net_user), context.allocator)
 	}
 	t.net_user = nil
 }
@@ -351,7 +351,7 @@ run_hop :: proc(t: ^Task) {
 		if t.target.href == "about:blank" && t.mode == .Navigate { synthetic(t, 200, "text/html;charset=utf-8", nil, false); return }
 		fail(t, .Bad_Scheme, "unsupported about: URL")
 	case:
-		fail(t, .Bad_Scheme, fmt.printf_alloc(context.temp_allocator, "unsupported scheme %q", fmt.value(t.target.scheme)))
+		fail(t, .Bad_Scheme, fmt.temp("unsupported scheme {:q}", t.target.scheme))
 	}
 	_ = l
 }
@@ -377,7 +377,7 @@ http_hop :: proc(t: ^Task) {
 	p := l.profile
 	now := now_ms()
 
-	if is_bad_port(url.effective_port(t.target), &p.settings) { fail(t, .Bad_Port, fmt.printf_alloc(context.temp_allocator, "port %d is blocked", fmt.value(url.effective_port(t.target)))); return }
+	if is_bad_port(url.effective_port(t.target), &p.settings) { fail(t, .Bad_Port, fmt.temp("port {} is blocked", url.effective_port(t.target))); return }
 	if (t.target.username != "" || t.target.password != "") && (t.mode == .Cors || t.mode == .Same_Origin) {
 		fail(t, .Credentials_In_URL, "URLs with credentials are not allowed for this request"); return
 	}
@@ -394,11 +394,11 @@ http_hop :: proc(t: ^Task) {
 			if p.settings.upgrade_passive_mixed {
 				if up, ok := upgrade_to_https(t.target); ok { url.destroy(&t.target); t.target = up } else { fail(t, .Blocked_Mixed_Content, "mixed content"); return }
 			} else {
-				fail(t, .Blocked_Mixed_Content, fmt.printf_alloc(context.temp_allocator, "blocked insecure request to %s from a secure document", fmt.value(t.target.href))); return
+				fail(t, .Blocked_Mixed_Content, fmt.temp("blocked insecure request to {} from a secure document", t.target.href)); return
 			}
 		case:
 			if p.settings.block_active_mixed {
-				fail(t, .Blocked_Mixed_Content, fmt.printf_alloc(context.temp_allocator, "blocked insecure request to %s from a secure document", fmt.value(t.target.href))); return
+				fail(t, .Blocked_Mixed_Content, fmt.temp("blocked insecure request to {} from a secure document", t.target.href)); return
 			}
 		}
 	}
@@ -461,8 +461,8 @@ restrict_no_cors_headers :: proc(t: ^Task) {
 	for i := t.headers.list.count - 1; i >= 0; i -= 1 {
 		e := t.headers.list.data[i]
 		if !http.is_cors_safelisted_request_header(e.name, e.value) {
-			memory.allocator_free_string(context.allocator, e.name); memory.allocator_free_string(context.allocator, e.value)
-			collections.array_alloc_ordered_remove(&t.headers.list, i)
+			memory.free(e.name, context.allocator); memory.free(e.value, context.allocator)
+			collections.ordered_remove(&t.headers.list, i)
 		}
 	}
 }
@@ -500,7 +500,7 @@ cookie_partition :: proc(t: ^Task) -> string {
 // A site as partitions write it (temp): "scheme://domain", "null" for an opaque one.
 site_partition_text :: proc(s: url.Site) -> string {
 	if s.opaque { return "null" }
-	return (strings.concatenate(context.temp_allocator, []string{s.scheme, "://", s.domain}) or_else "")
+	return (strings.concatenate([]string{s.scheme, "://", s.domain}, context.temp_allocator) or_else "")
 }
 
 // The document of the request uses its storage access and the request goes to its own site.
@@ -658,14 +658,14 @@ effective_referrer_policy :: proc(t: ^Task) -> Referrer_Policy {
 
 @(private)
 join_headers :: proc(h: http.Headers) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	for e, i in collections.array_alloc_slice(&h.list) {
-		if i > 0 { strings.allocator_builder_append_string(&sb, "\r\n") }
-		strings.allocator_builder_append_string(&sb, e.name)
-		strings.allocator_builder_append_string(&sb, ": ")
-		strings.allocator_builder_append_string(&sb, e.value)
+	sb := strings.builder_make(0, context.temp_allocator)
+	for e, i in collections.to_slice(&h.list) {
+		if i > 0 { strings.builder_write_string(&sb, "\r\n") }
+		strings.builder_write_string(&sb, e.name)
+		strings.builder_write_string(&sb, ": ")
+		strings.builder_write_string(&sb, e.value)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -681,7 +681,7 @@ send_preflight :: proc(t: ^Task, unsafe: []string) {
 	h := http.headers_make(context.temp_allocator)
 	http.append_header(&h, "Accept", "*/*")
 	http.append_header(&h, "Access-Control-Request-Method", t.method)
-	if len(unsafe) > 0 { http.append_header(&h, "Access-Control-Request-Headers", (strings.join(context.temp_allocator, unsafe, ",") or_else "")) }
+	if len(unsafe) > 0 { http.append_header(&h, "Access-Control-Request-Headers", (strings.join(unsafe, ",", context.temp_allocator) or_else "")) }
 	http.append_header(&h, "Origin", url.origin_serialize(t.origin, context.temp_allocator))
 	if !t.no_referrer && t.initiator != nil {
 		if ref, ok := determine_referrer(t.initiator.location, t.target, effective_referrer_policy(t), l.profile.settings.referrer_max_length, context.temp_allocator); ok { http.append_header(&h, "Referer", ref) }
@@ -694,11 +694,11 @@ send_preflight :: proc(t: ^Task, unsafe: []string) {
 	if l.profile.settings.accept_language != "" { http.append_header(&h, "Accept-Language", l.profile.settings.accept_language) }
 
 	// the unsafe names are copied: the task may be released before the answer arrives
-	pf := memory.allocator_new(context.allocator, Preflight)
+	pf := (memory.new(Preflight, context.allocator) or_else nil)
 	pf.loader = l
 	pf.task = t.self
-	pf.unsafe = memory.allocator_make_slice(context.allocator, string, len(unsafe))
-	for s, i in unsafe { pf.unsafe[i] = strings.clone_or_empty(context.allocator, s) }
+	pf.unsafe = (memory.make_slice(string, len(unsafe), context.allocator) or_else nil)
+	for s, i in unsafe { pf.unsafe[i] = (strings.clone(s, context.allocator) or_else "") }
 	t.net_user = pf
 	t.net_req = net.fetch(l.net, {
 		url = url_no_fragment(t.target), method = "OPTIONS", headers = join_headers(h), on_event = preflight_event, user = pf,
@@ -735,9 +735,9 @@ preflight_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 
 @(private)
 free_preflight :: proc(pf: ^Preflight) {
-	for s in pf.unsafe { memory.allocator_free_string(context.allocator, s) }
-	memory.allocator_free_slice(context.allocator, pf.unsafe)
-	memory.allocator_free_ptr(context.allocator, pf)
+	for s in pf.unsafe { memory.free(s, context.allocator) }
+	memory.free(pf.unsafe, context.allocator)
+	memory.free(pf, context.allocator)
 }
 
 @(private)
@@ -745,7 +745,7 @@ handle_preflight_result :: proc(t: ^Task, pf: ^Preflight) {
 	l := t.loader
 	v := check_preflight_response(t.origin, credentials_include(t), t.status, t.raw_headers, t.method, pf.unsafe, l.profile.settings.preflight_default_age_s)
 	if !v.ok {
-		fail(t, .Blocked_Preflight, fmt.printf_alloc(context.temp_allocator, "CORS preflight failed: %s", fmt.value(v.reason)))
+		fail(t, .Blocked_Preflight, fmt.temp("CORS preflight failed: {}", v.reason))
 		return
 	}
 	preflight_cache_store(&l.profile.preflights, url.origin_serialize(t.origin, context.temp_allocator), url_no_fragment(t.target),
@@ -767,7 +767,7 @@ send_main :: proc(t: ^Task) {
 	cache_request_headers(t, &h)
 	block := join_headers(h)
 	if observing(t.loader) { observe(t, Observed{kind = .Request, method = t.method, url = t.target.href, headers = block, request_body = t.body}) }
-	k := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := memory.allocator_new(_alloc, Kick); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, t.self})
+	k := (proc(_alloc: Allocator, _val: Kick) -> ^Kick { _p := (memory.new(Kick, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Kick{l, t.self})
 	t.net_user = k
 	t.net_req = net.fetch(l.net, {
 		url = url_no_fragment(t.target), method = t.method, headers = block, body = t.body,
@@ -782,7 +782,7 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 	t := base.pool_get(&k.l.tasks, k.h)
 	// the Kick is freed on the terminal events (by cancel_net when the request is cancelled before)
 	terminal := ev.kind == .Done || ev.kind == .Failed
-	defer if terminal { memory.allocator_free_ptr(context.allocator, k) }
+	defer if terminal { memory.free(k, context.allocator) }
 	if t == nil { return }
 	if terminal { t.net_user = nil }
 	switch ev.kind {
@@ -791,12 +791,12 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		cache_on_data(t, ev.data)
 		if t.initiator != nil && t.destination != .Document { t.initiator.counts.network_bytes += i64(len(ev.data)) }
 		data := ev.data
-		if t.filter.push != nil { collections.array_alloc_clear(&t.filtered); t.filter.push(t.filter.user, data, &t.filtered); data = collections.array_alloc_slice(&t.filtered) }
+		if t.filter.push != nil { collections.clear(&t.filtered); t.filter.push(t.filter.user, data, &t.filtered); data = collections.to_slice(&t.filtered) }
 		if t.collect {
-			collections.array_alloc_append_slice(&t.collected, data)
+			collections.append_slice(&t.collected, data)
 			if t.peek && t.on_event != nil {
 				// (not a piece of a body for the observers: they get the whole of it on Done)
-				out := Event{kind = .Data, data = collections.array_alloc_slice(&t.collected)}
+				out := Event{kind = .Data, data = collections.to_slice(&t.collected)}
 				answer(t, &out)
 			}
 		} else if len(data) > 0 || t.filter.push == nil {
@@ -809,7 +809,7 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		filter_finish(t)
 		out := Event{kind = .Done}
 		if t.obs_net { t.obs_timing.done = ev.timing.done }
-		if t.collect { out.data = collections.array_alloc_slice(&t.collected) }
+		if t.collect { out.data = collections.to_slice(&t.collected) }
 		h, l := t.self, t.loader
 		deliver(t, &out)
 		release(l, h)
@@ -825,11 +825,11 @@ main_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 @(private)
 filter_finish :: proc(t: ^Task) {
 	if t.filter.push == nil || t.filter.finish == nil { return }
-	collections.array_alloc_clear(&t.filtered)
+	collections.clear(&t.filtered)
 	t.filter.finish(t.filter.user, &t.filtered)
 	if t.filtered.count == 0 { return }
-	if t.collect { collections.array_alloc_append_slice(&t.collected, collections.array_alloc_slice(&t.filtered)) } else {
-		out := Event{kind = .Data, data = collections.array_alloc_slice(&t.filtered)}
+	if t.collect { collections.append_slice(&t.collected, collections.to_slice(&t.filtered)) } else {
+		out := Event{kind = .Data, data = collections.to_slice(&t.filtered)}
 		deliver(t, &out)
 	}
 }
@@ -865,7 +865,7 @@ on_response_headers :: proc(t: ^Task, ev: ^net.Event) {
 		if v, ok := http.get_header(raw, "content-length"); ok {
 			if n, nok := strconv.parse_int(strings.trim_space(v), 10); nok && n > 0 {
 				limit := t.max_body > 0 ? t.max_body : l.net.settings.max_body
-				collections.array_alloc_reserve(&t.collected, min(n, limit))
+				collections.reserve(&t.collected, min(n, limit))
 			}
 		}
 	}
@@ -900,7 +900,7 @@ check_and_send_response :: proc(t: ^Task) -> bool {
 	// CORS: the server must opt in, for a redirect too (Fetch: the CORS check of HTTP fetch comes before the redirect)
 	if t.cors_flag {
 		if ok, why := cors_check(t.origin, credentials_include(t), raw); !ok {
-			fail(t, .Blocked_Cors, fmt.printf_alloc(context.temp_allocator, "blocked by CORS policy: %s", fmt.value(why)))
+			fail(t, .Blocked_Cors, fmt.temp("blocked by CORS policy: {}", why))
 			return false
 		}
 	}
@@ -925,7 +925,7 @@ check_and_send_response :: proc(t: ^Task) -> bool {
 	raw = t.raw_headers
 	m, has_mime := http.extract_mime(raw, context.temp_allocator)
 	nosniff := false
-	if v, ok := http.get_header(raw, "x-content-type-options"); ok { nosniff = base.ascii_equal_fold(strings.trim_space(strings.split_alloc(context.temp_allocator, v, ",")[0]), "nosniff") }
+	if v, ok := http.get_header(raw, "x-content-type-options"); ok { nosniff = base.ascii_equal_fold(strings.trim_space((strings.split(v, ",", context.temp_allocator) or_else nil)[0]), "nosniff") }
 	if why, ok := check_task_mime(t, m, has_mime, nosniff); !ok {
 		fail(t, .Bad_Mime, why)
 		return false
@@ -1015,7 +1015,7 @@ handle_redirect :: proc(t: ^Task, location: string) {
 	if t.redirect_count >= l.profile.settings.max_redirects { fail(t, .Redirect_Loop, "too many redirects"); return }
 
 	next, ok := url.parse(location, &t.target)
-	if !ok { fail(t, .Bad_Redirect, fmt.printf_alloc(context.temp_allocator, "invalid redirect location %q", fmt.value(location))); return }
+	if !ok { fail(t, .Bad_Redirect, fmt.temp("invalid redirect location {:q}", location)); return }
 	if next.scheme != "http" && next.scheme != "https" {
 		url.destroy(&next)
 		fail(t, .Bad_Redirect, "redirect to a non-http(s) URL"); return
@@ -1038,9 +1038,9 @@ handle_redirect :: proc(t: ^Task, location: string) {
 
 	// method rewriting
 	if ((t.status == 301 || t.status == 302) && t.method == "POST") || (t.status == 303 && t.method != "GET" && t.method != "HEAD") {
-		memory.allocator_free_string(context.allocator, t.method)
-		t.method = strings.clone_or_empty(context.allocator, "GET")
-		memory.allocator_free_slice(context.allocator, t.body)
+		memory.free(t.method, context.allocator)
+		t.method = (strings.clone("GET", context.allocator) or_else "")
+		memory.free(t.body, context.allocator)
 		t.body = nil
 		for n in ([]string{"content-encoding", "content-language", "content-location", "content-type"}) { http.delete_header(&t.headers, n) }
 	}
@@ -1062,7 +1062,7 @@ synthetic :: proc(t: ^Task, status: int, mime: string, body: []byte, with_length
 	raw := http.headers_make(context.temp_allocator)
 	http.append_header(&raw, "Content-Type", mime)
 	buf: [24]byte
-	if with_length { http.append_header(&raw, "Content-Length", fmt.printf_buffer(buf[:], "%d", fmt.value(len(body)))) }
+	if with_length { http.append_header(&raw, "Content-Length", (fmt.to_buffer(buf[:], "{}", len(body)) or_else "")) }
 	m, has := http.parse_mime(mime, context.temp_allocator)
 	if why, ok := check_task_mime(t, m, has, false); !ok { fail(t, .Bad_Mime, why); return }
 	// each callback may cancel the task (and another task may take its slot): it is found again by handle after each
@@ -1071,14 +1071,14 @@ synthetic :: proc(t: ^Task, status: int, mime: string, body: []byte, with_length
 	cur := base.pool_get(&l.tasks, h)
 	if cur == nil { return }
 	if cur.collect {
-		collections.array_alloc_append_slice(&cur.collected, body)
+		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
 		ev := Event{kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
 	done := Event{kind = .Done}
-	if cur.collect { done.data = collections.array_alloc_slice(&cur.collected) }
+	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)
 }
@@ -1136,27 +1136,27 @@ file_hop :: proc(t: ^Task) {
 	l := t.loader
 	path, ok := file_path_from_url(t.target)
 	if !ok { fail(t, .Bad_URL, "invalid file URL"); return }
-	defer memory.allocator_free_string(context.allocator, path)
+	defer memory.free(path, context.allocator)
 	document := t.mode == .Navigate && (t.destination == .Document || is_frame_destination(t.destination))
 	policy := l.profile.settings.file_access
 	navigation := document && file_navigation_allowed(t.initiator, policy, t.target.host)
 	if !navigation && !file_access_allowed(t.initiator, path, policy) {
-		fail(t, .Blocked_File, fmt.printf_alloc(context.temp_allocator, "a document may only read files in its own directory tree (%s)", fmt.value(path))); return
+		fail(t, .Blocked_File, fmt.temp("a document may only read files in its own directory tree ({})", path)); return
 	}
 	t.taint = .Basic
 	t.stage = .Local
 	a := base.process_allocator()
-	job := memory.allocator_new(a, File_Job)
+	job := (memory.new(File_Job, a) or_else nil)
 	job.loader = l
 	job.task = t.self
-	job.path = strings.clone_or_empty(a, path)
+	job.path = (strings.clone(path, a) or_else "")
 	job.max = t.max_body > 0 ? t.max_body : l.net.settings.max_body
 	job.document = document
 	job.slash = strings.has_suffix(t.target.path, "/")
 	job.files = file_settings_clone(l.profile.settings.files, a)
 	job.sort, job.descending = listing_order(t.target.query, &l.profile.settings.files)
 	// allowed by the tree rule only: the file must still be in the tree once links and junctions are followed
-	if !navigation && t.initiator != nil && policy == .Own_Tree { job.root = strings.clone_or_empty(a, t.initiator.file_root) }
+	if !navigation && t.initiator != nil && policy == .Own_Tree { job.root = (strings.clone(t.initiator.file_root, a) or_else "") }
 	host.run_blocking(l.blocking, file_work, file_done, job)
 }
 
@@ -1165,30 +1165,30 @@ file_work :: proc(data: rawptr) {
 	j := (^File_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
 	attrs, st := file_attributes(j.path)
-	if st != .Ok { j.err = strings.clone_or_empty(context.allocator, file_status_text(st, j.path)); return }
+	if st != .Ok { j.err = (strings.clone(file_status_text(st, j.path), context.allocator) or_else ""); return }
 	if j.root != "" {
 		real, ok := final_path(j.path, context.temp_allocator)
 		real_root, ok_root := final_path(j.root, context.temp_allocator)
 		if !ok || !ok_root || !path_within(real_root, real) {
-			j.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s leads out of the document's directory tree (a link or a junction)", fmt.value(j.path)))
+			j.err = (strings.clone(fmt.temp("{} leads out of the document's directory tree (a link or a junction)", j.path), context.allocator) or_else "")
 			return
 		}
 	}
 	if attrs.folder {
-		if !j.document { j.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s is a folder", fmt.value(j.path))); return }
+		if !j.document { j.err = (strings.clone(fmt.temp("{} is a folder", j.path), context.allocator) or_else ""); return }
 		if !j.slash { j.outcome = .Redirect; return }
 		dir := strings.trim_right(j.path, FILE_SEP_STR)
 		for name in j.files.index_names {
-			p := (strings.concatenate(context.temp_allocator, []string{dir, FILE_SEP_STR, name}) or_else "")
+			p := (strings.concatenate([]string{dir, FILE_SEP_STR, name}, context.temp_allocator) or_else "")
 			ia, ist := file_attributes(p)
 			if ist != .Ok || ia.folder { continue }
-			if read_file_into(j, p, ia.size) { j.outcome = .Index; j.index = strings.clone_or_empty(context.allocator, name) }
+			if read_file_into(j, p, ia.size) { j.outcome = .Index; j.index = (strings.clone(name, context.allocator) or_else "") }
 			return
 		}
-		if !j.files.listing { j.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s is a folder without an index file, and folder listings are off (file.directory.listing)", fmt.value(j.path))); return }
+		if !j.files.listing { j.err = (strings.clone(fmt.temp("{} is a folder without an index file, and folder listings are off (file.directory.listing)", j.path), context.allocator) or_else ""); return }
 		l, lst := read_directory(j.path, &j.files)
 		defer dir_listing_destroy(&l)
-		if lst != .Ok { j.err = strings.clone_or_empty(context.allocator, file_status_text(lst, j.path)); return }
+		if lst != .Ok { j.err = (strings.clone(file_status_text(lst, j.path), context.allocator) or_else ""); return }
 		sort_listing(&l, j.sort, j.descending, j.files.folders_first)
 		j.data = transmute([]byte)directory_listing_html(j.path, &l, j.sort, j.descending)
 		j.outcome = .Listing
@@ -1199,9 +1199,9 @@ file_work :: proc(data: rawptr) {
 
 @(private)
 read_file_into :: proc(j: ^File_Job, path: string, size: i64) -> bool {
-	if size > i64(j.max) { j.size_exceeded = true; j.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s is too large (%d bytes)", fmt.value(path), fmt.value(size))); return false }
-	bytes, rerr := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, path)
-	if rerr != .None { j.err = strings.clone_or_empty(context.allocator, fmt.printf_alloc(context.temp_allocator, "%s: cannot be read", fmt.value(path))); return false }
+	if size > i64(j.max) { j.size_exceeded = true; j.err = (strings.clone(fmt.temp("{} is too large ({} bytes)", path, size), context.allocator) or_else ""); return false }
+	bytes, rerr := os.read_entire_file(path, context.allocator)
+	if rerr != .None { j.err = (strings.clone(fmt.temp("{}: cannot be read", path), context.allocator) or_else ""); return false }
 	j.data = bytes
 	return true
 }
@@ -1211,9 +1211,9 @@ file_done :: proc(data: rawptr) {
 	j := (^File_Job)(data)
 	a := base.process_allocator()
 	defer {
-		memory.allocator_free_string(a, j.path); memory.allocator_free_slice(a, j.data); memory.allocator_free_string(a, j.err); memory.allocator_free_string(a, j.index); memory.allocator_free_string(a, j.root)
+		memory.free(j.path, a); memory.free(j.data, a); memory.free(j.err, a); memory.free(j.index, a); memory.free(j.root, a)
 		file_settings_destroy(&j.files, a)
-		memory.allocator_free_ptr(a, j)
+		memory.free(j, a)
 	}
 	t := base.pool_get(&j.loader.tasks, j.task)
 	if t == nil { return }
@@ -1228,7 +1228,7 @@ file_done :: proc(data: rawptr) {
 		u := t.target
 		href := directory_redirect_href(u.scheme, u.host, u.path, u.query, u.fragment, u.has_query, u.has_fragment, context.temp_allocator)
 		next, ok := url.parse_absolute(href)
-		if !ok { fail(t, .Bad_Redirect, fmt.printf_alloc(context.temp_allocator, "invalid folder URL %q", fmt.value(href))); return }
+		if !ok { fail(t, .Bad_Redirect, fmt.temp("invalid folder URL {:q}", href)); return }
 		url.destroy(&t.target)
 		t.target = next
 		t.redirect_count += 1
@@ -1285,10 +1285,10 @@ content_security_check :: proc(t: ^Task) -> bool {
 	} else {
 		v = csp.check_request(&env.policies, kind, t.target, env.origin, t.redirected, t.nonce)
 	}
-	if !t.speculative { for viol in collections.array_alloc_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } } }
+	if !t.speculative { for viol in collections.to_slice(&v.violations) { if env.on_violation != nil { env.on_violation(env.violation_user, viol) } } }
 	if !v.allowed {
 		name := v.violations.count > 0 ? v.violations.data[0].directive : "?"
-		fail(t, .Blocked_Csp, fmt.printf_alloc(context.temp_allocator, "blocked by Content-Security-Policy (%s)", fmt.value(name)))
+		fail(t, .Blocked_Csp, fmt.temp("blocked by Content-Security-Policy ({})", name))
 		return false
 	}
 	return true

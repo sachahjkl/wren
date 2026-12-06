@@ -15,18 +15,18 @@ fmt :: #import "std:format"
 
 @(private = "file")
 titled :: proc(dir, title: string) -> string {
-	return e2e.file_page(dir, fmt.printf_alloc(context.temp_allocator, "%s.html", fmt.value(title)), fmt.printf_alloc(context.temp_allocator, "<!doctype html><meta charset=utf-8><title>%s</title><body>%s", fmt.value(title), fmt.value(title)))
+	return e2e.file_page(dir, fmt.temp("{}.html", title), fmt.temp("<!doctype html><meta charset=utf-8><title>{}</title><body>{}", title, title))
 }
 
 // "One Two [Three]": the titles of the tabs of every window, in order, the pinned ones in brackets.
 @(private = "file")
 strip :: proc(s: ^e2e.Session) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
+	sb := strings.builder_make(0, context.temp_allocator)
 	for x, i in e2e.targets(s).tabs {
-		if i > 0 { strings.allocator_builder_append_byte(&sb, ' ') }
-		strings.allocator_builder_append_string(&sb, x.pinned ? fmt.printf_alloc(context.temp_allocator, "[%s]", fmt.value(x.title)) : x.title)
+		if i > 0 { strings.builder_write_byte(&sb, ' ') }
+		strings.builder_write_string(&sb, x.pinned ? fmt.temp("[{}]", x.title) : x.title)
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // A tab more, loaded.
@@ -46,7 +46,7 @@ closed_count :: proc(s: ^e2e.Session) -> int {
 // The strip reads `want` (a tab loads its title when it is shown: a reopened one has it from what was saved).
 @(private = "file")
 wait_strip :: proc(s: ^e2e.Session, want: string, loc := #caller_location) {
-	e2e.wait_until(s, want, proc(s: ^e2e.Session, want: string) -> bool { return strip(s) == want }, fmt.printf_alloc(context.temp_allocator, "the tabs to read %q, not %q", fmt.value(want), fmt.value(strip(s))), loc = loc)
+	e2e.wait_until(s, want, proc(s: ^e2e.Session, want: string) -> bool { return strip(s) == want }, fmt.temp("the tabs to read {:q}, not {:q}", want, strip(s)), loc = loc)
 }
 
 // A tab back at its place, with its history, shown.
@@ -100,7 +100,7 @@ a_closed_tab_goes_back_in_its_group :: proc(t: ^testing.T) {
 	wait_strip(s, "One Two")
 	got := e2e.targets(s)
 	testing.expect_value(t, len(got.groups), 1)
-	for x in got.tabs { testing.expectf(t, x.group == group, "%s is in group %d, not %d", fmt.value(x.title), fmt.value(x.group), fmt.value(group)) }
+	for x in got.tabs { testing.expectf(t, x.group == group, "{} is in group {}, not {}", x.title, x.group, group) }
 }
 
 // A run that started on the start page: the tabs of the run before come back at one stroke, in its place.
@@ -186,7 +186,7 @@ a_closed_window_comes_back_with_its_tabs :: proc(t: ^testing.T) {
 	wait_strip(s, "One Two Three")
 	testing.expect_value(t, closed_count(s), 0)
 	got := e2e.targets(s)
-	testing.expectf(t, len(got.tabs) == 3 && got.tabs[1].window == got.tabs[2].window && got.tabs[1].window != got.tabs[0].window, "its tabs are together: count=%d", fmt.value(len(got.tabs)))
+	testing.expectf(t, len(got.tabs) == 3 && got.tabs[1].window == got.tabs[2].window && got.tabs[1].window != got.tabs[0].window, "its tabs are together: count={}", len(got.tabs))
 }
 
 // Every window of the session comes back.
@@ -207,7 +207,7 @@ a_session_of_two_windows_comes_back_whole :: proc(t: ^testing.T) {
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return len(e2e.windows(s)) == 2 }, "the second window to come back")
 	got := e2e.targets(s)
 	testing.expect_value(t, len(got.tabs), 2)
-	testing.expectf(t, strings.contains(strip(s), "One") && strings.contains(strip(s), "Two"), "the tabs of both: %s", fmt.value(strip(s)))
+	testing.expectf(t, strings.contains(strip(s), "One") && strings.contains(strip(s), "Two"), "the tabs of both: {}", strip(s))
 }
 
 // The pinned tabs come back at start-up by themselves: the session does not bring them a second time.

@@ -26,17 +26,17 @@ Null_Audio :: struct {
 
 @(private = "file")
 null_audio_now :: proc(n: ^Null_Audio) -> i64 {
-	if n.test_clock != nil { return sync.atomic_load(n.test_clock) }
+	if n.test_clock != nil { return (^Atomic(i64))(rawptr(n.test_clock)).load(.Acquire) }
 	return mono_ns()
 }
 
 // WREN_AUDIO_OUTPUT=null: never the device, whatever the preference. Every test sets it (src/e2e): a test hears nothing.
 audio_output_silenced :: proc() -> bool {
-	return os.get_env(context.temp_allocator, "WREN_AUDIO_OUTPUT") == "null"
+	return os.get_env("WREN_AUDIO_OUTPUT", context.temp_allocator) == "null"
 }
 
 null_audio_open :: proc(rate: int) -> ^Audio_Output {
-	n := memory.allocator_new(base.process_allocator(), Null_Audio)
+	n := (memory.new(Null_Audio, base.process_allocator()) or_else nil)
 	n.capacity = max(rate / 2, AUDIO_RING_MIN_FRAMES)
 	o := &n.out
 	o.impl, o.rate = n, rate
@@ -130,4 +130,4 @@ null_audio_set_gain :: proc(o: ^Audio_Output, gain: f32) {}
 null_audio_failed :: proc(o: ^Audio_Output) -> bool { return false }
 
 @(private = "file")
-null_audio_destroy :: proc(o: ^Audio_Output) { memory.allocator_free_ptr(base.process_allocator(), (^Null_Audio)(o.impl)) }
+null_audio_destroy :: proc(o: ^Audio_Output) { memory.free((^Null_Audio)(o.impl), base.process_allocator()) }

@@ -23,24 +23,24 @@ DEFAULT_FONT_TEXT :: "10px sans-serif"
 
 font_spec_default :: proc() -> Font_Spec {
 	f := Font_Spec{size = 10, weight = 400, stretch = 100}
-	f.families = memory.allocator_make_slice(context.allocator, string, 1)
-	f.families[0] = strings.clone_or_empty(context.allocator, "sans-serif")
-	f.text = strings.clone_or_empty(context.allocator, DEFAULT_FONT_TEXT)
+	f.families = (memory.make_slice(string, 1, context.allocator) or_else nil)
+	f.families[0] = (strings.clone("sans-serif", context.allocator) or_else "")
+	f.text = (strings.clone(DEFAULT_FONT_TEXT, context.allocator) or_else "")
 	return f
 }
 
 font_spec_destroy :: proc(f: ^Font_Spec) {
-	for s in f.families { memory.allocator_free_string(context.allocator, s) }
-	memory.allocator_free_slice(context.allocator, f.families)
-	memory.allocator_free_string(context.allocator, f.text)
+	for s in f.families { memory.free(s, context.allocator) }
+	memory.free(f.families, context.allocator)
+	memory.free(f.text, context.allocator)
 	f^ = {}
 }
 
 font_spec_clone :: proc(f: ^Font_Spec) -> Font_Spec {
 	r := f^
-	r.families = memory.allocator_make_slice(context.allocator, string, len(f.families))
-	for s, i in f.families { r.families[i] = strings.clone_or_empty(context.allocator, s) }
-	r.text = strings.clone_or_empty(context.allocator, f.text)
+	r.families = (memory.make_slice(string, len(f.families), context.allocator) or_else nil)
+	for s, i in f.families { r.families[i] = (strings.clone(s, context.allocator) or_else "") }
+	r.text = (strings.clone(f.text, context.allocator) or_else "")
 	return r
 }
 
@@ -52,7 +52,7 @@ font_parse :: proc(input: string, base_size: f64) -> (f: Font_Spec, ok: bool) {
 	s := strings.trim_space(input)
 	if s == "" { return }
 	toks := split_font(s)
-	defer collections.array_alloc_destroy(&toks)
+	defer collections.destroy(&toks)
 	if toks.count < 2 { return }
 	f = Font_Spec{size = 10, weight = 400, stretch = 100}
 	style_seen, variant_seen, weight_seen, stretch_seen := false, false, false, false
@@ -94,7 +94,7 @@ font_parse :: proc(input: string, base_size: f64) -> (f: Font_Spec, ok: bool) {
 				rest_start += toks.data[rest_start] == "/" ? 2 : 1
 			}
 			if rest_start >= toks.count { return }
-			fams, fok := parse_families(collections.array_alloc_slice(&toks)[rest_start:])
+			fams, fok := parse_families(collections.to_slice(&toks)[rest_start:])
 			if !fok { return }
 			f.families = fams
 			f.text = serialize_font(&f)
@@ -107,7 +107,7 @@ font_parse :: proc(input: string, base_size: f64) -> (f: Font_Spec, ok: bool) {
 
 @(private)
 split_font :: proc(s: string) -> collections.Array(string) {
-	out := collections.array_alloc_make(context.allocator, string, 0)
+	out := collections.array_make(string, 0, context.allocator)
 	i := 0
 	for i < len(s) {
 		for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f') { i += 1 }
@@ -123,7 +123,7 @@ split_font :: proc(s: string) -> collections.Array(string) {
 		} else {
 			for i < len(s) && !(s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f') { i += 1 }
 		}
-		collections.array_alloc_append(&out, s[start:i])
+		collections.append(&out, s[start:i])
 	}
 	return out
 }
@@ -226,18 +226,18 @@ font_size_of :: proc(s: string, parent: f64) -> (px: f64, ok: bool) {
 @(private)
 parse_families :: proc(toks: []string) -> (out: []string, ok: bool) {
 	if len(toks) == 0 { return }
-	list := collections.array_alloc_make(context.allocator, string, 0)
-	cur := strings.allocator_builder_make(context.temp_allocator)
-	flush :: proc(list: ^collections.Array(string), cur: ^strings.Allocator_Builder) -> bool {
-		s := strings.allocator_builder_to_string(cur)
+	list := collections.array_make(string, 0, context.allocator)
+	cur := strings.builder_make(0, context.temp_allocator)
+	flush :: proc(list: ^collections.Array(string), cur: ^strings.Builder) -> bool {
+		s := strings.to_string(cur)
 		if s == "" { return false }
-		collections.array_alloc_append(list, strings.clone_or_empty(context.allocator, s))
-		strings.allocator_builder_clear(cur)
+		collections.append(list, (strings.clone(s, context.allocator) or_else ""))
+		strings.clear(cur)
 		return true
 	}
 	fail :: proc(list: ^collections.Array(string)) {
-		for s in collections.array_alloc_slice(list) { memory.allocator_free_string(context.allocator, s) }
-		collections.array_alloc_destroy(list)
+		for s in collections.to_slice(list) { memory.free(s, context.allocator) }
+		collections.destroy(list)
 	}
 	for t in toks {
 		// a token may hold several families ("a,b"), a quoted name, or a word of a multi-word name
@@ -249,49 +249,49 @@ parse_families :: proc(toks: []string) -> (out: []string, ok: bool) {
 				if !flush(&list, &cur) { fail(&list); return }
 				i += 1
 			case c == '"' || c == '\'':
-				if strings.builder_len(cur) > 0 { fail(&list); return }
+				if strings.builder_len(&cur) > 0 { fail(&list); return }
 				j := i + 1
-				for j < len(t) && t[j] != c { if t[j] == '\\' && j + 1 < len(t) { j += 1 }; strings.allocator_builder_append_byte(&cur, t[j]); j += 1 }
+				for j < len(t) && t[j] != c { if t[j] == '\\' && j + 1 < len(t) { j += 1 }; strings.builder_write_byte(&cur, t[j]); j += 1 }
 				if j >= len(t) { fail(&list); return }   // unterminated
-				if strings.builder_len(cur) == 0 { fail(&list); return }
+				if strings.builder_len(&cur) == 0 { fail(&list); return }
 				i = j + 1
 			case:
 				j := i
 				for j < len(t) && t[j] != ',' && t[j] != '"' && t[j] != '\'' { j += 1 }
-				if strings.builder_len(cur) > 0 { strings.allocator_builder_append_byte(&cur, ' ') }
-				strings.allocator_builder_append_string(&cur, t[i:j])
+				if strings.builder_len(&cur) > 0 { strings.builder_write_byte(&cur, ' ') }
+				strings.builder_write_string(&cur, t[i:j])
 				i = j
 			}
 		}
 		// a space between two words of an unquoted name is written when the next word comes
 	}
 	if !flush(&list, &cur) { fail(&list); return }
-	return collections.array_alloc_slice(&list), true
+	return collections.to_slice(&list), true
 }
 
 @(private)
 serialize_font :: proc(f: ^Font_Spec) -> string {
-	b := strings.allocator_builder_make(context.allocator)
-	if f.italic { strings.allocator_builder_append_string(&b, "italic ") }
-	if f.small_caps { strings.allocator_builder_append_string(&b, "small-caps ") }
-	if f.weight == 700 { strings.allocator_builder_append_string(&b, "bold ") } else if f.weight != 400 { strings.allocator_builder_append_int(&b, i64(int(f.weight))); strings.allocator_builder_append_byte(&b, ' ') }
+	b := strings.builder_make(0, context.allocator)
+	if f.italic { strings.builder_write_string(&b, "italic ") }
+	if f.small_caps { strings.builder_write_string(&b, "small-caps ") }
+	if f.weight == 700 { strings.builder_write_string(&b, "bold ") } else if f.weight != 400 { strings.builder_write_i64(&b, i64(i64(int(f.weight)))); strings.builder_write_byte(&b, ' ') }
 	if f.stretch != 100 {
 		names := [9]string{"ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"}
 		vals := [9]f32{50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200}
-		for v, i in vals { if v == f.stretch && names[i] != "" { strings.allocator_builder_append_string(&b, names[i]); strings.allocator_builder_append_byte(&b, ' ') } }
+		for v, i in vals { if v == f.stretch && names[i] != "" { strings.builder_write_string(&b, names[i]); strings.builder_write_byte(&b, ' ') } }
 	}
 	buf: [32]u8
-	strings.allocator_builder_append_string(&b, strings.trim_prefix((strconv.format_float(buf[:], f.size, -1) or_else ""), "+"))
-	strings.allocator_builder_append_string(&b, "px ")
+	strings.builder_write_string(&b, strings.trim_prefix((strconv.format_f64(buf[:], f.size, .Shortest, -1) or_else ""), "+"))
+	strings.builder_write_string(&b, "px ")
 	for fam, i in f.families {
-		if i > 0 { strings.allocator_builder_append_string(&b, ", ") }
+		if i > 0 { strings.builder_write_string(&b, ", ") }
 		generic := fam == "serif" || fam == "sans-serif" || fam == "monospace" || fam == "cursive" || fam == "fantasy" || fam == "system-ui"
 		simple := !strings.contains_any(fam, " \"',")
-		if generic || simple { strings.allocator_builder_append_string(&b, fam) } else {
-			strings.allocator_builder_append_byte(&b, '"')
-			strings.allocator_builder_append_string(&b, fam)
-			strings.allocator_builder_append_byte(&b, '"')
+		if generic || simple { strings.builder_write_string(&b, fam) } else {
+			strings.builder_write_byte(&b, '"')
+			strings.builder_write_string(&b, fam)
+			strings.builder_write_byte(&b, '"')
 		}
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }

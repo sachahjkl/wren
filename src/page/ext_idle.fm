@@ -47,7 +47,7 @@ ext_idle_set_detection_interval :: proc(x: ^Ext_Call, a: Ext_Idle_Set_Detection_
 // Whether a context of `ext` listens to idle.onStateChanged (a background's stored listeners count: they start it).
 @(private = "file")
 ext_idle_listened :: proc(ext: string) -> bool {
-	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && collections.map_alloc_get_or_zero(&c.listening, EXT_IDLE_EVENT) { return true } }
+	for _me0 in ext_router().contexts.entries { if _me0.state != .Occupied do continue; c := _me0.value; if c.ext == ext && (collections.map_get(&c.listening, EXT_IDLE_EVENT) or_else {}) { return true } }
 	return false
 }
 
@@ -59,13 +59,13 @@ ext_idle_schedule :: proc() {
 	if r.idle_timer != base.NIL_HANDLE { host.clear_timer(loop, r.idle_timer); r.idle_timer = base.NIL_HANDLE }
 	secs := ext_idle_seconds()
 	soonest := math.F64_MAX
-	for e in collections.array_alloc_slice(&ext_registry().list) {
+	for e in collections.array_to_slice(&ext_registry().list) {
 		if !e.enabled || e.image == nil || !e.image.ok || !ext_idle_listened(e.id) { continue }
 		interval := ext_idle_interval_of(e)
 		st := extensions.idle_state_of(secs, interval, false)
 		if st != e.idle_state {
 			e.idle_state = st
-			ext_emit(e.id, EXT_IDLE_EVENT, fmt.printf_alloc(context.temp_allocator, "[%s]", fmt.value(extensions.json_quote(extensions.IDLE_STATE_NAMES[st]))))
+			ext_emit(e.id, EXT_IDLE_EVENT, fmt.temp("[{}]", extensions.json_quote(extensions.IDLE_STATE_NAMES[st])))
 		}
 		wait := st == .Active ? (f64(interval) - secs) * 1000 : EXT_IDLE_POLL_MS
 		soonest = min(soonest, max(wait, EXT_IDLE_POLL_MS))

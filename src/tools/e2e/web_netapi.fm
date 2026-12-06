@@ -79,16 +79,16 @@ open :: proc(t: ^testing.T, name, address: string) -> (pr: ^Probe, ok: bool) {
 
 @(private = "file")
 load :: proc(pr: ^Probe) -> bool {
-	image, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, GUEST)
+	image, err := os.read_entire_file(GUEST, context.temp_allocator)
 	testing.expect(pr.t, err == .None, "cannot read the guest")
 	_, ok, why := page.load_module(pr.p, image, "netapitest")
-	testing.expectf(pr.t, ok, "cannot load the guest: %s", fmt.value(why))
+	testing.expectf(pr.t, ok, "cannot load the guest: {}", why)
 	return ok
 }
 
 @(private = "file")
 result :: proc(p: ^page.Page, id: int) -> (string, bool) {
-	return dom.get_attribute(p.doc, dom.find_by_id(p.doc, "r"), fmt.printf_alloc(context.temp_allocator, "s%d", fmt.value(id)))
+	return dom.get_attribute(p.doc, dom.find_by_id(p.doc, "r"), fmt.temp("s{}", id))
 }
 
 @(private = "file")
@@ -101,7 +101,7 @@ wait_published :: proc(pr: ^Probe, what: string, id: int) -> string {
 		return ok
 	})
 	s, _ := result(pr.p, id)
-	return strings.clone_or_empty(context.temp_allocator, s)
+	return (strings.clone(s, context.temp_allocator) or_else "")
 }
 
 // Runs a guest export and waits for the scenario `id` to publish its log.
@@ -113,11 +113,11 @@ scenario :: proc(pr: ^Probe, export: cstring, id: int, args: []u32 = nil) -> str
 
 @(private = "file")
 json_strings :: proc(s: string) -> collections.Map(string, string) {
-	out := collections.map_alloc_make(context.temp_allocator, string, string, 0)
-	v, err := json.parse_value(context.temp_allocator, transmute([]byte)s)
+	out := collections.map_make(string, string, 0, context.temp_allocator)
+	v, err := json.parse(s, allocator = context.temp_allocator)
 	if err.kind != .None { return out }
 	if obj, ok := v.(json.Object); ok {
-		for _me0 in obj.entries { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if str, is_ := val.(json.String); is_ { collections.map_alloc_set(&out, k, string(str)) } }
+		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; if str, is_ := val.(json.String); is_ { collections.set(&out, k, string(str)) } }
 	}
 	return out
 }
@@ -147,7 +147,7 @@ netapi_eventsource_delivers_and_closes :: proc(t: ^testing.T) {
 	hits := net_get(t, testenv.url(ORIGIN + "/sse/hits?name=basic"))
 	s := scenario(pr, "es_basic", S_ES_BASIC)
 	want := testenv.url("open;message:hello::" + ORIGIN + ";ping:p1:1:" + ORIGIN + ";message:line1\nline2:2:" + ORIGIN + ";done:3:2:" + ORIGIN + ";closed=2")
-	check(pr, s == want, fmt.printf_alloc(context.temp_allocator, "messages, named events, ids, CR/CRLF, BOM, comments, origin (got %q)", fmt.value(s)))
+	check(pr, s == want, fmt.temp("messages, named events, ids, CR/CRLF, BOM, comments, origin (got {:q})", s))
 	check(pr, fetch.in_flight(&world.loader) == 0, "close() cancelled the request")
 	host.clock_advance(&world.loop, PAST_ANY_RETRY)
 	check(pr, fetch.in_flight(&world.loader) == 0, "no reconnection started once the time of a retry has passed")
@@ -168,7 +168,7 @@ netapi_eventsource_reconnects_with_the_last_event_id :: proc(t: ^testing.T) {
 	pr, ok := open(t, "eventsource reconnects", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	s := scenario(pr, "es_reconnect", S_ES_RECONNECT)
-	check(pr, s == "open;msg:first:41;error(0);open;msg:resumed:41:42;", fmt.printf_alloc(context.temp_allocator, "reconnection after the end of the stream, with Last-Event-ID (got %q)", fmt.value(s)))
+	check(pr, s == "open;msg:first:41;error(0);open;msg:resumed:41:42;", fmt.temp("reconnection after the end of the stream, with Last-Event-ID (got {:q})", s))
 	close_page(pr, min_checks = 1)
 }
 
@@ -183,7 +183,7 @@ netapi_eventsource_wrong_type_never_reconnects :: proc(t: ^testing.T) {
 	if !ok { return }
 	before := tooling.parse_digits(net_get(t, testenv.url(ORIGIN + "/sse/hits?name=wrong-type")))
 	s := scenario(pr, "es_wrong_type", S_ES_WRONG)
-	check(pr, s == ES_FAILED, fmt.printf_alloc(context.temp_allocator, "a response that is not text/event-stream fails the EventSource (got %q)", fmt.value(s)))
+	check(pr, s == ES_FAILED, fmt.temp("a response that is not text/event-stream fails the EventSource (got {:q})", s))
 	host.clock_advance(&world.loop, PAST_ANY_RETRY)
 	check(pr, fetch.in_flight(&world.loader) == 0 && tooling.parse_digits(net_get(t, testenv.url(ORIGIN + "/sse/hits?name=wrong-type"))) == before + 1, "...and it never reconnects")
 	close_page(pr, min_checks = 2)
@@ -198,15 +198,15 @@ netapi_eventsource_status_headers_cross_origin_syntax :: proc(t: ^testing.T) {
 	pr, ok := open(t, "eventsource requests", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	s := scenario(pr, "es_status", S_ES_STATUS)
-	check(pr, s == ES_FAILED, fmt.printf_alloc(context.temp_allocator, "a non-200 status fails the EventSource (got %q)", fmt.value(s)))
+	check(pr, s == ES_FAILED, fmt.temp("a non-200 status fails the EventSource (got {:q})", s))
 	s = scenario(pr, "es_headers", S_ES_HEADERS)
 	h := json_strings(strings.trim_prefix(s, "open;"))
-	check(pr, collections.map_alloc_get_or_zero(&h, "accept") == "text/event-stream" && collections.map_alloc_get_or_zero(&h, "cache-control") == "no-store", fmt.printf_alloc(context.temp_allocator, "Accept and Cache-Control request headers (got %q)", fmt.value(s)))
-	check(pr, collections.map_alloc_get_or_zero(&h, "sec-fetch-mode") == "cors" && collections.map_alloc_get_or_zero(&h, "sec-fetch-dest") == "empty" && collections.map_alloc_get_or_zero(&h, "last-event-id") == "", "mode cors, destination empty, no Last-Event-ID on the first request")
+	check(pr, (collections.get(&h, "accept") or_else {}) == "text/event-stream" && (collections.get(&h, "cache-control") or_else {}) == "no-store", fmt.temp("Accept and Cache-Control request headers (got {:q})", s))
+	check(pr, (collections.get(&h, "sec-fetch-mode") or_else {}) == "cors" && (collections.get(&h, "sec-fetch-dest") or_else {}) == "empty" && (collections.get(&h, "last-event-id") or_else {}) == "", "mode cors, destination empty, no Last-Event-ID on the first request")
 	s = scenario(pr, "es_cross", S_ES_CROSS)
-	check(pr, s == testenv.url("open;ping:p1:1:http://localhost:8765;wc=1"), fmt.printf_alloc(context.temp_allocator, "cross-origin with credentials: CORS and MessageEvent.origin (got %q)", fmt.value(s)))
+	check(pr, s == testenv.url("open;ping:p1:1:http://localhost:8765;wc=1"), fmt.temp("cross-origin with credentials: CORS and MessageEvent.origin (got {:q})", s))
 	r := i32_of(pr, "es_syntax")
-	check(pr, r == 1, fmt.printf_alloc(context.temp_allocator, "SyntaxError, relative URL, url getter, readyState, release (%d)", fmt.value(r)))
+	check(pr, r == 1, fmt.temp("SyntaxError, relative URL, url getter, readyState, release ({})", r))
 	close_page(pr, min_checks = 5)
 }
 
@@ -221,13 +221,13 @@ netapi_websocket_text_and_cookies :: proc(t: ^testing.T) {
 	pr, ok := open(t, "websocket text", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	s := scenario(pr, "ws_text", S_WS_TEXT)
-	want := testenv.url(fmt.printf_alloc(context.temp_allocator, "open:chat;rs=1;echo:hello;origin:%s;mode:websocket;ua:%s;rs=2;close:4001::1;rs=3;", fmt.value(ORIGIN), fmt.value(net.user_agent_default(context.temp_allocator))))
-	check(pr, s == want, fmt.printf_alloc(context.temp_allocator, "text echo, negotiated subprotocol, Origin, Fetch Metadata, User-Agent, clean close with a code (got %q)", fmt.value(s)))
+	want := testenv.url(fmt.temp("open:chat;rs=1;echo:hello;origin:{};mode:websocket;ua:{};rs=2;close:4001::1;rs=3;", ORIGIN, net.user_agent_default(context.temp_allocator)))
+	check(pr, s == want, fmt.temp("text echo, negotiated subprotocol, Origin, Fetch Metadata, User-Agent, clean close with a code (got {:q})", s))
 	found := false
 	for c in cookies.all(&world.profile.jar) { if c.name == "wscookie" && c.value == "handshake" { found = true } }
 	check(pr, found, "the cookie set by the handshake is in the profile's jar")
 	s = scenario(pr, "ws_cookie", S_WS_COOKIE)
-	check(pr, strings.has_prefix(s, "cookie:wscookie=handshake;close:"), fmt.printf_alloc(context.temp_allocator, "the next handshake sends it (got %q)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "cookie:wscookie=handshake;close:"), fmt.temp("the next handshake sends it (got {:q})", s))
 	check(pr, strings.has_suffix(s, ":1;"), "an empty close is clean")
 	no_socket_left(pr)
 	close_page(pr, min_checks = 5)
@@ -242,10 +242,10 @@ netapi_websocket_binary_and_big_messages :: proc(t: ^testing.T) {
 	pr, ok := open(t, "websocket binary", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	s := scenario(pr, "ws_binary", S_WS_BINARY)
-	check(pr, s == "ba=1000;bin:1000:ok;close:1000::1;", fmt.printf_alloc(context.temp_allocator, "binary echo through buffers, bufferedAmount (got %q)", fmt.value(s)))
+	check(pr, s == "ba=1000;bin:1000:ok;close:1000::1;", fmt.temp("binary echo through buffers, bufferedAmount (got {:q})", s))
 	check(pr, pr.p.held == 0, "every buffer was released")
 	s = scenario(pr, "ws_big", S_WS_BIG)
-	check(pr, s == fmt.printf_alloc(context.temp_allocator, "bin:%d:ok;text:300000;close:1000::1;", fmt.value(BIG_MESSAGE)), fmt.printf_alloc(context.temp_allocator, "3 MiB binary sent in fragments and received in fragments, 300 kB text (got %q)", fmt.value(s)))
+	check(pr, s == fmt.temp("bin:{}:ok;text:300000;close:1000::1;", BIG_MESSAGE), fmt.temp("3 MiB binary sent in fragments and received in fragments, 300 kB text (got {:q})", s))
 	no_socket_left(pr)
 	close_page(pr, min_checks = 4)
 }
@@ -259,27 +259,27 @@ netapi_websocket_closes_and_refusals :: proc(t: ^testing.T) {
 	pr, ok := open(t, "websocket closes", testenv.url(ORIGIN + "/netapi.html"))
 	if !ok { return }
 	s := scenario(pr, "ws_server_close", S_WS_SERVER_CLOSE)
-	check(pr, s == "close:4002:server bye:1;", fmt.printf_alloc(context.temp_allocator, "closing handshake started by the server, code and reason (got %q)", fmt.value(s)))
+	check(pr, s == "close:4002:server bye:1;", fmt.temp("closing handshake started by the server, code and reason (got {:q})", s))
 	s = scenario(pr, "ws_drop", S_WS_DROP)
-	check(pr, s == "open;msg:bye;error;close:1006::0;", fmt.printf_alloc(context.temp_allocator, "connection cut by the server: error + close 1006 not clean (got %q)", fmt.value(s)))
+	check(pr, s == "open;msg:bye;error;close:1006::0;", fmt.temp("connection cut by the server: error + close 1006 not clean (got {:q})", s))
 	s = scenario(pr, "ws_bad_proto", S_WS_BAD_PROTO)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "a subprotocol that was not offered is refused (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("a subprotocol that was not offered is refused (got {:q})", s))
 	s = scenario(pr, "ws_deflate", S_WS_DEFLATE)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "an extension that was not negotiated is refused (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("an extension that was not negotiated is refused (got {:q})", s))
 	s = scenario(pr, "ws_forbidden", S_WS_FORBIDDEN)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "a non-101 answer fails the connection (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("a non-101 answer fails the connection (got {:q})", s))
 	s = scenario(pr, "ws_ping", S_WS_PING)
-	check(pr, strings.has_prefix(s, "pong:abc;close:1000"), fmt.printf_alloc(context.temp_allocator, "server pings are answered by the stack (got %q)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "pong:abc;close:1000"), fmt.temp("server pings are answered by the stack (got {:q})", s))
 	s = scenario(pr, "ws_bad_utf8", S_WS_BAD_UTF8)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "an invalid UTF-8 text message fails the connection (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("an invalid UTF-8 text message fails the connection (got {:q})", s))
 	r := i32_of(pr, "ws_rules")
-	check(pr, r == 1, fmt.printf_alloc(context.temp_allocator, "constructor, send and close rules (%d)", fmt.value(r)))
+	check(pr, r == 1, fmt.temp("constructor, send and close rules ({})", r))
 	s = wait_published(pr, "the rules' close", S_WS_RULES)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "close() while connecting fails the connection (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("close() while connecting fails the connection (got {:q})", s))
 	s = scenario(pr, "ws_after_close", S_WS_AFTER_CLOSE)
-	check(pr, strings.has_prefix(s, "rs=2;ba=5;close:"), fmt.printf_alloc(context.temp_allocator, "send after close() only grows bufferedAmount (got %q)", fmt.value(s)))
+	check(pr, strings.has_prefix(s, "rs=2;ba=5;close:"), fmt.temp("send after close() only grows bufferedAmount (got {:q})", s))
 	s = scenario(pr, "ws_wss", S_WS_WSS)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "wss to a self-signed certificate is refused like any TLS failure (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("wss to a self-signed certificate is refused like any TLS failure (got {:q})", s))
 	no_socket_left(pr)
 	close_page(pr, min_checks = 12)
 }
@@ -294,7 +294,7 @@ netapi_websocket_limit_on_messages :: proc(t: ^testing.T) {
 	if !ok { return }
 	world.settings.websocket.limits.max_message = MAX_MESSAGE
 	s := scenario(pr, "ws_too_big", S_WS_TOO_BIG)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "a message over websocket.max_message_bytes fails the connection (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("a message over websocket.max_message_bytes fails the connection (got {:q})", s))
 	no_socket_left(pr)
 	close_page(pr, min_checks = 2)
 }
@@ -317,7 +317,7 @@ netapi_websocket_handshake_timeout :: proc(t: ^testing.T) {
 	check(pr, !early, "websocket.handshake_timeout_ms: not before it")
 	host.clock_advance(&world.loop, time.Millisecond)
 	s := wait_published(pr, "the handshake's end", S_WS_SLOW)
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "websocket.handshake_timeout_ms fails the connection (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("websocket.handshake_timeout_ms fails the connection (got {:q})", s))
 	no_socket_left(pr)
 	close_page(pr, min_checks = 3)
 }
@@ -333,9 +333,9 @@ netapi_csp_connect_src_blocks :: proc(t: ^testing.T) {
 	if !load(pr) { close_page(pr); return }
 	hits := net_get(t, testenv.url(ORIGIN + "/ws/hits"))
 	s := scenario(pr, "ws_blocked", S_WS_BLOCKED, {0})
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "CSP connect-src blocks a WebSocket to another origin (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("CSP connect-src blocks a WebSocket to another origin (got {:q})", s))
 	s = scenario(pr, "es_blocked", S_ES_BLOCKED, {0})
-	check(pr, s == ES_FAILED, fmt.printf_alloc(context.temp_allocator, "CSP connect-src blocks an EventSource to another origin (got %q)", fmt.value(s)))
+	check(pr, s == ES_FAILED, fmt.temp("CSP connect-src blocks an EventSource to another origin (got {:q})", s))
 	check(pr, net_get(t, testenv.url(ORIGIN + "/ws/hits")) == hits, "nothing reached the server")
 	close_page(pr, min_checks = 3)
 }
@@ -349,9 +349,9 @@ netapi_mixed_content_blocks :: proc(t: ^testing.T) {
 	pr, ok := open(t, "mixed content", "https://example.test/app.html")
 	if !ok { return }
 	s := scenario(pr, "ws_blocked", S_WS_BLOCKED, {1})
-	check(pr, s == SOCKET_FAILED, fmt.printf_alloc(context.temp_allocator, "ws: from an https page is blocked as mixed content (got %q)", fmt.value(s)))
+	check(pr, s == SOCKET_FAILED, fmt.temp("ws: from an https page is blocked as mixed content (got {:q})", s))
 	s = scenario(pr, "es_blocked", S_ES_BLOCKED, {1})
-	check(pr, s == ES_FAILED, fmt.printf_alloc(context.temp_allocator, "http: EventSource from an https page is blocked as mixed content (got %q)", fmt.value(s)))
+	check(pr, s == ES_FAILED, fmt.temp("http: EventSource from an https page is blocked as mixed content (got {:q})", s))
 	close_page(pr, min_checks = 2)
 }
 
@@ -365,7 +365,7 @@ netapi_closing_a_page_with_live_connections :: proc(t: ^testing.T) {
 	pr, ok := open(t, "live connections", testenv.url(ORIGIN + "/hold.html"))
 	if !ok { return }
 	s := scenario(pr, "hold", S_HOLD)
-	check(pr, strings.contains(s, "es-open;") && strings.contains(s, "ws-open;"), fmt.printf_alloc(context.temp_allocator, "an EventSource and a WebSocket are open (got %q)", fmt.value(s)))
+	check(pr, strings.contains(s, "es-open;") && strings.contains(s, "ws-open;"), fmt.temp("an EventSource and a WebSocket are open (got {:q})", s))
 	check(pr, net.websocket_count(&world.client) == 1 && fetch.in_flight(&world.loader) == 1, "one socket and one stream in flight")
 	page.page_close(pr.p)
 	pr.p = nil
@@ -400,10 +400,10 @@ stress :: proc(t: ^testing.T, parallel: int) {
 		return over
 	})
 	s, _ := result(pr.p, S_STRESS)
-	check(pr, s == "closed:50 ok:50", fmt.printf_alloc(context.temp_allocator, "every socket echoed its megabyte and closed (got %q)", fmt.value(s)))
+	check(pr, s == "closed:50 ok:50", fmt.temp("every socket echoed its megabyte and closed (got {:q})", s))
 	growth := watch.peak_mem - mem_before
-	check(pr, watch.peak_held <= PAGE_MEMORY_BOUND, fmt.printf_alloc(context.temp_allocator, "page memory stays bounded by the messages in flight (peak %d KiB)", fmt.value(watch.peak_held / KIB)))
-	check(pr, growth < PROCESS_GROWTH_BOUND, fmt.printf_alloc(context.temp_allocator, "process memory stays bounded (peak growth %d KiB)", fmt.value(growth / KIB)))
+	check(pr, watch.peak_held <= PAGE_MEMORY_BOUND, fmt.temp("page memory stays bounded by the messages in flight (peak {} KiB)", watch.peak_held / KIB))
+	check(pr, growth < PROCESS_GROWTH_BOUND, fmt.temp("process memory stays bounded (peak growth {} KiB)", growth / KIB))
 	check(pr, pr.p.held == 0 && net.websocket_count(&world.client) == 0, "everything released at the end")
 	close_page(pr, min_checks = 4)
 }

@@ -54,10 +54,10 @@ rust_audio_create :: proc(track: Track) -> ^Audio_Decoder {
 	if wm_audio_open(u32(track.codec), cfg, uint(len(track.config)), u32(track.sample_rate), u32(track.channels), pre_skip, &ctx) != 0 || ctx == nil {
 		return nil
 	}
-	a := memory.allocator_new(base.process_allocator(), Rust_Audio)
+	a := (memory.new(Rust_Audio, base.process_allocator()) or_else nil)
 	a.ctx = ctx
 	a.track = track_clone(track)
-	d := memory.allocator_new(base.process_allocator(), Audio_Decoder)
+	d := (memory.new(Audio_Decoder, base.process_allocator()) or_else nil)
 	d.impl = a
 	d.name = "Symphonia/libopus"
 	d.push = rust_audio_push
@@ -98,7 +98,7 @@ rust_audio_pull :: proc(d: ^Audio_Decoder, out: ^Audio_Block) -> Pull_Result {
 		wm_audio_taken(a.ctx)
 		return .Need_Input
 	}
-	samples := memory.allocator_make_slice(base.process_allocator(), f32, int(n))
+	samples := (memory.make_slice(f32, int(n), base.process_allocator()) or_else nil)
 	copy(samples, blk.samples[:n])
 	out^ = Audio_Block{
 		pts = Time(blk.pts),
@@ -128,6 +128,6 @@ rust_audio_destroy :: proc(d: ^Audio_Decoder) {
 	if a.have { audio_block_destroy(&a.block) }
 	wm_audio_close(a.ctx)
 	track_destroy(&a.track)
-	memory.allocator_free_ptr(base.process_allocator(), a)
-	memory.allocator_free_ptr(base.process_allocator(), d)
+	memory.free(a, base.process_allocator())
+	memory.free(d, base.process_allocator())
 }

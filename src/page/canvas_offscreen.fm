@@ -10,6 +10,7 @@
 // the receiving realm adopts it.
 
 #import "std:sync"
+#import "base:intrinsics"
 #import "wb:base"
 #import "wb:canvas2d"
 #import "wb:host"
@@ -29,13 +30,13 @@ Canvas_Placeholder :: struct {
 }
 
 @(private = "file")
-placeholder_retain :: proc(ph: ^Canvas_Placeholder) { sync.atomic_add(&ph.refs, 1) }
+placeholder_retain :: proc(ph: ^Canvas_Placeholder) { intrinsics.atomic_add(&ph.refs, 1) }
 
 @(private)
 placeholder_release :: proc(ph: ^Canvas_Placeholder) {
-	if ph == nil || sync.atomic_sub(&ph.refs, 1) != 1 { return }
-	memory.allocator_free_slice(base.process_allocator(), ph.pix)
-	memory.allocator_free_ptr(base.process_allocator(), ph)
+	if ph == nil || intrinsics.atomic_sub(&ph.refs, 1) != 1 { return }
+	memory.free_slice(ph.pix, base.process_allocator())
+	memory.free_ptr(ph, base.process_allocator())
 }
 
 // The element's backing goes (canvas_backing_free): no more pictures for it.
@@ -96,8 +97,8 @@ placeholder_commit :: proc(b: ^Canvas_Backing) {
 	post := false
 	sync.mutex_lock(&ph.mu)
 	if len(ph.pix) != n {
-		memory.allocator_free_slice(base.process_allocator(), ph.pix)
-		ph.pix = memory.allocator_make_slice(base.process_allocator(), u8, int(n))
+		memory.free_slice(ph.pix, base.process_allocator())
+		ph.pix = (memory.make_slice(u8, int(n), base.process_allocator()) or_else nil)
 	}
 	if len(ph.pix) == n {
 		copy(ph.pix, b.bmp.pix)
@@ -125,7 +126,7 @@ HTMLCanvasElement_transferControl :: proc(c: ^Call, canvas: Api_HTMLCanvasElemen
 	canvas_sync(b)
 	if b.ctx_obj != nil { return 0, fail(c, .Invalid_State, "Cannot transfer control from a canvas that has a rendering context.") }
 	if b.placeholder != nil { return 0, fail(c, .Invalid_State, "Cannot transfer control from a canvas for a second time.") }
-	ph := memory.allocator_new(base.process_allocator(), Canvas_Placeholder)
+	ph := (memory.new(Canvas_Placeholder, base.process_allocator()) or_else nil)
 	ph.refs = 2   // the element's and the OffscreenCanvas's
 	ph.backing, ph.ui_loop = b, p.loop
 	ph.w, ph.h = b.width, b.height
@@ -154,12 +155,12 @@ OffscreenCanvas_takeForTransfer :: proc(c: ^Call, canvas: Api_OffscreenCanvas) -
 	b := o.backing
 	if b == nil { return 0, fail(c, .Data_Clone, "An OffscreenCanvas could not be transferred: it was transferred before.") }
 	if b.ctx_obj != nil { return 0, fail(c, .Invalid_State, "An OffscreenCanvas with a rendering context could not be transferred.") }
-	t := memory.allocator_new(base.process_allocator(), Offscreen_Token)
+	t := (memory.new(Offscreen_Token, base.process_allocator()) or_else nil)
 	t.w, t.h, t.ph = b.width, b.height, b.placeholder
 	b.placeholder = nil   // (its reference goes with the token)
 	sync.mutex_lock(&offscreen_tokens_mu)
 	if offscreen_tokens.allocator.procedure == nil { offscreen_tokens.allocator = base.process_allocator() }
-	collections.array_alloc_append(&offscreen_tokens, t)
+	collections.array_append(&offscreen_tokens, t)
 	sync.mutex_unlock(&offscreen_tokens_mu)
 	b.owner = nil
 	o.backing = nil
@@ -171,7 +172,7 @@ OffscreenCanvas_adoptTransfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error) 
 	t := (^Offscreen_Token)(uintptr(token))
 	found := false
 	sync.mutex_lock(&offscreen_tokens_mu)
-	for x, i in collections.array_alloc_slice(&offscreen_tokens) { if x == t { collections.array_alloc_unordered_remove(&offscreen_tokens, i); found = true; break } }
+	for x, i in collections.array_to_slice(&offscreen_tokens) { if x == t { collections.unordered_remove(&offscreen_tokens, i); found = true; break } }
 	sync.mutex_unlock(&offscreen_tokens_mu)
 	if !found { return 0, fail(c, .Data_Clone, "DataCloneError: no such OffscreenCanvas in transfer.") }
 	p := c.page
@@ -179,18 +180,18 @@ OffscreenCanvas_adoptTransfer :: proc(c: ^Call, token: u64) -> (u64, Api_Error) 
 	b := canvas_backing_new(p, base.NIL_HANDLE, t.w, t.h)
 	b.owner, o.backing, b.placeholder = o, b, t.ph
 	b.read_freq = t.ph != nil
-	memory.allocator_free_ptr(base.process_allocator(), t)
+	memory.free_ptr(t, base.process_allocator())
 	return h, .None
 }
 
 // Process end: the tokens of messages never received.
 offscreen_tokens_shutdown :: proc() {
 	sync.mutex_lock(&offscreen_tokens_mu)
-	for t in collections.array_alloc_slice(&offscreen_tokens) {
+	for t in collections.array_to_slice(&offscreen_tokens) {
 		placeholder_release(t.ph)
-		memory.allocator_free_ptr(base.process_allocator(), t)
+		memory.free_ptr(t, base.process_allocator())
 	}
-	collections.array_alloc_destroy(&offscreen_tokens)
+	collections.array_destroy(&offscreen_tokens)
 	offscreen_tokens = nil
 	sync.mutex_unlock(&offscreen_tokens_mu)
 }

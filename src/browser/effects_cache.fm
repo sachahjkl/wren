@@ -153,7 +153,7 @@ chunk_sig_at :: proc(e: ^Effects, ch: ^Comp_Chunk, anchor: draw.Vec2) -> u64 {
 	h := fx_mix(0x6368756e6b, ch.sig)
 	h = fx_pos(h, draw.Vec2{root[4] + o.x, root[5] + o.y} - anchor)
 	h = fx_f32(fx_f32(fx_f32(fx_f32(h, root[0]), root[1]), root[2]), root[3])
-	for b in collections.array_alloc_slice(&ch.slots) {
+	for b in collections.to_slice(&ch.slots) {
 		m := slot_matrix(e.v, ch.root, b.space)
 		h = fx_mix(h, u64(b.slot))
 		h = fx_f32(fx_f32(fx_f32(fx_f32(h, m.a), m.b), m.c), m.d)
@@ -314,15 +314,15 @@ item_drawn :: proc(e: ^Effects, it: ^lay.Display_Item, screen: lay.Rect) -> bool
 fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 	l := e.l
 	n := len(l.groups)
-	x.key = memory.allocator_make_slice(context.temp_allocator, u64, int(n))
-	x.ok = memory.allocator_make_slice(context.temp_allocator, bool, int(n))
-	x.anchor = memory.allocator_make_slice(context.temp_allocator, draw.Vec2, int(n))
-	x.detached = memory.allocator_make_slice(context.temp_allocator, bool, int(n))
-	x.cur_child = memory.allocator_make_slice(context.temp_allocator, i32, int(n))
-	x.segs = memory.allocator_make_slice(context.temp_allocator, collections.Array(Fx_Seg), int(n))
-	x.items = memory.allocator_make_slice(context.temp_allocator, int, int(n))
+	x.key = (memory.make_slice(u64, int(n), context.temp_allocator) or_else nil)
+	x.ok = (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	x.anchor = (memory.make_slice(draw.Vec2, int(n), context.temp_allocator) or_else nil)
+	x.detached = (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
+	x.cur_child = (memory.make_slice(i32, int(n), context.temp_allocator) or_else nil)
+	x.segs = (memory.make_slice(collections.Array(Fx_Seg), int(n), context.temp_allocator) or_else nil)
+	x.items = (memory.make_slice(int, int(n), context.temp_allocator) or_else nil)
 	x.counted = false
-	x.bds = collections.array_alloc_make(context.temp_allocator, Fx_Backdrop_Acc, 4)
+	x.bds = collections.array_make(Fx_Backdrop_Acc, 4, context.temp_allocator)
 	x.page = page_of(l)
 	x.screen = screen
 	x.lid = u64(uintptr(l))
@@ -347,17 +347,17 @@ fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 			b := &l.boxes.data[gr.box]
 			r := lay.rect_shift(lay.Rect{b.abs, b.abs + b.size}, e.v.offsets[b.space] + e.origin)
 			if !lay.space_plain(l, b.space) { r = lay.mat_bounds(lay.mat_shifted(e.v.mats[b.space], e.origin), lay.rect_shift(lay.Rect{b.abs, b.abs + b.size}, e.v.offsets[b.space])) }
-			collections.array_alloc_append(&x.bds, Fx_Backdrop_Acc{g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true})
+			collections.append(&x.bds, Fx_Backdrop_Acc{g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true})
 		}
 		if .Blend in gr.effects && the_app.effects_settings.blend_modes && e.groups[g].seen {
 			gp := &e.groups[g]
 			o := group_outset(e, i32(g))
 			r := lay.Rect{gp.bounds.min - {o[0], o[1]}, gp.bounds.max + {o[2], o[3]}}
-			collections.array_alloc_append(&x.bds, Fx_Backdrop_Acc{g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
+			collections.append(&x.bds, Fx_Backdrop_Acc{g = i32(g), region = r, anchor = x.anchor[g], h = salt, ok = true, blend = true})
 		}
 	}
 	// what each group's layer receives, in paint order
-	for &ch in collections.array_alloc_slice(&c.chunks) {
+	for &ch in collections.to_slice(&c.chunks) {
 		if !ch.visible || ch.group == lay.NONE { continue }
 		if ch.immediate {
 			for i in ch.first ..< ch.end {
@@ -409,7 +409,7 @@ fx_receiver :: proc(x: ^Fx_Cache, l: ^Layout, g: i32) -> i32 {
 @(private = "file")
 fx_mix_all :: proc(x: ^Fx_Cache, p: i32, h: u64) {
 	x.key[p] = fx_mix(x.key[p], h)
-	for &s in collections.array_alloc_slice(&x.segs[p]) { s.key = fx_mix(s.key, h) }
+	for &s in collections.to_slice(&x.segs[p]) { s.key = fx_mix(s.key, h) }
 }
 
 // Content of group `g` is about to be keyed (paint order): inside a detached child plane, the segment of the plane it is
@@ -420,8 +420,8 @@ fx_seg_enter :: proc(x: ^Fx_Cache, l: ^Layout, g: i32) {
 	for q := g; q != lay.NONE; q = l.groups.data[q].parent {
 		if prev != lay.NONE && x.detached[prev] {
 			if x.cur_child[q] != prev {
-				if (x.segs[q].data == nil) { x.segs[q] = collections.array_alloc_make(context.temp_allocator, Fx_Seg, 2) }
-				collections.array_alloc_append(&x.segs[q], Fx_Seg{key = x.key[q], items = x.items[q]})
+				if (x.segs[q].data == nil) { x.segs[q] = collections.array_make(Fx_Seg, 2, context.temp_allocator) }
+				collections.append(&x.segs[q], Fx_Seg{key = x.key[q], items = x.items[q]})
 				x.key[q], x.items[q] = x.salt, 0
 				x.cur_child[q] = prev
 			}
@@ -459,7 +459,7 @@ fx_cache_under :: proc(e: ^Effects, ch: ^Comp_Chunk, item: i32 = -1, group: i32 
 		reach: f32 = ch.group != lay.NONE ? l.groups.data[ch.group].reach : 0
 		r = lay.Rect{ch.screen.min - reach, ch.screen.max + reach}
 	}
-	for &b in collections.array_alloc_slice(&x.bds) {
+	for &b in collections.to_slice(&x.bds) {
 		if b.done || lay.rect_empty(lay.rect_intersect(r, b.region)) { continue }
 		switch {
 		case group != lay.NONE:
@@ -489,7 +489,7 @@ fx_cache_layer :: proc(e: ^Effects, g: i32, fx: ^draw.Layer_Effects) {
 	if x == nil || int(g) >= len(x.ok) || !x.ok[g] || !the_app.fx_settings.enabled { return }
 	key := x.key[g]
 	under: u64
-	for &b in collections.array_alloc_slice(&x.bds) {
+	for &b in collections.to_slice(&x.bds) {
 		if b.g != g { continue }
 		if b.blend {
 			// what lies under it: its blended pixels can be kept
@@ -527,7 +527,7 @@ fx_cache_plane :: proc(e: ^Effects, g: i32, fx: ^draw.Plane_Fx, seg: int = 0) {
 fx_cache_backdrop :: proc(e: ^Effects, g: i32) -> (id, key: u64, anchor: draw.Vec2) {
 	x := e.fxc
 	if x == nil { return }
-	for &b in collections.array_alloc_slice(&x.bds) {
+	for &b in collections.to_slice(&x.bds) {
 		if b.g != g || b.blend { continue }
 		b.done = true
 		if !b.ok || !the_app.fx_settings.enabled { return }

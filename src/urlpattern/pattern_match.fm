@@ -20,10 +20,10 @@ Compiled_Component :: struct {
 }
 
 component_destroy :: proc(c: ^Compiled_Component) {
-	memory.allocator_free_string(context.allocator, c.pattern)
+	memory.free(c.pattern, context.allocator)
 	rx.destroy(&c.regexp)
-	for n in c.group_names { memory.allocator_free_string(context.allocator, n) }
-	memory.allocator_free_slice(context.allocator, c.group_names)
+	for n in c.group_names { memory.free(n, context.allocator) }
+	memory.free(c.group_names, context.allocator)
 	c^ = {}
 }
 
@@ -37,16 +37,16 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 	if ignore_case { flags += {.Ignore_Case} }
 	re, err := rx.compile(generate_regexp(parts, delimiter), flags, allocator)
 	if err.message != "" { return {}, false }
-	names := collections.array_alloc_make(allocator, string, len(parts))
+	names := collections.array_make(string, len(parts), allocator)
 	has_rx_groups := false
 	for p in parts {
 		if p.kind == .Fixed_Text { continue }
 		if p.kind == .Regexp { has_rx_groups = true }
-		collections.array_alloc_append(&names, strings.clone_or_empty(allocator, p.name))
+		collections.append(&names, (strings.clone(p.name, allocator) or_else ""))
 	}
 	return Compiled_Component{
 		pattern = generate_pattern_string(parts, delimiter, prefix_cp, allocator), regexp = re,
-		group_names = collections.array_alloc_slice(&names), has_regexp_groups = has_rx_groups,
+		group_names = collections.to_slice(&names), has_regexp_groups = has_rx_groups,
 	}, true
 }
 
@@ -54,16 +54,16 @@ compile_component :: proc(input: string, encoding: Encoding, delimiter, prefix_c
 // prefix or a suffix repeated (* or +) captures all its repetitions, separators included.
 @(private = "file")
 generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_byte(&b, '^')
+	b := strings.builder_make(allocator = context.temp_allocator)
+	strings.builder_write_byte(&b, '^')
 	for part in parts {
 		if part.kind == .Fixed_Text {
 			if part.modifier == .None {
 				escape_regexp_string(&b, part.value)
 			} else {
-				strings.allocator_builder_append_string(&b, "(?:")
+				strings.builder_write_string(&b, "(?:")
 				escape_regexp_string(&b, part.value)
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 			}
 			continue
@@ -77,44 +77,44 @@ generate_regexp :: proc(parts: []Part, delimiter: string) -> string {
 		repeated := part.modifier == .Zero_Or_More || part.modifier == .One_Or_More
 		if part.prefix == "" && part.suffix == "" {
 			if repeated {
-				strings.allocator_builder_append_string(&b, "((?:")
-				strings.allocator_builder_append_string(&b, value)
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_string(&b, "((?:")
+				strings.builder_write_string(&b, value)
+				strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_byte(&b, ')')
 			} else {
-				strings.allocator_builder_append_byte(&b, '(')
-				strings.allocator_builder_append_string(&b, value)
-				strings.allocator_builder_append_byte(&b, ')')
+				strings.builder_write_byte(&b, '(')
+				strings.builder_write_string(&b, value)
+				strings.builder_write_byte(&b, ')')
 				write_modifier(&b, part.modifier)
 			}
 			continue
 		}
-		strings.allocator_builder_append_string(&b, "(?:")
+		strings.builder_write_string(&b, "(?:")
 		escape_regexp_string(&b, part.prefix)
 		if !repeated {
-			strings.allocator_builder_append_byte(&b, '(')
-			strings.allocator_builder_append_string(&b, value)
-			strings.allocator_builder_append_byte(&b, ')')
+			strings.builder_write_byte(&b, '(')
+			strings.builder_write_string(&b, value)
+			strings.builder_write_byte(&b, ')')
 			escape_regexp_string(&b, part.suffix)
-			strings.allocator_builder_append_byte(&b, ')')
+			strings.builder_write_byte(&b, ')')
 			write_modifier(&b, part.modifier)
 			continue
 		}
-		strings.allocator_builder_append_string(&b, "((?:")
-		strings.allocator_builder_append_string(&b, value)
-		strings.allocator_builder_append_string(&b, ")(?:")
+		strings.builder_write_string(&b, "((?:")
+		strings.builder_write_string(&b, value)
+		strings.builder_write_string(&b, ")(?:")
 		escape_regexp_string(&b, part.suffix)
 		escape_regexp_string(&b, part.prefix)
-		strings.allocator_builder_append_string(&b, "(?:")
-		strings.allocator_builder_append_string(&b, value)
-		strings.allocator_builder_append_string(&b, "))*)")
+		strings.builder_write_string(&b, "(?:")
+		strings.builder_write_string(&b, value)
+		strings.builder_write_string(&b, "))*)")
 		escape_regexp_string(&b, part.suffix)
-		strings.allocator_builder_append_byte(&b, ')')
-		if part.modifier == .Zero_Or_More { strings.allocator_builder_append_byte(&b, '?') }
+		strings.builder_write_byte(&b, ')')
+		if part.modifier == .Zero_Or_More { strings.builder_write_byte(&b, '?') }
 	}
-	strings.allocator_builder_append_byte(&b, '$')
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_byte(&b, '$')
+	return strings.to_string(&b)
 }
 
 // One captured group of a component match: its name (not owned; points into group_names) and its value (owned), or
@@ -130,12 +130,12 @@ Group_Capture :: struct {
 component_exec :: proc(cc: ^Compiled_Component, input: string, allocator: Allocator = context.allocator) -> (captures: []Group_Capture, matched: bool) {
 	caps: rx.Captures
 	if rx.exec(&cc.regexp, rx.input_utf8_string(input), 0, &caps, allocator = context.temp_allocator) != .Match { return nil, false }
-	out := memory.allocator_make_slice(allocator, Group_Capture, len(cc.group_names))
+	out, _ := memory.make_slice(Group_Capture, len(cc.group_names), allocator)
 	for &c, i in out {
 		c.name = cc.group_names[i]
 		g := caps.groups.data[i + 1]
 		if g.start < 0 { continue }
-		c.value, c.present = strings.clone_or_empty(allocator, input[g.start:g.end]), true
+		c.value, c.present = (strings.clone(input[g.start:g.end], allocator) or_else ""), true
 	}
 	return out, true
 }

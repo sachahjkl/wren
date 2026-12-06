@@ -69,8 +69,8 @@ stack_segment_enter :: proc(rt: ^Runtime) -> (top: uintptr, bound: uintptr, ok: 
 	s := &rt.stack_segments
 	if s.used == len(s.blocks) {return}
 	if s.blocks[s.used] == nil {
-		block, err := memory.allocator_allocate_bytes_non_zeroed(rt.allocator, STACK_SEGMENT_BYTES, STACK_SEGMENT_ALIGN)
-		if !err {return}
+		block, err := memory.allocate_bytes_non_zeroed(STACK_SEGMENT_BYTES, STACK_SEGMENT_ALIGN, rt.allocator)
+		if err != .None {return}
 		s.blocks[s.used] = raw_data(block)
 	}
 	low := uintptr(s.blocks[s.used])
@@ -113,7 +113,7 @@ stack_segments_free :: proc(rt: ^Runtime) {
 	if s.used > 0 {return}
 	for &block in s.blocks {
 		if block == nil {break}
-		memory.allocator_free_bytes(rt.allocator, ([^]u8)(block)[:STACK_SEGMENT_BYTES])
+		memory.free(([^]u8)(block)[:STACK_SEGMENT_BYTES], rt.allocator)
 		block = nil
 	}
 }

@@ -131,7 +131,7 @@ intercept_response :: proc(t: ^Task) -> bool {
 		t.filter = r.filter
 		http.delete_header(&t.raw_headers, "content-length")   // the length of what the page will read is not the server's
 		// a collected body is what the cache would store: the page's version of it is not the server's, so it is not stored
-		if t.collect { t.cache.store = false; collections.array_alloc_destroy(&t.cache.body); t.cache.body = nil }
+		if t.collect { t.cache.store = false; collections.destroy(&t.cache.body); t.cache.body = nil }
 	} else if r.filter.destroy != nil { r.filter.destroy(r.filter.user) }
 	return true
 }

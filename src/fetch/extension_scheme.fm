@@ -78,8 +78,8 @@ extension_hop :: proc(t: ^Task) {
 	t.taint = .Basic   // (allowed: what it reads is the requester's to read, its own file or a web-accessible one)
 	t.stage = .Local
 	a := base.process_allocator()
-	job := memory.allocator_new(a, Ext_Job)
-	job^ = {loader = l, task = t.self, image = extensions.image_retain(e.image), rel = strings.clone_or_empty(a, rel), max = t.max_body > 0 ? t.max_body : l.net.settings.max_body}
+	job := (memory.new(Ext_Job, a) or_else nil)
+	job^ = {loader = l, task = t.self, image = extensions.image_retain(e.image), rel = (strings.clone(rel, a) or_else ""), max = t.max_body > 0 ? t.max_body : l.net.settings.max_body}
 	host.run_blocking(l.blocking, extension_work, extension_done, job, extension_discard)
 }
 
@@ -87,9 +87,9 @@ extension_hop :: proc(t: ^Task) {
 extension_work :: proc(data: rawptr) {
 	j := (^Ext_Job)(data)
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	entry, found := collections.map_alloc_get(&j.image.files, j.rel)
+	entry, found := collections.get(&j.image.files, j.rel)
 	if !found || entry.size > i64(j.max) { return }
-	bytes, err := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.allocator, (strings.concatenate(context.temp_allocator, []string{j.image.root, "/", j.rel}) or_else ""))
+	bytes, err := os.read_entire_file((strings.concatenate([]string{j.image.root, "/", j.rel}, context.temp_allocator) or_else ""), context.allocator)
 	if err != .None { return }
 	j.data, j.ok = bytes, true
 }
@@ -99,8 +99,8 @@ extension_discard :: proc(data: rawptr) {
 	j := (^Ext_Job)(data)
 	a := base.process_allocator()
 	extensions.image_release(j.image)
-	memory.allocator_free_string(a, j.rel); memory.allocator_free_slice(a, j.data)
-	memory.allocator_free_ptr(a, j)
+	memory.free(j.rel, a); memory.free(j.data, a)
+	memory.free(j, a)
 }
 
 @(private)
@@ -113,7 +113,7 @@ extension_done :: proc(data: rawptr) {
 	mime := mime_for_extension(j.rel)
 	raw := http.headers_make(context.temp_allocator)
 	http.append_header(&raw, "Content-Type", mime)
-	http.append_header(&raw, "Content-Length", fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(len(j.data))))
+	http.append_header(&raw, "Content-Length", fmt.temp("{}", len(j.data)))
 	// the policy of extension pages: their documents and workers (a sandbox page gets its own policy in a later phase)
 	if t.destination == .Document || is_frame_destination(t.destination) || t.destination == .Worker {
 		http.append_header(&raw, "Content-Security-Policy", j.image.page_csp)
@@ -128,14 +128,14 @@ extension_done :: proc(data: rawptr) {
 	if cur == nil { return }
 	body := head ? nil : j.data
 	if cur.collect {
-		collections.array_alloc_append_slice(&cur.collected, body)
+		collections.append_slice(&cur.collected, body)
 	} else if len(body) > 0 {
 		ev := Event{kind = .Data, data = body}
 		deliver(cur, &ev)
 		if cur = base.pool_get(&l.tasks, h); cur == nil { return }
 	}
 	done := Event{kind = .Done}
-	if cur.collect { done.data = collections.array_alloc_slice(&cur.collected) }
+	if cur.collect { done.data = collections.to_slice(&cur.collected) }
 	deliver(cur, &done)
 	release(l, h)
 }

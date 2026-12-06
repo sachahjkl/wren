@@ -59,18 +59,18 @@ tiers_init :: proc() {
 			tier_table[p] = .Paint
 			ps_add(&paint_set, p)
 		}
-		skip := collections.map_alloc_make(context.temp_allocator, Field_Key, bool, 64)
+		skip := collections.map_make(Field_Key, bool, 64, context.temp_allocator)
 		for p in PAINT_PROPS {
 			sl := &prop_slots[p]
-			for k in 0 ..< 2 { if sl.size[k] > 0 { collections.map_alloc_set(&skip, {sl.group, sl.off[k]}, true) } }
+			for k in 0 ..< 2 { if sl.size[k] > 0 { collections.map_set(&skip, {sl.group, sl.off[k]}, true) } }
 		}
-		collections.map_alloc_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
-		collections.map_alloc_set(&skip, {.Main, offset_of(Computed, custom)}, true)
+		collections.map_set(&skip, {.Main, offset_of(Computed, inherits)}, true)
+		collections.map_set(&skip, {.Main, offset_of(Computed, custom)}, true)
 		// (painted only: their colors, the placeholder's font)
-		collections.map_alloc_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
-		collections.map_alloc_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
-		layout_fields = collections.array_alloc_make(base.permanent_allocator(), Field_Info, computed_fields.count)
-		for f in collections.array_alloc_slice(&computed_fields) { if !collections.map_alloc_get_or_zero(&skip, {f.group, f.offset}) { collections.array_alloc_append(&layout_fields, f) } }
+		collections.map_set(&skip, {.Main, offset_of(Computed, highlights)}, true)
+		collections.map_set(&skip, {.Main, offset_of(Computed, placeholder)}, true)
+		layout_fields = collections.array_make(Field_Info, computed_fields.count, base.permanent_allocator())
+		for f in collections.array_to_slice(&computed_fields) { if !(collections.map_get(&skip, {f.group, f.offset}) or_else {}) { collections.array_append(&layout_fields, f) } }
 	})
 }
 
@@ -117,7 +117,7 @@ layout_equal :: proc(a, b: ^Computed) -> bool {
 	if a == nil || b == nil { return false }
 	tiers_init()
 	if structure_sig(a) != structure_sig(b) { return false }
-	for f in collections.array_alloc_slice(&layout_fields) {
+	for f in collections.array_to_slice(&layout_fields) {
 		ba, bb := group_base(a, f.group), group_base(b, f.group)
 		if ba == bb && f.group != .Main { continue }   // a group the two share
 		pa, pb := rawptr(ba + f.offset), rawptr(bb + f.offset)

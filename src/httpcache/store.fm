@@ -24,27 +24,27 @@ time :: #import "std:temporal"
 //     its callback is then never called.
 
 Body :: struct {
-	refs: i32,      // atomic
+	refs: Atomic(i32),      // atomic
 	data: []byte,   // heap
 }
 
 body_make :: proc(data: []byte) -> ^Body {
-	b := memory.allocator_new(base.process_allocator(), Body)
-	b.refs = 1
+	b := (memory.new(Body, base.process_allocator()) or_else nil)
+	b.refs.store(1, .Release)
 	b.data = data
 	return b
 }
 
 body_retain :: proc(b: ^Body) -> ^Body {
-	if b != nil { sync.atomic_add(&b.refs, 1) }
+	if b != nil { _ = b.refs.add(1, .Acq_Rel) }
 	return b
 }
 
 body_release :: proc(b: ^Body) {
 	if b == nil { return }
-	if sync.atomic_sub(&b.refs, 1) == 1 {
-		memory.allocator_free_slice(base.process_allocator(), b.data)
-		memory.allocator_free_ptr(base.process_allocator(), b)
+	if b.refs.sub(1, .Acq_Rel) == 1 {
+		memory.free(b.data, base.process_allocator())
+		memory.free(b, base.process_allocator())
 	}
 }
 
@@ -62,17 +62,17 @@ Meta :: struct {
 
 meta_destroy :: proc(m: ^Meta) {
 	a := base.process_allocator()
-	memory.allocator_free_string(a, m.key); memory.allocator_free_string(a, m.url); memory.allocator_free_string(a, m.headers); memory.allocator_free_string(a, m.vary)
+	memory.free(m.key, a); memory.free(m.url, a); memory.free(m.headers, a); memory.free(m.vary, a)
 	m^ = {}
 }
 
 meta_clone :: proc(m: Meta) -> Meta {
 	a := base.process_allocator()
 	r := m
-	r.key = strings.clone_or_empty(a, m.key)
-	r.url = strings.clone_or_empty(a, m.url)
-	r.headers = strings.clone_or_empty(a, m.headers)
-	r.vary = strings.clone_or_empty(a, m.vary)
+	r.key = (strings.clone(m.key, a) or_else "")
+	r.url = (strings.clone(m.url, a) or_else "")
+	r.headers = (strings.clone(m.headers, a) or_else "")
+	r.vary = (strings.clone(m.vary, a) or_else "")
 	return r
 }
 
@@ -151,12 +151,12 @@ Cache :: struct {
 // `dir` "" (or disk caching off): memory only. With a directory, the index is read on a thread of the cache; requests
 // that come meanwhile wait for it (when_ready).
 create :: proc(loop: ^host.Loop, settings: Settings, dir: string) -> ^Cache {
-	c := memory.allocator_new(context.allocator, Cache)
+	c := (memory.new(Cache, context.allocator) or_else nil)
 	c.loop = loop
 	c.settings = settings_clone(settings)
-	c.entries = collections.map_alloc_make(context.allocator, string, ^Entry, 0)
-	c.by_url = collections.map_alloc_make(context.allocator, string, ^Entry, 0)
-	c.waiters = collections.array_alloc_make(context.allocator, Waiter, 0)
+	c.entries = collections.map_make(string, ^Entry, 0, context.allocator)
+	c.by_url = collections.map_make(string, ^Entry, 0, context.allocator)
+	c.waiters = collections.array_make(Waiter, 0, context.allocator)
 	if dir != "" && settings.disk_enabled {
 		c.disk = disk_open(c, dir)
 	}
@@ -179,21 +179,21 @@ destroy :: proc(c: ^Cache) {
 		entry_free(e)
 		e = n
 	}
-	collections.map_alloc_destroy(&c.entries)
-	collections.map_alloc_destroy(&c.by_url)   // (its keys were the entries' urls)
-	for w in collections.array_alloc_slice(&c.waiters) { memory.allocator_free_string(context.allocator, w.key) }
-	collections.array_alloc_destroy(&c.waiters)
+	collections.destroy(&c.entries)
+	collections.destroy(&c.by_url)   // (its keys were the entries' urls)
+	for w in collections.to_slice(&c.waiters) { memory.free(w.key, context.allocator) }
+	collections.destroy(&c.waiters)
 	settings_destroy(&c.settings)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c, context.allocator)
 }
 
 // New preferences: sizes take effect at once (trimming), the directory and the disk switch at the next start.
 apply_settings :: proc(c: ^Cache, s: Settings) {
-	dir := strings.clone_or_empty(context.allocator, c.settings.directory)
+	dir := (strings.clone(c.settings.directory, context.allocator) or_else "")
 	disk := c.settings.disk_enabled
 	settings_destroy(&c.settings)
 	c.settings = settings_clone(s)
-	memory.allocator_free_string(context.allocator, c.settings.directory)
+	memory.free(c.settings.directory, context.allocator)
 	c.settings.directory = dir
 	c.settings.disk_enabled = disk
 	trim(c)
@@ -204,41 +204,41 @@ is_ready :: proc(c: ^Cache) -> bool { return c.ready }
 // Calls `fn(user, true)` from the loop once the index is loaded. Cancel with `cancel`.
 when_ready :: proc(c: ^Cache, fn: Wait_Proc, user: rawptr) -> Ticket {
 	c.next_ticket += 1
-	collections.array_alloc_append(&c.waiters, Waiter{ticket = c.next_ticket, fn = fn, user = user})
+	collections.append(&c.waiters, Waiter{ticket = c.next_ticket, fn = fn, user = user})
 	return c.next_ticket
 }
 
 // The callback of `t` will not be called.
 cancel :: proc(c: ^Cache, t: Ticket) {
 	if c == nil || t == 0 { return }
-	for w, i in collections.array_alloc_slice(&c.waiters) {
-		if w.ticket == t { memory.allocator_free_string(context.allocator, w.key); collections.array_alloc_ordered_remove(&c.waiters, i); return }
+	for w, i in collections.to_slice(&c.waiters) {
+		if w.ticket == t { memory.free(w.key, context.allocator); collections.ordered_remove(&c.waiters, i); return }
 	}
 }
 
 find :: proc(c: ^Cache, key: string) -> ^Entry {
-	return collections.map_alloc_get(&c.entries, key) or_else nil
+	return collections.get(&c.entries, key) or_else nil
 }
 
 // What a test adds to the wall clock (atomic), to see a response go stale without waiting for it. 0 outside tests.
 clock_ahead_s: i64
 
-now_s :: proc() -> i64 { return time.time_unix_seconds(base.wall_now()) + sync.atomic_load(&clock_ahead_s) }
-now_ms :: proc() -> i64 { return (base.wall_now())._nsec / 1_000_000 }
+now_s :: proc() -> i64 { s, _ := time.instant_to_unix_seconds(base.wall_now()); return s + (^Atomic(i64))(rawptr(&clock_ahead_s)).load(.Acquire) }
+now_ms :: proc() -> i64 { return i64(i128(base.wall_now()) / 1_000_000) }
 
 // Makes `e` resident. Already resident: false (nothing to wait for). Else `fn(user, ok)` is called from the loop when
 // it is read (ok false: the file was gone or damaged, and the entry with it). Cancel with `cancel`.
 load :: proc(c: ^Cache, e: ^Entry, fn: Wait_Proc, user: rawptr) -> (ticket: Ticket, pending: bool) {
 	if e.resident { return 0, false }
 	c.next_ticket += 1
-	collections.array_alloc_append(&c.waiters, Waiter{ticket = c.next_ticket, key = strings.clone_or_empty(context.allocator, e.key), fn = fn, user = user})
+	collections.append(&c.waiters, Waiter{ticket = c.next_ticket, key = (strings.clone(e.key, context.allocator) or_else ""), fn = fn, user = user})
 	if !e.loading && c.disk != nil && e.disk == .Stored {
 		e.loading = true
 		c.stats.disk_reads += 1
 		disk_read(c, e.key, e.serial)
 	} else if !e.loading {
 		// nothing to read it from (cannot happen: a non-resident entry is on disk); answer "gone" from the loop
-		k := strings.clone_or_empty(context.allocator, e.key)
+		k := (strings.clone(e.key, context.allocator) or_else "")
 		remove(c, e)
 		post_load_failed(c, k)
 	}
@@ -278,30 +278,30 @@ Store_Desc :: struct {
 store :: proc(c: ^Cache, d: Store_Desc) -> ^Entry {
 	a := base.process_allocator()
 	if i64(len(d.body)) > c.settings.max_entry_bytes {
-		if d.body_owned { memory.allocator_free_slice(a, d.body) }
+		if d.body_owned { memory.free(d.body, a) }
 		return nil
 	}
 	if old := find(c, d.key); old != nil { remove(c, old) }
 	data := d.body
 	if !d.body_owned {
-		data = memory.allocator_make_slice(a, byte, len(d.body))
+		data = (memory.make_slice(byte, len(d.body), a) or_else nil)
 		copy(data, d.body)
 	}
-	e := memory.allocator_new(context.allocator, Entry)
-	e.key = strings.clone_or_empty(a, d.key)
-	e.url = strings.clone_or_empty(a, d.url)
+	e := (memory.new(Entry, context.allocator) or_else nil)
+	e.key = (strings.clone(d.key, a) or_else "")
+	e.url = (strings.clone(d.url, a) or_else "")
 	e.status = d.status
 	e.body_size = i64(len(d.body))
 	e.last_used_ms = now_ms()
 	e.fresh_until = d.fresh_until
 	e.meta = Meta{
-		key = strings.clone_or_empty(a, d.key), url = strings.clone_or_empty(a, d.url), status = d.status,
-		headers = stored_header_block(d.headers, len(d.body), d.response_time), vary = strings.clone_or_empty(a, d.vary),
+		key = (strings.clone(d.key, a) or_else ""), url = (strings.clone(d.url, a) or_else ""), status = d.status,
+		headers = stored_header_block(d.headers, len(d.body), d.response_time), vary = (strings.clone(d.vary, a) or_else ""),
 		request_time = d.request_time, response_time = d.response_time, stored_ms = e.last_used_ms,
 	}
 	e.body = body_make(data)
 	e.resident = true
-	collections.map_alloc_set(&c.entries, e.key, e)
+	collections.set(&c.entries, e.key, e)
 	url_link(c, e)
 	list_push_front(c, e)
 	rlist_push_front(c, e)
@@ -317,7 +317,7 @@ refresh :: proc(c: ^Cache, e: ^Entry, fresh: http.Headers, request_time, respons
 	stored := headers_of(e)
 	merged := merge_304(stored, fresh, context.temp_allocator)
 	a := base.process_allocator()
-	memory.allocator_free_string(a, e.meta.headers)
+	memory.free(e.meta.headers, a)
 	e.meta.headers = stored_header_block(merged, int(e.body_size), response_time)
 	e.meta.request_time, e.meta.response_time = request_time, response_time
 	e.fresh_until = fresh_until
@@ -331,35 +331,35 @@ refresh :: proc(c: ^Cache, e: ^Entry, fresh: http.Headers, request_time, respons
 // sent none.
 @(private)
 stored_header_block :: proc(h: http.Headers, body_len: int, response_time: i64) -> string {
-	sb := strings.allocator_builder_make(base.process_allocator())
+	sb := strings.builder_make(0, base.process_allocator())
 	encoded := http.has_header(h, "content-encoding")
 	hl := h.list
-	for e in collections.array_alloc_slice(&hl) {
+	for e in collections.to_slice(&hl) {
 		if is_hop_by_hop(e.name) || is_never_stored(e.name) { continue }
 		if encoded && (base.ascii_equal_fold(e.name, "content-encoding") || base.ascii_equal_fold(e.name, "content-length")) { continue }
-		strings.allocator_builder_append_string(&sb, e.name)
-		strings.allocator_builder_append_string(&sb, ": ")
-		strings.allocator_builder_append_string(&sb, e.value)
-		strings.allocator_builder_append_string(&sb, "\r\n")
+		strings.builder_write_string(&sb, e.name)
+		strings.builder_write_string(&sb, ": ")
+		strings.builder_write_string(&sb, e.value)
+		strings.builder_write_string(&sb, "\r\n")
 	}
 	if encoded {
-		strings.allocator_builder_append_string(&sb, "Content-Length: ")
-		strings.allocator_builder_append_int(&sb, i64(body_len))
-		strings.allocator_builder_append_string(&sb, "\r\n")
+		strings.builder_write_string(&sb, "Content-Length: ")
+		strings.builder_write_i64(&sb, i64(i64(body_len)))
+		strings.builder_write_string(&sb, "\r\n")
 	}
 	if !http.has_header(h, "date") {
-		strings.allocator_builder_append_string(&sb, "Date: ")
-		strings.allocator_builder_append_string(&sb, format_http_date(response_time, context.temp_allocator))
-		strings.allocator_builder_append_string(&sb, "\r\n")
+		strings.builder_write_string(&sb, "Date: ")
+		strings.builder_write_string(&sb, format_http_date(response_time, context.temp_allocator))
+		strings.builder_write_string(&sb, "\r\n")
 	}
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // Removes `e` (its file too).
 remove :: proc(c: ^Cache, e: ^Entry) {
 	if e == nil { return }
 	if cur := find(c, e.key); cur != e { return }
-	collections.map_alloc_delete_key(&c.entries, e.key)
+	collections.remove(&c.entries, e.key)
 	url_unlink(c, e)
 	list_unlink(c, e)
 	if e.resident { rlist_unlink(c, e); c.resident_bytes -= e.body_size }
@@ -377,10 +377,10 @@ remove_key :: proc(c: ^Cache, key: string) { remove(c, find(c, key)) }
 invalidate_url :: proc(c: ^Cache, url: string) -> int {
 	n := 0
 	for {
-		e := collections.map_alloc_get(&c.by_url, url) or_else nil
+		e := collections.get(&c.by_url, url) or_else nil
 		if e == nil { break }
 		remove(c, e)   // (unlinks it: the next of its URL becomes the first)
-		if (collections.map_alloc_get(&c.by_url, url) or_else nil) == e { break }   // (never: an entry is listed while it is in c.entries)
+		if (collections.get(&c.by_url, url) or_else nil) == e { break }   // (never: an entry is listed while it is in c.entries)
 		n += 1
 	}
 	return n
@@ -389,13 +389,13 @@ invalidate_url :: proc(c: ^Cache, url: string) -> int {
 // Links `e` (in c.entries already) at the head of its URL's entries.
 @(private)
 url_link :: proc(c: ^Cache, e: ^Entry) {
-	first := collections.map_alloc_get(&c.by_url, e.url) or_else nil
+	first := collections.get(&c.by_url, e.url) or_else nil
 	e.uprev, e.unext = nil, first
 	if first != nil {
 		first.uprev = e
-		collections.map_alloc_delete_key(&c.by_url, e.url)   // (the key is the old first's url: it is `e`'s from now on)
+		collections.remove(&c.by_url, e.url)   // (the key is the old first's url: it is `e`'s from now on)
 	}
-	collections.map_alloc_set(&c.by_url, e.url, e)
+	collections.set(&c.by_url, e.url, e)
 }
 
 @(private)
@@ -403,19 +403,19 @@ url_unlink :: proc(c: ^Cache, e: ^Entry) {
 	if e.unext != nil { e.unext.uprev = e.uprev }
 	if e.uprev != nil {
 		e.uprev.unext = e.unext
-	} else if collections.map_alloc_get_or_zero(&c.by_url, e.url) == e {
+	} else if (collections.get(&c.by_url, e.url) or_else {}) == e {
 		// the first goes: the map's key is its url, which goes with it
-		collections.map_alloc_delete_key(&c.by_url, e.url)
-		if e.unext != nil { collections.map_alloc_set(&c.by_url, e.unext.url, e.unext) }
+		collections.remove(&c.by_url, e.url)
+		if e.unext != nil { collections.set(&c.by_url, e.unext.url, e.unext) }
 	}
 	e.uprev, e.unext = nil, nil
 }
 
 // Everything goes (memory and disk). Requests waiting for an entry are told it is gone.
 clear_all :: proc(c: ^Cache) {
-	keys := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.array_alloc_append(&keys, strings.clone_or_empty(context.temp_allocator, k)) }
-	for k in collections.array_alloc_slice(&keys) { remove_key(c, k) }
+	keys := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in c.entries.entries { if _me0.state != .Occupied do continue; k := _me0.key; collections.append(&keys, (strings.clone(k, context.temp_allocator) or_else "")) }
+	for k in collections.to_slice(&keys) { remove_key(c, k) }
 	if c.disk != nil { disk_clear(c) }
 	c.stats = {}
 	fail_waiters_for_missing(c)
@@ -491,9 +491,9 @@ entry_free :: proc(e: ^Entry) {
 	a := base.process_allocator()
 	body_release(e.body)
 	meta_destroy(&e.meta)
-	memory.allocator_free_string(a, e.key)
-	memory.allocator_free_string(a, e.url)
-	memory.allocator_free_ptr(context.allocator, e)
+	memory.free(e.key, a)
+	memory.free(e.url, a)
+	memory.free(e, context.allocator)
 }
 
 @(private)
@@ -513,13 +513,13 @@ mark_index_dirty :: proc(c: ^Cache) {
 @(private)
 run_waiters :: proc(c: ^Cache, key: string, ok: bool) {
 	// callbacks may add or cancel waiters: take the matching ones out first
-	ready := collections.array_alloc_make(context.temp_allocator, Waiter, 0)
+	ready := collections.array_make(Waiter, 0, context.temp_allocator)
 	for i := 0; i < c.waiters.count; {
 		w := c.waiters.data[i]
-		if w.key == key { collections.array_alloc_append(&ready, w); collections.array_alloc_ordered_remove(&c.waiters, i) } else { i += 1 }
+		if w.key == key { collections.append(&ready, w); collections.ordered_remove(&c.waiters, i) } else { i += 1 }
 	}
-	for w in collections.array_alloc_slice(&ready) {
-		memory.allocator_free_string(context.allocator, w.key)
+	for w in collections.to_slice(&ready) {
+		memory.free(w.key, context.allocator)
 		w.fn(w.user, ok)
 	}
 }
@@ -527,9 +527,9 @@ run_waiters :: proc(c: ^Cache, key: string, ok: bool) {
 // After a clear: whoever waited for an entry that no longer exists hears so.
 @(private)
 fail_waiters_for_missing :: proc(c: ^Cache) {
-	keys := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for w in collections.array_alloc_slice(&c.waiters) { if w.key != "" && find(c, w.key) == nil { collections.array_alloc_append(&keys, strings.clone_or_empty(context.temp_allocator, w.key)) } }
-	for k in collections.array_alloc_slice(&keys) { run_waiters(c, k, false) }
+	keys := collections.array_make(string, 0, context.temp_allocator)
+	for w in collections.to_slice(&c.waiters) { if w.key != "" && find(c, w.key) == nil { collections.append(&keys, (strings.clone(w.key, context.temp_allocator) or_else "")) } }
+	for k in collections.to_slice(&keys) { run_waiters(c, k, false) }
 }
 
 @(private)
@@ -540,9 +540,9 @@ post_load_failed :: proc(c: ^Cache, key: string) {
 	host.post(c.loop, proc(data: rawptr) {
 		f := (^Failed_Load)(data)
 		if !f.c.destroyed { run_waiters(f.c, f.key, false) }
-		memory.allocator_free_string(context.allocator, f.key)
-		memory.allocator_free_ptr(context.allocator, f)
-	}, (proc(_alloc: Allocator, _val: Failed_Load) -> ^Failed_Load { _p := memory.allocator_new(_alloc, Failed_Load); if _p != nil do _p^ = _val; return _p })(context.allocator, Failed_Load{c, key}))
+		memory.free(f.key, context.allocator)
+		memory.free(f, context.allocator)
+	}, (proc(_alloc: Allocator, _val: Failed_Load) -> ^Failed_Load { _p := (memory.new(Failed_Load, _alloc) or_else nil); if _p != nil do _p^ = _val; return _p })(context.allocator, Failed_Load{c, key}))
 }
 
 ////////////////////////////////
@@ -609,23 +609,23 @@ format_http_date :: proc(t: i64, allocator: Allocator = context.temp_allocator) 
 	d := doy - (153 * mp + 2) / 5 + 1
 	m := mp < 10 ? mp + 3 : mp - 9
 	if m <= 2 { y += 1 }
-	sb := strings.allocator_builder_make(allocator)
-	two :: proc(sb: ^strings.Allocator_Builder, v: i64) { if v < 10 { strings.allocator_builder_append_byte(sb, '0') }; strings.allocator_builder_append_int(sb, i64(v)) }
-	strings.allocator_builder_append_string(&sb, DAY_NAMES[wd])
-	strings.allocator_builder_append_string(&sb, ", ")
+	sb := strings.builder_make(0, allocator)
+	two :: proc(sb: ^strings.Builder, v: i64) { if v < 10 { strings.builder_write_byte(sb, '0') }; strings.builder_write_i64(sb, i64(i64(v))) }
+	strings.builder_write_string(&sb, DAY_NAMES[wd])
+	strings.builder_write_string(&sb, ", ")
 	two(&sb, d)
-	strings.allocator_builder_append_byte(&sb, ' ')
-	strings.allocator_builder_append_string(&sb, MONTH_NAMES[m - 1])
-	strings.allocator_builder_append_byte(&sb, ' ')
-	strings.allocator_builder_append_int(&sb, i64(y))
-	strings.allocator_builder_append_byte(&sb, ' ')
+	strings.builder_write_byte(&sb, ' ')
+	strings.builder_write_string(&sb, MONTH_NAMES[m - 1])
+	strings.builder_write_byte(&sb, ' ')
+	strings.builder_write_i64(&sb, i64(i64(y)))
+	strings.builder_write_byte(&sb, ' ')
 	two(&sb, rem / 3600)
-	strings.allocator_builder_append_byte(&sb, ':')
+	strings.builder_write_byte(&sb, ':')
 	two(&sb, (rem % 3600) / 60)
-	strings.allocator_builder_append_byte(&sb, ':')
+	strings.builder_write_byte(&sb, ':')
 	two(&sb, rem % 60)
-	strings.allocator_builder_append_string(&sb, " GMT")
-	return strings.allocator_builder_to_string(&sb)
+	strings.builder_write_string(&sb, " GMT")
+	return strings.to_string(&sb)
 }
 
 ////////////////////////////////
@@ -657,15 +657,15 @@ entry_of_host :: proc(e: ^Entry, host: string) -> bool {
 
 // The entries and bytes the cache keeps for each host (temporary map; a host is counted for the URL's and the top-level site's).
 bytes_by_host :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) -> collections.Map(string, i64) {
-	out := collections.map_alloc_make(allocator, string, i64, 0)
+	out := collections.map_make(string, i64, 0, allocator)
 	for e := c.head; e != nil; e = e.next {
 		n := e.file_size if e.file_size > 0 else e.body_size
 		h := host_of_url(e.url)
-		_mk_0 := (strings.clone_or_empty(allocator, h)); _ = collections.map_alloc_set(&out, _mk_0, collections.map_alloc_get_or_zero(&out, _mk_0) + (n))
+		_mk_0 := ((strings.clone(h, allocator) or_else "")); _ = collections.set(&out, _mk_0, (collections.get(&out, _mk_0) or_else {}) + (n))
 		if strings.has_prefix(e.key, "1/") {
 			rest := e.key[2:]
 			if i := strings.index_byte(rest, ' '); i >= 0 {
-				if th := host_of_url(rest[:i]); th != h { _mk_1 := (strings.clone_or_empty(allocator, th)); _ = collections.map_alloc_set(&out, _mk_1, collections.map_alloc_get_or_zero(&out, _mk_1) + (n)) }
+				if th := host_of_url(rest[:i]); th != h { _mk_1 := ((strings.clone(th, allocator) or_else "")); _ = collections.set(&out, _mk_1, (collections.get(&out, _mk_1) or_else {}) + (n)) }
 			}
 		}
 	}
@@ -674,10 +674,10 @@ bytes_by_host :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) 
 
 // Removes the entries of a host; returns how many.
 delete_for_host :: proc(c: ^Cache, host: string) -> int {
-	keys := collections.array_alloc_make(context.temp_allocator, string, 0)
+	keys := collections.array_make(string, 0, context.temp_allocator)
 	for e := c.head; e != nil; e = e.next {
-		if entry_of_host(e, host) { collections.array_alloc_append(&keys, strings.clone_or_empty(context.temp_allocator, e.key)) }
+		if entry_of_host(e, host) { collections.append(&keys, (strings.clone(e.key, context.temp_allocator) or_else "")) }
 	}
-	for k in collections.array_alloc_slice(&keys) { remove_key(c, k) }
+	for k in collections.to_slice(&keys) { remove_key(c, k) }
 	return keys.count
 }

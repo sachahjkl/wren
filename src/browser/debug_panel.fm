@@ -14,7 +14,6 @@ config :: #import "trame:config"
 #import "std:collections"
 #import "std:memory"
 #import "std:os"
-#import "std:reflect"
 
 DEBUG_PANEL :: "Wren"
 
@@ -89,11 +88,11 @@ debug_panel :: proc(app: ^App) {
 		return
 	}
 	st := debug_state(app)
-	debug.value("pages", reflect.Any{data = &st.pages, id = typeid_of(Debug_Pages)})
-	debug.value("tab", reflect.Any{data = &st.tab, id = typeid_of(Debug_Tab)})
-	debug.value("images", reflect.Any{data = &st.images, id = typeid_of(Debug_Images)})
-	debug.value("frames", reflect.Any{data = &st.frames, id = typeid_of(Debug_Frames)})
-	debug.value("memory", reflect.Any{data = &st.memory, id = typeid_of(Debug_Memory)})
+	debug.value("pages", st.pages)
+	debug.value("tab", st.tab)
+	debug.value("images", st.images)
+	debug.value("frames", st.frames)
+	debug.value("memory", st.memory)
 	if debug.section("Preferences") {
 		for name in DEBUG_SWITCHES {
 			on := config.bool_of(&app.prefs, name)
@@ -107,13 +106,13 @@ debug_panel :: proc(app: ^App) {
 	if debug.act("Reload all tabs") {
 		for t in tabs_all(app) { if t.kind == .Web { reload(app, t) } }
 	}
-	if debug.act("Print") { _ = os.write_standard_output(fmt.printf_alloc(context.temp_allocator, "%v\n", fmt.value(debug.odin_text(reflect.Any{data = &st, id = typeid_of(Debug_State)})))) }
+	if debug.act("Print") { _ = os.write_standard_output(fmt.temp("{}\n", debug.odin_text(st))) }
 }
 
 debug_state :: proc(app: ^App) -> (st: Debug_State) {
 	w := active_window(app)
 	st.pages.windows, st.pages.tabs_window = app.windows.count, w.tabs.count
-	for x in collections.array_alloc_slice(&app.windows) { st.pages.tabs += x.tabs.count }   // (a few windows)
+	for x in collections.to_slice(&app.windows) { st.pages.tabs += x.tabs.count }   // (a few windows)
 	if app.windows.count == 0 { st.pages.tabs = app.bare.tabs.count }
 	st.pages.pages, st.pages.wasm_instances, st.pages.workers = page.pages_alive(), wasm.instances_alive(), page.workers_running()
 	if t := current_tab(app); t != nil {

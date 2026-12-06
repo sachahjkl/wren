@@ -42,13 +42,13 @@ INTERESTING_U32 :: [15]u32{0, 1, 2, 0x7F, 0x80, 0xFF, 0x100, 0x7FFF, 0x8000, 0xF
 mutated :: proc(t: ^Target, corpus: [][]u8, seed: u64, iteration: int) -> []u8 {
 	r := rng_for(seed, iteration)
 	source := corpus[rng_below(&r, len(corpus))]
-	buf := collections.array_alloc_make(context.temp_allocator, u8, len(source) + 64)
-	collections.array_alloc_append_slice(&buf, source)
+	buf := collections.array_make(u8, len(source) + 64, context.temp_allocator)
+	collections.append_slice(&buf, source)
 	for _ in 0 ..< 1 + rng_below(&r, MAX_MUTATIONS) {
 		mutate_once(&r, &buf, corpus, t.dictionary)
 	}
-	if buf.count > MAX_INPUT { _ = collections.array_alloc_resize(&buf, MAX_INPUT) }
-	return collections.array_alloc_slice(&buf)
+	if buf.count > MAX_INPUT { _ = collections.resize(&buf, MAX_INPUT) }
+	return collections.to_slice(&buf)
 }
 
 mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictionary: []string) {
@@ -70,21 +70,21 @@ mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictio
 	case 4:   // random bytes inserted
 		count := 1 + rng_below(r, 16)
 		at := rng_below(r, n + 1)
-		chunk := memory.allocator_make_slice(context.temp_allocator, u8, int(count))
+		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
 		for &c in chunk { c = u8(rng_next(r)) }
-		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.array_alloc_inject_at(_arr, _idx + _k, _item) } })(buf, at, chunk)
+		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, at, chunk)
 	case 5:   // a span deleted: mostly short, sometimes half the input
 		at := rng_below(r, n)
 		count := rng_below(r, 4) == 0 ? 1 + rng_below(r, max(n / 2, 1)) : 1 + rng_below(r, 64)
-		collections.array_alloc_remove_range(buf, at, min(at + count, n))
+		collections.remove_range(buf, at, min(at + count, n))
 	case 6:   // a span duplicated in place
 		at := rng_below(r, n)
 		count := min(1 + rng_below(r, 128), n - at)
-		chunk := memory.allocator_make_slice(context.temp_allocator, u8, int(count))
-		copy(chunk, collections.array_alloc_slice(buf)[at:at + count])
-		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.array_alloc_inject_at(_arr, _idx + _k, _item) } })(buf, rng_below(r, buf.count + 1), chunk)
+		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
+		copy(chunk, collections.to_slice(buf)[at:at + count])
+		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, rng_below(r, buf.count + 1), chunk)
 	case 7:   // cut short
-		_ = collections.array_alloc_resize(buf, rng_below(r, n))
+		_ = collections.resize(buf, rng_below(r, n))
 	case 8:   // an interesting 32-bit number, little- or big-endian
 		table := INTERESTING_U32
 		v := table[rng_below(r, len(table))]
@@ -100,29 +100,29 @@ mutate_once :: proc(r: ^Rng, buf: ^collections.Array(u8), corpus: [][]u8, dictio
 		from := rng_below(r, n)
 		to := rng_below(r, n)
 		count := min(1 + rng_below(r, 64), n - from, n - to)
-		chunk := memory.allocator_make_slice(context.temp_allocator, u8, int(count))
-		copy(chunk, collections.array_alloc_slice(buf)[from:from + count])
-		copy(collections.array_alloc_slice(buf)[to:], chunk)
+		chunk := (memory.make_slice(u8, int(count), context.temp_allocator) or_else nil)
+		copy(chunk, collections.to_slice(buf)[from:from + count])
+		copy(collections.to_slice(buf)[to:], chunk)
 	case 10:  // a span of another corpus entry inserted
 		other := corpus[rng_below(r, len(corpus))]
 		if len(other) == 0 { return }
 		from := rng_below(r, len(other))
 		count := min(1 + rng_below(r, 256), len(other) - from)
-		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.array_alloc_inject_at(_arr, _idx + _k, _item) } })(buf, rng_below(r, n + 1), other[from:from + count])
+		(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, rng_below(r, n + 1), other[from:from + count])
 	case 11:  // the tail replaced by the tail of another corpus entry: two valid halves of different files
 		other := corpus[rng_below(r, len(corpus))]
 		cut := rng_below(r, n + 1)
 		from := rng_below(r, len(other) + 1)
-		_ = collections.array_alloc_resize(buf, cut)
-		collections.array_alloc_append_slice(buf, other[from:])
+		_ = collections.resize(buf, cut)
+		collections.append_slice(buf, other[from:])
 	case 12:  // a token of the format inserted or written over
 		if len(dictionary) == 0 { buf^.data[rng_below(r, n)] = u8(rng_next(r)); return }
 		token := transmute([]u8)dictionary[rng_below(r, len(dictionary))]
 		at := rng_below(r, n + 1)
 		if rng_below(r, 2) == 0 || at + len(token) > n {
-			(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.array_alloc_inject_at(_arr, _idx + _k, _item) } })(buf, at, token)
+			(proc(_arr: ^collections.Array(u8), _idx: int, _src: []u8) { for _item, _k in _src { collections.insert(_arr, _idx + _k, _item) } })(buf, at, token)
 		} else {
-			copy(collections.array_alloc_slice(buf)[at:], token)
+			copy(collections.to_slice(buf)[at:], token)
 		}
 	}
 }

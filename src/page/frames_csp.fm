@@ -46,7 +46,7 @@ required_csp_valid :: proc(value: string) -> bool {
 	}
 	pol := csp.parse_policy(t, .Enforce)
 	defer csp.policy_destroy(&pol)
-	for d in collections.array_alloc_slice(&pol.directives) {
+	for d in collections.array_to_slice(&pol.directives) {
 		if d.name == "report-uri" || d.name == "report-to" { return false }
 	}
 	return len(pol.directives) > 0
@@ -91,9 +91,9 @@ frame_enforce_required_csp :: proc(n: ^Navigable, c: ^Page) {
 @(private)
 csp_sandbox_apply :: proc(p: ^Page) {
 	sb: Sandbox
-	for &pol in collections.array_alloc_slice(&p.env.policies.policies) {
+	for &pol in collections.array_to_slice(&p.env.policies.policies) {
 		if pol.disposition != .Enforce { continue }
-		for d in collections.array_alloc_slice(&pol.directives) {
+		for d in collections.array_to_slice(&pol.directives) {
 			if d.name == "sandbox" { sb = sandbox_combine(sb, sandbox_parse(d.raw)) }
 		}
 	}

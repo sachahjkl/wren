@@ -28,7 +28,7 @@ control_hit_test :: proc(app: ^App, p: [2]f32) -> platform.Hit {
 // What each frame of a drag held drew, oldest first, since control_drag_samples_reset (browser.frame.drag_probe).
 control_drag_samples :: proc(allocator: Allocator = context.temp_allocator) -> []api.Drag_Sample {
 	kept := min(the_app.drag_probe.n, DRAG_PROBE_CAP)
-	list := memory.allocator_make_slice(allocator, api.Drag_Sample, int(kept))
+	list := (memory.make_slice(api.Drag_Sample, int(kept), allocator) or_else nil)
 	for i in 0 ..< kept {
 		s := the_app.drag_probe.ring[(the_app.drag_probe.n - kept + i) % DRAG_PROBE_CAP]
 		list[i] = {
@@ -46,7 +46,7 @@ control_cursor :: proc(app: ^App, allocator: Allocator = context.temp_allocator)
 	wnd := active_window(app)
 	shown := window_own(app).cursor.shown
 	SOURCES := [platform.Cursor_Source]string{.System = "system", .Drawn = "drawn", .Hidden = "hidden"}
-	c := api.Cursor_Shown{name = strings.clone_or_empty(allocator, platform.cursor_css_name(shown.keyword))}
+	c := api.Cursor_Shown{name = (strings.clone(platform.cursor_css_name(shown.keyword), allocator) or_else "")}
 	info: platform.Cursor_Info
 	if shown.custom != 0 && platform.custom_cursor_valid(wnd.win, shown.custom) {
 		info = platform.custom_cursor_info(wnd.win, shown.custom, shown.scale)
@@ -74,8 +74,8 @@ control_outer_html :: proc(t: ^Tab, selector: string) -> (html: string, code: in
 	h := t.page.doc.root
 	if selector != "" {
 		found, valid := page.query_first(t.page, selector)
-		if !valid { return "", remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "invalid selector %q", fmt.value(selector)) }
-		if found == base.NIL_HANDLE { return "", remote.ERR_FAILED, fmt.printf_alloc(context.temp_allocator, "no element matches %q", fmt.value(selector)) }
+		if !valid { return "", remote.ERR_PARAMS, fmt.temp("invalid selector {:q}", selector) }
+		if found == base.NIL_HANDLE { return "", remote.ERR_FAILED, fmt.temp("no element matches {:q}", selector) }
 		h = found
 	}
 	return page.serialize_html(t.page.doc, h, true), 0, ""
@@ -84,8 +84,8 @@ control_outer_html :: proc(t: ^Tab, selector: string) -> (html: string, code: in
 // The box of the element `selector` finds: x, y, width, height in window pixels. `code`: 0, or what is wrong, said in `why`.
 control_element_box :: proc(app: ^App, t: ^Tab, selector: string) -> (box: [4]f32, element: base.Handle, code: int, why: string) {
 	h, valid := page.query_first(t.page, selector)
-	if !valid { return {}, h, remote.ERR_PARAMS, fmt.printf_alloc(context.temp_allocator, "invalid selector %q", fmt.value(selector)) }
-	if h == base.NIL_HANDLE { return {}, h, remote.ERR_FAILED, fmt.printf_alloc(context.temp_allocator, "no element matches %q", fmt.value(selector)) }
+	if !valid { return {}, h, remote.ERR_PARAMS, fmt.temp("invalid selector {:q}", selector) }
+	if h == base.NIL_HANDLE { return {}, h, remote.ERR_FAILED, fmt.temp("no element matches {:q}", selector) }
 	r, ok := element_window_rect(app, t, h)
 	if !ok { return {}, h, remote.ERR_FAILED, "the element has no box (display: none, or the layout is not made yet)" }
 	return r, h, 0, ""
@@ -108,7 +108,7 @@ control_stats_window :: proc(app: ^App, st: ^api.Stats, allocator: Allocator = c
 		st.a11y = {
 			updates = au, refused = ar, last_nodes = an, nodes = ui.a11y_tree(wnd.ui).nodes.count, page_builds = ps.builds, page_patches = ps.patches, page_sends = ps.sends,
 			page_refused = ps.refused, page_nodes = ps.nodes, page_written = ps.written, page_frames = ps.frames, page_verify_failed = ps.verify_failed,
-			page_fallback = strings.clone_or_empty(allocator, ps.fallback), page_verify_diff = strings.clone_or_empty(allocator, ps.verify_diff),
+			page_fallback = (strings.clone(ps.fallback, allocator) or_else ""), page_verify_diff = (strings.clone(ps.verify_diff, allocator) or_else ""),
 		}
 	}
 }
@@ -139,27 +139,27 @@ control_a11y_capture :: proc(app: ^App, on: bool) {
 // The tree as the last frame made it (control_a11y_capture first).
 control_a11y_tree :: proc(app: ^App, allocator: Allocator = context.temp_allocator) -> []A11y_Entry {
 	wnd := active_window(app)
-	list := collections.array_alloc_make(allocator, A11y_Entry, 0)
+	list := collections.array_make(A11y_Entry, 0, allocator)
 	a11y_update_entries(ui.a11y_tree(wnd.ui), 0, &list, allocator)
 	pa := &window_own(app).a11y
 	if pa.top != nil { a11y_update_entries(&pa.top.full, 1, &list, allocator) }
-	for d in collections.array_alloc_slice(&pa.frames) { a11y_update_entries(&d.full, 2, &list, allocator) }
-	return collections.array_alloc_slice(&list)
+	for d in collections.to_slice(&pa.frames) { a11y_update_entries(&d.full, 2, &list, allocator) }
+	return collections.to_slice(&list)
 }
 
 @(private = "file")
 a11y_update_entries :: proc(u: ^platform.A11y_Update, depth: int, out: ^collections.Array(A11y_Entry), allocator: Allocator = context.temp_allocator) {
-	for n in collections.array_alloc_slice(&u.nodes) {
+	for n in collections.to_slice(&u.nodes) {
 		e := A11y_Entry{id = n.id, tree = u.tree, depth = depth, role = platform.A11y_Role(n.role), flags = n.flags, bounds = n.bounds}
-		for p in collections.array_alloc_slice(&u.props)[n.props_off:][:n.props_len] {
-			text := p.len > 0 && int(p.a) + int(p.len) <= u.bytes.count ? string(collections.array_alloc_slice(&u.bytes)[p.a:][:p.len]) : ""
+		for p in collections.to_slice(&u.props)[n.props_off:][:n.props_len] {
+			text := p.len > 0 && int(p.a) + int(p.len) <= u.bytes.count ? string(collections.to_slice(&u.bytes)[p.a:][:p.len]) : ""
 			#partial switch p.kind {
-			case .Label: e.name = strings.clone_or_empty(allocator, text)
-			case .Value: e.value = strings.clone_or_empty(allocator, text)
+			case .Label: e.name = (strings.clone(text, allocator) or_else "")
+			case .Value: e.value = (strings.clone(text, allocator) or_else "")
 			case .Toggled: e.toggled, e.has_toggled = platform.A11y_Toggled(p.a), true
 			}
 		}
-		collections.array_alloc_append(out, e)
+		collections.append(out, e)
 	}
 }
 

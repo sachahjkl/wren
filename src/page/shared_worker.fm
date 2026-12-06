@@ -58,22 +58,22 @@ shared_worker_vt := Object_VTable{
 		c := (^Shared_Conn)(data)
 		if c.end != 0 { port_close_end(c.end) }
 		if s := c.worker; s != nil {
-			for x, i in collections.array_alloc_slice(&s.conns) { if x == c { collections.array_alloc_unordered_remove(&s.conns, i); break } }
+			for x, i in collections.array_to_slice(&s.conns) { if x == c { collections.unordered_remove(&s.conns, i); break } }
 		}
-		memory.allocator_free_ptr(context.allocator, c)
+		memory.free_ptr(c, context.allocator)
 	},
 }
 
 @(private)
 shared_console :: proc(user: rawptr, level: Log_Level, message: string) {
 	s := (^Shared_Worker)(user)
-	text := strings.has_prefix(message, "[worker ") ? message : fmt.printf_alloc(context.temp_allocator, "[shared worker %s] %s", fmt.value(s.name != "" ? s.name : s.url), fmt.value(message))
-	for id in collections.array_alloc_slice(&s.owners) { if pg := page_by_id(id); pg != nil && !pg.closed { log(pg, level, text) } }
+	text := strings.has_prefix(message, "[worker ") ? message : fmt.temp("[shared worker {}] {}", s.name != "" ? s.name : s.url, message)
+	for id in collections.array_to_slice(&s.owners) { if pg := page_by_id(id); pg != nil && !pg.closed { log(pg, level, text) } }
 }
 
 @(private)
 shared_by_id :: proc(id: u64) -> ^Shared_Worker {
-	for s in collections.array_alloc_slice(&the_pages.shared_workers) { if s.id == id { return s } }
+	for s in collections.array_to_slice(&the_pages.shared_workers) { if s.id == id { return s } }
 	return nil
 }
 
@@ -81,10 +81,10 @@ shared_by_id :: proc(id: u64) -> ^Shared_Worker {
 @(private)
 shared_start :: proc(p: ^Page, href, name, key: string, module: bool, image: []byte = nil) -> ^Shared_Worker {
 	if the_pages.shared_scope == nil { the_pages.shared_scope = base.scope_make("shared-workers") }
-	s := memory.allocator_new(context.allocator, Shared_Worker)
+	s := (memory.new(Shared_Worker, context.allocator) or_else nil)
 	the_pages.shared_next += 1
 	s.id = the_pages.shared_next
-	s.key, s.url, s.name, s.module, s.loop = strings.clone_or_empty(context.allocator, key), strings.clone_or_empty(context.allocator, href), strings.clone_or_empty(context.allocator, name), module, p.loop
+	s.key, s.url, s.name, s.module, s.loop = (strings.clone(key, context.allocator) or_else ""), (strings.clone(href, context.allocator) or_else ""), (strings.clone(name, context.allocator) or_else ""), module, p.loop
 	hp := page_create(p.loop, p.loader, p.settings, the_pages.shared_scope, p.env.location.href, shared_console, s)
 	hp.web.embedder.storage = p.web.embedder.storage
 	obj := worker_create(hp, href, name, 0, javascript = true, module = module, image = image, shared = s)
@@ -95,26 +95,26 @@ shared_start :: proc(p: ^Page, href, name, key: string, module: bool, image: []b
 		return nil
 	}
 	s.host_page, s.worker = hp, h
-	collections.array_alloc_append(&the_pages.shared_workers, s)
+	collections.array_append(&the_pages.shared_workers, s)
 	return s
 }
 
 @(private)
 shared_free :: proc(s: ^Shared_Worker) {
-	memory.allocator_free_string(context.allocator, s.key); memory.allocator_free_string(context.allocator, s.url); memory.allocator_free_string(context.allocator, s.name)
-	collections.array_alloc_destroy(&s.owners); collections.array_alloc_destroy(&s.conns)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_string(s.key, context.allocator); memory.free_string(s.url, context.allocator); memory.free_string(s.name, context.allocator)
+	collections.array_destroy(&s.owners); collections.array_destroy(&s.conns)
+	memory.free_ptr(s, context.allocator)
 }
 
 // Stops the worker (its host page closes: the thread is joined) and forgets it.
 @(private)
 shared_destroy :: proc(s: ^Shared_Worker) {
-	for x, i in collections.array_alloc_slice(&the_pages.shared_workers) { if x == s { collections.array_alloc_ordered_remove(&the_pages.shared_workers, i); break } }
+	for x, i in collections.array_to_slice(&the_pages.shared_workers) { if x == s { collections.ordered_remove(&the_pages.shared_workers, i); break } }
 	s.gone = true
-	gone := collections.array_alloc_make(context.temp_allocator, Shared_Conn, s.conns.count)
-	for c in collections.array_alloc_slice(&s.conns) { c.worker = nil; collections.array_alloc_append(&gone, c^) }
-	collections.array_alloc_clear(&s.conns)
-	for c in collections.array_alloc_slice(&gone) {   // their objects may be collected now (a collection releases them: the copies are what is read)
+	gone := collections.array_make(Shared_Conn, s.conns.count, context.temp_allocator)
+	for c in collections.array_to_slice(&s.conns) { c.worker = nil; collections.array_append(&gone, c^) }
+	collections.array_clear(&s.conns)
+	for c in collections.array_to_slice(&gone) {   // their objects may be collected now (a collection releases them: the copies are what is read)
 		if pg := page_by_id(c.page); pg != nil && !pg.closed { js_worker_gone(pg, c.self) }
 	}
 	if s.linger != base.NIL_HANDLE { host.clear_timer(s.loop, s.linger); s.linger = base.NIL_HANDLE }
@@ -141,7 +141,7 @@ shared_failed :: proc(h: ^Worker_Host, message: string) {
 	s := h.shared
 	if s == nil { return }
 	shared_console(s, .Error, message)
-	for c in collections.array_alloc_slice(&s.conns) { shared_error_later(c) }
+	for c in collections.array_to_slice(&s.conns) { shared_error_later(c) }
 	shared_gone(h)
 }
 
@@ -150,11 +150,11 @@ shared_failed :: proc(h: ^Worker_Host, message: string) {
 shared_error_later :: proc(c: ^Shared_Conn) {
 	pg := page_by_id(c.page)
 	if pg == nil || pg.closed { return }
-	box := memory.allocator_new(context.allocator, u64)
+	box := (memory.new(u64, context.allocator) or_else nil)
 	box^ = c.self
 	post_page_task(pg, proc(p: ^Page, data: rawptr) {
 		h := (^u64)(data)^
-		memory.allocator_free_ptr(context.allocator, (^u8)(data))
+		memory.free_ptr((^u8)(data), context.allocator)
 		if p == nil || p.closed || object_data(p, h, &shared_worker_vt) == nil { return }
 		object_dispatch(p, h, {type = "error"})
 	}, box)
@@ -168,7 +168,7 @@ shared_workers_page_closed :: proc(p: ^Page) {
 		if i >= the_pages.shared_workers.count { continue }
 		s := the_pages.shared_workers.data[i]
 		owned := false
-		for o, k in collections.array_alloc_slice(&s.owners) { if o == id { collections.array_alloc_ordered_remove(&s.owners, k); owned = true; break } }
+		for o, k in collections.array_to_slice(&s.owners) { if o == id { collections.ordered_remove(&s.owners, k); owned = true; break } }
 		if !owned || s.owners.count > 0 || s.gone { continue }
 		linger := p.settings.sw.shared_linger_ms
 		if s.extended && linger > 0 {
@@ -192,7 +192,7 @@ shared_linger_done :: proc(data: rawptr) {
 // Every shared worker stops (the profile's storage closes, or the process ends).
 shared_workers_shutdown :: proc() {
 	for the_pages.shared_workers.count > 0 { shared_destroy(the_pages.shared_workers.data[the_pages.shared_workers.count - 1]) }
-	collections.array_alloc_destroy(&the_pages.shared_workers)
+	collections.array_destroy(&the_pages.shared_workers)
 	the_pages.shared_workers = nil
 	if the_pages.shared_scope != nil { base.scope_close(the_pages.shared_scope); the_pages.shared_scope = nil }
 }
@@ -217,14 +217,14 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 		return 0, fail(c, .Not_Allowed, "NotAllowedError: shared workers are disabled")
 	}
 	pu, ok := url.parse(u, &p.env.location, context.temp_allocator)
-	if !ok { return 0, fail(c, .Syntax, fmt.printf_alloc(context.temp_allocator, "SyntaxError: %q is not a valid URL", fmt.value(u))) }
+	if !ok { return 0, fail(c, .Syntax, fmt.temp("SyntaxError: {:q} is not a valid URL", u)) }
 	if pu.scheme != "data" && !url.same_origin(fetch.url_origin(pu, context.temp_allocator), p.env.origin) {
-		return 0, fail(c, .Security, fmt.printf_alloc(context.temp_allocator, "SecurityError: %s is not same-origin with the document", fmt.value(pu.href)))
+		return 0, fail(c, .Security, fmt.temp("SecurityError: {} is not same-origin with the document", pu.href))
 	}
 	key := storage_origin_key(p)
 	module := type == .Module
 	s: ^Shared_Worker
-	for x in collections.array_alloc_slice(&the_pages.shared_workers) { if !x.gone && x.key == key && x.url == pu.href && x.name == name { s = x; break } }
+	for x in collections.array_to_slice(&the_pages.shared_workers) { if !x.gone && x.key == key && x.url == pu.href && x.name == name { s = x; break } }
 	mismatch := s != nil && s.module != module   // HTML: an error event, no connection
 	if s == nil {
 		s = shared_start(p, pu.href, name, key, module, image)
@@ -235,22 +235,22 @@ shared_connect :: proc(c: ^Call, u: string, name: string, type: Api_WorkerType, 
 	frames_of(p)   // its cleanup tells shared_workers_page_closed (frames.odin)
 	id := page_id(p)
 	known := false
-	for o in collections.array_alloc_slice(&s.owners) { if o == id { known = true; break } }
-	if !known { collections.array_alloc_append(&s.owners, id) }
-	conn := memory.allocator_new(context.allocator, Shared_Conn)
+	for o in collections.array_to_slice(&s.owners) { if o == id { known = true; break } }
+	if !known { collections.array_append(&s.owners, id) }
+	conn := (memory.new(Shared_Conn, context.allocator) or_else nil)
 	conn.worker, conn.page = s, id
 	conn.self = object_create(p, &shared_worker_vt, conn, c.owner)
-	collections.array_alloc_append(&s.conns, conn)
+	collections.array_append(&s.conns, conn)
 	a := port_pair(p)
 	conn.end = a
 	if mismatch {
 		port_close_end(a + 1)   // the document's port stays disentangled
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "SharedWorker: %s (%q) already runs as a %s worker", fmt.value(pu.href), fmt.value(name), fmt.value(s.module ? "module" : "classic")))
+		log(p, .Error, fmt.temp("SharedWorker: {} ({:q}) already runs as a {} worker", pu.href, name, s.module ? "module" : "classic"))
 		shared_error_later(conn)
 	} else {
-		m := memory.allocator_new(context.allocator, Worker_Msg)
+		m := (memory.new(Worker_Msg, context.allocator) or_else nil)
 		m.kind = .Connect
-		m.ports = memory.allocator_make_slice(context.allocator, u64, 1)
+		m.ports = (memory.make_slice(u64, 1, context.allocator) or_else nil)
 		m.ports[0] = a + 1
 		link_send(s.worker.link, true, m)
 	}
@@ -273,10 +273,10 @@ shared_connect_event :: proc(p: ^Page, m: ^Worker_Msg) {
 	g := p.worker
 	if len(m.ports) != 1 { return }
 	end := m.ports[0]
-	memory.allocator_free_slice(context.allocator, m.ports)
+	memory.free_slice(m.ports, context.allocator)
 	m.ports = nil
 	if !g.shared || g.closing { port_close_end(end); return }
-	collections.array_alloc_append(&g.connects, end)
+	collections.array_append(&g.connects, end)
 	if r := js_realm(p); r != nil {
 		js_call(p, r.inst, "wj_shared_connect", nil)
 		js_after_task(p, r, "connect")
@@ -287,7 +287,7 @@ SharedWorkerGlobalScope_takeConnection :: proc(c: ^Call) -> u64 {
 	g := c.page.worker
 	if g == nil || g.connects.count == 0 { return 0 }
 	e := g.connects.data[0]
-	collections.array_alloc_ordered_remove(&g.connects, 0)
+	collections.ordered_remove(&g.connects, 0)
 	return e
 }
 

@@ -28,10 +28,10 @@ fmt :: #import "std:format"
 // Media queries on the width (the page is restyled when the handle crosses them), text that wraps differently at every width.
 @(private = "file")
 sidebar_page :: proc() -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&b, `<!doctype html><meta charset=utf-8><title>mq</title><style>body{margin:0}p{font:16px sans-serif}@media (max-width:700px){p{font-size:20px;color:#a00}}@media (max-width:600px){p{font-size:24px}}</style><body>`)
-	for _ in 0 ..< PARAGRAPHS { strings.allocator_builder_append_string(&b, "<p>Some text that wraps differently at every width of the page, again and again.</p>") }
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&b, `<!doctype html><meta charset=utf-8><title>mq</title><style>body{margin:0}p{font:16px sans-serif}@media (max-width:700px){p{font-size:20px;color:#a00}}@media (max-width:600px){p{font-size:24px}}</style><body>`)
+	for _ in 0 ..< PARAGRAPHS { strings.builder_write_string(&b, "<p>Some text that wraps differently at every width of the page, again and again.</p>") }
+	return strings.to_string(&b)
 }
 @(private = "file") PARAGRAPHS :: 40
 
@@ -50,21 +50,21 @@ sidebar_edge_follows_the_pointer :: proc(t: ^testing.T) {
 	for dx in steps {
 		e2e.hover(s, {grab.x + dx, grab.y}, .Window)
 		inner := e2e.eval_f64(s, "innerWidth")
-		testing.expectf(t, math.absolute(inner0 - inner - math.round(dx / SIDEBAR_SCALE)) <= INNER_WIDTH_WITHIN, "innerWidth follows the handle: %v for a step of %v px from %v", fmt.value(inner), fmt.value(dx), fmt.value(inner0))
+		testing.expectf(t, math.absolute(inner0 - inner - math.round(dx / SIDEBAR_SCALE)) <= INNER_WIDTH_WITHIN, "innerWidth follows the handle: {} for a step of {} px from {}", inner, dx, inner0)
 	}
-	testing.expect_value(t, e2e.pref_get(s, "browser.tabs.sidebar_width"), fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(WIDTH_AT_REST)))   // untouched while the handle is held
+	testing.expect_value(t, e2e.pref_get(s, "browser.tabs.sidebar_width"), fmt.temp("{}", WIDTH_AT_REST))   // untouched while the handle is held
 	samples := e2e.drag_samples(s)
 	e2e.release(s, {grab.x + LAST_STEP, grab.y}, .Window)
 
-	testing.expectf(t, len(samples) >= len(steps), "each step of the drag was a frame: %d samples for %d steps (browser.frame.drag_probe)", fmt.value(len(samples)), fmt.value(len(steps)))
+	testing.expectf(t, len(samples) >= len(steps), "each step of the drag was a frame: {} samples for {} steps (browser.frame.drag_probe)", len(samples), len(steps))
 	if len(samples) > 0 {
 		lo, hi := max(f64), min(f64)
 		for x in samples {
 			lo, hi = min(lo, x.edge - x.pointer), max(hi, x.edge - x.pointer)
-			if x.page_width > 0 { testing.expectf(t, math.absolute(x.page_width - x.area_width) < SAME_WIDTH_WITHIN, "a frame painted the page at another width than its area: page %v, area %v", fmt.value(x.page_width), fmt.value(x.area_width)) }
+			if x.page_width > 0 { testing.expectf(t, math.absolute(x.page_width - x.area_width) < SAME_WIDTH_WITHIN, "a frame painted the page at another width than its area: page {}, area {}", x.page_width, x.area_width) }
 		}
-		testing.expectf(t, hi - lo <= SAME_DISTANCE_WITHIN, "the edge lagged the pointer in some frames: edge - pointer from %v to %v px", fmt.value(lo), fmt.value(hi))
+		testing.expectf(t, hi - lo <= SAME_DISTANCE_WITHIN, "the edge lagged the pointer in some frames: edge - pointer from {} to {} px", lo, hi)
 	}
 	want := WIDTH_AT_REST + int(math.round(f64(LAST_STEP) / SIDEBAR_SCALE))
-	e2e.wait_until(s, want, proc(s: ^e2e.Session, want: int) -> bool { return e2e.pref_get(s, "browser.tabs.sidebar_width") == fmt.printf_alloc(context.temp_allocator, "%d", fmt.value(want)) }, "the width to be written when the button goes up")
+	e2e.wait_until(s, want, proc(s: ^e2e.Session, want: int) -> bool { return e2e.pref_get(s, "browser.tabs.sidebar_width") == fmt.temp("{}", want) }, "the width to be written when the button goes up")
 }

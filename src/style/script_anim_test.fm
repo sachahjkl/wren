@@ -61,10 +61,10 @@ effect_timing_model :: proc(t: ^testing.T) {
 @(private = "file") SCRIBBLE :: max(u64)
 
 @(private = "file")
-scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, bool) {
+scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, memory.Allocator_Error) {
 	if mode == .Free && old_memory != nil { (^u64)(old_memory)^ = SCRIBBLE }
 	inner := (^Allocator)(data)
-	if inner.procedure == nil { return nil, false }
+	if inner.procedure == nil { return nil, .Invalid_Argument }
 	cb := transmute(memory.Allocator_Proc)inner.procedure
 	return cb(inner.data, mode, size, alignment, old_memory, old_size)
 }
@@ -93,11 +93,11 @@ script_effects_write_values :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "keyframes compile")
 	timeline_script_clock(f.tl, 1, {start = 0, has_start = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 250)
-	testing.expectf(t, near(f64(node(f, "a").opacity), 0.25, 0.01), "a quarter of the way: %v", fmt.value(node(f, "a").opacity))
+	testing.expectf(t, near(f64(node(f, "a").opacity), 0.25, 0.01), "a quarter of the way: {}", node(f, "a").opacity)
 	testing.expect(t, timeline_active(f.tl), "a running effect asks for every frame")
 	timeline_script_clock(f.tl, 1, {hold = 500, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 900)
-	testing.expectf(t, near(f64(node(f, "a").opacity), 0.5, 0.01), "paused at its hold time: %v", fmt.value(node(f, "a").opacity))
+	testing.expectf(t, near(f64(node(f, "a").opacity), 0.5, 0.01), "paused at its hold time: {}", node(f, "a").opacity)
 	testing.expect(t, !timeline_active(f.tl), "paused: no frames")
 	timeline_tick(f.tl, f.doc, f.st, 1000)
 	timeline_script_clock(f.tl, 1, {hold = 1000, has_hold = true, rate = 1, timeline = true})
@@ -111,14 +111,14 @@ script_effects_write_values :: proc(t: ^testing.T) {
 	timeline_script_clock(f.tl, 2, {hold = 50, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 1002)
 	bw := node(f, "b").width
-	testing.expectf(t, near(f64(bw.v), 60, 0.5), "halfway from 110px to the cascaded 10px: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(bw.v), 60, 0.5), "halfway from 110px to the cascaded 10px: {}", "<Length>")
 	testing.expect(t, node(f, "b").color == node(f, "a").color, "an injected declaration does nothing")
 
 	// composite order: a later effect on the same property wins
 	ok = timeline_script_put(f.tl, 3, b, "0\x1f\x1fwidth\x1f300px\x1e1\x1f\x1fwidth\x1f300px", timing(100, .Both), "", .Replace)
 	timeline_script_clock(f.tl, 3, {hold = 50, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 1003)
-	testing.expectf(t, near(f64(node(f, "b").width.v), 300, 0.5), "the later animation is above: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(node(f, "b").width.v), 300, 0.5), "the later animation is above: {}", "<Length>")
 	testing.expect(t, timeline_script_covered(f.tl, 2, {3}), "every property of 2 is animated by 3")
 	timeline_script_remove(f.tl, 3)
 	timeline_script_remove(f.tl, 2)
@@ -138,10 +138,10 @@ keyframe_composite_and_css_animations_for_scripts :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	timeline_script_clock(f.tl, 1, {hold = 0, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 1)
-	testing.expectf(t, near(f64(node(f, "b").width.v), 110, 0.5), "0%% adds to the underlying 10px: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(node(f, "b").width.v), 110, 0.5), "0% adds to the underlying 10px: {}", "<Length>")
 	timeline_script_clock(f.tl, 1, {hold = 100, has_hold = true, rate = 1, timeline = true})
 	timeline_tick(f.tl, f.doc, f.st, 2)
-	testing.expectf(t, near(f64(node(f, "b").width.v), 100, 0.5), "100%% replaces: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(node(f, "b").width.v), 100, 0.5), "100% replaces: {}", "<Length>")
 
 	// the CSS animation as scripts see it: listed, paused and played, sought, canceled
 	c := dom.find_by_id(f.doc, "c")
@@ -152,14 +152,14 @@ keyframe_composite_and_css_animations_for_scripts :: proc(t: ^testing.T) {
 	testing.expect(t, timeline_css_pause(f.tl, serial, true))
 	timeline_tick(f.tl, f.doc, f.st, 600)
 	info, found := timeline_css_info(f.tl, serial)
-	testing.expectf(t, found && !info.running && near(info.current, 200, 1), "paused by a script: its time holds (%v)", fmt.value(info.current))
+	testing.expectf(t, found && !info.running && near(info.current, 200, 1), "paused by a script: its time holds ({})", info.current)
 	testing.expect(t, timeline_css_seek(f.tl, serial, 500))
 	timeline_tick(f.tl, f.doc, f.st, 601)
-	testing.expectf(t, near(f64(node(f, "c").height.v), 50, 0.5), "sought to the middle: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(node(f, "c").height.v), 50, 0.5), "sought to the middle: {}", "<Length>")
 	testing.expect(t, timeline_css_cancel(f.tl, serial))
 	timeline_tick(f.tl, f.doc, f.st, 602)
 	info, found = timeline_css_info(f.tl, serial)
 	testing.expect(t, found && info.canceled, "canceled: idle")
-	testing.expectf(t, near(f64(node(f, "c").height.v), 0, 0.5), "and no effect: %v", fmt.value("<Length>"))
+	testing.expectf(t, near(f64(node(f, "c").height.v), 0, 0.5), "and no effect: {}", "<Length>")
 	timeline_script_remove(f.tl, 1)
 }

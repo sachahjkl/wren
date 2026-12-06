@@ -125,21 +125,21 @@ compare_document_position :: proc(d: ^Document, reference, other: base.Handle) -
 // recurse on the native stack).
 clone_node :: proc(d: ^Document, h: base.Handle, deep: bool) -> base.Handle {
 	if get(d, h) == nil { return base.NIL_HANDLE }
-	work := collections.array_alloc_make(context.temp_allocator, Clone_Work, 0)
-	roots := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)   // shadow roots made: slots assigned at the end
+	work := collections.array_make(Clone_Work, 0, context.temp_allocator)
+	roots := collections.array_make(base.Handle, 0, context.temp_allocator)   // shadow roots made: slots assigned at the end
 	root := clone_one(d, h, &work, &roots)
-	if deep { collections.array_alloc_append(&work, Clone_Work{h, root}) }
+	if deep { collections.append(&work, Clone_Work{h, root}) }
 	for work.count > 0 {
-		top := collections.array_alloc_pop_or_zero(&work)
+		top := (collections.pop(&work) or_else {})
 		n := get(d, top.src)
 		for c := n.first_child; c != base.NIL_HANDLE; c = get(d, c).next {
 			cc := clone_one(d, c, &work, &roots)
 			raw_append(d, top.dst, cc)
-			if get(d, c).first_child != base.NIL_HANDLE { collections.array_alloc_append(&work, Clone_Work{c, cc}) }
+			if get(d, c).first_child != base.NIL_HANDLE { collections.append(&work, Clone_Work{c, cc}) }
 		}
 	}
 	// copied shadow roots and hosts got their children after their shadow roots: assign them now
-	for r in collections.array_alloc_slice(&roots) {
+	for r in collections.to_slice(&roots) {
 		if ri := shadow_info(d, r); ri != nil { ri.slots_valid = false }
 		assign_slottables_for_tree(d, r)
 	}
@@ -161,7 +161,7 @@ clone_one :: proc(d: ^Document, h: base.Handle, work: ^collections.Array(Clone_W
 	static_n := .Name_Static in n.flags
 	c := Node{kind = n.kind, ns = n.ns, xml = n.xml, name = static_n ? n.name : heap_str(n.name), flags = static_n ? {.Name_Static} : {}, text = heap_str(n.text), doc = n.doc}
 	if len(n.attrs) > 0 {
-		buf := memory.allocator_make_slice(context.allocator, Attr, len(n.attrs))
+		buf := (memory.make_slice(Attr, len(n.attrs), context.allocator) or_else nil)
 		for a, i in n.attrs { buf[i] = Attr{name = a.name_static ? a.name : heap_str(a.name), value = heap_str(a.value), ns = a.ns, name_static = a.name_static} }
 		c.attrs = buf
 		c.attrs_cap = u32(len(buf))
@@ -169,24 +169,24 @@ clone_one :: proc(d: ^Document, h: base.Handle, work: ^collections.Array(Clone_W
 	nh, cn := base.pool_insert_tagged(&d.nodes, d.tag, c)
 	bytes_add(d, node_bytes(cn))
 	if c.kind == .Element {
-		if x, ok := collections.map_alloc_get(&d.ns_extra, h); ok { collections.map_alloc_set(&d.ns_extra, nh, Ns_Extra{uri = heap_str(x.uri), prefix = heap_str(x.prefix)}) }
+		if x, ok := collections.get(&d.ns_extra, h); ok { collections.set(&d.ns_extra, nh, Ns_Extra{uri = heap_str(x.uri), prefix = heap_str(x.prefix)}) }
 		if d.ids.on { for a in c.attrs { if a.name == "id" && a.ns == ATTR_NS_NONE { ids_add(d, nh, a.value); break } } }
 		for a in c.attrs { if a.name == TIMED_ATTRIBUTE && a.ns == ATTR_NS_NONE { timed_add(d, nh); break } }
 		named_add(d, nh, c.name)
 		// HTML's cloning steps of <template>: its contents are copied too
-		if content, ok := collections.map_alloc_get(&d.templates, h); ok && get(d, content) != nil && get(d, content).first_child != base.NIL_HANDLE {
+		if content, ok := collections.get(&d.templates, h); ok && get(d, content) != nil && get(d, content).first_child != base.NIL_HANDLE {
 			dup := create_fragment(d)
 			get(d, dup).flags += {.Held}
-			collections.map_alloc_set(&d.templates, nh, dup)
-			collections.array_alloc_append(work, Clone_Work{content, dup})
+			collections.set(&d.templates, nh, dup)
+			collections.append(work, Clone_Work{content, dup})
 		}
 		// DOM "clone a node": a clonable shadow root is copied with its host, whatever `deep` says
 		if src := get(d, h).shadow; src != base.NIL_HANDLE {
 			if info := shadow_info(d, src); info != nil && info.clonable {
 				init := info.init
 				if root, err := attach_shadow(d, nh, init); err == .None {
-					collections.array_alloc_append(work, Clone_Work{src, root})
-					collections.array_alloc_append(roots, root)
+					collections.append(work, Clone_Work{src, root})
+					collections.append(roots, root)
 				}
 			}
 		}
@@ -202,13 +202,13 @@ copy_across :: proc(src, dst: ^Document, h: base.Handle) -> base.Handle {
 	c: base.Handle
 	switch n.kind {
 	case .Element:
-		extra := collections.map_alloc_get_or_zero(&src.ns_extra, h)
+		extra := (collections.get(&src.ns_extra, h) or_else {})
 		c = create_element_ns(dst, n.name, n.ns, extra.uri, extra.prefix)
 		for a in n.attrs { set_attribute_ns(dst, c, attr_ns_of(dst, attr_ns_uri(src, a.ns)), a.name, a.value) }
-		if content, ok := collections.map_alloc_get(&src.templates, h); ok && get(src, content) != nil {
+		if content, ok := collections.get(&src.templates, h); ok && get(src, content) != nil {
 			dup := create_fragment(dst)
 			get(dst, dup).flags += {.Held}
-			collections.map_alloc_set(&dst.templates, c, dup)
+			collections.set(&dst.templates, c, dup)
 			copy_children_across(src, dst, content, dup)
 		}
 	case .Text: c = create_text(dst, n.text)
@@ -230,18 +230,18 @@ copy_across :: proc(src, dst: ^Document, h: base.Handle) -> base.Handle {
 @(private = "file")
 copy_children_across :: proc(src, dst: ^Document, from, to: base.Handle) {
 	Copy :: struct { from, parent: base.Handle }
-	stack := collections.array_alloc_make(context.temp_allocator, Copy, 0)
-	kids := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
-	for ch := get(src, from).first_child; ch != base.NIL_HANDLE; ch = get(src, ch).next { collections.array_alloc_append(&kids, ch) }
-	#reverse for k in collections.array_alloc_slice(&kids) { collections.array_alloc_append(&stack, Copy{k, to}) }
+	stack := collections.array_make(Copy, 0, context.temp_allocator)
+	kids := collections.array_make(base.Handle, 0, context.temp_allocator)
+	for ch := get(src, from).first_child; ch != base.NIL_HANDLE; ch = get(src, ch).next { collections.append(&kids, ch) }
+	#reverse for k in collections.to_slice(&kids) { collections.append(&stack, Copy{k, to}) }
 	for stack.count > 0 {
-		cur := collections.array_alloc_pop_or_zero(&stack)
+		cur := (collections.pop(&stack) or_else {})
 		c := copy_across(src, dst, cur.from)
 		if c == base.NIL_HANDLE { continue }
 		raw_append(dst, cur.parent, c)
-		collections.array_alloc_clear(&kids)
-		for ch := get(src, cur.from).first_child; ch != base.NIL_HANDLE; ch = get(src, ch).next { collections.array_alloc_append(&kids, ch) }
-		#reverse for k in collections.array_alloc_slice(&kids) { collections.array_alloc_append(&stack, Copy{k, c}) }
+		collections.clear(&kids)
+		for ch := get(src, cur.from).first_child; ch != base.NIL_HANDLE; ch = get(src, ch).next { collections.append(&kids, ch) }
+		#reverse for k in collections.to_slice(&kids) { collections.append(&stack, Copy{k, c}) }
 	}
 }
 
@@ -254,7 +254,7 @@ listener_copy :: proc(d: ^Document, h: base.Handle, l: Listener, owner: u32) {
 	c.type = event_type_string(l.atom, l.type)
 	c.owner = owner
 	list := node_listeners_ptr(d, h, true)
-	collections.array_alloc_append(list, c)
+	collections.append(list, c)
 	if c.id >= d.next_listener { d.next_listener = c.id + 1 }
 	listener_counted(d, c, 1)
 }
@@ -273,10 +273,10 @@ raw_append :: proc(d: ^Document, parent, child: base.Handle) {
 // Node.isEqualNode (DOM §4.4): same kind, names, namespace, attributes (in any order), data, and equal children.
 is_equal_node :: proc(d: ^Document, a, b: base.Handle) -> bool {
 	Pair :: struct { x, y: base.Handle }
-	stack := collections.array_alloc_make(context.temp_allocator, Pair, 0)
-	collections.array_alloc_append(&stack, Pair{a, b})
+	stack := collections.array_make(Pair, 0, context.temp_allocator)
+	collections.append(&stack, Pair{a, b})
 	for stack.count > 0 {
-		top := collections.array_alloc_pop_or_zero(&stack)
+		top := (collections.pop(&stack) or_else {})
 		x, y := get(d, top.x), get(d, top.y)
 		if x == nil || y == nil { return x == y }
 		if x.kind != y.kind || x.ns != y.ns || x.name != y.name || x.text != y.text || len(x.attrs) != len(y.attrs) { return false }
@@ -291,7 +291,7 @@ is_equal_node :: proc(d: ^Document, a, b: base.Handle) -> bool {
 		}
 		cx, cy := x.first_child, y.first_child
 		for cx != base.NIL_HANDLE && cy != base.NIL_HANDLE {
-			collections.array_alloc_append(&stack, Pair{cx, cy})
+			collections.append(&stack, Pair{cx, cy})
 			cx, cy = get(d, cx).next, get(d, cy).next
 		}
 		if cx != cy { return false }   // different numbers of children
@@ -301,7 +301,7 @@ is_equal_node :: proc(d: ^Document, a, b: base.Handle) -> bool {
 
 // The prefix of an element ("" = none).
 ns_prefix :: proc(d: ^Document, h: base.Handle) -> string {
-	if x, ok := collections.map_alloc_get(&d.ns_extra, h); ok { return x.prefix }
+	if x, ok := collections.get(&d.ns_extra, h); ok { return x.prefix }
 	return ""
 }
 
@@ -321,7 +321,7 @@ ns_uri :: proc(d: ^Document, h: base.Handle) -> string {
 	case .SVG: return NS_SVG
 	case .MathML: return NS_MATHML
 	case .None: return ""
-	case .Other: if x, ok := collections.map_alloc_get(&d.ns_extra, h); ok { return x.uri }
+	case .Other: if x, ok := collections.get(&d.ns_extra, h); ok { return x.uri }
 	}
 	return ""
 }
@@ -341,21 +341,21 @@ namespace_of :: proc(uri: string) -> Namespace {
 normalize :: proc(d: ^Document, h: base.Handle) {
 	batch := batch_begin(d)
 	defer batch_end(d, batch)
-	texts := collections.array_alloc_make(context.temp_allocator, base.Handle, 0)
+	texts := collections.array_make(base.Handle, 0, context.temp_allocator)
 	for cur := next_in_tree(d, h, h); cur != base.NIL_HANDLE; cur = next_in_tree(d, cur, h) {
-		if get(d, cur).kind == .Text { collections.array_alloc_append(&texts, cur) }
+		if get(d, cur).kind == .Text { collections.append(&texts, cur) }
 	}
-	for t in collections.array_alloc_slice(&texts) {
+	for t in collections.to_slice(&texts) {
 		n := get(d, t)
 		if n == nil || n.parent == base.NIL_HANDLE { continue }   // merged into a previous one already
 		if len(n.text) == 0 { detach(d, t); destroy_unpinned(d, t); continue }
 		// the data of the contiguous Text siblings after it joins it, they leave
 		if nx := n.next; nx != base.NIL_HANDLE && get(d, nx).kind == .Text {
-			b := strings.allocator_builder_make(context.temp_allocator)
-			strings.allocator_builder_append_string(&b, n.text)
-			for s := nx; s != base.NIL_HANDLE && get(d, s).kind == .Text; s = get(d, s).next { strings.allocator_builder_append_string(&b, get(d, s).text) }
+			b := strings.builder_make(0, context.temp_allocator)
+			strings.builder_write_string(&b, n.text)
+			for s := nx; s != base.NIL_HANDLE && get(d, s).kind == .Text; s = get(d, s).next { strings.builder_write_string(&b, get(d, s).text) }
 			// (refused past the document's byte limit: the siblings then stay, their text not lost)
-			if set_data(d, t, strings.allocator_builder_to_string(&b)) != .None { continue }
+			if set_data(d, t, strings.to_string(&b)) != .None { continue }
 			for {
 				s := get(d, t).next
 				if s == base.NIL_HANDLE || get(d, s).kind != .Text { break }

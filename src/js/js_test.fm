@@ -18,7 +18,7 @@ time :: #import "std:temporal"
 
 @(test)
 cache_memory_and_disk :: proc(t: ^testing.T) {
-	dir := strings.join(context.temp_allocator, []string{base.temp_dir(context.temp_allocator), fmt.printf_alloc(context.temp_allocator, "wren-js-cache-test-%d", fmt.value(time.now()._nsec))}, "/") or_else ""
+	dir := strings.join([]string{base.temp_dir(context.temp_allocator), fmt.temp("wren-js-cache-test-{}", i128(time.instant_now()))}, "/", context.temp_allocator) or_else ""
 	defer testenv.remove_tree(dir)
 	cache_start({memory_bytes = 64, disk = true, disk_max_bytes = 1 << 20, min_source_bytes = 4, profile_dir = dir})
 	k1 := key_of("v1", 0, "https://a.example/x.js", transmute([]byte)string("let x = 1"))
@@ -42,13 +42,13 @@ cache_memory_and_disk :: proc(t: ^testing.T) {
 	testing.expect(t, st.disk_writes >= 2)
 	// a corrupted file is refused and deleted
 	path := wasm.disk_path(&cache.files, k2)
-	defer memory.allocator_free_string(base.process_allocator(), path)   // the cache's own allocator (it outlives every caller's)
-	data, _ := (proc(allocator: Allocator, path: string) -> ([]u8, os.Error) { file, opened := os.file_open_handle(path, {.Read}); if !opened do return nil, .IO_Error; defer _ = os.file_close_handle(&file); out := collections.array_alloc_make(allocator, u8); chunk: [4096]u8; for { n, read_ok := os.file_read_handle(&file, chunk[:]); if !read_ok { collections.array_alloc_destroy(&out); return nil, .IO_Error }; if n == 0 do break; if !collections.array_alloc_append_slice(&out, chunk[:n]) { collections.array_alloc_destroy(&out); return nil, .IO_Error } }; return collections.array_alloc_slice(&out), .None })(context.temp_allocator, path)
+	defer memory.free(path, base.process_allocator())   // the cache's own allocator (it outlives every caller's)
+	data, _ := os.read_entire_file(path, context.temp_allocator)
 	data[len(data) - 1] ~= 0xff
 	_ = os.write_entire_file(path, data)
 	cache_clear_memory()
 	testing.expect(t, lookup(k2, context.temp_allocator) == nil)
-	testing.expect(t, !os.path_exists(path))
+	testing.expect(t, !os.exists(path))
 	testing.expect(t, cache_stats().disk_rejects >= 1)
 	cache_stop()
 	// another key of the profile: the old entries no longer match (the MAC key is created once and kept)
@@ -63,14 +63,14 @@ sites :: proc(t: ^testing.T) {
 	s := settings_default()
 	defer settings_destroy(&s)
 	testing.expect(t, enabled_for(&s, "example.com"))
-	memory.allocator_free_slice(context.allocator, s.sites_disabled)
+	memory.free(s.sites_disabled, context.allocator)
 	s.sites_disabled = split_sites("ads.example, *.tracker.test")
 	testing.expect(t, !enabled_for(&s, "ads.example"))
 	testing.expect(t, !enabled_for(&s, "a.b.tracker.test"))
 	testing.expect(t, !enabled_for(&s, "TRACKER.test"))
 	testing.expect(t, enabled_for(&s, "example.com"))
 	s.enabled = false
-	memory.allocator_free_slice(context.allocator, s.sites_enabled)
+	memory.free(s.sites_enabled, context.allocator)
 	s.sites_enabled = split_sites("example.com")
 	testing.expect(t, enabled_for(&s, "example.com"))
 	testing.expect(t, !enabled_for(&s, "other.org"))

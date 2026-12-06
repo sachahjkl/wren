@@ -44,14 +44,14 @@ view_windows_backend :: proc(app: ^App) -> ui.View_Windows {
 @(private = "file")
 browser_window_of_state :: proc(app: ^App, s: ^ui.State) -> ^Browser_Window {
 	if s == nil { return nil }
-	for w in collections.array_alloc_slice(&app.windows) { if w.ui == s { return w } }
+	for w in collections.to_slice(&app.windows) { if w.ui == s { return w } }
 	return nil
 }
 
 // The view's window whose State is `s` (nil: none).
 view_window_of_state :: proc(app: ^App, s: ^ui.State) -> ^View_Window {
 	if s == nil { return nil }
-	for vw in collections.array_alloc_slice(&app.view_windows) { if &vw.state == s { return vw } }
+	for vw in collections.to_slice(&app.view_windows) { if &vw.state == s { return vw } }
 	return nil
 }
 
@@ -60,7 +60,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	app := (^App)(user)
 	owner := browser_window_of_state(app, ask.owner_state)
 	if owner == nil { return }
-	vw := memory.allocator_new(context.allocator, View_Window)
+	vw := (memory.new(View_Window, context.allocator) or_else nil)
 	// (made as a browser window is: browser.window.fixed_surface, the program's decorations or the system's as its owner's)
 	fixed := app.wchrome.cfg.fixed_surface
 	// (its user is the record itself: the platform window goes before the record, so no call comes after it is freed)
@@ -70,18 +70,18 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 		// (no window of the system: drawn all the same, into the one offscreen target, for wren ctl)
 		sc := display_scale_of(app)
 		w = platform.open_window_offscreen(ask.title, {int(f32(ask.size.x) * sc + 0.5), int(f32(ask.size.y) * sc + 0.5)}, dpi_scale = sc, user = vw, on_frame = on_frame)
-		if w == nil { memory.allocator_free_ptr(context.allocator, vw); return }
+		if w == nil { memory.free(vw, context.allocator); return }
 		if at, ok := ask.at.?; ok { platform.move_window(w, at.x, at.y) }
 	} else {
 		w = platform.open_window(ask.title, ask.size, user = vw, on_frame = on_frame, transparent = fixed, integrated_title = ask.integrated_title)
-		if w == nil { memory.allocator_free_ptr(context.allocator, vw); return }
+		if w == nil { memory.free(vw, context.allocator); return }
 		platform.set_square_corners(w, app.wchrome.cfg.square_corners)
 		if at, ok := ask.at.?; ok { platform.move_window(w, at.x, at.y) }
 		if w.size.x <= 0 || w.size.y <= 0 { native_size_now(w) }   // (the size comes with the first size event, still to be handled)
 		// (in place, never through a local: see window_open)
 		if !render.surface_init(&app.r, &vw.surf, platform.native_surface_handles(w), w.size, transparent = fixed, fixed_size = fixed_surface_size(app, w)) {
 			platform.destroy_window(w)
-			memory.allocator_free_ptr(context.allocator, vw)
+			memory.free(vw, context.allocator)
 			return
 		}
 		vw.has_surf = true
@@ -94,7 +94,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	vw.state.mono_font = owner.ui.mono_font
 	// (ui.init selected it: the State in use stays the owner's)
 	ui.use(owner.ui)
-	collections.array_alloc_append(&app.view_windows, vw)
+	collections.append(&app.view_windows, vw)
 	return &vw.state, w, vw
 }
 
@@ -123,13 +123,13 @@ view_window_hide :: proc(user: rawptr, handle: rawptr) {
 view_window_close :: proc(user: rawptr, handle: rawptr) {
 	app := (^App)(user)
 	vw := (^View_Window)(handle)
-	for x, i in collections.array_alloc_slice(&app.view_windows) {
-		if x == vw { collections.array_alloc_ordered_remove(&app.view_windows, i); break }
+	for x, i in collections.to_slice(&app.view_windows) {
+		if x == vw { collections.ordered_remove(&app.view_windows, i); break }
 	}
 	ui.destroy(&vw.state)
 	if vw.has_surf { render.surface_destroy(&app.r, &vw.surf) }
 	platform.destroy_window(vw.win)
-	memory.allocator_free_ptr(context.allocator, vw)
+	memory.free(vw, context.allocator)
 	if a := app.active; a != nil && a.ui != nil { ui.use(a.ui) }
 }
 
@@ -141,14 +141,14 @@ view_window_busy :: proc(vw: ^View_Window) -> bool {
 
 // Whether any view's window has something to build (the loop does not sleep).
 view_windows_busy :: proc(app: ^App) -> bool {
-	for vw in collections.array_alloc_slice(&app.view_windows) { if view_window_busy(vw) { return true } }
+	for vw in collections.to_slice(&app.view_windows) { if view_window_busy(vw) { return true } }
 	return false
 }
 
 // The wait of the main loop (ms, 0 = none) shortened by what the views' windows' States ask for (a caret, a tooltip).
 view_windows_timeout :: proc(app: ^App, timeout: int) -> int {
 	timeout := timeout
-	for vw in collections.array_alloc_slice(&app.view_windows) {
+	for vw in collections.to_slice(&app.view_windows) {
 		t := ui.wake_in_ms(&vw.state)
 		if t > 0 && (timeout <= 0 || t < timeout) { timeout = t }
 	}
@@ -177,7 +177,7 @@ view_windows_after :: proc(app: ^App, bw: ^Browser_Window, owner_built: bool) {
 // its browser window goes on too, so the page, its timers and its loads do not stop while the view's window is dragged.
 @(private = "file")
 view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
-	if app == nil || !slice.contains(collections.array_alloc_slice(&app.view_windows), vw) { return }
+	if app == nil || !slice.contains(collections.to_slice(&app.view_windows), vw) { return }
 	bw := window_by_id(app, vw.owner)
 	if bw == nil { return }
 	// (not inside a frame's page phase, build or drawing: the frame gate of windows.odin. The view's input may run
@@ -190,7 +190,7 @@ view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 	}
 	prev := app.active
 	window_activate(app, bw)
-	defer if prev != nil && prev != bw && slice.contains(collections.array_alloc_slice(&app.windows), prev) { window_activate(app, prev) }
+	defer if prev != nil && prev != bw && slice.contains(collections.to_slice(&app.windows), prev) { window_activate(app, prev) }
 	if !app.chrome_frames.nested && !platform.is_closed(bw.win) {
 		app.pass_first = true
 		frame(app, true)   // (idled: it returns at once when there is nothing to draw nor to run)
@@ -206,11 +206,11 @@ view_window_loop_frame :: proc(app: ^App, vw: ^View_Window) {
 @(private = "file")
 view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 	w := vw.win
-	events := collections.array_alloc_make(context.temp_allocator, platform.Event, w.events.count)
-	for e in collections.array_alloc_slice(&w.events) { collections.array_alloc_append(&events, e) }
-	collections.array_alloc_clear(&w.events)
+	events := collections.array_make(platform.Event, w.events.count, context.temp_allocator)
+	for e in collections.to_slice(&w.events) { collections.append(&events, e) }
+	collections.clear(&w.events)
 	asked_close := platform.is_closed(w)
-	for e in collections.array_alloc_slice(&events) { if e.kind == .Close { asked_close = true } }
+	for e in collections.to_slice(&events) { if e.kind == .Close { asked_close = true } }
 	if asked_close {
 		// (the system's close re-attaches the view; the toolkit closes the window at the next step of its owner)
 		if !vw.closing {
@@ -237,7 +237,7 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 	size := draw.Vec2{f32(w.size.x), f32(w.size.y)}
 	platform.frame_gate_stage(gate, .Building)
 	ui.use(&vw.state)   // (the pointer devtools_events reads is this window's)
-	evs := devtools_events(app, collections.array_alloc_slice(&events), &vw.state)   // devtools.odin: their text size, where they are built
+	evs := devtools_events(app, collections.to_slice(&events), &vw.state)   // devtools.odin: their text size, where they are built
 	ui.begin_build(&vw.state, {
 		window_size = size, events = evs, dt = pacer_of(app).dt, animations = os_animations_enabled(app),
 		dpi_scale = display_scale_of(app, w), base = chrome_frame_style(app), clipboard_set = ui.window_clipboard_set,

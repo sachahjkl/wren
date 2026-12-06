@@ -41,8 +41,8 @@ Js_Cssom :: struct {
 
 @(private)
 js_cssom_destroy :: proc(p: ^Page, s: ^Js_Cssom) {
-	collections.map_alloc_destroy(&s.by_sheet)
-	collections.array_alloc_destroy(&s.list)
+	collections.map_destroy(&s.by_sheet)
+	collections.array_destroy(&s.list)
 	s^ = {}
 }
 
@@ -52,10 +52,10 @@ css_sheet_vt := Object_VTable{name = "CSSStyleSheet", destroy = proc(p: ^Page, d
 	if s.owner == base.NIL_HANDLE {
 		if !p.closed && p.engine != nil { style.engine_constructed_destroy(p.engine, s.id) }
 	} else if p.jsdom != nil {
-		collections.map_alloc_delete_key(&p.jsdom.cssom.by_sheet, s.id)
+		collections.map_remove(&p.jsdom.cssom.by_sheet, s.id)
 	}
-	memory.allocator_free_string(context.allocator, s.media)
-	memory.allocator_free_ptr(context.allocator, s)
+	memory.free_string(s.media, context.allocator)
+	memory.free_ptr(s, context.allocator)
 }}
 
 @(private)
@@ -70,16 +70,16 @@ css_sheet_of :: proc(c: ^Call, h: u64) -> ^Css_Sheet {
 element_sheet_object :: proc(c: ^Call, s: ^style.Sheet) -> u64 {
 	p := c.page
 	st := &js_dom_state(p).cssom
-	if h, ok := collections.map_alloc_get(&st.by_sheet, s.id); ok && object_data(p, h, &css_sheet_vt) != nil { return h }
+	if h, ok := collections.map_get(&st.by_sheet, s.id); ok && object_data(p, h, &css_sheet_vt) != nil { return h }
 	if st.by_sheet.count > 2 * len(p.engine.sheets) + CSSOM_SHEET_WRAPPERS_SLACK {
-		gone := collections.array_alloc_make(context.temp_allocator, u64, 0)
-		for _me0 in st.by_sheet.entries { if _me0.state != .Occupied do continue; id := _me0.key; h := _me0.value; if style.engine_find_sheet(p.engine, id) == nil { collections.array_alloc_append(&gone, h) } }
-		for h in collections.array_alloc_slice(&gone) { object_release(p, h) }   // (its destroy forgets it)
+		gone := collections.array_make(u64, 0, context.temp_allocator)
+		for _me0 in st.by_sheet.entries { if _me0.state != .Occupied do continue; id := _me0.key; h := _me0.value; if style.engine_find_sheet(p.engine, id) == nil { collections.array_append(&gone, h) } }
+		for h in collections.array_to_slice(&gone) { object_release(p, h) }   // (its destroy forgets it)
 	}
-	cs := memory.allocator_new(context.allocator, Css_Sheet)
+	cs := (memory.new(Css_Sheet, context.allocator) or_else nil)
 	cs.id, cs.owner = s.id, s.owner
 	h := object_create(p, &css_sheet_vt, cs, c.owner)
-	collections.map_alloc_set(&st.by_sheet, s.id, h)
+	collections.map_set(&st.by_sheet, s.id, h)
 	return h
 }
 
@@ -121,18 +121,18 @@ tree_sheet_list :: proc(c: ^Call, root: Api_Node) -> []u64 {
 	key := [3]u64{d.mutations, p.engine.next_sheet_id, u64(len(p.engine.sheets))}
 	if st.list_root == r && st.list_key == key {
 		live := true
-		for h in collections.array_alloc_slice(&st.list) { if object_data(p, h, &css_sheet_vt) == nil { live = false; break } }
-		if live { return collections.array_alloc_slice(&st.list) }
+		for h in collections.array_to_slice(&st.list) { if object_data(p, h, &css_sheet_vt) == nil { live = false; break } }
+		if live { return collections.array_to_slice(&st.list) }
 	}
 	ids := style.engine_tree_sheets(p.engine, d, r, document_base_url(p))
 	start_pending_imports(p)
-	collections.array_alloc_clear(&st.list)
+	collections.array_clear(&st.list)
 	for id in ids {
-		if s := style.engine_find_sheet(p.engine, id); s != nil { collections.array_alloc_append(&st.list, element_sheet_object(c, s)) }
+		if s := style.engine_find_sheet(p.engine, id); s != nil { collections.array_append(&st.list, element_sheet_object(c, s)) }
 	}
 	st.list_root = r
 	st.list_key = {d.mutations, p.engine.next_sheet_id, u64(len(p.engine.sheets))}   // (bringing <style> sheets up to date may have made some)
-	return collections.array_alloc_slice(&st.list)
+	return collections.array_to_slice(&st.list)
 }
 
 DocumentOrShadowRoot_sheetCount :: proc(c: ^Call, root: Api_Node) -> u32 { return u32(len(tree_sheet_list(c, root))) }
@@ -191,8 +191,8 @@ CSSStyleSheet_rulesVersion :: proc(c: ^Call, sheet: u64) -> u32 {
 CSSStyleSheet_create :: proc(c: ^Call, media: string, disabled: bool, base_url: string) -> u64 {
 	p := c.page
 	if p.engine == nil { return 0 }
-	s := memory.allocator_new(context.allocator, Css_Sheet)
-	s.media = strings.clone_or_empty(context.allocator, media)
+	s := (memory.new(Css_Sheet, context.allocator) or_else nil)
+	s.media = (strings.clone(media, context.allocator) or_else "")
 	base_of := base_url != "" ? base_url : document_base_url(p)
 	// a CSS module being compiled: its URLs resolve against where its request led (HTML: the response's URL)
 	if ms := scripts_of(p).modules; ms != nil && ms.preparing != nil {
@@ -206,13 +206,13 @@ CSSStyleSheet_create :: proc(c: ^Call, media: string, disabled: bool, base_url: 
 CSSStyleSheet_replaceText :: proc(c: ^Call, sheet: u64, text: string) -> Api_Error {
 	s := css_sheet_of(c, sheet)
 	if s == nil || s.owner != base.NIL_HANDLE { return fail(c, .Not_Allowed, "Failed to execute 'replace' on 'CSSStyleSheet': Can't call replace on non-constructed CSSStyleSheets.") }
-	kept := collections.array_alloc_make(context.temp_allocator, string, 0)
+	kept := collections.array_make(string, 0, context.temp_allocator)
 	rules := style.split_rules(text)
-	for r in collections.array_alloc_slice(&rules) {
+	for r in collections.array_to_slice(&rules) {
 		if style.is_import_text(r) { continue }   // replace() and replaceSync() ignore @import (CSSOM §6.1.2)
-		collections.array_alloc_append(&kept, r)
+		collections.array_append(&kept, r)
 	}
-	style.engine_constructed_replace(c.page.engine, s.id, (strings.join(context.temp_allocator, collections.array_alloc_slice(&kept), "\n") or_else ""))
+	style.engine_constructed_replace(c.page.engine, s.id, (strings.join(collections.array_to_slice(&kept), "\n", context.temp_allocator) or_else ""))
 	s.version += 1
 	return .None
 }
@@ -294,16 +294,16 @@ CSSStyleSheet_deleteChildAt :: proc(c: ^Call, sheet: u64, rule_id: u32, index: u
 rule_edit_fail :: proc(c: ^Call, err: style.Rule_Edit_Error, op: string, iface: string = "CSSStyleSheet") -> Api_Error {
 	switch err {
 	case .None:      return .None
-	case .No_Sheet:  return fail(c, .Invalid_State, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': the stylesheet is no longer in the document.", fmt.value(op), fmt.value(iface)))
-	case .No_Rule:   return fail(c, .Invalid_State, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': the rule is no longer in its stylesheet.", fmt.value(op), fmt.value(iface)))
-	case .Invalid_State: return fail(c, .Invalid_State, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': @namespace rules can only be beside @import and @namespace rules.", fmt.value(op), fmt.value(iface)))
-	case .Index:     return fail(c, .Index_Size, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': The index provided is larger than the maximum index.", fmt.value(op), fmt.value(iface)))
-	case .Syntax:    return fail(c, .Syntax, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': Failed to parse the rule.", fmt.value(op), fmt.value(iface)))
+	case .No_Sheet:  return fail(c, .Invalid_State, fmt.temp("Failed to execute '{}' on '{}': the stylesheet is no longer in the document.", op, iface))
+	case .No_Rule:   return fail(c, .Invalid_State, fmt.temp("Failed to execute '{}' on '{}': the rule is no longer in its stylesheet.", op, iface))
+	case .Invalid_State: return fail(c, .Invalid_State, fmt.temp("Failed to execute '{}' on '{}': @namespace rules can only be beside @import and @namespace rules.", op, iface))
+	case .Index:     return fail(c, .Index_Size, fmt.temp("Failed to execute '{}' on '{}': The index provided is larger than the maximum index.", op, iface))
+	case .Syntax:    return fail(c, .Syntax, fmt.temp("Failed to execute '{}' on '{}': Failed to parse the rule.", op, iface))
 	case .Hierarchy:
-		if iface != "CSSStyleSheet" { return fail(c, .Hierarchy, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': the rule cannot be inside this rule.", fmt.value(op), fmt.value(iface))) }
-		return fail(c, .Hierarchy, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': @import rules must come before every other rule.", fmt.value(op), fmt.value(iface)))
-	case .Import:    return fail(c, .Not_Supported, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': inserting or removing an @import rule of an element's stylesheet is not supported.", fmt.value(op), fmt.value(iface)))
-	case .Too_Many:  return fail(c, .Quota, fmt.printf_alloc(context.temp_allocator, "Failed to execute '%s' on '%s': the stylesheet has style.max_rules rules already.", fmt.value(op), fmt.value(iface)))
+		if iface != "CSSStyleSheet" { return fail(c, .Hierarchy, fmt.temp("Failed to execute '{}' on '{}': the rule cannot be inside this rule.", op, iface)) }
+		return fail(c, .Hierarchy, fmt.temp("Failed to execute '{}' on '{}': @import rules must come before every other rule.", op, iface))
+	case .Import:    return fail(c, .Not_Supported, fmt.temp("Failed to execute '{}' on '{}': inserting or removing an @import rule of an element's stylesheet is not supported.", op, iface))
+	case .Too_Many:  return fail(c, .Quota, fmt.temp("Failed to execute '{}' on '{}': the stylesheet has style.max_rules rules already.", op, iface))
 	}
 	return .None
 }
@@ -354,7 +354,7 @@ CSSStyleSheet_mediaText :: proc(c: ^Call, sheet: u64) -> string {
 CSSStyleSheet_setMediaText :: proc(c: ^Call, sheet: u64, media: string) {
 	s := css_sheet_of(c, sheet)
 	if s == nil || s.owner != base.NIL_HANDLE { return }   // (an element's sheet follows its media attribute)
-	memory.allocator_free_string(context.allocator, s.media)
-	s.media = strings.clone_or_empty(context.allocator, media)
+	memory.free_string(s.media, context.allocator)
+	s.media = (strings.clone(media, context.allocator) or_else "")
 	style.engine_constructed_set_media(c.page.engine, s.id, media)
 }

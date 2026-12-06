@@ -256,7 +256,7 @@ parse_transform_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]Transform_Op, bool)
 	items := split_items(css.trim_values(vs))
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return nil, true }
 	if len(items) == 0 { return nil, false }
-	out := memory.allocator_make_slice(cx.alloc, Transform_Op, len(items))
+	out := (memory.make_slice(Transform_Op, len(items), cx.alloc) or_else nil)
 	for it, i in items {
 		op, ok := parse_transform_function(cx, it)
 		if !ok { return nil, false }
@@ -269,7 +269,7 @@ parse_transform_list :: proc(cx: ^Cx, vs: []css.Value) -> ([]Transform_Op, bool)
 parse_transform_function :: proc(cx: ^Cx, f: css.Value) -> (Transform_Op, bool) {
 	if f.kind != .Function { return {}, false }
 	args := css.split_commas(f.children, context.temp_allocator)
-	vals := memory.allocator_make_slice(context.temp_allocator, css.Value, len(args))
+	vals := (memory.make_slice(css.Value, len(args), context.temp_allocator) or_else nil)
 	for a, i in args {
 		t := css.trim_values(a)
 		if len(t) != 1 { return {}, false }
@@ -438,7 +438,7 @@ parse_rotate :: proc(vs: []css.Value) -> (Rotate_Value, bool) {
 	if len(items) == 1 && ident_lower(items[0]) == "none" { return {}, true }
 	r := Rotate_Value{set = true, axis = {0, 0, 1}}
 	have_angle, have_axis := false, false
-	nums := collections.array_alloc_make(context.temp_allocator, f32, 0)
+	nums := collections.array_make(f32, 0, context.temp_allocator)
 	for it in items {
 		if a, ok := parse_angle(it, false); ok {
 			if have_angle { return {}, false }
@@ -452,7 +452,7 @@ parse_rotate :: proc(vs: []css.Value) -> (Rotate_Value, bool) {
 		}
 		n, ok := number_of(it)
 		if !ok || have_axis && nums.count == 0 { return {}, false }
-		collections.array_alloc_append(&nums, f32(n))
+		collections.array_append(&nums, f32(n))
 	}
 	if nums.count != 0 && nums.count != 3 { return {}, false }
 	if nums.count == 3 {

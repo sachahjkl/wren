@@ -120,13 +120,13 @@ SCENARIOS := []Scenario{
 // The Wasm guests of the mutation scenarios: built when a run needs them.
 GUEST_FLAGS := []string{"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
 ensure_guest :: proc(name: string) -> bool {
-	wasm := fmt.printf_alloc(context.temp_allocator, "examples/site/%s.wasm", fmt.value(name))
-	if os.path_exists(wasm) { return true }
-	cmd := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&cmd, []string{tooling.odin_program(), "build", fmt.printf_alloc(context.temp_allocator, "examples/%s", fmt.value(name))})
-	collections.array_alloc_append_slice(&cmd, GUEST_FLAGS)
-	collections.array_alloc_append(&cmd, fmt.printf_alloc(context.temp_allocator, "-out:%s", fmt.value(wasm)))
-	return tooling.run({command = collections.array_alloc_slice(&cmd)}) == 0
+	wasm := fmt.temp("examples/site/{}.wasm", name)
+	if os.exists(wasm) { return true }
+	cmd := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&cmd, []string{tooling.odin_program(), "build", fmt.temp("examples/{}", name)})
+	collections.append_slice(&cmd, GUEST_FLAGS)
+	collections.append(&cmd, fmt.temp("-out:{}", wasm))
+	return tooling.run({command = collections.to_slice(&cmd)}) == 0
 }
 
 bench_perf :: proc(o: ^Options) -> int {
@@ -134,7 +134,7 @@ bench_perf :: proc(o: ^Options) -> int {
 	if on_desktop(o.window != .Headless, &code) { return code }
 	exe, has := program(o, WREN_PROF_EXE)
 	if !has { return 1 }
-	_ = os.make_directory_all_err(PERF_DIR)
+	_ = os.make_directory_all(PERF_DIR)
 	seconds := tooling.flag_int(o.flags, "-Seconds", 0)
 	measure := seconds > 0 ? time.Duration(seconds) * time.Second : MEASURE
 	r := report_begin("perf", "scenario", "load_ms", "frames", "fps", "cpu_ms", "private_mb", "set_mb")
@@ -142,34 +142,34 @@ bench_perf :: proc(o: ^Options) -> int {
 	if own_url != "" {
 		action := Action.Idle
 		wanted := tooling.flag(o.flags, "-Action", "idle")
-		for a in Action { if strings.equal_fold(fmt.printf_alloc(context.temp_allocator, "%v", fmt.value((proc "contextless" (_v: Action) -> string { #partial switch _v { case .Load: return "Load"; case .Navigate: return "Navigate"; case .Renavigate: return "Renavigate"; case .Idle: return "Idle"; case .Hover: return "Hover"; case .Scroll: return "Scroll"; case .Wheel: return "Wheel"; case .Touchpad: return "Touchpad"; case .Keys: return "Keys"; case .Typing: return "Typing"; case .Resize: return "Resize"; case .Fullscreen: return "Fullscreen"; }; return "" })(a))), wanted) { action = a } }
+		for a in Action { if strings.equal_fold(fmt.temp("{}", (proc "contextless" (_v: Action) -> string { #partial switch _v { case .Load: return "Load"; case .Navigate: return "Navigate"; case .Renavigate: return "Renavigate"; case .Idle: return "Idle"; case .Hover: return "Hover"; case .Scroll: return "Scroll"; case .Wheel: return "Wheel"; case .Touchpad: return "Touchpad"; case .Keys: return "Keys"; case .Typing: return "Typing"; case .Resize: return "Resize"; case .Fullscreen: return "Fullscreen"; }; return "" })(a)), wanted) { action = a } }
 		if _, ok := perf_scenario(o, &r, exe, {o.tag != "" ? strings.trim_prefix(o.tag, "_") : "url", own_url, action, nil}, measure); !ok { return 1 }
 		report_end(&r, o)
 		return 0
 	}
-	if len(o.only) == 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "the whole table is long: name scenarios with -Only (-List lists them)\n")); list_scenarios(); return EXIT_USAGE }
+	if len(o.only) == 0 { _ = os.write_standard_error(fmt.to_string("the whole table is long: name scenarios with -Only (-List lists them)\n")); list_scenarios(); return EXIT_USAGE }
 	// -Runs n: each scenario n times (reports <scenario><tag>_<i>), then a row of the medians: the machine's other programs move one run by a factor of 2
 	runs := max(o.runs, 1)
 	tag := o.tag
 	for s in SCENARIOS {
 		if !chosen(o, s.name) { continue }
-		rows := collections.array_alloc_make(context.temp_allocator, Perf_Row, 0)
+		rows := collections.array_make(Perf_Row, 0, context.temp_allocator)
 		for i in 0 ..< runs {
-			if runs > 1 { o.tag = fmt.printf_alloc(context.temp_allocator, "%s_%d", fmt.value(tag), fmt.value(i)) }
+			if runs > 1 { o.tag = fmt.temp("{}_{}", tag, i) }
 			row, ok := perf_scenario(o, &r, exe, s, measure)
 			if !ok { return 1 }
-			collections.array_alloc_append(&rows, row)
+			collections.append(&rows, row)
 		}
 		o.tag = tag
 		if runs > 1 {
 			m: Perf_Row
 			for k in 0 ..< len(m) {
-				col := memory.allocator_make_slice(context.temp_allocator, f64, int(runs))
-				for row, i in collections.array_alloc_slice(&rows) { col[i] = row[k] }
+				col := (memory.make_slice(f64, int(runs), context.temp_allocator) or_else nil)
+				for row, i in collections.to_slice(&rows) { col[i] = row[k] }
 				slice.sort(col)
 				m[k] = col[runs / 2]
 			}
-			report_row(&r, fmt.printf_alloc(context.temp_allocator, "%s (median of %d)", fmt.value(s.name), fmt.value(runs)), m[0], int(m[1]), m[2], m[3], int(m[4]), int(m[5]))
+			report_row(&r, fmt.temp("{} (median of {})", s.name, runs), m[0], int(m[1]), m[2], m[3], int(m[4]), int(m[5]))
 		}
 	}
 	report_end(&r, o)
@@ -179,7 +179,7 @@ bench_perf :: proc(o: ^Options) -> int {
 // What a run of a scenario measured: load ms, frames, frames/s, CPU ms, private and working set MB.
 Perf_Row :: [6]f64
 
-list_scenarios :: proc() { for s in SCENARIOS { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %-28s %s %v\n", fmt.value(s.name), fmt.value(s.page), fmt.value((proc "contextless" (_v: Action) -> string { #partial switch _v { case .Load: return "Load"; case .Navigate: return "Navigate"; case .Renavigate: return "Renavigate"; case .Idle: return "Idle"; case .Hover: return "Hover"; case .Scroll: return "Scroll"; case .Wheel: return "Wheel"; case .Touchpad: return "Touchpad"; case .Keys: return "Keys"; case .Typing: return "Typing"; case .Resize: return "Resize"; case .Fullscreen: return "Fullscreen"; }; return "" })(s.action)))) } }
+list_scenarios :: proc() { for s in SCENARIOS { _ = os.write_standard_output(fmt.to_string("  {:<28} {} {}\n", s.name, s.page, (proc "contextless" (_v: Action) -> string { #partial switch _v { case .Load: return "Load"; case .Navigate: return "Navigate"; case .Renavigate: return "Renavigate"; case .Idle: return "Idle"; case .Hover: return "Hover"; case .Scroll: return "Scroll"; case .Wheel: return "Wheel"; case .Touchpad: return "Touchpad"; case .Keys: return "Keys"; case .Typing: return "Typing"; case .Resize: return "Resize"; case .Fullscreen: return "Fullscreen"; }; return "" })(s.action))) } }
 
 @(private)
 page_url :: proc(page: string) -> (url: string, ok: bool) {
@@ -189,17 +189,17 @@ page_url :: proc(page: string) -> (url: string, ok: bool) {
 	case strings.has_prefix(page, "site:"):
 		rest := page[len("site:"):]
 		if strings.has_prefix(rest, "mutation") && !ensure_guest(rest[:strings.index_byte(rest, '.')]) { return "", false }
-		return file_url(fmt.printf_alloc(context.temp_allocator, "examples/site/%s", fmt.value(rest))), true
+		return file_url(fmt.temp("examples/site/{}", rest)), true
 	case strings.has_prefix(page, "jsb:"):
 		rest := page[len("jsb:"):]
 		q := strings.index_byte(rest, '?')
-		return q < 0 ? file_url(fmt.printf_alloc(context.temp_allocator, "examples/jsbench/%s", fmt.value(rest))) : fmt.printf_alloc(context.temp_allocator, "%s%s", fmt.value(file_url(fmt.printf_alloc(context.temp_allocator, "examples/jsbench/%s", fmt.value(rest[:q])))), fmt.value(rest[q:])), true
-	case strings.has_prefix(page, "perf:"): return file_url(fmt.printf_alloc(context.temp_allocator, "tools/perf_pages/%s", fmt.value(page[len("perf:"):]))), true
+		return q < 0 ? file_url(fmt.temp("examples/jsbench/{}", rest)) : fmt.temp("{}{}", file_url(fmt.temp("examples/jsbench/{}", rest[:q])), rest[q:]), true
+	case strings.has_prefix(page, "perf:"): return file_url(fmt.temp("tools/perf_pages/{}", page[len("perf:"):])), true
 	case strings.has_prefix(page, "srv:"):
 		if !tooling.ensure_testserver() { return "", false }
 		base_port, why := testserver.start()
-		if base_port == 0 { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%v\n", fmt.value(why))); return "", false }
-		return fmt.printf_alloc(context.temp_allocator, "http://127.0.0.1:%d%s", fmt.value(base_port), fmt.value(page[len("srv:"):])), true
+		if base_port == 0 { _ = os.write_standard_error(fmt.to_string("{}\n", why)); return "", false }
+		return fmt.temp("http://127.0.0.1:{}{}", base_port, page[len("srv:"):]), true
 	}
 	return page, true
 }
@@ -210,22 +210,22 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	url, ok = page_url(s.page)
 	if !ok { return }
 	ok = false
-	prefix := fmt.printf_alloc(context.temp_allocator, "%s/%s%s", fmt.value(PERF_DIR), fmt.value(s.name), fmt.value(o.tag))
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	env := []string{fmt.printf_alloc(context.temp_allocator, "WREN_PROF=%s/%s", fmt.value(cwd), fmt.value(prefix)), fmt.printf_alloc(context.temp_allocator, "WREN_SAMPLE=%d", fmt.value(tooling.flag_has(o.flags, "-Sample") ? 1 : 0)), fmt.printf_alloc(context.temp_allocator, "WREN_GPU_STEPS=%s", fmt.value(tooling.flag(o.flags, "-GpuSteps", "0")))}
-	prefs := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&prefs, s.prefs)
-	collections.array_alloc_append_slice(&prefs, o.prefs)
+	prefix := fmt.temp("{}/{}{}", PERF_DIR, s.name, o.tag)
+	cwd, _ := os.working_directory(context.temp_allocator)
+	env := []string{fmt.temp("WREN_PROF={}/{}", cwd, prefix), fmt.temp("WREN_SAMPLE={}", tooling.flag_has(o.flags, "-Sample") ? 1 : 0), fmt.temp("WREN_GPU_STEPS={}", tooling.flag(o.flags, "-GpuSteps", "0"))}
+	prefs := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&prefs, s.prefs)
+	collections.append_slice(&prefs, o.prefs)
 	w: Wren
-	began := os.tick_now()
-	if !start(&w, {exe = exe, window = o.window, prefs = collections.array_alloc_slice(&prefs), env = env, url = s.action == .Navigate ? "about:blank" : url}) { return }
+	began := time.monotonic_now()
+	if !start(&w, {exe = exe, window = o.window, prefs = collections.to_slice(&prefs), env = env, url = s.action == .Navigate ? "about:blank" : url}) { return }
 	defer stop(&w)
 	ses := &w.session
-	if e := api.wait_load(ses); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(s.name), fmt.value(api.last_failure().message))); return }
-	load_ms := time.duration_milliseconds(os.tick_since(began))
+	if e := api.wait_load(ses); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", s.name, api.last_failure().message)); return }
+	load_ms := time.duration_milliseconds(time.monotonic_since(began))
 	if s.action != .Load { settle(&w) }
 	_, _ = api.stats(ses, reset_frames = true)
-	before := os.tick_now()
+	before := time.monotonic_now()
 	if s.action == .Navigate {
 		load_ms, ok = perf_navigate(&w, s.name, url)
 		if !ok { return }
@@ -233,11 +233,11 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 	} else {
 		perf_action(&w, s, url, measure)
 	}
-	took := time.duration_seconds(os.tick_since(before))
+	took := time.duration_seconds(time.monotonic_since(before))
 	st, e := api.stats(ses)
-	if e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(s.name), fmt.value(api.last_failure().message))); return }
+	if e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", s.name, api.last_failure().message)); return }
 	row = {load_ms, f64(st.frames_drawn), f64(st.frames_drawn) / max(took, 0.001), st.cpu_time_ms, f64(st.private_bytes / tooling_mb), f64(st.working_set_bytes / tooling_mb)}
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: frame gaps p50 %.1f, p95 %.1f, p99 %.1f, max %.1f ms; CPU of a frame %.2f ms (p95 %.2f), GPU %.2f ms\n", fmt.value(s.name), fmt.value(st.frame_gap_p50_ms), fmt.value(st.frame_gap_p95_ms), fmt.value(st.frame_gap_p99_ms), fmt.value(st.frame_gap_max_ms), fmt.value(st.cpu_ms), fmt.value(st.cpu_p95_ms), fmt.value(st.gpu_ms)))
+	_ = os.write_standard_output(fmt.to_string("{}: frame gaps p50 {:.1f}, p95 {:.1f}, p99 {:.1f}, max {:.1f} ms; CPU of a frame {:.2f} ms (p95 {:.2f}), GPU {:.2f} ms\n", s.name, st.frame_gap_p50_ms, st.frame_gap_p95_ms, st.frame_gap_p99_ms, st.frame_gap_max_ms, st.cpu_ms, st.cpu_p95_ms, st.gpu_ms))
 	report_row(r, s.name, row[0], st.frames_drawn, row[2], row[3], st.private_bytes / tooling_mb, st.working_set_bytes / tooling_mb)
 	return row, true
 }
@@ -254,11 +254,11 @@ perf_scenario :: proc(o: ^Options, r: ^Report, exe: string, s: Scenario, measure
 @(private)
 perf_navigate :: proc(w: ^Wren, name, url: string) -> (load_ms: f64, ok: bool) {
 	ses := &w.session
-	if e := api.navigate(ses, url); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(name), fmt.value(api.last_failure().message))); return }
+	if e := api.navigate(ses, url); e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", name, api.last_failure().message)); return }
 	settle(w)
 	text, e := api.eval(ses, NAV_TIMING)
-	if e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(name), fmt.value(api.last_failure().message))); return }
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%s: response %.1f, interactive %.1f, DOMContentLoaded %.1f, first contentful paint %.1f, load %.1f ms\n", fmt.value(name), fmt.value(json_number(text, "response")), fmt.value(json_number(text, "interactive")), fmt.value(json_number(text, "dcl")), fmt.value(json_number(text, "fcp")), fmt.value(json_number(text, "load"))))
+	if e != .None { _ = os.write_standard_error(fmt.to_string("{}: {}\n", name, api.last_failure().message)); return }
+	_ = os.write_standard_output(fmt.to_string("{}: response {:.1f}, interactive {:.1f}, DOMContentLoaded {:.1f}, first contentful paint {:.1f}, load {:.1f} ms\n", name, json_number(text, "response"), json_number(text, "interactive"), json_number(text, "dcl"), json_number(text, "fcp"), json_number(text, "load")))
 	return json_number(text, "load"), true
 }
 
@@ -271,8 +271,8 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	width, height := f64(bounds.width), f64(bounds.height)
 	// where the pointer wanders: the window
 	area := api.Rect{0, 0, width, height}
-	begin := os.tick_now()
-	left :: proc(begin: time.Tick, measure: time.Duration) -> bool { return os.tick_since(begin) < measure }
+	begin := time.monotonic_now()
+	left :: proc(begin: time.Monotonic_Instant, measure: time.Duration) -> bool { return time.monotonic_since(begin) < measure }
 	switch action {
 	case .Load, .Navigate:
 	case .Renavigate:
@@ -280,7 +280,7 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	case .Idle: hold(w, measure)
 	case .Hover:
 		for left(begin, measure) {
-			t := time.duration_seconds(os.tick_since(begin))
+			t := time.duration_seconds(time.monotonic_since(begin))
 			at := api.Point{area.x + area.w * (HOVER_X + HOVER_X_SWING * math.sin(t * HOVER_X_RATE)), area.y + area.h * (HOVER_Y + HOVER_Y_SWING * math.sin(t * HOVER_Y_RATE))}
 			if api.hover(ses, at, .Window) != .None { return }
 			pace(w, HOVER_PERIOD_MS)
@@ -290,7 +290,7 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	case .Wheel, .Touchpad:
 		notch := action == .Wheel ? WHEEL_NOTCH_DOWN : TOUCHPAD_NOTCH
 		for left(begin, measure) {
-			back := int(os.tick_since(begin) / WHEEL_TURN) % 2 == 1
+			back := int(time.monotonic_since(begin) / WHEEL_TURN) % 2 == 1
 			if api.scroll(ses, back ? -notch : notch, {width / 2, height / 2}) != .None { return }
 			pace(w, WHEEL_PERIOD_MS)
 		}
@@ -300,13 +300,13 @@ perf_action :: proc(w: ^Wren, s: Scenario, url: string, measure: time.Duration) 
 	case .Typing:
 		for i := 0; left(begin, measure); i += 1 {
 			c := TYPED[i % len(TYPED)]
-			if api.type_text(ses, fmt.printf_alloc(context.temp_allocator, "%c", fmt.value(c))) != .None { return }
+			if api.type_text(ses, fmt.temp("{:c}", c)) != .None { return }
 			if i % BACKSPACE_EVERY == 0 { _ = api.key(ses, "Backspace") }
 			pace(w, TYPING_PERIOD_MS)
 		}
 	case .Resize:
 		for left(begin, measure) {
-			ms := time.duration_milliseconds(os.tick_since(begin))
+			ms := time.duration_milliseconds(time.monotonic_since(begin))
 			w_now := int(width * (RESIZE_FROM + RESIZE_SWING * math.sin(ms / RESIZE_PERIOD_MS)))
 			if _, e := api.set_window(ses, {size = [2]int{w_now, int(height)}}); e != .None { return }
 			pace(w, RESIZE_PERIOD_STEP_MS)
@@ -328,8 +328,8 @@ pace :: proc(w: ^Wren, ms: int) { _ = api.process_wait(&w.launched.process, ms) 
 
 // A page's path, made when it is not there.
 generated_page :: proc(name: string) -> string {
-	path := fmt.printf_alloc(context.temp_allocator, "%s/%s.html", fmt.value(PERF_DIR), fmt.value(name))
-	if os.path_exists(path) { return path }
+	path := fmt.temp("{}/{}.html", PERF_DIR, name)
+	if os.exists(path) { return path }
 	text: string
 	switch name {
 	case "p1k": text = page_of_sections(name, 1000, 300)
@@ -350,38 +350,38 @@ generated_page :: proc(name: string) -> string {
 }
 
 @(private)
-lorem :: proc(b: ^strings.Allocator_Builder, n: int) {
+lorem :: proc(b: ^strings.Builder, n: int) {
 	for i in 0 ..< n {
-		fmt.printf_builder(b, "<p>Paragraph %d %s %s %s lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.</p>\n", fmt.value(i), fmt.value(WORDS[i % len(WORDS)]), fmt.value(WORDS[(i * 7) % len(WORDS)]), fmt.value(WORDS[(i * 3) % len(WORDS)]))
+		fmt.write(b, "<p>Paragraph {} {} {} {} lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor.</p>\n", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)])
 	}
 }
 
 @(private)
 page_busy :: proc(name: string, paragraphs: int, script: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "<!doctype html><meta charset=utf-8><title>%s</title><style>body{font:15px sans-serif;margin:16px} p{margin:4px 0}</style><p id=s>0</p>\n", fmt.value(name))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "<!doctype html><meta charset=utf-8><title>{}</title><style>body{{font:15px sans-serif;margin:16px}} p{{margin:4px 0}}</style><p id=s>0</p>\n", name)
 	lorem(&b, paragraphs)
-	fmt.printf_builder(&b, "<script>%s</script>", fmt.value(script))
-	return strings.allocator_builder_to_string(&b)
+	fmt.write(&b, "<script>{}</script>", script)
+	return strings.to_string(&b)
 }
 
 @(private)
 page_of_typing :: proc(name: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "<!doctype html><html><head><meta charset=utf-8><title>%s</title><style>body{margin:0;font:15px sans-serif} input,textarea{display:block;margin:12px;width:600px;font-size:16px} p{margin:4px 12px}</style></head><body>\n", fmt.value(name))
-	strings.allocator_builder_append_string(&b, "<input autofocus value='start '><textarea rows=4>notes</textarea>\n")
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font:15px sans-serif}} input,textarea{{display:block;margin:12px;width:600px;font-size:16px}} p{{margin:4px 12px}}</style></head><body>\n", name)
+	strings.builder_write_string(&b, "<input autofocus value='start '><textarea rows=4>notes</textarea>\n")
 	lorem(&b, 2000)
-	strings.allocator_builder_append_string(&b, "</body></html>\n")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "</body></html>\n")
+	return strings.to_string(&b)
 }
 
 @(private)
 page_of_items :: proc(name, container, item: string, count: int) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "<!doctype html><html><head><meta charset=utf-8><title>%s</title><style>body{margin:0;font-size:14px;background:#f4f6fb} .c{%s;padding:8px} .it{%s;background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px} .it b{display:block}</style></head><body><div class=c>\n", fmt.value(name), fmt.value(container), fmt.value(item))
-	for i in 0 ..< count { fmt.printf_builder(&b, "<div class=it><b>Item %d</b>%s %s %s</div>", fmt.value(i), fmt.value(WORDS[i % len(WORDS)]), fmt.value(WORDS[(i * 7) % len(WORDS)]), fmt.value(WORDS[(i * 3) % len(WORDS)])) }
-	strings.allocator_builder_append_string(&b, "</div></body></html>\n")
-	return strings.allocator_builder_to_string(&b)
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:14px;background:#f4f6fb}} .c{{{};padding:8px}} .it{{{};background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px}} .it b{{display:block}}</style></head><body><div class=c>\n", name, container, item)
+	for i in 0 ..< count { fmt.write(&b, "<div class=it><b>Item {}</b>{} {} {}</div>", i, WORDS[i % len(WORDS)], WORDS[(i * 7) % len(WORDS)], WORDS[(i * 3) % len(WORDS)]) }
+	strings.builder_write_string(&b, "</div></body></html>\n")
+	return strings.to_string(&b)
 }
 
 // Sections of articles under `rules` rules of every kind a real sheet has.
@@ -390,39 +390,39 @@ page_of_sections :: proc(name: string, elements, rules: int) -> string {
 	state := rand.random_from_seed(SEED)
 	gen := (&state)
 	_odin2fm_rng := gen
-	b := strings.allocator_builder_make(context.temp_allocator)
-	fmt.printf_builder(&b, "<!doctype html><html><head><meta charset=utf-8><title>%s</title><style>body{margin:0;font-size:15px;color:#223;background:#fafbff} .sec{margin:8px 16px;padding:8px;border:1px solid #ccd} article{padding:6px;margin:4px 0;background:#fff} h3{margin:0 0 4px;font-size:16px} p{margin:2px 0}\n", fmt.value(name))
+	b := strings.builder_make(0, context.temp_allocator)
+	fmt.write(&b, "<!doctype html><html><head><meta charset=utf-8><title>{}</title><style>body{{margin:0;font-size:15px;color:#223;background:#fafbff}} .sec{{margin:8px 16px;padding:8px;border:1px solid #ccd}} article{{padding:6px;margin:4px 0;background:#fff}} h3{{margin:0 0 4px;font-size:16px}} p{{margin:2px 0}}\n", name)
 	for i in 0 ..< rules {
 		c := 0x222222 + int(rand.next_bounded_u64(_odin2fm_rng, u64(0xdddddd - 0x222222)))
 		switch i % 7 {
-		case 0: fmt.printf_builder(&b, ".c%d { color: #%06x }\n", fmt.value(i), fmt.value(c))
-		case 1: fmt.printf_builder(&b, ".sec .c%d p { padding: %dpx }\n", fmt.value(i), fmt.value(i % 5))
-		case 2: fmt.printf_builder(&b, "article > p.c%d { margin-left: %dpx }\n", fmt.value(i), fmt.value(i % 9))
-		case 3: fmt.printf_builder(&b, "[data-k='%d'] { border-left: 2px solid #%06x }\n", fmt.value(i), fmt.value(c))
-		case 4: fmt.printf_builder(&b, "article:nth-child(3n+%d) span.c%d { font-weight: bold }\n", fmt.value(i % 3), fmt.value(i))
-		case 5: fmt.printf_builder(&b, "section article span.c%d, h3.c%d { text-decoration: underline }\n", fmt.value(i), fmt.value(i))
-		case 6: fmt.printf_builder(&b, ".c%d:hover { background: #%06x }\n", fmt.value(i), fmt.value(c))
+		case 0: fmt.write(&b, ".c{} {{ color: #{:06x} }}\n", i, c)
+		case 1: fmt.write(&b, ".sec .c{} p {{ padding: {}px }}\n", i, i % 5)
+		case 2: fmt.write(&b, "article > p.c{} {{ margin-left: {}px }}\n", i, i % 9)
+		case 3: fmt.write(&b, "[data-k='{}'] {{ border-left: 2px solid #{:06x} }}\n", i, c)
+		case 4: fmt.write(&b, "article:nth-child(3n+{}) span.c{} {{ font-weight: bold }}\n", i % 3, i)
+		case 5: fmt.write(&b, "section article span.c{}, h3.c{} {{ text-decoration: underline }}\n", i, i)
+		case 6: fmt.write(&b, ".c{}:hover {{ background: #{:06x} }}\n", i, c)
 		}
 	}
-	strings.allocator_builder_append_string(&b, "</style></head><body><main>\n")
+	strings.builder_write_string(&b, "</style></head><body><main>\n")
 	made, k := 0, 0
 	for made < elements {
-		fmt.printf_builder(&b, "<section class='sec c%d'>", fmt.value(k % rules))
+		fmt.write(&b, "<section class='sec c{}'>", k % rules)
 		made += 1
 		for _ in 0 ..< 5 {
-			fmt.printf_builder(&b, "<article data-k='%d'><h3 class='c%d'>Title %d</h3><p class='c%d'>", fmt.value(k % rules), fmt.value((k * 3) % rules), fmt.value(k), fmt.value((k * 7) % rules))
+			fmt.write(&b, "<article data-k='{}'><h3 class='c{}'>Title {}</h3><p class='c{}'>", k % rules, (k * 3) % rules, k, (k * 7) % rules)
 			made += 3
 			for s in 0 ..< 3 {
-				fmt.printf_builder(&b, "<span class='c%d'>", fmt.value((k * 11 + s) % rules))
-				for _ in 0 ..< 8 { fmt.printf_builder(&b, "%s ", fmt.value(WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))])) }
-				strings.allocator_builder_append_string(&b, "</span>")
+				fmt.write(&b, "<span class='c{}'>", (k * 11 + s) % rules)
+				for _ in 0 ..< 8 { fmt.write(&b, "{} ", WORDS[int(rand.next_bounded_u64(_odin2fm_rng, u64(len(WORDS))))]) }
+				strings.builder_write_string(&b, "</span>")
 				made += 1
 			}
-			strings.allocator_builder_append_string(&b, "</p></article>")
+			strings.builder_write_string(&b, "</p></article>")
 			k += 1
 		}
-		strings.allocator_builder_append_string(&b, "</section>\n")
+		strings.builder_write_string(&b, "</section>\n")
 	}
-	strings.allocator_builder_append_string(&b, "</main></body></html>\n")
-	return strings.allocator_builder_to_string(&b)
+	strings.builder_write_string(&b, "</main></body></html>\n")
+	return strings.to_string(&b)
 }

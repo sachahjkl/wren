@@ -11,7 +11,7 @@
 //   n (1 ..)      active, n users joined
 //
 // off --first join--> busy --> 1 --join--> n + 1 ... n --leave--> n - 1 ... 1 --last leave--> busy --> off
-PROCESS_BUSY :: sync.Futex(1) << 31
+PROCESS_BUSY :: u32(1) << 31
 
 Process_Share :: struct {
 	word: sync.Futex,
@@ -29,18 +29,18 @@ Process_Hooks :: struct {
 process_share_join :: proc(s: ^Process_Share, hooks: Process_Hooks) -> bool {
 	w := &s.word
 	for {
-		v := sync.atomic_load(w)
+		v := w.load(.Acquire)
 		switch {
 		case v & PROCESS_BUSY != 0:
-			sync.futex_wait(w, u32(v))
+			sync.futex_wait(w, v)
 		case v == 0:
-			if _, won := sync.atomic_compare_exchange_strong(w, 0, sync.Futex(PROCESS_BUSY)); !won { continue }
+			if _, won := w.compare_exchange(0, u32(PROCESS_BUSY), .Acq_Rel, .Acquire); !won { continue }
 			ok := hooks.on_begin == nil ? true : hooks.on_begin(hooks.user)
-			sync.atomic_store(w, ok ? 1 : 0)
+			w.store(ok ? 1 : 0, .Release)
 			sync.futex_broadcast(w)
 			return ok
 		case:
-			if _, won := sync.atomic_compare_exchange_strong(w, v, v + 1); won { return true }
+			if _, won := w.compare_exchange(v, v + 1, .Acq_Rel, .Acquire); won { return true }
 		}
 	}
 }
@@ -49,21 +49,21 @@ process_share_join :: proc(s: ^Process_Share, hooks: Process_Hooks) -> bool {
 process_share_leave :: proc(s: ^Process_Share, hooks: Process_Hooks) {
 	w := &s.word
 	for {
-		v := sync.atomic_load(w)
+		v := w.load(.Acquire)
 		assert(v != 0 && v & PROCESS_BUSY == 0, "process_share_leave by a caller that did not join")
 		if v == 1 {
-			if _, won := sync.atomic_compare_exchange_strong(w, 1, sync.Futex(PROCESS_BUSY)); !won { continue }
+			if _, won := w.compare_exchange(1, u32(PROCESS_BUSY), .Acq_Rel, .Acquire); !won { continue }
 			if hooks.on_end != nil { hooks.on_end(hooks.user) }
-			sync.atomic_store(w, 0)
+			w.store(0, .Release)
 			sync.futex_broadcast(w)
 			return
 		}
-		if _, won := sync.atomic_compare_exchange_strong(w, v, v - 1); won { return }
+		if _, won := w.compare_exchange(v, v - 1, .Acq_Rel, .Acquire); won { return }
 	}
 }
 
 // Number of active users currently joined to `s` (0 while off or transitioning).
 process_share_users :: proc(s: ^Process_Share) -> int {
-	v := sync.atomic_load(&s.word)
+	v := s.word.load(.Acquire)
 	return v & PROCESS_BUSY != 0 ? 0 : int(v)
 }

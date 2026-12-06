@@ -4,9 +4,7 @@
 #import "std:testing"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
-#import "std:os"
 #import "base:target"
-fmt :: #import "std:format"
 
 // Threads the test holds while it counts.
 @(private = "file") HELD_THREADS :: 8
@@ -31,7 +29,7 @@ threads_held_and_joined :: proc() -> (before, during, after: int) {
 	during = process_threads()
 	sync.sema_post(&gate, HELD_THREADS)
 	for h in held { thread.join(h); thread.destroy(h) }
-	thread.sleep_milliseconds(i64(ROUND_PAUSE) / 1_000_000)
+	thread.sleep(ROUND_PAUSE)
 	after = process_threads()
 	return
 }
@@ -45,14 +43,14 @@ process_threads_counts_this_process_cheaply :: proc(t: ^testing.T) {
 	}
 	#if target.OS == .Windows || target.OS == .Linux {
 		testing.expect(t, before >= 1, "the test's own thread at least")
-		testing.expectf(t, during - before >= HELD_THREADS, "the held threads counted: %d before, %d while held", fmt.value(before), fmt.value(during))
-		testing.expectf(t, during - after >= HELD_THREADS, "and no longer once joined: %d while held, %d after", fmt.value(during), fmt.value(after))
+		testing.expectf(t, during - before >= HELD_THREADS, "the held threads counted: {} before, {} while held", before, during)
+		testing.expectf(t, during - after >= HELD_THREADS, "and no longer once joined: {} while held, {} after", during, after)
 		best := time.Duration(max(i64))
 		for _ in 0 ..< COUNT_TRIES {
-			t0 := os.tick_now()
+			t0 := time.monotonic_now()
 			_ = process_threads()
-			best = min(best, os.tick_since(t0))
+			best = min(best, time.monotonic_since(t0))
 		}
-		testing.expectf(t, best < COUNT_BUDGET, "a count costs %dns", fmt.value(i64(best)))
+		testing.expectf(t, best < COUNT_BUDGET, "a count costs {}ns", i64(best))
 	}
 }

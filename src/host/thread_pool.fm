@@ -27,8 +27,8 @@ Thread_Pool :: struct {
 	fn:         Parallel_Proc,
 	data:       rawptr,
 	count:      int,
-	next:       u64,          // atomic: generation << 32 | next item to take (see pool_take)
-	remaining:  int,          // atomic: items not finished
+	next:       Atomic(u64),          // atomic: generation << 32 | next item to take (see pool_take)
+	remaining:  Atomic(int),          // atomic: items not finished
 	done:       sync.Sema,
 }
 
@@ -41,11 +41,11 @@ Thread_Pool :: struct {
 // thread). The pool itself is in the process's memory too (thread_pool_destroy frees it there).
 thread_pool_make :: proc(threads: int, stack_bytes: int = 0, name: string = "wren-pool") -> ^Thread_Pool {
 	context = base.process_context()
-	p := memory.allocator_new(context.allocator, Thread_Pool)
+	p := (memory.new(Thread_Pool, context.allocator) or_else nil)
 	for _ in 0 ..< max(threads, 0) {
 		t := thread_start(pool_thread, p, stack_bytes, name = name)
 		if t == nil { break }
-		collections.array_alloc_append(&p.threads, t)
+		collections.append(&p.threads, t)
 	}
 	return p
 }
@@ -57,9 +57,9 @@ thread_pool_destroy :: proc(p: ^Thread_Pool) {
 	p.stopping = true
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
-	for t in collections.array_alloc_slice(&p.threads) { thread_join(t) }
-	collections.array_alloc_destroy(&p.threads)
-	memory.allocator_free_ptr(context.allocator, p)
+	for t in collections.to_slice(&p.threads) { thread_join(t) }
+	collections.destroy(&p.threads)
+	memory.free(p, context.allocator)
 }
 
 thread_pool_size :: proc(p: ^Thread_Pool) -> int { return p == nil ? 1 : p.threads.count + 1 }
@@ -74,15 +74,15 @@ parallel_for :: proc(p: ^Thread_Pool, count: int, fn: Parallel_Proc, data: rawpt
 	p.fn, p.data, p.count = fn, data, count
 	p.generation += 1
 	gen := p.generation
-	sync.atomic_store(&p.remaining, count)
-	sync.atomic_store(&p.next, (gen & 0xffff_ffff) << 32)
+	p.remaining.store(count, .Release)
+	p.next.store((gen & 0xffff_ffff) << 32, .Release)
 	sync.cond_broadcast(&p.cond)
 	sync.mutex_unlock(&p.mu)
 	// the round's procedure and data are the caller's: forgotten when it ends (a helper waking late takes no item)
 	defer { sync.mutex_lock(&p.mu); p.fn, p.data = nil, nil; sync.mutex_unlock(&p.mu) }
 	if wait_hook.fn != nil {
 		pool_take(p, gen, fn, data, count, hooked = true)
-		for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := os.tick_now(); for _s.count <= 0 { _el := os.tick_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := os.tick_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := os.tick_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&p.done, time.Duration(max(wait_hook.every_ns, 100_000))) { wait_hook.fn(wait_hook.user) }
+		for !(proc(_s: ^sync.Sema, _dur: time.Duration) -> bool { if _s == nil do return false; #if target.OS == .Windows { sync.mutex_lock(&_s.mutex); defer sync.mutex_unlock(&_s.mutex); if _s.count > 0 { _s.count -= 1; return true }; if _dur <= 0 do return false; _start := time.monotonic_now(); for _s.count <= 0 { _el := time.monotonic_since(_start); if _el >= _dur do return false; _ = sync.cond_wait_with_timeout(&_s.cond, &_s.mutex, _dur - _el) }; _s.count -= 1; return true } else { _start := time.monotonic_now(); for { _cur := _s.count.load(.Acquire); if _cur > 0 { _, _ok := _s.count.compare_exchange(_cur, _cur - 1, .Acquire, .Relaxed); if _ok do return true; continue }; _el := time.monotonic_since(_start); if _el >= _dur do return false; #if target.OS == .Linux { _rem := i64(_dur - _el); _ts := linux.Time_Specification{seconds = _rem / 1_000_000_000, nanoseconds = _rem % 1_000_000_000}; _ = intrinsics.syscall(linux.SYS_FUTEX, uintptr(&_s.count), uintptr(u32(linux.FUTEX_WAIT)), 0, uintptr(&_ts), 0, 0) } else { _ = sync.futex_wait_with_timeout((^sync.Futex)(rawptr(&_s.count)), 0, _dur - _el) } } } })(&p.done, time.Duration(max(wait_hook.every_ns, 100_000))) { wait_hook.fn(wait_hook.user) }
 		return
 	}
 	pool_take(p, gen, fn, data, count)
@@ -112,19 +112,19 @@ set_parallel_wait_hook :: proc(fn: proc(user: rawptr), user: rawptr, every_ns: i
 @(private)
 pool_take :: proc(p: ^Thread_Pool, gen: u64, fn: Parallel_Proc, data: rawptr, count: int, hooked: bool = false) {
 	tag := (gen & 0xffff_ffff) << 32
-	last := hooked ? os.tick_now() : {}
+	last := hooked ? time.monotonic_now() : {}
 	for {
-		if hooked && os.tick_since(last) >= time.Duration(wait_hook.every_ns) {
+		if hooked && time.monotonic_since(last) >= time.Duration(wait_hook.every_ns) {
 			wait_hook.fn(wait_hook.user)
-			last = os.tick_now()
+			last = time.monotonic_now()
 		}
-		v := sync.atomic_load(&p.next)
+		v := p.next.load(.Acquire)
 		if v &~ 0xffff_ffff != tag { return }   // another round now
 		i := int(v & 0xffff_ffff)
 		if i >= count { return }
-		if _, ok := sync.atomic_compare_exchange_strong(&p.next, v, v + 1); !ok { continue }
+		if _, ok := p.next.compare_exchange(v, v + 1, .Acq_Rel, .Acquire); !ok { continue }
 		fn(data, i)
-		if sync.atomic_sub(&p.remaining, 1) == 1 { sync.sema_post(&p.done) }
+		if p.remaining.sub(1, .Acq_Rel) == 1 { sync.sema_post(&p.done) }
 	}
 }
 
@@ -141,6 +141,6 @@ pool_thread :: proc(data: rawptr) {
 		fn, user, count := p.fn, p.data, p.count
 		sync.mutex_unlock(&p.mu)
 		pool_take(p, seen, fn, user, count)
-		memory.allocator_free_all(context.temp_allocator)
+		memory.free_all(context.temp_allocator)
 	}
 }

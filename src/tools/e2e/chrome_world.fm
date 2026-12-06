@@ -77,12 +77,12 @@ chrome_frame :: proc(user: rawptr) {
 // The interface, its first frame made. It ends with the test. The App is made by the browser's own stages (src/browser/app_make.odin), the
 // fonts embedded ones and the tabs pageless (tab_new_bare): what app_start adds besides (the profile, the network, the pages) is what this world leaves out.
 chrome_start :: proc(t: ^testing.T, o: Chrome_Options = Chrome_Options{}, loc := #caller_location) -> ^Chrome_World {
-	w := memory.allocator_new(context.allocator, Chrome_World)
+	w := (memory.new(Chrome_World, context.allocator) or_else nil)
 	w.pixels = o.pixels
 	app := browser.app_make()
 	w.app = app
 	refused := browser.app_prefs_init(app, o.prefs)
-	testing.expectf(t, refused == "", "the preference %s", fmt.value(refused), loc = loc)
+	testing.expectf(t, refused == "", "the preference {}", refused, loc = loc)
 	browser.app_settings_read(app)
 	app.favs.disk.offline = true   // (no network stack around it: a row's icon asked from its site waits, as in the unit tests)
 	browser.app_loop_init(app)
@@ -105,7 +105,7 @@ chrome_start :: proc(t: ^testing.T, o: Chrome_Options = Chrome_Options{}, loc :=
 	titles := o.tabs
 	if len(titles) == 0 { titles = {"blank"} }
 	for title in titles {
-		url := fmt.printf_alloc(context.temp_allocator, "https://%s.test/", fmt.value(strings.to_lower_alloc(context.temp_allocator, title)))
+		url := fmt.temp("https://{}.test/", (strings.to_lower(title, context.temp_allocator) or_else ""))
 		x := browser.tab_new_bare(app, w.wnd, url, title)   // (in the strip and the map of ids, as tab_new puts a tab)
 		x.kind = .Web
 	}
@@ -119,7 +119,7 @@ chrome_start :: proc(t: ^testing.T, o: Chrome_Options = Chrome_Options{}, loc :=
 @(private = "file")
 chrome_end :: proc(w: ^Chrome_World) {
 	browser.app_free(w.app)   // (its tabs, its interface, its renderer, its window, its fonts, its loop, its preferences)
-	memory.allocator_free_ptr(context.allocator, w)
+	memory.free(w, context.allocator)
 }
 
 // Nothing moves any more.
@@ -129,20 +129,20 @@ chrome_still :: proc(w: ^Chrome_World, loc := #caller_location) { session.wait_i
 // A command of the interface by name, and its frames.
 chrome_command :: proc(w: ^Chrome_World, name: string, loc := #caller_location) {
 	why := browser.control_command(w.app, browser.current_tab(w.app), name)
-	testing.expectf(w.s.t, why == "", "the command %s: %s", fmt.value(name), fmt.value(why), loc = loc)
+	testing.expectf(w.s.t, why == "", "the command {}: {}", name, why, loc = loc)
 	session.frames(w.s, 2)
 }
 
 // A preference, as the user sets it, and what follows it.
 chrome_pref :: proc(w: ^Chrome_World, name, value: string, loc := #caller_location) {
-	testing.expectf(w.s.t, config.set_from_string(&w.app.prefs, name, value, .User) == .None, "the preference %s=%s", fmt.value(name), fmt.value(value), loc = loc)
+	testing.expectf(w.s.t, config.set_from_string(&w.app.prefs, name, value, .User) == .None, "the preference {}={}", name, value, loc = loc)
 	session.frames(w.s, 2)
 }
 
 // The tab with this title, as the last frame drew it.
 chrome_tab :: proc(w: ^Chrome_World, title: string, loc := #caller_location) -> api.Tab {
 	for x in browser.control_tabs(w.app, context.temp_allocator).tabs { if x.title == title { return x } }
-	testing.expectf(w.s.t, false, "no tab is titled %q", fmt.value(title), loc = loc)
+	testing.expectf(w.s.t, false, "no tab is titled {:q}", title, loc = loc)
 	return {}
 }
 

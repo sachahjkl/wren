@@ -42,13 +42,13 @@ World :: struct {
 }
 
 world_find :: proc(p: ^Page, ext: string) -> ^World {
-	for w in collections.array_alloc_slice(&p.worlds) { if w.ext == ext { return w } }
+	for w in collections.array_to_slice(&p.worlds) { if w.ext == ext { return w } }
 	return nil
 }
 
 world_of_inst :: proc(p: ^Page, inst: ^wasm.Instance) -> ^World {
 	if inst == nil { return nil }
-	for w in collections.array_alloc_slice(&p.worlds) { if w.realm.inst == inst { return w } }
+	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst == inst { return w } }
 	return nil
 }
 
@@ -62,7 +62,7 @@ js_realm_of :: proc(p: ^Page, inst: ^wasm.Instance) -> ^Js_Realm {
 // The same by instance index (a foreign owner's index, with FOREIGN_OWNER, names none).
 js_realm_by_index :: proc(p: ^Page, index: u32) -> ^Js_Realm {
 	if r := p.js; r != nil && r.inst != nil && r.inst.index == index { return r }
-	for w in collections.array_alloc_slice(&p.worlds) { if w.realm.inst != nil && w.realm.inst.index == index { return &w.realm } }
+	for w in collections.array_to_slice(&p.worlds) { if w.realm.inst != nil && w.realm.inst.index == index { return &w.realm } }
 	return nil
 }
 
@@ -74,7 +74,7 @@ world_tag_of :: proc(p: ^Page, inst: ^wasm.Instance) -> u32 {
 
 @(private)
 world_alive :: proc(p: ^Page, w: ^World) -> bool {
-	for x in collections.array_alloc_slice(&p.worlds) { if x == w { return !w.realm.failed && w.realm.inst != nil && !w.realm.inst.dead } }
+	for x in collections.array_to_slice(&p.worlds) { if x == w { return !w.realm.failed && w.realm.inst != nil && !w.realm.inst.dead } }
 	return false
 }
 
@@ -84,7 +84,7 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	if p.closed || p.worker != nil || p.doc == nil { return nil }
 	reg := ext_registry()
 	if reg.settings.worlds_max > 0 && p.worlds.count >= reg.settings.worlds_max {
-		log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "the content scripts of %s do not run here: the document has extensions.worlds.max_per_document worlds already", fmt.value(e.id)))
+		log(p, .Warn, fmt.temp("the content scripts of {} do not run here: the document has extensions.worlds.max_per_document worlds already", e.id))
 		return nil
 	}
 	opt := p.settings.wasm
@@ -96,19 +96,19 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	opt.polled = js_polled()
 	inst, err := wasm.instance_create(js_engine_image(), p, p.scope, opt, "javascript (content scripts)", nil, js_image_digest())
 	if inst == nil {
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "the content scripts of %s could not start: %s", fmt.value(e.id), fmt.value(err)))
-		memory.allocator_free_string(context.allocator, err)
+		log(p, .Error, fmt.temp("the content scripts of {} could not start: {}", e.id, err))
+		memory.free_string(err, context.allocator)
 		return nil
 	}
 	inst.lenient = true
 	inst.index = u32(p.instances.count)
-	collections.array_alloc_append(&p.instances, inst)
-	w := memory.allocator_new(context.allocator, World)
-	w.ext = strings.clone_or_empty(context.allocator, e.id)
+	collections.array_append(&p.instances, inst)
+	w := (memory.new(World, context.allocator) or_else nil)
+	w.ext = (strings.clone(e.id, context.allocator) or_else "")
 	w.realm.inst = inst
 	// the records go before the page's own cleanup (registered first, it runs last) and before the instances they name
 	if p.worlds.count == 0 { base.on_close(p.scope, worlds_close_all, p) }
-	collections.array_alloc_append(&p.worlds, w)
+	collections.array_append(&p.worlds, w)
 	ext_doc_of(p)   // (the message filter lives there: world_message_begin)
 
 	seed: u64
@@ -122,7 +122,7 @@ world_open :: proc(p: ^Page, e: ^extensions.Extension) -> ^World {
 	}
 	if !js.realm_start(inst, start) {
 		w.realm.failed = true
-		log(p, .Error, fmt.printf_alloc(context.temp_allocator, "the content scripts of %s could not start: %s", fmt.value(e.id), fmt.value(inst.last_error)))
+		log(p, .Error, fmt.temp("the content scripts of {} could not start: {}", e.id, inst.last_error))
 		return nil
 	}
 	if p.settings.js.jit.enabled { js.jit_configure(inst, p.settings.js.jit) }
@@ -158,7 +158,7 @@ world_trapped :: proc(p: ^Page, inst: ^wasm.Instance) {
 world_lost :: proc(p: ^Page, w: ^World, why: string) {
 	if w.realm.failed { return }
 	w.realm.failed = true
-	log(p, .Error, fmt.printf_alloc(context.temp_allocator, "the content scripts of extension %s were stopped in the middle of their work: they no longer run in this document. %s", fmt.value(w.ext), fmt.value(why)))
+	log(p, .Error, fmt.temp("the content scripts of extension {} were stopped in the middle of their work: they no longer run in this document. {}", w.ext, why))
 	world_detach(w)
 }
 
@@ -175,12 +175,12 @@ world_detach :: proc(w: ^World) {
 @(private)
 worlds_close_all :: proc(data: rawptr) {
 	p := (^Page)(data)
-	for w in collections.array_alloc_slice(&p.worlds) {
+	for w in collections.array_to_slice(&p.worlds) {
 		world_detach(w)
-		memory.allocator_free_string(context.allocator, w.ext)
-		memory.allocator_free_ptr(context.allocator, w)
+		memory.free_string(w.ext, context.allocator)
+		memory.free_ptr(w, context.allocator)
 	}
-	collections.array_alloc_destroy(&p.worlds)
+	collections.array_destroy(&p.worlds)
 	p.worlds = nil
 }
 
@@ -188,7 +188,7 @@ worlds_close_all :: proc(data: rawptr) {
 // engines stay until their page goes: a world is not taken out of a running page.
 worlds_stop_extension :: proc(ext: string) {
 	for p in live_page_list() {
-		for w in collections.array_alloc_slice(&p.worlds) {
+		for w in collections.array_to_slice(&p.worlds) {
 			if w.ext != ext || w.realm.failed { continue }
 			w.realm.failed = true
 			world_detach(w)
@@ -203,9 +203,9 @@ worlds_stop_extension :: proc(ext: string) {
 // Each world gets its copy of a message posted to this document's window (js_frames_deliver): its engine deserializes
 // it and fires its own MessageEvent. Ports stay with the page's realm. The source is null in a world.
 worlds_deliver_message :: proc(p: ^Page, data: []byte, origin: string) {
-	list := collections.array_alloc_make(context.temp_allocator, ^World, p.worlds.count)
-	collections.array_alloc_append_slice(&list, collections.array_alloc_slice(&p.worlds))
-	for w in collections.array_alloc_slice(&list) {
+	list := collections.array_make(^World, p.worlds.count, context.temp_allocator)
+	collections.append_slice(&list, collections.array_to_slice(&p.worlds))
+	for w in collections.array_to_slice(&list) {
 		if p.closed { return }
 		if !world_alive(p, w) { continue }
 		r := &w.realm

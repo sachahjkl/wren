@@ -95,15 +95,15 @@ bitmap_create :: proc(w, h: int, max_bytes := max(int), allocator: Allocator = c
 	if n > max_bytes { return }
 	if n > 0 {
 		err: mem.Allocator_Error
-		b.pix, err = mem.allocator_make_slice_err(allocator, u8, int(n))
+		b.pix, err = mem.make_slice(u8, int(n), allocator)
 		if err != .None { return }
 		tw := (w + TILE_SIZE - 1) >> TILE_SHIFT
 		th := (h + TILE_SIZE - 1) >> TILE_SHIFT
 		words := (tw * th + 63) >> 6
-		b.tile_nonzero, err = mem.allocator_make_slice_err(allocator, u64, int(words))
-		if err != .None { mem.allocator_free_slice(allocator, b.pix); b.pix = nil; return }
-		b.tile_dirty, err = mem.allocator_make_slice_err(allocator, u64, int(words))
-		if err != .None { mem.allocator_free_slice(allocator, b.tile_nonzero); mem.allocator_free_slice(allocator, b.pix); b.tile_nonzero, b.pix = nil, nil; return }
+		b.tile_nonzero, err = mem.make_slice(u64, int(words), allocator)
+		if err != .None { mem.free(b.pix, allocator); b.pix = nil; return }
+		b.tile_dirty, err = mem.make_slice(u64, int(words), allocator)
+		if err != .None { mem.free(b.tile_nonzero, allocator); mem.free(b.pix, allocator); b.tile_nonzero, b.pix = nil, nil; return }
 		b.tiles_w, b.tiles_h = tw, th
 	}
 	b.w, b.h = w, h
@@ -122,9 +122,9 @@ bitmap_virtual :: proc(w, h: int, accounted: int) -> (b: Bitmap, ok: bool) {
 }
 
 bitmap_destroy :: proc(b: ^Bitmap) {
-	if b.pix != nil { mem.allocator_free_slice(b.allocator, b.pix) }
-	if b.tile_nonzero != nil { mem.allocator_free_slice(b.allocator, b.tile_nonzero) }
-	if b.tile_dirty != nil { mem.allocator_free_slice(b.allocator, b.tile_dirty) }
+	if b.pix != nil { mem.free(b.pix, b.allocator) }
+	if b.tile_nonzero != nil { mem.free(b.tile_nonzero, b.allocator) }
+	if b.tile_dirty != nil { mem.free(b.tile_dirty, b.allocator) }
 	alloc := b.allocator
 	b^ = {}
 	b.allocator = alloc
@@ -384,7 +384,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 	if !bitmap_has_dirty(b) { return }
 	x0, y0, x1, y1 := b.dirty_min.x, b.dirty_min.y, b.dirty_max.x, b.dirty_max.y
 	if len(b.tile_dirty) == 0 {
-		collections.array_alloc_append(out, [4]int{x0, y0, x1, y1})
+		collections.append(out, [4]int{x0, y0, x1, y1})
 		return
 	}
 	tx0 := clamp(x0 >> TILE_SHIFT, 0, b.tiles_w - 1)
@@ -393,7 +393,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 	ty1 := clamp((y1 - 1) >> TILE_SHIFT, 0, b.tiles_h - 1)
 	bbox_tiles := (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
 	if bbox_tiles <= 4 {
-		collections.array_alloc_append(out, [4]int{x0, y0, x1, y1})
+		collections.append(out, [4]int{x0, y0, x1, y1})
 		return
 	}
 	dirty_tiles := 0
@@ -405,7 +405,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 	}
 	if dirty_tiles == 0 { return }
 	if dirty_tiles * 100 >= bbox_tiles * 65 {
-		collections.array_alloc_append(out, [4]int{x0, y0, x1, y1})
+		collections.append(out, [4]int{x0, y0, x1, y1})
 		return
 	}
 	for ty in ty0 ..= ty1 {
@@ -427,7 +427,7 @@ bitmap_dirty_rects :: proc(b: ^Bitmap, out: ^collections.Array([4]int)) {
 					break
 				}
 			}
-			if !merged { collections.array_alloc_append(out, [4]int{rx0, ry0, rx1, ry1}) }
+			if !merged { collections.append(out, [4]int{rx0, ry0, rx1, ry1}) }
 		}
 	}
 }

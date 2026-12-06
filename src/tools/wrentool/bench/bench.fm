@@ -61,7 +61,7 @@ Options :: struct {
 run :: proc(args: []string) -> int {
 	if len(args) == 0 || args[0] == "help" {
 		_ = os.write_standard_output("wrentool bench <name> [-Exe path] [-Tag suffix] [-Pref name=value] [-Runs n] [-Hidden | -Shown] ...\n")
-		for b in BENCHES { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %-9s %s\n", fmt.value(b.name), fmt.value(b.about))) }
+		for b in BENCHES { _ = os.write_standard_output(fmt.to_string("  {:<9} {}\n", b.name, b.about)) }
 		return len(args) == 0 ? EXIT_USAGE : 0
 	}
 	for &b in BENCHES {
@@ -76,10 +76,10 @@ run :: proc(args: []string) -> int {
 		o.prefs = tooling.flag_list(o.flags, "-Pref")
 		o.runs = tooling.flag_int(o.flags, "-Runs", 0)
 		o.window = tooling.flag_has(o.flags, "-Shown") ? .Visible : tooling.flag_has(o.flags, "-Hidden") ? .Hidden : .Headless
-		_ = os.make_directory_all_err(OUT_DIR)
+		_ = os.make_directory_all(OUT_DIR)
 		return b.run(&o)
 	}
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "no bench %s\n", fmt.value(args[0])))
+	_ = os.write_standard_error(fmt.to_string("no bench {}\n", args[0]))
 	return EXIT_USAGE
 }
 
@@ -88,7 +88,7 @@ chosen :: proc(o: ^Options, name: string) -> bool { return len(o.only) == 0 || s
 // The program measured: -Exe, or what it defaults to; it must exist.
 program :: proc(o: ^Options, default_exe: string) -> (exe: string, ok: bool) {
 	exe = o.exe != "" ? o.exe : default_exe
-	if !os.path_exists(exe) { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s is missing (build.bat%s)\n", fmt.value(exe), fmt.value(default_exe == WREN_PROF_EXE ? " profile" : ""))); return exe, false }
+	if !os.exists(exe) { _ = os.write_standard_error(fmt.to_string("{} is missing (build.bat{})\n", exe, default_exe == WREN_PROF_EXE ? " profile" : "")); return exe, false }
 	return exe, true
 }
 
@@ -122,27 +122,27 @@ Start :: struct {
 
 // A Wren that answers. What it could not do is said on standard error.
 start :: proc(w: ^Wren, o: Start) -> bool {
-	env := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&env, QUIET_ENV)
-	collections.array_alloc_append_slice(&env, o.env)
-	extra := collections.array_alloc_make(context.temp_allocator, string, 0)
-	collections.array_alloc_append_slice(&extra, o.extra)
-	if o.url != "" { collections.array_alloc_append(&extra, o.url) }
+	env := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&env, QUIET_ENV)
+	collections.append_slice(&env, o.env)
+	extra := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&extra, o.extra)
+	if o.url != "" { collections.append(&extra, o.url) }
 	// (the engine's compiled code shared on the disk, as a test's: a throwaway profile would compile it at each start, for half a minute under load)
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	collections.array_alloc_append(&env, fmt.printf_alloc(context.temp_allocator, "WREN_TEST_WASM_CACHE=%s", fmt.value(o.cold ? "" : fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(cwd), fmt.value(WASM_CACHE)))))
-	opt := api.Launch_Options{exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.array_alloc_slice(&extra), no_address = o.url != "" || o.no_url,
-		start = {env = collections.array_alloc_slice(&env), stderr = {file = o.stderr}}}
+	cwd, _ := os.working_directory(context.temp_allocator)
+	collections.append(&env, fmt.temp("WREN_TEST_WASM_CACHE={}", o.cold ? "" : fmt.temp("{}/{}", cwd, WASM_CACHE)))
+	opt := api.Launch_Options{exe = o.exe, profile = o.profile, window = o.window, dpi = o.dpi, prefs = o.prefs, extra = collections.to_slice(&extra), no_address = o.url != "" || o.no_url,
+		start = {env = collections.to_slice(&env), stderr = {file = o.stderr}}}
 	why: string
 	w.launched, why = api.launch(opt, context.allocator)
-	if why != "" { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s cannot start: %s\n", fmt.value(o.exe), fmt.value(why))); return false }
+	if why != "" { _ = os.write_standard_error(fmt.to_string("{} cannot start: {}\n", o.exe, why)); return false }
 	if api.connect_launched(&w.session, &w.launched, START_WAIT_MS) != .None {
-		_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "%s: %s\n", fmt.value(o.exe), fmt.value(api.last_failure().message)))
+		_ = os.write_standard_error(fmt.to_string("{}: {}\n", o.exe, api.last_failure().message))
 		_, _ = api.finish(&w.session, &w.launched, false)
 		return false
 	}
 	size := o.size.x > 0 ? o.size : DEFAULT_SIZE
-	if _, e := api.set_window(&w.session, {size = size}); e != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "the window: %s\n", fmt.value(api.last_failure().message))) }
+	if _, e := api.set_window(&w.session, {size = size}); e != .None { _ = os.write_standard_error(fmt.to_string("the window: {}\n", api.last_failure().message)) }
 	return true
 }
 
@@ -162,7 +162,7 @@ result_number :: proc(s: ^api.Session, name: string) -> f64 { return json_number
 
 // A number of a JSON object's text. 0 when it is not there.
 json_number :: proc(text, name: string) -> f64 {
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(text))
+	v, err := json.parse(text, allocator = context.temp_allocator)
 	if err.kind != .None { return 0 }
 	o, is_object := v.(json.Object)
 	if !is_object { return 0 }
@@ -174,7 +174,7 @@ json_number :: proc(text, name: string) -> f64 {
 }
 
 result_text :: proc(s: ^api.Session, name: string) -> string {
-	v, err := json.parse_value(context.temp_allocator, transmute([]u8)(s.result))
+	v, err := json.parse(s.result, allocator = context.temp_allocator)
 	if err.kind != .None { return "" }
 	o, is_object := v.(json.Object)
 	if !is_object { return "" }
@@ -184,21 +184,21 @@ result_text :: proc(s: ^api.Session, name: string) -> string {
 
 // A folder for one bench's scratch files; `base.remove_tree` ends it.
 scratch :: proc(name: string) -> string {
-	dir := fmt.printf_alloc(context.temp_allocator, "%s/%s/wren-%s-%s", fmt.value(base.temp_dir(context.temp_allocator)), fmt.value("bench"), fmt.value(name), fmt.value(base.unique_name(context.temp_allocator)))
-	_ = os.make_directory_all_err(dir)
+	dir := fmt.temp("{}/{}/wren-{}-{}", base.temp_dir(context.temp_allocator), "bench", name, base.unique_name(context.temp_allocator))
+	_ = os.make_directory_all(dir)
 	return dir
 }
 
 file_url :: proc(path: string) -> string {
-	p, _ := strings.replace_all(context.temp_allocator, tooling_abs(path), `\`, "/")
-	return strings.has_prefix(p, "/") ? fmt.printf_alloc(context.temp_allocator, "file://%s", fmt.value(p)) : fmt.printf_alloc(context.temp_allocator, "file:///%s", fmt.value(p))
+	p, _ := strings.replace_all(tooling_abs(path), `\`, "/", context.temp_allocator)
+	return strings.has_prefix(p, "/") ? fmt.temp("file://{}", p) : fmt.temp("file:///{}", p)
 }
 
 @(private)
 tooling_abs :: proc(path: string) -> string {
 	if strings.contains(path, ":") || strings.has_prefix(path, "/") { return path }
-	cwd, _ := os.get_working_directory(context.temp_allocator)
-	return fmt.printf_alloc(context.temp_allocator, "%s/%s", fmt.value(cwd), fmt.value(path))
+	cwd, _ := os.working_directory(context.temp_allocator)
+	return fmt.temp("{}/{}", cwd, path)
 }
 
 ////////////////////////////////
@@ -211,58 +211,57 @@ Report :: struct {
 }
 
 report_begin :: proc(name: string, columns: ..string) -> Report {
-	return {name = name, columns = slice.clone_or_nil(context.allocator, columns)}
+	return {name = name, columns = (slice.clone(columns, context.allocator) or_else nil)}
 }
 
 report_row_strings :: proc(r: ^Report, values: []string) {
-	row := memory.allocator_make_slice(context.allocator, string, len(values))
-	for v, i in values { row[i] = strings.clone_or_empty(context.allocator, v) }
-	collections.array_alloc_append(&r.rows, row)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value((strings.join(context.temp_allocator, row, "  ") or_else ""))))
+	row := (memory.make_slice(string, len(values), context.allocator) or_else nil)
+	for v, i in values { row[i] = (strings.clone(v, context.allocator) or_else "") }
+	collections.append(&r.rows, row)
+	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
 
 report_row :: proc(r: ^Report, values: ..any) {
-	row := memory.allocator_make_slice(context.allocator, string, len(values))
+	row := (memory.make_slice(string, len(values), context.allocator) or_else nil)
 	for v, i in values {
-		ra := transmute(reflect.Any)v
-		switch ra.id {
-		case typeid_of(f64): row[i] = fmt.printf_alloc(context.allocator, "%.1f", fmt.value((^f64)(ra.data)^))
-		case typeid_of(f32): row[i] = fmt.printf_alloc(context.allocator, "%.1f", fmt.value(f64((^f32)(ra.data)^)))
-		case typeid_of(string): row[i] = strings.clone_or_empty(context.allocator, (^string)(ra.data)^)
-		case typeid_of(int): row[i] = fmt.printf_alloc(context.allocator, "%d", fmt.value((^int)(ra.data)^))
-		case typeid_of(i64): row[i] = fmt.printf_alloc(context.allocator, "%d", fmt.value((^i64)(ra.data)^))
-		case typeid_of(u64): row[i] = fmt.printf_alloc(context.allocator, "%d", fmt.value((^u64)(ra.data)^))
-		case typeid_of(i32): row[i] = fmt.printf_alloc(context.allocator, "%d", fmt.value(int((^i32)(ra.data)^)))
-		case typeid_of(u32): row[i] = fmt.printf_alloc(context.allocator, "%d", fmt.value(u64((^u32)(ra.data)^)))
-		case typeid_of(bool): row[i] = (^bool)(ra.data)^ ? "true" : "false"
+		switch v.id {
+		case typeid_of(f64): row[i] = fmt.to_string("{:.1f}", (^f64)(v.data)^)
+		case typeid_of(f32): row[i] = fmt.to_string("{:.1f}", f64((^f32)(v.data)^))
+		case typeid_of(string): row[i] = (strings.clone((^string)(v.data)^, context.allocator) or_else "")
+		case typeid_of(int): row[i] = fmt.to_string("{}", (^int)(v.data)^)
+		case typeid_of(i64): row[i] = fmt.to_string("{}", (^i64)(v.data)^)
+		case typeid_of(u64): row[i] = fmt.to_string("{}", (^u64)(v.data)^)
+		case typeid_of(i32): row[i] = fmt.to_string("{}", int((^i32)(v.data)^))
+		case typeid_of(u32): row[i] = fmt.to_string("{}", u64((^u32)(v.data)^))
+		case typeid_of(bool): row[i] = (^bool)(v.data)^ ? "true" : "false"
 		case: row[i] = "?"
 		}
 	}
-	collections.array_alloc_append(&r.rows, row)
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%v\n", fmt.value((strings.join(context.temp_allocator, row, "  ") or_else ""))))
+	collections.append(&r.rows, row)
+	_ = os.write_standard_output(fmt.to_string("{}\n", (strings.join(row, "  ", context.temp_allocator) or_else "")))
 }
 
 // The table, aligned, and its .tsv.
 report_end :: proc(r: ^Report, o: ^Options) {
-	widths := memory.allocator_make_slice(context.temp_allocator, int, len(r.columns))
+	widths := (memory.make_slice(int, len(r.columns), context.temp_allocator) or_else nil)
 	for c, i in r.columns { widths[i] = len(c) }
-	for row in collections.array_alloc_slice(&r.rows) { for v, i in row { widths[i] = max(widths[i], len(v)) } }
-	tsv := strings.allocator_builder_make(context.temp_allocator)
-	line :: proc(values: []string, widths: []int, tsv: ^strings.Allocator_Builder) {
+	for row in collections.to_slice(&r.rows) { for v, i in row { widths[i] = max(widths[i], len(v)) } }
+	tsv := strings.builder_make(0, context.temp_allocator)
+	line :: proc(values: []string, widths: []int, tsv: ^strings.Builder) {
 		for v, i in values {
-			_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "%-*s  ", fmt.value(widths[i]), fmt.value(v)))
-			if i > 0 { strings.allocator_builder_append_byte(tsv, '\t') }
-			strings.allocator_builder_append_string(tsv, v)
+			_ = os.write_standard_output(fmt.temp(fmt.temp("{{:<{}}}  ", widths[i]), v))
+			if i > 0 { strings.builder_write_byte(tsv, '\t') }
+			strings.builder_write_string(tsv, v)
 		}
 		_ = os.write_standard_output("\n")
-		strings.allocator_builder_append_byte(tsv, '\n')
+		strings.builder_write_byte(tsv, '\n')
 	}
 	_ = os.write_standard_output("\n")
 	line(r.columns, widths, &tsv)
-	for row in collections.array_alloc_slice(&r.rows) { line(row, widths, &tsv) }
-	path := fmt.printf_alloc(context.temp_allocator, "%s/%s%s.tsv", fmt.value(OUT_DIR), fmt.value(r.name), fmt.value(o.tag))
-	_ = os.write_entire_file(path, transmute([]u8)(strings.allocator_builder_to_string(&tsv)))
-	_ = os.write_standard_output(fmt.printf_alloc(context.allocator, "\n%s\n", fmt.value(path)))
+	for row in collections.to_slice(&r.rows) { line(row, widths, &tsv) }
+	path := fmt.temp("{}/{}{}.tsv", OUT_DIR, r.name, o.tag)
+	_ = os.write_entire_file(path, transmute([]u8)(strings.to_string(&tsv)))
+	_ = os.write_standard_output(fmt.to_string("\n{}\n", path))
 }
 
 median :: proc(values: []f64) -> f64 {
@@ -272,7 +271,7 @@ median :: proc(values: []f64) -> f64 {
 // The value at that percentile of the values (0 for none).
 percentile :: proc(values: []f64, p: f64) -> f64 {
 	if len(values) == 0 { return 0 }
-	sorted := slice.clone_or_nil(context.temp_allocator, values)
+	sorted := (slice.clone(values, context.temp_allocator) or_else nil)
 	slice.sort(sorted)
 	at := int(f64(len(sorted)) * p / 100 + 0.999999) - 1
 	return sorted[clamp(at, 0, len(sorted) - 1)]

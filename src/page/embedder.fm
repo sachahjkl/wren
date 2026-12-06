@@ -41,7 +41,7 @@ select_all :: proc(p: ^Page, selector: string, root := base.NIL_HANDLE) -> (out:
 	if !good { return nil, false }
 	r := root == base.NIL_HANDLE ? p.doc.root : root
 	found := select_in(p, r, list, false)
-	return collections.array_alloc_slice(&found), true
+	return collections.array_to_slice(&found), true
 }
 
 // Does the element match the selector list?

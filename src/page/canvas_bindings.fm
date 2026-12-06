@@ -33,7 +33,7 @@ canvas_set_dim :: proc(c: ^Call, canvas: Api_HTMLCanvasElement, name: string, va
 	node := base.Handle(canvas.handle)
 	buf: [16]u8
 	v := value > CANVAS_DIM_MAX ? fallback : value   // an unsigned long out of range sets the default
-	dom.set_attribute(c.page.doc, node, name, (strconv.format_uint(buf[:], u64(v), 10) or_else ""))
+	dom.set_attribute(c.page.doc, node, name, (strconv.format_u64(buf[:], u64(v), 10) or_else ""))
 	if b := canvas_element_backing(c.page, node, false); b != nil {
 		b.seen = c.page.doc.mutations
 		w, h := canvas_dims(c.page.doc, node)
@@ -322,7 +322,7 @@ CanvasFillStrokeStyles_createConicGradient :: proc(c: ^Call, ctx: Api_CanvasRend
 CanvasGradient_addColorStop :: proc(c: ^Call, gradient: Api_CanvasGradient, offset: f64, color: string) -> Api_Error {
 	if !(offset >= 0 && offset <= 1) { return fail(c, .Index_Size, "The provided value is outside the range (0.0 - 1.0).") }
 	col, ok := canvas_color_of_page(c.page, color)
-	if !ok { return fail(c, .Syntax, fmt.printf_alloc(context.temp_allocator, "The value provided ('%s') could not be parsed as a color.", fmt.value(color))) }
+	if !ok { return fail(c, .Syntax, fmt.temp("The value provided ('{}') could not be parsed as a color.", color)) }
 	canvas2d.gradient_add_stop(gradient.data.grad, offset, col)
 	return .None
 }
@@ -570,12 +570,12 @@ CanvasPathDrawingStyles_setLineDash :: proc(c: ^Call, ctx: Api_CanvasRenderingCo
 	k := cx(ctx.data)
 	if k == nil { return }
 	for s in segments { if s < 0 || math.is_nan(s) || math.is_inf(s) { return } }
-	memory.allocator_free_slice(context.allocator, k.state.dash)
+	memory.free_slice(k.state.dash, context.allocator)
 	k.state.dash = nil
 	if len(segments) == 0 { return }
 	// an odd list is repeated so that it alternates dash and gap
 	n := len(segments) % 2 == 1 ? 2 * len(segments) : len(segments)
-	k.state.dash = memory.allocator_make_slice(context.allocator, f64, int(n))
+	k.state.dash = (memory.make_slice(f64, int(n), context.allocator) or_else nil)
 	for i in 0 ..< n { k.state.dash[i] = segments[i % len(segments)] }
 }
 
@@ -600,8 +600,8 @@ CanvasTextDrawingStyles_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D
 CanvasTextDrawingStyles_set_lang :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D, value: string) {
 	k := cx(ctx.data)
 	if k == nil { return }
-	memory.allocator_free_string(context.allocator, k.state.lang)
-	k.state.lang = strings.clone_or_empty(context.allocator, value)
+	memory.free_string(k.state.lang, context.allocator)
+	k.state.lang = (strings.clone(value, context.allocator) or_else "")
 }
 
 CanvasTextDrawingStyles_font :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string {
@@ -696,7 +696,7 @@ CanvasTextDrawingStyles_set_direction :: proc(c: ^Call, ctx: Api_CanvasRendering
 @(private)
 canvas_spacing_text :: proc(v: f64) -> string {
 	buf: [32]u8
-	return fmt.printf_alloc(context.temp_allocator, "%spx", fmt.value(strings.trim_prefix((strconv.format_float(buf[:], v, -1) or_else ""), "+")))
+	return fmt.temp("{}px", strings.trim_prefix((strconv.format_f64(buf[:], v, .Shortest, -1) or_else ""), "+"))
 }
 
 CanvasTextDrawingStyles_letterSpacing :: proc(c: ^Call, ctx: Api_CanvasRenderingContext2D) -> string {

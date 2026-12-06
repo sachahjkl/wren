@@ -52,62 +52,62 @@ Request :: struct {
 
 // `room`: the bytes of the values to come (each string may grow 6 times when escaped).
 request_begin :: proc(r: ^Request, id: u64, op: Op, room: int) {
-	r.buf = collections.array_alloc_make(base.process_allocator(), u8, FRAME_HEAD + 64 + 6 * room)
+	r.buf = collections.array_make(u8, FRAME_HEAD + 64 + 6 * room, base.process_allocator())
 	r.reserved = r.buf.capacity
-	collections.array_alloc_append_slice(&r.buf, []u8{0, 0, 0, 0})
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(`{"id":`))
+	collections.append_slice(&r.buf, []u8{0, 0, 0, 0})
+	collections.append_slice(&r.buf, transmute([]u8)(`{"id":`))
 	n: [24]u8
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(strconv.format_uint(n[:], id, 10) or_else ""))
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(`,"op":"`))
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(OP_NAMES[op]))
-	collections.array_alloc_append(&r.buf, '"')
+	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_u64(n[:], id, 10) or_else ""))
+	collections.append_slice(&r.buf, transmute([]u8)(`,"op":"`))
+	collections.append_slice(&r.buf, transmute([]u8)(OP_NAMES[op]))
+	collections.append(&r.buf, '"')
 }
 
 request_string :: proc(r: ^Request, key, value: string) {
-	collections.array_alloc_append(&r.buf, ',')
+	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
-	collections.array_alloc_append(&r.buf, ':')
+	collections.append(&r.buf, ':')
 	json_string(&r.buf, value)
 }
 
 request_bool :: proc(r: ^Request, key: string, value: bool) {
-	collections.array_alloc_append(&r.buf, ',')
+	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(value ? ":true" : ":false"))
+	collections.append_slice(&r.buf, transmute([]u8)(value ? ":true" : ":false"))
 }
 
 request_int :: proc(r: ^Request, key: string, value: int) {
-	collections.array_alloc_append(&r.buf, ',')
+	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
-	collections.array_alloc_append(&r.buf, ':')
+	collections.append(&r.buf, ':')
 	n: [24]u8
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(strconv.format_int(n[:], i64(value), 10) or_else ""))
+	collections.append_slice(&r.buf, transmute([]u8)(strconv.format_i64(n[:], i64(value), 10) or_else ""))
 }
 
 request_list :: proc(r: ^Request, key: string, values: []string) {
-	collections.array_alloc_append(&r.buf, ',')
+	collections.append(&r.buf, ',')
 	json_string(&r.buf, key)
-	collections.array_alloc_append_slice(&r.buf, transmute([]u8)(":["))
+	collections.append_slice(&r.buf, transmute([]u8)(":["))
 	for v, i in values {
-		if i > 0 { collections.array_alloc_append(&r.buf, ',') }
+		if i > 0 { collections.append(&r.buf, ',') }
 		json_string(&r.buf, v)
 	}
-	collections.array_alloc_append(&r.buf, ']')
+	collections.append(&r.buf, ']')
 }
 
 // Closes the object and writes the length. ok = false when the frame outgrew its reservation or the protocol's bound:
 // the buffer is zeroed and freed then.
 request_end :: proc(r: ^Request) -> (frame: []u8, ok: bool) {
-	collections.array_alloc_append(&r.buf, '}')
+	collections.append(&r.buf, '}')
 	if r.buf.capacity != r.reserved || r.buf.count - FRAME_HEAD > MAX_FRAME {
-		frame_free(collections.array_alloc_slice(&r.buf))
-		r.buf = nil
+		frame_free(collections.to_slice(&r.buf))
+		r.buf = {}
 		return nil, false
 	}
 	n := u32(r.buf.count - FRAME_HEAD)
 	r.buf.data[0], r.buf.data[1], r.buf.data[2], r.buf.data[3] = u8(n), u8(n >> 8), u8(n >> 16), u8(n >> 24)
-	frame = collections.array_alloc_slice(&r.buf)
-	r.buf = nil
+	frame = collections.to_slice(&r.buf)
+	r.buf = {}
 	return frame, true
 }
 
@@ -115,24 +115,24 @@ request_end :: proc(r: ^Request) -> (frame: []u8, ok: bool) {
 frame_free :: proc(frame: []u8) {
 	if frame == nil { return }
 	mem.zero_explicit(raw_data(frame), len(frame))
-	mem.allocator_free_slice(base.process_allocator(), frame)
+	mem.free(frame, base.process_allocator())
 }
 
 // Appends `s` as a JSON string (UTF-8 kept as it is; control characters escaped).
 json_string :: proc(b: ^collections.Array(u8), s: string) {
 	hex := "0123456789abcdef"
-	collections.array_alloc_append(b, '"')
+	collections.append(b, '"')
 	for i in 0 ..< len(s) {
 		c := s[i]
 		if c == '"' || c == '\\' {
-			collections.array_alloc_append_slice(b, []u8{'\\', c})
+			collections.append_slice(b, []u8{'\\', c})
 		} else if c < 0x20 {
-			collections.array_alloc_append_slice(b, []u8{u8('\\'), 'u', '0', '0', hex[c >> 4], hex[c & 15]})
+			collections.append_slice(b, []u8{u8('\\'), 'u', '0', '0', hex[c >> 4], hex[c & 15]})
 		} else {
-			collections.array_alloc_append(b, c)
+			collections.append(b, c)
 		}
 	}
-	collections.array_alloc_append(b, '"')
+	collections.append(b, '"')
 }
 
 // The length of a frame from its head; ok = false outside 1 ... MAX_FRAME.
@@ -261,15 +261,15 @@ Answer :: struct {
 // Decodes the JSON of one answer. ok = false when it is not an answer of this protocol.
 answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	_ctx_0 := context; _ctx_0.allocator = base.process_allocator(); context = _ctx_0
-	v, err := json.parse_value(context.allocator, body)
-	defer json_wipe(v)
+	v, err := json.parse(body, allocator = context.allocator)
+	defer json_wipe(&v)
 	if err.kind != .None { return nil, false }
 	o, is_object := v.(json.Object)
 	if !is_object { return nil, false }
 	id, has_id := (json.object_get(&o, "id") or_else nil).(json.Integer)
 	okv, has_ok := (json.object_get(&o, "ok") or_else nil).(json.Boolean)
 	if !has_id || !has_ok || id < 0 { return nil, false }
-	a = mem.allocator_new(context.allocator, Answer)
+	a, _ = mem.new(Answer, context.allocator)
 	a.id, a.ok = u64(id), bool(okv)
 	a.error = owned_string(o, "error")
 	a.message = owned_string(o, "message")
@@ -315,13 +315,13 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 	if n, is_int := (json.object_get(&o, "period") or_else nil).(json.Integer); is_int { a.period = int(n) }
 	if n, is_int := (json.object_get(&o, "remaining") or_else nil).(json.Integer); is_int { a.remaining = int(n) }
 	if list, is_array := (json.object_get(&o, "equivalent") or_else nil).(json.Array); is_array {
-		a.equivalent = collections.array_alloc_make(context.allocator, string, list.count)
+		a.equivalent = collections.array_make(string, json.array_len(&list), context.allocator)
 		for d in json.array_slice(&list) {
-			if ds, is_str := d.(json.String); is_str && ds != "" { collections.array_alloc_append(&a.equivalent, clone(ds)) }
+			if ds, is_str := d.(json.String); is_str && ds != "" { collections.append(&a.equivalent, clone(ds)) }
 		}
 	}
 	if rows, is_array := (json.object_get(&o, "rows") or_else nil).(json.Array); is_array {
-		a.rows = collections.array_alloc_make(context.allocator, Row, rows.count)
+		a.rows = collections.array_make(Row, json.array_len(&rows), context.allocator)
 		for r in json.array_slice(&rows) {
 			ro, row_ok := r.(json.Object)
 			if !row_ok { continue }
@@ -330,7 +330,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 				pk := Passkey_Row{item = owned_string(ro, "item"), name = owned_string(ro, "name"), username = owned_string(ro, "username"),
 					credential_id = owned_string(ro, "credential_id"), user_handle = owned_string(ro, "user_handle")}
 				if pk.item == "" || pk.credential_id == "" { passkey_row_free(&pk); continue }
-				collections.array_alloc_append(&a.passkeys, pk)
+				collections.append(&a.passkeys, pk)
 				continue
 			}
 			row := Row{id = owned_string(ro, "id"), name = owned_string(ro, "name"), username = owned_string(ro, "username"), uri = owned_string(ro, "uri")}
@@ -348,7 +348,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 			if t, is_bool := (json.object_get(&ro, "has_totp") or_else nil).(json.Boolean); is_bool { row.has_totp = bool(t) }
 			// (a rule this version does not know is no rule Wren can check: the row goes)
 			if row.id == "" || !known { row_free(&row); continue }
-			collections.array_alloc_append(&a.rows, row)
+			collections.append(&a.rows, row)
 		}
 	}
 	return a, true
@@ -357,7 +357,7 @@ answer_decode :: proc(body: []u8) -> (a: ^Answer, ok: bool) {
 @(private = "file")
 clone :: proc(s: string) -> string {
 	if s == "" { return "" }
-	out := mem.allocator_make_slice(base.process_allocator(), u8, len(s))
+	out, _ := mem.make_slice(u8, len(s), base.process_allocator())
 	copy(out, s)
 	return string(out)
 }
@@ -372,7 +372,7 @@ owned_string :: proc(o: json.Object, key: string) -> string {
 string_wipe :: proc(s: ^string) {
 	if len(s^) > 0 {
 		mem.zero_explicit(raw_data(s^), len(s^))
-		mem.allocator_free_string(base.process_allocator(), s^)
+		mem.free(s^, base.process_allocator())
 	}
 	s^ = ""
 }
@@ -385,9 +385,9 @@ row_free :: proc(r: ^Row) {
 }
 
 rows_free :: proc(rows: ^collections.Array(Row)) {
-	for &r in collections.array_alloc_slice(rows) { row_free(&r) }
-	collections.array_alloc_destroy(rows)
-	rows^ = nil
+	for &r in collections.to_slice(rows) { row_free(&r) }
+	collections.destroy(rows)
+	rows^ = {}
 }
 
 passkey_row_free :: proc(r: ^Passkey_Row) {
@@ -399,9 +399,9 @@ passkey_row_free :: proc(r: ^Passkey_Row) {
 }
 
 passkey_rows_free :: proc(rows: ^collections.Array(Passkey_Row)) {
-	for &r in collections.array_alloc_slice(rows) { passkey_row_free(&r) }
-	collections.array_alloc_destroy(rows)
-	rows^ = nil
+	for &r in collections.to_slice(rows) { passkey_row_free(&r) }
+	collections.destroy(rows)
+	rows^ = {}
 }
 
 passkey_signed_free :: proc(s: ^Passkey_Signed) {
@@ -412,9 +412,9 @@ passkey_signed_free :: proc(s: ^Passkey_Signed) {
 }
 
 strings_free :: proc(list: ^collections.Array(string)) {
-	for &s in collections.array_alloc_slice(list) { string_wipe(&s) }
-	collections.array_alloc_destroy(list)
-	list^ = nil
+	for &s in collections.to_slice(list) { string_wipe(&s) }
+	collections.destroy(list)
+	list^ = {}
 }
 
 answer_free :: proc(a: ^Answer) {
@@ -434,28 +434,30 @@ answer_free :: proc(a: ^Answer) {
 	strings_free(&a.equivalent)
 	passkey_rows_free(&a.passkeys)
 	passkey_signed_free(&a.signed)
-	mem.allocator_free_ptr(base.process_allocator(), a)
+	mem.free(a, base.process_allocator())
 }
 
 // Zeroes every string of a parsed value, then frees it (process allocator). Iterative: no recursion on the depth that
 // a broken peer could send.
-json_wipe :: proc(v: json.Value) {
-	stack := collections.array_alloc_make(base.process_allocator(), json.Value, 16)
-	defer collections.array_alloc_destroy(&stack)
-	collections.array_alloc_append(&stack, v)
+json_wipe :: proc(v: ^json.Value) {
+	stack := collections.array_make(json.Value, 16, base.process_allocator())
+	defer collections.destroy(&stack)
+	collections.append(&stack, v^)
 	for stack.count > 0 {
-		x := collections.array_alloc_pop_or_zero(&stack)
+		x, _ := collections.pop(&stack)
 		#partial switch e in x {
 		case json.String:
 			if len(e) > 0 { mem.zero_explicit(raw_data(e), len(e)) }
 		case json.Array:
-			for c in json.array_slice(&e) { collections.array_alloc_append(&stack, c) }
+			arr := e
+			for c in json.array_slice(&arr) { collections.append(&stack, c) }
 		case json.Object:
-			for _me0 in e.entries { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value;
+			obj := e
+			for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; c := _me0.value;
 				if len(k) > 0 { mem.zero_explicit(raw_data(k), len(k)) }
-				collections.array_alloc_append(&stack, c)
+				collections.append(&stack, c)
 			}
 		}
 	}
-	json.destroy_value(base.process_allocator(), v)
+	json.destroy(v, base.process_allocator())
 }

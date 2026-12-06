@@ -6,6 +6,7 @@
 #module wrentool
 
 fmt :: #import "std:format"
+#import "std:memory"
 #import "std:os"
 #import "wb:tools/tooling"
 #import "wb:tools/wrentool/bench"
@@ -69,23 +70,23 @@ COMMANDS := []Command{
 }
 
 main :: proc() {
-	temp_arena: os.Growing_Arena
-	defer os.growing_arena_destroy(&temp_arena)
-	_ctx_0 := context; _ctx_0.temp_allocator = os.growing_arena_allocator(&temp_arena); context = _ctx_0
+	temp_arena := memory.growing_arena_make(os.heap_allocator())
+	defer memory.destroy(&temp_arena)
+	_ctx_0 := context; _ctx_0.temp_allocator = memory.allocator(&temp_arena); context = _ctx_0
 	if len(os.args) < 2 || os.args[1] == "help" || os.args[1] == "-h" || os.args[1] == "--help" { usage(); return }
 	root := tooling.repo_root()
-	if os.set_working_directory(root) != .None { _ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool: cannot work in %s\n", fmt.value(root))); os.exit_process(EXIT_USAGE) }
+	if os.change_directory(root) != .None { _ = os.write_standard_error(fmt.to_string("wrentool: cannot work in {}\n", root)); os.exit(EXIT_USAGE) }
 	for c in COMMANDS {
 		if c.name != os.args[1] { continue }
 		if c.test { os.set_env(tooling.LOOPBACK_ONLY_ENV, "1") }
-		os.exit_process(c.run(os.args[2:]))
+		os.exit(c.run(os.args[2:]))
 	}
-	_ = os.write_standard_error(fmt.printf_alloc(context.allocator, "wrentool: no command %s\n", fmt.value(os.args[1])))
+	_ = os.write_standard_error(fmt.to_string("wrentool: no command {}\n", os.args[1]))
 	usage()
-	os.exit_process(EXIT_USAGE)
+	os.exit(EXIT_USAGE)
 }
 
 usage :: proc() {
 	_ = os.write_standard_output("wrentool <command> [arguments]\n")
-	for c in COMMANDS { _ = os.write_standard_output(fmt.printf_alloc(context.allocator, "  %-16s %s\n", fmt.value(c.name), fmt.value(c.about))) }
+	for c in COMMANDS { _ = os.write_standard_output(fmt.to_string("  {:<16} {}\n", c.name, c.about)) }
 }

@@ -23,33 +23,33 @@ OFFTHREAD_QUIET_ROUNDS :: 50
 // The tree as text: kinds, names, attributes, texts, in document order.
 @(private = "file")
 dump_tree :: proc(d: ^dom.Document) -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	walk :: proc(sb: ^strings.Allocator_Builder, d: ^dom.Document, h: base.Handle, depth: int) {
+	sb := strings.builder_make(0, context.temp_allocator)
+	walk :: proc(sb: ^strings.Builder, d: ^dom.Document, h: base.Handle, depth: int) {
 		n := dom.get(d, h)
-		fmt.printf_builder(sb, "%d %d %s %q [", fmt.value(depth), fmt.value(int(n.kind)), fmt.value(n.name), fmt.value(n.text))
-		for a in n.attrs { fmt.printf_builder(sb, "%s=%q ", fmt.value(a.name), fmt.value(a.value)) }
-		strings.allocator_builder_append_string(sb, "]\n")
+		fmt.write(sb, "{} {} {} {:q} [", depth, int(n.kind), n.name, n.text)
+		for a in n.attrs { fmt.write(sb, "{}={:q} ", a.name, a.value) }
+		strings.builder_write_string(sb, "]\n")
 		for c := n.first_child; c != base.NIL_HANDLE; c = dom.get(d, c).next { walk(sb, d, c, depth + 1) }
 	}
 	walk(&sb, d, d.root, 0)
-	return strings.allocator_builder_to_string(&sb)
+	return strings.to_string(&sb)
 }
 
 // A stylesheet as text: every rule, selector count, declaration and value token, recursively.
 @(private = "file")
-dump_rules :: proc(sb: ^strings.Allocator_Builder, rules: []^css.Rule) {
-	values :: proc(sb: ^strings.Allocator_Builder, vs: []css.Value) {
+dump_rules :: proc(sb: ^strings.Builder, rules: []^css.Rule) {
+	values :: proc(sb: ^strings.Builder, vs: []css.Value) {
 		for v in vs {
-			fmt.printf_builder(sb, "<%d %d %q %v>", fmt.value(int(v.kind)), fmt.value(int(v.tok.kind)), fmt.value(v.tok.text), fmt.value(v.tok.num))
-			if len(v.children) > 0 { strings.allocator_builder_append_byte(sb, '('); values(sb, v.children); strings.allocator_builder_append_byte(sb, ')') }
+			fmt.write(sb, "<{} {} {:q} {}>", int(v.kind), int(v.tok.kind), v.tok.text, v.tok.num)
+			if len(v.children) > 0 { strings.builder_write_byte(sb, '('); values(sb, v.children); strings.builder_write_byte(sb, ')') }
 		}
 	}
 	for r in rules {
-		fmt.printf_builder(sb, "{%d sel=%d url=%q layer=%q name=%q ", fmt.value(int(r.kind)), fmt.value(len(r.selectors)), fmt.value(r.url), fmt.value(r.layer), fmt.value(r.name))
-		for d in r.declarations { fmt.printf_builder(sb, "%s%s:", fmt.value(d.name), fmt.value(d.important ? "!" : "")); values(sb, d.value); strings.allocator_builder_append_byte(sb, ';') }
+		fmt.write(sb, "{{{} sel={} url={:q} layer={:q} name={:q} ", int(r.kind), len(r.selectors), r.url, r.layer, r.name)
+		for d in r.declarations { fmt.write(sb, "{}{}:", d.name, d.important ? "!" : ""); values(sb, d.value); strings.builder_write_byte(sb, ';') }
 		dump_rules(sb, r.nested)
 		dump_rules(sb, r.rules)
-		strings.allocator_builder_append_string(sb, "}\n")
+		strings.builder_write_string(sb, "}\n")
 	}
 }
 
@@ -68,13 +68,13 @@ body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: rgb(20 30 40 / 90
 
 @(private = "file")
 big_html :: proc() -> string {
-	sb := strings.allocator_builder_make(context.temp_allocator)
-	strings.allocator_builder_append_string(&sb, "<!doctype html><html><head><meta charset=utf-8><title>t</title><style>")
-	for i in 0 ..< 400 { fmt.printf_builder(&sb, ".c%d { color: #%06x; padding: %dpx }\n", fmt.value(i), fmt.value(i * 2654435761 & 0xFFFFFF), fmt.value(i % 9)) }
-	strings.allocator_builder_append_string(&sb, "</style><style media=print>p{color:black}</style></head><body>")
-	for i in 0 ..< 2000 { fmt.printf_builder(&sb, "<section class='c%d'><p id=p%d data-x=\"%d\">text &amp; more <b>%d</b><!-- c --></p></section>", fmt.value(i % 400), fmt.value(i), fmt.value(i), fmt.value(i)) }
-	strings.allocator_builder_append_string(&sb, "<table><tr><td>unclosed<p>implied</table></body></html>")
-	return strings.allocator_builder_to_string(&sb)
+	sb := strings.builder_make(0, context.temp_allocator)
+	strings.builder_write_string(&sb, "<!doctype html><html><head><meta charset=utf-8><title>t</title><style>")
+	for i in 0 ..< 400 { fmt.write(&sb, ".c{} {{ color: #{:06x}; padding: {}px }}\n", i, i * 2654435761 & 0xFFFFFF, i % 9) }
+	strings.builder_write_string(&sb, "</style><style media=print>p{color:black}</style></head><body>")
+	for i in 0 ..< 2000 { fmt.write(&sb, "<section class='c{}'><p id=p{} data-x=\"{}\">text &amp; more <b>{}</b><!-- c --></p></section>", i % 400, i, i, i) }
+	strings.builder_write_string(&sb, "<table><tr><td>unclosed<p>implied</table></body></html>")
+	return strings.to_string(&sb)
 }
 
 @(test)
@@ -111,8 +111,8 @@ document_parsed_in_the_background_is_identical_to_the_synchronous_parse :: proc(
 		s.result = Parse_Info{r.ok, r.nodes, d.encoding == "UTF-8"}
 		s.done = true
 	}, &st)
-	start := os.tick_now()
-	for !st.done && time.duration_seconds(os.tick_since(start)) < OFFTHREAD_DEADLINE_S { host.loop_wait(&loop, OFFTHREAD_POLL_MS) }
+	start := time.monotonic_now()
+	for !st.done && time.duration_seconds(time.monotonic_since(start)) < OFFTHREAD_DEADLINE_S { host.loop_wait(&loop, OFFTHREAD_POLL_MS) }
 	testing.expect(t, st.done && st.offthread, "parsed on the pool, delivered on the loop thread")
 	testing.expect(t, st.result.ok && st.result.nodes == ra.nodes && st.result.utf8, "same parse result")
 	testing.expect(t, dump_tree(a.doc) == dump_tree(b.doc), "identical trees")
@@ -126,8 +126,8 @@ document_parsed_in_the_background_is_identical_to_the_synchronous_parse :: proc(
 	testing.expect_value(t, b.engine.rule_count, a.engine.rule_count)
 	same := true
 	for i in 0 ..< 2000 {
-		ha := dom.find_by_id(a.doc, fmt.printf_alloc(context.temp_allocator, "p%d", fmt.value(i)))
-		hb := dom.find_by_id(b.doc, fmt.printf_alloc(context.temp_allocator, "p%d", fmt.value(i)))
+		ha := dom.find_by_id(a.doc, fmt.temp("p{}", i))
+		hb := dom.find_by_id(b.doc, fmt.temp("p{}", i))
 		ca, cb := style.style_of(sa, ha), style.style_of(sb, hb)
 		if ca == nil || cb == nil || ca.color != cb.color || ca.padding != cb.padding { same = false; break }
 	}
@@ -216,8 +216,8 @@ adopted_document_keeps_its_handle :: proc(t: ^testing.T) {
 		adopt_document(p, d)
 		(^bool)(user)^ = true
 	}, &done)
-	start := os.tick_now()
-	for !done && time.duration_seconds(os.tick_since(start)) < OFFTHREAD_DEADLINE_S { host.loop_wait(&loop, OFFTHREAD_POLL_MS) }
+	start := time.monotonic_now()
+	for !done && time.duration_seconds(time.monotonic_since(start)) < OFFTHREAD_DEADLINE_S { host.loop_wait(&loop, OFFTHREAD_POLL_MS) }
 	testing.expect(t, done, "parsed and adopted")
 	testing.expect_value(t, p.doc.root, blank)
 }
@@ -227,20 +227,20 @@ stylesheet_parsed_in_the_background_is_identical :: proc(t: ^testing.T) {
 	test_pages(t)
 	opt := css.Parse_Options{max_nesting_depth = 64, max_rules = 100_000}
 	direct := css.parse_stylesheet(SHEET, opt)
-	defer { css.stylesheet_destroy(direct); memory.allocator_free_ptr(context.allocator, direct) }
+	defer { css.stylesheet_destroy(direct); memory.free_ptr(direct, context.allocator) }
 
-	j := memory.allocator_new(context.allocator, Css_Job)
-	j.data = memory.allocator_make_slice(context.allocator, byte, len(SHEET))
+	j := (memory.new(Css_Job, context.allocator) or_else nil)
+	j.data = (memory.make_slice(byte, len(SHEET), context.allocator) or_else nil)
 	copy(j.data, SHEET)
 	j.opt, j.max_bytes = opt, 1 << 20
 	th := host.thread_start(css_work, j)
 	host.thread_join(th)
 	testing.expect(t, j.sheet != nil && j.text == nil)
-	da := strings.allocator_builder_make(context.temp_allocator)
-	db := strings.allocator_builder_make(context.temp_allocator)
+	da := strings.builder_make(0, context.temp_allocator)
+	db := strings.builder_make(0, context.temp_allocator)
 	dump_rules(&da, direct.rules)
 	dump_rules(&db, j.sheet.rules)
-	testing.expect(t, strings.allocator_builder_to_string(&da) == strings.allocator_builder_to_string(&db), "identical rules")
+	testing.expect(t, strings.to_string(&da) == strings.to_string(&db), "identical rules")
 	testing.expect(t, len(direct.rules) >= 9)
 
 	// registered in an engine: the same index as the synchronous path
@@ -264,8 +264,8 @@ stylesheet_parsed_in_the_background_is_identical :: proc(t: ^testing.T) {
 	css_job_free(j)
 
 	// over the size limit: not parsed, refused by the engine exactly like the synchronous path
-	k := memory.allocator_new(context.allocator, Css_Job)
-	k.data = memory.allocator_make_slice(context.allocator, byte, len(SHEET))
+	k := (memory.new(Css_Job, context.allocator) or_else nil)
+	k.data = (memory.make_slice(byte, len(SHEET), context.allocator) or_else nil)
 	copy(k.data, SHEET)
 	k.opt, k.max_bytes = opt, 10
 	css_work(k)

@@ -44,11 +44,11 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	if srv.running { return "the remote channel is already running" }
 	if !valid_name(name) { return "invalid name: use letters, digits, '-', '_' and '.'" }
 	dir, safe := socket_dir()
-	if !safe { return (strings.concatenate(context.temp_allocator, []string{"the folder of the socket (", dir, ") is not this user's alone"}) or_else "") }
+	if !safe { return (strings.concatenate([]string{"the folder of the socket (", dir, ") is not this user's alone"}, context.temp_allocator) or_else "") }
 	path := pipe_path(name)
 	addr, ok := unix_address(path)
 	if !ok { return "the path of the socket is too long" }
-	cpath := strings.clone_to_cstring(context.temp_allocator, path)
+	cpath := (strings.clone_to_cstring(path, context.temp_allocator) or_else nil)
 	if probe := unix_connect(path); probe >= 0 {
 		linux.close(probe)
 		return "the socket name is taken by another process"
@@ -63,7 +63,7 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	if eerr != .NONE { linux.close(s); linux.unlink(cpath); return "cannot create the stop event" }
 	// the loop is the caller's, kept until stop (rawptr: on purpose)
 	srv = {loop = (^host.Loop)(rawptr(loop)), handler = handler, on_close = on_close, user = user, max_message = max_message, max_clients = max_clients}
-	srv.path = strings.clone_or_empty(base.process_allocator(), path)
+	srv.path = (strings.clone(path, base.process_allocator()) or_else "")
 	srv.listen, srv.stop_event = s, stop_ev
 	srv.accept = thread.create(accept_main)
 	srv.accept.init_context = nil
@@ -78,9 +78,9 @@ stop_threads :: proc() { signal(srv.stop_event) }
 @(private)
 server_close :: proc() {
 	linux.close(srv.listen)
-	linux.unlink(strings.clone_to_cstring(context.temp_allocator, srv.path))
+	linux.unlink((strings.clone_to_cstring(srv.path, context.temp_allocator) or_else nil))
 	linux.close(srv.stop_event)
-	memory.allocator_free_string(base.process_allocator(), srv.path)
+	memory.free_string(srv.path, base.process_allocator())
 }
 
 ////////////////////////////////
@@ -178,7 +178,7 @@ accept_main :: proc(_: ^thread.Thread) {
 start_client :: proc(s: i32) {
 	ev, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
 	if err != .NONE { linux.close(s); return }
-	c := memory.allocator_new(base.process_allocator(), Conn)
+	c := (memory.new(Conn, base.process_allocator()) or_else nil)
 	c.sock, c.out_event = s, ev
 	conn_start(c)
 }
@@ -197,10 +197,10 @@ client_main :: proc(t: ^thread.Thread) {
 	c := (^Conn)(t.data)
 	defer { conn_done(c); linux.close(c.sock) }
 	if srv.client_hold != nil { srv.client_hold() }
-	buf := memory.allocator_make_slice(base.process_allocator(), byte, 64 << 10)
-	defer memory.allocator_free_slice(base.process_allocator(), buf)
-	pending := collections.array_alloc_make(base.process_allocator(), byte, 0)
-	defer collections.array_alloc_destroy(&pending)
+	buf := (memory.make_slice(byte, 64 << 10, base.process_allocator()) or_else nil)
+	defer memory.free_slice(buf, base.process_allocator())
+	pending := collections.array_make(byte, 0, base.process_allocator())
+	defer collections.array_destroy(&pending)
 	for {
 		fds := []linux.Poll_Fd{{fd = c.sock, events = {.IN}}, {fd = c.out_event, events = {.IN}}, {fd = srv.stop_event, events = {.IN}}}
 		if !wait(fds) { return }
@@ -209,7 +209,7 @@ client_main :: proc(t: ^thread.Thread) {
 			n, err := linux.recv(c.sock, buf, {})
 			if err == .EINTR || err == .EAGAIN { continue }
 			if err != .NONE || n <= 0 { return }   // the client closed
-			collections.array_alloc_append_slice(&pending, buf[:n])
+			collections.append_slice(&pending, buf[:n])
 			if !take_lines(c, &pending) { return }
 		}
 		if fds[1].revents != {} {

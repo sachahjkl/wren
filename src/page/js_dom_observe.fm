@@ -79,34 +79,34 @@ Observers :: struct {
 mo_vt := Object_VTable{name = "MutationObserver", destroy = proc(p: ^Page, data: rawptr) {
 	mo := (^Mutation_Observer)(data)
 	mo_clear(p, mo)
-	collections.array_alloc_destroy(&mo.nodes)
-	collections.array_alloc_destroy(&mo.queue)
+	collections.array_destroy(&mo.nodes)
+	collections.array_destroy(&mo.queue)
 	if p.jsdom != nil {
 		obs := &p.jsdom.observers
-		for x, i in collections.array_alloc_slice(&obs.list) { if x == mo { collections.array_alloc_ordered_remove(&obs.list, i); break } }
+		for x, i in collections.array_to_slice(&obs.list) { if x == mo { collections.ordered_remove(&obs.list, i); break } }
 		mo_hook_update(p)
 	}
-	memory.allocator_free_ptr(context.allocator, mo)
+	memory.free_ptr(mo, context.allocator)
 }}
 
 @(private)
 observers_destroy :: proc(p: ^Page, obs: ^Observers) {
 	// the observers themselves are host objects, freed with the others (before or after this); only the shared tables
 	// go here, with the registrations still in them
-	collections.array_alloc_destroy(&obs.list)
+	collections.array_destroy(&obs.list)
 	for _me0 in obs.on_node.entries { if _me0.state != .Occupied do continue; regs := _me0.value;
-		for r in collections.array_alloc_slice(&regs) { filter_free(r.filter) }
-		collections.array_alloc_destroy(&regs)
+		for r in collections.array_to_slice(&regs) { filter_free(r.filter) }
+		collections.array_destroy(&regs)
 	}
-	collections.map_alloc_destroy(&obs.on_node)
+	collections.map_destroy(&obs.on_node)
 	obs^ = {}
 	if p.doc != nil { p.doc.observer = nil }
 }
 
 @(private = "file")
 filter_free :: proc(f: []string) {
-	for s in f { memory.allocator_free_string(context.allocator, s) }
-	memory.allocator_free_slice(context.allocator, f)
+	for s in f { memory.free_string(s, context.allocator) }
+	memory.free_slice(f, context.allocator)
 }
 
 @(private)
@@ -114,21 +114,21 @@ record_free :: proc(p: ^Page, r: ^Mo_Record, unpin: bool) {
 	if unpin && !p.closed && p.doc != nil {
 		d := p.doc
 		for h in ([3]base.Handle{r.target, r.prev, r.next}) { if h != base.NIL_HANDLE { dom.unpin(d, h) } }
-		for h in collections.array_alloc_slice(&r.added) { dom.unpin(d, h) }
-		for h in collections.array_alloc_slice(&r.removed) { dom.unpin(d, h) }
+		for h in collections.array_to_slice(&r.added) { dom.unpin(d, h) }
+		for h in collections.array_to_slice(&r.removed) { dom.unpin(d, h) }
 	}
-	collections.array_alloc_destroy(&r.added); collections.array_alloc_destroy(&r.removed); memory.allocator_free_string(context.allocator, r.name); memory.allocator_free_string(context.allocator, r.old)
+	collections.array_destroy(&r.added); collections.array_destroy(&r.removed); memory.free_string(r.name, context.allocator); memory.free_string(r.old, context.allocator)
 }
 
 // Adds registration `r` (of r.mo) to the list of `node`.
 @(private = "file")
 reg_add :: proc(obs: ^Observers, node: base.Handle, r: Mo_Registration) {
-	regs := collections.map_alloc_get_or_zero(&obs.on_node, node)
+	regs := (collections.map_get(&obs.on_node, node) or_else {})
 	had := false
-	for x in collections.array_alloc_slice(&regs) { if x.mo == r.mo { had = true; break } }
-	collections.array_alloc_append(&regs, r)
-	collections.map_alloc_set(&obs.on_node, node, regs)
-	if !had { collections.array_alloc_append(&r.mo.nodes, node) }
+	for x in collections.array_to_slice(&regs) { if x.mo == r.mo { had = true; break } }
+	collections.array_append(&regs, r)
+	collections.map_set(&obs.on_node, node, regs)
+	if !had { collections.array_append(&r.mo.nodes, node) }
 	if r.transient { r.mo.transients += 1 }
 }
 
@@ -136,10 +136,10 @@ reg_add :: proc(obs: ^Observers, node: base.Handle, r: Mo_Registration) {
 // others. Returns whether `mo` still has one there.
 @(private = "file")
 regs_drop :: proc(obs: ^Observers, mo: ^Mutation_Observer, node: base.Handle, only_transient: bool) -> (left: bool) {
-	regs, ok := collections.map_alloc_get_ptr(&obs.on_node, node)
-	if !ok { return false }
+	regs := collections.get_ptr(&obs.on_node, node)
+	if regs == nil { return false }
 	w := 0
-	for r in collections.array_alloc_slice(regs) {
+	for r in collections.array_to_slice(regs) {
 		if r.mo == mo && (!only_transient || r.transient) {
 			filter_free(r.filter)
 			if r.transient { mo.transients -= 1 }
@@ -150,10 +150,10 @@ regs_drop :: proc(obs: ^Observers, mo: ^Mutation_Observer, node: base.Handle, on
 		w += 1
 	}
 	if w == 0 {
-		collections.array_alloc_destroy(regs)
-		collections.map_alloc_delete_key(&obs.on_node, node)
+		collections.array_destroy(regs)
+		collections.map_remove(&obs.on_node, node)
 	} else {
-		_ = collections.array_alloc_resize(regs, w)
+		_ = collections.array_resize(regs, w)
 	}
 	return
 }
@@ -165,10 +165,10 @@ mo_drop_transients :: proc(p: ^Page, mo: ^Mutation_Observer) {
 	if mo.transients == 0 || p.jsdom == nil { return }
 	obs := &p.jsdom.observers
 	kept := 0
-	for node in collections.array_alloc_slice(&mo.nodes) {
+	for node in collections.array_to_slice(&mo.nodes) {
 		if regs_drop(obs, mo, node, true) { mo.nodes.data[kept] = node; kept += 1 }
 	}
-	_ = collections.array_alloc_resize(&mo.nodes, kept)
+	_ = collections.array_resize(&mo.nodes, kept)
 	mo.transients = 0
 }
 
@@ -177,12 +177,12 @@ mo_drop_transients :: proc(p: ^Page, mo: ^Mutation_Observer) {
 mo_clear :: proc(p: ^Page, mo: ^Mutation_Observer) {
 	// (without the page's DOM state its tables, and the registrations in them, are gone already)
 	if p.jsdom != nil {
-		for node in collections.array_alloc_slice(&mo.nodes) { regs_drop(&p.jsdom.observers, mo, node, false) }
+		for node in collections.array_to_slice(&mo.nodes) { regs_drop(&p.jsdom.observers, mo, node, false) }
 	}
-	collections.array_alloc_clear(&mo.nodes)
+	collections.array_clear(&mo.nodes)
 	mo.transients = 0
-	for &r in collections.array_alloc_slice(&mo.queue) { record_free(p, &r, true) }
-	collections.array_alloc_clear(&mo.queue)
+	for &r in collections.array_to_slice(&mo.queue) { record_free(p, &r, true) }
+	collections.array_clear(&mo.queue)
 	mo.taken = 0
 }
 
@@ -212,11 +212,11 @@ observer_of :: proc(c: ^Call, h: u64) -> ^Mutation_Observer {
 
 MutationObserver_create :: proc(c: ^Call, notify: u32, user: i32) -> u64 {
 	if call_doc(c) == nil { return 0 }
-	mo := memory.allocator_new(context.allocator, Mutation_Observer)
+	mo := (memory.new(Mutation_Observer, context.allocator) or_else nil)
 	mo.page, mo.instance, mo.notify, mo.user = c.page, c.owner, notify, u32(user)
 	h := object_create(c.page, &mo_vt, mo, c.owner)
 	mo.self = h
-	collections.array_alloc_append(&js_dom_state(c.page).observers.list, mo)
+	collections.array_append(&js_dom_state(c.page).observers.list, mo)
 	return h
 }
 
@@ -231,16 +231,16 @@ MutationObserver_observe :: proc(c: ^Call, observer: u64, target: Api_Node, opti
 	}
 	names: []string
 	if opts & MO_ATTRIBUTE_FILTER != 0 {
-		parts := strings.split_alloc(context.temp_allocator, filter, "\x00")
-		names = memory.allocator_make_slice(context.allocator, string, len(parts))
+		parts := (strings.split(filter, "\x00", context.temp_allocator) or_else nil)
+		names = (memory.make_slice(string, len(parts), context.allocator) or_else nil)
 		for s, i in parts { names[i] = base.ascii_lower_clone(s) }
 	}
 	h := H(target.handle)
 	obs := &js_dom_state(c.page).observers
 	// a registration of this observer on the node is replaced (its transient copies go)
 	mo_drop_transients(c.page, mo)
-	if regs, ok := collections.map_alloc_get_ptr(&obs.on_node, h); ok {
-		for &r in collections.array_alloc_slice(regs) {
+	if regs := collections.get_ptr(&obs.on_node, h); regs != nil {
+		for &r in collections.array_to_slice(regs) {
 			if r.mo != mo || r.transient { continue }
 			filter_free(r.filter)
 			r.options, r.filter = opts, names
@@ -265,21 +265,21 @@ MutationObserver_live :: proc(c: ^Call, observer: u64) -> bool {
 	if mo == nil { return false }
 	if mo.queue.count > 0 { return true }
 	obs := &js_dom_state(c.page).observers
-	for node in collections.array_alloc_slice(&mo.nodes) {
+	for node in collections.array_to_slice(&mo.nodes) {
 		if dom.get(c.page.doc, node) == nil { continue }
-		for r in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&obs.on_node, node)) { if r.mo == mo && !r.transient { return true } }
+		for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && !r.transient { return true } }
 	}
 	return false
 }
 
 @(private)
-put_u8 :: proc(b: ^collections.Array(u8), v: u8) { collections.array_alloc_append(b, v) }
+put_u8 :: proc(b: ^collections.Array(u8), v: u8) { collections.array_append(b, v) }
 @(private)
-put_u32 :: proc(b: ^collections.Array(u8), v: u32) { for k in 0 ..< 4 { collections.array_alloc_append(b, u8(v >> (8 * uint(k)))) } }
+put_u32 :: proc(b: ^collections.Array(u8), v: u32) { for k in 0 ..< 4 { collections.array_append(b, u8(v >> (8 * uint(k)))) } }
 @(private)
-put_u64 :: proc(b: ^collections.Array(u8), v: u64) { for k in 0 ..< 8 { collections.array_alloc_append(b, u8(v >> (8 * uint(k)))) } }
+put_u64 :: proc(b: ^collections.Array(u8), v: u64) { for k in 0 ..< 8 { collections.array_append(b, u8(v >> (8 * uint(k)))) } }
 @(private)
-put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s))); collections.array_alloc_append_slice(b, transmute([]u8)s) }
+put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s))); collections.append_slice(b, transmute([]u8)s) }
 
 // records_pack: per record, kind u8, target u64, previousSibling u64, nextSibling u64, added count u32, removed count
 // u32, the added then the removed handles (u64 each), attributeName (u32 length + UTF-8), attributeNamespace (u32 length +
@@ -287,20 +287,20 @@ put_str :: proc(b: ^collections.Array(u8), s: string) { put_u32(b, u32(len(s)));
 MutationObserver_takeRecords :: proc(c: ^Call, observer: u64) -> []u8 {
 	mo := observer_of(c, observer)
 	if mo == nil { return nil }
-	b := collections.array_alloc_make(context.temp_allocator, u8, 64 * mo.queue.count)
-	for &r in collections.array_alloc_slice(&mo.queue) {
+	b := collections.array_make(u8, 64 * mo.queue.count, context.temp_allocator)
+	for &r in collections.array_to_slice(&mo.queue) {
 		put_u8(&b, r.kind)
 		put_u64(&b, u64(r.target)); put_u64(&b, u64(r.prev)); put_u64(&b, u64(r.next))
 		put_u32(&b, u32(r.added.count)); put_u32(&b, u32(r.removed.count))
-		for h in collections.array_alloc_slice(&r.added) { put_u64(&b, u64(h)) }
-		for h in collections.array_alloc_slice(&r.removed) { put_u64(&b, u64(h)) }
+		for h in collections.array_to_slice(&r.added) { put_u64(&b, u64(h)) }
+		for h in collections.array_to_slice(&r.removed) { put_u64(&b, u64(h)) }
 		put_str(&b, r.name)
 		put_str(&b, dom.attr_ns_uri(c.page.doc, r.ns))
 		put_u8(&b, r.has_old ? 1 : 0)
 		put_str(&b, r.old)
 	}
 	mo.taken = mo.queue.count
-	return collections.array_alloc_slice(&b)
+	return collections.array_to_slice(&b)
 }
 
 MutationObserver_release :: proc(c: ^Call, observer: u64) {
@@ -308,7 +308,7 @@ MutationObserver_release :: proc(c: ^Call, observer: u64) {
 	if mo == nil { return }
 	n := min(mo.taken, mo.queue.count)
 	for i in 0 ..< n { record_free(c.page, &mo.queue.data[i], true) }
-	collections.array_alloc_remove_range(&mo.queue, 0, n)
+	collections.remove_range(&mo.queue, 0, n)
 	mo.taken = 0
 	mo.pending = false
 	mo_drop_transients(c.page, mo)
@@ -333,29 +333,29 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 	// the interested observers (DOM "queue a mutation record"): registrations on the target, and with `subtree` on
 	// its ancestors; one record per observer, with the old value when one of its registrations asks for it
 	Interest :: struct { mo: ^Mutation_Observer, old: bool }
-	interested := collections.array_alloc_make(context.temp_allocator, Interest, 4)
+	interested := collections.array_make(Interest, 4, context.temp_allocator)
 	for cur := target; cur != base.NIL_HANDLE; {
 		n := dom.get(d, cur)
 		if n == nil { break }
-		if regs, ok := collections.map_alloc_get(&obs.on_node, cur); ok {
-			for &r in collections.array_alloc_slice(&regs) {
+		if regs, ok := collections.map_get(&obs.on_node, cur); ok {
+			for &r in collections.array_to_slice(&regs) {
 				if cur != target && r.options & MO_SUBTREE == 0 { continue }
 				if !registration_wants(&r, kind, e) { continue }
 				want_old := (kind == 0 && r.options & MO_ATTRIBUTE_OLD_VALUE != 0) || (kind == 1 && r.options & MO_CHARACTER_DATA_OLD_VALUE != 0)
 				found := false
-				for &x in collections.array_alloc_slice(&interested) { if x.mo == r.mo { x.old = x.old || want_old; found = true; break } }
-				if !found { collections.array_alloc_append(&interested, Interest{r.mo, want_old}) }
+				for &x in collections.array_to_slice(&interested) { if x.mo == r.mo { x.old = x.old || want_old; found = true; break } }
+				if !found { collections.array_append(&interested, Interest{r.mo, want_old}) }
 			}
 		}
 		cur = n.parent
 	}
 	// (records in the observers' creation order, as the DOM queues them)
 	if interested.count > 1 {
-		for mo in collections.array_alloc_slice(&obs.list) {
-			for x in collections.array_alloc_slice(&interested) { if x.mo == mo { mo_record(p, x.mo, kind, target, e, x.old); break } }
+		for mo in collections.array_to_slice(&obs.list) {
+			for x in collections.array_to_slice(&interested) { if x.mo == mo { mo_record(p, x.mo, kind, target, e, x.old); break } }
 		}
 	} else {
-		for x in collections.array_alloc_slice(&interested) { mo_record(p, x.mo, kind, target, e, x.old) }
+		for x in collections.array_to_slice(&interested) { mo_record(p, x.mo, kind, target, e, x.old) }
 	}
 	// a removed node keeps the subtree registrations of its old ancestors until the next notification: one transient
 	// registration per ancestor registration, never two for the same one (the node removed again before the
@@ -364,15 +364,15 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 		for cur := e.parent; cur != base.NIL_HANDLE; {
 			n := dom.get(d, cur)
 			if n == nil { break }
-			if regs, ok := collections.map_alloc_get(&obs.on_node, cur); ok {
+			if regs, ok := collections.map_get(&obs.on_node, cur); ok {
 				// (reg_add below grows the list of e.node, never this one: a detached node is no ancestor)
-				for r in collections.array_alloc_slice(&regs) {
+				for r in collections.array_to_slice(&regs) {
 					if r.options & MO_SUBTREE == 0 { continue }
 					if transient_exists(obs, e.node, r.mo, cur) { continue }
 					f: []string
 					if len(r.filter) > 0 {
-						f = memory.allocator_make_slice(context.allocator, string, len(r.filter))
-						for s, k in r.filter { f[k] = strings.clone_or_empty(context.allocator, s) }
+						f = (memory.make_slice(string, len(r.filter), context.allocator) or_else nil)
+						for s, k in r.filter { f[k] = (strings.clone(s, context.allocator) or_else "") }
 					}
 					reg_add(obs, e.node, Mo_Registration{mo = r.mo, options = r.options, filter = f, transient = true, source = cur})
 				}
@@ -385,7 +385,7 @@ mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry) {
 // Whether `node` has a transient registration of `mo` copied from the registration on `source`.
 @(private = "file")
 transient_exists :: proc(obs: ^Observers, node: base.Handle, mo: ^Mutation_Observer, source: base.Handle) -> bool {
-	for r in collections.array_alloc_slice(&collections.map_alloc_get_or_zero(&obs.on_node, node)) { if r.mo == mo && r.transient && r.source == source { return true } }
+	for r in collections.array_to_slice(&(collections.map_get(&obs.on_node, node) or_else {})) { if r.mo == mo && r.transient && r.source == source { return true } }
 	return false
 }
 
@@ -415,7 +415,7 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 	if n := mo.queue.count; n > 0 && n > mo.taken {
 		last := &mo.queue.data[n - 1]
 		if kind == 2 && e.batch != 0 && last.kind == 2 && last.batch == e.batch && last.target == target {
-			if e.kind == .Insert { collections.array_alloc_append(&last.added, e.node) } else { collections.array_alloc_append(&last.removed, e.node) }
+			if e.kind == .Insert { collections.array_append(&last.added, e.node) } else { collections.array_append(&last.removed, e.node) }
 			dom.pin(d, e.node)
 			if last.next != base.NIL_HANDLE { dom.unpin(d, last.next) }
 			last.next = e.next
@@ -426,14 +426,14 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 	if mo.queue.count >= p.settings.dom.max_mutation_records {
 		if !mo.warned {
 			mo.warned = true
-			log(p, .Warn, fmt.printf_alloc(context.temp_allocator, "a MutationObserver has more than javascript.dom.max_mutation_records (%d) records waiting: the oldest are dropped", fmt.value(p.settings.dom.max_mutation_records)))
+			log(p, .Warn, fmt.temp("a MutationObserver has more than javascript.dom.max_mutation_records ({}) records waiting: the oldest are dropped", p.settings.dom.max_mutation_records))
 		}
 		if mo.taken == 0 {
 			// the older half goes at once (as dom/journal.odin does): removing one record from the front for each new one
 			// made every mutation past the bound O(bound)
 			drop := max(mo.queue.count / 2, 1)
 			for i in 0 ..< drop { record_free(p, &mo.queue.data[i], true) }
-			collections.array_alloc_remove_range(&mo.queue, 0, drop)
+			collections.remove_range(&mo.queue, 0, drop)
 		} else {
 			return
 		}
@@ -444,13 +444,13 @@ mo_record :: proc(p: ^Page, mo: ^Mutation_Observer, kind: u8, target: base.Handl
 		rec.prev, rec.next = e.prev, e.next
 		if rec.prev != base.NIL_HANDLE { dom.pin(d, rec.prev) }
 		if rec.next != base.NIL_HANDLE { dom.pin(d, rec.next) }
-		if e.kind == .Insert { collections.array_alloc_append(&rec.added, e.node) } else { collections.array_alloc_append(&rec.removed, e.node) }
+		if e.kind == .Insert { collections.array_append(&rec.added, e.node) } else { collections.array_append(&rec.removed, e.node) }
 		dom.pin(d, e.node)
 	} else {
-		if kind == 0 { rec.name = strings.clone_or_empty(context.allocator, e.name); rec.ns = e.ns }
-		if want_old && e.had_old { rec.old = strings.clone_or_empty(context.allocator, e.old); rec.has_old = true }
+		if kind == 0 { rec.name = (strings.clone(e.name, context.allocator) or_else ""); rec.ns = e.ns }
+		if want_old && e.had_old { rec.old = (strings.clone(e.old, context.allocator) or_else ""); rec.has_old = true }
 	}
-	collections.array_alloc_append(&mo.queue, rec)
+	collections.array_append(&mo.queue, rec)
 	if !mo.pending {
 		mo.pending = true
 		mo_notify_later(p, mo)
@@ -498,14 +498,14 @@ Range_comparePoints :: proc(c: ^Call, first: Api_Node, first_offset: u32, second
 Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, end_offset: u32) -> string {
 	d := c.page.doc
 	sc, ec := H(start.handle), H(end.handle)
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	if sc == ec && start.data.kind == .Text {
 		t := start.data.text
 		a, z := utf8_index(t, int(start_offset)), utf8_index(t, int(end_offset))
 		return z > a ? t[a:z] : ""
 	}
 	if start.data.kind == .Text {
-		strings.allocator_builder_append_string(&b, start.data.text[utf8_index(start.data.text, int(start_offset)):])
+		strings.builder_write_string(&b, start.data.text[utf8_index(start.data.text, int(start_offset)):])
 	}
 	// the Text nodes contained in the range, in tree order
 	root := dom.tree_root(d, sc)
@@ -517,12 +517,12 @@ Range_text :: proc(c: ^Call, start: Api_Node, start_offset: u32, end: Api_Node, 
 		if cur == ec { break }
 		// past the end boundary
 		if boundary_compare(d, cur, 0, ec, int(end_offset)) >= 0 { break }
-		if n := dom.get(d, cur); n.kind == .Text { strings.allocator_builder_append_string(&b, n.text) }
+		if n := dom.get(d, cur); n.kind == .Text { strings.builder_write_string(&b, n.text) }
 	}
 	if end.data.kind == .Text && ec != sc {
-		strings.allocator_builder_append_string(&b, end.data.text[:utf8_index(end.data.text, int(end_offset))])
+		strings.builder_write_string(&b, end.data.text[:utf8_index(end.data.text, int(end_offset))])
 	}
-	return strings.allocator_builder_to_string(&b)
+	return strings.to_string(&b)
 }
 
 // DOM "clone the contents" / "extract" / delete of a range (mode 0 / 1 / 2), recursively over the partially
@@ -562,7 +562,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 			dom.set_data(d, cl, sn.text[a:z])
 			dom.append_child(d, frag, cl)
 		}
-		if mode != 0 { dom.set_data(d, sc, (strings.concatenate(context.temp_allocator, []string{sn.text[:a], sn.text[z:]}) or_else "")) }
+		if mode != 0 { dom.set_data(d, sc, (strings.concatenate([]string{sn.text[:a], sn.text[z:]}, context.temp_allocator) or_else "")) }
 		return frag, .None
 	}
 	// the common ancestor, and the children of it that hold each end
@@ -575,13 +575,13 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 	}
 	first_partial := dom.is_ancestor_or_self(d, sc, ec) ? base.NIL_HANDLE : child_holding(d, ca, sc)
 	last_partial := dom.is_ancestor_or_self(d, ec, sc) ? base.NIL_HANDLE : child_holding(d, ca, ec)
-	contained := collections.array_alloc_make(context.temp_allocator, base.Handle, 8)
+	contained := collections.array_make(base.Handle, 8, context.temp_allocator)
 	for ch := dom.get(d, ca).first_child; ch != base.NIL_HANDLE; ch = dom.get(d, ch).next {
 		if ch == first_partial || ch == last_partial { continue }
 		// DOM "contained": (node, 0) after the start and (node, length) before the end
 		if boundary_compare(d, ch, 0, sc, so) > 0 && boundary_compare(d, ch, node_length(d, ch), ec, eo) < 0 {
 			if dom.get(d, ch).kind == .Doctype { return frag, fail(c, .Hierarchy, "The range contains a doctype.") }
-			collections.array_alloc_append(&contained, ch)
+			collections.array_append(&contained, ch)
 		}
 	}
 	if first_partial != base.NIL_HANDLE {
@@ -593,7 +593,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 				dom.set_data(d, cl, sn.text[a:])
 				dom.append_child(d, frag, cl)
 			}
-			if mode != 0 { dom.set_data(d, sc, strings.clone_or_empty(context.temp_allocator, sn.text[:a])) }
+			if mode != 0 { dom.set_data(d, sc, (strings.clone(sn.text[:a], context.temp_allocator) or_else "")) }
 		} else {
 			sub, err := range_contents(c, sc, so, first_partial, node_length(d, first_partial), mode, depth + 1)
 			if err != .None { dom.destroy_unpinned(d, sub); return frag, err }
@@ -605,7 +605,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 			dom.destroy_unpinned(d, sub)
 		}
 	}
-	for ch in collections.array_alloc_slice(&contained) {
+	for ch in collections.array_to_slice(&contained) {
 		switch mode {
 		case 0: dom.append_child(d, frag, dom.clone_node(d, ch, true))
 		case 1: insert_node(d, frag, ch, base.NIL_HANDLE)
@@ -622,7 +622,7 @@ range_contents :: proc(c: ^Call, sc: base.Handle, so: int, ec: base.Handle, eo: 
 				dom.set_data(d, cl, en.text[:z])
 				dom.append_child(d, frag, cl)
 			}
-			if mode != 0 { dom.set_data(d, ec, strings.clone_or_empty(context.temp_allocator, en.text[z:])) }
+			if mode != 0 { dom.set_data(d, ec, (strings.clone(en.text[z:], context.temp_allocator) or_else "")) }
 		} else {
 			sub, err := range_contents(c, last_partial, 0, ec, eo, mode, depth + 1)
 			if err != .None { dom.destroy_unpinned(d, sub); return frag, err }

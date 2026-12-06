@@ -61,8 +61,8 @@ Ctx :: struct {
 
 @(private)
 ctx_free :: proc(c: ^Ctx) {
-	memory.allocator_free_string(context.allocator, c.id); memory.allocator_free_string(context.allocator, c.url); memory.allocator_free_string(context.allocator, c.headers); memory.allocator_free_string(context.allocator, c.next)
-	memory.allocator_free_ptr(context.allocator, c)
+	memory.free(c.id, context.allocator); memory.free(c.url, context.allocator); memory.free(c.headers, context.allocator); memory.free(c.next, context.allocator)
+	memory.free(c, context.allocator)
 }
 
 // Where a list download goes after a redirect of `current` to `location`: an https URL only (a list rewrites what every
@@ -72,7 +72,7 @@ list_redirect_target :: proc(current, location: string, allocator: Allocator = c
 	if !bok { return "", false }
 	next, nok := url.parse(location, &base_url, context.temp_allocator)
 	if !nok || next.scheme != "https" { return "", false }
-	return strings.clone_or_empty(allocator, url.without_fragment(next)), true
+	return (strings.clone(url.without_fragment(next), allocator) or_else ""), true
 }
 
 // A round in `delay_s` seconds (the first one after start-up), then every hour to see what is due.
@@ -98,14 +98,14 @@ updater_stop :: proc(b: ^Blocker) {
 		// not, so the job (its engine, the bodies of the lists it was given) is freed from the queue here
 		host.discard_posted(b.loop, compile_done, proc(d: rawptr) { job_free((^Job)(d)) })
 	}
-	for d in collections.array_alloc_slice(&b.upd.downloads) { memory.allocator_free_string(context.allocator, d.id); memory.allocator_free_string(context.allocator, d.etag); memory.allocator_free_string(context.allocator, d.last_modified); memory.allocator_free_slice(base.process_allocator(), d.body) }
-	collections.array_alloc_destroy(&b.upd.downloads)
-	for d in collections.array_alloc_slice(&b.upd.held) { memory.allocator_free_string(context.allocator, d.id); memory.allocator_free_string(context.allocator, d.etag); memory.allocator_free_string(context.allocator, d.last_modified); memory.allocator_free_slice(base.process_allocator(), d.body) }
-	collections.array_alloc_destroy(&b.upd.held)
-	for q in collections.array_alloc_slice(&b.upd.queue) { memory.allocator_free_string(context.allocator, q) }
-	collections.array_alloc_destroy(&b.upd.queue)
-	memory.allocator_free_string(context.allocator, b.upd.current_id); memory.allocator_free_string(context.allocator, b.upd.status)
-	memory.allocator_free_string(context.allocator, b.upd.pending_etag); memory.allocator_free_string(context.allocator, b.upd.pending_lm)   // (the headers of a list whose body the exit cancelled)
+	for d in collections.to_slice(&b.upd.downloads) { memory.free(d.id, context.allocator); memory.free(d.etag, context.allocator); memory.free(d.last_modified, context.allocator); memory.free(d.body, base.process_allocator()) }
+	collections.destroy(&b.upd.downloads)
+	for d in collections.to_slice(&b.upd.held) { memory.free(d.id, context.allocator); memory.free(d.etag, context.allocator); memory.free(d.last_modified, context.allocator); memory.free(d.body, base.process_allocator()) }
+	collections.destroy(&b.upd.held)
+	for q in collections.to_slice(&b.upd.queue) { memory.free(q, context.allocator) }
+	collections.destroy(&b.upd.queue)
+	memory.free(b.upd.current_id, context.allocator); memory.free(b.upd.status, context.allocator)
+	memory.free(b.upd.pending_etag, context.allocator); memory.free(b.upd.pending_lm, context.allocator)   // (the headers of a list whose body the exit cancelled)
 	b.upd.pending_etag, b.upd.pending_lm = "", ""
 }
 
@@ -124,19 +124,19 @@ updater_round :: proc(b: ^Blocker, force: bool) {
 	if !b.cfg.update && !force { return }
 	now := unix_ms() / 1000
 	interval := i64(b.cfg.update_hours) * 3600
-	for &l in collections.array_alloc_slice(&b.conf.lists) {
+	for &l in collections.to_slice(&b.conf.lists) {
 		if !l.enabled || l.url == "" { continue }
 		_, _, have := file_stat(list_path(b, l.id))
 		due := force || !have || now - l.checked >= interval
 		if !due { continue }
-		collections.array_alloc_append(&b.upd.queue, strings.clone_or_empty(context.allocator, l.id))
+		collections.append(&b.upd.queue, (strings.clone(l.id, context.allocator) or_else ""))
 		l.state = .Queued
 	}
 	if b.upd.queue.count == 0 { return }
 	b.upd.running = true
 	b.upd.forced = force
-	memory.allocator_free_string(context.allocator, b.upd.status)
-	b.upd.status = strings.clone_or_empty(context.allocator, i18n.tr("updating the lists..."))
+	memory.free(b.upd.status, context.allocator)
+	b.upd.status = (strings.clone(i18n.tr("updating the lists..."), context.allocator) or_else "")
 	updater_next(b)
 	touch(b)
 }
@@ -145,22 +145,22 @@ updater_round :: proc(b: ^Blocker, force: bool) {
 updater_next :: proc(b: ^Blocker) {
 	for b.upd.queue.count > 0 {
 		id := b.upd.queue.data[0]
-		collections.array_alloc_ordered_remove(&b.upd.queue, 0)
+		collections.ordered_remove(&b.upd.queue, 0)
 		l := list_by_id(&b.conf, id)
-		if l == nil || !l.enabled || l.url == "" { memory.allocator_free_string(context.allocator, id); continue }
-		memory.allocator_free_string(context.allocator, b.upd.current_id)
+		if l == nil || !l.enabled || l.url == "" { memory.free(id, context.allocator); continue }
+		memory.free(b.upd.current_id, context.allocator)
 		b.upd.current_id = id
 		l.state = .Downloading
 		_, _, have := file_stat(list_path(b, l.id))
-		sb := strings.allocator_builder_make(context.temp_allocator)
-		strings.allocator_builder_append_string(&sb, "Accept: text/plain, */*;q=0.5")
+		sb := strings.builder_make(0, context.temp_allocator)
+		strings.builder_write_string(&sb, "Accept: text/plain, */*;q=0.5")
 		if have {
-			if l.etag != "" { fmt.printf_builder(&sb, "\r\nIf-None-Match: %s", fmt.value(l.etag)) }
-			if l.last_modified != "" { fmt.printf_builder(&sb, "\r\nIf-Modified-Since: %s", fmt.value(l.last_modified)) }
+			if l.etag != "" { fmt.write(&sb, "\r\nIf-None-Match: {}", l.etag) }
+			if l.last_modified != "" { fmt.write(&sb, "\r\nIf-Modified-Since: {}", l.last_modified) }
 		}
-		c := memory.allocator_new(context.allocator, Ctx)
-		c.b, c.id = b, strings.clone_or_empty(context.allocator, id)
-		c.url, c.headers = strings.clone_or_empty(context.allocator, l.url), strings.clone_or_empty(context.allocator, strings.allocator_builder_to_string(&sb))
+		c := (memory.new(Ctx, context.allocator) or_else nil)
+		c.b, c.id = b, (strings.clone(id, context.allocator) or_else "")
+		c.url, c.headers = (strings.clone(l.url, context.allocator) or_else ""), (strings.clone(strings.to_string(&sb), context.allocator) or_else "")
 		list_request(c)
 		touch(b)
 		return
@@ -191,7 +191,7 @@ list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		l := list_by_id(&b.conf, c.id)
 		if l == nil { return }
 		hdr := http.parse_header_block(ev.headers, context.temp_allocator)
-		memory.allocator_free_string(context.allocator, c.next)
+		memory.free(c.next, context.allocator)
 		c.next, c.refused = "", ""
 		if is_redirect(ev.status) {
 			// followed once its (small) body is in: on Done
@@ -205,19 +205,19 @@ list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		}
 		if ev.status == 304 {
 			l.checked = unix_ms() / 1000
-			memory.allocator_free_string(context.allocator, l.error); l.error = ""
+			memory.free(l.error, context.allocator); l.error = ""
 		}
-		memory.allocator_free_string(context.allocator, b.upd.pending_etag); memory.allocator_free_string(context.allocator, b.upd.pending_lm)
+		memory.free(b.upd.pending_etag, context.allocator); memory.free(b.upd.pending_lm, context.allocator)
 		v, _ := http.get_header(hdr, "etag")
-		b.upd.pending_etag = strings.clone_or_empty(context.allocator, v)
+		b.upd.pending_etag = (strings.clone(v, context.allocator) or_else "")
 		v, _ = http.get_header(hdr, "last-modified")
-		b.upd.pending_lm = strings.clone_or_empty(context.allocator, v)
+		b.upd.pending_lm = (strings.clone(v, context.allocator) or_else "")
 		b.upd.pending_status = ev.status
 	case .Done:
 		l := list_by_id(&b.conf, c.id)
 		if l != nil && c.next != "" {
 			// the list moved: the same download goes on at its new address (the state stays Downloading)
-			memory.allocator_free_string(context.allocator, c.url)
+			memory.free(c.url, context.allocator)
 			c.url, c.next = c.next, ""
 			c.redirects += 1
 			list_request(c)
@@ -227,19 +227,19 @@ list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 			l.state = .Idle
 			switch {
 			case c.refused != "":
-				memory.allocator_free_string(context.allocator, l.error)
-				l.error = strings.clone_or_empty(context.allocator, c.refused)
+				memory.free(l.error, context.allocator)
+				l.error = (strings.clone(c.refused, context.allocator) or_else "")
 				b.upd.errors += 1
 			case b.upd.pending_status == 200 && len(ev.data) > 0:
 				a := base.process_allocator()
-				body := memory.allocator_make_slice(a, byte, len(ev.data))
+				body := (memory.make_slice(byte, len(ev.data), a) or_else nil)
 				copy(body, ev.data)
-				collections.array_alloc_append(&b.upd.downloads, Download{id = strings.clone_or_empty(context.allocator, c.id), body = body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
+				collections.append(&b.upd.downloads, Download{id = (strings.clone(c.id, context.allocator) or_else ""), body = body, etag = b.upd.pending_etag, last_modified = b.upd.pending_lm})
 				b.upd.pending_etag, b.upd.pending_lm = "", ""
 			case b.upd.pending_status == 304:
 			case:
-				memory.allocator_free_string(context.allocator, l.error)
-				l.error = fmt.printf_alloc(context.allocator, i18n.tr("the server answered %d"), fmt.value(b.upd.pending_status))
+				memory.free(l.error, context.allocator)
+				l.error = fmt.to_string(i18n.tr("the server answered {}"), b.upd.pending_status, allocator = context.allocator)
 				b.upd.errors += 1
 			}
 		}
@@ -249,8 +249,8 @@ list_event :: proc(user: rawptr, req: base.Handle, ev: ^net.Event) {
 		l := list_by_id(&b.conf, c.id)
 		if l != nil {
 			l.state = .Idle
-			memory.allocator_free_string(context.allocator, l.error)
-			if ev.error == net.ERROR_BODY_TOO_LARGE { l.error = strings.clone_or_empty(context.allocator, i18n.tr("the list is larger than blocker.update.max_list_bytes")) } else { l.error = strings.clone_or_empty(context.allocator, net.error_text(ev.error, ev.secure_flags)) }
+			memory.free(l.error, context.allocator)
+			if ev.error == net.ERROR_BODY_TOO_LARGE { l.error = (strings.clone(i18n.tr("the list is larger than blocker.update.max_list_bytes"), context.allocator) or_else "") } else { l.error = (strings.clone(net.error_text(ev.error, ev.secure_flags), context.allocator) or_else "") }
 			b.upd.errors += 1
 		}
 		finish_request(c)
@@ -269,13 +269,13 @@ finish_request :: proc(c: ^Ctx) {
 updater_finish :: proc(b: ^Blocker) {
 	b.upd.running = false
 	b.upd.last_round = unix_ms() / 1000
-	memory.allocator_free_string(context.allocator, b.upd.status)
-	b.upd.status = b.upd.errors > 0 ? fmt.printf_alloc(context.allocator, i18n.tr("lists downloaded, errors", "%d lists downloaded, %d errors"), fmt.value(b.upd.downloads.count), fmt.value(b.upd.errors)) : fmt.printf_alloc(context.allocator, i18n.tr(b.upd.downloads.count, "%d list downloaded", "%d lists downloaded"), fmt.value(b.upd.downloads.count))
+	memory.free(b.upd.status, context.allocator)
+	b.upd.status = b.upd.errors > 0 ? fmt.to_string(i18n.tr("lists downloaded, errors", "{} lists downloaded, {} errors"), b.upd.downloads.count, b.upd.errors, allocator = context.allocator) : fmt.to_string(i18n.tr(b.upd.downloads.count, "{} list downloaded", "{} lists downloaded"), b.upd.downloads.count, allocator = context.allocator)
 	b.upd.errors = 0
 	if b.upd.downloads.count > 0 {
-		dl := memory.allocator_make_slice(context.temp_allocator, Download, b.upd.downloads.count)
-		copy(dl, collections.array_alloc_slice(&b.upd.downloads))
-		collections.array_alloc_clear(&b.upd.downloads)
+		dl := (memory.make_slice(Download, b.upd.downloads.count, context.temp_allocator) or_else nil)
+		copy(dl, collections.to_slice(&b.upd.downloads))
+		collections.clear(&b.upd.downloads)
 		start_job(b, dl, .Rebuild)
 	} else {
 		conf_save(b)

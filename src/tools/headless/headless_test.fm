@@ -26,21 +26,21 @@ Seen :: struct { lines: collections.Array(string) }
 @(private = "file")
 seen_console :: proc(d: ^Doc, level: page.Log_Level, text: string) {
 	s := (^Seen)(d.user)
-	collections.array_alloc_append(&s.lines, strings.clone_or_empty(context.allocator, text))
+	collections.append(&s.lines, (strings.clone(text, context.allocator) or_else ""))
 }
 
 // /frames/doc of the test server: an HTML document of `body`.
 @(private = "file")
 doc_url :: proc(body: string) -> string {
-	b := strings.allocator_builder_make(context.temp_allocator)
+	b := strings.builder_make(0, context.temp_allocator)
 	for c in transmute([]u8)body {
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { strings.allocator_builder_append_byte(&b, c) } else { fmt.printf_builder(&b, "%%%02X", fmt.value(c)) }
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { strings.builder_write_byte(&b, c) } else { fmt.write(&b, "%{:02X}", c) }
 	}
-	return testenv.url(fmt.printf_alloc(context.temp_allocator, "http://127.0.0.1:8765/frames/doc?body=%s", fmt.value(strings.allocator_builder_to_string(&b))))
+	return testenv.url(fmt.temp("http://127.0.0.1:8765/frames/doc?body={}", strings.to_string(&b)))
 }
 
 @(private = "file")
-quoted :: proc(s: string) -> string { return (strings.concatenate(context.temp_allocator, []string{`"`, s, `"`}) or_else "") }
+quoted :: proc(s: string) -> string { return (strings.concatenate([]string{`"`, s, `"`}, context.temp_allocator) or_else "") }
 
 @(test)
 popup_back_forward_cache :: proc(t: ^testing.T) {
@@ -60,17 +60,17 @@ back_forward_run :: proc(t: ^testing.T) {
 	defer destroy(&e)
 	// (each step starts from the page shown before it, not from a timer: a loaded machine shows them late)
 	b := doc_url(`<script>onpageshow = () => { console.log("B shown"); setTimeout(() => history.back()); };</script>`)
-	a := doc_url((strings.concatenate(context.temp_allocator, []string{`<script>window.runs = (window.runs || 0) + 1; onpageshow = (e) => { console.log("A show " + e.persisted + " " + runs); if (!e.persisted) setTimeout(() => { location = `, quoted(b), `; }); }; onpagehide = (e) => console.log("A hide " + e.persisted);</script>`}) or_else ""))
-	opener := doc_url((strings.concatenate(context.temp_allocator, []string{`<script>open(`, quoted(a), `);</script>`}) or_else ""))
+	a := doc_url((strings.concatenate([]string{`<script>window.runs = (window.runs || 0) + 1; onpageshow = (e) => { console.log("A show " + e.persisted + " " + runs); if (!e.persisted) setTimeout(() => { location = `, quoted(b), `; }); }; onpagehide = (e) => console.log("A hide " + e.persisted);</script>`}, context.temp_allocator) or_else ""))
+	opener := doc_url((strings.concatenate([]string{`<script>open(`, quoted(a), `);</script>`}, context.temp_allocator) or_else ""))
 	seen: Seen
-	defer { for l in collections.array_alloc_slice(&seen.lines) { memory.allocator_free_string(context.allocator, l) }; collections.array_alloc_destroy(&seen.lines) }
+	defer { for l in collections.to_slice(&seen.lines) { memory.free(l, context.allocator) }; collections.destroy(&seen.lines) }
 	d := open(&e, opener, seen_console, &seen)
 	defer close(d)
 	shown_again :: proc(d: ^Doc) -> bool {
-		for l in collections.array_alloc_slice(&(^Seen)(d.user).lines) { if strings.has_prefix(l, "A show true") { return true } }
+		for l in collections.to_slice(&(^Seen)(d.user).lines) { if strings.has_prefix(l, "A show true") { return true } }
 		return false
 	}
 	pump(d, BFCACHE_TEST_MS, shown_again)
-	got := (strings.join(context.temp_allocator, collections.array_alloc_slice(&seen.lines), ", ") or_else "")
+	got := (strings.join(collections.to_slice(&seen.lines), ", ", context.temp_allocator) or_else "")
 	testing.expect_value(t, got, "A show false 1, A hide true, B shown, A show true 1")
 }

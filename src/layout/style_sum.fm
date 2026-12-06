@@ -97,7 +97,7 @@ style_sums :: proc(c: ^Ctx) {
 	pool := par_acquire(c.l.settings.threads)
 	if pool == nil { return }
 	defer par_release()
-	sp := Sum_Pass{st = c.st, sums = memory.allocator_make_slice(context.temp_allocator, Style_Sum, int(n)), c = c}
+	sp := Sum_Pass{st = c.st, sums = (memory.make_slice(Style_Sum, int(n), context.temp_allocator) or_else nil), c = c}
 	sp.chunks = clamp(n / STYLE_SUM_NODES_PER_CHUNK, 1, host.thread_pool_size(pool) * STYLE_SUM_CHUNKS_PER_THREAD)
 	host.parallel_for(pool, sp.chunks, proc(data: rawptr, k: int) {
 		sp := (^Sum_Pass)(data)

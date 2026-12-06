@@ -62,19 +62,19 @@ guest_name :: proc(pkg, name: string) -> string {
 
 // The Odin names two declarations of one package would share (a prefix dropped onto another's name), as messages.
 guest_name_clashes :: proc(api: ^Api, cfg: Guest_Config) -> []string {
-	clashes := collections.array_alloc_make(context.allocator, string, 0)
-	seen := collections.map_alloc_make(context.temp_allocator, string, string, 0)   // "<package>.<name>" -> what has it
+	clashes := collections.array_make(string, 0, context.allocator)
+	seen := collections.map_make(string, string, 0, context.temp_allocator)   // "<package>.<name>" -> what has it
 	claim :: proc(seen: ^collections.Map(string, string), clashes: ^collections.Array(string), pkg, name, what: string) {
-		key := (strings.concatenate(context.temp_allocator, []string{pkg, ".", name}) or_else "")
-		if had, ok := collections.map_alloc_get(seen, key); ok { collections.array_alloc_append(clashes, fmt.printf_alloc(context.allocator, "%s is both %s and %s", fmt.value(key), fmt.value(had), fmt.value(what))); return }
-		collections.map_alloc_set(seen, key, what)
+		key := (strings.concatenate([]string{pkg, ".", name}, context.temp_allocator) or_else "")
+		if had, ok := collections.get(seen, key); ok { collections.append(clashes, fmt.to_string("{} is both {} and {}", key, had, what)); return }
+		collections.set(seen, key, what)
 	}
-	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; d := _me0.value; claim(&seen, &clashes, guest_package_of(cfg, d.module.name), d.name, fmt.printf_alloc(context.temp_allocator, "type %s", fmt.value(d.name))) }
-	for d in collections.array_alloc_slice(&api.functions) {
+	for _me0 in api.types.entries { if _me0.state != .Occupied do continue; d := _me0.value; claim(&seen, &clashes, guest_package_of(cfg, d.module.name), d.name, fmt.temp("type {}", d.name)) }
+	for d in collections.to_slice(&api.functions) {
 		pkg := guest_package_of(cfg, d.module.name)
-		for i in d.imports { claim(&seen, &clashes, pkg, guest_name(pkg, i), fmt.printf_alloc(context.temp_allocator, "function %s", fmt.value(i))) }
+		for i in d.imports { claim(&seen, &clashes, pkg, guest_name(pkg, i), fmt.temp("function {}", i)) }
 	}
-	return collections.array_alloc_slice(&clashes)
+	return collections.to_slice(&clashes)
 }
 
 // What writing one module's file needs: the package it is in and the other packages its code names.
@@ -97,8 +97,8 @@ has_children :: proc(api: ^Api, d: ^Decl) -> bool {
 guest_decl_name :: proc(g: ^Guest_Emit, d: ^Decl) -> string {
 	pkg := guest_package_of(g.cfg, d.module.name)
 	if pkg == g.pkg { return d.name }
-	collections.map_alloc_set(&g.uses, pkg, true)
-	return (strings.concatenate(context.temp_allocator, []string{pkg, ".", d.name}) or_else "")
+	collections.set(&g.uses, pkg, true)
+	return (strings.concatenate([]string{pkg, ".", d.name}, context.temp_allocator) or_else "")
 }
 
 @(private)
@@ -120,18 +120,18 @@ guest_type :: proc(g: ^Guest_Emit, t: Type) -> string {
 	case .Bytes: s = "[]u8"
 	case .Handle, .Enum, .Flags, .Struct, .Callback: s = guest_decl_name(g, t.decl)
 	}
-	if t.seq { return (strings.concatenate(context.temp_allocator, []string{"[]", s}) or_else "") }
+	if t.seq { return (strings.concatenate([]string{"[]", s}, context.temp_allocator) or_else "") }
 	return s
 }
 
 // The parameter list of a raw import, and the arguments the wrapper passes to it.
 @(private)
-raw_params :: proc(g: ^Guest_Emit, d: ^Decl, decl, call: ^strings.Allocator_Builder) {
+raw_params :: proc(g: ^Guest_Emit, d: ^Decl, decl, call: ^strings.Builder) {
 	api := g.api
 	sep := ""
-	add :: proc(decl, call: ^strings.Allocator_Builder, sep: ^string, name, type, arg: string) {
-		fmt.printf_builder(decl, "%s%s: %s", fmt.value(sep^), fmt.value(name), fmt.value(type))
-		fmt.printf_builder(call, "%s%s", fmt.value(sep^), fmt.value(arg))
+	add :: proc(decl, call: ^strings.Builder, sep: ^string, name, type, arg: string) {
+		fmt.write(decl, "{}{}: {}", sep^, name, type)
+		fmt.write(call, "{}{}", sep^, arg)
 		sep^ = ", "
 	}
 	for p in d.params {
@@ -140,22 +140,22 @@ raw_params :: proc(g: ^Guest_Emit, d: ^Decl, decl, call: ^strings.Allocator_Buil
 		switch {
 		case t.seq:
 			el := guest_type(g, Type{kind = t.kind, decl = t.decl})
-			add(decl, call, &sep, n, fmt.printf_alloc(context.temp_allocator, "[^]%s", fmt.value(el)), fmt.printf_alloc(context.temp_allocator, "raw_data(%s)", fmt.value(n)))
-			add(decl, call, &sep, fmt.printf_alloc(context.temp_allocator, "%s_len", fmt.value(n)), "u32", fmt.printf_alloc(context.temp_allocator, "u32(len(%s))", fmt.value(n)))
+			add(decl, call, &sep, n, fmt.temp("[^]{}", el), fmt.temp("raw_data({})", n))
+			add(decl, call, &sep, fmt.temp("{}_len", n), "u32", fmt.temp("u32(len({}))", n))
 		case t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes:
 			if p.optional {
-				add(decl, call, &sep, n, "[^]u8", fmt.printf_alloc(context.temp_allocator, "_%s_p", fmt.value(n)))
-				add(decl, call, &sep, fmt.printf_alloc(context.temp_allocator, "%s_len", fmt.value(n)), "u32", fmt.printf_alloc(context.temp_allocator, "_%s_n", fmt.value(n)))
+				add(decl, call, &sep, n, "[^]u8", fmt.temp("_{}_p", n))
+				add(decl, call, &sep, fmt.temp("{}_len", n), "u32", fmt.temp("_{}_n", n))
 			} else {
-				add(decl, call, &sep, n, "[^]u8", fmt.printf_alloc(context.temp_allocator, "raw_data(%s)", fmt.value(n)))
-				add(decl, call, &sep, fmt.printf_alloc(context.temp_allocator, "%s_len", fmt.value(n)), "u32", fmt.printf_alloc(context.temp_allocator, "u32(len(%s))", fmt.value(n)))
+				add(decl, call, &sep, n, "[^]u8", fmt.temp("raw_data({})", n))
+				add(decl, call, &sep, fmt.temp("{}_len", n), "u32", fmt.temp("u32(len({}))", n))
 			}
 		case t.kind == .Struct:
 			for f in t.decl.fields {
-				add(decl, call, &sep, fmt.printf_alloc(context.temp_allocator, "%s_%s", fmt.value(n), fmt.value(f.name)), raw_scalar(g, f.type), raw_arg(f.type, fmt.printf_alloc(context.temp_allocator, "%s.%s", fmt.value(n), fmt.value(f.name))))
+				add(decl, call, &sep, fmt.temp("{}_{}", n, f.name), raw_scalar(g, f.type), raw_arg(f.type, fmt.temp("{}.{}", n, f.name)))
 			}
 		case t.kind == .Handle && has_children(api, t.decl):
-			add(decl, call, &sep, n, "u64", fmt.printf_alloc(context.temp_allocator, "u64(%s)", fmt.value(n)))
+			add(decl, call, &sep, n, "u64", fmt.temp("u64({})", n))
 		case:
 			add(decl, call, &sep, n, raw_scalar(g, t), raw_arg(t, n))
 		}
@@ -164,7 +164,7 @@ raw_params :: proc(g: ^Guest_Emit, d: ^Decl, decl, call: ^strings.Allocator_Buil
 		add(decl, call, &sep, "_buf", "[^]u8", "raw_data(buf)")
 		add(decl, call, &sep, "_cap", "u32", "u32(len(buf))")
 	}
-	if d.abi.ret_ptr { add(decl, call, &sep, "_ret", fmt.printf_alloc(context.temp_allocator, "^%s", fmt.value(guest_type(g, d.result))), "&result") }
+	if d.abi.ret_ptr { add(decl, call, &sep, "_ret", fmt.temp("^{}", guest_type(g, d.result)), "&result") }
 }
 
 @(private)
@@ -179,8 +179,8 @@ raw_scalar :: proc(g: ^Guest_Emit, t: Type) -> string {
 @(private)
 raw_arg :: proc(t: Type, v: string) -> string {
 	#partial switch t.kind {
-	case .Bool: return fmt.printf_alloc(context.temp_allocator, "i32(1 if %s else 0)", fmt.value(v))
-	case .Flags: return fmt.printf_alloc(context.temp_allocator, "transmute(%s)%s", fmt.value(t.decl.base.name), fmt.value(v))
+	case .Bool: return fmt.temp("i32(1 if {} else 0)", v)
+	case .Flags: return fmt.temp("transmute({}){}", t.decl.base.name, v)
 	}
 	return v
 }
@@ -190,17 +190,17 @@ guest_param :: proc(g: ^Guest_Emit, p: Param, poly: ^bool) -> string {
 	t := p.type
 	if t.kind == .Handle && !t.seq && has_children(g.api, t.decl) {
 		poly^ = true
-		return fmt.printf_alloc(context.temp_allocator, "%s: $T_%s", fmt.value(p.name), fmt.value(p.name))
+		return fmt.temp("{}: $T_{}", p.name, p.name)
 	}
 	s := guest_type(g, t)
-	if p.optional && (t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes) { s = fmt.printf_alloc(context.temp_allocator, "Maybe(%s)", fmt.value(s)) }
+	if p.optional && (t.kind == .String || t.kind == .Usv_String || t.kind == .Bytes) { s = fmt.temp("Maybe({})", s) }
 	def := ""
 	if p.default != "" {
 		#partial switch t.kind {
-		case .Enum: def = fmt.printf_alloc(context.temp_allocator, " = .%s", fmt.value(p.default))
+		case .Enum: def = fmt.temp(" = .{}", p.default)
 		case .Flags, .Struct: def = " = {}"
 		case .Handle, .Callback: def = " = nil" if t.kind == .Callback else " = 0"
-		case: def = fmt.printf_alloc(context.temp_allocator, " = %s", fmt.value(p.default))
+		case: def = fmt.temp(" = {}", p.default)
 		}
 	} else if p.optional {
 		#partial switch t.kind {
@@ -209,30 +209,30 @@ guest_param :: proc(g: ^Guest_Emit, p: Param, poly: ^bool) -> string {
 		case: def = " = nil"
 		}
 	}
-	return fmt.printf_alloc(context.temp_allocator, "%s: %s%s", fmt.value(p.name), fmt.value(s), fmt.value(def))
+	return fmt.temp("{}: {}{}", p.name, s, def)
 }
 
 emit_guest_module :: proc(api: ^Api, cfg: Guest_Config, m: ^Module) -> string {
-	g := Guest_Emit{api = api, cfg = cfg, pkg = guest_package_of(cfg, m.name), uses = collections.map_alloc_make(context.temp_allocator, string, bool, 0)}
+	g := Guest_Emit{api = api, cfg = cfg, pkg = guest_package_of(cfg, m.name), uses = collections.map_make(string, bool, 0, context.temp_allocator)}
 	body := emit_guest_body(&g, m)
 	o := out_make()
-	wl(&o, "// %s", fmt.value(GENERATED_BY))
+	wl(&o, "// {}", GENERATED_BY)
 	write_doc(&o, m.doc, "")
-	wl(&o, "package %s", fmt.value(g.pkg))
+	wl(&o, "package {}", g.pkg)
 	wl(&o, "")
 	uses_runtime := false
-	for d in collections.array_alloc_slice(&api.functions) { if d.module == m && d.abi.out_string && !d.effects { uses_runtime = true } }
+	for d in collections.to_slice(&api.functions) { if d.module == m && d.abi.out_string && !d.effects { uses_runtime = true } }
 	if uses_runtime { wl(&o, "import \"base:runtime\"") }
 	uses_intrinsics := false
-	for d in collections.array_alloc_slice(&api.functions) {
+	for d in collections.to_slice(&api.functions) {
 		if d.module != m { continue }
 		for p in d.params { if p.type.kind == .Handle && !p.type.seq && has_children(api, p.type.decl) { uses_intrinsics = true } }
 	}
 	if uses_intrinsics { wl(&o, "import \"base:intrinsics\"") }
-	pkgs := collections.array_alloc_make(context.temp_allocator, string, 0)
-	for _me0 in g.uses.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.array_alloc_append(&pkgs, p) }
-	slice.sort(collections.array_alloc_slice(&pkgs))
-	for p in collections.array_alloc_slice(&pkgs) { wl(&o, "import \"%s:%s\"", fmt.value(cfg.collection), fmt.value(p)) }
+	pkgs := collections.array_make(string, 0, context.temp_allocator)
+	for _me0 in g.uses.entries { if _me0.state != .Occupied do continue; p := _me0.key; collections.append(&pkgs, p) }
+	slice.sort(collections.to_slice(&pkgs))
+	for p in collections.to_slice(&pkgs) { wl(&o, "import \"{}:{}\"", cfg.collection, p) }
 	if uses_runtime || uses_intrinsics || pkgs.count > 0 { wl(&o, "") }
 	ws(&o, body)
 	return out_text(&o)
@@ -243,90 +243,90 @@ emit_guest_module :: proc(api: ^Api, cfg: Guest_Config, m: ^Module) -> string {
 emit_guest_body :: proc(g: ^Guest_Emit, m: ^Module) -> string {
 	api := g.api
 	o := out_make()
-	all_decls := collections.array_alloc_make(context.temp_allocator, ^Decl, 0)
-	for mm in collections.array_alloc_slice(&api.modules) { if mm.name == m.name { collections.array_alloc_append_slice(&all_decls, collections.array_alloc_slice(&mm.decls)) } }
-	for d in collections.array_alloc_slice(&all_decls) {
+	all_decls := collections.array_make(^Decl, 0, context.temp_allocator)
+	for mm in collections.to_slice(&api.modules) { if mm.name == m.name { collections.append_slice(&all_decls, collections.to_slice(&mm.decls)) } }
+	for d in collections.to_slice(&all_decls) {
 		#partial switch d.kind {
 		case .Handle:
 			write_doc(&o, d.doc, "")
-			if d.parent_decl != nil { wl(&o, "%s :: distinct %s", fmt.value(d.name), fmt.value(guest_decl_name(g, d.parent_decl))) } else { wl(&o, "%s :: distinct u64", fmt.value(d.name)) }
+			if d.parent_decl != nil { wl(&o, "{} :: distinct {}", d.name, guest_decl_name(g, d.parent_decl)) } else { wl(&o, "{} :: distinct u64", d.name) }
 			wl(&o, "")
 		case .Enum:
 			write_doc(&o, d.doc, "")
-			wl(&o, "%s :: enum %s {{", fmt.value(d.name), fmt.value(d.base.name))
+			wl(&o, "{} :: enum {} {{", d.name, d.base.name)
 			for mb in d.members {
 				write_doc(&o, mb.doc, "\t")
-				wl(&o, "\t%s = %d,", fmt.value(mb.name), fmt.value(mb.value))
+				wl(&o, "\t{} = {},", mb.name, mb.value)
 			}
 			if d == api.error_enum {
 				wl(&o, "\t// guest side only: a result did not fit in the buffer given (the part that fit was returned)")
-				wl(&o, "\tTruncated = %d,", fmt.value(GUEST_TRUNCATED))
+				wl(&o, "\tTruncated = {},", GUEST_TRUNCATED)
 			}
 			wl(&o, "}")
 			wl(&o, "")
 		case .Flags:
 			write_doc(&o, d.doc, "")
-			wl(&o, "%s_Flag :: enum %s {{", fmt.value(d.name), fmt.value(d.base.name))
+			wl(&o, "{}_Flag :: enum {} {{", d.name, d.base.name)
 			for mb in d.members {
 				write_doc(&o, mb.doc, "\t")
-				wl(&o, "\t%s = %d,", fmt.value(mb.name), fmt.value(mb.value))
+				wl(&o, "\t{} = {},", mb.name, mb.value)
 			}
 			wl(&o, "}")
-			wl(&o, "%s :: bit_set[%s_Flag; %s]", fmt.value(d.name), fmt.value(d.name), fmt.value(d.base.name))
+			wl(&o, "{} :: bit_set[{}_Flag; {}]", d.name, d.name, d.base.name)
 			wl(&o, "")
 		case .Struct:
 			write_doc(&o, d.doc, "")
-			wl(&o, "%s :: struct {{", fmt.value(d.name))
+			wl(&o, "{} :: struct {{", d.name)
 			for f in d.fields {
 				write_doc(&o, f.doc, "\t")
-				wl(&o, "\t%s: %s,", fmt.value(f.name), fmt.value(guest_type(g, f.type)))
+				wl(&o, "\t{}: {},", f.name, guest_type(g, f.type))
 			}
 			wl(&o, "}")
 			wl(&o, "")
 		case .Callback:
 			write_doc(&o, d.doc, "")
-			w(&o, "%s :: #type proc \"contextless\" (", fmt.value(d.name))
-			for p, i in d.params { w(&o, "%s%s: %s", fmt.value(i > 0 ? ", " : ""), fmt.value(p.name), fmt.value(guest_type(g, p.type))) }
+			w(&o, "{} :: #type proc \"contextless\" (", d.name)
+			for p, i in d.params { w(&o, "{}{}: {}", i > 0 ? ", " : "", p.name, guest_type(g, p.type)) }
 			wl(&o, ")")
 			wl(&o, "")
 		case .Export:
 			// a comment: the types it names are no reason to import their packages
-			c := Guest_Emit{api = api, cfg = g.cfg, pkg = g.pkg, uses = collections.map_alloc_make(context.temp_allocator, string, bool, 0)}
+			c := Guest_Emit{api = api, cfg = g.cfg, pkg = g.pkg, uses = collections.map_make(string, bool, 0, context.temp_allocator)}
 			write_doc(&o, d.doc, "")
-			w(&o, "// Export expected from the guest: @(export) %s :: proc \"contextless\" (", fmt.value(d.name))
-			for p, i in d.params { w(&o, "%s%s: %s", fmt.value(i > 0 ? ", " : ""), fmt.value(p.name), fmt.value(guest_type(&c, p.type))) }
+			w(&o, "// Export expected from the guest: @(export) {} :: proc \"contextless\" (", d.name)
+			for p, i in d.params { w(&o, "{}{}: {}", i > 0 ? ", " : "", p.name, guest_type(&c, p.type)) }
 			r := guest_type(&c, d.result)
-			if r != "" { wl(&o, ") -> %s", fmt.value(r)) } else { wl(&o, ")") }
+			if r != "" { wl(&o, ") -> {}", r) } else { wl(&o, ")") }
 			wl(&o, "")
 		}
 	}
 
 	// raw imports
 	has_fn := false
-	for d in collections.array_alloc_slice(&api.functions) { if d.module == m { has_fn = true } }
+	for d in collections.to_slice(&api.functions) { if d.module == m { has_fn = true } }
 	if !has_fn { return out_text(&o) }
-	wl(&o, "foreign import _m_%s %s", fmt.value(m.name), fmt.value(base.json_quote(m.name)))
+	wl(&o, "foreign import _m_{} {}", m.name, base.json_quote(m.name))
 	wl(&o, "")
 	wl(&o, "@(private = \"file\", default_calling_convention = \"contextless\")")
-	wl(&o, "foreign _m_%s {{", fmt.value(m.name))
-	for d in collections.array_alloc_slice(&api.functions) {
+	wl(&o, "foreign _m_{} {{", m.name)
+	for d in collections.to_slice(&api.functions) {
 		if d.module != m { continue }
-		decl := strings.allocator_builder_make(context.temp_allocator)
-		call := strings.allocator_builder_make(context.temp_allocator)
+		decl := strings.builder_make(0, context.temp_allocator)
+		call := strings.builder_make(0, context.temp_allocator)
 		raw_params(g, d, &decl, &call)
 		res := ""
 		switch {
-		case d.abi.status: res = fmt.printf_alloc(context.temp_allocator, " -> %s", fmt.value(guest_error(g)))
+		case d.abi.status: res = fmt.temp(" -> {}", guest_error(g))
 		case d.abi.out_string: res = " -> i32"
 		case d.abi.ret_ptr:
-		case d.result.kind != .Void: res = fmt.printf_alloc(context.temp_allocator, " -> %s", fmt.value(raw_scalar(g, d.result)))
+		case d.result.kind != .Void: res = fmt.temp(" -> {}", raw_scalar(g, d.result))
 		}
-		wl(&o, "\t@(link_name = %s) _%s :: proc(%s)%s ---", fmt.value(base.json_quote(d.imports[0])), fmt.value(d.host_name), fmt.value(strings.allocator_builder_to_string(&decl)), fmt.value(res))
+		wl(&o, "\t@(link_name = {}) _{} :: proc({}){} ---", base.json_quote(d.imports[0]), d.host_name, strings.to_string(&decl), res)
 	}
 	wl(&o, "}")
 	wl(&o, "")
 
-	for d in collections.array_alloc_slice(&api.functions) {
+	for d in collections.to_slice(&api.functions) {
 		if d.module != m { continue }
 		emit_guest_wrapper(g, &o, d)
 	}
@@ -338,74 +338,74 @@ emit_guest_wrapper :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl) {
 	api := g.api
 	name := guest_name(g.pkg, d.imports[0])
 	err := guest_error(g) if d.abi.out_string || d.abi.status || d.raises else ""   // named (and imported) when used only
-	decl := strings.allocator_builder_make(context.temp_allocator)
-	call := strings.allocator_builder_make(context.temp_allocator)
+	decl := strings.builder_make(0, context.temp_allocator)
+	call := strings.builder_make(0, context.temp_allocator)
 	raw_params(g, d, &decl, &call)
-	params := strings.allocator_builder_make(context.temp_allocator)
+	params := strings.builder_make(0, context.temp_allocator)
 	poly := false
 	for p, i in d.params {
-		if i > 0 { strings.allocator_builder_append_string(&params, ", ") }
-		strings.allocator_builder_append_string(&params, guest_param(g, p, &poly))
+		if i > 0 { strings.builder_write_string(&params, ", ") }
+		strings.builder_write_string(&params, guest_param(g, p, &poly))
 	}
-	where_clause := strings.allocator_builder_make(context.temp_allocator)
+	where_clause := strings.builder_make(0, context.temp_allocator)
 	for p in d.params {
 		if p.type.kind == .Handle && !p.type.seq && has_children(api, p.type.decl) {
-			fmt.printf_builder(&where_clause, "%s intrinsics.type_is_integer(intrinsics.type_core_type(T_%s)) && size_of(T_%s) == 8", fmt.value(strings.builder_len(where_clause) == 0 ? " where" : " &&"), fmt.value(p.name), fmt.value(p.name))
+			fmt.write(&where_clause, "{} intrinsics.type_is_integer(intrinsics.type_core_type(T_{})) && size_of(T_{}) == 8", strings.builder_len(&where_clause) == 0 ? " where" : " &&", p.name, p.name)
 		}
 	}
-	prelude := strings.allocator_builder_make(context.temp_allocator)
+	prelude := strings.builder_make(0, context.temp_allocator)
 	for p in d.params {
 		if !p.optional { continue }
 		k := p.type.kind
 		if k != .String && k != .Usv_String && k != .Bytes { continue }
-		fmt.printf_builder(&prelude, "\t_%s_p: [^]u8\n\t_%s_n := max(u32)\n", fmt.value(p.name), fmt.value(p.name))
+		fmt.write(&prelude, "\t_{}_p: [^]u8\n\t_{}_n := max(u32)\n", p.name, p.name)
 		if k == .Bytes {
-			fmt.printf_builder(&prelude, "\tif v, ok := %s.?; ok { _%s_p, _%s_n = raw_data(v), u32(len(v)) }\n", fmt.value(p.name), fmt.value(p.name), fmt.value(p.name))
+			fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
 		} else {
-			fmt.printf_builder(&prelude, "\tif v, ok := %s.?; ok { _%s_p, _%s_n = raw_data(v), u32(len(v)) }\n", fmt.value(p.name), fmt.value(p.name), fmt.value(p.name))
+			fmt.write(&prelude, "\tif v, ok := {}.?; ok {{ _{}_p, _{}_n = raw_data(v), u32(len(v)) }}\n", p.name, p.name, p.name)
 		}
 	}
 	write_doc(o, d.doc, "")
-	if len(d.imports) > 1 { wl(o, "// Also imported as %s.", fmt.value((strings.join(context.temp_allocator, d.imports[1:], ", ") or_else ""))) }
-	ps := strings.allocator_builder_to_string(&params)
-	args := strings.allocator_builder_to_string(&call)
-	wc := strings.allocator_builder_to_string(&where_clause)
-	pre := strings.allocator_builder_to_string(&prelude)
+	if len(d.imports) > 1 { wl(o, "// Also imported as {}.", (strings.join(d.imports[1:], ", ", context.temp_allocator) or_else "")) }
+	ps := strings.to_string(&params)
+	args := strings.to_string(&call)
+	wc := strings.to_string(&where_clause)
+	pre := strings.to_string(&prelude)
 	r := guest_type(g, d.result)
 
 	if d.abi.out_string {
-		bufp := len(ps) > 0 ? fmt.printf_alloc(context.temp_allocator, "%s, buf: []u8", fmt.value(ps)) : "buf: []u8"
+		bufp := len(ps) > 0 ? fmt.temp("{}, buf: []u8", ps) : "buf: []u8"
 		is_bytes := d.result.kind == .Bytes
 		rt := is_bytes ? "[]u8" : "string"
 		conv := is_bytes ? "" : "string"   // a bytes result is the buffer itself
-		wl(o, "%s :: proc \"contextless\" (%s) -> (%s, %s)%s {{", fmt.value(name), fmt.value(bufp), fmt.value(rt), fmt.value(err), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> ({}, {}){} {{", name, bufp, rt, err, wc)
 		ws(o, pre)
-		wl(o, "\tn := _%s(%s)", fmt.value(d.host_name), fmt.value(args))
-		wl(o, "\tif n < 0 {{ return {{}}, %s(n) }}", fmt.value(err))
-		wl(o, "\tif int(n) > len(buf) {{ return %s(buf), .Truncated }}", fmt.value(conv))
-		wl(o, "\treturn %s(buf[:n]), .None", fmt.value(conv))
+		wl(o, "\tn := _{}({})", d.host_name, args)
+		wl(o, "\tif n < 0 {{ return {{}}, {}(n) }}", err)
+		wl(o, "\tif int(n) > len(buf) {{ return {}(buf), .Truncated }}", conv)
+		wl(o, "\treturn {}(buf[:n]), .None", conv)
 		wl(o, "}")
 		wl(o, "")
 		if !d.effects {
-			nobuf, _ := strings.replace_all(context.temp_allocator, args, "raw_data(buf), u32(len(buf))", "nil, 0")
-			wl(o, "// The full length of %s's result.", fmt.value(name))
-			wl(o, "%s_len :: proc \"contextless\" (%s) -> (int, %s)%s {{", fmt.value(name), fmt.value(ps), fmt.value(err), fmt.value(wc))
+			nobuf, _ := strings.replace_all(args, "raw_data(buf), u32(len(buf))", "nil, 0", context.temp_allocator)
+			wl(o, "// The full length of {}'s result.", name)
+			wl(o, "{}_len :: proc \"contextless\" ({}) -> (int, {}){} {{", name, ps, err, wc)
 			ws(o, pre)
-			wl(o, "\tn := _%s(%s)", fmt.value(d.host_name), fmt.value(nobuf))
-			wl(o, "\tif n < 0 {{ return 0, %s(n) }}", fmt.value(err))
+			wl(o, "\tn := _{}({})", d.host_name, nobuf)
+			wl(o, "\tif n < 0 {{ return 0, {}(n) }}", err)
 			wl(o, "\treturn int(n), .None")
 			wl(o, "}")
 			wl(o, "")
-			allocp := len(ps) > 0 ? fmt.printf_alloc(context.temp_allocator, "%s, allocator: runtime.Allocator", fmt.value(ps)) : "allocator: runtime.Allocator"
-			wl(o, "// %s's result in a buffer allocated to fit.", fmt.value(name))
-			wl(o, "%s_alloc :: proc(%s) -> (%s, %s)%s {{", fmt.value(name), fmt.value(allocp), fmt.value(rt), fmt.value(err), fmt.value(wc))
+			allocp := len(ps) > 0 ? fmt.temp("{}, allocator: runtime.Allocator", ps) : "allocator: runtime.Allocator"
+			wl(o, "// {}'s result in a buffer allocated to fit.", name)
+			wl(o, "{}_alloc :: proc({}) -> ({}, {}){} {{", name, allocp, rt, err, wc)
 			ws(o, pre)
 			wl(o, "\tcap := 64")
 			wl(o, "\tfor _ in 0 ..< 4 {{")
 			wl(o, "\t\tbuf := make([]u8, cap, allocator)")
-			wl(o, "\t\tn := _%s(%s)", fmt.value(d.host_name), fmt.value(args))
-			wl(o, "\t\tif n < 0 {{ delete(buf, allocator); return {{}}, %s(n) }}", fmt.value(err))
-			wl(o, "\t\tif int(n) <= cap {{ return %s(buf[:n]), .None }}", fmt.value(conv))
+			wl(o, "\t\tn := _{}({})", d.host_name, args)
+			wl(o, "\t\tif n < 0 {{ delete(buf, allocator); return {{}}, {}(n) }}", err)
+			wl(o, "\t\tif int(n) <= cap {{ return {}(buf[:n]), .None }}", conv)
 			wl(o, "\t\tdelete(buf, allocator)")
 			wl(o, "\t\tcap = int(n)")
 			wl(o, "\t}")
@@ -419,35 +419,35 @@ emit_guest_wrapper :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl) {
 
 	switch {
 	case d.abi.ret_ptr && d.raises:
-		wl(o, "%s :: proc \"contextless\" (%s) -> (result: %s, err: %s)%s {{", fmt.value(name), fmt.value(ps), fmt.value(r), fmt.value(err), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> (result: {}, err: {}){} {{", name, ps, r, err, wc)
 		ws(o, pre)
-		wl(o, "\terr = _%s(%s)", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\terr = _{}({})", d.host_name, args)
 		wl(o, "\treturn")
 	case d.abi.ret_ptr:
-		wl(o, "%s :: proc \"contextless\" (%s) -> (result: %s)%s {{", fmt.value(name), fmt.value(ps), fmt.value(r), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> (result: {}){} {{", name, ps, r, wc)
 		ws(o, pre)
-		wl(o, "\t_%s(%s)", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\t_{}({})", d.host_name, args)
 		wl(o, "\treturn")
 	case d.abi.status:
-		wl(o, "%s :: proc \"contextless\" (%s) -> %s%s {{", fmt.value(name), fmt.value(ps), fmt.value(err), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> {}{} {{", name, ps, err, wc)
 		ws(o, pre)
-		wl(o, "\treturn _%s(%s)", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\treturn _{}({})", d.host_name, args)
 	case r == "":
-		wl(o, "%s :: proc \"contextless\" (%s)%s {{", fmt.value(name), fmt.value(ps), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}){} {{", name, ps, wc)
 		ws(o, pre)
-		wl(o, "\t_%s(%s)", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\t_{}({})", d.host_name, args)
 	case d.result.kind == .Bool:
-		wl(o, "%s :: proc \"contextless\" (%s) -> bool%s {{", fmt.value(name), fmt.value(ps), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> bool{} {{", name, ps, wc)
 		ws(o, pre)
-		wl(o, "\treturn _%s(%s) != 0", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\treturn _{}({}) != 0", d.host_name, args)
 	case d.result.kind == .Flags:
-		wl(o, "%s :: proc \"contextless\" (%s) -> %s%s {{", fmt.value(name), fmt.value(ps), fmt.value(r), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> {}{} {{", name, ps, r, wc)
 		ws(o, pre)
-		wl(o, "\treturn transmute(%s)_%s(%s)", fmt.value(r), fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\treturn transmute({})_{}({})", r, d.host_name, args)
 	case:
-		wl(o, "%s :: proc \"contextless\" (%s) -> %s%s {{", fmt.value(name), fmt.value(ps), fmt.value(r), fmt.value(wc))
+		wl(o, "{} :: proc \"contextless\" ({}) -> {}{} {{", name, ps, r, wc)
 		ws(o, pre)
-		wl(o, "\treturn _%s(%s)", fmt.value(d.host_name), fmt.value(args))
+		wl(o, "\treturn _{}({})", d.host_name, args)
 	}
 	wl(o, "}")
 	wl(o, "")
@@ -459,10 +459,10 @@ alias_wrappers :: proc(g: ^Guest_Emit, o: ^Out, d: ^Decl, with_len: bool) {
 	name := guest_name(g.pkg, d.imports[0])
 	for import_name in d.imports[1:] {
 		alias := guest_name(g.pkg, import_name)
-		wl(o, "%s :: %s", fmt.value(alias), fmt.value(name))
+		wl(o, "{} :: {}", alias, name)
 		if with_len && !d.effects {
-			wl(o, "%s_len :: %s_len", fmt.value(alias), fmt.value(name))
-			wl(o, "%s_alloc :: %s_alloc", fmt.value(alias), fmt.value(name))
+			wl(o, "{}_len :: {}_len", alias, name)
+			wl(o, "{}_alloc :: {}_alloc", alias, name)
 		}
 	}
 	if len(d.imports) > 1 { wl(o, "") }

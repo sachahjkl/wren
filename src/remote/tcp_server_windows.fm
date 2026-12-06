@@ -12,6 +12,7 @@
 // WSAEventSelect / WaitForMultipleObjects, so an idle server uses no CPU.
 
 #import "base:runtime"
+#import "base:intrinsics"
 #import "std:sync"
 thread :: #import "std:threads"
 win :: #import "std:sys/windows"
@@ -177,10 +178,10 @@ tcp_stop :: proc() {
 	sync.mutex_lock(&t_srv.mu)
 	conns := t_srv.conns
 	t_srv.conns = nil
-	for c in collections.array_alloc_slice(&conns) { if c.wake != nil { win.SetEvent(c.wake) } }
+	for c in collections.array_to_slice(&conns) { if c.wake != nil { win.SetEvent(c.wake) } }
 	sync.mutex_unlock(&t_srv.mu)
-	for c in collections.array_alloc_slice(&conns) { tcp_conn_free(c) }
-	collections.array_alloc_destroy(&conns)
+	for c in collections.array_to_slice(&conns) { tcp_conn_free(c) }
+	collections.array_destroy(&conns)
 	win.CloseHandle(t_srv.stop_ev)
 	t_srv = {}
 }
@@ -191,21 +192,21 @@ tcp_conn_free :: proc(c: ^Tcp_Conn) {
 	closesocket(c.sock)
 	if c.net_ev != nil { WSACloseEvent(c.net_ev) }
 	if c.wake != nil { win.CloseHandle(c.wake) }
-	for l in collections.array_alloc_slice(&c.inbox) { memory.allocator_free_slice(base.process_allocator(), l) }
-	for l in collections.array_alloc_slice(&c.outbox) { memory.allocator_free_slice(base.process_allocator(), l) }
-	collections.array_alloc_destroy(&c.inbox); collections.array_alloc_destroy(&c.outbox)
-	memory.allocator_free_ptr(base.process_allocator(), c)
+	for l in collections.array_to_slice(&c.inbox) { memory.free_slice(l, base.process_allocator()) }
+	for l in collections.array_to_slice(&c.outbox) { memory.free_slice(l, base.process_allocator()) }
+	collections.array_destroy(&c.inbox); collections.array_destroy(&c.outbox)
+	memory.free_ptr(c, base.process_allocator())
 }
 
 // Queues `data` (bytes, a whole WebSocket frame or an HTTP response) for client `id`. False when it is gone. Loop thread.
 tcp_send :: proc(id: u64, data: []byte) -> bool {
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
-	for c in collections.array_alloc_slice(&t_srv.conns) {
+	for c in collections.array_to_slice(&t_srv.conns) {
 		if c.id != id || c.done { continue }
-		out := memory.allocator_make_slice(base.process_allocator(), byte, len(data))
+		out := (memory.make_slice(byte, len(data), base.process_allocator()) or_else nil)
 		copy(out, data)
-		collections.array_alloc_append(&c.outbox, out)
+		collections.array_append(&c.outbox, out)
 		if c.wake != nil { win.SetEvent(c.wake) }
 		return true
 	}
@@ -216,15 +217,15 @@ tcp_send :: proc(id: u64, data: []byte) -> bool {
 tcp_close_client :: proc(id: u64) {
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
-	for c in collections.array_alloc_slice(&t_srv.conns) { if c.id == id { c.closing = true; if c.wake != nil { win.SetEvent(c.wake) } } }
+	for c in collections.array_to_slice(&t_srv.conns) { if c.id == id { c.closing = true; if c.wake != nil { win.SetEvent(c.wake) } } }
 }
 
 tcp_client_ids :: proc(allocator: Allocator = context.temp_allocator) -> []u64 {
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
-	ids := collections.array_alloc_make(allocator, u64, 0)
-	for c in collections.array_alloc_slice(&t_srv.conns) { if !c.done { collections.array_alloc_append(&ids, c.id) } }
-	return collections.array_alloc_slice(&ids)
+	ids := collections.array_make(u64, 0, allocator)
+	for c in collections.array_to_slice(&t_srv.conns) { if !c.done { collections.array_append(&ids, c.id) } }
+	return collections.array_to_slice(&ids)
 }
 
 ////////////////////////////////
@@ -258,11 +259,11 @@ tcp_accept_main :: proc(_: ^thread.Thread) {
 // (room_for_client, for the pipe). A socket closes after its client has left the list.
 @(private)
 tcp_room_for_client :: proc() -> bool {
-	if sync.atomic_load(&t_srv.active) < t_srv.max_clients { return true }
+	if intrinsics.atomic_load(&t_srv.active) < t_srv.max_clients { return true }
 	sync.mutex_lock(&t_srv.mu)
 	defer sync.mutex_unlock(&t_srv.mu)
 	there := 0
-	for c in collections.array_alloc_slice(&t_srv.conns) {
+	for c in collections.array_to_slice(&t_srv.conns) {
 		b: u8
 		n := recv(c.sock, &b, 1, MSG_PEEK)
 		if !c.done && (n > 0 || (n < 0 && WSAGetLastError() == WSAEWOULDBLOCK)) { there += 1 }
@@ -272,7 +273,7 @@ tcp_room_for_client :: proc() -> bool {
 
 @(private)
 tcp_start_client :: proc(sock: win.SOCKET) {
-	c := memory.allocator_new(base.process_allocator(), Tcp_Conn)
+	c := (memory.new(Tcp_Conn, base.process_allocator()) or_else nil)
 	c.sock = sock
 	c.net_ev = WSACreateEvent()
 	c.wake = win.CreateEventW(nil, false, false, nil)
@@ -280,9 +281,9 @@ tcp_start_client :: proc(sock: win.SOCKET) {
 	sync.mutex_lock(&t_srv.mu)
 	t_srv.next_id += 1
 	c.id = t_srv.next_id
-	collections.array_alloc_append(&t_srv.conns, c)
+	collections.array_append(&t_srv.conns, c)
 	sync.mutex_unlock(&t_srv.mu)
-	sync.atomic_add(&t_srv.active, 1)
+	intrinsics.atomic_add(&t_srv.active, 1)
 	c.thread = thread.create(tcp_client_main)
 	c.thread.data = c
 	c.thread.init_context = nil
@@ -297,7 +298,7 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 		sync.mutex_lock(&t_srv.mu)
 		c.done = true
 		sync.mutex_unlock(&t_srv.mu)
-		sync.atomic_sub(&t_srv.active, 1)
+		intrinsics.atomic_sub(&t_srv.active, 1)
 		tcp_notify()
 	}
 	if t_srv.client_hold != nil { t_srv.client_hold() }
@@ -316,10 +317,10 @@ tcp_client_main :: proc(t: ^thread.Thread) {
 			for {
 				n := recv(c.sock, &buf[0], i32(len(buf)), 0)
 				if n > 0 {
-					l := memory.allocator_make_slice(base.process_allocator(), byte, int(n))
+					l := (memory.make_slice(byte, int(n), base.process_allocator()) or_else nil)
 					copy(l, buf[:n])
 					sync.mutex_lock(&t_srv.mu)
-					collections.array_alloc_append(&c.inbox, l)
+					collections.array_append(&c.inbox, l)
 					sync.mutex_unlock(&t_srv.mu)
 					tcp_notify()
 					continue
@@ -342,10 +343,10 @@ tcp_flush :: proc(c: ^Tcp_Conn) -> bool {
 		sync.mutex_lock(&t_srv.mu)
 		if c.outbox.count == 0 { sync.mutex_unlock(&t_srv.mu); return true }
 		data := c.outbox.data[0]
-		collections.array_alloc_ordered_remove(&c.outbox, 0)
+		collections.ordered_remove(&c.outbox, 0)
 		sync.mutex_unlock(&t_srv.mu)
 		ok := tcp_write_all(c, data)
-		memory.allocator_free_slice(base.process_allocator(), data)
+		memory.free_slice(data, base.process_allocator())
 		if !ok { return false }
 	}
 }
@@ -376,20 +377,20 @@ tcp_on_input :: proc(_: rawptr) {
 		data: []byte
 		id: u64
 		sync.mutex_lock(&t_srv.mu)
-		for c in collections.array_alloc_slice(&t_srv.conns) {
-			if c.inbox.count > 0 { data, id = c.inbox.data[0], c.id; collections.array_alloc_ordered_remove(&c.inbox, 0); break }
+		for c in collections.array_to_slice(&t_srv.conns) {
+			if c.inbox.count > 0 { data, id = c.inbox.data[0], c.id; collections.ordered_remove(&c.inbox, 0); break }
 		}
 		sync.mutex_unlock(&t_srv.mu)
 		if data == nil { break }
 		t_srv.handler(t_srv.user, id, data)
-		memory.allocator_free_slice(base.process_allocator(), data)
+		memory.free_slice(data, base.process_allocator())
 		if !t_srv.running { return }
 	}
 	for {
 		gone: ^Tcp_Conn
 		sync.mutex_lock(&t_srv.mu)
-		for c, i in collections.array_alloc_slice(&t_srv.conns) {
-			if c.done && c.inbox.count == 0 { gone = c; collections.array_alloc_unordered_remove(&t_srv.conns, i); break }
+		for c, i in collections.array_to_slice(&t_srv.conns) {
+			if c.done && c.inbox.count == 0 { gone = c; collections.unordered_remove(&t_srv.conns, i); break }
 		}
 		sync.mutex_unlock(&t_srv.mu)
 		if gone == nil { break }

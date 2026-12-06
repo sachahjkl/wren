@@ -46,7 +46,7 @@ bookmarks_import_reads_a_chrome_export :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, added, 3)
 	testing.expect_value(t, items.count, 5)   // 2 folders, 3 links
-	bar, docs, odin, mdn, ex := find_title(collections.array_alloc_slice(&items), "Bookmarks bar"), find_title(collections.array_alloc_slice(&items), "Docs"), find_title(collections.array_alloc_slice(&items), "Odin & friends"), find_title(collections.array_alloc_slice(&items), "MDN"), find_title(collections.array_alloc_slice(&items), "Example")
+	bar, docs, odin, mdn, ex := find_title(collections.array_to_slice(&items), "Bookmarks bar"), find_title(collections.array_to_slice(&items), "Docs"), find_title(collections.array_to_slice(&items), "Odin & friends"), find_title(collections.array_to_slice(&items), "MDN"), find_title(collections.array_to_slice(&items), "Example")
 	testing.expect(t, bar >= 0 && docs >= 0 && odin >= 0 && mdn >= 0 && ex >= 0)
 	if bar < 0 || docs < 0 || odin < 0 || mdn < 0 || ex < 0 { return }
 	testing.expect(t, items.data[bar].folder && items.data[docs].folder)
@@ -69,7 +69,7 @@ bookmarks_round_trip_and_merge :: proc(t: ^testing.T) {
 	defer bookmarks_list_destroy(&items)
 	next: u64
 	_, _ = bookmarks_import(&items, &next, CHROME_EXPORT, 0, 1_700_000_300_000)   // (the file keeps seconds)
-	text := bookmarks_serialize(collections.array_alloc_slice(&items))
+	text := bookmarks_serialize(collections.array_to_slice(&items))
 	testing.expect(t, strings.has_prefix(text, "<!DOCTYPE NETSCAPE-Bookmark-file-1>"))
 	testing.expect(t, strings.contains(text, `HREF="https://example.com/a?x=1&amp;y=2"`))
 	back: collections.Array(Bookmark)
@@ -79,7 +79,7 @@ bookmarks_round_trip_and_merge :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, n, 3)
 	testing.expect_value(t, back.count, items.count)
-	for b, i in collections.array_alloc_slice(&items) {
+	for b, i in collections.array_to_slice(&items) {
 		testing.expect_value(t, back.data[i].title, b.title)
 		testing.expect_value(t, back.data[i].url, b.url)
 		testing.expect_value(t, back.data[i].folder, b.folder)
@@ -99,15 +99,15 @@ bookmarks_remove_and_move :: proc(t: ^testing.T) {
 	defer bookmarks_list_destroy(&items)
 	next: u64
 	_, _ = bookmarks_import(&items, &next, CHROME_EXPORT, 0, 42)
-	bar := items.data[find_title(collections.array_alloc_slice(&items), "Bookmarks bar")].id
-	docs := items.data[find_title(collections.array_alloc_slice(&items), "Docs")].id
-	ex := items.data[find_title(collections.array_alloc_slice(&items), "Example")].id
+	bar := items.data[find_title(collections.array_to_slice(&items), "Bookmarks bar")].id
+	docs := items.data[find_title(collections.array_to_slice(&items), "Docs")].id
+	ex := items.data[find_title(collections.array_to_slice(&items), "Example")].id
 	testing.expect(t, !bookmark_move_into(&items, bar, docs), "into its own folder")
 	testing.expect(t, bookmark_move_into(&items, ex, docs))
-	testing.expect_value(t, items.data[bookmark_index(collections.array_alloc_slice(&items), ex)].parent, docs)
+	testing.expect_value(t, items.data[bookmark_index(collections.array_to_slice(&items), ex)].parent, docs)
 	testing.expect(t, bookmark_shift(&items, ex, -1))   // before MDN in Docs
-	mdn := find_title(collections.array_alloc_slice(&items), "MDN")
-	testing.expect(t, bookmark_index(collections.array_alloc_slice(&items), ex) < mdn)
+	mdn := find_title(collections.array_to_slice(&items), "MDN")
+	testing.expect(t, bookmark_index(collections.array_to_slice(&items), ex) < mdn)
 	testing.expect(t, !bookmark_shift(&items, ex, -1), "the first of its folder")
 	testing.expect_value(t, bookmark_remove(&items, bar), 5)
 	testing.expect_value(t, items.count, 0)
@@ -121,16 +121,16 @@ bookmarks_bar_folder_is_kept_and_merged :: proc(t: ^testing.T) {
 	next, bar: u64
 	_, ok := bookmarks_import(&items, &next, CHROME_EXPORT, 0, 1_700_000_300_000, &bar)
 	testing.expect(t, ok)
-	testing.expect_value(t, bar, items.data[find_title(collections.array_alloc_slice(&items), "Bookmarks bar")].id)
-	text := bookmarks_serialize(collections.array_alloc_slice(&items), bar)
+	testing.expect_value(t, bar, items.data[find_title(collections.array_to_slice(&items), "Bookmarks bar")].id)
+	text := bookmarks_serialize(collections.array_to_slice(&items), bar)
 	testing.expect(t, strings.contains(text, `PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>`), text)
 	// Firefox's bar, under another name: its bookmarks go into ours
 	firefox := `<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks Toolbar</H3><DL><p><DT><A HREF="https://kernel.org/">Kernel</A></DL><p></DL><p>`
 	n, fok := bookmarks_import(&items, &next, firefox, 0, 0, &bar)
 	testing.expect(t, fok)
 	testing.expect_value(t, n, 1)
-	testing.expect_value(t, find_title(collections.array_alloc_slice(&items), "Bookmarks Toolbar"), -1)
-	testing.expect_value(t, items.data[find_title(collections.array_alloc_slice(&items), "Kernel")].parent, bar)
+	testing.expect_value(t, find_title(collections.array_to_slice(&items), "Bookmarks Toolbar"), -1)
+	testing.expect_value(t, items.data[find_title(collections.array_to_slice(&items), "Kernel")].parent, bar)
 }
 
 // A bookmark moved to a place among its folder's children.
@@ -144,24 +144,24 @@ bookmarks_move_to_a_place :: proc(t: ^testing.T) {
 	f := bookmark_add(&items, &next, 0, "f", "", true, 0)
 	c := bookmark_add(&items, &next, f, "c", "https://c.example/", false, 0)
 	order :: proc(items: []Bookmark, parent: u64) -> []u64 {
-		out := collections.array_alloc_make(context.temp_allocator, u64, 0)
-		for x in items { if x.parent == parent { collections.array_alloc_append(&out, x.id) } }
-		return collections.array_alloc_slice(&out)
+		out := collections.array_make(u64, 0, context.temp_allocator)
+		for x in items { if x.parent == parent { collections.array_append(&out, x.id) } }
+		return collections.array_to_slice(&out)
 	}
 	testing.expect(t, bookmark_move_to(&items, a, 0, 2))   // after b and f
-	o := order(collections.array_alloc_slice(&items), 0)
-	testing.expectf(t, len(o) == 3 && o[0] == b && o[1] == f && o[2] == a, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o)))))
+	o := order(collections.array_to_slice(&items), 0)
+	testing.expectf(t, len(o) == 3 && o[0] == b && o[1] == f && o[2] == a, "{}", fmt.temp("[len={}]", len(o)))
 	testing.expect(t, bookmark_move_to(&items, b, f, 0))   // into f, first
-	o = order(collections.array_alloc_slice(&items), f)
-	testing.expectf(t, len(o) == 2 && o[0] == b && o[1] == c, "%v", fmt.value(fmt.printf_alloc(context.temp_allocator, "[len=%d]", fmt.value(len(o)))))
+	o = order(collections.array_to_slice(&items), f)
+	testing.expectf(t, len(o) == 2 && o[0] == b && o[1] == c, "{}", fmt.temp("[len={}]", len(o)))
 	testing.expect(t, !bookmark_move_to(&items, f, f, 0), "not into itself")
 }
 
 // Store lifecycle without browser.App: add, save, reload, notify callback, and unreadable file quarantine.
 @(test)
 bookmarks_store_lifecycle :: proc(t: ^testing.T) {
-	dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/profile_bms_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(dir)
+	dir := (strings.concatenate([]string{"build/tmp/profile_bms_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
 
 	notified := 0
@@ -184,17 +184,17 @@ bookmarks_store_lifecycle :: proc(t: ^testing.T) {
 	bookmarks_init(&reloaded, h)
 	defer bookmarks_shutdown(&reloaded)
 	testing.expect(t, reloaded.toolbar != 0)
-	testing.expect(t, bookmark_of_url(collections.array_alloc_slice(&reloaded.items), "https://example.org/") >= 0)
+	testing.expect(t, bookmark_of_url(collections.array_to_slice(&reloaded.items), "https://example.org/") >= 0)
 
 	// Unreadable file is moved aside to bookmarks.html.bad once.
-	bad_dir := (strings.concatenate(context.temp_allocator, []string{"build/tmp/profile_bms_bad_", base.unique_name(context.temp_allocator)}) or_else "")
-	_ = os.make_directory_all_err(bad_dir)
+	bad_dir := (strings.concatenate([]string{"build/tmp/profile_bms_bad_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(bad_dir)
 	defer base.remove_tree(bad_dir)
-	bad_path := (strings.concatenate(context.temp_allocator, []string{bad_dir, "/", BOOKMARKS_FILE}) or_else "")
+	bad_path := (strings.concatenate([]string{bad_dir, "/", BOOKMARKS_FILE}, context.temp_allocator) or_else "")
 	_ = os.write_entire_file(bad_path, transmute([]byte)string("not bookmarks"))
 	b2: Bookmarks
 	bookmarks_init(&b2, Store_Host{dir = bad_dir, persist = true})
 	defer bookmarks_shutdown(&b2)
 	testing.expect(t, !b2.unreadable)
-	testing.expect(t, os.path_exists((strings.concatenate(context.temp_allocator, []string{bad_path, ".bad"}) or_else "")))
+	testing.expect(t, os.exists((strings.concatenate([]string{bad_path, ".bad"}, context.temp_allocator) or_else "")))
 }

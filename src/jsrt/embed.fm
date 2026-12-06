@@ -54,7 +54,7 @@ mem_free_all_scratch :: proc(rt: ^Runtime) {
 	// (free_all would give the arena's block back to the host heap and the next host call would allocate and
 	// clear a new one: the outermost call of a page's event costs a 64 KiB memset)
 	a := &rt.scratch
-	os.growing_arena_free_all(a)
+	mem.clear(a)
 	
 }
 

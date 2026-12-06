@@ -53,7 +53,7 @@ History_View :: struct {
 	ids:         collections.Array(u64),
 	labels:      collections.Array(string),
 	selectable:  collections.Array(bool),
-	text:        strings.Allocator_Builder,   // the model's strings (day headings, labels)
+	text:        strings.Builder,   // the model's strings (day headings, labels)
 	model_serial: u64,
 	model_query: string,            // owned
 	model_valid: bool,
@@ -65,15 +65,15 @@ History_View :: struct {
 
 
 // A window's back/forward button held down (Window_Own.nav_press): a long press opens the menu.
-Nav_Press :: struct { key: ui.Key, at: time.Tick, opened: bool }
+Nav_Press :: struct { key: ui.Key, at: time.Monotonic_Instant, opened: bool }
 
 history_ui_destroy :: proc() {
 	ui.line_edit_destroy(&the_app.hview.search)
 	ui.vlist_destroy(&the_app.hview.list)
 	history_rows_free()
-	collections.array_alloc_destroy(&the_app.hview.rows); collections.array_alloc_destroy(&the_app.hview.ids); collections.array_alloc_destroy(&the_app.hview.labels); collections.array_alloc_destroy(&the_app.hview.selectable)
-	strings.allocator_builder_destroy(&the_app.hview.text)
-	memory.allocator_free_string(context.allocator, the_app.hview.model_query)
+	collections.destroy(&the_app.hview.rows); collections.destroy(&the_app.hview.ids); collections.destroy(&the_app.hview.labels); collections.destroy(&the_app.hview.selectable)
+	strings.destroy(&the_app.hview.text)
+	memory.free(the_app.hview.model_query, context.allocator)
 	the_app.hview = {}
 	history_tree_destroy()
 }
@@ -87,8 +87,8 @@ show_history :: proc(app: ^App, t: ^Tab, address := HISTORY_URL) {
 	layout_reset(&t.layout)
 	t.scroll_target = base.NIL_HANDLE
 	console_reset(t)
-	memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, address)
-	memory.allocator_free_string(context.allocator, t.title); t.title = strings.clone_or_empty(context.allocator, "History")
+	memory.free(t.url, context.allocator); t.url = (strings.clone(address, context.allocator) or_else "")
+	memory.free(t.title, context.allocator); t.title = (strings.clone("History", context.allocator) or_else "")
 	set_status(t, HISTORY_URL)
 	if address == HISTORY_URL + "#tree" { app.hview.mode = 1 }
 	page.session_set_title(&t.session, "History")
@@ -107,7 +107,7 @@ open_history :: proc(app: ^App, from: ^Tab, tree: bool) {
 			app.hview.keep_tree = false
 			tab_reveal(app, x)
 			a := tree ? HISTORY_URL + "#tree" : HISTORY_URL
-			if x.url != a { memory.allocator_free_string(context.allocator, x.url); x.url = strings.clone_or_empty(context.allocator, a) }
+			if x.url != a { memory.free(x.url, context.allocator); x.url = (strings.clone(a, context.allocator) or_else "") }
 			return
 		}
 	}
@@ -140,12 +140,12 @@ nav_history_button :: proc(app: ^App, t: ^Tab, id, glyph, tooltip: string, enabl
 		tip(sig, tooltip)
 	}
 	if sig.box == nil { return }
-	key := fmt.printf_alloc(context.temp_allocator, "%s_menu_%x", fmt.value(id), fmt.value(u64(sig.box.parent.key)))
+	key := fmt.temp("{}_menu_{:x}", id, u64(sig.box.parent.key))
 	open := false
 	nav_press := &window_own(app).nav_press
-	if sig.pressed { nav_press^ = {key = sig.box.key, at = os.tick_now()} }
+	if sig.pressed { nav_press^ = {key = sig.box.key, at = time.monotonic_now()} }
 	if sig.dragging && nav_press.key == sig.box.key && !nav_press.opened {
-		if f64(time.duration_milliseconds(os.tick_since(nav_press.at))) >= app.hcfg.long_press_ms {
+		if f64(time.duration_milliseconds(time.monotonic_since(nav_press.at))) >= app.hcfg.long_press_ms {
 			nav_press.opened = true
 			open = true
 		} else {
@@ -179,10 +179,10 @@ entry_label :: proc(e: ^page.History_Entry) -> string {
 
 // "###" ends a label for the toolkit: keep it out of what a page chose.
 safe_label :: proc(s: string, max_runes := SAFE_LABEL_MAX_RUNES) -> string {
-	out, _ := strings.replace_all(context.temp_allocator, s, "#", "\u2009#")   // (a thin space breaks "###")
+	out, _ := strings.replace_all(s, "#", "\u2009#", context.temp_allocator)   // (a thin space breaks "###")
 	n := 0
 	for _, i in out {
-		if n == max_runes { return (strings.concatenate(context.temp_allocator, []string{out[:i], "\u2026"}) or_else "") }
+		if n == max_runes { return (strings.concatenate([]string{out[:i], "\u2026"}, context.temp_allocator) or_else "") }
 		n += 1
 	}
 	return out
@@ -203,13 +203,13 @@ nav_history_items :: proc(app: ^App, t: ^Tab, dir: int) {
 		e := page.session_peek(sh, d)
 		if e == nil { break }
 		shown += 1
-		sig := ui.menu_item(fmt.printf_alloc(context.temp_allocator, "%s###hm_%d", fmt.value(safe_label(entry_label(e))), fmt.value(e.id)), icon = lucide.GLOBE)
+		sig := ui.menu_item(fmt.temp("{}###hm_{}", safe_label(entry_label(e)), e.id), icon = lucide.GLOBE)
 		if e.icon != "" && sig.box != nil {
 			ui.push_parent(sig.box)
 			addr := ui.frame_new(string)
-			addr^ = strings.clone_or_empty(ui.frame_allocator(), e.icon)
+			addr^ = (strings.clone(e.icon, ui.frame_allocator()) or_else "")
 			ui.next({fixed_x = em * 0.6, fixed_y = 0, width = ui.px(em * 1.5), height = ui.pct(1)})
-			ui.custom(fmt.printf_alloc(context.temp_allocator, "###hmi_%d", fmt.value(e.id)), entry_icon_draw, addr)
+			ui.custom(fmt.temp("###hmi_{}", e.id), entry_icon_draw, addr)
 			ui.pop_parent()
 		}
 		if sig.clicked { ui.menu_close(); go_entry(app, t, e); return }   // (an entry of the tab: go_history counts its frames' steps too)
@@ -268,9 +268,9 @@ local_midnight :: proc(unix_ms: i64) -> i64 {
 
 day_heading :: proc(lt: Local_Time, today, yesterday: int, allocator: Allocator = context.temp_allocator) -> string {
 	key := lt.year * 10000 + lt.month * 100 + lt.day
-	date := fmt.printf_alloc(allocator, "%s %d %s %d", fmt.value(WEEKDAYS[clamp(lt.weekday, 0, 6)]), fmt.value(lt.day), fmt.value(MONTHS[clamp(lt.month - 1, 0, 11)]), fmt.value(lt.year))
-	if key == today { return fmt.printf_alloc(allocator, "Today \u2014 %s", fmt.value(date)) }
-	if key == yesterday { return fmt.printf_alloc(allocator, "Yesterday \u2014 %s", fmt.value(date)) }
+	date := fmt.to_string("{} {} {} {}", WEEKDAYS[clamp(lt.weekday, 0, 6)], lt.day, MONTHS[clamp(lt.month - 1, 0, 11)], lt.year, allocator = allocator)
+	if key == today { return fmt.to_string("Today \u2014 {}", date, allocator = allocator) }
+	if key == yesterday { return fmt.to_string("Yesterday \u2014 {}", date, allocator = allocator) }
 	return date
 }
 
@@ -278,7 +278,7 @@ day_heading :: proc(lt: Local_Time, today, yesterday: int, allocator: Allocator 
 // about:history
 
 @(private = "file")
-now_unix_ms :: proc() -> i64 { return (time.now())._nsec / 1_000_000 }
+now_unix_ms :: proc() -> i64 { return i64(i128(time.instant_now()) / 1_000_000) }
 
 @(private = "file")
 history_model :: proc(app: ^App, query: string) {
@@ -286,10 +286,10 @@ history_model :: proc(app: ^App, query: string) {
 	if v.model_valid && v.model_serial == app.ghist.serial && v.model_query == query { return }
 	v.model_valid, v.model_serial = true, app.ghist.serial
 	history_rows_free()
-	memory.allocator_free_string(context.allocator, v.model_query)
-	v.model_query = strings.clone_or_empty(context.allocator, query)
-	collections.array_alloc_clear(&v.rows); collections.array_alloc_clear(&v.ids); collections.array_alloc_clear(&v.labels); collections.array_alloc_clear(&v.selectable)
-	strings.allocator_builder_clear(&v.text)
+	memory.free(v.model_query, context.allocator)
+	v.model_query = (strings.clone(query, context.allocator) or_else "")
+	collections.clear(&v.rows); collections.clear(&v.ids); collections.clear(&v.labels); collections.clear(&v.selectable)
+	strings.clear(&v.text)
 	now := now_unix_ms()
 	tl := local_time(now)
 	yl := local_time(local_midnight(now) - 1000)
@@ -298,7 +298,7 @@ history_model :: proc(app: ^App, query: string) {
 	// [day_lo, day_hi): the local day of the last heading. The time zone is asked only when a visit leaves it (a few
 	// times per model, not once per visit: it is a call to the system's calendar).
 	day_lo, day_hi: i64 = 1, 0
-	for i in history_search(collections.array_alloc_slice(&app.ghist.visits), query) {
+	for i in history_search(collections.to_slice(&app.ghist.visits), query) {
 		vis := app.ghist.visits.data[i]
 		if vis.at_ms < day_lo || vis.at_ms >= day_hi {
 			lt := local_time(vis.at_ms)
@@ -308,22 +308,22 @@ history_model :: proc(app: ^App, query: string) {
 			key := lt.year * 10000 + lt.month * 100 + lt.day
 			if key != last_day {
 				last_day = key
-				collections.array_alloc_append(&v.rows, History_Row{kind = .Day, day = strings.clone_or_empty(context.allocator, day_heading(lt, today, yesterday))})
-				collections.array_alloc_append(&v.ids, u64(key) | 1 << 63)
-				collections.array_alloc_append(&v.labels, "")
-				collections.array_alloc_append(&v.selectable, false)
+				collections.append(&v.rows, History_Row{kind = .Day, day = (strings.clone(day_heading(lt, today, yesterday), context.allocator) or_else "")})
+				collections.append(&v.ids, u64(key) | 1 << 63)
+				collections.append(&v.labels, "")
+				collections.append(&v.selectable, false)
 			}
 		}
-		collections.array_alloc_append(&v.rows, History_Row{kind = .Visit, visit = i})
-		collections.array_alloc_append(&v.ids, vis.id)
-		collections.array_alloc_append(&v.labels, vis.title != "" ? vis.title : vis.url)
-		collections.array_alloc_append(&v.selectable, true)
+		collections.append(&v.rows, History_Row{kind = .Visit, visit = i})
+		collections.append(&v.ids, vis.id)
+		collections.append(&v.labels, vis.title != "" ? vis.title : vis.url)
+		collections.append(&v.selectable, true)
 	}
 }
 
 @(private = "file")
 history_rows_free :: proc() {
-	for r in collections.array_alloc_slice(&the_app.hview.rows) { if r.kind == .Day { memory.allocator_free_string(context.allocator, r.day) } }
+	for r in collections.to_slice(&the_app.hview.rows) { if r.kind == .Day { memory.free(r.day, context.allocator) } }
 }
 
 history_page :: proc(app: ^App, t: ^Tab) {
@@ -344,7 +344,7 @@ history_page :: proc(app: ^App, t: ^Tab) {
 				if ui.segmented("###h_mode", labels, &app.hview.mode) {
 					// the address says which part is shown (a reload keeps it)
 					a := app.hview.mode == 1 ? HISTORY_URL + "#tree" : HISTORY_URL
-					memory.allocator_free_string(context.allocator, t.url); t.url = strings.clone_or_empty(context.allocator, a)
+					memory.free(t.url, context.allocator); t.url = (strings.clone(a, context.allocator) or_else "")
 					page.session_replace(&t.session, a, set_state = false)
 					sync_history(app, t)
 				}
@@ -369,7 +369,7 @@ browsing_toolbar :: proc(app: ^App, t: ^Tab) {
 	ui.space(ui.CONTROL_GAP)
 	// (ui.button's widget itself: the menu opens under the button's rectangle)
 	b := ui.button("###h_delete", "Delete\u2026", lucide.TRASH_2, {icon_font = app.lucide, intent = .Danger})
-	key := fmt.printf_alloc(context.temp_allocator, "h_delete_menu_%x", fmt.value(u64(b.box.parent.key)))
+	key := fmt.temp("h_delete_menu_{:x}", u64(b.box.parent.key))
 	if b.clicked { ui.menu_open(key, b.box.rect, b.box.key) }
 	if ui.menu(key) {
 		now := now_unix_ms()
@@ -383,14 +383,14 @@ browsing_toolbar :: proc(app: ^App, t: ^Tab) {
 	ui.space(ui.CONTROL_GAP)
 	if ui.tags("weak") {
 		ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
-		state := app.hcfg.global ? fmt.printf_alloc(context.temp_allocator, "%d visits", fmt.value(len(app.ghist.visits))) : "not recording (history.global.enabled)"
-		ui.label(fmt.printf_alloc(context.temp_allocator, "%s###h_count", fmt.value(state)))
+		state := app.hcfg.global ? fmt.temp("{} visits", len(app.ghist.visits)) : "not recording (history.global.enabled)"
+		ui.label(fmt.temp("{}###h_count", state))
 	}
 }
 
 @(private = "file")
 visit_open :: proc(app: ^App, t: ^Tab, address: string, new_tab: bool) {
-	a := strings.clone_or_empty(context.temp_allocator, address)
+	a := (strings.clone(address, context.temp_allocator) or_else "")
 	if new_tab { tab_open(app, a, origin = .Replay) } else { navigate(app, t, a, origin = .Replay) }
 }
 
@@ -401,7 +401,7 @@ browsing_list :: proc(app: ^App, t: ^Tab) {
 	if query != app.hview.model_query { ui.list_select(&app.hview.list.list, -1); ui.vlist_scroll_to(&app.hview.list, 0) }
 	history_model(app, query)
 	delete_id: u64
-	if rows, ok := ui.vlist("###h_list", &app.hview.list, collections.array_alloc_slice(&app.hview.ids), collections.array_alloc_slice(&app.hview.labels), collections.array_alloc_slice(&app.hview.selectable)); ok {
+	if rows, ok := ui.vlist("###h_list", &app.hview.list, collections.to_slice(&app.hview.ids), collections.to_slice(&app.hview.labels), collections.to_slice(&app.hview.selectable)); ok {
 		for i in rows.first ..< rows.last {
 			r := app.hview.rows.data[i]
 			switch r.kind {
@@ -412,7 +412,7 @@ browsing_list :: proc(app: ^App, t: ^Tab) {
 					ui.space(ui.PAGE_MARGIN)
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1)})
-						ui.label(fmt.printf_alloc(context.temp_allocator, "%s###hd_%d", fmt.value(r.day), fmt.value(i)))
+						ui.label(fmt.temp("{}###hd_{}", r.day, i))
 					}
 				}
 			case .Visit:
@@ -426,24 +426,24 @@ browsing_list :: proc(app: ^App, t: ^Tab) {
 					ui.next({width = ui.px(em * 1.6), height = ui.pct(1)})
 					if vis.icon != "" {
 						addr := ui.frame_new(string)
-						addr^ = strings.clone_or_empty(ui.frame_allocator(), vis.icon)
-						ui.custom(fmt.printf_alloc(context.temp_allocator, "###hi_%d", fmt.value(vis.id)), entry_icon_draw, addr)
+						addr^ = (strings.clone(vis.icon, ui.frame_allocator()) or_else "")
+						ui.custom(fmt.temp("###hi_{}", vis.id), entry_icon_draw, addr)
 					} else { ui.spacer(ui.px(em * 1.6)) }
 					ui.space(ui.ICON_GAP)
 					lt := local_time(vis.at_ms)
 					if ui.tags("weak") {
 						ui.next({width = ui.px(em * 3.6), height = ui.pct(1)})
-						ui.label(fmt.printf_alloc(context.temp_allocator, "%02d:%02d###ht_%d", fmt.value(lt.hour), fmt.value(lt.minute), fmt.value(vis.id)))
+						ui.label(fmt.temp("{:02d}:{:02d}###ht_{}", lt.hour, lt.minute, vis.id))
 					}
 					ui.next({width = ui.pct(0.45), height = ui.pct(1)})
-					ui.label(fmt.printf_alloc(context.temp_allocator, "%s###hn_%d", fmt.value(safe_label(vis.title != "" ? vis.title : default_tab_title(vis.url), 120)), fmt.value(vis.id)))
+					ui.label(fmt.temp("{}###hn_{}", safe_label(vis.title != "" ? vis.title : default_tab_title(vis.url), 120), vis.id))
 					ui.space(ui.ITEM_GAP)
 					if ui.tags("weak") {
 						ui.next({width = ui.fill(), height = ui.pct(1)})
-						ui.label(fmt.printf_alloc(context.temp_allocator, "%s###hu_%d", fmt.value(safe_label(vis.url, 160)), fmt.value(vis.id)))
+						ui.label(fmt.temp("{}###hu_{}", safe_label(vis.url, 160), vis.id))
 					}
 					// the cross: shown on the row under the pointer (or the active one), red under the pointer itself
-					if remove_cross(fmt.printf_alloc(context.temp_allocator, "###hx_%d", fmt.value(vis.id)), row_hot, em, "Remove this visit").clicked { delete_id = vis.id }
+					if remove_cross(fmt.temp("###hx_{}", vis.id), row_hot, em, "Remove this visit").clicked { delete_id = vis.id }
 					ui.space(ui.PAGE_MARGIN)
 				}
 				if row.clicked { visit_open(app, t, vis.url, .Ctrl in row.mods); return }
@@ -480,9 +480,9 @@ row_menu :: proc(app: ^App, t: ^Tab) {
 @(private = "file")
 row_menu_items :: proc(app: ^App, t: ^Tab) {
 	at := -1
-	for v, i in collections.array_alloc_slice(&app.ghist.visits) { if v.id == app.hview.menu_visit { at = i; break } }
+	for v, i in collections.to_slice(&app.ghist.visits) { if v.id == app.hview.menu_visit { at = i; break } }
 	if at < 0 { ui.menu_close(); return }
-	address := strings.clone_or_empty(context.temp_allocator, app.ghist.visits.data[at].url)
+	address := (strings.clone(app.ghist.visits.data[at].url, context.temp_allocator) or_else "")
 	if ui.menu_item("Open", icon = lucide.EXTERNAL_LINK).clicked { ui.menu_close(); visit_open(app, t, address, false); return }
 	if ui.menu_item("Open in a new tab", icon = lucide.EXTERNAL_LINK).clicked { ui.menu_close(); visit_open(app, t, address, true); return }
 	if ui.menu_item("Copy address", icon = lucide.COPY).clicked { clip_set(address); ui.menu_close() }
@@ -495,10 +495,10 @@ row_menu_items :: proc(app: ^App, t: ^Tab) {
 		return s
 	}
 	if h := host_of(address); h != "" {
-		if ui.menu_item(fmt.printf_alloc(context.temp_allocator, "Delete every visit of %s###h_del_host", fmt.value(safe_label(h))), icon = lucide.TRASH_2).clicked {
-			ids := collections.array_alloc_make(context.temp_allocator, u64, 0)
-			for v in collections.array_alloc_slice(&app.ghist.visits) { if host_of(v.url) == h { collections.array_alloc_append(&ids, v.id) } }
-			global_history_remove(app, collections.array_alloc_slice(&ids))
+		if ui.menu_item(fmt.temp("Delete every visit of {}###h_del_host", safe_label(h)), icon = lucide.TRASH_2).clicked {
+			ids := collections.array_make(u64, 0, context.temp_allocator)
+			for v in collections.to_slice(&app.ghist.visits) { if host_of(v.url) == h { collections.append(&ids, v.id) } }
+			global_history_remove(app, collections.to_slice(&ids))
 			ui.menu_close()
 		}
 	}
@@ -510,11 +510,11 @@ row_menu_items :: proc(app: ^App, t: ^Tab) {
 @(private = "file")
 tree_toolbar :: proc(app: ^App, t: ^Tab) {
 	em := ui.font_size()
-	names := collections.array_alloc_make(context.temp_allocator, string, 0)
+	names := collections.array_make(string, 0, context.temp_allocator)
 	sel := 0
 	all := tabs_all(app)
 	for x, i in all {
-		collections.array_alloc_append(&names, fmt.printf_alloc(context.temp_allocator, "%d. %s", fmt.value(i + 1), fmt.value(safe_label(x.title, 40))))
+		collections.append(&names, fmt.temp("{}. {}", i + 1, safe_label(x.title, 40)))
 		if x.id == app.hview.tree_tab { sel = i }
 	}
 	if ui.tags("weak") {
@@ -523,7 +523,7 @@ tree_toolbar :: proc(app: ^App, t: ^Tab) {
 	}
 	ui.space(ui.CONTROL_GAP)
 	ui.next({width = ui.px(em * 13), height = ui.px(ui.dense(em * 2))})
-	if ui.dropdown("###h_tab", collections.array_alloc_slice(&names), &sel) && sel < len(all) { app.hview.tree_tab = all[sel].id }
+	if ui.dropdown("###h_tab", collections.to_slice(&names), &sel) && sel < len(all) { app.hview.tree_tab = all[sel].id }
 	ui.space(ui.ITEM_GAP)
 	history_tree_toolbar(app)   // history_tree.odin: the layout switch
 	ui.spacer(ui.fill())
@@ -531,7 +531,7 @@ tree_toolbar :: proc(app: ^App, t: ^Tab) {
 	if tt != nil {
 		if ui.tags("weak") {
 			ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
-			ui.label(fmt.printf_alloc(context.temp_allocator, "%d entries \u00b7 %d on the path \u00b7 %d cached###h_tree_count", fmt.value(tt.session.count), fmt.value(page.session_length(&tt.session)), fmt.value(bfcache_count(app, tt))))
+			ui.label(fmt.temp("{} entries \u00b7 {} on the path \u00b7 {} cached###h_tree_count", tt.session.count, page.session_length(&tt.session), bfcache_count(app, tt)))
 		}
 	}
 }
@@ -541,25 +541,25 @@ tree_toolbar :: proc(app: ^App, t: ^Tab) {
 Tree_Place :: struct { entry: ^page.History_Entry, col, row: int, parent: int }
 
 tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.temp_allocator) -> (places: []Tree_Place, rows: int, cols: int) {
-	out := collections.array_alloc_make(allocator, Tree_Place, int(sh.count))
-	if sh.root == nil { return collections.array_alloc_slice(&out), 0, 0 }
+	out := collections.array_make(Tree_Place, int(sh.count), allocator)
+	if sh.root == nil { return collections.to_slice(&out), 0, 0 }
 	next_row := 0
 	Item :: struct { e: ^page.History_Entry, col, parent: int, row: int }
-	stack := collections.array_alloc_make(context.temp_allocator, Item, 0)
-	for i := len(sh.root.children) - 1; i >= 0; i -= 1 { collections.array_alloc_append(&stack, Item{sh.root.children.data[i], 0, -1, -1}) }
+	stack := collections.array_make(Item, 0, context.temp_allocator)
+	for i := len(sh.root.children) - 1; i >= 0; i -= 1 { collections.append(&stack, Item{sh.root.children.data[i], 0, -1, -1}) }
 	for stack.count > 0 {
-		it := collections.array_alloc_pop_or_zero(&stack)
+		it := (collections.pop(&stack) or_else {})
 		row := it.row
 		if row < 0 { row = next_row; next_row += 1 }
 		idx := out.count
-		collections.array_alloc_append(&out, Tree_Place{entry = it.e, col = it.col, row = row, parent = it.parent})
+		collections.append(&out, Tree_Place{entry = it.e, col = it.col, row = row, parent = it.parent})
 		cols = max(cols, it.col + 1)
 		// first child on this row; the others each on a fresh row, in their order (pushed in reverse)
 		for k := len(it.e.children) - 1; k >= 0; k -= 1 {
-			collections.array_alloc_append(&stack, Item{it.e.children.data[k], it.col + 1, idx, k == 0 ? row : -1})
+			collections.append(&stack, Item{it.e.children.data[k], it.col + 1, idx, k == 0 ? row : -1})
 		}
 	}
-	return collections.array_alloc_slice(&out), next_row, cols
+	return collections.to_slice(&out), next_row, cols
 }
 
 @(private = "file")
@@ -583,7 +583,7 @@ address_host :: proc(a: string) -> string {
 
 bfcache_count :: proc(app: ^App, t: ^Tab) -> int {
 	n := 0
-	for e in collections.array_alloc_slice(&app.bf.entries) { if e.tab == t.id { n += 1 } }
+	for e in collections.to_slice(&app.bf.entries) { if e.tab == t.id { n += 1 } }
 	return n
 }
 

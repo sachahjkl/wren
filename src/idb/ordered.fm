@@ -34,13 +34,13 @@ Pos :: struct { block, index: int }
 
 ordered_init :: proc(o: ^Ordered, allocator: Allocator, borrow: bool = false) {
 	o^ = {allocator = allocator, borrow = borrow}
-	o.blocks = collections.array_alloc_make(allocator, ^Block, 0)
+	o.blocks = collections.array_make(^Block, 0, allocator)
 }
 
 // Frees keys and blocks (not the values).
 ordered_destroy :: proc(o: ^Ordered) {
 	ordered_clear(o)
-	collections.array_alloc_destroy(&o.blocks)
+	collections.destroy(&o.blocks)
 	o^ = {}
 }
 
@@ -51,32 +51,32 @@ ordered_bulk_load :: proc(o: ^Ordered, keys: [][]byte, vals: []rawptr, take: boo
 	FILL :: BLOCK_MAX * 3 / 4
 	for i := 0; i < len(keys); i += FILL {
 		n := min(FILL, len(keys) - i)
-		b := memory.allocator_new(context.allocator, Block)
-		b.keys = collections.array_alloc_make(context.allocator, []byte, int(BLOCK_MAX))
-		b.vals = collections.array_alloc_make(context.allocator, rawptr, int(BLOCK_MAX))
+		b := (memory.new(Block, context.allocator) or_else nil)
+		b.keys = collections.array_make([]byte, int(BLOCK_MAX), context.allocator)
+		b.vals = collections.array_make(rawptr, int(BLOCK_MAX), context.allocator)
 		for j in 0 ..< n {
 			k := keys[i + j]
-			if !o.borrow && !take { c := memory.allocator_make_slice(context.allocator, byte, len(k)); copy(c, k); k = c }
-			collections.array_alloc_append(&b.keys, k)
-			collections.array_alloc_append(&b.vals, vals[i + j])
+			if !o.borrow && !take { c := (memory.make_slice(byte, len(k), context.allocator) or_else nil); copy(c, k); k = c }
+			collections.append(&b.keys, k)
+			collections.append(&b.vals, vals[i + j])
 		}
-		collections.array_alloc_append(&o.blocks, b)
+		collections.append(&o.blocks, b)
 	}
 	o.count += len(keys)
 }
 
 ordered_clear :: proc(o: ^Ordered) {
-	for b in collections.array_alloc_slice(&o.blocks) { block_free(o, b) }
-	collections.array_alloc_clear(&o.blocks)
+	for b in collections.to_slice(&o.blocks) { block_free(o, b) }
+	collections.clear(&o.blocks)
 	o.count = 0
 }
 
 @(private)
 block_free :: proc(o: ^Ordered, b: ^Block) {
-	if !o.borrow { for k in collections.array_alloc_slice(&b.keys) { memory.allocator_free_slice(o.allocator, k) } }
-	collections.array_alloc_destroy(&b.keys)
-	collections.array_alloc_destroy(&b.vals)
-	memory.allocator_free_ptr(o.allocator, b)
+	if !o.borrow { for k in collections.to_slice(&b.keys) { memory.free(k, o.allocator) } }
+	collections.destroy(&b.keys)
+	collections.destroy(&b.vals)
+	memory.free(b, o.allocator)
 }
 
 // First entry whose key is >= `key` (> with `strict`); the end when there is none.
@@ -138,10 +138,10 @@ ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, repl
 	_ctx_0 := context; _ctx_0.allocator = o.allocator; context = _ctx_0
 	p := ordered_seek(o, key)
 	if o.blocks.count == 0 {
-		b := memory.allocator_new(context.allocator, Block)
-		b.keys = collections.array_alloc_make(context.allocator, []byte, 0)
-		b.vals = collections.array_alloc_make(context.allocator, rawptr, 0)
-		collections.array_alloc_append(&o.blocks, b)
+		b := (memory.new(Block, context.allocator) or_else nil)
+		b.keys = collections.array_make([]byte, 0, context.allocator)
+		b.vals = collections.array_make(rawptr, 0, context.allocator)
+		collections.append(&o.blocks, b)
 		p = Pos{0, 0}
 	} else if p.block == o.blocks.count {
 		p = Pos{o.blocks.count - 1, o.blocks.data[o.blocks.count - 1].keys.count}   // past every key: the end of the last block
@@ -155,22 +155,22 @@ ordered_put :: proc(o: ^Ordered, key: []byte, val: rawptr) -> (old: rawptr, repl
 	}
 	owned := key
 	if !o.borrow {
-		owned = memory.allocator_make_slice(context.allocator, byte, len(key))
+		owned = (memory.make_slice(byte, len(key), context.allocator) or_else nil)
 		copy(owned, key)
 	}
-	collections.array_alloc_inject_at(&b.keys, p.index, owned)
-	collections.array_alloc_inject_at(&b.vals, p.index, val)
+	collections.insert(&b.keys, p.index, owned)
+	collections.insert(&b.vals, p.index, val)
 	o.count += 1
 	if b.keys.count > BLOCK_MAX {
 		half := b.keys.count / 2
-		nb := memory.allocator_new(context.allocator, Block)
-		nb.keys = collections.array_alloc_make(context.allocator, []byte, int(BLOCK_MAX))
-		nb.vals = collections.array_alloc_make(context.allocator, rawptr, int(BLOCK_MAX))
-		collections.array_alloc_append_slice(&nb.keys, collections.array_alloc_slice(&b.keys)[half:])
-		collections.array_alloc_append_slice(&nb.vals, collections.array_alloc_slice(&b.vals)[half:])
-		_ = collections.array_alloc_resize(&b.keys, half)
-		_ = collections.array_alloc_resize(&b.vals, half)
-		collections.array_alloc_inject_at(&o.blocks, p.block + 1, nb)
+		nb := (memory.new(Block, context.allocator) or_else nil)
+		nb.keys = collections.array_make([]byte, int(BLOCK_MAX), context.allocator)
+		nb.vals = collections.array_make(rawptr, int(BLOCK_MAX), context.allocator)
+		collections.append_slice(&nb.keys, collections.to_slice(&b.keys)[half:])
+		collections.append_slice(&nb.vals, collections.to_slice(&b.vals)[half:])
+		_ = collections.resize(&b.keys, half)
+		_ = collections.resize(&b.vals, half)
+		collections.insert(&o.blocks, p.block + 1, nb)
 	}
 	return nil, false
 }
@@ -181,13 +181,13 @@ ordered_delete :: proc(o: ^Ordered, key: []byte) -> (old: rawptr, found: bool) {
 	b := o.blocks.data[p.block]
 	if !bytes_equal(b.keys.data[p.index], key) { return nil, false }
 	old = b.vals.data[p.index]
-	if !o.borrow { memory.allocator_free_slice(o.allocator, b.keys.data[p.index]) }
-	collections.array_alloc_ordered_remove(&b.keys, p.index)
-	collections.array_alloc_ordered_remove(&b.vals, p.index)
+	if !o.borrow { memory.free(b.keys.data[p.index], o.allocator) }
+	collections.ordered_remove(&b.keys, p.index)
+	collections.ordered_remove(&b.vals, p.index)
 	o.count -= 1
 	if b.keys.count == 0 {
 		block_free(o, b)
-		collections.array_alloc_ordered_remove(&o.blocks, p.block)
+		collections.ordered_remove(&o.blocks, p.block)
 	}
 	return old, true
 }
@@ -197,9 +197,9 @@ ordered_check :: proc(o: ^Ordered) -> bool {
 	n := 0
 	prev: []byte
 	have := false
-	for b in collections.array_alloc_slice(&o.blocks) {
+	for b in collections.to_slice(&o.blocks) {
 		if b.keys.count == 0 || b.keys.count != b.vals.count || b.keys.count > BLOCK_MAX { return false }
-		for k in collections.array_alloc_slice(&b.keys) {
+		for k in collections.to_slice(&b.keys) {
 			if have && bytes_compare(prev, k) >= 0 { return false }
 			prev, have = k, true
 			n += 1
