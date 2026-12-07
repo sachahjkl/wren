@@ -6,7 +6,7 @@
 // -Code is the second step's code: the authenticator's (or the email's, for an account with email only). Without it,
 // probe asks for the code on its input when the account needs one (a new-device code is mailed at that moment).
 // The protocol is written here with std:encoding/json: this tool links none of the browser's packages (only the pin of
-// the helper, wb:vault/pin). release.fm: the helper's releases and Wren's pin (prepare, check-release, sign, pin, fetch).
+// the helper, wb:vault/pin). release module: the helper's releases and Wren's pin (prepare, check-release, sign, pin, fetch).
 #module vaulttool
 
 #import "std:encoding/json"
@@ -32,7 +32,7 @@ run :: proc(args: []string) -> int {
 	case "probe":
 		return probe(args[1:])
 	}
-	if code, known := run_release(args[0], args[1:]); known { return code }   // release.fm
+	if code, known := run_release(args[0], args[1:]); known { return code }   // release module
 	usage()
 	return 2
 }

@@ -6,7 +6,7 @@
 //   wrentool portability [-Target t] [-Only a,b] [-Csv f] [-Expect file]
 //   wrentool engine rx-diff [-Seed n] [-Fuzz n] [-NoC]
 //   wrentool desktop <program> [arguments]                  a command on a Windows desktop of its own
-//   wrentool trace start | stop [-Out file.etl] | cancel   a WPR recording with Wren's profile (trace.fm)
+// wrentool trace start | stop [-Out file.etl] | cancel a WPR recording with Wren's profile
 #module gen
 
 #import "std:encoding/json"
@@ -290,7 +290,7 @@ run_docs :: proc(args: []string) -> int {
 		collections.append_slice(&cmd, collections.to_slice(&pass))
 		return tooling.run({command = collections.to_slice(&cmd)})
 	}
-	return tool_run("src/tools/docsite", exe, {"src/base", "ext/gui_toolkit/src/site"}, collections.to_slice(&pass))   // (its pages are the toolkit's site package)
+	return tool_run("src/tools/docsite", exe, {"src/base", "ext/trame/src/site"}, collections.to_slice(&pass))   // (its pages are the toolkit's site package)
 }
 
 ////////////////////////////////
@@ -440,7 +440,7 @@ run_portability :: proc(args: []string) -> int {
 	check_target := toolbox.formula_target(tooling.flag(f, "-Target", PORTABILITY_TARGET))
 	packages := collections.array_make(string, 0, context.temp_allocator)
 	packages_under("src", &packages)
-	packages_under("ext/gui_toolkit", &packages)
+	packages_under("ext/trame", &packages)
 	only := tooling.flag_list(f, "-Only")
 	if path := tooling.flag(f, "-Expect"); path != "" {
 		data, _ := os.read_entire_file(path, context.temp_allocator)

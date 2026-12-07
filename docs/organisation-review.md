@@ -4,7 +4,7 @@ Date: 2026-11-12. Method: static review. Nothing was built or run. No file was c
 
 Sources: `AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, `docs/portability.md`, `docs/testing.md`,
 `docs/test-review.md`, the `import` lines of each package of `src`, `src/tools`, `api`, `native`, `tools`, `.github`,
-and `ext/gui_toolkit` at tag `v0.202.0`.
+and `ext/trame` at tag `v0.202.0`.
 
 Limits:
 
@@ -142,7 +142,7 @@ parameters. No new package takes `^App`.
 | `browser` | The composition root: `main`, `app_make`, `windows`, `chrome`, the tab strip and sidebar, `urlbar`, `status_bar`, `commands`, `palette`, `context_menu`, the prompts, `settings` | all of the above |
 
 The name `inspector` avoids a conflict with the toolkit's package `devtools`
-(`ext/gui_toolkit/src/devtools/devtools.odin:14`).
+(`ext/trame/src/devtools/devtools.odin:14`).
 
 Order. Odin has no cyclic imports, so a unit can leave only when it does not read `App`.
 
@@ -196,7 +196,7 @@ Proposal:
 
 - Keep way 1. Move `Profile_File` to the `profile` package of finding 2, then to the toolkit (finding 6): the
   toolkit's `store` package has the same design with a `Writer` for a file that the program formats
-  (`ext/gui_toolkit/src/store/store.odin:1-12`).
+  (`ext/trame/src/store/store.odin:1-12`).
 - Each file of the profile has one `Profile_File` and one owner. The six writes of the table use it.
 - `page` receives the writer from its embedder (`Storage_Manager` already takes the loop and the blocking pool).
 - Diagnostic outputs (`prof.odin`, `memcheck_report_*`, `remote_timeline.odin`) can stay as direct writes: a
@@ -278,7 +278,7 @@ Cost: 5 to 8 days. Start with the 73 calls that ask for 3 frames: each one hides
 
 ## 6. The toolkit: copies to remove, and systems to move
 
-`AGENTS.md` says: a system that more than one program will use moves to `gui_toolkit`.
+`AGENTS.md` says: a system that more than one program will use moves to `trame`.
 
 Wren has its own copy of what the toolkit has:
 
@@ -303,13 +303,13 @@ Wren holds systems that another program of the toolkit needs:
 | The poison allocator and the tracker | `src/base/poison.odin` | The toolkit has `arena` and `testkit` already. |
 
 A name conflict blocks the first row. The toolkit has packages named `host` and `base`
-(`ext/gui_toolkit/src/host/host.odin:31`, `src/base/perf.odin:3`), and Wren has `wb:host` and `wb:base`. The comment of
+(`ext/trame/src/host/host.odin:31`, `src/base/perf.odin:3`), and Wren has `wb:host` and `wb:base`. The comment of
 `src/config/config.odin` says that a package name is unique in a build. Rename the toolkit's window host first, for
 example to `tk_window_host`, then move Wren's loop under a name that says what it is, for example `tk_loop`.
 
 Alias packages: `src/config` (81 lines), `src/i18n` (16), `src/update` (23) and `src/tools/tooling` re-export a
 toolkit package. They exist so that callers keep `wb:` imports. `src/browser` imports the toolkit with the
-`toolkit:` collection, and `src/base` imports it with a relative path (`../../ext/gui_toolkit/src/arena`). Use one
+`toolkit:` collection, and `src/base` imports it with a relative path (`../../ext/trame/src/arena`). Use one
 way: the `toolkit:` collection in each package, and remove the alias packages. `AGENTS.md` asks for no
 compatibility layer.
 
@@ -395,7 +395,7 @@ Evidence:
 - Flags have two forms: `-Urls`, `-List`, `-Exe` in `wrentool` and `test_all`
   (`src/tools/wrentool/capture/sweep.odin:86-96`), and `--profile`, `--policy` in `wren`
   (`src/browser/main.odin:1741-1745`).
-- `test_all` is started with a long command (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all
+- `test_all` is started with a long command (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -out:build/test_all
   -keep-executable`). It imports `wb:tools/wrentool/builder`.
 - Versions are pinned in many places. Odin: 4 workflow files, `flake.nix:52`, `odin.version`, `README.md:256`,
   `CONTRIBUTING.md:76`. Rust 1.99.1: 3 workflow files and 4 cache keys. Wasmtime 49.0.3:

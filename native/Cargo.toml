@@ -7,9 +7,9 @@
 #   media         the image decoders (SVG, WebP, AVIF, colour management) and WOFF2: crate `wren_media`
 #   webgl         WebGL's device side (wgpu, naga): crate `wren_webgl`
 #   crypto        P-521 for crypto.subtle (RustCrypto): crate `wren_crypto`
-#   gt_text       the toolkit's native text backend (ext/gui_toolkit/native/text), feature `text`
-#   gt_a11y       the toolkit's accessibility adapter (ext/gui_toolkit/native/a11y), feature `a11y`
-# The toolkit's crates stay in the toolkit (its own Cargo.lock builds them alone into gt_text.lib / gt_a11y.lib for its
+#   trame_text       the toolkit's native text backend (ext/trame/native/text), feature `text`
+#   trame_a11y       the toolkit's accessibility adapter (ext/trame/native/a11y), feature `a11y`
+# The toolkit's crates stay in the toolkit (its own Cargo.lock builds them alone into trame_text.lib / trame_a11y.lib for its
 # examples); here they are path dependencies resolved by this workspace's Cargo.lock.
 #
 # Every dependency is pinned exactly (in the crates' Cargo.toml) and by Cargo.lock (SHA-256 of every crate); the build
@@ -59,7 +59,7 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.qcms]
 opt-level = 3
-# Keep opt-level = 3 on shaping/outlining (shared by gt_text and resvg 0.50) and Cranelift's hot frontend/regalloc; cranelift-codegen uses "s" to keep compile time fast without -O3 table bloat.
+# Keep opt-level = 3 on shaping/outlining (shared by trame_text and resvg 0.50) and Cranelift's hot frontend/regalloc; cranelift-codegen uses "s" to keep compile time fast without -O3 table bloat.
 [profile.release.package.harfrust]
 opt-level = 3
 [profile.release.package.skrifa]

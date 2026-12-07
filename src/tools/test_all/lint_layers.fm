@@ -10,7 +10,7 @@ fmt :: #import "std:format"
 // Two layering rules of the product (docs/architecture.md, Layers; docs/portability.md, Rules), outside src/tools:
 //   * no import of wb:tools/*: a tool may use the product, never the reverse (what both need lives in src:
 //     stacks, testenv);
-//   * std:sys/windows only in a file named *_windows.fm: a neutral file that imports it compiles on Linux only as
+//   * std:sys/windows only in a system-specific module: a neutral file that imports it compiles on Linux only as
 //     long as nobody calls what it declares, and the next caller breaks the Linux build.
 // The files of src/tools are programs of their own; they keep their #+build lines.
 

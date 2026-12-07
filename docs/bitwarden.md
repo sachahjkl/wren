@@ -495,7 +495,7 @@ cover or style them.
   never for this site, not now.
 - **Settings section**: account (email, server, log out), lock, fill, save, clipboard, the license and source link of
   the helper, the "not made by Bitwarden Inc." line. If generic parts emerge (secure text field, anchored list), they
-  go into `gui_toolkit`.
+  go into `trame`.
 - **Strings** go through `i18n`.
 
 ### 4.8 Passkeys (phase 5)
@@ -859,7 +859,7 @@ this section is the truth.
     origin. The fill's ticket names the document (`page`, its forms model's id, the field): a frame that went or
     navigated drops the fill.
   - Not yet: rule 6 (no fill after a certificate warning: the browser has no such bypass state to read yet); the
-    Windows clipboard history exclusion (3.6: the toolkit's clipboard has no such flag; a `gui_toolkit` change);
+    Windows clipboard history exclusion (3.6: the toolkit's clipboard has no such flag; a `trame` change);
     the dropdown in a frame whose fields the shell paints in another document's pass (`Forms_View.painted` holds one
     document at a time: the dropdown then does not show, the shortcut and the panel still fill); the e2e scenarios of
     phase 3.

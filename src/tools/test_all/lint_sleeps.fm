@@ -14,7 +14,7 @@ fmt :: #import "std:format"
 // timeout on a semaphore or a futex, and the waits of e2e that let real time pass (busy_wait, wait_at_rest, rest_turns).
 
 TEST_SLEEPS_ALLOWED :: "tools/test_sleeps_allowed.txt"
-TEST_SLEEP_DIRS :: [2]string{"src/tools/e2e", "src/e2e"}   // (and every *_test.fm and *_test_<system>.fm under src)
+TEST_SLEEP_DIRS :: [2]string{"src/tools/e2e", "src/e2e"}   // (and every test and system test module under src)
 TEST_SLEEP_CALLS :: [14]string{
 	"time.sleep(", "thread.sleep(", "threads.sleep(", "threads.sleep_milliseconds(", "thread.sleep_milliseconds(", "win.Sleep(", "windows.Sleep(",
 	"thread.yield(", "base.await(",                                      // a spin: a whole processor for the wait, which slows every other step

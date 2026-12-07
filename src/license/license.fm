@@ -1,6 +1,6 @@
 #module license
 
-// Wren's support licence, as the toolkit's gt:licence describes a product: the browser checks it (license_shell.odin),
+// Wren's support licence, as the toolkit's trame:licence describes a product: the browser checks it (license_shell.odin),
 // wrentool license issues it, the shop's Worker (licence/worker) signs it. The format is the toolkit's, with Wren's own tag,
 // signing context and extension: the licences already sold verify as before. It unlocks nothing; about:wren says who the
 // supporter is. No network is used.

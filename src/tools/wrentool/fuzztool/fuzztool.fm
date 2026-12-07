@@ -14,7 +14,7 @@ fm_target :: #import "base:target"
 
 EXIT_USAGE :: 2
 
-// The worker's exit codes (src/tools/fuzz/main.fm): any other code, a signal or the driver's limit is a crash.
+// The worker's exit codes: any other code, a signal or the driver's limit is a crash.
 WORKER_PASS :: 0
 WORKER_SETUP :: 2
 WORKER_LEAK :: 3

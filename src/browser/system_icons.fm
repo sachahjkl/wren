@@ -1,6 +1,6 @@
 #module browser
 
-// The system's icons of files, as its file manager shows them (gui_toolkit desktop.file_icon: the person's icon theme on
+// The system's icons of files, as its file manager shows them (trame desktop.file_icon: the person's icon theme on
 // Linux, the shell's icon on Windows), as textures: one per icon key (desktop.file_icon_key: two files of one type share
 // it) and size. Asked from a frame; the file is read on the blocking pool, the texture made on the interface thread when
 // it is back, and the frame after shows it. A file the system has no icon for keeps its own drawing (none is asked again).

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Crash reports and the symbols of a build · Wren docs</title>
-<meta name="description" content="Crash reports and the symbols of a build When Wren crashes, the toolkit's gt:crash writes &lt;profile&gt;/crashes/crash-&lt;date&gt;-&lt;time&gt;-&lt;pid&gt;.txt and, on Windows, a minidump besi">
+<meta name="description" content="Crash reports and the symbols of a build When Wren crashes, the toolkit's trame:crash writes &lt;profile&gt;/crashes/crash-&lt;date&gt;-&lt;time&gt;-&lt;pid&gt;.txt and, on Windows, a minidump besi">
 <link rel="icon" type="image/png" sizes="32x32" href="../../../img/logo-32.png">
 <link rel="stylesheet" href="../../classic.css">
 </head>
@@ -46,9 +46,9 @@
 </ul>
 </nav>
 
-<p>When Wren crashes, the toolkit's <code>gt:crash</code> writes <code>&lt;profile&gt;/crashes/crash-&lt;date&gt;-&lt;time&gt;-&lt;pid&gt;.txt</code> and, on Windows, a
+<p>When Wren crashes, the toolkit's <code>trame:crash</code> writes <code>&lt;profile&gt;/crashes/crash-&lt;date&gt;-&lt;time&gt;-&lt;pid&gt;.txt</code> and, on Windows, a
 minidump beside it (<code>.dmp</code>). <code>src/browser/crash_report.odin</code> installs it at the start, with the profile's folder and the
-user's preferences file as the report's <code>[settings]</code>. The toolkit's <a href="https://github.com/sachahjkl/wren/blob/master/ext/gui_toolkit/docs/crash.md">crash.md</a> describes
+user's preferences file as the report's <code>[settings]</code>. The toolkit's <a href="https://github.com/sachahjkl/wren/blob/master/ext/trame/docs/crash.md">crash.md</a> describes
 the report's format, its sections and what the handler does on each system.</p>
 <ul>
 <li>A program that ended itself with its session open (<code>ExitProcess</code> or <code>TerminateProcess</code>) leaves <code>exit-&lt;date&gt;.txt</code> with

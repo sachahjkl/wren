@@ -337,7 +337,7 @@ edition, the date and the order number).</li>
 <h2 id="how-it-works"><a class="anchor" href="#how-it-works" aria-hidden="true">#</a>How it works</h2>
 <p>A license is a statement signed offline with an <strong>Ed25519</strong> private key that only the maintainer has. Wren holds the
 matching public key and checks the signature on the user's computer, <strong>without any network access</strong>
-(<code>core:crypto/ed25519</code>: the toolkit's <code>gt:licence</code>; Wren's product is <code>license.WREN</code> in <code>src/license</code>). No server is involved in checking. Issuing is either manual (the
+(<code>core:crypto/ed25519</code>: the toolkit's <code>trame:licence</code>; Wren's product is <code>license.WREN</code> in <code>src/license</code>). No server is involved in checking. Issuing is either manual (the
 maintainer signs a license with <code>wrentool license</code> and sends it) or automatic: licenses are sold through
 <a href="https://www.paddle.com" rel="noopener">Paddle</a> (the seller of record, who handles VAT), and a small Cloudflare Worker
 (<a href="https://github.com/sachahjkl/wren/tree/master/licence/worker"><code>licence/worker</code></a>, free plan) signs the license when Paddle reports a paid transaction, keeps it,

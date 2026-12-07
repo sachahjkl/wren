@@ -4,7 +4,7 @@
 //
 //   * the permission is the origin's, kept by the embedder (Notification_Embedder.permission); requestPermission asks the
 //     user only after a click or a key press of theirs on the page (notifications.activation_ms), as file permissions;
-//   * a notification shown is the embedder's (the system's, through gui_toolkit's platform.notify): an id it gives;
+//   * a notification shown is the embedder's (the system's, through trame's platform.notify): an id it gives;
 //   * what happens to it comes back through notification_event (a click, its end), which settles the promise of
 //     Notification_next the page's object keeps waiting on (native/js/odin/web_notification.odin fires the event and
 //     waits again until the end). An event that comes before the page waits is kept for its next wait.

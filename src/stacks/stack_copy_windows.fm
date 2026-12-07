@@ -2,7 +2,7 @@
 #module stacks
 
 // A thread of this process, read from a distance: the browser's sampling profiler (prof_windows.odin) and a tool's hang dump
-// (jspage, WREN_HANG_DUMP_MS) stop a thread, copy its stack and walk the copy after it runs again. The toolkit's gt:crash walks
+// (jspage, WREN_HANG_DUMP_MS) stop a thread, copy its stack and walk the copy after it runs again. The toolkit's trame:crash walks
 // stacks the same way in its handler but keeps that walker to itself, so Wren keeps this one for its own threads.
 
 fmt :: #import "std:format"

@@ -30,7 +30,7 @@ linux-x64 13107200 <64 hex>
 ### 1. A wren-vault release
 
 - The automation is `wrentool vault` (Wren's Odin tool); wren-vault has no tool of its own. Reasons: the project rule
-  (automation is a command of an Odin tool); the manifest and its signature are the toolkit's `gt:update`, in Odin; a
+  (automation is a command of an Odin tool); the manifest and its signature are the toolkit's `trame:update`, in Odin; a
   second tool in wren-vault would copy that code, or put the toolkit into a GPL repository. wrentool is a build tool:
   none of its code goes into the helper.
 - `wrentool vault prepare <version>` (in the checkout of `WREN_VAULT_SOURCE`, `../wren-vault` by default): assembles

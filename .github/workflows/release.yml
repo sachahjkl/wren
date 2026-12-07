@@ -41,7 +41,7 @@ jobs:
           # the CHANGELOG was assembled for this version (wrentool changelog -Assemble -Version): its section, no fragment left
           if (-not (Test-Path build/wrentool.exe)) {
             New-Item -ItemType Directory -Force build | Out-Null
-            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.obj
+            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.obj
             if ($LASTEXITCODE) { throw 'wrentool did not compile' }
             lld-link build/wrentool.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/wrentool.exe
             if ($LASTEXITCODE) { throw 'wrentool did not link' }
@@ -61,7 +61,7 @@ jobs:
       - name: The release exe end to end (src\tools\e2e\remote_channel.fm, remote_state.fm, on build\wren.exe)
         shell: cmd
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Only "remote_channel|remote_state"

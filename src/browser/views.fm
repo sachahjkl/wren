@@ -1,6 +1,6 @@
 #module browser
 
-// Wren's dialogs are gui_toolkit views (docs/views.md of the toolkit): each is registered once here, with its title, its
+// Wren's dialogs are trame views (docs/views.md of the toolkit): each is registered once here, with its title, its
 // icon and its sizes, and built by the toolkit at the end of its window's build, over the page. The program has one
 // ui.Views (App.views), shared by every browser window's State (set_views): what the person chose for a view (its size,
 // where it shows) is remembered in the profile (views.txt), not in a private one.

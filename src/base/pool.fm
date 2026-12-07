@@ -135,7 +135,7 @@ pool_destroy :: proc(p: ^Pool($T)) {
 ////////////////////////////////
 // Tagged pools: handles that say which document they belong to
 //
-// A DOM node and a page's host object are handed to scripts of other same-origin documents (src/page/frames_access.fm),
+// A DOM node and a page's host object are handed to scripts of other same-origin documents,
 // so a handle has to name its document. The generation word is split:
 //
 //     bit  63      OBJECT_TAG of the page's host objects (never part of a pool's generation)
@@ -161,7 +161,7 @@ next_tag: u32
 
 // A tag for a new document (any thread: documents are parsed off the interface thread). It comes round after 32767
 // documents: a handle kept that long could only name a live document of the same tree, same origin, same slot and same
-// generation (the checks of frames_access.fm still apply).
+// generation (the checks of frames access still apply).
 tag_new :: proc "contextless" () -> u32 {
 	for {
 		t := intrinsics.atomic_add(&next_tag, 1) & HANDLE_TAG_MASK

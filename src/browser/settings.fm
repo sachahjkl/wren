@@ -151,7 +151,7 @@ register_all_prefs :: proc(p: ^config.Prefs) {
 // desktop integration registers too (update.auto and update.base_url are among them).
 register_standard_prefs :: proc(p: ^config.Prefs) {
 	// the toolkit's standard settings, every set: the look, the text, scrolling, the input, the delays, the rendering, the
-	// updates and the session (gui_toolkit docs/settings.md), applied by standard_watch. general.menu and general.autostart
+	// updates and the session (trame docs/settings.md), applied by standard_watch. general.menu and general.autostart
 	// are the toolkit's install_follow's: it applies them to the installed copy and hides them elsewhere (setup.odin).
 	d := STANDARD_DEFAULTS
 	// Wren's own defaults of other standard settings (read by standard_register alone: a String's value is a literal, which

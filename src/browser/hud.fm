@@ -723,7 +723,7 @@ title_values :: proc(app: ^App, t: ^Tab) -> (v: [Title_Field]string) {
 	v[.Date] = APP_COMMIT_DATE
 	v[.Build] = build_description()
 	v[.Engine] = fmt.temp("Wasmtime {}", wasm.WASMTIME_VERSION)
-	v[.Toolkit] = fmt.temp("gui_toolkit {}", ui.VERSION)
+	v[.Toolkit] = fmt.temp("trame {}", ui.VERSION)
 	if t != nil { v[.Page], v[.Url] = t.title, t.url }
 	if h.cfg.title_stats && app.phase_clock.on {
 		n := &h.nums

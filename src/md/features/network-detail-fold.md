@@ -2,7 +2,7 @@
 
 The developer tools' Network tab shows the selected request's detail beside the requests table when the panel is wide
 (640 px or more) and under it otherwise. Beside the table, the detail is the toolkit's foldable side panel
-(`ui.Side_Panel`, `ext/gui_toolkit/src/md/features/side-panels.md`): Wren keeps no fold rule of its own.
+(`ui.Side_Panel`, `ext/trame/src/md/features/side-panels.md`): Wren keeps no fold rule of its own.
 
 - **The rule is the toolkit's.** The detail folds to its rail when its width leaves the table less than the table's
   least, and opens again 1 em past that. A fold or an opening by hand (the fold button, a pull of the rail's edge, a

@@ -9,13 +9,13 @@ toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "std:memory"
 
-// Wren's JavaScript engine: the Odin engine (ext/gui_toolkit/src/js, through the QuickJS C API of src/jscapi) and the browser's bindings (native/js/odin, with the generated
+// Wren's JavaScript engine: the Odin engine (ext/trame/src/js, through the QuickJS C API of src/jscapi) and the browser's bindings (native/js/odin, with the generated
 // native/js/odin/bindings_gen.odin), compiled to WebAssembly, then pre-initialized: the engine, its intrinsics and the bindings set up once, at build time, and stored in the module's
 // memory image, so that a realm starts from that image instead of running the engine's start-up code. Outputs, in <out>: wren_js_raw.wasm, the engine as compiled (a WASI reactor);
 // wren_js.wasm, the pre-initialized module the browser embeds (src/js/engine.odin); wren_js.code, its machine code, which the program embeds as well (not the test image's). The linker is the wasm-ld that ships with Odin (on Linux, the system's lld on the PATH). Nothing happens when <out>/STAMP matches the hash of
 // every input (the glue, the engine and the host package that pre-initializes it).
 
-// Not used to build anything: the QuickJS-ng release that wrentool bench js measures against, the one whose bytecode the engine runs (src/browser/about_wren_test.fm reads this line).
+// Not used to build anything: the QuickJS-ng release that wrentool bench js measures against, the one whose bytecode the engine runs (about wren test module reads this line).
 // test262's configuration comes from the same release, pinned by the toolkit (toolbox.TEST262_QJS_VERSION).
 QJS_VERSION :: "0.17.0"
 
@@ -24,7 +24,7 @@ QJS_VERSION :: "0.17.0"
 WASM_STACK_BYTES :: 2 << 20
 JS_OUT_DEFAULT :: "build/js"
 JS_PACKED_NAME :: "wren_js.wasmz" // compressed fallback image embedded in the browser (src/js/image)
-JS_CODE_NAME :: "wren_js.code"   // the machine code of wren_js.wasm, which the program ships (src/wasm/shipped.fm, src/js/image/code)
+JS_CODE_NAME :: "wren_js.code"   // the machine code of wren_js.wasm, which the program ships (src/js/image/code)
 THIS_FILE :: "src/tools/tooling/js_engine.fm"
 BYTES_PER_KIB :: 1024
 

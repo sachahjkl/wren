@@ -39,12 +39,12 @@ License_Text :: struct {
 // The texts, in the order of about:licenses.
 LICENSE_TEXTS := [14]License_Text{
 	{"wren", "Wren", #load("../../LICENSE", string), "Wren", "Wren's own code."},
-	{"gui_toolkit", "gui_toolkit", #load("../../ext/gui_toolkit/LICENSE", string), "gui_toolkit", "Window, interface, renderer and text of the browser."},
-	{"gui_toolkit-notice", "gui_toolkit notices", #load("../../ext/gui_toolkit/NOTICE.md", string), "gui_toolkit", "What gui_toolkit itself includes."},
-	{"slug", "Slug", #load("../../ext/gui_toolkit/src/font/slug_ref/LICENSE-MIT", string), "Slug", "Text rendering uses the Slug algorithm and shaders by Eric Lengyel (credit required by its license)."},
-	{"roboto", "Roboto", #load("../../ext/gui_toolkit/src/font/data/Roboto-LICENSE.txt", string), "Roboto, Paper Mono", "Fallback interface font, used only when Segoe UI is missing."},
-	{"paper-mono", "Paper Mono", #load("../../ext/gui_toolkit/src/font/data/PaperMono-OFL.txt", string), "Roboto, Paper Mono", "gui_toolkit's embedded monospace font."},
-	{"noto-emoji", "Noto Color Emoji", #load("../../ext/gui_toolkit/src/font/data/NotoColorEmoji-OFL.txt", string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of gui_toolkit."},
+	{"trame", "trame", #load("../../ext/trame/LICENSE", string), "trame", "Window, interface, renderer and text of the browser."},
+	{"trame-notice", "trame notices", #load("../../ext/trame/NOTICE.md", string), "trame", "What trame itself includes."},
+	{"slug", "Slug", #load("../../ext/trame/src/font/slug_ref/LICENSE-MIT", string), "Slug", "Text rendering uses the Slug algorithm and shaders by Eric Lengyel (credit required by its license)."},
+	{"roboto", "Roboto", #load("../../ext/trame/src/font/data/Roboto-LICENSE.txt", string), "Roboto, Paper Mono", "Fallback interface font, used only when Segoe UI is missing."},
+	{"paper-mono", "Paper Mono", #load("../../ext/trame/src/font/data/PaperMono-OFL.txt", string), "Roboto, Paper Mono", "trame's embedded monospace font."},
+	{"noto-emoji", "Noto Color Emoji", #load("../../ext/trame/src/font/data/NotoColorEmoji-OFL.txt", string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of trame."},
 	{"wasmtime", "Wasmtime", #load("../../native/wasmtime_capi/LICENSE", string), "Wasmtime", ""},
 	{"lexbor", "Lexbor", #load("../../ext/lexbor/LICENSE", string), "Lexbor", ""},
 	{"lexbor-notice", "Lexbor notice", #load("../../ext/lexbor/NOTICE", string), "Lexbor", ""},
@@ -54,8 +54,8 @@ LICENSE_TEXTS := [14]License_Text{
 	{"rust-crates", "Rust libraries of the image decoders", #load("../../native/rust-crates.txt", string), "image decoders", "Every Rust crate linked into the image decoders (resvg, image-webp, rav1d, qcms and what they use), with its license and source."},
 }
 
-#if target.OS == .Windows && false /* #exists("../../ext/gui_toolkit/build/D3D12/LICENSE-Agility-SDK.txt") */ {
-	AGILITY_SDK_LICENSE :: #load("../../ext/gui_toolkit/build/D3D12/LICENSE-Agility-SDK.txt", string)
+#if target.OS == .Windows && false /* #exists("../../ext/trame/build/D3D12/LICENSE-Agility-SDK.txt") */ {
+	AGILITY_SDK_LICENSE :: #load("../../ext/trame/build/D3D12/LICENSE-Agility-SDK.txt", string)
 } else {
 	AGILITY_SDK_LICENSE :: ""
 }
@@ -91,7 +91,7 @@ third_party_list :: proc(md := THIRD_PARTY_MD) -> []Third_Party {
 	// versions the program knows better than the table
 	for &tp in collections.to_slice(&out) {
 		switch tp.name {
-		case "gui_toolkit": tp.version = ui.VERSION
+		case "trame": tp.version = ui.VERSION
 		case "Wasmtime":    tp.version = wasm.WASMTIME_VERSION
 		case "QuickJS-ng": tp.version = QUICKJS_VERSION
 		}
@@ -99,7 +99,7 @@ third_party_list :: proc(md := THIRD_PARTY_MD) -> []Third_Party {
 	return collections.to_slice(&out)
 }
 
-// "[Slug](https://github.com/EricLengyel/Slug) shaders and algorithm (Eric Lengyel), in gui_toolkit's `render/slug.hlsl`"
+// "[Slug](https://github.com/EricLengyel/Slug) shaders and algorithm (Eric Lengyel), in trame's `render/slug.hlsl`"
 // -> "Slug", the link. Without a link: the text up to the first " (" or ",".
 @(private = "file")
 split_link :: proc(cell: string) -> (name, link: string) {
@@ -136,7 +136,7 @@ plain :: proc(s: string) -> string {
 }
 
 // "49.0.3" stays; "0.17.0, patched (`native/js/patches`)" -> "0.17.0, patched"; "commit `be3c13eb…`" -> "be3c13eb";
-// "submodule `ext/gui_toolkit`" and file names are where, not versions: "".
+// "submodule `ext/trame`" and file names are where, not versions: "".
 @(private = "file")
 short_version :: proc(cell: string) -> string {
 	s := plain(cell)

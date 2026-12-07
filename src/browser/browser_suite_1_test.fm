@@ -30,7 +30,7 @@ lay :: #import "wb:layout"
 lucide :: #import "trame:lucide"
 wren_desktop :: #import "wb:desktop"
 
-// ======== compositor_test.fm ========
+// ======== compositor test ========
 // The compositor (retained pictures) against direct drawing, on an offscreen renderer (WARP): the same pixels for
 // representative pages, scrolled, with moving transforms, changed paint values and partial layout changes; and what it
 // records each time (nothing for a scroll or a transform, one chunk for a color).
@@ -1007,7 +1007,7 @@ compositor_csr_floors_and_node_items :: proc(t: ^testing.T) {
 	testing.expect(t, eq_i32(collections.to_slice(&c.node_item_list)[r1[0]:r1[1]], {0}))
 }
 
-// ======== config_ui_test.fm ========
+// ======== config ui test ========
 // about:config's model: the rows and the category counts for a search, the filters and the folded groups.
 
 @(private = "file")
@@ -1276,7 +1276,7 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	testing.expect_value(t, ns.user_agent, "Mozilla/5.0 PersistedWren/9.9")
 }
 
-// ======== confirm_shell_test.fm ========
+// ======== confirm shell test ========
 // A folder that holds something is asked about (nothing removed yet); an empty one, or a bookmark, goes at once.
 @(test)
 a_full_folder_is_asked_about_first :: proc(t: ^testing.T) {
@@ -1295,7 +1295,7 @@ a_full_folder_is_asked_about_first :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(app.bms.items), 2)
 }
 
-// ======== crash_recovery_test.fm ========
+// ======== crash recovery test ========
 @(private = "file")
 LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries = 50, keep_backups = 3, stamp = "2026-10-25 12-00-00"}
 
@@ -1591,7 +1591,7 @@ crash_preferences :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.bool_of(&p, "browser.session.crash_recovery"), false)
 }
 
-// ======== date_display_test.fm ========
+// ======== date display test ========
 // The short forms depend on the user's locale: the test checks what does not (the parts are there, in some order;
 // invalid values are shown as they are).
 @(test)
@@ -1613,7 +1613,7 @@ date_field_display_forms :: proc(t: ^testing.T) {
 	testing.expect_value(t, date_field_display(forms.Input_Type.Text, "2026-09-21"), "")
 }
 
-// ======== debug_panel_test.fm ========
+// ======== debug panel test ========
 // Wren's debug panel (debug_panel.odin) answers the tools by its paths: its counts are listed, a switch set through the
 // panel changes the preference by the same path as the status bar's toggle, and an act runs.
 @(test)
@@ -1646,12 +1646,12 @@ the_debug_panel_lists_its_counts_sets_a_switch_and_runs_an_act :: proc(t: ^testi
 	testing.expect(t, debug.press(s, "Wren/No such act") != "")
 }
 
-// ======== demos_index_test.fm ========
+// ======== demos index test ========
 @(private = "file") WRITE_DEMOS_INDEX :: #config(WREN_WRITE_DEMOS_INDEX, false)
 
 // examples\site\index.html is made from the DEMOS table (demos_index.odin). Run from the repository root, as the test
 // suite does. After a change to the table:
-//   odin test src/browser -collection:toolkit=ext/gui_toolkit/src -collection:wb=src -define:WREN_WRITE_DEMOS_INDEX=true -define:ODIN_TEST_NAMES=browser.demos_index_is_up_to_date
+//   odin test src/browser -collection:toolkit=ext/trame/src -collection:wb=src -define:WREN_WRITE_DEMOS_INDEX=true -define:ODIN_TEST_NAMES=browser.demos_index_is_up_to_date
 @(test)
 demos_index_is_up_to_date :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1684,7 +1684,7 @@ demos_index_links :: proc(t: ^testing.T) {
 	testing.expect(t, !strings.contains(html, "<script"), "no module: the index is a plain page")
 }
 
-// ======== demos_test.fm ========
+// ======== demos test ========
 // about:demos lists every page of examples\site (run from the repository root, as the test suite does), its links
 // point where they should, and folder paths become file: URLs.
 @(test)
@@ -1755,7 +1755,7 @@ demos_links :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(html, `href="http://127.0.0.1:8765/site/images.html"`), "a server page links to the server")
 }
 
-// ======== desktop_shell_test.fm ========
+// ======== desktop shell test ========
 _ :: wren_desktop.LAUNCHER_MARK   // (Linux uses nothing of it: the import stays, as -vet counts)
 
 @(test)
@@ -1828,7 +1828,7 @@ disposable_profiles_never_integrate :: proc(t: ^testing.T) {
 	testing.expect(t, desktop_profile_is_disposable(app, false), "(case and slash direction do not matter)")
 }
 
-// ======== devtools_net_test.fm ========
+// ======== devtools net test ========
 @(test)
 net_profiles_roundtrip :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1885,7 +1885,7 @@ net_messages_are_bounded :: proc(t: ^testing.T) {
 	testing.expect(t, last.size == len(big) && len(last.text) == NET_MSG_TEXT, "a long text keeps its start and its size")
 }
 
-// ======== devtools_test.fm ========
+// ======== devtools test ========
 @(test)
 console_lines_carry_their_level :: proc(t: ^testing.T) {
 	test_app(t)

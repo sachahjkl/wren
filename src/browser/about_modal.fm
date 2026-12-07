@@ -1,6 +1,6 @@
 #module browser
 
-// The toolkit's shared About modal (gui_toolkit docs/about.md) wired to Wren's identity, licence status, built-in
+// The toolkit's shared About modal (trame docs/about.md) wired to Wren's identity, licence status, built-in
 // What's new page, and about:wren / about:licenses pages. Clicking any link opens a tab inside Wren rather than asking
 // the operating system for another browser.
 

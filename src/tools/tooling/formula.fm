@@ -14,7 +14,7 @@ toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "base:target"
 
-WREN_TOOLKIT_DEFAULT :: "ext/gui_toolkit"
+WREN_TOOLKIT_DEFAULT :: "ext/trame"
 
 // Windows system libraries Wren's native code and platform modules need beyond toolbox.WINDOWS_SYSTEM_LIBS.
 WREN_WINDOWS_EXTRA_LIBS :: [6]string{
@@ -40,7 +40,7 @@ wren_collections :: proc(toolkit: string = "", allocator: Allocator = context.te
 Formula_Options :: struct {
 	pkg:              string,
 	out:              string,
-	toolkit:          string,        // "": ext/gui_toolkit
+	toolkit:          string,        // "": ext/trame
 	target:           string,        // "", "linux", "windows"
 	collections:      [][2]string,   // nil: wren_collections(toolkit)
 	defines:          []string,      // "K=V" (legacy "-define:K=V" accepted)
@@ -151,7 +151,7 @@ formula_build_if_stale :: proc(o: Formula_Options, stamp_key: string) -> bool {
 	if built, ok := modified(o.out); ok {
 		text, err := os.read_entire_file(stamp, context.temp_allocator)
 		if err == .None && string(text) == stamp_key {
-			fresh := !any_newer("src", built, is_source_of_a_program) && !any_newer("ext/gui_toolkit", built, is_source_of_a_program)
+			fresh := !any_newer("src", built, is_source_of_a_program) && !any_newer("ext/trame", built, is_source_of_a_program)
 			if image, has := modified("build/js/wren_js.wasm"); has && time.instant_difference(built, image) > 0 { fresh = false }
 			if o.link_native {
 				if native, has := modified(NATIVE_LIBRARY); has && time.instant_difference(built, native) > 0 { fresh = false }

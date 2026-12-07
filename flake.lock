@@ -52,7 +52,7 @@
       "inputs": {
         "git-hooks": "git-hooks_2",
         "nixpkgs": [
-          "gui_toolkit",
+          "trame",
           "nixpkgs"
         ]
       },
@@ -95,7 +95,7 @@
       "inputs": {
         "flake-compat": "flake-compat_2",
         "nixpkgs": [
-          "gui_toolkit",
+          "trame",
           "formula",
           "nixpkgs"
         ]
@@ -117,7 +117,7 @@
       "inputs": {
         "flake-compat": "flake-compat_3",
         "nixpkgs": [
-          "gui_toolkit",
+          "trame",
           "nixpkgs"
         ]
       },
@@ -132,27 +132,6 @@
       "original": {
         "type": "tarball",
         "url": "https://flakehub.com/f/cachix/git-hooks.nix/0.1"
-      }
-    },
-    "gui_toolkit": {
-      "inputs": {
-        "formula": "formula",
-        "git-hooks": "git-hooks_3",
-        "nixpkgs": "nixpkgs"
-      },
-      "locked": {
-        "lastModified": 1796630476,
-        "narHash": "sha256-pNau0AsbhbdCvQZH0jahvYhKqjRtbvyB1a5HHQtGnr0=",
-        "owner": "sachahjkl",
-        "repo": "trame",
-        "rev": "f90f352bb4953ce8455382b7f617147272a25bb7",
-        "type": "github"
-      },
-      "original": {
-        "owner": "sachahjkl",
-        "repo": "trame",
-        "rev": "f90f352bb4953ce8455382b7f617147272a25bb7",
-        "type": "github"
       }
     },
     "lexbor": {
@@ -174,20 +153,6 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1793865203,
-        "narHash": "sha256-/cpdPHaySDIyCgZI6EWngiM6jK3YLUNzv1b7lTzy6Bk=",
-        "rev": "c56a87d8e41ce69bd2af57eb35dcc117a9dfca33",
-        "revCount": 1017918,
-        "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/NixOS/nixpkgs/0.2605.1017918%2Brev-c56a87d8e41ce69bd2af57eb35dcc117a9dfca33/01a1b1ee-a145-7681-84bf-8ecf54b62998/source.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://flakehub.com/f/NixOS/nixpkgs/0.2605"
-      }
-    },
-    "nixpkgs_2": {
-      "locked": {
         "lastModified": 1794042290,
         "narHash": "sha256-ziZn2PvCJE5JEEpqTdxXwJpPB+L3YqoCpTAMCzyaP3U=",
         "rev": "f4a03c008967841f2a0b3cb7c436fc6fc31671f6",
@@ -200,13 +165,27 @@
         "url": "https://flakehub.com/f/NixOS/nixpkgs/0.1"
       }
     },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1793865203,
+        "narHash": "sha256-/cpdPHaySDIyCgZI6EWngiM6jK3YLUNzv1b7lTzy6Bk=",
+        "rev": "c56a87d8e41ce69bd2af57eb35dcc117a9dfca33",
+        "revCount": 1017918,
+        "type": "tarball",
+        "url": "https://api.flakehub.com/f/pinned/NixOS/nixpkgs/0.2605.1017918%2Brev-c56a87d8e41ce69bd2af57eb35dcc117a9dfca33/01a1b1ee-a145-7681-84bf-8ecf54b62998/source.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://flakehub.com/f/NixOS/nixpkgs/0.2605"
+      }
+    },
     "root": {
       "inputs": {
         "git-hooks": "git-hooks",
-        "gui_toolkit": "gui_toolkit",
         "lexbor": "lexbor",
-        "nixpkgs": "nixpkgs_2",
-        "rust-overlay": "rust-overlay"
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay",
+        "trame": "trame"
       }
     },
     "rust-overlay": {
@@ -226,6 +205,27 @@
       "original": {
         "type": "tarball",
         "url": "https://flakehub.com/f/oxalica/rust-overlay/0.1"
+      }
+    },
+    "trame": {
+      "inputs": {
+        "formula": "formula",
+        "git-hooks": "git-hooks_3",
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1796649340,
+        "narHash": "sha256-6vM4uVdlzxRWZ73nYO+VV5dNTmzU+TmwzbZD6ZtrgM0=",
+        "owner": "sachahjkl",
+        "repo": "trame",
+        "rev": "c0e84ed9e6a1824e83c554c3151bcd28867df8e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "sachahjkl",
+        "repo": "trame",
+        "rev": "c0e84ed9e6a1824e83c554c3151bcd28867df8e2",
+        "type": "github"
       }
     }
   },

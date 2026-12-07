@@ -17,7 +17,7 @@
 // free_all of a temporary allocator) sends its memory through the quarantine, instead of handing the same addresses out
 // again. base.Scope (scope.odin), process_context's temporary allocator and base.Pool's slots go the same way.
 //
-// What it does not see: the system's DLLs, Lexbor's own pools (lexbor_mraw), the toolkit's arenas (ext\gui_toolkit: ui,
+// What it does not see: the system's DLLs, Lexbor's own pools (lexbor_mraw), the toolkit's arenas (ext\trame: ui,
 // font, dbus use core:mem/virtual directly), a context not made by process_context, Wasm linear memories.
 
 @(require) #import "base:intrinsics"

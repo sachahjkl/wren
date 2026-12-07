@@ -327,7 +327,7 @@
 <p>Date: 2026-11-12. Method: static review. Nothing was built or run. No file was changed but this one.</p>
 <p>Sources: <code>AGENTS.md</code>, <code>CONTRIBUTING.md</code>, <code>docs/architecture.md</code>, <code>docs/portability.md</code>, <code>docs/testing.md</code>,
 <code>docs/test-review.md</code>, the <code>import</code> lines of each package of <code>src</code>, <code>src/tools</code>, <code>api</code>, <code>native</code>, <code>tools</code>, <code>.github</code>,
-and <code>ext/gui_toolkit</code> at tag <code>v0.202.0</code>.</p>
+and <code>ext/trame</code> at tag <code>v0.202.0</code>.</p>
 <p>Limits:</p>
 <ul>
 <li>A count comes from <code>grep</code> or <code>wc</code> on the tree. It is exact for the pattern and approximate for the concept.</li>
@@ -450,7 +450,7 @@ parameters. No new package takes <code>^App</code>.</p>
 </tbody>
 </table></div>
 <p>The name <code>inspector</code> avoids a conflict with the toolkit's package <code>devtools</code>
-(<code>ext/gui_toolkit/src/devtools/devtools.odin:14</code>).</p>
+(<code>ext/trame/src/devtools/devtools.odin:14</code>).</p>
 <p>Order. Odin has no cyclic imports, so a unit can leave only when it does not read <code>App</code>.</p>
 <ol>
 <li><code>profile</code> first: its files take <code>^App</code> mostly for <code>profile_dir</code>, <code>cfg.persist_profile</code>, the blocking pool and
@@ -498,7 +498,7 @@ directory read at <code>src/browser/newtab_art.odin:1053</code>.</p>
 <ul>
 <li>Keep way 1. Move <code>Profile_File</code> to the <code>profile</code> package of finding 2, then to the toolkit (finding 6): the
 toolkit's <code>store</code> package has the same design with a <code>Writer</code> for a file that the program formats
-(<code>ext/gui_toolkit/src/store/store.odin:1-12</code>).</li>
+(<code>ext/trame/src/store/store.odin:1-12</code>).</li>
 <li>Each file of the profile has one <code>Profile_File</code> and one owner. The six writes of the table use it.</li>
 <li><code>page</code> receives the writer from its embedder (<code>Storage_Manager</code> already takes the loop and the blocking pool).</li>
 <li>Diagnostic outputs (<code>prof.odin</code>, <code>memcheck_report_*</code>, <code>remote_timeline.odin</code>) can stay as direct writes: a
@@ -565,7 +565,7 @@ loop's clock. Used by what settles over time.</li>
 <p>Remove <code>request_frames</code> when the last caller is moved. Do not keep both.</p>
 <p>Cost: 5 to 8 days. Start with the 73 calls that ask for 3 frames: each one hides a settle condition.</p>
 <h2 id="6-the-toolkit-copies-to-remove-and-systems-to-move"><a class="anchor" href="#6-the-toolkit-copies-to-remove-and-systems-to-move" aria-hidden="true">#</a>6. The toolkit: copies to remove, and systems to move</h2>
-<p><code>AGENTS.md</code> says: a system that more than one program will use moves to <code>gui_toolkit</code>.</p>
+<p><code>AGENTS.md</code> says: a system that more than one program will use moves to <code>trame</code>.</p>
 <p>Wren has its own copy of what the toolkit has:</p>
 <div class="table-box"><table>
 <thead><tr><th>Wren</th><th>Toolkit</th><th>Note</th></tr></thead>
@@ -591,12 +591,12 @@ loop's clock. Used by what settles over time.</li>
 </tbody>
 </table></div>
 <p>A name conflict blocks the first row. The toolkit has packages named <code>host</code> and <code>base</code>
-(<code>ext/gui_toolkit/src/host/host.odin:31</code>, <code>src/base/perf.odin:3</code>), and Wren has <code>wb:host</code> and <code>wb:base</code>. The comment of
+(<code>ext/trame/src/host/host.odin:31</code>, <code>src/base/perf.odin:3</code>), and Wren has <code>wb:host</code> and <code>wb:base</code>. The comment of
 <code>src/config/config.odin</code> says that a package name is unique in a build. Rename the toolkit's window host first, for
 example to <code>tk_window_host</code>, then move Wren's loop under a name that says what it is, for example <code>tk_loop</code>.</p>
 <p>Alias packages: <code>src/config</code> (81 lines), <code>src/i18n</code> (16), <code>src/update</code> (23) and <code>src/tools/tooling</code> re-export a
 toolkit package. They exist so that callers keep <code>wb:</code> imports. <code>src/browser</code> imports the toolkit with the
-<code>toolkit:</code> collection, and <code>src/base</code> imports it with a relative path (<code>../../ext/gui_toolkit/src/arena</code>). Use one
+<code>toolkit:</code> collection, and <code>src/base</code> imports it with a relative path (<code>../../ext/trame/src/arena</code>). Use one
 way: the <code>toolkit:</code> collection in each package, and remove the alias packages. <code>AGENTS.md</code> asks for no
 compatibility layer.</p>
 <p>Cost: 2 days for the changelog and release copies. 1 day for the alias packages. 3 to 4 days for <code>host</code> with the
@@ -676,7 +676,7 @@ check, the portability check, test262, a trace recording and a desktop (<code>ge
 <li>Flags have two forms: <code>-Urls</code>, <code>-List</code>, <code>-Exe</code> in <code>wrentool</code> and <code>test_all</code>
 (<code>src/tools/wrentool/capture/sweep.odin:86-96</code>), and <code>--profile</code>, <code>--policy</code> in <code>wren</code>
 (<code>src/browser/main.odin:1741-1745</code>).</li>
-<li><code>test_all</code> is started with a long command (<code>odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all
+<li><code>test_all</code> is started with a long command (<code>odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -out:build/test_all
 -keep-executable</code>). It imports <code>wb:tools/wrentool/builder</code>.</li>
 <li>Versions are pinned in many places. Odin: 4 workflow files, <code>flake.nix:52</code>, <code>odin.version</code>, <code>README.md:256</code>,
 <code>CONTRIBUTING.md:76</code>. Rust 1.99.1: 3 workflow files and 4 cache keys. Wasmtime 49.0.3:

@@ -112,7 +112,7 @@ asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string
 	_ = os.make_directory_all(objects)
 	program := fmt.temp("{}/{}.exe", ASAN_DIR, name)
 	test_flag := verb == "test" ? []string{"--test"} : nil
-	agility_flag := os.exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
+	agility_flag := os.exists("ext/trame/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
 	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, agility_flag, extra, {"-o", fmt.temp("{}/{}.obj", objects, name)})) != 0 { return "" }
 	entries, err := os.read_directory(objects, context.temp_allocator)
 	if err != .None { return "" }
@@ -172,7 +172,7 @@ asan_by_hand :: proc(cfg: ^Config) -> bool {
 	run_it :: proc(command: []string) -> int { return tooling.run({command = command}) }
 	failed := 0
 	if h.browser {
-		// (with the tracker of the check build: its script driver runs the sessions of src/tools/e2e/memcheck.fm and src/tools/endurance)
+		// (with the tracker of the check build: its script driver runs the sessions of memcheck module and endurance tools)
 		built := asan_build(run_it, "build", "src/browser", "browser_asan", join({"--define", "WREN_CHANNEL=dev"}, TRACK), h.console ? "CONSOLE" : "WINDOWS", tools)
 		if built == "" { failed += 1 } else { _ = os.write_standard_output(fmt.to_string("built {} ({} when you run it)\n", built, ASAN_OPTIONS)) }
 	}

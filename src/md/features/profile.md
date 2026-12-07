@@ -3,7 +3,7 @@
 A profile is one folder: the settings, the history, the sessions, the Vault, the logs, the crash reports and the caches.
 Without `--profile` and without a portable copy, it is the toolkit's configuration folder of `FromentSoftware/Wren`
 (`platform.user_dir(.Config, APP_FOLDER)`): `%APPDATA%\FromentSoftware\Wren`, `~/.config/FromentSoftware/Wren`. The
-toolkit's rule (`ext/gui_toolkit/src/md/features/folders.md`) puts every program of the vendor together, under the names
+toolkit's rule (`ext/trame/src/md/features/folders.md`) puts every program of the vendor together, under the names
 the person reads.
 
 - **One procedure names the folder** (`default_profile_dir`). The browser and `wren ctl` both call it: the remote

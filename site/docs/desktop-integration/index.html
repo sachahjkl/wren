@@ -328,8 +328,8 @@
 desktop anyway: a launcher in the application menu, its icon, and the registration as a program that can open web
 addresses. It is added and removed by one switch, in the user's own profile, never system-wide and never with
 administrator rights.</p>
-<p>The code that writes, reads and removes all of it is the toolkit's desktop package (<code>ext/gui_toolkit/src/desktop</code>,
-<a href="https://github.com/sachahjkl/wren/blob/master/ext/gui_toolkit/docs/desktop.md">its documentation</a>). Wren gives it its names and marks (<code>src/desktop/identity.odin</code>:
+<p>The code that writes, reads and removes all of it is the toolkit's desktop package (<code>ext/trame/src/desktop</code>,
+<a href="https://github.com/sachahjkl/wren/blob/master/ext/trame/docs/desktop.md">its documentation</a>). Wren gives it its names and marks (<code>src/desktop/identity.odin</code>:
 the same ones an installed Wren already carries, so it is still recognised and removed), its preferences
 (<code>src/desktop/settings.odin</code>) and the links that open in it (<code>src/desktop/links.odin</code>); <code>src/browser/desktop_shell.odin</code> and
 <code>setup.odin</code> decide when.</p>
@@ -480,7 +480,7 @@ profile, <code>WREN_DESKTOP_INTEGRATION=off</code>) <code>browser.desktop_integr
 window reads the box's state at once.</p>
 <h2 id="command-line"><a class="anchor" href="#command-line" aria-hidden="true">#</a>Command line</h2>
 <p>The install's command line is the one every program of the toolkit has (<code>setup.command_of</code> and <code>setup.command_run</code>,
-<code>ext/gui_toolkit/docs/setup.md</code>):</p>
+<code>ext/trame/docs/setup.md</code>):</p>
 <div class="table-box"><table>
 <thead><tr><th>Command</th><th>Does</th></tr></thead>
 <tbody>

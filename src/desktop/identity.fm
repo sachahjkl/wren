@@ -1,4 +1,4 @@
-// Package wren_desktop: what Wren is to the toolkit's desktop package (toolkit:desktop, ext/gui_toolkit/docs/desktop.md),
+// Package wren_desktop: what Wren is to the toolkit's desktop package (toolkit:desktop, ext/trame/docs/desktop.md),
 // which adds, checks and removes the integration and the installed copy. Wren keeps here its names and marks (identity),
 // the links that open in it (links.odin) and its preferences (settings.odin). The marks are what an installed Wren already
 // carries on users' machines: changing one leaves those files and keys behind, unrecognised.

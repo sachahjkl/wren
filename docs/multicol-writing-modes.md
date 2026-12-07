@@ -93,7 +93,7 @@ Columns:
 
 Writing modes:
 
-- The toolkit's text backend (`ext/gui_toolkit`, a separate repository) has no vertical shaping. It lacks: vertical metrics (`vhea`, `vmtx`, `VORG`: the advance and origin of each glyph), a `TTB` direction for HarfRust; so upright glyphs advance by an em or the face's height and are centered by their horizontal width. Fonts with proportional vertical metrics (`palt`, `vpal`) are not honoured. The rest is reached through rotated runs.
+- The toolkit's text backend (`ext/trame`, a separate repository) has no vertical shaping. It lacks: vertical metrics (`vhea`, `vmtx`, `VORG`: the advance and origin of each glyph), a `TTB` direction for HarfRust; so upright glyphs advance by an em or the face's height and are centered by their horizontal width. Fonts with proportional vertical metrics (`palt`, `vpal`) are not honoured. The rest is reached through rotated runs.
 - `text-orientation: mixed` follows a table of ranges, not the whole of UTR #50's classes (Tr and Tu: upright, with what `vert` gives).
 - `text-combine-upright: digits <n>` is kept as a value and combines nothing (as Blink); `all` applies to a text of an element as one unit, and scales horizontally only.
 - `clip` (the CSS 2 property) clips an absolutely positioned box by its physical rect(), from the top-left corner of its border box in every writing mode (`layout/effects.odin` `clip_rect`), through the group of a clip-path: such a box is a stacking context, which in Blink it is not.

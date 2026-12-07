@@ -1,5 +1,5 @@
-// buildjs: builds Wren's JavaScript engine (wb:tools/tooling, js_engine.fm says what it does); wrentool build does the same in its own process; nothing happens when it is up to date.
-//   formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+// buildjs: builds Wren's JavaScript engine (wb:tools/tooling, js engine module says what it does); wrentool build does the same in its own process; nothing happens when it is up to date.
+//   formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
 //   cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs && ./build/buildjs [-force] [-names] [-no-snapshot] [-test262] [-o size|speed|...] [-out <dir>]
 // -names keeps the function names in the module (a readable profile); WREN_ODIN_FLAGS (;-separated): more flags for the wasm32 guest glue and engine (-disable-assert -no-bounds-check ...).
 #module buildjs

@@ -75,7 +75,7 @@ process_context :: #force_inline proc "contextless" () -> Context {
 	return c
 }
 
-// The process's log (the program installs it once, gt:log): every context process_context makes logs there, so a thread or a
+// The process's log (the program installs it once, trame:log): every context process_context makes logs there, so a thread or a
 // callback started from one does too. Before it is set and after it is cleared, the runtime's default logger (it drops the line).
 // (A flag, not a lock: process_context runs on every Wasm host call. The value is written while the flag is off and never
 // changes while it is on.)

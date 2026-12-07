@@ -1,11 +1,11 @@
-// test_all: every test of the project, step by step (docs/testing.md). On Windows it all happens on a desktop of its own (desktop_windows.fm).
-//   formula run src/tools/test_all --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor -- -Quick
+// test_all: every test of the project, step by step (docs/testing.md). On Windows it all happens on a desktop of its own.
+//   formula run src/tools/test_all --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor -- -Quick
 //   build/test_all -Quick [-CI] [-Ui] [-Perf] [-Fuzz] [-NoCache] [-Cache] [-NoAsan] [-Jobs n] [-LightJobs n] [-StepTimeoutSec n] [-RunTimeoutSec n] [-Group check|shell|other]
 //                  [-Only regex] [-Except regex] [-Failed] [-Changed] [-Base commit] [-List] [-Profile] [-Formula path]
 //   build/test_all -ProfileReport base | -ProfileCompare a b    the tables of runs that were profiled (build/prof)
 //   build/test_all -Globals | -GlobalsWrite                     the globals of the browser's packages with their class; the list rewritten from the code
-//   build/test_all -AsanBrowser [-AsanConsole] | -AsanProgram dir | -AsanPackages a,b [-AsanNames names]    ASan builds by hand (asan.fm)
-// The step table is steps.fm, what a run does with it scheduler.fm, the result cache cache.fm, the end of a run report.fm.
+// build/test_all -AsanBrowser [-AsanConsole] | -AsanProgram dir | -AsanPackages a,b [-AsanNames names] ASan builds by hand
+// The step table is steps module, what a run does with it scheduler module, the result cache cache module, the end of a run report module.
 #module test_all
 
 fmt :: #import "std:format"

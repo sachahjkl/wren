@@ -8,7 +8,7 @@ fmt :: #import "std:format"
 #import "std:collections"
 #import "std:memory"
 
-// The address field's text has one writer (src/browser/windows.fm address_sync): it follows the window's current tab unless the user edited it. Everything else changes the tab and
+// The address field's text has one writer (windows module address sync): it follows the window's current tab unless the user edited it. Everything else changes the tab and
 // lets the next build show it. A procedure that replaces a field's whole text and speaks of the address field fails, an alias of the field included: the writers that came
 // before each had a rule of their own (a home tab's "about:home", what is being typed overwritten).
 

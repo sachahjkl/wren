@@ -1,6 +1,6 @@
 #module browser
 
-// The question before an act that is not taken back (gui_toolkit ui.confirm_open, a view of one window: views.odin): a
+// The question before an act that is not taken back (trame ui.confirm_open, a view of one window: views.odin): a
 // bookmark folder removed with what it holds, a downloaded file deleted from the disk, the browsing history deleted. One
 // question at a time: the act is named here (Confirm_Kind and its target), asked from a menu or a key, opened by the next
 // build of the window the person is in, and done when the person confirms it in a later frame.

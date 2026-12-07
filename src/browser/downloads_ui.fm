@@ -431,7 +431,7 @@ dl_menu_items :: proc(app: ^App, d: ^Download) {
 	present := download_file_present(d)
 	if ui.menu_item("Open", disabled = !present, icon = lucide.EXTERNAL_LINK).clicked { download_open_file(d); return }
 	if present {
-		// the applications the system knows for the file's type, the default first (gui_toolkit desktop.open_with)
+		// the applications the system knows for the file's type, the default first (trame desktop.open_with)
 		if app.dls.handlers_for != d.id {
 			desktop.handlers_destroy(app.dls.handlers, base.process_allocator())
 			app.dls.handlers = desktop.handlers_for_file(d.path, base.process_allocator())

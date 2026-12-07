@@ -1,7 +1,7 @@
 #+build windows
 #module e2e_scenarios
 
-// What leaves a crash report (the toolkit's gt:crash) and what does not need to: the test tool src/tools/crashmodes dies in each of the ways a Wren has
+// What leaves a crash report (the toolkit's trame:crash) and what does not need to: the test tool src/tools/crashmodes dies in each of the ways a Wren has
 // died and the report folder is looked at. An access violation, an Odin assertion, a stack overflow (main thread and another one: the handler writes
 // the report from a thread of its own, with stack guaranteed), a corrupted heap (the system ends the process without calling the filter: the vectored
 // handler does) leave "crash-<date>-<time>-<pid>.txt" and a minidump; a fail-fast (nothing runs in the process) leaves a session file that the next start turns into
@@ -65,7 +65,7 @@ an_end_of_its_own_leaves_a_report_with_the_stack_that_asked_for_it :: proc(t: ^t
 @(private = "file")
 Poison_Mode :: struct { name, cause, said: string }
 
-// (crashmodes_poison: the build with freed memory poisoned, base/poison.odin; gt:crash does not look for the poison in the registers: a read
+// (crashmodes_poison: the build with freed memory poisoned, base/poison.odin; trame:crash does not look for the poison in the registers: a read
 // through a freed pointer is an access violation in the report, the poison is in its address)
 @(private = "file") POISON_MODES := [4]Poison_Mode{
 	{"freed_read", "access violation", ""}, {"arena_read", "access violation", ""},

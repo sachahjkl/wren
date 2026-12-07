@@ -24,7 +24,7 @@ time :: #import "std:temporal"
 //   - .Tree: the whole tree a build and a script can read, tests of packages aside; .Sources: that with the tests; .Everything: docs/, site/, changelog.d/ and licence/ too; .Dirs: only its folders.
 // What cannot be resolved (an unknown collection, an import that names no folder) falls back on the whole tree: an input too many reruns a step, one too few could hide a failure.
 // Only a pass is kept, and a key is computed again when the step has ended: a source edited during the step leaves no result. A result lasts CACHE_MAX_AGE_DAYS days (a certificate, a date
-// in a test: what no file says). cache_test.fm tests this file.
+// in a test: what no file says). cache test module tests this file.
 
 CACHE_MAX_AGE_DAYS :: 7
 SECONDS_PER_DAY :: 86400
@@ -33,7 +33,7 @@ CACHE_DIR :: "build/test_cache"
 // The file every step's result depends on: what the steps inherit.
 ENV_SOURCE :: "src/tools/test_all/env.fm"
 
-TREE_DIRS := []string{"src", "ext/gui_toolkit", "tools", "wpt", "native", "api", "sdk", "examples", "assets"}
+TREE_DIRS := []string{"src", "ext/trame", "tools", "wpt", "native", "api", "sdk", "examples", "assets"}
 TREE_FILES := []string{"build.bat", "build.sh", "flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib", "build/native/STAMP"}
 ALL_DIRS := []string{"docs", "site", "changelog.d", "licence"}
 ALL_FILES := []string{"CHANGELOG.md", "README.md", "CONTRIBUTING.md", "THIRD_PARTY.md", "LICENSE"}
@@ -95,7 +95,7 @@ ast_tok_line :: proc(a: ^parser.Ast, tok: u32) -> int {
 }
 
 // Checks whether a top-level declaration carries `@(want)` or `@want` in its attribute prefix tokens
-// (parser.fm records `@(init)` in NODE_FLAG_INIT, while `@(fini)` is consumed without a flag).
+// (parser module records `@(init)` in NODE_FLAG_INIT, while `@(fini)` is consumed without a flag).
 ast_decl_has_attr_token :: proc(a: ^parser.Ast, decl: parser.Ast_Node, want: string) -> bool {
 	if int(decl.token) >= len(a.tokens) { return false }
 	name_start := a.tokens[decl.token].start
@@ -204,7 +204,7 @@ is_test_source :: proc(rel: string) -> bool {
 	return strings.has_suffix(rel, "_test.fm") || strings.contains(rel, "/tests/")
 }
 
-// Every file a build or a script can read; `everything`: the documentation and the changelog too; `tests`: *_test.fm as well.
+// Every file a build or a script can read; `everything`: the documentation and the changelog too; `tests`: test modules as well.
 tree_files :: proc(c: ^Cache, everything, tests: bool, allocator: Allocator = context.temp_allocator) -> []string {
 	out := collections.array_make(string, c.stamps.count, allocator)
 	for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key;
@@ -299,8 +299,8 @@ resolve_import :: proc(c: ^Cache, dir, path: string) -> (pkg: string, known: boo
 		switch path[:colon] {
 		case "std", "core", "base": return "", true
 		case "wb": resolved = (strings.concatenate([]string{"src/", rest}, context.temp_allocator) or_else "")
-		case "trame", "toolkit", "gt": resolved = (strings.concatenate([]string{"ext/gui_toolkit/src/", rest}, context.temp_allocator) or_else "")
-		case "vendor": resolved = (strings.concatenate([]string{"ext/gui_toolkit/vendor/", rest}, context.temp_allocator) or_else "")
+		case "trame", "toolkit", "gt": resolved = (strings.concatenate([]string{"ext/trame/src/", rest}, context.temp_allocator) or_else "")
+		case "vendor": resolved = (strings.concatenate([]string{"ext/trame/vendor/", rest}, context.temp_allocator) or_else "")
 		case "wren": resolved = (strings.concatenate([]string{"sdk/odin/", rest}, context.temp_allocator) or_else "")
 		case: return "", false
 		}
@@ -396,7 +396,7 @@ closure :: proc(c: ^Cache, packages: []string, allocator: Allocator = context.te
 	return out, true
 }
 
-// The packages of a closure, for the comparison with the compiler's import graph (cache_test.fm).
+// The packages of a closure, for the comparison with the compiler's import graph.
 closure_packages :: proc(c: ^Cache, packages: []string, allocator: Allocator = context.temp_allocator) -> (out: []string, ok: bool) {
 	files, good := closure(c, packages)
 	if !good { return nil, false }

@@ -7,6 +7,6 @@ pub use wren_webgl;
 pub use wren_crypto;
 pub use wren_wasmtime_capi;
 #[cfg(feature = "text")]
-pub use gt_text;
+pub use trame_text;
 #[cfg(feature = "a11y")]
-pub use gt_a11y;
+pub use trame_a11y;

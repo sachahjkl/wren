@@ -23,7 +23,7 @@ lay :: #import "wb:layout"
 licence :: #import "trame:licence"
 time :: #import "std:temporal"
 
-// ======== about_wren_test.fm ========
+// ======== about wren test ========
 ////////////////////////////////
 // The third-party list
 
@@ -57,10 +57,10 @@ third_party_list_of_the_repository :: proc(t: ^testing.T) {
 		testing.expectf(t, tp.name != "" && tp.license != "", "a row without a name or a license: {}", "<Third_Party>")
 		collections.set(&seen, tp.name, tp)
 	}
-	for name in ([]string{"gui_toolkit", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc"}) {
+	for name in ([]string{"trame", "Slug", "Wasmtime", "QuickJS-ng", "Lexbor", "emmalloc"}) {
 		testing.expectf(t, collections.has(&seen, name), "{} is in THIRD_PARTY.md", name)
 	}
-	testing.expect_value(t, (collections.get(&seen, "gui_toolkit") or_else {}).version, ui.VERSION)
+	testing.expect_value(t, (collections.get(&seen, "trame") or_else {}).version, ui.VERSION)
 	testing.expect_value(t, (collections.get(&seen, "Wasmtime") or_else {}).version, wasm.WASMTIME_VERSION)
 	testing.expect(t, strings.has_prefix((collections.get(&seen, "Slug") or_else {}).license, "MIT"), "Slug is MIT: its credit is required")
 	testing.expect(t, (collections.get(&seen, "Slug") or_else {}).url != "", "Slug links to its repository")
@@ -119,7 +119,7 @@ about_page_without_a_license :: proc(t: ^testing.T) {
 			"Froment Software", FROMENT_URL, "data:image/png;base64,", "Version " + APP_VERSION,
 			"Manage the license", `href="` + SETTINGS_LICENCE_URL + `"`,
 			`href="` + SETTINGS_WHATS_NEW_URL + `"`, `href="` + SETTINGS_INSTALL_URL + `"`,
-			"gui_toolkit", "Slug", "Wasmtime", "QuickJS-ng", "Odin", "about:licenses",
+			"trame", "Slug", "Wasmtime", "QuickJS-ng", "Odin", "about:licenses",
 		}) {
 			testing.expectf(t, strings.contains(html, want), "about:wren ({}) lacks {:q}", theme, want)
 		}
@@ -254,7 +254,7 @@ about_modal_shows_version_diagnostics_and_whats_new :: proc(t: ^testing.T) {
 	info := about_modal_info(app)
 	ver := ui.about_version_text(info)
 	diag := ui.about_diagnostics_text(info)
-	testing.expectf(t, strings.contains(ver, APP_NAME) && strings.contains(ver, APP_VERSION_SHOWN) && strings.contains(ver, ui.VERSION), "version text carries Wren, version and gui_toolkit: {:q}", ver)
+	testing.expectf(t, strings.contains(ver, APP_NAME) && strings.contains(ver, APP_VERSION_SHOWN) && strings.contains(ver, ui.VERSION), "version text carries Wren, version and trame: {:q}", ver)
 	testing.expectf(t, strings.contains(diag, "Wasmtime:") && strings.contains(diag, "Channel:"), "diagnostics include Wren build details: {:q}", diag)
 	testing.expect(t, info.on_whats_new != nil && info.on_link != nil, "built-in What's new and in-browser links are wired")
 	testing.expect_value(t, info.website_url, WREN_WEBSITE_URL)
@@ -280,7 +280,7 @@ support_link_is_a_web_page :: proc(t: ^testing.T) {
 	testing.expect_value(t, license_support_url(app), SUPPORT_URL)
 }
 
-// ======== address_bar_test.fm ========
+// ======== address bar test ========
 // The address bar in the middle of its row, at most its width; pushed aside by what is next to it when they leave it no
 // room to be in the middle; narrower in a narrow row; never under nothing.
 @(test)
@@ -324,7 +324,7 @@ titlebar_field_centred :: proc(t: ^testing.T) {
 	testing.expect(t, .Tools not_in l.shown)
 }
 
-// ======== app_test.fm ========
+// ======== app test ========
 // The App of a test with no App of its own: made by the browser's own stages (app_make.odin) up to its loop, the thread's (the_app,
 // its Pages bound), freed with the test. What the code reaches without an App (the painting, the hooks) is this one.
 test_app :: proc(t: ^testing.T) -> ^App {
@@ -343,10 +343,10 @@ test_app :: proc(t: ^testing.T) -> ^App {
 	return app
 }
 
-// ======== bench_text_test.fm ========
+// ======== bench text test ========
 // Layout of a large page with the real text stack, timed: full passes (word cache warm after the first) and the first
 // pass (cold cache). Runs only with -define:BENCH_TEXT=true, on build/perf/p50k.html (wrentool bench perf makes it).
-//   odin test src/browser -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -o:speed -define:BENCH_TEXT=true -define:ODIN_TEST_NAMES=browser.bench_text_layout
+//   odin test src/browser -collection:wb=src -collection:toolkit=ext/trame/src -o:speed -define:BENCH_TEXT=true -define:ODIN_TEST_NAMES=browser.bench_text_layout
 
 @(private = "file") BENCH_TEXT :: #config(BENCH_TEXT, false)
 @(private = "file") BENCH_FAKE_WIDTH :: #config(BENCH_FAKE_WIDTH, false)
@@ -401,7 +401,7 @@ bench_text_layout :: proc(t: ^testing.T) {
 	testing.expect(t, best > 0)
 }
 
-// ======== blocker_shield_test.fm ========
+// ======== blocker shield test ========
 // The toolbar button heights the shield is drawn at (from small to large interface zooms and scales), in pixels.
 @(private = "file") BUTTON_HEIGHT_MIN :: 16
 @(private = "file") BUTTON_HEIGHT_MAX :: 96
@@ -427,7 +427,7 @@ the_inner_edge_of_the_shield_never_crosses_itself :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== bookmarks_bar_test.fm ========
+// ======== bookmarks bar test ========
 // A short bookmark (48 px) dragged right over a long one (160 px), at 16 px to the em (hysteresis 3.2 px), from 8 px, 2 px
 // apart: it takes the long one's place once its right edge is half into it (pos 256), long before its middle passes the
 // long one's middle (pos 277, the rule of before); once moved, it does not come back until it goes as far back the other way.
@@ -445,7 +445,7 @@ bookmarks_bar_drag_threshold :: proc(t: ^testing.T) {
 	testing.expect_value(t, bar_drag_slot(84, 8, 16, before, 1), 0)
 }
 
-// ======== cdp_test.fm ========
+// ======== cdp test ========
 // Encodes a masked client-to-server WebSocket frame (RFC 6455 §5.1) for unit tests.
 @(private = "file")
 cdp_test_client_frame :: proc(fin: bool, opcode: remote.Ws_Opcode, payload: []byte, allocator: Allocator = context.temp_allocator) -> []byte {
@@ -629,7 +629,7 @@ net_media_extension_is_sanitized :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== chrome_style_test.fm ========
+// ======== chrome style test ========
 @(private = "file")
 metrics :: proc(w: f32 = 200) -> Tab_Metrics {
 	return {w = w, h = 36, slope = 22, r_top = 8, r_foot = 8, edge = 1}
@@ -977,7 +977,7 @@ chrome_style_preferences :: proc(t: ^testing.T) {
 	testing.expect(t, config.set_from_string(&p, "browser.ui.classic_slope_deg", "80", .User) != config.Set_Error.None, "a slope out of range is refused")
 }
 
-// ======== cli_usage_test.fm ========
+// ======== cli usage test ========
 @(test)
 the_version_and_the_usage_are_asked_by_flags_and_first_words :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1022,8 +1022,8 @@ the_usage_names_every_option_and_the_version_the_build :: proc(t: ^testing.T) {
 	testing.expect_value(t, cli_info_text(.None), "")
 }
 
-// ======== clipboard_test.fm ========
-// (the clipboard's formats, "HTML Format" and PNG included, are the toolkit's: gui_toolkit tests/clipboard)
+// ======== clipboard test ========
+// (the clipboard's formats, "HTML Format" and PNG included, are the toolkit's: trame tests/clipboard)
 
 @(test)
 source_markup_escapes_and_colors :: proc(t: ^testing.T) {
@@ -1035,7 +1035,7 @@ source_markup_escapes_and_colors :: proc(t: ^testing.T) {
 	testing.expect(t, !strings.contains(m, "<script>"), "no script element in the source page")
 }
 
-// ======== closed_tabs_test.fm ========
+// ======== closed tabs test ========
 // Pure closed-tabs store tests live in src/profile/closed_tabs_test.odin.
 // These tests cover the browser session helpers that closed_tabs.odin calls.
 

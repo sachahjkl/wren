@@ -92,7 +92,7 @@ tab's colors, top to bottom of the row). Left and right are mirrors: the rounded
 the current tab or to the one under the pointer). Under the pointer: a rounded panel of a classic inactive tab's colors
 (lighter than the bar, darker than the current tab), clear of the inner edge: it is not attached to the page.</li>
 <li>Icons only (<code>browser.tabs.sidebar_collapsed</code>): the same shapes, narrower. The new-tab button is the "+" glyph alone,
-lit under the pointer like the toolbar's buttons (as in the modern style; no trapezoid). The scroll bar is on the outer side (gui_toolkit's <code>Box_Flag.Scrollbar_Left</code> for a left sidebar):
+lit under the pointer like the toolbar's buttons (as in the modern style; no trapezoid). The scroll bar is on the outer side (trame's <code>Box_Flag.Scrollbar_Left</code> for a left sidebar):
 the inner edge belongs to the current tab.</li>
 <li>The shape is the top's (<code>tab_shape_get</code>, the same cache), moved to the screen by <code>side_point</code> (the tab's axes are the
 row's: along the tab is down, its top to its foot is the outer side to the inner edge). The current row is built after
@@ -114,7 +114,7 @@ and every length is in <code>em</code> or in <code>dpi</code> units, so lines st
 <li>The shapes are made once per size in the tab's own coordinates (<code>tab_shape_get</code>: a small cache) and only moved when
 drawn: a frame that draws the strip again makes no geometry. Nothing draws while nothing changes (the chrome is drawn
 when a frame is asked for, as before).</li>
-<li>The hit shape of a tab is <code>ui.Box.slant</code> (gui_toolkit 0.28.0): the toolkit's pointer tests, and the window's hit test over
+<li>The hit shape of a tab is <code>ui.Box.slant</code> (trame 0.28.0): the toolkit's pointer tests, and the window's hit test over
 an integrated title bar (<code>platform.Chrome_Regions.slanted</code>), follow the trapezoid: the corners a tab does not cover still
 drag the window. Tabs are built in the order they are drawn (the others from left to right, the current one, the one
 dragged), the last one under the pointer getting the click, so a click in two overlapping feet goes to the tab on top.

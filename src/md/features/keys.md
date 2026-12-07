@@ -1,6 +1,6 @@
 # A person's keys
 
-The keymap is the toolkit's (`ext/gui_toolkit/src/md/features/keymap.md`): `ui.Keymap`, the palette's recorder
+The keymap is the toolkit's (`ext/trame/src/md/features/keymap.md`): `ui.Keymap`, the palette's recorder
 (Ctrl+Enter) and aliases (Alt+Enter), the two settings `keys.custom` and `keys.aliases`. Wren only connects it.
 
 - **The keymap lives in the command registry** (`Command_Registry.keymap`). Every window's `ui.State` points to it

@@ -50,9 +50,9 @@ fetch_emoji_when_missing :: proc() {
 	log := fmt.temp("{}/fetch_emoji.log", LOG_DIR)
 	trame_exe := here("build/trame.exe")
 	if !tooling.formula_build_exe({
-		pkg         = "ext/gui_toolkit/tools/trame",
+		pkg         = "ext/trame/tools/trame",
 		out         = trame_exe,
-		collections = toolbox.toolkit_collections("ext/gui_toolkit"),
+		collections = toolbox.toolkit_collections("ext/trame"),
 		log         = log,
 	}) { return }
 	_ = tooling.run({command = {trame_exe, "fetch_emoji", "-dest:build/emoji", "-unicode"}, log = log})
@@ -61,18 +61,18 @@ fetch_emoji_when_missing :: proc() {
 // The Direct3D 12 runtime (Agility SDK embedded in programs, WARP 1.0.22 and the debug layer beside test programs in build/),
 // before the steps start. The toolkit's own tool pins every file by SHA-256: once on a machine.
 fetch_d3d12_when_missing :: proc() {
-	if !os.exists("ext/gui_toolkit/build/D3D12/D3D12Core.dll.zlib") || !os.exists("ext/gui_toolkit/build/d3d10warp.dll") || !os.exists("ext/gui_toolkit/build/D3D12/d3d12SDKLayers.dll") {
-		_ = os.make_directory_all("ext/gui_toolkit/build")
+	if !os.exists("ext/trame/build/D3D12/D3D12Core.dll.zlib") || !os.exists("ext/trame/build/d3d10warp.dll") || !os.exists("ext/trame/build/D3D12/d3d12SDKLayers.dll") {
+		_ = os.make_directory_all("ext/trame/build")
 		log := fmt.temp("{}/fetch_d3d12.log", here(LOG_DIR))
-		trame_exe := here("ext/gui_toolkit/build/trame.exe")
+		trame_exe := here("ext/trame/build/trame.exe")
 		if tooling.formula_build_exe({
 			pkg         = "tools/trame",
 			out         = trame_exe,
 			collections = toolbox.toolkit_collections("."),
-			dir         = "ext/gui_toolkit",
+			dir         = "ext/trame",
 			log         = log,
 		}) {
-			_ = tooling.run({command = {trame_exe, "fetch_d3d12", "-debug"}, dir = "ext/gui_toolkit", log = log})
+			_ = tooling.run({command = {trame_exe, "fetch_d3d12", "-debug"}, dir = "ext/trame", log = log})
 		}
 	}
 	copy_d3d12_test_dlls("build")
@@ -85,7 +85,7 @@ fetch_d3d12_when_missing :: proc() {
 copy_d3d12_test_dlls :: proc(dest: string) {
 	files := [2][2]string{{"d3d10warp.dll", ""}, {"d3d12SDKLayers.dll", "D3D12"}}
 	for f in files {
-		src := f[1] == "" ? fmt.temp("ext/gui_toolkit/build/{}", f[0]) : fmt.temp("ext/gui_toolkit/build/{}/{}", f[1], f[0])
+		src := f[1] == "" ? fmt.temp("ext/trame/build/{}", f[0]) : fmt.temp("ext/trame/build/{}/{}", f[1], f[0])
 		dir := f[1] == "" ? dest : fmt.temp("{}/{}", dest, f[1])
 		dst := fmt.temp("{}/{}", dir, f[0])
 		if !os.exists(src) || os.exists(dst) { continue }

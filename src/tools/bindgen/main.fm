@@ -2,13 +2,13 @@
 //   bindgen          writes what changed (wrentool build runs it)
 //   bindgen -check   writes nothing, fails if a generated file is missing, stale or left over (test_all runs it)
 // Run from the repository root. Targets:
-//   * the browser API: api/*.widl -> src/page/api_generated.fm (host), sdk/odin/<package>/<module>.odin (guest SDK),
+//   * the browser API: api/*.widl -> generated host API in src/page, sdk/odin/<package>/<module>.odin (guest SDK),
 //     native/js/odin/wj/wr_imports.odin (the engine's imports), docs/api/*.md, examples/apiconformance +
-//     src/tools/apiconformance/cases_generated.fm (conformance tests)
+//     apiconformance conformance cases
 //   * the JavaScript bindings: native/js/webref/*.idl bound to the browser API -> native/js/odin/bindings_gen.odin,
-//     src/page/js_interfaces_generated.fm, docs/js/coverage.md
-//   * the extension namespaces: api/ext_<namespace>.widl -> src/page/ext_api_generated.fm (method table, decoders,
-//     gates, constants), src/page/ext_api_generated_test.fm (conformance cases), docs/api/ext/*.md
+//     js interfaces generated module, docs/js/coverage.md
+//   * the extension namespaces: api/ext_<namespace>.widl -> ext api generated module (method table, decoders,
+//     gates, constants), ext api generated test module (conformance cases), docs/api/ext/*.md
 //   * the host-call benchmark: src/tools/wasmbench/bench.widl -> its host and guest bindings
 #module bindgen
 

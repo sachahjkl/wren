@@ -1,6 +1,6 @@
 name: Set up the Wren toolchain
 description: >-
-  Formula (pinned via ext/gui_toolkit) and the MSVC environment, exact dependency stamps from wrentool, and split caches of
+  Formula (pinned via ext/trame) and the MSVC environment, exact dependency stamps from wrentool, and split caches of
   what wrentool build fetches or builds (D3D12/WARP, Emoji, Lexbor, the Rust library, the JavaScript engine, testserver, test suites).
   Rust, Cargo caches, Go, and test suites are only installed or restored when needed by the job or on a cache miss, and core
   dependency caches are saved immediately after building so a later test failure never discards them.
@@ -53,7 +53,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: ./ext/gui_toolkit/.github/actions/setup-formula
+    - uses: ./ext/trame/.github/actions/setup-formula
 
     # Odin is kept for freestanding_wasm32 guests (native/js/odin and examples/* using sdk/odin).
     - name: Cache Odin dev-2026-11a (wasm32 guests and JS engine)
@@ -90,7 +90,7 @@ runs:
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force build | Out-Null
-        formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.obj
+        formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.obj
         if ($LASTEXITCODE) { exit 1 }
         lld-link build/wrentool.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/wrentool.exe
         if ($LASTEXITCODE) { exit 1 }
@@ -104,17 +104,17 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: |
-          ext/gui_toolkit/build/D3D12
-          ext/gui_toolkit/build/d3d10warp.dll
-          ext/gui_toolkit/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/trame/d3d12_runtime.fm') }}
+          ext/trame/build/D3D12
+          ext/trame/build/d3d10warp.dll
+          ext/trame/build/LICENSE-WARP.txt
+        key: d3d12-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
 
     - name: Restore Noto Color Emoji
       id: emoji
       uses: actions/cache/restore@v4
       with:
         path: build/emoji
-        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/trame/emoji.fm') }}
+        key: emoji-v1-${{ hashFiles('ext/trame/tools/trame/emoji.fm') }}
 
     - name: Restore Lexbor
       id: lexbor
@@ -191,7 +191,7 @@ runs:
           build/test262/run/test262-*.tar.gz
           build/test262/run/test262
           build/test262/run/quickjs-ng-*.tar.gz
-        key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.fm') }}
+        key: suites-test262-v2-${{ hashFiles('ext/trame/src/toolbox/test262.fm') }}
 
     # pinned like everything else: a new stable can change codegen or lints of native/ under the same Cargo.lock
     - name: Rust 1.99.1 + llvm-tools
@@ -302,7 +302,7 @@ runs:
           if ($LASTEXITCODE) { exit 1 }
         }
         if ('${{ steps.js.outputs.cache-hit }}' -ne 'true') {
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.obj
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.obj
           if ($LASTEXITCODE) { exit 1 }
           lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
           if ($LASTEXITCODE) { exit 1 }
@@ -317,10 +317,10 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: |
-          ext/gui_toolkit/build/D3D12
-          ext/gui_toolkit/build/d3d10warp.dll
-          ext/gui_toolkit/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/gui_toolkit/tools/trame/d3d12_runtime.fm') }}
+          ext/trame/build/D3D12
+          ext/trame/build/d3d10warp.dll
+          ext/trame/build/LICENSE-WARP.txt
+        key: d3d12-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
 
     - name: Save Noto Color Emoji cache
       if: steps.emoji.outputs.cache-hit != 'true'
@@ -328,7 +328,7 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: build/emoji
-        key: emoji-v1-${{ hashFiles('ext/gui_toolkit/tools/trame/emoji.fm') }}
+        key: emoji-v1-${{ hashFiles('ext/trame/tools/trame/emoji.fm') }}
 
     - name: Save Lexbor cache
       if: steps.lexbor.outputs.cache-hit != 'true'

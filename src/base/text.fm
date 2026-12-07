@@ -101,7 +101,7 @@ ascii_index_fold :: proc "contextless" (hay, needle: string) -> int {
 ascii_contains_fold :: proc "contextless" (hay, needle: string) -> bool { return ascii_index_fold(hay, needle) >= 0 }
 
 ////////////////////////////////
-// JSON (aliased to trame:json, as fs.fm and files.fm alias trame:fsx)
+// JSON (aliased to trame:json, as fs and files alias trame:fsx)
 
 write_json_string :: tk_json.quote_into
 json_quote :: tk_json.quote

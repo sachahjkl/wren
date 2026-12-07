@@ -14,7 +14,7 @@
 //   wrentool build tracy    build/tracy/tracy.lib from the source release (nothing to do when the stamp matches)
 //   wrentool fetch tracy    the viewer, the command-line capture and export: build/tracy/tracy-profiler.exe, tracy-capture.exe, tracy-csvexport.exe
 // To move to another release: the version and the two digests (the source archive's, the Windows zip's: GitHub shows the
-// latter on the release page), then Tracy_Location and Tracy_Ctx of src/trace/tracy.fm against public/tracy/TracyC.h.
+// latter on the release page), then Tracy_Location and Tracy_Ctx of tracy module against public/tracy/TracyC.h.
 
 TRACY_VERSION :: "0.14.1"
 TRACY_SOURCE_SHA256 :: "bf4af567e9c7524d07f3caa745fad02fb33bd5694f11910750382d1efbb251c1"
@@ -24,7 +24,7 @@ TRACY_RELEASES :: "https://github.com/wolfpld/tracy/releases/download"
 TRACY_OUT :: "build/tracy"
 TRACY_LIB :: "build/tracy/tracy.lib"
 TRACY_THIS :: "src/tools/wrentool/deps/tracy.fm"
-// what the client is compiled with (src/trace/tracy.fm's Tracy_Ctx has the connection id TRACY_ON_DEMAND adds)
+// what the client is compiled with (tracy module's Tracy_Ctx has the connection id TRACY_ON_DEMAND adds)
 TRACY_DEFINES :: [4]string{"TRACY_ENABLE", "TRACY_ON_DEMAND", "TRACY_ONLY_LOCALHOST", "TRACY_NO_CRASH_HANDLER"}
 // the viewer's programs taken from the release
 TRACY_PROGRAMS :: [3]string{"tracy-profiler.exe", "tracy-capture.exe", "tracy-csvexport.exe"}

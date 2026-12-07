@@ -31,7 +31,7 @@ utf16 :: #import "std:text/unicode"
 win :: #import "std:sys/windows"
 wren_update :: #import "wb:update"
 
-// ======== app_commands_windows.fm ========
+// ======== app_commands_windows section ========
 // Windows: the native window is subclassed (comctl32) so the mouse's back / forward buttons and the browser media keys
 // reach the shell, which the toolkit window does not forward. The handler maps the message (app_commands.odin's pure
 // browser_command_of_appcommand) and posts it to the loop; app_command_run acts on the current tab between frames.
@@ -98,7 +98,7 @@ cmd_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARAM
 	return DefSubclassProc(hwnd, msg, wparam, lparam)
 }
 
-// ======== appearance_windows.fm ========
+// ======== appearance_windows section ========
 // Windows: the apps theme, accent color and selection colors read from the registry and GetSysColor (the same sources
 // Windows' own settings write), and a thread that waits on registry change notifications (what WM_SETTINGCHANGE
 // "ImmersiveColorSet" and WM_SYSCOLORCHANGE announce) and posts to the UI thread. The neutral callers are in
@@ -222,7 +222,7 @@ look_watch_run :: proc(data: rawptr) {
 	}
 }
 
-// ======== console_launcher_windows.fm ========
+// ======== console_launcher_windows section ========
 // wren.com, the console launcher (src/tools/wrencom), travels inside wren.exe so that the release stays one file. Setup
 // writes it beside the installed wren.exe when "Add Wren to PATH" is on and takes it away when it is off or when Wren is
 // uninstalled (package desktop, launcher.odin: it is part of the PATH option, never written anywhere else). build.bat builds
@@ -232,7 +232,7 @@ CONSOLE_LAUNCHER :: #load("../../build/wren.com")
 // What an integration writes beside the executable (desktop_shell.odin, setup.odin).
 console_launcher :: proc() -> []byte { return CONSOLE_LAUNCHER }
 
-// ======== crash_recovery_windows.fm ========
+// ======== crash_recovery_windows section ========
 // The process queries the crash-recovery markers use (crash_recovery.odin): whether a recorded process id still runs and
 // when it began, and this process's id. Windows asks the kernel; the Linux counterpart reads /proc.
 
@@ -252,7 +252,7 @@ process_created :: proc(pid: u32) -> (created: u64, alive: bool) {
 	return u64(c.dwHighDateTime) << 32 | u64(c.dwLowDateTime), true
 }
 
-// ======== date_display_windows.fm ========
+// ======== date_display_windows section ========
 // What a date or time field shows when it is not being edited: its value in the user's own short format, as Chromium
 // and Edge show it (they format with the operating system's locale, not the page's language): 2026-09-21 is
 // "21/09/2026" for a French user, "9/21/2026" for an American one. The value itself (and what is typed while the field
@@ -355,11 +355,11 @@ utf16_string :: proc(w: []u16) -> string {
 	return string(out[:n])
 }
 
-// ======== desktop_icons_windows.fm ========
+// ======== desktop_icons_windows section ========
 // The icons of the theme on freedesktop.org desktops: none on Windows, which uses the executable's own.
 desktop_icons :: proc() -> []desktop.Icon { return nil }
 
-// ======== devtools_net_media_windows.fm ========
+// ======== devtools_net_media_windows section ========
 // The system's media control interface for the developer-tools media preview (devtools_net_media.odin): formats the
 // browser's own player cannot demux (MP3, WAV, WMA, ...) play through Windows' MCI from a temporary file. The Linux
 // counterpart (devtools_net_media_other.odin) answers "unsupported".
@@ -380,7 +380,7 @@ mci :: proc(cmd: string) -> (result: string, ok: bool) {
 	return strings.trim_right(s, "\x00"), rc == 0
 }
 
-// ======== download_move_windows.fm ========
+// ======== download_move_windows section ========
 // Moving a finished download's temporary file to its destination (download.odin's download_finish), on the blocking
 // pool. The destination may be on another volume than the download folder (the Save dialog can send it anywhere), so
 // Windows uses MoveFileExW with MOVEFILE_COPY_ALLOWED — identical to the path the shell used before it was made neutral.
@@ -395,7 +395,7 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 	return false, fmt.temp("error {}", win.GetLastError())
 }
 
-// ======== forms_shell_windows.fm ========
+// ======== forms_shell_windows section ========
 // Windows services the form shell asks the system for (forms_shell.odin has the neutral callers): the MIME type of a
 // file from the registry, the common colour dialog for <input type=color>, and the caret-blink and double-click times.
 // The Linux counterpart is forms_shell_other.odin.
@@ -472,7 +472,7 @@ system_caret_blink_ms :: proc() -> int {
 
 system_double_click_ms :: proc() -> f64 { return f64(GetDoubleClickTime()) }
 
-// ======== local_paths_windows.fm ========
+// ======== local_paths_windows section ========
 // Windows: paths with drive letters (`C:\dir\page.html`, `S:/site`, `C:`), UNC shares (`\\server\share\doc.html`,
 // `\\?\C:\...`), Explorer's quoted "Copy as path", and `~\Documents` (%USERPROFILE%). Plus the WM_DROPFILES hook for the
 // elevated browser, where the OLE drop target is refused by UIPI: the shell subclasses the native window (comctl32),
@@ -617,7 +617,7 @@ drop_open :: proc(data: rawptr) {
 	open_dropped_paths(app, collections.to_slice(&d.paths))
 }
 
-// ======== memcheck_report_windows.fm ========
+// ======== memcheck_report_windows section ========
 // The two heap / virtual-memory diagnostics of the memory-check driver (memcheck.odin's `vmmap` step): they walk the
 // process's Windows heaps and committed regions, which has no portable equivalent, so they are a Windows-only file with
 // an honest stub beside it (memcheck_report_other.odin). Each writes a report file for the endurance run to read.
@@ -800,7 +800,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	_ = os.write_entire_file(file, transmute([]byte)strings.to_string(&b))
 }
 
-// ======== memory_trim_windows.fm ========
+// ======== memory_trim_windows section ========
 // Giving memory back on Windows (memory_trim.odin has the neutral part): compacts the process heaps' free blocks
 // (HeapCompact). Direct3D 12 and Vulkan drivers manage their own pools. memory_trim_other.odin is the Linux counterpart.
 
@@ -819,7 +819,7 @@ memory_trim_native :: proc(app: ^App) {
 	for i in 0 ..< n { trim_HeapCompact(heaps[i], 0) }
 }
 
-// ======== pacing_timer_windows.fm ========
+// ======== pacing_timer_windows section ========
 // The timing of timed frames on Windows (pacing.odin): a high-resolution waitable timer the pacer arms for the time it
 // means to wait, then waits on while the window keeps taking input (platform.wait_handle). pacing_timer_other.odin is
 // the Linux counterpart, where there is no such object and the FIFO vblank does the fine pacing.
@@ -856,7 +856,7 @@ pacer_timer_fire :: proc(timer: rawptr) {
 	win.SetWaitableTimerEx(win.HANDLE(timer), &now, 0, nil, nil, nil, 0)
 }
 
-// ======== prof_windows.fm ========
+// ======== prof_windows section ========
 // The Windows half of the frame measurement (prof.odin): the clock is QueryPerformanceCounter; the profiler's sampler
 // suspends threads and reads their context, and its report names the addresses through DbgHelp and the PDB.
 
@@ -1425,7 +1425,7 @@ report_samples :: proc(sb: ^strings.Builder) {
 
 }
 
-// ======== remote_window_windows.fm ========
+// ======== remote_window_windows section ========
 // The window-manager operations of the remote control that still speak straight to the native window (remote_methods.odin
 // made the rest neutral): simulating a DPI change, setting an outer rectangle from a client size, restoring to normal,
 // reading the HWND for a UI Automation client, and the show / raise / minimize choices a capture makes without taking
@@ -1499,7 +1499,7 @@ window_emulated_state :: proc(w: ^platform.Window, state: string) {
 	}
 }
 
-// ======== selection_colors_windows.fm ========
+// ======== selection_colors_windows section ========
 // The default text-selection colors on Windows: the system highlight (COLOR_HIGHLIGHT / COLOR_HIGHLIGHTTEXT), used when
 // the preference is not a colour. selection_colors_other.odin has the Linux defaults.
 
@@ -1513,7 +1513,7 @@ sys_color :: proc(index: i32) -> draw.Color {
 system_selection_bg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHT) }
 system_selection_fg :: proc() -> draw.Color { return sys_color(COLOR_HIGHLIGHTTEXT) }
 
-// ======== shell_frames_windows.fm ========
+// ======== shell_frames_windows section ========
 // Reading the thread's message queue to pace the chrome frames inside the system's modal loops (live resize, a menu,
 // where WM_PAINT drives frames): what input and repaints wait, and whether genuine user input (not another thread's
 // wake-up) is pending so a frame is shown at once. Windows only (the Win32 queue); shell_frames_other.odin answers
@@ -1558,7 +1558,7 @@ shell_user_input_pending :: proc() -> bool {
 	return false
 }
 
-// ======== shell_native_windows.fm ========
+// ======== shell_native_windows section ========
 // What the shell asks of the Win32 windows themselves, beside the toolkit: the windows it hooks (app_commands_windows.odin,
 // local_paths_windows.odin), a window hidden at once, the size of a window before its first size event, a window raised
 // above another. shell_native_other.odin is the same names off Windows, where the toolkit does these or nothing needs them.
@@ -1590,7 +1590,7 @@ native_raise :: proc(w: ^platform.Window, placed: bool) {
 	win.SetWindowPos(win.HWND(w.hwnd), win.HWND_TOP, 0, 0, 0, 0, flags)
 }
 
-// ======== start_error_windows.fm ========
+// ======== start_error_windows section ========
 // A program built with -subsystem:windows has no standard error: what start_error_report wrote there is lost, so the
 // person gets a message box. A program with a console (a terminal, a test runner, CI) has read the line: no box, which
 // would otherwise block until someone closes it.
@@ -1604,7 +1604,7 @@ start_error_box :: proc(title, why: string) {
 	win.MessageBoxW(nil, win.utf8_to_wstring(why, context.temp_allocator), win.utf8_to_wstring(title, context.temp_allocator), win.MB_OK | win.MB_ICONERROR)
 }
 
-// ======== tab_drag_windows.fm ========
+// ======== tab_drag_windows section ========
 // The window-manager queries of tab tear-off on Windows (tab_drag.odin has the neutral drag logic): the pointer's
 // absolute position, the virtual-screen bounds that keep a torn-off window on a monitor, and the windows in the system's
 // z-order so the drop lands on the topmost window under the pointer. tab_drag_other.odin is the Linux counterpart.
@@ -1650,7 +1650,7 @@ slice_has_window :: proc(s: []^Browser_Window, w: ^Browser_Window) -> bool {
 	return false
 }
 
-// ======== updates_windows.fm ========
+// ======== updates_windows section ========
 // Wren's Windows release is a program the updater can replace (update-windows-x64.json in each release).
 UPDATES_SELF :: true
 
@@ -1665,7 +1665,7 @@ updates_start :: proc(app: ^App) {
 	})
 }
 
-// ======== warp_preload_windows.fm ========
+// ======== warp_preload_windows section ========
 // Tests that copy wren.exe into a throwaway folder (policy, wren.com, Setup install/uninstall, portable, single-instance)
 // cannot place d3d10warp.dll beside the copy without changing what the folder holds (Setup's uninstall checks every file
 // in its install folder). Preloading the test WARP 1.0.22 DLL into the process's module table makes DXGI's later

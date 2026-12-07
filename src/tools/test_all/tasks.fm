@@ -35,7 +35,7 @@ browser_fresh :: proc(program: string) -> bool {
 		p, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
 		return !strings.contains(p, "/src/tools/e2e/") && !strings.contains(p, "/src/e2e/") && !strings.has_prefix(p, "src/tools/e2e/") && !strings.has_prefix(p, "src/e2e/")
 	}
-	for dir in ([]string{"src", "ext/gui_toolkit", "api", "sdk"}) {
+	for dir in ([]string{"src", "ext/trame", "api", "sdk"}) {
 		if tooling.any_newer(dir, built, keep) { return false }
 	}
 	return true
@@ -99,7 +99,7 @@ task_runner :: proc(t: ^Task_Run) -> bool {
 	}, flags)
 }
 
-// No runtime.default_context / heap_allocator / default_allocator outside src/base/memory.fm.
+// No runtime.default_context / heap_allocator / default_allocator outside memory module.
 task_process_allocators :: proc(t: ^Task_Run) -> bool {
 	PATTERNS := []string{"runtime.default_context()", "runtime.heap_allocator()", "runtime.default_allocator()"}   // memcheck: what it looks for
 	hits := 0

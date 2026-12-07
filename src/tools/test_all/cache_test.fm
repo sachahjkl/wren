@@ -168,7 +168,7 @@ closure_against_the_compilers_import_graph :: proc(t: ^testing.T) {
 	c: Cache
 	c.root = "."
 	cache_look_again(&c)
-	for pkg in ([]string{"src/url", "src/page", "src/tools/wpt", "ext/gui_toolkit/tests/keyboard"}) {
+	for pkg in ([]string{"src/url", "src/page", "src/tools/wpt", "ext/trame/tests/keyboard"}) {
 		mine, ok := closure_packages(&c, {pkg})
 		testing.expectf(t, ok && len(mine) > 0, "{}: its packages are found", pkg)
 		testing.expectf(t, slice.contains(mine, pkg), "{}: closure contains root package", pkg)

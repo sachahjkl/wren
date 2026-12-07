@@ -45,7 +45,7 @@ Change it in about:config, with `wren ctl pref set browser.ui.chrome_style moder
   the current tab or to the one under the pointer). Under the pointer: a rounded panel of a classic inactive tab's colors
   (lighter than the bar, darker than the current tab), clear of the inner edge: it is not attached to the page.
 - Icons only (`browser.tabs.sidebar_collapsed`): the same shapes, narrower. The new-tab button is the "+" glyph alone,
-  lit under the pointer like the toolbar's buttons (as in the modern style; no trapezoid). The scroll bar is on the outer side (gui_toolkit's `Box_Flag.Scrollbar_Left` for a left sidebar):
+  lit under the pointer like the toolbar's buttons (as in the modern style; no trapezoid). The scroll bar is on the outer side (trame's `Box_Flag.Scrollbar_Left` for a left sidebar):
   the inner edge belongs to the current tab.
 - The shape is the top's (`tab_shape_get`, the same cache), moved to the screen by `side_point` (the tab's axes are the
   row's: along the tab is down, its top to its foot is the outer side to the inner edge). The current row is built after
@@ -69,7 +69,7 @@ current tab on every named palette.
 - The shapes are made once per size in the tab's own coordinates (`tab_shape_get`: a small cache) and only moved when
   drawn: a frame that draws the strip again makes no geometry. Nothing draws while nothing changes (the chrome is drawn
   when a frame is asked for, as before).
-- The hit shape of a tab is `ui.Box.slant` (gui_toolkit 0.28.0): the toolkit's pointer tests, and the window's hit test over
+- The hit shape of a tab is `ui.Box.slant` (trame 0.28.0): the toolkit's pointer tests, and the window's hit test over
   an integrated title bar (`platform.Chrome_Regions.slanted`), follow the trapezoid: the corners a tab does not cover still
   drag the window. Tabs are built in the order they are drawn (the others from left to right, the current one, the one
   dragged), the last one under the pointer getting the click, so a click in two overlapping feet goes to the tab on top.

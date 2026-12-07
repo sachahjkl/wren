@@ -332,7 +332,7 @@ same bytes, <code>Atomics.wait</code> and <code>Atomics.notify</code> work betwe
 another's. So a shared buffer's bytes are outside every realm: a Wasmtime shared memory (<code>src/wasm/user_shared.odin</code>).</p>
 <ul>
 <li>A module reaches them by its instructions, at full speed.</li>
-<li>A script reaches them through a host buffer (<code>Buffer_Host</code> in <code>ext/gui_toolkit/src/js</code>): <code>data == nil</code>, one element is one call to
+<li>A script reaches them through a host buffer (<code>Buffer_Host</code> in <code>ext/trame/src/js</code>): <code>data == nil</code>, one element is one call to
 the browser, and the JIT and the fast paths step aside. <code>new SharedArrayBuffer</code> makes such a memory too (<code>Host_Shared</code>,
 <code>config.host_shared</code>), a whole number of pages holding a length in bytes.</li>
 <li><code>test262</code>'s image keeps the engine's own SharedArrayBuffers: its agents are not realms.</li>

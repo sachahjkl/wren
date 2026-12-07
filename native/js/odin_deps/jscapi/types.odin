@@ -1,7 +1,7 @@
 package jscapi
 
 // The QuickJS-ng C API (quickjs.h, with Wren's native/js/patches) implemented on the Odin runtime
-// (ext/gui_toolkit/src/js). Wren's glue (native/js/odin, package wj) is written against that API: JSValue is the
+// (ext/trame/src/js). Wren's glue (native/js/odin, package wj) is written against that API: JSValue is the
 // 64-bit NaN-boxed word of QuickJS on wasm32, JS_DupValue / JS_FreeValue count references, classes carry
 // an opaque pointer with a finalizer. This package keeps those contracts on top of a tracing collector:
 //

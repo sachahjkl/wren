@@ -21,7 +21,7 @@ thread :: #import "std:threads"
 time :: #import "std:temporal"
 win :: #import "std:sys/windows"
 
-// ======== canvas_gpu_test_windows.fm ========
+// ======== canvas_gpu_test_windows section ========
 // The GPU canvas against the software rasterizer (the reference): the same drawing calls on a software context and on a GPU
 // one, on an offscreen renderer (WARP), compared pixel by pixel. Antialiasing differs a little (the GPU takes 16 samples on
 // the pixels an edge touches, the rasterizer 16 sub-scanlines with exact coverage along them), so a few edge pixels may differ
@@ -558,7 +558,7 @@ canvas_gpu_many_edges :: proc(t: ^testing.T) {
 	}, tol = 60, bad_frac = 0.04, mean = 6)
 }
 
-// ======== crash_recovery_test_windows.fm ========
+// ======== crash_recovery_test_windows section ========
 @(private = "file")
 HELD_LIMITS :: Recovery_Limits{max_tabs = 100, max_url_bytes = 1024, max_entries = 50, keep_backups = 3, stamp = "2026-11-03 12-00-00"}
 
@@ -635,7 +635,7 @@ a_snapshot_refused_is_written_again :: proc(t: ^testing.T) {
 	host.clear_timer(&app.loop, app.recovery.snap_timer)
 }
 
-// ======== local_paths_test_windows.fm ========
+// ======== local paths test windows module ========
 @(private = "file")
 path_url :: proc(s: string) -> string {
 	u, ok := local_path_url(s)
@@ -698,7 +698,7 @@ command_line_relative_paths :: proc(t: ^testing.T) {
 	testing.expect_value(t, command_line_address("about:demos"), "about:demos")
 }
 
-// ======== pacing_wait_test.fm ========
+// ======== pacing wait test module ========
 @(private = "file") SLOT_MS :: 1000         // the slot the frame waits for (long: a loaded machine schedules the poster late)
 @(private = "file") POLL_MS :: 1            // the poster looks this often whether the frame waits yet
 @(private = "file") TIMER_AFTER_MS :: 40    // a timer of the loop due this long into the wait
@@ -749,7 +749,7 @@ the_loop_tasks_run_while_a_frame_waits_for_its_slot :: proc(t: ^testing.T) {
 	testing.expect(t, !app.pacing.waiting.load(.Acquire))
 }
 
-// ======== session_windows_test.fm ========
+// ======== session windows test module ========
 @(private = "file")
 win_tab :: proc(url: string) -> Session_Tab { return {url = url} }
 
@@ -834,7 +834,7 @@ session_windows_reader_is_forgiving :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(got[0].tabs), 0)
 }
 
-// ======== wheel_step_test_windows.fm ========
+// ======== wheel step test windows module ========
 // One wheel notch: browser.scroll.step_px when set, else what Windows says, as Chromium (lines per notch x 100/3 px).
 @(test)
 wheel_step_follows_windows :: proc(t: ^testing.T) {
@@ -854,7 +854,7 @@ wheel_step_follows_windows :: proc(t: ^testing.T) {
 	if lines == 3 { testing.expect(t, abs(s.y - 100) < 0.01, "the default 3 lines: 100 px, as in Chromium and Edge") }
 }
 
-// ======== windows_test.fm ========
+// ======== windows test module ========
 // Tabs with no page in a list of their own (in no window): the App frees them (app_free).
 @(private = "file")
 fake_list :: proc(app: ^App, urls: ..string) -> collections.Array(^Tab) {

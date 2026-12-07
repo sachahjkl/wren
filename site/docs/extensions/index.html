@@ -1075,7 +1075,7 @@ both flavours (Bitwarden then needs a grant per site before autofill works).</li
 content blocker? The plan says no for extension contexts and yes for content scripts (they are the page's requests).</li>
 <li><strong>Private windows and profiles.</strong> Wren has one profile per App. Is "allowed in private windows" needed at all?
 The plan answers <code>false</code> to every incognito question.</li>
-<li><strong><code>gui_toolkit</code>.</strong> The popup needs a toolkit popup panel that hosts a custom-drawn surface and follows its content
+<li><strong><code>trame</code>.</strong> The popup needs a toolkit popup panel that hosts a custom-drawn surface and follows its content
 size. If the toolkit lacks it, it is added there under a new tag, not in Wren. Answered: <code>ui.popover</code> holds a
 <code>ui.custom</code> box whose size Wren gives each frame; nothing was added to the toolkit.</li>
 <li><strong>A store later.</strong> If store install is wanted after phase 7, the CRX3 signature check and an update service must be

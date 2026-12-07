@@ -144,7 +144,7 @@ the image decoders, the layout threads, the decoded web fonts, the crash session
 preferences and profile configure them.</p>
 <p><code>src/tools/e2e/two_apps.odin</code> runs two Apps, each on a thread of its own, at once: each sees only its own tabs, pages,
 storage, channel messages and frame, and nothing of either is left once both have stopped. The toolkit keeps the
-interface state it draws with in one variable of the process (<code>ext/gui_toolkit/src/ui/state.odin</code>, <code>g</code>): until it is the
+interface state it draws with in one variable of the process (<code>ext/trame/src/ui/state.odin</code>, <code>g</code>): until it is the
 thread's (<code>@(private, thread_local) g: ^State</code>), the two Apps' own threads take turns between the test's meetings (what
 they run besides runs at once); with that one change they run at once too.</p>
 <h2 id="wasm-engine"><a class="anchor" href="#wasm-engine" aria-hidden="true">#</a>Wasm engine</h2>
@@ -177,11 +177,11 @@ Imports take 64-bit addresses in a module whose memory 0 is memory64 (<code>wasm
 are fetched concurrently and run in document order, each in its own instance sharing the DOM. (The syntax is one
 function, <code>html.wasm_scripts</code>, if it ever changes.)</p>
 <h2 id="javascript"><a class="anchor" href="#javascript" aria-hidden="true">#</a>JavaScript</h2>
-<p>JavaScript is one more Wasm guest, not a second engine beside Wasm. The engine is the toolkit's <code>gt:js</code>
-(<code>ext/gui_toolkit/src/js</code>, package <code>jsrt</code>, written in Odin; its intent is in the toolkit's
-<a href="https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/js/README.md" rel="noopener"><code>src/md/js</code></a>): a front-end that compiles
+<p>JavaScript is one more Wasm guest, not a second engine beside Wasm. The engine is the toolkit's <code>trame:js</code>
+(<code>ext/trame/src/js</code>, package <code>jsrt</code>, written in Odin; its intent is in the toolkit's
+<a href="https://github.com/sachahjkl/trame/blob/master/src/md/js/README.md" rel="noopener"><code>src/md/js</code></a>): a front-end that compiles
 source to QuickJS-ng 0.17 bytecode, the interpreter (with a hot loop of its own and a loop JIT that compiles hot loops
-and hot functions to Wasm at run time; <a href="https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/js/jit.md" rel="noopener">jit.md</a>),
+and hot functions to Wasm at run time; <a href="https://github.com/sachahjkl/trame/blob/master/src/md/js/jit.md" rel="noopener">jit.md</a>),
 and the numeric, Unicode, regexp and date libraries. Wren runs it compiled to Wasm inside Wasmtime, with its own glue
 and bindings (<a href="https://github.com/sachahjkl/wren/blob/master/src/md/features/js-engine.md"><code>src/md/features/js-engine.md</code></a>). Wren's <code>src/jscapi</code> gives the engine
 the QuickJS C API, which the glue (<code>native/js/odin</code>, all Odin) is written against; the web platform's objects are
@@ -238,9 +238,9 @@ by the same compiler define the same symbols. So all of Wren's Rust code is one 
 <ul>
 <li><code>native/media</code> (crate <code>wren_media</code>, a library): the image decoders and WOFF2 above (<code>src/images</code>, <code>src/webfont</code>).</li>
 <li><code>native/net</code> (crate <code>wren_net</code>): the network stack (<code>src/net/rust.odin</code>, see "Network" below).</li>
-<li>The toolkit's crates, path dependencies that stay in the toolkit: <code>ext/gui_toolkit/native/text</code> (<code>gt_text</code>, the
-native text backend; feature <code>text</code>, left out of a <code>WREN_TEXT=dwrite</code> build) and <code>ext/gui_toolkit/native/a11y</code>
-(<code>gt_a11y</code>, AccessKit; feature <code>a11y</code>). The toolkit is built with <code>-define:FONT_NATIVE_LINK=false
+<li>The toolkit's crates, path dependencies that stay in the toolkit: <code>ext/trame/native/text</code> (<code>trame_text</code>, the
+native text backend; feature <code>text</code>, left out of a <code>WREN_TEXT=dwrite</code> build) and <code>ext/trame/native/a11y</code>
+(<code>trame_a11y</code>, AccessKit; feature <code>a11y</code>). The toolkit is built with <code>-define:FONT_NATIVE_LINK=false
 -define:A11Y_NATIVE_LINK=false</code>: it links nothing of its own.</li>
 <li><code>native/wren_native</code>, the assembly crate (a <code>staticlib</code> with no code): it picks the libraries, and their C functions
 (<code>wm_*</code>, <code>wn_*</code>, <code>gt_*</code>) are exported from it.</li>

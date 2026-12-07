@@ -1,8 +1,8 @@
 # Crash reports and the symbols of a build
 
-When Wren crashes, the toolkit's `gt:crash` writes `<profile>/crashes/crash-<date>-<time>-<pid>.txt` and, on Windows, a
+When Wren crashes, the toolkit's `trame:crash` writes `<profile>/crashes/crash-<date>-<time>-<pid>.txt` and, on Windows, a
 minidump beside it (`.dmp`). `src/browser/crash_report.odin` installs it at the start, with the profile's folder and the
-user's preferences file as the report's `[settings]`. The toolkit's [crash.md](../ext/gui_toolkit/docs/crash.md) describes
+user's preferences file as the report's `[settings]`. The toolkit's [crash.md](../ext/trame/docs/crash.md) describes
 the report's format, its sections and what the handler does on each system.
 
 - A program that ended itself with its session open (`ExitProcess` or `TerminateProcess`) leaves `exit-<date>.txt` with

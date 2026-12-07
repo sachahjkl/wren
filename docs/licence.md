@@ -15,7 +15,7 @@ The code is under the PolyForm Strict License 1.0.0 ([LICENSE](../LICENSE)). A s
 
 A license is a statement signed offline with an **Ed25519** private key that only the maintainer has. Wren holds the
 matching public key and checks the signature on the user's computer, **without any network access**
-(`core:crypto/ed25519`: the toolkit's `gt:licence`; Wren's product is `license.WREN` in `src/license`). No server is involved in checking. Issuing is either manual (the
+(`core:crypto/ed25519`: the toolkit's `trame:licence`; Wren's product is `license.WREN` in `src/license`). No server is involved in checking. Issuing is either manual (the
 maintainer signs a license with `wrentool license` and sends it) or automatic: licenses are sold through
 [Paddle](https://www.paddle.com) (the seller of record, who handles VAT), and a small Cloudflare Worker
 ([`licence/worker`](../licence/worker/), free plan) signs the license when Paddle reports a paid transaction, keeps it,

@@ -1,7 +1,7 @@
 #module browser
 
 // The command palette (Ctrl+K, Ctrl+Shift+P, Menu > Command palette): the toolkit's (ui.Command_Palette), the same in
-// every program of the family (ext/gui_toolkit/docs/palette.md). Each window has its own: the toolkit opens a palette
+// every program of the family (ext/trame/docs/palette.md). Each window has its own: the toolkit opens a palette
 // over the window it is built in, and its `@` lists that window's tabs. Wren gives it its sources:
 //
 //     >  the registry's commands (commands.odin), as the toolkit's table; the views' moves are the toolkit's

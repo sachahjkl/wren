@@ -5,8 +5,8 @@ desktop anyway: a launcher in the application menu, its icon, and the registrati
 addresses. It is added and removed by one switch, in the user's own profile, never system-wide and never with
 administrator rights.
 
-The code that writes, reads and removes all of it is the toolkit's desktop package (`ext/gui_toolkit/src/desktop`,
-[its documentation](../ext/gui_toolkit/docs/desktop.md)). Wren gives it its names and marks (`src/desktop/identity.odin`:
+The code that writes, reads and removes all of it is the toolkit's desktop package (`ext/trame/src/desktop`,
+[its documentation](../ext/trame/docs/desktop.md)). Wren gives it its names and marks (`src/desktop/identity.odin`:
 the same ones an installed Wren already carries, so it is still recognised and removed), its preferences
 (`src/desktop/settings.odin`) and the links that open in it (`src/desktop/links.odin`); `src/browser/desktop_shell.odin` and
 `setup.odin` decide when.
@@ -170,7 +170,7 @@ window reads the box's state at once.
 ## Command line
 
 The install's command line is the one every program of the toolkit has (`setup.command_of` and `setup.command_run`,
-`ext/gui_toolkit/docs/setup.md`):
+`ext/trame/docs/setup.md`):
 
 | Command | Does |
 |---|---|

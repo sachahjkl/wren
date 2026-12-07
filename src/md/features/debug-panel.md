@@ -8,7 +8,7 @@ back, reload every tab, switch a subsystem off to isolate a bug. Before this pan
 stats` (a JSON dump on request), in the status bar (a few numbers) and in about: pages. None of them shows the values
 live beside the page, and none of them can be driven by the same names from a script.
 
-The toolkit's debug surface (`ext/gui_toolkit/docs/debug.md`, `toolkit:debug`) gives this: a dense window
+The toolkit's debug surface (`ext/trame/docs/debug.md`, `toolkit:debug`) gives this: a dense window
 (Ctrl+Alt+Shift+D) and the tools' `Toolkit.debugPanels`, `debugSet` and `debugPress` (`tk cdp debug`). Wren registers
 one panel, **Wren**, in `src/browser/debug_panel.odin`.
 
@@ -75,7 +75,7 @@ user's layer as for any other change. The switches:
 
 ## Builds
 
-Since `gui_toolkit` v0.368.0, the debug window is compiled in when `TOOLKIT_DEBUG_WINDOW` is true (the default in
+Since `trame` v0.368.0, the debug window is compiled in when `TOOLKIT_DEBUG_WINDOW` is true (the default in
 every build, releases included). The remote endpoint (`tk cdp debug`) stays behind `TRAME_DEVTOOLS`.
 
 ## Refused

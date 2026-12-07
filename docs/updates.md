@@ -33,7 +33,7 @@ the program, as a release publishes them. Its manifests are signed with Wren's k
 ## For maintainers
 
 - The check, the download and the placement are the toolkit's (`prefs_page.Updates` over `update.Updater`:
-  `ext/gui_toolkit/src/update`, its `docs/update.md`); `src/browser/updates.odin` gives them Wren's product
+  `ext/trame/src/update`, its `docs/update.md`); `src/browser/updates.odin` gives them Wren's product
   (`src/update/product.odin`: name, signing context, key) and its repository. Intent: `src/md/features/settings-pages.md`.
 - The private key is `UPDATE_SIGNING_KEY` in `secrets/production.yaml` and the GitHub secret `WREN_UPDATE_SIGNING_KEY`.
   The public key is `PRODUCT.public_key` in `src/update/product.odin`.

@@ -88,7 +88,7 @@ behaviour behind packages that already passed `odin check` for Linux:
   `vaapi_linux.odin` probes the GPU's VA-API H.264 support (libva / libva-drm by `dlopen`, a DRM render node) and is
   preferred when `media.h264.backend` allows; the VA-API decode path itself (slice-level) is not written, so it falls
   back to openh264 — the first thing to try under WSL is openh264.
-- **Desktop** (`desktop`, since moved to the toolkit: `ext/gui_toolkit/src/desktop`): `watch_linux.odin` watches the integration directories (applications, icons, `~/.local/bin`)
+- **Desktop** (`desktop`, since moved to the toolkit: `ext/trame/src/desktop`): `watch_linux.odin` watches the integration directories (applications, icons, `~/.local/bin`)
   with **inotify** (an eventfd to stop, retries when a place is missing). `xdg_linux.odin` centralises the XDG base
   directories. The Linux backend gains a **PATH** part: a symlink in `~/.local/bin` (the "Add to PATH" of Linux).
 - **Web Authentication** (`webauthn`): `platform_fido2_linux.odin` reaches USB / NFC security keys through
@@ -115,7 +115,7 @@ public `platform` API was made neutral where it leaked Win32 (`wake_handle` now 
 `Surface_Handles`). Services on Linux: the file dialogs through zenity / kdialog (the FileChooser portal is the noted
 next step), `open_url` / `open_path` / `reveal_in_folder` through xdg-open, light / dark and reduce-motion from the GTK
 settings, the rich clipboard (text through the selection; HTML / image / files kept by the owner). `platform` passes
-`odin check` for Linux **and** still for Windows. `ext/gui_toolkit/docs/platform.md` lists what a backend must provide
+`odin check` for Linux **and** still for Windows. `ext/trame/docs/platform.md` lists what a backend must provide
 and the platform differences (Wayland does not expose the window position; GNOME draws no server decorations).
 
 What still blocks the browser executable: the toolkit's **render** package (D3D11 today) needs its **wgpu path built
@@ -335,13 +335,13 @@ thread priorities and `instance` have a Linux-only file to extend.
 
 ## Slice 9 (2026-11-07): the browser with its scripts, real pages and the end-to-end scenarios on Linux
 
-A Linux machine (Xvfb, the software Vulkan adapter, an HTTPS proxy of the environment) with nothing but `./build.sh deps`, the tests (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all -keep-executable`) and `./build.sh`.
+A Linux machine (Xvfb, the software Vulkan adapter, an HTTPS proxy of the environment) with nothing but `./build.sh deps`, the tests (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -out:build/test_all -keep-executable`) and `./build.sh`.
 
 **What ran before without saying so.** `build/js/wren_js.wasm` was the empty stub `test_all` leaves for `odin check`, and `./build.sh`
 linked it: a browser that ran no script (the CI's Linux sweep too). `./build.sh deps` builds the engine now and `wren` refuses the stub.
 
 **What runs.**
-- The tests (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all -keep-executable`): 78 steps pass (with the engine, the tests that need it run).
+- The tests (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -out:build/test_all -keep-executable`): 78 steps pass (with the engine, the tests that need it run).
 - `wrentool sweep` on the 74 pages of `tools/site_compare_list*.txt` (scroll, developer tools, a link, back, reload, a tab, close),
   scripts on: **74 pass, no crash, no hang**.
 - The portable end-to-end scenarios of `src/tools/e2e` (those without `#+build windows`), built as `test_all` builds them for Windows
@@ -380,7 +380,7 @@ linked it: a browser that ran no script (the CI's Linux sweep too). `./build.sh 
   of `js`, `page` and `wasm` imported them.
 - `URLPattern` moved from `src/url` to `src/urlpattern`. `url` does not import `toolkit:js/regexp` and
   `toolkit:js/unicode` now, so `cookies`, `csp` and `webauthn` do not link them.
-- The JavaScript engine and its judges are the toolkit's (`ext/gui_toolkit/src/js`, `ext/gui_toolkit/tools/js_judge`,
+- The JavaScript engine and its judges are the toolkit's (`ext/trame/src/js`, `ext/trame/tools/js_judge`,
   `tools/js_parse_judge`). The toolkit checks them on each of its targets.
 - `src/tools/jscapi_check` keeps its Win32 call in `capi_arena_windows.odin`. Off Windows, it cannot reserve its arena
   below 4 GiB yet.

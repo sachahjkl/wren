@@ -27,7 +27,7 @@ lay :: #import "wb:layout"
 rand :: #import "std:random"
 time :: #import "std:temporal"
 
-// ======== newtab_art_page_test.fm ========
+// newtab art page test
 // Until the first painting is there, the page says that one is on its way (a spinner and a sentence), not only a bare gradient.
 @(test)
 the_art_page_says_that_a_painting_is_on_its_way :: proc(t: ^testing.T) {
@@ -86,7 +86,7 @@ a_painting_is_encoded_again_only_for_a_gain :: proc(t: ^testing.T) {
 	testing.expect(t, art_reencoded(source[:ART_KEEP_AS_IS_BYTES / 2], natural, QUALITY, context.temp_allocator) == nil, "a small one is kept as it came")
 }
 
-// ======== pacing_test.fm ========
+// pacing test
 // The browser's side of the cadence model (pacing.odin): the budget, the preferences and their retirement, and the
 // decisions of the toolkit's model (platform/pacing.odin, tested there with simulated screens) against those the browser
 // made before it, preference by preference at their defaults.
@@ -249,7 +249,7 @@ a_displayed_frame_gives_its_drag_sample_the_refresh_it_was_shown_at :: proc(t: ^
 	testing.expect_value(t, app.drag_probe.n, 3)   // off: nothing recorded
 }
 
-// ======== page_autoscroll_test.fm ========
+// page autoscroll test
 // The top is higher by more than half, and the speeds near the anchor are what they were: the curve goes on, it is not stretched.
 @(test)
 autoscroll_goes_faster_only_far_from_the_anchor :: proc(t: ^testing.T) {
@@ -288,7 +288,7 @@ autoscroll_goes_as_far_at_any_frame_rate :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(far({0.5, 0.25, 0.25}) - want) < WITHIN, "three uneven frames")
 }
 
-// ======== page_cursor_test.fm ========
+// page cursor test
 // The page's cursor at a point: the computed `cursor` of what the hit test finds (inherited), `auto` resolved as
 // Chromium does, images and their fallback (page_cursor.odin).
 
@@ -472,7 +472,7 @@ page_cursor_keywords :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== page_pointer_test.fm ========
+// page pointer test
 @(test)
 pointer_events_order :: proc(t: ^testing.T) {
 	test_app(t)
@@ -511,7 +511,7 @@ pointer_events_order :: proc(t: ^testing.T) {
 	_ = p
 }
 
-// ======== paint_srgb_test.fm ========
+// paint srgb test
 // The page painter on an offscreen renderer (WARP) in the default blend space (render.blend_space = srgb): what every
 // browser shows for translucent colors, gradients, opacity, antialiased edges and translucent images.
 
@@ -672,7 +672,7 @@ srgb_painting_matches_browsers :: proc(t: ^testing.T) {
 	testing.expectf(t, abs((l[0] + r[0]) / 2 - 128) <= 2, "linear blending, gradient middle: {} {}", fmt.temp("[{}, {}, {}, {}]", l[0], l[1], l[2], l[3]), fmt.temp("[{}, {}, {}, {}]", r[0], r[1], r[2], r[3]))
 }
 
-// ======== palette_test.fm ========
+// palette test
 @(test)
 registry_well_formed :: proc(t: ^testing.T) {
 	test_app(t)
@@ -860,7 +860,7 @@ javascript_site_lists :: proc(t: ^testing.T) {
 	testing.expect(t, !site_listed("example.com", "www.example.com"))
 }
 
-// ======== perf_mem_round1_test.fm ========
+// perf mem round1 test
 @(test)
 font_cache_shares_system_cascades_and_evicts_lru_without_leaks :: proc(t: ^testing.T) {
 	test_app(t)
@@ -966,7 +966,7 @@ bfcache_spares_release_leaves_layout_and_engine_reusable :: proc(t: ^testing.T) 
 	testing.expect(t, st2 != nil && len(style.engine_containers(eng, st2)) == 1, "engine remains reusable after releasing spares")
 }
 
-// ======== policy_file_test.fm ========
+// policy file test
 // The policy file is the administrator's: beside the program, never wherever the program was started from.
 @(test)
 policy_file_is_beside_the_executable :: proc(t: ^testing.T) {
@@ -984,7 +984,7 @@ policy_file_is_beside_the_executable :: proc(t: ^testing.T) {
 	testing.expect_value(t, default_policy_file("wren.exe"), "")   // a bare name has no folder: not the working directory
 }
 
-// ======== prefs_test.fm ========
+// prefs test
 // Every preference the browser ships must be well formed: this is what keeps about:config trustworthy.
 
 @(test)
@@ -1079,7 +1079,7 @@ settings_round_trip_through_the_registry :: proc(t: ^testing.T) {
 	testing.expect_value(t, bs.homepage, "about:home")
 }
 
-// ======== profile_prefs_test.fm ========
+// profile prefs test
 // prefs.txt is written only when the user's layer changed since its last text: the autosave of an idle browser writes
 // nothing, a change is written once, and the text has what the user set.
 @(test)

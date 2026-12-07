@@ -1,7 +1,7 @@
 # Wren
 
 A web browser in Formula (`.fm`) where WebAssembly is the only execution engine: the JavaScript engine (`native/js/odin`)
-is Odin compiled to Wasm, run by Wasmtime. The UI comes from Trame (`ext/gui_toolkit`, imported as `trame:` and
+is Odin compiled to Wasm, run by Wasmtime. The UI comes from Trame (`ext/trame`, imported as `trame:` and
 `vendor:`). Releases target Windows x64 and Linux (Wayland, X11); see [docs/portability.md](docs/portability.md).
 
 Read first: [docs/architecture.md](docs/architecture.md) (design rules, security model),
@@ -18,9 +18,9 @@ Windows:
 Linux (`nix develop` first):
 
 - `./build.sh deps` fetches and builds the native libraries and the JavaScript engine image.
-- Type-check one package with `formula check --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor <package>`
+- Type-check one package with `formula check --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor <package>`
   (add `--target windows` to cross-check Windows code).
-- Build `test_all` with `formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o && cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o`,
+- Build `test_all` with `formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o && cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o`,
   then run `./build/test_all` to run `formula check` for Linux and the unit tests of every portable package.
 - `./build.sh` links `build/wren`. `./build.sh check` links the build that tracks memory.
 
@@ -63,7 +63,7 @@ Apply these to every task, before you write code:
 - Tests wait for a condition with a bound, never for a fixed delay. Tests that measure time are opt-in (`-Perf`).
   Tests that drive real windows are opt-in (`.Ui_Only`, `-Ui`).
 - Comments and commit messages are in English. Comments say why.
-- `ext/gui_toolkit` (Trame) points only to tagged commits that are pushed to its own repository.
+- `ext/trame` (Trame) points only to tagged commits that are pushed to its own repository.
 
 ## Changelog
 
@@ -83,6 +83,6 @@ Apply these to every task, before you write code:
   list. No dates, no front matter, plain Markdown.
 - Each entry starts with a short bold summary, then one or two sentences on what it gives the user. Link the design
   when one exists.
-- A work that touches several programs goes in Trame's roadmap (`ext/gui_toolkit/ROADMAP.md`), not here.
+- A work that touches several programs goes in Trame's roadmap (`ext/trame/ROADMAP.md`), not here.
 - When a work is done, remove its entry in the same commit as its changelog fragment.
 - `wrentool changelog -Check` checks its form (Trame's `changelog.roadmap_errors`), with the changelog.

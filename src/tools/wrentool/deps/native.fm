@@ -27,8 +27,8 @@ LINUX_DEFAULT_FEATURES :: "text"
 native_stamp :: proc(profile, features: string, include_text, include_a11y: bool) -> string {
 	crates := collections.array_make(string, 0, context.temp_allocator)
 	collections.append_slice(&crates, []string{"native/crypto", "native/media", "native/net", "native/wasmtime_capi", "native/webgl", "native/wren_native"})
-	if include_a11y { collections.append(&crates, "ext/gui_toolkit/native/a11y") }
-	if include_text { collections.append(&crates, "ext/gui_toolkit/native/text") }
+	if include_a11y { collections.append(&crates, "ext/trame/native/a11y") }
+	if include_text { collections.append(&crates, "ext/trame/native/text") }
 	inputs := collections.array_make(string, 0, context.temp_allocator)
 	for c in collections.to_slice(&crates) { files_under(fmt.temp("{}/src", c), &inputs) }
 	for c in collections.to_slice(&crates) { collections.append_slice(&inputs, []string{fmt.temp("{}/Cargo.toml", c), fmt.temp("{}/build.rs", c)}) }

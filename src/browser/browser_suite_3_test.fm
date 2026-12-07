@@ -27,7 +27,7 @@ prefs_page :: #import "trame:prefs_page"
 thread :: #import "std:threads"
 time :: #import "std:temporal"
 
-// ======== history_test.fm ========
+// history test
 // Pure global history store tests live in src/profile/global_history_test.odin.
 // These tests cover browser scroll restoration, session history trees, and tree layout.
 
@@ -113,7 +113,7 @@ tree_layout_rows :: proc(t: ^testing.T) {
 	testing.expect(t, at(places, "e").row == 2 && at(places, "e").col == 1)
 }
 
-// ======== history_tree_test.fm ========
+// history tree test
 // A tree with branches: a b c / b d / a e, plus a long chain under e.
 @(private = "file")
 sample_tree :: proc(sh: ^page.Session_History, chain: int = 0) {
@@ -393,7 +393,7 @@ fit_clear_cases :: proc(t: ^testing.T) {
 	testing.expectf(t, abs((r.max.y - r.min.y) - (view.y - 2 * em)) < 0.5, "whole height but the margins: {}", "<Rect>")
 }
 
-// ======== hud_test.fm ========
+// hud test
 @(private = "file")
 values_full :: proc() -> (v: [Title_Field]string) {
 	v[.App], v[.Version], v[.Build], v[.Engine] = "Wren", "9.8.7", "release", "Wasmtime 49.0.3"   // made up: not APP_VERSION
@@ -617,7 +617,7 @@ window_errand_requests :: proc(t: ^testing.T) {
 	testing.expect(t, !window_is_errand(&w), "legacy numeric request clears errand-only status")
 }
 
-// ======== image_rendering_test.fm ========
+// image rendering test
 @(private = "file")
 IR_SIZE :: [2]int{256, 128}
 
@@ -875,7 +875,7 @@ image_rendering_pixelated_end_to_end :: proc(t: ^testing.T) {
 	testing.expectf(t, sm[0] > 30 && sm[2] > 30, "auto upscale blends at seam: {}", fmt.temp("[{}, {}, {}, {}]", sm[0], sm[1], sm[2], sm[3]))
 }
 
-// ======== images_shell_test.fm ========
+// images shell test
 // The conversion of a canvas to straight alpha for its texture: the table's reciprocals give the bytes the divisions give,
 // for every value of a channel under every alpha, and the edges outside the bitmap are transparent black.
 @(test)
@@ -1141,7 +1141,7 @@ canvas_srgb_colors_match_source_without_double_encoding :: proc(t: ^testing.T) {
 
 @(private = "file") _odin2fm_lc_0_SZ := [2]int{128, 64}
 
-// ======== instance_shell_test.fm ========
+// instance shell test
 @(test)
 single_instance_applies_by_default_and_gives_way_to_the_escapes :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1180,7 +1180,7 @@ single_instance_preference_defaults_on :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.bool_of(&p, "browser.single_instance"), true)
 }
 
-// ======== keymap_test.fm ========
+// keymap test
 // The person's keys reach Wren's own key reading: New tab set to Ctrl+W in keys.custom runs New tab, not Close tab,
 // which keeps Ctrl+F4 and shows it in its menu line; a key set through the keymap is written back to the setting.
 @(test)
@@ -1246,7 +1246,7 @@ open_page_offers_the_commands_pages :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(command(app, "tab.open_page").arguments), 1)
 }
 
-// ======== local_paths_test.fm ========
+// local paths test
 @(test)
 about_about_lists_the_builtin_pages :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1256,7 +1256,7 @@ about_about_lists_the_builtin_pages :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== loop_rates_test.fm ========
+// loop rates test
 // A frame among many wakes that drew nothing (a loop woken every few milliseconds) is still in what a client reads: a
 // frame at rest can be told apart, with who asked for it.
 @(test)
@@ -1275,7 +1275,7 @@ a_frame_among_wakes_is_kept :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(st.reasons), LOOP_REASONS_KEPT + 1)
 }
 
-// ======== measure_test.fm ========
+// measure test
 // The measurement cache gives what the toolkit gives (ASCII, Latin-1, anything else), also from several threads at once.
 
 @(private = "file")
@@ -1349,7 +1349,7 @@ measure_concurrent :: proc(t: ^testing.T) {
 
 @(private = "file") _odin2fm_lc_0_SIZES := [3]f32{11, 15, 22}
 
-// ======== nav_trust_test.fm ========
+// nav trust test
 @(private = "file")
 env_of :: proc(href: string) -> fetch.Environment {
 	u, _ := url.parse_absolute(href, context.temp_allocator)

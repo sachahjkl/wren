@@ -292,7 +292,7 @@ two_steps_never_share_a_log :: proc(t: ^testing.T) {
 
 @(private = "file") E2E_HARNESS :: "web_harness.fm"
 
-// A file of end-to-end tests belongs to a step: without one its tests compile, and nothing ever runs them (page_scrollbars.fm was one).
+// A file of end-to-end tests belongs to a step: without one its tests compile, and nothing ever runs them (page scrollbars module was one).
 @(test)
 every_file_of_end_to_end_tests_has_a_step :: proc(t: ^testing.T) {
 	if target.OS != .Windows { return }   // (Linux's table runs a part of them)

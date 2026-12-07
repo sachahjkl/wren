@@ -777,7 +777,7 @@ when that prefix is typed, and releases them on close. Commands: lock, unlock, s
 never for this site, not now.</li>
 <li><strong>Settings section</strong>: account (email, server, log out), lock, fill, save, clipboard, the license and source link of
 the helper, the "not made by Bitwarden Inc." line. If generic parts emerge (secure text field, anchored list), they
-go into <code>gui_toolkit</code>.</li>
+go into <code>trame</code>.</li>
 <li><strong>Strings</strong> go through <code>i18n</code>.</li>
 </ul>
 <h3 id="48-passkeys-phase-5"><a class="anchor" href="#48-passkeys-phase-5" aria-hidden="true">#</a>4.8 Passkeys (phase 5)</h3>
@@ -1127,7 +1127,7 @@ origin: no rows, no fill. <code>about:blank</code> and <code>srcdoc</code> frame
 origin. The fill's ticket names the document (<code>page</code>, its forms model's id, the field): a frame that went or
 navigated drops the fill.</li>
 <li>Not yet: rule 6 (no fill after a certificate warning: the browser has no such bypass state to read yet); the
-Windows clipboard history exclusion (3.6: the toolkit's clipboard has no such flag; a <code>gui_toolkit</code> change);
+Windows clipboard history exclusion (3.6: the toolkit's clipboard has no such flag; a <code>trame</code> change);
 the dropdown in a frame whose fields the shell paints in another document's pass (<code>Forms_View.painted</code> holds one
 document at a time: the dropdown then does not show, the shortcut and the panel still fill); the e2e scenarios of
 phase 3.</li>

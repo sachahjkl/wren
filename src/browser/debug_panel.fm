@@ -106,7 +106,7 @@ debug_panel :: proc(app: ^App) {
 	if debug.act("Reload all tabs") {
 		for t in tabs_all(app) { if t.kind == .Web { reload(app, t) } }
 	}
-	if debug.act("Print") { _ = os.write_standard_output(fmt.temp("{}\n", debug.odin_text(st))) }
+	if debug.act("Print") { _ = os.write_standard_output(fmt.temp("{}\n", debug.formula_text(st))) }
 }
 
 debug_state :: proc(app: ^App) -> (st: Debug_State) {

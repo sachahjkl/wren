@@ -2,7 +2,7 @@
 
 // The JavaScript benchmarks: Octane in Wren's engine (QuickJS-ng compiled to Wasm, under Wasmtime) against the same engine compiled natively (qjs.exe of the release the engine is built from)
 // and against Microsoft Edge (V8); the DOM and binding micro-benchmarks of examples/jsbench/dom.html in Wren (build/jspage.exe, a page without a window) and in Edge; realm start-up and memory.
-// Octane is pinned: a commit of github.com/chromium/octane, every file by its SHA-256 (src/tools/tooling/octane.fm). Edge is the installed one (its version is printed), headless, with a profile of its own.
+// Octane is pinned: a commit of github.com/chromium/octane, every file by its SHA-256. Edge is the installed one (its version is printed), headless, with a profile of its own.
 // Each figure is the median of -Runs runs, a fresh realm or process each; Octane's scores are its own (higher is better).
 
 fmt :: #import "std:format"

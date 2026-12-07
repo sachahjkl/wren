@@ -28,7 +28,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 			argv = join({"formula", "check", fmt.to_string("src/{}", p), "--target", "windows"}, COMMON_COLLECTIONS),
 			pkg = fmt.to_string("src/{}", p)})})
 	}
-	lint_steps(&t)   // steps.fm: the lints of the sources
+	lint_steps(&t)   // steps module: the lints of the sources
 	for p in CHECK {
 		collections.append(&t, Step{name = fmt.to_string("check: src/{}", p), actions = slice_of(Command{argv = join({"formula", "check", fmt.to_string("src/{}", p), "--target", "linux"}, COMMON_COLLECTIONS), pkg = fmt.to_string("src/{}", p)})})
 	}
@@ -59,7 +59,7 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 		linux_unit(&t, p, nil)
 	}
 	for p in ONE_AT_A_TIME { linux_unit(&t, p, {"ODIN_TEST_THREADS=1"}) }
-	// freed memory poisoned (src/base/poison_linux.fm: free and realloc of the whole program)
+	// freed memory poisoned (free and realloc of the whole program)
 	for p in POISONED {
 		linux_unit(&t, p, {"WREN_POISON_MEMORY=true"}, "unit tests on poisoned memory", "_poison_test")
 	}

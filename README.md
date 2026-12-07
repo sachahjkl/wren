@@ -25,7 +25,7 @@ can be written two ways, and both run inside the same Wasm sandbox:
 Everything else is a real browser engine: HTML parsed by Lexbor, a CSS engine with the modern cascade, shadow DOM,
 block, inline, flex, grid and table layout, incremental and parallel, painted by a retained GPU compositor on
 Direct3D 12 (Windows) or Vulkan (Linux), with text shaped by Fontations, HarfRust and ICU4X. The window and its chrome are built with
-[Trame](https://github.com/sachahjkl/trame) (`ext/gui_toolkit`), an immediate-mode UI toolkit in Formula by the same author. The
+[Trame](https://github.com/sachahjkl/trame) (`ext/trame`), an immediate-mode UI toolkit in Formula by the same author. The
 network stack and the image decoders are built in too (Rust, the same on every system); Windows provides Direct3D 12,
 Media Foundation, WASAPI, UI Automation and BCrypt.
 
@@ -278,7 +278,7 @@ On Linux, enter `nix develop` first, then run `./build.sh` with the same variant
 Every build except `release` is a development build: a blueprint icon instead of the amber one (exe, window,
 taskbar, tab strip), and "development build" with the commit on the start page and in the menu.
 
-`build.bat` and `./build.sh` compile `src/tools/wrentool` with `formula build --emit-obj` (collections `wb=src`, `trame=ext/gui_toolkit/src`, `vendor=ext/gui_toolkit/vendor`) and run `wrentool build` (`src/tools/wrentool/builder`; `build/wrentool build help` lists the variants and the
+`build.bat` and `./build.sh` compile `src/tools/wrentool` with `formula build --emit-obj` (collections `wb=src`, `trame=ext/trame/src`, `vendor=ext/trame/vendor`) and run `wrentool build` (`src/tools/wrentool/builder`; `build/wrentool build help` lists the variants and the
 environment variables it reads). What it does, each step skipped when it is already up to date:
 
 1. `wrentool fetch wasmtime` downloads the official **Wasmtime 49.0.3** C API release (SHA-256 pinned) into
@@ -307,7 +307,7 @@ build\testserver.exe
 
 ```sh
 # Linux (inside nix develop):
-formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o
+formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
 cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o
 ./build/test_all -Quick     # every suite except the long network stress
 ./build/test_all            # everything
@@ -317,8 +317,8 @@ cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/
 Type-check any single package directly with `formula check`:
 
 ```sh
-formula check --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/browser
-formula check --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/browser
+formula check --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/browser
+formula check --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/browser
 ```
 
 The suite runs `formula check` and the unit tests of every package, checks that the generated web API and
@@ -426,7 +426,7 @@ assets/         logo and icon
 docs/api/       generated API reference (with the ABI)        docs/architecture.md: design rules and security model
 docs/js/        generated coverage of the JavaScript bindings
 examples/       Wasm guest pages (counter, forms, workers, conformance...), JavaScript test pages, site/: the demo pages
-ext/            submodules: gui_toolkit (Trame: window, UI, renderer, text), lexbor (HTML, URLs, encodings)
+ext/            submodules: trame (Trame: window, UI, renderer, text), lexbor (HTML, URLs, encodings)
 native/js/      the JavaScript engine Wasm guest (`native/js/odin`, compiled with Odin): engine layer, hand-written members,
                 preludes, generated bindings, the Web IDL of webref
 native/         Cargo workspace of the one Rust static library of wren.exe (native/wren_native, the assembly crate,
@@ -511,7 +511,7 @@ on:
 
 - [Formula](https://github.com/sachahjkl/formula), the language of the browser and its tools;
 - [Odin](https://odin-lang.org) by Ginger Bill and contributors, used to compile the JavaScript engine Wasm guest (`native/js/odin`) and Wasm guest SDK (`sdk/odin`);
-- [Trame](https://github.com/sachahjkl/trame) (MIT, `ext/gui_toolkit`), whose design follows the UI layers of the
+- [Trame](https://github.com/sachahjkl/trame) (MIT, `ext/trame`), whose design follows the UI layers of the
   [RAD Debugger](https://github.com/EpicGamesExt/raddebugger) (MIT, Epic Games Tools);
 - [Wasmtime](https://github.com/bytecodealliance/wasmtime) (Apache-2.0 with LLVM exception, Bytecode Alliance);
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT), after Fabrice Bellard's QuickJS: the engine in Odin ports its

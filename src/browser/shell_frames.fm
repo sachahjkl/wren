@@ -424,7 +424,7 @@ shell_chrome_frame :: proc(app: ^App) {
 	if !wnd.pacer.slot_held && !pacer_resize_step(app) {
 		// a slot only when the swap chain can take a frame now: the renderer polls its frame-latency object without
 		// blocking (true at once where there is none: Linux, offscreen). Every wait goes through it, so that it keeps the
-		// object's count exact (gui_toolkit src/md/infrastructure/frame-latency-object.md)
+		// object's count exact (trame src/md/infrastructure/frame-latency-object.md)
 		if !render.wait_frame_slot(&app.r, wnd.win, 0) { app.chrome_frames.skipped += 1; return }
 		wnd.pacer.slot_held = true
 	}

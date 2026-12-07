@@ -25,7 +25,7 @@ config :: #import "trame:config"
 AUTOSCROLL_TOP_SPEED :: 23250
 AUTOSCROLL_FULL_DISTANCE :: 335
 
-// The page's autoscroll is the interface's: the standard scrolling.autoscroll.* (gui_toolkit docs/settings.md), which
+// The page's autoscroll is the interface's: the standard scrolling.autoscroll.* (trame docs/settings.md), which
 // standard_watch gives every window's toolkit state, so that about: pages, the chrome's lists and the developer tools
 // scroll with the middle button as the page does.
 Autoscroll_Settings_B :: struct {

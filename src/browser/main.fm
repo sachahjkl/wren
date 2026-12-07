@@ -1,4 +1,4 @@
-// Wasm-first browser shell. The chrome (tabs, address bar, developer tools) is built with gui_toolkit's `ui`; the page is a
+// Wasm-first browser shell. The chrome (tabs, address bar, developer tools) is built with trame's `ui`; the page is a
 // custom-draw box painted from the DOM. Everything a tab starts lives in the tab's scope: closing a tab is one call.
 //
 // Every load goes through the policy layer (package fetch): the main document, its Wasm modules (in document order), and

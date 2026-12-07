@@ -2,13 +2,13 @@
 
 @(require) fmt :: #import "std:format"
 @(require) #import "std:os"
-@(require) #import "wb:base"   // (each of these is of one system: fetch_linux.fm has the other)
+@(require) #import "wb:base"   // (each of these is of one system: fetch linux module has the other)
 @(require) #import "wb:tools/tooling"
 @(require) toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "base:target"
 
-// Wasmtime is built from source inside native/wasmtime_capi (version must match WASMTIME_VERSION in src/wasm/wasmtime.fm).
+// Wasmtime is built from source inside native/wasmtime_capi (version must match WASMTIME_VERSION in wasmtime module).
 WASMTIME_VERSION :: "49.0.3"
 
 // Cisco's own binary: the patent licence covers only what it ships, never a build from source. The digests are of the .bz2 files, whose
@@ -21,7 +21,7 @@ OPENH264_SONAME :: "libopenh264.so.7"
 
 EMOJI_DEST :: "build/emoji"
 // (the toolkit's own tool: fetch_emoji / fetch_d3d12, pinned by commit and SHA-256, belong to the toolkit's repository)
-TOOLKIT_TRAME :: "ext/gui_toolkit/tools/trame"
+TOOLKIT_TRAME :: "ext/trame/tools/trame"
 TOOLKIT_TRAME_EXE :: "build/trame.exe"
 
 #if target.ARCH == .amd64 {
@@ -54,27 +54,27 @@ fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched
 
 }
 
-// The Direct3D 12 Agility SDK (embedded compressed in wren.exe by render/d12_agility.fm) and WARP 1.0.22 (tests only),
-// fetched by the toolkit's own tool into ext/gui_toolkit/build.
+// The Direct3D 12 Agility SDK (embedded compressed in wren.exe by d12 agility module) and WARP 1.0.22 (tests only),
+// fetched by the toolkit's own tool into ext/trame/build.
 fetch_d3d12 :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
-		_ = os.make_directory_all("ext/gui_toolkit/build")
+		_ = os.make_directory_all("ext/trame/build")
 		log_path := o.log != "" ? full_path(o.log) : ""
-		trame_exe := full_path("ext/gui_toolkit/build/trame.exe")
+		trame_exe := full_path("ext/trame/build/trame.exe")
 		if !tooling.formula_build_exe({
 			pkg         = "tools/trame",
 			out         = trame_exe,
 			collections = toolbox.toolkit_collections("."),
-			dir         = "ext/gui_toolkit",
+			dir         = "ext/trame",
 			log         = log_path,
 		}) { return false }
-		return tooling.run({command = {trame_exe, "fetch_d3d12"}, dir = "ext/gui_toolkit", log = log_path}) == 0
+		return tooling.run({command = {trame_exe, "fetch_d3d12"}, dir = "ext/trame", log = log_path}) == 0
 	} else {
 		return fail(o, "Direct3D 12 is fetched on Windows")
 	}
 }
 
-// Noto Color Emoji (COLR v1) for the built-in emoji: compiled into wren.exe (src/browser/font_settings.fm); -Unicode: Unicode's emoji data too (the toolkit's tests/colr).
+// Noto Color Emoji (COLR v1) for the built-in emoji: compiled into wren.exe; -Unicode: Unicode's emoji data too (the toolkit's tests/colr).
 fetch_emoji :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
 		dest := o.dest != "" ? o.dest : EMOJI_DEST
@@ -82,7 +82,7 @@ fetch_emoji :: proc(o: Options) -> bool {
 		if !tooling.formula_build_exe({
 			pkg         = TOOLKIT_TRAME,
 			out         = trame_exe,
-			collections = toolbox.toolkit_collections("ext/gui_toolkit"),
+			collections = toolbox.toolkit_collections("ext/trame"),
 			log         = o.log,
 		}) { return false }
 		cmd := collections.array_make(string, 0, context.temp_allocator)

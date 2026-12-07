@@ -3,7 +3,7 @@
 Every page of the documentation site is a Markdown file under `docs/`. The generator `src/tools/docsite` turns them
 into the static site under `site/docs/`. There is no framework and nothing is fetched at runtime; the pages render in
 Wren itself. The pages, their sidebar, search, Markdown, highlighter and link check are the toolkit's site package
-(`ext/gui_toolkit/src/site`, documented in `ext/gui_toolkit/docs/site.md`); `src/tools/docsite` gives it Wren's names,
+(`ext/trame/src/site`, documented in `ext/trame/docs/site.md`); `src/tools/docsite` gives it Wren's names,
 header, footer, colours, the WIDL language and the directives below, and makes the classic presentation.
 
 The site has a second, classic presentation under `site/classic/` (plain links, one column of text, light and dark;

@@ -9,7 +9,7 @@ a tool enters one before it takes its picture. No code changes for the time of a
 
 ## The endpoint
 
-The states are entered over the toolkit's interface endpoint (`ext/gui_toolkit/docs/devtools.md`, `Toolkit.demoState`),
+The states are entered over the toolkit's interface endpoint (`ext/trame/docs/devtools.md`, `Toolkit.demoState`),
 which Wren starts as the other programs do (`src/browser/ui_cdp.odin`):
 
 - It runs only when `TRAME_DEVTOOLS=<port>` is in the environment of a build that has it (`-debug`: dev, quick,

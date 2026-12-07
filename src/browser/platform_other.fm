@@ -19,7 +19,7 @@ desktop :: #import "trame:desktop"
 fmt :: #import "std:format"
 time :: #import "std:temporal"
 
-// ======== app_commands_other.fm ========
+// ======== app_commands_other section ========
 // The mouse's back / forward buttons and the browser media keys reach the shell through a native-window subclass on
 // Windows (app_commands_windows.odin). The toolkit's Linux window surfaces only Left / Right / Middle mouse buttons and
 // no media keys, so there is nothing to hook here yet: these honest no-ops keep main.odin's init / destroy calls valid
@@ -30,7 +30,7 @@ app_commands_init :: proc(app: ^App) {}
 app_commands_attach :: proc(app: ^App, w: ^platform.Window) {}
 app_commands_destroy :: proc(app: ^App) {}
 
-// ======== appearance_other.fm ========
+// ======== appearance_other section ========
 // Off Windows the desktop's look comes from the toolkit's neutral light/dark preference (the XDG Settings portal, else
 // the GTK settings): the apps theme is known, the accent and selection colors are left unknown so pages fall back to
 // the browser's own palette (a later chantier when the platform layer reports them). watch_color_scheme fires the UI
@@ -60,11 +60,11 @@ appearance_watch_start :: proc(app: ^App) {
 
 appearance_watch_stop :: proc(app: ^App) {}
 
-// ======== console_launcher_other.fm ========
+// ======== console_launcher_other section ========
 // No console launcher off Windows: a terminal runs the executable itself.
 console_launcher :: proc() -> []byte { return nil }
 
-// ======== crash_recovery_other.fm ========
+// ======== crash_recovery_other section ========
 // The process queries the crash-recovery markers use, off Windows (crash_recovery_windows.odin has the Windows ones).
 // Linux reads /proc: whether a pid runs (its directory exists) and when it began, converted to the same FILETIME scale
 // (100 ns since 1601) the markers compare, so the marker format and the
@@ -133,7 +133,7 @@ boot_time_unix_ns :: proc() -> (i64, bool) {
 	return 0, false
 }
 
-// ======== date_display_other.fm ========
+// ======== date_display_other section ========
 // What a date or time field shows when it is not being edited. Windows formats with the user's locale
 // (date_display_windows.odin: GetDateFormatEx / GetTimeFormatEx). Off Windows there is no system short-date locale to
 // call without pulling in ICU, so the field shows a clear, locale-independent form derived from the HTML value itself:
@@ -215,8 +215,8 @@ format_time :: proc(s: string) -> (string, bool) {
 	return strings.to_string(&b), true
 }
 
-// ======== desktop_icons_other.fm ========
-// The icons of the theme on freedesktop.org desktops (desktop_icons_windows.fm: none, Windows uses the executable's
+// ======== desktop_icons_other section ========
+// The icons of the theme on freedesktop.org desktops (desktop icons on Windows: none, Windows uses the executable's
 // own): every size the logo is drawn at (assets/icons/<size>.png, wrentool logo), so that a desktop that asks for one at
 // a scale (28 px at 125 %: 35) takes the nearest drawn one, not a smaller one stretched.
 
@@ -260,7 +260,7 @@ desktop_icons :: proc() -> []desktop.Icon {
 	return desktop_icon_list[:]
 }
 
-// ======== devtools_net_media_other.fm ========
+// ======== devtools_net_media_other section ========
 // The developer-tools media preview plays MP4 and WebM with the browser's own player on every system. Other formats rely
 // on the system's media control interface, which is Windows' MCI (devtools_net_media_windows.odin). There is no portable
 // MCI, so off Windows this stub always fails: opening such a media returns false, the preview shows "the system cannot
@@ -270,7 +270,7 @@ desktop_icons :: proc() -> []desktop.Icon {
 @(private)
 mci :: proc(cmd: string) -> (result: string, ok: bool) { return "", false }
 
-// ======== download_move_other.fm ========
+// ======== download_move_other section ========
 // Moving a finished download's temporary file to its destination (download.odin's download_finish), on the blocking
 // pool. A rename is atomic and durable (base.file_replace) when the two paths are on the same filesystem; the Save
 // dialog can send the file to another volume, where rename fails (EXDEV on POSIX), so this falls back to a copy of the
@@ -288,7 +288,7 @@ download_move :: proc(from, to: string) -> (ok: bool, why: string) {
 	return true, ""
 }
 
-// ======== forms_shell_other.fm ========
+// ======== forms_shell_other section ========
 // The system services the form shell asks for, off Windows (forms_shell_windows.odin has the Windows ones):
 //   * the MIME type comes only from the browser's own table (the caller falls back to it when this returns "");
 //   * <input type=color> opens the toolkit's in-window colour picker popover (ui.color_picker, forms_shell.odin);
@@ -306,7 +306,7 @@ system_caret_blink_ms :: proc() -> int { return 530 }
 
 system_double_click_ms :: proc() -> f64 { return 500 }
 
-// ======== local_paths_other.fm ========
+// ======== local_paths_other section ========
 // POSIX systems: a local path is absolute (`/home/user/page.html`), `~` (the user's $HOME), or `~/...`. There is no
 // drive letter and `/` is the only separator. The toolkit's drag-and-drop carries file drops on Linux (Wayland
 // wl_data_device, X11 XDND) through dnd_shell.odin, so there is no extra window hook here: the drop_files_platform_*
@@ -364,7 +364,7 @@ drop_files_platform_init :: proc(app: ^App) {}
 drop_files_platform_destroy :: proc(app: ^App) {}
 drop_files_platform_apply :: proc(app: ^App) {}
 
-// ======== memcheck_report_other.fm ========
+// ======== memcheck_report_other section ========
 // The heap and virtual-memory diagnostics of the memory-check driver (memcheck.odin's `vmmap` step) walk the Windows
 // process heaps (HeapWalk) and committed regions (VirtualQuery), which have no portable equivalent. Off Windows they
 // write a note saying so, so the endurance run's output is honest about what it could and could not read. The resident
@@ -381,7 +381,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	_ = os.write_entire_file(file, transmute([]u8)("vm map report: not available on this platform (Windows VirtualQuery only)\n"))
 }
 
-// ======== memory_trim_other.fm ========
+// ======== memory_trim_other section ========
 // Giving memory back off Windows (memory_trim_windows.odin has the Windows heap trim). The renderer's layer
 // targets are already released by the neutral memory_trim; beyond that there is nothing portable to reclaim on demand:
 // the Vulkan driver manages its own pools, and glibc's malloc returns free
@@ -389,7 +389,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 
 memory_trim_native :: proc(app: ^App) {}
 
-// ======== pacing_timer_other.fm ========
+// ======== pacing_timer_other section ========
 // The timing of timed frames off Windows (pacing_timer_windows.odin uses a high-resolution waitable timer). There is no
 // portable waitable timer that also takes window input, and the Linux present path is the FIFO vblank, which paces
 // presents at the refresh rate on its own. So the pacer's between-frame wait is a plain high-resolution sleep of the UI
@@ -410,7 +410,7 @@ pacer_timer_wait :: proc(w: ^platform.Window, timer: rawptr, wait_ns: i64) {
 // (a sleep is not woken: the loop's tasks wait for its end)
 pacer_timer_fire :: proc(timer: rawptr) {}
 
-// ======== prof_other.fm ========
+// ======== prof_other section ========
 // The other systems' half of the frame measurement (prof.odin): the clock is core:time's tick, in nanoseconds. The
 // profiler records the phases and the GPU; it has no sampler and no start-up times here.
 
@@ -429,7 +429,7 @@ report_startup :: proc(sb: ^strings.Builder) {}
 
 }
 
-// ======== remote_window_other.fm ========
+// ======== remote_window_other section ========
 // The remote control's native-window operations off Windows (remote_window_windows.odin has the Windows ones). Wayland
 // does not let a client set its position or read a stable handle, and X11 could but the toolkit does not surface these
 // yet, so these are best effort through the neutral platform API: a DPI change on a real window is not simulated (a test
@@ -471,7 +471,7 @@ window_emulated_state :: proc(w: ^platform.Window, state: string) {
 	}
 }
 
-// ======== selection_colors_other.fm ========
+// ======== selection_colors_other section ========
 // The default text-selection colors off Windows (selection_colors_windows.odin uses the system highlight). The toolkit
 // does not yet report the desktop's highlight colour on Linux, so this uses the common blue selection (close to the
 // default of GTK and of Chromium on Linux): #3584e4 background, white text. A user can set exact colours through the
@@ -481,7 +481,7 @@ window_emulated_state :: proc(w: ^platform.Window, state: string) {
 system_selection_bg :: proc() -> draw.Color { return draw.srgb(0x35 / 255.0, 0x84 / 255.0, 0xe4 / 255.0, 1) }
 system_selection_fg :: proc() -> draw.Color { return draw.srgb(1, 1, 1, 1) }
 
-// ======== shell_frames_other.fm ========
+// ======== shell_frames_other section ========
 // Off Windows the chrome-frame pacing helpers that read the Win32 message queue have no counterpart: the toolkit's event
 // loop drives frames (poll_events / on_frame), not WM_PAINT modal loops, so there is no separate modal pump to peek at.
 // shell_input_pending / shell_user_input_pending therefore answer false (the loop already decides when to build a frame
@@ -491,7 +491,7 @@ shell_input_pending :: proc() -> bool { return false }
 
 shell_user_input_pending :: proc() -> bool { return false }
 
-// ======== shell_native_other.fm ========
+// ======== shell_native_other section ========
 // shell_native_windows.odin off Windows: the toolkit's window has no subclass to undo, a closed window leaves the screen
 // when it is destroyed, its size arrives with its first configure event, and the compositor places it.
 
@@ -502,12 +502,12 @@ native_hide_all :: proc(app: ^App) {}
 native_size_now :: proc(w: ^platform.Window) {}
 native_raise :: proc(w: ^platform.Window, placed: bool) {}
 
-// ======== start_error_other.fm ========
+// ======== start_error_other section ========
 start_error_has_stderr :: proc() -> bool { return true }
 
 start_error_box :: proc(title, why: string) {}
 
-// ======== tab_drag_other.fm ========
+// ======== tab_drag_other section ========
 // The window-manager queries of tab tear-off off Windows (tab_drag_windows.odin has the Windows ones), for the Carry path:
 // X11 and offscreen windows (Wayland, where a client knows no positions, takes the System path: tab_drag.odin). X11
 // could tell the pointer's position and the stacking order but the toolkit does not surface them yet. So:
@@ -529,12 +529,12 @@ windows_by_z :: proc(app: ^App) -> []^Browser_Window {
 	return out
 }
 
-// ======== updates_other.fm ========
+// ======== updates_other section ========
 // Wren's Linux release is a tar.gz (its program beside its libraries) and its Nix package is updated by Nix: no release
 // publishes a program the updater can put in place, so Wren has no updater here (the settings show no Updates line).
 UPDATES_SELF :: false
 
 updates_start :: proc(app: ^App) {}
 
-// ======== warp_preload_other.fm ========
+// ======== warp_preload_other section ========
 preload_test_warp_dll :: proc() {}

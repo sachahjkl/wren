@@ -3,7 +3,7 @@
 //   wrentool build lexbor|native|tracy [-Force] [-Profile p]  one dependency (package deps)
 //   wrentool build deps  everything a build or the tests need on this system, the JavaScript engine's image included
 //
-// Channel: every build is a *development* build (blueprint icon, "development build" in about:home and the menu) but `release` (amber icon). It goes in as --define WREN_CHANNEL=... (about.fm:
+// Channel: every build is a *development* build (blueprint icon, "development build" in about:home and the menu) but `release` (amber icon). It goes in as --define WREN_CHANNEL=... (about module:
 // APP_CHANNEL) with its icon, and in build\wren.channel, which wrentool package checks before packaging.
 //
 // Steps: 1. checks   2. dependencies   3. generated code   4. common flags   5. the build itself
@@ -23,8 +23,8 @@ EXIT_USAGE :: 2
 ABOUT_FILE :: "src/browser/about.fm"
 VERSION_MARK :: "APP_VERSION"
 VERSION_H :: "build/wren_version.h"
-TOOLKIT_DEFAULT :: "ext/gui_toolkit"
-TOOLKIT_PROBE :: "ext/gui_toolkit/src/ui"   // empty when the submodule was not checked out
+TOOLKIT_DEFAULT :: "ext/trame"
+TOOLKIT_PROBE :: "ext/trame/src/ui"   // empty when the submodule was not checked out
 CHANNEL_FILE :: "build/wren.channel"
 LAUNCHER :: "build/wren.com"
 LAUNCHER_SOURCES :: "src/tools/wrencom"
@@ -62,14 +62,14 @@ VARIANTS := [Variant]Variant_Spec{
 // What a build is made with. The command line takes them from the environment (options_from_env); wrentool experimental sets the label and the licence itself.
 Options :: struct {
 	variant:          Variant,
-	toolkit:          string,   // WREN_TOOLKIT: another gui_toolkit checkout, to compare two toolkits with the same browser sources
+	toolkit:          string,   // WREN_TOOLKIT: another trame checkout, to compare two toolkits with the same browser sources
 	dwrite:           bool,     // WREN_TEXT=dwrite: DirectWrite's shaper and analyzers instead of the toolkit's native text backend
 	tracy:            bool,     // WREN_TRACY=1: the Tracy client linked (package trace; -> wren_prof_tracy.exe...)
-	formula_extra:    string,   // WREN_FORMULA_EXTRA: more Formula flags, space-separated ("--define GT_ELEVATED_UNRESTRICTED=true")
+	formula_extra:    string,   // WREN_FORMULA_EXTRA: more Formula flags, space-separated ("--define TRAME_ELEVATED_UNRESTRICTED=true")
 	tag:              string,   // WREN_TAG: a suffix for the output name, to keep several builds side by side
 	label:            string,   // WREN_VERSION_LABEL: shown after the version number (about:wren, the menu, the file's Details)
 	accept_dev_key:   bool,     // WREN_ACCEPT_DEV_LICENSE_KEY: also accepts the licences of the development key pair (public on purpose: wrentool experimental hands a demonstration licence out with it)
-	embedded_license: string,   // WREN_EMBEDDED_LICENSE: the one line of a .wrenlicense, put in the profile the first time it has none (browser/license_shell.fm); needs a label
+	embedded_license: string,   // WREN_EMBEDDED_LICENSE: the one line of a .wrenlicense, put in the profile the first time it has none; needs a label
 	js_odin_flags:    []string, // WREN_ODIN_FLAGS (;-separated): more flags for the wasm32 JavaScript engine glue and engine
 	log:              string,   // where the compilers' output goes ("": here)
 }
@@ -119,7 +119,7 @@ usage :: proc() {
 	_ = os.write_standard_output("  WREN_TRACY=1          the Tracy profiler's client, on demand (-> wren_prof_tracy.exe...; docs\\performance.md, Profilers)\n")
 	_ = os.write_standard_output("  WREN_TAG=_x              a suffix for the output name, to keep several builds side by side\n")
 	_ = os.write_standard_output("  WREN_FORMULA_EXTRA=...   more Formula flags (--define K=V, --release)\n")
-	_ = os.write_standard_output("  WREN_TOOLKIT=path        another gui_toolkit checkout instead of ext/gui_toolkit\n")
+	_ = os.write_standard_output("  WREN_TOOLKIT=path        another trame checkout instead of ext/trame\n")
 	_ = os.write_standard_output("  WREN_VERSION_LABEL=l     a label after the version number (experimental-2026-10-24)\n")
 	_ = os.write_standard_output("\nthen: ./build/wren [URL]   (Windows: build\\wren.exe [URL])\n")
 }
@@ -151,7 +151,7 @@ browser :: proc(o: Options) -> bool {
 	spec := VARIANTS[o.variant]
 
 	// 1. Checks
-	if !os.exists(TOOLKIT_PROBE) { return say_fail(o, "ext/gui_toolkit is empty: run  git submodule update --init") }
+	if !os.exists(TOOLKIT_PROBE) { return say_fail(o, "ext/trame is empty: run  git submodule update --init") }
 	if o.embedded_license != "" && o.label == "" { return say_fail(o, "WREN_EMBEDDED_LICENSE needs WREN_VERSION_LABEL: a build with a licence inside is not a release") }
 
 	// 2. Dependencies: Wasmtime (C API), Lexbor (+ the C shims of src/shim), Noto Color Emoji (compiled into the exe), the one Rust library of native/ (image decoders, WOFF2,
@@ -267,7 +267,7 @@ common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []strin
 	// text: the toolkit's native text backend (Fontations, HarfRust and ICU4X, built into Wren's Rust library by deps: a program links one Rust static library at most) shapes, breaks and reads the
 	// fonts (the system's fonts and their fallback come from DirectWrite in both)
 	if !o.dwrite { collections.append_slice(&defs, []string{"FONT_BACKEND=native", "FONT_NATIVE_LINK=false"}) }
-	// accessibility: the toolkit's AccessKit adapter (Windows UI Automation: platform/a11y_accesskit.fm), built into the same library (feature `a11y` of native/wren_native)
+	// accessibility: the toolkit's AccessKit adapter (Windows UI Automation: a11y accesskit module), built into the same library (feature `a11y` of native/wren_native)
 	#if target.OS == .Windows { collections.append_slice(&defs, []string{"A11Y_ACCESSKIT=true", "A11Y_NATIVE_LINK=false"}) }
 
 	#if target.OS == .Windows {
@@ -291,7 +291,7 @@ common_build_args :: proc(o: Options) -> (defines: []string, link_flags: []strin
 	return collections.to_slice(&defs), collections.to_slice(&lflags), extra_release
 }
 
-// The version of the sources (about.fm: APP_COMMIT, APP_COMMIT_DATE): g<short hash> as git describe writes it, "+" when the tree has uncommitted
+// The version of the sources (APP_COMMIT, APP_COMMIT_DATE): g<short hash> as git describe writes it, "+" when the tree has uncommitted
 // changes, and its date; "dev" and no date without git. WREN_SOURCE_COMMIT and WREN_SOURCE_DATE say them for a build that has the
 // sources without git (flake.nix: the flake's revision).
 source_commit :: proc() -> (commit, date: string) {
@@ -314,7 +314,7 @@ bindgen :: proc(o: Options) -> bool {
 	return tooling.run({command = {exe}, log = o.log}) == 0
 }
 
-// build/wren.com, the console launcher (src/tools/wrencom): cmd and PowerShell prefer it to wren.exe when `wren` is typed; wren.exe embeds it (src/browser/console_launcher.fm)
+// build/wren.com, the console launcher (src/tools/wrencom): cmd and PowerShell prefer it to wren.exe when `wren` is typed; wren.exe embeds it
 // and Setup writes it beside itself with the PATH entry. Built only when a source is newer than it: two builds at once would otherwise both write it, and one of them is refused (Error(013)) when
 // the other, or a test that runs it, holds the file.
 launcher :: proc(log: string) -> bool {

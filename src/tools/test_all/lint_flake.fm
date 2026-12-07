@@ -1,8 +1,8 @@
 #module test_all
 
-// The flake's toolkit is the submodule's: flake.nix takes gui_toolkit from an input pinned to a commit (a flake fetched
-// from GitHub is a tarball without submodules), so a bump of ext/gui_toolkit that leaves flake.lock behind builds the
-// Nix package against the old toolkit. Nothing else says so before `nix build` fails (gui_toolkit docs/toolbox.md,
+// The flake's toolkit is the submodule's: flake.nix takes trame from an input pinned to a commit (a flake fetched
+// from GitHub is a tarball without submodules), so a bump of ext/trame that leaves flake.lock behind builds the
+// Nix package against the old toolkit. Nothing else says so before `nix build` fails (trame docs/toolbox.md,
 // "The flake's toolkit").
 
 fmt :: #import "std:format"
@@ -16,7 +16,7 @@ task_lint_flake_toolkit :: proc(t: ^Task_Run) -> bool {
 	if err != .None { return true }   // (no flake: nothing to agree with)
 	pin, pinned := toolbox.flake_toolkit_pin(string(lock))
 	if !pinned { return true }
-	head, _ := toolbox.checkout_head("ext/gui_toolkit")
+	head, _ := toolbox.checkout_head("ext/trame")
 	if why := toolbox.flake_toolkit_says(pin, head); why != "" {
 		tooling.append_text(t.log, fmt.temp("error: {}\n", why))
 		return false

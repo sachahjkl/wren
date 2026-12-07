@@ -1,6 +1,6 @@
 #module browser
 
-// The toolkit's interface endpoint (gui_toolkit docs/devtools.md): tools drive Wren's own interface, the chrome, over the
+// The toolkit's interface endpoint (trame docs/devtools.md): tools drive Wren's own interface, the chrome, over the
 // Chrome DevTools Protocol, read its box tree, take its pictures and enter its demo states (demo_states.odin). It serves
 // the first window, and only when TRAME_DEVTOOLS=<port> is in the environment of a build that has the endpoint (a
 // -debug build: dev, quick, debug, check); otherwise app.ui_cdp stays nil and nothing here does anything.

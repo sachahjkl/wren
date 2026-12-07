@@ -1,6 +1,6 @@
 #module browser
 
-// Crash reports: the toolkit's gt:crash writes one in <profile>/crashes when the browser dies (each thread's stack, the modules,
+// Crash reports: the toolkit's trame:crash writes one in <profile>/crashes when the browser dies (each thread's stack, the modules,
 // the preferences the user changed), and a minidump beside it on Windows. A session killed without a report becomes an "unclean"
 // report at the next start (crash.begin_session). That start keeps the newest report (crash.last_report): the crash recovery bar
 // opens it (crash_recovery.odin). Nothing is sent anywhere. wrentool crash-symbolize names a release's frames from its map.

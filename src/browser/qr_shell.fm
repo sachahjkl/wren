@@ -1,7 +1,7 @@
 #module browser
 
 // The QR code of the page's address (command page.qr_code: the main menu, the page's menu, the palette): a small dialog
-// over the page with gui_toolkit's ui.qr_code, the address under it, a button that copies it. A phone's camera opens
+// over the page with trame's ui.qr_code, the address under it, a button that copies it. A phone's camera opens
 // the page from it.
 
 #import "std:strings"

@@ -552,8 +552,8 @@ changed_files :: proc(cfg: ^Config) -> []string {
 	status, _ := tooling.capture({"git", "status", "--porcelain", "--untracked-files=all"})
 	PORCELAIN_NAME_AT :: 3
 	for l in (strings.split_lines(status, context.allocator) or_else nil) { if len(l) > PORCELAIN_NAME_AT { add(&seen, &out, strings.trim(l[PORCELAIN_NAME_AT:], "\" ")) } }
-	toolkit, _ := tooling.capture({"git", "-C", "ext/gui_toolkit", "status", "--porcelain", "--untracked-files=all"})
-	for l in (strings.split_lines(toolkit, context.allocator) or_else nil) { if len(l) > PORCELAIN_NAME_AT { add(&seen, &out, (strings.concatenate([]string{"ext/gui_toolkit/", strings.trim(l[PORCELAIN_NAME_AT:], "\" ")}, context.allocator) or_else "")) } }
+	toolkit, _ := tooling.capture({"git", "-C", "ext/trame", "status", "--porcelain", "--untracked-files=all"})
+	for l in (strings.split_lines(toolkit, context.allocator) or_else nil) { if len(l) > PORCELAIN_NAME_AT { add(&seen, &out, (strings.concatenate([]string{"ext/trame/", strings.trim(l[PORCELAIN_NAME_AT:], "\" ")}, context.allocator) or_else "")) } }
 	_ = os.write_standard_output(fmt.to_string("-Changed: {} file(s) changed since {}\n", out.count, base))
 	return collections.to_slice(&out)
 }
@@ -570,7 +570,7 @@ is_chosen :: proc(s: ^Step, sel: ^Selection, cfg: ^Config, c: ^Cache) -> bool {
 		for changed in sel.changed {
 			if collections.has(&set, (strings.to_lower(changed, context.temp_allocator) or_else "")) { return true }
 			// (a submodule's new commit is one line: everything in it)
-			if changed == "ext/gui_toolkit" || changed == "ext/lexbor" {
+			if changed == "ext/trame" || changed == "ext/lexbor" {
 				for f in inputs { if strings.has_prefix(f, (strings.concatenate([]string{changed, "/"}, context.temp_allocator) or_else "")) { return true } }
 			}
 		}

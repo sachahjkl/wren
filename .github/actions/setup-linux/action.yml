@@ -19,7 +19,7 @@ runs:
         nix develop --command sh -c '
           set -e
           mkdir -p build
-          formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+          formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
           cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
           rm -f build/wrentool.o
           ./build/wrentool stamp -Profile quick -Features text >> "$GITHUB_OUTPUT"
@@ -85,7 +85,7 @@ runs:
             ./build/wrentool build native -Profile quick -Features text
           fi
           if [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
-            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+            formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
             cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
             rm -f build/buildjs.o
             ( ulimit -s 65536 && ./build/buildjs )

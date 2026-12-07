@@ -1,5 +1,5 @@
 // wrentool: the project's scripts, one program. A table of subcommands; what drives a Wren does it through the typed API (src/remote/api), what needs another program calls it (cargo, magick, ffmpeg, signtool...).
-//   formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+//   formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
 //   cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
 //   ./build/wrentool help
 // It compiles without any of the libraries it fetches: `wrentool build` (build.bat runs it) fetches and builds them, then the browser. What needs a desktop or real input is behind an explicit flag: it never runs by default.
@@ -54,7 +54,7 @@ COMMANDS := []Command{
 	{name = "license", about = "keygen | pubkey | issue | verify ...: Wren's licences (docs/licence.md)", run = gen.run_license},
 	{name = "i18n", about = "[-Missing] [-Json f]: the texts passed to tr, the interface's that are not", run = gen.run_i18n},
 	{name = "portability", about = "[-Target t] [-Only a,b] [-Csv f] [-Expect f]: every package checked for another target", run = gen.run_portability},
-	{name = "fuzz", about = "[-Target name|all] [-Seconds n] [-Iterations n] [-Seed n] [-Asan] | -Target t -Repro f | -Target t -Minimize f | -List: the parsers of untrusted input on mutated inputs; findings in build/fuzz (src/md/features/fuzzing.md; the JavaScript engine: ext/gui_toolkit/tools/js_judge fuzz | fuzzsrc)", run = fuzztool.run},
+	{name = "fuzz", about = "[-Target name|all] [-Seconds n] [-Iterations n] [-Seed n] [-Asan] | -Target t -Repro f | -Target t -Minimize f | -List: the parsers of untrusted input on mutated inputs; findings in build/fuzz (src/md/features/fuzzing.md; the JavaScript engine: ext/trame/tools/js_judge fuzz | fuzzsrc)", run = fuzztool.run},
 	{name = "engine", about = "rx-diff [-Seed n] [-Fuzz n] [-NoC]: the engine's regexp against QuickJS-ng's C", run = gen.run_engine},
 	{name = "trace", about = "start | stop [-Out file.etl] | cancel: a WPR recording with tools\\wren.wprp (an elevated prompt)", run = gen.run_trace},
 	{name = "desktop", about = "<program> [arguments]: a command on a Windows desktop of its own", run = gen.run_desktop},

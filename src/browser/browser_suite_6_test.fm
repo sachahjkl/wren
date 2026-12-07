@@ -26,7 +26,7 @@ lay :: #import "wb:layout"
 lucide :: #import "trame:lucide"
 time :: #import "std:temporal"
 
-// ======== tab_drag_test.fm ========
+// tab drag test
 @(private = "file")
 row_zone :: proc(n: int, offset: f32 = 0) -> Drop_Zone {
 	return {rect = {{100, 0}, {500, 36}}, pitch = 100, n = n, offset = offset, valid = true}
@@ -507,7 +507,7 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== tab_groups_test.fm ========
+// tab groups test
 @(private = "file")
 make_tabs :: proc(spec: []struct { pinned: bool, group: u64 }) -> []^Tab {
 	// (values only: the ordering procedures read ids, pins and groups, none of the browser's state)
@@ -699,7 +699,7 @@ session_keeps_pins_and_groups :: proc(t: ^testing.T) {
 	testing.expect_value(t, ws[0].tabs[0].group, 3)
 }
 
-// ======== tab_sidebar_test.fm ========
+// tab sidebar test
 @(test)
 tabs_position_names :: proc(t: ^testing.T) {
 	test_app(t)
@@ -1186,7 +1186,7 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 
 @(private = "file") _odin2fm_lc_0_WIN := [2]f32{1000, 600}
 
-// ======== tab_strip_test.fm ========
+// tab strip test
 // Tabs share the strip between their minimum and maximum width.
 @(test)
 tab_widths_share_the_strip :: proc(t: ^testing.T) {
@@ -1244,7 +1244,7 @@ tab_order_moves :: proc(t: ^testing.T) {
 	testing.expect_value(t, cur, 2)
 }
 
-// ======== tab_tree_test.fm ========
+// tab tree test
 @(private = "file")
 tree_tabs :: proc(n: int) -> []^Tab {
 	// (values only: the tree procedures read ids and levels, none of the browser's state)
@@ -1435,7 +1435,7 @@ tree_elbow_geometry_has_no_overlap_at_any_dpi :: proc(t: ^testing.T) {
 	testing.expect_value(t, narrow.trunk.max.x, f32(19))
 }
 
-// ======== tab_view_cache_test.fm ========
+// tab view cache test
 @(private = "file")
 test_layout_run :: proc(l: ^Layout, doc: ^dom.Document, st: ^style.Styled, viewport: lay.Vec2, scale: f32 = 1) {
 	ls := lay.settings_default()
@@ -1581,7 +1581,7 @@ tab_view_cache_cleans_up_on_bfcache_take_and_restore :: proc(t: ^testing.T) {
 	testing.expect(t, !tab.view_cache.valid && tab.view_cache.view.offs_buf.capacity == 0, "bfcache_take_held destroys tab view_cache")
 }
 
-// ======== test_globals_test.fm ========
+// test globals test
 // Tests that use the shell's globals (page_render: its fonts and settings) run one at a time: the test runner runs
 // tests on several threads.
 @(private = "file")
@@ -1590,7 +1590,7 @@ page_render_test_mutex: sync.Mutex
 page_render_test_lock :: proc() { sync.mutex_lock(&page_render_test_mutex) }
 page_render_test_unlock :: proc() { sync.mutex_unlock(&page_render_test_mutex) }
 
-// ======== text_caret_test.fm ========
+// text caret test
 // Layout with the real text stack (DirectWrite through page_text_api): fallback, bidi, and caret positions through
 // the clusters of the shaped fragments.
 
@@ -1719,7 +1719,7 @@ selection_positions_through_clusters :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== touch_shell_test.fm ========
+// touch shell test
 // A write of a preference of the interface configures nothing of the network, cache, downloads, or touch subsystems (prefs_apply.odin).
 @(test)
 pref_writes_reach_their_subsystem_only :: proc(t: ^testing.T) {
@@ -1835,7 +1835,7 @@ finger_gestures_to_scrolling_and_zoom :: proc(t: ^testing.T) {
 	testing.expect(t, !touch_drop_emulated(platform.Event{kind = .Mouse_Press}))
 }
 
-// ======== trace_test.fm ========
+// trace test
 // Every phase of a frame is a region WPA can show (tools/wren_regions.xml): the Start and the Stop of its zone.
 
 
@@ -1852,7 +1852,7 @@ every_phase_is_a_region_of_wpa :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== urlbar_test.fm ========
+// urlbar test
 @(private = "file")
 globals_lock: sync.Mutex
 

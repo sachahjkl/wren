@@ -12,7 +12,7 @@ time :: #import "std:temporal"
 #import "base:target"
 
 // The latency of the shell (tabs, address bar, menu, wheel, resizing) while a page loads or keeps the browser busy: input goes through the channel, each noted on the performance counter before it
-// is sent; the browser notes each frame's input poll and present on the same clock (src/browser/shell_latency.fm, build.bat profile). The latency of an input is from there to the present of the first
+// is sent; the browser notes each frame's input poll and present on the same clock (build.bat profile). The latency of an input is from there to the present of the first
 // frame that polled after it. Windows' clock: on another system, nothing.
 
 SHELL_DIR :: "build/bench/shell"

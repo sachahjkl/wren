@@ -1,6 +1,6 @@
 #module browser
 
-// System notifications in the shell (page/notification.odin keeps the page's side; gui_toolkit's platform.notify shows
+// System notifications in the shell (page/notification.odin keeps the page's side; trame's platform.notify shows
 // them):
 //
 //   * the permission is the origin's, asked by a small dialog over the page ("Allow" or "Block") and kept in the profile

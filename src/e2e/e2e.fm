@@ -642,7 +642,7 @@ frame_wanted :: proc(s: ^Session, moving_ok: bool) -> bool {
 	return false
 }
 
-// The caret of a field blinks from there (browser/forms_shell.fm): its timer, the frames it asks for.
+// The caret of a field blinks from there: its timer, the frames it asks for.
 @(private)
 is_caret_site :: proc(loc: Source_Place) -> bool { return strings.has_suffix(loc.file, "forms_shell.fm") }
 

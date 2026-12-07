@@ -4,7 +4,7 @@
 
 System notifications (WHATWG Notifications API; src/page/notification.odin, the shell's notification_shell.odin;
 native/js/odin/web_notification.odin). A page shows one only when the user granted its origin the permission; the
-browser shows it with the system's notifications (gui_toolkit's platform.notify).
+browser shows it with the system's notifications (trame's platform.notify).
 
 Exposed to: Window. Source: `api/notification.widl`.
 

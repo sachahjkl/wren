@@ -82,7 +82,7 @@ browser/compositor.fm raster_props_once process  # the sync.Once that makes rast
 browser/console_eval.fm GLOBALS const  # a table
 browser/console_eval.fm MEMBERS const  # a table
 browser/crash_recovery.fm CRASH_PREFS const  # a table
-browser/crash_report.fm crash_settings process  # the preferences file as last written, for the crash handler of the process (one per process: gt:crash); n atomic, read without a lock or an allocation
+browser/crash_report.fm crash_settings process  # the preferences file as last written, for the crash handler of the process (one per process: trame:crash); n atomic, read without a lock or an allocation
 browser/demo_states.fm DEMO_VAULT_ITEMS const  # a table (the made-up items the Vault's demo keeps a slice of)
 browser/demos.fm DEMOS_PREFS const  # a table
 browser/demos.fm DEMO_THEME_TITLES const  # a table
@@ -182,7 +182,7 @@ browser/prof.fm phase_sites const  # the phases as zones of Tracy and ETW: made 
 browser/prof.fm qpc_freq_cached process  # the performance counter's frequency, read once
 browser/prof.fm prof process  # WREN_PROF's profiler: the first App's thread (prof_init; a profiled process runs one App)
 browser/prof.fm startup_marks process  # the process's start-up moments (from main's first line)
-browser/program_log.fm program_log_lock process  # the log is the process's (gt:log, one file): the first App installs it under this lock
+browser/program_log.fm program_log_lock process  # the log is the process's (trame:log, one file): the first App installs it under this lock
 browser/remote_shell.fm remote_exit_code process  # what the process ends with (Browser.close)
 browser/remote_shell.fm remote_fast_exit process  # the process ends at once, without the teardown
 browser/remote_state.fm KEEP_NAMES const  # a table

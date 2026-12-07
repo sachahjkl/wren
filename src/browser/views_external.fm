@@ -3,7 +3,7 @@
 // Wren's backend of the views' windows (ui.View_Windows: the toolkit's src/md/features/views.md, section 4.1). A view
 // the person puts in a window of its own (the developer tools "in a window") gets a platform window, a render surface on
 // the renderer's device and a ui.State of its own, made as a browser window's are. Wren has its own loop and its own
-// windows, so it does not use gt:host's backend; this file is what that backend is for a host.Host program.
+// windows, so it does not use trame:host's backend; this file is what that backend is for a host.Host program.
 //
 // Each view's window belongs to the browser window whose State owns the view (View_Window_Ask.owner_state). Its frames
 // come after each frame of that browser window (view_windows_after, from windows_pass and window_frame), with that

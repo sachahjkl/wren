@@ -6,7 +6,7 @@ fmt :: #import "std:format"
 #import "wb:tools/tooling"
 
 // Wasmtime is built from source inside native/wasmtime_capi (linked into build/native-linux/libwren_native.a);
-// this step only copies its license file where src/browser/third_party.fm embeds it.
+// this step only copies its license file where third party module embeds it.
 fetch_wasmtime :: proc(o: Options) -> bool {
 	dest := "build/wasmtime/LICENSE"
 	if !o.force && os.exists(dest) {

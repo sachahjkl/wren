@@ -141,7 +141,7 @@
             <li><strong>Vault PIN unlock (<code>wren-vault</code> 0.5.1)</strong>: unlocking the Vault with a PIN keeps the session open through the sync that follows instead of prompting for the master password again, and saves the helper's PIN flag to the profile account file on startup.</li>
             <li><strong>2D canvas colors on Linux</strong>: software 2D canvases keep exact sRGB colors on WGPU instead of appearing washed out or semi-transparent.</li>
             <li><strong>Stylesheets with escaped quotes in selectors</strong>: reading <code>sheet.cssRules</code> on stylesheets containing escaped quotes (such as Tailwind v4 arbitrary-value classes on x.com) keeps all subsequent rules intact across style rebuilds.</li>
-            <li><strong>Readable checkboxes and accent badges</strong>: DevTools uses WCAG AA solid-accent ink in every light and dark theme with a crisp 12 px vector checkmark in Styles, paired with <code>gui_toolkit</code> 0.358.1 checkbox contrast and a deeper Ember Light accent.</li>
+            <li><strong>Readable checkboxes and accent badges</strong>: DevTools uses WCAG AA solid-accent ink in every light and dark theme with a crisp 12 px vector checkmark in Styles, paired with <code>trame</code> 0.358.1 checkbox contrast and a deeper Ember Light accent.</li>
             <li><strong>Chrome hairline border and smooth tree-tab elbows</strong>: the top toolbar and bookmarks bar draw a bottom hairline matching the vertical tab sidebar edge, and nested tree-tab connectors render as one smooth stroke without dark dots at joints.</li>
             <li><strong>OS-matched <code>navigator.platform</code> default</strong>: <code>navigator.platform</code> defaults to <code>Linux x86_64</code> on Linux and <code>MacIntel</code> on macOS (keeping <code>Win32</code> on Windows), matching <code>User-Agent</code>.</li>
           </ul>
@@ -370,7 +370,7 @@
           <div class="release-title"><h3>0.7.2</h3></div>
           <ul class="release-list">
             <li><strong>The window on Linux</strong>: drag the tab strip's free space to move it, its edges and corners to resize it, double click to maximize or restore it, right click for the compositor's window menu. Where the system draws no frame around it, it has a 1-pixel outline.</li>
-            <li><strong>Paste an image on Linux</strong>: a screenshot or a browser's "Copy image" pastes into a page (gui_toolkit's own PNG codec, which also reads JPEG and BMP).</li>
+            <li><strong>Paste an image on Linux</strong>: a screenshot or a browser's "Copy image" pastes into a page (trame's own PNG codec, which also reads JPEG and BMP).</li>
           </ul>
           <p class="release-links"><a href="https://github.com/sachahjkl/wren/blob/master/docs/releases/v0.7.2.md">Release notes</a> ·
             <a href="https://github.com/sachahjkl/wren/releases/tag/v0.7.2">Download</a></p>
@@ -630,7 +630,7 @@
           <div class="release-title"><h3>0.6.19</h3></div>
           <ul class="release-list">
             <li><strong><code>table-layout: fixed</code> is honoured.</strong> A table with a width and <code>table-layout: fixed</code> took its columns from the content, so a commit message that does not wrap widened the file list of a GitHub repository page over its sidebar. The columns now come from the <code>&lt;col&gt;</code> elements and the first row, and the automatic ones share what is left.</li>
-            <li><strong>A frame less between input and screen</strong>, from the latest <code>gui_toolkit</code>: on GitHub, with the pointer moving over the page, the time from an input to the refresh that shows it goes from 49.9 ms to 35.9 ms on average (60 Hz screen, same machine and page). The toolkit also gains a lazy column, <code>ui.next_merge</code>, <code>ui.box_at</code> and layout warnings in debug builds.</li>
+            <li><strong>A frame less between input and screen</strong>, from the latest <code>trame</code>: on GitHub, with the pointer moving over the page, the time from an input to the refresh that shows it goes from 49.9 ms to 35.9 ms on average (60 Hz screen, same machine and page). The toolkit also gains a lazy column, <code>ui.next_merge</code>, <code>ui.box_at</code> and layout warnings in debug builds.</li>
           </ul>
           <p class="release-links"><a href="https://github.com/sachahjkl/wren/blob/master/docs/releases/v0.6.19.md">Release notes</a> ·
             <a href="https://github.com/sachahjkl/wren/releases/tag/v0.6.19">Download</a></p>
@@ -646,7 +646,7 @@
             <li><strong><code>JSON.parse</code> errors say where they stopped</strong>, with the text around the position.</li>
             <li><strong>Wren links and runs on Linux</strong> (checked under WSLg on NixOS): the window, the start page, <code>wren ctl</code>, and GitHub's repository page. Nothing to download yet: <code>./build.sh deps</code> and <code>./build.sh wren</code> build it, and <code>docs/portability.md</code> lists what was checked and what was not.</li>
             <li><strong>A new tab no longer puts the keyboard in the address bar</strong> (<code>browser.newtab.focus_address</code> brings it back): Ctrl+T opens the new tab page, and the list of frequent pages does not drop over it.</li>
-            <li><strong>The latest <code>gui_toolkit</code>.</strong></li>
+            <li><strong>The latest <code>trame</code>.</strong></li>
           </ul>
           <p class="release-links"><a href="https://github.com/sachahjkl/wren/blob/master/docs/releases/v0.6.18.md">Release notes</a> ·
             <a href="https://github.com/sachahjkl/wren/releases/tag/v0.6.18">Download</a></p>
@@ -791,7 +791,7 @@
           <p class="release-date"><time datetime="2026-10-29">October 29, 2026</time></p>
           <div class="release-title"><h3>0.6.7</h3></div>
           <ul class="release-list">
-            <li><strong>gui_toolkit at its latest master</strong>: a Linux window with its platform services, password fields, <code>fuzzy_score</code>, check boxes and switches that fit their mark and label.</li>
+            <li><strong>trame at its latest master</strong>: a Linux window with its platform services, password fields, <code>fuzzy_score</code>, check boxes and switches that fit their mark and label.</li>
             <li><strong>The README</strong> no longer opens with the toolkit's old description and describes the JavaScript engine as the one written in Odin.</li>
           </ul>
           <p class="release-links"><a href="https://github.com/sachahjkl/wren/blob/master/docs/releases/v0.6.7.md">Release notes</a> ·

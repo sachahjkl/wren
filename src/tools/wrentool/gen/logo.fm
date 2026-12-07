@@ -1,7 +1,7 @@
 #module gen
 
 // The Wren browser logo, drawn by the toolkit's paint package: a rounded square with a soft vertical gradient and a darker border (same
-// family as the gui_toolkit logo), carrying a white wren: round body, round head, thin beak, the wren's cocked-up tail, standing on a
+// family as the trame logo), carrying a white wren: round body, round head, thin beak, the wren's cocked-up tail, standing on a
 // white perch. The eye and the wing line are holes that show the body gradient through. A semicircular notch in the top edge of the
 // square nods to WebAssembly (the only execution engine of the browser).
 // Small sizes use a simpler drawing (detail level picked from the size by detail_for): 2 = full (64+), 1 = no legs, perch or wing,
@@ -12,7 +12,7 @@
 // Writes icons/<n>.png at every size of the hicolor icon theme's apps (LOGO_FILE_SIZES: what a desktop asks for, at any scale, is
 // drawn for that size, not stretched from the nearest) and wren.ico (16/24/32/48/64/128/256) into -Out; for -Variant dev, into
 // assets/dev by default, the icon named wren_dev.ico (src/browser/wren_dev.rc). The flake and the desktop integration
-// (src/browser/desktop_shell.fm) install every file of icons/.
+// install every file of icons/.
 //   wrentool logo -Out build/logo_variants -Variant violet -Single
 // With -Single, only writes logo_<variant>.png (512) and a check sheet logo_<variant>_sizes.png: every size on a dark and on a light
 // background, plus 48/32/24/16 magnified (nearest neighbour) on both.

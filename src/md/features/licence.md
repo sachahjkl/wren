@@ -1,7 +1,7 @@
 # The licence
 
-Wren's licence is the toolkit's `prefs_page.Licence` (`ext/gui_toolkit/src/prefs_page/licence.odin`, its intent
-`ext/gui_toolkit/src/md/features/licence-card.md`): the Licence page of the settings, with the store's reads and writes
+Wren's licence is the toolkit's `prefs_page.Licence` (`ext/trame/src/prefs_page/licence.odin`, its intent
+`ext/trame/src/md/features/licence-card.md`): the Licence page of the settings, with the store's reads and writes
 on tasks, the key field, *Choose a licence file…*, *Remove the licence*, and the card `ui.licence_card`. Wren is a thin
 layer over it (`src/browser/license_shell.odin`).
 

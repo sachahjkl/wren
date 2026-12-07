@@ -15,7 +15,7 @@ fmt :: #import "std:format"
 
 FILE_WRITES_ALLOWED :: "tools/file_writes_allowed.txt"
 FILE_WRITER_SOURCE :: "src/host/profile_file.fm"
-// Not the product: the tools, the test harnesses, the generators (and every *_test.fm and *_test_<system>.fm).
+// Not the product: the tools, the test harnesses, the generators (and every test and system test module).
 FILE_WRITE_SKIPPED :: [4]string{"src/tools/", "src/e2e/", "src/testenv/", "/gen/"}
 FILE_WRITE_CALLS :: [14]string{
 	"os.write_entire_file(", "os.rename(", "os.remove(", "os.remove_all(",

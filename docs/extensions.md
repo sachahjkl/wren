@@ -818,7 +818,7 @@ Store install and updates, native messaging, `declarativeNetRequest` on `fetch.I
    content blocker? The plan says no for extension contexts and yes for content scripts (they are the page's requests).
 6. **Private windows and profiles.** Wren has one profile per App. Is "allowed in private windows" needed at all?
    The plan answers `false` to every incognito question.
-7. **`gui_toolkit`.** The popup needs a toolkit popup panel that hosts a custom-drawn surface and follows its content
+7. **`trame`.** The popup needs a toolkit popup panel that hosts a custom-drawn surface and follows its content
    size. If the toolkit lacks it, it is added there under a new tag, not in Wren. Answered: `ui.popover` holds a
    `ui.custom` box whose size Wren gives each frame; nothing was added to the toolkit.
 8. **A store later.** If store install is wanted after phase 7, the CRX3 signature check and an update service must be

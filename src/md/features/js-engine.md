@@ -1,14 +1,14 @@
 # The JavaScript engine
 
-Since the move to `gt:js`, Wren's JavaScript engine is the toolkit's: the package `jsrt` in
-`ext/gui_toolkit/src/js` (`toolkit:js`) and its sub-packages `toolkit:js/{frontend,bigint,datetime,numconv,regexp,unicode}`.
-Its intent is in the toolkit's [`src/md/js`](https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/js/README.md).
+Since the move to `trame:js`, Wren's JavaScript engine is the toolkit's: the package `jsrt` in
+`ext/trame/src/js` (`toolkit:js`) and its sub-packages `toolkit:js/{frontend,bigint,datetime,numconv,regexp,unicode}`.
+Its intent is in the toolkit's [`src/md/js`](https://github.com/sachahjkl/trame/blob/master/src/md/js/README.md).
 Wren had it in `src/engine`. That folder is gone.
 
 ## Why
 
 The toolkit's plugins run JavaScript natively, in every program
-([plugins.md, decision 1](https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/features/plugins.md#1-the-engine-wrens-odin-engine-native-one-copy)).
+([plugins.md, decision 1](https://github.com/sachahjkl/trame/blob/master/src/md/features/plugins.md#1-the-engine-wrens-odin-engine-native-one-copy)).
 One source compiled to two targets keeps one engine at one level of conformance. A copy in each repository is two
 sets of bugs and two test262 results that drift apart.
 
@@ -24,7 +24,7 @@ keeps the memory sandbox that the toolkit's native build does not have. Wren kee
   needs it, so it does not go to the toolkit.
 - **The glue and the bindings** (`native/js/odin`, generated from Web IDL by `src/tools/bindgen` and `api/js*.widl`).
 - **The build of the Wasm image** (`src/tools/tooling/js_engine.odin`, `src/tools/jsengine`). Its stamp follows the
-  glue's imports, `toolkit:` included, so a change in `ext/gui_toolkit/src/js` builds the image again. Normal builds
+  glue's imports, `toolkit:` included, so a change in `ext/trame/src/js` builds the image again. Normal builds
   audit loop polls, strip the `"name"` custom section (keeping `wren_js_named.wasm` on disk for audit), compress the
   embedded fallback image into `wren_js.wasmz` (`WRENWZ01`, zlib), and store export and poll metadata in `Shipped_Header`
   (`wren_js.code`) so normal startup uses the machine code without decompressing the fallback Wasm image. `-names` keeps
@@ -42,7 +42,7 @@ The toolkit owns and tests the rest: the engine's unit tests, its Linux and Wind
 
 ## Rules
 
-- **A change of the engine is a toolkit change.** Make it in `ext/gui_toolkit` and release a tag, then point the
+- **A change of the engine is a toolkit change.** Make it in `ext/trame` and release a tag, then point the
   submodule at it. Wren has no engine code to patch.
 - **The image changes with the toolkit.** The source paths are in the image (assertion and bounds-check messages), so a
   new toolkit tag can change the image's digest and its machine code without a change of behaviour.

@@ -47,7 +47,7 @@ jobs:
         run: |
           build/wrentool changelog -Check
           if ($LASTEXITCODE) { exit 1 }
-          formula build --emit-obj --test --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool/changelog -o build/changelog_test.obj
+          formula build --emit-obj --test --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool/changelog -o build/changelog_test.obj
           if ($LASTEXITCODE) { exit 1 }
           lld-link build/changelog_test.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/changelog_test.exe
           if ($LASTEXITCODE) { exit 1 }
@@ -63,7 +63,7 @@ jobs:
         # (the runner is an administrator: elevated, the toolkit's programs install nothing, and the tests install. The
         # release workflow never sets it. The package below is a development one, made from this build.)
         env:
-          WREN_FORMULA_EXTRA: --define GT_ELEVATED_UNRESTRICTED=true
+          WREN_FORMULA_EXTRA: --define TRAME_ELEVATED_UNRESTRICTED=true
         run: |
           $sw = [Diagnostics.Stopwatch]::StartNew()
           build/wrentool build
@@ -95,9 +95,9 @@ jobs:
         timeout-minutes: 45
         env:
           WREN_CI_CACHE: ${{ github.event_name == 'pull_request' && '-Cache' || '' }}
-          WREN_FORMULA_EXTRA: --define GT_ELEVATED_UNRESTRICTED=true   # (the builds test_all makes: see the build step)
+          WREN_FORMULA_EXTRA: --define TRAME_ELEVATED_UNRESTRICTED=true   # (the builds test_all makes: see the build step)
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Group ${{ matrix.group }} -Except "^test262" -RunTimeoutSec 2400 %WREN_CI_CACHE%
@@ -190,7 +190,7 @@ jobs:
           path: build/dist/symbols/*.map
           retention-days: 14
 
-  # The unit tests of every package under AddressSanitizer (src\tools\test_all\asan.odin): what test_all -CI runs without -NoAsan. A job of its own, so that
+  # The unit tests of every package under AddressSanitizer: what test_all -CI runs without -NoAsan. A job of its own, so that
   # the wall clock of a run is the longest job, not the sum. Needs only the cached dependencies and launcher (test_all builds the launcher and reads linker flags).
   asan:
     runs-on: windows-2025
@@ -211,7 +211,7 @@ jobs:
         shell: cmd
         timeout-minutes: 35
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -Only "AddressSanitizer" -RunTimeoutSec 1800
@@ -250,7 +250,7 @@ jobs:
         shell: cmd
         timeout-minutes: 30
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Only "^test262" -RunTimeoutSec 1560
@@ -264,7 +264,7 @@ jobs:
             build/test262/run/test262-*.tar.gz
             build/test262/run/test262
             build/test262/run/quickjs-ng-*.tar.gz
-          key: suites-test262-v2-${{ hashFiles('ext/gui_toolkit/src/toolbox/test262.fm') }}
+          key: suites-test262-v2-${{ hashFiles('ext/trame/src/toolbox/test262.fm') }}
 
       - name: Save test262 JavaScript engine image cache
         if: always() && steps.setup.outputs.js-test262-hit != 'true'
@@ -315,7 +315,7 @@ jobs:
             set -e
             mkdir -p build
             export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
-            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/test_all -o build/test_all.o
+            formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
             cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all
             rm -f build/test_all.o
             ./build/test_all -CI -RunTimeoutSec 1320

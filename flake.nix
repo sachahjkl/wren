@@ -9,10 +9,10 @@
 
   inputs = {
     # The toolkit and Lexbor, at their submodules' commits: a flake fetched from GitHub is a tarball without submodules
-    # (gui_toolkit docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
+    # (trame docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
     # `native` derivations from https://cache.froment.software.
-    gui_toolkit = {
-      url = "github:sachahjkl/trame/f90f352bb4953ce8455382b7f617147272a25bb7";
+    trame = {
+      url = "github:sachahjkl/trame/c0e84ed9e6a1824e83c554c3151bcd28867df8e2";
     };
     lexbor = {
       url = "github:lexbor/lexbor/7e278c0188489bfce6b71ced0cc900cbb31e6244";
@@ -34,7 +34,7 @@
     nixpkgs,
     rust-overlay,
     git-hooks,
-    gui_toolkit,
+    trame,
     lexbor,
   }: let
     system = "x86_64-linux";
@@ -49,8 +49,8 @@
     # The Rust of the CI (.github/actions/setup/action.yml).
     rust = pkgs.rust-bin.stable."1.99.1";
 
-    inherit (gui_toolkit.packages.${system}) formula;
-    trameNative = gui_toolkit.packages.${system}.native;
+    inherit (trame.packages.${system}) formula;
+    trameNative = trame.packages.${system}.native;
 
     # What the browser opens with dlopen when it makes a window or a GPU device, beside what it links (docs/portability.md).
     # src/desktop/nixos_linux.fm installs the same list for a downloaded copy (the test nixos_libraries_follow_the_flake).
@@ -167,13 +167,13 @@
 
     # Wren's Rust static library (libwren_native.a, release profile with fat LTO), built in its own derivation so
     # changes to Formula sources or unrelated toolkit crates do not invalidate Cargo.
-    guiToolkitNativeText = builtins.path {
-      name = "gui-toolkit-native-text";
-      path = "${gui_toolkit}/native/text";
+    trameNativeText = builtins.path {
+      name = "trame-native-text";
+      path = "${trame}/native/text";
     };
-    guiToolkitNativeA11y = builtins.path {
-      name = "gui-toolkit-native-a11y";
-      path = "${gui_toolkit}/native/a11y";
+    trameNativeA11y = builtins.path {
+      name = "trame-native-a11y";
+      path = "${trame}/native/a11y";
     };
     wrenNative = pkgs.stdenv.mkDerivation {
       name = "wren-native";
@@ -182,10 +182,10 @@
         fileset = lib.fileset.unions [./native ./.cargo/config.toml];
       };
       postUnpack = ''
-        mkdir -p $sourceRoot/ext/gui_toolkit/native
-        cp -r ${guiToolkitNativeText} $sourceRoot/ext/gui_toolkit/native/text
-        cp -r ${guiToolkitNativeA11y} $sourceRoot/ext/gui_toolkit/native/a11y
-        chmod -R u+w $sourceRoot/ext/gui_toolkit
+        mkdir -p $sourceRoot/ext/trame/native
+        cp -r ${trameNativeText} $sourceRoot/ext/trame/native/text
+        cp -r ${trameNativeA11y} $sourceRoot/ext/trame/native/a11y
+        chmod -R u+w $sourceRoot/ext/trame
       '';
       cargoDeps = pkgs.rustPlatform.importCargoLock {
         lockFile = ./native/Cargo.lock;
@@ -243,8 +243,8 @@
       };
       postUnpack = ''
         mkdir -p $sourceRoot/ext
-        cp -r ${gui_toolkit} $sourceRoot/ext/gui_toolkit
-        chmod -R u+w $sourceRoot/ext/gui_toolkit
+        cp -r ${trame} $sourceRoot/ext/trame
+        chmod -R u+w $sourceRoot/ext/trame
       '';
       nativeBuildInputs = [
         formula
@@ -263,7 +263,7 @@
       '';
       buildPhase = ''
         runHook preBuild
-        formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.o
+        formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
         cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
         rm -f build/buildjs.o
         ( ulimit -s 65536 && ./build/buildjs )
@@ -286,14 +286,14 @@
       inherit version;
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./wpt ./.github ./build ./ext/gui_toolkit ./ext/lexbor]));
+        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./wpt ./.github ./build ./ext/trame ./ext/lexbor]));
       };
       # (the submodules from their inputs, where they go; writable: the build writes into them)
       postUnpack = ''
         mkdir -p $sourceRoot/ext
-        cp -r ${gui_toolkit} $sourceRoot/ext/gui_toolkit
+        cp -r ${trame} $sourceRoot/ext/trame
         cp -r ${lexbor} $sourceRoot/ext/lexbor
-        chmod -R u+w $sourceRoot/ext/gui_toolkit $sourceRoot/ext/lexbor
+        chmod -R u+w $sourceRoot/ext/trame $sourceRoot/ext/lexbor
       '';
 
       nativeBuildInputs = [
@@ -335,7 +335,7 @@
 
       buildPhase = ''
         runHook preBuild
-        formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+        formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
         cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
         rm -f build/wrentool.o
         ./build/wrentool build release

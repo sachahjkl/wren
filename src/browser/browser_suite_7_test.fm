@@ -20,7 +20,7 @@ config :: #import "trame:config"
 fmt :: #import "std:format"
 time :: #import "std:temporal"
 
-// ======== user_stylesheet_test.fm ========
+// user stylesheet test
 // style.user_stylesheet is loaded once off the UI thread and cached on App; later syncs reuse the cached text without disk reads.
 @(test)
 user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
@@ -62,7 +62,7 @@ user_stylesheet_cached_off_thread :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.page_settings.style.user_stylesheet_css, "")
 }
 
-// ======== vault_fill_test.fm ========
+// vault fill test
 // The pure parts of the Vault's fill everywhere (vault_fill.odin): the shortcut's text, the rule of frames, where the
 // dropdown goes for a transformed or scrolled field, the clipboard's clearing, the palette's keys.
 
@@ -161,7 +161,7 @@ vault_palette_keys :: proc(t: ^testing.T) {
 	}
 }
 
-// ======== vault_shell_test.fm ========
+// vault shell test
 // The Vault is off by default: no button, no helper, no job. Its switch in the settings reaches it through the
 // preference watch, both ways; a missing helper is said, not hidden.
 @(test)
@@ -403,7 +403,7 @@ vault_pin_unlock_closes_dialog_without_password_prompt :: proc(t: ^testing.T) {
 	testing.expect(t, m.unlock && !m.use_pin && !m.login)
 }
 
-// ======== webauthn_shell_test.fm ========
+// ======== webauthn_shell_test section ========
 // Security-key prompts run on a worker thread where thread-local the_app is nil. webauthn_shell_init must wake the
 // UI loop using a process-safe App pointer so two-passkey account selection opens without freezing; and
 // vault_passkey_destroy must dismiss open prompts before joining and bound its wait by cancel_grace_ms.

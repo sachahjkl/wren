@@ -95,7 +95,7 @@ preferences and profile configure them.
 
 `src/tools/e2e/two_apps.odin` runs two Apps, each on a thread of its own, at once: each sees only its own tabs, pages,
 storage, channel messages and frame, and nothing of either is left once both have stopped. The toolkit keeps the
-interface state it draws with in one variable of the process (`ext/gui_toolkit/src/ui/state.odin`, `g`): until it is the
+interface state it draws with in one variable of the process (`ext/trame/src/ui/state.odin`, `g`): until it is the
 thread's (`@(private, thread_local) g: ^State`), the two Apps' own threads take turns between the test's meetings (what
 they run besides runs at once); with that one change they run at once too.
 
@@ -135,11 +135,11 @@ function, `html.wasm_scripts`, if it ever changes.)
 
 ## JavaScript
 
-JavaScript is one more Wasm guest, not a second engine beside Wasm. The engine is the toolkit's `gt:js`
-(`ext/gui_toolkit/src/js`, package `jsrt`, written in Odin; its intent is in the toolkit's
-[`src/md/js`](https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/js/README.md)): a front-end that compiles
+JavaScript is one more Wasm guest, not a second engine beside Wasm. The engine is the toolkit's `trame:js`
+(`ext/trame/src/js`, package `jsrt`, written in Odin; its intent is in the toolkit's
+[`src/md/js`](https://github.com/sachahjkl/trame/blob/master/src/md/js/README.md)): a front-end that compiles
 source to QuickJS-ng 0.17 bytecode, the interpreter (with a hot loop of its own and a loop JIT that compiles hot loops
-and hot functions to Wasm at run time; [jit.md](https://github.com/sachahjkl/gui_toolkit/blob/master/src/md/js/jit.md)),
+and hot functions to Wasm at run time; [jit.md](https://github.com/sachahjkl/trame/blob/master/src/md/js/jit.md)),
 and the numeric, Unicode, regexp and date libraries. Wren runs it compiled to Wasm inside Wasmtime, with its own glue
 and bindings ([`src/md/features/js-engine.md`](../src/md/features/js-engine.md)). Wren's `src/jscapi` gives the engine
 the QuickJS C API, which the glue (`native/js/odin`, all Odin) is written against; the web platform's objects are
@@ -199,9 +199,9 @@ by the same compiler define the same symbols. So all of Wren's Rust code is one 
 
 - `native/media` (crate `wren_media`, a library): the image decoders and WOFF2 above (`src/images`, `src/webfont`).
 - `native/net` (crate `wren_net`): the network stack (`src/net/rust.odin`, see "Network" below).
-- The toolkit's crates, path dependencies that stay in the toolkit: `ext/gui_toolkit/native/text` (`gt_text`, the
-  native text backend; feature `text`, left out of a `WREN_TEXT=dwrite` build) and `ext/gui_toolkit/native/a11y`
-  (`gt_a11y`, AccessKit; feature `a11y`). The toolkit is built with `-define:FONT_NATIVE_LINK=false
+- The toolkit's crates, path dependencies that stay in the toolkit: `ext/trame/native/text` (`trame_text`, the
+  native text backend; feature `text`, left out of a `WREN_TEXT=dwrite` build) and `ext/trame/native/a11y`
+  (`trame_a11y`, AccessKit; feature `a11y`). The toolkit is built with `-define:FONT_NATIVE_LINK=false
   -define:A11Y_NATIVE_LINK=false`: it links nothing of its own.
 - `native/wren_native`, the assembly crate (a `staticlib` with no code): it picks the libraries, and their C functions
   (`wm_*`, `wn_*`, `gt_*`) are exported from it.

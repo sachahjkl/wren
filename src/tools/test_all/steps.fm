@@ -104,9 +104,9 @@ COMMON_NEEDS :: Products{.JS_Engine, .Launcher, .Native}
 MEM_CHECK :: []string{"--define", "ODIN_TEST_FAIL_ON_BAD_MEMORY=true"}
 // The runner says when each test starts and ends: a step killed at its limit then names the test that hung.
 NAMES_RUNNING :: []string{"--define", "ODIN_TEST_LOG_STATE_CHANGES=true"}
-// The end-to-end tools track every allocation of the process and fail when anything is left once they have shut down (src/testenv/memory.fm); never in the builds of the browser.
+// The end-to-end tools track every allocation of the process and fail when anything is left once they have shut down; never in the builds of the browser.
 TRACK :: []string{"--define", "WREN_TRACK_MEMORY=true"}
-// Freed memory poisoned and kept out of the heap (src/base/poison.fm): the end-to-end tools and the unit tests of what keeps records across passes; a read of it ends the step.
+// Freed memory poisoned and kept out of the heap: the end-to-end tools and the unit tests of what keeps records across passes; a read of it ends the step.
 POISON :: []string{"--define", "WREN_POISON_MEMORY=true"}
 // How long a close and the interface's answer may take on the check build (no optimisation, every allocation tracked).
 SWEEP_CHECK_MS :: "60000"
@@ -116,7 +116,7 @@ ONE_THREAD :: []string{"--define", "ODIN_TEST_THREADS=1"}
 ONE_THREAD_DEFINES :: []string{"ODIN_TEST_THREADS=1"}
 TRACK_DEFINES :: []string{"WREN_TRACK_MEMORY=true"}
 POISON_DEFINES :: []string{"WREN_POISON_MEMORY=true"}
-COMMON_COLLECTIONS :: []string{"--collection", "wb=src", "--collection", "trame=ext/gui_toolkit/src", "--collection", "vendor=ext/gui_toolkit/vendor"}
+COMMON_COLLECTIONS :: []string{"--collection", "wb=src", "--collection", "trame=ext/trame/src", "--collection", "vendor=ext/trame/vendor"}
 // Wasm guests (examples/* using sdk/odin) remain Odin freestanding_wasm32 modules.
 GUEST_FLAGS :: []string{"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
 // (WREN_SHIPPED_CODE: the engine's machine code in the program, src/js/image/code: with every block on pages of its own, a compile of the image is minutes, past the limits of a test under load.)
@@ -172,7 +172,7 @@ actions_join :: proc(parts: ..[]Action) -> []Action {
 	return collections.to_slice(&out)
 }
 
-// Compile + link (+ run) actions for a Formula test package, matching steps_linux.fm.
+// Compile + link (+ run) actions for a Formula test package, matching steps linux module.
 formula_test_actions :: proc(pkg, out: string, defines: []string = nil, link_native: bool = true, link_lexbor: bool = true, stack: bool = true, env: []string = nil, collections_override: [][2]string = nil, target_os: string = "windows", run_dir: string = "") -> []Action {
 	all_defs := collections.array_make(string, len(defines) + 2, context.allocator)
 	collections.append(&all_defs, "ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
@@ -318,9 +318,9 @@ unit :: proc(t: ^collections.Array(Step), name, pkg, out: string, defines: []str
 
 // A group of the toolkit's test suites, or a single one: each suite must say that it passed.
 toolkit_suite_actions :: proc(suite, out: string, defines: []string = nil) -> []Action {
-	pkg := fmt.to_string("ext/gui_toolkit/tests/{}", suite)
-	run_dir := suite == "shaders" ? "ext/gui_toolkit" : ""
-	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections("ext/gui_toolkit", context.allocator), target_os = "windows", run_dir = run_dir)
+	pkg := fmt.to_string("ext/trame/tests/{}", suite)
+	run_dir := suite == "shaders" ? "ext/trame" : ""
+	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections("ext/trame", context.allocator), target_os = "windows", run_dir = run_dir)
 }
 
 build_table :: proc(cfg: ^Config) -> []Step {
@@ -658,14 +658,14 @@ fuzz_step :: proc(t: ^collections.Array(Step), cfg: ^Config, needs: Products) {
 lint_steps :: proc(steps: ^collections.Array(Step)) {
 	t := steps
 	collections.append(t, Step{name = "a test simulates what it waits for (src\\tools\\test_all\\lint_sleeps.fm: no sleep in a test source that tools\\test_sleeps_allowed.txt does not list with why)", actions = slice_of(Task{"the sleeps of tests", task_lint_sleeps, ""}), marks = {.Light}, inputs = .Sources})
-	collections.append(t, Step{name = "no code of a test file runs in the programs (src\\tools\\test_all\\lint_test_inits.fm: no @(init), @(fini) or initialiser that calls something in a *_test.fm of src or ext\\gui_toolkit, which every program importing the package would run)", actions = slice_of(Task{"the inits of tests", task_lint_test_inits, ""}), marks = {.Light}, inputs = .Sources})
+	collections.append(t, Step{name = "no code of a test file runs in the programs (src\\tools\\test_all\\lint_test_inits.fm: no @(init), @(fini) or initialiser that calls something in a *_test.fm of src or ext\\trame, which every program importing the package would run)", actions = slice_of(Task{"the inits of tests", task_lint_test_inits, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "the web platform's case is ASCII (src\\tools\\test_all\\lint_unicode_case.fm: no strings.to_lower, to_upper, equal_fold or unicode.to_lower, to_upper in src or native that tools\\unicode_case_allowed.txt does not list with why: the Kelvin sign is no 'k' to a tag name)", actions = slice_of(Task{"the Unicode case calls", task_lint_unicode_case, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "the address field has one writer (src\\tools\\test_all\\lint_address.fm: no ui.line_edit_set on it but in address_sync, src\\browser\\windows.fm)", actions = slice_of(Task{"the address field", task_lint_address, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "an App and a Tab have one constructor (src\\tools\\test_all\\lint_app_make.fm: no new(App) outside src\\browser\\app_make.fm, no new(Tab) outside src\\browser\\main.fm)", actions = slice_of(Task{"the App's constructor", task_lint_app_make, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "the profile's files have one writer (src\\tools\\test_all\\lint_file_writes.fm: no direct file write in src outside src\\host\\profile_file.fm that tools\\file_writes_allowed.txt does not list with why)", actions = slice_of(Task{"the direct file writes", task_lint_file_writes, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "the globals of the browser's packages against their list (src\\tools\\test_all\\lint_globals.fm: one App's state goes into App, a window's or a tab's into theirs; docs\\architecture.md, Where state lives)", actions = slice_of(Task{"the globals", task_lint_globals, ""}), marks = {.Light}, inputs = .Sources})
 	// (Everything: flake.lock and the submodule's checkout are what it compares)
-	collections.append(t, Step{name = "the flake's toolkit is the submodule's commit (src\\tools\\test_all\\lint_flake.fm: flake.lock pins gui_toolkit where ext\\gui_toolkit is)", actions = slice_of(Task{"the flake's toolkit", task_lint_flake_toolkit, ""}), marks = {.Light}, inputs = .Everything})
+	collections.append(t, Step{name = "the flake's toolkit is the submodule's commit (src\\tools\\test_all\\lint_flake.fm: flake.lock pins trame where ext\\trame is)", actions = slice_of(Task{"the flake's toolkit", task_lint_flake_toolkit, ""}), marks = {.Light}, inputs = .Everything})
 	collections.append(t, Step{name = "the product's layers (src\\tools\\test_all\\lint_layers.fm: no import of wb:tools/* outside src\\tools, std:sys/windows only in *_windows.fm)", actions = slice_of(Task{"the layers", task_lint_layers, ""}), marks = {.Light}, inputs = .Sources})
 	collections.append(t, Step{name = "preferences read one way (src\\tools\\test_all\\lint_prefs.fm: no config.*_of outside *_settings_from_prefs or documented UI/toggle helpers in src\\browser)", actions = slice_of(Task{"preferences reads", task_lint_prefs, ""}), marks = {.Light}, inputs = .Sources})
 }

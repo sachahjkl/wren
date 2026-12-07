@@ -27,7 +27,7 @@ filepath :: #import "std:path"
 fmt :: #import "std:format"
 lay :: #import "wb:layout"
 
-// ======== download_test.fm ========
+// ======== download test ========
 // The list of finished downloads is written to the profile and read back: what ended stays (with its size, times, address
 // and path; a tab or a line end in a name is a space), what still runs is not written, and a restored one has no live part.
 @(test)
@@ -407,7 +407,7 @@ download_async_open_cancel_and_close :: proc(t: ^testing.T) {
 	testing.expect(t, d3.out == {})
 }
 
-// ======== effects_cache_test.fm ========
+// ======== effects cache test ========
 // Kept effect results (effects_cache.odin) against direct drawing, on an offscreen renderer (WARP): filtered groups,
 // a drop shadow, a blend mode, a backdrop and a blurred text shadow composited from their kept results give the
 // pixels of drawing them; a scroll reuses them (moved); a changed color under a backdrop or inside a filtered group
@@ -692,7 +692,7 @@ kept_effects_survive_unrelated_canvas_updates :: proc(t: ^testing.T) {
 	testing.expect(t, len(fxc1.key) > 0 && fxc1.key[0] == fxc2.key[0], "filtered group key stays identical across frames")
 }
 
-// ======== error_pages_test.fm ========
+// ======== error pages test ========
 // Each kind of failure gets its own words (and the TLS one its own security chip).
 @(test)
 error_page_kinds :: proc(t: ^testing.T) {
@@ -728,7 +728,7 @@ error_page_escapes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(html, "&lt;script&gt;&quot;"))
 }
 
-// ======== ext_popup_test.fm ========
+// ======== ext popup test ========
 // The extension popup's pure parts (ext_popup.odin): its size from its content, and what each input event is to it.
 
 
@@ -798,7 +798,7 @@ ext_popup_routes_input :: proc(t: ^testing.T) {
 	testing.expect_value(t, popup_route(ev(.Mouse_Press, {200, 100}), {}, anchor, false), Popup_Route.Close)
 }
 
-// ======== favicon_cache_test.fm ========
+// ======== favicon cache test ========
 // One site, one key: the origin of an address, its file's name in the favicons folder.
 @(test)
 favicon_cache_keys :: proc(t: ^testing.T) {
@@ -998,7 +998,7 @@ favicon_cache_ask_once :: proc(t: ^testing.T) {
 	testing.expect(t, (collections.get(&app.favs.entries, "https://two.example/favicon.ico") or_else {}) != nil)
 }
 
-// ======== favicon_test.fm ========
+// ======== favicon test ========
 // document.title: whitespace stripped and collapsed; a page without one shows its address like Chrome.
 @(test)
 tab_titles :: proc(t: ^testing.T) {
@@ -1045,7 +1045,7 @@ icon_choice :: proc(t: ^testing.T) {
 	testing.expect_value(t, pick_icon({{href = "a.png", sizes = "nonsense"}, {href = "b.png", sizes = "8x8"}}, 32), 0)
 }
 
-// ======== first_paint_test.fm ========
+// ======== first paint test ========
 // A held frame goes with a change of the document (its items read the document's text). A pass of the old page's styles leaves it
 // on screen: the layout reads its own pass (style.styled_read_begin; src\tools\e2e\held_styles.odin).
 @(test)
@@ -1062,7 +1062,7 @@ a_held_frame_goes_with_a_change_of_its_document :: proc(t: ^testing.T) {
 	testing.expect(t, !hold_exact(&h), "the document changed")
 }
 
-// ======== fit_text_test.fm ========
+// ======== fit text test ========
 // fit_text, as a text field with text-overflow: ellipsis shows its placeholder ("Composant, valeur, p…"): the text when
 // it fits, else the longest start that fits with the ellipsis after it.
 @(test)
@@ -1088,7 +1088,7 @@ fit_text_ends_with_an_ellipsis :: proc(t: ^testing.T) {
 	testing.expectf(t, font.text_width(&fs, id, SIZE, longer) > avail, "one more letter does not fit: {:q}", longer)
 }
 
-// ======== font_synthesis_test.fm ========
+// ======== font synthesis test ========
 // Synthesized italic of a web family without an italic face (CSS font-synthesis: style), as Blink does: an upright
 // static face asked for italic is slanted. DirectWrite reports implicit axes for static faces too (single values): they
 // must not be taken for an ital / slnt axis, which would skip the synthesis.
@@ -1117,7 +1117,7 @@ web_font_italic_is_synthesized :: proc(t: ^testing.T) {
 	testing.expectf(t, g1.size.x > g0.size.x + 2, "the italic l leans: ink {} wide, upright {}", g1.size.x, g0.size.x)
 }
 
-// ======== forms_color_test.fm ========
+// ======== forms color test ========
 // <input type="color"> toolkit colour picker popover (forms_shell.odin / forms_shell_other.odin):
 // opens with the input's hex value, applies live changes with "input", commits with "change", and reverts on Escape.
 @(test)
@@ -1206,7 +1206,7 @@ forms_color_popover_updates_commits_and_reverts :: proc(t: ^testing.T) {
 	testing.expect(t, !fv.color_pop.open, "subsequent apply/close are no-ops")
 }
 
-// ======== frame_stats_test.fm ========
+// frame stats test
 // The frame statistics panel keeps its size and its place whatever it shows: the same lines for every section, and the
 // same box for an idle browser and a busy one (it used to grow and shrink as steps ran or stopped, and jump above the
 // status bar it hangs from).

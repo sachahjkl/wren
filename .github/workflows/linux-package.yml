@@ -33,7 +33,7 @@ jobs:
       - name: The JavaScript engine's image
         run: |
           if (-not (Test-Path build/js/wren_js.wasm)) {
-            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/buildjs -o build/buildjs.obj
+            formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.obj
             if ($LASTEXITCODE) { exit 1 }
             lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
             if ($LASTEXITCODE) { exit 1 }
@@ -72,7 +72,7 @@ jobs:
           nix develop --command sh -c '
             set -e
             mkdir -p build
-            formula build --emit-obj --collection wb=src --collection trame=ext/gui_toolkit/src --collection vendor=ext/gui_toolkit/vendor src/tools/wrentool -o build/wrentool.o
+            formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
             cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
             rm -f build/wrentool.o
             ./build/wrentool fetch wasmtime

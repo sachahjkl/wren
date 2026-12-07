@@ -47,7 +47,7 @@
     <div class="diagram" role="img" aria-label="Layers of Wren: the shell on top; the page with its DOM, its Wasm instances and the JavaScript engine compiled to Wasm; the engine from HTML parsing to the compositor; loading through Fetch and the network transport; the Rust library with the network stack, the image decoders, the text engine and the accessibility adapter; the platform: Direct3D 11 or wgpu, Win32 and UI Automation, Media Foundation and WASAPI, with DirectWrite, WIC and WinHTTP kept as options.">
       <div class="layer"><div class="name">Shell</div><div class="boxes">
         <div class="box"><b>browser</b><span>window, tabs and sidebar, address bar, about:config, status bar; the state of each window lives in the window</span></div>
-        <div class="box ext"><b>gui_toolkit ui</b><span>retained-state immediate-mode UI; one gate and one cadence model for the frames of a thread</span></div>
+        <div class="box ext"><b>trame ui</b><span>retained-state immediate-mode UI; one gate and one cadence model for the frames of a thread</span></div>
       </div></div>
       <div class="arrow">▼</div>
       <div class="layer"><div class="name">Page</div><div class="boxes">
@@ -73,12 +73,12 @@
       <div class="layer"><div class="name">Rust</div><div class="boxes">
         <div class="box ext"><b>wren_net</b><span>hyper, rustls, quinn, tungstenite: HTTP/1.1, 2 and 3, WebSockets, the system's trust store</span></div>
         <div class="box ext"><b>wren_media</b><span>image, resvg, image-webp, rav1d: PNG to AVIF, SVG, WOFF2</span></div>
-        <div class="box ext"><b>gt_text</b><span>Fontations, HarfRust, ICU4X: fonts, shaping, line breaks</span></div>
-        <div class="box ext"><b>gt_a11y</b><span>AccessKit: the tree screen readers read</span></div>
+        <div class="box ext"><b>trame_text</b><span>Fontations, HarfRust, ICU4X: fonts, shaping, line breaks</span></div>
+        <div class="box ext"><b>trame_a11y</b><span>AccessKit: the tree screen readers read</span></div>
       </div></div>
       <div class="arrow">▼</div>
       <div class="layer"><div class="name">Platform</div><div class="boxes">
-        <div class="box ext"><b>Direct3D 11 / wgpu</b><span>drawing, through gui_toolkit render</span></div>
+        <div class="box ext"><b>Direct3D 11 / wgpu</b><span>drawing, through trame render</span></div>
         <div class="box ext"><b>Win32 · UI Automation</b><span>windows, input, the bridge to screen readers</span></div>
         <div class="box ext"><b>Media Foundation · WASAPI</b><span>video and audio</span></div>
         <div class="box ext"><b>DirectWrite · WIC · WinHTTP</b><span>kept as options (HEIF still decodes through WIC)</span></div>
@@ -247,7 +247,7 @@
       projects:</p>
     <ul class="credits">
       <li><a href="https://odin-lang.org">Odin</a>, the language everything is written in.</li>
-      <li><a href="https://github.com/sachahjkl/gui_toolkit">gui_toolkit</a>, the GPU drawing, text and UI layer.</li>
+      <li><a href="https://github.com/sachahjkl/trame">trame</a>, the GPU drawing, text and UI layer.</li>
       <li><a href="https://wasmtime.dev">Wasmtime</a> (Bytecode Alliance), the WebAssembly engine.</li>
       <li><a href="https://github.com/quickjs-ng/quickjs">QuickJS-ng</a>, after Fabrice Bellard's QuickJS: the reference of Wren's engine, whose bytecode format it follows and whose number and Unicode libraries it ports.</li>
       <li><a href="https://github.com/emscripten-core/emscripten">emmalloc</a>, through Odin's <code>base:runtime</code>, the heap of the JavaScript module.</li>

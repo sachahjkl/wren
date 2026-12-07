@@ -1,18 +1,18 @@
 # Third-party components
 
-Wren's own code is under the PolyForm Strict License 1.0.0 ([LICENSE](LICENSE)). Its `gui_toolkit` is a separate project and stays MIT. `wren.exe` (`build\wren.exe`) statically links the
+Wren's own code is under the PolyForm Strict License 1.0.0 ([LICENSE](LICENSE)). Its `trame` is a separate project and stays MIT. `wren.exe` (`build\wren.exe`) statically links the
 components below; their license texts are in the executable (bout:licenses) and in the repository.
 
 | Component | Version | License | Where |
 |---|---|---|---|
-| [gui_toolkit](https://github.com/sachahjkl/gui_toolkit) | submodule `ext/gui_toolkit` | MIT | window, UI, renderer, text; see its `NOTICE.md` |
+| [trame](https://github.com/sachahjkl/trame) | submodule `ext/trame` | MIT | window, UI, renderer, text; see its `NOTICE.md` |
 | [Direct3D 12 Agility SDK](https://devblogs.microsoft.com/directx/directx12agility/) (`D3D12Core.dll`, Microsoft) | 1.620.2 | Microsoft Software License Terms | Windows Direct3D 12 runtime, embedded compressed in `wren.exe` (extracted to the user's cache on first start); text in `about:licenses` |
-| [Slug](https://github.com/EricLengyel/Slug) shaders and algorithm (Eric Lengyel), in gui_toolkit's `render/slug.bento` (compiled ahead of time to SPIR-V and DXIL) | commit `be3c13eb7d63f9e8aa5c583e42d92c374cb91d98` (`ext/gui_toolkit/src/font/slug_ref`) | MIT (also Apache-2.0); the patent is in the public domain since 2026-03-17 | optional text renderer (`text.renderer` = `slug`); credit required, text in `licenses\Slug-LICENSE-MIT.txt` |
-| RAD Debugger icon font (`ui/icons.ttf` of gui_toolkit) | | MIT (Epic Games Tools) | toolkit icons |
-| Roboto, Paper Mono (gui_toolkit embedded fonts) | | Apache-2.0, SIL OFL 1.1 | Roboto only when Segoe UI is missing; Paper Mono is the embedded monospace font |
+| [Slug](https://github.com/EricLengyel/Slug) shaders and algorithm (Eric Lengyel), in trame's `render/slug.bento` (compiled ahead of time to SPIR-V and DXIL) | commit `be3c13eb7d63f9e8aa5c583e42d92c374cb91d98` (`ext/trame/src/font/slug_ref`) | MIT (also Apache-2.0); the patent is in the public domain since 2026-03-17 | optional text renderer (`text.renderer` = `slug`); credit required, text in `licenses\Slug-LICENSE-MIT.txt` |
+| RAD Debugger icon font (`ui/icons.ttf` of trame) | | MIT (Epic Games Tools) | toolkit icons |
+| Roboto, Paper Mono (trame embedded fonts) | | Apache-2.0, SIL OFL 1.1 | Roboto only when Segoe UI is missing; Paper Mono is the embedded monospace font |
 | [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (COLR v1, Google) | Emoji 18, Google Fonts' build, commit `142c8963e7606b510c93a644c82a4c4cdeae6ef9` of `google/fonts`; the file without its OT-SVG table (`wrentool fetch emoji` pins both SHA-256) | SIL OFL 1.1 | the built-in emoji (unless `appearance.text.emoji_font` names another font): `build\emoji`, shipped as `emoji\NotoColorEmoji-COLRv1.ttf`; text in `licenses\NotoColorEmoji-OFL.txt` |
 | [Unicode Character Database](https://www.unicode.org/Public/17.0.0/ucd/) (`UnicodeData.txt`, `DerivedGeneralCategory.txt`, `DerivedJoiningType.txt`, `DerivedBidiClass.txt`) | 17.0.0 | Unicode License v3 | the code points of the IDNA rules Lexbor leaves out (generated `src/shim/wb_idna_tables.h`: `wrentool gen idna`) |
-| [Unicode emoji data](https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt) (`emoji-data.txt`) | 18.0.0 | Unicode License v3 | which characters are emoji (generated `font/emoji_data.odin` of gui_toolkit) |
+| [Unicode emoji data](https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt) (`emoji-data.txt`) | 18.0.0 | Unicode License v3 | which characters are emoji (generated `font/emoji_data.odin` of trame) |
 | [Wasmtime](https://github.com/bytecodealliance/wasmtime) C API | 49.0.3 | Apache-2.0 WITH LLVM-exception | `build\wasmtime` (`wrentool fetch wasmtime`) |
 | [Tracy](https://github.com/wolfpld/tracy) client | 0.14.1 | BSD-3-Clause | only the builds made with `WREN_TRACY=1` (`build\tracy`, `wrentool build tracy`), never shipped |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.17.0, patched (`native/js/patches`) | MIT | the JavaScript engine, compiled to WebAssembly (`src\tools\buildjs`) and embedded |

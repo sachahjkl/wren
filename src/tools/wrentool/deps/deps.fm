@@ -2,7 +2,7 @@
 //   wrentool deps [-Profile quick|release] [-Force]     all of them, for this system
 //   wrentool fetch wasmtime|d3d12|openh264|emoji|tracy [-Force] [-Unicode] [-Dest dir]
 //   wrentool build lexbor|native|tracy [-Force] [-Profile quick|release] [-Features a,b]
-// The pins (version, SHA-256) are the constants of fetch.fm, native.fm and tracy.fm. A failing step says what to read.
+// The pins (version, SHA-256) are the constants of fetch module, native module and tracy module. A failing step says what to read.
 #module deps
 
 fmt :: #import "std:format"
@@ -106,7 +106,7 @@ run_build :: proc(args: []string) -> int {
 	case "lexbor": done = build_lexbor(o)
 	case "native": done = build_native(o)
 	case "tracy":  done = build_tracy(o)
-	case "vault":  done = build_vault(o)   // vault.fm: the Vault's helper, from its own repository
+	case "vault":  done = build_vault(o)   // vault module: the Vault's helper, from its own repository
 	case: _ = os.write_standard_error(fmt.to_string("nothing to build called {}\n", args[0])); return 2
 	}
 	return done ? 0 : 1

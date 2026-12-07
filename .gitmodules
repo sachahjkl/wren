@@ -1,6 +1,6 @@
-[submodule "ext/gui_toolkit"]
-	path = ext/gui_toolkit
-	url = https://github.com/sachahjkl/gui_toolkit.git
+[submodule "ext/trame"]
+	path = ext/trame
+	url = https://github.com/sachahjkl/trame.git
 [submodule "ext/lexbor"]
 	path = ext/lexbor
 	url = https://github.com/lexbor/lexbor.git

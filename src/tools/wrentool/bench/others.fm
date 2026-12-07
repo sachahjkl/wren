@@ -163,7 +163,7 @@ BLOCKER_LIMIT_MS :: 180_000
 BLOCKER_LOOK_MS :: 200
 BLOCKER_RUNS :: 2
 
-// Each site with and without the content blocker: the browser appends its load report (src/browser/blocker_measure.fm) to WREN_LOAD_REPORT `settle` after the load. -Profile: a folder with the
+// Each site with and without the content blocker: the browser appends its load report to WREN_LOAD_REPORT `settle` after the load. -Profile: a folder with the
 // blocker's lists and cache, copied fresh for each run. The table is the report's file.
 bench_blocker :: proc(o: ^Options) -> int {
 	exe, has := program(o, WREN_EXE)
@@ -355,7 +355,7 @@ CADENCE_SCENARIOS := []Cadence_Scenario{
 }
 
 // The cadence of the frames while a splitter is dragged, with the screen said to have a variable refresh rate. The rates are printed, never checked (nothing here is timed): the checks are that the frames of the
-// drag are in the Drag state of the cadence model (platform/pacing.fm) and presented at once on such a screen, as a resize's are. A hidden window, on its own desktop.
+// drag are in the Drag state of the cadence model and presented at once on such a screen, as a resize's are. A hidden window, on its own desktop.
 bench_cadence :: proc(o: ^Options) -> int {
 	code: int
 	if on_desktop(true, &code) { return code }

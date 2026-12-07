@@ -2,11 +2,11 @@
 
 Wren is read by screen readers (NVDA, Narrator, JAWS) and other assistive technologies through UI Automation. The
 toolkit makes the accessibility tree of the interface from its boxes and hands it to AccessKit
-(`ext/gui_toolkit/docs/accessibility.md`); Wren says what only a browser knows.
+(`ext/trame/docs/accessibility.md`); Wren says what only a browser knows.
 
 ## Build
 
-The assembly crate `native/wren_native` builds the toolkit's adapter (`ext/gui_toolkit/native/a11y`, AccessKit 0.25
+The assembly crate `native/wren_native` builds the toolkit's adapter (`ext/trame/native/a11y`, AccessKit 0.25
 and its Windows adapter) into `wren_native.lib` (feature `a11y`: a program links one Rust static library; see
 `docs/architecture.md`, "The Rust library"), and `build.bat` builds with
 `-define:A11Y_ACCESSKIT=true -define:A11Y_NATIVE_LINK=false`. The crates are listed in `native/rust-crates.txt`
@@ -100,7 +100,7 @@ Not done yet (next steps):
 - Static text read character by character, and the page's own text selection: text nodes are `Label` nodes with a
   value, without text runs (AccessKit reads character by character only inside text runs); a document-level text
   selection (the page's Selection mapped to runs) needs runs for static text and, in the toolkit's adapter,
-  selections whose positions are runs deeper than the node's children (`gt_a11y` only accepts runs that are its
+  selections whose positions are runs deeper than the node's children (`trame_a11y` only accepts runs that are its
   direct children, AccessKit panics on a position that is not a run).
 - Character positions and widths of the runs of text fields (`Character_Positions`): ranges have the field's bounds.
 - A text in a box fixed to the viewport keeps its bounds at scroll 0 (its lines are measured at scroll 0).
@@ -126,5 +126,5 @@ Not done yet (next steps):
   child, a node twice) and compared with a whole tree, for scripted changes (text, attributes, list items, a wrapper
   at the top, `aria-hidden`, roles, `aria-labelledby` targets, `<label for>`, a table row, title, focus, a listener)
   and 60 pseudo-random ones.
-- By hand: `odin build ext\gui_toolkit\tools\uia_probe -out:build\uia_probe.exe`, then `build\uia_probe.exe dump --pid <pid of wren.exe>` prints every element as a screen reader sees it.
+- By hand: `odin build ext\trame\tools\uia_probe -out:build\uia_probe.exe`, then `build\uia_probe.exe dump --pid <pid of wren.exe>` prints every element as a screen reader sees it.
 - With a person: NVDA and Narrator (what they say, browse and focus modes): see the session note of 2026-10-26.

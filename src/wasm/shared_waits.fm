@@ -36,13 +36,13 @@ wait_wrapper_body :: proc(b: ^collections.Array(u8), wide: bool, memarg: []u8) {
 	slice(&body)
 	collections.append_slice(&body, []u8{0x20, 2, 0x20, 2})
 	slice(&body)
-	collections.append_slice(&body, []u8{0x56, 0x1b})                     // i64.gt_u select
+	collections.append_slice(&body, []u8{0x56, 0x1b})                     // i64.trame_u select
 	collections.append_slice(&body, []u8{0xfe, wide ? 2 : 1})
 	collections.append_slice(&body, memarg)
 	collections.append_slice(&body, []u8{0x21, 3})                        // local.set r
 	collections.append_slice(&body, []u8{0x20, 3, 0x41, 2, 0x46, 0x20, 2})   // r == 2
 	slice(&body)
-	collections.append_slice(&body, []u8{0x56, 0x71})                     // i64.gt_u i32.and
+	collections.append_slice(&body, []u8{0x56, 0x71})                     // i64.trame_u i32.and
 	collections.append_slice(&body, []u8{0x04, 0x40})                     // if
 	collections.append_slice(&body, []u8{0x20, 2, 0x42, 0, 0x59})         // timeout >= 0
 	collections.append_slice(&body, []u8{0x04, 0x40, 0x20, 2})

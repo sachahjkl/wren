@@ -171,7 +171,7 @@ build_section :: proc(sb: ^strings.Builder, d: Wren_Page) {
 	row(sb, "Commit", APP_COMMIT_DATE != "" ? fmt.temp("{} ({})", app_commit(), APP_COMMIT_DATE) : app_commit())
 	row(sb, "Build", build_description())
 	row(sb, "Built", build_date_text())
-	row(sb, "gui_toolkit", ui.VERSION)
+	row(sb, "trame", ui.VERSION)
 	row(sb, "Odin", odin_version_text())
 	row(sb, "Wasmtime", wasm.WASMTIME_VERSION)
 	row(sb, "JavaScript engine", "Wren's own, in Odin (after QuickJS-ng " + QUICKJS_VERSION + ")")

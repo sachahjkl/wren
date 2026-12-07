@@ -6,7 +6,7 @@ ask for less of it while you work, which tools tell you where the time goes, and
 Its first run on a checkout, and whenever you want it built again:
 
 ```
-odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -keep-executable -out:build/test_all.exe -- -Quick
+odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -keep-executable -out:build/test_all.exe -- -Quick
 ```
 
 After that `build\test_all.exe` (`build/test_all` on Linux) is the program: a compile less, and no second process waiting for it.
@@ -55,7 +55,7 @@ them, so nothing waits on a pipe. No step has the run's console: a test program 
 waits and takes no slot, up to `-LightJobs` of them (4; 2 with `-CI`). A step whose maker failed says `NOT RUN` and takes no time. A test program's step gets `-tests:` from what its source file declares, read by `core:odin/parser`: one process, the test program itself. A step
 that compiles and runs a package is that compile and that run; a check on files (`lint_globals.odin`, `lint_test_inits.odin`, `lint_unicode_case.odin`, the process allocators, the JavaScript engine's stamp) runs on a thread of `test_all` and costs no process at all.
 
-Odin builds the `*_test.odin` files of a package into every program that imports it: an `@(init)`, an `@(fini)` or a package-level initialiser that calls something there runs at each start of `wren.exe`. What a test needs is made inside the test (a `sync.Once` when several share it); `lint_test_inits.odin` fails on the others, in `src` and `ext\gui_toolkit`.
+Odin builds the `*_test.odin` files of a package into every program that imports it: an `@(init)`, an `@(fini)` or a package-level initialiser that calls something there runs at each start of `wren.exe`. What a test needs is made inside the test (a `sync.Once` when several share it); `lint_test_inits.odin` fails on the others, in `src` and `ext\trame`.
 
 The web platform's names and keywords are ASCII case-insensitive (tag and attribute names, CSS keywords, MIME types, header names, URL schemes, encoding labels): `base.ascii_lower`, `ascii_equal_fold`, `ascii_has_prefix_fold`, `ascii_contains_fold`... (`src\base\text.odin`). `strings.to_lower`, `to_upper`, `equal_fold` and `unicode.to_lower`, `to_upper` fold by Unicode (the Kelvin sign U+212A is `k` to them, the long s U+017F `s`): `lint_unicode_case.odin` fails on a call of them in `src` (not `src\tools`) or `native` that `tools\unicode_case_allowed.txt` does not list with why (user text such as the address bar's search, `text-transform`, Windows paths), and on an entry that matches no line.
 
@@ -77,7 +77,7 @@ A run that fails for one cause fails in minutes, not in the job's limit:
 A unit test has no limit of its own (`core:testing` has none for every test of a program, and `testing.set_fail_timeout` ends a test's thread where it stands): the step's limit is its bound, and every unit step is built with `-define:ODIN_TEST_LOG_STATE_CHANGES=true`, so that the log of a step killed at its limit names the test that was running. A test that talks to the test server starts it in its own process, on a block of ports of its own ([below](#the-test-server)), so several worktrees test side by side. `-Perf` and `-Ui` add the steps that depend on the machine's speed or on a desktop
 ([CONTRIBUTING](../CONTRIBUTING.md)); a full run adds the check build, the AddressSanitizer unit tests (one step per package, three at a time), the whole of WPT and test262, the network stress.
 
-On Linux `build/test_all` (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/test_all -keep-executable`) runs `odin check` for every portable package and their unit tests (`steps_linux.odin`, [portability](portability.md)). It also type-checks for Windows what a Windows build compiles (`check (Windows): src/browser`, `src/desktop`, `src/e2e`, `src/tools/e2e`), under an Odin root of its own (`build/odin-windows-check`: links to the real one, and an empty `wgpu_native.lib` for the vendor's check): an error only Windows sees fails there, before the CI.
+On Linux `build/test_all` (`odin run src/tools/test_all -collection:wb=src -collection:toolkit=ext/trame/src -out:build/test_all -keep-executable`) runs `odin check` for every portable package and their unit tests (`steps_linux.odin`, [portability](portability.md)). It also type-checks for Windows what a Windows build compiles (`check (Windows): src/browser`, `src/desktop`, `src/e2e`, `src/tools/e2e`), under an Odin root of its own (`build/odin-windows-check`: links to the real one, and an empty `wgpu_native.lib` for the vendor's check): an error only Windows sees fails there, before the CI.
 
 Two steps never write one product. `build\native` and the generated web API have one writer, the step of the dependencies (`.Native`): the browser's build finds them up to date. So the test program (`build\e2e_test.exe`) and WPT's runner do not wait for the browser's build: after a change of the browser the two compile side by side.
 
@@ -97,7 +97,7 @@ a change in `src/url` reruns the packages that import `url`, and the steps that 
 - the version Odin says it is, the run's flags (`-Quick`, `-CI`, `-Ui`, the time factor), the step's name, its commands with their flags;
 - for a step that compiles and runs Odin packages (`Input_Kind.Packages`): every file of those packages and of everything they import (`wb:`, `toolkit:`, `web:`, relative imports, parsed from the sources, for every build tag), what they `#load`, the libraries they
   link, the paths written in their strings (`"examples/site/images/%s"`: what a test reads while it runs), `examples\`, `assets\`, `api\`, `sdk\`, the test server, the native libraries, and what every step inherits (`src\tools\test_all\env.odin`);
-- for a step that runs a script or the browser (`.Tree`): the whole tree (`src`, `ext\gui_toolkit`, `tools`, `wpt`, `native`, `api`, `sdk`, `examples`, `assets`, `build.bat`, `odin.version`, the libraries), tests of packages aside;
+- for a step that runs a script or the browser (`.Tree`): the whole tree (`src`, `ext\trame`, `tools`, `wpt`, `native`, `api`, `sdk`, `examples`, `assets`, `build.bat`, `odin.version`, the libraries), tests of packages aside;
 - for what is about the documentation or the changelog, what generates files, the license Worker (`.Everything`): all of that and `docs`, `site`, `changelog.d`, `license`.
 
 What cannot be resolved (an unknown collection, an import that names no folder) takes the whole tree: an input too many costs a rerun, one too few could hide a failure. The tests of `src/tools/test_all`, themselves a step, compare the packages found with the compiler's
@@ -128,7 +128,7 @@ their own. A release ignores the variable. `-NoCache` turns this off too.
 A run of WPT spent 58 % of its time on tests that time out (1300 of 8800, 50 of them for 60 s): a test expected to time out
 waits for what will not come, and the page of a test that can do nothing more is given a second to prove it.
 
-`src/tools/wpt` is the whole of a run: it fetches the pinned checkout and verifies it, starts the test server in its own process, runs the tests, compares them with `wpt\expectations`, gives what regressed its second chance. `build\wpt.exe -quick`, `-only <prefix>`, `-update`, `-reftests`, `-fetch`, `-update-manifest` (top of `src/tools/wpt/main.odin`). test_all's step builds it; by hand `odin build src/tools/wpt -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -vet -o:speed -use-separate-modules -out:build/wpt.exe`. `src/tools/test262` is the same for test262: `build\test262.exe [-quick] [-update] [-jit ...]`.
+`src/tools/wpt` is the whole of a run: it fetches the pinned checkout and verifies it, starts the test server in its own process, runs the tests, compares them with `wpt\expectations`, gives what regressed its second chance. `build\wpt.exe -quick`, `-only <prefix>`, `-update`, `-reftests`, `-fetch`, `-update-manifest` (top of `src/tools/wpt/main.odin`). test_all's step builds it; by hand `odin build src/tools/wpt -collection:wb=src -collection:toolkit=ext/trame/src -vet -o:speed -use-separate-modules -out:build/wpt.exe`. `src/tools/test262` is the same for test262: `build\test262.exe [-quick] [-update] [-jit ...]`.
 
 With `-quick`, and `-fast-timeouts` for a whole run:
 
@@ -341,7 +341,7 @@ build/wrentool fuzz -Target html -Asan                  Linux: AddressSanitizer 
   `wrentool fuzz -Target <target> -Repro <file>` runs that input alone (after the seeds, as the run did), and `-Minimize <file>` shrinks it to `<file>.min`.
 - Seeds come from the target's own file in `src/tools/fuzz` and from the repository; files you put in `build/fuzz/<target>/corpus/` are added.
 - `test_all -Fuzz` (or `WREN_FUZZ=1`) adds the step that runs every target with seed 1 and 2000 inputs: the same inputs at each run. Without it the run prints `fuzz: skipped`.
-- The JavaScript engine is fuzzed by the toolkit's judge: from `ext/gui_toolkit`, `odin build tools/js_judge -collection:gt=src -out:build/js_judge -o:speed` (with `-extra-linker-flags:/STACK:67108864` on Windows, `ulimit -s 65536` on Linux), then `build/js_judge fuzz <folder of .js> [iterations] [seed]` (the bytecode reader) or `fuzzsrc` (the front end and the interpreter); `build/js_judge fuzzrun build/fuzz/last.bin` replays.
+- The JavaScript engine is fuzzed by the toolkit's judge: from `ext/trame`, `odin build tools/js_judge -collection:gt=src -out:build/js_judge -o:speed` (with `-extra-linker-flags:/STACK:67108864` on Windows, `ulimit -s 65536` on Linux), then `build/js_judge fuzz <folder of .js> [iterations] [seed]` (the bytecode reader) or `fuzzsrc` (the front end and the interpreter); `build/js_judge fuzzrun build/fuzz/last.bin` replays.
 
 ## The replay bench
 
@@ -388,7 +388,7 @@ No tool holds a lock, and agents share this machine: a load starts when at most 
 
 ## Tools beside the tests
 
-Anything with a window runs on the desktop of its own that `src/tools/test_all` makes, or through `build\wrentool desktop <program> [arguments]`; no tool takes the person's focus or holds a lock. `build\wrentool help` lists the other commands, by family: deps (`fetch`, `build`, `symbols`, `crash-symbolize`), `bench` (opt-in measures: `perf`, `shell`, `js`, `idle`, `webgl`, `blocker`, `sidebar`, `startup`, `cadence`), `capture` / `shots` / `compare` (headless pictures, Wren against Edge), `gen` (generated data and fixtures), `docs`, and the release helpers (`package`, `sign`, `winget`, `notes`, `experimental`, `smoke`). A fresh checkout builds it with `odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/gui_toolkit/src -out:build/wrentool.exe`.
+Anything with a window runs on the desktop of its own that `src/tools/test_all` makes, or through `build\wrentool desktop <program> [arguments]`; no tool takes the person's focus or holds a lock. `build\wrentool help` lists the other commands, by family: deps (`fetch`, `build`, `symbols`, `crash-symbolize`), `bench` (opt-in measures: `perf`, `shell`, `js`, `idle`, `webgl`, `blocker`, `sidebar`, `startup`, `cadence`), `capture` / `shots` / `compare` (headless pictures, Wren against Edge), `gen` (generated data and fixtures), `docs`, and the release helpers (`package`, `sign`, `winget`, `notes`, `experimental`, `smoke`). A fresh checkout builds it with `odin build src/tools/wrentool -collection:wb=src -collection:toolkit=ext/trame/src -out:build/wrentool.exe`.
 
 ## Debugging the tests' time
 
