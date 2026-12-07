@@ -103,7 +103,7 @@ devtools_elements_find_by_text_selector_and_xpath :: proc(t: ^testing.T) {
 
 	find(s, ".card")
 	testing.expect(t, els.search_on, "Ctrl+F opens the search")
-	testing.expect_value(t, len(els.found), 2)
+	testing.expect_value(t, els.found.count, 2)
 	testing.expect_value(t, els.selected, handle_of(s, "#a"))   // the first match is chosen
 	status := box_named(s, "dt_el_scount")
 	testing.expect(t, status != nil && status.a11y != nil && status.a11y.name == "1 of 2", "it says 1 of 2")
@@ -119,19 +119,19 @@ devtools_elements_find_by_text_selector_and_xpath :: proc(t: ^testing.T) {
 	// the matches follow the document
 	e2e.eval(s, "document.body.append(Object.assign(document.createElement('div'), {className: 'card'})); 1")
 	e2e.wait_frames(s, 3)
-	testing.expect_value(t, len(els.found), 3)
+	testing.expect_value(t, els.found.count, 3)
 	testing.expect_value(t, els.found_at, 0)   // the current one stays
 
 	find(s, "sale")   // a text, any case: its element's row
-	testing.expect_value(t, len(els.found), 1)
+	testing.expect_value(t, els.found.count, 1)
 	testing.expect_value(t, els.selected, handle_of(s, "p"))
 
 	find(s, "//span[2]")   // an XPath
-	testing.expect_value(t, len(els.found), 1)
+	testing.expect_value(t, els.found.count, 1)
 	testing.expect_value(t, els.selected, handle_of(s, "#a > span:nth-of-type(2)"))
 
 	e2e.key(s, "escape")
-	testing.expect(t, !els.search_on && len(els.found) == 0, "Escape closes the search")
+	testing.expect(t, !els.search_on && els.found.count == 0, "Escape closes the search")
 }
 
 @(test)

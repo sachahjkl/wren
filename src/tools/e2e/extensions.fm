@@ -61,7 +61,7 @@ extensions_load_popup_background :: proc(t: ^testing.T) {
 		reg := &s.app.pages.extensions
 		e := extensions.registry_find(reg, id)
 		testing.expect(t, e != nil && e.enabled && e.image != nil && e.image.manifest.has_action)   // (its toolbar button: ext_toolbar_buttons)
-		testing.expect(t, e != nil && len(e.granted) == 1 && collections.to_slice(&e.granted)[0] == "https://example.com/*")
+		testing.expect(t, e != nil && e.granted.count == 1 && collections.to_slice(&e.granted)[0] == "https://example.com/*")
 	}
 
 	// the popup's page (what a click on the button opens): its text comes from the catalogue, its answer from the background
@@ -155,7 +155,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	tabs_before := 0
 	; {
 		context = s.ctx
-		tabs_before = len(collections.to_slice(&s.app.windows)[0].tabs)
+		tabs_before = (collections.to_slice(&s.app.windows)[0].tabs).count
 	}
 
 	popup_open(s, id, "popup.html")
@@ -174,7 +174,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 		ep := s.app.ext.popup
 		testing.expectf(t, ep.fit.css.x == 312, "the panel is as wide as the popup's body (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
 		testing.expectf(t, ep.fit.css.y >= 25 && ep.fit.css.y < 600, "the panel is as tall as its content (got [{}, {}])", ep.fit.css.x, ep.fit.css.y)
-		testing.expect_value(t, len(collections.to_slice(&s.app.windows)[0].tabs), tabs_before)   // (the popup is no tab of the window)
+		testing.expect_value(t, (collections.to_slice(&s.app.windows)[0].tabs).count, tabs_before)   // (the popup is no tab of the window)
 		testing.expect(t, ep.view.tab.view == &ep.view, "its tab is a view's")
 		r := ep.view.rect
 		rect = {f64((r.min.x + r.max.x) / 2), f64((r.min.y + r.max.y) / 2)}
@@ -201,7 +201,7 @@ extensions_popup_panel :: proc(t: ^testing.T) {
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { context = s.ctx; return s.app.ext.popup == nil }, "a press outside to close the popup")
 	; {
 		context = s.ctx
-		testing.expect_value(t, len(collections.to_slice(&s.app.windows)[0].tabs), tabs_before)
+		testing.expect_value(t, (collections.to_slice(&s.app.windows)[0].tabs).count, tabs_before)
 	}
 }
 

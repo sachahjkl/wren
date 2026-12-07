@@ -108,7 +108,7 @@ chrome_sidebar_tab_groups :: proc(t: ^testing.T) {
 	chrome_still(w)
 	chrome_select(w, "Alpha")
 	chrome_command(w, "tab.group_new")
-	testing.expect_value(t, len(w.wnd.groups), 1)   // a new group
+	testing.expect_value(t, w.wnd.groups.count, 1)   // a new group
 	group := collections.to_slice(&w.wnd.groups)[0].id
 	testing.expect_value(t, chrome_tab(w, "Alpha").group, int(group))   // the tab is in it
 	drag_tab(w, "Charlie", "Alpha")
@@ -143,6 +143,6 @@ chrome_sidebar_tab_groups :: proc(t: ^testing.T) {
 	testing.expect_value(t, chrome_tab(w, "Charlie").group, 0)   // dragged onto a tab outside the group, it leaves the group
 	chrome_select(w, "Alpha")
 	chrome_command(w, "tab.group_leave")
-	testing.expect_value(t, len(w.wnd.groups), 0)   // its last tab gone, the group goes
+	testing.expect_value(t, w.wnd.groups.count, 0)   // its last tab gone, the group goes
 }
 @(private = "file") DOUBLE_CLICK_APART_MS :: 1000

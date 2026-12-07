@@ -57,7 +57,7 @@ art_a_painting_is_kept_reduced :: proc(t: ^testing.T) {
 		context = s.ctx
 		browser.art_download({id = (strings.clone("test:1", context.allocator) or_else ""), image_url = (strings.clone(address, context.allocator) or_else ""), source = (strings.clone("test", context.allocator) or_else ""), title = (strings.clone("t", context.allocator) or_else "")})
 	}
-	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return len(s.app.art.ready) == 1 }, "the painting is kept")
+	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return s.app.art.ready.count == 1 }, "the painting is kept")
 	it := collections.to_slice(&s.app.art.ready)[0]
 	testing.expect_value(t, it.height, KEPT_SHORT_SIDE)
 	testing.expect_value(t, it.width, KEPT_W)
@@ -79,7 +79,7 @@ art_the_first_new_tab_shows_what_a_session_left :: proc(t: ^testing.T) {
 	_ = os.write_entire_file((strings.concatenate([]string{dir, "/stray.jpg"}, context.temp_allocator) or_else ""), []byte{1})
 	s := e2e.start(t, {pixels = true, size = ART_SIZE, profile = profile, prefs = {"browser.newtab.art.enabled=true", "browser.newtab.art.window=1"}})
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return s.app.art.scan == .Done }, "the scan")
-	testing.expect_value(t, len(s.app.art.ready), 1)
+	testing.expect_value(t, s.app.art.ready.count, 1)
 	testing.expect(t, in_folder(dir, "newest.jpg") && in_folder(dir, "newest.json"), "the newest stays")
 	for gone in ([]string{"older.jpg", "older.json", "old_format.jpg", "old_format.json", "stray.jpg"}) { testing.expectf(t, !in_folder(dir, gone), "{} goes", gone) }
 	s.app.loader.hold = true   // (the window refills once this one is shown: no request)

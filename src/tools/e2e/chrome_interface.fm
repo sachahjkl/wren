@@ -294,7 +294,7 @@ chrome_downloads_row_menu_over_the_panel :: proc(t: ^testing.T) {
 	chrome_still(w)
 	session.click_text(w.s, "Remove from the list")
 	chrome_still(w)
-	testing.expect_value(t, len(w.app.dls.list), 0)
+	testing.expect_value(t, w.app.dls.list.count, 0)
 	testing.expect(t, !ui.menu_any_open(), "choosing closes the menu and the drop-down")
 }
 

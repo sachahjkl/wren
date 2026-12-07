@@ -950,7 +950,7 @@ FORCE_TIMEOUT :: `(function () { try { if (typeof timeout === "function") { time
 page_busy :: proc(p: ^page.Page) -> bool {
 	if p == nil || p.closed { return false }
 	if p.scripts != nil && page.document_ready_state(p) != .Complete { return true }
-	return p.timers.count > 0 || p.fetches.count > 0 || fetch.in_flight(p.loader) > 0 || page.wants_animation_frame(p) || len(p.workers.hosts) > 0 || page.shared_workers_live() > 0 || len(p.offthread.jobs) > 0 || p.crypto_jobs > 0 || page.media_busy(p) || page.idb_busy(p)
+	return p.timers.count > 0 || p.fetches.count > 0 || fetch.in_flight(p.loader) > 0 || page.wants_animation_frame(p) || p.workers.hosts.count > 0 || page.shared_workers_live() > 0 || p.offthread.jobs.count > 0 || p.crypto_jobs > 0 || page.media_busy(p) || page.idb_busy(p)
 }
 
 // The test's document and every window it opened are loaded and can no longer do anything by themselves.

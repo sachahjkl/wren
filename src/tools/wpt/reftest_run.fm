@@ -135,7 +135,7 @@ has_wait_class :: proc(d: ^headless.Doc) -> bool {
 
 @(private = "file")
 loads_pending :: proc(p: ^page.Page) -> bool {
-	if p.fonts.loading > 0 || len(p.fonts.queue) > 0 { return true }
+	if p.fonts.loading > 0 || p.fonts.queue.count > 0 { return true }
 	if !p.images.ready { return false }
 	for _me in p.images.requests.entries { if _me.state != .Occupied do continue; r := _me.value
 		if r.state == .Queued || r.state == .Loading || r.state == .Probing { return true }

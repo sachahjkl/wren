@@ -99,12 +99,12 @@ scoped_timers_share_one_cleanup :: proc(t: ^testing.T) {
 	clock_virtual(&l, &clock)
 	c: Counter
 	scope := base.scope_make("doc")
-	own := len(scope.cleanups)   // (a build that poisons memory gives a scope a cleanup of its own)
+	own := scope.cleanups.count   // (a build that poisons memory gives a scope a cleanup of its own)
 	hs: [100]base.Handle
 	for i in 0 ..< len(hs) { hs[i] = set_timer(&l, f64(10 + i), 0, bump, &c, scope) }
-	testing.expect_value(t, len(scope.cleanups), own + 1)
+	testing.expect_value(t, scope.cleanups.count, own + 1)
 	for i := 0; i < len(hs); i += 2 { testing.expect(t, clear_timer(&l, hs[i])) }   // the middle of the list, its head, its tail
-	testing.expect_value(t, len(scope.cleanups), own + 1)
+	testing.expect_value(t, scope.cleanups.count, own + 1)
 	advance(&l, 30)   // timers 11..29 (odd) fire: one-shots leave the list as they run
 	run_ready(&l)
 	testing.expect_value(t, c.n, 10)
@@ -120,9 +120,9 @@ scoped_timers_share_one_cleanup :: proc(t: ^testing.T) {
 	other := base.scope_make("doc")
 	defer base.scope_close(other)
 	h := set_timer(&l, 5, 0, bump, &c, other)
-	testing.expect_value(t, len(other.cleanups), own + 1)
+	testing.expect_value(t, other.cleanups.count, own + 1)
 	testing.expect(t, clear_timer(&l, h))
-	testing.expect_value(t, len(other.cleanups), own)
+	testing.expect_value(t, other.cleanups.count, own)
 	testing.expect_value(t, l.scoped.count, 0)
 }
 

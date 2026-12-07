@@ -122,7 +122,7 @@ host_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool)
 	icon := f32(p.settings.images.broken_icon_px)
 	if !has_alt { return icon + BROKEN_ICON_MARGIN, icon + BROKEN_ICON_MARGIN, true }
 	cs: ^style.Computed
-	if i := int(base.handle_index(node)); p.styled != nil && i < len(p.styled.by_node) { cs = p.styled.by_node.data[i] }
+	if i := int(base.handle_index(node)); p.styled != nil && i < p.styled.by_node.count { cs = p.styled.by_node.data[i] }
 	if cs == nil { return icon + BROKEN_ICON_MARGIN, icon + BROKEN_ICON_MARGIN, true }
 	return icon + BROKEN_TEXT_MARGIN + host_width(nil, OTHER_FONT, cs.font_size, alt), max(icon + BROKEN_ICON_MARGIN, cs.font_size * ALT_LINE_FACTOR), true
 }
