@@ -434,7 +434,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 	full := p.styled == nil || p.style_stale || e.dirty || e.restyle_needed
 	why := p.styled == nil ? "no styles yet" : p.style_stale ? "the page's styles were marked stale" : e.dirty ? e.last_restyle.fallback : e.restyle_needed ? e.restyle_why : ""
 	partial, dom_partial := false, false
-	if !full && (p.styled.mutations != p.doc.mutations || e.shadow.dirty || len(e.controls_changed) > 0) {
+	if !full && (p.styled.mutations != p.doc.mutations || e.shadow.dirty || e.controls_changed.count > 0) {
 		full, why = true, "shadow tree rules changed"
 		if e.settings.inc_enabled {
 			owners := collections.array_make(base.Handle, p.link_loads.count, context.temp_allocator)
@@ -453,7 +453,7 @@ styles :: proc(p: ^Page, viewport_w, viewport_h: f32, dppx: f64) -> ^style.Style
 		if _, ok := style.restyle_state(e, p.doc, p.styled, effective_state(p)); !ok { full, why = true, e.last_restyle.fallback } else { partial = true }
 	}
 	cq_partial := false
-	if !full && len(e.container_pending) > 0 {
+	if !full && e.container_pending.count > 0 {
 		// a container's size changed after the last layout: only its subtree can read it (style/container.odin)
 		if _, ok := style.restyle_containers(e, p.doc, p.styled); ok { cq_partial = true } else { full, why = true, e.last_restyle.fallback }
 	}

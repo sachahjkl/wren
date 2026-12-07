@@ -254,7 +254,7 @@ Fetch_release :: proc(c: ^Call, request: Api_Fetch) -> Api_Error {
 	p := c.page
 	fetch_abort(p, request.data)
 	f, _ := base.pool_remove(&p.fetches, H(request.handle))
-	p.held -= len(f.body)
+	p.held -= f.body.count
 	free_fetch(&f)
 	return .None
 }

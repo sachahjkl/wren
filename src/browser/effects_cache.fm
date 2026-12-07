@@ -313,7 +313,7 @@ item_drawn :: proc(e: ^Effects, it: ^lay.Display_Item, screen: lay.Rect) -> bool
 @(private)
 fx_cache_begin :: proc(x: ^Fx_Cache, c: ^Comp, e: ^Effects, screen: lay.Rect) {
 	l := e.l
-	n := len(l.groups)
+	n := l.groups.count
 	x.key = (memory.make_slice(u64, int(n), context.temp_allocator) or_else nil)
 	x.ok = (memory.make_slice(bool, int(n), context.temp_allocator) or_else nil)
 	x.anchor = (memory.make_slice(draw.Vec2, int(n), context.temp_allocator) or_else nil)

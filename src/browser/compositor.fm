@@ -340,7 +340,7 @@ comp_floor_clips :: #force_inline proc(c: ^Comp, g: i32) -> []i32 {
 compute_floors :: proc(c: ^Comp, l: ^Layout) {
 	collections.clear(&c.floor_start)
 	collections.clear(&c.floor_clips)
-	ng := len(l.groups)
+	ng := l.groups.count
 	_ = collections.resize(&c.floor_start, ng + 1)
 	want := collections.array_make(i32, 8, context.temp_allocator)
 	for g in 0 ..< ng {
@@ -402,7 +402,7 @@ item_hash :: proc(c: ^Comp, l: ^Layout, it: ^lay.Display_Item, cache: ^collectio
 	h = mix(h, u64(it.kind) | u64(transmute(u8)(it.flags - {.Hit})) << 8 | u64(it.level) << 16)   // level: the shaping direction
 	h = hash_bytes(h, &it.rect, size_of(it.rect))
 	h = hash_bytes(mix(h, u64(len(it.text))), raw_data(it.text), len(it.text))
-	if it.fi >= 0 && int(it.fi) < len(l.fonts) {
+	if it.fi >= 0 && int(it.fi) < l.fonts.count {
 		fi := &l.fonts.data[it.fi]
 		h = mix(mix(h, u64(fi.font)), u64(transmute(u32)fi.size))
 	}
@@ -431,7 +431,7 @@ item_hash :: proc(c: ^Comp, l: ^Layout, it: ^lay.Display_Item, cache: ^collectio
 @(private = "file")
 rebuild :: proc(c: ^Comp, l: ^Layout) {
 	compute_floors(c, l)
-	n := len(l.items)
+	n := l.items.count
 	settings := the_app.compositor_settings
 	cap_items := max(settings.chunk_items, (n + settings.max_chunks - 1) / max(settings.max_chunks, 1))
 	c.chunk_items = cap_items
@@ -477,8 +477,8 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 		collections.append(&list, i)
 		collections.set(&old, ch.sig, list)
 	}
-	keys := collections.map_make(lay.Space_Key, i32, len(l.spaces), context.temp_allocator)
-	for s in 0 ..< len(l.spaces) { collections.set(&keys, lay.space_key(l, i32(s)), i32(s)) }
+	keys := collections.map_make(lay.Space_Key, i32, l.spaces.count, context.temp_allocator)
+	for s in 0 ..< l.spaces.count { collections.set(&keys, lay.space_key(l, i32(s)), i32(s)) }
 	used := (memory.make_slice(bool, c.chunks.count, context.temp_allocator) or_else nil)
 	next := collections.array_make(Comp_Chunk, fresh.count, context.allocator)
 	for f, k in collections.to_slice(&fresh) {
@@ -518,8 +518,8 @@ rebuild :: proc(c: ^Comp, l: ^Layout) {
 	collections.destroy(&c.chunks)
 	c.chunks = next
 	c.node_items_ok = false   // made when an animation needs it (node_items_make)
-	_ = collections.resize(&c.clip_radii, len(l.clips))
-	_ = collections.resize(&c.deco_keys, len(l.deco_items))
+	_ = collections.resize(&c.clip_radii, l.clips.count)
+	_ = collections.resize(&c.deco_keys, l.deco_items.count)
 	for i, k in collections.to_slice(&l.deco_items) { c.deco_keys.data[k] = lay.item_deco_key(l, &l.items.data[i]) }
 	for &cl, i in collections.to_slice(&l.clips) { c.clip_radii.data[i] = cl.radii }
 	group_units(c, l)
@@ -587,10 +587,10 @@ node_items_make :: proc(c: ^Comp, l: ^Layout) {
 // Primitives of each group that could overlap (with its child groups), for all its items: whether opacity needs a layer.
 @(private = "file")
 group_units :: proc(c: ^Comp, l: ^Layout) {
-	_ = collections.resize(&c.group_units, len(l.groups))
+	_ = collections.resize(&c.group_units, l.groups.count)
 	for &u in collections.to_slice(&c.group_units) { u = 0 }
 	for &it in collections.to_slice(&l.items) { if it.group >= 0 { c.group_units.data[it.group] += item_units(&it) } }
-	for g := len(l.groups) - 1; g >= 0; g -= 1 {
+	for g := l.groups.count - 1; g >= 0; g -= 1 {
 		p := l.groups.data[g].parent
 		if p != lay.NONE && c.group_units.data[g] > 0 { c.group_units.data[p] += 1 }
 	}
@@ -603,7 +603,7 @@ check_paint_values :: proc(c: ^Comp, l: ^Layout) {
 	chain := collections.array_make(i32, 8, context.temp_allocator)
 	cache := collections.map_make(^style.Computed, u64, 64, context.temp_allocator)
 	check :: proc(c: ^Comp, l: ^Layout, i: int, cache: ^collections.Map(^style.Computed, u64), chain: ^collections.Array(i32)) {
-		if i < 0 || i >= len(l.items) || i >= c.item_hash.count { return }
+		if i < 0 || i >= l.items.count || i >= c.item_hash.count { return }
 		it := &l.items.data[i]
 		h := item_hash(c, l, it, cache, chain)
 		c.item_cs.data[i] = it.cs
@@ -627,7 +627,7 @@ check_paint_values :: proc(c: ^Comp, l: ^Layout) {
 		}
 	}
 	// decorations follow their boxes, which may not be the item's
-	if c.deco_keys.count == len(l.deco_items) {
+	if c.deco_keys.count == l.deco_items.count {
 		for i, k in collections.to_slice(&l.deco_items) {
 			key := lay.item_deco_key(l, &l.items.data[i])
 			if key == c.deco_keys.data[k] { continue }
@@ -729,7 +729,7 @@ record_chunk :: proc(c: ^Comp, l: ^Layout, dc: ^draw.Context, d: ^dom.Document, 
 @(private = "file")
 plan :: proc(c: ^Comp, e: ^Effects) -> []Group_Paint {
 	l := e.l
-	gp := (memory.make_slice(Group_Paint, len(l.groups), context.temp_allocator) or_else nil)
+	gp := (memory.make_slice(Group_Paint, l.groups.count, context.temp_allocator) or_else nil)
 	for &ch in collections.to_slice(&c.chunks) {
 		if ch.group < 0 || !ch.visible { continue }
 		p := &gp[ch.group]
@@ -769,7 +769,7 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 		c.last_passes = passes
 		c.pass_ms = now
 	}
-	if passes != c.seen_passes || c.items_len != len(l.items) || c.chunk_items != max(the_app.compositor_settings.chunk_items, (len(l.items) + the_app.compositor_settings.max_chunks - 1) / max(the_app.compositor_settings.max_chunks, 1)) {
+	if passes != c.seen_passes || c.items_len != l.items.count || c.chunk_items != max(the_app.compositor_settings.chunk_items, (l.items.count + the_app.compositor_settings.max_chunks - 1) / max(the_app.compositor_settings.max_chunks, 1)) {
 		if busy { return false }
 		c.seen_passes, c.seen_refresh, c.seen_restyled = passes, l.passes[.Refresh], l.restyled
 		rebuild(c, l)
@@ -817,8 +817,8 @@ composite_paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, origin,
 	if in_planes {
 		// planes whose projection misses the page: their chunks are not drawn (and do not size the layers around them)
 		culled := false
-		show := (memory.make_slice(bool, len(l.groups), context.temp_allocator) or_else nil)
-		for g in 0 ..< len(l.groups) {
+		show := (memory.make_slice(bool, l.groups.count, context.temp_allocator) or_else nil)
+		for g in 0 ..< l.groups.count {
 			show[g] = true
 			if p := l.groups.data[g].parent; p != lay.NONE { show[g] = show[p] }
 			if show[g] && .Plane in l.groups.data[g].effects && e.groups[g].seen && !plane_group_on_screen(&e, i32(g), e.groups[g].bounds, screen) { show[g] = false }

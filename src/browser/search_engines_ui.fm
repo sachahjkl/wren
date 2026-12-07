@@ -45,8 +45,8 @@ engines_search_def :: proc() -> config.Def {
 
 // The names and ids of the engines, for the default's choice.
 engines_choices :: proc(app: ^App) -> (names, ids: []string) {
-	names = (memory.make_slice(string, len(app.sengines.list), context.temp_allocator) or_else nil)
-	ids = (memory.make_slice(string, len(app.sengines.list), context.temp_allocator) or_else nil)
+	names = (memory.make_slice(string, app.sengines.list.count, context.temp_allocator) or_else nil)
+	ids = (memory.make_slice(string, app.sengines.list.count, context.temp_allocator) or_else nil)
 	for e, i in collections.to_slice(&app.sengines.list) { names[i], ids[i] = e.name, e.id }
 	return
 }
@@ -64,7 +64,7 @@ engines_row_id :: proc(app: ^App, ed: ^Engines_Editor) -> u64 {
 engines_edit_start :: proc(app: ^App, ed: ^Engines_Editor, i: int) {
 	ed.error = .None
 	ed.want_focus = true
-	if i >= 0 && i < len(app.sengines.list) {
+	if i >= 0 && i < app.sengines.list.count {
 		e := app.sengines.list.data[i]
 		ed.edit = i + 1
 		ui.line_edit_set(&ed.name, e.name); ui.line_edit_set(&ed.keyword, e.keyword); ui.line_edit_set(&ed.url, e.url)
@@ -165,8 +165,8 @@ engines_row :: proc(app: ^App, v: ^Config_View, index: int) {
 				}
 				if ui.button((strings.concatenate([]string{"###", fmt.temp("ee_{}", i)}, ui.frame_allocator()) or_else ""), i18n.tr("Edit"), lucide.PENCIL).clicked { action, target = 2, i }
 				if btn(fmt.temp("###eup_{}", i), lucide.CHEVRON_UP, i18n.tr("Move up"), i > 0) { action, target = 3, i }
-				if btn(fmt.temp("###edn_{}", i), lucide.CHEVRON_DOWN, i18n.tr("Move down"), i + 1 < len(app.sengines.list)) { action, target = 4, i }
-				if btn(fmt.temp("###erm_{}", i), lucide.X, i18n.tr("Remove"), len(app.sengines.list) > 1) { action, target = 5, i }
+				if btn(fmt.temp("###edn_{}", i), lucide.CHEVRON_DOWN, i18n.tr("Move down"), i + 1 < app.sengines.list.count) { action, target = 4, i }
+				if btn(fmt.temp("###erm_{}", i), lucide.X, i18n.tr("Remove"), app.sengines.list.count > 1) { action, target = 5, i }
 				ui.space(ui.CONTROL_GAP)
 			}
 			if ed.edit == i + 1 { engines_form(app, ed) }

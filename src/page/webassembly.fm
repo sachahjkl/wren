@@ -31,7 +31,7 @@ WASM_CSP_REFUSED :: "Refused to compile or instantiate WebAssembly module becaus
 
 @(private = "file")
 wasm_csp_allows :: proc(p: ^Page) -> bool {
-	return len(p.env.policies.policies) == 0 || csp_report(p, csp.check_wasm_eval(&p.env.policies))
+	return p.env.policies.policies.count == 0 || csp_report(p, csp.check_wasm_eval(&p.env.policies))
 }
 
 WebAssembly_compile :: proc(c: ^Call, module: []u8) -> (u64, Api_Error) {
@@ -350,8 +350,8 @@ WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
 
 WebAssembly_Func_results :: proc(c: ^Call) -> []u8 {
 	s := wasm_store(c)
-	if s == nil || len(s.call_results) == 0 { return nil }
-	return ([^]u8)(raw_data(s.call_results))[:len(s.call_results) * 8]
+	if s == nil || s.call_results.count == 0 { return nil }
+	return ([^]u8)(raw_data(s.call_results))[:s.call_results.count * 8]
 }
 
 WebAssembly_import_args :: proc(c: ^Call) -> []u8 {
@@ -403,7 +403,7 @@ WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 
 WebAssembly_extern_released :: proc(c: ^Call) -> i32 {
 	s := wasm_store(c)
-	if s == nil || len(s.extern_released) == 0 { return 0 }
+	if s == nil || s.extern_released.count == 0 { return 0 }
 	return i32((collections.array_pop(&s.extern_released) or_else {}))
 }
 

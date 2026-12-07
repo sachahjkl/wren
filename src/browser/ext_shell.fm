@@ -201,7 +201,7 @@ ext_load_done :: proc(data: rawptr) {
 			ext_reload_with(app, r)
 			return
 		}
-		if len(reg.list) + app.ext.pending.count >= reg.settings.max_installed {
+		if reg.list.count + app.ext.pending.count >= reg.settings.max_installed {
 			ext_notice(app, "Too many extensions are installed (extensions.max_installed).")
 			return
 		}

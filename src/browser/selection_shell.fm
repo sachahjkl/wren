@@ -594,9 +594,9 @@ selection_paint_begin :: proc(app: ^App, t: ^Tab) {
 
 @(private = "file")
 item_index :: proc(l: ^Layout, it: ^lay.Display_Item) -> int {
-	if len(l.items) == 0 { return -1 }
+	if l.items.count == 0 { return -1 }
 	i := int((uintptr(it) - uintptr(&l.items.data[0])) / size_of(lay.Display_Item))
-	return i >= 0 && i < len(l.items) ? i : -1
+	return i >= 0 && i < l.items.count ? i : -1
 }
 
 // The paint of the selection over the text of element `el`: its page's ::selection, else the browser's colors; those go together (CSS Pseudo 4 §3.3): a page's color alone

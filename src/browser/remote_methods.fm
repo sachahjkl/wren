@@ -623,7 +623,7 @@ m_computed_style :: proc(app: ^App, c: ^Call) -> Reply {
 	if t == nil { return e }
 	names: []string
 	if arr, ok := remote.param_array(c.params, "properties"); ok {
-		list := collections.array_make(string, len(arr), context.temp_allocator)
+		list := collections.array_make(string, json.array_len(&arr), context.temp_allocator)
 		for v in json.array_slice(&arr) { if s, is_s := v.(json.String); is_s { collections.append(&list, string(s)) } }
 		names = collections.to_slice(&list)
 	}

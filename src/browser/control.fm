@@ -808,7 +808,7 @@ control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 	st.prefs_cache_applied, st.prefs_downloads_applied = int(app.prefs_apply_counts[.Http_Cache]), int(app.prefs_apply_counts[.Downloads])
 	ds := ui.damage_stats(active_window(app).ui)   // (the toolkit's automatic partial redraw, rendering.partial_redraw)
 	st.ui_px_drawn, st.ui_px_window, st.ui_whole = ds.px_drawn, ds.px_window, fmt.to_string("{}", (proc "contextless" (_v: draw.Damage_Whole) -> string { #partial switch _v { case .No: return "No"; case .First: return "First"; case .Environment: return "Environment"; case .Asked: return "Asked"; case .Reads_Itself: return "Reads_Itself"; case .Plane: return "Plane"; case .Order: return "Order"; }; return "" })(ds.whole), allocator = allocator)
-	if t := current_tab(app); t != nil && t.page != nil { st.layout_items = len(t.layout.items) }
+	if t := current_tab(app); t != nil && t.page != nil { st.layout_items = t.layout.items.count }
 	st.cpu_time_ms, st.cpu_user_ms, st.cpu_kernel_ms = process_cpu_ms()
 	st.window_thread = sync.current_thread_id()
 	st.js_first_realm_ms = page.js_first_realm_ms()
@@ -817,7 +817,7 @@ control_stats_all :: proc(app: ^App, allocator: Allocator = context.temp_allocat
 	st.cookies, st.storage_sites = cookies.count(&app.profile.jar), len(page.storage_sites(&app.storage))
 	if app.profile.cache != nil { st.cache_entries = int(httpcache.summary(app.profile.cache).entries) }
 	st.memory = control_memory(app)
-	st.history_visits, st.closed_tabs, st.downloads_active, st.checkpoints = len(app.ghist.visits), len(closed_items(app)), downloads_active(app), app.remote.checkpoints.count
+	st.history_visits, st.closed_tabs, st.downloads_active, st.checkpoints = app.ghist.visits.count, len(closed_items(app)), downloads_active(app), app.remote.checkpoints.count
 	return st
 }
 

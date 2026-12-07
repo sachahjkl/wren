@@ -172,7 +172,7 @@ line_gap_text :: proc(l: ^Layout, v: ^lay.View, d: ^dom.Document, box: ^lay.Disp
 	above, below := i32(lay.NONE), i32(lay.NONE)
 	da, db := max(f32), max(f32)
 	ha: f32
-	for i in 0 ..< len(l.items) {
+	for i in 0 ..< l.items.count {
 		it := &l.items.data[i]
 		if it.kind != .Text || .Hit not_in it.flags || it.space != box.space || l.spaces.data[it.space].xform != lay.NONE { continue }
 		r := lay.item_rect(l, v, it)
@@ -191,7 +191,7 @@ line_gap_text :: proc(l: ^Layout, v: ^lay.View, d: ^dom.Document, box: ^lay.Disp
 // Is `p` on a scroll bar of a scroll container (drawn in the layout's display list, not transformed)?
 @(private = "file")
 on_scrollbar :: proc(l: ^Layout, v: ^lay.View, p: [2]f32) -> bool {
-	for i := len(l.items) - 1; i >= 0; i -= 1 {
+	for i := l.items.count - 1; i >= 0; i -= 1 {
 		it := &l.items.data[i]
 		if it.kind != .Scrollbar || l.spaces.data[it.space].xform != lay.NONE { continue }
 		r := lay.item_rect(l, v, it)

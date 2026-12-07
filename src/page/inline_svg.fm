@@ -448,7 +448,7 @@ svg_kept_in_parts :: proc(name: string) -> bool {
 @(private = "file")
 inner_style :: proc(p: ^Page, h: base.Handle, name: string) -> string {
 	i := int(base.handle_index(h))
-	if p.styled == nil || i >= len(p.styled.by_node) { return "" }
+	if p.styled == nil || i >= p.styled.by_node.count { return "" }
 	cs := p.styled.by_node.data[i]
 	if cs == nil { return "" }
 	st := strings.builder_make(0, context.temp_allocator)
@@ -639,7 +639,7 @@ svg_serialize :: proc(p: ^Page, node: base.Handle, css_w, css_h: f32, parts: lay
 	if !has_vb && css_w > 0 && css_h > 0 { fmt.write(&extra, ` width="{:.3f}" height="{:.3f}"`, css_w, css_h) }
 	st := strings.builder_make(0, context.temp_allocator)
 	cs: ^style.Computed
-	if i := int(base.handle_index(node)); p.styled != nil && i < len(p.styled.by_node) { cs = p.styled.by_node.data[i] }
+	if i := int(base.handle_index(node)); p.styled != nil && i < p.styled.by_node.count { cs = p.styled.by_node.data[i] }
 	own, has_own := dom.get_attribute(d, node, "style")
 	if cs != nil {
 		if len(cs.font_family) > 0 {

@@ -534,7 +534,7 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 
 	// counters
 	page_blocked, page_total, hosts_n := 0, 0, 0
-	if ts != nil { page_blocked, page_total, hosts_n = ts.blocked, ts.blocked + ts.allowed, len(ts.order) }
+	if ts != nil { page_blocked, page_total, hosts_n = ts.blocked, ts.blocked + ts.allowed, ts.order.count }
 	pct := page_total > 0 ? 100 * page_blocked / page_total : 0
 	ui.next({width = ui.px(w), height = ui.px(ui.dense(em * 2.5))})
 	if ui.row(.Center) {
@@ -548,7 +548,7 @@ panel_body :: proc(app: ^App, t: ^Tab, state: Shield_State) {
 		g := ui.frame_new(Graph_Draw)
 		g.points = collections.to_slice(&ts.points)
 		span := u32(0)
-		if len(ts.points) > 0 { span = ts.points.data[len(ts.points) - 1] }
+		if ts.points.count > 0 { span = ts.points.data[ts.points.count - 1] }
 		g.span_ms = max(span, BLOCKER_GRAPH_MIN_SPAN_MS)
 		g.color = {BLOCK_RED.r, BLOCK_RED.g, BLOCK_RED.b, 0.85}
 		g.track = ui.color("hover_fill")

@@ -201,7 +201,7 @@ page_mutation_hook :: proc(user: rawptr, d: ^dom.Document, e: ^dom.Journal_Entry
 	if p.closed || p.jsdom == nil { return }
 	if p.jsdom.observers.on_node.count > 0 { mutation_hook(user, d, e) }
 	if p.jsdom.ce.defined.count > 0 || p.jsdom.ce.moved_in.count > 0 { ce_mutation(p, d, e) }
-	if p.formctl != nil && len(p.formctl.model.faces) > 0 { face_mutation(p, d, e) }
+	if p.formctl != nil && p.formctl.model.faces.count > 0 { face_mutation(p, d, e) }
 }
 
 @(private)

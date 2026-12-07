@@ -2199,7 +2199,7 @@ urlbar_thread_build :: proc(t: ^testing.T) {
 	for r in collections.to_slice(&uv.rows) { if r.kind == .History { collections.append(&urls, app.ub.idx.entries.data[r.entry].url) } }
 	testing.expectf(t, urls.count >= 2, "history rows: {}", fmt.temp("[len={}]", urls.count))
 	testing.expect_value(t, len(url_index_query(&app.ub.idx, "site12-new", 5)), 1)   // appended during the build: there
-	testing.expect_value(t, app.ub.idx.vis.count, len(app.ghist.visits))
+	testing.expect_value(t, app.ub.idx.vis.count, app.ghist.visits.count)
 
 	// a build running when the bar goes: waited for, freed (the tracking allocator reports a leak otherwise)
 	app.ub.idx.now_ms = 0   // a day old: the next focus builds again

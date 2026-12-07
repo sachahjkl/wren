@@ -144,7 +144,7 @@ selection_bounds :: proc(app: ^App, t: ^Tab) -> (draw.Rect, bool) {
 	api := page_text_api(&app.page_render.fonts, &app.measure, &app.page_settings.style)
 	out: draw.Rect
 	found := false
-	for i in 0 ..< len(l.items) {
+	for i in 0 ..< l.items.count {
 		it := &l.items.data[i]
 		if it.kind != .Text { continue }
 		ia, ib, in_range := lay.item_range(l, p.doc, i, a, b)
@@ -200,7 +200,7 @@ paint_picture :: proc(app: ^App, dc: ^draw.Context) -> render.Readback_Id {
 	}
 	sel_a, sel_b, has_sel := page.selection_range(p)
 	api := page_text_api(&app.page_render.fonts, &app.measure, &app.page_settings.style)
-	for i in 0 ..< len(l.items) {
+	for i in 0 ..< l.items.count {
 		it := &l.items.data[i]
 		off := v.offsets[it.space] - b.min
 		r := draw.Rect{it.rect.min + off, it.rect.max + off}

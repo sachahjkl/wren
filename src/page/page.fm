@@ -368,7 +368,7 @@ apply_meta :: proc(p: ^Page) {
 		if n.kind == .Element && n.name == "meta" {
 			content, _ := dom.get_attribute(p.doc, cur, "content")
 			if he, ok := dom.get_attribute(p.doc, cur, "http-equiv"); ok && base.ascii_equal_fold(he, "content-security-policy") && csp_on(p) {
-				before := len(p.env.policies.policies)
+				before := p.env.policies.policies.count
 				csp.parse_header(&p.env.policies, content, .Enforce)   // a <meta> policy cannot be report-only
 				if script_seen {
 					for &pol in collections.array_to_slice(&p.env.policies.policies)[before:] { pol.held_by = u64(cur) }

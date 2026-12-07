@@ -1,6 +1,7 @@
 #module webauthn
 
 #import "std:crypto"
+sha256_mod :: #import "std:crypto/sha256"
 #import "std:strings"
 #import "std:memory"
 
@@ -8,9 +9,7 @@
 // sign, verify) and RSA PKCS#1 v1.5 verification (tests).
 
 sha256 :: proc(data: []byte) -> (out: [32]u8) {
-	ctx := crypto.sha256_init()
-	crypto.sha256_update(&ctx, data)
-	digest := crypto.sha256_final(&ctx)
+	digest := sha256_mod.hash_bytes(data)
 	_ = memory.bytes_copy(out[:], digest[:])
 	return
 }

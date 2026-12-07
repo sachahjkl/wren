@@ -139,7 +139,7 @@ Text_Clip_Cache :: struct {
 
 @(private)
 text_clip_items :: proc(l: ^Layout, it: ^lay.Display_Item) -> []i32 {
-	key := [3]u64{l.passes[.Full] + l.passes[.Incremental], u64(len(l.items)), u64(l.inc.dl_gen)}
+	key := [3]u64{l.passes[.Full] + l.passes[.Incremental], u64(l.items.count), u64(l.inc.dl_gen)}
 	tc := (collections.get(&text_clip_caches, l) or_else {})
 	if tc == nil {
 		tc = (memory.new(Text_Clip_Cache, context.allocator) or_else nil)

@@ -593,7 +593,7 @@ can_share :: proc(p: ^Page, e: ^Cache_Entry) -> bool {
 	case "http": if p.env.secure_context && !url.is_potentially_trustworthy(u) { return false }
 	case: return false
 	}
-	if len(p.env.policies.policies) > 0 {
+	if p.env.policies.policies.count > 0 {
 		if !csp.check_request(&p.env.policies, .Img_Src, u, p.env.origin).allowed { return false }
 		if e.redirected {
 			f, fok := url.parse_absolute(e.final_url, context.temp_allocator)

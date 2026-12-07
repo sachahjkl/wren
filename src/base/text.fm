@@ -6,7 +6,7 @@
 #import "std:simd"
 #import "std:text/strconv"
 #import "std:strings"
-tk_json :: #import "trame:json"
+#import "std:encoding/json"
 #import "std:memory"
 #import "std:os"
 
@@ -103,8 +103,10 @@ ascii_contains_fold :: proc "contextless" (hay, needle: string) -> bool { return
 ////////////////////////////////
 // JSON (aliased to trame:json, as fs and files alias trame:fsx)
 
-write_json_string :: tk_json.quote_into
-json_quote :: tk_json.quote
+write_json_string :: json.quote_into
+json_quote :: proc(s: string, allocator: Allocator = context.temp_allocator) -> string {
+	return json.quote(s, allocator) or_else `""`
+}
 
 ////////////////////////////////
 // Fields of a line of a profile file (history.txt, session.txt, search engines, service workers): backslash, tab, line

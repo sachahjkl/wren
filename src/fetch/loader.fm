@@ -292,7 +292,7 @@ deliver :: proc(t: ^Task, ev: ^Event) {
 				mime := r.has_mime ? http.mime_essence(r.mime) : ""
 				o := Observed{kind = .Response, url = r.url, destination = t.destination, status = r.status, mime = mime, cache = r.cache, redirected = r.redirected, redirects = t.redirect_count}
 				// the answer as it came (the page may see less of it: a no-cors response has no headers for it)
-				if len(t.raw_headers.list) > 0 { o.headers = join_headers(t.raw_headers) }
+				if t.raw_headers.list.count > 0 { o.headers = join_headers(t.raw_headers) }
 				if t.obs_net {
 					o.protocol, o.remote, o.status_text = protocol_name(t.obs_proto), string(t.obs_remote[:t.obs_remote_len]), string(t.obs_status[:t.obs_status_len])
 					o.timing, o.has_timing = t.obs_timing, true
@@ -1268,7 +1268,7 @@ csp_kind :: proc(d: Destination) -> (csp.Directive_Kind, bool) {
 @(private)
 content_security_check :: proc(t: ^Task) -> bool {
 	env := t.initiator
-	if env == nil || !t.loader.profile.settings.csp || len(env.policies.policies) == 0 || t.target.href == "about:blank" { return true }
+	if env == nil || !t.loader.profile.settings.csp || env.policies.policies.count == 0 || t.target.href == "about:blank" { return true }
 
 	if t.target.scheme == "http" && !url.is_potentially_trustworthy(t.target) && csp.has_directive(&env.policies, "upgrade-insecure-requests") {
 		if up, ok := upgrade_to_https(t.target); ok { url.destroy(&t.target); t.target = up }

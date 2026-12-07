@@ -511,7 +511,7 @@ scrollbar_at :: proc(app: ^App, t: ^Tab, p: draw.Vec2) -> (hit: Bar_Hit, ok: boo
 	}
 	v := tab_view(t, size, t.scroll, cull = false)
 	if v == nil { return }
-	for i := len(l.items) - 1; i >= 0; i -= 1 {
+	for i := l.items.count - 1; i >= 0; i -= 1 {
 		it := &l.items.data[i]
 		if it.kind != .Scrollbar || l.spaces.data[it.space].xform != lay.NONE { continue }
 		track := lay.item_rect(l, v, it)

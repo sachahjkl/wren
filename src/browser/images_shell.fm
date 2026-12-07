@@ -170,7 +170,7 @@ shell_intrinsic :: proc(user: rawptr, node: base.Handle) -> (w, h: f32, ok: bool
 	icon := f32(the_app != nil ? the_app.page_settings.images.broken_icon_px : 16)
 	if !has_alt { return icon + 4, icon + 4, true }
 	cs: ^style.Computed
-	if i := int(base.handle_index(node)); p.styled != nil && i < len(p.styled.by_node) { cs = p.styled.by_node.data[i] }
+	if i := int(base.handle_index(node)); p.styled != nil && i < p.styled.by_node.count { cs = p.styled.by_node.data[i] }
 	if cs == nil || the_app == nil { return icon + 4, icon + 4, true }
 	text := page_text_api(&the_app.page_render.fonts, &the_app.measure, &the_app.page_settings.style)
 	f := text.font(text.user, cs.font_family, cs.font_weight, cs.font_style != .Normal)

@@ -426,7 +426,7 @@ Idb_call :: proc(c: ^Call, op: i32, args: []u8) -> ([]u8, Api_Error) {
 		return nil, Api_Error(WEB_ERR_TYPE)
 	}
 	out.data.data[0] = u8(status)
-	_ = collections.array_resize(&ip.last, len(out.data))
+	_ = collections.array_resize(&ip.last, out.data.count)
 	copy(collections.array_to_slice(&ip.last), collections.array_to_slice(&out.data))
 	return collections.array_to_slice(&out.data), .None
 }

@@ -255,7 +255,7 @@ data_wipe :: proc(app: ^App, sum: ^api.Reset_Report) {
 }
 
 history_wipe :: proc(app: ^App, sum: ^api.Reset_Report) {
-	sum.history_visits = len(app.ghist.visits)
+	sum.history_visits = app.ghist.visits.count
 	global_history_remove_range(app, 0, max(i64))
 }
 

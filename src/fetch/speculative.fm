@@ -82,7 +82,7 @@ speculation_make :: proc(l: ^Loader, env: ^Environment, scope: ^base.Scope) -> ^
 // (the element, if there is one, is refused and reports when the parser reaches it).
 @(private = "file")
 spec_csp_allows :: proc(l: ^Loader, env: ^Environment, r: Request_Desc) -> bool {
-	if !l.profile.settings.csp || len(env.policies.policies) == 0 { return true }
+	if !l.profile.settings.csp || env.policies.policies.count == 0 { return true }
 	u, ok := url.parse_absolute(r.url, context.temp_allocator)
 	if !ok { return false }
 	kind, applies := csp_kind(r.destination)

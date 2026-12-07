@@ -403,7 +403,7 @@ canvas_refresh_inherit :: proc(o: ^Canvas_Obj) {
 	p := b.page
 	if b.node != base.NIL_HANDLE && p.styled != nil {
 		i := int(base.handle_index(b.node))
-		if i < len(p.styled.by_node) {
+		if i < p.styled.by_node.count {
 			if cs := p.styled.by_node.data[i]; cs != nil {
 				inh = canvas2d.Inherited{rtl = cs.direction == .Rtl, font_size = f64(cs.font_size), color = cs.color}
 			}

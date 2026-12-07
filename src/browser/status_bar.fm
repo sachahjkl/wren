@@ -277,7 +277,7 @@ status_cache_destroy :: proc(c: ^Status_Cache) {
 @(private = "file")
 cookie_count :: proc(app: ^App, c: ^Cookie_Count, host: string) -> int {
 	now := ui.now_ms()
-	jar_len := len(app.profile.jar.cookies)
+	jar_len := app.profile.jar.cookies.count
 	if host == c.host && jar_len == c.jar_len && now - c.at_ms < max(app.hud.cfg.refresh_ms, 1) { return c.n }
 	if host != c.host { memory.free(c.host, context.allocator); c.host = (strings.clone(host, context.allocator) or_else "") }
 	c.jar_len, c.at_ms = jar_len, now
@@ -344,9 +344,9 @@ status_items_make :: proc(app: ^App, t: ^Tab, cookie_n: int) -> (items: collecti
 			add(&items, {kind = item, text = fmt.temp("{} nodes", fmt_count(p.doc.nodes.count)), short = fmt.temp("{} n.", fmt_count(p.doc.nodes.count)),
 				id = "###sb_nodes", tone = "weak", tip = "Nodes of the document", priority = 40})
 		case .Modules:
-			if p == nil || len(p.instances) == 0 { continue }
+			if p == nil || p.instances.count == 0 { continue }
 			// the JavaScript realm is an instance of the engine module: shown as such, the page's own modules counted apart
-			mods := len(p.instances)
+			mods := p.instances.count
 			has_js := p.js != nil && p.js.inst != nil
 			if has_js { mods -= 1 }
 			if has_js {
@@ -372,7 +372,7 @@ status_left :: proc(app: ^App, t: ^Tab, avail: f32) {
 	key := Status_Key{tab = t.id, page = p, cfg = app.hud.cfg_serial, net = t.net.version, pending = t.net.pending, zoom = zoom_percent(t)}
 	if t.load != nil { key.load_bytes = t.load.bytes }
 	if p != nil {
-		key.counts, key.nodes, key.instances = p.env.counts, p.doc.nodes.count, len(p.instances)
+		key.counts, key.nodes, key.instances = p.env.counts, p.doc.nodes.count, p.instances.count
 		key.js_failed = p.js != nil && p.js.failed
 		if .Cookies in app.hud.cfg.item_set && p.env.location.host != "" { key.cookies = cookie_count(app, &c.cookies, p.env.location.host) }
 	}
@@ -573,7 +573,7 @@ frame_stats_source :: proc(app: ^App, t: ^Tab) -> (s: Panel_Source) {
 	if d := recent_detail(proc(d: ^Frame_Detail) -> bool { return d.lay_pass != .None }); d != nil { s.layout, s.has_layout = d^, true }
 	if d := recent_detail(proc(d: ^Frame_Detail) -> bool { return d.comp_valid }); d != nil { s.comp, s.has_comp = d^, true }
 	s.gpu_have, s.gpu_last, s.gpu_cache = app.gpu_steps_state.have, app.gpu_steps_state.last, app.gpu_steps_state.cache
-	s.wasm_modules = t != nil && t.page != nil ? len(t.page.instances) : 0
+	s.wasm_modules = t != nil && t.page != nil ? t.page.instances.count : 0
 	s.wasm_timing = app.hud.cfg.wasm_timing
 	s.wasm_compiler = app.cfg.wasm_compiler
 	s.tex = render.texture_memory(&app.r)

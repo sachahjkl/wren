@@ -138,7 +138,7 @@ ext_page_html :: proc(app: ^App) -> string {
 		strings.builder_write_string(&sb, "</div></div>\n")
 	}
 
-	if len(reg.list) == 0 && app.ext.pending.count == 0 { strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
+	if reg.list.count == 0 && app.ext.pending.count == 0 { strings.builder_write_string(&sb, "<p class=\"meta\">No extension is installed.</p>\n") }
 	for e in collections.to_slice(&reg.list) {
 		im := e.image
 		name := im != nil ? im.manifest.name : e.id
@@ -160,7 +160,7 @@ ext_page_html :: proc(app: ^App) -> string {
 			fmt.write(&sb, "<p class=\"warn\">It called methods Wren does not have yet: {}</p>", escape_html((strings.join(collections.to_slice(&names), ", ", context.temp_allocator) or_else "")))
 		}
 		// host permissions: granted ones can be withdrawn, the manifest's others granted again
-		if im != nil && (len(e.granted) > 0 || len(im.manifest.host_permissions) > 0) {
+		if im != nil && (e.granted.count > 0 || len(im.manifest.host_permissions) > 0) {
 			strings.builder_write_string(&sb, "<p class=\"meta\">Site access:</p><ul>")
 			for g in collections.to_slice(&e.granted) {
 				fmt.write(&sb, "<li><code>{}</code><a href=\"{}?revoke={}&amp;host={}\">withdraw</a></li>", escape_html(g), EXTENSIONS_URL, e.id, url.percent_encoded(g, EXT_KEEP))

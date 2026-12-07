@@ -224,7 +224,7 @@ palette_versions :: proc(app: ^App, wp: ^Window_Palette) {
 	h = mix(h, u64(w.tabs.count))
 	h = mix(h, u64(w.current))
 	h = mix(h, app.recovery.writes.session_serial)
-	h = mix(h, u64(len(app.closed.items)))
+	h = mix(h, u64(app.closed.items.count))
 	if h != wp.tabs_seen { wp.tabs_seen, wp.tabs.version = h, wp.tabs.version + 1 }
 	// (each serial only grows: their sum moves when either does)
 	wp.pages.version = app.ghist.serial + app.bms.serial + 1

@@ -235,7 +235,7 @@ module_worker_release :: proc(p: ^Page, h: base.Handle) {
 	f := base.pool_get(&p.fetches, h)
 	if f == nil { return }
 	fetch_abort(p, f)
-	p.held -= len(f.body)
+	p.held -= f.body.count
 	removed, _ := base.pool_remove(&p.fetches, h)
 	free_fetch(&removed)
 }

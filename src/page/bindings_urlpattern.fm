@@ -143,12 +143,12 @@ URLPattern_execInit :: proc(c: ^Call, pattern: Api_URLPattern,
 URLPattern_resultInputCount :: proc(c: ^Call, pattern: Api_URLPattern) -> i32 {
 	o := pattern.data
 	if o == nil || !o.has_result { return 0 }
-	return i32(len(o.result.inputs))
+	return i32(o.result.inputs.count)
 }
 
 URLPattern_resultInput :: proc(c: ^Call, pattern: Api_URLPattern, index: i32) -> (string, Api_Error) {
 	o := pattern.data
-	if o == nil || !o.has_result || index < 0 || int(index) >= len(o.result.inputs) { return "", .Not_Found }
+	if o == nil || !o.has_result || index < 0 || int(index) >= o.result.inputs.count { return "", .Not_Found }
 	return o.result.inputs.data[index], .None
 }
 

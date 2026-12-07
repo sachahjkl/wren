@@ -244,7 +244,7 @@ ext_reload_from_runtime :: proc(user: rawptr, ext: string) {
 
 // A tab was made (tab_new): reported from a task, once it has its window and its address.
 ext_tab_created :: proc(app: ^App, t: ^Tab) {
-	if !app.ext.started || len(ext_reg(app).list) == 0 { return }
+	if !app.ext.started || (ext_reg(app).list).count == 0 { return }
 	host.post(&app.loop, proc(data: rawptr) {
 		app := the_app
 		if app == nil || !app.ext.started { return }
@@ -257,7 +257,7 @@ ext_tab_created :: proc(app: ^App, t: ^Tab) {
 // A tab's navigation moved (nav_to): it started (loading), or it stopped with no document (complete). Reported from a
 // task: the tab's address is set after nav_to.
 ext_tab_nav :: proc(app: ^App, t: ^Tab, to: Nav_Phase) {
-	if !app.ext.started || t.view != nil || len(ext_reg(app).list) == 0 { return }
+	if !app.ext.started || t.view != nil || (ext_reg(app).list).count == 0 { return }
 	loading: bool
 	#partial switch to {
 	case .Requested: loading = true

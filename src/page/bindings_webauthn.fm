@@ -406,7 +406,7 @@ webauthn_start :: proc(c: ^Call, kind: webauthn.Ceremony_Kind, options: string, 
 		the_pages.webauthn_next_ticket += 1
 		op.ticket, op.asking = the_pages.webauthn_next_ticket, true
 		hash := webauthn.sha256(cer.get.client_data_json)
-		allow := (memory.make_slice(string, len(cer.request.allow), context.temp_allocator) or_else nil)
+		allow := (memory.make_slice(string, cer.request.allow.count, context.temp_allocator) or_else nil)
 		for x, i in collections.array_to_slice(&cer.request.allow) { allow[i] = webauthn.base64url_encode(x.id, context.temp_allocator) }
 		rq := Webauthn_Provider_Request{page_id = op.page_id, ticket = op.ticket, rp_id = op.rp_id, allow = allow,
 			client_data_hash = webauthn.base64url_encode(hash[:], context.temp_allocator)}
@@ -584,7 +584,7 @@ webauthn_provider_resolve :: proc(page_id, ticket: u64, a: Webauthn_Provider_Ass
 		rp_hash := webauthn.sha256(transmute([]byte)op.rp_id)
 		valid = string(data[:32]) == string(rp_hash[:])
 	}
-	if valid && len(op.c.request.allow) > 0 {
+	if valid && op.c.request.allow.count > 0 {
 		listed := false
 		for x in collections.array_to_slice(&op.c.request.allow) { if string(x.id) == string(raw) { listed = true; break } }
 		valid = listed

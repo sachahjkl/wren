@@ -40,7 +40,7 @@ closed_take_session :: proc(app: ^App) {
 	if !worth { return }
 	text := session_text_of(app, windows, rects = true)
 	c := &app.closed
-	if n := len(c.items); n > 0 && c.items.data[n - 1].text == text { return }   // (it went on the list in a run that ended before writing session.txt)
+	if n := c.items.count; n > 0 && c.items.data[n - 1].text == text { return }   // (it went on the list in a run that ended before writing session.txt)
 	front := windows[0].tabs[windows[0].current]
 	profile.closed_append(c, {kind = .Session, at_ms = now_ms(), tabs = tabs, address = (strings.clone(front.url, context.allocator) or_else ""), title = (strings.clone(session_tab_title(front), context.allocator) or_else ""), text = (strings.clone(text, context.allocator) or_else "")},
 		app.ix.closed_tabs_max, app.session_cfg.closed_sessions_max)

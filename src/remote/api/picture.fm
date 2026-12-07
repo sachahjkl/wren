@@ -3,7 +3,7 @@
 // Pictures read back: a PNG of a capture as pixels, a pixel of it, two of them compared.
 
 #import "std:media/image"
-png :: #import "std:media/image"
+png :: #import "std:media/image/png"
 #import "std:os"
 #import "std:collections"
 #import "std:memory"
@@ -22,20 +22,9 @@ load_image :: proc(path: string) -> (p: Image, ok: bool) {
 
 // A PNG in memory as RGBA pixels.
 decode_png :: proc(data: []byte) -> (p: Image, ok: bool) {
-	img, ierr := (proc(_data: []u8, _alloc: Allocator) -> (^png.Image, png.Image_Error) { _hdr, _herr := png.png_decode_header(_data); if _herr != .None do return nil, _herr; _scratch_len := _hdr.width * _hdr.height * 8 + len(_data) + 524288; _scratch, _serr := memory.allocate_bytes_non_zeroed(_scratch_len, 8, _alloc); if _serr != .None do return nil, .Out_Of_Memory; defer memory.free_slice(_scratch, _alloc); _arena := memory.arena_make(_scratch); _decoded, _derr := png.png_decode(&_arena, _data); if _derr != .None do return nil, _derr; _pix := (memory.make_slice(u8, len(_decoded.pixels), _alloc) or_else nil); if len(_decoded.pixels) > 0 && len(_pix) == 0 do return nil, .Out_Of_Memory; _ = memory.bytes_copy(_pix, _decoded.pixels); _out := (memory.new(png.Image, _alloc) or_else nil); if _out == nil { memory.free_slice(_pix, _alloc); return nil, .Out_Of_Memory }; _out^ = png.Image{width = _decoded.width, height = _decoded.height, pixels = _pix}; return _out, .None })(data, context.temp_allocator)
-	if ierr != .None || img == nil { set_failure("not a PNG picture"); return }
-	defer (proc(_img: ^image.Image, _alloc: Allocator) { if _img != nil { memory.free_slice(_img.pixels, _alloc); memory.free_ptr(_img, _alloc) } })(img, context.temp_allocator)
-	w, h := img.width, img.height
-	buf := img.pixels[:]
-	rgba := (memory.make_slice(u8, int(w * h * 4), context.temp_allocator) or_else nil)
-	switch 4 {
-	case 4: copy(rgba, buf)
-	case 3: for i in 0 ..< w * h { rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = buf[i * 3], buf[i * 3 + 1], buf[i * 3 + 2], 255 }
-	case 2: for i in 0 ..< w * h { g := buf[i * 2]; rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = g, g, g, buf[i * 2 + 1] }
-	case 1: for i in 0 ..< w * h { g := buf[i]; rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = g, g, g, 255 }
-	case: set_failure("an unsupported pixel format"); return
-	}
-	return {rgba, w, h}, true
+	img, ierr := png.decode(data, context.temp_allocator)
+	if ierr != .None { set_failure("not a PNG picture"); return }
+	return Image{rgba = img.pixels, width = img.width, height = img.height}, true
 }
 
 // A pixel: c.r, c.g, c.b, c.a.

@@ -637,7 +637,7 @@ port_drain :: proc(data: rawptr) {
 				}
 				if !ds.closed.load(.Acquire) {
 					if p := base.pool_get(&d2.ports, base.Handle(id)); p != nil {
-						if len(p.done) == 0 {
+						if p.done.count == 0 {
 							collections.clear(&batch)
 							p.done, batch = batch, p.done
 						}
@@ -665,7 +665,7 @@ port_drain :: proc(data: rawptr) {
 			sync.mutex_unlock(&d.mu)
 			return
 		}
-		if len(p.done) == 0 {
+		if p.done.count == 0 {
 			collections.clear(&batch)
 			p.done, batch = batch, p.done
 			p.posted = false

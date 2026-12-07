@@ -2,7 +2,7 @@
 
 #import "base:runtime"
 fmt :: #import "std:format"
-xxhash :: #import "std:hash"
+xxhash :: #import "std:hash/blake3"
 #import "std:lang/lexer"
 #import "std:lang/parser"
 #import "std:os"
@@ -74,14 +74,14 @@ parse_formula_source :: proc(parse_buf: ^[]u8, text: string) -> (parser.Ast, boo
 		parse_buf^ = (memory.make_slice(u8, need, context.allocator) or_else nil)
 	}
 	arena := memory.arena_make(parse_buf^)
-	return parser.parse_source(&arena, text)
+	return parser.parse_source(text, memory.arena_allocator(&arena))
 }
 
 parse_formula_temp :: proc(text: string) -> (parser.Ast, bool) {
 	need := max(len(text) * 192 + 256 * 1024, 1024 * 1024)
 	buf := (memory.make_slice(u8, need, context.temp_allocator) or_else nil)
 	arena := memory.arena_make(buf)
-	return parser.parse_source(&arena, text)
+	return parser.parse_source(text, memory.arena_allocator(&arena))
 }
 
 ast_tok_text :: proc(a: ^parser.Ast, tok: u32) -> string {
@@ -465,7 +465,7 @@ step_inputs :: proc(c: ^Cache, s: ^Step, allocator: Allocator = context.temp_all
 @(private = "file")
 hex_digest :: proc(data: []u8, allocator: Allocator = context.allocator) -> string {
 	HEX :: "0123456789abcdef"
-	d := xxhash.blake3_bytes(data)
+	d := xxhash.hash(data)
 	out := (memory.make_slice(u8, 32, allocator) or_else nil)
 	for i in 0 ..< 16 {
 		out[i * 2] = HEX[d[i] >> 4]

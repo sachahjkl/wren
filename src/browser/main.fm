@@ -1729,7 +1729,7 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = {.Repaint}) 
 	pacer_end_frame(app)
 	; {
 		items, nodes := 0, 0
-		if t := current_tab(app); t != nil && t.page != nil { items, nodes = len(t.layout.items), t.page.doc.nodes.count }
+		if t := current_tab(app); t != nil && t.page != nil { items, nodes = t.layout.items.count, t.page.doc.nodes.count }
 		prof_frame_end(app, items, nodes)
 	}
 	memory.free_all(context.temp_allocator)

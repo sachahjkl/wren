@@ -297,7 +297,7 @@ group_outset :: proc(e: ^Effects, g: i32) -> [4]f32 {
 
 @(private)
 plan_groups :: proc(e: ^Effects) -> []Group_Paint {
-	gp := (memory.make_slice(Group_Paint, len(e.l.groups), context.temp_allocator) or_else nil)
+	gp := (memory.make_slice(Group_Paint, e.l.groups.count, context.temp_allocator) or_else nil)
 	if len(gp) == 0 { return gp }
 	for idx in e.v.visible {
 		it := &e.l.items.data[idx]

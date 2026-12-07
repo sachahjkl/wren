@@ -293,7 +293,7 @@ page_menu_items :: proc(app: ^App, t: ^Tab, r: ^Context_Request) {
 		if ui.menu_item(fmt.temp("Search {} for “{}”###ctx_search", search_engine_name(app), short(words, 28)), icon = lucide.SEARCH).clicked {
 			open_in_new_tab(app, search_url(app, words), origin = .User)
 		}
-		if len(app.sengines.list) > 1 {
+		if app.sengines.list.count > 1 {
 			if ui.menu_submenu(fmt.temp("{}###ctx_search_with", i18n.tr("Search with")), icon = lucide.SEARCH) {
 				def := search_default_index(app)
 				for e, i in collections.to_slice(&app.sengines.list) {

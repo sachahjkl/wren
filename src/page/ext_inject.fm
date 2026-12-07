@@ -79,7 +79,7 @@ ext_document_id :: proc(p: ^Page) -> string { return ext_doc_of(p).document_id }
 ext_any_running :: proc() -> bool {
 	if the_pages == nil { return false }
 	reg := &the_pages.extensions
-	return reg.settings.enabled && len(reg.list) > 0
+	return reg.settings.enabled && reg.list.count > 0
 }
 
 ////////////////////////////////
@@ -163,7 +163,7 @@ ext_doc_run :: proc(p: ^Page, at: Ext_Point) {
 	target, ok := ext_target_of(p)
 	if !ok { return }
 	reg := ext_registry()
-	list := collections.array_make(^extensions.Extension, len(reg.list), context.temp_allocator)
+	list := collections.array_make(^extensions.Extension, reg.list.count, context.temp_allocator)
 	for e in collections.array_to_slice(&reg.list) {
 		if e.enabled && e.image != nil && e.image.ok && extensions.extension_host_allowed(reg, e, target.href) { collections.array_append(&list, e) }
 	}

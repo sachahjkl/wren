@@ -4,8 +4,9 @@
 // instructions when it has them), and the per-user protection of the cache key from the system (crypto_<os>.odin).
 
 #import "std:crypto"
-hash :: #import "std:crypto"
-sha2 :: #import "std:crypto"
+hmac :: #import "std:crypto/hmac"
+hash :: #import "std:crypto/sha256"
+sha2 :: #import "std:crypto/sha256"
 #import "wb:base"
 #import "std:memory"
 
@@ -15,14 +16,14 @@ Digest :: [32]u8
 @(private)
 sha256 :: proc(parts: ..[]byte, key: []byte = nil) -> (out: Digest, ok: bool) {
 	if key == nil {
-		ctx: sha2.Sha256_State
-		ctx = sha2.sha256_init()
-		for p in parts { sha2.sha256_update(&ctx, p) }
-		_digest_0 := sha2.sha256_final(&ctx); _ = memory.bytes_copy(out[:], _digest_0[:])
+		ctx: sha2.State
+		ctx = sha2.init()
+		for p in parts { sha2.update(&ctx, p) }
+		_digest_0 := sha2.final(&ctx); _ = memory.bytes_copy(out[:], _digest_0[:])
 	} else {
-		ctx := crypto.hmac_sha256_init(key)
-		for p in parts { crypto.hmac_sha256_update(&ctx, p) }
-		_mac := crypto.hmac_sha256_final(&ctx)
+		ctx := hmac.init(key)
+		for p in parts { hmac.update(&ctx, p) }
+		_mac := hmac.final(&ctx)
 		_ = memory.bytes_copy(out[:], _mac[:])
 	}
 	return out, true

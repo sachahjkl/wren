@@ -142,7 +142,7 @@ gpu_submit :: proc(user: rawptr, g: ^canvas2d.Gpu) -> bool {
 	// (a lost device: the frame recovers it; what was recorded is dropped with the contents)
 	if r.lost { return true }
 	if !ensure_target(g) { return false }
-	if len(g.cmds) == 0 { return true }
+	if g.cmds.count == 0 { return true }
 	l := render.Canvas_List{
 		insts   = ([^]render.Canvas_Inst)(g.insts.data)[:g.insts.count],
 		heap    = collections.to_slice(&g.heap),

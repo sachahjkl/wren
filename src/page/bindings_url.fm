@@ -151,7 +151,7 @@ URLSearchParams_create :: proc(c: ^Call, init: string) -> (u64, Api_Error) {
 	return object_create(p, &params_vt, po, c.owner), .None
 }
 
-URLSearchParams_size :: proc(c: ^Call, params: Api_URLSearchParams) -> i32 { return i32(len(params.data.sp.list)) }
+URLSearchParams_size :: proc(c: ^Call, params: Api_URLSearchParams) -> i32 { return i32(params.data.sp.list.count) }
 
 URLSearchParams_append :: proc(c: ^Call, params: Api_URLSearchParams, name, value: string) {
 	url.params_append(&params.data.sp, name, value)

@@ -122,7 +122,7 @@ pending_blocking_sheet :: proc(p: ^Page) -> string {
 	for l in collections.array_to_slice(&p.import_loads) {
 		if !l.parser || l.failed { continue }
 		parent := style.engine_find_sheet(e, l.sheet_id)
-		if parent == nil || l.slot < 0 || l.slot >= len(parent.imports) { continue }   // the importing sheet went away
+		if parent == nil || l.slot < 0 || l.slot >= parent.imports.count { continue }   // the importing sheet went away
 		slot := parent.imports.data[l.slot]
 		if slot.child != nil || slot.failed { continue }
 		if top := top_sheet_of(e, l.sheet_id); top != nil && len(top.media) > 0 && !css.media_matches(top.media, e.env) { continue }

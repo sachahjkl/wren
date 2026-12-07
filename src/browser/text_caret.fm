@@ -17,7 +17,7 @@ lay :: #import "wb:layout"
 
 // Byte offset of a Text item's text in its inline item's text (0 when it has no inline item: an ellipsis).
 text_item_offset :: proc(l: ^Layout, it: ^lay.Display_Item) -> int {
-	if it.kind != .Text || it.item < 0 || int(it.item) >= len(l.inline_items) { return 0 }
+	if it.kind != .Text || it.item < 0 || int(it.item) >= l.inline_items.count { return 0 }
 	src := l.inline_items.data[it.item].text
 	a, b := uintptr(raw_data(it.text)), uintptr(raw_data(src))
 	if a < b || a > b + uintptr(len(src)) { return 0 }

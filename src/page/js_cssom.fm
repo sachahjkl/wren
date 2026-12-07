@@ -71,7 +71,7 @@ element_sheet_object :: proc(c: ^Call, s: ^style.Sheet) -> u64 {
 	p := c.page
 	st := &js_dom_state(p).cssom
 	if h, ok := collections.map_get(&st.by_sheet, s.id); ok && object_data(p, h, &css_sheet_vt) != nil { return h }
-	if st.by_sheet.count > 2 * len(p.engine.sheets) + CSSOM_SHEET_WRAPPERS_SLACK {
+	if st.by_sheet.count > 2 * p.engine.sheets.count + CSSOM_SHEET_WRAPPERS_SLACK {
 		gone := collections.array_make(u64, 0, context.temp_allocator)
 		for _me0 in st.by_sheet.entries { if _me0.state != .Occupied do continue; id := _me0.key; h := _me0.value; if style.engine_find_sheet(p.engine, id) == nil { collections.array_append(&gone, h) } }
 		for h in collections.array_to_slice(&gone) { object_release(p, h) }   // (its destroy forgets it)
@@ -118,7 +118,7 @@ tree_sheet_list :: proc(c: ^Call, root: Api_Node) -> []u64 {
 	r := H(root.handle)
 	if r != d.root && !dom.is_shadow_root(d, r) { return nil }
 	st := &js_dom_state(p).cssom
-	key := [3]u64{d.mutations, p.engine.next_sheet_id, u64(len(p.engine.sheets))}
+	key := [3]u64{d.mutations, p.engine.next_sheet_id, u64(p.engine.sheets.count)}
 	if st.list_root == r && st.list_key == key {
 		live := true
 		for h in collections.array_to_slice(&st.list) { if object_data(p, h, &css_sheet_vt) == nil { live = false; break } }
@@ -131,7 +131,7 @@ tree_sheet_list :: proc(c: ^Call, root: Api_Node) -> []u64 {
 		if s := style.engine_find_sheet(p.engine, id); s != nil { collections.array_append(&st.list, element_sheet_object(c, s)) }
 	}
 	st.list_root = r
-	st.list_key = {d.mutations, p.engine.next_sheet_id, u64(len(p.engine.sheets))}   // (bringing <style> sheets up to date may have made some)
+	st.list_key = {d.mutations, p.engine.next_sheet_id, u64(p.engine.sheets.count)}   // (bringing <style> sheets up to date may have made some)
 	return collections.array_to_slice(&st.list)
 }
 

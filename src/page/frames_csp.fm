@@ -49,7 +49,7 @@ required_csp_valid :: proc(value: string) -> bool {
 	for d in collections.array_to_slice(&pol.directives) {
 		if d.name == "report-uri" || d.name == "report-to" { return false }
 	}
-	return len(pol.directives) > 0
+	return pol.directives.count > 0
 }
 
 // What the response of a frame's navigation does with the policy its frame requires.

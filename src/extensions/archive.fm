@@ -12,7 +12,7 @@
 // The CRX3 signature is not checked (no store: section 1). Its public key gives the id, as in Chrome.
 
 #import "trame:flate"
-sha2 :: #import "std:crypto"
+sha2 :: #import "std:crypto/sha256"
 endian :: #import "std:bytes"
 #import "std:hash"
 #import "std:os"
@@ -148,11 +148,11 @@ crx_public_key :: proc(header: []byte) -> []byte {
 	collections.append_slice(&keys, collections.to_slice(&ecdsa))
 	if len(crx_id) == 16 {
 		for k in collections.to_slice(&keys) {
-			c: sha2.Sha256_State
-			c = sha2.sha256_init()
-			sha2.sha256_update(&c, k)
-			digest: [sha2.SHA256_DIGEST_SIZE]byte
-			_digest_0 := sha2.sha256_final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
+			c: sha2.State
+			c = sha2.init()
+			sha2.update(&c, k)
+			digest: [sha2.DIGEST_SIZE]byte
+			_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
 			if string(digest[:16]) == string(crx_id) { return k }
 		}
 	}

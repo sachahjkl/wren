@@ -65,7 +65,7 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 	s := &p.settings.timeline
 	want_lcp := s.lcp_entries > 0 && !t.lcp_stopped
 	// Element Timing visits only the elements given an `elementtiming` attribute (the document lists them), not every box
-	want_et := s.element_entries > 0 && len(p.doc.timed) > 0
+	want_et := s.element_entries > 0 && p.doc.timed.count > 0
 	if !want_lcp && !want_et { return }
 	// nothing new to find when the document and the viewport are as they were at the last scan (the scan walks every box)
 	if t.lcp_scanned && t.lcp_scan_mutations == p.doc.mutations && t.lcp_scan_w == vp.width && t.lcp_scan_h == vp.height && t.lcp_scan_scroll == vp.scroll_y && t.lcp_scan_scroll_x == vp.scroll_x { return }
@@ -85,7 +85,7 @@ timeline_present :: proc(p: ^Page, l: ^lay.Layout, vp: Viewport, view: ^lay.View
 
 	if want_et {
 		// an element reported, freed, or whose attribute went leaves the list
-		for i := 0; i < len(p.doc.timed); {
+		for i := 0; i < p.doc.timed.count; {
 			node := p.doc.timed.data[i]
 			_, has := dom.get_attribute(p.doc, node, dom.TIMED_ATTRIBUTE)
 			if !has || (collections.map_get(&t.et_seen, node) or_else {}) { collections.unordered_remove(&p.doc.timed, i); continue }
@@ -189,7 +189,7 @@ background_image_candidate :: proc(p: ^Page, cs: ^style.Computed) -> bool {
 box_has_text :: proc(l: ^lay.Layout, b: ^lay.Box) -> bool {
 	if .Ifc not_in b.flags { return false }
 	start, end := b.items[0], b.items[1]
-	if start < 0 || end > i32(len(l.inline_items)) { return false }
+	if start < 0 || end > i32(l.inline_items.count) { return false }
 	for i in start ..< end {
 		it := &l.inline_items.data[i]
 		if it.kind == .Text && len(it.text) > 0 {

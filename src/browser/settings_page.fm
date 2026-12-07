@@ -133,7 +133,7 @@ settings_diagnostics :: proc(app: ^App) -> prefs_page.Diagnostics_Source {
 settings_choices :: proc(user: rawptr, name: string) -> (labels, values: []string) {
 	app := (^App)(user)
 	if name != "browser.search.engine" { return nil, nil }
-	n := len(app.sengines.list)
+	n := app.sengines.list.count
 	labels = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
 	values = (memory.make_slice(string, int(n), context.temp_allocator) or_else nil)
 	for e, i in collections.to_slice(&app.sengines.list) { labels[i], values[i] = e.name, e.id }

@@ -9,6 +9,7 @@
 // a worker has no pool and works on its own thread. The promise settles from a task either way.
 
 #import "std:crypto"
+ed25519 :: #import "std:crypto/ed25519"
 #import "base:intrinsics"
 #import "std:slice"
 #import "std:sync"
@@ -126,13 +127,13 @@ curve_key :: proc(kind: Crypto_Kind, value, public_value: []byte, is_private, ex
 	if is_private {
 		public_bytes: []byte
 		if kind == .Ed25519 {
-			if len(value) != crypto.ED25519_SEED_SIZE { return nil }
-			sk: crypto.Ed25519_Seed
+			if len(value) != ed25519.SEED_SIZE { return nil }
+			sk: ed25519.Seed
 			defer crypto.wipe(sk[:])
-			for i in 0 ..< crypto.ED25519_SEED_SIZE { sk[i] = value[i] }
-			pub := crypto.ed25519_public_key(sk)
-			public_bytes = (memory.make_slice(byte, crypto.ED25519_PUBLIC_KEY_SIZE, context.allocator) or_else nil)
-			for i in 0 ..< crypto.ED25519_PUBLIC_KEY_SIZE { public_bytes[i] = pub[i] }
+			for i in 0 ..< ed25519.SEED_SIZE { sk[i] = value[i] }
+			pub := ed25519.public_key(sk)
+			public_bytes = (memory.make_slice(byte, ed25519.PUBLIC_KEY_SIZE, context.allocator) or_else nil)
+			for i in 0 ..< ed25519.PUBLIC_KEY_SIZE { public_bytes[i] = pub[i] }
 		} else if kind == .P521 {
 			if public_bytes = p521_public_of(value); public_bytes == nil { return nil }
 		} else {
@@ -828,13 +829,13 @@ work_sign :: proc(j: ^Crypto_Job) {
 		j.out = (memory.make_slice(byte, sig_len, context.allocator) or_else nil)
 		j.ok = subtle_ecdsa_sign_raw(j.key.kind, j.key.value, j.alg, j.data, j.out)
 	case .Ed25519:
-		if j.key.kind != .Ed25519 || !j.key.is_private || len(j.key.value) != crypto.ED25519_SEED_SIZE { return }
-		sk: crypto.Ed25519_Seed
+		if j.key.kind != .Ed25519 || !j.key.is_private || len(j.key.value) != ed25519.SEED_SIZE { return }
+		sk: ed25519.Seed
 		defer crypto.wipe(sk[:])
-		for i in 0 ..< crypto.ED25519_SEED_SIZE { sk[i] = j.key.value[i] }
-		sig := crypto.ed25519_sign(sk, j.data)
-		j.out = (memory.make_slice(byte, crypto.ED25519_SIGNATURE_SIZE, context.allocator) or_else nil)
-		for i in 0 ..< crypto.ED25519_SIGNATURE_SIZE { j.out[i] = sig[i] }
+		for i in 0 ..< ed25519.SEED_SIZE { sk[i] = j.key.value[i] }
+		sig := ed25519.sign(sk, j.data)
+		j.out = (memory.make_slice(byte, ed25519.SIGNATURE_SIZE, context.allocator) or_else nil)
+		for i in 0 ..< ed25519.SIGNATURE_SIZE { j.out[i] = sig[i] }
 		j.ok = true
 	case .Pkcs1:
 		if j.key.rsa_private == nil || j.alg == .Invalid { return }
@@ -924,15 +925,15 @@ work_generate :: proc(j: ^Crypto_Job) {
 		j.made = key_new(j.make_kind, true, j.encrypt)
 		j.made.value, j.made.public = value, public_value
 	case .Ed25519:
-		sk: crypto.Ed25519_Seed
+		sk: ed25519.Seed
 		defer crypto.wipe(sk[:])
 		crypto.rand_bytes(sk[:])
-		pub := crypto.ed25519_public_key(sk)
+		pub := ed25519.public_key(sk)
 		j.made = key_new(.Ed25519, true, j.encrypt)
-		j.made.value = (memory.make_slice(byte, crypto.ED25519_SEED_SIZE, context.allocator) or_else nil)
-		j.made.public = (memory.make_slice(byte, crypto.ED25519_PUBLIC_KEY_SIZE, context.allocator) or_else nil)
-		for i in 0 ..< crypto.ED25519_SEED_SIZE { j.made.value[i] = sk[i] }
-		for i in 0 ..< crypto.ED25519_PUBLIC_KEY_SIZE { j.made.public[i] = pub[i] }
+		j.made.value = (memory.make_slice(byte, ed25519.SEED_SIZE, context.allocator) or_else nil)
+		j.made.public = (memory.make_slice(byte, ed25519.PUBLIC_KEY_SIZE, context.allocator) or_else nil)
+		for i in 0 ..< ed25519.SEED_SIZE { j.made.value[i] = sk[i] }
+		for i in 0 ..< ed25519.PUBLIC_KEY_SIZE { j.made.public[i] = pub[i] }
 	}
 	j.ok = j.made != nil
 }

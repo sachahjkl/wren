@@ -253,7 +253,7 @@ paint :: proc(l: ^Layout, dc: ^draw.Context, d: ^dom.Document, page_origin, size
 doc_scrollbar_colors :: proc(l: ^Layout) -> Bar_Colors {
 	root := l.styled != nil ? (^style.Styled)(l.styled).root_scheme : style.Scheme.Light   // alive while the layout is painted
 	cs: ^style.Computed
-	if ri := l.canvas_items[0]; ri >= 0 && int(ri) < len(l.items) { cs = l.items.data[ri].cs }
+	if ri := l.canvas_items[0]; ri >= 0 && int(ri) < l.items.count { cs = l.items.data[ri].cs }
 	return scrollbar_colors(root, cs)
 }
 
@@ -311,7 +311,7 @@ canvas_source_box :: proc(l: ^Layout) -> i32 {
 	}
 	for k in 0 ..< 2 {
 		i := l.canvas_items[k]
-		if i < 0 || int(i) >= len(l.items) { continue }
+		if i < 0 || int(i) >= l.items.count { continue }
 		it := &l.items.data[i]
 		if paints(it.cs) { return it.box }
 	}
@@ -330,7 +330,7 @@ paint_canvas_images :: proc(l: ^Layout, dc: ^draw.Context, origin, size: draw.Ve
 	if !has_image { return }
 	ri := l.canvas_items[0]
 	if ri < 0 { ri = l.canvas_items[1] }
-	if ri < 0 || int(ri) >= len(l.items) { return }
+	if ri < 0 || int(ri) >= l.items.count { return }
 	root := &l.items.data[ri]
 	rb := &l.boxes.data[root.box]
 	off := lay.space_offset(l, root.space, size, scroll) + origin

@@ -9,6 +9,11 @@
 //   * RSA (up to 4096-bit): Montgomery modexp, CRT, keygen, OAEP, RSASSA-PKCS1-v1_5, RSA-PSS
 
 #import "std:crypto"
+ed25519 :: #import "std:crypto/ed25519"
+sha1    :: #import "std:crypto/legacy/sha1"
+sha256  :: #import "std:crypto/sha256"
+sha512  :: #import "std:crypto/sha512"
+x25519  :: #import "std:crypto/x25519"
 #import "std:memory"
 
 ////////////////////////////////
@@ -33,9 +38,9 @@ subtle_block_size :: proc "contextless" (alg: Digest_Algorithm) -> int {
 @(private)
 Subtle_Hasher :: struct {
 	alg:    Digest_Algorithm,
-	sha1:   crypto.Sha1_State,
-	sha256: crypto.Sha256_State,
-	sha512: crypto.Sha512_State,
+	sha1:   sha1.State,
+	sha256: sha256.State,
+	sha512: sha512.State,
 }
 
 @(private)
@@ -44,10 +49,10 @@ subtle_hash_init :: proc "contextless" (h: ^Subtle_Hasher, alg: Digest_Algorithm
 	h.alg = alg
 	switch alg {
 	case .Invalid:
-	case .SHA1:   h.sha1 = crypto.sha1_init()
-	case .SHA256: h.sha256 = crypto.sha256_init()
-	case .SHA384: h.sha512 = crypto.Sha512_State{hash = SHA384_INITIAL_HASH}
-	case .SHA512: h.sha512 = crypto.sha512_init()
+	case .SHA1:   h.sha1 = sha1.init()
+	case .SHA256: h.sha256 = sha256.init()
+	case .SHA384: h.sha512 = sha512.State{hash = SHA384_INITIAL_HASH}
+	case .SHA512: h.sha512 = sha512.init()
 	}
 }
 
@@ -56,9 +61,9 @@ subtle_hash_update :: proc "contextless" (h: ^Subtle_Hasher, data: []u8) {
 	if len(data) == 0 { return }
 	switch h.alg {
 	case .Invalid:
-	case .SHA1:   crypto.sha1_update(&h.sha1, data)
-	case .SHA256: crypto.sha256_update(&h.sha256, data)
-	case .SHA384, .SHA512: crypto.sha512_update(&h.sha512, data)
+	case .SHA1:   sha1.update(&h.sha1, data)
+	case .SHA256: sha256.update(&h.sha256, data)
+	case .SHA384, .SHA512: sha512.update(&h.sha512, data)
 	}
 }
 
@@ -67,22 +72,22 @@ subtle_hash_final :: proc "contextless" (h: ^Subtle_Hasher, out: []u8) -> int {
 	switch h.alg {
 	case .Invalid: return 0
 	case .SHA1:
-		d := crypto.sha1_final(&h.sha1)
+		d := sha1.final(&h.sha1)
 		n := min(len(out), 20)
 		for i in 0 ..< n { out[i] = d[i] }
 		return n
 	case .SHA256:
-		d := crypto.sha256_final(&h.sha256)
+		d := sha256.final(&h.sha256)
 		n := min(len(out), 32)
 		for i in 0 ..< n { out[i] = d[i] }
 		return n
 	case .SHA384:
-		d := crypto.sha512_final(&h.sha512)
+		d := sha512.final(&h.sha512)
 		n := min(len(out), 48)
 		for i in 0 ..< n { out[i] = d[i] }
 		return n
 	case .SHA512:
-		d := crypto.sha512_final(&h.sha512)
+		d := sha512.final(&h.sha512)
 		n := min(len(out), 64)
 		for i in 0 ..< n { out[i] = d[i] }
 		return n
@@ -1190,7 +1195,7 @@ subtle_ec_public_of :: proc(kind: Crypto_Kind, priv: []u8) -> []u8 {
 		if len(priv) != 32 { return nil }
 		sk: [32]u8
 		for i in 0 ..< 32 { sk[i] = priv[i] }
-		pub := crypto.x25519_public_key(sk)
+		pub := x25519.public_key(sk)
 		crypto.wipe(sk[:])
 		out := (memory.make_slice(u8, 32, context.allocator) or_else nil)
 		for i in 0 ..< 32 { out[i] = pub[i] }
@@ -1237,7 +1242,7 @@ subtle_ec_agree :: proc(kind: Crypto_Kind, priv, peer_pub: []u8) -> []u8 {
 		if len(priv) != 32 || len(peer_pub) != 32 { return nil }
 		sk, pk: [32]u8
 		for i in 0 ..< 32 { sk[i] = priv[i]; pk[i] = peer_pub[i] }
-		shared, ok := crypto.x25519(sk, pk)
+		shared, ok := x25519.scalar_mult(sk, pk)
 		crypto.wipe(sk[:])
 		if !ok { return nil }
 		// Reject all-zero output (RFC 7748 §6.1 / Web Crypto)
@@ -1362,14 +1367,14 @@ ED25519_SMALL_ORDER := [8][32]u8{
 // additionally reject small-order R.
 @(private)
 subtle_ed25519_verify :: proc "contextless" (pub_bytes, msg, sig_bytes: []u8) -> bool {
-	if len(pub_bytes) != crypto.ED25519_PUBLIC_KEY_SIZE || len(sig_bytes) != crypto.ED25519_SIGNATURE_SIZE {
+	if len(pub_bytes) != ed25519.PUBLIC_KEY_SIZE || len(sig_bytes) != ed25519.SIGNATURE_SIZE {
 		return false
 	}
-	pk: crypto.Ed25519_Public_Key
-	sig: crypto.Ed25519_Signature
+	pk: ed25519.Public_Key
+	sig: ed25519.Signature
 	for i in 0 ..< 32 { pk[i] = pub_bytes[i] }
 	for i in 0 ..< 64 { sig[i] = sig_bytes[i] }
-	if !crypto.ed25519_verify(pk, msg, sig) { return false }
+	if !ed25519.verify(pk, msg, sig) { return false }
 	for i in 0 ..< len(ED25519_SMALL_ORDER) {
 		if crypto.constant_time_equal(sig[:32], ED25519_SMALL_ORDER[i][:]) { return false }
 	}

@@ -6,7 +6,7 @@
 // JSON over it, the same JSON-lines protocol the pipe carries, so one command engine serves both. Nothing here touches
 // the network or allocates a server: it is data in, data out.
 
-sha1 :: #import "std:crypto"
+sha1 :: #import "std:crypto/legacy/sha1"
 base64 :: #import "std:encoding/base"
 #import "std:strings"
 #import "wb:base"
@@ -65,12 +65,12 @@ ws_parse_handshake :: proc(buf: []byte) -> (h: Ws_Handshake) {
 
 // The 101 Switching Protocols response for a handshake with key `key` (Sec-WebSocket-Accept = base64(sha1(key+GUID))).
 ws_accept_response :: proc(key: string, allocator: Allocator = context.temp_allocator) -> string {
-	ctx: sha1.Sha1_State
-	ctx = sha1.sha1_init()
-	sha1.sha1_update(&ctx, transmute([]byte)key)
-	sha1.sha1_update(&ctx, transmute([]byte)string(WS_GUID))
-	digest: [sha1.SHA1_DIGEST_SIZE]byte
-	_digest_0 := sha1.sha1_final(&ctx); _ = memory.bytes_copy(digest[:], _digest_0[:])
+	ctx: sha1.State
+	ctx = sha1.init()
+	sha1.update(&ctx, transmute([]byte)key)
+	sha1.update(&ctx, transmute([]byte)string(WS_GUID))
+	digest: [sha1.DIGEST_SIZE]byte
+	_digest_0 := sha1.final(&ctx); _ = memory.bytes_copy(digest[:], _digest_0[:])
 	accept, _ := base64.base64_encode(digest[:], true, context.temp_allocator)
 	return (strings.concatenate([]string{
 		"HTTP/1.1 101 Switching Protocols\r\n",

@@ -69,7 +69,7 @@ fs_shell_pick :: proc(user: rawptr, p: ^page.Page, req: ^page.Fs_Pick) {
 	}
 	// the system remembers the folder per site and id (File System Access "id")
 	d.remember_id = (strings.concatenate([]string{page.page_origin(p), "#", req.id}, context.allocator) or_else "")
-	filters := (memory.make_slice(platform.File_Filter, len(req.filters), context.allocator) or_else nil)
+	filters := (memory.make_slice(platform.File_Filter, req.filters.count, context.allocator) or_else nil)
 	for f, i in collections.to_slice(&req.filters) { filters[i] = {name = f.name, patterns = f.patterns} }
 	d.filters = filters
 	switch req.kind {

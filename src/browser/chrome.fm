@@ -658,10 +658,10 @@ page_info_popup :: proc(app: ^App, t: ^Tab, sec: Security, chip: ^ui.Box) {
 					third := app.profile.settings.third_party_cookies == .Block ? "third-party blocked" : "third-party allowed"
 					info_row("Cookies", fmt.temp("{} ({})", n, third), "cookies", w)
 				}
-				info_row("Content policy", len(e.policies.policies) > 0 ? fmt.temp("{} polic{}", len(e.policies.policies), len(e.policies.policies) == 1 ? "y" : "ies") : "none", "csp", w)
+				info_row("Content policy", e.policies.policies.count > 0 ? fmt.temp("{} polic{}", e.policies.policies.count, e.policies.policies.count == 1 ? "y" : "ies") : "none", "csp", w)
 				info_row("Referrer", e.referrer_policy == .Default ? enum_label(app.profile.settings.referrer_policy) : enum_label(e.referrer_policy), "ref", w)
 			}
-			info_row("WebAssembly", fmt.temp("{} module{} running", len(p.instances), len(p.instances) == 1 ? "" : "s"), "wasm", w)
+			info_row("WebAssembly", fmt.temp("{} module{} running", p.instances.count, p.instances.count == 1 ? "" : "s"), "wasm", w)
 			info_row("Page size", fmt.temp("{} DOM nodes", p.doc.nodes.count), "dom", w)
 		}
 

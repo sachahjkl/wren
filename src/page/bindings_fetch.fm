@@ -167,7 +167,7 @@ release_fetch :: proc(p: ^Page, h: base.Handle) {
 	f, ok := base.pool_remove(&p.fetches, h)
 	if !ok { return }
 	fetch_abort(p, &f)   // in a worker the request is the page's: a message cancels it
-	p.held -= len(f.body)
+	p.held -= f.body.count
 	free_fetch(&f)
 }
 

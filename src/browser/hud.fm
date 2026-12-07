@@ -369,7 +369,7 @@ hud_styles :: proc(p: rawptr, s: ^style.Styled) {
 		h.cur.restyled = -1
 		if s.journal.on && s.journal.from <= h.style_serial {
 			n: i32
-			for i := len(s.journal.entries) - 1; i >= 0 && s.journal.entries.data[i].serial > h.style_serial; i -= 1 { n += 1 }
+			for i := s.journal.entries.count - 1; i >= 0 && s.journal.entries.data[i].serial > h.style_serial; i -= 1 { n += 1 }
 			h.cur.restyled = n
 		}
 	}
@@ -381,7 +381,7 @@ hud_layout :: proc(l: ^lay.Layout) {
 	the_app.hud.cur.lay_pass = l.last_pass
 	the_app.hud.cur.lay_steps = l.stats
 	the_app.hud.cur.lay_pre = {i32(l.pre_counts[0]), i32(l.pre_counts[1])}
-	the_app.hud.cur.lay_boxes, the_app.hud.cur.lay_items = i32(len(l.boxes)), i32(len(l.items))
+	the_app.hud.cur.lay_boxes, the_app.hud.cur.lay_items = i32(l.boxes.count), i32(l.items.count)
 }
 
 // The end of a frame (prof_frame_end): its sample, the late GPU time of an earlier one, the numbers and the title.

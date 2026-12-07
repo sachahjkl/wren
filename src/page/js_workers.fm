@@ -141,7 +141,7 @@ worker_fetch_sync :: proc(p: ^Page, target: string) -> (final_url: string, body:
 	defer {
 		if rec := base.pool_get(&p.fetches, h); rec != nil {
 			fetch_abort(p, rec)
-			p.held -= len(rec.body)
+			p.held -= rec.body.count
 			removed, _ := base.pool_remove(&p.fetches, h)
 			free_fetch(&removed)
 		}
@@ -168,7 +168,7 @@ worker_fetch_sync :: proc(p: ^Page, target: string) -> (final_url: string, body:
 		if okm { for t in js_mime_types { if (strings.concatenate([]string{m.type, "/", m.subtype}, context.temp_allocator) or_else "") == t { js_type = true } } }
 		if !js_type { return "", nil, false, okm ? fmt.temp("its MIME type {}/{} is not a JavaScript MIME type", m.type, m.subtype) : "it has no JavaScript MIME type" }
 	}
-	body = (memory.make_slice(byte, len(rec.body), context.temp_allocator) or_else nil)
+	body = (memory.make_slice(byte, rec.body.count, context.temp_allocator) or_else nil)
 	copy(body, collections.array_to_slice(&rec.body))
 	return (strings.clone(rec.final_url != "" ? rec.final_url : target, context.temp_allocator) or_else ""), body, rec.type == .Opaque, ""
 }
@@ -272,7 +272,7 @@ Fetch_sync :: proc(c: ^Call, u: string, method: string, headers: string, body: M
 		why := res == .Timed_Out ? "the request timed out" : res == .Stopping ? "the worker is stopping" : rec != nil ? (strings.clone(rec.error, context.temp_allocator) or_else "") : "the request was lost"
 		if rec != nil {
 			fetch_abort(p, rec)
-			p.held -= len(rec.body)
+			p.held -= rec.body.count
 			removed, _ := base.pool_remove(&p.fetches, h)
 			free_fetch(&removed)
 		}

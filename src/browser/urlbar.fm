@@ -153,7 +153,7 @@ urlbar_index_ready :: proc(app: ^App, age: bool = false) -> bool {
 	if j.state.load(.Acquire) != .Idle { return false }
 	now := unix_ms_now()
 	stale := app.ub.idx.serial == 0 || (age && now - app.ub.idx.now_ms > URL_INDEX_MAX_AGE_MS)
-	if stale && len(app.ghist.visits) >= URLBAR_THREAD_VISITS {
+	if stale && app.ghist.visits.count >= URLBAR_THREAD_VISITS {
 		urlbar_index_start(app, now)
 		return false
 	}
@@ -167,7 +167,7 @@ urlbar_index_start :: proc(app: ^App, now: i64) {
 	size := 0
 	for v in collections.to_slice(&app.ghist.visits) { size += len(v.url) + len(v.title) + len(v.icon) }
 	j.text = (memory.make_slice(u8, int(size), context.allocator) or_else nil)
-	j.visits = (memory.make_slice(Visit, len(app.ghist.visits), context.allocator) or_else nil)
+	j.visits = (memory.make_slice(Visit, app.ghist.visits.count, context.allocator) or_else nil)
 	at := 0
 	take :: proc(text: []u8, at: ^int, s: string) -> string {
 		copy(text[at^:], s)
@@ -276,7 +276,7 @@ urlbar_search_of :: proc(app: ^App, uv: ^Urlbar_View) -> (engine: int, words: st
 	q := strings.trim_space(uv.typed)
 	engine, words = search_default_index(app), q
 	if i, w, ok := engines_keyword(&app.sengines, q); ok { engine, words = i, w }
-	if uv.engine_pick > 0 && uv.engine_pick <= len(app.sengines.list) { engine = uv.engine_pick - 1 }
+	if uv.engine_pick > 0 && uv.engine_pick <= app.sengines.list.count { engine = uv.engine_pick - 1 }
 	return
 }
 
@@ -284,7 +284,7 @@ urlbar_search_of :: proc(app: ^App, uv: ^Urlbar_View) -> (engine: int, words: st
 @(private = "file")
 urlbar_cycle_engine :: proc(app: ^App, dir: int) {
 	uv := urlbar_view(app)
-	n := len(app.sengines.list)
+	n := app.sengines.list.count
 	if n == 0 { return }
 	cur, _ := urlbar_search_of(app, uv)
 	uv.engine_pick = (cur + dir + n) % n + 1
@@ -740,7 +740,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 						icon.kind = .Search
 						engine, words := urlbar_search_of(app, uv)
 						// (the engine's site icon, else the lens)
-						if engine >= 0 && engine < len(app.sengines.list) {
+						if engine >= 0 && engine < app.sengines.list.count {
 							if tex, ok := favicon_of_url(app, app.sengines.list.data[engine].url); ok { icon.kind, icon.tex = .Favicon, tex }
 						}
 						title, hint = words, fmt.temp(i18n.tr("Search with {}"), search_engine_name(app, engine))
@@ -816,7 +816,7 @@ urlbar_popup :: proc(app: ^App, t: ^Tab, field: ^ui.Box) {
 			}
 		}
 		// this time, another engine
-		if q != "" && len(app.sengines.list) > 1 && app.ub.cfg.engines_row {
+		if q != "" && app.sengines.list.count > 1 && app.ub.cfg.engines_row {
 			if i := urlbar_engine_row(app, uv, w, rh, pad); i >= 0 { search_with = i }
 		}
 		ui.spacer(ui.px(pad))

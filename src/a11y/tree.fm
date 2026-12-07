@@ -58,7 +58,7 @@ text_bounds :: proc(w: ^Walk, h: base.Handle) -> (r: [4]f32, ok: bool) {
 	if !w.text_indexed {
 		w.text_indexed = true
 		w.text_items = collections.map_make(base.Handle, collections.Array(int), 256, context.temp_allocator)
-		for i in 0 ..< len(l.items) {
+		for i in 0 ..< l.items.count {
 			n, _, _, iok := lay.item_source(l, w.v.doc, i)
 			if !iok { continue }
 			if lst := collections.get_ptr(&w.text_items, n); lst != nil {

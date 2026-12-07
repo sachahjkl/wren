@@ -383,7 +383,7 @@ browsing_toolbar :: proc(app: ^App, t: ^Tab) {
 	ui.space(ui.CONTROL_GAP)
 	if ui.tags("weak") {
 		ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
-		state := app.hcfg.global ? fmt.temp("{} visits", len(app.ghist.visits)) : "not recording (history.global.enabled)"
+		state := app.hcfg.global ? fmt.temp("{} visits", app.ghist.visits.count) : "not recording (history.global.enabled)"
 		ui.label(fmt.temp("{}###h_count", state))
 	}
 }
@@ -546,7 +546,7 @@ tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.tem
 	next_row := 0
 	Item :: struct { e: ^page.History_Entry, col, parent: int, row: int }
 	stack := collections.array_make(Item, 0, context.temp_allocator)
-	for i := len(sh.root.children) - 1; i >= 0; i -= 1 { collections.append(&stack, Item{sh.root.children.data[i], 0, -1, -1}) }
+	for i := sh.root.children.count - 1; i >= 0; i -= 1 { collections.append(&stack, Item{sh.root.children.data[i], 0, -1, -1}) }
 	for stack.count > 0 {
 		it := (collections.pop(&stack) or_else {})
 		row := it.row
@@ -555,7 +555,7 @@ tree_place :: proc(sh: ^page.Session_History, allocator: Allocator = context.tem
 		collections.append(&out, Tree_Place{entry = it.e, col = it.col, row = row, parent = it.parent})
 		cols = max(cols, it.col + 1)
 		// first child on this row; the others each on a fresh row, in their order (pushed in reverse)
-		for k := len(it.e.children) - 1; k >= 0; k -= 1 {
+		for k := it.e.children.count - 1; k >= 0; k -= 1 {
 			collections.append(&stack, Item{it.e.children.data[k], it.col + 1, idx, k == 0 ? row : -1})
 		}
 	}

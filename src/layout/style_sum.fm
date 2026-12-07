@@ -92,7 +92,7 @@ Sum_Pass :: struct {
 // Sets c.sums for a full pass over a large document, when the layout threads are free.
 @(private)
 style_sums :: proc(c: ^Ctx) {
-	n := len(c.st.by_node)
+	n := c.st.by_node.count
 	if par_threads(c.l.settings.threads) <= 0 || n < max(c.l.settings.threads_min_boxes, 1) { return }
 	pool := par_acquire(c.l.settings.threads)
 	if pool == nil { return }

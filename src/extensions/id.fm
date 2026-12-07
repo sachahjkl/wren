@@ -4,7 +4,7 @@
 // hashed bytes are the DER public key (the manifest's "key", or a CRX3 header's) or, for an unpacked extension without a
 // key, its absolute directory path: moving the folder changes the id (and its storage), as in Chrome.
 
-sha2 :: #import "std:crypto"
+sha2 :: #import "std:crypto/sha256"
 base64 :: #import "std:encoding/base"
 #import "std:strings"
 #import "std:memory"
@@ -14,11 +14,11 @@ ID_LEN :: 32
 
 // The id of `data` (allocator: the caller's).
 id_from_bytes :: proc(data: []byte, allocator: Allocator = context.allocator) -> string {
-	c: sha2.Sha256_State
-	c = sha2.sha256_init()
-	sha2.sha256_update(&c, data)
-	digest: [sha2.SHA256_DIGEST_SIZE]byte
-	_digest_0 := sha2.sha256_final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
+	c: sha2.State
+	c = sha2.init()
+	sha2.update(&c, data)
+	digest: [sha2.DIGEST_SIZE]byte
+	_digest_0 := sha2.final(&c); _ = memory.bytes_copy(digest[:], _digest_0[:])
 	out := (memory.make_slice(byte, int(ID_LEN), allocator) or_else nil)
 	for i in 0 ..< ID_LEN / 2 {
 		out[2 * i] = 'a' + (digest[i] >> 4)

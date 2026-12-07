@@ -154,7 +154,7 @@ websocket_policy_check :: proc(l: ^Loader, env: ^Environment, u: ^url.URL) -> (e
 		l.interceptor.request(l.interceptor.user, &q, &r)
 		if r.action == .Block { return .Blocked_By_Client, r.reason != "" ? r.reason : "blocked by the content blocker" }
 	}
-	csp_on := env != nil && p.settings.csp && len(env.policies.policies) > 0
+	csp_on := env != nil && p.settings.csp && env.policies.policies.count > 0
 	if u.scheme == "ws" && !url.is_potentially_trustworthy(u^) {
 		upgrade := csp_on && csp.has_directive(&env.policies, "upgrade-insecure-requests")
 		upgrade ||= p.settings.hsts && hsts_should_upgrade(&p.hsts, u.host, now_ms())

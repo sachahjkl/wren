@@ -315,7 +315,7 @@ ext_storage_session_set_access_level :: proc(x: ^Ext_Call, a: Ext_Storage_Sessio
 ext_storage_keys :: proc(x: ^Ext_Call) {
 	a, _ := ext_area(x)
 	if a == nil { ext_ok(x, "[]"); return }
-	keys := collections.array_make(string, len(a.items), context.temp_allocator)
+	keys := collections.array_make(string, a.items.count, context.temp_allocator)
 	for _me in a.items.entries { if _me.state != .Occupied do continue; collections.array_append(&keys, _me.key) }
 	slice.sort(collections.array_to_slice(&keys))
 	b := strings.builder_make(0, context.temp_allocator)
@@ -732,7 +732,7 @@ ext_alarms_create :: proc(x: ^Ext_Call, a: Ext_Alarms_Create_Args) {
 	if math.is_nan(when_ms) { ext_fail(x, "alarms.create: invalid time"); return }
 	// the same name replaces the alarm before it
 	for al, i in collections.array_to_slice(&x.e.alarms) { if al.name == name { memory.free_string(al.name, context.allocator); collections.ordered_remove(&x.e.alarms, i); break } }
-	if x.reg.settings.alarms_max > 0 && len(x.e.alarms) >= x.reg.settings.alarms_max { ext_fail(x, "too many alarms (extensions.alarms.max_per_extension)"); return }
+	if x.reg.settings.alarms_max > 0 && x.e.alarms.count >= x.reg.settings.alarms_max { ext_fail(x, "too many alarms (extensions.alarms.max_per_extension)"); return }
 	collections.array_append(&x.e.alarms, extensions.Alarm{name = (strings.clone(name, context.allocator) or_else ""), when_ms = when_ms, period_ms = period})
 	ext_alarms_schedule()
 	ext_ok(x, "")
@@ -767,7 +767,7 @@ ext_alarms_clear :: proc(x: ^Ext_Call, a: Ext_Alarms_Clear_Args) {
 }
 
 ext_alarms_clear_all :: proc(x: ^Ext_Call) {
-	cleared := len(x.e.alarms) > 0
+	cleared := x.e.alarms.count > 0
 	for al in collections.array_to_slice(&x.e.alarms) { memory.free_string(al.name, context.allocator) }
 	collections.array_clear(&x.e.alarms)
 	ext_alarms_schedule()
@@ -800,7 +800,7 @@ ext_alarms_fire :: proc() {
 	for e in collections.array_to_slice(&ext_registry().list) {
 		if !e.enabled || e.image == nil || !e.image.ok { continue }
 		i := 0
-		for i < len(e.alarms) {
+		for i < e.alarms.count {
 			al := &e.alarms.data[i]
 			if al.when_ms > now + 1 { i += 1; continue }
 			b := strings.builder_make(0, context.temp_allocator)

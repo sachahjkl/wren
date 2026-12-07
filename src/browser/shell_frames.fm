@@ -1052,7 +1052,7 @@ shell_layout_paintable :: proc(app: ^App, t: ^Tab) -> bool {
 	own := window_own(app)
 	prep := &own.page_prep
 	if prep.tab != t || prep.page != t.page || prep.state != .Ready || prep.size != draw.rect_size(active_window(app).page_rect) || prep.scale != page_scale(app) { return false }
-	if t.page.frames != nil && len(t.page.frames.children) > 0 { return false }
+	if t.page.frames != nil && t.page.frames.children.count > 0 { return false }
 	return own.page_painted == paint_source(t)
 }
 

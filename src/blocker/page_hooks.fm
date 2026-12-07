@@ -1,6 +1,6 @@
 #module blocker
 
-tk_json :: #import "trame:json"
+#import "std:encoding/json"
 fmt :: #import "std:format"
 #import "std:os"
 time :: #import "std:temporal"
@@ -472,7 +472,7 @@ json_rules :: proc(sb: ^strings.Builder, rules: [][]string) {
 		strings.builder_write_byte(sb, '[')
 		for a, j in r {
 			if j > 0 { strings.builder_write_byte(sb, ',') }
-			tk_json.quote_into(sb, a)
+			json.quote_into(sb, a)
 		}
 		strings.builder_write_byte(sb, ']')
 	}
