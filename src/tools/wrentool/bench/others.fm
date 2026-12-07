@@ -8,6 +8,7 @@ time :: #import "std:temporal"
 #import "wb:base"
 #import "wb:remote/api"
 #import "wb:tools/tooling"
+toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "std:memory"
 
@@ -365,11 +366,7 @@ bench_cadence :: proc(o: ^Options) -> int {
 	page := fmt.temp("{}/p.html", dir)
 	_ = os.write_entire_file(page, transmute([]u8)(CADENCE_PAGE))
 	r := report_begin("cadence", "scenario", "presented", "gap_p50", "gap_p95", "at_once", "drag", "made")
-	failed := 0
-	check :: proc(failed: ^int, ok: bool, what: string) {
-		_ = os.write_standard_output(fmt.to_string("{}  {}\n", ok ? "PASS" : "FAIL", what))
-		if !ok { failed^ += 1 }
-	}
+	checks: toolbox.Checks
 	scale := CADENCE_DPI / api.DPI_ONE
 	for s in CADENCE_SCENARIOS {
 		if !chosen(o, s.name) { continue }
@@ -416,12 +413,12 @@ bench_cadence :: proc(o: ^Options) -> int {
 		presented := result_number(ses, "framesPresented")
 		at_once := result_number(ses, "framesAtOnce")
 		report_row(&r, s.name, int(presented), result_number(ses, "frameGapP50Ms"), result_number(ses, "frameGapP95Ms"), int(at_once), drag, made)
-		check(&failed, made > 0 && f64(drag) >= f64(made) * CADENCE_DRAG_SHARE, fmt.temp("{}: {} of {} frames of the drag in the Drag state", s.name, drag, made))
+		toolbox.check(&checks, made > 0 && f64(drag) >= f64(made) * CADENCE_DRAG_SHARE, "{}: {} of {} frames of the drag in the Drag state", s.name, drag, made)
 		variable := strings.contains(ses.result, `"variableRefresh":true`)
-		if variable { check(&failed, at_once >= presented * CADENCE_AT_ONCE_SHARE, fmt.temp("{}: {} of {} frames presented at once", s.name, int(at_once), int(presented))) }
+		if variable { toolbox.check(&checks, at_once >= presented * CADENCE_AT_ONCE_SHARE, "{}: {} of {} frames presented at once", s.name, int(at_once), int(presented)) }
 	}
 	report_end(&r, o)
-	return failed > 0 ? 1 : 0
+	return toolbox.checks_report(&checks, "cadence") == .Done ? 0 : 1
 }
 
 // "Drag=3 Idle=5"

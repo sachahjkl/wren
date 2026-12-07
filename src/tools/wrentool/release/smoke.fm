@@ -27,13 +27,13 @@ SMOKE_RECURSION :: "(function(){ function f(){ return f() + 1 } try { f() } catc
 SMOKE_WATCH_CONTEXT :: "window.gl_events = []; window.glc = document.createElement('canvas'); glc.addEventListener('webglcontextlost', function (e) { gl_events.push('lost'); e.preventDefault(); }); glc.addEventListener('webglcontextrestored', function () { gl_events.push('restored'); }); window.gl = glc.getContext('webgl'); gl.clearColor(0,1,0,1); 1"
 SMOKE_DRAWS :: "(function(){ gl.clearColor(0,1,0,1); gl.clear(gl.COLOR_BUFFER_BIT); var p=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p); return p.join(); })()"
 
-Smoke :: struct { failed: int }
-
 @(private)
-check_has :: proc(s: ^Smoke, name, want, got: string) {
-	if strings.contains(got, want) { _ = os.write_standard_output(fmt.to_string("PASS {}\n", name)); return }
-	_ = os.write_standard_output(fmt.to_string("FAIL {}: expected '{}', got '{}'\n", name, want, got))
-	s.failed += 1
+check_has :: proc(c: ^toolbox.Checks, name, want, got: string) {
+	if strings.contains(got, want) {
+		toolbox.check(c, true, "{}", name)
+	} else {
+		toolbox.check(c, false, "{}: expected '{}', got '{}'", name, want, got)
+	}
 }
 
 @(private)
@@ -58,9 +58,9 @@ pid_gone :: proc(pid: int) -> bool {
 run_smoke :: proc(args: []string) -> int {
 	if len(args) != 1 { _ = os.write_standard_error("wrentool smoke <wren executable>\n"); return EXIT_USAGE }
 	exe, _ := os.absolute_path(args[0], context.temp_allocator)
-	s: Smoke
+	c: toolbox.Checks
 	version, _ := tooling.capture({exe, "--version"}, allocator = context.temp_allocator)
-	check_has(&s, "the version", "Wren", version)
+	check_has(&c, "the version", "Wren", version)
 	dir := fmt.temp("{}/wren-smoke-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
 	_ = os.make_directory_all(dir)
 	defer base.remove_tree(dir)
@@ -76,23 +76,26 @@ run_smoke :: proc(args: []string) -> int {
 		text, e := api.eval(ses, script, deadline = SMOKE_LIMIT)
 		return e == .None ? text : api.last_failure().message
 	}
-	check_has(&s, "script runs", "Wren 4", eval(ses, "document.getElementById('a').textContent + ' ' + (2 + 2)"))
+	check_has(&c, "script runs", "Wren 4", eval(ses, "document.getElementById('a').textContent + ' ' + (2 + 2)"))
 	if st, _ := api.stats(ses); st.memory.wasm_shipped_hits == 1 && st.memory.wasm_compiles == 0 {
-		_ = os.write_standard_output("PASS the engine's code is the program's: nothing compiled\n")
+		toolbox.check(&c, true, "the engine's code is the program's: nothing compiled")
 	} else {
-		_ = os.write_standard_output(fmt.to_string("FAIL the engine's code: {} taken from the program, {} refused, {} compiled\n", st.memory.wasm_shipped_hits, st.memory.wasm_shipped_refused, st.memory.wasm_compiles))
-		s.failed += 1
+		toolbox.check(&c, false, "the engine's code: {} taken from the program, {} refused, {} compiled", st.memory.wasm_shipped_hits, st.memory.wasm_shipped_refused, st.memory.wasm_compiles)
 	}
-	check_has(&s, "layout", "true", eval(ses, "document.getElementById('a').getBoundingClientRect().height > 10"))
+	check_has(&c, "layout", "true", eval(ses, "document.getElementById('a').getBoundingClientRect().height > 10"))
 	// deep recursion on the main thread: the same limits as on Windows, without a ulimit from the caller
-	check_has(&s, "deep recursion", "RangeError", eval(ses, SMOKE_RECURSION))
+	check_has(&c, "deep recursion", "RangeError", eval(ses, SMOKE_RECURSION))
 	// WebGL, on the machine's Vulkan (Mesa's lavapipe on a runner): a clear read back (no adapter is said, not failed)
 	webgl := eval(ses, SMOKE_WEBGL)
-	check_has(&s, "WebGL", "pixel 0,255,0,255", webgl)
+	check_has(&c, "WebGL", "pixel 0,255,0,255", webgl)
 	if strings.contains(webgl, "pixel") {
 		// The GPU process: a child of the browser that a kill costs contexts and nothing else.
 		st, _ := api.stats(ses)
-		if st.gpu_process_id != 0 { _ = os.write_standard_output(fmt.to_string("PASS a GPU process ({})\n", st.gpu_process_id)) } else { _ = os.write_standard_output("FAIL no GPU process\n"); s.failed += 1 }
+		if st.gpu_process_id != 0 {
+			toolbox.check(&c, true, "a GPU process ({})", st.gpu_process_id)
+		} else {
+			toolbox.check(&c, false, "no GPU process")
+		}
 		_ = eval(ses, SMOKE_WATCH_CONTEXT)
 		if st.gpu_process_id != 0 { _ = kill_pid(st.gpu_process_id) }
 		events := ""
@@ -102,15 +105,15 @@ run_smoke :: proc(args: []string) -> int {
 			if strings.contains(events, "restored") { break }
 			if api.wait_frames(ses, 1) != .None { break }
 		}
-		check_has(&s, "the GPU process killed: lost, then restored", "lost,restored", events)
-		check_has(&s, "the page carries on", "Wren", eval(ses, "document.getElementById('a').textContent"))
-		check_has(&s, "it draws again", "0,255,0,255", eval(ses, SMOKE_DRAWS))
+		check_has(&c, "the GPU process killed: lost, then restored", "lost,restored", events)
+		check_has(&c, "the page carries on", "Wren", eval(ses, "document.getElementById('a').textContent"))
+		check_has(&c, "it draws again", "0,255,0,255", eval(ses, SMOKE_DRAWS))
 	}
 	shot := fmt.temp("{}/shot.png", dir)
 	_, _ = api.screenshot(ses, shot)
 	fi, err := os.stat(shot, context.temp_allocator)
 	size := err == .None ? fi.size : 0
-	if size > SMOKE_CAPTURE_MIN_BYTES { _ = os.write_standard_output(fmt.to_string("PASS a capture ({} bytes)\n", size)) } else { _ = os.write_standard_output(fmt.to_string("FAIL a capture ({} bytes)\n", size)); s.failed += 1 }
+	toolbox.check(&c, size > SMOKE_CAPTURE_MIN_BYTES, "a capture ({} bytes)", size)
 
 	// a Wren of its own, killed: its GPU process must not stay
 	second: bench.Wren
@@ -124,12 +127,15 @@ run_smoke :: proc(args: []string) -> int {
 				if st.gpu_process_id != 0 && pid_gone(st.gpu_process_id) { gone = true; break }
 				_ = api.process_wait(&w.launched.process, int(time.duration_milliseconds(SMOKE_LOOK)))
 			}
-			if gone { _ = os.write_standard_output("PASS the GPU process ends with a killed browser\n") } else { _ = os.write_standard_output(fmt.to_string("FAIL the GPU process {} is not gone\n", st.gpu_process_id)); s.failed += 1 }
+			if gone {
+				toolbox.check(&c, true, "the GPU process ends with a killed browser")
+			} else {
+				toolbox.check(&c, false, "the GPU process {} is not gone", st.gpu_process_id)
+			}
 		}
 		_, _ = api.finish(&second.session, &second.launched, false)
 	}
-	_ = os.write_standard_output(fmt.to_string("{} failure(s)\n", s.failed))
-	return s.failed
+	return toolbox.checks_report(&c, "smoke") == .Done ? 0 : 1
 }
 
 ////////////////////////////////
@@ -154,7 +160,7 @@ run_crash_e2e :: proc(args: []string) -> int {
 		defines          = {"DEBUG=true"},
 		extra_link_flags = {toolbox.CRASH_LINKER_FLAGS},
 	}) { _ = os.write_standard_error("crashmodes did not build\n"); return 1 }
-	failed := 0
+	checks: toolbox.Checks
 	for c in CRASH_CASES {
 		dir := fmt.temp("{}/wren-crash-{}", base.temp_dir(context.temp_allocator), base.unique_name(context.temp_allocator))
 		_ = os.make_directory_all(dir)
@@ -177,12 +183,11 @@ run_crash_e2e :: proc(args: []string) -> int {
 		case .Unclean: good = unclean != "" && report == ""
 		}
 		if good {
-			_ = os.write_standard_output(fmt.to_string("ok    {} (exit {}, {} frames{})\n", c.mode, code, strings.count(text, "\n  #"), unclean != "" ? ", unclean exit" : ""))
+			toolbox.check(&checks, true, "{} (exit {}, {} frames{})", c.mode, code, strings.count(text, "\n  #"), unclean != "" ? ", unclean exit" : "")
 		} else {
 			said, _ := os.read_entire_file(out_log, context.temp_allocator)
-			_ = os.write_standard_output(fmt.to_string("FAIL  {} (exit {}): want {}\n{}\n{}\n", c.mode, code, (proc "contextless" (_v: Crash_Wants) -> string { #partial switch _v { case .Report: return "Report"; case .Unclean: return "Unclean"; }; return "" })(c.wants), string(said), text))
-			failed += 1
+			toolbox.check(&checks, false, "{} (exit {}): want {}\n{}\n{}", c.mode, code, (proc "contextless" (_v: Crash_Wants) -> string { #partial switch _v { case .Report: return "Report"; case .Unclean: return "Unclean"; }; return "" })(c.wants), string(said), text)
 		}
 	}
-	return failed > 0 ? 1 : 0
+	return toolbox.checks_report(&checks, "crash-e2e") == .Done ? 0 : 1
 }

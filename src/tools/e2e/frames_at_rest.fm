@@ -97,7 +97,7 @@ caret_draws_its_own_pixels :: proc(t: ^testing.T, hidden: bool = false, software
 	testing.expectf(t, last.causes[.Asked] - first.causes[.Asked] == last.frames - first.frames, "only the caret asks: {} of {}:{}", last.causes[.Asked] - first.causes[.Asked], last.frames - first.frames, reasons(s))
 	watched_from := first.reasons[len(first.reasons) - 1].at_ms   // (what the loop keeps goes back before the watch)
 	for r in last.reasons {
-		if r.at_ms > watched_from && r.causes != "wake, no frame" { testing.expectf(t, strings.contains(r.by, "forms_shell.odin"), "who drew: {}, {}", r.causes, r.by) }
+		if r.at_ms > watched_from && r.causes != "wake, no frame" { testing.expectf(t, strings.contains(r.by, "forms_shell.fm"), "who drew: {}, {}", r.causes, r.by) }
 	}
 	_, _, region, whole, partial := render.damage_stats(&s.app.r)
 	testing.expectf(t, partial && region * 100 < whole * CARET_PERCENT_OF_THE_WINDOW, "the caret's pixels alone: {} of {} ({})", region, whole, partial)

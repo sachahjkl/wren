@@ -169,12 +169,12 @@ mf_patterns :: proc(p: ^Manifest_Parser, o: json.Object, key: string, where_: st
 @(private = "file")
 mf_file :: proc(p: ^Manifest_Parser, path, what: string) -> string {
 	if path == "" { return "" }
-	n, ok := package_path_normalize(path, p.allocator)
+	n, ok := package_path_normalize(path, context.temp_allocator)
 	if !ok || n == "" { mf_err(p, "{}: {:q} leaves the package", what, path); return "" }
 	if p.files != nil {
 		if _, found := collections.get(p.files, n); !found { mf_err(p, "{}: {:q} is not in the package", what, path); return "" }
 	}
-	return n
+	return mf_clone(p, n)
 }
 
 @(private = "file")
@@ -197,8 +197,9 @@ mf_icons :: proc(p: ^Manifest_Parser, v: json.Value, what: string) -> []Icon {
 			n, nok := strconv.parse_int(size_text, 10)
 			if !nok || n <= 0 { mf_warn(p, "{}: {:q} is not a size; it is left out", what, size_text); continue }
 			// (an icon that is absent does not stop the extension: Chrome shows a letter for it)
-			if np, okp := package_path_normalize(ps, p.allocator); okp && (p.files == nil || collections.has(p.files, np)) {
-				collections.append(&out, Icon{size = n, path = np})
+			// Normalize into temp memory, then clone into p.allocator so the path outlives JSON parsing.
+			if np, okp := package_path_normalize(ps, context.temp_allocator); okp && (p.files == nil || collections.has(p.files, np)) {
+				collections.append(&out, Icon{size = n, path = mf_clone(p, np)})
 			} else {
 				mf_warn(p, "{}: {:q} is not in the package", what, ps)
 			}

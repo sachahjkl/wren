@@ -224,6 +224,27 @@ walk_thread :: proc(process: win.HANDLE, t: ^Thread_Walk) {
 		if frame.AddrPC.Offset == 0 { break }
 		t.frames[t.count] = frame.AddrPC.Offset
 		t.count += 1
+		// Formula x64 procedures emit frame pointers (push rbp; mov rbp, rsp) without .pdata unwind tables,
+		// so StackWalk64 reads garbage after the first Formula frame. Walk the RBP chain from ctx instead.
+		if SymFunctionTableAccess64(process, frame.AddrPC.Offset) == nil {
+			rbp := ctx.Rbp
+			rsp := ctx.Rsp
+			MAX_FRAME_SPAN :: u64(64 << 20)
+			for t.count < MAX_FRAMES && rbp != 0 && (rbp & 7) == 0 && rbp >= rsp && rbp - rsp < MAX_FRAME_SPAN {
+				pair: [2]u64
+				got: win.SIZE_T
+				if !win.ReadProcessMemory(process, win.LPCVOID(uintptr(rbp)), &pair[0], size_of(pair), &got) || got != size_of(pair) { break }
+				next_rbp := pair[0]
+				next_rip := pair[1]
+				if next_rip == 0 { break }
+				t.frames[t.count] = next_rip
+				t.count += 1
+				if next_rbp <= rbp { break }
+				rsp = rbp + size_of(pair)
+				rbp = next_rbp
+			}
+			break
+		}
 	}
 }
 
@@ -302,29 +323,40 @@ coff_lookup :: proc(m: ^Module, rva: u64) -> (name: string, disp: u64, ok: bool)
 @(private = "file")
 write_frame :: proc(b: ^strings.Builder, process: win.HANDLE, symbols: bool, mods: []Module, i: int, pc: u64) {
 	fmt.write(b, "  #{:02d} ", i)
-	named := false
+	mod_idx := -1
+	for m, mi in mods {
+		if pc >= m.base && pc < m.base + m.size { mod_idx = mi; break }
+	}
+	sym_name := ""
+	sym_disp: u64
+	has_sym := false
 	if symbols {
 		raw: [size_of(win.SYMBOL_INFOW) + SYMBOL_NAME_CHARS * size_of(u16)]u8
 		sym := (^win.SYMBOL_INFOW)(&raw[0])
 		sym.SizeOfStruct = size_of(win.SYMBOL_INFOW)
 		sym.MaxNameLen = SYMBOL_NAME_CHARS
 		disp: u64
-		if win.SymFromAddrW(process, pc, &disp, sym) {
-			fmt.write(b, "{}+0x{:X}", narrow(([^]u16)(&sym.Name[0])[:sym.NameLen]), disp)
-			named = true
+		// Reject wrapped negative displacements (e.g. main+0xFFFFFFFF...) and displacements past the module's size.
+		if win.SymFromAddrW(process, pc, &disp, sym) && disp < (u64(1) << 63) && (mod_idx < 0 || disp < mods[mod_idx].size) {
+			sym_name = narrow(([^]u16)(&sym.Name[0])[:sym.NameLen])
+			sym_disp = disp
+			has_sym = true
 		}
 	}
-	mod_idx := -1
-	for m, mi in mods {
-		if pc >= m.base && pc < m.base + m.size { mod_idx = mi; break }
-	}
-	if !named && mod_idx >= 0 {
+	if mod_idx >= 0 {
 		if cname, cdisp, cok := coff_lookup(&mods[mod_idx], pc - mods[mod_idx].base); cok {
-			fmt.write(b, "{}+0x{:X}", cname, cdisp)
-			named = true
+			if !has_sym || cdisp < sym_disp {
+				sym_name = cname
+				sym_disp = cdisp
+				has_sym = true
+			}
 		}
 	}
-	if !named { fmt.write(b, "0x{:X}", pc) }
+	if has_sym {
+		fmt.write(b, "{}+0x{:X}", sym_name, sym_disp)
+	} else {
+		fmt.write(b, "0x{:X}", pc)
+	}
 	if mod_idx >= 0 {
 		fmt.write(b, "  [{}+0x{:X}]", mods[mod_idx].name, pc - mods[mod_idx].base)
 	}

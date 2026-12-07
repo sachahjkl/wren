@@ -761,21 +761,21 @@ vault_palette_lines :: proc(app: ^App, job: ^Palette_Job, rows: []vault.Row) {
 		name := r.name != "" ? r.name : r.uri
 		switch r.kind {
 		case .Card:
-			add(job, i18n.tr("Copy the card number: %s"), name, r.username, "number", r.id, lucide.CREDIT_CARD)
-			add(job, i18n.tr("Copy the security code: %s"), name, r.username, "code", r.id, lucide.CREDIT_CARD)
+			add(job, i18n.tr("Copy the card number: {}"), name, r.username, "number", r.id, lucide.CREDIT_CARD)
+			add(job, i18n.tr("Copy the security code: {}"), name, r.username, "code", r.id, lucide.CREDIT_CARD)
 			continue
 		case .Identity:
-			add(job, i18n.tr("Copy the email: %s"), name, r.username, "email", r.id, lucide.MAIL)
+			add(job, i18n.tr("Copy the email: {}"), name, r.username, "email", r.id, lucide.MAIL)
 			continue
 		case .Login:
 		}
 		if has_target && x.rule != .Never && vault.vault_row_find(v, r.id, x.slot) != nil {
-			add(job, i18n.tr("Fill: %s"), name, r.username, "fill", r.id, lucide.KEY_ROUND)
+			add(job, i18n.tr("Fill: {}"), name, r.username, "fill", r.id, lucide.KEY_ROUND)
 		}
-		if r.username != "" { add(job, i18n.tr("Copy the user name: %s"), name, r.username, "user", r.id, lucide.USER) }
-		add(job, i18n.tr("Copy the password: %s"), name, r.username, "pass", r.id, lucide.COPY)
-		if r.has_totp { add(job, i18n.tr("Copy the code: %s"), name, r.username, "totp", r.id, lucide.COPY) }
-		if _, web := vault.site_of(r.uri); web { add(job, i18n.tr("Open the site: %s"), name, url_host(r.uri), "open", r.id, lucide.EXTERNAL_LINK) }
+		if r.username != "" { add(job, i18n.tr("Copy the user name: {}"), name, r.username, "user", r.id, lucide.USER) }
+		add(job, i18n.tr("Copy the password: {}"), name, r.username, "pass", r.id, lucide.COPY)
+		if r.has_totp { add(job, i18n.tr("Copy the code: {}"), name, r.username, "totp", r.id, lucide.COPY) }
+		if _, web := vault.site_of(r.uri); web { add(job, i18n.tr("Open the site: {}"), name, url_host(r.uri), "open", r.id, lucide.EXTERNAL_LINK) }
 	}
 }
 

@@ -17,7 +17,7 @@ thread :: #import "std:threads"
 @(test)
 process_allocators :: proc(t: ^testing.T) {
 	#if !TRACK_MEMORY {
-		#if POISON_MEMORY && target.OS == .Linux {
+		#if POISON_MEMORY && (target.OS == .Linux || target.OS == .Windows) {
 			heap_proc := poison_heap_allocator().procedure
 		} else {
 			heap_proc := os.heap_allocator().procedure

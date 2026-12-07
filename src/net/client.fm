@@ -351,7 +351,7 @@ preconnected :: proc(c: ^Client, url: string) -> bool {
 pump :: proc(c: ^Client) {
 	if c.shutting_down { return }
 	for p in Priority {
-		for _me0 in c.hosts.entries { if _me0.state != .Occupied do continue; key := _me0.key; s := _me0.value;
+		for &_me0 in c.hosts.entries { if _me0.state != .Occupied do continue; key := _me0.key; s := &_me0.value;
 			if s.queued == 0 { continue }
 			pump_queue(c, key, &s.waiting[p])
 		}

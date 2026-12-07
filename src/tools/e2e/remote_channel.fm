@@ -159,11 +159,22 @@ what_a_client_reads_over_the_channel :: proc(t: ^testing.T) {
 	testing.expectf(t, st.pid == who.pid && st.cpu_time_ms > 0 && st.threads > 1 && st.handles > 0 && st.uptime_ms > 0 && st.working_set_bytes > 0, "the numbers of the process: pid={} cpu={} threads={} handles={} uptime={} ws={}", st.pid, st.cpu_time_ms, st.threads, st.handles, st.uptime_ms, st.working_set_bytes)
 	testing.expect_value(t, api.wait_quiet(s), api.Error.None)
 
-	// what a process is doing, read from outside and named with its PDB: what `quit` prints for a Wren that does not end
+	// what a process is doing, read from outside and named with its COFF symbols or PDB: what `quit` prints for a Wren that does not end
 	// (a release has no PDB: its frames are offsets in wren.exe, which wrentool crash-symbolize names from the map)
 	stacks, read := api.process_stacks(who.pid)
 	named := os.exists(fmt.temp("{}.pdb", strings.trim_suffix(e2e.wren_exe(), ".exe")))
-	testing.expectf(t, read && strings.contains(stacks, fmt.temp("process {}, running", who.pid)) && strings.contains(stacks, named ? "browser::" : "wren.exe+0x"), "the stacks name the frames of the browser (PDB beside it: {}): {:q}", named, stacks)
+	has_browser_frame := false
+	for line in (strings.split_lines(stacks, context.temp_allocator) or_else nil) {
+		idx := strings.index_string(line, "[wren.exe+0x")
+		if idx < 0 { continue }
+		if !named { has_browser_frame = true; break }
+		prefix := line[:idx]
+		if strings.contains(prefix, "+0x") && !strings.contains(prefix, "+0xFFFFFFFF") {
+			has_browser_frame = true
+			break
+		}
+	}
+	testing.expectf(t, read && strings.contains(stacks, fmt.temp("process {}, running", who.pid)) && has_browser_frame, "the stacks name the frames of the browser (PDB beside it: {}): {:q}", named, stacks)
 	testing.expect_value(t, e2e.quit(p), 0)
 	testing.expect(t, !os.exists(fmt.temp("{}/remote.json", profile)), "remote.json goes with the channel")
 }

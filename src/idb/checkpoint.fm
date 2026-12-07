@@ -130,6 +130,11 @@ sec_add :: proc(sw: ^Sec_Writer, key: []byte, vlen: u32, voff: i64, ikeys: []Ind
 sec_finish :: proc(sw: ^Sec_Writer) -> []byte {
 	sec_flush(sw)
 	collections.destroy(&sw.blk)
+	if sw.out.count == 0 {
+		// Return nil instead of a zero-length non-nil slice so memory.free does not skip freeing the reserved buffer.
+		collections.destroy(&sw.out)
+		return nil
+	}
 	return collections.to_slice(&sw.out)
 }
 
