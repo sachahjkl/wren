@@ -44,7 +44,7 @@ menu_of :: proc(pid: int) -> win.HWND {
 		win.GetWindowThreadProcessId(h, &owner)
 		if owner != f.pid || !win.IsWindowVisible(h) { return true }
 		class: [CLASS_BUFFER]u16
-		n := win.GetClassNameW(h, &class[0], CLASS_BUFFER)
+		n := win.GetClassNameW(h, win.wstring(&class[0]), CLASS_BUFFER)
 		want := []u16{'#', '3', '2', '7', '6', '8'}   // (the class of a menu)
 		if int(n) != len(want) { return true }
 		for c, i in want { if class[i] != c { return true } }

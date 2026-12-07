@@ -41,7 +41,7 @@ on_own_desktop :: proc(code: ^int, temp: string) -> bool {
 
 	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW), dwFlags = win.STARTF_USESTDHANDLES, hStdOutput = file, hStdError = file}
 	where_ := fmt.temp("WinSta0\\{}", name)
-	si.lpDesktop = (^u16)(win.utf8_to_wstring(where_, context.temp_allocator))
+	si.lpDesktop = win.utf8_to_wstring(where_, context.temp_allocator)
 	exe_path, _ := os.executable_path(context.temp_allocator)
 	line := strings.builder_make(0, context.temp_allocator)
 	quote_argument(&line, exe_path)

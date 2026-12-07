@@ -156,7 +156,7 @@ has_a_window :: proc(pid: int) -> bool {
 		if owner != f.pid { return true }
 		// (a program window, of the toolkit's class: every process also has the crash package's hidden window, from the start)
 		class: [64]u16
-		n := int(win.GetClassNameW(h, &class[0], len(class)))
+		n := int(win.GetClassNameW(h, win.wstring(&class[0]), len(class)))
 		if n != len(TOOLKIT_WINDOW_CLASS) { return true }
 		want := TOOLKIT_WINDOW_CLASS
 		for i in 0 ..< n { if class[i] != u16(want[i]) { return true } }   // (ASCII: no context here to convert)
