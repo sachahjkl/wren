@@ -76,7 +76,7 @@ write_stderr :: proc(text: string) {
 @(private = "file")
 run :: proc() -> int {
 	buf: [win.MAX_PATH_WIDE]u16
-	n := win.GetModuleFileNameW(nil, raw_data(buf[:]), win.DWORD(len(buf)))
+	n := win.GetModuleFileNameW(nil, win.wstring(raw_data(buf[:])), win.DWORD(len(buf)))
 	if n == 0 || int(n) >= len(buf) { fail("cannot tell where it is"); return EXIT_NOT_FOUND }
 	self, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	target, ok := target_of(self)
