@@ -128,7 +128,7 @@ get :: proc(t: ^testing.T, c: ^net.Client, u: string, method: string = "", heade
 }
 
 @(private = "file")
-has_first_byte :: proc(r: ^Result) -> bool { return len(r.body) > 0 }
+has_first_byte :: proc(r: ^Result) -> bool { return r.body.count > 0 }
 
 @(private = "file")
 header_of :: proc(block, name: string) -> string {
@@ -191,7 +191,7 @@ net_gzip :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	r := get(t, &world.client, at("http", HTTP, "/gzip"))
-	testing.expectf(t, len(r.body) == GZIP_BYTES && strings.has_prefix(text_of(r), "compressible "), "gzip decoded ({} bytes)", len(r.body))
+	testing.expectf(t, r.body.count == GZIP_BYTES && strings.has_prefix(text_of(r), "compressible "), "gzip decoded ({} bytes)", r.body.count)
 	testing.expect(t, header_of(r.headers, "content-encoding") == "", "the decoded body's head has no Content-Encoding (as WinHTTP's)")
 }
 
@@ -202,10 +202,10 @@ net_large_bodies :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	r := get(t, &world.client, at("http", HTTP, fmt.temp("/big?mb={}", STREAMED_MB)))
-	testing.expectf(t, !r.failed && len(r.body) == STREAMED_MB << 20, "16 MB streamed ({} bytes, {} chunks)", len(r.body), r.chunks)
+	testing.expectf(t, !r.failed && r.body.count == STREAMED_MB << 20, "16 MB streamed ({} bytes, {} chunks)", r.body.count, r.chunks)
 	testing.expectf(t, r.biggest <= world.client.settings.read_chunk && r.chunks > 1, "chunks of at most network.read_chunk_bytes ({})", r.biggest)
 	r2 := get(t, &world.client, at("http", HTTP, fmt.temp("/big?mb={}", CAPPED_MB)), max_body = BODY_CAP)
-	testing.expectf(t, r2.failed && r2.error == net.ERROR_BODY_TOO_LARGE && len(r2.body) <= BODY_CAP, "a body over max_body fails ({}, {} bytes)", r2.error, len(r2.body))
+	testing.expectf(t, r2.failed && r2.error == net.ERROR_BODY_TOO_LARGE && r2.body.count <= BODY_CAP, "a body over max_body fails ({}, {} bytes)", r2.error, r2.body.count)
 }
 
 @(test)
@@ -223,7 +223,7 @@ net_cancelling_a_slow_body :: proc(t: ^testing.T) {
 	// another slow body gets a byte of a later tick of the server: the cancelled one would have had its own by then
 	other := result_make(t)
 	oh := net.fetch(&world.client, {url = slow, on_event = on_event, user = other})
-	wait_until(t, "a later tick of the server", other, proc(r: ^Result) -> bool { return len(r.body) >= SLOW_BYTES_THAT_TAKE_A_SERVER_TICK })
+	wait_until(t, "a later tick of the server", other, proc(r: ^Result) -> bool { return r.body.count >= SLOW_BYTES_THAT_TAKE_A_SERVER_TICK })
 	net.cancel(&world.client, oh)
 	testing.expectf(t, r.events_after_cancel == 0 && net.in_flight(&world.client) == 0, "no event after the cancel ({}), nothing in flight", r.events_after_cancel)
 }
@@ -253,9 +253,9 @@ net_transport_failures :: proc(t: ^testing.T) {
 	testing.expectf(t, r2.failed && r2.error == ERROR_NAME_NOT_RESOLVED, "a name that does not resolve: 12007 ({})", r2.error)
 	r3 := get(t, &world.client, at("http", HTTP, "/cut"))
 	if world.client.settings.backend == .Rust {
-		testing.expectf(t, r3.failed && r3.error == ERROR_CONNECTION_ABORTED, "a body cut short: 12030 ({}, after {} bytes)", r3.error, len(r3.body))
+		testing.expectf(t, r3.failed && r3.error == ERROR_CONNECTION_ABORTED, "a body cut short: 12030 ({}, after {} bytes)", r3.error, r3.body.count)
 	} else {
-		testing.expectf(t, !r3.failed && len(r3.body) == BYTES_BEFORE_THE_CUT, "WinHTTP takes a body cut short for a complete one (failed {}, {} bytes)", r3.failed, len(r3.body))
+		testing.expectf(t, !r3.failed && r3.body.count == BYTES_BEFORE_THE_CUT, "WinHTTP takes a body cut short for a complete one (failed {}, {} bytes)", r3.failed, r3.body.count)
 	}
 	r4 := get(t, &world.client, at("http", HTTP, "/garbage"))
 	testing.expectf(t, r4.failed && r4.error == ERROR_INVALID_SERVER_RESPONSE, "an answer that is not HTTP: 12152 ({})", r4.error)
@@ -325,7 +325,7 @@ net_http_2_then_http_3_learnt_from_alt_svc :: proc(t: ^testing.T) {
 	testing.expectf(t, !r.failed && r.status == 200 && r.protocol == HTTP_2 && strings.has_prefix(r.headers, "HTTP/2 200"), "HTTP/2 over TLS ({}, protocol {})", r.error, r.protocol)
 	testing.expect(t, r.timing.connect_end >= r.timing.connect_start && r.timing.connect_start >= 0, "a new connection has its connect step")
 	r2 := get(t, &tls, at("https", HTTPS_H2_H3, fmt.temp("/big?mb={}", OVER_H3_MB)))
-	testing.expectf(t, !r2.failed && r2.protocol == HTTP_3 && len(r2.body) == OVER_H3_MB << 20, "then HTTP/3, learnt from Alt-Svc (protocol {}, {} bytes)", r2.protocol, len(r2.body))
+	testing.expectf(t, !r2.failed && r2.protocol == HTTP_3 && r2.body.count == OVER_H3_MB << 20, "then HTTP/3, learnt from Alt-Svc (protocol {}, {} bytes)", r2.protocol, r2.body.count)
 	r3 := get(t, &tls, at("https", HTTPS_H2_H3, "/echo"), "POST", "X-Test: h3", "abc")
 	testing.expectf(t, r3.protocol == HTTP_3 && text_of(r3) == `POST 3 bytes, X-Test="h3"`, "a POST over HTTP/3 ({:q})", text_of(r3))
 }

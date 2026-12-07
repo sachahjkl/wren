@@ -127,9 +127,9 @@ said :: proc(pr: ^Probe, text: string) -> bool { return testhost.noted(&pr.secti
 // Runs `probe` in the page: its checks go to the section; one that reports nothing is a failure.
 @(private = "file")
 probe_checks :: proc(pr: ^Probe, probe: string, what: string, loc := #caller_location) {
-	before := pr.section.checks + len(pr.section.failures)
+	before := pr.section.checks + pr.section.failures.count
 	page.js_run(pr.p, transmute([]byte)probe, "probe.js")
-	reported := pr.section.checks + len(pr.section.failures) - before
+	reported := pr.section.checks + pr.section.failures.count - before
 	check(pr, reported > 0, fmt.temp("{}: the probe reported nothing", what), loc)
 	testhost.flush(&pr.section, pr.t, loc)
 }
@@ -273,7 +273,7 @@ touch_page :: proc(t: ^testing.T, all: ^testhost.Section, on: bool) {
 
 @(private = "file")
 events_of :: proc(pr: ^Probe) -> string {
-	from := len(pr.section.notes)
+	from := pr.section.notes.count
 	run(pr, "report()")
 	for l in collections.to_slice(&pr.section.notes)[from:] { if strings.has_prefix(l, EVENTS_PREFIX) { return l[len(EVENTS_PREFIX):] } }
 	return ""
@@ -284,7 +284,7 @@ Value_Wait :: struct { pr: ^Probe, from: int, value: string }
 
 @(private = "file")
 wait_value :: proc(pr: ^Probe, expr: string) -> string {
-	w := Value_Wait{pr = pr, from = len(pr.section.notes), value = "(no value)"}
+	w := Value_Wait{pr = pr, from = pr.section.notes.count, value = "(no value)"}
 	run(pr, (strings.concatenate([]string{`Promise.resolve(`, expr, `).then((v) => wrenTest.note("VALUE " + v), (e) => wrenTest.note("VALUE error " + e))`}, context.temp_allocator) or_else ""))
 	wait_until(pr.t, expr, &w, proc(w: ^Value_Wait) -> bool {
 		for l in collections.to_slice(&w.pr.section.notes)[w.from:] { if strings.has_prefix(l, VALUE_PREFIX) { w.value = l[len(VALUE_PREFIX):]; return true } }
@@ -665,7 +665,7 @@ fullscreen_checks :: proc(pr: ^Probe) {
 	page.the_pages.fullscreen_embedder.deferred = false
 
 	// the window's "resize": once per frame whose viewport differs from the last one
-	from := len(pr.section.notes)
+	from := pr.section.notes.count
 	run(pr, `window.addEventListener("resize", () => wrenTest.note("RESIZE " + innerWidth))`)
 	now := now_ms()
 	page.run_animation_frames(p, now)

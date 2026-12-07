@@ -135,7 +135,7 @@ page_microtasks_promises_buffers :: proc(t: ^testing.T) {
 	page.call_export(p, inst, "async_probe")
 	wait_attrs(pr, "data-async")
 	check(pr, attr(p, app, "data-async") == "sync m1 m2 ok42 ko-7 m3 all-ok ", fmt.temp("microtask and promise ordering (got {:q})", attr(p, app, "data-async")))
-	check(pr, len(p.objects.microtasks) == 0, "microtask queue drained")
+	check(pr, p.objects.microtasks.count == 0, "microtask queue drained")
 	b, bres := wasm.call_i32(inst, "buffer_probe")
 	check(pr, bres == .Ok && b == 1, fmt.temp("buffers: create, slice, read, write, release ({})", b))
 	check(pr, p.held == 0, "buffer memory returned to the page budget")
@@ -188,7 +188,7 @@ page_closing_with_work_in_flight :: proc(t: ^testing.T) {
 	defer end()
 	serve(t)
 	timers := world.loop.timers.count
-	children := len(world.process.children)
+	children := world.process.children.count
 	pr, inst, ok := open(t, "closing", ADDRESS)
 	if !ok { return }
 	wasm.call_raw(inst, "wb_main")   // a second run: more requests and a timer
@@ -196,7 +196,7 @@ page_closing_with_work_in_flight :: proc(t: ^testing.T) {
 	close_page(pr, min_checks = 2)
 	testing.expect(t, fetch.in_flight(&world.loader) == 0 && net.in_flight(&world.client) == 0, "closing the page cancelled its requests")
 	testing.expect_value(t, world.loop.timers.count, timers)
-	testing.expect(t, wait_until(t, "the page's scope to leave", Children{children}, proc(c: Children) -> bool { return len(world.process.children) == c.want }), "page scope detached from its parent")
+	testing.expect(t, wait_until(t, "the page's scope to leave", Children{children}, proc(c: Children) -> bool { return world.process.children.count == c.want }), "page scope detached from its parent")
 }
 
 // The site's "Write a page" example, as written there: fetch a text from Wasm, show it.
@@ -270,8 +270,8 @@ page_security_headers_and_meta :: proc(t: ^testing.T) {
 	pr := page_make(t, "security", SECURE_ADDRESS)
 	p := pr.p
 	page.apply_response_headers(p, {"default-src 'self'"}, {"img-src 'none'"}, "no-referrer")
-	check(pr, len(p.env.policies.policies) == POLICIES_OF_HEADERS && p.env.referrer_policy == .No_Referrer, "response headers feed the environment")
+	check(pr, p.env.policies.policies.count == POLICIES_OF_HEADERS && p.env.referrer_policy == .No_Referrer, "response headers feed the environment")
 	page.load_html(p, transmute([]byte)string(META))
-	check(pr, len(p.env.policies.policies) == POLICIES_WITH_META && p.env.referrer_policy == .Origin, "<meta> policies are applied")
+	check(pr, p.env.policies.policies.count == POLICIES_WITH_META && p.env.referrer_policy == .Origin, "<meta> policies are applied")
 	close_page(pr, min_checks = 2)
 }

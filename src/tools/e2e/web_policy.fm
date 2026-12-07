@@ -214,7 +214,7 @@ policy_cors :: proc(t: ^testing.T) {
 	expect(t, http.has_header(r.headers, "content-type"), "safelisted response headers are visible")
 
 	r = get(t, testenv.url(B + "/cors/none"), doc, .No_Cors)
-	expect(t, !r.failed && r.type == .Opaque && r.status == 0 && len(r.headers.list) == 0 && !r.usable, "no-cors cross-origin is opaque")
+	expect(t, !r.failed && r.type == .Opaque && r.status == 0 && r.headers.list.count == 0 && !r.usable, "no-cors cross-origin is opaque")
 	r = get(t, testenv.url(B + "/cors/none"), doc, .Same_Origin)
 	expect(t, r.failed && r.error == .Blocked_Same_Origin, "same-origin mode refuses cross-origin")
 	r = get(t, testenv.url(C + "/cors/open"), env(t, testenv.url(B + "/p")))

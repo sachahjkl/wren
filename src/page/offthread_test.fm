@@ -122,7 +122,7 @@ document_parsed_in_the_background_is_identical_to_the_synchronous_parse :: proc(
 	// the large <style> was parsed with the document; the computed styles are the same
 	sa := styles(a, 800, 600, 1)
 	sb := styles(b, 800, 600, 1)
-	testing.expect_value(t, b.engine.sheets.count, len(a.engine.sheets))
+	testing.expect_value(t, b.engine.sheets.count, a.engine.sheets.count)
 	testing.expect_value(t, b.engine.rule_count, a.engine.rule_count)
 	same := true
 	for i in 0 ..< 2000 {
@@ -256,8 +256,8 @@ stylesheet_parsed_in_the_background_is_identical :: proc(t: ^testing.T) {
 	style.engine_rebuild(e1)
 	style.engine_rebuild(e2)
 	testing.expect_value(t, e2.rule_count, e1.rule_count)
-	testing.expect_value(t, e2.layers.count, len(e1.layers))
-	testing.expect_value(t, e2.keyframes.count, len(e1.keyframes))
+	testing.expect_value(t, e2.layers.count, e1.layers.count)
+	testing.expect_value(t, e2.keyframes.count, e1.keyframes.count)
 	p1 := style.engine_take_pending_imports(e1)
 	p2 := style.engine_take_pending_imports(e2)
 	testing.expect(t, len(p1) == 1 && len(p2) == 1 && p1[0].url == p2[0].url, "the same @import to fetch")

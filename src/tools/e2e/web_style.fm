@@ -128,8 +128,8 @@ style_transitions_and_animations :: proc(t: ^testing.T) {
 	check(pr, kinds[.Transition_Run] == 1 && kinds[.Transition_Start] == 1 && kinds[.Transition_End] == 1, "transitionrun, transitionstart, transitionend queued")
 	check(pr, kinds[.Animation_Start] == 1 && kinds[.Animation_End] == 1, "animationstart and animationend queued")
 	check(pr, p.anim.flush_timer != base.NIL_HANDLE, "they are dispatched on the next turn of the loop")
-	wait_until(t, "the events' dispatch", p, proc(p: ^page.Page) -> bool { return len(p.anim.pending) == 0 })
-	check(pr, len(p.anim.pending) == 0 && p.dp.events.count == 0, "events dispatched and freed")
+	wait_until(t, "the events' dispatch", p, proc(p: ^page.Page) -> bool { return p.anim.pending.count == 0 })
+	check(pr, p.anim.pending.count == 0 && p.dp.events.count == 0, "events dispatched and freed")
 	close_page(pr, min_checks = 13)
 	testing.expect_value(t, world.loop.timers.count, timers)
 }

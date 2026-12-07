@@ -220,7 +220,7 @@ load_stuck :: proc(w: ^Setup, d: ^Doc, loc := #caller_location) {
 	queued := 0
 	for e in collections.to_slice(&world.loop.queue) { if e.handle == s.pump.resume { queued += 1 } }
 	testing.expectf(w.t, false, "its pump: {}, timer alive {}, due in {} ns, {} entries of {} in the queue, virtual clock {}, slice {}, ran {}, turns {}", int(s.pump.state), timer != nil, timer != nil ? timer.deadline - host.now_ns(&world.loop) : 0, queued, world.loop.queue.count, world.loop.virtual != nil, world.settings.js_load.pump_slice_ms, s.pump.ran_ms, ps.paint_turns, loc = loc)
-	testing.expectf(w.t, false, "the load stands at: loader held {}, phase {}, parser at {} of {}, a script pending {}, fetches {}, log {:q}", world.loader.hold, int(s.phase), ps.next, len(ps.queue), ps.pending != nil, len(s.fetches), log_text(d), loc = loc)
+	testing.expectf(w.t, false, "the load stands at: loader held {}, phase {}, parser at {} of {}, a script pending {}, fetches {}, log {:q}", world.loader.hold, int(s.phase), ps.next, ps.queue.count, ps.pending != nil, s.fetches.count, log_text(d), loc = loc)
 }
 
 @(private = "file")

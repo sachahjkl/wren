@@ -561,9 +561,9 @@ jsweb_a_skip_that_is_not_true_of_the_machine_fails_the_section :: proc(t: ^testi
 	verdict, _ := adapter_probe()
 	problems, true_skips := testhost.judge(&pr.section, tests = WEBGL_SKIP_TESTS, verify_skip = verify_skip)
 	if verdict == .Absent {
-		testing.expect_value(t, len(true_skips), 1)   // (this machine really has none: reported and counted)
+		testing.expect_value(t, true_skips.count, 1)   // (this machine really has none: reported and counted)
 	} else {
-		testing.expect_value(t, len(true_skips), 0)
+		testing.expect_value(t, true_skips.count, 0)
 		problems_slice := collections.to_slice(&problems)
 		testing.expectf(t, len(problems_slice) == 1 && strings.contains(problems_slice[0], "not what this machine says"), "{}", strings.join(problems_slice, ", ", context.temp_allocator) or_else "")
 	}

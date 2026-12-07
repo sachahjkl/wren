@@ -110,7 +110,7 @@ call1 :: proc(tab: ^Tab, name: cstring, a: int, b: int = 0) -> i32 {
 }
 
 @(private = "file")
-hosts :: proc(tab: ^Tab) -> int { return len(tab.pr.p.workers.hosts) }
+hosts :: proc(tab: ^Tab) -> int { return tab.pr.p.workers.hosts.count }
 
 @(private = "file")
 Wait_Hosts :: struct { tab: ^Tab, want: int }

@@ -857,6 +857,6 @@ bench("title (reflected attribute)", n => { let s; for (let i = 0; i < n; i++) s
 bench("getAttribute('title')", n => { let s; for (let i = 0; i < n; i++) s = a.getAttribute("title"); });
 bench("document.body", n => { let s; for (let i = 0; i < n; i++) s = document.body; });
 </script></body>`)
-	check(pr, len(pr.section.measures) == BENCHES, "every benchmark ran")
+	check(pr, pr.section.measures.count == BENCHES, "every benchmark ran")
 	close_page(pr, min_checks = 1)
 }

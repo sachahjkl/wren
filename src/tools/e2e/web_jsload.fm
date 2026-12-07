@@ -1586,10 +1586,10 @@ window.n = 0; const go = () => requestAnimationFrame(ts => {{ log("raf " + (++n)
 	total: f64
 	frames := 0
 	for _ in 0 ..< RAF_TRIES {
-		before := len(pr.section.notes)
+		before := pr.section.notes.count
 		start := time.monotonic_now()
 		page.run_animation_frames(pr.p, f64(host.now_ns(&world.loop)) / 1e6)
-		if len(pr.section.notes) > before { total += time.duration_microseconds(time.monotonic_since(start)); frames += 1 }
+		if pr.section.notes.count > before { total += time.duration_microseconds(time.monotonic_since(start)); frames += 1 }
 		host.loop_wait(&world.loop, 0)
 		if noted(pr, last) { break }
 	}
