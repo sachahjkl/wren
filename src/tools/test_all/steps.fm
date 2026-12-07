@@ -528,7 +528,7 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 		collections.append(&t, Step{name = fmt.to_string("graphics toolkit pixel tests: {} (WARP)", (strings.join(group, ",", context.allocator) or_else "")), actions = collections.to_slice(&actions), marks = {.Run_All}, weight = 20})
 	}
 	collections.append(&t, Step{name = "graphics toolkit color glyph tests again with the COLR interpreter instead of Direct2D (COLR v0 / v1: gradients, paint trees, text color, async, pictures)", actions = toolkit_suite_actions("color_glyphs", exe("build/toolkit_color_glyphs_builtin_test"), {"COLR_ENGINE=builtin"})})
-	toolkit_one := ONE_THREAD_DEFINES
+	toolkit_one := []string{"TRAME_TEST_THREADS=1"}
 	collections.append(&t, Step{name = "graphics toolkit keyboard tests (menus, lists, line edit history, wrapped text; no window)", actions = toolkit_suite_actions("keyboard", exe("build/toolkit_keyboard_test"), toolkit_one)})
 	collections.append(&t, Step{name = "graphics toolkit window chrome tests (title bar hit test and regions, virtual list, wrap cache, scroll curve; no window)", actions = toolkit_suite_actions("chrome", exe("build/toolkit_chrome_test"), toolkit_one)})
 	collections.append(&t, Step{name = "graphics toolkit cursor tests (CSS names, system or drawn, drawn shapes, custom cursors; a hidden window, never shown)", actions = toolkit_suite_actions("cursors", exe("build/toolkit_cursors_test"), toolkit_one)})
