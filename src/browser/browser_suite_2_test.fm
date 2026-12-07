@@ -23,6 +23,7 @@
 #import "wb:page"
 #import "wb:style"
 config :: #import "trame:config"
+filepath :: #import "std:path"
 fmt :: #import "std:format"
 lay :: #import "wb:layout"
 
@@ -124,15 +125,61 @@ download_names :: proc(t: ^testing.T) {
 
 @(test)
 download_unique_names :: proc(t: ^testing.T) {
-	test_app(t)
-	taken :: proc(name: string, user: rawptr) -> bool {
-		for n in (^[]string)(user)^ { if n == name { return true } }
-		return false
+	app := app_make()
+	defer app_free(app)
+	app_prefs_init(app)
+	app_settings_read(app)
+	app_loop_init(app)
+	app_pools_init(app, 2)
+	downloads_init(app)
+	defer downloads_shutdown(app)
+
+	dir := (strings.concatenate([]string{"build/tmp/dl_unique_test_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
+	_ = os.make_directory_all(dir)
+	defer base.remove_tree(dir)
+
+	// Pre-populate collisions so atomic creation must pick the next free numbered name.
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/a.txt"}, context.temp_allocator) or_else ""), transmute([]byte)string("orig-a"))
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/a (2).txt"}, context.temp_allocator) or_else ""), transmute([]byte)string("orig-a2"))
+	_ = os.write_entire_file((strings.concatenate([]string{dir, "/b"}, context.temp_allocator) or_else ""), transmute([]byte)string("orig-b"))
+
+	save_one :: proc(app: ^App, dir, name, body: string) -> ^Download {
+		d := (memory.new(Download, context.allocator) or_else nil)
+		app.dls.ids += 1
+		d.app, d.id, d.total = app, app.dls.ids, i64(len(body))
+		d.name = (strings.clone(name, context.allocator) or_else "")
+		d.dir = (strings.clone(dir, context.allocator) or_else "")
+		collections.append(&app.dls.list, d)
+		download_open_start(app, d)
+		collections.append_slice(&d.pending, transmute([]byte)body)
+		d.received = i64(len(body))
+		download_to(d, .Flushing)
+		download_advance(d)
+		return d
 	}
-	existing := []string{"a.txt", "a (1).txt", "b"}
-	testing.expect_value(t, unique_file_name("a.txt", taken, &existing), "a (2).txt")
-	testing.expect_value(t, unique_file_name("b", taken, &existing), "b (1)")
-	testing.expect_value(t, unique_file_name("c.txt", taken, &existing), "c.txt")
+
+	d1 := save_one(app, dir, "a.txt", "third-a")
+	d2 := save_one(app, dir, "b", "second-b")
+	d3 := save_one(app, dir, "c.txt", "first-c")
+	d4 := save_one(app, dir, "dup.bin", "dup-one")
+	d5 := save_one(app, dir, "dup.bin", "dup-two")
+	host.blocking_settle(&app.blocking)
+
+	testing.expect_value(t, d1.state, Download_State.Done)
+	testing.expect_value(t, filepath.base_name(d1.path), "a (3).txt")
+	testing.expect_value(t, d2.state, Download_State.Done)
+	testing.expect_value(t, filepath.base_name(d2.path), "b (2)")
+	testing.expect_value(t, d3.state, Download_State.Done)
+	testing.expect_value(t, filepath.base_name(d3.path), "c.txt")
+	testing.expect_value(t, d4.state, Download_State.Done)
+	testing.expect_value(t, d5.state, Download_State.Done)
+	testing.expect(t, d4.path != d5.path, "concurrent downloads with the same name must get distinct paths")
+	if got, err := os.read_entire_file((strings.concatenate([]string{dir, "/a.txt"}, context.temp_allocator) or_else ""), context.temp_allocator); testing.expect(t, err == .None) {
+		testing.expect_value(t, string(got), "orig-a")
+	}
+	if got, err := os.read_entire_file(d1.path, context.temp_allocator); testing.expect(t, err == .None) {
+		testing.expect_value(t, string(got), "third-a")
+	}
 }
 
 // What a navigation's answer becomes.

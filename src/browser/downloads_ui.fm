@@ -489,7 +489,7 @@ downloads_page :: proc(app: ^App, t: ^Tab) {
 				if ui.tags("weak") {
 					ui.next({width = ui.text_size(em * 0.4), height = ui.px(ui.dense(em * 2))})
 					summary := fmt.temp(app.dls.list.count == 1 ? "{} download" : "{} downloads", app.dls.list.count)
-					if active > 0 { summary = fmt.temp("{} in progress{}", active, speed > 0 ? fmt.temp(" \u00b7 {}/s", timefmt.size(i64(speed))) : "") }
+					if active > 0 { summary = fmt.temp("{} in progress{}", active, speed > 0 ? fmt.temp(" \u00b7 {}", timefmt.rate(speed)) : "") }
 					ui.label(fmt.temp("{}###dl_count", summary))
 				}
 				ui.space(ui.PAGE_MARGIN)
@@ -735,7 +735,7 @@ downloads_button :: proc(app: ^App, t: ^Tab) {
 	if !open {
 		text := "Downloads (Ctrl+J)"
 		if active > 0 {
-			text = known ? fmt.temp("{} downloading, {} %{}", active, int(frac * 100), speed > 0 ? fmt.temp(" \u00b7 {}/s", timefmt.size(i64(speed))) : "") : fmt.temp("{} downloading", active)
+			text = known ? fmt.temp("{} downloading, {} %{}", active, int(frac * 100), speed > 0 ? fmt.temp(" \u00b7 {}", timefmt.rate(speed)) : "") : fmt.temp("{} downloading", active)
 		}
 		tip(sig, text)
 	}

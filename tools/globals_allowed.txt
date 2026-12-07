@@ -119,8 +119,6 @@ browser/devtools_net_preview.fm HEADING_SCALE const  # a table
 browser/devtools_net_throttle.fm NET_BUILTIN const  # a table
 browser/devtools_performance.fm perf_names const  # a table
 browser/devtools_styles.fm ELEMENTS_PREFS const  # a table
-browser/devtools_syntax.fm JS_KEYWORDS const  # a table
-browser/devtools_syntax.fm JS_ATOMS const  # a table
 browser/dnd_image.fm DND_IMAGE_PREFS const  # a table
 browser/dnd_shell.fm DND_PREFS const  # a table
 browser/download.fm DOWNLOAD_PREFS const  # a table

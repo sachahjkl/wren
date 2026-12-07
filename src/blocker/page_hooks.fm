@@ -1,6 +1,6 @@
 #module blocker
 
-#import "std:encoding/json"
+tk_json :: #import "trame:json"
 fmt :: #import "std:format"
 #import "std:os"
 time :: #import "std:temporal"
@@ -472,9 +472,7 @@ json_rules :: proc(sb: ^strings.Builder, rules: [][]string) {
 		strings.builder_write_byte(sb, '[')
 		for a, j in r {
 			if j > 0 { strings.builder_write_byte(sb, ',') }
-			// JSON string (the JSON encoder escapes quotes, control characters and U+2028)
-			data, err := (proc(_s: string, _a: Allocator) -> ([]u8, json.Parse_Error) { _b := strings.builder_make(0, _a); strings.builder_write_byte(&_b, '"'); for _i := 0; _i < len(_s); _i += 1 { _c := _s[_i]; switch _c { case '"': strings.builder_write_string(&_b, "\\\""); case '\\': strings.builder_write_string(&_b, "\\\\"); case '\n': strings.builder_write_string(&_b, "\\n"); case '\r': strings.builder_write_string(&_b, "\\r"); case '\t': strings.builder_write_string(&_b, "\\t"); case: if _c < 0x20 { strings.builder_write_string(&_b, fmt.to_string("\\u{:04x}", int(_c), allocator = _a)) } else { strings.builder_write_byte(&_b, _c) } } }; strings.builder_write_byte(&_b, '"'); return transmute([]u8)strings.to_string(&_b), json.Parse_Error{} })(a, context.temp_allocator)
-			if err.kind == .None { strings.builder_write_string(sb, string(data)) } else { strings.builder_write_string(sb, "\"\"") }
+			tk_json.quote_into(sb, a)
 		}
 		strings.builder_write_byte(sb, ']')
 	}

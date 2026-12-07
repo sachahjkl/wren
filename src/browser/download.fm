@@ -255,18 +255,6 @@ extension_of_mime :: proc(mime: string) -> string {
 	return ""
 }
 
-// "name (1).ext", "name (2).ext"... the first that `taken` says is free (`name` itself first).
-unique_file_name :: proc(name: string, taken: proc(name: string, user: rawptr) -> bool, user: rawptr, allocator: Allocator = context.temp_allocator) -> string {
-	if !taken(name, user) { return (strings.clone(name, allocator) or_else "") }
-	ext := filepath.extension(name)
-	stem := name[:len(name) - len(ext)]
-	for i in 1 ..< 10_000 {
-		c := fmt.temp("{} ({}){}", stem, i, ext)
-		if !taken(c, user) { return (strings.clone(c, allocator) or_else "") }
-	}
-	return (strings.clone(name, allocator) or_else "")
-}
-
 // An image opened as a document: the image alone, centred on a dark background and fitted to the window, as in
 // Chrome (the page loads it again through the image cache). Once decoded it is a viewer: zoom, pan, rotation
 // (page/image_document.odin, its input: image_document_shell.odin).
@@ -534,19 +522,10 @@ download_open_start :: proc(app: ^App, d: ^Download) {
 download_open_work :: proc(data: rawptr) {
 	j := (^Open_Job)(data)
 	pa := base.process_allocator()
-	for i in 0 ..< 1000 {
-		base_name := i == 0 ? j.name : fmt.temp("{} ({})", j.name, i)
-		path := fsx.path_join(j.dir, (strings.concatenate([]string{base_name, j.suffix}, context.temp_allocator) or_else ""))
-		// O_EXCL: the open fails when the name is taken (CREATE_NEW), so a name free when it opens stays this download's.
-		// A taken name is tried again under the next number; any other failure (an unwritable folder) stops at once, which
-		// os.exists distinguishes without inspecting a platform-specific error code.
-		h, err := os.open(path, os.File_Flags{.Write} | os.File_Flags{.Create} | os.File_Flags{.Excl})
-		if err == .None {
-			j.handle = h
-			j.temp = (strings.clone(path, pa) or_else "")
-			return
-		}
-		if !os.exists(path) { return }
+	temp_name := (strings.concatenate([]string{j.name, j.suffix}, context.temp_allocator) or_else "")
+	if h, path, ok := fsx.create_unique(j.dir, temp_name, allocator = pa); ok {
+		j.handle = h
+		j.temp = path
 	}
 }
 
@@ -833,12 +812,22 @@ download_move_work :: proc(data: rawptr) {
 			return
 		}
 	}
+	reserved := false
 	if j.path == "" {
-		taken :: proc(name: string, user: rawptr) -> bool { return os.exists(fsx.path_join((^string)(user)^, name)) }
-		memory.free(j.path, pa)
-		j.path = fsx.path_join(j.dir, unique_file_name(j.name, taken, &j.dir), allocator = pa)
+		// Reserve the next free numbered name atomically (O_EXCL / CREATE_NEW) so two downloads never race on the same path.
+		f, path, ok := fsx.create_unique(j.dir, j.name, allocator = pa)
+		if !ok {
+			j.error = fmt.to_string("cannot create {} in {}", j.name, j.dir, allocator = pa)
+			return
+		}
+		_ = os.close(f)
+		j.path = path
+		reserved = true
 	}
-	if ok, why := download_move(j.temp, j.path); !ok { j.error = fmt.to_string("cannot move it to {} ({})", j.path, why, allocator = pa) }
+	if ok, why := download_move(j.temp, j.path); !ok {
+		if reserved { _ = fsx.delete_file(j.path) }
+		j.error = fmt.to_string("cannot move it to {} ({})", j.path, why, allocator = pa)
+	}
 }
 
 @(private = "file")
