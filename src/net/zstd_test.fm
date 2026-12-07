@@ -1,0 +1,198 @@
+#module wren_net
+
+#import "std:collections"
+#import "std:compress/zstd"
+#import "std:memory"
+#import "std:strings"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+zstd_accept_encoding_header :: proc(t: ^testing.T) {
+	empty := ensure_accept_encoding("", context.temp_allocator)
+	testing.expect_value(t, empty, "Accept-Encoding: gzip, deflate, br, zstd")
+
+	with_other := ensure_accept_encoding("Accept: text/html\r\n", context.temp_allocator)
+	testing.expect_value(t, with_other, "Accept: text/html\r\nAccept-Encoding: gzip, deflate, br, zstd")
+
+	custom := ensure_accept_encoding("Accept: */*\r\nAccept-Encoding: identity", context.temp_allocator)
+	testing.expect_value(t, custom, "Accept: */*\r\nAccept-Encoding: identity")
+}
+
+@(test)
+zstd_header_detection_and_stripping :: proc(t: ^testing.T) {
+	head := "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: ZSTD \r\nContent-Length: 42\r\nX-Test: 1\r\n\r\n"
+	testing.expect(t, content_encoding_is_zstd(head), "case-insensitive trimmed zstd matches")
+
+	stripped := strip_content_encoding_headers(head, context.temp_allocator)
+	testing.expect_value(t, stripped, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Test: 1\r\n\r\n")
+
+	testing.expect(t, !content_encoding_is_zstd("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n"))
+	testing.expect(t, !content_encoding_is_zstd("HTTP/1.1 200 OK\r\nContent-Encoding: gzip, zstd\r\n\r\n"))
+	testing.expect(t, !content_encoding_is_zstd("HTTP/1.1 200 OK\r\nContent-Encoding: zstd\r\nContent-Encoding: zstd\r\n\r\n"))
+}
+
+@(test)
+zstd_decode_valid_body :: proc(t: ^testing.T) {
+	payload := strings.repeat("wren zstd http response payload! ", 128, context.temp_allocator) or_else ""
+	raw_payload := transmute([]u8)payload
+	compressed, cerr := zstd.compress(raw_payload, context.temp_allocator)
+	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
+
+	decoded, derr := decode_zstd_body(compressed, len(raw_payload), context.allocator)
+	defer memory.free_slice(decoded, context.allocator)
+	testing.expect_value(t, derr, Zstd_Decode_Error.None)
+	testing.expect(t, memory.bytes_equal(decoded, raw_payload), "decoded body matches original payload")
+
+	// Empty body under Content-Encoding: zstd (204, 304, HEAD) succeeds as empty.
+	empty_out, empty_err := decode_zstd_body(nil, 1024, context.allocator)
+	testing.expect_value(t, empty_err, Zstd_Decode_Error.None)
+	testing.expect_value(t, len(empty_out), 0)
+}
+
+@(test)
+zstd_decode_malformed_body :: proc(t: ^testing.T) {
+	garbage := []u8{0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04}
+	out, err := decode_zstd_body(garbage, 4096, context.allocator)
+	testing.expect_value(t, err, Zstd_Decode_Error.Malformed)
+	testing.expect_value(t, len(out), 0)
+
+	// Truncated valid frame.
+	payload := transmute([]u8)string("hello truncated zstd frame hello truncated zstd frame")
+	compressed, cerr := zstd.compress(payload, context.temp_allocator)
+	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
+	testing.expect(t, len(compressed) > 6)
+	trunc_out, trunc_err := decode_zstd_body(compressed[:len(compressed) / 2], 4096, context.allocator)
+	testing.expect_value(t, trunc_err, Zstd_Decode_Error.Malformed)
+	testing.expect_value(t, len(trunc_out), 0)
+
+	// Corrupted content checksum (flip the last byte).
+	corrupt, _ := memory.make_slice(u8, len(compressed), context.temp_allocator)
+	copy(corrupt, compressed)
+	corrupt[len(corrupt) - 1] ~= 0xFF
+	bad_out, bad_err := decode_zstd_body(corrupt, 4096, context.allocator)
+	testing.expect_value(t, bad_err, Zstd_Decode_Error.Malformed)
+	testing.expect_value(t, len(bad_out), 0)
+}
+
+@(test)
+zstd_decode_oversized_and_zip_bomb :: proc(t: ^testing.T) {
+	// 1) Slightly over limit: decompressed length exceeds max_bytes by 1 byte.
+	payload := strings.repeat("abcdefgh", 16, context.temp_allocator) or_else "" // 128 bytes
+	compressed, cerr := zstd.compress(transmute([]u8)payload, context.temp_allocator)
+	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
+	out, err := decode_zstd_body(compressed, len(payload) - 1, context.allocator)
+	testing.expect_value(t, err, Zstd_Decode_Error.Too_Large)
+	testing.expect_value(t, len(out), 0)
+
+	// 2) High-ratio zip-bomb: 4 MiB of zeroes compresses to a few hundred bytes, refused by bounded allocator.
+	bomb_plain, _ := memory.make_slice(u8, 4 * 1024 * 1024, context.temp_allocator)
+	bomb_zstd, berr := zstd.compress(bomb_plain, context.temp_allocator)
+	testing.expect_value(t, berr, zstd.Zstd_Error.None)
+	testing.expect(t, len(bomb_zstd) < 4096, "bomb is tiny on the wire")
+
+	bomb_out, derr := decode_zstd_body(bomb_zstd, 4096, context.allocator)
+	testing.expect_value(t, derr, Zstd_Decode_Error.Too_Large)
+	testing.expect_value(t, len(bomb_out), 0)
+}
+
+@(private = "file")
+Zstd_Probe :: struct {
+	headers: string,
+	body:    collections.Array(byte),
+	done:    bool,
+	failed:  bool,
+	error:   u32,
+	data_events: int,
+}
+
+@(private = "file")
+zstd_probe_cb :: proc(user: rawptr, req: base.Handle, ev: ^Event) {
+	p := (^Zstd_Probe)(user)
+	switch ev.kind {
+	case .Headers:
+		p.headers = strings.clone(ev.headers, context.temp_allocator) or_else ""
+	case .Data:
+		p.data_events += 1
+		collections.append_slice(&p.body, ev.data)
+	case .Done:
+		p.done = true
+		if len(ev.data) > 0 { collections.append_slice(&p.body, ev.data) }
+	case .Failed:
+		p.failed = true
+		p.error = ev.error
+	}
+}
+
+@(private = "file")
+drive_zstd_response :: proc(c: ^Client, collect: bool, max_body: int, raw_body: []u8) -> Zstd_Probe {
+	probe: Zstd_Probe
+	probe.body = collections.array_make(byte, 0, context.temp_allocator)
+	h, _ := base.pool_insert(&c.requests, Request{
+		on_event = zstd_probe_cb,
+		user     = &probe,
+		collect  = collect,
+		state    = .Active,
+	})
+	c.settings.max_body = max_body
+
+	head_ev := Event{
+		kind    = .Headers,
+		req     = h,
+		status  = 200,
+		headers = strings.clone("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: zstd\r\nContent-Length: 99\r\n\r\n", heap()) or_else "",
+	}
+	process_event(c, &head_ev)
+	free_event(&head_ev)
+
+	if len(raw_body) > 0 {
+		// Split into two chunks to exercise multi-chunk buffering.
+		mid := max(len(raw_body) / 2, 1)
+		c1 := Event{kind = .Data, req = h, data = raw_body[:mid]}
+		process_event(c, &c1)
+		if mid < len(raw_body) {
+			c2 := Event{kind = .Data, req = h, data = raw_body[mid:]}
+			process_event(c, &c2)
+		}
+	}
+
+	done_ev := Event{kind = .Done, req = h}
+	process_event(c, &done_ev)
+	free_event(&done_ev)
+	return probe
+}
+
+@(test)
+zstd_client_end_to_end_events :: proc(t: ^testing.T) {
+	c: Client
+	defer base.pool_destroy(&c.requests)
+
+	plain := strings.repeat("streamed zstd body chunk ", 64, context.temp_allocator) or_else ""
+	plain_bytes := transmute([]u8)plain
+	compressed, cerr := zstd.compress(plain_bytes, context.temp_allocator)
+	testing.expect_value(t, cerr, zstd.Zstd_Error.None)
+
+	// Streaming (collect = false): delivers stripped headers, decoded Data, then Done.
+	streamed := drive_zstd_response(&c, false, 64 * 1024, compressed)
+	testing.expect(t, streamed.done && !streamed.failed, "streaming zstd succeeds")
+	testing.expect_value(t, streamed.data_events, 1)
+	testing.expect(t, !strings.contains(streamed.headers, "Content-Encoding"), "Content-Encoding stripped")
+	testing.expect(t, !strings.contains(streamed.headers, "Content-Length"), "Content-Length stripped")
+	testing.expect(t, memory.bytes_equal(collections.to_slice(&streamed.body), plain_bytes), "streamed body decoded")
+
+	// Collect mode (collect = true): delivers stripped headers, then Done with full decoded body.
+	collected := drive_zstd_response(&c, true, 64 * 1024, compressed)
+	testing.expect(t, collected.done && !collected.failed, "collect zstd succeeds")
+	testing.expect_value(t, collected.data_events, 0)
+	testing.expect(t, memory.bytes_equal(collections.to_slice(&collected.body), plain_bytes), "collected body decoded")
+
+	// Malformed zstd: fails with ERROR_INVALID_RESPONSE.
+	bad := drive_zstd_response(&c, false, 64 * 1024, []u8{0x00, 0x01, 0x02, 0x03, 0x04})
+	testing.expect(t, bad.failed && !bad.done, "malformed zstd fails")
+	testing.expect_value(t, bad.error, ERROR_INVALID_RESPONSE)
+
+	// Oversized zstd: fails with ERROR_BODY_TOO_LARGE.
+	too_big := drive_zstd_response(&c, false, len(plain_bytes) - 1, compressed)
+	testing.expect(t, too_big.failed && !too_big.done, "oversized zstd fails")
+	testing.expect_value(t, too_big.error, u32(ERROR_BODY_TOO_LARGE))
+}

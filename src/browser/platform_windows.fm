@@ -337,14 +337,14 @@ date_field_display :: proc(t: forms.Input_Type, value: string) -> string {
 @(private = "file")
 format_date :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
 	buf: [128]u16
-	n := GetDateFormatEx(nil, flags, st, nil, &buf[0], i32(len(buf)), nil)
+	n := GetDateFormatEx(nil, flags, st, nil, win.LPWSTR(&buf[0]), i32(len(buf)), nil)
 	return utf16_string(buf[:max(n - 1, 0)])
 }
 
 @(private = "file")
 format_time :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
 	buf: [128]u16
-	n := GetTimeFormatEx(nil, flags, st, nil, &buf[0], i32(len(buf)))
+	n := GetTimeFormatEx(nil, flags, st, nil, win.LPWSTR(&buf[0]), i32(len(buf)))
 	return utf16_string(buf[:max(n - 1, 0)])
 }
 
@@ -375,7 +375,7 @@ winmm :: #foreign "system:winmm.lib"
 @(private)
 mci :: proc(cmd: string) -> (result: string, ok: bool) {
 	buf: [128]u16
-	rc := mciSendStringW(win.utf8_to_wstring(cmd, context.temp_allocator), raw_data(buf[:]), len(buf), nil)
+	rc := mciSendStringW(win.utf8_to_wstring(cmd, context.temp_allocator), win.LPWSTR(raw_data(buf[:])), len(buf), nil)
 	s, _ := win.utf16_to_utf8(buf[:], context.temp_allocator)
 	return strings.trim_right(s, "\x00"), rc == 0
 }
@@ -510,7 +510,7 @@ command_line_address :: proc(arg: string) -> string {
 	ws := win.utf8_to_wstring(s, context.temp_allocator)
 	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES { return s }
 	buf: [1024]u16
-	n := win.GetFullPathNameW(ws, u32(len(buf)), raw_data(buf[:]), nil)
+	n := win.GetFullPathNameW(ws, u32(len(buf)), win.LPWSTR(raw_data(buf[:])), nil)
 	if n == 0 || int(n) >= len(buf) { return s }
 	full, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return s }
@@ -521,7 +521,7 @@ command_line_address :: proc(arg: string) -> string {
 @(private = "file")
 user_home :: proc() -> string {
 	buf: [win.MAX_PATH_WIDE]u16
-	n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), raw_data(buf[:]), u32(len(buf)))
+	n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(buf[:])), u32(len(buf)))
 	if n == 0 || int(n) >= len(buf) { return "" }
 	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return "" }
@@ -588,7 +588,7 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 		if n == 0 { continue }
 		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
 		buf := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
-		got := win.DragQueryFileW(hdrop, i, raw_data(buf), n + 1)
+		got := win.DragQueryFileW(hdrop, i, win.LPWSTR(raw_data(buf)), n + 1)
 		if s, err := win.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.append(&d.paths, s) }
 		memory.free(buf, context.allocator)
 	}
@@ -789,7 +789,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 	for _me1 in images.entries { if _me1.state != .Occupied do continue; base := _me1.key; bytes := _me1.value;
 		if bytes < MEM_IMAGE_SHOWN_FROM { continue }
 		name: [win.MAX_PATH]u16
-		n := win.GetModuleFileNameW(win.HMODULE(base), &name[0], len(name))
+		n := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
 		text, _ := win.utf16_to_utf8(name[:n], context.temp_allocator)
 		fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}

@@ -658,7 +658,7 @@ typed_paths_become_file_urls :: proc(t: ^testing.T) {
 	testing.expect_value(t, path_url(`\\?\C:\long\path`), "file:///C:/long/path")
 
 	home: [win.MAX_PATH_WIDE]u16
-	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), raw_data(home[:]), u32(len(home))); n > 0 {
+	if n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(home[:])), u32(len(home))); n > 0 {
 		h, _ := win.utf16_to_utf8(home[:n], context.temp_allocator)
 		u := path_url(`~\Documents`)
 		testing.expectf(t, strings.has_prefix(u, "file:///") && strings.has_suffix(u, "/Documents"), "~ is the user's folder: {} ({})", u, h)

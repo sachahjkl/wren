@@ -244,7 +244,7 @@ best_icon :: proc(w: ^Wic, count, tw, th: int) -> u32 {
 }
 
 @(private)
-read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: cstring16) -> u8 {
+read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: win.LPCWSTR) -> u8 {
 	r: ^IWICMetadataQueryReader
 	if !succeeded(frame.GetMetadataQueryReader(frame, &r)) || r == nil { return 1 }
 	defer com_release(r)
@@ -253,7 +253,7 @@ read_orientation :: proc(frame: ^IWICBitmapFrameDecode, path: cstring16) -> u8 {
 }
 
 @(private)
-query_uint :: proc(r: ^IWICMetadataQueryReader, path: cstring16) -> (int, bool) {
+query_uint :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR) -> (int, bool) {
 	pv: PROPVARIANT
 	if !succeeded(r.GetMetadataByName(r, path, &pv)) { return 0, false }
 	defer PropVariantClear(&pv)
@@ -269,7 +269,7 @@ query_uint :: proc(r: ^IWICMetadataQueryReader, path: cstring16) -> (int, bool) 
 
 // A byte vector (VT_VECTOR | VT_UI1), copied into `buf`.
 @(private)
-query_bytes :: proc(r: ^IWICMetadataQueryReader, path: cstring16, buf: []u8) -> []u8 {
+query_bytes :: proc(r: ^IWICMetadataQueryReader, path: win.LPCWSTR, buf: []u8) -> []u8 {
 	pv: PROPVARIANT
 	if !succeeded(r.GetMetadataByName(r, path, &pv)) { return nil }
 	defer PropVariantClear(&pv)

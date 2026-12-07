@@ -180,7 +180,7 @@ fn build_request(inner: &Inner, d: &Desc) -> Result<http::Request<Bytes>, NetErr
         if let Ok(v) = http::HeaderValue::from_str(&ua) { h.insert(http::header::USER_AGENT, v); }
     }
     if !h.contains_key(http::header::ACCEPT_ENCODING) {
-        h.insert(http::header::ACCEPT_ENCODING, http::HeaderValue::from_static("gzip, deflate, br"));
+        h.insert(http::header::ACCEPT_ENCODING, http::HeaderValue::from_static("gzip, deflate, br, zstd"));
     }
     Ok(req)
 }

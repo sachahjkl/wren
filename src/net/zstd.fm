@@ -1,0 +1,197 @@
+#module wren_net
+
+// Zstandard HTTP response decoding (RFC 8878) using Formula's `std:compress/zstd`.
+// The Rust transport (`native/net`) decodes gzip, deflate and brotli as bytes stream in and passes unknown codings
+// through with their `Content-Encoding` header intact. When a response carries `Content-Encoding: zstd`, `client.fm`
+// strips `Content-Encoding` and `Content-Length` from the delivered head, buffers the compressed bytes up to `max_body`,
+// and decodes them here under a bounded allocator so a high-ratio zip-bomb cannot exhaust memory.
+
+#import "std:compress/zstd"
+#import "std:memory"
+#import "std:strings"
+#import "wb:base"
+
+DEFAULT_ACCEPT_ENCODING :: "gzip, deflate, br, zstd"
+
+// Matches WinHTTP's ERROR_WINHTTP_INVALID_SERVER_RESPONSE and `native/net/src/error.rs`'s INVALID_SERVER_RESPONSE.
+ERROR_INVALID_RESPONSE :: u32(12152)
+
+// Scratch headroom above the output budget for `zstd.decompress`'s internal 128 KiB literals buffer and FSE tables.
+@(private = "file")
+ZSTD_DECODE_SCRATCH_BYTES :: 512 * 1024
+
+Zstd_Decode_Error :: enum u8 {
+	None,
+	Malformed,
+	Too_Large,
+	Out_Of_Memory,
+}
+
+@(private = "file")
+Zstd_Bounded_Allocator :: struct {
+	backing:  Allocator,
+	live:     int,
+	limit:    int,
+	exceeded: bool,
+}
+
+@(private = "file")
+zstd_bounded_proc :: proc(
+	allocator_data: rawptr,
+	mode:           memory.Allocator_Mode,
+	size:           int,
+	alignment:      int,
+	old_memory:     rawptr,
+	old_size:       int,
+) -> (data: []u8, err: memory.Allocator_Error) {
+	b := (^Zstd_Bounded_Allocator)(allocator_data)
+	cb := transmute(memory.Allocator_Proc)b.backing.procedure
+	switch mode {
+	case .Allocate, .Allocate_Non_Zeroed:
+		if size > b.limit || b.live > b.limit - size {
+			b.exceeded = true
+			return nil, .Out_Of_Memory
+		}
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		if aerr == .None { b.live += len(out) }
+		return out, aerr
+	case .Resize, .Resize_Non_Zeroed:
+		delta := size - old_size
+		if delta > 0 && (delta > b.limit || b.live > b.limit - delta) {
+			b.exceeded = true
+			return nil, .Out_Of_Memory
+		}
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		if aerr == .None { b.live = max(b.live + len(out) - old_size, 0) }
+		return out, aerr
+	case .Free:
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		if old_size > 0 { b.live = max(b.live - old_size, 0) }
+		return out, aerr
+	case .Free_All:
+		b.live = 0
+		return cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+	case .Query_Features, .Query_Info:
+		return cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+	}
+	return nil, .Mode_Not_Implemented
+}
+
+// Ensures a request header block advertises `DEFAULT_ACCEPT_ENCODING` when the caller did not specify `Accept-Encoding`.
+ensure_accept_encoding :: proc(headers: string, allocator: Allocator = context.temp_allocator) -> string {
+	if header_block_has_name(headers, "accept-encoding") {
+		return strings.clone(headers, allocator) or_else ""
+	}
+	trimmed := strings.trim_right(headers, "\r\n")
+	if trimmed == "" {
+		return strings.clone("Accept-Encoding: " + DEFAULT_ACCEPT_ENCODING, allocator) or_else ""
+	}
+	return strings.concatenate([]string{trimmed, "\r\nAccept-Encoding: ", DEFAULT_ACCEPT_ENCODING}, allocator) or_else ""
+}
+
+// True when `header_block` has a single `Content-Encoding` header whose trimmed value is `zstd` (ASCII case-insensitive).
+// Multiple codings or unknown values return false so they pass through untouched, matching `native/net/src/decode.rs`.
+content_encoding_is_zstd :: proc(header_block: string) -> bool {
+	found := false
+	rest := header_block
+	for len(rest) > 0 {
+		line := rest
+		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl + 1:]
+		} else {
+			rest = ""
+		}
+		line = strings.trim_right(line, "\r")
+		colon := strings.index_byte(line, ':')
+		if colon <= 0 { continue }
+		name := strings.trim_space(line[:colon])
+		if !base.ascii_equal_fold(name, "content-encoding") { continue }
+		val := strings.trim_space(line[colon + 1:])
+		if found || !base.ascii_equal_fold(val, "zstd") { return false }
+		found = true
+	}
+	return found
+}
+
+// Returns a copy of `header_block` without `Content-Encoding` and `Content-Length` headers, matching what WinHTTP and
+// `native/net` deliver after transparent body decompression.
+strip_content_encoding_headers :: proc(header_block: string, allocator: Allocator = context.temp_allocator) -> string {
+	sb := strings.builder_make(len(header_block), allocator)
+	rest := header_block
+	for len(rest) > 0 {
+		line := rest
+		has_nl := false
+		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl + 1:]
+			has_nl = true
+		} else {
+			rest = ""
+		}
+		trimmed := strings.trim_right(line, "\r")
+		if colon := strings.index_byte(trimmed, ':'); colon > 0 {
+			name := strings.trim_space(trimmed[:colon])
+			if base.ascii_equal_fold(name, "content-encoding") || base.ascii_equal_fold(name, "content-length") {
+				continue
+			}
+		}
+		strings.builder_write_string(&sb, line)
+		if has_nl { strings.builder_write_byte(&sb, '\n') }
+	}
+	return strings.to_string(&sb)
+}
+
+// Decompresses a Zstandard HTTP response body into `allocator`, refusing any output larger than `max_bytes` (when > 0).
+// An empty input decodes to an empty body (204, 304, HEAD), matching `native/net/src/decode.rs`.
+decode_zstd_body :: proc(raw: []u8, max_bytes: int, allocator: Allocator = context.allocator) -> (out: []u8, err: Zstd_Decode_Error) {
+	if len(raw) == 0 { return nil, .None }
+	if max_bytes > 0 && len(raw) > max_bytes { return nil, .Too_Large }
+
+	alloc_limit := max(int)
+	if max_bytes > 0 {
+		// Byte_Writer doubles on growth and writer_finish may allocate a final copy, so allow 3x output plus scratch.
+		if max_bytes < (max(int) - ZSTD_DECODE_SCRATCH_BYTES) / 3 {
+			alloc_limit = max_bytes * 3 + ZSTD_DECODE_SCRATCH_BYTES
+		}
+	}
+	bounded := Zstd_Bounded_Allocator{
+		backing = allocator,
+		limit   = alloc_limit,
+	}
+	bounded_alloc := Allocator{
+		procedure = rawptr(zstd_bounded_proc),
+		data      = &bounded,
+	}
+
+	decoded, zerr := zstd.decompress(raw, bounded_alloc)
+	if zerr != .None {
+		if bounded.exceeded { return nil, .Too_Large }
+		if zerr == .Out_Of_Memory { return nil, .Out_Of_Memory }
+		return nil, .Malformed
+	}
+	if max_bytes > 0 && len(decoded) > max_bytes {
+		memory.free_slice(decoded, allocator)
+		return nil, .Too_Large
+	}
+	return decoded, .None
+}
+
+@(private = "file")
+header_block_has_name :: proc(header_block, target: string) -> bool {
+	rest := header_block
+	for len(rest) > 0 {
+		line := rest
+		if nl := strings.index_byte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl + 1:]
+		} else {
+			rest = ""
+		}
+		line = strings.trim_right(line, "\r")
+		colon := strings.index_byte(line, ':')
+		if colon <= 0 { continue }
+		if base.ascii_equal_fold(strings.trim_space(line[:colon]), target) { return true }
+	}
+	return false
+}

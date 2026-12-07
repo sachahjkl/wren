@@ -147,6 +147,8 @@ Request :: struct {
 	cleanup:  base.Cleanup_Id,
 	collect:  bool,
 	body:     collections.Array(byte),
+	zstd_body: bool,
+	zstd_raw:  collections.Array(byte),
 	status:   int,
 	state:    Request_State,
 	priority: Priority,
@@ -551,7 +553,7 @@ prepare :: proc(c: ^Client, h: base.Handle, d: Request_Desc) -> (job: ^Job, key:
 	if c.settings.backend == .Rust {
 		job.url = (strings.clone(d.url, heap()) or_else "")
 		job.method = (strings.clone(method, heap()) or_else "")
-		job.headers = (strings.clone(d.headers, heap()) or_else "")
+		job.headers = ensure_accept_encoding(d.headers, heap())
 		return job, key, 0
 	}
 	winhttp_prepare(job, u, method, d.headers)
@@ -611,6 +613,7 @@ release :: proc(c: ^Client, h: base.Handle) -> bool {
 		}
 	}
 	collections.destroy(&r.body)
+	collections.destroy(&r.zstd_raw)
 	if r.timer != base.NIL_HANDLE { host.clear_timer(c.loop, r.timer); memory.free(r.timer_owner, heap()) }
 	for &d in fifo_slice(&r.delayed) { free_event(&d.ev) }
 	record_forget(&r)
@@ -689,6 +692,13 @@ handle_event :: proc(c: ^Client, ev: ^Event) {
 process_event :: proc(c: ^Client, ev: ^Event) {
 	r := base.pool_get(&c.requests, ev.req)
 	if r == nil { return }
+	if ev.kind == .Headers && content_encoding_is_zstd(ev.headers) {
+		r.zstd_body = true
+		r.zstd_raw = collections.array_make(byte, 0, heap())
+		stripped := strip_content_encoding_headers(ev.headers, heap())
+		memory.free(ev.headers, heap())
+		ev.headers = stripped
+	}
 	if recording() { record_event(r, ev) }
 	switch ev.kind {
 	case .Headers:
@@ -705,17 +715,58 @@ process_event :: proc(c: ^Client, ev: ^Event) {
 		job := r.job
 		if r.rid != 0 {
 			wn_net_consumed(c.rs, r.rid, u64(n))
-		} else if q := job.queued.sub(n, .Acq_Rel) - n; q < c.settings.low_water {
-			if _, resumed := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); resumed {
-				if err := winhttp_resume(r); err != 0 { push_event(c, Event{kind = .Failed, req = ev.req, error = err}) }
+		} else if job != nil {
+			if q := job.queued.sub(n, .Acq_Rel) - n; q < c.settings.low_water {
+				if _, resumed := job.paused.compare_exchange(true, false, .Acq_Rel, .Acquire); resumed {
+					if err := winhttp_resume(r); err != 0 { push_event(c, Event{kind = .Failed, req = ev.req, error = err}) }
+				}
 			}
 		}
-		if r.collect {
+		if r.zstd_body {
+			limit := r.job != nil ? r.job.max_body.load(.Acquire) : c.settings.max_body
+			if limit > 0 && r.zstd_raw.count + len(ev.data) > limit {
+				fail_ev := Event{kind = .Failed, req = ev.req, error = ERROR_BODY_TOO_LARGE}
+				deliver(r, &fail_ev)
+				release(c, ev.req)
+				return
+			}
+			collections.append_slice(&r.zstd_raw, ev.data)
+		} else if r.collect {
 			collections.append_slice(&r.body, ev.data)
 		} else {
 			deliver(r, ev)
 		}
 	case .Done:
+		if r.zstd_body {
+			limit := r.job != nil ? r.job.max_body.load(.Acquire) : c.settings.max_body
+			decoded, derr := decode_zstd_body(collections.to_slice(&r.zstd_raw), limit, heap())
+			defer memory.free_slice(decoded, heap())
+			if derr != .None {
+				code := derr == .Too_Large ? u32(ERROR_BODY_TOO_LARGE) : ERROR_INVALID_RESPONSE
+				fail_ev := Event{kind = .Failed, req = ev.req, error = code}
+				deliver(r, &fail_ev)
+				release(c, ev.req)
+				return
+			}
+			if r.collect {
+				ev.data = decoded
+				ev.status = r.status
+				deliver(r, ev)
+				ev.data = nil
+				release(c, ev.req)
+				return
+			}
+			if len(decoded) > 0 {
+				data_ev := Event{kind = .Data, req = ev.req, data = decoded}
+				deliver(r, &data_ev)
+				if base.pool_get(&c.requests, ev.req) == nil { return }
+			}
+			ev.status = r.status
+			deliver(r, ev)
+			ev.data = nil
+			release(c, ev.req)
+			return
+		}
 		if r.collect { ev.data = collections.to_slice(&r.body) }
 		ev.status = r.status
 		deliver(r, ev)

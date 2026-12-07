@@ -117,7 +117,7 @@ encode_rgba_system :: proc(rgba: []u8, w, h: int, format: Encode_Format, quality
 	defer if bag != nil { com_release(bag) }
 	if format == .Jpeg && bag != nil {
 		name := [13]u16{'I', 'm', 'a', 'g', 'e', 'Q', 'u', 'a', 'l', 'i', 't', 'y', 0}
-		prop := PROPBAG2{name = raw_data(name[:])}
+		prop := PROPBAG2{name = win.LPWSTR(raw_data(name[:]))}
 		val := PROPVARIANT{vt = VT_R4}
 		(^f32)(&val.pad)^ = clamp(quality, 0, 1)
 		bag.Write(bag, 1, &prop, &val)   // (a quality the encoder refuses leaves its default)

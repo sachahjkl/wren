@@ -109,7 +109,7 @@ WINHTTP_CURRENT_USER_IE_PROXY_CONFIG :: struct {
 system_proxy_uses_pac :: proc() -> bool {
 	cfg: WINHTTP_CURRENT_USER_IE_PROXY_CONFIG
 	if !WinHttpGetIEProxyConfigForCurrentUser(&cfg) { return false }
-	pac := cfg.auto_config_url != nil && cfg.auto_config_url^ != 0
+	pac := cfg.auto_config_url != nil && ([^]u16)(cfg.auto_config_url)[0] != 0
 	for p in ([]win.LPWSTR{cfg.auto_config_url, cfg.proxy, cfg.proxy_bypass}) { if p != nil { win.GlobalFree(win.HGLOBAL(p)) } }
 	return pac
 }

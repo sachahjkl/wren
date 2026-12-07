@@ -307,7 +307,7 @@ current_user_sid :: proc() -> string {
 full_path :: proc(p: string) -> string {
 	w := win.utf8_to_wstring(p, context.temp_allocator)
 	buf: [1024]u16
-	n := GetFullPathNameW(w, len(buf), &buf[0], nil)
+	n := GetFullPathNameW(w, len(buf), win.LPWSTR(&buf[0]), nil)
 	if n == 0 || int(n) >= len(buf) { return p }
 	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
 	return err == nil ? s : p
