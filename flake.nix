@@ -12,7 +12,7 @@
     # (gui_toolkit docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
     # `native` derivations from https://cache.froment.software.
     gui_toolkit = {
-      url = "github:sachahjkl/trame/ecd19bf0d1c409ca0868aee923adf05f88191c73";
+      url = "github:sachahjkl/trame/f90f352bb4953ce8455382b7f617147272a25bb7";
     };
     lexbor = {
       url = "github:lexbor/lexbor/7e278c0188489bfce6b71ced0cc900cbb31e6244";
