@@ -56,16 +56,14 @@ Dash :: struct {
 	log_search:  ui.Line_Edit,
 	log_outcome: int,
 	log_type:    int,
-	log_list:    ui.Virtual_List,
-	log_rows:    collections.Array(int),
-	log_ids:     collections.Array(u64),
-	log_labels:  collections.Array(string),
-	log_sel:     collections.Array(bool),
-	log_version: u64,
+	log_view:    ui.Log_View,
+	log_history: blocker.Journal,
+	log_cells:   Journal_Cells,
 	log_query:   string,
-	log_menu:    int,
-	log_pause:   bool,
-	log_shown:   u64,
+	log_resource, log_result: int,
+	log_menu:    u64,
+	log_job:     ^Journal_Job,
+	log_pause, log_reset: bool,
 	lists_scroll: bool,
 	opened:      bool,
 	status:      string,
@@ -76,8 +74,10 @@ dash_destroy :: proc() {
 	ui.text_edit_destroy(&the_app.dash.my)
 	ui.line_edit_destroy(&the_app.dash.custom_url); ui.line_edit_destroy(&the_app.dash.custom_name); ui.line_edit_destroy(&the_app.dash.wl_add)
 	ui.line_edit_destroy(&the_app.dash.rule_src); ui.line_edit_destroy(&the_app.dash.rule_dst); ui.line_edit_destroy(&the_app.dash.log_search)
-	ui.vlist_destroy(&the_app.dash.log_list)
-	memory.free(the_app.dash.my_diag, context.allocator); collections.destroy(&the_app.dash.log_rows); collections.destroy(&the_app.dash.log_ids); collections.destroy(&the_app.dash.log_labels); collections.destroy(&the_app.dash.log_sel)
+	ui.log_view_destroy(&the_app.dash.log_view)
+	journal_cells_destroy(&the_app.dash.log_cells)
+	blocker.journal_destroy(&the_app.dash.log_history)
+	memory.free(the_app.dash.my_diag, context.allocator)
 	memory.free(the_app.dash.log_query, context.allocator); memory.free(the_app.dash.status, context.allocator); memory.free(the_app.dash.my_checked, context.allocator)
 	for _me0 in the_app.dash.my_errors.entries { if _me0.state != .Occupied do continue; v := _me0.value; memory.free(v, context.allocator) }
 	collections.destroy(&the_app.dash.my_errors)
@@ -650,30 +650,20 @@ outcome_color :: proc(o: blocker.Outcome) -> (c: ui.Color, tone: bool) {
 }
 
 @(private = "file")
-log_model :: proc(b: ^blocker.Blocker, query: string) {
-	j := &b.journal
-	if j.version == the_app.dash.log_version && query == the_app.dash.log_query && !the_app.dash.log_pause { /* same rows */ }
-	if the_app.dash.log_pause && query == the_app.dash.log_query { return }
-	if j.version == the_app.dash.log_version && query == the_app.dash.log_query { return }
-	the_app.dash.log_version = j.version
-	memory.free(the_app.dash.log_query, context.allocator); the_app.dash.log_query = (strings.clone(query, context.allocator) or_else "")
-	collections.clear(&the_app.dash.log_rows); collections.clear(&the_app.dash.log_ids); collections.clear(&the_app.dash.log_labels); collections.clear(&the_app.dash.log_sel)
-	q := (strings.to_lower(query, context.temp_allocator) or_else "")
-	n := blocker.journal_len(j)
-	for k := n - 1; k >= 0; k -= 1 {   // newest first
-		e := blocker.journal_get(j, k)
-		if the_app.dash.log_outcome > 0 {
-			o := blocker.Outcome(the_app.dash.log_outcome - 1)
-			if e.outcome != o { continue }
-		}
-		if the_app.dash.log_type > 0 && e.type != adblock.Resource(the_app.dash.log_type - 1) { continue }
-		if q != "" && !strings.contains((strings.to_lower(e.url, context.temp_allocator) or_else ""), q) && !strings.contains((strings.to_lower(e.rule, context.temp_allocator) or_else ""), q) && !strings.contains((strings.to_lower(e.doc, context.temp_allocator) or_else ""), q) { continue }
-		collections.append(&the_app.dash.log_rows, k)
-		collections.append(&the_app.dash.log_ids, u64(j.total) - u64(n - k))
-		collections.append(&the_app.dash.log_labels, e.url)
-		collections.append(&the_app.dash.log_sel, true)
-		if the_app.dash.log_rows.count >= 20000 { break }
-	}
+journal_row :: proc(record: ui.Log_Record, user: rawptr) {
+	d := (^Dash)(user)
+	e := journal_entry(d, record.sequence)
+	em := ui.font_size()
+	i := record.sequence
+	ui.space(ui.PAGE_MARGIN)
+	cell(record.timestamp, fmt.temp("lgt_{}", i), em * 6.5, true)
+	cell(adblock.resource_name(e.type), fmt.temp("lgy_{}", i), em * 6.5, true)
+	col, tone := outcome_color(e.outcome)
+	ui.next({width = ui.px(em * 8.5), height = ui.pct(1), font_size = em * 0.92, fg = tone ? col : ui.color("text")})
+	ui.label(fmt.to_string("{}###lgo_{}", outcome_name(e.outcome), i, allocator = ui.frame_allocator()))
+	cell(e.url, fmt.temp("lgu_{}", i), em * 38)
+	cell(address_host(e.doc), fmt.temp("lgd_{}", i), em * 13, true)
+	cell(e.rule, fmt.temp("lgr_{}", i), em * 20, true)
 }
 
 @(private = "file")
@@ -690,22 +680,22 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 		outs[0] = i18n.tr("all outcomes")
 		for o in blocker.Outcome { outs[int(o) + 1] = outcome_name(o) }
 		ui.next({width = ui.px(em * 11), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
-		if ui.dropdown("###lg_outcome", outs, &app.dash.log_outcome) { app.dash.log_version = 0 }
+		ui.dropdown("###lg_outcome", outs, &app.dash.log_outcome)
 		ui.space(ui.CONTROL_GAP)
 		types := (memory.make_slice(string, 22, context.temp_allocator) or_else nil)
 		types[0] = i18n.tr("all types")
 		k := 1
 		for r in adblock.Resource { if r <= .Webrtc { types[k] = adblock.resource_name(r); k += 1 } }
 		ui.next({width = ui.px(em * 11), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM))})
-		if ui.dropdown("###lg_type", types[:k], &app.dash.log_type) { app.dash.log_version = 0 }
+		ui.dropdown("###lg_type", types[:k], &app.dash.log_type)
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("lg_pause", app.dash.log_pause ? i18n.tr("Resume") : i18n.tr("Pause"), app.dash.log_pause ? lucide.PLAY : lucide.PAUSE, {width = ui.px(em * 7)}).clicked { app.dash.log_pause = !app.dash.log_pause; app.dash.log_version = 0 }
+		if ui.button("lg_pause", app.dash.log_pause ? i18n.tr("Resume") : i18n.tr("Pause"), app.dash.log_pause ? lucide.PLAY : lucide.PAUSE, {width = ui.px(em * 7)}).clicked { app.dash.log_pause = !app.dash.log_pause }
 		ui.space(ui.CONTROL_GAP)
-		if ui.button("lg_clear", i18n.tr("Clear"), lucide.TRASH_2, {intent = .Danger, width = ui.px(em * 6)}).clicked { blocker.journal_clear(&b.journal); app.dash.log_version = 0 }
+		if ui.button("lg_clear", i18n.tr("Clear"), lucide.TRASH_2, {intent = .Danger, width = ui.px(em * 6)}).clicked { journal_clear(app) }
 		ui.space(ui.CONTROL_GAP)
-		if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(fmt.temp(i18n.tr("rows shown, rows in all", "{} shown of {}"), app.dash.log_rows.count, blocker.journal_len(&b.journal)), "lg_count")) }
+		if ui.tags("weak") { ui.next({width = ui.fill(), height = ui.pct(1)}); ui.label(tid(fmt.temp(i18n.tr("rows shown, rows in all", "{} shown of {}"), len(app.dash.log_view.data.rows), b.journal.retained), "lg_count")) }
 	}
-	log_model(b, strings.trim_space(ui.line_edit_string(&app.dash.log_search)))
+	log_model(app, strings.trim_space(ui.line_edit_string(&app.dash.log_search)))
 	// header
 	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 1.5))})
 	if ui.row(.Center) {
@@ -715,34 +705,16 @@ tab_journal :: proc(app: ^App, t: ^Tab) {
 		}
 	}
 	ui.hline(ui.fill())
+	if len(app.dash.log_view.data.rows) == 0 {
+		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
+		if ui.tags("weak") { if ui.style({text_align = .Center}) { ui.label(tid(i18n.tr("Nothing yet: load a page. The log records while this tab is shown."), "lg_none")) } }
+	}
 	ui.next({width = ui.fill(), height = ui.fill()})
-	if rows, ok := ui.vlist("###lg_list", &app.dash.log_list, collections.to_slice(&app.dash.log_ids), collections.to_slice(&app.dash.log_labels), collections.to_slice(&app.dash.log_sel)); ok {
-		for i in rows.first ..< rows.last {
-			e := blocker.journal_get(&b.journal, app.dash.log_rows.data[i])
-			if e == nil { continue }
-			ui.next({height = ui.px(ui.dense(em * 1.75))})
-			row := ui.list_row(&app.dash.log_list.list, i, app.dash.log_labels.data[i])
-			if ui.parent(row.box) {
-				ui.space(ui.PAGE_MARGIN)
-				lt := local_time(e.time)
-				cell(fmt.temp("{:02d}:{:02d}:{:02d}", lt.hour, lt.minute, lt.second), fmt.temp("lgt_{}", i), em * 6.5, true)
-				cell(adblock.resource_name(e.type), fmt.temp("lgy_{}", i), em * 6.5, true)
-				col, tone := outcome_color(e.outcome)
-				ui.next({width = ui.px(em * 8.5), height = ui.pct(1), font_size = em * 0.92, fg = tone ? col : ui.color("text")})
-				ui.label(fmt.to_string("{}###lgo_{}", outcome_name(e.outcome), i, allocator = ui.frame_allocator()))
-				cell(e.url, fmt.temp("lgu_{}", i), em * 38)
-				cell(address_host(e.doc), fmt.temp("lgd_{}", i), em * 13, true)
-				cell(e.rule, fmt.temp("lgr_{}", i), em * 20, true)
-			}
-			if row.right_clicked {
-				app.dash.log_menu = app.dash.log_rows.data[i]
-				ui.menu_open("###lg_menu", ui.mouse_pos())
-			}
-		}
-		if app.dash.log_rows.count == 0 {
-			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 4))})
-			if ui.tags("weak") { if ui.style({text_align = .Center}) { ui.label(tid(i18n.tr("Nothing yet: load a page. The log records while this tab is shown."), "lg_none")) } }
-		}
+	action := ui.log_view("###lg_list", &app.dash.log_view, {draw_row = journal_row, user = &app.dash, row_height = ui.dense(em * 1.75)})
+	if action.kind == .Copy { clip_set(action.text) }
+	if action.kind == .Context_Menu {
+		app.dash.log_menu = action.first
+		ui.menu_open("###lg_menu", ui.mouse_pos())
 	}
 	journal_menu(app, t)
 }
@@ -755,7 +727,7 @@ journal_menu :: proc(app: ^App, t: ^Tab) {
 @(private = "file")
 journal_menu_items :: proc(app: ^App, t: ^Tab) {
 	b := &app.bl.b
-	e := blocker.journal_get(&b.journal, app.dash.log_menu)
+	e := journal_entry(&app.dash, app.dash.log_menu)
 	if e == nil { return }
 	host := adblock.url_host(e.url)
 	if ui.menu_item(i18n.tr("Copy the URL"), icon = lucide.COPY).clicked { clip_set(e.url) }

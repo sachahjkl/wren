@@ -112,6 +112,7 @@ app_pools_end :: proc(app: ^App) {
 	// left out when the pool ends, and a file written later goes on this thread)
 	host.file_writer_flush(&app.writer)
 	host.blocking_destroy(&app.blocking)
+	journal_discard_posted(app)
 	user_stylesheet_destroy(app)
 	host.file_writer_destroy(&app.writer)
 	app.made -= {.Pools}

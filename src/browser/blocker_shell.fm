@@ -30,6 +30,7 @@ blocker_start :: proc(app: ^App) {
 
 blocker_stop :: proc(app: ^App) {
 	if !app.bl.started { return }
+	dash_destroy()
 	blocker.shutdown(&app.bl.b, &app.loader)
 	app.bl.started = false
 }

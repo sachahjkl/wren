@@ -1,0 +1,175 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:strings"
+fmt :: #import "std:format"
+#import "trame:ui"
+#import "wb:adblock"
+#import "wb:blocker"
+#import "wb:host"
+
+Journal_Row :: struct {
+	type: adblock.Resource,
+	outcome: blocker.Outcome,
+	url, doc, rule: string,
+}
+
+Journal_Cells :: struct {
+	rows: []Journal_Row,
+	rules: []u8,
+}
+
+Journal_Job :: struct {
+	app: ^App,
+	reset: bool,
+	history, batch: blocker.Journal,
+	query: string,
+	outcome, resource: int,
+	generation, revision: u64,
+	snapshot: ui.Log_Snapshot,
+	cells: Journal_Cells,
+}
+
+journal_cells_destroy :: proc(c: ^Journal_Cells) {
+	memory.free(c.rows, context.allocator)
+	memory.free(c.rules, context.allocator)
+	c^ = {}
+}
+
+@(private = "file")
+journal_contains :: proc(text, query: string) -> bool {
+	if text == "" { return false }
+	// A rare match can visit a million requests. Release each folded field before the next.
+	folded := strings.to_lower(text, context.allocator) or_else ""
+	defer memory.free(folded, context.allocator)
+	return strings.contains(folded, query)
+}
+
+@(private = "file")
+journal_work :: proc(data: rawptr) {
+	job := (^Journal_Job)(data)
+	j := &job.history
+	if job.reset { blocker.journal_destroy(j); j^ = {} }
+	if job.batch.cap > 0 { blocker.journal_merge(j, &job.batch) }
+	query := job.query
+	q := (strings.to_lower(query, context.temp_allocator) or_else "")
+	n := blocker.journal_len(j)
+	limit :: 20000
+	indices := collections.array_make(int, min(n, limit), context.temp_allocator)
+	bytes := 0
+	for k := n - 1; k >= 0; k -= 1 {
+		e := blocker.journal_get(j, k)
+		if job.outcome > 0 && int(e.outcome) + 1 != job.outcome { continue }
+		if job.resource > 0 && int(e.type) + 1 != job.resource { continue }
+		if q != "" && !journal_contains(e.url, q) && !journal_contains(e.rule, q) && !journal_contains(e.doc, q) { continue }
+		collections.append(&indices, k)
+		bytes += len(e.rule)
+		if indices.count == limit { break }
+	}
+
+	// Trame takes chronological input. Keep the extra cells in display order.
+	records, _ := memory.make_slice(ui.Log_Record, indices.count, context.temp_allocator)
+	job.cells.rows, _ = memory.make_slice(Journal_Row, indices.count, context.allocator)
+	job.cells.rules, _ = memory.make_slice(u8, bytes, context.allocator)
+	offset := 0
+	for k, i in collections.to_slice(&indices) {
+		e := blocker.journal_get(j, k)
+		lt := local_time(e.time)
+		records[indices.count-1-i] = {
+			sequence = j.total - u64(n-1-k),
+			timestamp = fmt.temp("{:02d}:{:02d}:{:02d}", lt.hour, lt.minute, lt.second),
+			source = e.doc, text = e.url,
+		}
+		end := offset + len(e.rule)
+		copy(job.cells.rules[offset:end], transmute([]u8)e.rule)
+		job.cells.rows[i] = {type = e.type, outcome = e.outcome, rule = string(job.cells.rules[offset:end])}
+		offset = end
+	}
+	job.snapshot = ui.log_snapshot(records, limit, job.revision, {generation = job.generation}, .Descending)
+	for &e, i in job.cells.rows {
+		e.url, e.doc = job.snapshot.rows[i].text, job.snapshot.rows[i].source
+	}
+}
+
+@(private = "file")
+journal_discard :: proc(data: rawptr) {
+	job := (^Journal_Job)(data)
+	d := &job.app.dash
+	if d.log_job == job { d.log_job = nil }
+	blocker.journal_destroy(&job.history)
+	blocker.journal_destroy(&job.batch)
+	ui.log_snapshot_destroy(&job.snapshot)
+	journal_cells_destroy(&job.cells)
+	memory.free(job.query, context.allocator)
+	memory.free(job, context.allocator)
+}
+
+// Workers that already started can post a result until the pool has joined them.
+journal_discard_posted :: proc(app: ^App) {
+	if .Loop in app.made { host.discard_posted(&app.loop, journal_done, journal_discard) }
+}
+
+@(private = "file")
+journal_done :: proc(data: rawptr) {
+	job := (^Journal_Job)(data)
+	defer journal_discard(data)
+	d := &job.app.dash
+	if d.log_job != job { return }
+	d.log_history, job.history = job.history, {}
+	if ui.log_publish(&d.log_view, &job.snapshot) {
+		journal_cells_destroy(&d.log_cells)
+		d.log_cells, job.cells = job.cells, {}
+	}
+	app_invalidate(job.app, .Chrome)
+}
+
+log_model :: proc(app: ^App, query: string) {
+	d, j := &app.dash, &app.bl.b.journal
+	v := &d.log_view
+	v.follow = .Head
+	if query != d.log_query || d.log_resource != d.log_type || d.log_result != d.log_outcome {
+		memory.free(d.log_query, context.allocator)
+		d.log_query = strings.clone(query, context.allocator) or_else ""
+		d.log_resource, d.log_result = d.log_type, d.log_outcome
+		v.filter.generation += 1
+	}
+	if d.log_job != nil { return }
+	transfer := !d.log_pause && j.version != d.log_history.version
+	if !d.log_reset && !transfer && v.data.generation == v.filter.generation { return }
+	job := memory.new(Journal_Job, context.allocator) or_else nil
+	job^ = {
+		app = app, reset = d.log_reset, history = d.log_history,
+		query = strings.clone(query, context.allocator) or_else "",
+		outcome = d.log_outcome, resource = d.log_type,
+		generation = v.filter.generation, revision = v.data.revision + 1,
+	}
+	if transfer { job.batch = blocker.journal_take(j) }
+	d.log_job, d.log_history, d.log_reset = job, {}, false
+	host.run_blocking(&app.blocking, journal_work, journal_done, job, journal_discard)
+}
+
+journal_clear :: proc(app: ^App) {
+	d, j := &app.dash, &app.bl.b.journal
+	// Detach the pending ring before clearing so a full ring never stalls the button.
+	old := memory.new(blocker.Journal, context.allocator) or_else nil
+	old^ = blocker.journal_take(j)
+	blocker.journal_clear(j)
+	dispose :: proc(data: rawptr) {
+		ring := (^blocker.Journal)(data)
+		blocker.journal_destroy(ring)
+		memory.free(ring, context.allocator)
+	}
+	host.run_blocking(&app.blocking, dispose, nil, old, dispose)
+	d.log_menu = 0
+	generation := d.log_view.filter.generation + 1
+	ui.log_view_destroy(&d.log_view)
+	d.log_view.filter.generation = generation
+	journal_cells_destroy(&d.log_cells)
+	d.log_reset = true
+}
+
+journal_entry :: proc(d: ^Dash, sequence: u64) -> ^Journal_Row {
+	if i, ok := collections.get(&d.log_view.data.positions, sequence); ok { return &d.log_cells.rows[i] }
+	return nil
+}

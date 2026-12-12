@@ -4,8 +4,8 @@
 src/blocker/jsre.fm lo, up := unicode.to_lower(r), unicode.to_upper(r)  # a JavaScript regular expression's i flag
 src/blocker/jsre.fm re.icase && strings.equal_fold(  # a JavaScript regular expression's i flag
 src/blocker/jsre.fm return unicode.to_lower(r)  # a JavaScript regular expression's i flag: Unicode simple case folding (ECMA-262 Canonicalize)
-src/browser/blocker_dashboard.fm !strings.contains((strings.to_lower(e.url, context.temp_allocator)  # user text: the dashboard's search
-src/browser/blocker_dashboard.fm q := (strings.to_lower(query, context.temp_allocator)  # user text: the dashboard's search
+src/browser/blocker_journal.fm folded := strings.to_lower(text, context.allocator)  # user text: the dashboard's search
+src/browser/blocker_journal.fm q := (strings.to_lower(query, context.temp_allocator)  # user text: the dashboard's search
 src/browser/blocker_dashboard.fm strings.to_upper(text, context.temp_allocator)  # display text: a section's title in capitals
 src/browser/bookmarks_ui.fm if strings.contains((strings.to_lower(b.title, context.temp_allocator)  # user text: about:bookmarks' search
 src/browser/bookmarks_ui.fm q := (strings.to_lower(query, context.temp_allocator)  # user text: about:bookmarks' search

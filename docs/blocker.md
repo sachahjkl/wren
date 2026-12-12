@@ -152,6 +152,11 @@ Stand-ins for `$redirect`: `noop.js`, `noop.css`, `noop.html` / `noopframe`, `no
   Create adds `site##selector` to My filters.
 - **`about:blocker`**: Settings, Filter lists, My filters, My rules, Whitelist, Journal, Statistics, About. The whole
   configuration (lists, rules, sites, filters) exports and imports as one text file.
+  Open `about:blocker#journal` for the newest requests first. Filter by outcome, resource type or text
+  in the URL, document or rule. Pause freezes the recorded set for filtering. Resume includes pending requests.
+  Scroll down to read older requests. Press Home to follow new requests. Shift extends the selection.
+  Ctrl+C copies the selected URLs in display order. Right-click a request to copy its URL or rule,
+  add a host or URL exception, block or allow the host, or open the document.
 - Context menu of the page: Block element…, Block this resource. About:config: `blocker.*`.
 
 ## Preferences (`about:config`, `blocker.*`)

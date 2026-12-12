@@ -29,6 +29,7 @@ Journal :: struct {
 	armed:   bool,
 	version: u64,
 	total:   u64,                 // entries ever added
+	retained: int,                // includes entries handed to the dashboard worker
 }
 
 journal_init :: proc(j: ^Journal, cap: int) {
@@ -51,6 +52,7 @@ journal_clear :: proc(j: ^Journal) {
 	for &e in collections.to_slice(&j.entries) { log_entry_free(&e) }
 	collections.clear(&j.entries)
 	j.start = 0
+	j.retained = 0
 	j.version += 1
 }
 
@@ -75,6 +77,7 @@ journal_add :: proc(j: ^Journal, e: Log_Entry) {
 	}
 	j.version += 1
 	j.total += 1
+	j.retained = min(j.retained + 1, j.cap)
 }
 
 journal_resize :: proc(j: ^Journal, cap: int) {
@@ -87,5 +90,38 @@ journal_resize :: proc(j: ^Journal, cap: int) {
 	collections.append_slice(&j.entries, collections.to_slice(&ordered)[drop:])
 	j.start = 0
 	j.cap = max(cap, 1)
+	j.retained = min(j.retained, j.cap)
 	j.version += 1
+}
+
+// Only the pending storage moves. The producer still tracks the whole retention window.
+journal_take :: proc(j: ^Journal) -> Journal {
+	batch := j^
+	j.entries = collections.array_make(Log_Entry, 0, context.allocator)
+	j.start = 0
+	return batch
+}
+
+// The worker owns both rings. Move the surviving entries, including their strings, in chronological order.
+journal_merge :: proc(history, batch: ^Journal) {
+	if journal_len(batch) == batch.retained {
+		journal_destroy(history)
+		history^ = batch^
+		batch^ = {}
+		return
+	}
+	first := batch.total - u64(batch.retained)
+	merged := collections.array_make(Log_Entry, batch.retained, context.allocator)
+	for ring in ([]^Journal{history, batch}) {
+		base_id := ring.total - u64(journal_len(ring))
+		for i in 0 ..< journal_len(ring) {
+			e := journal_get(ring, i)
+			if base_id + u64(i) < first { log_entry_free(e) }
+			else { collections.append(&merged, e^) }
+		}
+		collections.destroy(&ring.entries)
+	}
+	assert(merged.count == batch.retained)
+	history^ = {entries = merged, cap = batch.cap, total = batch.total, retained = batch.retained, version = batch.version}
+	batch^ = {}
 }

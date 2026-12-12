@@ -1,0 +1,157 @@
+#module browser
+
+#import "std:testing"
+#import "trame:testkit/session"
+#import "wb:adblock"
+#import "wb:blocker"
+#import "wb:host"
+
+@(test)
+blocker_journal_publication :: proc(t: ^testing.T) {
+	app := test_app(t)
+	host.blocking_init(&app.blocking, &app.loop, 1)
+	defer host.blocking_destroy(&app.blocking)
+	d, j := &app.dash, &app.bl.b.journal
+	blocker.journal_init(j, 3)
+	defer blocker.journal_destroy(j)
+	defer dash_destroy()
+	v := &d.log_view
+	blocker.journal_add(j, {url = "old", type = .Image})
+	blocker.journal_add(j, {url = "script", doc = "https://Example.org", rule = "Tracker", type = .Script, outcome = .Blocked})
+	log_model(app, "")
+	// Requests that arrive before publication belong to the next batch.
+	blocker.journal_add(j, {url = "new", type = .Image})
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 2 && v.data.ids[0] == 2 && v.data.rows[1].text == "old")
+	d.log_menu = v.data.ids[0]
+	log_model(app, "")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, v.data.ids[0] == 3 && journal_entry(d, d.log_menu).rule == "Tracker")
+	d.log_pause = true
+	blocker.journal_add(j, {url = "next"})
+	d.log_type, d.log_outcome = int(adblock.Resource.Script)+1, int(blocker.Outcome.Blocked)+1
+	log_model(app, "EXAMPLE")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 1 && v.data.ids[0] == 2)
+	log_model(app, "tracker")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 1 && v.data.rows[0].text == "script")
+	d.log_type, d.log_outcome = 0, 0
+	log_model(app, "")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 3 && v.data.ids[0] == 3)
+	blocker.journal_resize(j, 2)
+	blocker.journal_resize(j, 5)
+	d.log_pause = false
+	log_model(app, "")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 2 && v.data.ids[0] == 4 && journal_entry(d, d.log_menu) == nil)
+	log_model(app, "next")
+	log_model(app, "missing")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 2)
+	log_model(app, "missing")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 0)
+	log_model(app, "")
+	journal_clear(app)
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 0 && d.log_menu == 0)
+	blocker.journal_add(j, {url = "fresh"})
+	log_model(app, "")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 1 && v.data.ids[0] == 5 && v.data.rows[0].text == "fresh")
+	for i in 0 ..< 12 { blocker.journal_add(j, {url = "loop", time = i64(i)}) }
+	log_model(app, "LOOP")
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, len(v.data.rows) == 5 && v.data.ids[0] == 17 && v.data.ids[4] == 13)
+}
+
+@(test)
+blocker_journal_shutdown :: proc(t: ^testing.T) {
+	app := test_app(t)
+	d, j := &app.dash, &app.bl.b.journal
+	blocker.journal_init(j, 8)
+	defer blocker.journal_destroy(j)
+	defer dash_destroy()
+
+	// With no workers the pool must discard a job that owns both rings.
+	app_pools_init(app, 0)
+	blocker.journal_add(j, {url = "previous", rule = "old"})
+	d.log_history = blocker.journal_take(j)
+	blocker.journal_add(j, {url = "pending", doc = "document"})
+	log_model(app, "pending")
+	testing.expect(t, d.log_job != nil && blocker.journal_len(j) == 0)
+	app_pools_end(app)
+	testing.expect(t, d.log_job == nil && d.log_view.data.revision == 0)
+}
+
+@(test)
+blocker_journal_shutdown_after_post :: proc(t: ^testing.T) {
+	app := test_app(t)
+	d, j := &app.dash, &app.bl.b.journal
+	blocker.journal_init(j, 8)
+	defer blocker.journal_destroy(j)
+	defer dash_destroy()
+	// A finished job has left the pool but the loop has not delivered its snapshot.
+	app_pools_init(app, 1)
+	blocker.journal_add(j, {url = "pending", rule = "match"})
+	log_model(app, "match")
+	host.blocking_flush(&app.blocking)
+	testing.expect(t, d.log_job != nil && len(d.log_job.snapshot.rows) == 1)
+	app_pools_end(app)
+	testing.expect(t, d.log_job == nil && host.loop_drain(&app.loop) == 0)
+	testing.expect(t, d.log_view.data.revision == 0 && len(d.log_cells.rows) == 0)
+}
+
+@(test)
+blocker_journal_close_before_delivery :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_pools_init(app, 1)
+	defer app_pools_end(app)
+	j := &app.bl.b.journal
+	blocker.journal_init(j, 8)
+	defer blocker.journal_destroy(j)
+	blocker.journal_add(j, {url = "late", rule = "match"})
+	log_model(app, "late")
+	dash_destroy()
+	host.blocking_settle(&app.blocking)
+	testing.expect(t, app.dash.log_view.data.revision == 0 && blocker.journal_len(&app.dash.log_history) == 0)
+}
+
+@(test)
+blocker_journal_follow_head :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_pools_init(app, 1)
+	defer app_pools_end(app)
+	app.bl.started = true
+	app.dash.tab = int(Dash_Tab.Journal)
+	j, v := &app.bl.b.journal, &app.dash.log_view
+	blocker.journal_init(j, 100)
+	defer blocker.journal_destroy(j)
+	defer dash_destroy()
+	for i in 0 ..< 100 { blocker.journal_add(j, {url = "request", time = i64(i)}) }
+	log_model(app, "")
+	host.blocking_settle(&app.blocking)
+	s := session.start(t, {user = app, size = {1400, 480}, no_renderer = true, build = proc(s: ^session.Session) {
+		blocker_page((^App)(s.user), nil)
+	}})
+	session.frames(s, 4)
+	testing.expect_value(t, v.first_visible_sequence, u64(100))
+	session.wheel(s, {400, 300}, {0, 3})
+	session.frames(s, 6)
+	anchor := v.first_visible_sequence
+	testing.expect(t, v.paused && anchor > 0 && anchor < 100)
+	for _ in 0 ..< 12 { blocker.journal_add(j, {url = "new"}) }
+	session.frames(s, 1)
+	host.blocking_settle(&app.blocking)
+	session.frames(s, 4)
+	testing.expect(t, v.data.ids[0] == 112 && v.paused && v.first_visible_sequence == anchor)
+	session.wheel(s, {400, 300}, {0, -50})
+	session.frames(s, 6)
+	blocker.journal_add(j, {url = "latest"})
+	session.frames(s, 1)
+	host.blocking_settle(&app.blocking)
+	session.frames(s, 4)
+	testing.expect(t, !v.paused && v.first_visible_sequence == 113)
+}
