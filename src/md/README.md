@@ -42,8 +42,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Formula's math.pow loses the sign of negative zero and rejects fractional powers of negative infinity.
   Use the host C runtime for this import.
 - **Trame is a read-only input.** Nix supplies the same store path to the bootstrap compiler and the
-  Formula commands that Wren starts. Cargo resolves its two relative crate paths through links in the
-  native build tree. Wren owns all outputs, including Agility and WARP. Fetch them before planning tests:
+  Formula commands that Wren starts. Cargo reads both Trame manifests even when a feature is off.
+  Keep the relative paths in Wren's manifest: Nix supplies links in its private build tree.
+  For local builds, stage the same layout under build from the inputs of the native stamp.
+  This keeps Formula and Rust on one checkout without requiring Windows link privileges.
+  Wren owns all outputs, including Agility and WARP. Fetch them before planning tests:
   Trame only adds the absolute Agility path to a compile command when the file exists.
   Formula resolves imports through collections, but resolves `#load` against the source file. Pass an
   absolute root for the toolkit's licence texts when using a different checkout or the Nix store.

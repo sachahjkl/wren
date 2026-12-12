@@ -362,6 +362,7 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 	}
 	// (the pin of the Vault's helper and wrentool's commands that release, sign, pin and bundle it: src/md/features/vault-helper-delivery.md)
 	unit(&t, "unit tests: vault/pin", "src/vault/pin", exe("build/vault_pin_test"))
+	unit(&t, "unit tests: wrentool native workspace", "src/tools/wrentool/deps", exe("build/wrentool_deps_test"))
 	unit(&t, "unit tests: wrentool vault (the helper's release, its pin, the files of the Linux package)", "src/tools/wrentool/vaulttool", exe("build/vaulttool_test"))
 	unit(&t, "unit tests of freed memory made loud: base (src\\base\\poison.fm: the heap, arenas, scopes, temporary allocators, pools, the C runtime)", "src/base", exe("build/base_poison_test"), POISON_DEFINES)
 	unit(&t, "unit tests of the style passes and of layout on poisoned memory: style", "src/style", exe("build/style_poison_test"), POISON_DEFINES)

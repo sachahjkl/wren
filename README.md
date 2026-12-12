@@ -295,6 +295,10 @@ environment variables it reads). What it does, each step skipped when it is alre
 3. `wrentool build native` builds the Cargo workspace `native/` with Cargo (`--locked`, every crate pinned by version
    and hash), downloads **NASM 2.16.03** (SHA-256 pinned) for rav1d's assembly, and produces `wren_native`: the image and font
    decoders (`native/media`), the network stack (`native/net`), and Trame's text backend and accessibility adapter (see `docs/architecture.md`, "The Rust library").
+   To use another Trame checkout, compile `wrentool` with its `src` and `vendor` collections.
+   Set `WREN_TOOLKIT` to that checkout before running `wrentool`. The default is `ext/trame`.
+   The native build copies Wren's Rust sources, lockfile and both Trame crates into
+   `build/native/workspace` (Linux: `build/native-linux/workspace`). The checkout can be read-only.
 4. `src/tools/bindgen` regenerates the web API bindings, SDK, and docs from `api/*.widl`, and the JavaScript bindings
    and their coverage from the Web IDL of `native/js/webref` (only what changed).
 5. `src/tools/buildjs` compiles the JavaScript engine and bindings (`native/js/odin`) to one wasm32 object, links it with

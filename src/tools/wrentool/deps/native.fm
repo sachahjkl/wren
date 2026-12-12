@@ -2,6 +2,8 @@
 
 fmt :: #import "std:format"
 #import "std:os"
+filepath :: #import "std:path"
+#import "wb:base"
 #import "std:strings"
 #import "wb:tools/tooling"
 #import "std:collections"
@@ -22,18 +24,45 @@ BYTES_PER_MB :: 1024 * 1024
 // Default Cargo features for libwren_native.a on Linux: text backend.
 LINUX_DEFAULT_FEATURES :: "text"
 
-// What the library is made of: change any input and it is built again.
+// Cargo resolves optional dependencies before it selects features.
 @(private)
-native_stamp :: proc(profile, features: string, include_text, include_a11y: bool) -> string {
-	crates := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&crates, []string{"native/crypto", "native/media", "native/net", "native/wasmtime_capi", "native/webgl", "native/wren_native"})
-	if include_a11y { collections.append(&crates, "ext/trame/native/a11y") }
-	if include_text { collections.append(&crates, "ext/trame/native/text") }
+native_inputs :: proc(toolkit: string) -> []string {
 	inputs := collections.array_make(string, 0, context.temp_allocator)
-	for c in collections.to_slice(&crates) { files_under(fmt.temp("{}/src", c), &inputs) }
-	for c in collections.to_slice(&crates) { collections.append_slice(&inputs, []string{fmt.temp("{}/Cargo.toml", c), fmt.temp("{}/build.rs", c)}) }
-	collections.append_slice(&inputs, []string{"native/Cargo.toml", "native/Cargo.lock", CARGO_CONFIG, NATIVE_THIS})
-	return stamp_of(fmt.temp("profile={} features={}\n", profile, features), collections.to_slice(&inputs))
+	collections.append_slice(&inputs, []string{"native/Cargo.toml", "native/Cargo.lock"})
+	crates := []string{"crypto", "media", "net", "wasmtime_capi", "webgl", "wren_native", "text", "a11y"}
+	for name in crates {
+		dir := fmt.temp("native/{}", name)
+		if name == "text" || name == "a11y" { dir = fmt.temp("{}/{}", toolkit, dir) }
+		collections.append(&inputs, fmt.temp("{}/Cargo.toml", dir))
+		script := fmt.temp("{}/build.rs", dir)
+		if os.exists(script) { collections.append(&inputs, script) }
+		files_under(fmt.temp("{}/src", dir), &inputs)
+	}
+	return collections.to_slice(&inputs)
+}
+
+@(private)
+native_stamp :: proc(profile, features: string, inputs: []string) -> string {
+	files := collections.array_make(string, 0, context.temp_allocator)
+	collections.append_slice(&files, inputs)
+	collections.append_slice(&files, []string{CARGO_CONFIG, NATIVE_THIS})
+	return stamp_of(fmt.temp("profile={} features={}\n", profile, features), collections.to_slice(&files))
+}
+
+// Recreate only the source tree. Cargo keeps its target directory across revisions.
+@(private)
+prepare_workspace :: proc(o: Options, workspace, toolkit: string, inputs: []string) -> bool {
+	if os.exists(workspace) && !base.remove_tree(workspace) { return fail(o, fmt.temp("cannot clear {}", workspace)) }
+	for source in inputs {
+		path := source
+		if strings.has_prefix(source, fmt.temp("{}/native/", toolkit)) {
+			path = fmt.temp("ext/trame/{}", source[len(toolkit)+1:])
+		}
+		dest := fmt.temp("{}/{}", workspace, path)
+		_ = os.make_directory_all(filepath.parent(dest))
+		if os.copy_file(source, dest) != .None { return fail(o, fmt.temp("cannot copy {} to {}", source, dest)) }
+	}
+	return true
 }
 
 #if fm_target.OS == .Windows {
@@ -42,7 +71,7 @@ native_stamp_for :: proc(o: Options) -> string {
 	text_env, _ := os.lookup_env("WREN_TEXT", context.temp_allocator)
 	text := text_env != "dwrite"
 	features := text ? "text,a11y" : "a11y"
-	return native_stamp(o.profile, features, text, true)
+	return native_stamp(o.profile, features, native_inputs(tooling.toolkit_root()))
 }
 
 // WREN_TEXT=dwrite: a build that shapes with DirectWrite, without the text backend.
@@ -54,7 +83,9 @@ build_native :: proc(o: Options) -> bool {
 	text := text_env != "dwrite"
 	features := text ? "text,a11y" : "a11y"
 
-	stamp := native_stamp(o.profile, features, text, true)
+	toolkit := tooling.toolkit_root()
+	inputs := native_inputs(toolkit)
+	stamp := native_stamp(o.profile, features, inputs)
 	if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.temp("wren_native ({}) up to date in {}\n", o.profile, out))
 		return true
@@ -75,7 +106,9 @@ build_native :: proc(o: Options) -> bool {
 	collections.append_slice(&env, []string{fmt.temp("PATH={};{}", full_path(nasm_dir), path), fmt.temp("NASM={}", full_path(nasm))})
 
 	target := fmt.temp("{}/target", out)
-	cargo := []string{"cargo", "build", "--profile", o.profile, "--locked", "--manifest-path", "native/Cargo.toml", "--target-dir", target, "-p", "wren_native", "--features", features}
+	workspace := fmt.temp("{}/workspace", out)
+	if !prepare_workspace(o, workspace, toolkit, inputs) { return false }
+	cargo := []string{"cargo", "build", "--profile", o.profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native", "--features", features}
 	if tooling.run({command = cargo, env = collections.to_slice(&env), log = o.log}) != 0 { return fail(o, "cargo build failed") }
 	_ = os.make_directory_all(out)
 	_ = os.remove(stamp_file)   // (a library half replaced is never taken for a built one)
@@ -125,7 +158,7 @@ msvc_tool :: proc(env: []string, name: string) -> string {
 
 native_stamp_for :: proc(o: Options) -> string {
 	features := o.features != "" ? o.features : LINUX_DEFAULT_FEATURES
-	return native_stamp(o.profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
+	return native_stamp(o.profile, features, native_inputs(tooling.toolkit_root()))
 }
 
 build_native :: proc(o: Options) -> bool {
@@ -139,7 +172,9 @@ build_native :: proc(o: Options) -> bool {
 		tooling.say(o.log, fmt.temp("wren_native ({}) prebuilt in {}\n", profile, out))
 		return true
 	}
-	stamp := native_stamp(profile, features, strings.contains(features, "text"), strings.contains(features, "a11y"))
+	toolkit := tooling.toolkit_root()
+	inputs := native_inputs(toolkit)
+	stamp := native_stamp(profile, features, inputs)
 	if !o.force && os.exists(lib) && read_stamp(stamp_file) == stamp {
 		tooling.say(o.log, fmt.temp("wren_native ({}) up to date in {}\n", profile, out))
 		return true
@@ -148,7 +183,9 @@ build_native :: proc(o: Options) -> bool {
 	if target == "" { target = fmt.temp("{}/target", out) }
 	_ = os.make_directory_all(out)
 	cmd := collections.array_make(string, 0, context.temp_allocator)
-	collections.append_slice(&cmd, []string{"cargo", "build", "--profile", profile, "--locked", "--manifest-path", "native/Cargo.toml", "--target-dir", target, "-p", "wren_native"})
+	workspace := fmt.temp("{}/workspace", out)
+	if !prepare_workspace(o, workspace, toolkit, inputs) { return false }
+	collections.append_slice(&cmd, []string{"cargo", "build", "--profile", profile, "--locked", "--manifest-path", fmt.temp("{}/native/Cargo.toml", workspace), "--target-dir", target, "-p", "wren_native"})
 	if features != "" { collections.append_slice(&cmd, []string{"--features", features}) }
 	if tooling.run({command = collections.to_slice(&cmd), log = o.log}) != 0 { return fail(o, "cargo build failed") }
 	_ = os.remove(stamp_file)   // (a library half replaced is never taken for a built one)

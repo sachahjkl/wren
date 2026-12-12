@@ -1,0 +1,42 @@
+#module deps
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:testing"
+#import "wb:base"
+
+@(test)
+native_workspace_tracks_the_selected_checkout :: proc(t: ^testing.T) {
+	dir := work_folder(fmt.temp("native-test-{}", os.pid()))
+	defer base.remove_tree(dir)
+	workspace := fmt.temp("{}/workspace", dir)
+	first := ""
+	revisions := []string{"old", "new"}
+	for revision in revisions {
+		root := fmt.temp("{}/{}", dir, revision)
+		crates := []string{"text", "a11y"}
+		for name in crates {
+			crate := fmt.temp("{}/native/{}", root, name)
+			_ = os.make_directory_all(fmt.temp("{}/src", crate))
+			testing.expect(t, write_stamp(fmt.temp("{}/Cargo.toml", crate), name))
+			testing.expect(t, write_stamp(fmt.temp("{}/src/lib.rs", crate), revision))
+		}
+		old_file := fmt.temp("{}/native/text/src/old.rs", root)
+		if revision == "old" { testing.expect(t, write_stamp(old_file, "old")) }
+		inputs := native_inputs(root)
+		stamp := native_stamp("quick", "text", inputs)
+		testing.expect(t, prepare_workspace({}, workspace, root, inputs))
+		testing.expect(t, os.exists(fmt.temp("{}/native/Cargo.lock", workspace)))
+		for name in crates {
+			crate := fmt.temp("{}/ext/trame/native/{}", workspace, name)
+			testing.expect_value(t, read_stamp(fmt.temp("{}/Cargo.toml", crate)), name)
+			testing.expect_value(t, read_stamp(fmt.temp("{}/src/lib.rs", crate)), revision)
+		}
+		if revision == "old" {
+			first = stamp
+		} else {
+			testing.expect(t, stamp != first)
+			testing.expect(t, !os.exists(fmt.temp("{}/ext/trame/native/text/src/old.rs", workspace)))
+		}
+	}
+}
