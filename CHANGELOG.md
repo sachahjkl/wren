@@ -10,6 +10,33 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
+### Added
+- **Inspect request phases in DevTools.** In Network → Timing, click a bar or use Up and Down to select a measured phase.
+Zero durations remain visible as numbers.
+- **Zstandard HTTP response decoding.** HTTP requests now advertise `zstd` in `Accept-Encoding`, and responses with `Content-Encoding: zstd` are decoded transparently using Formula's `std:compress/zstd` under the configured response size limit.
+
+### Changed
+- **Explore JSON in Network Preview with the keyboard.** Use the path to return to a parent. Large replies open on a worker and retain their original number spelling.
+- **Edit the status bar one name at a time.** In `about:config`, add, paste or remove items and metrics with
+`ui.token_field`. Wren reports unknown names. Expand the details to edit the full list in order.
+- **Read the request journal while pages load.** Filtering runs in the background. The journal keeps your
+place as requests arrive. Select several requests with Shift and copy their URLs with Ctrl+C.
+- **Atomic unique download names.** Duplicate downloads now reserve the next free numbered name (`name (2).ext`, `name (3).ext`) atomically so concurrent downloads never overwrite each other.
+- **Browser, engine, and tools migrated from Odin and trame to Formula and Trame.** Wren's browser shell, layout and style engine, networking, media, blocker, and build tools are now written in Formula (`.fm`) and built on Trame (`trame:` and `vendor:`), compiled with `formula build` and checked with `formula check` on Linux and Windows. The JavaScript engine WebAssembly guest (`native/js/odin`) and guest SDK (`sdk/odin`) remain compiled to `wasm32` with Odin.
+
+### Fixed
+- **Build with one Trame checkout.** `wrentool` now uses `WREN_TOOLKIT` for Cargo and the native build cache,
+even when the Trame submodule is absent or points to another revision.
+- **The browser reuses unchanged drawings and effects.** Moving a transform or changing one background no longer invalidates unrelated drawings.
+- **The status bar adjusts when its counters change width.** Blinking the caret no longer triggers a delayed status bar redraw.
+- **The main menu leaves the resize corner accessible.** The menu aligns with the right edge of its button.
+- **URLPattern captures**: Pages can read the first unnamed capture by its numeric name `0`.
+- **JavaScript powers preserve signed zero.** `Math.pow` and `**` also return the correct result for fractional powers of negative infinity.
+- **Docked developer tools keep their header.** The controls stay visible even when the panel contains only one view.
+- **Linux event-loop and worker wakeups.** Use `FUTEX_WAIT_PRIVATE` in timed semaphore waits across the event loop, page thread, image pool, thread pool, JS workers, and shutdown so Linux threads wake immediately on `sync.sema_post` instead of sleeping until timeout.
+
 ## [0.16.2] - 2026-12-03
 
 ### Changed
@@ -1796,7 +1823,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.16.2...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/sachahjkl/wren/compare/v0.16.2...v0.17.0
 [0.16.2]: https://github.com/sachahjkl/wren/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/sachahjkl/wren/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/sachahjkl/wren/compare/v0.15.1...v0.16.0
