@@ -74,6 +74,7 @@ changed. <code>wren ctl stats --json</code> says what was sent: <code>a11yUpdate
 <tr><td>Toasts</td><td>Alert / Status</td><td>announced when they appear</td></tr>
 <tr><td>Sidebar's resize handle</td><td>Splitter</td><td>the width</td></tr>
 <tr><td>DevTools</td><td>Tab per panel, Buttons</td><td>the panels' titles; buttons named by their tooltips, toggles say on / off</td></tr>
+<tr><td>Network → Timing</td><td>List box per measured phase</td><td>Each option gives the phase name and duration. Click a bar or press Tab and use Up and Down. Selection skips zero durations and the total. A positive duration that rounds to zero reads <code>&lt;0.01 ms</code>.</td></tr>
 </tbody>
 </table></div>
 <p>The names go through <code>i18n.tr</code> (the tooltips of the chrome were already its texts). The helpers are in

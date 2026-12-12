@@ -52,6 +52,7 @@
 <li><a href="#security-model">Security model</a></li>
 <li><a href="#web-authentication-passkeys">Web Authentication (passkeys)</a></li>
 <li><a href="#rendering-pipeline">Rendering pipeline</a></li>
+<li><a href="#network-json-preview">Network JSON preview</a></li>
 </ul>
 </nav>
 
@@ -330,6 +331,13 @@ display list, then the compositor (<code>src/browser/compositor.odin</code>), wh
 pictures of the toolkit's draw layer and replays them every frame: scrolling and transform animations only change
 matrices. The painter (<code>src/browser/render.odin</code>) maps the display list onto draw's transform, clip and layer stacks
 (filters, blend modes, backdrops, masks). Frames are paced on the display's refresh by the toolkit's cadence model (<code>platform/pacing.odin</code>, its <code>docs/pacing.md</code>: one decision per frame), which <code>src/browser/pacing.odin</code> executes.</p>
+<h2 id="network-json-preview"><a class="anchor" href="#network-json-preview" aria-hidden="true">#</a>Network JSON preview</h2>
+<p>In Network, select a completed request and open Preview. Use the arrow keys to explore JSON.
+Select a path segment to return to an ancestor. Right-click a row to copy its value or the whole response.
+Preview accepts comments and trailing commas. Invalid or incomplete JSON uses the Response view.</p>
+<p><code>src/browser/devtools_net_detail.fm</code> gives Trame a snapshot of the selected body.
+Trame builds the indexed order on a worker. Wren paints the visible labels and reads values by tape index.
+The Response view builds its line index only when needed.</p>
 <nav class="doc-seq" aria-label="Previous and next page">
 <a class="doc-prev" href="../../docs/i18n/"><span>Previous</span><strong>Translating Wren: how the texts are written</strong></a>
 <a class="doc-next" href="../../docs/shared-memory/"><span>Next</span><strong>SharedArrayBuffer and WebAssembly threads</strong></a>
