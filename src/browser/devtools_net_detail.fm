@@ -21,6 +21,8 @@ lucide :: #import "trame:lucide"
 
 Net_Detail :: struct {
 	tab:        int,
+	phase_request: u64,
+	phase:      string,
 	hdr:        Dt_List,
 	collapsed:  [6]bool,
 	txt:        Dt_List,
@@ -203,7 +205,7 @@ sub_tab :: proc(id, label: string, on: bool) -> ui.Signal {
 // Key / value lists: Headers, Cookies, Payload
 
 @(private = "file")
-Item_Kind :: enum u8 { Section, Pair, Note, Phase, Gap }
+Item_Kind :: enum u8 { Section, Pair, Note, Phase, Total, Gap }
 
 @(private = "file")
 Item :: struct {
@@ -218,8 +220,7 @@ Item :: struct {
 	has_dot: bool,
 	open:    bool,
 	// a phase of the timing view
-	from, to: f32,
-	span:    f32,
+	from, to, span: i64,
 	color:   draw.Color,
 	mono_value: bool,
 }
@@ -266,7 +267,8 @@ add_section :: proc(items: ^collections.Array(Item), title: string, count: int, 
 @(private = "file")
 Pair_Draw :: struct {
 	it:       Item,
-	hot, selected: bool,
+	hot:      bool,
+	phase:    ^string,
 	name_w:   f32,
 	line_h:   f32,
 	hdr_name_col: draw.Color,
@@ -302,17 +304,15 @@ pair_paint :: proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
 		}
 	case .Note:
 		dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, r.min.x + dt_px(22), cy, the_app.dtc.weak, it.name, r.max.x - r.min.x - dt_px(30))
-	case .Phase:
+	case .Phase, .Total:
+		if d.phase != nil && d.phase^ == it.name { draw.rect(dc, r, the_app.dtc.sel_weak) }
 		x := r.min.x + dt_px(14)
 		label_w := (r.max.x - r.min.x) * 0.42
-		dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, x, cy, the_app.dtc.text, it.name, label_w - dt_px(10))
+		dt_text(dc, the_app.dtm.ui_font, the_app.dtm.fs, x, cy, the_app.dtc.text, it.name, max(0, label_w - dt_px(20)))
 		bx0 := r.min.x + label_w
 		bw := r.max.x - bx0 - dt_px(80)
-		if it.span > 0 && bw > dt_px(20) && it.to >= it.from {
-			a, c := bx0 + it.from / it.span * bw, bx0 + it.to / it.span * bw
-			if c - a < 2 { c = a + 2 }
-			draw.rect(dc, {{bx0, cy - the_app.dtm.row * 0.2}, {bx0 + bw, cy + the_app.dtm.row * 0.2}}, with_alpha(the_app.dtc.border, 0.35))
-			draw.rect(dc, {{a, cy - the_app.dtm.row * 0.2}, {c, cy + the_app.dtm.row * 0.2}}, it.color)
+		if it.kind == .Total && it.to > 0 && bw > 0 {
+			draw.rect(dc, {{bx0, cy - the_app.dtm.row * 0.2}, {bx0 + bw, cy + the_app.dtm.row * 0.2}}, it.color)
 		}
 		dt_text_r(dc, the_app.dtm.ui_font, the_app.dtm.fs, r.max.x - dt_px(10), cy, the_app.dtc.text, it.value)
 	}
@@ -333,6 +333,10 @@ items_list :: proc(app: ^App, d: ^Net_Detail, l: ^Dt_List, id: string, items: []
 			it := items[k]
 			pd := ui.frame_new(Pair_Draw)
 			pd.it, pd.name_w, pd.line_h = it, name_w, math.round(app.dtm.mono_fs * 1.35)
+			if it.kind == .Phase && it.to > it.from {
+				phase_row(app, d, pd)
+				continue
+			}
 			ui.next({width = ui.fill(), height = ui.px(it.h), cursor = .Arrow})
 			rb := ui.build_box({.Clickable}, fmt.temp("###ip{}{}", id, k))
 			sig := ui.signal(rb)
@@ -470,19 +474,67 @@ detail_cookies :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 // Timing
 
 @(private = "file")
+phase_row :: proc(app: ^App, d: ^Net_Detail, pd: ^Pair_Draw) {
+	it := pd.it
+	ui.next({width = ui.fill(), height = ui.px(it.h)})
+	row := ui.row_box({.Clip}, it.name)
+	row.custom, row.custom_user = pair_paint, pd
+	ui.push_parent(row)
+	defer ui.pop_parent()
+	ui.spacer(ui.pct(0.42, 1))
+	item := ui.Timeline_Item{1, it.from, it.to, fmt.temp("{}: {}", it.name, it.value)}
+	selected: ui.Timeline_Selection
+	if d.phase == it.name { selected = {item.id, item.start, item.end} }
+	ui.next({width = ui.fill(), height = ui.px(math.round(app.dtm.row * 0.4)), bg = draw.mix(app.dtc.bg, app.dtc.border, 0.35)})
+	choice := ui.timeline("###phase", it.name, []ui.Timeline_Item{item}, 0, it.span, selected,
+		{bar_color = it.color, hide_labels = true})
+	if choice.id != 0 { d.phase = it.name }
+	pd.phase = &d.phase
+	ui.spacer(ui.px(dt_px(80)))
+}
+
+@(private = "file")
+phase_keys :: proc(d: ^Net_Detail, items: []Item) {
+	lane_key :: proc(list: ui.Key, name: string) -> ui.Key {
+		return ui.key_from_string(ui.key_from_string(list, name), "###phase")
+	}
+	focus := ui.focus_key()
+	if focus == 0 { return }
+	// The phase list has at most eight measurements. A pending request can insert a row above the focus.
+	current := -1
+	for it, i in items {
+		if it.kind != .Phase || it.to <= it.from { continue }
+		if lane_key(d.hdr.key, it.name) == focus { current = i; break }
+	}
+	if current < 0 && focus != d.hdr.key { return }
+	step := 0
+	if ui.key_press(.Down) { step = 1 }
+	if ui.key_press(.Up) { step = -1 }
+	if step == 0 { return }
+	if current < 0 && step < 0 { current = len(items) }
+	for i := current + step; i >= 0 && i < len(items); i += step {
+		it := items[i]
+		if it.kind != .Phase || it.to <= it.from { continue }
+		d.phase, d.hdr.reveal = it.name, i
+		ui.focus_by_keys(lane_key(d.hdr.key, it.name))
+		break
+	}
+}
+
+@(private = "file")
 detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
+	if d.phase_request != e.id { d.phase_request, d.phase = e.id, "" }
 	items := collections.array_make(Item, 24, context.temp_allocator)
 	tm := e.timing
-	total := e.ms >= 0 ? e.ms : 0
 	if !e.has_timing {
 		add_section(&items, "Timing", -1, 0, true)
 		collections.append(&items, Item{kind = .Note, name = e.cache == .Hit || e.cache == .Stale ? "Served from the HTTP cache: nothing was sent." : "No phase timing for this request (it did not use the network).", h = app.dtm.row})
-		if e.ms >= 0 { add_phase(&items, "Total", e.ms, 0, e.ms, e.ms, phase_color(5)) }
+		if e.ms >= 0 { add_total(&items, e.ms, phase_color(5)) }
 		items_list(app, d, &d.hdr, "###dt_nd_tm", collections.to_slice(&items), dt_px(172))
 		return
 	}
-	span := max(total, tm.done)
-	span = max(span, 1)
+	total := max(e.ms, tm.done)
+	span := max(total, tm.started, tm.dns_start, tm.dns_end, tm.connect_start, tm.connect_end, tm.sending, tm.sent, tm.response)
 	add_section(&items, "Resource Scheduling", -1, 0, true)
 	if tm.started > 0 { add_phase(&items, "Queueing", tm.started, 0, tm.started, span, phase_color(0)) } else { add_phase(&items, "Queueing", 0, 0, 0, span, phase_color(0)) }
 	add_section(&items, "Connection Start", -1, 1, true)
@@ -498,18 +550,34 @@ detail_timing :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 	if tm.response >= wait_from { add_phase(&items, "Waiting for server response", tm.response - wait_from, wait_from, tm.response, span, phase_color(4)) }
 	if tm.done >= tm.response && tm.response >= 0 { add_phase(&items, "Content Download", tm.done - tm.response, tm.response, tm.done, span, phase_color(5)) }
 	collections.append(&items, Item{kind = .Gap, h = dt_px(6)})
-	add_phase(&items, "Total", span, 0, span, span, with_alpha(app.dtc.accent, 0.9))
+	add_total(&items, total, with_alpha(app.dtc.accent, 0.9))
 	if e.protocol != "" || e.remote != "" {
 		collections.append(&items, Item{kind = .Gap, h = dt_px(6)})
 		add_pair(&items, "Protocol", e.protocol, dt_px(300), 3)
 		if e.remote != "" { add_pair(&items, "Server", e.remote, dt_px(300), 3) }
 	}
+	phase_keys(d, collections.to_slice(&items))
 	items_list(app, d, &d.hdr, "###dt_nd_tm", collections.to_slice(&items), dt_px(172))
 }
 
 @(private = "file")
+phase_duration :: proc(ms: f32) -> string {
+	if ms > 0 && ms < 0.005 { return "<0.01 ms" }
+	return dt_frame_str(dt_ms_text(ms))
+}
+
+@(private = "file")
+add_total :: proc(items: ^collections.Array(Item), ms: f32, col: draw.Color) {
+	collections.append(items, Item{kind = .Total, name = "Total", value = phase_duration(ms),
+		to = i64(f64(ms) * 1_000_000), color = col, h = the_app.dtm.row + dt_px(2)})
+}
+
+@(private = "file")
 add_phase :: proc(items: ^collections.Array(Item), name: string, ms, from, to, span: f32, col: draw.Color) {
-	collections.append(items, Item{kind = .Phase, name = name, value = dt_frame_str(dt_ms_text(ms)), from = from, to = to, span = span, color = col, h = the_app.dtm.row + dt_px(2)})
+	// Convert the clock once to nanoseconds. Never widen a zero duration into a selectable interval.
+	collections.append(items, Item{kind = .Phase, name = name, value = phase_duration(ms),
+		from = i64(f64(from) * 1_000_000), to = i64(f64(to) * 1_000_000), span = i64(f64(span) * 1_000_000),
+		color = col, h = the_app.dtm.row + dt_px(2)})
 }
 
 ////////////////////////////////

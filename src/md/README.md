@@ -70,6 +70,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## File Index
 
+- [features/network-timing.md](features/network-timing.md): inspect phases without inventing time or flattening overlaps.
+
 - [features/blocker-journal.md](features/blocker-journal.md): request ownership, pause and stable menu targets.
 
 - [features/debug-panel.md](features/debug-panel.md): Wren's panel in the toolkit's debug window (Ctrl+Alt+Shift+D, `tk cdp debug`): the counts it shows, the switches and the acts, why it reads only what is already kept, and what was refused.

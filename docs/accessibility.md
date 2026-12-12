@@ -30,6 +30,7 @@ changed. `wren ctl stats --json` says what was sent: `a11yUpdates`, `a11yRefused
 | Toasts | Alert / Status | announced when they appear |
 | Sidebar's resize handle | Splitter | the width |
 | DevTools | Tab per panel, Buttons | the panels' titles; buttons named by their tooltips, toggles say on / off |
+| Network → Timing | List box per measured phase | Each option gives the phase name and duration. Click a bar or press Tab and use Up and Down. Selection skips zero durations and the total. A positive duration that rounds to zero reads `<0.01 ms`. |
 
 The names go through `i18n.tr` (the tooltips of the chrome were already its texts). The helpers are in
 `src/browser/a11y_chrome.odin`: `chrome_tip_a11y` (a button named by its tooltip: "Back (Alt+Left); right click:
