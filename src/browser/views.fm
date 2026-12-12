@@ -68,30 +68,47 @@ views_end :: proc(app: ^App) {
 views_register :: proc(app: ^App) {
 	vs := &app.views
 	f := app.lucide
-	ui.view_register(vs, FS_VIEW, fs_view, {title = i18n.later("Files"), icon = lucide.FOLDER, icon_font = f, width_em = 30})
-	ui.view_register(vs, NOTIFICATION_VIEW, notification_view, {title = i18n.later("Notifications"), icon = lucide.BELL, icon_font = f, width_em = 30})
-	ui.view_register(vs, STORAGE_ACCESS_VIEW, storage_access_view, {title = i18n.later("Cookies and site data"), icon = lucide.COOKIE, icon_font = f, width_em = 32})
+	ui.view_register(vs, FS_VIEW, fs_view, {title = i18n.later("Files"), icon = lucide.FOLDER, icon_font = f,
+		panel = {size_em = {30, 0}},
+		dialog = {width_em = 30}})
+	ui.view_register(vs, NOTIFICATION_VIEW, notification_view, {title = i18n.later("Notifications"), icon = lucide.BELL, icon_font = f,
+		panel = {size_em = {30, 0}},
+		dialog = {width_em = 30}})
+	ui.view_register(vs, STORAGE_ACCESS_VIEW, storage_access_view, {title = i18n.later("Cookies and site data"), icon = lucide.COOKIE, icon_font = f,
+		panel = {size_em = {32, 0}},
+		dialog = {width_em = 32}})
 	ui.view_register(vs, PASSKEY_CHOICE_VIEW, passkey_choice_view, {title = i18n.later("Sign in with a passkey"), icon = lucide.KEY_ROUND, icon_font = f,
-		width_em = 28, min_width_em = 20, min_height_em = 12, resizable = true})
+		panel = {fold_below_em = 20, size_em = {28, 0}},
+		dialog = {width_em = 28, min_width_em = 20, min_height_em = 12, resizable = true}})
 	ui.view_register(vs, KEY_PIN_VIEW, key_pin_view, {title = i18n.later("Security key PIN"), icon = lucide.USB, icon_font = f,
-		width_em = 26, min_width_em = 20, min_height_em = 11, resizable = true})
+		panel = {fold_below_em = 20, size_em = {26, 0}},
+		dialog = {width_em = 26, min_width_em = 20, min_height_em = 11, resizable = true}})
 	ui.view_register(vs, KEY_CHOOSE_VIEW, key_choose_view, {title = i18n.later("Choose an account"), icon = lucide.USER, icon_font = f,
-		width_em = 26, min_width_em = 20, min_height_em = 12, resizable = true})
+		panel = {fold_below_em = 20, size_em = {26, 0}},
+		dialog = {width_em = 26, min_width_em = 20, min_height_em = 12, resizable = true}})
 	ui.view_register(vs, KEY_TOUCH_VIEW, key_touch_view, {title = i18n.later("Touch your security key"), icon = lucide.USB, icon_font = f,
-		width_em = 26, min_width_em = 20, min_height_em = 8, resizable = true})
+		panel = {fold_below_em = 20, size_em = {26, 0}},
+		dialog = {width_em = 26, min_width_em = 20, min_height_em = 8, resizable = true}})
 	// (its title and icon follow the Vault's state: view_title, view_icon in its build)
 	ui.view_register(vs, VAULT_DIALOG_VIEW, vault_login_view, {title = i18n.later("Log in to the Vault"), icon = lucide.LOCK_KEYHOLE, icon_font = f,
-		width_em = 32, min_width_em = 22, min_height_em = 12, resizable = true})
+		panel = {fold_below_em = 22, size_em = {32, 0}},
+		dialog = {width_em = 32, min_width_em = 22, min_height_em = 12, resizable = true}})
 	ui.view_register(vs, VAULT_PIN_VIEW, vault_pin_view, {title = i18n.later("Set a PIN"), icon = lucide.KEYBOARD, icon_font = f,
-		width_em = 26, min_width_em = 20, min_height_em = 10, resizable = true})
+		panel = {fold_below_em = 20, size_em = {26, 0}},
+		dialog = {width_em = 26, min_width_em = 20, min_height_em = 10, resizable = true}})
 	ui.view_register(vs, VAULT_GENERATOR_VIEW, vault_generator_view, {title = i18n.later("Password generator"), icon = lucide.DICES, icon_font = f,
-		width_em = 28, min_width_em = 22, min_height_em = 14, resizable = true})
-	ui.view_register(vs, QR_VIEW, qr_view, {title = i18n.later("Scan to open this page"), icon = lucide.QR_CODE, icon_font = f, width_em = QR_SIDE_EM + 6})
-	ui.view_register(vs, BOOKMARK_EDIT_VIEW, bookmark_edit_view, {title = i18n.later("Bookmark"), icon = lucide.BOOKMARK, icon_font = f, width_em = 28})
+		panel = {fold_below_em = 22, size_em = {28, 0}},
+		dialog = {width_em = 28, min_width_em = 22, min_height_em = 14, resizable = true}})
+	ui.view_register(vs, QR_VIEW, qr_view, {title = i18n.later("Scan to open this page"), icon = lucide.QR_CODE, icon_font = f,
+		panel = {size_em = {QR_SIDE_EM + 6, 0}},
+		dialog = {width_em = QR_SIDE_EM + 6}})
+	ui.view_register(vs, BOOKMARK_EDIT_VIEW, bookmark_edit_view, {title = i18n.later("Bookmark"), icon = lucide.BOOKMARK, icon_font = f,
+		panel = {size_em = {28, 0}},
+		dialog = {width_em = 28}})
 	// (its window's first size is the detached window's of old: 1100 by 760 at 15 px)
-	ui.view_register(vs, DEVTOOLS_VIEW, devtools_view, {title = i18n.later("Developer tools"), icon = lucide.SQUARE_TERMINAL, icon_font = f,
-		home = .Panel, home_place = {edge = .Bottom}, extent_em = DEVTOOLS_EXTENT_EM, width_em = 73, height_em = 50,
-		min_width_em = 16, min_height_em = 6, panel_header = .Always})
+	ui.view_register(vs, DEVTOOLS_VIEW, devtools_view, {title = i18n.later("Developer tools"), icon = lucide.SQUARE_TERMINAL, icon_font = f, home = .Panel,
+		panel = {place = {edge = .Bottom}, extent_em = DEVTOOLS_EXTENT_EM, fold_below_em = 16, header = .Always},
+		dialog = {width_em = 73, height_em = 50, min_width_em = 16, min_height_em = 6}})
 }
 
 // A browser window's State builds the program's views.
