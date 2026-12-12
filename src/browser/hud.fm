@@ -92,6 +92,33 @@ register_hud_prefs :: proc(p: ^config.Prefs) { config.register(p, HUD_PREFS[:]) 
 Status_Item :: enum u8 { State, Size, Origin, Requests, Cookies, Nodes, Modules, Zoom }
 Status_Metric :: enum u8 { Graph, Fps, Cpu, Gpu, Memory }
 
+@(private)
+status_item :: proc(name: string) -> (Status_Item, bool) {
+	switch name {
+	case "state":    return .State, true
+	case "size":     return .Size, true
+	case "origin":   return .Origin, true
+	case "requests": return .Requests, true
+	case "cookies":  return .Cookies, true
+	case "nodes":    return .Nodes, true
+	case "modules":  return .Modules, true
+	case "zoom":     return .Zoom, true
+	}
+	return {}, false
+}
+
+@(private)
+status_metric :: proc(name: string) -> (Status_Metric, bool) {
+	switch name {
+	case "graph":  return .Graph, true
+	case "fps":    return .Fps, true
+	case "cpu":    return .Cpu, true
+	case "gpu":    return .Gpu, true
+	case "memory": return .Memory, true
+	}
+	return {}, false
+}
+
 // The phases of the graph, bottom first (the GPU time last: it runs alongside the next frames' CPU work).
 Hud_Series :: enum u8 { Tasks, Styles, Layout, Paint, UI, Submit, GPU }
 CPU_SERIES :: int(Hud_Series.GPU)
@@ -133,26 +160,11 @@ Hud_Settings :: struct {
 hud_settings_from_prefs :: proc(p: ^config.Prefs) -> (s: Hud_Settings) {
 	s.bar_visible = config.bool_of(p, "browser.status_bar.visible")
 	for name in (strings.split(config.string_of(p, "browser.status_bar.items"), ",", context.temp_allocator) or_else nil) {
-		switch strings.trim_space(name) {
-		case "state":    collections.append(&s.items, Status_Item.State)
-		case "size":     collections.append(&s.items, Status_Item.Size)
-		case "origin":   collections.append(&s.items, Status_Item.Origin)
-		case "requests": collections.append(&s.items, Status_Item.Requests)
-		case "cookies":  collections.append(&s.items, Status_Item.Cookies)
-		case "nodes":    collections.append(&s.items, Status_Item.Nodes)
-		case "modules":  collections.append(&s.items, Status_Item.Modules)
-		case "zoom":     collections.append(&s.items, Status_Item.Zoom)
-		}
+		if item, ok := status_item(strings.trim_space(name)); ok { collections.append(&s.items, item) }
 	}
 	for it in collections.to_slice(&s.items) { s.item_set += {it} }
 	for name in (strings.split(config.string_of(p, "browser.status_bar.metrics"), ",", context.temp_allocator) or_else nil) {
-		switch strings.trim_space(name) {
-		case "graph":  collections.append(&s.metrics, Status_Metric.Graph)
-		case "fps":    collections.append(&s.metrics, Status_Metric.Fps)
-		case "cpu":    collections.append(&s.metrics, Status_Metric.Cpu)
-		case "gpu":    collections.append(&s.metrics, Status_Metric.Gpu)
-		case "memory": collections.append(&s.metrics, Status_Metric.Memory)
-		}
+		if metric, ok := status_metric(strings.trim_space(name)); ok { collections.append(&s.metrics, metric) }
 	}
 	s.link_preview = config.bool_of(p, "browser.status_bar.link_preview")
 	s.refresh_ms = f64(config.int_of(p, "browser.status_bar.refresh_ms"))

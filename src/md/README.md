@@ -11,6 +11,11 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 
 ## Subtleties
 
+- **Status bar lists.** The HUD and the token editor share the same names. Position identifies an occurrence:
+  the order and repeated values matter. Keep unknown entries from the profile, but reject unknown additions.
+  Only accepted batches and removals change the preference. A draft can be incomplete or under IME composition.
+  Trame shows only the last three tokens. Expand the details to edit the complete string and reorder earlier entries.
+
 - **Trame selects Formula.** Pin the same Trame revision in Nix and the submodule so local builds and Nix use
   the same compiler and native libraries. Select literal archive paths at compile time for each target.
   Keep foreign blocks anonymous when the library declaration is inside a target branch. Formula resolves

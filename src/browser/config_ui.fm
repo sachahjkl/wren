@@ -43,6 +43,9 @@ i18n :: #import "trame:i18n"
 #import "std:os"
 
 Row_State :: struct {
+	tokens:     ui.Token_Field,
+	token_text: string, // owns the labels borrowed by token_items
+	token_items: collections.Array(ui.Token_Item),
 	field:      ui.Line_Edit,
 	synced:     string,     // the text the field was last synchronised with (owned)
 	has_synced: bool,       // synced holds a real value (distinguishes unsynced from empty string "")
@@ -112,7 +115,18 @@ Config_View :: struct {
 
 config_view_destroy :: proc(v: ^Config_View) {
 	ui.line_edit_destroy(&v.search)
-	for _me0 in v.rows.entries { if _me0.state != .Occupied do continue; k := _me0.key; r := _me0.value; ui.line_edit_destroy(&r.field); memory.free(r.synced, context.allocator); memory.free(r.error, context.allocator); memory.free(r, context.allocator); memory.free(k, context.allocator) }
+	for entry in v.rows.entries {
+		if entry.state != .Occupied { continue }
+		r := entry.value
+		ui.line_edit_destroy(&r.field)
+		ui.token_field_destroy(&r.tokens)
+		collections.destroy(&r.token_items)
+		memory.free(r.token_text, context.allocator)
+		memory.free(r.synced, context.allocator)
+		memory.free(r.error, context.allocator)
+		memory.free(r, context.allocator)
+		memory.free(entry.key, context.allocator)
+	}
 	collections.destroy(&v.rows)
 	ui.vlist_destroy(&v.list)
 	ui.list_state_destroy(&v.cat_list)
@@ -281,6 +295,7 @@ config_model :: proc(v: ^Config_View, prefs: ^config.Prefs, query: string, with_
 		if st, ok := collections.get(&v.rows, it.name); ok {
 			if st.error != "" { id = cfg_hash(id, st.error) }
 			if st.expanded { id = cfg_hash(id, "\x00open") }
+			if st.tokens.overflow || st.tokens.error_text.count > 0 { id = cfg_hash(id, "\x00token-error") }
 		}
 		collections.append(&v.ids, id)
 		shared := (collections.get(&same, (strings.concatenate([]string{it.cat, "\x00", config_title(def, it.cat)}, context.temp_allocator) or_else "")) or_else {}) > 1
@@ -703,6 +718,7 @@ config_commit_active :: proc(v: ^Config_View, prefs: ^config.Prefs) {
 config_reset :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_State, name: string) {
 	if v.editing == name { editing_clear(v) }
 	config.reset(prefs, name)
+	ui.token_field_destroy(&st.tokens)
 	st.focused = false
 	row_unsync(st)
 	if r := config.ref_of(prefs, name); r != config.NO_REF {
@@ -867,6 +883,62 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 	}
 }
 
+@(private)
+validate_status_item :: proc(text: string) -> string {
+	if _, ok := status_item(text); ok { return "" }
+	return i18n.tr("Unknown status bar item")
+}
+
+@(private)
+validate_status_metric :: proc(text: string) -> string {
+	if _, ok := status_metric(text); ok { return "" }
+	return i18n.tr("Unknown status bar metric")
+}
+
+@(private)
+config_status_tokens :: proc(v: ^Config_View, prefs: ^config.Prefs, st: ^Row_State, name, current, title, id: string, locked: bool) {
+	f := &st.tokens
+	if st.token_text != current {
+		f.selected = 0
+		collections.clear(&st.token_items)
+		memory.free(st.token_text, context.allocator)
+		st.token_text = strings.clone(current, context.allocator) or_else ""
+		rest := st.token_text
+		for part in strings.split_iterator(&rest, ",") {
+			text := strings.trim_space(part)
+			if text != "" { collections.append(&st.token_items, ui.Token_Item{u64(st.token_items.count + 1), text}) }
+		}
+	}
+	st.editor = ui.key_from_string(ui.key_from_string(ui.parent_box().key, id), "###draft")
+	if st.want_focus && !locked { st.want_focus = false; ui.set_focus(st.editor) }
+	active := ui.focus_key() == st.editor
+	had_error := f.overflow || f.error_text.count > 0
+	items := collections.to_slice(&st.token_items)
+	result := ui.token_field(id, f, items, {
+		name = title, remove_label = i18n.tr("Remove"),
+		overflow_label = i18n.tr("Enter up to 128 values and 8192 bytes at a time"),
+		validate = name == "browser.status_bar.items" ? validate_status_item : validate_status_metric,
+	})
+	if locked { return }
+	if active && ui.focus_key() == 0 && !f.composing {
+		ui.token_field_destroy(f)
+		v.focus_list = true
+	}
+	if had_error != (f.overflow || f.error_text.count > 0) { v.serial += 1 }
+	if result.remove == 0 && len(result.candidates) == 0 { return }
+	parts := collections.array_make(string, len(items) + len(result.candidates), context.temp_allocator)
+	for item in items {
+		if item.id != result.remove { collections.append(&parts, item.text) }
+	}
+	for candidate in result.candidates {
+		if candidate.reason == "" { collections.append(&parts, candidate.text) }
+	}
+	if result.remove == 0 && parts.count == len(items) { return }
+	value, err := strings.join(collections.to_slice(&parts), ",", context.temp_allocator)
+	if err != nil { return }
+	config_apply(v, prefs, st, name, value)
+}
+
 // The value's editor (a switch, a choice, a field and its unit) and the reset button, on one line as wide as the
 // parent gives.
 @(private = "file")
@@ -875,7 +947,8 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 	name := e.def.name
 	locked := e.source == .Policy || e.source == .Command_Line
 	id := fmt.temp("###cfg_{}", name)
-	ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
+	tokens := !st.expanded && (name == "browser.status_bar.items" || name == "browser.status_bar.metrics")
+	ui.next({width = ui.fill(), height = tokens ? ui.children_sum() : ui.px(ui.dense(em * 2.1))})
 	if ui.row(.Center) {
 		if ui.disabled(locked) {
 			ui.a11y({name = title})
@@ -889,6 +962,10 @@ config_editor :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: confi
 				if changed { config_apply(v, prefs, st, name, val ? "true" : "false") }
 				ui.spacer(ui.fill())
 			case .String:
+				if tokens {
+					config_status_tokens(v, prefs, st, name, e.value.s, title, id, locked)
+					break
+				}
 				// the default search engine: a choice of the list's names (its value is the engine's id)
 				items, values := e.def.choices, e.def.choices
 				if name == SEARCH_ENGINE_PREF { items, values = engines_choices(app) }

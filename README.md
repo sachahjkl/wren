@@ -246,6 +246,13 @@ Keys: Ctrl+T / Ctrl+W tabs, Ctrl+L address bar, Ctrl+F find, Ctrl+Plus / Minus /
 Ctrl+B status bar, Ctrl+Shift+B frame statistics, F11 full screen. The tabs sit in the title bar
 (`window.system_title = true` brings back the Windows one).
 
+### Edit the status bar
+
+In `about:config`, search for `browser.status_bar.items` (left) or `browser.status_bar.metrics` (right).
+Type a name and press Enter. To add several names, paste a list separated by commas, semicolons or line breaks.
+Wren adds valid names in order. With an empty field, press Backspace twice to remove the last name.
+To reorder the full list, select the row and press Right. Edit the comma-separated text and press Enter.
+
 ## Building from source
 
 Requirements (CI installs the same: [.github/actions/setup](.github/actions/setup/action.yml); on Linux, `nix develop` provides the pinned Formula compiler, Rust, C compiler, and build tools):

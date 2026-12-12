@@ -1279,7 +1279,48 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "")
 	testing.expect_value(t, ui.line_edit_string(&st.field), "")
 
-	// 5. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
+	// 5. The status bar keeps unknown profile entries and repeated values in their original order.
+	items := "browser.status_bar.items"
+	metrics := "browser.status_bar.metrics"
+	_ = config.set_from_string(&app.prefs, items, "size,legacy,zoom", .User)
+	ui.line_edit_set(&app.config_view.search, items)
+	build_cfg(app, s, ui_font)
+	st = row_for(&app.config_view, items)
+	st.want_focus = true
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&st.tokens.draft, "state;fps,zoom")
+	enter := [1]platform.Event{{kind = .Key_Press, key = .Return}}
+	build_cfg(app, s, ui_font, enter[:])
+	testing.expect_value(t, config.string_of(&app.prefs, items), "size,legacy,zoom,state,zoom")
+	testing.expect_value(t, ui.line_edit_string(&st.tokens.draft), "fps")
+	ui.line_edit_set(&st.tokens.draft, "")
+	back := [1]platform.Event{{kind = .Key_Press, key = .Backspace}}
+	build_cfg(app, s, ui_font, back[:])
+	testing.expect_value(t, st.tokens.selected, u64(5))
+	build_cfg(app, s, ui_font, back[:])
+	testing.expect_value(t, config.string_of(&app.prefs, items), "size,legacy,zoom,state")
+	build_cfg(app, s, ui_font, esc[:])
+	build_cfg(app, s, ui_font)
+	testing.expect(t, app.config_view.list.focused || ui.focus_key() == app.config_view.list.key)
+
+	_ = config.set_from_string(&app.prefs, metrics, "", .User)
+	ui.line_edit_set(&app.config_view.search, metrics)
+	build_cfg(app, s, ui_font)
+	st = row_for(&app.config_view, metrics)
+	st.want_focus = true
+	build_cfg(app, s, ui_font)
+	ui.line_edit_set(&st.tokens.draft, "gpu")
+	st.tokens.composing = true
+	build_cfg(app, s, ui_font, enter[:])
+	testing.expect_value(t, config.string_of(&app.prefs, metrics), "")
+	collections.append_slice(&st.tokens.pending, transmute([]u8)("fps;size\r\ncpu"))
+	build_cfg(app, s, ui_font)
+	testing.expect_value(t, config.string_of(&app.prefs, metrics), "fps,cpu")
+	testing.expect_value(t, ui.line_edit_string(&st.tokens.draft), "gpu")
+	testing.expect(t, st.tokens.error_text.count > 0)
+	build_cfg(app, s, ui_font, enter[:])
+
+	// 6. Save edited prefs to prefs.txt and reload into a fresh registry (startup order: load_file before register_all_prefs).
 	edit_and_blur(t, app, s, ui_font, "network.user_agent", "Mozilla/5.0 PersistedWren/9.9")
 	_ = os.make_directory_all("build/tmp")
 	dir := (strings.concatenate([]string{"build/tmp/config_ui_save_", base.unique_name(context.temp_allocator)}, context.temp_allocator) or_else "")
@@ -1293,6 +1334,8 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	config.load_file(&reloaded, prefs_path, .User)
 	register_all_prefs(&reloaded)
 	testing.expect_value(t, config.string_of(&reloaded, "network.user_agent"), "Mozilla/5.0 PersistedWren/9.9")
+	testing.expect_value(t, config.string_of(&reloaded, items), "size,legacy,zoom,state")
+	testing.expect_value(t, config.string_of(&reloaded, metrics), "fps,cpu,gpu")
 	testing.expect_value(t, config.int_of(&reloaded, "network.max_connections_per_host"), i64(12))
 	testing.expect_value(t, config.float_of(&reloaded, "browser.scroll.key_line_px"), f64(64.5))
 	ns := net.settings_from_prefs(&reloaded)
