@@ -46,11 +46,28 @@
     <p class="intro">Eight versions in twelve days: the first public build, JavaScript, a JIT, a text engine of its own, a browser that speaks to screen readers, then a JavaScript engine written in Odin.</p>
     <div class="timeline">
 <!-- releases:begin -->
-      <article class="release latest" id="v0-16-2">
+      <article class="release latest" id="v0-17-0">
+        <div class="rail"><span class="dot"></span></div>
+        <div class="release-body">
+          <p class="release-date"><time datetime="2026-12-13">December 13, 2026</time></p>
+          <div class="release-title"><h3>0.17.0</h3><span class="badge">Latest</span></div>
+          <ul class="release-list">
+            <li><strong>Inspect network requests.</strong> In DevTools, open Network → Timing. Click a bar or use the arrow keys to select a phase. Even a phase that took zero milliseconds shows its duration.</li>
+            <li><strong>Explore JSON with the keyboard.</strong> In Network Preview, use the path to return to a parent. Wren opens large responses in the background and preserves the original spelling of numbers.</li>
+            <li><strong>Keep your place in the request journal.</strong> New requests no longer move your selection. Hold Shift to select several requests. Press Ctrl+C to copy their URLs.</li>
+            <li><strong>Customize the status bar.</strong> In <code>about:config</code>, add or remove individual items and metrics. Wren flags unknown names.</li>
+            <li><strong>Download files with the same name.</strong> When downloads start together, Wren reserves a separate numbered filename for each copy.</li>
+            <li><strong>Build Wren with Formula and Trame.</strong> The browser and its tools now use Formula and Trame 0.402.0. The JavaScript engine still runs as WebAssembly.</li>
+          </ul>
+          <p class="release-links"><a href="https://github.com/sachahjkl/wren/blob/master/docs/releases/v0.17.0.md">Release notes</a> ·
+            <a href="https://github.com/sachahjkl/wren/releases/tag/v0.17.0">Download</a></p>
+        </div>
+      </article>
+      <article class="release" id="v0-16-2">
         <div class="rail"><span class="dot"></span></div>
         <div class="release-body">
           <p class="release-date"><time datetime="2026-12-03">December 3, 2026</time></p>
-          <div class="release-title"><h3>0.16.2</h3><span class="badge">Latest</span></div>
+          <div class="release-title"><h3>0.16.2</h3></div>
           <ul class="release-list">
             <li><strong>Compact settings rows with hover tooltips</strong>: in <code>about:settings</code>, each setting displays its title on one line and shows its full description in a 500 ms delayed hover tooltip instead of an inline paragraph, while keeping descriptions exposed to screen readers.</li>
             <li><strong>Worker <code>OffscreenCanvas</code> reliability</strong>: <code>OffscreenCanvas</code> contexts created inside Web Workers now stay on the software rasterizer instead of calling the main thread's GPU renderer concurrently, fixing intermittent <code>convertToBlob()</code> failures and renderer races.</li>
