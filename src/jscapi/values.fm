@@ -45,7 +45,7 @@ js_realloc :: proc "c" (c: ^_Pkg_Context, ptr: rawptr, size: uint) -> rawptr {
 	}
 	// (the old size is unknown here: a zeroing resize would wipe the block's contents from offset 0)
 	cb := transmute(mem.Allocator_Proc)host_allocator.procedure
-	b, _ := cb(host_allocator.data, .Resize_Non_Zeroed, int(size), JS_ALLOC_ALIGN, ptr, 0)
+	b, _ := cb(host_allocator.data, .Resize_Non_Zeroed, int(size), JS_ALLOC_ALIGN, ptr, 0, {})
 	return raw_data(b)
 }
 
@@ -60,7 +60,7 @@ js_realloc_rt :: proc "c" (r: ^Runtime, ptr: rawptr, size: uint) -> rawptr {
 		return nil
 	}
 	cb := transmute(mem.Allocator_Proc)host_allocator.procedure
-	b, _ := cb(host_allocator.data, .Resize_Non_Zeroed, int(size), JS_ALLOC_ALIGN, ptr, 0)
+	b, _ := cb(host_allocator.data, .Resize_Non_Zeroed, int(size), JS_ALLOC_ALIGN, ptr, 0, {})
 	return raw_data(b)
 }
 

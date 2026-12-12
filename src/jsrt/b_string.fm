@@ -146,7 +146,7 @@ sp_concat :: proc(ctx: ^_Pkg_Context, this: Value, args: []Value, magic: i32) ->
 units_index_of :: proc "contextless" (h: [^]$H, n: int, p: [^]$P, m: int, from: int) -> int {
 	UNIT_BITS :: 8 * size_of(H)
 	ONES :: max(u64) / (1 << UNIT_BITS - 1)   // (a one in each unit)
-	HIGHS :: ONES << (UNIT_BITS - 1)
+	highs := u64(ONES) << (UNIT_BITS - 1)
 	WORD_UNITS :: size_of(u64) / size_of(H)
 	c0, cl := H(p[0]), H(p[m - 1])
 	if P(c0) != p[0] || P(cl) != p[m - 1] {return -1}   // (a unit no string of this width holds)
@@ -158,7 +158,7 @@ units_index_of :: proc "contextless" (h: [^]$H, n: int, p: [^]$P, m: int, from: 
 			a := intrinsics.unaligned_load(cast(^u64)&h[i]) ~ first_units
 			b := intrinsics.unaligned_load(cast(^u64)&h[i + last]) ~ last_units
 			x := a | b
-			zero := (x - ONES) & ~x & HIGHS
+			zero := (x - ONES) & ~x & highs
 			if zero == 0 {i += WORD_UNITS; continue}
 			i += int(intrinsics.count_trailing_zeros(zero)) / UNIT_BITS
 		} else if h[i] != c0 || h[i + last] != cl {

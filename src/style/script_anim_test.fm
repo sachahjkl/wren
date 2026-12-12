@@ -61,12 +61,12 @@ effect_timing_model :: proc(t: ^testing.T) {
 @(private = "file") SCRIBBLE :: max(u64)
 
 @(private = "file")
-scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, memory.Allocator_Error) {
+scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc: Source_Place) -> ([]byte, memory.Allocator_Error) {
 	if mode == .Free && old_memory != nil { (^u64)(old_memory)^ = SCRIBBLE }
 	inner := (^Allocator)(data)
 	if inner.procedure == nil { return nil, .Invalid_Argument }
 	cb := transmute(memory.Allocator_Proc)inner.procedure
-	return cb(inner.data, mode, size, alignment, old_memory, old_size)
+	return cb(inner.data, mode, size, alignment, old_memory, old_size, loc)
 }
 
 // The key of the element was read from the record just freed: on Linux the entry stayed, for the next tick to read (the last effect of an element ended, reddit and YouTube).

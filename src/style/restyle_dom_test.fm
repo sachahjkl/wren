@@ -1270,7 +1270,7 @@ CLASSES := [9]string{"a", "b", "c", "d", "e", "f", "g", "h", "x"}
 restyle_dom_random :: proc(t: ^testing.T) {
 	for seed in 0 ..< RESTYLE_SEEDS {
 		restyle_dom_random_from(t, RESTYLE_SEED + u64(seed))
-		if t.failed { return }
+		if t.failed != 0 { return }
 	}
 }
 
@@ -1353,7 +1353,7 @@ restyle_dom_random_from :: proc(t: ^testing.T, seed: u64) {
 		if int(rand.next_bounded_u64(_odin2fm_rng, u64(3))) == 0 { continue }
 		rx_step(t, f, fmt.temp("step {} ({})", step, fmt.temp("[len={}]", len(collections.array_to_slice(&batch)))))
 		collections.array_clear(&batch)
-		if t.failed { return }
+		if t.failed != 0 { return }
 	}
 	log.info(fmt.temp("random mutations: {} partial restyles, {} full", f.partial, f.full))
 	testing.expectf(t, f.partial > 150, "{} partial restyles, {} full", f.partial, f.full)

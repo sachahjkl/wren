@@ -34,7 +34,7 @@ main :: proc() {
 	if len(args) >= 1 && args[0] == "-chart" {
 		out := len(args) >= 2 ? args[1] : "site/docs/wpt-chart.svg"
 		svg := build_wpt_chart(".")
-		if err := os.write_entire_file(out, transmute([]u8)svg); !err {
+		if err := os.write_entire_file(out, transmute([]u8)svg); err != .None {
 			_ = os.write_standard_error(fmt.to_string("docsite: cannot write {}: {}\n", out, err))
 			os.exit(1)
 		}

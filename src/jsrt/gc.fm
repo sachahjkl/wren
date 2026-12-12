@@ -1084,11 +1084,12 @@ rt_allocator_proc :: proc(
 	size, alignment: int,
 	old_memory: rawptr,
 	old_size: int,
+	loc: Source_Place,
 ) -> ([]byte, mem.Allocator_Error) {
 	rt := cast(^Runtime)allocator_data
 	if rt.allocator.procedure == nil { return nil, .Invalid_Argument }
 	cb := transmute(mem.Allocator_Proc)rt.allocator.procedure
-	res, err := cb(rt.allocator.data, mode, size, alignment, old_memory, old_size)
+	res, err := cb(rt.allocator.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None {
 		#partial switch mode {
 		case .Allocate, .Allocate_Non_Zeroed:

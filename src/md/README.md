@@ -16,6 +16,17 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   Keep foreign blocks anonymous when the library declaration is inside a target branch. Formula resolves
   named blocks against file-level declarations. Forward the caller's source location through allocator callbacks
   so allocation reports identify the original call.
+  The same allocator ABI applies to test trackers and the JavaScript engine. Native callbacks without
+  a Formula caller pass an empty source location. Keep profiler and poisoned-memory builds on the same
+  foreign declaration rules as the default build.
+- **Keep docked developer tools visible.** A single view needs a permanent header for its controls.
+  Rendering comparisons need the same glyphs on both paths. Finish queued raster jobs after warming
+  the atlas, including after a reset, before comparing pictures with direct drawing.
+- **Track imports in code.** A source sample in a raw string can name a different collection.
+  Only import directives in the enclosing source affect the test cache.
+- **Preserve the guest's libm contract.** The Wasm engine calls C pow for JavaScript exponentiation.
+  Formula's math.pow loses the sign of negative zero and rejects fractional powers of negative infinity.
+  Use the host C runtime for this import.
 - **Trame is a read-only input.** Nix supplies the same store path to the bootstrap compiler and the
   Formula commands that Wren starts. Cargo resolves its two relative crate paths through links in the
   native build tree. Wren owns all outputs, including Agility and WARP. Fetch them before planning tests:

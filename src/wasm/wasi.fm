@@ -214,8 +214,13 @@ wasi_proc_exit :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> 
 libm_sin :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.sin(a[0].f64); return nil }
 @(private)
 libm_cos :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.cos(a[0].f64); return nil }
+// The guest expects C pow, including signed zeros and fractional powers of negative infinity.
+#foreign _ {
+	@(private, link_name = "pow") host_pow :: proc "c" (x, y: f64) -> f64 ---
+}
+
 @(private)
-libm_pow :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = math.pow(a[0].f64, a[1].f64); return nil }
+libm_pow :: proc "c" (env: rawptr, caller: Caller, a: [^]Raw, _: uint) -> Trap { a[0].f64 = host_pow(a[0].f64, a[1].f64); return nil }
 
 @(private)
 LIBM_IMPORTS := [3]Import{

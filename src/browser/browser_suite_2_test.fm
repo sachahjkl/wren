@@ -537,6 +537,7 @@ kept_effects_match_direct_drawing :: proc(t: ^testing.T) {
 	if !fx_open(f, FX_CACHE_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer fx_close(f)
 	fx_paint(f, false)   // the glyph atlas fills in the same order for both
+	font.slug_atlas_wait(&f.fonts)
 	s := fx_same(t, f, "kept effects")
 	testing.expectf(t, s.hits >= 4 && s.misses == 0, "every effect reused on the third frame: {}", "<Layer_Cache_Stats>")
 

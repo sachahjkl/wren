@@ -11,7 +11,7 @@
 
 libc :: #foreign "system:c"
 @(private, default_calling_convention = "c")
-#foreign libc {
+#foreign _ {
 	__libc_free :: proc "c" (p: rawptr) ---
 	__libc_malloc :: proc "c" (size: uint) -> rawptr ---
 	malloc_usable_size :: proc "c" (p: rawptr) -> uint ---
@@ -41,7 +41,7 @@ poison_realloc :: proc "c" (p: rawptr, size: uint) -> rawptr {
 }
 
 @(private)
-poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, memory.Allocator_Error) {
+poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, memory.Allocator_Error) {
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
 		n := size > 0 ? uint(size) : 1

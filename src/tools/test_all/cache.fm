@@ -233,10 +233,17 @@ data_files :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) -> 
 	return collections.to_slice(&out)
 }
 
-// What a source says it uses, without compiling it. (A line that is commented out counts: an input too many.)
+// Keep file paths conservative, but only count imports in code.
 Source_Facts :: struct { imports, loads, data: collections.Array(string) }
 
 scan_source :: proc(text: string) -> (f: Source_Facts) {
+	// A raw source fixture can contain entire lines that look like imports.
+	tokens, ok := lexer.tokenize(text, context.temp_allocator)
+	for tok, i in tokens.tokens[:tokens.count] {
+		if i == 0 || lexer.token_text(text, tokens.tokens[i - 1]) != "#import" { continue }
+		path := lexer.token_text(text, tok)
+		if len(path) >= 2 && path[0] == '"' { collections.append(&f.imports, path[1:len(path) - 1]) }
+	}
 	rest := text
 	for raw in strings.lines_iterator(&rest) {
 		line := strings.trim_left_space(raw)
@@ -248,7 +255,7 @@ scan_source :: proc(text: string) -> (f: Source_Facts) {
 			value := line[quote + 1:quote + 1 + end]
 			before := strings.trim_right_space(line[:quote])
 			if strings.has_suffix(before, "#import") {
-				collections.append(&f.imports, value)
+				if !ok { collections.append(&f.imports, value) }
 				break
 			}
 			loaded := false

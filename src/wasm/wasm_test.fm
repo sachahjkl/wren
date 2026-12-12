@@ -7,6 +7,7 @@
 // The runtime is process-wide: run with -define:ODIN_TEST_THREADS=1 (src\tools\test_all does).
 
 fmt :: #import "std:format"
+#import "std:math"
 #import "std:os"
 filepath :: #import "std:path"
 #import "std:slice"
@@ -169,6 +170,24 @@ make_instance :: proc(t: ^testing.T, image: []byte, opt: Options = {}, filter: I
 	testing.expectf(t, inst != nil, "instance_create: {}", err)
 	memory.free(err, context.allocator)
 	return inst
+}
+
+@(test)
+libm_pow_preserves_signed_zero_and_infinity :: proc(t: ^testing.T) {
+	negative_zero := math.copy_sign(f64(0), -1)
+	negative_inf := math.inf_f64(-1)
+	for c in ([4][3]f64{
+		{negative_zero, 111, negative_zero},
+		{negative_zero, -111111, negative_inf},
+		{negative_inf, 1e-15, math.inf_f64(1)},
+		{negative_inf, -3.141592653589793, 0},
+	}) {
+		args: [2]Raw
+		args[0].f64 = c[0]
+		args[1].f64 = c[1]
+		testing.expect(t, libm_pow(nil, {}, raw_data(args[:]), 2) == nil)
+		testing.expect_value(t, transmute(u64)args[0].f64, transmute(u64)c[2])
+	}
 }
 
 @(test)

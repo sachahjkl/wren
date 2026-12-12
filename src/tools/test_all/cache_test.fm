@@ -161,6 +161,12 @@ a_result_needs_the_program_it_built :: proc(t: ^testing.T) {
 	testing.expect(t, !gone, "no program on the disk: no result")
 }
 
+@(test)
+imports_ignore_source_samples :: proc(t: ^testing.T) {
+	facts := scan_source("#module app\nsample :: `#module fixture\n#import \"other:ui\"\n`\nui :: #import \"trame:ui\"\n")
+	testing.expect(t, facts.imports.count == 1 && facts.imports.data[0] == "trame:ui")
+}
+
 // The packages found are those the compiler imports (at least), for packages of each kind.
 @(test)
 closure_against_the_compilers_import_graph :: proc(t: ^testing.T) {

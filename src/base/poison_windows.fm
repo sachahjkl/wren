@@ -28,7 +28,7 @@
 
 kernel32 :: #foreign "system:Kernel32.lib"
 @(private, default_calling_convention = "system")
-#foreign kernel32 {
+#foreign _ {
 	GetProcessHeap :: proc() -> rawptr ---
 	HeapSize :: proc(heap: rawptr, flags: u32, p: rawptr) -> uint ---
 	HeapAlloc :: proc(heap: rawptr, flags: u32, size: uint) -> rawptr ---
@@ -222,7 +222,7 @@ import_write :: proc "contextless" (slot: ^uintptr, value: uintptr) {
 // IAT hooks on HeapAlloc/HeapFree/HeapReAlloc. Routing poisoned allocations through GetProcessHeap + Heap*
 // exercises both quarantine poisoning and WREN_POISON_PAGES guard pages.
 @(private)
-poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, memory.Allocator_Error) {
+poison_heap_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, memory.Allocator_Error) {
 	heap := GetProcessHeap()
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:

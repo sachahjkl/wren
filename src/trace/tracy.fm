@@ -33,7 +33,7 @@ Tracy_Ctx :: struct {
 TRACY_SEVERITY_INFO :: 2   // TracyMessageSeverityInfo
 
 @(private, default_calling_convention = "c")
-#foreign tracy_lib {
+#foreign _ {
 	___tracy_emit_zone_begin :: proc(srcloc: ^Tracy_Location, active: i32) -> Tracy_Ctx ---
 	___tracy_emit_zone_end :: proc(ctx: Tracy_Ctx) ---
 	___tracy_emit_frame_mark :: proc(name: cstring) ---

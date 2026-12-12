@@ -91,7 +91,7 @@ views_register :: proc(app: ^App) {
 	// (its window's first size is the detached window's of old: 1100 by 760 at 15 px)
 	ui.view_register(vs, DEVTOOLS_VIEW, devtools_view, {title = i18n.later("Developer tools"), icon = lucide.SQUARE_TERMINAL, icon_font = f,
 		home = .Panel, home_place = {edge = .Bottom}, extent_em = DEVTOOLS_EXTENT_EM, width_em = 73, height_em = 50,
-		min_width_em = 16, min_height_em = 6})
+		min_width_em = 16, min_height_em = 6, panel_header = .Always})
 }
 
 // A browser window's State builds the program's views.

@@ -119,7 +119,7 @@ file_write_report :: proc(w: ^File_Writer, h: ^Write_Health, path: string, ok: b
 assert_off_interface :: proc(w: ^File_Writer, by: Source_Place) {
 	#if base.TRACK_MEMORY {
 		if !writer_pool_ready(w) || w.closing || w.loop == nil { return }
-		if on_loop_thread(w.loop) { panic("a profile file written on the interface thread", by) }
+		if on_loop_thread(w.loop) { panic(fmt.temp("a profile file written on the interface thread at {}:{}", by.file, by.line)) }
 	}
 }
 

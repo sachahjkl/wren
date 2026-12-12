@@ -48,10 +48,10 @@ compile_alloc_init :: proc(c: ^Compile_Alloc, arena: ^mem.Growing_Arena, heap: A
 }
 
 @(private = "file")
-call_alloc :: #force_inline proc(a: Allocator, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, mem.Allocator_Error) {
+call_alloc :: #force_inline proc(a: Allocator, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]u8, mem.Allocator_Error) {
 	if a.procedure == nil do return nil, .Invalid_Argument
 	cb := transmute(mem.Allocator_Proc)a.procedure
-	return cb(a.data, mode, size, alignment, old_memory, old_size)
+	return cb(a.data, mode, size, alignment, old_memory, old_size, loc)
 }
 
 compile_alloc :: proc(c: ^Compile_Alloc) -> Allocator {
@@ -117,14 +117,14 @@ small_alloc :: proc(c: ^Compile_Alloc, size, alignment: int, zero: bool, loc: So
 	}
 	c.bytes += n
 	note_peak(c)
-	bs, err := call_alloc(c.inner, mode, n, max(alignment, 16), nil, 0)
+	bs, err := call_alloc(c.inner, mode, n, max(alignment, 16), nil, 0, loc)
 	return raw_data(bs), err
 }
 
 @(private = "file")
 large_alloc :: proc(c: ^Compile_Alloc, mode: mem.Allocator_Mode, size, alignment: int, loc: Source_Place) -> ([]byte, mem.Allocator_Error) {
 	al := max(alignment, 16)
-	bs, err := call_alloc(c.heap, mode, size + LARGE_HEADER + al, 16, nil, 0)
+	bs, err := call_alloc(c.heap, mode, size + LARGE_HEADER + al, 16, nil, 0, loc)
 	base := raw_data(bs)
 	if base == nil {return nil, err}
 	p := (uintptr(base) + LARGE_HEADER + uintptr(al) - 1) &~ (uintptr(al) - 1)
@@ -140,12 +140,12 @@ large_alloc :: proc(c: ^Compile_Alloc, mode: mem.Allocator_Mode, size, alignment
 }
 
 @(private = "file")
-large_free :: proc(c: ^Compile_Alloc, p: rawptr, size: int) {
+large_free :: proc(c: ^Compile_Alloc, p: rawptr, size: int, loc: Source_Place) {
 	b := cast(^Large_Block)(uintptr(p) - LARGE_HEADER)
 	if b.prev != nil {b.prev.next = b.next} else {c.large = b.next}
 	if b.next != nil {b.next.prev = b.prev}
 	c.large_live -= size
-	_, _ = call_alloc(c.heap, .Free, 0, 0, b.base, 0)
+	_, _ = call_alloc(c.heap, .Free, 0, 0, b.base, 0, loc)
 }
 
 compile_alloc_proc :: proc(
@@ -154,11 +154,11 @@ compile_alloc_proc :: proc(
 	size, alignment: int,
 	old_memory: rawptr,
 	old_size: int,
+	loc := #caller_location,
 ) -> (
 	[]byte,
 	mem.Allocator_Error,
 ) {
-	loc := Source_Place{}
 	c := cast(^Compile_Alloc)allocator_data
 	has_heap := c.heap.procedure != nil
 	#partial switch mode {
@@ -168,24 +168,24 @@ compile_alloc_proc :: proc(
 			if has_heap {return large_alloc(c, mode, size, alignment, loc)}
 			c.bytes += size
 			note_peak(c)
-			return call_alloc(c.inner, mode, size, alignment, nil, 0)
+			return call_alloc(c.inner, mode, size, alignment, nil, 0, loc)
 		}
 		p, err := small_alloc(c, size, alignment, mode == .Allocate, loc)
 		if p == nil {return nil, err}
 		return ([^]byte)(p)[:size], .None
 	case .Resize, .Resize_Non_Zeroed:
 		if old_memory == nil {
-			return compile_alloc_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0)
+			return compile_alloc_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0, loc)
 		}
 		if size == 0 {
-			compile_alloc_proc(allocator_data, .Free, 0, 0, old_memory, old_size)
+			compile_alloc_proc(allocator_data, .Free, 0, 0, old_memory, old_size, loc)
 			return nil, .None
 		}
 		if old_size > RECYCLE_MAX_BYTES && !has_heap {
 			// (no heap: the arena resizes its own blocks)
 			c.bytes += max(size - old_size, 0)
 			note_peak(c)
-			return call_alloc(c.inner, mode, size, alignment, old_memory, old_size)
+			return call_alloc(c.inner, mode, size, alignment, old_memory, old_size, loc)
 		}
 		if old_size > RECYCLE_MAX_BYTES && size > RECYCLE_MAX_BYTES && alignment <= 16 {
 			// a large block stays large: the host heap resizes it, in place when it can
@@ -193,7 +193,7 @@ compile_alloc_proc :: proc(
 			if uintptr(ob.base) + LARGE_HEADER == uintptr(old_memory) {
 				if ob.prev != nil {ob.prev.next = ob.next} else {c.large = ob.next}
 				if ob.next != nil {ob.next.prev = ob.prev}
-				bs, err := call_alloc(c.heap, .Resize_Non_Zeroed, size + LARGE_HEADER + 16, 16, ob.base, old_size + LARGE_HEADER + 16)
+				bs, err := call_alloc(c.heap, .Resize_Non_Zeroed, size + LARGE_HEADER + 16, 16, ob.base, old_size + LARGE_HEADER + 16, loc)
 				base := raw_data(bs)
 				if base == nil {
 					// (the old block is still ours)
@@ -224,15 +224,15 @@ compile_alloc_proc :: proc(
 			if mode == .Resize && size > old_size {mem.bytes_fill(([^]u8)(rawptr(uintptr(old_memory) + uintptr(old_size)))[:size - old_size], u8(0))}
 			return ([^]byte)(old_memory)[:size], .None
 		}
-		p, err := compile_alloc_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0)
+		p, err := compile_alloc_proc(allocator_data, mode == .Resize ? .Allocate : .Allocate_Non_Zeroed, size, alignment, nil, 0, loc)
 		if p == nil {return nil, err}
 		mem.bytes_copy(([^]u8)(raw_data(p))[:min(old_size, size)], ([^]u8)(old_memory)[:min(old_size, size)])
-		compile_alloc_proc(allocator_data, .Free, 0, 0, old_memory, old_size)
+		compile_alloc_proc(allocator_data, .Free, 0, 0, old_memory, old_size, loc)
 		return p, .None
 	case .Free:
 		if old_memory == nil || old_size <= 0 {return nil, .None}
 		if old_size > RECYCLE_MAX_BYTES {
-			if has_heap {large_free(c, old_memory, old_size)}
+			if has_heap {large_free(c, old_memory, old_size, loc)}
 			return nil, .None
 		}
 		free_push(c, old_memory, ((old_size + 15) &~ 15) >> 4)
@@ -244,5 +244,5 @@ compile_alloc_proc :: proc(
 		if set != nil {set^ = {.Allocate, .Allocate_Non_Zeroed, .Free, .Resize, .Resize_Non_Zeroed, .Query_Features}}
 		return nil, .None
 	}
-	return call_alloc(c.inner, mode, size, alignment, old_memory, old_size)
+	return call_alloc(c.inner, mode, size, alignment, old_memory, old_size, loc)
 }

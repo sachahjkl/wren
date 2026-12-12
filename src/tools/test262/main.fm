@@ -411,6 +411,7 @@ exception_message :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw,
 origin_tick: time.Monotonic_Instant
 
 performance_now :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
 	d := time.monotonic_since(origin_tick)
 	a[0] = {}
 	a[0].f64 = f64(d) / 1e6
@@ -830,7 +831,7 @@ main :: proc() {
 			msg, _ := strings.replace_all(f.message, "\n", " ", context.temp_allocator)
 			fmt.write(&b, "{}:0: {}{}\n", f.name, f.strict ? "strict mode: " : "", msg)
 		}
-		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.to_string(&b))); !err { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", errors_out)) }
+		if err := os.write_entire_file(errors_out, transmute([]u8)(strings.to_string(&b))); err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", errors_out)) }
 	}
 
 	status := 0
@@ -919,5 +920,5 @@ write_markdown :: proc(path: string, all: []Failure, runs, skipped, tests: int, 
 			for k in collections.to_slice(&only_native) { fmt.write(&b, "| `{}` | {} |\n", k.name, k.strict ? "strict" : "sloppy") }
 		}
 	}
-	if err := os.write_entire_file(path, transmute([]u8)(strings.to_string(&b))); !err { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", path)) }
+	if err := os.write_entire_file(path, transmute([]u8)(strings.to_string(&b))); err != .None { _ = os.write_standard_error(fmt.to_string("test262: cannot write {}\n", path)) }
 }

@@ -250,6 +250,7 @@ masks_clip_text_fieldset :: proc(t: ^testing.T) {
 	if !cx_open(f, MASK_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)
+	font.slug_atlas_wait(&f.fonts)
 	cx_same(t, f, "masks, clip text, fieldset")
 	again := cx_same(t, f, "masks scrolled", 9)
 	testing.expectf(t, again == 0, "scrolling masked content records nothing ({})", again)
@@ -327,6 +328,7 @@ composited_pages :: proc(t: ^testing.T) {
 	if !cx_open(f, COMP_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)   // the glyph atlas fills in the same order for both
+	font.slug_atlas_wait(&f.fonts)
 	first := cx_same(t, f, "first frame")
 	testing.expectf(t, first > 2, "several chunks recorded ({})", first)
 	cx_same(t, f, "scrolled down", 57)   // records what comes into view
@@ -361,6 +363,7 @@ transforms_move_slots :: proc(t: ^testing.T) {
 	if !cx_open(f, TRANSFORM_PAGE) { testing.fail_now(t, "no D3D11 device (WARP) or font") }
 	defer cx_close(f)
 	cx_paint(f, false)
+	font.slug_atlas_wait(&f.fonts)
 	cx_same(t, f, "transformed page", 0, 2)
 	cx_same(t, f, "scrolled under fixed and sticky boxes", 40, 2)
 	// a transform animation: the refresh path gives the space another matrix
@@ -385,6 +388,7 @@ recording_follows_changes :: proc(t: ^testing.T) {
 	defer cx_close(f)
 	at :: 650   // paragraphs 32 to 47 show
 	cx_paint(f, false, at)
+	font.slug_atlas_wait(&f.fonts)
 	total := cx_same(t, f, "paragraphs", at)
 	c := (collections.get(&comps, &f.l) or_else {})
 	testing.expectf(t, total >= 4 && c.chunks.count >= 4, "several chunks ({} recorded, {} chunks)", total, c.chunks.count)
@@ -454,11 +458,14 @@ multilingual_text :: proc(t: ^testing.T) {
 	if !cx_open(f, TEXT_PAGE, real = true) { testing.fail_now(t, "no D3D11 device (WARP) or Segoe UI") }
 	defer cx_close(f)
 	cx_paint(f, false)   // the glyph atlas fills in the same order for both
+	font.slug_atlas_wait(&f.fonts)
 	cx_same(t, f, "multilingual text", 0, 2)
 	again := cx_same(t, f, "multilingual text scrolled", 31, 2)
 	testing.expectf(t, again == 0, "scrolling text records nothing ({})", again)
 	// the atlas pages its glyphs are on are cleared: every picture with text is stale and records again
 	font.clear_atlas(&f.fonts)
+	cx_paint(f, false, 31)
+	font.slug_atlas_wait(&f.fonts)
 	n := cx_same(t, f, "after the glyph atlas was cleared", 31, 2)
 	testing.expectf(t, n > 0, "pictures with text recorded again ({})", n)
 }

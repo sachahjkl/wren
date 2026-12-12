@@ -276,7 +276,7 @@ arena_release_from :: proc(a: ^Poison_Arena, first: int) {
 	ha := poison_chunk_allocator()
 	for c in collections.to_slice(&a.chunks)[first:] {
 		cb := transmute(mem.Allocator_Proc)ha.procedure
-		_, _ = cb(ha.data, .Free, 0, 0, raw_data(c.data), len(c.data))
+		_, _ = cb(ha.data, .Free, 0, 0, raw_data(c.data), len(c.data), {})
 	}
 	_ = collections.resize(&a.chunks, first)
 }
@@ -301,13 +301,13 @@ arena_take :: proc(a: ^Poison_Arena, size, alignment: int, zero: bool) -> ([]byt
 	ha := poison_chunk_allocator()
 	a.chunks.allocator = ha
 	cb := transmute(mem.Allocator_Proc)ha.procedure
-	data, err := cb(ha.data, .Allocate_Non_Zeroed, max(ARENA_CHUNK_BYTES, size + align), align, nil, 0)
+	data, err := cb(ha.data, .Allocate_Non_Zeroed, max(ARENA_CHUNK_BYTES, size + align), align, nil, 0, {})
 	if err != .None { return nil, err }
 	collections.append(&a.chunks, Poison_Chunk{data = data})
 	return arena_take(a, size, alignment, zero)
 }
 
-poison_arena_proc :: proc(data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]u8, mem.Allocator_Error) {
+poison_arena_proc :: proc(data: rawptr, mode: mem.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, _: Source_Place) -> ([]u8, mem.Allocator_Error) {
 	a := (^Poison_Arena)(data)
 	switch mode {
 	case .Allocate, .Allocate_Non_Zeroed:
