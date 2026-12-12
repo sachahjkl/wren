@@ -40,7 +40,15 @@ menu_takes_the_wheel_over_the_page :: proc(t: ^testing.T) {
 	testing.expectf(t, moved.min.y < first.min.y, "the wheel scrolls the menu: {} -> {}", first.min.y, moved.min.y)
 	testing.expect_value(t, e2e.eval(s, "scrollY + ',' + scrollX"), "0,0")
 
-	e2e.key(s, "Escape")
+	// Scrolling can leave the pointer on a submenu. Escape closes one level per press.
+	ui.use(wnd.ui)
+	depth := ui.menu_depth()
+	testing.expect(t, depth > 0, "scrolling keeps the menu open")
+	for i := depth; i > 0; i -= 1 {
+		e2e.key(s, "Escape")
+		ui.use(wnd.ui)
+		testing.expect_value(t, ui.menu_depth(), i - 1)
+	}
 	e2e.wait_until(s, proc(s: ^e2e.Session) -> bool { return !e2e.stats(s).menu_open }, "the menu to close")
 	e2e.scroll(s, NOTCHES, at, .Window)
 	e2e.scroll(s, 0, at, .Window, across = NOTCHES)

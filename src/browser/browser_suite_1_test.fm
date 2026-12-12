@@ -205,6 +205,23 @@ ul { margin: 4px 24px } li { text-decoration: underline }
 compositor_test_lock: sync.Mutex
 
 @(test)
+paint_hash_ignores_padding :: proc(t: ^testing.T) {
+	k := lay.Space_Key{kind = .Column, column = 2}
+	c := style.Auto_Color{auto = true}
+	space := hash_space_key(0, k)
+	color := hash_auto_color(0, c)
+	// Both structures start with a byte followed by an aligned field.
+	([^]u8)(&k)[1] = 0xA5
+	([^]u8)(&c)[1] = 0xA5
+	testing.expect_value(t, hash_space_key(0, k), space)
+	testing.expect_value(t, hash_auto_color(0, c), color)
+	k.column += 1
+	c.auto = false
+	testing.expect(t, hash_space_key(0, k) != space)
+	testing.expect(t, hash_auto_color(0, c) != color)
+}
+
+@(test)
 compositor_matches_direct_drawing :: proc(t: ^testing.T) {
 	test_app(t)
 	sync.mutex_lock(&compositor_test_lock)

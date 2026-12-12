@@ -251,6 +251,17 @@ hash_image :: proc(h: u64, im: style.Image) -> u64 {
 	return hash_string(hash_string(mix(h, u64(im.kind)), im.url), im.gradient)
 }
 
+// A key rebuilt during refresh can have different padding with identical fields.
+@(private)
+hash_space_key :: #force_inline proc(h: u64, k: lay.Space_Key) -> u64 {
+	return mix(mix(h, u64(k.node)), u64(k.kind) | u64(k.pseudo) << 8 | u64(transmute(u32)k.column) << 16)
+}
+
+@(private)
+hash_auto_color :: #force_inline proc(h: u64, c: style.Auto_Color) -> u64 {
+	return hash_of(mix(h, u64(c.auto)), c.color)
+}
+
 // What the painter records of a style (RASTER_PROPS), by value. Plain fields are hashed as bytes, lists by their
 // elements, a length's calc() by identity (a recording made again when only the tree was copied).
 @(private)
@@ -259,7 +270,7 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 	if cache != nil { if h, ok := collections.get(cache, cs); ok { return h } }
 	h: u64 = 0xcbf29ce484222325
 	h = hash_of(h, cs.color)
-	h = hash_of(h, cs.text_fill_color)
+	h = hash_auto_color(h, cs.text_fill_color)
 	h = hash_shadows(h, cs.text_shadow)
 	h = hash_of(h, cs.text_decoration)
 	h = hash_of(h, cs.text_decoration_color)
@@ -278,11 +289,11 @@ raster_hash :: proc(cs: ^style.Computed, cache: ^collections.Map(^style.Computed
 	h = hash_of(h, cs.text_emphasis_style.shape)
 	h = hash_of(h, cs.text_emphasis_style.open)
 	h = hash_bytes(h, raw_data(cs.text_emphasis_style.text), len(cs.text_emphasis_style.text))
-	h = hash_of(h, cs.text_emphasis_color)
+	h = hash_auto_color(h, cs.text_emphasis_color)
 	h = hash_of(h, cs.text_emphasis_position)
 	h = hash_of(h, cs.text_emphasis_skip)
 	h = hash_of(h, cs.text_stroke_width)
-	h = hash_of(h, cs.text_stroke_color)
+	h = hash_auto_color(h, cs.text_stroke_color)
 	h = mix(h, u64(transmute(u32)cs.letter_spacing) | u64(transmute(u32)cs.word_spacing) << 32)
 	h = hash_of(h, cs.border_color)
 	h = hash_of(h, cs.border_style)
@@ -415,14 +426,12 @@ item_hash :: proc(c: ^Comp, l: ^Layout, it: ^lay.Display_Item, cache: ^collectio
 	if it.kind == .Box {
 		if shift, gap, ok := lay.fieldset_border(l, it.box); ok { h = hash_of(h, [3]f32{shift, gap[0], gap[1]}) }
 	}
-	k := lay.space_key(l, it.space)
-	h = hash_bytes(h, &k, size_of(k))
+	h = hash_space_key(h, lay.space_key(l, it.space))
 	for ci in local_clips(c, l, it, chain) {
 		cl := &l.clips.data[ci]
 		h = hash_bytes(h, &cl.rect, size_of(cl.rect))
 		h = hash_bytes(h, &cl.radii, size_of(cl.radii))
-		ck := lay.space_key(l, cl.space)
-		h = hash_bytes(h, &ck, size_of(ck))
+		h = hash_space_key(h, lay.space_key(l, cl.space))
 	}
 	return h
 }

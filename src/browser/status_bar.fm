@@ -156,11 +156,9 @@ status_bar_build :: proc(app: ^App, t: ^Tab) {
 		avail := max(f32)
 		if b := ui.prev_box("###sb_left"); b != nil && b.size.x > 0 {
 			avail = b.size.x
-			// (the window's own: with one for all, two windows with other statuses asked each other for a frame, for ever)
-			ws := window_own(app)
-			if b.size.x != ws.status_left_width { ws.status_left_width = b.size.x; window_invalidate(active_window(app), .Status_Bar) }
 		}
 		if ui.status_fill("###sb_left") {
+			window_own(app).status_left_key = ui.parent_box().key
 			if t != nil { status_left(app, t, avail) }
 		}
 		// (the toolkit's: Install, Downloading, Restart to update; nothing while there is nothing to do, and then no `next`

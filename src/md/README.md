@@ -24,6 +24,15 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   the atlas, including after a reset, before comparing pictures with direct drawing.
 - **Track imports in code.** A source sample in a raw string can name a different collection.
   Only import directives in the enclosing source affect the test cache.
+- **Check the visible interface.** At fractional scale the dock and page share a physical pixel
+  boundary. The resize band belongs to the window outside the visible menu. Escape dismisses one
+  level at a time. A blinking caret must not restart status bar layout.
+  Check the status width after layout, while its change can still schedule the next frame.
+  Each browser thread needs the same stack as the main thread for Wasm calls.
+  A paint signature depends on the fields of a space key and a colour, never on structure padding.
+  A refresh can construct equal values in different storage. Reuse their pictures and effects.
+- **Diagnose Linux timeouts before stopping the process.** Capture each thread's state and kernel
+  wait channel while the process still exists. A timeout alone cannot distinguish a lock from disk I/O.
 - **Preserve the guest's libm contract.** The Wasm engine calls C pow for JavaScript exponentiation.
   Formula's math.pow loses the sign of negative zero and rejects fractional powers of negative infinity.
   Use the host C runtime for this import.

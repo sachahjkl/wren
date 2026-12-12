@@ -86,7 +86,8 @@ Browser_Window :: struct {
 // window's (src\tools\test_all\lint_globals.odin: a new one fails); a window starts with this zeroed.
 Window_Own :: struct {
 	security_chip_width: f32,                 // chrome.odin: the security chip's width in the address bar (measured while building)
-	status_left_width:   f32,                 // status_bar.odin: the left part's width in the frame before
+	status_left_key:     ui.Key,
+	status_left_width:   f32,
 	status_drawn:        u64,                 // hud.changes when this window last drew
 	status:              Status_Cache,        // status_bar.odin: the items of its status bar, as last made
 	fullscreen:          Window_Fullscreen,   // fullscreen_shell.odin: a page's element full screen
@@ -381,6 +382,11 @@ window_note_layout :: proc(w: ^Browser_Window, sig: u64, loc := #caller_location
 // Automatically schedules a .Layout follow-up frame when the completed ui.build changed box layout or scroll bounds.
 window_layout_check :: proc(w: ^Browser_Window, loc := #caller_location) -> bool {
 	if w == nil || w.ui == nil { return false }
+	// Fit the labels on the next frame, before a later caret blink discovers the new width.
+	if b := ui.box_from_key(w.own.status_left_key); b != nil && b.last_build == w.ui.build_index && b.size.x != w.own.status_left_width {
+		w.own.status_left_width = b.size.x
+		window_invalidate(w, .Status_Bar)
+	}
 	return window_note_layout(w, ui_layout_signature(w.ui), loc)
 }
 

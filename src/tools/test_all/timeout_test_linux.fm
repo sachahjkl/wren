@@ -1,0 +1,15 @@
+#+build linux
+#module test_all
+
+fmt :: #import "std:format"
+#import "std:os"
+#import "std:strings"
+#import "std:testing"
+
+@(test)
+timeout_reports_linux_thread_state :: proc(t: ^testing.T) {
+	pid := int(os.pid())
+	report := process_stacks_text(pid)
+	testing.expect(t, strings.contains(report, fmt.temp("thread {}\n", pid)), report)
+	testing.expect(t, strings.contains(report, "State:"), report)
+}

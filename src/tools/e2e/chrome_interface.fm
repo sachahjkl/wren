@@ -68,7 +68,6 @@ chrome_zoom_follows_the_keyboard_and_the_pointer :: proc(t: ^testing.T) {
 @(private = "file")
 docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int, loc := #caller_location) {
 	SCALE :: f32(168.0 / 96)
-	SIZE_WITHIN :: 4 * SCALE      // the handle's grab, a rounding
 	w := chrome_start(t, {size = {1280, 800}, scale = SCALE, prefs = {"browser.devtools.visible=true", "browser.devtools.tab=console"}}, loc)
 	// (where they sit is the view's memory, not a preference: placed as wren ctl places them)
 	why := browser.control_devtools(w.app, "console", dock)
@@ -90,9 +89,10 @@ docked_panel_sizes :: proc(t: ^testing.T, dock: string, sizes: []int, along: int
 		to[along] -= f32(size) * SCALE - panel(w, along)   // (the handle is on the page's side: towards it, the panel grows)
 		session.drag(w.s, from, to)
 		chrome_still(w, loc)
-		want := whole - f32(size) * SCALE
-		testing.expectf(t, abs(panel(w, along) - f32(size) * SCALE) <= SIZE_WITHIN, "a panel of {}: it has {}, not {}", size, panel(w, along), f32(size) * SCALE, loc = loc)
-		testing.expectf(t, abs(room(w, along) - want) <= SIZE_WITHIN, "a panel of {}: the page has {}, not {}", size, room(w, along), want, loc = loc)
+		// The splitter snaps to a physical pixel. The page must take exactly the rest.
+		want := f32(size) * SCALE
+		testing.expectf(t, abs(panel(w, along) - want) <= 0.5, "a panel of {}: it has {}, not {}", size, panel(w, along), want, loc = loc)
+		testing.expectf(t, room(w, along) + panel(w, along) == whole, "the page and panel must share {} pixels", whole, loc = loc)
 	}
 }
 
@@ -111,12 +111,11 @@ chrome_open_menu_over_the_resize_band :: proc(t: ^testing.T) {
 	     // lower than the menu, which starts at the window's top
 	IN_THE_TOP_BAND :: 2          // px
 	FROM_THE_RIGHT_END :: 4       // px: the band's corner
-	FROM_THE_RIGHT_IN_THE_MENU :: 100
 	w := chrome_start(t, {size = _odin2fm_lc_0_SIZE, prefs = {"browser.tabs.position=left"}})
 	chrome_still(w)
 	width := f32(_odin2fm_lc_0_SIZE.x)
 	corner := [2]f32{width - FROM_THE_RIGHT_END, IN_THE_TOP_BAND}
-	band := [2]f32{width - FROM_THE_RIGHT_IN_THE_MENU, IN_THE_TOP_BAND}
+	band := [2]f32{width * 0.75, IN_THE_TOP_BAND}
 	beside := [2]f32{width / 2, IN_THE_TOP_BAND}
 	hit :: proc(w: ^Chrome_World, at: [2]f32) -> platform.Hit { return browser.control_hit_test(w.app, at) }
 
