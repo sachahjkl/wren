@@ -88,6 +88,7 @@ view_window_open :: proc(user: rawptr, ask: ui.View_Window_Ask) -> (state: ^ui.S
 	}
 	vw.win, vw.owner, vw.latency, vw.size_seen, vw.busy = w, owner.id, 1, w.size, true
 	ui.init(&vw.state, &app.fonts, &app.theme)
+	ui.set_post_wake(&vw.state, wake_window, app)
 	chrome_a11y_init(&vw.state)   // (the caption buttons' names are each State's)
 	vw.state.icon_font = app.lucide
 	vw.state.menu_icon_font = app.lucide

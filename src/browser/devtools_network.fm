@@ -400,6 +400,11 @@ network_panel :: proc(app: ^App, t: ^Tab) {
 	net_chips(app, t, v)
 
 	sel := net_entry_of_id(t, v)
+	// A folded or closed detail does not build the panel that normally replaces the read.
+	d := &v.detail
+	if d.json_host != nil && (sel == nil || sel.id != d.cache_key[0] || u64(sel.body.count) != d.cache_key[1]) {
+		detail_json_clear(d)
+	}
 	split := app.net_prefs.split
 	room_w := dev_width()
 	side := room_w >= dt_px(640)

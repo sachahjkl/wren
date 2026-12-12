@@ -27,3 +27,14 @@ The developer tools' Network tab shows the selected request's detail beside the 
   side. In the open bar, the close button and the view tabs are clipped before the fold button is.
 - **Under the table, nothing folds.** The stacked split stays the toolkit's plain splitter: `ui.side_handle` is
   horizontal only, and a detail under the table is not narrowed by the room's width.
+
+## JSON preview
+
+A request body can grow or disappear under memory pressure. Give Trame a snapshot of the completed body.
+Discard the inspector when its request, body or host window changes. A reply belongs to that inspector only.
+Use tape indices for values, even when two keys match. Paint only visible rows in the Network colours.
+The copy action reads the value independently of the bounded display label. Invalid input uses Response.
+
+A worker reply must draw a frame even when the pointer stays still. The browser waits on the front window,
+which can differ from the inspector's host. Route toolkit wakeups to the browser loop and count queued posts
+as work for their own window. Destroy the states before stopping the worker pool.

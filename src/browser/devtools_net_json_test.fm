@@ -1,0 +1,74 @@
+#module browser
+
+#import "std:collections"
+#import "std:memory"
+#import "std:testing"
+time :: #import "std:temporal"
+#import "trame:font"
+#import "trame:tasks"
+#import "trame:ui"
+
+@(test)
+network_preview_json_uses_the_selected_body :: proc(t: ^testing.T) {
+	app := test_app(t)
+	wnd: Browser_Window
+	collections.append(&app.windows, &wnd)
+	defer collections.destroy(&app.windows)
+	app.active = &wnd
+	font.init(&app.fonts)
+	defer font.destroy(&app.fonts)
+	ui_font, ok := font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	app.ui_font = ui_font
+
+	theme: ui.Theme
+	defer ui.theme_destroy(&theme)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
+	ui.init(s, &app.fonts, &theme)
+	defer ui.destroy(s)
+	wnd.ui = s
+	ui.apply_palette(&theme, ui.theme_palette(ui.THEMES[0], false))
+	v: Dev_Network
+	defer net_detail_destroy(app, &v.detail)
+	v.detail.tab = 2
+	e := Net_Entry{id = 1, mime = "application/json"}
+	defer collections.destroy(&e.body)
+	collections.append_slice(&e.body, transmute([]byte)`{"x":[1],/*ok*/"n":9007199254740993,}`)
+	frame :: proc(app: ^App, s: ^ui.State, v: ^Dev_Network, e: ^Net_Entry) {
+		ui.begin_build(s, {
+			window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(24)}, font = app.ui_font, font_size = 12},
+		})
+		dt_begin(app)
+		net_detail_panel(app, nil, v, e)
+		ui.end_build()
+	}
+	frame(app, s, &v, &e)
+	testing.expect(t, tasks.wait_rest(ui.chores(), 5 * time.Second))
+	testing.expect(t, window_has_request(&wnd) && !window_at_rest(&wnd), "a queued preview wakes an idle browser")
+	frame(app, s, &v, &e)
+	view := &v.detail.json_view
+	if !testing.expect(t, view.document != nil && len(view.tree.rows) == 3) { return }
+	testing.expect_value(t, view.tree.rows[2].label, `"n": 9007199254740993`)
+	testing.expect_value(t, v.detail.starts.count, 0)
+	ui.tree_set_open(&view.tree, 2, true)
+	frame(app, s, &v, &e)
+	testing.expect(t, tasks.wait_rest(ui.chores(), 5 * time.Second))
+	frame(app, s, &v, &e)
+	testing.expect_value(t, len(view.tree.rows), 4)
+	testing.expect_value(t, view.tree.rows_derived, 0)
+	ui.tree_set_open(&view.tree, 2, false)
+	frame(app, s, &v, &e)
+	testing.expect(t, view.ordering)
+	detail_json_clear(&v.detail)
+	testing.expect(t, tasks.wait_rest(ui.chores(), 5 * time.Second))
+	ui.drain_posts(s)
+	testing.expect(t, !view.ordering && view.document == nil)
+	e.id = 2
+	e.body.data[0] = '!'
+	frame(app, s, &v, &e)
+	testing.expect(t, tasks.wait_rest(ui.chores(), 5 * time.Second))
+	frame(app, s, &v, &e)
+	testing.expect(t, !view.loading && view.document == nil && v.detail.starts.count > 0)
+}

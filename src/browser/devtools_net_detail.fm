@@ -27,19 +27,15 @@ Net_Detail :: struct {
 	collapsed:  [6]bool,
 	txt:        Dt_List,
 	starts:     collections.Array(int),       // where each line of the body starts (in `shown`)
-	cache_key:  u64,                // the request and body the caches below are of
+	cache_key:  [3]u64,             // request, retained bytes, formatting
 	shown:      string,             // owned when pretty (else a view of the entry's body: do not free)
 	shown_owned: bool,
 	binary:     bool,
 	pretty:     bool,
 	lang:       Syn_Lang,
-	json_val:   json.Value,
-	json_ok:    bool,
-	json_rows:  collections.Array(Json_Row),
-	json_exp:   collections.Map(u64, bool),
-	json_ver:   u64,
-	json_built: u64,
-	jlist:      Dt_List,
+	json_view:  ui.JSON_Inspector,
+	json_host:  ^ui.State,
+	json_menu:  int,
 	menu_text:  string,             // owned: what the row menu copies
 	menu_name:  string,             // owned
 	copied_at:  f64,
@@ -55,10 +51,15 @@ Net_Detail :: struct {
 	pv:         Preview_State,      // the decoded preview of the chosen request (devtools_net_preview.odin)
 }
 
+detail_json_clear :: proc(d: ^Net_Detail) {
+	ui.json_inspector_destroy(&d.json_view)
+	d.json_host, d.json_menu = nil, 0
+}
+
 net_detail_destroy :: proc(app: ^App, d: ^Net_Detail) {
 	dt_list_destroy(&d.hdr)
 	dt_list_destroy(&d.txt)
-	dt_list_destroy(&d.jlist)
+	detail_json_clear(d)
 	preview_release(app, &d.pv)
 	dt_list_destroy(&d.msg_list)
 	dt_list_destroy(&d.msg_pane)
@@ -66,9 +67,6 @@ net_detail_destroy :: proc(app: ^App, d: ^Net_Detail) {
 	collections.destroy(&d.msg_rows)
 	collections.destroy(&d.starts)
 	if d.shown_owned { memory.free(d.shown, context.allocator) }
-	if d.json_ok { json.destroy(&d.json_val, context.allocator) }
-	collections.destroy(&d.json_rows)
-	collections.destroy(&d.json_exp)
 	memory.free(d.menu_text, context.allocator)
 	memory.free(d.menu_name, context.allocator)
 	d^ = {}
@@ -98,7 +96,7 @@ net_detail_panel :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, e: ^Net_Entry, fol
 	d := &v.detail
 	if d.pv.id != e.id && d.pv.id != 0 { preview_release(app, &d.pv) }
 	// the caches are of one request and one body
-	key := e.id * 0x9e3779b97f4a7c15 + u64(e.body.count) * 31 + u64(d.pretty ? 1 : 0)
+	key := [3]u64{e.id, u64(e.body.count), u64(d.pretty ? 1 : 0)}
 	if d.cache_key != key { detail_reset(d, e, key) }
 	if d.tab == 0 {
 		pref := app.net_prefs.detail_tab
@@ -142,25 +140,26 @@ net_detail_panel :: proc(app: ^App, t: ^Tab, v: ^Dev_Network, e: ^Net_Entry, fol
 }
 
 @(private = "file")
-detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: u64) {
+detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: [3]u64) {
 	d.cache_key = key
 	collections.clear(&d.starts)
 	if d.shown_owned { memory.free(d.shown, context.allocator) }
 	d.shown, d.shown_owned = "", false
-	if d.json_ok { json.destroy(&d.json_val, context.allocator) }
-	d.json_ok = false
-	d.json_val = nil
-	collections.clear(&d.json_rows)
-	collections.clear(&d.json_exp)
-	d.json_built = 0
-	d.json_ver += 1
+	detail_json_clear(d)
 	// the body: text or binary
 	body := collections.to_slice(&e.body)
 	d.binary = false
 	for b, i in body { if b == 0 && i < 2048 { d.binary = true; break }; if i >= 2048 { break } }
 	d.lang = syn_lang_of(e.mime, e.url)
+}
+
+// Preview needs no line index or formatted response.
+@(private = "file")
+response_text :: proc(d: ^Net_Detail, e: ^Net_Entry) {
+	if d.starts.count != 0 || d.binary { return }
+	body := collections.to_slice(&e.body)
 	text := string(body)
-	if d.pretty && d.lang == .JSON && !d.binary {
+	if d.pretty && d.lang == .JSON {
 		if v, err := json.parse(body, {allow_comments = true, allow_trailing_commas = true}, context.temp_allocator); err.kind == .None {
 			if out, merr := json.marshal(v, {}, context.allocator); merr == .None {
 				d.shown, d.shown_owned = string(out), true
@@ -169,15 +168,9 @@ detail_reset :: proc(d: ^Net_Detail, e: ^Net_Entry, key: u64) {
 		}
 	}
 	if !d.shown_owned { d.shown = text }
-	// the line starts
-	if !d.binary {
-		collections.append(&d.starts, 0)
-		for i in 0 ..< len(d.shown) { if d.shown[i] == '\n' { collections.append(&d.starts, i + 1) } }
-		collections.append(&d.starts, len(d.shown) + 1)
-	}
-	if d.lang == .JSON && len(body) > 0 && !d.binary {
-		if v, err := json.parse(body, {allow_comments = true, allow_trailing_commas = true}, context.allocator); err.kind == .None { d.json_val, d.json_ok = v, true }
-	}
+	collections.append(&d.starts, 0)
+	for i in 0 ..< len(d.shown) { if d.shown[i] == '\n' { collections.append(&d.starts, i + 1) } }
+	collections.append(&d.starts, len(d.shown) + 1)
 }
 
 // A text tab of the detail strip: the name, an accent line under the chosen one.
@@ -623,6 +616,7 @@ detail_response :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		dt_empty("###dt_nd_nobody", .File_Doc, why, hint)
 		return
 	}
+	response_text(d, e)
 	// a small bar: format, copy, size
 	if dt_bar("###dt_nd_rbar", app.dtm.bar - dt_px(4), rule = true) {
 		dt_gap(4)
@@ -708,85 +702,109 @@ hex_view :: proc(d: ^Net_Detail, e: ^Net_Entry) {
 ////////////////////////////////
 // Preview
 
-Json_Row :: struct {
-	depth:  int,
-	key:    string,
-	is_idx: bool,
-	kind:   u8,             // 0 object, 1 array, 2 string, 3 number, 4 bool, 5 null
-	text:   string,         // scalar text / summary
-	open:   bool,
-	has_children: bool,
-	hash:   u64,
-}
-
 @(private = "file")
-json_flatten :: proc(d: ^Net_Detail, rows: ^collections.Array(Json_Row), key: string, is_idx: bool, v: json.Value, depth: int, hash: u64) {
-	h := hash * 0x100000001b3 ~ u64(len(key)) * 7919
-	for c in transmute([]u8)key { h = (h ~ u64(c)) * 0x100000001b3 }
-	if rows.count > 20000 { return }
-	switch x in v {
-	case json.Object:
-		obj := x
-		open := (collections.get(&d.json_exp, h) or_else {}) || depth == 0
-		collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 0, text = json_summary(v), open = open, has_children = json.object_len(&obj) > 0, hash = h})
-		if open { for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value; json_flatten(d, rows, k, false, val, depth + 1, h) } }
-	case json.Array:
-		arr := x
-		open := (collections.get(&d.json_exp, h) or_else {}) || depth == 0
-		collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 1, text = json_summary(v), open = open, has_children = json.array_len(&arr) > 0, hash = h})
-		if open { for val, i in json.array_slice(&arr) { json_flatten(d, rows, fmt.temp("{}", i), true, val, depth + 1, h) } }
-	case json.String: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 2, text = fmt.temp("\"{}\"", string(x)), hash = h})
-	case json.Integer: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.temp("{}", x), hash = h})
-	case json.Float: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 3, text = fmt.temp("{:g}", x), hash = h})
-	case json.Boolean: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 4, text = x ? "true" : "false", hash = h})
-	case json.Null: collections.append(rows, Json_Row{depth = depth, key = key, is_idx = is_idx, kind = 5, text = "null", hash = h})
-	}
-}
-
-// "{a: 1, b: "x", c: Array(3)}" in at most 70 characters.
-@(private = "file")
-json_summary :: proc(v: json.Value) -> string {
-	b := strings.builder_make(0, context.temp_allocator)
-	switch x in v {
-	case json.Object:
-		obj := x
+preview_value :: proc(doc: ^ui.JSON_Document, at: int, brief: bool = false, copy: bool = false) -> string {
+	node := doc.tape.nodes.data[at]
+	switch node.kind {
+	case .Object:
+		if brief { return node.count == 0 ? "{}" : "{…}" }
+		b := strings.builder_make(0, context.temp_allocator)
 		strings.builder_write_byte(&b, '{')
-		i := 0
-		for _me0 in json.object_entries(&obj) { if _me0.state != .Occupied do continue; k := _me0.key; val := _me0.value;
-			if i >= 6 || strings.builder_len(&b) > 60 { strings.builder_write_string(&b, ", \u2026"); break }
+		child := at + 1
+		for i in 0 ..< node.count {
+			if i >= 6 || strings.builder_len(&b) > 60 { strings.builder_write_string(&b, ", …"); break }
 			if i > 0 { strings.builder_write_string(&b, ", ") }
-			fmt.write(&b, "{}: {}", k, json_leaf(val))
-			i += 1
+			key := ui.json_label(doc.tape.nodes.data[child].text)
+			fmt.write(&b, "{}: {}", key, preview_value(doc, child + 1, brief = true))
+			child = int(doc.tape.nodes.data[child + 1].next_index)
 		}
 		strings.builder_write_byte(&b, '}')
-	case json.Array:
-		arr := x
-		fmt.write(&b, "Array({})", json.array_len(&arr))
-	case json.String, json.Integer, json.Float, json.Boolean, json.Null: return json_leaf(v)
-	}
-	return strings.to_string(&b)
-}
-
-@(private = "file")
-json_leaf :: proc(v: json.Value) -> string {
-	switch x in v {
-	case json.Object:
-		obj := x
-		return json.object_len(&obj) == 0 ? "{}" : "{\u2026}"
-	case json.Array:
-		arr := x
-		return fmt.temp("Array({})", json.array_len(&arr))
-	case json.String: return fmt.temp("\"{}\"", dev_line(string(x), 30))
-	case json.Integer: return fmt.temp("{}", x)
-	case json.Float: return fmt.temp("{:g}", x)
-	case json.Boolean: return x ? "true" : "false"
-	case json.Null: return "null"
+		return strings.to_string(&b)
+	case .Array: return fmt.temp("Array({})", node.count)
+	case .String:
+		value := copy ? node.text : ui.json_label(node.text)
+		if brief { value = dev_line(value, 30) }
+		return fmt.temp("\"{}\"", value)
+	case .Number: return copy ? node.text : ui.json_label(node.text)
+	case .Bool: return node.bool_value ? "true" : "false"
+	case .Null: return "null"
+	case .Invalid:
 	}
 	return ""
 }
 
 @(private = "file")
-Json_Draw :: struct { row: Json_Row, hot: bool }
+Json_Draw :: struct {
+	key, text: string,
+	index, nested, faint: bool,
+	kind: json.Value_Kind,
+}
+
+@(private = "file")
+preview_label :: proc(data: rawptr, i: int) {
+	v := (^ui.JSON_Inspector)(data)
+	doc := v.document
+	order := &doc.order
+	at := int(order.objects.data[i])
+	j := ui.frame_new(Json_Draw)
+	j.kind = doc.tape.nodes.data[at].kind
+	j.text = dt_frame_str(preview_value(doc, at))
+	parent := int(order.tree.parents.data[i])
+	j.nested = parent >= 0
+	if j.nested {
+		j.index = doc.tape.nodes.data[int(order.objects.data[parent])].kind == .Array
+		key := j.index ? fmt.temp("{}", order.tree.places.data[i] - 1) : ui.json_label(doc.tape.nodes.data[at - 1].text)
+		j.key = dt_frame_str(key)
+		j.faint = ui.tree_is_open(&v.tree, order.tree.rows[i].id)
+	}
+	ui.next({width = ui.fill(), height = ui.pct(1)})
+	ui.custom("###value", proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
+		row := (^Json_Draw)(user)
+		cy := (b.rect.min.y + b.rect.max.y) * 0.5
+		x := b.rect.min.x
+		m := &the_app.dtm
+		if row.nested {
+			x += dt_text(dc, m.mono, m.mono_fs, x, cy, row.index ? syn_color(.Number) : syn_color(.Prop), row.key)
+			x += dt_text(dc, m.mono, m.mono_fs, x, cy, the_app.dtc.weak, ": ")
+		}
+		col := syn_color(.Plain)
+		switch row.kind {
+		case .Object, .Array: col = row.faint ? the_app.dtc.faint : the_app.dtc.weak
+		case .String: col = syn_color(.String)
+		case .Number: col = syn_color(.Number)
+		case .Bool, .Null: col = syn_color(.Atom)
+		case .Invalid:
+		}
+		dt_text(dc, m.mono, m.mono_fs, x, cy, col, row.text, b.rect.max.x - x - dt_px(6))
+	}, j)
+}
+
+@(private = "file")
+preview_json :: proc(d: ^Net_Detail, e: ^Net_Entry) -> bool {
+	v := &d.json_view
+	s := ui.current_state()
+	if d.json_host != s {
+		d.json_host = s
+		ui.json_load(s, v, string(collections.to_slice(&e.body)), {allow_comments = true, allow_trailing_commas = true})
+	}
+	if v.loading { dt_empty("###dt_json_loading", .File_Doc, "Loading JSON…", ""); return true }
+	doc := v.document
+	if doc == nil { return false }
+	_ = ui.json_path(v, "JSON path")
+	ui.next({width = ui.fill(), height = ui.fill()})
+	_ = ui.inspector("###dt_nd_json", &v.view, &doc.order, {build_label = preview_label, label_data = v})
+	ui.json_apply(s, v)
+	menu_key := fmt.temp("###dt_nd_jmenu_{}_{}", e.id, e.body.count)
+	if v.tree.menu >= 0 && v.tree.menu < doc.order.objects.count {
+		d.json_menu = int(doc.order.objects.data[v.tree.menu])
+		ui.menu_open(menu_key, v.tree.menu_at)
+	}
+	if ui.menu(menu_key, dt_px(200)) {
+		if ui.menu_item("Copy value###dt_nd_jcv", icon = lucide.COPY).clicked { clip_set(preview_value(doc, d.json_menu, copy = true)) }
+		if ui.menu_item("Copy the whole JSON###dt_nd_jall", icon = lucide.COPY).clicked { clip_set(doc.text) }
+	}
+	return true
+}
 
 @(private = "file")
 detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
@@ -796,56 +814,8 @@ detail_preview :: proc(app: ^App, d: ^Net_Detail, e: ^Net_Entry) {
 		return
 	}
 	switch {
-	case d.json_ok:
-		rows := collections.array_make(Json_Row, 64, context.temp_allocator)
-		json_flatten(d, &rows, "", false, d.json_val, 0, 0)
-		n := rows.count
-		menu_key := "###dt_nd_jmenu"
-		if lst, ok := dt_list("###dt_nd_json", &d.jlist, n, app.dtm.row, nil, ui.fill(), ui.fill()); ok {
-			for k in lst.first ..< lst.last {
-				jd := ui.frame_new(Json_Draw)
-				r := rows.data[k]
-				r.key, r.text = dt_frame_str(r.key), dt_frame_str(r.text)
-				jd.row = r
-				ui.next({width = ui.fill(), height = ui.px(app.dtm.row), cursor = .Arrow})
-				rb := ui.build_box({.Clickable}, fmt.temp("###jr{}", k))
-				sig := ui.signal(rb)
-				jd.hot = sig.hovering
-				rb.custom, rb.custom_user = proc(b: ^ui.Box, user: rawptr, dc: ^draw.Context) {
-					j := (^Json_Draw)(user)
-					r := b.rect
-					cy := (r.min.y + r.max.y) * 0.5
-					if j.hot { draw.rect(dc, r, the_app.dtc.hover) }
-					x := r.min.x + dt_px(10) + f32(j.row.depth) * dt_px(14)
-					if j.row.has_children { dt_icon(dc, j.row.open ? .Caret_Down : .Caret_Right, {x + dt_px(5), cy}, the_app.dtm.icon * 0.78, the_app.dtc.weak, the_app.dtm.sc) }
-					x += dt_px(14)
-					if j.row.depth > 0 || j.row.key != "" {
-						x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, j.row.is_idx ? syn_color(.Number) : syn_color(.Prop), j.row.key)
-						x += dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, the_app.dtc.weak, ": ")
-					}
-					col := syn_color(.Plain)
-					switch j.row.kind {
-					case 0, 1: col = j.row.open && j.row.depth > 0 ? the_app.dtc.faint : the_app.dtc.weak
-					case 2: col = syn_color(.String)
-					case 3: col = syn_color(.Number)
-					case 4, 5: col = syn_color(.Atom)
-					}
-					dt_text(dc, the_app.dtm.mono, the_app.dtm.mono_fs, x, cy, col, j.row.text, r.max.x - x - dt_px(6))
-				}, jd
-				if sig.clicked && r.has_children {
-					if r.depth > 0 { collections.set(&d.json_exp, r.hash, !(collections.get(&d.json_exp, r.hash) or_else {})) }
-				}
-				if sig.right_clicked {
-					memory.free(d.menu_text, context.allocator)
-					d.menu_text = (strings.clone(r.text, context.allocator) or_else "")
-					ui.menu_open(menu_key, ui.mouse_pos())
-				}
-			}
-		}
-		if ui.menu(menu_key, dt_px(200)) {
-			if ui.menu_item("Copy value###dt_nd_jcv", icon = lucide.COPY).clicked { clip_set(d.menu_text) }
-			if ui.menu_item("Copy the whole JSON###dt_nd_jall", icon = lucide.COPY).clicked { clip_set(string(collections.to_slice(&e.body))) }
-		}
+	case d.lang == .JSON && !d.binary && e.ms >= 0 && !e.body_cut && preview_json(d, e):
+		return
 	case e.type == .Img:
 		preview_image(app, d, e)
 	case d.binary: hex_view(d, e)

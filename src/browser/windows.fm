@@ -274,21 +274,21 @@ app_invalidate :: proc(app: ^App, cause: Frame_Cause, loc := #caller_location) {
 	window_invalidate(active_window(app), cause, loc)
 }
 
-// Whether `w` has any pending invalidation cause or transitional frame request.
+// A wake without input is otherwise discarded before begin_build drains worker replies.
 window_has_request :: proc(w: ^Browser_Window) -> bool {
-	return w != nil && (w.causes != {} || w.frames_requested != 0)
+	return w != nil && (w.causes != {} || w.frames_requested != 0 || (w.ui != nil && ui.posts_pending(w.ui)))
 }
 
 // Pending frame count reported to diagnostics/stats: at least 1 while any typed cause is pending.
 window_frames_pending :: proc(w: ^Browser_Window) -> int {
 	if w == nil { return 0 }
-	return max(w.frames_requested, w.causes != {} ? 1 : 0)
+	return max(w.frames_requested, window_has_request(w) ? 1 : 0)
 }
 
 // Whether `w` has no pending causes, no legacy requested frames, and no toolkit animation or due wake.
 window_at_rest :: proc(w: ^Browser_Window) -> bool {
 	if w == nil { return true }
-	if w.causes != {} || w.frames_requested != 0 { return false }
+	if window_has_request(w) { return false }
 	if w.ui != nil && (ui.needs_frame(w.ui) || ui.wake_due(w.ui)) { return false }
 	return true
 }

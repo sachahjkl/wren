@@ -299,3 +299,13 @@ display list, then the compositor (`src/browser/compositor.odin`), which records
 pictures of the toolkit's draw layer and replays them every frame: scrolling and transform animations only change
 matrices. The painter (`src/browser/render.odin`) maps the display list onto draw's transform, clip and layer stacks
 (filters, blend modes, backdrops, masks). Frames are paced on the display's refresh by the toolkit's cadence model (`platform/pacing.odin`, its `docs/pacing.md`: one decision per frame), which `src/browser/pacing.odin` executes.
+
+## Network JSON preview
+
+In Network, select a completed request and open Preview. Use the arrow keys to explore JSON.
+Select a path segment to return to an ancestor. Right-click a row to copy its value or the whole response.
+Preview accepts comments and trailing commas. Invalid or incomplete JSON uses the Response view.
+
+`src/browser/devtools_net_detail.fm` gives Trame a snapshot of the selected body.
+Trame builds the indexed order on a worker. Wren paints the visible labels and reads values by tape index.
+The Response view builds its line index only when needed.
