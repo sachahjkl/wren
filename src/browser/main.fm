@@ -1665,17 +1665,17 @@ frame :: proc(app: ^App, idled: bool = false, causes: Loop_Causes = {.Repaint}) 
 	pages_follow_look(app)   // (a full frame: the pages' settings may be replaced here)
 	window_chrome_frame(app)   // window_chrome.odin
 	prof_begin(.Build_UI)
-	ui.begin_build(active_window(app).ui, {
+	ui.build_frame(active_window(app).ui, {
 		window_size = size, events = events, dt = dt, animations = os_animations_enabled(app),
 		dpi_scale = display_scale_of(app), base = base_style, clipboard_set = ui.window_clipboard_set,   // (the toolkit adds the zoom: appearance.zoom)
 		disable_zoom = true,   // Ctrl+Plus / Minus / 0 and Ctrl+wheel zoom the page (zoom.odin), not the chrome
 		window = active_window(app).win, frame_ms = wnd.pacer.frame_ms,   // the integrated title bar's regions; scroll animations on the vblank clock
 		inactive = !window_is_front(app),   // a window in the back shows no caret in its fields (windows.odin)
+	}, app, proc(app: ^App) {
+		build_ui(app)
+		instance_frame(app)
+		remote_notice(app)
 	})
-	build_ui(app)
-	instance_frame(app)   // instance_shell.odin: the notice of a first Wren that did not answer
-	remote_notice(app)   // remote_shell.odin: the notice of a remote channel that did not start
-	ui.end_build()
 	window_layout_check(wnd)   // schedules .Layout (or .Status_Bar for status-bar errand) when box rects or scroll bounds changed
 	licence_frame(app)   // license_shell.odin: about:wren again after an answer of the licence's store
 	updates_frame(app)   // updates.odin: update.auto as the install says, each change of the updater said once

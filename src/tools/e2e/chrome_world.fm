@@ -55,12 +55,10 @@ chrome_frame :: proc(user: rawptr) {
 	size := draw.Vec2{f32(wnd.win.size.x), f32(wnd.win.size.y)}
 	style := browser.chrome_frame_style(app)
 	browser.window_chrome_frame(app)
-	ui.begin_build(wnd.ui, {
+	ui.build_frame(wnd.ui, {
 		window_size = size, events = events, dt = FRAME_S, animations = true, dpi_scale = browser.display_scale_of(app), base = style, disable_zoom = true,
 		window = wnd.win, inactive = false,
-	})
-	browser.build_ui(app)
-	ui.end_build()
+	}, app, browser.build_ui)
 	platform.set_cursor(wnd.win, ui.cursor(wnd.ui))
 	// (the page's area is known where it is drawn: page_draw, in a frame with a renderer)
 	if page := session.find(w.s, PAGE_BOX); page != nil { wnd.page_rect = page.rect }

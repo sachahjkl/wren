@@ -1,5 +1,10 @@
 # Typed Frame Causes and Automatic Layout Settle
 
+Each chrome pass enters one active, nonblocking Trame callback. A separate begin call cannot establish
+that scope after it returns. Keep event collection and layout feedback outside the callback. Only the main
+pass adds instance and channel notices. A shell refresh or a test frame must not deliver them again.
+Detached windows build the current view tree with their own state and input.
+
 `src/browser/windows.odin` tracks why a window needs a frame with `Frame_Cause` and `Frame_Causes` instead of numeric frame counts (`request_frames(app, n)`) and a separate `Frame_Errand` bit set.
 
 ## Problem

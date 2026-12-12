@@ -239,14 +239,12 @@ view_window_frame :: proc(app: ^App, bw: ^Browser_Window, vw: ^View_Window) {
 	platform.frame_gate_stage(gate, .Building)
 	ui.use(&vw.state)   // (the pointer devtools_events reads is this window's)
 	evs := devtools_events(app, collections.to_slice(&events), &vw.state)   // devtools.odin: their text size, where they are built
-	ui.begin_build(&vw.state, {
+	ui.build_frame(&vw.state, {
 		window_size = size, events = evs, dt = pacer_of(app).dt, animations = os_animations_enabled(app),
 		dpi_scale = display_scale_of(app, w), base = chrome_frame_style(app), clipboard_set = ui.window_clipboard_set,
 		disable_zoom = true, window = w, frame_ms = pacer_of(app).frame_ms,
 		inactive = !w.active,
-	})
-	ui.views_window_build()
-	ui.end_build()
+	}, &vw.state, proc(_: ^ui.State) { ui.views_window_build() })
 	if ui.needs_frame(&vw.state) { vw.busy = true }
 	platform.set_cursor(w, ui.cursor(&vw.state))
 	// (a change made in it is seen by its owner's next build: views.md 2.3, rule 2)
