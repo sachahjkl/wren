@@ -1024,12 +1024,12 @@ titlebar_row_regions :: proc(t: ^testing.T) {
 		}
 	}
 	for _ in 0 ..< 3 {
-		ui.begin_build(s, {
+		ui.build_frame(s, {
 			window_size = _odin2fm_lc_0_WIN, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+		}, l, proc(layout: Titlebar_Layout) {
+			_ = titlebar_row_build(layout, H, part, nil)
 		})
-		_ = titlebar_row_build(l, H, part, nil)
-		ui.end_build()
 		memory.free_all(context.temp_allocator)
 	}
 	c := ui.chrome_regions(s)
@@ -1120,13 +1120,14 @@ chrome_toolbar_draws_matching_bottom_hairline :: proc(t: ^testing.T) {
 		for _ in 0 ..< 3 {
 			style := chrome_frame_style(app)
 			window_chrome_frame(app)
-			ui.begin_build(wnd.ui, {
+			Frame :: struct { app: ^App, want: ^draw.Color }
+			ui.build_frame(wnd.ui, {
 				window_size = size, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 				base = style, disable_zoom = true, window = wnd.win,
+			}, Frame{app, &want}, proc(frame: Frame) {
+				frame.want^ = chrome_hairline_color()
+				build_ui(frame.app)
 			})
-			want = chrome_hairline_color()
-			build_ui(app)
-			ui.end_build()
 			memory.free_all(context.temp_allocator)
 		}
 		return want

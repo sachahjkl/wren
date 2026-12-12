@@ -1201,12 +1201,12 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	defer ui.destroy(s)
 
 	build_cfg :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, events: []platform.Event = nil) {
-		ui.begin_build(s, {
+		ui.build_frame(s, {
 			window_size = {1100, 800}, events = events, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+		}, app, proc(app: ^App) {
+			config_page(app, &app.config_view, &app.prefs)
 		})
-		config_page(app, &app.config_view, &app.prefs)
-		ui.end_build()
 	}
 
 	edit_and_blur :: proc(t: ^testing.T, app: ^App, s: ^ui.State, ui_font: font.Font_Id, pref_name, text: string) {
@@ -1255,12 +1255,12 @@ config_page_commits_edits_on_blur_filter_and_leave :: proc(t: ^testing.T) {
 	build_cfg(app, s, ui_font)
 	ui.line_edit_set(&st.field, "TabLeaveUA/4.0")
 	build_cfg(app, s, ui_font)
-	ui.begin_build(s, {
+	ui.build_frame(s, {
 		window_size = {1100, 800}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 		base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+	}, app, proc(app: ^App) {
+		page_view(app, nil)
 	})
-	page_view(app, nil)
-	ui.end_build()
 	testing.expect_value(t, config.string_of(&app.prefs, "network.user_agent"), "TabLeaveUA/4.0")
 
 	// 4. Reset and Escape resync fields whose default/current value is "" (empty-string sentinel check).
@@ -2474,12 +2474,10 @@ devtools_docks_inside_viewport_not_outer_chrome :: proc(t: ^testing.T) {
 		for _ in 0 ..< n {
 			style := chrome_frame_style(app)
 			window_chrome_frame(app)
-			ui.begin_build(wnd.ui, {
+			ui.build_frame(wnd.ui, {
 				window_size = size, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 				base = style, disable_zoom = true, window = wnd.win,
-			})
-			build_ui(app)
-			ui.end_build()
+			}, app, build_ui)
 			for _me0 in wnd.ui.boxes.entries { if _me0.state != .Occupied do continue; b := _me0.value;
 				if b.last_build == wnd.ui.build_index && b.name == "page_area" { wnd.page_rect = b.rect; break }
 			}
@@ -2595,12 +2593,10 @@ devtools_accent_text_reads_on_solid_accent_in_every_theme :: proc(t: ^testing.T)
 				pal := ui.theme_palette(th, light)
 				if spoiled { pal.accent_text = pal.accent }
 				ui.apply_palette(&theme, pal)
-				ui.begin_build(s, {
+				ui.build_frame(s, {
 					window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 					base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(24)}, font = ui_font, font_size = 12},
-				})
-				dt_begin(app)
-				ui.end_build()
+				}, app, dt_begin)
 				c := ui.contrast(app.dtc.accent_text, app.dtc.accent)
 				testing.expectf(t, c >= 4.5, "{} ({}{}): accent_text contrast {:.2f} < 4.5", th.name, light ? "light" : "dark", spoiled ? ", spoiled" : "", c)
 			}

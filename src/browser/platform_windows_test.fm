@@ -1069,15 +1069,16 @@ window_layout_check_schedules_followup_on_bounds_change_and_rests :: proc(t: ^te
 	step :: proc(w: ^Browser_Window, f: font.Font_Id, box_w, scroll_child_h: f32) -> bool {
 		window_frame_begin(w, {.Asked})
 		base := ui.Style{pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
-		ui.begin_build(w.ui, {window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base})
-		ui.next({width = ui.px(box_w), height = ui.px(40)})
-		_ = ui.build_box({}, "###panel")
-		ui.next({width = ui.px(200), height = ui.px(120), axis = .Y})
-		if ui.scroll_y("###list") {
-			ui.next({width = ui.px(180), height = ui.px(scroll_child_h)})
-			_ = ui.build_box({}, "###content")
-		}
-		ui.end_build()
+		Sizes :: struct { box_w, scroll_child_h: f32 }
+		ui.build_frame(w.ui, {window_size = {800, 600}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base}, Sizes{box_w, scroll_child_h}, proc(sizes: Sizes) {
+			ui.next({width = ui.px(sizes.box_w), height = ui.px(40)})
+			_ = ui.build_box({}, "###panel")
+			ui.next({width = ui.px(200), height = ui.px(120), axis = .Y})
+			if ui.scroll_y("###list") {
+				ui.next({width = ui.px(180), height = ui.px(sizes.scroll_child_h)})
+				_ = ui.build_box({}, "###content")
+			}
+		})
 		return window_layout_check(w)
 	}
 
@@ -1238,24 +1239,24 @@ centred_toolbar_converges_without_1px_oscillation :: proc(t: ^testing.T) {
 	step :: proc(w: ^Browser_Window, f: font.Font_Id) -> bool {
 		window_frame_begin(w, {.Asked})
 		base := ui.Style{pref = {.X = ui.px(100), .Y = ui.px(32)}, font = f, font_size = 14}
-		ui.begin_build(w.ui, {window_size = {900, 42}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base})
-		ui.next({width = ui.fill(), height = ui.px(42)})
-		if ui.row(.Center, {}, "###toolbar") {
-			lead: f32 = 109.6
-			ui.spacer(ui.px(lead))
-			trail: f32
-			if end := ui.prev_box("###toolbar_end"); end != nil { trail = end.size.x }
-			before, width := address_bar_span(900, lead, trail, ADDRESS_BAR_MAX_EM * 14)
-			ui.spacer(ui.px(before))
-			ui.next({width = ui.px(width), height = ui.px(30)})
-			_ = ui.build_box({}, "###address_bar")
-			ui.spacer(ui.fill())
-			ui.next({width = ui.children_sum(), height = ui.pct(1), axis = .X, cross = .Center})
-			if ui.parent(ui.build_box({}, "###toolbar_end")) {
-				ui.spacer(ui.px(118.4))
+		ui.build_frame(w.ui, {window_size = {900, 42}, dt = 1.0 / 60, animations = false, dpi_scale = 1, base = base}, rawptr(nil), proc(_: rawptr) {
+			ui.next({width = ui.fill(), height = ui.px(42)})
+			if ui.row(.Center, {}, "###toolbar") {
+				lead: f32 = 109.6
+				ui.spacer(ui.px(lead))
+				trail: f32
+				if end := ui.prev_box("###toolbar_end"); end != nil { trail = end.size.x }
+				before, width := address_bar_span(900, lead, trail, ADDRESS_BAR_MAX_EM * 14)
+				ui.spacer(ui.px(before))
+				ui.next({width = ui.px(width), height = ui.px(30)})
+				_ = ui.build_box({}, "###address_bar")
+				ui.spacer(ui.fill())
+				ui.next({width = ui.children_sum(), height = ui.pct(1), axis = .X, cross = .Center})
+				if ui.parent(ui.build_box({}, "###toolbar_end")) {
+					ui.spacer(ui.px(118.4))
+				}
 			}
-		}
-		ui.end_build()
+		})
 		return window_layout_check(w)
 	}
 

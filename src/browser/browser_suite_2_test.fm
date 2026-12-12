@@ -1281,13 +1281,15 @@ frame_stats_body_keeps_its_size :: proc(t: ^testing.T) {
 	size_of_body :: proc(s: ^ui.State, ui_font: font.Font_Id, src: ^Panel_Source, ncols: int) -> [2]f32 {
 		size: [2]f32
 		for _ in 0 ..< 2 {
-			ui.begin_build(s, {
+			Body :: struct { src: ^Panel_Source, ncols: int, box: ^ui.Box }
+			body := Body{src = src, ncols = ncols}
+			ui.build_frame(s, {
 				window_size = {1600, 1200}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
 				base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 13, text_pad = 6},
+			}, &body, proc(body: ^Body) {
+				body.box = frame_stats_columns(body.src, frame_stats_layout(body.ncols), 13 * 17, 13 * 0.6)
 			})
-			box := frame_stats_columns(src, frame_stats_layout(ncols), 13 * 17, 13 * 0.6)
-			ui.end_build()
-			size = box.size
+			size = body.box.size
 			memory.free_all(context.temp_allocator)
 		}
 		return size

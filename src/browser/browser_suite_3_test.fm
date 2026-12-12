@@ -1214,14 +1214,17 @@ a_key_from_the_settings_acts_in_wren :: proc(t: ^testing.T) {
 	// the first command whose keys in effect take the press, as commands_dispatch reads them
 	pressed :: proc(app: ^App, s: ^ui.State, ui_font: font.Font_Id, k: platform.Key, mods: platform.Modifiers) -> string {
 		events := [1]platform.Event{{kind = .Key_Press, key = k, mods = mods}}
-		ui.begin_build(s, {
+		Press :: struct { app: ^App, id: string }
+		press := Press{app = app}
+		ui.build_frame(s, {
 			window_size = {800, 600}, events = events[:], dt = 1.0 / 60, animations = false, dpi_scale = 1,
 			base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(30)}, font = ui_font, font_size = 15, text_pad = 6},
+		}, &press, proc(press: ^Press) {
+			for &c in commands(press.app) {
+				if command_pressed(press.app, &c) { press.id = c.id; break }
+			}
 		})
-		id := ""
-		for &c in commands(app) { if command_pressed(app, &c) { id = c.id; break } }
-		ui.end_build()
-		return id
+		return press.id
 	}
 	testing.expect_value(t, pressed(app, s, ui_font, .W, {.Ctrl}), "tab.new")
 	testing.expect_value(t, pressed(app, s, ui_font, .F4, {.Ctrl}), "tab.close")
