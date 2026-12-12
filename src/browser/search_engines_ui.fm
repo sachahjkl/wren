@@ -124,73 +124,74 @@ engines_row :: proc(app: ^App, v: ^Config_View, index: int) {
 			ui.paragraph(i18n.tr("Words typed in the address bar that are not an address go to the default engine; a keyword first (\"@g cats\") picks another, and so does Ctrl+Up / Down in the suggestions. The context menu searches selected text with the default.###engines_help"))
 		}
 		ui.space(ui.LINE_GAP)
-		ui.tab_stops(index == v.list.sel)
-		def := search_default_index(app)
-		action, target := 0, -1   // 1 default, 2 edit, 3 up, 4 down, 5 remove
-		for e, i in collections.to_slice(&app.sengines.list) {
-			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * ENGINES_ROW_H_EM))})
-			if ui.row(.Center, {}, fmt.temp("###eng_{}", i)) {
-				engine_badge(fmt.temp("###eb_{}", i), e, math.round(em * 1.5))
-				ui.space(ui.ICON_GAP)
-				ui.next({width = ui.px(em * 9), height = ui.pct(1), text_pad = 0, flags = {.Clip}})
-				ui.label(fmt.temp("{}###en_{}", e.name, i))
-				if ui.tags("weak") {
-					ui.next({width = ui.px(em * 4), height = ui.pct(1), text_pad = 0, font = ui.mono_font(), font_size = em * 0.88, flags = {.Clip}})
-					ui.label(fmt.temp("{}###ek_{}", e.keyword != "" ? e.keyword : "\u2014", i))
+		if ui.tab_stops(index == v.list.sel) {
+			def := search_default_index(app)
+			action, target := 0, -1   // 1 default, 2 edit, 3 up, 4 down, 5 remove
+			for e, i in collections.to_slice(&app.sengines.list) {
+				ui.next({width = ui.fill(), height = ui.px(ui.dense(em * ENGINES_ROW_H_EM))})
+				if ui.row(.Center, {}, fmt.temp("###eng_{}", i)) {
+					engine_badge(fmt.temp("###eb_{}", i), e, math.round(em * 1.5))
+					ui.space(ui.ICON_GAP)
+					ui.next({width = ui.px(em * 9), height = ui.pct(1), text_pad = 0, flags = {.Clip}})
+					ui.label(fmt.temp("{}###en_{}", e.name, i))
+					if ui.tags("weak") {
+						ui.next({width = ui.px(em * 4), height = ui.pct(1), text_pad = 0, font = ui.mono_font(), font_size = em * 0.88, flags = {.Clip}})
+						ui.label(fmt.temp("{}###ek_{}", e.keyword != "" ? e.keyword : "\u2014", i))
+						ui.space(ui.CONTROL_GAP)
+						ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.88, flags = {.Clip}})
+						ui.label(fmt.temp("{}###eu_{}", e.url, i))
+					}
 					ui.space(ui.CONTROL_GAP)
-					ui.next({width = ui.fill(), height = ui.pct(1), text_pad = 0, font_size = em * 0.88, flags = {.Clip}})
-					ui.label(fmt.temp("{}###eu_{}", e.url, i))
-				}
-				ui.space(ui.CONTROL_GAP)
-				// the default: a pill; the others: a button to make it so (as wide, so the buttons line up)
-				if i == def {
-					if ui.tags("selected") {
-						ui.next({width = ui.px(em * 9.5), height = ui.px(ui.dense(em * 1.5)), font_size = em * 0.85, radius = em * 0.75, text_align = .Center})
-						ui.build_box({.Draw_Text, .Draw_Background, .No_Text_Trunc}, fmt.temp("{}###ed_{}", i18n.tr("Default"), i))
+					// the default: a pill; the others: a button to make it so (as wide, so the buttons line up)
+					if i == def {
+						if ui.tags("selected") {
+							ui.next({width = ui.px(em * 9.5), height = ui.px(ui.dense(em * 1.5)), font_size = em * 0.85, radius = em * 0.75, text_align = .Center})
+							ui.build_box({.Draw_Text, .Draw_Background, .No_Text_Trunc}, fmt.temp("{}###ed_{}", i18n.tr("Default"), i))
+						}
+					} else if ui.button((strings.concatenate([]string{"###", fmt.temp("ed_{}", i)}, ui.frame_allocator()) or_else ""), i18n.tr("Make default"), lucide.STAR, {intent = .Primary, width = ui.px(em * 9.5)}).clicked {
+						action, target = 1, i
 					}
-				} else if ui.button((strings.concatenate([]string{"###", fmt.temp("ed_{}", i)}, ui.frame_allocator()) or_else ""), i18n.tr("Make default"), lucide.STAR, {intent = .Primary, width = ui.px(em * 9.5)}).clicked {
-					action, target = 1, i
-				}
-				ui.space(ui.CONTROL_GAP)
-				btn :: proc(id, glyph, tooltip: string, enabled: bool = true) -> bool {
-					em := ui.font_size()
-					ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM)), radius = em * CHROME_BUTTON_RADIUS})
-					clicked := false
-					if ui.disabled(!enabled) {
-						s := ui.button(id, icon = glyph)
-						tip(s, tooltip)
-						clicked = s.clicked && enabled
+					ui.space(ui.CONTROL_GAP)
+					btn :: proc(id, glyph, tooltip: string, enabled: bool = true) -> bool {
+						em := ui.font_size()
+						ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * TOOL_CONTROL_H_EM)), radius = em * CHROME_BUTTON_RADIUS})
+						clicked := false
+						if ui.disabled(!enabled) {
+							s := ui.button(id, icon = glyph)
+							tip(s, tooltip)
+							clicked = s.clicked && enabled
+						}
+						return clicked
 					}
-					return clicked
+					if ui.button((strings.concatenate([]string{"###", fmt.temp("ee_{}", i)}, ui.frame_allocator()) or_else ""), i18n.tr("Edit"), lucide.PENCIL).clicked { action, target = 2, i }
+					if btn(fmt.temp("###eup_{}", i), lucide.CHEVRON_UP, i18n.tr("Move up"), i > 0) { action, target = 3, i }
+					if btn(fmt.temp("###edn_{}", i), lucide.CHEVRON_DOWN, i18n.tr("Move down"), i + 1 < app.sengines.list.count) { action, target = 4, i }
+					if btn(fmt.temp("###erm_{}", i), lucide.X, i18n.tr("Remove"), app.sengines.list.count > 1) { action, target = 5, i }
+					ui.space(ui.CONTROL_GAP)
 				}
-				if ui.button((strings.concatenate([]string{"###", fmt.temp("ee_{}", i)}, ui.frame_allocator()) or_else ""), i18n.tr("Edit"), lucide.PENCIL).clicked { action, target = 2, i }
-				if btn(fmt.temp("###eup_{}", i), lucide.CHEVRON_UP, i18n.tr("Move up"), i > 0) { action, target = 3, i }
-				if btn(fmt.temp("###edn_{}", i), lucide.CHEVRON_DOWN, i18n.tr("Move down"), i + 1 < app.sengines.list.count) { action, target = 4, i }
-				if btn(fmt.temp("###erm_{}", i), lucide.X, i18n.tr("Remove"), app.sengines.list.count > 1) { action, target = 5, i }
-				ui.space(ui.CONTROL_GAP)
+				if ed.edit == i + 1 { engines_form(app, ed) }
 			}
-			if ed.edit == i + 1 { engines_form(app, ed) }
-		}
-		if ed.edit < 0 { engines_form(app, ed) }
-		ui.space(ui.LINE_GAP)
-		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.2))})
-		if ui.row(.Center, {}, "###eng_actions") {
-			// (the words keep their ###: the translations' keys)
-			if ui.button("eng_add", i18n.tr("Add a search engine"), lucide.PLUS, {intent = .Primary}).clicked { engines_edit_start(app, ed, -1) }
-			ui.space(ui.CONTROL_GAP)
-			missing := engines_missing_builtins(&app.sengines)
-			label := missing > 0 ? fmt.temp(i18n.tr("Restore the built-in engines ({})###eng_restore"), missing) : i18n.tr("Restore the built-in engines###eng_restore")
-			if ui.button("eng_restore", label, lucide.ARCHIVE_RESTORE, {disabled = missing == 0}).clicked && missing > 0 { engines_restore_builtins(&app.sengines); search_engines_changed(app) }
-		}
-		ui.space(ui.ROW_PAD)
-		switch action {
-		case 1: search_set_default(app, target)
-		case 2: engines_edit_start(app, ed, target)
-		case 3, 4: engines_move(&app.sengines, target, action == 3 ? -1 : 1); if ed.edit > 0 { ed.edit = 0 }; search_engines_changed(app)
-		case 5:
-			if ed.edit > 0 { ed.edit = 0 }
-			engines_remove(&app.sengines, target)
-			search_engines_changed(app)
+			if ed.edit < 0 { engines_form(app, ed) }
+			ui.space(ui.LINE_GAP)
+			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.2))})
+			if ui.row(.Center, {}, "###eng_actions") {
+				// (the words keep their ###: the translations' keys)
+				if ui.button("eng_add", i18n.tr("Add a search engine"), lucide.PLUS, {intent = .Primary}).clicked { engines_edit_start(app, ed, -1) }
+				ui.space(ui.CONTROL_GAP)
+				missing := engines_missing_builtins(&app.sengines)
+				label := missing > 0 ? fmt.temp(i18n.tr("Restore the built-in engines ({})###eng_restore"), missing) : i18n.tr("Restore the built-in engines###eng_restore")
+				if ui.button("eng_restore", label, lucide.ARCHIVE_RESTORE, {disabled = missing == 0}).clicked && missing > 0 { engines_restore_builtins(&app.sengines); search_engines_changed(app) }
+			}
+			ui.space(ui.ROW_PAD)
+			switch action {
+			case 1: search_set_default(app, target)
+			case 2: engines_edit_start(app, ed, target)
+			case 3, 4: engines_move(&app.sengines, target, action == 3 ? -1 : 1); if ed.edit > 0 { ed.edit = 0 }; search_engines_changed(app)
+			case 5:
+				if ed.edit > 0 { ed.edit = 0 }
+				engines_remove(&app.sengines, target)
+				search_engines_changed(app)
+			}
 		}
 	}
 	ui.space(ui.ITEM_GAP)
@@ -202,9 +203,8 @@ engines_form :: proc(app: ^App, ed: ^Engines_Editor) {
 	em := ui.font_size()
 	ui.push_tags("card")
 	ui.next({width = ui.fill(), height = ui.children_sum(), radius = em * 0.4})
-	form := ui.column(.Start, {.Draw_Background, .Draw_Border}, "###eng_form")
-	ui.pop_tags()
-	if form {
+	if ui.column(.Start, {.Draw_Background, .Draw_Border}, "###eng_form") {
+		ui.pop_tags()
 		ui.space(ui.CARD_PAD)
 		committed, cancelled := false, false
 		field :: proc(id, label, placeholder: string, f: ^ui.Line_Edit, w: ui.Size, focus: bool) -> ui.Edit_Result {
@@ -263,6 +263,8 @@ engines_form :: proc(app: ^App, ed: ^Engines_Editor) {
 		ui.space(ui.CARD_PAD)
 		if cancelled { ed.edit, ed.error = 0, .None }
 		else if committed { _ = engines_edit_apply(app, ed) }
+	} else {
+		ui.pop_tags()
 	}
 }
 

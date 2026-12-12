@@ -832,8 +832,7 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 		if v.stacked {
 			// a narrow list: the editor under the text
 			ui.space(ui.LINE_GAP)
-			ui.tab_stops(index == v.list.sel)
-			config_editor(app, v, prefs, r, e, st, title)
+			if ui.tab_stops(index == v.list.sel) { config_editor(app, v, prefs, r, e, st, title) }
 		}
 		if st.error != "" {
 			if ui.tags("bad") {
@@ -846,25 +845,26 @@ config_row :: proc(app: ^App, v: ^Config_View, prefs: ^config.Prefs, r: config.R
 	ui.space(ui.ITEM_GAP)   // (text_room counts it)
 
 	// the editor column (Tab stops of the active row only: the list is one Tab stop)
-	ui.tab_stops(index == v.list.sel)   // (deferred: popped at the end of the row)
-	if !v.stacked {
-		ui.next({width = ui.px(v.editor_w), height = ui.children_sum()})
-		if ui.column() {
-			ui.space(ui.ROW_PAD)
-			config_editor(app, v, prefs, r, e, st, title)
-			ui.space(ui.ROW_PAD)
+	if ui.tab_stops(index == v.list.sel) {
+		if !v.stacked {
+			ui.next({width = ui.px(v.editor_w), height = ui.children_sum()})
+			if ui.column() {
+				ui.space(ui.ROW_PAD)
+				config_editor(app, v, prefs, r, e, st, title)
+				ui.space(ui.ROW_PAD)
+			}
 		}
+		// the details fold
+		ui.next({width = ui.px(em * 2.4), height = ui.children_sum()})
+		if ui.column(.Center) {
+			ui.space(ui.ROW_PAD)
+			ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * 1.9)), radius = em * CHROME_BUTTON_RADIUS})
+			ds := ui.button(fmt.temp("###x_{}", name), icon = st.expanded ? lucide.CHEVRON_UP : lucide.CHEVRON_DOWN)
+			tip(ds, st.expanded ? i18n.tr("Hide the details (Left)") : i18n.tr("Show the details (Right)"))
+			if ds.clicked { toggle_details(v, name, !st.expanded) }
+		}
+		ui.spacer(ui.px(em * 0.6))
 	}
-	// the details fold
-	ui.next({width = ui.px(em * 2.4), height = ui.children_sum()})
-	if ui.column(.Center) {
-		ui.space(ui.ROW_PAD)
-		ui.next({width = ui.px(em * 1.9), height = ui.px(ui.dense(em * 1.9)), radius = em * CHROME_BUTTON_RADIUS})
-		ds := ui.button(fmt.temp("###x_{}", name), icon = st.expanded ? lucide.CHEVRON_UP : lucide.CHEVRON_DOWN)
-		tip(ds, st.expanded ? i18n.tr("Hide the details (Left)") : i18n.tr("Show the details (Right)"))
-		if ds.clicked { toggle_details(v, name, !st.expanded) }
-	}
-	ui.spacer(ui.px(em * 0.6))
 }
 
 // The value's editor (a switch, a choice, a field and its unit) and the reset button, on one line as wide as the
@@ -1002,17 +1002,17 @@ desktop_row :: proc(app: ^App, v: ^Config_View, index: int) {
 			ui.paragraph(fmt.to_string("{}###desktop_note", note, allocator = ui.frame_allocator()))
 		}
 		ui.space(ui.LINE_GAP)
-		ui.tab_stops(index == v.list.sel)
-		desktop_config_buttons(app)
+		if ui.tab_stops(index == v.list.sel) { desktop_config_buttons(app) }
 		ui.space(ui.ROW_PAD)
 	}
 	ui.space(ui.ITEM_GAP)
 	if v.stacked { return }
 	ui.next({width = ui.px(v.editor_w), height = ui.children_sum()})
-	ui.tab_stops(index == v.list.sel)
-	if ui.column() {
-		ui.space(ui.ROW_PAD)
-		ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
-		if ui.row(.Center) { desktop_config_switch(app) }
+	if ui.tab_stops(index == v.list.sel) {
+		if ui.column() {
+			ui.space(ui.ROW_PAD)
+			ui.next({width = ui.fill(), height = ui.px(ui.dense(em * 2.1))})
+			if ui.row(.Center) { desktop_config_switch(app) }
+		}
 	}
 }
