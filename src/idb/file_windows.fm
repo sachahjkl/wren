@@ -1,5 +1,6 @@
 #+build windows
 #module idb
+tkbase :: #import "trame:base"
 
 #import "std:strings"
 win :: #import "std:sys/windows"
@@ -16,7 +17,7 @@ File :: struct { h: win.HANDLE }
 file_valid :: proc(f: File) -> bool { return f.h != nil && f.h != win.INVALID_HANDLE_VALUE }
 
 @(private)
-wide :: proc(s: string) -> win.LPCWSTR { return win.utf8_to_wstring(s, context.temp_allocator) }
+wide :: proc(s: string) -> win.LPCWSTR { return tkbase.utf8_to_wstring(s, context.temp_allocator) }
 
 // `create`: made when missing (read and write); else it must exist.
 file_open :: proc(path: string, write: bool, create: bool) -> (f: File, ok: bool) {
@@ -103,7 +104,7 @@ dir_files_with_prefix :: proc(dir, prefix: string) -> []string {
 		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 {
 			n := 0
 			for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
-			if name, err := win.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
+			if name, err := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator); err == nil && strings.has_prefix(name, prefix) {
 				collections.append(&out, name)
 			}
 		}

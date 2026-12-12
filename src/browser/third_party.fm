@@ -36,15 +36,23 @@ License_Text :: struct {
 	note:  string,    // shown above the text
 }
 
+TRAME_ROOT :: #config(WREN_TOOLKIT, "../../ext/trame")
+TRAME_LICENSE :: TRAME_ROOT + "/LICENSE"
+TRAME_NOTICE :: TRAME_ROOT + "/NOTICE.md"
+SLUG_LICENSE :: TRAME_ROOT + "/src/font/slug_ref/LICENSE-MIT"
+ROBOTO_LICENSE :: TRAME_ROOT + "/src/font/data/Roboto-LICENSE.txt"
+PAPER_MONO_LICENSE :: TRAME_ROOT + "/src/font/data/PaperMono-OFL.txt"
+NOTO_EMOJI_LICENSE :: TRAME_ROOT + "/src/font/data/NotoColorEmoji-OFL.txt"
+
 // The texts, in the order of about:licenses.
 LICENSE_TEXTS := [14]License_Text{
 	{"wren", "Wren", #load("../../LICENSE", string), "Wren", "Wren's own code."},
-	{"trame", "trame", #load("../../ext/trame/LICENSE", string), "trame", "Window, interface, renderer and text of the browser."},
-	{"trame-notice", "trame notices", #load("../../ext/trame/NOTICE.md", string), "trame", "What trame itself includes."},
-	{"slug", "Slug", #load("../../ext/trame/src/font/slug_ref/LICENSE-MIT", string), "Slug", "Text rendering uses the Slug algorithm and shaders by Eric Lengyel (credit required by its license)."},
-	{"roboto", "Roboto", #load("../../ext/trame/src/font/data/Roboto-LICENSE.txt", string), "Roboto, Paper Mono", "Fallback interface font, used only when Segoe UI is missing."},
-	{"paper-mono", "Paper Mono", #load("../../ext/trame/src/font/data/PaperMono-OFL.txt", string), "Roboto, Paper Mono", "trame's embedded monospace font."},
-	{"noto-emoji", "Noto Color Emoji", #load("../../ext/trame/src/font/data/NotoColorEmoji-OFL.txt", string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of trame."},
+	{"trame", "trame", #load(TRAME_LICENSE, string), "trame", "Window, interface, renderer and text of the browser."},
+	{"trame-notice", "trame notices", #load(TRAME_NOTICE, string), "trame", "What trame itself includes."},
+	{"slug", "Slug", #load(SLUG_LICENSE, string), "Slug", "Text rendering uses the Slug algorithm and shaders by Eric Lengyel (credit required by its license)."},
+	{"roboto", "Roboto", #load(ROBOTO_LICENSE, string), "Roboto, Paper Mono", "Fallback interface font, used only when Segoe UI is missing."},
+	{"paper-mono", "Paper Mono", #load(PAPER_MONO_LICENSE, string), "Roboto, Paper Mono", "trame's embedded monospace font."},
+	{"noto-emoji", "Noto Color Emoji", #load(NOTO_EMOJI_LICENSE, string), "Noto Color Emoji", "The built-in emoji font (unless appearance.text.emoji_font names another), drawn by the COLR interpreter of trame."},
 	{"wasmtime", "Wasmtime", #load("../../native/wasmtime_capi/LICENSE", string), "Wasmtime", ""},
 	{"lexbor", "Lexbor", #load("../../ext/lexbor/LICENSE", string), "Lexbor", ""},
 	{"lexbor-notice", "Lexbor notice", #load("../../ext/lexbor/NOTICE", string), "Lexbor", ""},
@@ -54,8 +62,8 @@ LICENSE_TEXTS := [14]License_Text{
 	{"rust-crates", "Rust libraries of the image decoders", #load("../../native/rust-crates.txt", string), "image decoders", "Every Rust crate linked into the image decoders (resvg, image-webp, rav1d, qcms and what they use), with its license and source."},
 }
 
-#if target.OS == .Windows && false /* #exists("../../ext/trame/build/D3D12/LICENSE-Agility-SDK.txt") */ {
-	AGILITY_SDK_LICENSE :: #load("../../ext/trame/build/D3D12/LICENSE-Agility-SDK.txt", string)
+#if target.OS == .Windows && #config(TRAME_AGILITY_FILE, "") != "" {
+	AGILITY_SDK_LICENSE :: #load("../../build/D3D12/LICENSE-Agility-SDK.txt", string)
 } else {
 	AGILITY_SDK_LICENSE :: ""
 }

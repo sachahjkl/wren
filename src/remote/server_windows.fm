@@ -1,5 +1,6 @@
 #+build windows
 #module remote
+tkbase :: #import "trame:base"
 
 // The pipe server. Overlapped I/O on threads that wait in the kernel: one accepts, one per client reads and writes. A
 // request line is queued for the interface thread and `host.post` wakes its loop: no timer, no polling, nothing runs while no
@@ -85,9 +86,9 @@ start :: proc(loop: ^host.Loop, name: string, max_message, max_clients: int, han
 	if !valid_name(name) { return "invalid name: use letters, digits, '-', '_' and '.'" }
 	// the loop is the caller's, kept until stop (rawptr: on purpose)
 	srv = {loop = (^host.Loop)(rawptr(loop)), handler = handler, on_close = on_close, user = user, max_message = max_message, max_clients = max_clients}
-	srv.pipe_name = win.utf8_to_wstring(pipe_path(name), base.process_allocator())
+	srv.pipe_name = tkbase.utf8_to_wstring(pipe_path(name), base.process_allocator())
 	sddl := (strings.concatenate([]string{"D:P(A;;GA;;;", current_user_sid(), ")"}, context.temp_allocator) or_else "")
-	if sddl == "D:P(A;;GA;;;)" || !ConvertStringSecurityDescriptorToSecurityDescriptorW(win.utf8_to_wstring(sddl, context.temp_allocator), 1, &srv.sd, nil) {
+	if sddl == "D:P(A;;GA;;;)" || !ConvertStringSecurityDescriptorToSecurityDescriptorW(tkbase.utf8_to_wstring(sddl, context.temp_allocator), 1, &srv.sd, nil) {
 		code := win.GetLastError()
 		delete_wstring(srv.pipe_name)
 		srv = {}
@@ -299,17 +300,17 @@ current_user_sid :: proc() -> string {
 	text: win.LPWSTR
 	if !ConvertSidToStringSidW(user.User.Sid, &text) { return "" }
 	defer win.LocalFree(rawptr(text))
-	s, _ := win.wstring_to_utf8(win.wstring(rawptr(text)), -1, context.temp_allocator)
+	s, _ := tkbase.wstring_to_utf8(win.wstring(rawptr(text)), -1, context.temp_allocator)
 	return s
 }
 
 // The full path of `p` as the system resolves it (relative to the current folder), or `p` itself.
 full_path :: proc(p: string) -> string {
-	w := win.utf8_to_wstring(p, context.temp_allocator)
+	w := tkbase.utf8_to_wstring(p, context.temp_allocator)
 	buf: [1024]u16
 	n := GetFullPathNameW(w, len(buf), win.LPWSTR(&buf[0]), nil)
 	if n == 0 || int(n) >= len(buf) { return p }
-	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	return err == nil ? s : p
 }
 

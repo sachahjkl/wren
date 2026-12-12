@@ -15,7 +15,6 @@ fmt :: #import "std:format"
 // Only the folders a program can import are scanned: Wren's packages and the toolkit's. A test package of its own (the toolkit's
 // tests/ folder) is built only by its test run, where its inits are the test's to make.
 
-TEST_INIT_DIRS :: [2]string{"src", "ext/trame/src"}
 TEST_FILE_SUFFIX :: "_test.fm"
 
 Test_Init :: struct { file: string, line: int, name, what: string }
@@ -114,7 +113,7 @@ expr_runs_code :: proc(a: ^parser.Ast, id: u32) -> bool {
 }
 
 lint_test_inits :: proc(log: string = "") -> bool {
-	dirs := TEST_INIT_DIRS
+	dirs := [2]string{"src", fmt.temp("{}/src", tooling.toolkit_root())}
 	found := find_test_inits(dirs[:])
 	out := strings.builder_make(0, context.allocator)
 	for f in found {

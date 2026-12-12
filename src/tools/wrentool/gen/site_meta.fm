@@ -31,7 +31,6 @@ site_meta :: proc() -> tk_site.Meta {
 	m := tk_site.meta_default("Wren", "https://wren.froment.software/", "https://github.com/sachahjkl/wren",
 		"Web browser", "#121212", "#f39a2e", card = "img/card.png")
 	m.ld_fields, m.ico = fields, "assets/wren.ico"
-	m.root_domain = true   // (its own domain answers for /robots.txt and /favicon.ico)
 	m.licence = ""         // (PolyForm Strict, not the default MIT: Wren's own pages say it)
 	m.card_title, m.card_size, m.card_logo, m.card_font = "Wren", 190, 150, `"Segoe UI Variable Display", "Segoe UI", sans-serif`
 	m.changelog_page, m.version_anchor = "changelog/", version_anchor

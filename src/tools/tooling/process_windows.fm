@@ -1,5 +1,6 @@
 #+build windows
 #module tooling
+tkbase :: #import "trame:base"
 
 #import "std:strings"
 #import "std:sync"
@@ -101,7 +102,7 @@ command_line :: proc(command: []string, allocator: Allocator = context.temp_allo
 environment_block :: proc(add: []string) -> [^]u16 {
 	b := collections.array_make(u16, 0, context.temp_allocator)
 	for e in toolbox.env_with(nil, ..add) {
-		w := win.utf8_to_utf16(e, context.temp_allocator)
+		w := tkbase.utf8_to_utf16(e, context.temp_allocator)
 		collections.append_slice(&b, w)
 		collections.append(&b, 0)
 	}
@@ -113,7 +114,7 @@ environment_block :: proc(add: []string) -> [^]u16 {
 inheritable_file :: proc(path: string, access, disposition: u32) -> win.HANDLE {
 	sa := win.SECURITY_ATTRIBUTES{nLength = size_of(win.SECURITY_ATTRIBUTES), bInheritHandle = true}
 	share := win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE
-	return win.CreateFileW(win.utf8_to_wstring(path, context.temp_allocator), access, share, &sa, disposition, win.FILE_ATTRIBUTE_NORMAL, nil)
+	return win.CreateFileW(tkbase.utf8_to_wstring(path, context.temp_allocator), access, share, &sa, disposition, win.FILE_ATTRIBUTE_NORMAL, nil)
 }
 
 spawn :: proc(d: Spawn) -> (p: Process, why: string) {
@@ -146,9 +147,9 @@ spawn :: proc(d: Spawn) -> (p: Process, why: string) {
 	}
 	defer if log != nil { win.CloseHandle(log) }
 	pi: win.PROCESS_INFORMATION
-	line := win.utf8_to_wstring(command_line(d.command), context.temp_allocator)
+	line := tkbase.utf8_to_wstring(command_line(d.command), context.temp_allocator)
 	dir: win.LPCWSTR = nil
-	if d.dir != "" { dir = win.utf8_to_wstring(d.dir, context.temp_allocator) }
+	if d.dir != "" { dir = tkbase.utf8_to_wstring(d.dir, context.temp_allocator) }
 	flags := u32(win.CREATE_SUSPENDED | win.CREATE_UNICODE_ENVIRONMENT)
 	switch d.console {
 	case .Inherited:
@@ -260,7 +261,7 @@ process_image_path :: proc(process: win.HANDLE, allocator: Allocator = context.t
 	path: [IMAGE_PATH_CHARS]u16
 	size := u32(IMAGE_PATH_CHARS)
 	if !QueryFullProcessImageNameW(process, 0, &path[0], &size) { return "" }
-	text, _ := win.utf16_to_utf8(path[:size], allocator)
+	text, _ := tkbase.utf16_to_utf8(path[:size], allocator)
 	return text
 }
 

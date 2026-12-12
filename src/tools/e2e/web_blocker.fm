@@ -4,6 +4,7 @@
 // YouTube watch page, the exception for a site, the per-site switch, dynamic rules, the counters and the journal. The pages write what they
 // saw in their #log; each test waits for the line it is about.
 #module e2e_scenarios
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 #import "std:os"
@@ -529,7 +530,7 @@ blocker_the_index_of_the_lists_loads_off_the_window_thread :: proc(t: ^testing.T
 	}
 	copied := time.instant_from_unix_nanoseconds(i128(LIST_TIME_OF_A_COPY) * 1_000_000_000)
 	testing.expect(t, (proc(_p: string, _a: time.Instant, _m: time.Instant) -> os.Error {
-		w := win.utf8_to_wstring(_p, context.temp_allocator)
+		w := tkbase.utf8_to_wstring(_p, context.temp_allocator)
 		h := win.CreateFileW(w, win.FILE_WRITE_ATTRIBUTES, win.FILE_SHARE_READ | win.FILE_SHARE_WRITE | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 		if h == win.INVALID_HANDLE_VALUE { return .IO_Error }
 		defer win.CloseHandle(h)

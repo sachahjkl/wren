@@ -163,7 +163,10 @@ poison_install :: proc "contextless" () {
 @(private)
 guard_begin :: proc "contextless" () -> bool {
 	value: [GUARD_ENV_BYTES]u16
-	if windows.GetEnvironmentVariableW(windows.L(GUARD_ENV), windows.wstring(&value[0]), GUARD_ENV_BYTES) == 0 { return false }
+	// The heap hooks cannot allocate while the guard is starting.
+	key: [len(GUARD_ENV) + 1]u16
+	for i in 0 ..< len(GUARD_ENV) { key[i] = u16(GUARD_ENV[i]) }
+	if windows.GetEnvironmentVariableW(windows.wstring(&key[0]), windows.wstring(&value[0]), GUARD_ENV_BYTES) == 0 { return false }
 	region := windows.VirtualAlloc(nil, GUARD_RESERVE, windows.MEM_RESERVE, windows.PAGE_NOACCESS)
 	if region == nil { return false }
 	guard_start = uint(uintptr(region))

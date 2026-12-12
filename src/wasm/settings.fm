@@ -99,7 +99,13 @@ Opt_Level :: enum u8 { None, Speed, Speed_And_Size }
 // Wasmtime's wasmtime_profiling_strategy_enum, in its order. Its prebuilt library has VTune's on x86-64; perf's two are Linux's.
 Profiler :: enum u8 { None, Jitdump, Vtune, Perfmap }
 
-@(private) PROFILER_CHOICES :: []string{"none", "vtune"} #if target.OS == .Windows else []string{"none", "vtune", "perfmap", "jitdump"} #if target.ARCH == .amd64 else []string{"none", "perfmap", "jitdump"}
+#if target.OS == .Windows {
+	@(private) PROFILER_CHOICES :: []string{"none", "vtune"}
+} else #if target.ARCH == .amd64 {
+	@(private) PROFILER_CHOICES :: []string{"none", "vtune", "perfmap", "jitdump"}
+} else {
+	@(private) PROFILER_CHOICES :: []string{"none", "perfmap", "jitdump"}
+}
 
 Features :: struct {
 	simd, relaxed_simd, relaxed_simd_deterministic, bulk_memory, reference_types, multi_value, tail_call: bool,

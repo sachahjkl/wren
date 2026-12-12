@@ -23,8 +23,6 @@ EXIT_USAGE :: 2
 ABOUT_FILE :: "src/browser/about.fm"
 VERSION_MARK :: "APP_VERSION"
 VERSION_H :: "build/wren_version.h"
-TOOLKIT_DEFAULT :: "ext/trame"
-TOOLKIT_PROBE :: "ext/trame/src/ui"   // empty when the submodule was not checked out
 CHANNEL_FILE :: "build/wren.channel"
 LAUNCHER :: "build/wren.com"
 LAUNCHER_SOURCES :: "src/tools/wrencom"
@@ -151,7 +149,8 @@ browser :: proc(o: Options) -> bool {
 	spec := VARIANTS[o.variant]
 
 	// 1. Checks
-	if !os.exists(TOOLKIT_PROBE) { return say_fail(o, "ext/trame is empty: run  git submodule update --init") }
+	probe := fmt.temp("{}/src/ui", tooling.toolkit_root(o.toolkit))
+	if !os.exists(probe) { return say_fail(o, fmt.temp("missing {}: check WREN_TOOLKIT or initialize the submodule", probe)) }
 	if o.embedded_license != "" && o.label == "" { return say_fail(o, "WREN_EMBEDDED_LICENSE needs WREN_VERSION_LABEL: a build with a licence inside is not a release") }
 
 	// 2. Dependencies: Wasmtime (C API), Lexbor (+ the C shims of src/shim), Noto Color Emoji (compiled into the exe), the one Rust library of native/ (image decoders, WOFF2,

@@ -1,5 +1,6 @@
 #+build windows
 #module crashmodes
+tkbase :: #import "trame:base"
 
 #import "base:intrinsics"
 #import "std:sync"
@@ -65,7 +66,7 @@ die_system :: proc(mode: string) {
 		windows.Sleep(WAIT_FOR_THE_END_MS)
 	case "window_procedure":
 		// a window of no desktop (HWND_MESSAGE): the fault has the kernel's call into the window on its stack
-		window := windows.CreateWindowExW(0, windows.L("STATIC"), nil, 0, 0, 0, 0, 0, HWND_MESSAGE, nil, nil, nil)
+		window := windows.CreateWindowExW(0, tkbase.utf8_to_wstring("STATIC"), nil, 0, 0, 0, 0, 0, HWND_MESSAGE, nil, nil, nil)
 		windows.SetWindowLongPtrW(window, GWLP_WNDPROC, transmute(windows.LONG_PTR)(proc "system" (_: windows.HWND, _: u32, _: windows.WPARAM, _: windows.LPARAM) -> windows.LRESULT { fault(); return 0 }))
 		windows.SendMessageW(window, WM_USER, 0, 0)
 	case "wild_stack":

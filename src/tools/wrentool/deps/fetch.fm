@@ -4,7 +4,6 @@
 @(require) #import "std:os"
 @(require) #import "wb:base"   // (each of these is of one system: fetch linux module has the other)
 @(require) #import "wb:tools/tooling"
-@(require) toolbox :: #import "trame:toolbox"
 #import "std:collections"
 #import "base:target"
 
@@ -20,9 +19,6 @@ OPENH264_URL :: "https://ciscobinary.openh264.org"
 OPENH264_SONAME :: "libopenh264.so.7"
 
 EMOJI_DEST :: "build/emoji"
-// (the toolkit's own tool: fetch_emoji / fetch_d3d12, pinned by commit and SHA-256, belong to the toolkit's repository)
-TOOLKIT_TRAME :: "ext/trame/tools/trame"
-TOOLKIT_TRAME_EXE :: "build/trame.exe"
 
 #if target.ARCH == .amd64 {
 	@(private) ARCH_NAME :: "x86_64"
@@ -55,20 +51,12 @@ fetch_openh264 :: proc(o: Options) -> bool { return fail(o, "OpenH264 is fetched
 }
 
 // The Direct3D 12 Agility SDK (embedded compressed in wren.exe by d12 agility module) and WARP 1.0.22 (tests only),
-// fetched by the toolkit's own tool into ext/trame/build.
+// fetched by the toolkit's own tool into Wren's build directory.
 fetch_d3d12 :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
-		_ = os.make_directory_all("ext/trame/build")
-		log_path := o.log != "" ? full_path(o.log) : ""
-		trame_exe := full_path("ext/trame/build/trame.exe")
-		if !tooling.formula_build_exe({
-			pkg         = "tools/trame",
-			out         = trame_exe,
-			collections = toolbox.toolkit_collections("."),
-			dir         = "ext/trame",
-			log         = log_path,
-		}) { return false }
-		return tooling.run({command = {trame_exe, "fetch_d3d12"}, dir = "ext/trame", log = log_path}) == 0
+		trame_exe := tooling.build_trame_tool(o.log) or { return false }
+		if o.debug { return tooling.run({command = {trame_exe, "fetch_d3d12", "-dest:build", "-debug"}, log = o.log}) == 0 }
+		return tooling.run({command = {trame_exe, "fetch_d3d12", "-dest:build"}, log = o.log}) == 0
 	} else {
 		return fail(o, "Direct3D 12 is fetched on Windows")
 	}
@@ -78,13 +66,7 @@ fetch_d3d12 :: proc(o: Options) -> bool {
 fetch_emoji :: proc(o: Options) -> bool {
 	#if target.OS == .Windows {
 		dest := o.dest != "" ? o.dest : EMOJI_DEST
-		trame_exe := full_path(TOOLKIT_TRAME_EXE)
-		if !tooling.formula_build_exe({
-			pkg         = TOOLKIT_TRAME,
-			out         = trame_exe,
-			collections = toolbox.toolkit_collections("ext/trame"),
-			log         = o.log,
-		}) { return false }
+		trame_exe := tooling.build_trame_tool(o.log) or { return false }
 		cmd := collections.array_make(string, 0, context.temp_allocator)
 		collections.append_slice(&cmd, []string{trame_exe, "fetch_emoji", fmt.temp("-dest:{}", dest)})
 		if o.unicode { collections.append(&cmd, "-unicode") }

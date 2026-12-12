@@ -17,11 +17,11 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor_api :: #foreign { "../../build/lexbor-" + ODIN_OS_STRING + "/liblexbor.a" }   // wrentool build lexbor
+	lexbor_api :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
 }
 
 @(default_calling_convention = "c")
-#foreign lexbor_api {
+#foreign _ {
 	wb_url_set :: proc(href: [^]u8, href_len: uint, component: i32, value: [^]u8, value_len: uint, out: ^[^]u8, out_len: ^uint) -> i32 ---
 }
 

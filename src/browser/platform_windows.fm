@@ -1,5 +1,6 @@
 #+build windows
 #module browser
+tkbase :: #import "trame:base"
 
 #import "std:collections"
 #import "std:memory"
@@ -27,7 +28,6 @@ desktop :: #import "trame:desktop"
 fmt :: #import "std:format"
 prefs_page :: #import "trame:prefs_page"
 thread :: #import "std:threads"
-utf16 :: #import "std:text/unicode"
 win :: #import "std:sys/windows"
 wren_update :: #import "wb:update"
 
@@ -136,7 +136,7 @@ Look_Watch :: struct {
 reg_dword :: proc(key, value: string) -> (u32, bool) {
 	v: windows.DWORD
 	size := windows.DWORD(size_of(v))
-	err := windows.RegGetValueW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(key, context.temp_allocator), windows.utf8_to_wstring(value, context.temp_allocator), windows.RRF_RT_REG_DWORD, nil, &v, &size)
+	err := windows.RegGetValueW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(key, context.temp_allocator), tkbase.utf8_to_wstring(value, context.temp_allocator), windows.RRF_RT_REG_DWORD, nil, &v, &size)
 	return u32(v), err == 0
 }
 
@@ -164,7 +164,7 @@ read_os_appearance :: proc() -> style.Os_Appearance {
 	// surfaces and Light2 on dark ones
 	palette: [32]u8
 	size := windows.DWORD(len(palette))
-	if windows.RegGetValueW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(LOOK_KEYS[2], context.temp_allocator), windows.utf8_to_wstring("AccentPalette", context.temp_allocator), RRF_RT_REG_BINARY, nil, &palette, &size) == 0 && size >= 28 {
+	if windows.RegGetValueW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(LOOK_KEYS[2], context.temp_allocator), tkbase.utf8_to_wstring("AccentPalette", context.temp_allocator), RRF_RT_REG_BINARY, nil, &palette, &size) == 0 && size >= 28 {
 		shade := proc(p: [32]u8, i: int) -> css.Color { return {f32(p[i * 4]) / 255, f32(p[i * 4 + 1]) / 255, f32(p[i * 4 + 2]) / 255, 1} }
 		a.has_accent = true
 		a.accent = {.Light = shade(palette, 4), .Dark = shade(palette, 1)}
@@ -204,7 +204,7 @@ look_watch_run :: proc(data: rawptr) {
 	FILTER :: windows.REG_NOTIFY_CHANGE_LAST_SET | windows.REG_NOTIFY_CHANGE_NAME
 	arm :: proc(k: windows.HKEY, ev: windows.HANDLE) { RegNotifyChangeKeyValue(k, false, FILTER, ev, true) }
 	for path, i in LOOK_KEYS {
-		if windows.RegOpenKeyExW(windows.HKEY_CURRENT_USER, windows.utf8_to_wstring(path, context.temp_allocator), 0, windows.KEY_NOTIFY, &keys[i]) != 0 { keys[i] = nil; continue }
+		if windows.RegOpenKeyExW(windows.HKEY_CURRENT_USER, tkbase.utf8_to_wstring(path, context.temp_allocator), 0, windows.KEY_NOTIFY, &keys[i]) != 0 { keys[i] = nil; continue }
 		events[i + 1] = windows.CreateEventW(nil, false, false, nil)
 		arm(keys[i], events[i + 1])
 	}
@@ -350,9 +350,7 @@ format_time :: proc(st: ^win.SYSTEMTIME, flags: win.DWORD) -> string {
 
 @(private = "file")
 utf16_string :: proc(w: []u16) -> string {
-	out := (memory.make_slice(u8, len(w) * 3, context.temp_allocator) or_else nil)
-	n, _ := utf16.utf16_decode_to_utf8(out, w)
-	return string(out[:n])
+	return tkbase.utf16_to_utf8(w) or_else ""
 }
 
 // ======== desktop_icons_windows section ========
@@ -375,8 +373,8 @@ winmm :: #foreign "system:winmm.lib"
 @(private)
 mci :: proc(cmd: string) -> (result: string, ok: bool) {
 	buf: [128]u16
-	rc := mciSendStringW(win.utf8_to_wstring(cmd, context.temp_allocator), win.LPWSTR(raw_data(buf[:])), len(buf), nil)
-	s, _ := win.utf16_to_utf8(buf[:], context.temp_allocator)
+	rc := mciSendStringW(tkbase.utf8_to_wstring(cmd, context.temp_allocator), win.LPWSTR(raw_data(buf[:])), len(buf), nil)
+	s, _ := tkbase.utf16_to_utf8(buf[:], context.temp_allocator)
 	return strings.trim_right(s, "\x00"), rc == 0
 }
 
@@ -387,8 +385,8 @@ mci :: proc(cmd: string) -> (result: string, ok: bool) {
 
 
 download_move :: proc(from, to: string) -> (ok: bool, why: string) {
-	src := win.utf8_to_wstring(from, context.temp_allocator)
-	dst := win.utf8_to_wstring(to, context.temp_allocator)
+	src := tkbase.utf8_to_wstring(from, context.temp_allocator)
+	dst := tkbase.utf8_to_wstring(to, context.temp_allocator)
 	if win.MoveFileExW(src, dst, win.MOVEFILE_REPLACE_EXISTING | win.MOVEFILE_COPY_ALLOWED | win.MOVEFILE_WRITE_THROUGH) {
 		return true, ""
 	}
@@ -414,13 +412,13 @@ system_mime_of_path :: proc(path: string) -> string {
 	dot := strings.last_index_byte(path, '.')
 	slash := strings.last_index_any(path, "\\/")
 	if dot > slash && dot >= 0 {
-		ext := win.utf8_to_wstring(path[dot:], context.temp_allocator)
+		ext := tkbase.utf8_to_wstring(path[dot:], context.temp_allocator)
 		buf: [128]u16
 		size := u32(size_of(buf))
-		if win.RegGetValueW(win.HKEY_CLASSES_ROOT, ext, win.L("Content Type"), win.RRF_RT_REG_SZ, nil, &buf, &size) == 0 {
+		if win.RegGetValueW(win.HKEY_CLASSES_ROOT, ext, tkbase.utf8_to_wstring("Content Type"), win.RRF_RT_REG_SZ, nil, &buf, &size) == 0 {
 			n := 0
 			for n < len(buf) && buf[n] != 0 { n += 1 }
-			if s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator); err == nil && s != "" { return (strings.clone(s, context.allocator) or_else "") }
+			if s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator); err == nil && s != "" { return (strings.clone(s, context.allocator) or_else "") }
 		}
 	}
 	return ""
@@ -507,12 +505,12 @@ local_path_url :: proc(input: string, allocator: Allocator = context.temp_alloca
 command_line_address :: proc(arg: string) -> string {
 	s := strings.trim_space(arg)
 	if s == "" || strings.contains(s, ":") { return s }   // a URL, about:, a drive path (local_path_url takes those)
-	ws := win.utf8_to_wstring(s, context.temp_allocator)
+	ws := tkbase.utf8_to_wstring(s, context.temp_allocator)
 	if win.GetFileAttributesW(ws) == win.INVALID_FILE_ATTRIBUTES { return s }
 	buf: [1024]u16
 	n := win.GetFullPathNameW(ws, u32(len(buf)), win.LPWSTR(raw_data(buf[:])), nil)
 	if n == 0 || int(n) >= len(buf) { return s }
-	full, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	full, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return s }
 	return fetch.file_url_from_path(full, false, context.temp_allocator)
 }
@@ -521,9 +519,9 @@ command_line_address :: proc(arg: string) -> string {
 @(private = "file")
 user_home :: proc() -> string {
 	buf: [win.MAX_PATH_WIDE]u16
-	n := win.GetEnvironmentVariableW(win.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(buf[:])), u32(len(buf)))
+	n := win.GetEnvironmentVariableW(tkbase.utf8_to_wstring("USERPROFILE", context.temp_allocator), win.LPWSTR(raw_data(buf[:])), u32(len(buf)))
 	if n == 0 || int(n) >= len(buf) { return "" }
-	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return "" }
 	return strings.trim_right(s, "\\/")
 }
@@ -589,7 +587,7 @@ drop_subclass :: proc "system" (hwnd: win.HWND, msg: win.UINT, wparam: win.WPARA
 		// (the heap: the temporary allocator is the frame's, and this runs inside the frame's event polling)
 		buf := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 		got := win.DragQueryFileW(hdrop, i, win.LPWSTR(raw_data(buf)), n + 1)
-		if s, err := win.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.append(&d.paths, s) }
+		if s, err := tkbase.utf16_to_utf8(buf[:got], context.allocator); err == nil { collections.append(&d.paths, s) }
 		memory.free(buf, context.allocator)
 	}
 	DragFinish(hdrop)
@@ -790,7 +788,7 @@ memory_map_report :: proc(file: string, top := MEMORY_REPORT_TOP) {
 		if bytes < MEM_IMAGE_SHOWN_FROM { continue }
 		name: [win.MAX_PATH]u16
 		n := win.GetModuleFileNameW(win.HMODULE(base), win.LPWSTR(&name[0]), len(name))
-		text, _ := win.utf16_to_utf8(name[:n], context.temp_allocator)
+		text, _ := tkbase.utf16_to_utf8(name[:n], context.temp_allocator)
 		fmt.write(&b, "Image\t{:.2f} MB\t{}\n", f64(bytes) / 1048576, text)
 	}
 	for r, i in collections.to_slice(&list) {
@@ -1034,7 +1032,7 @@ module_of :: proc(addr: u64) -> string {
 	if !GetModuleHandleExW(0x4 | 0x2, rawptr(uintptr(addr)), &h) { return "?" }
 	buf: [260]u16
 	n := win.GetModuleFileNameW(h, raw_data(buf[:]), 260)
-	name, _ := win.wstring_to_utf8(win.wstring(raw_data(buf[:])), int(n), context.temp_allocator)
+	name, _ := tkbase.wstring_to_utf8(win.wstring(raw_data(buf[:])), int(n), context.temp_allocator)
 	if i := strings.last_index_any(name, "\\/"); i >= 0 { name = name[i + 1:] }
 	return name
 }
@@ -1148,7 +1146,7 @@ thread_name :: proc(h: win.HANDLE) -> string {
 	w: win.wstring
 	if GetThreadDescription(h, &w) < 0 || w == nil { return "" }
 	defer win.LocalFree(rawptr(w))
-	name, _ := win.wstring_to_utf8(w, -1, context.allocator)
+	name, _ := tkbase.wstring_to_utf8(w, -1, context.allocator)
 	return name
 }
 
@@ -1601,7 +1599,7 @@ start_error_has_stderr :: proc() -> bool {
 
 start_error_box :: proc(title, why: string) {
 	if start_error_has_stderr() { return }
-	win.MessageBoxW(nil, win.utf8_to_wstring(why, context.temp_allocator), win.utf8_to_wstring(title, context.temp_allocator), win.MB_OK | win.MB_ICONERROR)
+	win.MessageBoxW(nil, tkbase.utf8_to_wstring(why, context.temp_allocator), tkbase.utf8_to_wstring(title, context.temp_allocator), win.MB_OK | win.MB_ICONERROR)
 }
 
 // ======== tab_drag_windows section ========
@@ -1675,6 +1673,6 @@ preload_test_warp_dll :: proc() {
 		path, ok := os.lookup_env("WREN_TEST_WARP_DLL", context.temp_allocator)
 		if !ok || path == "" { return }
 		norm, _ := strings.replace_all(path, "/", "\\", context.temp_allocator)
-		_ = win.LoadLibraryW(win.utf8_to_wstring(norm, context.temp_allocator))
+		_ = win.LoadLibraryW(tkbase.utf8_to_wstring(norm, context.temp_allocator))
 	}
 }

@@ -1,5 +1,6 @@
 #+build windows
 #module deps
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 filepath :: #import "std:path"
@@ -55,8 +56,8 @@ pdb_open :: proc(exe: string, base: u64, size: u64) -> (s: Pdb_Session, why: str
 	full := full_path(exe)
 	s.handle = win.HANDLE(uintptr(SESSION_HANDLE))
 	SymSetOptions(SYMOPT_UNDNAME_LOAD_LINES)
-	if !SymInitializeW(s.handle, win.utf8_to_wstring(filepath.parent(full), context.temp_allocator), false) { return s, "SymInitialize failed" }
-	if SymLoadModuleExW(s.handle, nil, win.utf8_to_wstring(full, context.temp_allocator), nil, base, u32(size), nil, 0) == 0 { return s, fmt.temp("DbgHelp cannot load {}", exe) }
+	if !SymInitializeW(s.handle, tkbase.utf8_to_wstring(filepath.parent(full), context.temp_allocator), false) { return s, "SymInitialize failed" }
+	if SymLoadModuleExW(s.handle, nil, tkbase.utf8_to_wstring(full, context.temp_allocator), nil, base, u32(size), nil, 0) == 0 { return s, fmt.temp("DbgHelp cannot load {}", exe) }
 	return s, ""
 }
 
@@ -69,12 +70,12 @@ pdb_name :: proc(s: ^Pdb_Session, address: u64) -> string {
 	sym.max_name_len = SYM_NAME_CHARS
 	displacement: u64
 	if !SymFromAddrW(s.handle, address, &displacement, &sym) { return "" }
-	wide, _ := win.utf16_to_utf8(sym.name[:sym.name_len], context.temp_allocator)
+	wide, _ := tkbase.utf16_to_utf8(sym.name[:sym.name_len], context.temp_allocator)
 	name, file := toolbox.formula_symbol(wide)   // (named as the crash reports name it)
 	if file != "" { name = fmt.temp("{}  ({})", name, file) }
 	line := Line_Info{size_of_struct = size_of(Line_Info)}
 	line_displacement: u32
 	if !SymGetLineFromAddrW64(s.handle, address, &line_displacement, &line) { return fmt.temp("{}+0x{:X}", name, displacement) }
-	where_, _ := win.wstring_to_utf8(win.wstring(line.file_name), -1, context.temp_allocator)
+	where_, _ := tkbase.wstring_to_utf8(win.wstring(line.file_name), -1, context.temp_allocator)
 	return (strings.clone(fmt.temp("{}+0x{:X}  {}:{}", name, displacement, where_, line.line_number), context.temp_allocator) or_else "")
 }

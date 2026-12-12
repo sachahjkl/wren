@@ -11,7 +11,7 @@ Read first: [docs/architecture.md](docs/architecture.md) (design rules, security
 
 Windows:
 
-- `build.bat` builds `build\wrentool.exe` with `formula build --emit-obj --target windows` and `lld-link`, then builds
+- `build.bat` builds `build\wrentool.exe` with `formula build --emit obj --target windows` and `lld-link`, then builds
   the browser. `build.bat quick` is the fastest rebuild while you write code.
 - `build\test_all.exe -Quick` runs the tests. Use `-Changed`, `-Only <pattern>`, or `-Failed` while you work.
 
@@ -20,7 +20,7 @@ Linux (`nix develop` first):
 - `./build.sh deps` fetches and builds the native libraries and the JavaScript engine image.
 - Type-check one package with `formula check --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor <package>`
   (add `--target windows` to cross-check Windows code).
-- Build `test_all` with `formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o && cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o`,
+- Build `test_all` with `formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o && cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all && rm -f build/test_all.o`,
   then run `./build/test_all` to run `formula check` for Linux and the unit tests of every portable package.
 - `./build.sh` links `build/wren`. `./build.sh check` links the build that tracks memory.
 

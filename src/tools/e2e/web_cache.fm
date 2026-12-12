@@ -6,6 +6,7 @@
 //
 // The cache judges freshness on the wall clock against the server's Date header (httpcache.now_s): a test of a response that goes stale moves both (go_stale) and waits for nothing.
 #module e2e_scenarios
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 #import "std:os"
@@ -123,12 +124,12 @@ url_escape :: proc(s: string) -> string { return url.percent_encoded(s, "-_./") 
 @(private = "file")
 wipe_dir :: proc(dir: string) {
 	fd: win.WIN32_FIND_DATAW
-	h := win.FindFirstFileW(win.utf8_to_wstring((strings.concatenate([]string{dir, "\\*"}, context.temp_allocator) or_else ""), context.temp_allocator), &fd)
+	h := win.FindFirstFileW(tkbase.utf8_to_wstring((strings.concatenate([]string{dir, "\\*"}, context.temp_allocator) or_else ""), context.temp_allocator), &fd)
 	if h == win.INVALID_HANDLE_VALUE { return }
 	for {
 		n := 0
 		for n < len(fd.cFileName) && fd.cFileName[n] != 0 { n += 1 }
-		name, _ := win.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator)
+		name, _ := tkbase.utf16_to_utf8(fd.cFileName[:n], context.temp_allocator)
 		if fd.dwFileAttributes & win.FILE_ATTRIBUTE_DIRECTORY == 0 { _ = os.remove((strings.concatenate([]string{dir, "\\", name}, context.temp_allocator) or_else "")) }
 		if !win.FindNextFileW(h, &fd) { break }
 	}

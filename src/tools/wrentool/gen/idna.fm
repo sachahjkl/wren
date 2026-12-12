@@ -87,7 +87,7 @@ gen_idna :: proc(args: []string) -> int {
 	write_ranges(&b, "wb_idna_virama", merged(collections.to_slice(&viramas)), false)
 	write_ranges(&b, "wb_idna_joining", merged(collections.to_slice(&joining)), true)
 	write_ranges(&b, "wb_idna_bidi", merged(collections.to_slice(&bidi)), true)
-	if err := os.write_entire_file(IDNA_TABLES, transmute([]u8)strings.to_string(&b)); !err { _ = os.write_standard_error(fmt.to_string("gen idna: {} cannot be written\n", IDNA_TABLES)); return 1 }
+	if err := os.write_entire_file(IDNA_TABLES, transmute([]u8)strings.to_string(&b)); err != .None { _ = os.write_standard_error(fmt.to_string("gen idna: {} cannot be written\n", IDNA_TABLES)); return 1 }
 	_ = os.write_standard_output(fmt.to_string("wrote {}\n", IDNA_TABLES))
 	return 0
 }

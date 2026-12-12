@@ -42,6 +42,7 @@
 		alignment:      int,
 		old_memory:     rawptr,
 		old_size:       int,
+		loc := #caller_location,
 	) -> (data: []u8, err: memory.Allocator_Error) {
 		a := (^Arena)(allocator_data)
 		if a != nil && a.backing.procedure == nil {
@@ -50,7 +51,7 @@
 		}
 		alloc := memory.growing_arena_allocator(a)
 		cb := transmute(memory.Allocator_Proc)alloc.procedure
-		return cb(alloc.data, mode, size, alignment, old_memory, old_size)
+		return cb(alloc.data, mode, size, alignment, old_memory, old_size, loc)
 	}
 	arena_free_all :: memory.growing_arena_clear
 	arena_destroy :: memory.growing_arena_destroy

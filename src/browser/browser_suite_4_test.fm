@@ -1006,7 +1006,7 @@ every_definition_is_valid :: proc(t: ^testing.T) {
 		// the default must be accepted by the preference's own validation
 		text := config.default_string(&p, config.ref_of(&p, d.name))
 		_, err := config.parse_value(d, text)
-		testing.expect_value(t, err, config.Set_Error.None, loc = {procedure = d.name})
+		testing.expect_value(t, err, config.Set_Error.None, loc = Source_Place{procedure = d.name})
 		if len(d.choices) > 0 {
 			found := false
 			for c in d.choices { if c == d.default.s { found = true } }

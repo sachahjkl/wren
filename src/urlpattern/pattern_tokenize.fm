@@ -399,11 +399,11 @@ pp_add_part :: proc(p: ^Pattern_Parser, prefix: string, name_tok: Maybe(Token), 
 		rx_value = ""
 	}
 	name := ""
+	numeric_name: [24]u8
 	if nt, has := name_tok.?; has {
 		name = nt.value
 	} else if has_rx {
-		buf: [24]u8
-		name = uint_to_string(u64(p.next_numeric), buf[:])
+		name = uint_to_string(u64(p.next_numeric), numeric_name[:])
 		p.next_numeric += 1
 	}
 	if pp_duplicate_name(p, name) { p.ok = false; return }

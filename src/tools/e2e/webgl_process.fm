@@ -1,5 +1,6 @@
 #+build windows
 #module e2e_scenarios
+tkbase :: #import "trame:base"
 
 // The GPU process's life in the real browser (docs/js/webgl.md), on whatever adapter the machine has (none: said, not failed), and nothing of it asked of the program: what a crash
 // and a deadlock in a driver are is done to the process from outside. A page without WebGL starts no process; the first context starts one, of the same program, unless a page's first paint started it ahead (webgl.gpu_start_ahead); killed while a page
@@ -101,7 +102,7 @@ program_of :: proc(h: win.HANDLE) -> string {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.DWORD(len(buf))
 	if !QueryFullProcessImageNameW(h, 0, &buf[0], &n) { return "" }
-	s, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	s, _ := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	return s
 }
 

@@ -1,5 +1,6 @@
 #+build windows
 #module fetch
+tkbase :: #import "trame:base"
 
 win :: #import "std:sys/windows"
 
@@ -8,4 +9,4 @@ win :: #import "std:sys/windows"
 HIDDEN_NAME :: "hidden.txt"
 
 @(private)
-mark_hidden :: proc(path: string) { win.SetFileAttributesW(win.utf8_to_wstring(path, context.temp_allocator), win.FILE_ATTRIBUTE_HIDDEN) }
+mark_hidden :: proc(path: string) { win.SetFileAttributesW(tkbase.utf8_to_wstring(path, context.temp_allocator), win.FILE_ATTRIBUTE_HIDDEN) }

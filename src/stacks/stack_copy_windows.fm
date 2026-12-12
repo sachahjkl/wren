@@ -1,5 +1,6 @@
 #+build windows
 #module stacks
+tkbase :: #import "trame:base"
 
 // A thread of this process, read from a distance: the browser's sampling profiler (prof_windows.odin) and a tool's hang dump
 // (jspage, WREN_HANG_DUMP_MS) stop a thread, copy its stack and walk the copy after it runs again. The toolkit's trame:crash walks
@@ -138,7 +139,7 @@ dump_thread :: proc(thread: win.HANDLE, what: string) {
 		sym.MaxNameLen = SYMBOL_NAME_CHARS
 		disp: u64
 		if win.SymFromAddrW(process, pc, &disp, sym) {
-			name, _ := win.utf16_to_utf8(([^]u16)(&sym.Name[0])[:sym.NameLen], context.temp_allocator)
+			name, _ := tkbase.utf16_to_utf8(([^]u16)(&sym.Name[0])[:sym.NameLen], context.temp_allocator)
 			emit((fmt.to_buffer(buf[:], "  #{:02d} {}+0x{:X}", i, name, disp) or_else ""))
 		} else {
 			emit((fmt.to_buffer(buf[:], "  #{:02d} 0x{:X}", i, pc) or_else ""))

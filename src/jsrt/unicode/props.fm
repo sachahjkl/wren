@@ -6,7 +6,7 @@
 
 // Fill `cr` (initialized, empty) with every code point in the named general category. Returns false if the
 // name is unknown. Accepts the short alias (Lu, Nd, ...) and the grouping categories L, M, N, P, S, Z, C, LC.
-has_general_category :: proc "contextless" (name: string, c: u32) -> bool {
+has_general_category :: proc(name: string, c: u32) -> bool {
 	return run_contains_named(general_category_tables, name, c)
 }
 

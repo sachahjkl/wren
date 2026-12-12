@@ -57,17 +57,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796679295,
-        "narHash": "sha256-LLQYQBHWOUOwhZR1U+WuhrIDd1WES65CPxZ5ZLmzmRE=",
+        "lastModified": 1797083714,
+        "narHash": "sha256-hSMo1S2kwqun0l9TaWjmNvuka1QzekK0cgtfYwQfudA=",
         "owner": "sachahjkl",
         "repo": "formula",
-        "rev": "fcbe346238e21c17ed0373f59551cdb196a3ba38",
+        "rev": "6bb1c3658a90b39f8eab6b08fa7780ca789ed842",
         "type": "github"
       },
       "original": {
         "owner": "sachahjkl",
-        "ref": "v0.13.0",
         "repo": "formula",
+        "rev": "6bb1c3658a90b39f8eab6b08fa7780ca789ed842",
         "type": "github"
       }
     },
@@ -101,12 +101,12 @@
         ]
       },
       "locked": {
-        "lastModified": 1795742716,
-        "narHash": "sha256-ddfB/7u6gJk6VjxNOZit/MZssPhnFzC8BI5lfp6TuIk=",
-        "rev": "26f3f17f0d64137a569aa30ad953a59ab6662be2",
-        "revCount": 1273,
+        "lastModified": 1796777749,
+        "narHash": "sha256-qcyNjaO/v0malsq7dh6Q8xyRVg1Q5GuRKPokD8iQVCM=",
+        "rev": "98ad280009bf252197b1ea9f47830b1792c48659",
+        "revCount": 1276,
         "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/cachix/git-hooks.nix/0.1.1273%2Brev-26f3f17f0d64137a569aa30ad953a59ab6662be2/01a21b81-b57b-7d31-80a1-663db95c747e/source.tar.gz"
+        "url": "https://api.flakehub.com/f/pinned/cachix/git-hooks.nix/0.1.1276%2Brev-98ad280009bf252197b1ea9f47830b1792c48659/01a25950-a47a-7c73-811e-bb8519c1c96a/source.tar.gz"
       },
       "original": {
         "type": "tarball",
@@ -214,17 +214,17 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1796681098,
-        "narHash": "sha256-YR+4PQm+dWTbZ+c/6vjoHkITh0KAidlItwHkxsPkEp0=",
+        "lastModified": 1797092854,
+        "narHash": "sha256-T9c9bs9A1I+MYmusUDEVB6B437qL/S4BiMe2nZBZhlI=",
         "owner": "sachahjkl",
         "repo": "trame",
-        "rev": "7c13cc638f79f46a70c2e94ba411fc1e3b7b1d7b",
+        "rev": "eabf98cdcf2fe934207477c1fc266f657babe780",
         "type": "github"
       },
       "original": {
         "owner": "sachahjkl",
         "repo": "trame",
-        "rev": "7c13cc638f79f46a70c2e94ba411fc1e3b7b1d7b",
+        "rev": "eabf98cdcf2fe934207477c1fc266f657babe780",
         "type": "github"
       }
     }

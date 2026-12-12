@@ -45,7 +45,7 @@ biquad_coefs :: proc(type: Biquad_Type, frequency, q, gain, rate: f64) -> Biquad
 	cw, sw := math.cos(w), math.sin(w)
 	alpha_q := sw / (2 * q)
 	alpha_db := sw / (2 * math.pow(10, q / 20))
-	alpha_s := sw / 2 * math.sqrt(2)    // (the slope S is 1)
+	alpha_s := sw / 2 * math.sqrt(2.0)    // (the slope S is 1)
 	b0, b1, b2, a0, a1, a2: f64
 	switch type {
 	case .Lowpass:

@@ -116,20 +116,20 @@ js_first_realm_ms :: proc() -> f64 { return f64(intrinsics.atomic_load(&js_first
 
 @(private)
 js_read_ahead_start :: proc() {
-	intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Running))
+	js_read_ahead.state.store(u32(Js_Read_Ahead_State.Running), .Release)
 	js_read_ahead.th = host.thread_start(proc(_: rawptr) {
 		_ = wasm.read_ahead(js_engine_image(), js_image_digest(), {polled = js_polled()})
-		intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Done))
+		js_read_ahead.state.store(u32(Js_Read_Ahead_State.Done), .Release)
 		sync.futex_broadcast(&js_read_ahead.state)
 	}, nil, name = "wren-js-read-ahead")
-	if js_read_ahead.th == nil { intrinsics.atomic_store(&js_read_ahead.state, sync.Futex(Js_Read_Ahead_State.Off)) }
+	if js_read_ahead.th == nil { js_read_ahead.state.store(u32(Js_Read_Ahead_State.Off), .Release) }
 }
 
 // Until the read-ahead is done, when it runs (a realm about to be made).
 @(private)
 js_read_ahead_wait :: proc() {
 	for {
-		v := intrinsics.atomic_load(&js_read_ahead.state)
+		v := js_read_ahead.state.load(.Acquire)
 		if Js_Read_Ahead_State(v) != .Running { return }
 		sync.futex_wait(&js_read_ahead.state, u32(v))
 	}

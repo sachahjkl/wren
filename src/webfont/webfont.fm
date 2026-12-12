@@ -43,7 +43,7 @@ Wm_Byte_Sink :: struct {
 }
 
 @(private, default_calling_convention = "c")
-#foreign wren_native {
+#foreign _ {
 	wm_woff2_decode :: proc(data: [^]u8, len: uint, max_bytes: u64, sink: ^Wm_Byte_Sink) -> i32 ---
 }
 

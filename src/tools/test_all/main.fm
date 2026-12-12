@@ -150,6 +150,11 @@ main :: proc() {
 	}
 
 	configure(&cfg)
+	// Trame adds the Agility path when it constructs each compile command.
+	if !cfg.list && !fetch_d3d12_when_missing() {
+		_ = os.write_standard_error("test_all: Direct3D setup failed. See build/test_logs/fetch_d3d12.log.\n")
+		os.exit(1)
+	}
 	if asan_by_hand(&cfg) { return }
 
 	table := build_table(&cfg)

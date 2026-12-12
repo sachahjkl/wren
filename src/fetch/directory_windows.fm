@@ -1,5 +1,6 @@
 #+build windows
 #module fetch
+tkbase :: #import "trame:base"
 
 // The file: folders of directory.odin on Win32: attributes, the final path of a link, FindFirstFile listings, Explorer's
 // name order and the local time of a FILETIME.
@@ -34,7 +35,7 @@ win_path :: proc(path: string, allocator: Allocator = context.temp_allocator) ->
 	if len(p) >= WIN_LONG_PATH_LEN && !strings.has_prefix(p, `\\?\`) {
 		p = strings.has_prefix(p, `\\`) ? (strings.concatenate([]string{`\\?\UNC\`, p[2:]}, context.temp_allocator) or_else "") : (strings.concatenate([]string{`\\?\`, p}, context.temp_allocator) or_else "")
 	}
-	return win.utf8_to_wstring(p, allocator)
+	return tkbase.utf8_to_wstring(p, allocator)
 }
 
 @(private)
@@ -70,7 +71,7 @@ final_path :: proc(path: string, allocator: Allocator = context.allocator) -> (s
 	buf: [FINAL_PATH_MAX_UNITS]u16
 	n := GetFinalPathNameByHandleW(h, win.LPWSTR(&buf[0]), u32(len(buf)), VOLUME_NAME_DOS)
 	if n == 0 || int(n) >= len(buf) { return "", false }
-	s, err := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	s, err := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	if err != nil { return "", false }
 	switch {
 	case strings.has_prefix(s, `\\?\UNC\`): s = (strings.concatenate([]string{`\\`, s[8:]}, context.temp_allocator) or_else "")
@@ -105,7 +106,7 @@ read_directory :: proc(path: string, s: ^File_Settings, allocator: Allocator = c
 			} else {
 				l.found += 1
 				if l.entries.count < limit {
-					name, _ := win.utf16_to_utf8(w, allocator)
+					name, _ := tkbase.utf16_to_utf8(w, allocator)
 					wide := (memory.make_slice(u16, int(n + 1), context.allocator) or_else nil)
 					copy(wide, w)
 					collections.append(&l.entries, Dir_Entry{

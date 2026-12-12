@@ -25,7 +25,7 @@ digest_algorithm :: proc(name: string) -> Digest_Algorithm {
 	return .Invalid
 }
 
-digest_size :: proc(a: Digest_Algorithm) -> int {
+digest_size :: proc "contextless" (a: Digest_Algorithm) -> int {
 	switch a {
 	case .Invalid: return 0
 	case .SHA1:   return 20

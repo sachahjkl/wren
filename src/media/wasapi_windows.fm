@@ -1,5 +1,6 @@
 #+build windows
 #module media
+tkbase :: #import "trame:base"
 
 // WASAPI, shared mode, event driven: a thread fills the device's buffer from a ring the player writes into. The stream is
 // float32 stereo at the rate of the media; the audio engine converts it to what the device wants (AUTOCONVERTPCM), so a
@@ -308,7 +309,7 @@ wasapi_thread :: proc(data: rawptr) {
 	// the Multimedia Class Scheduler Service: the system keeps CPU for this thread (and boosts it) whatever else is busy, so a
 	// page's long script or a style pass on every core does not make the sound glitch
 	task_index: u32
-	mm := AvSetMmThreadCharacteristicsW(win.L("Pro Audio"), &task_index)
+	mm := AvSetMmThreadCharacteristicsW(tkbase.utf8_to_wstring("Pro Audio"), &task_index)
 	defer if mm != nil { AvRevertMmThreadCharacteristics(mm) }
 	for w.quit.load(.Acquire) == 0 {
 		win.WaitForSingleObject(w.event, WASAPI_THREAD_WAIT_MS)

@@ -42,7 +42,7 @@ jobs:
           nix develop --command sh -c '
             set -e
             mkdir -p build
-            formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
+            formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
             cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
             rm -f build/wrentool.o
             ./build/wrentool site_meta site _site

@@ -1,5 +1,6 @@
 #+build windows
 #module test_all
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 #import "std:os"
@@ -84,7 +85,7 @@ command_line_of :: proc(h: win.HANDLE) -> string {
 	offset := size_of(rawptr) * 2
 	if offset + length > len(buf) { return "" }
 	wide := slice.reinterpret(u16, buf[offset:offset + length])
-	text, _ := win.utf16_to_utf8(wide, context.allocator)
+	text, _ := tkbase.utf16_to_utf8(wide, context.allocator)
 	return text
 }
 

@@ -275,7 +275,6 @@ run_all :: proc(cfg: ^Config, table: []Step) -> int {
 	}
 	tooling.raise_stack()
 	fetch_emoji_when_missing()
-	fetch_d3d12_when_missing()
 	warn_programs_running()
 	_ = os.write_standard_output(fmt.to_string("test_all: {}, -Jobs {}, started {}\n", here("."), cfg.jobs, now_stamp()))
 	s := scheduler_make(cfg, steps, &sum.durations, cache)

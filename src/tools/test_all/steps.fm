@@ -116,7 +116,6 @@ ONE_THREAD :: []string{"--define", "ODIN_TEST_THREADS=1"}
 ONE_THREAD_DEFINES :: []string{"ODIN_TEST_THREADS=1"}
 TRACK_DEFINES :: []string{"WREN_TRACK_MEMORY=true"}
 POISON_DEFINES :: []string{"WREN_POISON_MEMORY=true"}
-COMMON_COLLECTIONS :: []string{"--collection", "wb=src", "--collection", "trame=ext/trame/src", "--collection", "vendor=ext/trame/vendor"}
 // Wasm guests (examples/* using sdk/odin) remain Odin freestanding_wasm32 modules.
 GUEST_FLAGS :: []string{"-target:freestanding_wasm32", "-no-entry-point", "-default-to-nil-allocator", "-collection:wren=sdk/odin", "-o:size"}
 // (WREN_SHIPPED_CODE: the engine's machine code in the program, src/js/image/code: with every block on pages of its own, a compile of the image is minutes, past the limits of a test under load.)
@@ -316,11 +315,18 @@ unit :: proc(t: ^collections.Array(Step), name, pkg, out: string, defines: []str
 	collections.append(t, Step{name = name, actions = formula_test_actions(pkg, out, defines = defines), marks = marks, needs = COMMON_NEEDS})
 }
 
+check_command :: proc(pkg, system: string, defines: []string = nil) -> []string {
+	return toolbox.formula_check_cmd({
+		pkg = pkg, target = system, collections = tooling.wren_collections(), defines = tooling.toolkit_defines(defines),
+	}, context.allocator)
+}
+
 // A group of the toolkit's test suites, or a single one: each suite must say that it passed.
 toolkit_suite_actions :: proc(suite, out: string, defines: []string = nil) -> []Action {
-	pkg := fmt.to_string("ext/trame/tests/{}", suite)
-	run_dir := suite == "shaders" ? "ext/trame" : ""
-	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections("ext/trame", context.allocator), target_os = "windows", run_dir = run_dir)
+	root := strings.clone(tooling.toolkit_root(), context.allocator) or_else ""
+	pkg := fmt.to_string("{}/tests/{}", root, suite)
+	run_dir := suite == "shaders" ? root : ""
+	return formula_test_actions(pkg, out, defines = defines, link_native = false, link_lexbor = false, stack = false, collections_override = toolbox.toolkit_collections(root, context.allocator), target_os = "windows", run_dir = run_dir)
 }
 
 build_table :: proc(cfg: ^Config) -> []Step {
@@ -365,8 +371,8 @@ windows_table :: proc(cfg: ^Config) -> []Step {
 		actions = actions_join(
 			formula_test_actions("src/trace", exe("build/trace_test"), link_native = false, link_lexbor = false, stack = false),
 			slice_of(
-				Command{argv = join({"formula", "check", "src/trace", "--target", "windows"}, COMMON_COLLECTIONS, {"--define", "WREN_TRACY=true", "--define", "WREN_ETW=true"}), pkg = "src/trace"},
-				Command{argv = join({"formula", "check", "src/wasm", "--target", "windows"}, COMMON_COLLECTIONS, {"--define", "WREN_TRACY=true"}), pkg = "src/wasm"},
+				Command{argv = check_command("src/trace", "windows", {"WREN_TRACY=true", "WREN_ETW=true"}), pkg = "src/trace"},
+				Command{argv = check_command("src/wasm", "windows", {"WREN_TRACY=true"}), pkg = "src/wasm"},
 			),
 		), marks = {.Light}})
 	collections.append(&t, Step{name = "the default build links no external profiler (src\\tools\\test_all\\profilers_absent.fm: build\\wren.exe imports none of ETW's writing functions and holds no Tracy client)", actions = slice_of(Task{"the profilers' absence", task_profilers_absent, ""}), needs = {.Browser}, marks = {.Light}, inputs = .Tree})

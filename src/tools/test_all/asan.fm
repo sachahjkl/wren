@@ -105,15 +105,18 @@ dynamic_crt :: proc(lib: string) -> string {
 	return lib
 }
 
-// Compiles `path` with Formula (`--emit-obj --target windows`), links it with the dynamic ASan and C runtimes: the executable, or "".
+// Compiles `path` with Formula (`--emit obj --target windows`), links it with the dynamic ASan and C runtimes: the executable, or "".
 asan_build :: proc(run: proc(command: []string) -> int, verb, path, name: string, extra: []string, subsystem: string, tools: ^Asan_Tools) -> string {
 	objects := fmt.temp("{}/obj_{}", ASAN_DIR, name)
 	_ = os.remove_all(objects)
 	_ = os.make_directory_all(objects)
 	program := fmt.temp("{}/{}.exe", ASAN_DIR, name)
-	test_flag := verb == "test" ? []string{"--test"} : nil
-	agility_flag := os.exists("ext/trame/build/D3D12/D3D12Core.dll.zlib") ? []string{"--define", "TOOLKIT_EMBED_AGILITY=true"} : nil
-	if run(join({formula_program(), "build", "--emit-obj", "--target", "windows", path}, COMMON_COLLECTIONS, test_flag, agility_flag, extra, {"-o", fmt.temp("{}/{}.obj", objects, name)})) != 0 { return "" }
+	// Use the browser's compile plan for Agility, then link with the ASan runtime below.
+	plan := tooling.formula_build_plan({
+		pkg = path, out = fmt.temp("{}/{}.exe", objects, name),
+		target = "windows", test = verb == "test",
+	})
+	if run(join({formula_program()}, plan.compile_cmd[1:], extra)) != 0 { return "" }
 	entries, err := os.read_directory(objects, context.temp_allocator)
 	if err != .None { return "" }
 	link := collections.array_make(string, 0, context.temp_allocator)

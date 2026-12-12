@@ -1,5 +1,6 @@
 #+build windows
 #module webauthn
+tkbase :: #import "trame:base"
 
 #import "base:runtime"
 #import "std:sync"
@@ -175,7 +176,7 @@ Api :: struct {
 
 @(private="file")
 api_load :: proc() {
-	m := win.LoadLibraryExW(win.L("webauthn.dll"), nil, {.LOAD_LIBRARY_SEARCH_SYSTEM32})
+	m := win.LoadLibraryExW(tkbase.utf8_to_wstring("webauthn.dll"), nil, {.LOAD_LIBRARY_SEARCH_SYSTEM32})
 	if m == nil { return }
 	sym :: proc(m: win.HMODULE, name: cstring) -> rawptr { return win.GetProcAddress(m, name) }
 	api.GetApiVersionNumber = transmute(proc "system" () -> DWORD)(sym(m, "WebAuthNGetApiVersionNumber"))
@@ -259,7 +260,7 @@ win_status :: proc(hr: HRESULT, token: ^Cancel_Token) -> Status {
 	}
 	name := ""
 	if api.GetErrorName != nil {
-		if w := api.GetErrorName(hr); w != nil { name, _ = win.wstring_to_utf8(w, -1, context.temp_allocator) }
+		if w := api.GetErrorName(hr); w != nil { name, _ = tkbase.wstring_to_utf8(w, -1, context.temp_allocator) }
 	}
 	switch name {
 	case "InvalidStateError": return fail(.Invalid_State, "InvalidStateError: the authenticator already contains one of the credentials of excludeCredentials")
@@ -325,9 +326,9 @@ credential_list :: proc(ds: []Descriptor, allocator: Allocator) -> (^WEBAUTHN_CR
 	plain, _ := memory.make_slice(WEBAUTHN_CREDENTIAL, len(ds), allocator)
 	for d, i in ds {
 		ex, _ := memory.new(WEBAUTHN_CREDENTIAL_EX, allocator)
-		ex^ = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = win.L("public-key"), dwTransports = transports_flags(d.transports)}
+		ex^ = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = tkbase.utf8_to_wstring("public-key"), dwTransports = transports_flags(d.transports)}
 		ptrs[i] = ex
-		plain[i] = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = win.L("public-key")}
+		plain[i] = {dwVersion = 1, cbId = DWORD(len(d.id)), pbId = raw_data(d.id), pwszCredentialType = tkbase.utf8_to_wstring("public-key")}
 	}
 	list^ = {cCredentials = DWORD(len(ds)), ppCredentials = raw_data(ptrs)}
 	return list, WEBAUTHN_CREDENTIALS{cCredentials = DWORD(len(ds)), pCredentials = raw_data(plain)}
@@ -338,9 +339,9 @@ hints_list :: proc(hints: []Hint, allocator: Allocator) -> []LPCWSTR {
 	out, _ := memory.make_slice(LPCWSTR, len(hints), allocator)
 	for h, i in hints {
 		switch h {
-		case .Security_Key: out[i] = win.L("security-key")
-		case .Client_Device: out[i] = win.L("client-device")
-		case .Hybrid: out[i] = win.L("hybrid")
+		case .Security_Key: out[i] = tkbase.utf8_to_wstring("security-key")
+		case .Client_Device: out[i] = tkbase.utf8_to_wstring("client-device")
+		case .Hybrid: out[i] = tkbase.utf8_to_wstring("hybrid")
 		}
 	}
 	return out
@@ -397,15 +398,15 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	o := rq.options
 	a := allocator
 	v := api.version
-	rp := WEBAUTHN_RP_ENTITY_INFORMATION{dwVersion = 1, pwszId = win.utf8_to_wstring(rq.rp_id, a), pwszName = win.utf8_to_wstring(o.rp_name, a)}
+	rp := WEBAUTHN_RP_ENTITY_INFORMATION{dwVersion = 1, pwszId = tkbase.utf8_to_wstring(rq.rp_id, a), pwszName = tkbase.utf8_to_wstring(o.rp_name, a)}
 	user := WEBAUTHN_USER_ENTITY_INFORMATION{
 		dwVersion = 1, cbId = DWORD(len(o.user_id)), pbId = raw_data(o.user_id),
-		pwszName = win.utf8_to_wstring(o.user_name, a), pwszDisplayName = win.utf8_to_wstring(o.user_display_name, a),
+		pwszName = tkbase.utf8_to_wstring(o.user_name, a), pwszDisplayName = tkbase.utf8_to_wstring(o.user_display_name, a),
 	}
 	params, _ := memory.make_slice(WEBAUTHN_COSE_CREDENTIAL_PARAMETER, o.algorithms.count, a)
-	for alg, i in collections.to_slice(&o.algorithms) { params[i] = {dwVersion = 1, pwszCredentialType = win.L("public-key"), lAlg = alg} }
+	for alg, i in collections.to_slice(&o.algorithms) { params[i] = {dwVersion = 1, pwszCredentialType = tkbase.utf8_to_wstring("public-key"), lAlg = alg} }
 	cose := WEBAUTHN_COSE_CREDENTIAL_PARAMETERS{DWORD(len(params)), raw_data(params)}
-	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = win.L("SHA-256")}
+	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
 
 	opt := WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS{dwVersion = mc_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
 	excl_list, excl_plain := credential_list(collections.to_slice(&o.exclude), a)
@@ -429,18 +430,18 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
 	t^ = 1
-	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("hmac-secret"), size_of(BOOL), t}) }
+	if o.ext.hmac_create_secret { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("hmac-secret"), size_of(BOOL), t}) }
 	if o.ext.cred_protect != .None && v >= 2 {
 		cp, _ := memory.new(WEBAUTHN_CRED_PROTECT_EXTENSION_IN, a)
 		cp^ = {dwCredProtect = DWORD(o.ext.cred_protect), bRequireCredProtect = o.ext.enforce_cred_protect ? 1 : 0}
-		collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
+		collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credProtect"), size_of(WEBAUTHN_CRED_PROTECT_EXTENSION_IN), cp})
 	}
 	if o.ext.has_cred_blob && v >= 3 {
 		cb, _ := memory.new(WEBAUTHN_CRED_BLOB_EXTENSION, a)
 		cb^ = {DWORD(len(o.ext.cred_blob)), raw_data(o.ext.cred_blob)}
-		collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
+		collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credBlob"), size_of(WEBAUTHN_CRED_BLOB_EXTENSION), cb})
 	}
-	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("minPinLength"), size_of(BOOL), t}) }
+	if o.ext.min_pin_length && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("minPinLength"), size_of(BOOL), t}) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 && o.resident_key != .Discouraged {
 		opt.dwLargeBlobSupport = o.ext.large_blob_support == .Required ? 1 : 2
@@ -485,7 +486,7 @@ win_make_credential :: proc(pl: ^Platform, rq: ^Make_Request, out: ^Credential, 
 	if rv >= 2 {
 		for i in 0 ..< int(res.Extensions.cExtensions) {
 			x := res.Extensions.pExtensions[i]
-			id, _ := win.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
+			id, _ := tkbase.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
 			switch id {
 			case "hmac-secret":
 				if o.ext.hmac_create_secret && x.cbExtension >= size_of(BOOL) { e.has_hmac_create_secret, e.hmac_create_secret = true, (^BOOL)(x.pvExtension)^ != 0 }
@@ -512,7 +513,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	o := rq.options
 	a := allocator
 	v := api.version
-	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = win.L("SHA-256")}
+	cd := WEBAUTHN_CLIENT_DATA{dwVersion = 1, cbClientDataJSON = DWORD(len(rq.client_data_json)), pbClientDataJSON = raw_data(rq.client_data_json), pwszHashAlgId = tkbase.utf8_to_wstring("SHA-256")}
 	opt := WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS{dwVersion = ga_version(v), dwTimeoutMilliseconds = rq.timeout_ms}
 	allow_list, allow_plain := credential_list(collections.to_slice(&o.allow), a)
 	opt.CredentialList = allow_plain
@@ -521,7 +522,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	opt.dwUserVerificationRequirement = uv_flag(o.user_verification)
 	used_appid, _ := memory.new(BOOL, a)
 	if rq.has_appid {
-		opt.pwszU2fAppId = win.utf8_to_wstring(rq.appid, a)
+		opt.pwszU2fAppId = tkbase.utf8_to_wstring(rq.appid, a)
 		opt.pbU2fAppId = used_appid
 	}
 	g: win.GUID
@@ -529,7 +530,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	exts := collections.array_make(WEBAUTHN_EXTENSION, 0, a)
 	t, _ := memory.new(BOOL, a)
 	t^ = 1
-	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{win.L("credBlob"), size_of(BOOL), t}) }
+	if o.ext.get_cred_blob && v >= 3 { collections.append(&exts, WEBAUTHN_EXTENSION{tkbase.utf8_to_wstring("credBlob"), size_of(BOOL), t}) }
 	opt.Extensions = {DWORD(exts.count), exts.data}
 	if o.ext.has_large_blob && v >= 5 {
 		if o.ext.large_blob_read { opt.dwCredLargeBlobOperation = LARGE_BLOB_OPERATION_GET }
@@ -553,7 +554,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 
 	if c, _ := cancelled(rq.cancel); c { return win_status(0, rq.cancel) }
 	res: ^WEBAUTHN_ASSERTION
-	hr := api.GetAssertion(window_of(rq.window), win.utf8_to_wstring(rq.rp_id, a), &cd, &opt, &res)
+	hr := api.GetAssertion(window_of(rq.window), tkbase.utf8_to_wstring(rq.rp_id, a), &cd, &opt, &res)
 	if hr != 0 || res == nil {
 		if res != nil { api.FreeAssertion(res) }
 		return win_status(hr, rq.cancel)
@@ -572,7 +573,7 @@ win_get_assertion :: proc(pl: ^Platform, rq: ^Get_Request, out: ^Credential, all
 	if rv >= 2 {
 		for i in 0 ..< int(res.Extensions.cExtensions) {
 			x := res.Extensions.pExtensions[i]
-			id, _ := win.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
+			id, _ := tkbase.wstring_to_utf8(x.pwszExtensionIdentifier, -1, context.temp_allocator)
 			if id == "credBlob" && o.ext.get_cred_blob && x.cbExtension >= size_of(WEBAUTHN_CRED_BLOB_EXTENSION) {
 				cb := (^WEBAUTHN_CRED_BLOB_EXTENSION)(x.pvExtension)
 				e.has_get_cred_blob, e.get_cred_blob = true, clone_bytes(cb.pbCredBlob, cb.cbCredBlob, a)

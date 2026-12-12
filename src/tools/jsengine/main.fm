@@ -138,6 +138,7 @@ secure_context :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _:
 origin_tick: time.Monotonic_Instant
 
 performance_now :: proc "c" (env: rawptr, caller: wasm.Caller, a: [^]wasm.Raw, _: uint) -> wasm.Trap {
+	context = base.process_context()
 	d := time.monotonic_since(origin_tick)
 	a[0] = {}
 	a[0].f64 = f64(d) / 1e6

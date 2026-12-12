@@ -351,7 +351,7 @@ WebAssembly_Func_call :: proc(c: ^Call, func: i32, args: []u8) -> i32 {
 WebAssembly_Func_results :: proc(c: ^Call) -> []u8 {
 	s := wasm_store(c)
 	if s == nil || s.call_results.count == 0 { return nil }
-	return ([^]u8)(raw_data(s.call_results))[:s.call_results.count * 8]
+	return ([^]u8)(raw_data(collections.to_slice(&s.call_results)))[:s.call_results.count * 8]
 }
 
 WebAssembly_import_args :: proc(c: ^Call) -> []u8 {
@@ -396,7 +396,7 @@ WebAssembly_import_throw :: proc(c: ^Call, tag: i32, values: []u8) {
 	if s == nil { return }
 	collections.array_clear(&s.call_results)
 	_ = collections.array_resize(&s.call_results, len(values) / 8)
-	if len(values) >= 8 { copy(([^]u8)(raw_data(s.call_results))[:len(values) &~ 7], values) }
+	if len(values) >= 8 { copy(([^]u8)(raw_data(collections.to_slice(&s.call_results)))[:len(values) &~ 7], values) }
 	s.exn_tag = tag
 	s.import_throw = true
 }

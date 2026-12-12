@@ -108,6 +108,7 @@ spans_enabled :: #force_inline proc "contextless" () -> bool { return spans.on }
 // The start of a span: what span_add takes. 0 when spans are off.
 span_now :: #force_inline proc "contextless" () -> i64 {
 	if !spans.on { return 0 }
+	context = process_context()
 	return i64(time.monotonic_diff(spans.origin, time.monotonic_now()))
 }
 

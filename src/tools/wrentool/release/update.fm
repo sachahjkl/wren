@@ -59,7 +59,7 @@ update_inside_git_tree :: proc(path: string) -> bool {
 	// (the folder's absolute path, not the file's: the key does not exist yet, and an absolute path of a missing file fails,
 	// which refused every new key)
 	dir, abs_err := os.absolute_path(filepath.parent(path), context.temp_allocator)
-	if !abs_err { return true }   // cannot tell where it is: do not risk it
+	if abs_err != .None { return true }   // cannot tell where it is: do not risk it
 	for dir != "" {
 		if os.exists(fmt.temp("{}/.git", dir)) { return true }
 		parent := filepath.parent(dir)
@@ -116,7 +116,7 @@ update_keygen :: proc(args: []string) -> int {
 	text := signing.key_encode(seed[:], context.temp_allocator)
 	pub, _ := signing.public_key_of(seed[:], context.temp_allocator)
 	body := vault ? fmt.temp("# wren-vault release signing key (Ed25519). SECRET: whoever has it can sign a wren-vault release.\n# Never commit it, never send it. Keep it in secrets/production.yaml (WREN_VAULT_SIGNING_KEY), in the secret of the same name of sachahjkl/wren-vault, and in a password manager.\n{}\n", text) : fmt.temp("# Wren update signing key (Ed25519). SECRET: whoever has it can ship an update to every Wren.\n# Never commit it, never send it. Keep it in secrets/production.yaml (UPDATE_SIGNING_KEY) and in a password manager.\n{}\n", text)
-	if err := os.write_entire_file(path, transmute([]u8)(body)); !err { return fail("cannot write", path) }
+	if err := os.write_entire_file(path, transmute([]u8)(body)); err != .None { return fail("cannot write", path) }
 	_ = os.write_standard_output(fmt.to_string("private key written to {}\n", path))
 	_ = os.write_standard_output(fmt.to_string("public key: {}\n", pub))
 	product_file := vault ? "src/vault/pin/pin.fm" : "src/update/product.fm"

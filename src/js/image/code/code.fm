@@ -9,7 +9,11 @@
 JS_DIR :: #config(WREN_JS_DIR, "js")
 
 #if #config(WREN_SHIPPED_CODE, false) {
-	CODE := #load("../../../../build/" + JS_DIR + "/wren_js.code")
+	#if JS_DIR == "js_quick" {
+		CODE := #load("../../../../build/js_quick/wren_js.code")
+	} else {
+		CODE := #load("../../../../build/js/wren_js.code")
+	}
 } else {
 	CODE: []byte
 }

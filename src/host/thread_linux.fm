@@ -75,7 +75,7 @@ signal_stack_end :: proc "contextless" (mem: rawptr) {
 	if mem == nil { return }
 	now: posix.stack_t
 	if posix.sigaltstack(nil, &now) != .OK || now.ss_sp != mem { return }
-	off := posix.stack_t{ss_flags = {.DISABLE}}
+	off := posix.stack_t{ss_flags = posix.SS_DISABLE}
 	if posix.sigaltstack(&off, nil) != .OK { return }
 	_ = intrinsics.syscall(uintptr(11), uintptr(mem), uintptr(SIGNAL_STACK_BYTES))
 }

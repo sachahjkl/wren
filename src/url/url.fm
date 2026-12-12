@@ -26,11 +26,11 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor :: #foreign { "../../build/lexbor-" + ODIN_OS_STRING + "/liblexbor.a" }   // wrentool build lexbor
+	lexbor :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
 }
 
 @(default_calling_convention = "c")
-#foreign lexbor {
+#foreign _ {
 	wb_url_parse :: proc(input: [^]u8, len: uint, base: [^]u8, base_len: uint, encoding: [^]u8, encoding_len: uint, out: ^[^]u8, out_len: ^uint) -> i32 ---
 	wb_encode_from_utf8 :: proc(data: [^]u8, len: uint, label: [^]u8, label_len: uint, out: ^[^]u8, out_len: ^uint) -> i32 ---
 	wb_free :: proc(p: rawptr) ---

@@ -23,7 +23,7 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor :: #foreign { "../../build/lexbor-" + ODIN_OS_STRING + "/liblexbor.a" }   // wrentool build lexbor
+	lexbor :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
 }
 
 Shim_Attr :: struct {
@@ -54,7 +54,7 @@ Shim_Sink2 :: struct {
 }
 
 @(default_calling_convention = "c")
-#foreign lexbor {
+#foreign _ {
 	wb_html_parse :: proc(data: [^]u8, len: uint, sink: ^Shim_Sink, user: rawptr) -> i32 ---
 	wb_html_parse2 :: proc(data: [^]u8, len: uint, sink: ^Shim_Sink2, user: rawptr) -> i32 ---
 	wb_html_parse_fragment :: proc(data: [^]u8, len: uint, ctx_tag: [^]u8, ctx_len: uint, ctx_ns: i32, quirks: i32, sink: ^Shim_Sink2, user: rawptr) -> i32 ---

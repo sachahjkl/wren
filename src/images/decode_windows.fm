@@ -1,5 +1,6 @@
 #+build windows
 #module images
+tkbase :: #import "trame:base"
 
 // Decoding with WIC (HEIF always; PNG, JPEG, GIF, BMP, ICO and TIFF with images.decode.system_codecs, else built in:
 // decode.odin). Each thread keeps its own imaging factory (Codec_Context): WIC objects are free-threaded, but a
@@ -155,8 +156,8 @@ run :: proc(c: ^Codec_Context, b: ^Blob, data: []byte, opts: Decode_Options, hea
 	if !succeeded(frame.GetSize(frame, &fw, &fh)) { return nil, info, .Corrupt }
 	if e := check_size(int(fw), int(fh), l); e != .None { return nil, info, e }
 	#partial switch info.format {
-	case .Jpeg: info.orientation = read_orientation(frame, win.L("/app1/ifd/{ushort=274}"))
-	case .Tiff: info.orientation = read_orientation(frame, win.L("/ifd/{ushort=274}"))
+	case .Jpeg: info.orientation = read_orientation(frame, tkbase.utf8_to_wstring("/app1/ifd/{ushort=274}"))
+	case .Tiff: info.orientation = read_orientation(frame, tkbase.utf8_to_wstring("/ifd/{ushort=274}"))
 	}
 	info.width, info.height = oriented(int(fw), int(fh), info.orientation)
 	if header_only { return nil, info, .None }
@@ -291,13 +292,13 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 	sw, sh := 0, 0
 	info.plays = 1   // no loop extension: the animation runs once
 	if succeeded(w.decoder.GetMetadataQueryReader(w.decoder, &r)) && r != nil {
-		if v, ok := query_uint(r, win.L("/logscrdesc/Width")); ok { sw = v }
-		if v, ok := query_uint(r, win.L("/logscrdesc/Height")); ok { sh = v }
+		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Width")); ok { sw = v }
+		if v, ok := query_uint(r, tkbase.utf8_to_wstring("/logscrdesc/Height")); ok { sh = v }
 		app: [16]u8
-		name := query_bytes(r, win.L("/appext/Application"), app[:])
+		name := query_bytes(r, tkbase.utf8_to_wstring("/appext/Application"), app[:])
 		if string(name) == "NETSCAPE2.0" || string(name) == "ANIMEXTS1.0" {
 			ext: [16]u8
-			if plays, ok := plays_from_loop_extension(query_bytes(r, win.L("/appext/Data"), ext[:])); ok { info.plays = plays }
+			if plays, ok := plays_from_loop_extension(query_bytes(r, tkbase.utf8_to_wstring("/appext/Data"), ext[:])); ok { info.plays = plays }
 		}
 		com_release(r)
 	}
@@ -340,8 +341,8 @@ gif_run :: proc(f: ^IWICImagingFactory, w: ^Wic, data: []byte, opts: Decode_Opti
 		raw.delay_cs, raw.disposal = 0, .Unspecified
 		q: ^IWICMetadataQueryReader
 		if succeeded(fr.GetMetadataQueryReader(fr, &q)) && q != nil {
-			if v, vok := query_uint(q, win.L("/grctlext/Delay")); vok { raw.delay_cs = v }
-			if v, vok := query_uint(q, win.L("/grctlext/Disposal")); vok && v <= 3 { raw.disposal = Disposal(v) }
+			if v, vok := query_uint(q, tkbase.utf8_to_wstring("/grctlext/Delay")); vok { raw.delay_cs = v }
+			if v, vok := query_uint(q, tkbase.utf8_to_wstring("/grctlext/Disposal")); vok && v <= 3 { raw.disposal = Disposal(v) }
 			com_release(q)
 		}
 		px, perr := copy_rgba(f, fr, raw.w, raw.h)
@@ -377,8 +378,8 @@ gif_frame_rect :: proc(fr: ^IWICBitmapFrameDecode) -> (x, y, w, h: int) {
 	if succeeded(fr.GetSize(fr, &fw, &fh)) { w, h = int(fw), int(fh) }
 	q: ^IWICMetadataQueryReader
 	if succeeded(fr.GetMetadataQueryReader(fr, &q)) && q != nil {
-		if v, ok := query_uint(q, win.L("/imgdesc/Left")); ok { x = v }
-		if v, ok := query_uint(q, win.L("/imgdesc/Top")); ok { y = v }
+		if v, ok := query_uint(q, tkbase.utf8_to_wstring("/imgdesc/Left")); ok { x = v }
+		if v, ok := query_uint(q, tkbase.utf8_to_wstring("/imgdesc/Top")); ok { y = v }
 		com_release(q)
 	}
 	return

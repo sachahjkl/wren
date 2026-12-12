@@ -6,8 +6,8 @@
 // The folder of build\ the image is in (-define:WREN_JS_DIR): js, or js_quick for wrentool build quick (an engine not optimised).
 JS_DIR :: #config(WREN_JS_DIR, "js")
 
-#if false /* #exists("../../../build/" + JS_DIR + "/wren_js.wasmz") */ {
-	IMAGE := #load("../../../build/" + JS_DIR + "/wren_js.wasmz")
+#if JS_DIR == "js_quick" {
+	IMAGE := #load("../../../build/js_quick/wren_js.wasm")
 } else {
-	IMAGE := #load("../../../build/" + JS_DIR + "/wren_js.wasm")
+	IMAGE := #load("../../../build/js/wren_js.wasm")
 }

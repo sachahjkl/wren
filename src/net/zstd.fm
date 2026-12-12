@@ -43,6 +43,7 @@ zstd_bounded_proc :: proc(
 	alignment:      int,
 	old_memory:     rawptr,
 	old_size:       int,
+	loc := #caller_location,
 ) -> (data: []u8, err: memory.Allocator_Error) {
 	b := (^Zstd_Bounded_Allocator)(allocator_data)
 	cb := transmute(memory.Allocator_Proc)b.backing.procedure
@@ -52,7 +53,7 @@ zstd_bounded_proc :: proc(
 			b.exceeded = true
 			return nil, .Out_Of_Memory
 		}
-		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size, loc)
 		if aerr == .None { b.live += len(out) }
 		return out, aerr
 	case .Resize, .Resize_Non_Zeroed:
@@ -61,18 +62,18 @@ zstd_bounded_proc :: proc(
 			b.exceeded = true
 			return nil, .Out_Of_Memory
 		}
-		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size, loc)
 		if aerr == .None { b.live = max(b.live + len(out) - old_size, 0) }
 		return out, aerr
 	case .Free:
-		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		out, aerr := cb(b.backing.data, mode, size, alignment, old_memory, old_size, loc)
 		if old_size > 0 { b.live = max(b.live - old_size, 0) }
 		return out, aerr
 	case .Free_All:
 		b.live = 0
-		return cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		return cb(b.backing.data, mode, size, alignment, old_memory, old_size, loc)
 	case .Query_Features, .Query_Info:
-		return cb(b.backing.data, mode, size, alignment, old_memory, old_size)
+		return cb(b.backing.data, mode, size, alignment, old_memory, old_size, loc)
 	}
 	return nil, .Mode_Not_Implemented
 }

@@ -34,7 +34,10 @@ CACHE_DIR :: "build/test_cache"
 ENV_SOURCE :: "src/tools/test_all/env.fm"
 
 TREE_DIRS := []string{"src", "ext/trame", "tools", "wpt", "native", "api", "sdk", "examples", "assets"}
-TREE_FILES := []string{"build.bat", "build.sh", "flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib", "build/native/STAMP"}
+TREE_FILES := []string{
+	"build.bat", "build.sh", "flake.lock", "build/js/wren_js.wasm", "build/lexbor/lexbor.lib", "build/native/wren_native.lib", "build/native/STAMP",
+	"build/D3D12/D3D12Core.dll.zlib", "build/D3D12/LICENSE-Agility-SDK.txt", "build/D3D12/d3d12SDKLayers.dll", "build/d3d10warp.dll",
+}
 ALL_DIRS := []string{"docs", "site", "changelog.d", "licence"}
 ALL_FILES := []string{"CHANGELOG.md", "README.md", "CONTRIBUTING.md", "THIRD_PARTY.md", "LICENSE"}
 DATA_PATH_ROOTS := []string{"ext", "examples", "assets", "tools", "wpt", "docs", "site", "licence", "native", "api", "sdk", "src"}
@@ -126,7 +129,7 @@ cache_init :: proc(c: ^Cache, root, flags: string) {
 	c.root = (strings.clone(root, context.allocator) or_else "")
 	c.dir = (strings.clone(full_path(c, CACHE_DIR), context.allocator) or_else "")
 	_ = os.make_directory_all(c.dir)
-	version, _ := tooling.capture({formula_program(), "version"})
+	version, _ := tooling.capture({formula_program(), "--version"})
 	c.prefix = fmt.to_string("{}\n{}\n{}", CACHE_FORMAT, strings.trim_space(version), flags)
 	entries, err := os.read_directory(c.dir, context.temp_allocator)
 	if err == .None {
@@ -222,7 +225,8 @@ data_files :: proc(c: ^Cache, allocator: Allocator = context.temp_allocator) -> 
 	for _me0 in c.stamps.entries { if _me0.state != .Occupied do continue; rel := _me0.key;
 		if collections.has(&c.outside, rel) { continue }
 		if strings.has_prefix(rel, "examples/") || strings.has_prefix(rel, "assets/") || strings.has_prefix(rel, "tools/testserver/") || strings.has_prefix(rel, "sdk/") || strings.has_prefix(rel, "api/") ||
-		   strings.has_prefix(rel, "build/native/") || strings.has_prefix(rel, "build/lexbor/") || rel == ENV_SOURCE || rel == "flake.lock" {
+		   strings.has_prefix(rel, "build/native/") || strings.has_prefix(rel, "build/lexbor/") || strings.has_prefix(rel, "build/D3D12/") ||
+		   rel == "build/d3d10warp.dll" || rel == ENV_SOURCE || rel == "flake.lock" {
 			collections.append(&out, rel)
 		}
 	}

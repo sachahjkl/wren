@@ -5,11 +5,33 @@ that were refused and why. It follows <https://srcmd.org>. Change the intent fir
 
 ## Overview
 
-Wren is a web browser in Odin. WebAssembly is its only execution engine: the JavaScript engine is Odin compiled to
+Wren is a web browser in Formula. WebAssembly is its only execution engine: the JavaScript engine is Odin compiled to
 Wasm, run by Wasmtime. The window, the widgets, the settings, the install and the log come from trame
 (`ext/trame`). Wren keeps only what a browser needs that the toolkit does not give.
 
 ## Subtleties
+
+- **Trame selects Formula.** Pin the same Trame revision in Nix and the submodule so local builds and Nix use
+  the same compiler and native libraries. Select literal archive paths at compile time for each target.
+  Keep foreign blocks anonymous when the library declaration is inside a target branch. Formula resolves
+  named blocks against file-level declarations. Forward the caller's source location through allocator callbacks
+  so allocation reports identify the original call.
+- **Trame is a read-only input.** Nix supplies the same store path to the bootstrap compiler and the
+  Formula commands that Wren starts. Cargo resolves its two relative crate paths through links in the
+  native build tree. Wren owns all outputs, including Agility and WARP. Fetch them before planning tests:
+  Trame only adds the absolute Agility path to a compile command when the file exists.
+  Formula resolves imports through collections, but resolves `#load` against the source file. Pass an
+  absolute root for the toolkit's licence texts when using a different checkout or the Nix store.
+- **Windows strings.** Use Trame's UTF-16 conversions at Win32 boundaries. A wide string needs a terminator;
+  a counted buffer excludes it. Keep each buffer alive until the last native call that uses it.
+- **Wait for concurrent cache users.** Destroying a thread handle does not wait for the worker. Join all
+  workers before inspecting cache counters or releasing the shared module. The cache test runs a small
+  addition on standard worker stacks. Give it a Wasm stack budget that fits those stacks. If a worker
+  misses the start deadline, release the others before joining them and reporting the failure.
+- **URLPattern capture names.** A generated numeric name borrows its formatting buffer until the parser
+  copies it into the part. Keep that buffer in scope through the copy.
+- **Keep the quick engine separate.** Formula needs a literal path for `#load`. Select the image and its
+  precompiled code from the same directory so a quick build cannot embed a release engine.
 
 - **Wren is a thin layer over the toolkit.** If the toolkit has a system, Wren uses it. If it lacks an option that Wren
   needs, the toolkit gets the option; Wren does not keep its own copy.

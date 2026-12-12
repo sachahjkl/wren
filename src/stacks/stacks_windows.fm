@@ -8,6 +8,7 @@
 // runs it has it under a limit. The target is suspended one thread at a time, for as long as it takes to read that thread's frames:
 // the names are looked up after it runs again.
 #module stacks
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 #import "std:strings"
@@ -150,7 +151,7 @@ process_text :: proc(pid: int, minidump: string = "") -> (text: string, ok: bool
 
 @(private = "file")
 write_minidump :: proc(b: ^strings.Builder, process: win.HANDLE, pid: int, path: string) {
-	file := win.CreateFileW(win.utf8_to_wstring(path, context.temp_allocator), win.GENERIC_WRITE, 0, nil, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
+	file := win.CreateFileW(tkbase.utf8_to_wstring(path, context.temp_allocator), win.GENERIC_WRITE, 0, nil, win.CREATE_ALWAYS, win.FILE_ATTRIBUTE_NORMAL, nil)
 	if file == win.INVALID_HANDLE_VALUE { fmt.write(b, "(cannot write {}, error {})\n", path, win.GetLastError()); return }
 	defer win.CloseHandle(file)
 	if win.MiniDumpWriteDump(process, win.DWORD(pid), file, win.MINIDUMP_TYPE(MINIDUMP_FLAGS), nil, nil, nil) {
@@ -162,7 +163,7 @@ write_minidump :: proc(b: ^strings.Builder, process: win.HANDLE, pid: int, path:
 
 @(private = "file")
 narrow :: proc(w: []u16) -> string {
-	s, err := win.utf16_to_utf8(w, context.temp_allocator)
+	s, err := tkbase.utf16_to_utf8(w, context.temp_allocator)
 	return err == nil ? s : ""
 }
 

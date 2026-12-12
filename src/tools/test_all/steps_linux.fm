@@ -25,12 +25,12 @@ linux_table :: proc(cfg: ^Config) -> []Step {
 	if !os.exists("build/wren.com") { _ = os.write_entire_file("build/wren.com", transmute([]u8)("")) }   // (package browser #loads the console launcher a Windows build makes)
 	for p in ([]string{"browser", "desktop", "e2e", "tools/e2e"}) {
 		collections.append(&t, Step{name = fmt.to_string("check (Windows): src/{}", p), actions = slice_of(Command{
-			argv = join({"formula", "check", fmt.to_string("src/{}", p), "--target", "windows"}, COMMON_COLLECTIONS),
+			argv = check_command(fmt.temp("src/{}", p), "windows"),
 			pkg = fmt.to_string("src/{}", p)})})
 	}
 	lint_steps(&t)   // steps module: the lints of the sources
 	for p in CHECK {
-		collections.append(&t, Step{name = fmt.to_string("check: src/{}", p), actions = slice_of(Command{argv = join({"formula", "check", fmt.to_string("src/{}", p), "--target", "linux"}, COMMON_COLLECTIONS), pkg = fmt.to_string("src/{}", p)})})
+		collections.append(&t, Step{name = fmt.to_string("check: src/{}", p), actions = slice_of(Command{argv = check_command(fmt.temp("src/{}", p), "linux"), pkg = fmt.to_string("src/{}", p)})})
 	}
 	linux_unit :: proc(t: ^collections.Array(Step), p: string, defines: []string, label: string = "unit tests", suffix: string = "_test") {
 		name, _ := strings.replace_all(p, "/", "_", context.allocator)

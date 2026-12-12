@@ -1,5 +1,6 @@
 #+build windows
 #module host
+tkbase :: #import "trame:base"
 
 fmt :: #import "std:format"
 win :: #import "std:sys/windows"
@@ -30,7 +31,7 @@ shutdown_read_stacks :: proc(program, path: string, wait_ms: int) {
 	line := fmt.temp(`"{}" ctl stacks {} --out "{}"`, program, win.GetCurrentProcessId(), path)
 	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
-	if !win.CreateProcessW(nil, win.utf8_to_wstring(line, context.temp_allocator), nil, nil, false, win.CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, nil, nil, &si, &pi) { return }
+	if !win.CreateProcessW(nil, tkbase.utf8_to_wstring(line, context.temp_allocator), nil, nil, false, win.CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, nil, nil, &si, &pi) { return }
 	win.CloseHandle(pi.hThread)
 	win.WaitForSingleObject(pi.hProcess, win.DWORD(wait_ms))
 	win.CloseHandle(pi.hProcess)

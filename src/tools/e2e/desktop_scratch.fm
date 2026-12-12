@@ -1,5 +1,6 @@
 #+build windows
 #module e2e_scenarios
+tkbase :: #import "trame:base"
 
 // Throwaway roots for what the desktop integration writes (WREN_DESKTOP_* of src/desktop/cli.odin): the Start menu, the Desktop, HKCU\Software, the
 // install folder, in a test's folder and a key of its own under HKCU, gone with it. Nothing of the machine's own is written: `real_state` is what a
@@ -57,7 +58,7 @@ desktop_scratch :: proc(t: ^testing.T, folder: string) -> Desktop_Scratch {
 }
 
 @(private = "file")
-wide :: proc(s: string) -> win.LPCWSTR { return win.utf8_to_wstring(s, context.temp_allocator) }
+wide :: proc(s: string) -> win.LPCWSTR { return tkbase.utf8_to_wstring(s, context.temp_allocator) }
 
 // A key exists, under HKCU.
 registry_key_exists :: proc(path: string) -> bool {
@@ -73,7 +74,7 @@ registry_text :: proc(path, name: string) -> string {
 	buf: [1 << 15]u16
 	size := win.DWORD(size_of(buf))
 	if win.RegGetValueW(win.HKEY_CURRENT_USER, wide(path), wide(name), win.RRF_RT_REG_SZ | win.RRF_RT_REG_EXPAND_SZ | win.RRF_NOEXPAND, nil, &buf[0], &size) != 0 { return "" }
-	text, _ := win.utf16_to_utf8(buf[:size / 2], context.temp_allocator)
+	text, _ := tkbase.utf16_to_utf8(buf[:size / 2], context.temp_allocator)
 	return string(text)
 }
 

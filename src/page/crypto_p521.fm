@@ -33,11 +33,11 @@ P521_SECRET_BYTES :: 66
 		"system:libvcruntime.lib",
 	}
 } else {
-	wren_native :: #foreign { "../../build/native-" + ODIN_OS_STRING + "/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m", "system:c" }
+	wren_native :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m", "system:c" }
 }
 
 @(private = "file", default_calling_convention = "c")
-#foreign wren_native {
+#foreign _ {
 	wc_p521_public_of :: proc(private_key, public_key: [^]u8) -> i32 ---
 	wc_p521_point :: proc(point: [^]u8, len: uint, public_key: [^]u8) -> i32 ---
 	wc_p521_sign :: proc(private_key, digest: [^]u8, digest_len: uint, signature: [^]u8) -> i32 ---

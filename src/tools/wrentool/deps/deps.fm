@@ -24,6 +24,7 @@ Step :: proc(o: Options) -> bool
 
 Options :: struct {
 	force:    bool,
+	debug:    bool,
 	unicode:  bool,
 	dest:     string,
 	profile:  string,
@@ -34,8 +35,8 @@ Options :: struct {
 
 @(private)
 options_of :: proc(args: []string) -> (o: Options, ok: bool) {
-	f := tooling.parse_flags(args, "-Force -Unicode -Dest= -Profile= -Features=") or_return
-	return {force = tooling.flag_has(f, "-Force"), unicode = tooling.flag_has(f, "-Unicode"), dest = tooling.flag(f, "-Dest"),
+	f := tooling.parse_flags(args, "-Force -Debug -Unicode -Dest= -Profile= -Features=") or_return
+	return {force = tooling.flag_has(f, "-Force"), debug = tooling.flag_has(f, "-Debug"), unicode = tooling.flag_has(f, "-Unicode"), dest = tooling.flag(f, "-Dest"),
 	        profile = tooling.flag(f, "-Profile", PROFILE_DEFAULT), features = tooling.flag(f, "-Features")}, true
 }
 

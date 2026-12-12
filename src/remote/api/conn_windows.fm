@@ -1,5 +1,6 @@
 #+build windows
 #module api
+tkbase :: #import "trame:base"
 
 // The client end of the pipe: overlapped I/O so that every wait has a limit, one request at a time.
 
@@ -37,7 +38,7 @@ Conn :: struct {
 
 // Opens the pipe of `name`, retrying while it does not exist yet or is busy, for up to `wait_ms`.
 connect :: proc(c: ^Conn, name: string, wait_ms: int) -> bool {
-	path := win.utf8_to_wstring(remote.pipe_path(name), context.temp_allocator)
+	path := tkbase.utf8_to_wstring(remote.pipe_path(name), context.temp_allocator)
 	deadline := time.monotonic_advance(time.monotonic_now(), time.Duration(wait_ms) * time.Millisecond)
 	delay := 1
 	for {

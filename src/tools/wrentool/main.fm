@@ -1,5 +1,5 @@
 // wrentool: the project's scripts, one program. A table of subcommands; what drives a Wren does it through the typed API (src/remote/api), what needs another program calls it (cargo, magick, ffmpeg, signtool...).
-//   formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
+//   formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
 //   cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
 //   ./build/wrentool help
 // It compiles without any of the libraries it fetches: `wrentool build` (build.bat runs it) fetches and builds them, then the browser. What needs a desktop or real input is behind an explicit flag: it never runs by default.
@@ -31,7 +31,7 @@ Command :: struct {
 COMMANDS := []Command{
 	{name = "deps", about = "what a build needs, each up to date: [-Profile quick|release] [-Force]", run = deps.run_all},
 	{name = "stamp", about = "prints the dependency stamps as KEY=VALUE lines: [-Profile quick|release] [-Features a,b]", run = deps.run_stamp},
-	{name = "fetch", about = "wasmtime | d3d12 | openh264 | emoji | tracy (the viewer) [-Force] [-Unicode] [-Dest dir]", run = deps.run_fetch},
+	{name = "fetch", about = "wasmtime | d3d12 [-Debug] | openh264 | emoji | tracy (the viewer) [-Force] [-Unicode] [-Dest dir]", run = deps.run_fetch},
 	{name = "build", about = "[dev|debug|profile|check|release|bench]: the browser (build help) | jscode (the engine's machine code, from build/js/wren_js.wasm) | lexbor | native | tracy | vault [-Force] [-Profile quick|release] [-Features a,b]", run = builder.run},
 	{name = "vault", about = "test | probe -Server url -Email e [-Code code] [-Helper path] | prepare v | check-release v | sign -Dir d -Version v | pin v | fetch [-Platform p]: the Vault's helper (docs/bitwarden.md, src/md/features/vault-helper-delivery.md; the password: WREN_VAULT_PASSWORD)", run = vaulttool.run},
 	{name = "symbols", about = "-Publish exe [-Store] | -Fingerprint exe", run = deps.run_symbols},

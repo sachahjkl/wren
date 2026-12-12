@@ -1,5 +1,6 @@
 #+build windows
 #module base
+tkbase :: #import "trame:base"
 
 win :: #import "std:sys/windows"
 #import "std:os"
@@ -23,7 +24,7 @@ File_Map :: struct {
 }
 
 file_map :: proc(path: string) -> (m: File_Map, ok: bool) {
-	wpath := win.utf8_to_wstring(path, context.temp_allocator)
+	wpath := tkbase.utf8_to_wstring(path, context.temp_allocator)
 	m.file = win.CreateFileW(wpath, win.GENERIC_READ, win.FILE_SHARE_READ | win.FILE_SHARE_DELETE, nil, win.OPEN_EXISTING, win.FILE_ATTRIBUTE_NORMAL, nil)
 	if m.file == win.INVALID_HANDLE_VALUE { return {}, false }
 	size: win.LARGE_INTEGER

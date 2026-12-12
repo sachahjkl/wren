@@ -117,7 +117,7 @@ new_client :: proc(h: ^Harness, origin: string = "http://a.test") -> ^Client {
 @(private = "file") SCRIBBLED :: 0xFF
 
 @(private = "file")
-scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int) -> ([]byte, memory.Allocator_Error) {
+scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment: int, old_memory: rawptr, old_size: int, loc := #caller_location) -> ([]byte, memory.Allocator_Error) {
 	s := (^Scribble)(data)
 	if old_memory != nil && (mode == .Free || mode == .Resize || mode == .Resize_Non_Zeroed) {
 		if mode == .Free { slice.fill(([^]byte)(old_memory)[:(collections.get(&s.sizes, old_memory) or_else {})], SCRIBBLED) }
@@ -125,7 +125,7 @@ scribble_proc :: proc(data: rawptr, mode: memory.Allocator_Mode, size, alignment
 	}
 	if s.inner.procedure == nil { return nil, .Invalid_Argument }
 	cb := transmute(memory.Allocator_Proc)s.inner.procedure
-	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size)
+	out, err := cb(s.inner.data, mode, size, alignment, old_memory, old_size, loc)
 	if err == .None && raw_data(out) != nil { collections.set(&s.sizes, raw_data(out), len(out)) }
 	return out, err
 }

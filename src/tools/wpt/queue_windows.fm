@@ -1,5 +1,6 @@
 #+build windows
 #module wpt
+tkbase :: #import "trame:base"
 
 #import "std:os"
 win :: #import "std:sys/windows"
@@ -20,7 +21,7 @@ child_process_start :: proc(cmd: []string, stdin, stdout, stderr: os.File) -> (o
 	if si.hStdOutput != nil && si.hStdOutput != win.INVALID_HANDLE_VALUE { win.SetHandleInformation(si.hStdOutput, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT) }
 	if si.hStdError != nil && si.hStdError != win.INVALID_HANDLE_VALUE { win.SetHandleInformation(si.hStdError, win.HANDLE_FLAG_INHERIT, win.HANDLE_FLAG_INHERIT) }
 	pi: win.PROCESS_INFORMATION
-	line := win.utf8_to_wstring(tooling.command_line(cmd, context.temp_allocator), context.temp_allocator)
+	line := tkbase.utf8_to_wstring(tooling.command_line(cmd, context.temp_allocator), context.temp_allocator)
 	if !win.CreateProcessW(nil, line, nil, nil, true, win.CREATE_NO_WINDOW, nil, nil, &si, &pi) {
 		return {}, .IO_Error
 	}

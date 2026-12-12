@@ -27,13 +27,13 @@
 		"system:legacy_stdio_definitions.lib",
 	}
 } else {
-	lexbor_enc :: #foreign { "../../build/lexbor-" + ODIN_OS_STRING + "/liblexbor.a" }   // wrentool build lexbor
+	lexbor_enc :: #foreign { "../../build/lexbor-linux/liblexbor.a" }   // wrentool build lexbor
 }
 
 Lexbor_Decoder :: distinct rawptr
 
 @(default_calling_convention = "c")
-#foreign lexbor_enc {
+#foreign _ {
 	wb_decoder_create :: proc(label: [^]u8, label_len: uint, fatal: i32, ignore_bom: i32) -> Lexbor_Decoder ---
 	wb_decoder_destroy :: proc(d: Lexbor_Decoder) ---
 	wb_decoder_name :: proc(d: Lexbor_Decoder, out: [^]u8, cap: uint) -> uint ---

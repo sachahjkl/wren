@@ -1,5 +1,6 @@
 #+build windows
 #module wren_net
+tkbase :: #import "trame:base"
 
 // The HTTP client's WinHTTP backend (network.backend = winhttp): the session, a request's handles and the status
 // callback that runs WinHTTP's state machine on its own threads. client.odin holds the queues, limits and events both
@@ -19,7 +20,7 @@ WINHTTP_AVAILABLE :: true
 // Opens the WinHTTP session with the client's settings (the user agent, proxy mode, protocols and timeouts).
 @(private)
 winhttp_open :: proc(c: ^Client) -> bool {
-	ua := win.utf8_to_wstring(c.settings.user_agent, context.temp_allocator)
+	ua := tkbase.utf8_to_wstring(c.settings.user_agent, context.temp_allocator)
 	access: win.DWORD = c.settings.proxy == .System ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NO_PROXY
 	c.session = WinHttpOpen(ua, access, nil, nil, WINHTTP_FLAG_ASYNC)
 	if c.session == nil { return false }
@@ -61,7 +62,7 @@ winhttp_close :: proc(h: HINTERNET) { WinHttpCloseHandle(h) }
 
 @(private)
 to_wide :: proc(s: string) -> []u16 {
-	w16 := win.utf8_to_utf16(s, heap())
+	w16 := tkbase.utf8_to_utf16(s, heap())
 	out := (memory.make_slice(u16, len(w16) + 1, heap()) or_else nil)
 	copy(out, w16)
 	memory.free(w16, heap())
@@ -165,7 +166,7 @@ query_wide :: proc(h: HINTERNET, level: win.DWORD) -> string {
 	buf := (memory.make_slice(u16, int(size / 2 + 1), heap()) or_else nil)
 	defer memory.free(buf, heap())
 	if !WinHttpQueryHeaders(h, level, nil, raw_data(buf), &size, nil) { return "" }
-	s, _ := win.utf16_to_utf8(buf[:size / 2], heap())
+	s, _ := tkbase.utf16_to_utf8(buf[:size / 2], heap())
 	return s
 }
 
@@ -230,7 +231,7 @@ status_callback :: proc "system" (h: HINTERNET, ctx: uintptr, status: u32, info:
 		if usize > 0 {
 			ubuf := (memory.make_slice(u16, int(usize / 2 + 1), heap()) or_else nil)
 			if WinHttpQueryOption(h, WINHTTP_OPTION_URL, raw_data(ubuf), &usize) {
-				ev.final_url, _ = win.utf16_to_utf8(ubuf[:usize / 2], heap())
+				ev.final_url, _ = tkbase.utf16_to_utf8(ubuf[:usize / 2], heap())
 			}
 			memory.free(ubuf, heap())
 		}

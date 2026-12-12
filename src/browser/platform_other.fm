@@ -415,7 +415,10 @@ pacer_timer_fire :: proc(timer: rawptr) {}
 // profiler records the phases and the GPU; it has no sampler and no start-up times here.
 
 
-qpc :: proc "contextless" () -> i64 { return i64(time.monotonic_now()) }
+qpc :: proc "contextless" () -> i64 {
+	context = base.process_context()
+	return i64(time.monotonic_now())
+}
 
 qpc_frequency :: proc "contextless" () -> f64 { return 1e9 }
 

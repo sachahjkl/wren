@@ -71,7 +71,10 @@ event_json :: proc(b: ^strings.Builder, re: Rec_Event) {
 	case .Pointer_Down, .Pointer_Move, .Pointer_Up, .Pointer_Cancel, .Drop_Enter, .Drop_Over, .Drop: fmt.write(b, `,"x":{:.1f},"y":{:.1f}`, e.pos.x, e.pos.y)
 	case .None, .Mouse_Leave, .Close, .Activate, .Drop_Leave, .Accessibility, .Frame_Press, .Hotkey, .Notification_Click, .Notification_Action, .Notification_Closed, .Clipboard_Data:
 	}
-	if e.mods != {} { fmt.write(b, `,"mods":{}`, (.Ctrl in e.mods ? 1 : 0) | (.Shift in e.mods ? 2 : 0) | (.Alt in e.mods ? 4 : 0)) }
+	if e.mods != {} {
+		mods := (.Ctrl in e.mods ? 1 : 0) | (.Shift in e.mods ? 2 : 0) | (.Alt in e.mods ? 4 : 0)
+		fmt.write(b, `,"mods":{}`, mods)
+	}
 	strings.builder_write_byte(b, '}')
 }
 

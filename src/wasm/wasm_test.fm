@@ -1106,7 +1106,8 @@ packed_image_shipped_hit_and_fallback_roundtrip :: proc(t: ^testing.T) {
 
 @(test)
 cache_acquire_deduplicates_concurrent_compiles :: proc(t: ^testing.T) {
-	setup(t)
+	// Standard workers have 8 MiB stacks. The browser's default Wasm budget needs a larger host thread.
+	setup(t, tweak = proc(rs: ^Runtime_Settings) { rs.max_stack_bytes = 1 << 20 })
 	defer runtime_destroy()
 	raw := wat(t, MODULE)
 	// Clone into process allocator so worker threads never read the test's temp allocator.
@@ -1138,10 +1139,17 @@ cache_acquire_deduplicates_concurrent_compiles :: proc(t: ^testing.T) {
 			memory.free(err, context.allocator)
 		})
 	}
-	for intrinsics.atomic_load(&sh.ready) < WORKERS { thread.yield() }
+	start := time.monotonic_now()
+	for intrinsics.atomic_load(&sh.ready) < WORKERS && time.monotonic_since(start) < 10 * time.Second { thread.yield() }
+	ready := intrinsics.atomic_load(&sh.ready)
 	intrinsics.atomic_store(&sh.go, true)
-	for th in threads { thread.destroy(th) }
+	for th in threads {
+		if th == nil { continue }
+		thread.join(th)
+		thread.destroy(th)
+	}
 
+	testing.expect_value(t, int(ready), WORKERS)
 	testing.expect_value(t, int(intrinsics.atomic_load(&sh.ok)), WORKERS)
 	st := cache_stats()
 	testing.expect_value(t, st.compiles, 1)

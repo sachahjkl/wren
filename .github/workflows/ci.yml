@@ -47,7 +47,7 @@ jobs:
         run: |
           build/wrentool changelog -Check
           if ($LASTEXITCODE) { exit 1 }
-          formula build --emit-obj --test --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool/changelog -o build/changelog_test.obj
+          formula build --emit obj --test --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool/changelog -o build/changelog_test.obj
           if ($LASTEXITCODE) { exit 1 }
           lld-link build/changelog_test.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/changelog_test.exe
           if ($LASTEXITCODE) { exit 1 }
@@ -97,7 +97,7 @@ jobs:
           WREN_CI_CACHE: ${{ github.event_name == 'pull_request' && '-Cache' || '' }}
           WREN_FORMULA_EXTRA: --define TRAME_ELEVATED_UNRESTRICTED=true   # (the builds test_all makes: see the build step)
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Group ${{ matrix.group }} -Except "^test262" -RunTimeoutSec 2400 %WREN_CI_CACHE%
@@ -211,7 +211,7 @@ jobs:
         shell: cmd
         timeout-minutes: 35
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -Only "AddressSanitizer" -RunTimeoutSec 1800
@@ -250,7 +250,7 @@ jobs:
         shell: cmd
         timeout-minutes: 30
         run: |
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
+          formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.obj || exit /b 1
           lld-link build\test_all.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build\test_all.exe || exit /b 1
           del /q build\test_all.obj
           build\test_all.exe -CI -NoAsan -Only "^test262" -RunTimeoutSec 1560
@@ -315,7 +315,7 @@ jobs:
             set -e
             mkdir -p build
             export VK_DRIVER_FILES="$TRAME_TEST_LAVAPIPE"
-            formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
+            formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/test_all -o build/test_all.o
             cc -no-pie build/test_all.o -lm -ldl -lpthread -o build/test_all
             rm -f build/test_all.o
             ./build/test_all -CI -RunTimeoutSec 1320

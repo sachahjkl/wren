@@ -28,7 +28,7 @@
 		"system:libvcruntime.lib",
 	}
 } else {
-	wren_native_media :: #foreign { "../../build/native-" + ODIN_OS_STRING + "/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
+	wren_native_media :: #foreign { "../../build/native-linux/libwren_native.a", "system:fontconfig", "system:opus", "system:asound", "system:dl", "system:pthread", "system:m" }
 }
 
 @(private)
@@ -41,7 +41,7 @@ Vp9_Picture :: struct {
 }
 
 @(private, default_calling_convention = "c")
-#foreign wren_native_media {
+#foreign _ {
 	wm_vp9_open    :: proc(max_pixels: u64, out: ^rawptr) -> i32 ---
 	wm_vp9_send    :: proc(d: rawptr, data: [^]u8, len: uint, pts: i64) -> i32 ---
 	wm_vp9_get     :: proc(d: rawptr, pic: ^Vp9_Picture) -> i32 ---

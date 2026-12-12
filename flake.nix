@@ -12,7 +12,7 @@
     # (trame docs/toolbox.md, "The flake's toolkit"). Keeping Trame as a flake reuses its prebuilt `formula` and
     # `native` derivations from https://cache.froment.software.
     trame = {
-      url = "github:sachahjkl/trame/7c13cc638f79f46a70c2e94ba411fc1e3b7b1d7b";
+      url = "github:sachahjkl/trame/eabf98cdcf2fe934207477c1fc266f657babe780";
     };
     lexbor = {
       url = "github:lexbor/lexbor/7e278c0188489bfce6b71ced0cc900cbb31e6244";
@@ -183,9 +183,8 @@
       };
       postUnpack = ''
         mkdir -p $sourceRoot/ext/trame/native
-        cp -r ${trameNativeText} $sourceRoot/ext/trame/native/text
-        cp -r ${trameNativeA11y} $sourceRoot/ext/trame/native/a11y
-        chmod -R u+w $sourceRoot/ext/trame
+        ln -s ${trameNativeText} $sourceRoot/ext/trame/native/text
+        ln -s ${trameNativeA11y} $sourceRoot/ext/trame/native/a11y
       '';
       cargoDeps = pkgs.rustPlatform.importCargoLock {
         lockFile = ./native/Cargo.lock;
@@ -241,11 +240,7 @@
           ./src/tools/tooling
         ]);
       };
-      postUnpack = ''
-        mkdir -p $sourceRoot/ext
-        cp -r ${trame} $sourceRoot/ext/trame
-        chmod -R u+w $sourceRoot/ext/trame
-      '';
+      WREN_TOOLKIT = "${trame}";
       nativeBuildInputs = [
         formula
         odin
@@ -263,7 +258,7 @@
       '';
       buildPhase = ''
         runHook preBuild
-        formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
+        formula build --emit obj --collection wb=src --collection trame="$WREN_TOOLKIT/src" --collection vendor="$WREN_TOOLKIT/vendor" src/tools/buildjs -o build/buildjs.o
         cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
         rm -f build/buildjs.o
         ( ulimit -s 65536 && ./build/buildjs )
@@ -288,12 +283,10 @@
         root = ./.;
         fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./wpt ./.github ./build ./ext/trame ./ext/lexbor]));
       };
-      # (the submodules from their inputs, where they go; writable: the build writes into them)
+      WREN_TOOLKIT = "${trame}";
       postUnpack = ''
         mkdir -p $sourceRoot/ext
-        cp -r ${trame} $sourceRoot/ext/trame
-        cp -r ${lexbor} $sourceRoot/ext/lexbor
-        chmod -R u+w $sourceRoot/ext/trame $sourceRoot/ext/lexbor
+        ln -s ${lexbor} $sourceRoot/ext/lexbor
       '';
 
       nativeBuildInputs = [
@@ -335,7 +328,7 @@
 
       buildPhase = ''
         runHook preBuild
-        formula build --emit-obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
+        formula build --emit obj --collection wb=src --collection trame="$WREN_TOOLKIT/src" --collection vendor="$WREN_TOOLKIT/vendor" src/tools/wrentool -o build/wrentool.o
         cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
         rm -f build/wrentool.o
         ./build/wrentool build release

@@ -203,8 +203,8 @@ bf_store :: proc(app: ^App, e: ^Bf_Entry) {
 bf_estimate :: proc(app: ^App, e: ^Bf_Entry) -> int {
 	p := e.page
 	n := page.memory_held(p)
-	n += e.layout.items.count * size_of(e.layout.items[0]) + e.layout.boxes.count * size_of(e.layout.boxes[0])
-	n += e.layout.cold.count * size_of(e.layout.cold[0]) + e.layout.fin.count * size_of(e.layout.fin[0])   // (a box's rare and finishing data)
+	n += e.layout.items.count * size_of(lay.Display_Item) + e.layout.boxes.count * size_of(lay.Box)
+	n += e.layout.cold.count * size_of(lay.Box_Cold) + e.layout.fin.count * size_of(lay.Box_Finish)   // (a box's rare and finishing data)
 	if p.js != nil || p.instances.count > 0 { n += app.hcfg.bf_overhead }
 	return n
 }

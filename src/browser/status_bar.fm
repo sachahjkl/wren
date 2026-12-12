@@ -585,9 +585,9 @@ frame_stats_source :: proc(app: ^App, t: ^Tab) -> (s: Panel_Source) {
 // The panel's sections in `ncols` columns.
 frame_stats_layout :: proc(ncols: int) -> [][]Panel_Section {
 	// (about as many lines in each column: the panel is as tall as its longest)
-	@(static, rodata) three := [][]Panel_Section{{.Frames, .Display, .Style, .Wasm}, {.Gpu_Steps, .Memory}, {.Phases, .Layout, .Compositor, .Build}}
-	@(static, rodata) two := [][]Panel_Section{{.Frames, .Display, .Phases, .Style, .Layout}, {.Compositor, .Gpu_Steps, .Wasm, .Memory, .Build}}
-	@(static, rodata) one := [][]Panel_Section{{.Frames, .Display, .Phases, .Style, .Layout, .Compositor, .Gpu_Steps, .Wasm, .Memory, .Build}}
+	three :: [][]Panel_Section{{.Frames, .Display, .Style, .Wasm}, {.Gpu_Steps, .Memory}, {.Phases, .Layout, .Compositor, .Build}}
+	two :: [][]Panel_Section{{.Frames, .Display, .Phases, .Style, .Layout}, {.Compositor, .Gpu_Steps, .Wasm, .Memory, .Build}}
+	one :: [][]Panel_Section{{.Frames, .Display, .Phases, .Style, .Layout, .Compositor, .Gpu_Steps, .Wasm, .Memory, .Build}}
 	switch ncols {
 	case 3: return three
 	case 2: return two

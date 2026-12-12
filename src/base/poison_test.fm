@@ -115,14 +115,14 @@ a_removed_pool_slot_is_poison :: proc(t: ^testing.T) {
 #if target.OS == .Windows {
 	libc :: #foreign "system:libucrt.lib"
 	@(private = "file", default_calling_convention = "c")
-	#foreign libc {
+	#foreign _ {
 		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
 		@(link_name = "free")   c_free :: proc "c" (p: rawptr) ---
 	}
 } else {
 	libc :: #foreign "system:c"
 	@(private = "file", default_calling_convention = "c")
-	#foreign libc {
+	#foreign _ {
 		@(link_name = "malloc") c_malloc :: proc "c" (size: uint) -> rawptr ---
 		@(link_name = "dlsym")  c_dlsym :: proc "c" (handle: rawptr, sym: cstring) -> rawptr ---
 	}

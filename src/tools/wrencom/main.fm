@@ -1,5 +1,6 @@
 #+build windows
 #module wrencom
+tkbase :: #import "trame:base"
 
 #import "std:text/strconv"
 #import "std:strings"
@@ -78,19 +79,19 @@ run :: proc() -> int {
 	buf: [win.MAX_PATH_WIDE]u16
 	n := win.GetModuleFileNameW(nil, win.wstring(raw_data(buf[:])), win.DWORD(len(buf)))
 	if n == 0 || int(n) >= len(buf) { fail("cannot tell where it is"); return EXIT_NOT_FOUND }
-	self, _ := win.utf16_to_utf8(buf[:n], context.temp_allocator)
+	self, _ := tkbase.utf16_to_utf8(buf[:n], context.temp_allocator)
 	target, ok := target_of(self)
 	if !ok {
 		fail((strings.concatenate([]string{self, " would start itself: this program must be named wren.com, beside wren.exe, and cmd.exe then prefers it to wren.exe when `wren` is typed."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
 	}
-	if win.GetFileAttributesW(win.utf8_to_wstring(target, context.temp_allocator)) == win.INVALID_FILE_ATTRIBUTES {
+	if win.GetFileAttributesW(tkbase.utf8_to_wstring(target, context.temp_allocator)) == win.INVALID_FILE_ATTRIBUTES {
 		fail((strings.concatenate([]string{"there is no ", target, " beside it."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_FOUND
 	}
 
 	plan := decide(command_line_args())
-	line := win.utf8_to_wstring(command_line(target, plan.args), context.temp_allocator)
+	line := tkbase.utf8_to_wstring(command_line(target, plan.args), context.temp_allocator)
 	si := win.STARTUPINFOW{cb = size_of(win.STARTUPINFOW)}
 	pi: win.PROCESS_INFORMATION
 	inherit := win.BOOL(false)
@@ -116,7 +117,7 @@ run :: proc() -> int {
 		inherit = true
 	}
 
-	if !win.CreateProcessW(win.utf8_to_wstring(target, context.temp_allocator), line, nil, nil, inherit, 0, nil, nil, &si, &pi) {
+	if !win.CreateProcessW(tkbase.utf8_to_wstring(target, context.temp_allocator), line, nil, nil, inherit, 0, nil, nil, &si, &pi) {
 		buf: [len("4294967295")]u8
 		fail((strings.concatenate([]string{"cannot start ", target, " (error ", (strconv.format_u64(buf[:], u64(win.GetLastError()), 10) or_else ""), ")."}, context.temp_allocator) or_else ""))
 		return EXIT_NOT_RUNNABLE
@@ -149,7 +150,7 @@ command_line_args :: proc() -> []string {
 	defer win.LocalFree(rawptr(argv))
 	out := (memory.make_slice(string, int(argc) - 1, context.temp_allocator) or_else nil)
 	for i in 1 ..< int(argc) {
-		s, err := win.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
+		s, err := tkbase.wstring_to_utf8(win.wstring(argv[i]), -1, context.temp_allocator)
 		out[i - 1] = err == nil ? s : ""
 	}
 	return out

@@ -1,10 +1,9 @@
 #+build windows
 #module vault
 
-#import "std:memory"
+tkbase :: #import "trame:base"
 #import "std:os"
 #import "std:strings"
-#import "std:text/unicode"
 win :: #import "std:sys/windows"
 
 @(private = "file") NORMAL_PRIORITY_CLASS :: u32(0x00000020)
@@ -34,9 +33,8 @@ helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, er
 
 	program := (strings.replace_all(path, "/", `\`, context.temp_allocator) or_else path)
 	line := (strings.concatenate([]string{`"`, program, `"`}, context.temp_allocator) or_else "")
-	wide_buf, _ := memory.make_slice(u16, len(line) + 2, context.temp_allocator)
-	n, _ := unicode.utf16_encode_string(wide_buf[:len(wide_buf) - 1], line)
-	wide_buf[n] = 0
+	command := tkbase.utf8_to_wstring(line)
+	if command == nil { return {}, .IO_Error }
 
 	si := win.Startup_Info_W{
 		cb         = u32(size_of(win.Startup_Info_W)),
@@ -46,7 +44,7 @@ helper_start :: proc(path: string, stdin, stdout: os.File) -> (p: os.Process, er
 		std_error  = null_ok ? null_h : nil,
 	}
 	pi: win.Process_Information
-	if !win.process_create(nil, win.LPWSTR(raw_data(wide_buf)), true,
+	if !win.process_create(nil, command, true,
 		win.CREATE_NO_WINDOW | win.CREATE_UNICODE_ENVIRONMENT | NORMAL_PRIORITY_CLASS, &si, &pi, nil, nil) {
 		return {}, .IO_Error
 	}

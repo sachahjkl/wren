@@ -90,7 +90,7 @@ runs:
       shell: pwsh
       run: |
         New-Item -ItemType Directory -Force build | Out-Null
-        formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.obj
+        formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.obj
         if ($LASTEXITCODE) { exit 1 }
         lld-link build/wrentool.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib ntdll.lib dbghelp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/wrentool.exe
         if ($LASTEXITCODE) { exit 1 }
@@ -104,10 +104,10 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: |
-          ext/trame/build/D3D12
-          ext/trame/build/d3d10warp.dll
-          ext/trame/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
+          build/D3D12
+          build/d3d10warp.dll
+          build/LICENSE-WARP.txt
+        key: d3d12-v2-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
 
     - name: Restore Noto Color Emoji
       id: emoji
@@ -286,7 +286,7 @@ runs:
         build/wrentool.exe fetch wasmtime
         if ($LASTEXITCODE) { exit 1 }
         if ('${{ inputs.need-d3d12 }}' -eq 'true' -and '${{ steps.d3d12.outputs.cache-hit }}' -ne 'true') {
-          build/wrentool.exe fetch d3d12
+          build/wrentool.exe fetch d3d12 -Debug
           if ($LASTEXITCODE) { exit 1 }
         }
         if ('${{ steps.emoji.outputs.cache-hit }}' -ne 'true') {
@@ -302,7 +302,7 @@ runs:
           if ($LASTEXITCODE) { exit 1 }
         }
         if ('${{ steps.js.outputs.cache-hit }}' -ne 'true') {
-          formula build --emit-obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.obj
+          formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.obj
           if ($LASTEXITCODE) { exit 1 }
           lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
           if ($LASTEXITCODE) { exit 1 }
@@ -317,10 +317,10 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: |
-          ext/trame/build/D3D12
-          ext/trame/build/d3d10warp.dll
-          ext/trame/build/LICENSE-WARP.txt
-        key: d3d12-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
+          build/D3D12
+          build/d3d10warp.dll
+          build/LICENSE-WARP.txt
+        key: d3d12-v2-${{ hashFiles('ext/trame/tools/trame/d3d12_runtime.fm') }}
 
     - name: Save Noto Color Emoji cache
       if: steps.emoji.outputs.cache-hit != 'true'
