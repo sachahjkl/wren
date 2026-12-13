@@ -83,6 +83,7 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [features/js-cost.md](features/js-cost.md): the cost gate of the engine: the Wasm instructions of cost.js's cases and of whole Octane benchmarks, interpreted, against limits; how a run is counted, what makes the count exact, what is left out, how to change a limit.
 - [features/js-engine.md](features/js-engine.md): why the JavaScript engine is the toolkit's `trame:js`, and what Wren keeps around it (Wasmtime, glue, bindings, the Wasm test262).
 - [features/keys.md](features/keys.md): how Wren connects the toolkit's keymap, and the command that opens a page in a new tab.
+- [features/tab-drag.md](features/tab-drag.md): tab ownership, Wayland previews and drop targets.
 - [features/licence.md](features/licence.md): Wren's licence as the toolkit's Licence page and card, what Wren gives it, and the HTML card with its CSS shaders that it replaces.
 - [features/network-detail-fold.md](features/network-detail-fold.md): the developer tools' Network detail beside the table as the toolkit's foldable side panel: the table's least, the share kept, the fold saved, what the rail shows.
 - [features/profile.md](features/profile.md): where the profile lives, and its move to `FromentSoftware/Wren`.

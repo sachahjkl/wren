@@ -442,27 +442,7 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.windows.count, 3)
 	testing.expect_value(t, src.tabs.count, 1)
 
-	// 6. End-to-end fallback tab_drag_system via offscreen window + drag_script:
-	// drag_carry_supported is false on offscreen; scripted drop on src's tab bar reorders cleanly with 0 leaks.
-	off := platform.open_window_offscreen("tab_drag_script", {800, 600})
-	if testing.expect(t, off != nil, "offscreen window opens") {
-		defer platform.destroy_window(off)
-		testing.expect(t, !platform.drag_carry_supported(off), "offscreen uses fallback path")
-		w_off := Browser_Window{id = 54, win = off, zone = row_zone(2)}
-		defer collections.destroy(&w_off.tabs)
-		ta := tab_new_bare(app, &w_off, url = "https://a.example/")
-		tb := tab_new_bare(app, &w_off, url = "https://b.example/")
-		collections.append(&app.windows, &w_off)
-		app.active = &w_off
-		platform.drag_script(off, []platform.Drag_Step{{pos = {280, 10}}, {pos = {280, 10}}})
-		tab_drag_system(app, &w_off, ta)
-		testing.expect(t, !app.tab_drag.active, "tab_drag resets after scripted system drag")
-		testing.expect(t, w_off.tabs.data[0] == tb && w_off.tabs.data[1] == ta, "scripted drop on own bar reorders tab")
-		(collections.pop(&app.windows) or_else {})
-		app.active = &src
-	}
-
-	// 7. Cross-window queued drop of a carried window onto another window's page area vs tab bar:
+	// 6. Cross-window queued drop of a carried window onto another window's page area vs tab bar:
 	// On page area: carried window stays open and takes focus (no spurious tab_detach).
 	// On tab bar: carried tab re-attaches into target window and empty carried window closes.
 	off_other := platform.open_window_offscreen("tab_drag_other", {800, 600})
@@ -505,6 +485,96 @@ wayland_carry_teardown_single_tab_and_fallback :: proc(t: ^testing.T) {
 			testing.expect(t, other.tabs.count == 2 && other.tabs.data[0] == t_made && app.front == &other, "carried tab re-attached into other window")
 		}
 	}
+}
+
+@(test)
+tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
+	app := test_app(t)
+	app_fonts_init(app)
+	ok: bool
+	app.ui_font, ok = font.load_embedded(&app.fonts, font.FALLBACK_UI_DATA)
+	if !testing.expect(t, ok) { return }
+	app.chrome_pal = {bg = 0x182028ff, text = 0xf0f0f0ff}
+	win := platform.Window{dpi_scale = 1}
+	src := Browser_Window{win = &win, zone = row_zone(4)}
+	row := tab_drag_icon(app, &src, "Wren", context.allocator)
+	defer memory.free(row.rgba, context.allocator)
+	other := tab_drag_icon(app, &src, "Notes", context.allocator)
+	defer memory.free(other.rgba, context.allocator)
+	testing.expect(t, platform.drag_image_valid(row) && row.size == [2]int{130, 46})
+	testing.expect(t, row.rgba[3] == 0 && row.rgba[(23 * row.size.x + 110) * 4] == 0x18)
+	ink, changed := 0, 0
+	for y in 10 ..< 36 {
+		for x in 10 ..< 100 {
+			at := (y * row.size.x + x) * 4
+			if row.rgba[at] > 180 { ink += 1 }
+			if row.rgba[at] != other.rgba[at] { changed += 1 }
+		}
+	}
+	testing.expect(t, ink > 10 && changed > 10, "the preview renders the actual title")
+	win.dpi_scale = 2
+	app.chrome_pal = {bg = 0xfefefeff, text = 0x101010ff}
+	src.zone = {valid = true, vertical = true, rect = {{0, 0}, {600, 1800}}, pitch = 64}
+	side := tab_drag_icon(app, &src, "A long title that needs an ellipsis in a sidebar", context.allocator)
+	defer memory.free(side.rgba, context.allocator)
+	testing.expect(t, platform.drag_image_valid(side) && side.size == [2]int{500, 84})
+	testing.expect(t, side.rgba[(42 * side.size.x + 15) * 4] == 0xfe)
+	testing.expect(t, row.offset.y == -18 && side.offset.y == -32)
+}
+
+@(test)
+tab_drag_reorder_detach_and_return_keeps_page :: proc(t: ^testing.T) {
+	app := test_app(t)
+	a := platform.open_window_offscreen("bar", {800, 600})
+	if !testing.expect(t, a != nil) { return }
+	defer platform.destroy_window(a)
+	b := platform.open_window_offscreen("detached", {800, 600})
+	if !testing.expect(t, b != nil) { return }
+	defer platform.destroy_window(b)
+	src := Browser_Window{id = 54, win = a, zone = row_zone(2)}
+	detached := Browser_Window{id = 55, win = b, zone = row_zone(1)}
+	collections.append_slice(&app.windows, []^Browser_Window{&src, &detached})
+	app.active, app.front = &src, &src
+	defer {
+		app.active, app.front = nil, nil
+		collections.destroy(&src.tabs)
+		collections.destroy(&detached.tabs)
+		collections.destroy(&app.windows)
+		app.windows = nil
+	}
+	app.page_settings = page.settings_default()
+	defer page.settings_destroy(&app.page_settings)
+	app.process = base.scope_make("tab-drag", nil)
+	tab := tab_new(app)
+	defer {
+		tab_free(app, tab)
+		base.scope_close(app.process)
+		page.frames_shutdown()
+	}
+	nav_fresh(tab, .Web)
+	p := page.page_create(&app.loop, &app.loader, &app.page_settings, tab.nav, "https://example.test/a")
+	tab.page = p
+	page.navigable_attach(tab.top, p)
+	other := tab_new_bare(app, &src)
+	platform.drag_script(a, []platform.Drag_Step{{pos = {280, 10}}, {pos = {280, 10}}})
+	tab_drag_system(app, &src, tab)
+	testing.expect(t, !app.tab_drag.active && src.tabs.data[0] == other && src.tabs.data[1] == tab)
+	handler, _ := platform.drop_sync_get(b)
+	testing.expect(t, handler == nil && !platform.drop_target_enabled(b))
+	testing.expect(t, tab_move(app, tab, &detached))
+	src.zone = row_zone(1)
+	app.active = &detached
+	app.tab_drag = {active = true, system = true, tab = tab.id, window = detached.id, source = detached.id}
+	testing.expect(t, tab_drop_sync(app, b, {kind = .Drop_Enter, pos = {120, 10}}) == nil)
+	testing.expect(t, tab_drop_sync(app, a, {kind = .Drop_Enter, pos = {120, 10}}) != nil && src.dropping)
+	tab_drag_carry_frame(app)
+	testing.expect(t, app.tab_drag.painted == src.id && app.active == &detached)
+	testing.expect(t, tab_drop_sync(app, a, {kind = .Drop_Over, pos = {120, 200}}) == nil && !src.dropping)
+	tab_drag_carry_frame(app)
+	testing.expect(t, app.tab_drag.painted == 0)
+	testing.expect(t, tab_drop_sync(app, a, {kind = .Drop, pos = {120, 10}}) != nil)
+	testing.expect(t, detached.closing && src.tabs.data[0] == tab && tab.page == p && app.front == &src)
+	tab_drag_end(app)
 }
 
 // tab groups test
