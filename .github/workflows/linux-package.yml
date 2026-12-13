@@ -1,8 +1,7 @@
 name: Linux package
 
 # The Linux release file (wrentool package), built and started on a machine with nothing of Wren's on it. The release workflow calls
-# this; run it by hand (Actions, or gh workflow run linux-package.yml) to check a commit before tagging it. The engine's image (wren_js.wasm)
-# is portable: the first job makes it for the second.
+# this; run it by hand (Actions, or gh workflow run linux-package.yml) to check a commit before tagging it.
 on:
   workflow_dispatch:
   workflow_call:
@@ -16,55 +15,14 @@ permissions:
   id-token: write
 
 jobs:
-  js-image:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: ./.github/actions/setup
-        with:
-          need-d3d12: 'false'
-          need-testserver: 'false'
-      - name: The JavaScript engine's image
-        run: |
-          if (-not (Test-Path build/js/wren_js.wasm)) {
-            formula build --emit obj --target windows --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.obj
-            if ($LASTEXITCODE) { exit 1 }
-            lld-link build/buildjs.obj kernel32.lib user32.lib advapi32.lib shell32.lib ws2_32.lib bcrypt.lib ole32.lib winhttp.lib psapi.lib /SUBSYSTEM:CONSOLE /OUT:build/buildjs.exe
-            if ($LASTEXITCODE) { exit 1 }
-            Remove-Item -Force -ErrorAction SilentlyContinue build/buildjs.obj
-            build/buildjs.exe
-            if ($LASTEXITCODE) { exit 1 }
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wren-js-image
-          path: build/js/wren_js.wasm
-          if-no-files-found: error
-          retention-days: 3
-
   package:
-    needs: js-image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: wren-js-image
-          path: build/js
-
       - uses: ./.github/actions/setup-linux
-        with:
-          native-profile: release
 
       - name: Release build
         run: nix develop --command ./build/wrentool build release

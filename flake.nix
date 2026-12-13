@@ -179,7 +179,7 @@
       name = "wren-native";
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.unions [./native ./.cargo/config.toml];
+        fileset = lib.fileset.unions [(lib.fileset.difference ./native ./native/js) ./.cargo/config.toml];
       };
       postUnpack = ''
         mkdir -p $sourceRoot/ext/trame/native
@@ -275,13 +275,55 @@
       '';
     };
 
-    # The browser, built from this tree as the release is: wrentool build release, reusing wrenNative and wrenJsEngine.
+    wrenTool = pkgs.stdenv.mkDerivation {
+      name = "wrentool";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [./src ./vault.version];
+      };
+      nativeBuildInputs = [formula];
+      buildPhase = ''
+        formula build --emit obj --collection wb=src --collection trame=${trame}/src --collection vendor=${trame}/vendor src/tools/wrentool -o wrentool.o
+        cc -no-pie wrentool.o -lm -ldl -lpthread -o wrentool
+      '';
+      installPhase = ''
+        install -Dm755 wrentool "$out/bin/wrentool"
+      '';
+    };
+
+    wrenLexbor = pkgs.stdenv.mkDerivation {
+      name = "wren-lexbor";
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [./src/shim ./src/tools/wrentool/deps/lexbor.fm];
+      };
+      nativeBuildInputs = [wrenTool pkgs.clang];
+      WREN_LEXBOR_COMMIT = lexbor.rev;
+      buildPhase = ''
+        mkdir -p ext
+        ln -s ${lexbor} ext/lexbor
+        WREN_REPO="$PWD" CC=clang wrentool build lexbor
+      '';
+      installPhase = ''
+        mkdir -p "$out"
+        cp build/lexbor-linux/{liblexbor.a,STAMP} "$out/"
+      '';
+    };
+
+    wrenDeps = pkgs.runCommand "wren-dependencies" {} ''
+      mkdir -p "$out/native-linux"
+      ln -s ${wrenNative}/libwren_native.a "$out/native-linux/libwren_native.a"
+      ln -s ${wrenJsEngine} "$out/js"
+      ln -s ${wrenLexbor} "$out/lexbor-linux"
+      ln -s ${wrenTool}/bin/wrentool "$out/wrentool"
+    '';
+
     wren = pkgs.stdenv.mkDerivation {
       pname = "wren";
       inherit version;
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./wpt ./.github ./build ./ext/trame ./ext/lexbor]));
+        fileset = lib.fileset.difference ./. (lib.fileset.unions (map lib.fileset.maybeMissing [./site ./wpt ./.github ./build ./build.bat ./ext/trame ./ext/lexbor]));
       };
       WREN_TOOLKIT = "${trame}";
       postUnpack = ''
@@ -308,6 +350,7 @@
       WREN_KEEP_SYMBOLS = "1";
       # libwren_native.a comes from wrenNative above (input-addressed by Nix)
       WREN_PREBUILT_NATIVE = "1";
+      WREN_LEXBOR_COMMIT = lexbor.rev;
       TRAME_NATIVE_PREBUILT = "${trameNative}";
       # linking static archives outside the store requires relaxing the linker wrapper purity check
       NIX_ENFORCE_PURITY = 0;
@@ -318,19 +361,15 @@
       configurePhase = ''
         runHook preConfigure
         export HOME="$TMPDIR"
-        mkdir -p build/tmp build/wasmtime build/native-linux build/js
+        mkdir -p build/tmp build/wasmtime
         cp native/wasmtime_capi/LICENSE build/wasmtime/LICENSE
-        cp ${wrenNative}/libwren_native.a build/native-linux/libwren_native.a
-        cp ${wrenJsEngine}/* build/js/
-        chmod u+w build/native-linux/libwren_native.a build/js/*
+        cp -RL ${wrenDeps}/. build/
+        chmod -R u+w build
         runHook postConfigure
       '';
 
       buildPhase = ''
         runHook preBuild
-        formula build --emit obj --collection wb=src --collection trame="$WREN_TOOLKIT/src" --collection vendor="$WREN_TOOLKIT/vendor" src/tools/wrentool -o build/wrentool.o
-        cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
-        rm -f build/wrentool.o
         ./build/wrentool build release
         runHook postBuild
       '';
@@ -379,6 +418,7 @@
       trame-native = trameNative;
       wren-native = wrenNative;
       wren-js = wrenJsEngine;
+      wren-deps = wrenDeps;
       default = wren;
     };
 

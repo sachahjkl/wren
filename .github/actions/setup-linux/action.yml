@@ -1,147 +1,15 @@
-name: Set up the Wren toolchain on Linux
-description: >-
-  Installs Nix with the project binary cache (https://cache.froment.software), builds wrentool inside `nix develop` with Formula,
-  computes exact dependency stamps, and restores or builds cached native libraries (Lexbor, Wren's Rust library) and the JavaScript engine.
-  Every cache is saved immediately after building so a later test failure never discards newly built dependencies.
-
-inputs:
-  native-profile:
-    description: 'Cargo profile: quick for tests, release for the library shipped with the browser.'
-    default: quick
-
+name: Set up Wren on Linux
+description: Use the same Nix dependencies as the installed browser and the portable package.
 runs:
   using: composite
   steps:
-    - uses: DeterminateSystems/nix-installer-action@v16
-    - uses: Mic92/niks3-action@v1
-      with:
-        server-url: https://cache.froment.software
-
-    - name: Build wrentool and compute exact dependency stamps
-      id: stamps
+    - uses: sachahjkl/deployment-actions/.github/actions/setup-nix@v6.2.0
+    - name: Stage the Nix dependencies
       shell: bash
       run: |
-        nix develop --command sh -c '
-          set -e
-          mkdir -p build
-          formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
-          cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
-          rm -f build/wrentool.o
-          ./build/wrentool stamp -Profile ${{ inputs.native-profile }} -Features text >> "$GITHUB_OUTPUT"
-        '
-
-    - name: Restore Rust library (libwren_native.a)
-      id: native-lib
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          build/native-linux/libwren_native.a
-          build/native-linux/STAMP
-        key: native-linux-lib-v2-rust1.99.1-${{ steps.stamps.outputs.native }}
-
-    - name: Restore Lexbor
-      id: lexbor
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          build/lexbor-linux/liblexbor.a
-          build/lexbor-linux/STAMP
-        key: linux-lexbor-v2-${{ steps.stamps.outputs.lexbor }}
-
-    - name: Restore JavaScript engine
-      id: js
-      if: inputs.native-profile == 'quick'
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          build/js/wren_js.wasm
-          build/js/wren_js_named.wasm
-          build/js/wren_js_raw.wasm
-          build/js/wren_js.wasmz
-          build/js/wren_js.code
-          build/js/STAMP
-        key: linux-js-v4-${{ steps.stamps.outputs.js }}
-
-    - name: Restore Cargo target and registry
-      id: native-cargo
-      if: inputs.native-profile == 'quick' && steps.native-lib.outputs.cache-hit != 'true'
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          build/native-linux/target/quick/deps
-          build/native-linux/target/quick/build
-          build/native-linux/target/quick/.fingerprint
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          ~/.cargo/registry/src
-        key: native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
-        restore-keys: |
-          native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
-          native-linux-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-
-
-    - name: Build missing native libraries and JavaScript engine
-      shell: bash
-      run: |
-        nix develop --command bash -euo pipefail -c '
-          ./build/wrentool fetch wasmtime
-          if [ "${{ steps.lexbor.outputs.cache-hit }}" != "true" ]; then
-            CC=clang ./build/wrentool build lexbor
-          fi
-          if [ "${{ steps.native-lib.outputs.cache-hit }}" != "true" ]; then
-            ./build/wrentool build native -Profile ${{ inputs.native-profile }} -Features text
-          fi
-          if [ "${{ inputs.native-profile }}" = quick ] && [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
-            formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
-            cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
-            rm -f build/buildjs.o
-            ( ulimit -s 65536 && ./build/buildjs )
-          fi
-        '
-
-    - name: Save Lexbor cache
-      if: steps.lexbor.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@v4
-      with:
-        path: |
-          build/lexbor-linux/liblexbor.a
-          build/lexbor-linux/STAMP
-        key: linux-lexbor-v2-${{ steps.stamps.outputs.lexbor }}
-
-    - name: Save Rust library cache
-      if: steps.native-lib.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@v4
-      with:
-        path: |
-          build/native-linux/libwren_native.a
-          build/native-linux/STAMP
-        key: native-linux-lib-v2-rust1.99.1-${{ steps.stamps.outputs.native }}
-
-    - name: Save Cargo target and registry cache
-      if: inputs.native-profile == 'quick' && steps.native-lib.outputs.cache-hit != 'true' && steps.native-cargo.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@v4
-      with:
-        path: |
-          build/native-linux/target/quick/deps
-          build/native-linux/target/quick/build
-          build/native-linux/target/quick/.fingerprint
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          ~/.cargo/registry/src
-        key: native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
-
-    - name: Save JavaScript engine cache
-      if: inputs.native-profile == 'quick' && steps.js.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@v4
-      with:
-        path: |
-          build/js/wren_js.wasm
-          build/js/wren_js_named.wasm
-          build/js/wren_js_raw.wasm
-          build/js/wren_js.wasmz
-          build/js/wren_js.code
-          build/js/STAMP
-        key: linux-js-v4-${{ steps.stamps.outputs.js }}
+        deps=$(nix build --no-link --print-out-paths .#wren-deps)
+        mkdir -p build
+        cp -RL "$deps/." build/
+        chmod -R u+w build
+        ./build/wrentool fetch wasmtime
+        echo "WREN_PREBUILT_NATIVE=1" >> "$GITHUB_ENV"

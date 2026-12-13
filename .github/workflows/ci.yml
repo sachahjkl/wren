@@ -290,8 +290,22 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # Formula check for Linux and unit tests inside the flake's devShell (`nix develop`).
+  # On a cold cache, one runner builds the dependencies before the Linux jobs fan out.
+  linux-deps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sachahjkl/deployment-actions/.github/actions/setup-nix@v6.2.0
+      - run: nix build --no-link --print-out-paths .#wren-deps
+
+  nix-package:
+    needs: linux-deps
+    if: github.event_name == 'push'
+    uses: sachahjkl/deployment-actions/.github/workflows/nix-package.yml@v6.2.0
+
   linux:
+    needs: linux-deps
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -348,6 +362,7 @@ jobs:
   # The check build on Linux (free and realloc of the whole program poison and keep what is freed, src/base/poison_linux.fm) and the pages
   # of this repository visited on it, no network: sharded across 4 runners so the sweep wall clock stays under ~6 minutes instead of 23 minutes.
   linux-sweep:
+    needs: linux-deps
     name: linux-sweep (${{ matrix.shard }}/4)
     strategy:
       fail-fast: false
@@ -362,9 +377,9 @@ jobs:
 
       - uses: ./.github/actions/setup-linux
 
-      - name: The check build (./build.sh check)
+      - name: The check build
         timeout-minutes: 20
-        run: nix develop --command ./build.sh check
+        run: nix develop --command ./build/wrentool build check
 
       - name: Local pages with freed memory poisoned (wrentool sweep shard ${{ matrix.shard }}/4)
         timeout-minutes: 20
