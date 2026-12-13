@@ -62,23 +62,12 @@ jobs:
           name: wren-js-image
           path: build/js
 
-      - uses: DeterminateSystems/nix-installer-action@v16
-      - uses: Mic92/niks3-action@v1
+      - uses: ./.github/actions/setup-linux
         with:
-          server-url: https://cache.froment.software
+          native-profile: release
 
-      - name: Native libraries and release build
-        run: |
-          nix develop --command sh -c '
-            set -e
-            mkdir -p build
-            formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
-            cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
-            rm -f build/wrentool.o
-            ./build/wrentool fetch wasmtime
-            CC=clang ./build/wrentool build lexbor
-            ./build.sh release
-          '
+      - name: Release build
+        run: nix develop --command ./build/wrentool build release
 
       # (it puts the pinned wren-vault beside wren, fetched from its release and checked against vault.version: src/md/features/vault-helper-delivery.md)
       - name: Package

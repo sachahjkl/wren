@@ -92,5 +92,5 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
 - [infrastructure/embed.md](infrastructure/embed.md): the Layer 7 headless browser runtime (`src/embed`: `embed.World`, `Process_Share`, canonical init and reverse teardown shared by all embedders).
 - [infrastructure/frame-causes.md](infrastructure/frame-causes.md): typed `Frame_Cause` invalidation, unified errands, automatic `.Layout` follow-up on UI layout/scroll changes, and `window_at_rest`.
 - [infrastructure/media-player-lifetime.md](infrastructure/media-player-lifetime.md): why closing a page never waits for a media player's threads: the player and its track stores by reference count, the callbacks cut under a lock, `players_settle` at the process's end, and what was refused.
-- [infrastructure/native-cache.md](infrastructure/native-cache.md): sharing the Windows release library across tags.
+- [infrastructure/native-cache.md](infrastructure/native-cache.md): sharing release libraries across tags.
 - [infrastructure/profile-stores.md](infrastructure/profile-stores.md): the leaf profile stores package (`src/profile`: `Store_Host`, bookmarks, closed tabs, search engines, global history) with zero `browser` or `toolkit:ui` dependency.

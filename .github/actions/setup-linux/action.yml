@@ -4,6 +4,11 @@ description: >-
   computes exact dependency stamps, and restores or builds cached native libraries (Lexbor, Wren's Rust library) and the JavaScript engine.
   Every cache is saved immediately after building so a later test failure never discards newly built dependencies.
 
+inputs:
+  native-profile:
+    description: 'Cargo profile: quick for tests, release for the library shipped with the browser.'
+    default: quick
+
 runs:
   using: composite
   steps:
@@ -22,7 +27,7 @@ runs:
           formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/wrentool -o build/wrentool.o
           cc -no-pie build/wrentool.o -lm -ldl -lpthread -o build/wrentool
           rm -f build/wrentool.o
-          ./build/wrentool stamp -Profile quick -Features text >> "$GITHUB_OUTPUT"
+          ./build/wrentool stamp -Profile ${{ inputs.native-profile }} -Features text >> "$GITHUB_OUTPUT"
         '
 
     - name: Restore Rust library (libwren_native.a)
@@ -45,6 +50,7 @@ runs:
 
     - name: Restore JavaScript engine
       id: js
+      if: inputs.native-profile == 'quick'
       uses: actions/cache/restore@v4
       with:
         path: |
@@ -58,7 +64,7 @@ runs:
 
     - name: Restore Cargo target and registry
       id: native-cargo
-      if: steps.native-lib.outputs.cache-hit != 'true'
+      if: inputs.native-profile == 'quick' && steps.native-lib.outputs.cache-hit != 'true'
       uses: actions/cache/restore@v4
       with:
         path: |
@@ -82,9 +88,9 @@ runs:
             CC=clang ./build/wrentool build lexbor
           fi
           if [ "${{ steps.native-lib.outputs.cache-hit }}" != "true" ]; then
-            ./build/wrentool build native -Profile quick -Features text
+            ./build/wrentool build native -Profile ${{ inputs.native-profile }} -Features text
           fi
-          if [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ inputs.native-profile }}" = quick ] && [ "${{ steps.js.outputs.cache-hit }}" != "true" ]; then
             formula build --emit obj --collection wb=src --collection trame=ext/trame/src --collection vendor=ext/trame/vendor src/tools/buildjs -o build/buildjs.o
             cc -no-pie build/buildjs.o -lm -ldl -lpthread -o build/buildjs
             rm -f build/buildjs.o
@@ -113,7 +119,7 @@ runs:
         key: native-linux-lib-v2-rust1.99.1-${{ steps.stamps.outputs.native }}
 
     - name: Save Cargo target and registry cache
-      if: steps.native-lib.outputs.cache-hit != 'true' && steps.native-cargo.outputs.cache-hit != 'true'
+      if: inputs.native-profile == 'quick' && steps.native-lib.outputs.cache-hit != 'true' && steps.native-cargo.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
@@ -127,7 +133,7 @@ runs:
         key: native-linux-cargo-v2-rust1.99.1-${{ hashFiles('native/Cargo.lock') }}-${{ steps.stamps.outputs.native }}
 
     - name: Save JavaScript engine cache
-      if: steps.js.outputs.cache-hit != 'true'
+      if: inputs.native-profile == 'quick' && steps.js.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
