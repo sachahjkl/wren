@@ -10,6 +10,12 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-13
+
+### Fixed
+- **Dragging tabs on Wayland** now shows the insertion point in other windows.
+If the compositor cannot carry a window, a compact tab follows the pointer.
+
 ## [0.17.0] - 2026-12-13
 
 ### Added
@@ -1823,7 +1829,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/sachahjkl/wren/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/sachahjkl/wren/compare/v0.16.2...v0.17.0
 [0.16.2]: https://github.com/sachahjkl/wren/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/sachahjkl/wren/compare/v0.16.0...v0.16.1
