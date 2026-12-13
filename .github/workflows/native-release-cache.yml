@@ -1,0 +1,37 @@
+name: Windows release library
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/native-release-cache.yml'
+      - '.github/actions/setup/action.yml'
+      - '.cargo/config.toml'
+      - 'ext/trame'
+      - 'native/**'
+      - '!native/js/**'
+      - 'src/tools/wrentool/deps/native.fm'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: github.ref == 'refs/heads/master'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          native-profile: release
+          need-d3d12: 'false'
+          need-testserver: 'false'
