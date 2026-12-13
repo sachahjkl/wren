@@ -171,6 +171,11 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 		total += lead * 2
 	}
 	items := collections.to_slice(&own.sidebar.items)
+	source_gap := tab_source_gap(wnd)
+	if source_gap >= 0 {
+		for &it in items { if it.y >= source_gap - 0.5 { it.y += rh } }
+		total += rh
+	}
 	if app.active != nil { app.active.zone = {rect = area.rect, vertical = true, offset = area.view_off.y, pitch = rh, n = n, valid = true} }
 	view_h := area.size.y > 0 ? area.size.y : f32(active_window(app).win.size.y)
 	limit := max(total - view_h, 0)
@@ -218,7 +223,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 
 	drag_y: f32 = -1
 	// a tab carried over this list (tab_drag.odin): the rows from its place on make room for it
-	gap := app.active != nil && app.active.dropping ? app.active.drop.mark : -1
+	gap := wnd.dropping && wnd.drop.mark != source_gap ? wnd.drop.mark : -1
 	moved :: proc(it: Side_Item, gap, rh: f32) -> Side_Item {
 		it := it
 		if gap >= 0 && it.y >= gap - 0.5 { it.y += rh }
@@ -252,7 +257,7 @@ sidebar_list :: proc(app: ^App, pos: Tabs_Position, open: f32, extent: f32, cc: 
 		if drag_item >= 0 {   // built last: it draws over the others and takes the clicks
 			row(app, moved(items[drag_item], gap, rh), rh, row_x, row_w, inset, open, total, limit, area, cc, &drag_y)
 		}
-		if gap >= 0 { drop_ghost(app, area, true, gap - area.view_off.y, rh, row_x, row_w) }
+		tab_ghosts(app, wnd, true, rh, row_x, row_w)
 		if tree && open >= 0.5 { tree_guides_build(app, items[:], first, last, gap, rh, row_x, row_w, open) }
 	}
 	// the dragged row's place moves its tab: in the list (and in or out of a group), or up to the pinned tabs
@@ -387,7 +392,7 @@ sidebar_pins :: proc(app: ^App, pos: Tabs_Position, open, extent: f32, cc: ^Clas
 				tab_speaker_badge(tab_speaker(app, t), {math.round((side - isz) * 0.5 + isz * 0.45), math.round((side - isz) * 0.5 + isz * 0.45)}, math.round(isz * 0.8), "###speaker_badge")
 			}
 			if !on { ui.pop_tags() }
-			sig := ui.signal(b)
+			sig := tab_drag_signal(app, wnd, t, b)
 			if (sig.pressed || sig.clicked) && !on { tab_select(app, k) }
 			if sig.right_clicked { tab_context_menu(app, k, ui.mouse_pos()) }
 			if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
@@ -557,7 +562,7 @@ sidebar_row :: proc(app: ^App, i: int, slot, rh, row_x, row_w, inset: f32, open:
 		}
 	}
 	if closed { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
-	sig := ui.signal(b)
+	sig := tab_drag_signal(app, wnd, t, b)
 	if (sig.pressed || sig.clicked) && !on { tab_select(app, i) }   // the press selects; Enter / Space too
 	if sig.right_clicked { tab_context_menu(app, i, ui.mouse_pos()) }
 	if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }

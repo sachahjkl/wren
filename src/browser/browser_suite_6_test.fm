@@ -497,14 +497,15 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	app.chrome_pal = {bg = 0x182028ff, text = 0xf0f0f0ff}
 	win := platform.Window{dpi_scale = 1}
 	src := Browser_Window{win = &win, zone = row_zone(4)}
+	src.own.strip.press_fraction = tab_press_fraction({{350, 20}, {450, 56}}, {25, 27})
 	row := tab_drag_icon(app, &src, "Wren", context.allocator)
 	defer memory.free(row.rgba, context.allocator)
 	other := tab_drag_icon(app, &src, "Notes", context.allocator)
 	defer memory.free(other.rgba, context.allocator)
-	testing.expect(t, platform.drag_image_valid(row) && row.size == [2]int{130, 46})
-	testing.expect(t, row.rgba[3] == 0 && row.rgba[(23 * row.size.x + 110) * 4] == 0x18)
+	testing.expect(t, platform.drag_image_valid(row) && row.size == [2]int{104, 32})
+	testing.expect(t, row.rgba[3] == 0 && row.rgba[(16 * row.size.x + 95) * 4] == 0x18)
 	ink, changed := 0, 0
-	for y in 10 ..< 36 {
+	for y in 5 ..< 29 {
 		for x in 10 ..< 100 {
 			at := (y * row.size.x + x) * 4
 			if row.rgba[at] > 180 { ink += 1 }
@@ -517,9 +518,48 @@ tab_drag_icon_uses_title_theme_and_source_scale :: proc(t: ^testing.T) {
 	src.zone = {valid = true, vertical = true, rect = {{0, 0}, {600, 1800}}, pitch = 64}
 	side := tab_drag_icon(app, &src, "A long title that needs an ellipsis in a sidebar", context.allocator)
 	defer memory.free(side.rgba, context.allocator)
-	testing.expect(t, platform.drag_image_valid(side) && side.size == [2]int{500, 84})
-	testing.expect(t, side.rgba[(42 * side.size.x + 15) * 4] == 0xfe)
-	testing.expect(t, row.offset.y == -18 && side.offset.y == -32)
+	testing.expect(t, platform.drag_image_valid(side) && side.size == [2]int{418, 66})
+	testing.expect(t, side.rgba[(33 * side.size.x + 15) * 4] == 0xfe)
+	testing.expect_value(t, row.offset, [2]int{28, 22})
+	testing.expect_value(t, side.offset, [2]int{109, 45})
+	testing.expect(t, side.rgba[(45 * side.size.x + 109) * 4 + 3] == 255)
+
+	// A source placeholder alone must not replace the card.
+	theme: ui.Theme
+	ui.apply_palette(&theme, ui.palette_of("Graphite"))
+	defer ui.theme_destroy(&theme)
+	s := (memory.new(ui.State, context.allocator) or_else nil)
+	defer memory.free(s, context.allocator)
+	ui.init(s, &app.fonts, &theme)
+	defer ui.destroy(s)
+	target := Browser_Window{id = 9, win = &win, zone = row_zone(2), drag_origin = Drop_Slot{index = 0}}
+	defer collections.destroy(&target.tabs)
+	tab := tab_new_bare(app, &target)
+	tab.title = "Wren"
+	collections.append(&app.windows, &target)
+	defer { collections.destroy(&app.windows); app.windows = nil }
+	app.tab_drag = {active = true, system = true, tab = tab.id, source = target.id}
+	Frame :: struct { app: ^App, wnd: ^Browser_Window, source, target: ^ui.Box, accent: draw.Color, hidden: bool }
+	frame := Frame{app = app, wnd = &target}
+	ui.build_frame(s, {
+		window_size = {320, 36}, dt = 1.0 / 60, animations = false, dpi_scale = 1,
+		base = ui.Style{pref = {.X = ui.text_size(), .Y = ui.px(36)}, font = app.ui_font, font_size = 15},
+	}, &frame, proc(f: ^Frame) {
+		f.accent = ui.color("accent")
+		tab_ghosts(f.app, f.wnd, false, 100, 0, 0)
+		f.source = ui.parent_box().last
+		f.hidden = f.app.tab_drag.preview_drawn
+		f.wnd.drag_origin = nil
+		_ = tab_drop_sync(f.app, f.wnd.win, {kind = .Drop_Enter, pos = {200, 18}})
+		tab_ghosts(f.app, f.wnd, false, 100, 0, 0)
+		f.target = ui.parent_box().last
+	})
+	ghost := frame.target
+	testing.expect(t, frame.source.transparency > ghost.transparency && .Draw_Border in ghost.flags)
+	testing.expect(t, ghost.border == frame.accent)
+	testing.expect(t, !frame.hidden && app.tab_drag.preview_drawn && ghost.last != nil)
+	_ = tab_drop_sync(app, &win, {kind = .Drop_Leave})
+	testing.expect(t, !app.tab_drag.preview_drawn && !target.dropping)
 }
 
 @(test)
@@ -563,6 +603,13 @@ tab_drag_reorder_detach_and_return_keeps_page :: proc(t: ^testing.T) {
 	testing.expect(t, handler == nil && !platform.drop_target_enabled(b))
 	testing.expect(t, tab_move(app, tab, &detached))
 	src.zone = row_zone(1)
+	src.drag_origin = Drop_Slot{index = 1}
+	app.tab_drag = {active = true, tab = tab.id, window = detached.id, source = src.id}
+	testing.expect_value(t, tab_source_gap(&src), f32(100))
+	tab_drag_events(app, []platform.Event{{kind = .Key_Press, key = .Escape}})
+	testing.expect(t, src.drag_origin == nil && src.tabs.data[1] == tab && tab.page == p && detached.closing)
+	detached.closing = false
+	testing.expect(t, tab_move(app, tab, &detached))
 	app.active = &detached
 	app.tab_drag = {active = true, system = true, tab = tab.id, window = detached.id, source = detached.id}
 	testing.expect(t, tab_drop_sync(app, b, {kind = .Drop_Enter, pos = {120, 10}}) == nil)

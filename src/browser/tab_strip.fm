@@ -32,6 +32,7 @@ Tab_Strip :: struct {
 	follow_n:     int,
 	dragged:      u64,          // the tab dragged now (0: none): its box holds the press, which is the drag's (strip_dragged)
 	drag_grab:    f32,          // where the pointer took it, from its leading edge (drag_probe_note)
+	press_fraction: draw.Vec2,
 	area_key:     ui.Key,       // the box holding the tabs (their keys derive from it): the row's strip view, the sidebar's list
 }
 
@@ -176,8 +177,11 @@ tab_strip :: proc(app: ^App, integrated: bool) {
 		fixed := lead + plus_room + buttons + (integrated ? app.wchrome.cfg.min_drag_em * em : em * 0.4) + extra
 		avail := max(f32(active_window(app).win.size.x) - fixed, em * 4)
 		n := wnd.tabs.count
+		if wnd.drag_origin != nil { n += 1 }
 		// (rounded down: tabs that share the room exactly must not overflow it by a pixel, which would show the strip's arrows)
 		w := math.floor(tab_width(avail - cg.overlap, n, app.favs.cfg.min_w_em * em, app.favs.cfg.max_w_em * em))
+		// Changing the pitch under the pointer changes which gap the next motion selects.
+		if wnd.dropping && wnd.drop.mark != tab_source_gap(wnd) { n += 1 }
 		run := f32(n) * w + cg.overlap   // the tabs' length, flares apart
 		if classic && run > avail + 0.5 {
 			// the tabs scroll: the new-tab button stands clear of the strip's end arrow instead of reaching back under the
@@ -310,6 +314,8 @@ strip_tabs :: proc(app: ^App, view: ^ui.Box, view_w, w, tail: f32, move_from, mo
 		if ui.signal(slot).right_clicked { bookmarks_bar_menu(app, ui.mouse_pos()) }   // (where no tab is, between two that slide: bookmarks_bar.odin)
 	}
 	if room > 0 { ui.spacer(ui.px(room)) }
+	if wnd.drag_origin != nil { ui.spacer(ui.px(w)) }
+	if wnd.dropping && wnd.drop.mark != tab_source_gap(wnd) { ui.spacer(ui.px(w)) }
 
 	// the dragged tab is built last: it draws over the others (classic: the current one just before it, as it is the one
 	// in front of the others, and the clicks go to what is drawn on top)
@@ -335,7 +341,7 @@ strip_tabs :: proc(app: ^App, view: ^ui.Box, view_w, w, tail: f32, move_from, mo
 		}
 		if dragged >= 0 { tab_box(app, dragged, w, view, move_from, move_to, cg, cc) }
 	}
-	if app.active != nil && app.active.dropping { drop_ghost(app, view, false, app.active.drop.mark, w, 0, 0) }   // a tab carried over this bar (tab_drag.odin)
+	tab_ghosts(app, wnd, false, w, 0, 0)
 }
 
 // Index `i` is within `k` of index `at`.
@@ -492,7 +498,8 @@ tab_box :: proc(app: ^App, i: int, w: f32, area: ^ui.Box, move_from, move_to: ^i
 	// (positions along the strip's content: the view's layout moves them by its offset)
 	off := area.view_off.x
 	slot := f32(i) * w
-	if app.active != nil && app.active.dropping && i >= app.active.drop.index { slot += w }   // room for the tab carried over this bar (tab_drag.odin)
+	if origin, ok := wnd.drag_origin.?; ok && i >= origin.index { slot += w }
+	if wnd.dropping && i >= wnd.drop.index && wnd.drop.mark != tab_source_gap(wnd) { slot += w }
 	// (the release slides from where the pointer left it)
 	x, dragging := ui.reorder_item_pos(tab_box_key(own.strip.area_key, t.id), slot, ui.mouse_pos().x - area.rect.min.x + off, 0, f32(n - 1) * w)
 	if dragging { drag_probe_note(app, ui.mouse_pos().x, x - off + area.rect.min.x + own.strip.drag_grab) }
@@ -607,7 +614,7 @@ tab_box :: proc(app: ^App, i: int, w: f32, area: ^ui.Box, move_from, move_to: ^i
 		ui.spacer(ui.px(classic ? tab_dims(paint.m).ext + max(cg.overlap - tab_dims(paint.m).run * 0.5, tab_dims(paint.m).run * 0.5) + math.round(em * 0.2) : side + math.round(em * 0.45)))
 	}
 	if closed { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
-	sig := ui.signal(b)
+	sig := tab_drag_signal(app, wnd, t, b)
 	if (sig.pressed || sig.clicked) && !on { tab_select(app, i) }   // the press selects; Enter / Space too
 	if sig.right_clicked { tab_context_menu(app, i, ui.mouse_pos()) }
 	if sig.middle_clicked && app.favs.cfg.middle_close { shell_after_build(app, {kind = .Close_Tab, tab = t.id, flag = true}); return }
