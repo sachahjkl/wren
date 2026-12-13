@@ -12,7 +12,7 @@ fmt :: #import "std:format"
 
 // Identity of the program. One place, so a rename touches nothing else.
 APP_NAME        :: "Wren"
-APP_VERSION     :: "0.17.1"
+APP_VERSION     :: "0.17.2"
 APP_DESCRIPTION :: "Web browser"
 
 // A label for a build that is not the release of this version, set when it is built (build.bat: `set WREN_VERSION_LABEL=experimental-2026-10-24`,

@@ -10,6 +10,11 @@ Semantic Versioning, since a patch version can add or remove features.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-13
+
+### Fixed
+- **Tab dragging.** The preview stays under the point you pressed. The original tab fades during the drag, and an accent outline marks the insertion gap.
+
 ## [0.17.1] - 2026-12-13
 
 ### Fixed
@@ -1829,7 +1834,8 @@ Pages name their Wasm modules with `<script type="application/wasm">`; the web A
 - **The browser**: tabs, history, find in page, selection, zoom, view-source, `about:config`, frame pacing and
   statistics.
 
-[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/sachahjkl/wren/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/sachahjkl/wren/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/sachahjkl/wren/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/sachahjkl/wren/compare/v0.16.2...v0.17.0
 [0.16.2]: https://github.com/sachahjkl/wren/compare/v0.16.1...v0.16.2
