@@ -29,6 +29,8 @@ Wasm, run by Wasmtime. The window, the widgets, the settings, the install and th
   the atlas, including after a reset, before comparing pictures with direct drawing.
 - **Track imports in code.** A source sample in a raw string can name a different collection.
   Only import directives in the enclosing source affect the test cache.
+- **Match Unicode case exceptions within one source line.** The allowlist keeps the source path and a contiguous
+  sequence of Formula tokens. Formatting can change spacing between tokens. Token text, including literals, stays exact.
 - **Check the visible interface.** At fractional scale the dock and page share a physical pixel
   boundary. The resize band belongs to the window outside the visible menu. Escape dismisses one
   level at a time. A blinking caret must not restart status bar layout.

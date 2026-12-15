@@ -285,18 +285,21 @@ a_unicode_case_call_passes_only_listed :: proc(t: ^testing.T) {
 	_     = os.make_directory_all(fmt.temp("{}/src/tools/x", root))
 	_     = os.make_directory_all(fmt.temp("{}/tools", root))
 	defer os.remove_all(root)
-	_     = os.write_entire_file(fmt.temp("{}/src/page/a.fm", root), transmute([]u8)("#module page\n// strings.to_lower: a comment\nis_div :: proc(s: string) -> bool { return strings.equal_fold(s, \"div\") }\n"))
+	_     = os.write_entire_file(fmt.temp("{}/src/page/a.fm", root), transmute([]u8)("#module page\n// strings.to_lower: a comment\nis_div :: proc(s: string) -> bool { return  strings.equal_fold(s,\"d iv\") }\n"))
 	_     = os.write_entire_file(fmt.temp("{}/src/tools/x/x.fm", root), transmute([]u8)("#module x\nlow :: proc(s: string) -> string { return strings.to_lower(s) }\n"))
 	uses := find_unicode_case(root, {"src"}, {"src/tools"})
 	testing.expect_value(t, len(uses), 1)
 	if len(uses) == 1 { testing.expect_value(t, uses[0].path, "src/page/a.fm"); testing.expect_value(t, uses[0].line, 3) }
 	list := fmt.temp("{}/{}", root, UNICODE_CASE_LIST)
 	testing.expect(t, !lint_unicode_case(root = root), "a call the list does not name fails")
-	_ = os.write_entire_file(list, transmute([]u8)("# a comment\nsrc/page/a.fm strings.equal_fold(s, \"div\")  # a test's\n"))
-	testing.expect(t, lint_unicode_case(root = root), "listed, it passes")
-	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm strings.equal_fold(s, \"div\")  # a test's\nsrc/page/gone.fm strings.to_lower(x)  # gone\n"))
+	allowed := "src/page/a.fm return strings.equal_fold(s, \"d iv\")  # a test's\n"
+	_        = os.write_entire_file(list, transmute([]u8)(allowed))
+	testing.expect(t, lint_unicode_case(root = root), "listed, it passes with different spacing between tokens")
+	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm return strings.equal_fold(s, \"div\")  # wrong literal\n"))
+	testing.expect(t, !lint_unicode_case(root = root), "a change of spacing inside a literal fails")
+	_ = os.write_entire_file(list, transmute([]u8)(fmt.temp("{}src/page/gone.fm strings.to_lower(x)  # gone\n", allowed)))
 	testing.expect(t, !lint_unicode_case(root = root), "an entry that matches nothing fails")
-	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm strings.equal_fold(s, \"div\")\n"))
+	_ = os.write_entire_file(list, transmute([]u8)("src/page/a.fm return strings.equal_fold(s, \"d iv\")\n"))
 	testing.expect(t, !lint_unicode_case(root = root), "an entry without why fails")
 }
 

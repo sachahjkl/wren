@@ -6,12 +6,13 @@ fmt :: #import "std:format"
 #import "std:strings"
 #import "wb:tools/tooling"
 #import "std:collections"
+#import "std:lang/lexer"
 
 // The web platform's case is ASCII (base.ascii_lower, ascii_equal_fold...: tag and attribute names, CSS keywords, MIME types, header names, URL schemes,
 // encoding labels). strings.to_lower, to_upper and equal_fold, and unicode.to_lower and to_upper, fold by Unicode: the Kelvin sign U+212A is 'k' to them, the
 // long s U+017F 's'. A call of one of them in src (not src/tools: our own programs) or native fails unless tools/unicode_case_allowed.txt lists its line with
 // why (user text: the address bar's search, a panel's filter; text-transform; Windows paths), and so does an entry that matches no line (the list follows
-// the code). An entry is "<path> <code>  # why": the line of <path> (from the repository's root) that holds <code>. Read from the sources where this file is.
+// the code). An entry is "<path> <code>  # why": a line in <path> must contain the same code tokens, regardless of spacing between them.
 
 UNICODE_CASE_LIST :: "tools/unicode_case_allowed.txt"
 UNICODE_CASE_DIRS :: [2]string {"src", "native"}
@@ -108,6 +109,39 @@ parse_unicode_case_list :: proc(text: string, allocator: Allocator = context.all
 	return collections.to_slice(&out), collections.to_slice(&wrong)
 }
 
+@(private = "file")
+unicode_case_code_contains :: proc(line, excerpt: string) -> bool {
+	line_tokens, line_ok       := lexer.tokenize(line, context.temp_allocator)
+	excerpt_tokens, excerpt_ok := lexer.tokenize(excerpt, context.temp_allocator)
+	if !line_ok || !excerpt_ok || excerpt_tokens.count <= 1 { return false }
+	line_code    := line_tokens.tokens[:line_tokens.count - 1]
+	excerpt_code := excerpt_tokens.tokens[:excerpt_tokens.count - 1]
+	last         := excerpt_code[len(excerpt_code) - 1]
+	before       := excerpt[:int(excerpt_code[0].start)]
+	after        := excerpt[int(last.start + last.length):]
+	if strings.trim(before, " \t") != "" || strings.trim(after, " \t") != "" { return false }
+
+	candidate: for offset := 0; offset + len(excerpt_code) <= len(line_code); offset += 1 {
+		line_end    := int(line_code[offset].start)
+		excerpt_end := int(excerpt_code[0].start)
+
+		for expected, index in excerpt_code {
+			actual := line_code[offset + index]
+			if lexer.token_text(line, actual) != lexer.token_text(excerpt, expected) { continue candidate }
+			// The lexer skips comments. Keep their text if the excerpt spans one.
+			line_gap    := line[line_end:int(actual.start)]
+			excerpt_gap := excerpt[excerpt_end:int(expected.start)]
+			if strings.trim(line_gap, " \t") != strings.trim(excerpt_gap, " \t") { continue candidate }
+			line_end    = int(actual.start + actual.length)
+			excerpt_end = int(expected.start + expected.length)
+		}
+
+		return true
+	}
+
+	return false
+}
+
 lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 	eff_root     := root != "" ?root: repo_root_dir()
 	dirs, skip   := UNICODE_CASE_DIRS, UNICODE_CASE_SKIP
@@ -124,7 +158,7 @@ lint_unicode_case :: proc(log: string = "", root: string = "") -> bool {
 		allowed := false
 
 		for &e in entries {
-			if e.path == u.path && strings.contains(u.code, e.code) { e.used, allowed = true, true }
+			if e.path == u.path && unicode_case_code_contains(u.code, e.code) { e.used, allowed = true, true }
 		}
 
 		if allowed { continue }
