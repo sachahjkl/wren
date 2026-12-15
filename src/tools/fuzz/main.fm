@@ -110,7 +110,7 @@ main :: proc() {
 	os.exit(EXIT_PASS)
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: fuzz_worker -Target <name> [-Seed n] [-Iterations n] [-Seconds n] [-HangSeconds n] | -Target <name> -Repro <file> | -List\n")
 	os.exit(EXIT_SETUP)
 }

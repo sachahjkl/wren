@@ -70,7 +70,7 @@ done :: proc(d: ^headless.Doc) -> bool {
 	return until_text != "" ?seen_until: false
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: jspage [-wait ms] [-until text] [-stats [-allocs]] [-pages n] [-init code] [-eval code] [-viewport WxH] [-image engine.wasm] [-profile out.json] [-wasm-cache dir] [-cookie 'name=value; ...']... [--pref name=value]... <url>\n")
 	os.exit(2)
 }

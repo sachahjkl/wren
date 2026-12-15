@@ -527,7 +527,7 @@ Selection :: struct {
 }
 
 read_selection :: proc(cfg: ^Config) -> (sel: Selection) {
-	bad :: proc(what, pattern, err: string) -> !{
+	bad :: proc(what, pattern, err: string) -> ! {
 		_ = os.write_standard_error(fmt.to_string("{}: {} is no regular expression ({})\n", what, pattern, err))
 		os.exit(EXIT_USAGE)
 	}

@@ -146,7 +146,7 @@ main :: proc() {
 	os.exit(run_main())
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: wpt [-quick] [-update] [-timeouts] [-only prefix] [-jobs n] [-timeout ms] [-fast-timeouts | -no-fast-timeouts] [--pref name=value]... [-suites file] [-reftests | -no-reftests] [-reftest-folder folder]... [-dump dir] [-dump-all] [-fetch] [-update-manifest] [-no-server -server url] [-root checkout] [-edge] [-expect dir] [-timeout-cap ms] [-no-history-limits] [-idle ms] [-md file] [-results file] [-reference file] [-list]\n")
 	os.exit(2)
 }

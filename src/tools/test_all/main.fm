@@ -65,7 +65,7 @@ repo_root_dir :: proc() -> string {
 	return tooling.repo_root(context.temp_allocator)
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: test_all [-Quick] [-CI] [-Ui] [-Perf] [-Fuzz] [-NoCache] [-Cache] [-NoAsan] [-Jobs n] [-LightJobs n] [-StepTimeoutSec n] [-RunTimeoutSec n] [-Group check|shell|other] [-Only regex] [-Except regex] [-Failed] [-Changed] [-Base commit] [-List] [-Profile] [-Formula path] | -ProfileReport base | -ProfileCompare a b | -Globals | -GlobalsWrite | -AsanBrowser [-AsanConsole] | -AsanProgram dir | -AsanPackages a,b [-AsanNames names]\n")
 	os.exit(EXIT_USAGE)
 }

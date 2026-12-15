@@ -123,7 +123,7 @@ wait_until :: proc(t: ^testing.T, what: string, data: $T, ready: proc(data: T) -
 
 // A wait ran out of time: the test ends here, and the world is marked broken. The first timeout is final: a test that went on would wait
 // out each of its later waits on what never comes. (The thread is ended at a turn of the loop, never inside one.)
-world_timeout :: proc(t: ^testing.T, why: string, loc := #caller_location) -> !{
+world_timeout :: proc(t: ^testing.T, why: string, loc := #caller_location) -> ! {
 	broken = began_name
 	e2e.stop_test(t, why, loc)
 }

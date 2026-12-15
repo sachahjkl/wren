@@ -222,7 +222,7 @@ POISON_BYTE :: u8(0xDD)
 
 	// The end of the process: one line on the standard error (test_all and wrentool sweep read it), the crash report's stack.
 	@(private)
-	poison_fail :: proc "contextless" (what: string, ptr: rawptr, size: int) -> !{
+	poison_fail :: proc "contextless" (what: string, ptr: rawptr, size: int) -> ! {
 		context = Context {allocator = os.heap_allocator(), temp_allocator = os.heap_allocator()} // memcheck: inside the free of any thread, the tracker's own
 		_       = os.write_standard_error(fmt.temp("memory: fatal: {}: {} (block of {} bytes)\n", what, ptr, size))
 		intrinsics.trap()

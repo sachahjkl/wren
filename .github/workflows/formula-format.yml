@@ -1,0 +1,19 @@
+name: Formula formatting
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sachahjkl/formula/.github/actions/check-format@d9e63265916433e33cc0188f6ab235ca78f0e205

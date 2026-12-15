@@ -217,7 +217,7 @@ IMPORTS := [18]wasm.Import {
 	{module = "webassembly", name = "WebAssembly_crossOriginIsolated", fn = exception_message_none, params = {}, results = {.I32}},
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: jsengine snapshot <raw.wasm> <out.wasm> [-strip-names]\n")
 	_ = os.write_standard_error("       jsengine pack <image.wasm> <out.wasmz> [-fast]\n")
 	_ = os.write_standard_error("       jsengine precompile <image.wasm> <out.code> [a,b | native] [-packed <image.wasmz>]\n")

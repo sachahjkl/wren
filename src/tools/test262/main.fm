@@ -723,7 +723,7 @@ read_error_file :: proc(path: string) -> (m: collections.Map(Key, string), ok: b
 	return m, true
 }
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: test262 [-quick] [-update] [-prepare] [-jit...] [-c file.conf]... [-a] [-image m.wasm] [-threads n] [-stride k] [-timeout ms] [-errors out.txt] [-known failures.txt] [-native errors.txt] [-md table.md] [-v] [files...]\n")
 	os.exit(2)
 }

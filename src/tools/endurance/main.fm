@@ -62,7 +62,7 @@ SVG_PAD_RIGHT :: 10
 SVG_PAD_TOP :: 30
 SVG_RANGE_MIN_SHARE :: 0.05
 
-usage :: proc() -> !{
+usage :: proc() -> ! {
 	_ = os.write_standard_error("usage: endurance [-cycles n] [-tabs n] [-warmup n] [-no-native] [-out dir] [-exe program] [-idle-ms n] [-timeout s] [--pref name=value]...\n")
 	os.exit(2)
 }

@@ -328,7 +328,7 @@ keep_failure :: proc(s: ^Session) {
 // a limit of 0 is the one way to be ended that core:testing gives a test twice in a run. testing.fail_now raises a signal, and on Windows the
 // runner lets go of a lock it does not hold when it handles one (signal_handler_windows.odin _should_stop_test), so that the next signal of the run
 // waits for ever: an assert or a fault of a test still goes that way, once).
-stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> !{
+stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> ! {
 	log.error(message)
 	testing.fail(t, loc)
 	_ = os.write_standard_error(fmt.temp("FAIL: {} ({}:{})\n", message, loc.file, loc.line))
@@ -337,7 +337,7 @@ stop_test :: proc(t: ^testing.T, message: string, loc: Source_Place) -> !{
 
 // An action failed: the test ends here, and says what to read.
 @(private)
-failed :: proc(s: ^Session, why: string, loc: Source_Place) -> !{
+failed :: proc(s: ^Session, why: string, loc: Source_Place) -> ! {
 	context  = s.test
 	message := fmt.temp("{} (what it left: {})", why, s.out)
 	if s.app != nil && sync.current_thread_id() == s.thread { keep_failure(s) }
